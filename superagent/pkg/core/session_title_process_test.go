@@ -131,7 +131,8 @@ func TestIssueTitleAndTicketTitleStayIndependent(t *testing.T) {
 	require.Equal(t, renamed.Revision, f.editIssue(t, 1, renamed.Title).Revision)
 	f.expectQuiet(t)
 
-	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "send_to_ticket", core.TicketRequest{Content: corefixture.WorkContent("Start"),
+	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "send_to_ticket", core.TicketRequest{
+		Content:     corefixture.WorkContent("Start"),
 		OperationID: "start", TicketID: pending.ID, ExpectedRevision: pending.Revision,
 	})
 	startedBinding := corefixture.WaitBinding(t, f.process, "ticket", started.SessionBinding.ID, "ready")
@@ -240,7 +241,8 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 		})
 	require.Equal(t, http.StatusOK, status, string(body))
 	reopened := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "reopen_ticket", core.TicketRequest{OperationID: "reopen", TicketID: current.ID, ExpectedRevision: retired.Ticket.Revision})
-	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "send_to_ticket", core.TicketRequest{Content: corefixture.WorkContent("Start"),
+	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "send_to_ticket", core.TicketRequest{
+		Content:     corefixture.WorkContent("Start"),
 		OperationID: "start-replacement", TicketID: current.ID, ExpectedRevision: reopened.Ticket.Revision,
 	})
 	replacement := corefixture.WaitBinding(t, f.process, "ticket", started.SessionBinding.ID, "ready")

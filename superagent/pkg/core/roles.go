@@ -114,7 +114,6 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 
 type QueryRequest struct {
 	Collection         string `json:"collection"`
-	ID                 string `json:"id,omitempty"`
 	ThreadID           string `json:"threadId,omitempty"`
 	IssueID            string `json:"issueId,omitempty"`
 	TicketID           string `json:"ticketId,omitempty"`
@@ -134,19 +133,6 @@ type QueryRequest struct {
 	status             string
 }
 
-func (s *Store) RoleQuery(ctx context.Context, b SessionBinding, q QueryRequest) (any, error) {
-	if q.ID != "" {
-		if q.Cursor != "" || q.ThreadID != "" || q.IssueID != "" || q.TicketID != "" || q.MessageID != "" || q.OwnerType != "" || q.OwnerID != "" || q.Source != "" || q.ScheduledTaskID != "" || q.Limit != 0 {
-			return nil, problem("invalid_argument", "detail query cannot have list parameters")
-		}
-		return s.getScoped(ctx, q.Collection, q.ID, &b, nil)
-	}
-	if q.Limit == 0 {
-		q.Limit = 50
-	}
-	return s.listScoped(ctx, q, &b, nil)
-}
-
 func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 	if b == nil {
 		return "", nil, nil
@@ -156,7 +142,7 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 	}
 	if b.Role == "router" {
 		switch kind {
-		case "messages", "threads", "issues", "routing-events":
+		case "messages", "threads", "issues":
 			return "", nil, nil
 		default:
 			return "", nil, problem("forbidden", "Router can query only sources and Issue summaries")
@@ -168,8 +154,6 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 	switch kind {
 	case "messages":
 		return " AND id IN (SELECT message_id FROM issue_message_history WHERE issue_id=?)", []any{b.OwnerID}, nil
-	case "routing-events":
-		return " AND issue_id=?", []any{b.OwnerID}, nil
 	case "threads":
 		return " AND id IN (SELECT thread_id FROM thread_subscriptions WHERE issue_id=? UNION SELECT thread_id FROM trigger_messages JOIN issue_message_history h ON h.message_id=trigger_messages.id WHERE h.issue_id=?)", []any{b.OwnerID, b.OwnerID}, nil
 	case "issues":
@@ -187,14 +171,12 @@ const routingEventProjection = `json_patch(json_object('event_id',event_id,'kind
  'messageId',message_id,'issueId',issue_id,'returnedEventId',returned_event_id,'sender',json(sender),
  'recipient',json(recipient),'refs',json(refs),'returned',json(CASE WHEN EXISTS(
  SELECT 1 FROM internal_events r WHERE r.kind='route_request' AND ` + returnedEventID + `=routing_events.event_id
- ) THEN 'true' ELSE 'false' END)),json_object('content',json(content),'internal_info',json(body)))`
+ ) THEN 'true' ELSE 'false' END)),json_object('content',json(content),'internal_info',json(internal_info)))`
 
 func projection(kind string, b *SessionBinding) string {
 	switch kind {
 	case "internal-events":
 		return internalEventProjection
-	case "routing-events":
-		return routingEventProjection
 	case "threads":
 		base := `json_object('id',id,'source',source,'routingPolicy',coalesce(routing_policy,'router'),'createdAt',created_at,'lastMessageAt',NULLIF(last_message_at,''))`
 		if b != nil && b.Role == "issue" {

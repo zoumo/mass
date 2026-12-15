@@ -33,14 +33,22 @@ func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeS
 	var session resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
 	require.Equal(t, binding.SessionUID, session.Metadata.UID)
-	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false), RestrictLocal: new(true)}, session.Spec.Tools)
+	tools := &runtime.ToolOptions{Elicitation: new(false), RestrictLocal: new(true)}
+	if binding.Role == "issue" {
+		tools.DisableSubagents = new(true)
+	}
+	require.Equal(t, tools, session.Spec.Tools)
 	require.Equal(t, &agent.EffectiveTools{RestrictLocal: true}, session.Status.EffectiveTools)
 	config, ok := peer.nativeConfigs.Load(binding.SessionID)
 	require.True(t, ok)
-	require.Equal(t, nativeSubmitConfig{
+	expected := nativeSubmitConfig{
 		Effort: binding.Effort, Elicitation: new(false),
 		ShellTool: new(false), ViewImage: new(false), ImageGeneration: new(false),
-	}, config)
+	}
+	if binding.Role == "issue" {
+		expected.MultiAgent, expected.MultiAgentV2 = new(false), new(false)
+	}
+	require.Equal(t, expected, config)
 	require.NotNil(t, session.Spec.MCPServers)
 	servers := *session.Spec.MCPServers
 	require.NotEmpty(t, servers)

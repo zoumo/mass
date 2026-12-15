@@ -87,11 +87,6 @@ func CreationDigest(v string) predicate.Ticket {
 	return predicate.Ticket(sql.FieldEQ(FieldCreationDigest, v))
 }
 
-// ReportCreations applies equality check predicate on the "report_creations" field. It's identical to ReportCreationsEQ.
-func ReportCreations(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldEQ(FieldReportCreations, v))
-}
-
 // IssueIDEQ applies the EQ predicate on the "issue_id" field.
 func IssueIDEQ(v string) predicate.Ticket {
 	return predicate.Ticket(sql.FieldEQ(FieldIssueID, v))
@@ -505,71 +500,6 @@ func CreationDigestEqualFold(v string) predicate.Ticket {
 // CreationDigestContainsFold applies the ContainsFold predicate on the "creation_digest" field.
 func CreationDigestContainsFold(v string) predicate.Ticket {
 	return predicate.Ticket(sql.FieldContainsFold(FieldCreationDigest, v))
-}
-
-// ReportCreationsEQ applies the EQ predicate on the "report_creations" field.
-func ReportCreationsEQ(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldEQ(FieldReportCreations, v))
-}
-
-// ReportCreationsNEQ applies the NEQ predicate on the "report_creations" field.
-func ReportCreationsNEQ(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldNEQ(FieldReportCreations, v))
-}
-
-// ReportCreationsIn applies the In predicate on the "report_creations" field.
-func ReportCreationsIn(vs ...string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldIn(FieldReportCreations, vs...))
-}
-
-// ReportCreationsNotIn applies the NotIn predicate on the "report_creations" field.
-func ReportCreationsNotIn(vs ...string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldNotIn(FieldReportCreations, vs...))
-}
-
-// ReportCreationsGT applies the GT predicate on the "report_creations" field.
-func ReportCreationsGT(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldGT(FieldReportCreations, v))
-}
-
-// ReportCreationsGTE applies the GTE predicate on the "report_creations" field.
-func ReportCreationsGTE(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldGTE(FieldReportCreations, v))
-}
-
-// ReportCreationsLT applies the LT predicate on the "report_creations" field.
-func ReportCreationsLT(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldLT(FieldReportCreations, v))
-}
-
-// ReportCreationsLTE applies the LTE predicate on the "report_creations" field.
-func ReportCreationsLTE(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldLTE(FieldReportCreations, v))
-}
-
-// ReportCreationsContains applies the Contains predicate on the "report_creations" field.
-func ReportCreationsContains(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldContains(FieldReportCreations, v))
-}
-
-// ReportCreationsHasPrefix applies the HasPrefix predicate on the "report_creations" field.
-func ReportCreationsHasPrefix(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldHasPrefix(FieldReportCreations, v))
-}
-
-// ReportCreationsHasSuffix applies the HasSuffix predicate on the "report_creations" field.
-func ReportCreationsHasSuffix(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldHasSuffix(FieldReportCreations, v))
-}
-
-// ReportCreationsEqualFold applies the EqualFold predicate on the "report_creations" field.
-func ReportCreationsEqualFold(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldEqualFold(FieldReportCreations, v))
-}
-
-// ReportCreationsContainsFold applies the ContainsFold predicate on the "report_creations" field.
-func ReportCreationsContainsFold(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldContainsFold(FieldReportCreations, v))
 }
 
 // And groups predicates with the AND operator between them.

@@ -173,7 +173,7 @@ func (q *CandidateQueue) commitPage(ctx context.Context, kind string, previous, 
 	return q.transaction(ctx, func(tx *sql.Tx) error {
 		now := time.Now()
 		for _, candidate := range candidates {
-			if err := enqueueCandidate(ctx, tx, candidate, now, 0); err != nil {
+			if err := enqueueCandidate(ctx, tx, candidate, now); err != nil {
 				return err
 			}
 		}

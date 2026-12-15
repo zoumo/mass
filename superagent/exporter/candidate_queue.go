@@ -57,7 +57,6 @@ type CandidateClaim struct {
 	Intent   WriteIntent
 	Attempts int
 	token    string
-	epoch    int64
 }
 
 type CandidateQueue struct {
@@ -86,7 +85,6 @@ CREATE TABLE IF NOT EXISTS candidate (
     kind TEXT NOT NULL CHECK (kind IN ('issue', 'ticket')),
     source_id TEXT NOT NULL CHECK (source_id <> ''),
     version TEXT NOT NULL,
-    epoch INTEGER NOT NULL DEFAULT 0,
     ready_at INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
     failure_stage TEXT NOT NULL DEFAULT '',
@@ -94,7 +92,7 @@ CREATE TABLE IF NOT EXISTS candidate (
     claim TEXT NOT NULL DEFAULT '',
     intent_kind TEXT NOT NULL DEFAULT '',
     intent_phase TEXT NOT NULL DEFAULT '',
-    report_id TEXT NOT NULL DEFAULT '',
+    reply_id TEXT NOT NULL DEFAULT '',
     create_attempt TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (kind, source_id)
 );
@@ -198,9 +196,6 @@ func (q *CandidateQueue) open(ctx context.Context, path string) error {
 	}
 	q.db.SetMaxOpenConns(1)
 	return q.transaction(ctx, func(tx *sql.Tx) error {
-		if err := migrateCandidateState(ctx, tx, q.binding); err != nil {
-			return err
-		}
 		if _, err := tx.ExecContext(ctx, candidateQueueSchema); err != nil {
 			return err
 		}
@@ -284,44 +279,20 @@ const upsertCandidateSQL = `
 INSERT INTO candidate (kind, source_id, version, ready_at)
 VALUES (?, ?, ?, ?)
 ON CONFLICT (kind, source_id) DO UPDATE SET
-    version = MAX(candidate.version, excluded.version),
-    epoch = candidate.epoch + ?
-WHERE excluded.version > candidate.version OR ? = 1`
+    version = excluded.version
+WHERE excluded.version > candidate.version`
 
-func enqueueCandidate(ctx context.Context, tx *sql.Tx, c Candidate, now time.Time, force int) error {
+func enqueueCandidate(ctx context.Context, tx *sql.Tx, c Candidate, now time.Time) error {
 	if !c.CandidateKey.valid() {
 		return errors.New("invalid candidate key")
 	}
-	_, err := tx.ExecContext(ctx, upsertCandidateSQL, c.Kind, c.ID, queueVersion(c.Version), now.UnixNano(), force, force)
+	_, err := tx.ExecContext(ctx, upsertCandidateSQL, c.Kind, c.ID, queueVersion(c.Version), now.UnixNano())
 	return err
-}
-
-// Enqueue ensures that work exists, including a parent required by a child.
-// A duplicate or newer discovery preserves an existing candidate's retry time.
-func (q *CandidateQueue) Enqueue(ctx context.Context, candidate Candidate) error {
-	return q.enqueue(ctx, candidate, time.Now())
 }
 
 func (q *CandidateQueue) enqueue(ctx context.Context, candidate Candidate, readyAt time.Time) error {
 	return q.transaction(ctx, func(tx *sql.Tx) error {
-		return enqueueCandidate(ctx, tx, candidate, readyAt, 0)
-	})
-}
-
-// Requeue schedules a bounded set again even at the same business version.
-// A running claim cannot consume it.
-func (q *CandidateQueue) Requeue(ctx context.Context, candidates []Candidate) error {
-	return q.requeue(ctx, candidates, time.Now())
-}
-
-func (q *CandidateQueue) requeue(ctx context.Context, candidates []Candidate, readyAt time.Time) error {
-	return q.transaction(ctx, func(tx *sql.Tx) error {
-		for _, candidate := range candidates {
-			if err := enqueueCandidate(ctx, tx, candidate, readyAt, 1); err != nil {
-				return err
-			}
-		}
-		return nil
+		return enqueueCandidate(ctx, tx, candidate, readyAt)
 	})
 }
 
@@ -339,8 +310,8 @@ WHERE (kind, source_id) = (
     WHERE claim = '' AND ready_at <= ?
     ORDER BY ready_at, kind ASC, source_id LIMIT 1
 )
-RETURNING kind, source_id, version, epoch, attempts, intent_kind, intent_phase, report_id, create_attempt`, c.token, now.UnixNano()).
-			Scan(&c.Kind, &c.ID, &version, &c.epoch, &c.Attempts, &c.Intent.Kind, &c.Intent.Phase, &c.Intent.ReportID, &c.Intent.CreateAttempt)
+RETURNING kind, source_id, version, attempts, intent_kind, intent_phase, reply_id, create_attempt`, c.token, now.UnixNano()).
+			Scan(&c.Kind, &c.ID, &version, &c.Attempts, &c.Intent.Kind, &c.Intent.Phase, &c.Intent.ReplyID, &c.Intent.CreateAttempt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -362,8 +333,7 @@ RETURNING kind, source_id, version, epoch, attempts, intent_kind, intent_phase, 
 	return claim, nil
 }
 
-// Complete releases the claim and deletes the row if the confirmed version and
-// claim epoch cover the queued work. Its bool reports whether a row was removed.
+// Complete removes covered versions and releases the claim for newer work.
 func (q *CandidateQueue) Complete(ctx context.Context, claim CandidateClaim, processedVersion time.Time) (bool, error) {
 	if processedVersion.Before(claim.Version) {
 		return false, errors.New("processed version is older than the claimed candidate")
@@ -371,10 +341,9 @@ func (q *CandidateQueue) Complete(ctx context.Context, claim CandidateClaim, pro
 	var removed bool
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		var version, intent string
-		var epoch int64
 		err := tx.QueryRowContext(ctx, `
-SELECT version, epoch, intent_kind FROM candidate WHERE kind = ? AND source_id = ? AND claim = ? AND claim <> ''`,
-			claim.Kind, claim.ID, claim.token).Scan(&version, &epoch, &intent)
+SELECT version, intent_kind FROM candidate WHERE kind = ? AND source_id = ? AND claim = ? AND claim <> ''`,
+			claim.Kind, claim.ID, claim.token).Scan(&version, &intent)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrCandidateClaimLost
 		}
@@ -384,7 +353,7 @@ SELECT version, epoch, intent_kind FROM candidate WHERE kind = ? AND source_id =
 		if intent != "" {
 			return ErrCandidateIntentPending
 		}
-		if version <= queueVersion(processedVersion) && epoch == claim.epoch {
+		if version <= queueVersion(processedVersion) {
 			_, err := tx.ExecContext(ctx, "DELETE FROM candidate WHERE kind = ? AND source_id = ?", claim.Kind, claim.ID)
 			removed = err == nil
 			return err

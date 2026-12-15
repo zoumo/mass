@@ -37,7 +37,7 @@ CREATE TABLE tickets (
  id TEXT GENERATED ALWAYS AS (issue_id || '-t' || number) STORED NOT NULL UNIQUE,
  created_at TEXT NOT NULL, body BLOB NOT NULL,
  creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
- report_creations TEXT NOT NULL DEFAULT '{}', UNIQUE(issue_id,number)
+ UNIQUE(issue_id,number)
 );
 CREATE INDEX tickets_issue ON tickets(issue_id,created_at,id);
 CREATE UNIQUE INDEX current_ticket_session_binding ON session_bindings(owner_id) WHERE role='ticket' AND state<>'revoked';
@@ -100,7 +100,7 @@ CREATE INDEX subscriptions_issue ON thread_subscriptions(issue_id,thread_id);
 CREATE VIEW routing_events AS
  SELECT seq, event_id, kind, created_at, delivery_status AS status, sent_at, sender_kind, sender_id, receiver_kind, receiver_id,
  json_object('kind',sender_kind,'issue_id',CASE WHEN sender_kind='issue' THEN sender_id END) AS sender, json_object('kind',receiver_kind,'issue_id',CASE WHEN receiver_kind='issue' THEN receiver_id END) AS recipient,
- content, internal_info AS body, refs,
+ content, internal_info, refs,
  json_extract(refs,'$[0].id') AS message_id, json_extract(refs,'$[1].id') AS returned_event_id,
  CASE WHEN receiver_kind='issue' THEN receiver_id WHEN sender_kind='issue' THEN sender_id END AS issue_id
  FROM internal_events WHERE kind IN ('routed_message','route_request');
@@ -109,7 +109,7 @@ CREATE VIEW routing_relations AS
  SELECT d.seq,d.event_id AS id,d.message_id,d.issue_id,d.created_at,
  json_object('id',d.event_id,'messageId',d.message_id,'issueId',d.issue_id,'createdAt',d.created_at,
  'action',CASE d.kind WHEN 'routed_message' THEN 'received' ELSE 'returned' END,
- 'status',d.status,'eventId',coalesce(d.returned_event_id,d.event_id),'reason',json_extract(d.body,'$'),
+ 'status',d.status,'eventId',coalesce(d.returned_event_id,d.event_id),'reason',json_extract(d.internal_info,'$'),
  'returned',json(CASE WHEN EXISTS(SELECT 1 FROM internal_events r WHERE r.kind='route_request'
  AND json_extract(refs,'$[1].id')=d.event_id) THEN 'true' ELSE 'false' END)) AS body
  FROM routing_events d WHERE d.issue_id IS NOT NULL;

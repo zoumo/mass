@@ -91,8 +91,6 @@ func addTraceLinks(ctx context.Context, links []trace.Link) {
 // Look up associations through their primary key inside the page query.
 func observerTraceProjection(collection, id, body string) string {
 	switch collection {
-	case "routing-events":
-		collection = "internal-events"
 	case "tickets", "messages", "internal-events", "scheduled-tasks", "session-bindings", "outbox":
 	default:
 		return body

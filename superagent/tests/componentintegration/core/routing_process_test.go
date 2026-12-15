@@ -470,7 +470,6 @@ func TestRoutingCrashAtomicReturn(t *testing.T) {
 			p = f.Start()
 			expectedRelations := 1
 			if stage == "return_after_commit" {
-
 				expectedRelations = 2
 			}
 			raw := corefixture.RoleCall(t, p, routerToken, "get_trigger_message", map[string]any{"messageId": m.MessageID, "include": []string{"routing"}})

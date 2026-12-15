@@ -26,8 +26,8 @@ type reconcileMirror interface {
 	Create(context.Context, mirror.Card) (*mirror.RemoteCard, error)
 	Update(context.Context, string, mirror.Card) (*mirror.RemoteCard, error)
 	SilentNotesAvailable() bool
-	FindReport(context.Context, string, string) (string, error)
-	AddReport(context.Context, string, mirror.Report) (string, error)
+	FindReply(context.Context, string, string) (string, error)
+	AddReply(context.Context, string, mirror.Reply) (string, error)
 }
 
 type reconciler struct {
@@ -55,10 +55,10 @@ func atStage(stage string, err error) error {
 
 var (
 	errParentPending = errors.New("parent reconciliation pending")
-	errLegacyCreate  = errors.New("unconfirmed pre-upgrade create; see the exporter upgrade guide")
-	errUnknownWrite  = errors.New("remote write is not confirmed")
-	errSourceRecord  = errors.New("invalid or older Core record")
-	errReportHistory = errors.New("invalid Core Report history or progress")
+
+	errUnknownWrite = errors.New("remote write is not confirmed")
+	errSourceRecord = errors.New("invalid or older Core record")
+	errReplyHistory = errors.New("invalid Core Reply history or progress")
 )
 
 const candidatePersistTimeout = 5 * time.Second
@@ -85,14 +85,12 @@ func failureCategory(err error) string {
 		return "core_record"
 	case errors.Is(err, errBinding):
 		return "core_binding"
-	case errors.Is(err, errReportHistory):
-		return "report_history"
+	case errors.Is(err, errReplyHistory):
+		return "reply_history"
 	case errors.Is(err, errParentPending):
 		return "parent_pending"
 	case errors.Is(err, errUnknownWrite):
 		return "unconfirmed_write"
-	case errors.Is(err, errLegacyCreate):
-		return "pre_upgrade_create_requires_review"
 	case errors.Is(err, mirror.ErrCLIRoute):
 		return "multica_cli_server_changed_or_unavailable"
 	case errors.Is(err, mirror.ErrCLINotStarted):
@@ -241,7 +239,7 @@ func (r *reconciler) reconcileTicket(ctx context.Context, claim *CandidateClaim,
 	if err != nil {
 		return time.Time{}, err
 	}
-	return version, r.publishReports(ctx, claim, binding, ticket.Reports)
+	return version, r.publishReplies(ctx, claim, binding, ticket.Replies)
 }
 
 func claimedVersion(claim *CandidateClaim, resource mirror.Resource) (time.Time, error) {
@@ -277,7 +275,7 @@ func (r *reconciler) parent(ctx context.Context, sourceID string, cutoff time.Ti
 
 func (r *reconciler) checkBoundCard(ctx context.Context, id, sourceKey string) error {
 	card, err := r.remote.Get(ctx, id)
-	if err == nil && !mirror.HasBoundSourceMarker(card.Description, sourceKey) {
+	if err == nil && !mirror.HasSourceMarker(card.Description, sourceKey) {
 		return errBinding
 	}
 	return err
@@ -297,7 +295,7 @@ func (r *reconciler) reconcileCard(ctx context.Context, claim *CandidateClaim, c
 		}
 		return binding, nil
 	}
-	if claim.Intent.Kind == ReportWrite {
+	if claim.Intent.Kind == ReplyWrite {
 		return binding, atStage("read_meta", errBinding)
 	}
 
@@ -322,17 +320,6 @@ func (r *reconciler) reconcileCard(ctx context.Context, claim *CandidateClaim, c
 
 func (r *reconciler) findOrCreate(ctx context.Context, claim *CandidateClaim, card mirror.Card) (*mirror.RemoteCard, bool, error) {
 	intent := claim.Intent
-	if intent.Kind == CardWrite && intent.CreateAttempt == "" {
-		if intent.Phase != IntentPrepared {
-			return nil, false, atStage("find_card", errLegacyCreate)
-		}
-		// v1 Prepared proves the old process never called create.
-		if err := r.queue.SetIntent(ctx, claim, WriteIntent{}); err != nil {
-			return nil, false, atStage("prepare_card", err)
-		}
-		intent = claim.Intent
-	}
-
 	if intent.Phase == IntentResultUnknown || intent.Phase == IntentAcknowledged {
 		found, err := r.remote.Find(ctx, card.Key, intent.CreateAttempt)
 		if err != nil {
@@ -380,80 +367,80 @@ func (r *reconciler) deferUnsent(ctx context.Context, claim *CandidateClaim, err
 	return errors.Join(err, r.queue.SetIntent(persist, claim, intent))
 }
 
-func (r *reconciler) publishReports(ctx context.Context, claim *CandidateClaim, binding multicaBinding, reports []mirror.Report) error {
+func (r *reconciler) publishReplies(ctx context.Context, claim *CandidateClaim, binding multicaBinding, replies []mirror.Reply) error {
 	var next int
-	if binding.LastPublishedReportID != "" {
-		position := slices.IndexFunc(reports, func(report mirror.Report) bool { return report.ID == binding.LastPublishedReportID })
+	if binding.LastPublishedReplyID != "" {
+		position := slices.IndexFunc(replies, func(reply mirror.Reply) bool { return reply.ID == binding.LastPublishedReplyID })
 		if position < 0 {
-			return atStage("read_reports", errReportHistory)
+			return atStage("read_replies", errReplyHistory)
 		}
 		next = position + 1
 	}
-	if intent := claim.Intent; intent.Kind == ReportWrite {
+	if intent := claim.Intent; intent.Kind == ReplyWrite {
 		switch {
-		case next > 0 && reports[next-1].ID == intent.ReportID && intent.Phase != IntentPrepared:
+		case next > 0 && replies[next-1].ID == intent.ReplyID && intent.Phase != IntentPrepared:
 			// The Core write committed before the previous process settled
 			// the local intent.
 			if err := r.queue.SetIntent(ctx, claim, WriteIntent{}); err != nil {
-				return atStage("settle_report", err)
+				return atStage("settle_reply", err)
 			}
-		case next >= len(reports) || reports[next].ID != intent.ReportID:
-			return atStage("read_reports", errReportHistory)
+		case next >= len(replies) || replies[next].ID != intent.ReplyID:
+			return atStage("read_replies", errReplyHistory)
 		}
 	}
-	seen := make(map[string]bool, len(reports))
-	for _, report := range reports {
-		if report.ID == "" || seen[report.ID] {
-			return atStage("read_reports", errReportHistory)
+	seen := make(map[string]bool, len(replies))
+	for _, reply := range replies {
+		if reply.ID == "" || seen[reply.ID] {
+			return atStage("read_replies", errReplyHistory)
 		}
-		seen[report.ID] = true
+		seen[reply.ID] = true
 	}
-	for _, report := range reports[next:] {
-		if err := r.confirmReport(ctx, claim, binding.IssueID, report); err != nil {
+	for _, reply := range replies[next:] {
+		if err := r.confirmReply(ctx, claim, binding.IssueID, reply); err != nil {
 			return err
 		}
-		binding.LastPublishedReportID = report.ID
+		binding.LastPublishedReplyID = reply.ID
 		if err := r.core.saveBinding(ctx, claim.CandidateKey, binding); err != nil {
-			return atStage("write_report_meta", err)
+			return atStage("write_reply_meta", err)
 		}
 		if err := r.queue.SetIntent(ctx, claim, WriteIntent{}); err != nil {
-			return atStage("settle_report", err)
+			return atStage("settle_reply", err)
 		}
 	}
 	return nil
 }
 
-func (r *reconciler) confirmReport(ctx context.Context, claim *CandidateClaim, cardID string, report mirror.Report) error {
+func (r *reconciler) confirmReply(ctx context.Context, claim *CandidateClaim, cardID string, reply mirror.Reply) error {
 	intent := claim.Intent
 	if intent.Phase == IntentAcknowledged || intent.Phase == IntentResultUnknown {
-		found, err := r.remote.FindReport(ctx, cardID, report.ID)
+		found, err := r.remote.FindReply(ctx, cardID, reply.ID)
 		if err != nil {
-			return atStage("find_report", err)
+			return atStage("find_reply", err)
 		}
 		if found == "" {
-			return atStage("find_report", errUnknownWrite)
+			return atStage("find_reply", errUnknownWrite)
 		}
 		intent.Phase = IntentAcknowledged
-		return atStage("ack_report", r.queue.SetIntent(ctx, claim, intent))
+		return atStage("ack_reply", r.queue.SetIntent(ctx, claim, intent))
 	}
 	if !r.remote.SilentNotesAvailable() {
-		return atStage("prepare_report", mirror.ErrSilentNotesUnavailable)
+		return atStage("prepare_reply", mirror.ErrSilentNotesUnavailable)
 	}
 	if intent.Kind == "" {
-		intent = WriteIntent{Kind: ReportWrite, Phase: IntentPrepared, ReportID: report.ID}
+		intent = WriteIntent{Kind: ReplyWrite, Phase: IntentPrepared, ReplyID: reply.ID}
 		if err := r.queue.SetIntent(ctx, claim, intent); err != nil {
-			return atStage("prepare_report", err)
+			return atStage("prepare_reply", err)
 		}
 	}
 	intent.Phase = IntentResultUnknown
 	if err := r.queue.SetIntent(ctx, claim, intent); err != nil {
-		return atStage("prepare_report", err)
+		return atStage("prepare_reply", err)
 	}
-	if _, err := r.remote.AddReport(ctx, cardID, report); err != nil {
-		return atStage("publish_report", r.deferUnsent(ctx, claim, err))
+	if _, err := r.remote.AddReply(ctx, cardID, reply); err != nil {
+		return atStage("publish_reply", r.deferUnsent(ctx, claim, err))
 	}
 	intent.Phase = IntentAcknowledged
-	return atStage("ack_report", r.queue.SetIntent(ctx, claim, intent))
+	return atStage("ack_reply", r.queue.SetIntent(ctx, claim, intent))
 }
 
 func (r roundResult) incomplete() error {

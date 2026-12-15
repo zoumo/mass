@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Ticket maps tickets in core/schema/0034.sql.
+// Ticket maps tickets in core/schema/0035.sql.
 type Ticket struct{ ent.Schema }
 
 func (Ticket) Fields() []ent.Field {
@@ -21,7 +21,6 @@ func (Ticket) Fields() []ent.Field {
 		field.Bytes("body"),
 		field.String("creation_key").Unique().Immutable(),
 		field.String("creation_digest").Immutable(),
-		field.String("report_creations").Default("{}"),
 	}
 }
 

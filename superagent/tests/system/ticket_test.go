@@ -87,12 +87,12 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.Equal(t, blocked.IssueID, ticket.IssueID)
 	replies := corefixture.WorkEvents(t, p, "ticket_reply")
 	require.Len(t, replies, 1)
-	blockedReport := replies[0]
-	require.Equal(t, blocked.StatusContent, blockedReport.Content)
+	blockedReply := replies[0]
+	require.Equal(t, blocked.StatusContent, blockedReply.Content)
 	require.Equal(t, *blocked.StatusContent, question.Content)
 	issueInput := corefixture.WaitDelivered(t, p, first.MessageID, "issue", issue.OwnerID)
 	corefixture.WaitWorkEvent(t, p, ticket.StartEventID, "sent")
-	corefixture.WaitWorkEvent(t, p, blockedReport.ID, "sent")
+	corefixture.WaitWorkEvent(t, p, blockedReply.ID, "sent")
 	for _, binding := range []core.SessionBinding{router, issue, ticket} {
 		var session resource.Session
 		require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
@@ -155,7 +155,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		{first.EventID, "route_trigger_messages", router},
 		{issueInput, "create_ticket", issue},
 		{ticket.StartEventID, "request_input", ticket},
-		{blockedReport.ID, "ask_channel", issue},
+		{blockedReply.ID, "ask_channel", issue},
 		{answer.EventID, "send_to_ticket", issue},
 		{update.ID, "reply_with_result", ticket},
 		{ready.ID, "complete_ticket", issue},
@@ -169,8 +169,8 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		agentPIDs[step.binding.Role] = pid
 	}
 	require.Len(t, map[int]bool{agentPIDs["router"]: true, agentPIDs["issue"]: true, agentPIDs["ticket"]: true}, 3)
-	t.Logf("Ticket=%s binding=%s continued via %s; Reports=%s,%s; Outbox=%s,%s sent; Agent PIDs=%v",
-		blocked.ID, ticket.ID, update.ID, blockedReport.ID, ready.ID, question.ID, final.ID, agentPIDs)
+	t.Logf("Ticket=%s binding=%s continued via %s; Replies=%s,%s; Outbox=%s,%s sent; Agent PIDs=%v",
+		blocked.ID, ticket.ID, update.ID, blockedReply.ID, ready.ID, question.ID, final.ID, agentPIDs)
 }
 
 func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fixture, item core.OutboxItem, first core.Receipt, request core.SubmitTriggerMessageRequest, task string) {

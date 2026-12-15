@@ -560,8 +560,10 @@ func detachLostTicket(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 	if err := saveTicket(ctx, tx, &ticket); err != nil {
 		return err
 	}
-	return enqueueInternalEvent(ctx, tx, internalEvent{ID: newID("evt"), Kind: "ticket_session_lost",
+	return enqueueInternalEvent(ctx, tx, internalEvent{
+		ID: newID("evt"), Kind: "ticket_session_lost",
 		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "issue", IssueID: ticket.IssueID},
 		Content: markdownText("The Session for " + ticket.ID + " is unavailable. Use send_to_ticket with the complete request to resume this Ticket."),
-		Refs:    []EventReference{{Kind: "ticket", ID: ticket.ID}}})
+		Refs:    []EventReference{{Kind: "ticket", ID: ticket.ID}},
+	})
 }

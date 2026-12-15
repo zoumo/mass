@@ -66,7 +66,7 @@ func scoped(args ...string) []string {
 }
 
 func fixtureCLI() *CLI {
-	cli := NewCLI(Config{Profile: "exporter", Workspace: "workspace", Project: "project"})
+	cli := NewCLIWithEnvironment(Config{Profile: "exporter", Workspace: "workspace", Project: "project"}, nil)
 	cli.target = Target{WorkspaceID: workspaceID, RouteFingerprint: RouteFingerprint(testServer)}
 	return cli
 }
@@ -105,7 +105,7 @@ func TestCLICardPrepareCanVerifyNoteCapability(t *testing.T) {
 			require.Equal(t, Target{WorkspaceID: workspaceID, RouteFingerprint: RouteFingerprint(testServer)}, target)
 			require.Equal(t, tc.allowed, cli.SilentNotesAvailable())
 			if !tc.allowed {
-				_, err = cli.AddReport(t.Context(), cardID, Report{ID: "report-a"})
+				_, err = cli.AddReply(t.Context(), cardID, Reply{ID: "reply-a"})
 				require.ErrorIs(t, err, ErrSilentNotesUnavailable)
 			}
 		})
@@ -265,28 +265,30 @@ func TestCLICard404MeansUnavailable(t *testing.T) {
 	require.ErrorIs(t, err, ErrCardUnavailable)
 }
 
-func TestCLIReportAddUsesTopLevelNoteAndTrustsReceipt(t *testing.T) {
+func TestCLIReplyAddUsesTopLevelNoteAndTrustsReceipt(t *testing.T) {
 	cli := fixtureCLI()
 	cli.silentNote = true
-	report := Report{ID: "report-one", Summary: "literal \\n and [@agent](mention://agent/agent-id)"}
+	reply := Reply{ID: "reply-one"}
+	reply.Content.Type = "markdown"
+	reply.Content.Data.Text = "literal \\n and [@agent](mention://agent/agent-id)"
 	args := scoped("issue", "comment", "add", cardID, "--content-stdin", "--output", "json")
 	cli.run = sequence(t,
-		cliStep{args: args, stdin: renderReport(report), output: fmt.Sprintf(`{"id":%q,"issue_id":%q,"parent_id":null}`, commentID, cardID)},
-		cliStep{args: args, stdin: renderReport(report), output: fmt.Sprintf(`{"id":%q,"issue_id":%q,"parent_id":%q}`, commentID, cardID, otherID)},
-		cliStep{args: args, stdin: renderReport(report), stderr: "sensitive payload", err: context.DeadlineExceeded},
+		cliStep{args: args, stdin: renderReply(reply), output: fmt.Sprintf(`{"id":%q,"issue_id":%q,"parent_id":null}`, commentID, cardID)},
+		cliStep{args: args, stdin: renderReply(reply), output: fmt.Sprintf(`{"id":%q,"issue_id":%q,"parent_id":%q}`, commentID, cardID, otherID)},
+		cliStep{args: args, stdin: renderReply(reply), stderr: "sensitive payload", err: context.DeadlineExceeded},
 	)
-	result, err := cli.AddReport(t.Context(), cardID, report)
+	result, err := cli.AddReply(t.Context(), cardID, reply)
 	require.NoError(t, err)
 	require.Equal(t, commentID, result)
-	_, err = cli.AddReport(t.Context(), cardID, report)
+	_, err = cli.AddReply(t.Context(), cardID, reply)
 	require.ErrorIs(t, err, ErrReceipt)
-	_, err = cli.AddReport(t.Context(), cardID, report)
+	_, err = cli.AddReply(t.Context(), cardID, reply)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.NotContains(t, err.Error(), "sensitive")
 }
 
-func TestCLIReportFindPagesExactRootNotes(t *testing.T) {
-	const reportID = "report-one"
+func TestCLIReplyFindPagesExactRootNotes(t *testing.T) {
+	const replyID = "reply-one"
 	const before = "2026-12-01T01:02:03.123456Z"
 	list := scoped("issue", "comment", "list", cardID, "--recent", notePageSize, "--summary", "--output", "json")
 	next := append(slices.Clone(list), "--before", before, "--before-id", otherID)
@@ -294,10 +296,10 @@ func TestCLIReportFindPagesExactRootNotes(t *testing.T) {
 	encode := func(id, parent, body string) string {
 		return fmt.Sprintf(`{"id":%q,"issue_id":%q,"parent_id":%q,"content":%q,"content_truncated":true}`, id, cardID, parent, body)
 	}
-	post := renderReport(Report{ID: reportID})
+	post := renderReply(Reply{ID: replyID})
 	reply := encode(otherID, cardID, post)
 	quoted := encode(otherID, "", "manual quote\n"+post)
-	near := encode(otherID, "", renderReport(Report{ID: reportID + "more"}))
+	near := encode(otherID, "", renderReply(Reply{ID: replyID + "more"}))
 	match := encode(commentID, "", post)
 	first := "[" + strings.Join([]string{reply, quoted, near}, ",") + "]"
 	for _, tc := range []struct {
@@ -320,7 +322,7 @@ func TestCLIReportFindPagesExactRootNotes(t *testing.T) {
 				cliStep{args: list, output: tc.first, stderr: cursor},
 				cliStep{args: next, output: tc.second, stderr: tc.nextCursor},
 			)
-			got, err := cli.FindReport(t.Context(), cardID, reportID)
+			got, err := cli.FindReply(t.Context(), cardID, replyID)
 			require.ErrorIs(t, err, tc.wantErr)
 			require.Equal(t, tc.want, got)
 		})
@@ -328,7 +330,7 @@ func TestCLIReportFindPagesExactRootNotes(t *testing.T) {
 }
 
 func TestCLIDefaultProfileAndAuthFailure(t *testing.T) {
-	cli := NewCLI(Config{Workspace: workspaceID, Project: projectID})
+	cli := NewCLIWithEnvironment(Config{Workspace: workspaceID, Project: projectID}, nil)
 	cli.run = sequence(t,
 		cliStep{args: []string{"--debug", "config", "show"}, output: "server_url: " + testServer},
 		cliStep{
@@ -349,6 +351,6 @@ func TestCLIRefusesWriteAfterRouteChange(t *testing.T) {
 	step := routeStep()
 	step.output = "server_url: https://different.example.test"
 	cli.run = sequence(t, step)
-	_, err := cli.AddReport(t.Context(), cardID, Report{ID: "report-one"})
+	_, err := cli.AddReply(t.Context(), cardID, Reply{ID: "reply-one"})
 	require.ErrorIs(t, err, ErrCLIRoute)
 }

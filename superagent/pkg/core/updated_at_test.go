@@ -110,12 +110,13 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	replay, err := store.replyIssue(ctx, *ticketReceipt.SessionBinding, replyInput)
 	require.NoError(t, err)
 	require.JSONEq(t, string(reply), string(replay))
-	require.Equal(t, ticketReceipt.Ticket.UpdatedAt, readTimestamp("tickets", ticketID))
+	replyAt := createdAt.Add(3 * time.Nanosecond).Format(utcTimestamp)
+	require.Equal(t, replyAt, readTimestamp("tickets", ticketID))
 	status, _, body := resourceRequest(t, httpServer.URL, http.MethodGet, "/apis/core/v1/tickets/"+ticketID+"?view=sync")
 	require.Equal(t, http.StatusOK, status, "%s", body)
 	var ticketSync ticketSyncProjection
 	require.NoError(t, json.Unmarshal(body, &ticketSync))
-	require.Equal(t, ticketReceipt.Ticket.UpdatedAt, ticketSync.UpdatedAt)
+	require.Equal(t, replyAt, ticketSync.UpdatedAt)
 	require.NotContains(t, string(body), "private reply")
 }
 

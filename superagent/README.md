@@ -53,8 +53,7 @@ concrete numeric address to reach Core.
 
 ### Restart Core
 
-Core creates schema 33 in an empty `dataDir` and upgrades the Issue/Ticket
-schema 32 in place. For an older data model, follow
+Core creates schema 35 in an empty `dataDir`. For an earlier schema, follow
 [Cut over to Issues](../docs/upgrading.md#cut-over-to-issues).
 Stop the current Core before starting another owner with the same `dataDir`.
 After `/readyz` succeeds, read a previously accepted receipt by
@@ -237,8 +236,9 @@ bin/superagent watchdog --config path/to/stack.yaml
 For a remote Core, pass `--endpoint` and `--operator-token-file`. Use
 `--timeout` to set the time limit. The default is two minutes.
 
-Core checks for an unaccepted, current `ready` Report whose notification
-reached MASS at least 30 minutes ago. When a Report qualifies, Core creates a
+Core looks for a current Ticket reply delivered at least 30 minutes ago
+while both Ticket and Issue are active. A newer work request supersedes
+the candidate. When a reply qualifies, Core creates a
 Session through its embedded MASS service. The Session uses the `claude`
 Runtime and its default model and permissions. Configure Claude authentication
 on the Core host. The prompt asks for JSON, and Watchdog validates the final
@@ -246,7 +246,7 @@ reply.
 
 The command prints one JSON result with a `finding`, `no_finding`, or
 `incomplete` status. Use `reason` to distinguish outcomes such as no eligible
-Report, invalid output, or a timeout. Core closes the Session after the check.
+reply, invalid output, or a timeout. Core closes the Session after the check.
 MASS keeps its history under the `superagent-watchdog` namespace. The result
 includes `releaseUnconfirmed` when Core cannot confirm Session release.
 
@@ -331,7 +331,7 @@ To enable continuous sync, uncomment the `exporter` section in the
 project only if you want to place new cards in it.
 Sign in to the intended server with the Multica CLI as the Compose user.
 See the [exporter guide](exporter/README.md) for target selection, filters, and
-the requirements for enabling Report notes.
+the requirements for enabling reply notes.
 
 Compose supplies the ready Core endpoint and its private admin token file.
 Do not set `coreEndpoint` or `operatorTokenFile` under `exporter`. Set
@@ -397,7 +397,7 @@ Vite proxies API and probe requests to
 ## Upgrading
 
 For version-to-version upgrades, single-service HTTP API cutover and rollback,
-schema migrations, and legacy config changes, see
+storage cutover, and configuration changes, see
 [Upgrading MASS](../docs/upgrading.md#superagent-core-upgrades).
 
 ## Inspect delivery and recover input
@@ -411,12 +411,12 @@ bin/superagent observe router-messages --message-id mass-m1
 bin/superagent observe outbox-messages --message-id mass-m1
 bin/superagent observe issue-activity mass-i1 --filter message
 bin/superagent observe tickets mass-i1-t1
-bin/superagent observe reports mass-i1-t1-r1 --ticket-id mass-i1-t1
+bin/superagent observe internal-events --ticket-id mass-i1-t1
 ```
 
 See [the Core API](API.md) for the HTTP resource contract and
 [Role MCP and orchestration](docs/role-mcp.md) for Role/CUA MCP, routing,
-Ticket/Report lifecycle, Internal Events, and Trigger Outbox rules.
+Ticket lifecycle and replies, Internal Events, and Trigger Outbox rules.
 
 - Use `inspect-session-binding` before `recover-input` to reconcile an uncertain
   dispatch, settle a retired binding, or replace a Session.

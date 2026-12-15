@@ -47,8 +47,8 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	visible := mcpWork[core.Issue](t, router, "get_issue", map[string]string{"issueId": id})
 	require.Equal(t, replacement, *visible.Summary)
 	require.Empty(t, visible.SessionBindingID)
-	clear := map[string]any{"operationId": "clear", "expectedRevision": replaced.Revision, "summary": nil}
-	cleared := mcpWork[core.Issue](t, issue, "update_issue_summary", clear)
+	clearSummary := map[string]any{"operationId": "clear", "expectedRevision": replaced.Revision, "summary": nil}
+	cleared := mcpWork[core.Issue](t, issue, "update_issue_summary", clearSummary)
 	require.Nil(t, read().Summary)
 	complete := corefixture.CompleteIssue("done", cleared.Revision, source.MessageID)
 	invalid := corefixture.CompleteIssue("bad", cleared.Revision, "missing")

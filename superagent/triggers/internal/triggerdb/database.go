@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	_ "modernc.org/sqlite"
@@ -19,20 +18,6 @@ type Identity struct {
 	Version       int
 	Source        string
 	AccountID     string
-	Upgrades      map[int]string
-}
-
-func (id Identity) upgradeSQL(version int) (string, bool) {
-	var script strings.Builder
-	for ; version < id.Version; version++ {
-		step := id.Upgrades[version]
-		if step == "" {
-			return "", false
-		}
-		script.WriteString(step)
-		script.WriteByte('\n')
-	}
-	return script.String(), version == id.Version
 }
 
 // Lock the configured destination before opening it.
@@ -163,7 +148,7 @@ func checkTriggerDatabase(ctx context.Context, path string, identity Identity) (
 	if applicationID != identity.ApplicationID {
 		return 0, errors.New("invalid Trigger database type")
 	}
-	if _, supported := identity.upgradeSQL(version); !supported {
+	if version != identity.Version {
 		return 0, fmt.Errorf("unsupported Trigger database schema version %d (expected %d). Preserve the database and its WAL, and confirm a compatible Trigger version or upgrade path before restarting", version, identity.Version)
 	}
 	var source, accountID string
@@ -183,23 +168,6 @@ func initializeTriggerDatabase(ctx context.Context, db *sql.DB, identity Identit
 	if version == 0 {
 		if err := createTriggerSchema(ctx, db, identity, schema); err != nil {
 			return err
-		}
-	} else if version != identity.Version {
-		// The immutable startup probe reads only the main file. Checkpoint
-		// existing queue writes and commit the upgrade there before enabling WAL.
-		var mode string
-		if err := db.QueryRowContext(ctx, "PRAGMA journal_mode = DELETE").Scan(&mode); err != nil || mode != "delete" {
-			return errors.New("cannot prepare Trigger database upgrade")
-		}
-		script, supported := identity.upgradeSQL(version)
-		if !supported {
-			return errors.New("cannot upgrade Trigger database")
-		}
-		if err := Transaction(db, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, script+fmt.Sprintf("PRAGMA user_version = %d", identity.Version))
-			return err
-		}); err != nil {
-			return errors.New("cannot upgrade Trigger database")
 		}
 	}
 	var journal string

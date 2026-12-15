@@ -500,7 +500,7 @@ func TestGitHubOutboxRestartWithOpenIntentExpiresWithoutResending(t *testing.T) 
 		}
 		failures++
 		require.Equal(t, "router", event.Recipient.Kind)
-		require.Contains(t, string(event.Body), "github_reconciliation_expired")
+		require.Equal(t, "github_reconciliation_expired", expired.Receipt.ErrorCode)
 		require.NotEmpty(t, event.Refs)
 		require.Contains(t, string(event.Refs[0]), item.ID)
 	}

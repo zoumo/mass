@@ -2077,6 +2077,7 @@
                 "type": "string"
               },
               "requestEventId": {
+                "description": "Current route_request event ID for Router decisions.",
                 "type": "string"
               },
               "requestStatus": {
@@ -4894,6 +4895,7 @@
             ]
           },
           "routingPolicy": {
+            "description": "Declare the Thread policy. Direct sends to all subscribers, falling back to Router when empty. The first explicit declaration wins.",
             "enum": [
               "direct",
               "router"
@@ -5198,6 +5200,7 @@
                 "type": "string"
               },
               "requestEventId": {
+                "description": "Current route_request event ID for Router decisions.",
                 "type": "string"
               },
               "requestStatus": {
@@ -5536,7 +5539,7 @@
             }
           },
           {
-            "description": "Filter Internal Events sent or received by this Ticket",
+            "description": "Read events sent or received by this Ticket in sequence order, including ticket_reply events across bindings",
             "in": "query",
             "name": "ticketId",
             "schema": {
@@ -5664,7 +5667,7 @@
             }
           },
           {
-            "description": "Filter Internal Events sent or received by this Ticket",
+            "description": "Read events sent or received by this Ticket in sequence order, including ticket_reply events across bindings",
             "in": "query",
             "name": "ticketId",
             "schema": {

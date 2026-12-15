@@ -134,7 +134,7 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 		queryString("issueCreatedAtFrom", "Include Tickets whose parent Issue was created at or after this RFC 3339 time"),
 	})
 	s.registerCoreList(api, "internal-events", "InternalEvents", pageSchema(event), []*huma.Param{
-		queryString("ticketId", "Filter Internal Events sent or received by this Ticket"),
+		queryString("ticketId", "Read events sent or received by this Ticket in sequence order, including ticket_reply events across bindings"),
 		queryString("messageId", "Filter routing events referencing this Trigger Message, including Issue titles in previews"),
 	})
 	s.registerCoreList(api, "session-bindings", "SessionBindings", &huma.Schema{AnyOf: []*huma.Schema{pageSchema(binding), pageSchema(sessionEntry)}}, []*huma.Param{

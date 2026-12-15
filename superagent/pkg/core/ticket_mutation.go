@@ -29,12 +29,17 @@ type ticketDecision struct {
 }
 
 func ticketEvent(t Ticket, id, kind string, content *StructuredContent, refs []EventReference) internalEvent {
-	return internalEvent{ID: id, Kind: kind, Content: content, Refs: refs,
-		Sender: eventIdentity{Kind: "issue", IssueID: t.IssueID}, Recipient: eventIdentity{Kind: "ticket", TicketID: t.ID}}
+	return internalEvent{
+		ID: id, Kind: kind, Content: content, Refs: refs,
+		Sender: eventIdentity{Kind: "issue", IssueID: t.IssueID}, Recipient: eventIdentity{Kind: "ticket", TicketID: t.ID},
+	}
 }
 
 func markdownText(text string) *StructuredContent {
-	data, _ := json.Marshal(markdownContentData{Text: text})
+	data, err := json.Marshal(markdownContentData{Text: text})
+	if err != nil {
+		panic(err) // A string-only Markdown payload is always JSON encodable.
+	}
 	return &StructuredContent{Type: "markdown", Data: data}
 }
 

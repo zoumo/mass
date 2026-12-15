@@ -2,7 +2,6 @@ package core_test
 
 import (
 	"database/sql"
-
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -152,7 +151,7 @@ func TestObserverIssueActivitySavedActions(t *testing.T) {
 	detail := corefixture.ReadRecord[map[string]any](t, p, "internal-events/"+eventID)
 	require.Equal(t, route.Reason, detail["internal_info"])
 	require.NotContains(t, detail, "body")
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, p.Endpoint+"/apis/core/v1/internal-events/"+eventID, nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, p.Endpoint+"/apis/core/v1/internal-events/"+eventID, http.NoBody)
 	require.NoError(t, err)
 	req.Header.Set("Origin", "https://untrusted.example")
 	resp, err := http.DefaultClient.Do(req)

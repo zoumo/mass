@@ -260,9 +260,6 @@ func (d *internalEvent) attachMessageContent(source string, raw json.RawMessage)
 }
 
 func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx, ticket *Ticket, markdown *markdownInputBatch) error {
-	if d.Sender.Kind != "issue" {
-		return nil
-	}
 	if d.Kind != contextSupplement {
 		d.ticket = ticket
 	}

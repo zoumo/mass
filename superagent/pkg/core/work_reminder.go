@@ -299,8 +299,10 @@ func (s *Store) recordTicketObservation(ctx context.Context, b SessionBinding, e
 func enqueueReplyReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, ticket Ticket) error {
 	x.WorkObservation.ReplyState = "reminded"
 	x.ReminderEventID = creationKey("evt", replyReminderKind, x.WorkObservation.WorkEventID)
-	return enqueueInternalEvent(ctx, tx, internalEvent{ID: x.ReminderEventID, Kind: replyReminderKind, Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", TicketID: ticket.ID},
-		Content: markdownText("Your session appears to have gone idle, and Core has not received a reply for the current request. Please use `reply_issue` to share your progress, results, or any help you need. If a previous reply attempt failed, try submitting it again. Summarize what you have already done without repeating the work.")})
+	return enqueueInternalEvent(ctx, tx, internalEvent{
+		ID: x.ReminderEventID, Kind: replyReminderKind, Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", TicketID: ticket.ID},
+		Content: markdownText("Your session appears to have gone idle, and Core has not received a reply for the current request. Please use `reply_issue` to share your progress, results, or any help you need. If a previous reply attempt failed, try submitting it again. Summarize what you have already done without repeating the work."),
+	})
 }
 
 func (o *WorkObservation) expectsReply() bool {

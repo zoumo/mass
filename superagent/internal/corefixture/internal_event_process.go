@@ -27,18 +27,17 @@ type InternalEvent struct {
 	Sender         EventParty              `json:"sender"`
 	Recipient      EventParty              `json:"recipient"`
 	Content        *core.StructuredContent `json:"content,omitempty"`
-	Body           json.RawMessage         `json:"internal_info,omitempty"`
+	InternalInfo   json.RawMessage         `json:"internal_info,omitempty"`
 	Refs           []json.RawMessage       `json:"refs,omitempty"`
 	Truncated      bool                    `json:"truncated,omitempty"`
 	Ticket         json.RawMessage         `json:"ticket,omitempty"`
-	Report         json.RawMessage         `json:"report,omitempty"`
 	Messages       []json.RawMessage       `json:"messages,omitempty"`
 	MessageContent []AttachedMessage       `json:"messageContent,omitempty"`
 }
 
 func NewInternalEvent(id, kind string, recipient EventParty) InternalEvent {
 	e := InternalEvent{ID: id, Kind: kind, Sender: EventParty{Kind: "core"}, Recipient: recipient}
-	e.Body = json.RawMessage(`{"example":"fixture"}`)
+	e.InternalInfo = json.RawMessage(`{"example":"fixture"}`)
 	return e
 }
 

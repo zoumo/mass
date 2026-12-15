@@ -9,8 +9,8 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-func PostReply(ctx context.Context, p *Process, token string, report core.ReplyIssueRequest) error {
-	req, err := NewMCPToolRequest(ctx, p.Endpoint, token, "reply_issue", report)
+func PostReply(ctx context.Context, p *Process, token string, reply core.ReplyIssueRequest) error {
+	req, err := NewMCPToolRequest(ctx, p.Endpoint, token, "reply_issue", reply)
 	if err != nil {
 		return err
 	}
@@ -20,21 +20,21 @@ func PostReply(ctx context.Context, p *Process, token string, report core.ReplyI
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("report returned HTTP %d", res.StatusCode)
+		return fmt.Errorf("reply returned HTTP %d", res.StatusCode)
 	}
 	var response mcpTestResponse
 	if err := json.NewDecoder(res.Body).Decode(&response); err != nil {
 		return err
 	}
 	if response.Error != nil {
-		return fmt.Errorf("report failed: %s", response.Error.Message)
+		return fmt.Errorf("reply failed: %s", response.Error.Message)
 	}
 	var result MCPTestToolResult
 	if err := json.Unmarshal(response.Result, &result); err != nil {
 		return err
 	}
 	if result.IsError {
-		return fmt.Errorf("report failed: %s", result.StructuredContent)
+		return fmt.Errorf("reply failed: %s", result.StructuredContent)
 	}
 	return nil
 }

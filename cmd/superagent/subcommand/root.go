@@ -101,7 +101,7 @@ func New() *cobra.Command {
 	observe.PersistentFlags().StringVar(&endpoint, "endpoint", "http://127.0.0.1:24370", "Core HTTP endpoint")
 	observe.Flags().StringVar(&cursor, "cursor", "", "Opaque continuation cursor")
 	observe.Flags().StringVar(&thread, "thread-id", "", "Filter Trigger Messages or Outbox Messages by exact Thread ID")
-	observe.Flags().StringVar(&message, "message-id", "", "Filter Ticket materials, Outbox Messages, Router Messages or Internal Events by Message ID")
+	observe.Flags().StringVar(&message, "message-id", "", "Filter Ticket message grants, Outbox Messages, Router Messages or Internal Events by Message ID")
 	observe.Flags().StringVar(&issue, "issue-id", "", "Filter Tickets or Outbox Messages by Issue ID")
 	observe.Flags().StringVar(&ticket, "ticket-id", "", "Filter Session Bindings or Internal Events by Ticket ID")
 	observe.Flags().IntVar(&limit, "limit", 50, "Page size (1–200)")
@@ -159,23 +159,6 @@ func New() *cobra.Command {
 		}
 		observe.AddCommand(cmd)
 	}
-	var reportTicketID string
-	reports := &cobra.Command{
-		Use:   "reports REPORT_ID --ticket-id TICKET_ID",
-		Short: "Read a Report from its Ticket",
-		Long:  "Read a Report from its Ticket. Use observe tickets TICKET_ID to read the Report history.",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(args[0]) == "" || strings.TrimSpace(reportTicketID) == "" {
-				return errors.New("REPORT_ID and --ticket-id must be nonempty")
-			}
-			path := core.APIPrefix + "/tickets/" + url.PathEscape(reportTicketID) + "/reports/" + url.PathEscape(args[0])
-			return readSnapshot(cmd, endpoint, path, nil)
-		},
-	}
-	reports.Flags().StringVar(&reportTicketID, "ticket-id", "", "Ticket that owns the Report")
-	_ = reports.MarkFlagRequired("ticket-id")
-	observe.AddCommand(reports)
 	root.AddCommand(observe)
 	root.AddCommand(newRecoverInput(), newInspectBinding(), newScheduledTasks(), newWatchdog())
 	return root

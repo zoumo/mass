@@ -728,7 +728,7 @@ func TestIssueLifecycleCancelRollsBackTicketStopsAndEvents(t *testing.T) {
 		require.NotEqual(t, "revoked", current.State)
 		require.Nil(t, current.Stop)
 	}
-	require.Empty(t, dependencyEvents(t, f))
+	require.Empty(t, internalRows(t, f, "kind IN ('ticket_canceled','issue_canceled')"))
 
 	canceled := mcpWork[core.Issue](t, issue, "cancel_issue", cancel)
 	require.Equal(t, "canceled", canceled.Status)

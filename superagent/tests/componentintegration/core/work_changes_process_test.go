@@ -3,13 +3,14 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
@@ -178,7 +179,7 @@ func TestTicketConcurrentRepliesAndRestart(t *testing.T) {
 	for i := range 8 {
 		args := req
 		if i >= 4 {
-			args.OperationID = fmt.Sprint(i)
+			args.OperationID = strconv.Itoa(i)
 		}
 		request, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, ticketToken, "reply_issue", args)
 		require.NoError(t, err)

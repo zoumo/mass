@@ -30,9 +30,7 @@ type Ticket struct {
 	CreationKey string `json:"creation_key,omitempty"`
 	// CreationDigest holds the value of the "creation_digest" field.
 	CreationDigest string `json:"creation_digest,omitempty"`
-	// ReportCreations holds the value of the "report_creations" field.
-	ReportCreations string `json:"report_creations,omitempty"`
-	selectValues    sql.SelectValues
+	selectValues   sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -44,7 +42,7 @@ func (*Ticket) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case ticket.FieldID, ticket.FieldNumber:
 			values[i] = new(sql.NullInt64)
-		case ticket.FieldIssueID, ticket.FieldBusinessID, ticket.FieldCreatedAt, ticket.FieldCreationKey, ticket.FieldCreationDigest, ticket.FieldReportCreations:
+		case ticket.FieldIssueID, ticket.FieldBusinessID, ticket.FieldCreatedAt, ticket.FieldCreationKey, ticket.FieldCreationDigest:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -109,12 +107,6 @@ func (_m *Ticket) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.CreationDigest = value.String
 			}
-		case ticket.FieldReportCreations:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field report_creations", values[i])
-			} else if value.Valid {
-				_m.ReportCreations = value.String
-			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -171,9 +163,6 @@ func (_m *Ticket) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("creation_digest=")
 	builder.WriteString(_m.CreationDigest)
-	builder.WriteString(", ")
-	builder.WriteString("report_creations=")
-	builder.WriteString(_m.ReportCreations)
 	builder.WriteByte(')')
 	return builder.String()
 }

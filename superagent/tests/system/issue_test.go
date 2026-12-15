@@ -71,7 +71,7 @@ func TestSystemIssueDirectCompletion(t *testing.T) {
 	require.Equal(t, corefixture.MarkdownReply(note), result.reply.Content)
 	require.Empty(t, corefixture.Page(t, sys.p, "tickets").Items)
 	require.Len(t, corefixture.Bindings(t, sys.p), 2)
-	require.Empty(t, corefixture.WorkEvents(t, sys.p, "report_submitted"))
+	require.Empty(t, corefixture.WorkEvents(t, sys.p, "ticket_reply"))
 	assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, result.event, "publish_and_complete")
 }
 
@@ -110,5 +110,4 @@ func TestSystemIssueMixedDelegation(t *testing.T) {
 	require.NotEqual(t, issuePID, ticketPID)
 	require.Equal(t, issuePID, assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, first.ID, "request_digest"))
 	require.Equal(t, issuePID, assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, final.ID, "accept_and_complete"))
-
 }

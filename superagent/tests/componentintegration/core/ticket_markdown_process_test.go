@@ -2,7 +2,6 @@ package core_test
 
 import (
 	"encoding/json"
-
 	"strings"
 	"sync/atomic"
 	"testing"

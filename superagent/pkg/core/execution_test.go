@@ -380,7 +380,6 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 	require.Contains(t, text, receipt.MessageID)
 	require.Contains(t, text, "saved message")
 	require.Contains(t, text, "# Router")
-
 }
 
 func TestInternalBatchRejectsMissingBinding(t *testing.T) {
@@ -507,7 +506,7 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	require.NoError(t, saveBinding(ctx, tx, binding))
 	for _, id := range []string{"previously-dispatched", "first-attempt"} {
 		require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
-			ID: id, Kind: contextSupplement,
+			ID: id, Kind: "binding_recovered",
 			Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"},
 			InternalInfo: json.RawMessage(`{}`),
 		}))

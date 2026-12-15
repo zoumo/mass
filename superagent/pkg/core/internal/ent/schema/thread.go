@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Thread maps threads in core/schema/0034.sql.
+// Thread maps threads in core/schema/0035.sql.
 type Thread struct{ ent.Schema }
 
 func (Thread) Fields() []ent.Field {

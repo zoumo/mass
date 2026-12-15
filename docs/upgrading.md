@@ -37,28 +37,23 @@ locations before returning to the previous layout.
 
 ## Cut over to Issues
 
-Core schemas 32 (from the Issue/Ticket release) and 33 route Messages to Issues
-and store delegated work in Tickets.
+Core schema 35, exporter state 4, GitHub queue 7 and DWS queue 6 require a fresh cutover from
+earlier layouts. Use the matching binaries and role clients together.
 
-1. Pause intake and stop Core. Preserve its data directory for rollback and
-   set `dataDir` to a new empty directory.
-2. From schema 30, move `sessions.issue.templates` to
-   `sessions.ticket.templates` first. From schema 31, keep the templates already
-   under `sessions.ticket.templates`. In both cases, move the parent Session
-   profile from `sessions.topic` to `sessions.issue`.
-3. If you keep the existing standalone `massd` data directory, set
-   `sessions.namespace` to a new value that no Core store on that `massd` has
-   used. The old namespace can contain a Router Session that blocks the new
-   Router binding with `session_configuration_conflict`.
-4. Start Core. Verify that the Router binding is `ready` and that the Issue and
-   Ticket roles use the intended profiles before resuming intake.
-
-## Cut over to Tickets
-
-Core schema 31 stores delegated work in Tickets. Stop the previous Core, preserve
-its data directory, and configure a new empty `dataDir`. Move the child Session
-profile from `sessions.issue` to `sessions.ticket` and start Core. Check the
-Router binding and the Topic and Ticket role profiles before resuming intake.
+1. Pause intake and stop the old Trigger, exporter and Core owners. Record
+   pending inputs, Outbox receipts, scheduled tasks and unconfirmed remote
+   writes. Preserve the entire old directories including SQLite sidecars,
+   credentials, configuration and binaries.
+2. Select a new empty Core `dataDir` and exporter `stateFile`. Isolate Trigger
+   state with new database paths to keep queued payloads with their original Core. Use a distinct `sessions.namespace` if sharing standalone MASS.
+   Retain the old deployment for historical reads and rollback.
+3. Start Core. Check `/readyz`, `core.schemaVersion` in `/status`, Router
+   readiness and the configured Issue and Ticket templates. Reconcile earlier
+   work and schedules before enabling intake to avoid duplicate effects.
+4. For a same-version restart, reuse the same data and endpoint. Verify prior
+   events, outstanding attempts and upcoming schedules. For rollback stop
+   the new owners, preserve new writes separately and restart the matching
+   old binaries with their original directories.
 
 ## Cut over to structured capabilities and tools
 
@@ -76,7 +71,7 @@ MASS event history. Resume depends on the native Agent store.
    Core creates MASS under `<dataDir>/massd`.
    For Core that connects to standalone MASS, give Core its own new, empty
    `dataDir`. Set `massd.endpoint` and `massd.tokenFile` for the new daemon.
-3. Before starting Core, configure the Router, Topic, and Issue profiles
+3. Before starting Core, configure the Router, Issue, and Ticket profiles
    with the Runtime names you plan to use.
 4. Start standalone MASS and check `/readyz`. For embedded MASS, start Core
    and connect through its
@@ -110,70 +105,12 @@ reconciliation.
 
 ## Upgrade the Superagent exporter
 
-### Keep an existing Issue/Ticket export
-
-1. Stop the old exporter. Keep the old binary and configuration. Back up
-   the stopped exporter's SQLite state and the Core data. Keep the same Core
-   endpoint, SQLite file, Issue filter, and workspace.
-2. Sign in to the same Multica server with the CLI. Check the saved server
-   with `multica config show` and the session with `multica auth status`.
-   If you use a named profile, pass `--profile NAME` to both checks.
-3. Remove `coreId` and `multica.serverUrl` from the exporter configuration.
-   Keep the workspace explicit. The project is optional and only affects
-   new cards. Confirm silent note support on the server used by the selected
-   CLI profile before leaving `multica.noteSupportVerified` enabled.
-4. Run the new exporter once with the updated configuration. It upgrades the
-   SQLite file in place after checking the source and destination. It keeps
-   discovery checkpoints, candidates, and Report progress. Cards already
-   identified by UUID in Core meta keep their UUIDs and notes. The exporter
-   replaces an old source marker on the next update of a bound card. The
-   queue no longer stores the project as part of the destination.
-5. Read back the Core bindings, card UUIDs, and Report notes for a known
-   Issue and Ticket. Restart with the same state file and verify that the
-   exporter adds no duplicate cards or notes.
-
-An unconfirmed old card create without a UUID in Core meta remains pending
-with `pre_upgrade_create_requires_review`. Old source markers do not prove
-which process created a card. Inspect pending creates before upgrading, or
-keep them pending until you can independently confirm the outcome. If you
-confirm the card's UUID and its ownership, restore the binding through Core's
-meta API with the correct Report progress, if any. Do not bind a card on the
-strength of a matching source ID or title. Do not delete the SQLite file to
-clear an uncertain write.
-
-The old binary cannot read the new SQLite format. If you need to roll back,
-stop the new exporter first. Reconcile any writes made since the backup
-against Core metadata and Multica before restoring old state or launching
-the old binary.
-
-### Switch from the older Topic/Issue exporter
-
-The Issue/Ticket exporter does not import Topic/Issue discovery checkpoints,
-SQLite candidates, JSON pending actions, Core metadata, or Multica cards.
-The old and new business IDs do not identify the same work. Keep the old
-exporter configuration, state files, Core data, and Multica cards. Inspect any
-pending legacy write with its original tools and target.
-
-1. Stop the old exporter. Prepare Core using either the
-   [Issue/Ticket schema 32 upgrade](#upgrade-the-issueticket-schema-32-to-33)
-   or the [Issue cutover](#cut-over-to-issues), depending on the old layout.
-2. Copy the [exporter config example](../superagent/exporter/config.example.json)
-   to a new file. Point `coreEndpoint` and `operatorTokenFile` at the new
-   Core. Set a new, unused absolute `stateFile` path. Do not put
-   `legacyStateFile` or `topicCreatedAtFrom` in this file.
-3. Set the Multica destination. Omit `issueCreatedAtFrom` to scan all Issues
-   and their Tickets. If you set it, only Issues created at or after that
-   time and their Tickets are included. Verify silent note support before
-   enabling Report delivery.
-4. Run `superagent-exporter run --config /path/to/new-config.json --once`.
-   This starts discovery from the beginning of the selected scope. It creates
-   new parent and child cards and publishes Ticket Report history. It does
-   not adopt old cards.
-5. Read back Core `meta.multica.issueId` and compare it to the Multica card
-   UUID for an Issue and a Ticket. Confirm the Ticket links to the parent
-   card and has its historical Report notes. Run the same command again
-   with the same state file to confirm it creates no duplicates. Use the
-   same state file for continuous operation.
+Follow [Cut over to Issues](#cut-over-to-issues). Start with a new exporter
+state file. Verify workspace and silent note support, then check parent and
+child card IDs in Core metadata. Check `lastPublishedReplyId` against the
+Ticket's `ticket_reply` history. Restart with the same state file and verify
+that already confirmed notes appear once. Preserve earlier cards and resolve
+any uncertain remote writes against their original deployment.
 
 ## `massd` upgrades
 
@@ -336,32 +273,7 @@ Runtime on the new version. See
 
 ## Superagent Core upgrades
 
-### Upgrade the Issue/Ticket schema 32 to 33
-
-Stop Core and back up its whole data directory, including SQLite sidecars.
-Start the new Core with the same `dataDir`. It backfills indexed change
-timestamps for existing Issues and Tickets and adds empty metadata namespaces.
-Check `/readyz`, then confirm that `/status` reports `core.schemaVersion` as 33.
-Read back a known Issue, its Tickets, and a Ticket's Reports before resuming
-intake. To roll back, restore the stopped schema 32 backup with its matching
-binary. Writes after the backup remain in the schema 33 database.
-
-The earlier exporter branch also wrote schema version 32, but used Topics and
-child Issues. Core rejects that layout without changing its database. Follow
-[Cut over to Issues](#cut-over-to-issues) for that layout, as well as for
-schemas 30 and 31.
-
-### Upgrade Core SQLite schema 29 to 30
-
-1. Stop the Core that owns the directory. Back up the entire `dataDir`,
-   including SQLite sidecar files.
-2. Start the new Core with the same `dataDir`. Core moves historical Issue PR
-   links into their Topics and removes the global PR view in one transaction.
-3. Check the migrated Topic PR links and Issue Reports before resuming writes.
-   If startup fails, correct the reported error and retry with the same directory.
-
-To roll back, stop Core and start the previous binary with the saved schema 29
-directory. Writes after the backup stay in the upgraded directory.
+For the current Core storage format, follow [Cut over to Issues](#cut-over-to-issues).
 
 ### Cut over to the single-service HTTP API
 
@@ -419,21 +331,21 @@ intake.
    CUA, replace `remoteComputer.cua.command` and `remoteComputer.cua.configFile`
    with the static `remoteComputer.cua` configuration in
    [Configure Core](../superagent/README.md#configure-core).
-2. Restart Core with the same data directories and Session namespace. Core
+2. For a configuration change on schema 35, restart Core with the same data directories and Session namespace. Core
    updates a saved binding's MCP spec before it creates the first Session.
 3. If a binding already has a Session and the MCP URL, CUA transport, or local
    tool restriction differs, Core blocks further input with
-   `remote_computer_configuration_changed`. Inspect each affected Router, Topic,
-   and Issue binding. Reconcile uncertain input and verify release of the prior
+   `remote_computer_configuration_changed`. Inspect each affected Router, Issue,
+   and Ticket binding. Reconcile uncertain input and verify release of the prior
    Session through the `replace` workflow. See
    [Operator reconciliation](../superagent/API.md#operator-reconciliation).
 
 The standalone executable `bin/cua-mcp` and the retired `make build-cua-mcp`
 target have been removed; `cua-mcp` remains the name of the HTTP MCP in
-Core-managed Topic and Issue Sessions. If you upgrade standalone MASS, remove
+Core-managed Issue and Ticket Sessions. If you upgrade standalone MASS, remove
 obsolete `cua-mcp` entries from Runtime defaults and from the configuration you
 use to create or load Sessions. A saved Session with an explicit stdio entry
-still uses that entry on resume. Move CUA work to a Core-managed Topic or Issue
+still uses that entry on resume. Move CUA work to a Core-managed Issue or Ticket
 Session to get the required SessionBinding. If you need standalone stdio CUA,
 keep using the earlier release's artifacts. See
 [MASS Runtime and Session MCP configuration](../harness/modules/runtime/session-defaults.md#mcpservers).
@@ -526,9 +438,9 @@ triggers:
 See
 [Follow GitHub account notifications](../superagent/triggers/README.md#follow-github-account-notifications).
 
-### Upgrade DWS Trigger state to SQLite schema v5
+### Upgrade DWS Trigger state to SQLite schema v6
 
 Use a fresh DWS state directory (`trigger-state/dws.sqlite` beside the
-configuration file for standalone Triggers) for SQLite schema v5. Keep the
+configuration file for standalone Triggers) for SQLite schema v6. Keep the
 previous state directory if you need its history. See
 [DWS discussion threading and state](../superagent/triggers/README.md#dws-discussion-threading-and-state).

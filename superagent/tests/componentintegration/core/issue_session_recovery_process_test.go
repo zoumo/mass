@@ -554,7 +554,11 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 			require.NotEmpty(t, waitInternalEvent(t, f, batch[0].ID, "sent").SentAt)
 			recorded := corefixture.WorkEvents(t, p, "binding_recovered")
 			require.Len(t, recorded, 1)
-			require.Contains(t, string(recorded[0].Body), original.ID)
+			require.Empty(t, recorded[0].InternalInfo)
+			var previous string
+			require.NoError(t, issueRecoveryDB(t, f).QueryRowContext(t.Context(),
+				"SELECT internal_info->>'$.previousSessionBindingId' FROM internal_events WHERE event_id=?", recorded[0].ID).Scan(&previous))
+			require.Equal(t, original.ID, previous)
 
 			newRef := resource.SessionRef{SessionID: ready.SessionID}
 			waitNewSessionState := func(state events.SessionState) {

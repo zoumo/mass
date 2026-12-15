@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,32 +15,29 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/zoumo/mass/superagent/exporter/mirror"
 )
 
 const fixtureCLIPauseEnv = "MASS_EXPORTER_TEST_CLI_PAUSE"
 
 func TestExporterShutdownDistinguishesUnsentAndUnknownWrites(t *testing.T) {
-	for _, kind := range []string{CardWrite, ReportWrite} {
+	for _, kind := range []string{CardWrite, ReplyWrite} {
 		t.Run(kind, func(t *testing.T) {
 			f := newExportProcess(t)
 			state := fixtureMultica{Cards: make(map[string]*fixtureCard)}
 			require.NoError(t, saveMulticaFixture(f.multicaPath, state))
 			key := CandidateKey{Kind: IssueCandidate, ID: fixtureParent}
 			title := "Issue " + fixtureParent
-			var cardID, previousReport, wantedReport string
-			if kind == ReportWrite {
+			var cardID, previousReply, wantedReply string
+			if kind == ReplyWrite {
 				state = f.run(t)
 				key = CandidateKey{Kind: TicketCandidate, ID: fixtureFirst}
 				title = "Ticket one"
 				cardID = fixtureByTitle(t, state, title).ID
-				previousReport, wantedReport = "r2", "r3"
+				previousReply, wantedReply = "r2", "r3"
 				const stamp = "2026-03-01T00:00:00.000000000Z"
-				reports, err := json.Marshal([]mirror.Report{report("r1"), report(previousReport), report(wantedReport)})
-				require.NoError(t, err)
+				f.addReply(t, wantedReply, "Reply "+wantedReply)
 				f.patchSource(t, "tickets", key.ID, stamp,
-					fmt.Sprintf(`{"updatedAt":%q,"reports":%s}`, stamp, reports))
+					fmt.Sprintf(`{"updatedAt":%q}`, stamp))
 			}
 			priorCalls := len(state.Calls)
 			countWrites := func(state fixtureMultica) int {
@@ -50,7 +46,7 @@ func TestExporterShutdownDistinguishesUnsentAndUnknownWrites(t *testing.T) {
 					if kind == CardWrite && args[0] == "issue" && args[1] == "create" && fixtureFlag(args, "--title") == title {
 						count++
 					}
-					if kind == ReportWrite && args[0] == "issue" && args[1] == "comment" && args[2] == "add" && args[3] == cardID {
+					if kind == ReplyWrite && args[0] == "issue" && args[1] == "comment" && args[2] == "add" && args[3] == cardID {
 						count++
 					}
 				}
@@ -59,16 +55,16 @@ func TestExporterShutdownDistinguishesUnsentAndUnknownWrites(t *testing.T) {
 
 			stopped := f.stopAtCLIPause(t, key, "preflight")
 			require.Zero(t, countWrites(stopped))
-			if kind == ReportWrite {
-				assertReportNotes(t, stopped.Cards[cardID], "r1", "r2")
+			if kind == ReplyWrite {
+				assertReplyNotes(t, stopped.Cards[cardID], "r1", "r2")
 			} else {
 				require.Empty(t, stopped.Cards)
 			}
-			f.checkBinding(t, key, cardID, previousReport)
+			f.checkBinding(t, key, cardID, previousReply)
 			prepared, readyAt := f.readIntent(t, key)
 			require.Equal(t, kind, prepared.Kind)
 			require.Equal(t, IntentPrepared, prepared.Phase)
-			require.Equal(t, wantedReport, prepared.ReportID)
+			require.Equal(t, wantedReply, prepared.ReplyID)
 			if kind == CardWrite {
 				require.NotEmpty(t, prepared.CreateAttempt)
 			}
@@ -77,7 +73,7 @@ func TestExporterShutdownDistinguishesUnsentAndUnknownWrites(t *testing.T) {
 			stopped = f.stopAtCLIPause(t, key, "receipt")
 			require.Equal(t, 1, countWrites(stopped))
 			written := fixtureByTitle(t, stopped, title)
-			f.checkBinding(t, key, cardID, previousReport)
+			f.checkBinding(t, key, cardID, previousReply)
 			prepared.Phase = IntentResultUnknown
 			unknown, readyAt := f.readIntent(t, key)
 			require.Equal(t, prepared, unknown)
@@ -100,9 +96,9 @@ func TestExporterShutdownDistinguishesUnsentAndUnknownWrites(t *testing.T) {
 			recovered := f.run(t)
 			require.Equal(t, 1, countWrites(recovered))
 			require.Equal(t, written.ID, fixtureByTitle(t, recovered, title).ID)
-			f.checkBinding(t, key, written.ID, wantedReport)
-			if kind == ReportWrite {
-				assertReportNotes(t, recovered.Cards[written.ID], "r1", "r2", "r3")
+			f.checkBinding(t, key, written.ID, wantedReply)
+			if kind == ReplyWrite {
+				assertReplyNotes(t, recovered.Cards[written.ID], "r1", "r2", "r3")
 			}
 		})
 	}
@@ -149,8 +145,8 @@ func (f *exportProcess) readIntent(t *testing.T, key CandidateKey) (WriteIntent,
 	var claim string
 	var readyAt int64
 	err = db.QueryRowContext(t.Context(), `
-SELECT intent_kind, intent_phase, report_id, create_attempt, claim, ready_at FROM candidate WHERE kind = ? AND source_id = ?`, key.Kind, key.ID).
-		Scan(&intent.Kind, &intent.Phase, &intent.ReportID, &intent.CreateAttempt, &claim, &readyAt)
+SELECT intent_kind, intent_phase, reply_id, create_attempt, claim, ready_at FROM candidate WHERE kind = ? AND source_id = ?`, key.Kind, key.ID).
+		Scan(&intent.Kind, &intent.Phase, &intent.ReplyID, &intent.CreateAttempt, &claim, &readyAt)
 	require.NoError(t, err)
 	require.Empty(t, claim, "shutdown must release the claim")
 	return intent, time.Unix(0, readyAt)

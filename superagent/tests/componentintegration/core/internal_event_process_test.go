@@ -21,7 +21,7 @@ import (
 
 type internalEventRow struct {
 	ID, Kind, Status, SentAt string
-	Body, Content            json.RawMessage
+	InternalInfo, Content    json.RawMessage
 }
 
 func internalRows(t *testing.T, f *corefixture.Fixture, where string, args ...any) []internalEventRow {
@@ -38,16 +38,11 @@ func internalRows(t *testing.T, f *corefixture.Fixture, where string, args ...an
 		var d internalEventRow
 		var body, content []byte
 		require.NoError(t, rows.Scan(&d.ID, &d.Kind, &d.Status, &d.SentAt, &body, &content))
-		d.Body, d.Content = body, content
+		d.InternalInfo, d.Content = body, content
 		result = append(result, d)
 	}
 	require.NoError(t, rows.Err())
 	return result
-}
-
-func dependencyEvents(t *testing.T, f *corefixture.Fixture) []internalEventRow {
-	t.Helper()
-	return internalRows(t, f, "json_extract(internal_info,'$.type')='ticket.dependency_changed'")
 }
 
 func waitInternalEvent(t *testing.T, f *corefixture.Fixture, id, status string) internalEventRow {
@@ -191,7 +186,7 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	require.Equal(t, "context_supplement", events[0].Kind)
 	require.Equal(t, "route_request", events[1].Kind)
 	require.True(t, events[0].Truncated)
-	require.Empty(t, events[0].Body)
+	require.Empty(t, events[0].InternalInfo)
 	require.Nil(t, events[0].Content)
 	full := mcpWork[corefixture.InternalEvent](t, role, "get_internal_event", map[string]string{"event_id": long.ID})
 	require.Equal(t, long.Content, full.Content)
@@ -353,10 +348,10 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 	list := "list_internal_events"
 	get := "get_internal_event"
 	own := map[string]string{"ticketId": work.Ticket.ID}
-	events := mcpWork[page](t, issue, list, own)
-	require.Equal(t, mcpWork[page](t, ticket, list, map[string]string{}), events)
-	require.Len(t, events.Events, 2)
-	created := events.Events[1]
+	history := mcpWork[page](t, issue, list, own)
+	require.Equal(t, mcpWork[page](t, ticket, list, map[string]string{}), history)
+	require.Len(t, history.Events, 2)
+	created := history.Events[1]
 	require.Equal(t, "ticket_created", created["kind"])
 	require.Equal(t, owner.OwnerID, created["sender_id"])
 	require.Equal(t, b.OwnerID, created["receiver_id"])
@@ -370,7 +365,7 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 	var items []corefixture.InternalEvent
 	for i := range 7 {
 		e := corefixture.NewInternalEvent("private-"+strconv.Itoa(i), "context_supplement", corefixture.EventParty{Kind: "ticket", TicketID: b.OwnerID})
-		e.Body = json.RawMessage(`{"materials":[{"label":"diagnostic-secret"}],"reason":"diagnostic-secret"}`)
+		e.InternalInfo = json.RawMessage(`{"reason":"diagnostic-secret"}`)
 		items = append(items, e)
 	}
 	corefixture.QueueInternal(t, p, items...)

@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	schemaVersion       = 34
+	schemaVersion       = 35
 	applicationID       = 1398096210
 	storeStartupTimeout = 10 * time.Second
 	queryIndexTimeout   = 2 * time.Minute
@@ -524,10 +524,6 @@ func (c *cursor) resume(token string) error {
 	return nil
 }
 
-func (s *Store) List(ctx context.Context, kind, thread, token string, limit int) (Page, error) {
-	return s.listScoped(ctx, QueryRequest{Collection: kind, ThreadID: thread, Cursor: token, Limit: limit}, nil, nil)
-}
-
 func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *SessionBinding, source *Source) (Page, error) {
 	p := Page{Items: []json.RawMessage{}}
 	kind, thread, token, limit := q.Collection, q.ThreadID, q.Cursor, q.Limit
@@ -544,7 +540,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	var parentColumn, parent string
 	var relatedFilter string
 	switch {
-	case q.IssueID != "" && q.TicketID == "" && (kind == "tickets" || kind == "subscriptions" || kind == "relations" || kind == "routing-events"):
+	case q.IssueID != "" && q.TicketID == "" && kind == "tickets":
 		parentColumn, parent = "issue_id", q.IssueID
 	case q.IssueID != "" && q.TicketID == "" && binding == nil && kind == "outbox":
 		parentColumn, parent = "author_id", q.IssueID
@@ -602,14 +598,8 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		table, timeCol, idCol = "trigger_messages", "accepted_at", "id"
 	case "threads":
 		table, timeCol, idCol = "threads", "created_at", "id"
-	case "subscriptions":
-		table, timeCol, idCol = "thread_subscriptions", "created_at", "id"
-	case "relations":
-		table, timeCol, idCol = "routing_relations", "created_at", "id"
 	case "internal-events":
 		table, timeCol, idCol = "internal_events", "seq", "event_id"
-	case "routing-events":
-		table, timeCol, idCol = "routing_events", "created_at", "event_id"
 	case "session-bindings":
 		table, timeCol, idCol = "session_bindings", "created_at", "id"
 	case "outbox":
@@ -625,13 +615,13 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	default:
 		return p, problem("not_found", "unknown collection")
 	}
-	if thread != "" && kind != "messages" && kind != "subscriptions" && kind != "outbox" {
-		return p, problem("invalid_argument", "threadId filters Messages, subscriptions and Outbox")
+	if thread != "" && kind != "messages" && kind != "outbox" {
+		return p, problem("invalid_argument", "threadId filters Messages and Outbox")
 	}
 	if q.MessageID != "" {
 		grantFilter := kind == "tickets" && binding == nil
 		internalEventFilter := kind == "internal-events" && binding == nil
-		if parent != "" || (!grantFilter && !internalEventFilter && kind != "outbox" && kind != "relations" && kind != "routing-events") {
+		if parent != "" || (!grantFilter && !internalEventFilter && kind != "outbox") {
 			return p, problem("invalid_argument", "unsupported messageId filter; use only one parent")
 		}
 		parentColumn, parent, c.Parent = "message_id", q.MessageID, q.MessageID
@@ -858,14 +848,8 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 	switch kind {
 	case "messages":
 		table = "trigger_messages"
-	case "subscriptions":
-		table = "thread_subscriptions"
-	case "relations":
-		table = "routing_relations"
 	case "internal-events":
 		table, idCol = "internal_events", "event_id"
-	case "routing-events":
-		table, idCol = "routing_events", "event_id"
 	case "session-bindings":
 		table = "session_bindings"
 	case "threads", "issues", "tickets", "outbox":
