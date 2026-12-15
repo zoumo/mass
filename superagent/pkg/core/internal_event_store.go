@@ -11,7 +11,10 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/internalevent"
 )
 
-const contextSupplement = "context_supplement"
+const (
+	contextSupplement = "context_supplement"
+	outboxFailedKind  = "outbox_failed"
+)
 
 type eventIdentity struct {
 	Kind     string `json:"kind"`
@@ -161,8 +164,8 @@ var eventModes = map[eventRoute]eventMode{
 	{"ticket_session_lost", "core", "issue"}:       notifyRole,
 	{"binding_recovered", "core", "issue"}:         notifyRole,
 	{"binding_recovered", "core", "router"}:        notifyRole,
-	{"outbox_failed", "core", "router"}:            notifyRole,
-	{"outbox_failed", "core", "issue"}:             notifyRole,
+	{outboxFailedKind, "core", "router"}:           notifyRole,
+	{outboxFailedKind, "core", "issue"}:            notifyRole,
 }
 
 func (d *internalEvent) observesTicketExecution() bool {

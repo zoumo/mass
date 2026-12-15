@@ -344,7 +344,7 @@ Result writes send JSON with `expected: {status, receipt?}` from the read and
 | `pending` | Save `taskId` before querying so subsequent pulls can poll the same native task. |
 | `sent` | Preserve the current `taskId` when present; adapters keep native delivery IDs in their own state. |
 | `retryable_failure` | Save `errorCode` and schedule retry after 60 seconds. |
-| `permanent_failure` | Save `errorCode` and notify the author through Core event dispatch. |
+| `permanent_failure` | Save `errorCode` and send `outbox_failed` to the author. A completed or canceled Issue receives the notification on its next available binding and stays in its current state. |
 | `unknown` | Save `errorCode`, mark the receipt `uncertain`, and schedule retry after 60 seconds when the send result is unknown and its task cannot be queried. |
 
 Final results for a recorded pending task include that `taskId`. Temporary query

@@ -41,7 +41,7 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 	if d.Recipient.Kind == "ticket" {
 		return workEventCurrent(ctx, tx, b, *d)
 	}
-	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement {
+	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind {
 		return true, nil
 	}
 	if d.Kind == routedMessageKind {
