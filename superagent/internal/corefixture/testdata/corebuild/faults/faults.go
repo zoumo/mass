@@ -2,6 +2,7 @@
 package faults
 
 import (
+	"net/netip"
 	"os"
 	"path/filepath"
 	"time"
@@ -42,4 +43,13 @@ func Now(env string) time.Time {
 		panic(err)
 	}
 	return at.UTC()
+}
+
+// GitHubOrigin confines instrumented GitHub requests to the local test server.
+func GitHubOrigin() string {
+	addr, err := netip.ParseAddrPort(os.Getenv("MASS_FIXTURE_GITHUB_ADDR"))
+	if err != nil || !addr.Addr().IsLoopback() || addr.Port() == 0 {
+		panic("expected a loopback GitHub fixture address")
+	}
+	return "http://" + addr.String()
 }

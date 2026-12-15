@@ -34,7 +34,7 @@ done < "$bundle/fixture-builds.tsv"
 export MASS_OFFLINE_FIXTURES="$bundle/fixtures"
 export MASS_SMOKE_TEST_CANDIDATE="$MASS_OFFLINE_FIXTURES/massd-release"
 export SUPERAGENT_CORE="$MASS_OFFLINE_FIXTURES/superagent"
-export SUPERAGENT_CORE_CLOCK="$MASS_OFFLINE_FIXTURES/superagent-coretest"
+export SUPERAGENT_CORE_CLOCK="$MASS_OFFLINE_FIXTURES/superagent-instrumented"
 export SUPERAGENT_CUTOVER_CORE="$SUPERAGENT_CORE"
 export SUPERAGENT_CUTOVER_DWS="$MASS_OFFLINE_FIXTURES/testdws"
 export TRIGGER_TEST_RACE=1

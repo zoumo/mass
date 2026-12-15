@@ -176,26 +176,20 @@ run = [
 
 [tasks."superagent:fmt"]
 description = "Format Superagent Go code"
-run = "golangci-lint fmt ./superagent/... ./cmd/superagent/..."
+run = "golangci-lint fmt ./superagent/... ./cmd/superagent/... ./superagent/internal/corefixture/testdata/corebuild/..."
 
 [tasks."superagent:lint"]
-description = "Lint regular and coretest Superagent packages"
-run = [
-  "golangci-lint run ./superagent/... ./cmd/superagent/...",
-  "golangci-lint run --build-tags coretest ./superagent/... ./cmd/superagent/...",
-]
+description = "Lint Superagent packages and the fixture builder"
+run = "golangci-lint run ./superagent/... ./cmd/superagent/... ./superagent/internal/corefixture/testdata/corebuild/..."
 
 [tasks."superagent:test"]
 description = "Run offline Superagent race tests with isolated Core binaries"
 run = "bash scripts/test-superagent-go.sh \"\" -v -timeout=600s ./superagent/... ./cmd/superagent/..."
 
 [tasks."superagent:vet"]
-description = "Vet regular and coretest Superagent packages offline"
+description = "Vet Superagent packages and the fixture builder offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
-run = [
-  "go vet ./superagent/... ./cmd/superagent/...",
-  "go vet -tags coretest ./superagent/... ./cmd/superagent/...",
-]
+run = "go vet ./superagent/... ./cmd/superagent/... ./superagent/internal/corefixture/testdata/corebuild/..."
 
 [tasks."superagent:web:build"]
 description = "Install locked Web dependencies from cache and build Web assets"

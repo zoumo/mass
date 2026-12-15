@@ -182,7 +182,7 @@ func TestGitHubProductionEndpointFailsClosed(t *testing.T) {
 	defer proxy.Close()
 	path := githubTestConfigFile(t, githubConfig{Dir: t.TempDir()})
 	cmd := exec.CommandContext(t.Context(), triggerBinary, "triggers", "github", "serve", "--config", path)
-	cmd.Env = append(os.Environ(), githubFixtureEnv("", "http://127.0.0.1:1")...)
+	cmd.Env = append(os.Environ(), githubFixtureEnv(proxy.URL, "http://127.0.0.1:1")...)
 	cmd.Env = append(cmd.Env, "HTTPS_PROXY="+proxy.URL, "NO_PROXY=")
 	output, err := cmd.CombinedOutput()
 	require.Error(t, err)

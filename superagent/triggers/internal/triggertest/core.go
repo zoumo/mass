@@ -37,7 +37,7 @@ func NewCoreFixture(t *testing.T, clock bool) *CoreFixture {
 	if clock {
 		f.Binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
 		if f.Binary == "" {
-			t.Fatal("SUPERAGENT_CORE_CLOCK must name a real Core build with the coretest clock")
+			t.Fatal("SUPERAGENT_CORE_CLOCK must name the instrumented Core built by corebuild")
 		}
 		f.Advance(0)
 	}

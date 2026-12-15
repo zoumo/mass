@@ -38,7 +38,7 @@ build_core_fixture() {
 }
 
 build superagent -race -trimpath ./cmd/superagent
-build_core_fixture superagent-coretest -race -trimpath -tags coretest ./cmd/superagent
+build_core_fixture superagent-instrumented -trimpath ./cmd/superagent
 build testdws -race ./superagent/triggers/dws/testdata/dws-fixture
 build massd-race -race ./cmd/massd
 build live-config-peer-race -race ./massd/tests/testdata/integration/live-config-peer
@@ -60,7 +60,7 @@ printf 'fixtures/massd-release\tgo build -trimpath ./cmd/massd (prepared release
 cp -R superagent/web/dist "$bundle/web-dist"
 printf 'web-dist/index.html\tnpm run build (prepared Web assets)\n' >> "$manifest"
 
-build_core_fixture superagent-web -race -tags coretest,superagentweb ./cmd/superagent
+build_core_fixture superagent-web -tags superagentweb ./cmd/superagent
 echo 'Building offline fixture core-browser.test'
 browser_fixture_package=./superagent/tests/system/browserfixture
 go test -c -tags superagentweb -o "$fixtures/core-browser.test" "$browser_fixture_package"

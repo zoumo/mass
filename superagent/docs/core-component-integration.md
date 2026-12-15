@@ -11,8 +11,8 @@ actions a fake Agent process makes through its injected role MCP.
 
 Each case launches a race-built Core process with an isolated SQLite data directory.
 The [fixture builder](../internal/corefixture/testdata/corebuild/main.go) uses a
-temporary Go build overlay for crash boundaries and controlled clocks. The
-`coretest` tag alone does not install those controls. A Core restart reuses that directory.
+temporary Go build overlay for crash boundaries, controlled clocks and the
+loopback GitHub server. A Core restart reuses the same data directory.
 Listeners use loopback addresses. Each case's test controller submits Messages
 or calls role operations where required.
 
