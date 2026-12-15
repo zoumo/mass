@@ -185,18 +185,25 @@ func TestObserverIssueActivitySavedActions(t *testing.T) {
 
 func TestObserverIssueActivityReminderOwnership(t *testing.T) {
 	f := corefixture.New(t)
-	p := f.Start()
-	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
-	require.NoError(t, err)
-	defer func() { require.NoError(t, db.Close()) }()
-	_, err = db.ExecContext(t.Context(), `
+	// Core also writes in the background. Give each fixture write exclusive
+	// access, then read the committed history through the restarted Core.
+	seed := func(p *corefixture.Process, query string) *corefixture.Process {
+		t.Helper()
+		p.Stop(t, false)
+		db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
+		require.NoError(t, err)
+		_, err = db.ExecContext(t.Context(), query)
+		require.NoError(t, db.Close())
+		require.NoError(t, err)
+		return f.Start()
+	}
+	p := seed(f.Start(), `
  INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{}','owner','');
  INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES ('mass-i1',1,'2026-01-01','{}','worker','');
  INSERT INTO internal_events(event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,delivery_status,refs)
  VALUES ('remind','reply_reminder','2026-01-03','core','core','ticket','mass-i1-t1',1,'sent','[]'),
  ('missing','ticket_reply_missing','2026-01-02','core','core','issue','mass-i1',1,'sent','[{"kind":"ticket","id":"mass-i1-t1"}]'),
  ('uncertain','ticket_execution_unconfirmed','2026-01-01','core','core','issue','mass-i1',1,'sent','[{"kind":"ticket","id":"mass-i1-t1"}]');`)
-	require.NoError(t, err)
 	rows, _ := issueEvents(t, p, "issueId=mass-i1&filter=ticket")
 	require.Len(t, rows, 2)
 	require.Equal(t, "ticket_execution_unconfirmed", rows[0].Kind)
@@ -207,9 +214,8 @@ func TestObserverIssueActivityReminderOwnership(t *testing.T) {
 	page := corefixture.Page(t, p, "internal-events?ticketId=mass-i1-t1&order=newest")
 	require.Len(t, page.Items, 1)
 	require.Contains(t, string(page.Items[0]), "reply_reminder")
-	_, err = db.ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,delivery_status)
+	p = seed(p, `INSERT INTO internal_events(event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,delivery_status)
  VALUES ('reply','ticket_reply','2026-01-01','ticket','mass-i1-t1','issue','mass-i1',1,'sent')`)
-	require.NoError(t, err)
 	for _, test := range []struct{ order, first, second string }{
 		{"&order=newest", "ticket_reply", "reply_reminder"},
 		{"", "reply_reminder", "ticket_reply"},
