@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import { fixtureOrigin } from './endpoints.mjs'
 
-type Ticket = { id: string; title: string; issueId: string; materials: { messageId?: string }[] }
+type Ticket = { id: string; title: string; issueId: string }
 
 for (const [size, width, height] of [
   ['desktop', 1380, 920],
   ['narrow', 390, 844],
 ] as const) {
-  test(`follow one persisted message through Router, Issue, Ticket and back to its material (${size})`, async ({
+  test(`follow one persisted message through Router, Issue, Ticket and back to the source message (${size})`, async ({
     page,
     context,
     request,
@@ -16,10 +16,10 @@ for (const [size, width, height] of [
     const get = async (path: string) => (await request.get(endpoint + '/apis/core/v1/' + path)).json()
     const messages = (await get('trigger-messages?limit=200')).items
     const msg = messages.find((m: { sourceMessageId: string }) => m.sourceMessageId === 'observer-path-rerouted')
-    const issue = (await get('issues')).items.find((t: { title: string }) => t.title === '发布准备')
+    const issue = (await get('issues')).items.find((t: { title: string }) => t.title === '值班交接与发布后验证')
     const tickets: Ticket[] = (await get('tickets?messageId=' + msg.id)).items
     const ticket = tickets.find((i) => i.issueId === issue.id)!
-    expect(ticket.materials.some((m) => m.messageId === msg.id)).toBe(true)
+    expect(ticket.issueId).toBe(issue.id)
     const methods = new Set<string>()
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -110,8 +110,8 @@ for (const [size, width, height] of [
     await page.evaluate(() => scrollTo(0, 0))
     await capture('ticket')
     await verifyCopy(ticketView)
-    await ticketView.getByText('来源材料', { exact: false }).first().click()
-    const material = ticketView.getByRole('link', { name: '发布前检查', exact: true })
+    await ticketView.getByRole('button', {name:'启动 Ticket Session'}).click()
+    const material = ticketView.getByRole('link', { name: msg.id, exact: true })
     await expect(material).toHaveAttribute('href', new RegExp(msg.id))
     await material.click()
     await page.getByText('查看全文', { exact: true }).click()

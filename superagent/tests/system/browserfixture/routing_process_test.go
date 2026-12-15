@@ -83,6 +83,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	corefixture.QueueInternal(t, p, corefixture.NewInternalEvent("browser-accepted", "context_supplement", corefixture.EventParty{Kind: "router"}))
 	corefixture.WaitWorkEvent(t, p, "browser-accepted", "sent")
 	issueToken := corefixture.RoleToken(t, f, issue)
+	corefixture.RoleWork[core.Issue](t, p, issueToken, "update_issue_summary", map[string]any{"operationId": "observer-summary", "expectedRevision": 1, "summary": corefixture.MarkdownReply("Review the **sample build** and archive.")})
 	taskRequest := corefixture.ScheduledTaskInput("observer-scheduled-task", corefixture.ScheduledTaskLater)
 	task := corefixture.RoleWork[core.ScheduledTask](t, p, issueToken, "create_scheduled_task", taskRequest)
 	content := []events.ContentBlock{events.Text("Review the archived build.")}
@@ -104,12 +105,12 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "register_pull_requests", corefixture.PRRegistration("observer-pr-without-input", corefixture.InternalPR))
 	corefixture.RoleWork[json.RawMessage](t, p, corefixture.RoleToken(t, f, ticket), "register_pull_requests", corefixture.PRRegistration("observer-pr-with-input", corefixture.FirstPR))
 	corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("observer-pr", corefixture.FirstPR, "Synthetic PR review arrived."))
-	report := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, ticket), "reply_issue", core.ReplyIssueRequest{OperationID: "build", Content: corefixture.MarkdownReply("Sample build verified. Build exited with code 0. See artifacts/build.log")})
-	corefixture.WaitWorkEvent(t, p, report.EventID, "sent")
+	reply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, ticket), "reply_issue", core.ReplyIssueRequest{OperationID: "build", Content: corefixture.MarkdownReply("Sample build verified. Build exited with code 0. See artifacts/build.log")})
+	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 	corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "complete_ticket", core.TicketRequest{
 		TicketID:    work.Ticket.ID,
 		OperationID: "observer-complete", ExpectedRevision: work.Ticket.Revision,
-		Content: corefixture.WorkContent("Reviewed the sample build log"), Refs: []core.EventReference{{Kind: "internal_event", ID: report.EventID}},
+		Content: corefixture.WorkContent("Reviewed the sample build log"), Refs: []core.EventReference{{Kind: "internal_event", ID: reply.EventID}},
 	})
 	create.OperationID = "observer-blocked"
 	create.Title = "Review blocked build"
@@ -132,7 +133,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	})
 	corefixture.WaitWorkEvent(t, p, supplement.NotificationEventID, "sent")
 	_ = corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "block_ticket", core.TicketRequest{
-		OperationID: "observer-add-blockers", TicketID: blocked.Ticket.ID, ExpectedRevision: supplement.Ticket.Revision,
+		OperationID: "observer-block", TicketID: blocked.Ticket.ID, ExpectedRevision: supplement.Ticket.Revision,
 		Content: corefixture.WorkContent("Confirm the archive with the reviewer"),
 	})
 

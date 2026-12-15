@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from '../../components/ui/button'
-import { reportHref } from '../observer'
+import EventFacts, {actions} from '../EventFacts'
 import { TraceLink } from '../TraceLinks'
 import ExecutionProfileFields from '../ExecutionProfileFields'
 import StructuredContent from '../StructuredContent'
@@ -47,7 +47,7 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
       {detail.title && <h2>{detail.title}</h2>}
       {detail.reason && <p>{detail.reason}</p>}
       {detail.lastError && <p role="status">{detail.lastError}</p>}
-      {(kind === 'outbox' || kind === 'internal-events') && detail.content && typeof detail.content !== 'string' && <StructuredContent content={detail.content} />}
+      {kind === 'outbox' && detail.content && typeof detail.content !== 'string' && <StructuredContent content={detail.content} />}
       {body && (
         <pre className="body-text" data-testid="message-body">
           {body}
@@ -92,7 +92,7 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
       )}
       {kind === 'issues' && (
         <>
-          {detail.description && <p>{detail.description}</p>}
+
           <dl>
             <dt>工作目录</dt>
             <dd>{detail.workspace}</dd>
@@ -114,43 +114,20 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           查看 Ticket
         </button>
       )}
-      {(detail.cancellation || detail.reopening) && (
-        <dl data-testid="lifecycle-history">
-          {detail.cancellation && (
-            <>
-              <dt>取消</dt>
-              <dd>
-                {detail.cancellation.reason} · {detail.cancellation.at}
-              </dd>
-            </>
-          )}
-          {detail.reopening && (
-            <>
-              <dt>重开</dt>
-              <dd>
-                {detail.reopening.reason} · {detail.reopening.at}
-              </dd>
-            </>
-          )}
-        </dl>
-      )}
-      {kind === 'issues' && detail.cancellation?.sessionBindingId && detail.cancellation.sessionBindingId !== detail.sessionBindingId && (
-        <button onClick={() => showRecord('session-bindings', detail.cancellation!.sessionBindingId)} type="button">
-          已停用的 Issue Session
-        </button>
-      )}
-      {kind === 'issues' && detail.goal && <p>{detail.goal}</p>}
+      {detail.summary && <StructuredContent content={detail.summary}/>}
+      {detail.statusContent && <StructuredContent content={detail.statusContent}/>}
+      {kind === 'internal-events' && <>
+        <h2>{actions[detail.kind || ''] || detail.kind}</h2>
+        <EventFacts event={{content:typeof detail.content === 'object' ? detail.content : undefined,refs:detail.refs}}/>
+        {typeof detail.internal_info === 'string' && <p>路由依据 · {detail.internal_info}</p>}
+      </>}
       {kind === 'tickets' && (
         <>
-          <h2>目标</h2>
-          <pre className="body-text">{detail.goal}</pre>
           <dl>
             <dt>工作目录</dt>
             <dd>{detail.workspace}</dd>
             <dt>Ticket 版本</dt>
             <dd>{detail.revision}</dd>
-            <dt>目标版本</dt>
-            <dd>{detail.goalRevision}</dd>
             {detail.executionProfile && <ExecutionProfileFields profile={detail.executionProfile}/>}
             <dt>Ticket Session</dt>
             <dd>
@@ -158,84 +135,7 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
               {detail.ticketSession?.observedAt && <span> · {detail.ticketSession.observedAt}</span>}
               {detail.ticketSession?.observationGap && <span> · {detail.ticketSession.observationGap}</span>}
             </dd>
-            <dt>最近一次目标变更通知</dt>
-            {detail.latestRequirementsNotification && (
-              <dd>
-                {eventStatusLabel(detail.latestRequirementsNotification.status)} · 目标版本{' '}
-                {detail.latestRequirementsNotification.revision}
-                <button
-                  onClick={() =>
-                    showRecord('internal-events', identity(detail.latestRequirementsNotification!))
-                  }
-                  type="button"
-                >
-                  通知事件
-                </button>
-              </dd>
-            )}
-            {!detail.latestRequirementsNotification && <dd>None</dd>}
           </dl>
-          {!!detail.resolvedBlockers?.length && (
-            <>
-              <h2>已解除的阻塞</h2>
-              <ul>
-                {detail.resolvedBlockers.map((blocker) => (
-                  <li key={blocker.id}>
-                    {blocker.reason} · {blocker.resolution?.reason} · {blocker.resolution?.at}
-                    {blocker.resolution?.messageId && (
-                      <button onClick={() => showRecord('messages', blocker.resolution!.messageId!)} type="button">
-                        查看解除依据
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {!!detail.blockers?.length && (
-            <>
-              <h2>受阻原因</h2>
-              <ul>
-                {detail.blockers.map((blocker) => (
-                  <li key={blocker.id}>
-                    <strong>{blocker.kind === 'human' ? '等待人工处理' : '依赖的 Ticket'}</strong>· {blocker.reason}
-                    {blocker.dependencyTicketId && (
-                      <button
-                        onClick={() => showRecord('tickets', blocker.dependencyTicketId!)}
-                        type="button"
-                      >{`查看依赖的 Ticket ${blocker.dependencyTicketId}`}</button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </>
-      )}
-      {!!(kind === 'tickets' && detail.materials?.length) && (
-        <>
-          <h2>材料</h2>
-          <ul>
-            {detail.materials.map((material, index) => (
-              <li key={index}>
-                {material.messageId && (
-                  <button onClick={() => showRecord('messages', material.messageId!)} type="button">
-                    {material.label || material.messageId}
-                  </button>
-                )}
-                {!material.messageId && (
-                  <span>
-                    {material.label ? material.label + ' · ' : ''}
-                    {material.uri}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {kind === 'tickets' && (
-        <>
           {detail.currentSessionBindingId && (
             <button onClick={() => showRecord('session-bindings', detail.currentSessionBindingId!)} type="button">
               当前会话
@@ -244,67 +144,10 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           <button onClick={() => navigate('session-bindings', identity(detail), 'ticketId')} type="button">
             会话绑定历史
           </button>
-          <h2>报告历史</h2>
-          {detail.reports?.length ? <ol>
-            {detail.reports.map(report => <li key={report.id}>
-              <a href={reportHref(identity(detail), report.id)}>{report.summary}</a> · {report.current ? '当前报告' : '历史报告'}
-            </li>)}
-          </ol> : <p>暂无报告。</p>}
+          <button onClick={() => navigate('internal-events', identity(detail), 'ticketId')} type="button">事件历史</button>
         </>
       )}
       <SessionEvidence kind={kind} detail={detail} navigate={navigate} />
-      {kind === 'reports' && (
-        <>
-          <h2>{detail.summary}</h2>
-          <p>
-            {stateLabel(detail.kind)} · {detail.createdAt}
-            {!!detail.goalRevision && <span> · 目标版本 {detail.goalRevision}</span>}
-            <span> · {detail.current ? '当前报告' : '历史报告'}</span>
-          </p>
-          {detail.details && <pre className="body-text">{detail.details}</pre>}
-          {!!detail.evidence?.length && <h3>证据</h3>}
-          {!!detail.evidence?.length && (
-            <ul>
-              {detail.evidence.map((ref, index) => (
-                <li key={index}>{ref}</li>
-              ))}
-            </ul>
-          )}
-          {!!detail.questions?.length && <h3>待确认问题</h3>}
-          {!!detail.questions?.length && (
-            <ul>
-              {detail.questions.map((question, index) => (
-                <li key={index}>{question}</li>
-              ))}
-            </ul>
-          )}
-          <button onClick={() => showRecord('internal-events', String(detail.eventId))} type="button">
-            Issue 通知
-          </button>
-        </>
-      )}
-      {detail.completion && (
-        <>
-          <h2>业务验收</h2>
-          <p>{detail.completion.reason}</p>
-          <p>{detail.completion.completedAt}</p>
-          <ul>
-            {detail.completion.evidence.map((ref, index) => (
-              <li key={index}>{ref}</li>
-            ))}
-          </ul>
-        </>
-      )}
-      {kind === 'internal-events' && detail.sender?.session_binding_id && (
-        <button onClick={() => showRecord('session-bindings', detail.sender!.session_binding_id!)} type="button">
-          查看发送会话
-        </button>
-      )}
-      {kind === 'internal-events' && detail.recipient?.session_binding_id && (
-        <button onClick={() => showRecord('session-bindings', detail.recipient!.session_binding_id!)} type="button">
-          查看接收会话
-        </button>
-      )}
       {kind === 'internal-events' && (
         <pre data-testid="routing-record">{JSON.stringify(detail, null, 2)}</pre>
       )}

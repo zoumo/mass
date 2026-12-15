@@ -84,6 +84,16 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	}
 	dispatched := corefixture.Decide(t, p, router, pass)
 	corefixture.WaitDelivered(t, p, partial.MessageID, "issue", second)
+	for i, author := range []string{router, firstToken, secondToken} {
+		item := corefixture.RoleWork[core.OutboxItem](t, p, author, "reply_trigger_message", core.ReplyRequest{
+			OperationID: "shared", MessageID: partial.MessageID, Content: corefixture.MarkdownReply(fmt.Sprintf("Independent reply %d", i)),
+		})
+		result := corefixture.OutboxResult(item, "sent", "")
+		if i == 2 {
+			result = corefixture.OutboxResult(item, "retryable_failure", "channel_busy")
+		}
+		corefixture.ResultOutbox(t, p, f.Token, result)
+	}
 	partialReturn := corefixture.RoleWork[core.Relation](t, p, secondToken, "decline_trigger_message", core.DeclineMessageRequest{
 		EventID: dispatched.Targets[1].EventIDs[partial.MessageID], Reason: "值班安排待澄清",
 	})
@@ -106,7 +116,7 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	material.Title = "留存材料核对"
 	material.Content = corefixture.WorkContent("Review")
 	material.Refs = corefixture.MessageRefs(gap.MessageID)
-	corefixture.RoleWork[core.WorkReceipt](t, p, secondToken, "create_ticket", material)
+	gapWork := corefixture.RoleWork[core.WorkReceipt](t, p, secondToken, "create_ticket", material)
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()
@@ -115,6 +125,14 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	deleted, err := result.RowsAffected()
 	require.NoError(t, err)
 	require.EqualValues(t, 1, deleted)
+	// Seed saved diagnostic history without racing live Session dispatch.
+	_, err = db.ExecContext(t.Context(), `INSERT INTO internal_events
+ (event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,delivery_status,refs)
+ VALUES ('saved-reminder','reply_reminder',?1,'core','core','ticket',?2,1,'sent','[]'),
+ ('saved-missing','ticket_reply_missing',?1,'core','core','issue',?3,1,'sent',json_array(json_object('kind','ticket','id',?2))),
+ ('saved-unconfirmed','ticket_execution_unconfirmed',?1,'core','core','issue',?3,1,'sent',json_array(json_object('kind','ticket','id',?2)))`,
+		gapWork.Ticket.UpdatedAt, gapWork.Ticket.ID, second)
+	require.NoError(t, err)
 	holdRead.Store(true)
 	input := corefixture.TriggerInput("observer-path-transition")
 	corefixture.SetTriggerConversation(&input, "observer-path-transition")

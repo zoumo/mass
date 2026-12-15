@@ -28,13 +28,13 @@ export default function SessionEvidence({ kind, detail, navigate }: RecordProps)
       )}
       {isTicketBinding && (
         <dl>
-          {detail.startGoalRevision && <><dt>启动时的目标版本</dt><dd>{detail.startGoalRevision}</dd></>}
           {detail.startup && <><dt>启动输入</dt><dd>{eventStatusLabel(detail.startup.status)}</dd></>}
-          <dt>报告提醒</dt>
+          <dt>回复提醒</dt>
           <dd>
             {reminderBasis[String(detail.reminderEligibility)] || '未知'}
             {detail.reminder && ' · ' + eventStatusLabel(detail.reminder.status)}
           </dd>
+          {workObservation && <><dt>回复状态</dt><dd>{stateLabel(workObservation.replyState)} · {workObservation.workEventId}</dd></>}
           {workObservation && (
             <>
               <dt>观测到的任务</dt>
@@ -136,7 +136,7 @@ export default function SessionEvidence({ kind, detail, navigate }: RecordProps)
       )}
       {isTicketBinding && detail.ticketId && (
         <button onClick={() => showRecord('tickets', String(detail.ticketId))} type="button">
-          此 Ticket 的报告历史
+          此 Ticket 的事件历史
         </button>
       )}
       {isBinding && (detail.sessionId && detail.sessionUid

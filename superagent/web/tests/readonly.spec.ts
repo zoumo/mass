@@ -3,7 +3,7 @@ import { audit, routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing, viewport: { width: 1340, height: 980 } })
 
-test('Message and Thread lead to scoped work, reports, explicit acceptance and Session delivery', async ({ page }, testInfo) => {
+test('Message and Thread lead to scoped work, replies, explicit acceptance and Session delivery', async ({ page }, testInfo) => {
  await page.goto('/console/?view=messages&mode=records')
  const drawer = page.getByRole('dialog')
  const overview = page.getByRole('region', { name: '运行概况' })
@@ -29,17 +29,15 @@ test('Message and Thread lead to scoped work, reports, explicit acceptance and S
  await expect(drawer.getByText('Session 已受理', { exact: true })).toBeVisible()
  await page.goBack()
  await expect(drawer.getByRole('heading', { name: 'Review blocked build' })).toBeVisible()
- await drawer.getByRole('button', { name: /^查看依赖的 Ticket mass-i[1-9]\d*-t[1-9]\d*$/ }).click()
- await drawer.getByRole('link', { name: 'Sample build verified' }).click()
- await expect(drawer.getByText(/^已就绪 · /)).toBeVisible()
- await drawer.getByRole('button', { name: 'Issue 通知' }).click()
+ await drawer.getByRole('button', {name:'事件历史',exact:true}).click()
+ await page.getByRole('button',{name:'Ticket 回复'}).click()
+ await expect(drawer.getByTestId('structured-content')).toContainText('Archive review in progress')
  await expect(drawer.getByText('Session 已受理', { exact: true })).toBeVisible()
  await drawer.getByRole('button', { name: '关闭', exact: true }).click()
  await page.getByRole('navigation').getByRole('button', { name: 'Issue', exact: true }).click()
  await page.getByRole('button', { name: 'Archived sample Issue' }).click()
  await expect(drawer.getByText('已完成', { exact: true })).toBeVisible()
- await expect(drawer.getByText('Reviewed the archived result', { exact: true })).toBeVisible()
- await expect(drawer.getByText('artifacts/archive.log', { exact: true })).toBeVisible()
+ await expect(drawer.getByTestId('structured-content')).toContainText('Verified')
  await page.screenshot({ path: testInfo.outputPath('issue-completed.png'), fullPage: true, animations: 'disabled' })
 })
 
@@ -126,10 +124,10 @@ test('Session reconnect rereads durable history while browsing produces no depen
    Accept: 'application/json, text/event-stream',
    'MCP-Protocol-Version': '2026-07-28',
    'Mcp-Method': 'tools/call',
-   'Mcp-Name': 'submit_report',
+   'Mcp-Name': 'reply_issue',
   },
   data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-   name: 'submit_report', arguments: {}, _meta: {
+   name: 'reply_issue', arguments: {}, _meta: {
     'io.modelcontextprotocol/protocolVersion': '2026-07-28',
     'io.modelcontextprotocol/clientCapabilities': {},
    },

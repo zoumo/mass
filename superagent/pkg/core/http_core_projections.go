@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -18,10 +17,6 @@ type threadReadProjection struct {
 	Subscriptions []Subscription `json:"subscriptions"`
 }
 
-type traceReadProjection struct {
-	TraceAssociations []traceAssociationProjection `json:"traceAssociations,omitempty"`
-}
-
 type traceAssociationProjection struct {
 	Phase   string `json:"phase"`
 	TraceID string `json:"traceId"`
@@ -29,64 +24,38 @@ type traceAssociationProjection struct {
 
 type ticketReadProjection struct {
 	Ticket
-	TraceAssociations              []traceAssociationProjection            `json:"traceAssociations,omitempty"`
-	Reports                        []reportReadProjection                  `json:"reports,omitempty"`
-	LatestRequirementsNotification *internalEventReadProjection            `json:"latestRequirementsNotification,omitempty"`
-	LifecycleTraces                map[string][]traceAssociationProjection `json:"lifecycleTraces,omitempty"`
-	SessionObservation             *ticketSessionObservation               `json:"ticketSession,omitempty"`
-	IssueTitle                     *string                                 `json:"issueTitle,omitempty" nullable:"true"`
+	TraceAssociations  []traceAssociationProjection `json:"traceAssociations,omitempty"`
+	SessionObservation *ticketSessionObservation    `json:"ticketSession,omitempty"`
+	IssueTitle         *string                      `json:"issueTitle,omitempty" nullable:"true"`
 }
 
 // TicketSummary contains current Ticket facts for bounded resource reads.
 type TicketSummary struct {
-	ID                      string `json:"id"`
-	IssueID                 string `json:"issueId"`
-	Title                   string `json:"title"`
-	Goal                    string `json:"goal"`
-	GoalRevision            int    `json:"goalRevision"`
-	CurrentSessionBindingID string `json:"currentSessionBindingId"`
-	Status                  string `json:"status"`
-	UpdatedAt               string `json:"updatedAt"`
-	Blocked                 bool   `json:"blocked"`
-	Completed               bool   `json:"completed"`
+	ID                      string             `json:"id"`
+	IssueID                 string             `json:"issueId"`
+	Title                   string             `json:"title"`
+	StatusContent           *StructuredContent `json:"statusContent,omitempty"`
+	CurrentSessionBindingID string             `json:"currentSessionBindingId"`
+	Status                  string             `json:"status"`
+	UpdatedAt               string             `json:"updatedAt"`
+	Blocked                 bool               `json:"blocked"`
+	Completed               bool               `json:"completed"`
 }
 
 // ticketSyncProjection is the bounded Ticket shape used by visibility exporters.
-// It omits materials, Report bodies and event history.
 type ticketSyncProjection struct {
-	ID           string              `json:"id"`
-	IssueID      string              `json:"issueId"`
-	Title        string              `json:"title"`
-	Goal         string              `json:"goal,omitempty"`
-	Status       string              `json:"status"`
-	CreatedAt    string              `json:"createdAt"`
-	UpdatedAt    string              `json:"updatedAt"`
-	BlockerCount int                 `json:"blockerCount"`
-	Blockers     []ticketSyncBlocker `json:"blockers,omitempty"`
-	LatestReport *ticketSyncReport   `json:"latestReport,omitempty"`
-}
-
-type ticketSyncBlocker struct {
-	Kind               string `json:"kind"`
-	Reason             string `json:"reason"`
-	DependencyTicketID string `json:"dependencyTicketId,omitempty"`
-}
-
-type ticketSyncReport struct {
-	Kind      string `json:"kind"`
-	CreatedAt string `json:"createdAt"`
-	Summary   string `json:"summary,omitempty"`
-}
-
-type reportReadProjection struct {
-	Report
-	TraceAssociations []traceAssociationProjection `json:"traceAssociations,omitempty"`
-	Current           bool                         `json:"current"`
+	ID            string             `json:"id"`
+	IssueID       string             `json:"issueId"`
+	Title         string             `json:"title"`
+	Status        string             `json:"status"`
+	CreatedAt     string             `json:"createdAt"`
+	UpdatedAt     string             `json:"updatedAt"`
+	StatusContent *StructuredContent `json:"statusContent,omitempty"`
 }
 
 type bindingReadProjection struct {
 	SessionBinding
-	traceReadProjection
+	TraceAssociations   []traceAssociationProjection `json:"traceAssociations,omitempty"`
 	IssueResumeStatus   string                       `json:"issueResumeStatus,omitempty"`
 	IssueRebuildStatus  string                       `json:"issueRebuildStatus,omitempty"`
 	Startup             *internalEventReadProjection `json:"startup,omitempty"`
@@ -96,48 +65,50 @@ type bindingReadProjection struct {
 }
 
 type internalEventReadProjection struct {
-	traceReadProjection
-	ID              string           `json:"event_id"`
-	Kind            string           `json:"kind"`
-	CreatedAt       string           `json:"createdAt"`
-	Status          string           `json:"status"`
-	SentAt          *string          `json:"sentAt" nullable:"true"`
-	Sender          eventIdentity    `json:"sender"`
-	Recipient       eventIdentity    `json:"recipient"`
-	Refs            []EventReference `json:"refs"`
-	Content         json.RawMessage  `json:"content,omitempty"`
-	Body            json.RawMessage  `json:"body,omitempty"`
-	Revision        *int             `json:"revision,omitempty" nullable:"true"`
-	MessageID       *string          `json:"messageId,omitempty" nullable:"true"`
-	IssueID         *string          `json:"issueId,omitempty" nullable:"true"`
-	IssueTitle      *string          `json:"issueTitle,omitempty" nullable:"true"`
-	ReturnedEventID *string          `json:"returnedEventId,omitempty" nullable:"true"`
-	Returned        bool             `json:"returned,omitempty"`
-	GoalUpdate      bool             `json:"goalUpdate,omitempty"`
+	SessionBindingID  string                       `json:"sessionBindingId,omitempty"`
+	TraceAssociations []traceAssociationProjection `json:"traceAssociations,omitempty"`
+	ID                string                       `json:"event_id"`
+	Kind              string                       `json:"kind"`
+	CreatedAt         string                       `json:"createdAt"`
+	Status            *string                      `json:"status" nullable:"true"`
+	SentAt            *string                      `json:"sentAt" nullable:"true"`
+	Sender            eventIdentity                `json:"sender"`
+	Recipient         eventIdentity                `json:"recipient"`
+	Refs              []EventReference             `json:"refs"`
+	Content           *StructuredContent           `json:"content,omitempty"`
+	InternalInfo      string                       `json:"internal_info,omitempty" doc:"Routing reason for trusted diagnostics"`
+	Seq               int64                        `json:"seq,omitempty"`
+	RequiresDelivery  bool                         `json:"requires_delivery,omitempty"`
+	MessageID         *string                      `json:"messageId,omitempty" nullable:"true"`
+	IssueID           *string                      `json:"issueId,omitempty" nullable:"true"`
+	IssueTitle        *string                      `json:"issueTitle,omitempty" nullable:"true"`
+	ReturnedEventID   *string                      `json:"returnedEventId,omitempty" nullable:"true"`
+	Returned          bool                         `json:"returned,omitempty"`
 }
 
 type issueActivityProjection struct {
-	traceReadProjection
-	ID               string          `json:"id"`
-	Kind             string          `json:"kind"`
-	At               string          `json:"at"`
-	Actor            *string         `json:"actor,omitempty" nullable:"true"`
-	Recipient        string          `json:"recipient,omitempty"`
-	IssueID          string          `json:"issueId,omitempty"`
-	TicketID         *string         `json:"ticketId,omitempty" nullable:"true"`
-	MessageID        *string         `json:"messageId,omitempty" nullable:"true"`
-	ThreadID         string          `json:"threadId,omitempty"`
-	Title            *string         `json:"title,omitempty" nullable:"true"`
-	Status           string          `json:"status,omitempty"`
-	EventID          *string         `json:"eventId,omitempty" nullable:"true"`
-	ReturnedEventID  *string         `json:"returnedEventId,omitempty" nullable:"true"`
-	SessionBindingID string          `json:"sessionBindingId,omitempty"`
-	ReportID         string          `json:"reportId,omitempty"`
-	ReportKind       string          `json:"reportKind,omitempty"`
-	Historical       bool            `json:"historical,omitempty"`
-	Summary          string          `json:"summary,omitempty"`
-	DispatchKind     string          `json:"dispatchKind,omitempty"`
-	Content          json.RawMessage `json:"content,omitempty"`
+	TraceAssociations []traceAssociationProjection `json:"traceAssociations,omitempty"`
+	ID                string                       `json:"id"`
+	Kind              string                       `json:"kind"`
+	At                string                       `json:"at"`
+	IssueID           string                       `json:"issueId"`
+	TicketID          *string                      `json:"ticketId,omitempty" nullable:"true"`
+	MessageID         *string                      `json:"messageId,omitempty" nullable:"true"`
+	ThreadID          string                       `json:"threadId,omitempty"`
+	Title             *string                      `json:"title,omitempty" nullable:"true"`
+	Status            string                       `json:"status,omitempty"`
+	EventID           string                       `json:"eventId"`
+	ReturnedEventID   *string                      `json:"returnedEventId,omitempty" nullable:"true"`
+	SessionBindingID  string                       `json:"sessionBindingId,omitempty"`
+	SenderKind        string                       `json:"sender_kind"`
+	SenderID          string                       `json:"sender_id"`
+	ReceiverKind      string                       `json:"receiver_kind"`
+	ReceiverID        string                       `json:"receiver_id"`
+	Seq               int64                        `json:"seq"`
+	Refs              []EventReference             `json:"refs"`
+	Summary           string                       `json:"summary,omitempty"`
+	DispatchKind      string                       `json:"dispatchKind,omitempty"`
+	Content           *StructuredContent           `json:"content,omitempty"`
 }
 
 func (api *httpAPI) projectionSchema(t reflect.Type) *huma.Schema {

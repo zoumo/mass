@@ -1,6 +1,7 @@
 package core
 
 import (
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -51,6 +52,12 @@ func TestInternalEventMixed200k(t *testing.T) {
 	planText := plan(participantEventsSQL, "router", "router", 100001, 6)
 	require.Contains(t, planText, "internal_events_sender (sender_kind=? AND sender_id=? AND seq<?)")
 	require.Contains(t, planText, "internal_events_receiver (receiver_kind=? AND receiver_id=? AND seq<?)")
+	activityPlan := plan(activityPage+"NULL"+activityFrom, sql.Named("issue", "i1"), sql.Named("view", ""), sql.Named("filter", "ticket"), sql.Named("event", ""), sql.Named("before", 100001), sql.Named("limit", 6))
+	ticketPlan := plan("SELECT seq FROM internal_events WHERE seq<=?"+ticketEventPageSQL(" DESC"), 200000, sql.Named("ticket", "t1"), sql.Named("lower", 1), sql.Named("upper", 100000), sql.Named("limit", 6))
+	for _, details := range []string{activityPlan, ticketPlan} {
+		require.Contains(t, details, "internal_events_sender")
+		require.Contains(t, details, "internal_events_receiver")
+	}
 	require.Contains(t, plan(eventCandidatesSQL, now()), "internal_events_pending")
 	var token string
 	count := 0

@@ -20,16 +20,13 @@ var traceAssociationSchema string
 //go:embed schema/0028-query-indexes.sql
 var baseQueryIndexes string
 
-//go:embed schema/0029-report-event-indexes.sql
-var reportEventIndexes string
-
 //go:embed schema/outbox-delivery-indexes.sql
 var outboxDeliveryIndexes string
 
 //go:embed schema/exporter-query-indexes.sql
 var exporterQueryIndexes string
 
-var queryIndexSchema = baseQueryIndexes + reportEventIndexes + outboxDeliveryIndexes + exporterQueryIndexes
+var queryIndexSchema = baseQueryIndexes + outboxDeliveryIndexes + exporterQueryIndexes
 
 // TestStartupQueryIndexNamesMatchSchema checks this list against queryIndexSchema.
 var queryIndexNames = []string{
@@ -38,8 +35,6 @@ var queryIndexNames = []string{
 	"issues_created_at",
 	"tickets_issue_status",
 	"tickets_unfinished",
-	"internal_events_report_issues",
-	"internal_events_watchdog_sent",
 	"outbox_delivery_pending",
 	"outbox_delivery_retry",
 	"issues_updated_at",

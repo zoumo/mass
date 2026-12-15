@@ -206,7 +206,7 @@ func finishTicket(ctx context.Context, tx *sql.Tx, t *Ticket, status string, con
 	if err := saveTicket(ctx, tx, t); err != nil {
 		return nil, err
 	}
-	return retired, ticketLifecycle.save(ctx, tx, t.ID+"/"+t.UpdatedAt, t.Revision)
+	return retired, nil
 }
 
 func blockTicket(ctx context.Context, tx *sql.Tx, t Ticket) error {

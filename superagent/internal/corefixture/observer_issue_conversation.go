@@ -22,7 +22,7 @@ type conversationFixture struct {
 	Binding       core.SessionBinding
 	RoutedEventID string
 	Direct        core.Receipt
-	Report        core.Report
+	Reply         core.ReplyIssueRequest
 }
 
 func SeedIssueConversation(t *testing.T, extraMessages int) conversationFixture {
@@ -56,10 +56,6 @@ func SeedIssueConversation(t *testing.T, extraMessages int) conversationFixture 
 		Process: p, TicketToken: RoleToken(t, f, ticket), IssueID: issue.OwnerID,
 		OtherIssueID: otherIssueID, Ticket: work.Ticket, Binding: *work.SessionBinding,
 		RoutedEventID: target.EventIDs[routed.MessageID], Direct: direct,
-		Report: core.Report{
-			Kind: "ready", Summary: "Conversation build verified",
-			Details: "All conversation build checks passed.", Evidence: []string{"artifacts/conversation.log"},
-			Questions: []string{"Ready to publish?"},
-		},
+		Reply: core.ReplyIssueRequest{OperationID: "conversation", Content: MarkdownReply("Conversation build verified. All checks passed. See artifacts/conversation.log")},
 	}
 }
