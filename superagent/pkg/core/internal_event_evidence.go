@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strconv"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -17,13 +18,15 @@ import (
 // The attempt belongs to the actual Session, independent of the logical
 // participant. Store a digest, not another copy of the Session input.
 type eventAttempt struct {
-	ID         string `json:"id"`
-	BindingID  string `json:"bindingId"`
-	SessionID  string `json:"sessionId"`
-	SessionUID string `json:"sessionUid"`
-	Method     string `json:"method"`
-	InputHash  string `json:"inputHash"`
-	StartedAt  string `json:"startedAt"`
+	ID             string `json:"id"`
+	BindingID      string `json:"bindingId"`
+	SessionID      string `json:"sessionId"`
+	SessionUID     string `json:"sessionUid"`
+	Method         string `json:"method"`
+	InputHash      string `json:"inputHash"`
+	StartedAt      string `json:"startedAt"`
+	Outcome        string `json:"outcome,omitempty"`
+	ObservationGap string `json:"observationGap,omitempty"`
 }
 
 func inputHash(content []events.ContentBlock) string {
@@ -35,21 +38,52 @@ func inputHash(content []events.ContentBlock) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func deliveryStatus(outcome, gap string) string {
+	switch {
+	case outcome == "delivered":
+		return "sent"
+	case outcome == "pending" || outcome == "blocked" && gap == "":
+		return "pending"
+	default:
+		// Includes calls interrupted before any receipt was persisted.
+		return "dispatching"
+	}
+}
+
+type unresolvedInput struct {
+	event     *internalEvent
+	index     int
+	attemptID string
+}
+
 // Only a matching committed user input on the verified Session can settle
 // a lost response. A failed history read leaves the attempt unresolved.
 // With no match, ADR 0002 permits same-Session replay with stable event IDs.
 func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b SessionBinding, batch internalEventBatch) (bool, error) {
-	pending := map[string]bool{}
-	for _, item := range batch.items {
-		prev := item.lastAttempt
-		if item.deliveryStatus != "dispatching" || prev.ID == "" {
+	pending := make(map[string][]unresolvedInput)
+	for i := range batch.items {
+		item := &batch.items[i]
+		if item.deliveryStatus != "dispatching" {
 			continue
 		}
-		if prev.BindingID != b.ID || prev.SessionID != b.SessionID || prev.SessionUID != b.SessionUID {
-			return false, problem("stale_binding", "unconfirmed input belongs to a different Session")
+		var attempts []eventAttempt
+		if err := json.Unmarshal([]byte(item.attempts), &attempts); err != nil {
+			return false, storageError()
 		}
-		if prev.InputHash != "" {
-			pending[prev.InputHash] = true
+		for index, prev := range attempts {
+			if deliveryStatus(prev.Outcome, prev.ObservationGap) != "dispatching" {
+				continue
+			}
+			if prev.BindingID != b.ID || prev.SessionID != b.SessionID || prev.SessionUID != b.SessionUID {
+				return false, problem("stale_binding", "unconfirmed input belongs to a different Session")
+			}
+			// Identical retries share one piece of evidence. Attribute it
+			// once, to the earliest unresolved attempt for this event.
+			matches := pending[prev.InputHash]
+			if prev.InputHash == "" || len(matches) > 0 && matches[len(matches)-1].event == item {
+				continue
+			}
+			pending[prev.InputHash] = append(matches, unresolvedInput{item, index, prev.ID})
 		}
 	}
 	if len(pending) == 0 {
@@ -67,8 +101,8 @@ func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b Ses
 				continue
 			}
 			hash := inputHash(msg.Content)
-			if pending[hash] {
-				return true, s.confirmHistoryInput(ctx, b, batch, hash)
+			if matches := pending[hash]; len(matches) > 0 {
+				return true, s.confirmHistoryInput(ctx, b, matches)
 			}
 		}
 		if page.Next == "" {
@@ -78,7 +112,7 @@ func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b Ses
 	}
 }
 
-func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, batch internalEventBatch, hash string) error {
+func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, matches []unresolvedInput) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -88,12 +122,12 @@ func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, batch
 		return err
 	}
 	var work WorkObservation
-	for _, item := range batch.items {
-		if item.deliveryStatus != "dispatching" || item.lastAttempt.InputHash != hash {
-			continue
-		}
-		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,'$[#-1].confirmedBy','history')
- WHERE event_id=? AND delivery_status='dispatching' AND attempts->>'$[#-1].id'=?`, now(), item.ID, item.lastAttempt.ID)
+	for _, match := range matches {
+		item := match.event
+		path := "$[" + strconv.Itoa(match.index) + "].confirmedBy"
+		// Fence receipts and retries that changed the ledger during History.
+		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,?,'history')
+ WHERE event_id=? AND delivery_status='dispatching' AND attempts=?`, now(), path, item.ID, item.attempts)
 		if err != nil {
 			return err
 		}
@@ -102,7 +136,7 @@ func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, batch
 			return err
 		}
 		if count == 1 && item.observesTicketExecution() {
-			work = WorkObservation{SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID, Provider: b.RuntimeType, AttemptID: item.lastAttempt.ID, ExecutionEventID: item.ID}
+			work = WorkObservation{SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID, Provider: b.RuntimeType, AttemptID: match.attemptID, ExecutionEventID: item.ID}
 			work.loseContinuity("confirmed_by_history")
 		}
 	}
