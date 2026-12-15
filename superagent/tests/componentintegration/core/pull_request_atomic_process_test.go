@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -41,11 +42,12 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
  CREATE TRIGGER fail_ticket_write BEFORE UPDATE OF body ON tickets
  BEGIN SELECT RAISE(ABORT,'test Ticket write failure'); END;`)
 	for _, query := range []struct {
-		sql  string
-		args []any
+		sql    string
+		args   []any
+		lookup string
 	}{
-		{"SELECT body FROM issues WHERE id=?", []any{issue.OwnerID}},
-		{"SELECT id FROM thread_subscriptions WHERE thread_id=? AND issue_id=?", []any{corefixture.FirstPR, issue.OwnerID}},
+		{"SELECT body FROM issues WHERE id=?", []any{issue.OwnerID}, "(id=?)"},
+		{"SELECT id FROM thread_subscriptions WHERE thread_id=? AND issue_id=?", []any{corefixture.FirstPR, issue.OwnerID}, "(thread_id=? AND issue_id=?)"},
 	} {
 		rows, err := db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query.sql, query.args...)
 		require.NoError(t, err)
@@ -54,15 +56,15 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 		require.True(t, rows.Next())
 		require.NoError(t, rows.Scan(&first, &parent, &reserved, &detail))
 		require.Contains(t, detail, "USING INDEX sqlite_autoindex_")
-		require.Contains(t, detail, "(id=?)")
+		require.Contains(t, detail, query.lookup)
 		t.Log(detail)
 		require.NoError(t, rows.Close())
 	}
 	ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
 	oldIssue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID)
-	mixed := corefixture.PRUpdate("mixed", ticket.Revision, corefixture.FirstPR)
-	mixed["title"] = "With registered PR"
-	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "update_ticket", ticketToken, mixed)
+	execSQL("CREATE TRIGGER reject_registration BEFORE INSERT ON internal_events WHEN NEW.kind='pull_request_registered' BEGIN SELECT RAISE(ABORT,'registration'); END;")
+	registration := corefixture.PRRegistration("retry", corefixture.FirstPR)
+	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "register_pull_requests", ticketToken, registration)
 	errorCode(t, status, body, http.StatusServiceUnavailable, "unavailable")
 	require.Equal(t, oldIssue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID))
 	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
@@ -71,9 +73,11 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 	require.Zero(t, threads)
 
 	// A standalone registration succeeds even when all Ticket writes fail.
-	standalone := corefixture.PRUpdate("standalone", ticket.Revision, corefixture.SecondPR)
+	execSQL("DROP TRIGGER reject_registration")
+	standalone := corefixture.PRRegistration("standalone", corefixture.SecondPR)
 	for range 2 {
-		require.Equal(t, ticket.Revision, corefixture.RoleWork[core.WorkReceipt](t, p, ticketToken, "update_ticket", standalone).Ticket.Revision)
+		corefixture.RoleWork[json.RawMessage](t, p, ticketToken, "register_pull_requests", standalone)
+		require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
 	}
 	require.Equal(t, issue.OwnerID+"-pr1", corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID).PullRequests[0].ID)
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 1)
@@ -81,9 +85,8 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 
 	p.Stop(t, false)
 	p = f.Start()
-	retry := corefixture.RoleWork[core.WorkReceipt](t, p, ticketToken, "update_ticket", mixed).Ticket
-	require.Equal(t, ticket.Revision+1, retry.Revision)
-	require.Equal(t, mixed["title"], retry.Title)
+	corefixture.RoleWork[json.RawMessage](t, p, ticketToken, "register_pull_requests", registration)
+	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
 	updated := corefixture.RoleWork[core.Issue](t, p, issueToken, "get_issue", map[string][]string{"include": {"pullRequests"}})
 	require.Len(t, updated.PullRequests, 2)
 	require.Equal(t, []string{corefixture.SecondPR, corefixture.FirstPR}, []string{updated.PullRequests[0].CanonicalURL, updated.PullRequests[1].CanonicalURL})

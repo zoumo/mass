@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/outbox"
@@ -30,18 +29,10 @@ const dwsReplyableMessage = `trigger_messages.source='dws'
 const dwsReplyRequired = dwsReplyableMessage + `
  AND NOT EXISTS(SELECT 1 FROM outbox WHERE outbox.message_id=trigger_messages.id)`
 
-// The immutable reply ID includes its author's binding, so the six-column
-// record can retain role ownership without a command or authorship table.
-const (
-	outboxAuthorID = `substr(outbox.id,8,instr(outbox.id,'.')-8)`
-	outboxAuthor   = ` FROM session_bindings b WHERE b.id=` + outboxAuthorID
-)
-
 type ReplyRequest struct {
 	OperationID string            `json:"operationId"`
 	Content     StructuredContent `json:"content"`
-	MessageID   string            `json:"messageId,omitempty"`
-	MessageIDs  []string          `json:"messageIds,omitempty"`
+	MessageID   string            `json:"messageId"`
 }
 
 type OutboxItem struct {
@@ -73,20 +64,8 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 	if err := req.Content.normalize(); err != nil {
 		return nil, err
 	}
-	if len(req.MessageIDs) > 0 && (b.Role != "router" || req.MessageID != "") {
-		return nil, problem("invalid_argument", "messageIds is only for Router replies without an explicit messageId")
-	}
-	if b.Role == "router" && req.MessageID == "" && len(req.MessageIDs) == 0 {
-		return nil, problem("invalid_argument", "Router must provide messageId or the current routing messageIds")
-	}
-	if len(req.MessageIDs) > 0 {
-		req.MessageIDs = slices.Clone(req.MessageIDs)
-		slices.Sort(req.MessageIDs)
-		for i, id := range req.MessageIDs {
-			if strings.TrimSpace(id) == "" || (i > 0 && id == req.MessageIDs[i-1]) {
-				return nil, problem("invalid_argument", "messageIds must contain distinct nonempty IDs")
-			}
-		}
+	if strings.TrimSpace(req.MessageID) == "" || strings.TrimSpace(req.OperationID) == "" {
+		return nil, problem("invalid_argument", "messageId and operationId are required")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -96,10 +75,8 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 	if err := checkBinding(ctx, tx, b); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(req.OperationID) == "" {
-		return nil, problem("invalid_argument", "operationId is required")
-	}
-	key := creationKey("outbox_"+b.ID+".reply", b.ID, req.OperationID)
+	author := participant(b.Role, b.OwnerID)
+	key := creationKey("outbox", author.Kind+":"+author.id(), req.OperationID)
 	id := creationID(key, req)
 	if existing, err := existingCreation(ctx, tx, "outbox", "id", key, id); err != nil {
 		return nil, err
@@ -111,7 +88,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 		}
 		return json.Marshal(item)
 	}
-	message, err := replyTarget(ctx, tx, b, req)
+	message, err := replyTarget(ctx, tx, b, req.MessageID)
 	if err != nil {
 		return nil, err
 	}
@@ -123,13 +100,14 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 	}
 	item := OutboxItem{
 		ID: id, MessageID: message.ID, Content: req.Content,
-		Status: "pending",
+		OutboxState: OutboxState{Status: "pending"},
 	}
 	content, err := json.Marshal(item.Content)
 	if err != nil {
 		return nil, storageError()
 	}
 	create := entClientForTx(tx).Outbox.Create().SetID(item.ID).SetMessageID(item.MessageID).
+		SetAuthorKind(author.Kind).SetAuthorID(author.id()).
 		SetContent(string(content)).SetStatus(outbox.StatusPending)
 	if err := create.Exec(ctx); err != nil {
 		return nil, storageError()
@@ -143,44 +121,19 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 	return json.Marshal(item)
 }
 
-func replyTarget(ctx context.Context, tx *sql.Tx, b SessionBinding, req ReplyRequest) (Message, error) {
+func replyTarget(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (Message, error) {
 	var message Message
-	query := "SELECT body FROM trigger_messages WHERE TRUE"
-	var args []any
-	if req.MessageID != "" {
-		query += " AND id=?"
-		args = append(args, req.MessageID)
-	}
-	if b.Role == "issue" {
-		scope, scopeArgs, err := scopeSQL("messages", &b)
-		if err != nil {
-			return message, err
-		}
-		query += scope
-		args = append(args, scopeArgs...)
-	}
-	if len(req.MessageIDs) > 0 {
-		ids, err := json.Marshal(req.MessageIDs)
-		if err != nil {
-			return message, storageError()
-		}
-		var count int
-		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM trigger_messages WHERE id IN (SELECT value FROM json_each(?))", ids).Scan(&count); err != nil {
-			return message, storageError()
-		}
-		if count != len(req.MessageIDs) {
-			return message, problem("not_found", "one or more current routing Messages do not exist")
-		}
-		query += " AND id IN (SELECT value FROM json_each(?))"
-		args = append(args, ids)
+	scope, args, err := scopeSQL("messages", &b)
+	if err != nil {
+		return message, err
 	}
 	var body []byte
-	err := tx.QueryRowContext(ctx, query+" ORDER BY accepted_at,seq LIMIT 1", args...).Scan(&body)
+	err = tx.QueryRowContext(ctx, "SELECT body FROM trigger_messages WHERE id=?"+scope, append([]any{id}, args...)...).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
-		if b.Role == "issue" && req.MessageID != "" {
+		if b.Role == "issue" {
 			return message, problem("forbidden", "Message is outside current Issue")
 		}
-		return message, problem("not_found", "no reply Message in the requested scope")
+		return message, problem("not_found", "Message does not exist")
 	}
 	if err != nil || json.Unmarshal(body, &message) != nil {
 		return message, storageError()

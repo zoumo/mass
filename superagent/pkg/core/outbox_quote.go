@@ -5,8 +5,8 @@ import (
 	"database/sql"
 )
 
-const recordedReplyProjection = `(SELECT json_object('outboxId',o.id) FROM outbox o
- WHERE o.id=trigger_messages.body->>'$.inReplyToOutboxId')`
+const recordedReplyProjection = `CASE WHEN body->>'$.inReplyToOutboxId' IS NOT NULL
+ THEN json_object('outboxId',body->>'$.inReplyToOutboxId') END`
 
 func validateReplyReference(ctx context.Context, tx *sql.Tx, m Message) error {
 	var valid bool

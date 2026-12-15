@@ -162,9 +162,9 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	require.Equal(t, routerBinding.SessionID, notice.session)
 	notice.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
-	route := corefixture.NewRoute("hold-for-remote-replacement", []string{source.MessageID}, f.Dir)
+	route := corefixture.NewRoute("hold-for-remote-replacement", f.Dir, source)
 	route.Targets[0].Create, route.Targets[0].IssueID = nil, issueBinding.OwnerID
-	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
 	heldEvent := decision.Targets[0].EventIDs[source.MessageID]
 	require.NotEmpty(t, heldEvent)
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, heldEvent, "pending").SentAt)
@@ -470,8 +470,8 @@ func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
 	router := startRoleMCP(t, f, routerBinding)
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-cua"))
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
-	decision := mcpWork[core.RouteDecision](t, router, "route_messages",
-		corefixture.NewRoute("claude-cua", []string{source.MessageID}, workspace))
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages",
+		corefixture.NewRoute("claude-cua", workspace, source))
 	issueBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	issue := startRoleMCP(t, f, issueBinding)
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", decision.Targets[0].IssueID)

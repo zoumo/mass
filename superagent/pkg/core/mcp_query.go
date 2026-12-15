@@ -20,11 +20,12 @@ func validIncludes(includes []string, allowed ...string) error {
 
 func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
 	switch tool {
-	case "list_messages", "list_issues", "list_tickets":
+	case "list_trigger_messages", "list_issues", "list_tickets":
 		return s.mcpList(ctx, b, tool, raw)
 	case "get_trigger_message":
-		return s.store.queryBoundTicket(ctx, b, tool, raw)
-	case "get_message":
+		if b.Role == "ticket" {
+			return s.store.queryBoundTicket(ctx, b, "get_trigger_message", raw)
+		}
 		var q struct {
 			MessageID string   `json:"messageId"`
 			Include   []string `json:"include,omitempty"`
@@ -169,7 +170,7 @@ func (s *Store) mcpExpansion(ctx context.Context, b SessionBinding, q QueryReque
 func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
 	var q QueryRequest
 	switch tool {
-	case "list_messages":
+	case "list_trigger_messages":
 		var r struct {
 			ThreadID string `json:"threadId,omitempty"`
 			Cursor   string `json:"cursor,omitempty"`

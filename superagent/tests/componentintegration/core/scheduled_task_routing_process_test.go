@@ -47,7 +47,7 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 
 	first := trigger("first")
 	require.Equal(t, first.EventID, corefixture.WaitDelivered(t, p, first.MessageID, "router", ""))
-	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("schedule-system-task", []string{first.MessageID}, f.Dir))
+	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("schedule-system-task", f.Dir, first))
 	issueID := route.Targets[0].IssueID
 	issue := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
 	corefixture.WaitDelivered(t, p, first.MessageID, "issue", issueID)

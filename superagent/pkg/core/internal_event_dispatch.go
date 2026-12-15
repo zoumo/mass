@@ -17,9 +17,9 @@ import (
 
 const inlineMessageBytes = 2 * 1024
 
-const routerDWSReplyRule = "If a reply is due, route it to one Issue that can answer or use send_reply with the Message ID to answer or ask for clarification directly. Send the reply before closing routing with kind=ignore. Reuse operationId and arguments on retry."
+const routerDWSReplyRule = "If a reply is due, route it to the relevant Issues or use reply_trigger_message with the Message ID to answer or ask for clarification directly. Send the reply before closing routing with ignore_trigger_messages. Reuse operationId and arguments on retry."
 
-const issueDWSReplyRule = "If a reply is due, use send_reply with the Message ID to answer or ask for clarification. If you decline the Message, Router takes responsibility again. Reuse operationId and arguments on retry."
+const issueDWSReplyRule = "If a reply is due, use reply_trigger_message with the Message ID to answer or ask for clarification. If you decline the Message, Router takes responsibility again. Reuse operationId and arguments on retry."
 
 type internalEventBatch struct {
 	boundTicketRevision int
@@ -126,8 +126,11 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			break
 		}
 		raw, err := q.item.MarshalAgentPromptJSON()
+		if err != nil {
+			return batch, err
+		}
 		minimal := q.item
-		if err == nil && len(raw) > previewBytes {
+		if len(raw) > previewBytes {
 			view.truncated = true
 			minimal.truncated = true
 			view.ticket = nil
@@ -136,7 +139,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		inlineRouter := b.Role == "router" && view.Kind == routeRequestKind
 
 		ticketContext := false
-		if err == nil && !view.truncated && inlineIssue {
+		if !view.truncated && inlineIssue {
 			if boundIssue == nil {
 				issue, err := readIssue(ctx, tx, b.OwnerID)
 				if err != nil {
@@ -146,10 +149,10 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			}
 			view.issue = boundIssue
 		}
-		if err == nil && !view.truncated && view.Content == nil && len(view.Refs) != 0 &&
+		if !view.truncated && view.Content == nil && len(view.Refs) != 0 &&
 			view.Refs[0].Kind == messageRefKind && (inlineIssue || inlineRouter) {
 			err = view.loadStructuredTriggerMessage(ctx, tx, b)
-		} else if err == nil && !view.truncated && b.Role == "ticket" &&
+		} else if !view.truncated && b.Role == "ticket" &&
 			(view.Kind == ticketSessionStarted || view.Kind == ticketSessionUpdateKind || view.Kind == contextSupplement) {
 			if boundTicket == nil {
 				ticket, _, readErr := currentBoundTicket(ctx, tx, b)
@@ -211,13 +214,12 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 	var source string
 	targets := []any{&content, &source, &d.threadID, &d.checkReplyRequired}
 	if b.Role == "router" {
-		columns += ",json_object('round'," + routingRound + ",'state'," + routingState + ")"
+		columns += "," + agentRouting
 		scope += " AND " + routingState + "='pending'"
 		targets = append(targets, &routing)
-	} else {
-		columns += "," + recordedReplyProjection
-		targets = append(targets, &quote)
 	}
+	columns += "," + recordedReplyProjection
+	targets = append(targets, &quote)
 	id := d.Refs[0].ID
 	params = append(params, id)
 	params = append(params, args...)
@@ -232,17 +234,14 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 	d.routing = routing
 	d.quotedReply = quote
 	if len(content) != 0 {
-		if err := d.attachMessageContent(content); err != nil {
+		if err := d.attachMessageContent(source, content); err != nil {
 			return err
-		}
-		for index := range d.messageContent {
-			d.messageContent[index].Source = source
 		}
 	}
 	return nil
 }
 
-func (d *internalEvent) attachMessageContent(raw json.RawMessage) error {
+func (d *internalEvent) attachMessageContent(source string, raw json.RawMessage) error {
 	if len(raw) == 0 || len(raw) > inlineMessageBytes {
 		return nil
 	}
@@ -251,7 +250,7 @@ func (d *internalEvent) attachMessageContent(raw json.RawMessage) error {
 		return err
 	}
 	if len(blocks) != 0 {
-		d.messageContent = append(d.messageContent, eventMessageContent{Blocks: blocks})
+		d.messageContent = append(d.messageContent, eventMessageContent{Source: source, Blocks: blocks})
 	}
 	return nil
 }
@@ -298,14 +297,14 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 			return err
 		}
 		before := len(d.messageContent)
-		if err := d.attachMessageContent(blocks); err != nil {
+		if err := d.attachMessageContent(source, blocks); err != nil {
 			return err
 		}
 		if len(d.messageContent) == before {
 			continue
 		}
 		content := &d.messageContent[before]
-		content.RefIndex, content.Source = indices[id], source
+		content.RefIndex = indices[id]
 		candidate, err := markdown.renderEvent(*d)
 		if err != nil {
 			return err

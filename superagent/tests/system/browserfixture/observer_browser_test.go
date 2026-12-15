@@ -303,7 +303,7 @@ func serveNativeChatFixture(t *testing.T, mux *http.ServeMux) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("native-chat"))
 	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router),
-		corefixture.NewRoute("native-chat", []string{source.MessageID}, f.Dir))
+		corefixture.NewRoute("native-chat", f.Dir, source))
 	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
 	token := corefixture.RoleToken(t, f, issue)
 	create := corefixture.TicketInput(f.Dir, "native-disabled")
@@ -432,7 +432,7 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	p := f.Start(corefixture.TraceTestEnv(receiver.URL)...)
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("reuse-ticket-session", "reuse-ticket-session"))
-	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("reuse-ticket-session", []string{message.MessageID}, f.Dir))
+	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("reuse-ticket-session", f.Dir, message))
 	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
 	issueToken := corefixture.RoleToken(t, f, issue)
 	create := corefixture.TicketInput(f.Dir, "reuse-ticket-session")

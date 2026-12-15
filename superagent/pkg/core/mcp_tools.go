@@ -61,33 +61,22 @@ func roleTools(role string) []mcp.Tool {
 	}
 	replyArgs := map[string]any{"operationId": text, "messageId": text, "content": structuredContentInputSchema()}
 	tools = append(tools,
-		tool("get_message", "Read a scoped Message and its full content blocks. Request only the expansions you need. Router can request routing round, state, and return reasons.", map[string]any{"messageId": text, "include": include(messageIncludes...)}, "messageId"),
-		tool("list_messages", "Read visible Message history. Keep the same filters when using a cursor.", map[string]any{"threadId": text, "cursor": text, "limit": limit}),
-		tool("send_reply", "Queue a structured reply to a specific Message. Reuse the same operationId on retry.", replyArgs, "operationId", "messageId", "content"),
+		tool("get_trigger_message", "Read a scoped Message and its full content blocks. Request only the expansions you need. Router can request the current request event ID and routing state.", map[string]any{"messageId": text, "include": include(messageIncludes...)}, "messageId"),
+		tool("list_trigger_messages", "Read visible Message history. Keep the same filters when using a cursor.", map[string]any{"threadId": text, "cursor": text, "limit": limit}),
+		tool("reply_trigger_message", "Queue a structured reply to a specific Message. Use a new operationId for each reply and reuse it on retry.", replyArgs, "operationId", "messageId", "content"),
 	)
 	if role == "router" {
 		ids := map[string]any{"type": "array", "items": text, "minItems": 1, "uniqueItems": true}
 		target := objectSchema(map[string]any{"messageIds": ids, "issueId": text, "create": objectSchema(map[string]any{"title": text, "workspace": text}, "title", "workspace")}, "messageIds")
 		target["oneOf"] = []map[string]any{{"required": []string{"issueId"}}, {"required": []string{"create"}}}
-		route := mcp.Tool{
-			Name:        "route_messages",
-			Description: "Route or ignore an explicit set of Messages. Map each Message ID to its current routing round. To route, select targets and supply explicit messageIds for each target.",
-		}
 		targets := array(target)
 		targets["minItems"] = 1
-		routeSchema := toolSchema(route.Name, map[string]any{
-			"operationId": text,
-			"messageIds":  ids,
-			"rounds":      map[string]any{"type": "object", "additionalProperties": revision},
-			"kind":        enum("route", "ignore"),
-			"reason":      text,
-			"targets":     targets,
-		}, "operationId", "messageIds", "rounds", "kind", "reason")
-		routeSchema["if"] = map[string]any{"properties": map[string]any{"kind": enum("route")}}
-		routeSchema["then"] = map[string]any{"required": []string{"targets"}}
-		routeSchema["else"] = map[string]any{"not": map[string]any{"required": []string{"targets"}}}
-		route.InputSchema = routeSchema
-		return append(tools, tool("get_issue", "Read an Issue by ID to decide where to route a message.", map[string]any{"issueId": text}, "issueId"), tool("list_issues", "Find candidate Issue summaries by title or ID.", map[string]any{"query": text, "cursor": text, "limit": limit}), route)
+		requests := map[string]any{"type": "object", "additionalProperties": text, "minProperties": 1}
+		return append(tools,
+			tool("get_issue", "Read an Issue by ID to decide where to route a message.", map[string]any{"issueId": text}, "issueId"),
+			tool("list_issues", "Find candidate Issue summaries by title or ID.", map[string]any{"query": text, "cursor": text, "limit": limit}),
+			tool("route_trigger_messages", "Map each Message ID to its current route_request event_id. Select one or more new targets for each Message.", map[string]any{"operationId": text, "messageIds": ids, "requestEventIds": requests, "reason": text, "targets": targets}, "operationId", "messageIds", "requestEventIds", "reason", "targets"),
+			tool("ignore_trigger_messages", "Resolve current routing requests without assigning additional Issues.", map[string]any{"operationId": text, "messageIds": ids, "requestEventIds": requests, "reason": text}, "operationId", "messageIds", "requestEventIds", "reason"))
 	}
 	registry := mcpSchemaRegistry{huma.NewMapRegistry("", huma.DefaultSchemaNamer)}
 	scheduledContent := map[string]any{"type": "array", "items": (triggerContentSchema{}).Schema(registry), "minItems": 1}
@@ -108,7 +97,8 @@ func roleTools(role string) []mcp.Tool {
 		ticketTool("complete_ticket", "Accept work with a conclusion and evidence, including replies from independent Tickets in this Issue.", "content", "refs"),
 		ticketTool("cancel_ticket", "Cancel work and record the reason.", "content"),
 		ticketTool("reopen_ticket", "Return a terminal Ticket to pending. Include content to start work immediately."),
-		tool("decline_message", "Decline a routed Message that belongs elsewhere. Copy event_id and give a reason so Router can reconsider it.", map[string]any{"event_id": text, "reason": text}, "event_id", "reason"),
+		tool("unsubscribe_thread", "Stop following a Thread for this Issue.", map[string]any{"operationId": text, "threadId": text}, "operationId", "threadId"),
+		tool("decline_trigger_message", "Decline a routed Message that belongs elsewhere. Copy event_id and give a reason so Router can reconsider it.", map[string]any{"event_id": text, "reason": text}, "event_id", "reason"),
 		tool("create_scheduled_task", "Schedule a Trigger Message for your Issue. Use a one-time, fixed interval, daily, weekly, monthly, or cron schedule. Reuse operationId on retry.", map[string]any{"operationId": text, "schedule": schedule, "content": scheduledContent}, "operationId", "schedule", "content"),
 		tool("get_scheduled_task", "Read the definition and current state of a scheduled task in your Issue.", map[string]any{"scheduledTaskId": text}, "scheduledTaskId"),
 		tool("update_scheduled_task", "Change the schedule, content, or state of a scheduled task at its current revision. Set status to paused or active. Supply at least one change.", map[string]any{"operationId": text, "scheduledTaskId": text, "expectedRevision": revision, "schedule": schedule, "content": scheduledContent, "status": enum("active", "paused")}, "operationId", "scheduledTaskId", "expectedRevision"),

@@ -66,8 +66,8 @@ func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Proces
 	// The Router only prepares the Issue. Finish its turn while the fixture owns it.
 	start.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
-	route := corefixture.NewRoute(name, []string{source.MessageID}, f.Dir)
-	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
+	route := corefixture.NewRoute(name, f.Dir, source)
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
 	summary := mcpListIssuesFixture(t, router, decision.Targets[0].IssueID)
 	require.Equal(t, route.Targets[0].Create.Title, summary.Title)
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
@@ -82,7 +82,7 @@ func workBoundaryIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Proc
 	t.Helper()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("work-boundary"))
-	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("work-boundary", []string{m.MessageID}, f.Dir))
+	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("work-boundary", f.Dir, m))
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	corefixture.WaitDelivered(t, p, m.MessageID, "issue", issue.OwnerID)
 	return issue, corefixture.RoleToken(t, f, issue)

@@ -1715,7 +1715,8 @@ type OutboxMutation struct {
 	content       *string
 	status        *outbox.Status
 	receipt       *string
-	blocker_ref   *string
+	author_kind   *string
+	author_id     *string
 	clearedFields map[string]struct{}
 	done          bool
 	oldValue      func(context.Context) (*Outbox, error)
@@ -1983,53 +1984,76 @@ func (m *OutboxMutation) ResetReceipt() {
 	delete(m.clearedFields, outbox.FieldReceipt)
 }
 
-// SetBlockerRef sets the "blocker_ref" field.
-func (m *OutboxMutation) SetBlockerRef(s string) {
-	m.blocker_ref = &s
+// SetAuthorKind sets the "author_kind" field.
+func (m *OutboxMutation) SetAuthorKind(s string) {
+	m.author_kind = &s
 }
 
-// BlockerRef returns the value of the "blocker_ref" field in the mutation.
-func (m *OutboxMutation) BlockerRef() (r string, exists bool) {
-	v := m.blocker_ref
+// AuthorKind returns the value of the "author_kind" field in the mutation.
+func (m *OutboxMutation) AuthorKind() (r string, exists bool) {
+	v := m.author_kind
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldBlockerRef returns the old "blocker_ref" field's value of the Outbox entity.
+// OldAuthorKind returns the old "author_kind" field's value of the Outbox entity.
 // If the Outbox object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *OutboxMutation) OldBlockerRef(ctx context.Context) (v string, err error) {
+func (m *OutboxMutation) OldAuthorKind(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBlockerRef is only allowed on UpdateOne operations")
+		return v, errors.New("OldAuthorKind is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBlockerRef requires an ID field in the mutation")
+		return v, errors.New("OldAuthorKind requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBlockerRef: %w", err)
+		return v, fmt.Errorf("querying old value for OldAuthorKind: %w", err)
 	}
-	return oldValue.BlockerRef, nil
+	return oldValue.AuthorKind, nil
 }
 
-// ClearBlockerRef clears the value of the "blocker_ref" field.
-func (m *OutboxMutation) ClearBlockerRef() {
-	m.blocker_ref = nil
-	m.clearedFields[outbox.FieldBlockerRef] = struct{}{}
+// ResetAuthorKind resets all changes to the "author_kind" field.
+func (m *OutboxMutation) ResetAuthorKind() {
+	m.author_kind = nil
 }
 
-// BlockerRefCleared returns if the "blocker_ref" field was cleared in this mutation.
-func (m *OutboxMutation) BlockerRefCleared() bool {
-	_, ok := m.clearedFields[outbox.FieldBlockerRef]
-	return ok
+// SetAuthorID sets the "author_id" field.
+func (m *OutboxMutation) SetAuthorID(s string) {
+	m.author_id = &s
 }
 
-// ResetBlockerRef resets all changes to the "blocker_ref" field.
-func (m *OutboxMutation) ResetBlockerRef() {
-	m.blocker_ref = nil
-	delete(m.clearedFields, outbox.FieldBlockerRef)
+// AuthorID returns the value of the "author_id" field in the mutation.
+func (m *OutboxMutation) AuthorID() (r string, exists bool) {
+	v := m.author_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorID returns the old "author_id" field's value of the Outbox entity.
+// If the Outbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OutboxMutation) OldAuthorID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorID: %w", err)
+	}
+	return oldValue.AuthorID, nil
+}
+
+// ResetAuthorID resets all changes to the "author_id" field.
+func (m *OutboxMutation) ResetAuthorID() {
+	m.author_id = nil
 }
 
 // Where appends a list predicates to the OutboxMutation builder.
@@ -2066,7 +2090,7 @@ func (m *OutboxMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OutboxMutation) Fields() []string {
-	fields := make([]string, 0, 5)
+	fields := make([]string, 0, 6)
 	if m.message_id != nil {
 		fields = append(fields, outbox.FieldMessageID)
 	}
@@ -2079,8 +2103,11 @@ func (m *OutboxMutation) Fields() []string {
 	if m.receipt != nil {
 		fields = append(fields, outbox.FieldReceipt)
 	}
-	if m.blocker_ref != nil {
-		fields = append(fields, outbox.FieldBlockerRef)
+	if m.author_kind != nil {
+		fields = append(fields, outbox.FieldAuthorKind)
+	}
+	if m.author_id != nil {
+		fields = append(fields, outbox.FieldAuthorID)
 	}
 	return fields
 }
@@ -2098,8 +2125,10 @@ func (m *OutboxMutation) Field(name string) (ent.Value, bool) {
 		return m.Status()
 	case outbox.FieldReceipt:
 		return m.Receipt()
-	case outbox.FieldBlockerRef:
-		return m.BlockerRef()
+	case outbox.FieldAuthorKind:
+		return m.AuthorKind()
+	case outbox.FieldAuthorID:
+		return m.AuthorID()
 	}
 	return nil, false
 }
@@ -2117,8 +2146,10 @@ func (m *OutboxMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldStatus(ctx)
 	case outbox.FieldReceipt:
 		return m.OldReceipt(ctx)
-	case outbox.FieldBlockerRef:
-		return m.OldBlockerRef(ctx)
+	case outbox.FieldAuthorKind:
+		return m.OldAuthorKind(ctx)
+	case outbox.FieldAuthorID:
+		return m.OldAuthorID(ctx)
 	}
 	return nil, fmt.Errorf("unknown Outbox field %s", name)
 }
@@ -2156,12 +2187,19 @@ func (m *OutboxMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetReceipt(v)
 		return nil
-	case outbox.FieldBlockerRef:
+	case outbox.FieldAuthorKind:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetBlockerRef(v)
+		m.SetAuthorKind(v)
+		return nil
+	case outbox.FieldAuthorID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorID(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Outbox field %s", name)
@@ -2196,9 +2234,6 @@ func (m *OutboxMutation) ClearedFields() []string {
 	if m.FieldCleared(outbox.FieldReceipt) {
 		fields = append(fields, outbox.FieldReceipt)
 	}
-	if m.FieldCleared(outbox.FieldBlockerRef) {
-		fields = append(fields, outbox.FieldBlockerRef)
-	}
 	return fields
 }
 
@@ -2215,9 +2250,6 @@ func (m *OutboxMutation) ClearField(name string) error {
 	switch name {
 	case outbox.FieldReceipt:
 		m.ClearReceipt()
-		return nil
-	case outbox.FieldBlockerRef:
-		m.ClearBlockerRef()
 		return nil
 	}
 	return fmt.Errorf("unknown Outbox nullable field %s", name)
@@ -2239,8 +2271,11 @@ func (m *OutboxMutation) ResetField(name string) error {
 	case outbox.FieldReceipt:
 		m.ResetReceipt()
 		return nil
-	case outbox.FieldBlockerRef:
-		m.ResetBlockerRef()
+	case outbox.FieldAuthorKind:
+		m.ResetAuthorKind()
+		return nil
+	case outbox.FieldAuthorID:
+		m.ResetAuthorID()
 		return nil
 	}
 	return fmt.Errorf("unknown Outbox field %s", name)
@@ -4238,7 +4273,7 @@ type ThreadMutation struct {
 	native_id       *string
 	created_at      *string
 	last_message_at *string
-	subscriptions   *string
+	routing_policy  *string
 	clearedFields   map[string]struct{}
 	done            bool
 	oldValue        func(context.Context) (*Thread, error)
@@ -4529,40 +4564,53 @@ func (m *ThreadMutation) ResetLastMessageAt() {
 	m.last_message_at = nil
 }
 
-// SetSubscriptions sets the "subscriptions" field.
-func (m *ThreadMutation) SetSubscriptions(s string) {
-	m.subscriptions = &s
+// SetRoutingPolicy sets the "routing_policy" field.
+func (m *ThreadMutation) SetRoutingPolicy(s string) {
+	m.routing_policy = &s
 }
 
-// Subscriptions returns the value of the "subscriptions" field in the mutation.
-func (m *ThreadMutation) Subscriptions() (r string, exists bool) {
-	v := m.subscriptions
+// RoutingPolicy returns the value of the "routing_policy" field in the mutation.
+func (m *ThreadMutation) RoutingPolicy() (r string, exists bool) {
+	v := m.routing_policy
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldSubscriptions returns the old "subscriptions" field's value of the Thread entity.
+// OldRoutingPolicy returns the old "routing_policy" field's value of the Thread entity.
 // If the Thread object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ThreadMutation) OldSubscriptions(ctx context.Context) (v string, err error) {
+func (m *ThreadMutation) OldRoutingPolicy(ctx context.Context) (v *string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSubscriptions is only allowed on UpdateOne operations")
+		return v, errors.New("OldRoutingPolicy is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSubscriptions requires an ID field in the mutation")
+		return v, errors.New("OldRoutingPolicy requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSubscriptions: %w", err)
+		return v, fmt.Errorf("querying old value for OldRoutingPolicy: %w", err)
 	}
-	return oldValue.Subscriptions, nil
+	return oldValue.RoutingPolicy, nil
 }
 
-// ResetSubscriptions resets all changes to the "subscriptions" field.
-func (m *ThreadMutation) ResetSubscriptions() {
-	m.subscriptions = nil
+// ClearRoutingPolicy clears the value of the "routing_policy" field.
+func (m *ThreadMutation) ClearRoutingPolicy() {
+	m.routing_policy = nil
+	m.clearedFields[thread.FieldRoutingPolicy] = struct{}{}
+}
+
+// RoutingPolicyCleared returns if the "routing_policy" field was cleared in this mutation.
+func (m *ThreadMutation) RoutingPolicyCleared() bool {
+	_, ok := m.clearedFields[thread.FieldRoutingPolicy]
+	return ok
+}
+
+// ResetRoutingPolicy resets all changes to the "routing_policy" field.
+func (m *ThreadMutation) ResetRoutingPolicy() {
+	m.routing_policy = nil
+	delete(m.clearedFields, thread.FieldRoutingPolicy)
 }
 
 // Where appends a list predicates to the ThreadMutation builder.
@@ -4615,8 +4663,8 @@ func (m *ThreadMutation) Fields() []string {
 	if m.last_message_at != nil {
 		fields = append(fields, thread.FieldLastMessageAt)
 	}
-	if m.subscriptions != nil {
-		fields = append(fields, thread.FieldSubscriptions)
+	if m.routing_policy != nil {
+		fields = append(fields, thread.FieldRoutingPolicy)
 	}
 	return fields
 }
@@ -4636,8 +4684,8 @@ func (m *ThreadMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case thread.FieldLastMessageAt:
 		return m.LastMessageAt()
-	case thread.FieldSubscriptions:
-		return m.Subscriptions()
+	case thread.FieldRoutingPolicy:
+		return m.RoutingPolicy()
 	}
 	return nil, false
 }
@@ -4657,8 +4705,8 @@ func (m *ThreadMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldCreatedAt(ctx)
 	case thread.FieldLastMessageAt:
 		return m.OldLastMessageAt(ctx)
-	case thread.FieldSubscriptions:
-		return m.OldSubscriptions(ctx)
+	case thread.FieldRoutingPolicy:
+		return m.OldRoutingPolicy(ctx)
 	}
 	return nil, fmt.Errorf("unknown Thread field %s", name)
 }
@@ -4703,12 +4751,12 @@ func (m *ThreadMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetLastMessageAt(v)
 		return nil
-	case thread.FieldSubscriptions:
+	case thread.FieldRoutingPolicy:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetSubscriptions(v)
+		m.SetRoutingPolicy(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Thread field %s", name)
@@ -4739,7 +4787,11 @@ func (m *ThreadMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *ThreadMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(thread.FieldRoutingPolicy) {
+		fields = append(fields, thread.FieldRoutingPolicy)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -4752,6 +4804,11 @@ func (m *ThreadMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *ThreadMutation) ClearField(name string) error {
+	switch name {
+	case thread.FieldRoutingPolicy:
+		m.ClearRoutingPolicy()
+		return nil
+	}
 	return fmt.Errorf("unknown Thread nullable field %s", name)
 }
 
@@ -4774,8 +4831,8 @@ func (m *ThreadMutation) ResetField(name string) error {
 	case thread.FieldLastMessageAt:
 		m.ResetLastMessageAt()
 		return nil
-	case thread.FieldSubscriptions:
-		m.ResetSubscriptions()
+	case thread.FieldRoutingPolicy:
+		m.ResetRoutingPolicy()
 		return nil
 	}
 	return fmt.Errorf("unknown Thread field %s", name)

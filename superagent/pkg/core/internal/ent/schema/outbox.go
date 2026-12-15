@@ -18,7 +18,8 @@ func (Outbox) Fields() []ent.Field {
 		field.String("content").Immutable(),
 		field.Enum("status").Values("pending", "sent", "failed"),
 		field.String("receipt").Optional(),
-		field.String("blocker_ref").Optional().Immutable(),
+		field.String("author_kind").Immutable(),
+		field.String("author_id").Immutable(),
 	}
 }
 

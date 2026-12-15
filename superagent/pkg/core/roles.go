@@ -40,7 +40,7 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	var result any
 	var err error
 	switch tool {
-	case "get_message", "list_messages", "list_issues", "get_issue", "get_ticket", "list_tickets", "get_trigger_message", "get_scheduled_task":
+	case "get_trigger_message", "list_trigger_messages", "list_issues", "get_issue", "get_ticket", "list_tickets", "get_scheduled_task":
 		result, err = s.mcpQuery(ctx, b, tool, raw)
 	case "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue":
 		result, err = s.store.mutateIssue(ctx, b, tool, raw)
@@ -48,30 +48,34 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 		result, err = s.store.workCommand(ctx, b, tool, raw)
 	case "reply_issue":
 		result, err = s.store.replyIssue(ctx, b, raw)
-	case "route_messages":
+	case "route_trigger_messages", "ignore_trigger_messages":
 		var args RouteRequest
 		err = decodeStrict(raw, &args)
 		if err == nil {
-			result, err = s.store.Route(ctx, b, args)
+			kind := "route"
+			if tool == "ignore_trigger_messages" {
+				kind = "ignore"
+			}
+			result, err = s.store.route(ctx, b, args, kind)
 		}
-	case "decline_message":
+	case "unsubscribe_thread":
+		var args struct {
+			OperationID string `json:"operationId"`
+			ThreadID    string `json:"threadId"`
+		}
+		if err = decodeStrict(raw, &args); err == nil {
+			result, err = s.store.unsubscribeThread(ctx, b, args.OperationID, args.ThreadID)
+		}
+	case "decline_trigger_message":
 		var args DeclineMessageRequest
 		err = decodeStrict(raw, &args)
 		if err == nil {
 			result, err = s.store.DeclineMessage(ctx, b, args)
 		}
-	case "send_reply":
-		var args struct {
-			OperationID string            `json:"operationId"`
-			MessageID   string            `json:"messageId"`
-			Content     StructuredContent `json:"content"`
-		}
-		err = decodeStrict(raw, &args)
-		if err == nil && args.MessageID == "" {
-			err = problem("invalid_argument", "messageId is required")
-		}
-		if err == nil {
-			result, err = s.store.reply(ctx, b, ReplyRequest{OperationID: args.OperationID, MessageID: args.MessageID, Content: args.Content})
+	case "reply_trigger_message":
+		var args ReplyRequest
+		if err = decodeStrict(raw, &args); err == nil {
+			result, err = s.store.reply(ctx, b, args)
 		}
 	case "get_internal_event":
 		var args struct {
@@ -146,7 +150,7 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 		return "", nil, nil
 	}
 	if kind == "outbox" && (b.Role == "router" || b.Role == "issue") {
-		return " AND EXISTS(SELECT 1" + outboxAuthor + " AND b.role=? AND b.owner_id=?)", []any{b.Role, b.OwnerID}, nil
+		return " AND author_kind=? AND author_id=?", []any{b.Role, participant(b.Role, b.OwnerID).id()}, nil
 	}
 	if b.Role == "router" {
 		switch kind {
@@ -165,7 +169,7 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 	case "routing-events":
 		return " AND issue_id=?", []any{b.OwnerID}, nil
 	case "threads":
-		return " AND id IN (SELECT thread_id FROM thread_subscriptions WHERE issue_id=?)", []any{b.OwnerID}, nil
+		return " AND id IN (SELECT thread_id FROM thread_subscriptions WHERE issue_id=? UNION SELECT thread_id FROM trigger_messages JOIN issue_message_history h ON h.message_id=trigger_messages.id WHERE h.issue_id=?)", []any{b.OwnerID, b.OwnerID}, nil
 	case "issues":
 		return " AND id=?", []any{b.OwnerID}, nil
 	case "tickets":
@@ -190,25 +194,23 @@ func projection(kind string, b *SessionBinding) string {
 	case "routing-events":
 		return routingEventProjection
 	case "threads":
+		base := `json_object('id',id,'source',source,'routingPolicy',coalesce(routing_policy,'router'),'createdAt',created_at,'lastMessageAt',NULLIF(last_message_at,''))`
 		if b != nil && b.Role == "issue" {
-			// The Issue can see its subscription through the Thread scope. Peer subscriptions are visible to Router and Observer.
-			return "json_object('id',id,'createdAt',created_at,'lastMessageAt',NULLIF(last_message_at,''))"
+			return `json_set(` + base + `,'$.subscribed',json(CASE WHEN EXISTS(SELECT 1 FROM thread_subscriptions WHERE thread_id=threads.id AND issue_id=?) THEN 'true' ELSE 'false' END))`
 		}
-		return "json_object('id',id,'createdAt',created_at,'lastMessageAt',NULLIF(last_message_at,''),'subscriptions',json(subscriptions))"
+		return `json_set(` + base + `,'$.subscriptions',json((SELECT json_group_array(json(body) ORDER BY seq) FROM thread_subscriptions WHERE thread_id=threads.id)))`
 	case "outbox":
 		return outboxProjection
 	case "messages":
 		if b != nil {
 			if b.Role == "issue" {
-				return "json_patch(" + agentSourceMessageProjection + ",json_object('quotedReply',json(" + recordedReplyProjection + ")))"
+				return agentSourceMessageProjection
 			}
 			return `json_set(` + agentSourceMessageProjection + `,
  '$.routing',json(CASE WHEN ` + routingState + ` IS NOT NULL
- THEN json_object('round',` + routingRound + `,'state',` + routingState + `) END),
+ THEN ` + agentRouting + ` END),
  '$.relations',json((SELECT json_group_array(json(relation)) FROM (
- SELECT json_patch(
- json_object('issueId',issue_id,'action',body->>'$.action','eventId',body->>'$.eventId'),
- json_object('reason',CASE WHEN body->>'$.action'='returned' THEN body->>'$.reason' END)) AS relation
+ SELECT json_object('issueId',issue_id,'action',body->>'$.action','eventId',body->>'$.eventId') AS relation
  FROM routing_relations WHERE message_id=trigger_messages.id ORDER BY seq))))`
 		}
 		base := "json_set(json_remove(body,'$.replyTarget','$.inReplyToOutboxId'),'$.routing',json(" + observerRouting + "))"
@@ -260,4 +262,13 @@ func projection(kind string, b *SessionBinding) string {
 }
 
 const agentSourceMessageProjection = `json_patch(json_object('id',id,'source',source,'threadId',thread_id,
- 'content',json(body->'$.content')),CASE WHEN ` + dwsReplyRequired + ` THEN '{"replyRequired":true}' ELSE '{}' END)`
+ 'content',json(body->'$.content')),json_object('quotedReply',json(` + recordedReplyProjection + `),
+ 'replyRequired',json(CASE WHEN ` + dwsReplyRequired + ` THEN 'true' END)))`
+
+// Projection placeholders precede filter placeholders in both list and detail queries.
+func projectionArgs(kind string, b *SessionBinding) []any {
+	if kind == "threads" && b != nil && b.Role == "issue" {
+		return []any{b.OwnerID}
+	}
+	return nil
+}

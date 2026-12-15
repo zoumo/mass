@@ -7,9 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-
-	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 )
 
 // Scope the operation ID to its creator. The request digest detects changed
@@ -30,24 +27,6 @@ func creationDigest(request any) string {
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:16])
-}
-
-func checkCreationReplay(id, savedDigest, digest string) (string, error) {
-	if savedDigest != digest {
-		return "", problem("conflict", "operationId has different creation parameters")
-	}
-	return id, nil
-}
-
-func issueCreationReplay(ctx context.Context, issues *coreent.IssueClient, key, digest string) (string, error) {
-	row, err := issues.Query().Where(issue.CreationKeyEQ(key)).Select(issue.FieldBusinessID, issue.FieldCreationDigest).Only(ctx)
-	if coreent.IsNotFound(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", storageError()
-	}
-	return checkCreationReplay(row.BusinessID, row.CreationDigest, digest)
 }
 
 func existingCreation(ctx context.Context, tx *sql.Tx, table, idColumn, key, id string) (bool, error) {

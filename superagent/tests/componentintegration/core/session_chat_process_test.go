@@ -48,7 +48,7 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	msg := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("session-chat", "session-chat"))
-	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("session-chat", []string{msg.MessageID}, f.Dir))
+	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("session-chat", f.Dir, msg))
 	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
 	issueToken := corefixture.RoleToken(t, f, issue)
 
@@ -117,7 +117,7 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	process := fixture.Start()
 	router := corefixture.WaitBinding(t, process, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.ConversationInput("chat-reissue", "chat-reissue"))
-	route := corefixture.Decide(t, process, corefixture.RoleToken(t, fixture, router), corefixture.NewRoute("chat-reissue", []string{message.MessageID}, fixture.Dir))
+	route := corefixture.Decide(t, process, corefixture.RoleToken(t, fixture, router), corefixture.NewRoute("chat-reissue", fixture.Dir, message))
 	binding := corefixture.WaitBinding(t, process, "issue", route.Targets[0].IssueID, "ready")
 	path := "/apis/core/v1/session-bindings/" + binding.ID
 	boundary.Driver.Mu.Lock()
@@ -537,7 +537,7 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	process := fixture.Start()
 	router := corefixture.WaitBinding(t, process, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.ConversationInput("chat-startup", "chat-startup"))
-	route := corefixture.Decide(t, process, corefixture.RoleToken(t, fixture, router), corefixture.NewRoute("chat-startup", []string{message.MessageID}, fixture.Dir))
+	route := corefixture.Decide(t, process, corefixture.RoleToken(t, fixture, router), corefixture.NewRoute("chat-startup", fixture.Dir, message))
 	binding := corefixture.WaitBinding(t, process, "issue", route.Targets[0].IssueID, "ready")
 	gate.target.Store(&binding.SessionID)
 
@@ -750,7 +750,7 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	msg := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("history-order", "history-order"))
-	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("history-order", []string{msg.MessageID}, f.Dir))
+	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("history-order", f.Dir, msg))
 	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
 
 	for _, scenario := range []struct {

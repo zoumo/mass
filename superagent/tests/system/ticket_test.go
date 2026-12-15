@@ -152,12 +152,12 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		eventID, step string
 		binding       core.SessionBinding
 	}{
-		{first.EventID, "route_messages", router},
+		{first.EventID, "route_trigger_messages", router},
 		{issueInput, "create_ticket", issue},
-		{ticket.StartEventID, "submit_blocked_report", ticket},
+		{ticket.StartEventID, "request_input", ticket},
 		{blockedReport.ID, "ask_channel", issue},
-		{answer.EventID, "resolve_blocker", issue},
-		{update.ID, "submit_ready_report", ticket},
+		{answer.EventID, "send_to_ticket", issue},
+		{update.ID, "reply_with_result", ticket},
 		{ready.ID, "complete_ticket", issue},
 	}
 	agentPIDs := map[string]int{}

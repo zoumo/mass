@@ -412,8 +412,12 @@ func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Messa
 	at := now()
 	m.ReceivedAt, m.Acceptance = at, "accepted"
 	m.EventID = newID("evt")
-	if err := upsertThread(ctx, tx, m.ThreadID, at, at); err != nil {
+	policy, err := upsertThread(ctx, tx, m.ThreadID, m.Source, m.routingPolicy, at, at)
+	if err != nil {
 		return Receipt{}, err
+	}
+	if m.routingPolicy != "" && m.routingPolicy != policy {
+		m.RoutingPolicyConflict = "declared " + m.routingPolicy + ", retained " + policy
 	}
 	create := messages.Create().SetSource(source.Source).SetAccountID(source.AccountID).
 		SetNativeID(m.SourceMessageID).SetThreadID(m.ThreadID).SetAcceptedAt(at).
@@ -445,7 +449,7 @@ func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Messa
 	if err := messageAdmission.save(ctx, tx, m.ID, 0); err != nil {
 		return Receipt{}, err
 	}
-	return messageReceipt(m, false), acceptRoute(ctx, tx, m, m.EventID, at)
+	return messageReceipt(m, false), acceptRoute(ctx, tx, m, policy, at)
 }
 
 func messageReceipt(m Message, duplicate bool) Receipt {
@@ -463,16 +467,19 @@ func (s *Store) channelMessageReceipt(ctx context.Context, source Source, native
 	return messageReceipt(m, false), nil
 }
 
-// The conditional UPSERT preserves created_at and the last source input on
-// subscription-only writes, including an INSERT attempt on existing rows.
-func upsertThread(ctx context.Context, tx *sql.Tx, threadID, createdAt, lastMessageAt string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES(?,'',?,?,?)
- ON CONFLICT(id) DO UPDATE SET last_message_at=excluded.last_message_at WHERE excluded.last_message_at<>''`,
-		threadID, threadID, createdAt, lastMessageAt)
+// A pre-registered PR or an undeclared message leaves the policy open.
+func upsertThread(ctx context.Context, tx *sql.Tx, threadID, source, policy, createdAt, lastMessageAt string) (string, error) {
+	var effective string
+	err := tx.QueryRowContext(ctx, `INSERT INTO threads(id,source,native_id,routing_policy,created_at,last_message_at)
+ VALUES(?,?,?,nullif(?,''),?,?) ON CONFLICT(id) DO UPDATE SET
+ source=CASE WHEN threads.source='' THEN excluded.source ELSE threads.source END,
+ routing_policy=coalesce(threads.routing_policy,excluded.routing_policy),
+ last_message_at=coalesce(nullif(excluded.last_message_at,''),threads.last_message_at)
+ RETURNING coalesce(routing_policy,'router')`, threadID, source, threadID, policy, createdAt, lastMessageAt).Scan(&effective)
 	if err != nil {
-		return storageError()
+		return "", storageError()
 	}
-	return nil
+	return effective, nil
 }
 
 type cursor struct {
@@ -539,8 +546,8 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	case q.IssueID != "" && q.TicketID == "" && (kind == "tickets" || kind == "subscriptions" || kind == "relations" || kind == "routing-events"):
 		parentColumn, parent = "issue_id", q.IssueID
 	case q.IssueID != "" && q.TicketID == "" && binding == nil && kind == "outbox":
-		parentColumn, parent = "related_issue", q.IssueID
-		relatedFilter = "message_id IN (SELECT message_id FROM issue_message_history WHERE issue_id=?)"
+		parentColumn, parent = "author_id", q.IssueID
+		relatedFilter = "author_kind='issue' AND author_id=?"
 	case q.TicketID != "" && q.IssueID == "" && binding == nil && kind == "internal-events":
 		parentColumn, parent = "participant_ticket", q.TicketID
 		relatedFilter = "((sender_kind='ticket' AND sender_id=?) OR (receiver_kind='ticket' AND receiver_id=?))"
@@ -697,7 +704,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		projection = observerTraceProjection(kind, idCol, projection)
 	}
 	query := "SELECT " + projection + "," + timeCol + "," + idCol + " FROM " + table
-	var args []any
+	args := projectionArgs(kind, binding)
 	if changeMode {
 		if token == "" {
 			query += " WHERE updated_at>? AND updated_at<=?"
@@ -855,14 +862,8 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 			return nil, err
 		}
 	}
-	if kind == "threads" && binding == nil && source == nil && !observerTrace {
-		return readThreadRecord(ctx, tx, id)
-	}
-	if kind == "scheduled-tasks" && source == nil && !observerTrace {
-		return readScheduledTaskBody(ctx, tx, id, binding)
-	}
 	var body []byte
-	args = append([]any{id}, args...)
+	args = append(append(projectionArgs(kind, binding), id), args...)
 	project := projection(kind, binding)
 	if kind == "internal-events" {
 		project = "COALESCE((SELECT " + routingEventProjection + " FROM routing_events WHERE event_id=internal_events.event_id)," + project + ")"

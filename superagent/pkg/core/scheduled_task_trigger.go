@@ -219,8 +219,8 @@ func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledTa
 	source := Source{Source: scheduledTaskSource}
 	request := SubmitTriggerMessageRequest{Message: TriggerMessage{
 		SourceMessageID: sourceMessageID,
-		ThreadID:        scheduledTaskThreadPrefix + task.ID,
-		Content:         task.Content,
+		RoutingPolicy:   "direct", ThreadID: scheduledTaskThreadPrefix + task.ID,
+		Content: task.Content,
 	}}
 	message, canonical, err := request.prepare(source)
 	if err != nil {

@@ -1,7 +1,7 @@
 package core
 
 const observerRouting = `CASE WHEN trigger_messages.routing_state IS NOT NULL THEN json_patch(
- json_object('round',` + routingRound + `,'state',trigger_messages.routing_state),
+ ` + agentRouting + `,
  json_object(
   'origin',CASE WHEN trigger_messages.routing_state='routed' THEN (
    SELECT json_extract(d.sender,'$.kind') FROM routing_events d

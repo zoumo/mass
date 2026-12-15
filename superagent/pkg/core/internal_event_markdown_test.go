@@ -17,9 +17,9 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 		return json.RawMessage(prefix + strings.Repeat("a", size-len(prefix)-len(suffix)) + suffix)
 	}
 	view := internalEvent{ID: "first", Kind: routeRequestKind, checkReplyRequired: true}
-	require.NoError(t, view.attachMessageContent(message(inlineMessageBytes)))
+	require.NoError(t, view.attachMessageContent("dws", message(inlineMessageBytes)))
 	require.Len(t, view.messageContent, 1)
-	require.NoError(t, view.attachMessageContent(message(inlineMessageBytes+1)))
+	require.NoError(t, view.attachMessageContent("dws", message(inlineMessageBytes+1)))
 	require.Len(t, view.messageContent, 1)
 
 	batch := newMarkdownInputBatch(SessionBinding{Role: "router", RuntimeType: "codex"})

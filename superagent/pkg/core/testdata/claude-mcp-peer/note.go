@@ -75,11 +75,11 @@ func noteResult(goal string, data []byte) string {
 	return fmt.Sprintf("sha256:%x", sha256.Sum256(data))
 }
 
-func (s *systemScript) reportNote(e systemEvent) string {
+func (s *systemScript) replyNote(e systemEvent) string {
 	data, err := os.ReadFile(filepath.Join(s.cwd, noteFile))
 	check(err)
 	s.replyIssue(e, noteResult(e.Content.Data.Text, data))
-	return "report_note"
+	return "reply_note"
 }
 func (s *systemScript) acceptNoteReply(e systemEvent, args map[string]any) string {
 	data, err := os.ReadFile(filepath.Join(s.cwd, noteFile))

@@ -199,7 +199,7 @@ func TestMCPModernAdmission(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, response.StatusCode, string(raw))
 		require.Equal(t, mcp.CodeHeaderMismatch, decodeMCPError(t, raw).Code)
 		response, raw = call(http.MethodPost, toolsCall("list_issues"), map[string]string{
-			mcpMethodHeader: "tools/call", mcpNameHeader: "route_messages",
+			mcpMethodHeader: "tools/call", mcpNameHeader: "route_trigger_messages",
 		})
 		require.Equal(t, http.StatusBadRequest, response.StatusCode, string(raw))
 		require.Equal(t, mcp.CodeHeaderMismatch, decodeMCPError(t, raw).Code)

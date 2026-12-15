@@ -30,7 +30,7 @@ func (sys peerSystem) publish(t *testing.T, request string) publishedNote {
 	input := corefixture.TriggerInput("publish-note")
 	input.Message.Content[0].Text.Text = request + note
 	first := corefixture.SubmitTriggerInput(t, sys.p, sys.f, input)
-	assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, router, first.EventID, "route_messages")
+	assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, router, first.EventID, "route_trigger_messages")
 
 	page := corefixture.Page(t, sys.p, "issues")
 	require.Len(t, page.Items, 1)
@@ -106,7 +106,7 @@ func TestSystemIssueMixedDelegation(t *testing.T) {
 	require.NotEqual(t, result.binding.SessionID, binding.SessionID)
 	require.Len(t, corefixture.Bindings(t, sys.p), 3)
 	issuePID := assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, result.event, "publish_and_delegate")
-	ticketPID := assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, binding, binding.StartEventID, "report_note")
+	ticketPID := assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, binding, binding.StartEventID, "reply_note")
 	require.NotEqual(t, issuePID, ticketPID)
 	require.Equal(t, issuePID, assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, first.ID, "request_digest"))
 	require.Equal(t, issuePID, assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, final.ID, "accept_and_complete"))

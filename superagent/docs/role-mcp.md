@@ -185,7 +185,7 @@ Messages retain the native identifiers of GitHub or other external work items.
 Each delegated Ticket has its own Core ID (for example, `mass-i1-t1`).
 
 The Issue Session owns the overall result. It can execute and verify work in
-its bound workspace using the configured Runtime tools, then call `send_reply`
+its bound workspace using the configured Runtime tools, then call `reply_trigger_message`
 and `update_issue` with completion evidence. An Issue can finish with no Tickets.
 For partial delegation, give each Ticket an independently verifiable goal and
 continue the rest in the Issue Session. When accepting a Report by ID, Core
@@ -452,9 +452,9 @@ If `checkReplyRequired` is true, call `get_message` and check the current
 absent. It does not mean a reply is due.
 
 For Issue `routed_message` batches, the header may carry one bound Issue
-snapshot. A matched `quotedReply` identifies an Outbox item and may reference a
-human blocker. Call `get_message` for full content and source facts, and
-`get_ticket` for current blocker details. A Report's associated Ticket is still
+snapshot. Router and Issue can read the exact quoted Outbox ID in
+`quotedReply.outboxId`. Call `get_trigger_message` for full content and source
+facts. A Report's associated Ticket is still
 part of `report_submitted`. Pass the Report reference's `ticket_id` as
 `ticketId` and `id` as `reportId` to `get_report`, and compare `goal_revision`
 against `get_ticket`.
@@ -489,7 +489,7 @@ acceptance is recorded separately from work completion; see
 
 ## Trigger Outbox
 
-For reply creation (`send_reply`) and quoted answer semantics, see
+For reply creation (`reply_trigger_message`) and quoted answer semantics, see
 [Message replies](../API.md#message-replies).
 
 Core resolves the Source, Account ID, and reply target from the original Message
@@ -532,10 +532,9 @@ may resend the Outbox row using the same channel idempotency key.
 ### Reply history
 
 The default Outbox history view (`GET /apis/core/v1/outbox-messages`) shows
-pending, failed, and sent replies by `messageId` or `threadId`. Authors can also
-read reply history for one Message via `get_message(include: ["replies"])`.
-Details expose the original Message, any `blockerRef`, and available channel
-receipt.
+pending, failed, and sent replies by `messageId` or `threadId`. Use `issueId` to filter by authoring Issue.
+Router and Issue can read their own replies for one Message via
+`get_trigger_message(include: ["replies"])`, including available channel receipts.
 
 ## DWS outbound echoes
 

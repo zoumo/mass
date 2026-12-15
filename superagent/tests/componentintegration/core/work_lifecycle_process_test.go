@@ -431,8 +431,8 @@ func TestClaudeRouterReplacesMissingProjectAfterOwnerRelease(t *testing.T) {
 	handled := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-router-already-handled"))
 	sent := corefixture.WaitRouteStatus(t, p, handled.EventID, "sent")
 	request := core.RouteRequest{
-		OperationID: "claude-router-already-handled", Kind: "ignore", Reason: "Already handled",
-		MessageIDs: []string{handled.MessageID}, Rounds: map[string]int{handled.MessageID: 1},
+		OperationID: "claude-router-already-handled", Reason: "Already handled",
+		MessageIDs: []string{handled.MessageID}, RequestEventIDs: map[string]string{handled.MessageID: handled.EventID},
 	}
 	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, original), request)
 	require.NotEmpty(t, decision.ID)
@@ -495,7 +495,7 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	router := startRoleMCP(t, f, routerBinding)
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-reuse"))
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
-	decision := mcpWork[core.RouteDecision](t, router, "route_messages", corefixture.NewRoute("claude-reuse", []string{source.MessageID}, workspace))
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", corefixture.NewRoute("claude-reuse", workspace, source))
 	issueBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	issue := startRoleMCP(t, f, issueBinding)
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", decision.Targets[0].IssueID)

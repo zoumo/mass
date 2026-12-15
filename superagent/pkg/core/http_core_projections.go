@@ -10,6 +10,8 @@ import (
 // The store assembles these projections from saved resources and related data.
 // They describe the HTTP responses without decoding and re-encoding stored JSON.
 type threadReadProjection struct {
+	Source        string         `json:"source"`
+	RoutingPolicy string         `json:"routingPolicy"`
 	ID            string         `json:"id"`
 	CreatedAt     string         `json:"createdAt"`
 	LastMessageAt *string        `json:"lastMessageAt" nullable:"true"`

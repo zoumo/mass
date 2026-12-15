@@ -228,7 +228,7 @@ func (f *githubOutboxFixture) origin() map[string]any {
 
 func (f *githubOutboxFixture) reply(token string, message map[string]any, op, text string) core.OutboxItem {
 	f.t.Helper()
-	return triggertest.CallRoleTool[core.OutboxItem](f.t, f.core.Endpoint, token, "send_reply", core.ReplyRequest{
+	return triggertest.CallRoleTool[core.OutboxItem](f.t, f.core.Endpoint, token, "reply_trigger_message", core.ReplyRequest{
 		OperationID: op, MessageID: message["id"].(string), Content: corefixture.MarkdownReply(text),
 	})
 }
@@ -295,7 +295,7 @@ func TestGitHubThreadDiscussionReplyRoundTrip(t *testing.T) {
 			issueID := githubCreateIssue(t, f.core, message)
 			token := f.core.WaitRoleToken("issue", issueID)
 			if kind == "Issue" {
-				assertReportDoesNotSend(t, f, token)
+				assertTicketReplyDoesNotSend(t, f, token)
 			}
 			item := f.reply(token, message, "discussion-reply", "**Public reply**")
 			require.Equal(t, "pending", item.Status)
@@ -366,9 +366,9 @@ func TestGitHubOutboxDefiniteNonDeliveryRestoresFallbackWhenDisabled(t *testing.
 	}
 }
 
-func assertReportDoesNotSend(t *testing.T, f *githubOutboxFixture, token string) {
+func assertTicketReplyDoesNotSend(t *testing.T, f *githubOutboxFixture, token string) {
 	t.Helper()
-	create := corefixture.TicketInput(f.core.Dir, "report-only")
+	create := corefixture.TicketInput(f.core.Dir, "ticket-reply-only")
 	create.Content = corefixture.WorkContent("Review")
 	ticket := triggertest.CallRoleTool[core.WorkReceipt](t, f.core.Endpoint, token, "create_ticket", create).Ticket
 	author := f.core.WaitRoleToken("ticket", ticket.ID)

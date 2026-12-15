@@ -24,8 +24,10 @@ type Outbox struct {
 	Status outbox.Status `json:"status,omitempty"`
 	// Receipt holds the value of the "receipt" field.
 	Receipt string `json:"receipt,omitempty"`
-	// BlockerRef holds the value of the "blocker_ref" field.
-	BlockerRef   string `json:"blocker_ref,omitempty"`
+	// AuthorKind holds the value of the "author_kind" field.
+	AuthorKind string `json:"author_kind,omitempty"`
+	// AuthorID holds the value of the "author_id" field.
+	AuthorID     string `json:"author_id,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -34,7 +36,7 @@ func (*Outbox) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case outbox.FieldID, outbox.FieldMessageID, outbox.FieldContent, outbox.FieldStatus, outbox.FieldReceipt, outbox.FieldBlockerRef:
+		case outbox.FieldID, outbox.FieldMessageID, outbox.FieldContent, outbox.FieldStatus, outbox.FieldReceipt, outbox.FieldAuthorKind, outbox.FieldAuthorID:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -81,11 +83,17 @@ func (_m *Outbox) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Receipt = value.String
 			}
-		case outbox.FieldBlockerRef:
+		case outbox.FieldAuthorKind:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field blocker_ref", values[i])
+				return fmt.Errorf("unexpected type %T for field author_kind", values[i])
 			} else if value.Valid {
-				_m.BlockerRef = value.String
+				_m.AuthorKind = value.String
+			}
+		case outbox.FieldAuthorID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field author_id", values[i])
+			} else if value.Valid {
+				_m.AuthorID = value.String
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -135,8 +143,11 @@ func (_m *Outbox) String() string {
 	builder.WriteString("receipt=")
 	builder.WriteString(_m.Receipt)
 	builder.WriteString(", ")
-	builder.WriteString("blocker_ref=")
-	builder.WriteString(_m.BlockerRef)
+	builder.WriteString("author_kind=")
+	builder.WriteString(_m.AuthorKind)
+	builder.WriteString(", ")
+	builder.WriteString("author_id=")
+	builder.WriteString(_m.AuthorID)
 	builder.WriteByte(')')
 	return builder.String()
 }

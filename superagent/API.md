@@ -484,30 +484,22 @@ cancellation leaves PR links and subscriptions intact.
 
 ## Message replies
 
-`send_reply` atomically creates one pending Outbox item with `markdown` or
-`options` content. Retry with the same `operationId` and parameters to retrieve
-the same item. Router and Issue each supply one explicit `messageId`. An Issue
-can reply to a Message in its routing history. Core rejects missing IDs,
-Messages outside the caller's scope, and Messages without a `replyTarget`.
-Ticket Sessions cannot send replies.
+Router and each Issue in a Message's routing history can call
+`reply_trigger_message` with an explicit `messageId`, `operationId` and
+`markdown` or `options` content. The Message must have a `replyTarget`.
+Each author can send multiple replies. Each new operation queues one pending
+Outbox item. Reusing the same operation and parameters returns its current
+state, including after restart. Changing the parameters causes a conflict.
+Different authors can use the same operation ID independently.
 
-An Outbox item carries `id`, `messageId`, `content`, `status` (`pending`, `sent`,
-or `failed`), and optional `receipt` and `blockerRef`. An Issue (not Router) may
-set `blockerRef: {ticketId, blockerId}` for one open human blocker in its own
-Ticket. The default Outbox history view (`GET /apis/core/v1/outbox-messages`)
-exposes pending, failed, and sent replies by `messageId`, `issueId`, or
-`threadId`. For Trigger Outbox delivery pulls and result writes, see
+Each item has an `id`, `messageId`, `content`, `status` (`pending`, `sent` or
+`failed`) and optional `receipt`. The history view of
+`GET /apis/core/v1/outbox-messages` supports filters by `messageId`,
+authoring `issueId` or `threadId`. For delivery pulls and result writes, see
 [Trigger Outbox](docs/role-mcp.md#trigger-outbox).
 
 ### Quoted answers
 
-`inReplyToOutboxId` records the adapter's quote match at admission so Issue
-`get_message` can return `quotedReply: {outboxId, blockerRef?}` and supply
-related blocker context while that blocker remains open in the Issue.
-
-When resolving a blocker via `update_ticket.blockers.resolve` with a reply Message
-ID as basis, Core rejects a matched quoted Message as the basis for any other
-blocker (including a replacement blocker for the same question). To continue the
-current Ticket Session after resolving the last blocker, set
-`blockers.unblockedStatus: "active"` and `sessionInput.mode: "continue"` in the
-same update.
+The adapter can supply `inReplyToOutboxId` for a sent reply from the same
+Source, Account and Thread. Core retains that exact ID in `quotedReply.outboxId`
+for the routed input and `get_trigger_message`. Thread policy determines routing.

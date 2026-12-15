@@ -141,7 +141,7 @@ func TestObserverIssueActivitySavedActions(t *testing.T) {
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("activity-saved"))
-	d := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("activity-saved", []string{m.MessageID}, f.Dir))
+	d := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("activity-saved", f.Dir, m))
 	issue := corefixture.WaitBinding(t, p, "issue", d.Targets[0].IssueID, "ready")
 	token := corefixture.RoleToken(t, f, issue)
 	created := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", corefixture.TicketInput(f.Dir, "activity-saved"))

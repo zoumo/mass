@@ -123,14 +123,10 @@ func systemInputs(firstBlock string) []systemEvent {
 }
 
 type systemEvent struct {
-	ID   string `json:"event_id"`
-	Kind string
-	Refs []struct {
-		Kind, ID     string
-		TicketID     string `json:"ticket_id"`
-		GoalRevision int    `json:"goal_revision"`
-	}
-	Routing     struct{ Round int }
+	ID          string `json:"event_id"`
+	Kind        string
+	Refs        []core.EventReference
+	Routing     struct{ RequestEventID string }
 	Ticket      core.Ticket
 	TicketID    string
 	Content     struct{ Data struct{ Text string } }
@@ -168,11 +164,7 @@ type systemQuotedReply struct {
 }
 
 func (s *systemScript) message(id string) messageView {
-	tool := "get_message"
-	if s.mcp.binding.Role == "ticket" {
-		tool = "get_trigger_message"
-	}
-	return toolResult[messageView](s.mcp, tool, map[string]string{"messageId": id})
+	return toolResult[messageView](s.mcp, "get_trigger_message", map[string]string{"messageId": id})
 }
 
 func (m messageView) text() string {
@@ -185,29 +177,29 @@ func (s *systemScript) handle(e systemEvent) string {
 	switch {
 	case role == "router" && e.Kind == "route_request":
 		message := e.ref("trigger_message")
-		expect(e.Routing.Round > 0, "route event %s lacks a routing round", e.ID)
+		expect(e.Routing.RequestEventID == e.ID, "route event %s has a mismatched request ID", e.ID)
 		ids := []string{message}
-		decision := toolResult[core.RouteDecision](s.mcp, "route_messages", map[string]any{
+		decision := toolResult[core.RouteDecision](s.mcp, "route_trigger_messages", map[string]any{
 			"operationId": e.ID, "triggerEventId": e.ID, "messageIds": ids,
-			"rounds": map[string]int{message: e.Routing.Round}, "kind": "route", "reason": "Assign the channel request",
+			"requestEventIds": map[string]string{message: e.ID}, "reason": "Assign the channel request",
 			"targets": []core.RouteTarget{{Create: &core.NewIssue{Title: "Channel request", Workspace: s.cwd}, MessageIDs: ids}},
 		})
 		expect(len(decision.Targets) == 1 && decision.Targets[0].EventIDs[message] != "", "routing did not schedule Issue input")
-		return "route_messages"
+		return "route_trigger_messages"
 	case role == "issue" && e.Kind == "routed_message":
 		return s.onIssueMessage(e)
 	case role == "issue" && e.Kind == "ticket_reply":
-		return s.onIssueReport(e)
+		return s.onTicketReply(e)
 	case role == "ticket" && e.Kind == "ticket_session_started":
 		expect(e.Ticket.ID == s.mcp.binding.TicketID && e.Content.Data.Text != "", "invalid Ticket start snapshot")
 		if e.Content.Data.Text == sizeGoal {
-			return s.reportNote(e)
+			return s.replyNote(e)
 		}
 		s.replyIssue(e, "Which region should I check?")
-		return "submit_blocked_report"
+		return "request_input"
 	case role == "ticket" && e.Kind == "ticket_session_update":
 		if e.Content.Data.Text == digestGoal {
-			return s.reportNote(e)
+			return s.replyNote(e)
 		}
 		ticket := toolResult[core.WorkReceipt](s.mcp, "get_ticket", map[string]any{}).Ticket
 		expect(ticket.ID == e.Ticket.ID && ticket.CurrentSessionBindingID == s.mcp.binding.ID && ticket.Status == "active", "continued Ticket has no current active binding")
@@ -215,9 +207,9 @@ func (s *systemScript) handle(e systemEvent) string {
 		region, ok := strings.CutPrefix(answer.text(), "Use region ")
 		expect(ok && region != "", "channel reply %s did not specify a region", answer.ID)
 		s.replyIssue(e, "Region checked: "+region)
-		return "submit_ready_report"
+		return "reply_with_result"
 	case role == "ticket" && e.Kind == "report_reminder":
-		// The lifecycle may observe an idle Session before the Report dispatch.
+		// The lifecycle may observe an idle Session before reply delivery.
 		return ""
 	default:
 		check(fmt.Errorf("unexpected %s event %s (%s)", role, e.Kind, e.ID))
@@ -237,9 +229,10 @@ func (s *systemScript) onIssueMessage(e systemEvent) string {
 	msg := s.message(e.ref("trigger_message"))
 	if e.Markdown {
 		expect(e.Ticket.ID == "", "routed Message %s contains a Ticket snapshot", msg.ID)
-		expect((e.QuotedReply == nil) == (msg.QuotedReply == nil), "event and get_message disagree about whether Message %s quotes a reply", msg.ID)
+		expect((e.QuotedReply == nil) == (msg.QuotedReply == nil), "event and get_trigger_message disagree about whether Message %s quotes a reply", msg.ID)
 		if msg.QuotedReply != nil {
-			expect(e.QuotedReply.OutboxID == msg.QuotedReply.OutboxID, "event and get_message disagree about the quoted reply for Message %s", msg.ID)
+			expect(e.QuotedReply.OutboxID == msg.QuotedReply.OutboxID,
+				"event and get_trigger_message disagree about the quoted reply for Message %s", msg.ID)
 		}
 	}
 	if msg.QuotedReply == nil {
@@ -266,14 +259,14 @@ func (s *systemScript) onIssueMessage(e systemEvent) string {
 		"content": markdown(msg.text()), "refs": []core.EventReference{{Kind: "trigger_message", ID: msg.ID}}})
 	expect(continued.NotificationEventID != "" && continued.Ticket.CurrentSessionBindingID == ticket.CurrentSessionBindingID,
 		"quote resolution did not continue the current Ticket Session")
-	return "resolve_blocker"
+	return "send_to_ticket"
 }
 
 func (s *systemScript) issueTicket(id string) core.Ticket {
 	return toolResult[core.Ticket](s.mcp, "get_ticket", map[string]string{"ticketId": id})
 }
 
-func (s *systemScript) onIssueReport(e systemEvent) string {
+func (s *systemScript) onTicketReply(e systemEvent) string {
 	ticket := s.issueTicket(e.TicketID)
 	text := e.Content.Data.Text
 	args := map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "ticketId": ticket.ID, "expectedRevision": ticket.Revision, "content": markdown(text), "refs": []core.EventReference{{Kind: "internal_event", ID: e.ID}}}
@@ -292,5 +285,5 @@ func (s *systemScript) onIssueReport(e systemEvent) string {
 	return "complete_ticket"
 }
 func (s *systemScript) sendReply(eventID, text string) core.OutboxItem {
-	return toolResult[core.OutboxItem](s.mcp, "send_reply", core.ReplyRequest{OperationID: eventID, MessageID: s.original, Content: markdown(text)})
+	return toolResult[core.OutboxItem](s.mcp, "reply_trigger_message", core.ReplyRequest{OperationID: eventID, MessageID: s.original, Content: markdown(text)})
 }

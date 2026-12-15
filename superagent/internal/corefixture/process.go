@@ -229,7 +229,7 @@ func SetTriggerConversation(req *core.SubmitTriggerMessageRequest, conversation 
 
 func TriggerInput(id string) core.SubmitTriggerMessageRequest {
 	req := core.SubmitTriggerMessageRequest{OperationID: "op-" + id, Message: core.TriggerMessage{
-		SourceMessageID: id, Content: []events.ContentBlock{events.Text("Original input " + id)},
+		RoutingPolicy: "direct", SourceMessageID: id, Content: []events.ContentBlock{events.Text("Original input " + id)},
 	}}
 	SetTriggerConversation(&req, fixtureConversation)
 	return req
