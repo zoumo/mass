@@ -31,20 +31,21 @@ const agentRouting = `json_patch(json_object('state',routing_state),
 
 const routingState = "routing_state"
 
-func ensureSubscription(ctx context.Context, tx *sql.Tx, sub Subscription) (string, error) {
-	var id string
-	err := tx.QueryRowContext(ctx, "SELECT id FROM thread_subscriptions WHERE thread_id=? AND issue_id=?", sub.ThreadID, sub.IssueID).Scan(&id)
-	if err == nil {
-		return id, nil
+// ensureSubscription reports whether this operation created a subscription.
+func ensureSubscription(ctx context.Context, tx *sql.Tx, sub Subscription) (bool, error) {
+	var exists bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM thread_subscriptions WHERE thread_id=? AND issue_id=?)", sub.ThreadID, sub.IssueID).Scan(&exists)
+	if err != nil {
+		return false, storageError()
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return "", storageError()
+	if exists {
+		return false, nil
 	}
 	sub.ID = newID("sub")
 	if err := putJSON(ctx, tx, `INSERT INTO thread_subscriptions(id,thread_id,issue_id,created_at,body) VALUES(?,?,?,?,?)`, sub, sub.ID, sub.ThreadID, sub.IssueID, sub.CreatedAt); err != nil {
-		return "", err
+		return false, err
 	}
-	return sub.ID, nil
+	return true, nil
 }
 
 func acceptRoute(ctx context.Context, tx *sql.Tx, m Message, policy, at string) error {

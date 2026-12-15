@@ -63,7 +63,7 @@ export function stateLabel(state?: string) {
  return Object.hasOwn(statusLabels, state) ? statusLabels[state]! : state
 }
 
-export type RoutingStatus = { state: string; origin?: 'core' | 'router'; requestStatus?: string }
+export type RoutingStatus = { state: string; origin?: 'core' | 'router'; requestStatus?: string; ignoreReason?: string }
 
 export function routingResultLabel(routing?: RoutingStatus | null) {
  switch (routing?.state) {

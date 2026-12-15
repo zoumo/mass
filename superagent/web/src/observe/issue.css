@@ -1,6 +1,6 @@
 .issue-detail .source-tag { color: #a5eab9; background: #102d24; border-color: #28533c }
 .issue-acceptance { margin-block: 12px; color: #a5eab9 }
-.issue-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px }
+.issue-links { overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px }
 .issue-links a, .issue-fact a { color: #80e5d8 }
 .issue-links a:hover, .issue-fact a:hover { text-decoration: underline }
 .issue-filters { display: flex; gap: 2px; padding: 2px; background: var(--canvas); border: 1px solid var(--line); border-radius: 7px; }

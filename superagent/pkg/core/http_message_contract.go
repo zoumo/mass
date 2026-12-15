@@ -80,6 +80,7 @@ func (routingStatus) Schema(huma.Registry) *huma.Schema {
 		Properties: map[string]*huma.Schema{
 			"requestEventId": {Type: huma.TypeString, Description: "Current route_request event ID for Router decisions."},
 			"state":          {Type: huma.TypeString},
+			"ignoreReason":   {Type: huma.TypeString, Description: "Recorded Router reason for the current ignored Message."},
 			"origin":         {Type: huma.TypeString, Enum: []any{"core", "router"}, Description: "Sender of the effective routed event, when known."},
 			"requestStatus":  {Type: huma.TypeString, Description: "Internal Event delivery status for the current route request."},
 		},

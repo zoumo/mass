@@ -1,5 +1,5 @@
 .path-panel { container-type: inline-size; }
-.path-result { color: var(--muted); font-size: 12px; }
+.path-result { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
 .path-result.state-pending { color: var(--amber); }
 .path-canvas { padding: clamp(14px, 3cqw, 25px); background: radial-gradient(circle, #203348 .8px, transparent 1px) 0 0 / 16px 16px; }
 .path-trunk, .path-leg, .path-return, .path-references li, .path-outbox h3, .path-link, .path-tools button, .reference-edge { display: flex; align-items: center; gap: 8px; }

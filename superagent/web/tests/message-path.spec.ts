@@ -124,9 +124,11 @@ test('direct, pending, ignored and channel acknowledgements stop at their record
   await replies.getByText('渠道已发送').click()
   await expect(replies).toContainText('observer-send-task')
 
-  const ignored = await findMessage(request, standard, 'observer-routing')
-  await page.goto(standard + '/console/message?id=' + ignored.id)
-  await expect(graph.getByText('已忽略 · 原因未记录', { exact: true })).toBeVisible()
+  for (const source of ['batch-ignore', 'observer-routing']) {
+    const ignored = await findMessage(request, standard, source)
+    await page.goto(standard + '/console/message?id=' + ignored.id)
+    await expect(graph.getByText('已忽略 · Observer ignore reason', { exact: true })).toBeVisible()
+  }
 })
 
 test('one Message separates Core decisions, event delivery, and a returned historical target', async ({ page, request }) => {

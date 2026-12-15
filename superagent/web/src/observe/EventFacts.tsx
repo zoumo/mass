@@ -1,8 +1,9 @@
+import { stateLabel } from '../workbench'
 import { observerHome, viewHref } from './observer'
 import StructuredContent, { type StructuredBody } from './StructuredContent'
 
-export const actions: Record<string, string> = {
-  routed_message: '投往 Issue', route_request: 'Issue 退回', ticket_created: '创建 Ticket',
+const actions: Record<string, string> = {
+  routed_message: '投往 Issue', ticket_created: '创建 Ticket',
   ticket_session_started: '启动 Ticket Session', ticket_session_update: '发送指令',
   context_supplement: '补充上下文', ticket_reply: 'Ticket 回复', ticket_completed: '验收 Ticket',
   ticket_blocked: '阻塞 Ticket', ticket_canceled: '取消 Ticket', ticket_reopened: '重开 Ticket',
@@ -11,6 +12,14 @@ export const actions: Record<string, string> = {
   reply_reminder: '提醒回复', ticket_reply_missing: 'Ticket 缺少回复',
   ticket_execution_unconfirmed: 'Ticket 执行未确认', ticket_session_lost: 'Ticket 会话丢失',
   binding_recovered: '恢复会话', outbox_failed: '外部回复失败',
+}
+
+export function eventAction(kind?: string, sender?: string) {
+  if (kind === 'route_request') {
+    if (sender === 'issue') return 'Issue 退回'
+    if (sender === 'core') return 'Core 请求路由'
+  }
+  return (kind && actions[kind]) || stateLabel(kind)
 }
 
 export type EventContent = {

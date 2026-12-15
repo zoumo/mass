@@ -6,8 +6,7 @@ export type DiagnosticRow = WorkbenchRow & {
   type?: string
   canonicalUrl?: string
   lastMessageAt?: string
-  subscriptionId?: string
-  pullRequestId?: string
+  sender?: { kind: string }
   close?: { at: string; resourceVersion?: string; method: string; reusable: boolean }
   authorKind?: string
   authorId?: string

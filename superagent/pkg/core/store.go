@@ -869,6 +869,9 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 	var body []byte
 	args = append(append(projectionArgs(kind, binding), id), args...)
 	project := projection(kind, binding)
+	if kind == "issues" && (binding == nil || binding.Role == "issue") {
+		project = issueWithSubscriptions
+	}
 	if kind == "internal-events" {
 		project = "COALESCE((SELECT " + routingEventProjection + " FROM routing_events WHERE event_id=internal_events.event_id)," + project + ")"
 	}

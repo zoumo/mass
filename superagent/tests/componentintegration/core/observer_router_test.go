@@ -32,6 +32,36 @@ func routerRows(t *testing.T, p *corefixture.Process, query string) ([]routerMes
 	return items, result.NextCursor
 }
 
+func TestObserverBatchIgnoreReason(t *testing.T) {
+	f := corefixture.New(t)
+	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
+	p := f.Start()
+	router := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
+	first := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("ignore-first"))
+	second := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("ignore-second"))
+	batch := corefixture.NewRoute("ignore-batch", f.Dir, first, second)
+	batch.Targets = nil
+	batch.Reason = "Duplicate checks on the same revision"
+	decision := corefixture.Decide(t, p, router, batch)
+	other := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("ignore-other"))
+	separate := corefixture.NewRoute("ignore-other", f.Dir, other)
+	separate.Targets = nil
+	separate.Reason = "No action requested"
+	corefixture.Decide(t, p, router, separate)
+
+	p.Stop(t, false)
+	p = f.Start()
+	require.Equal(t, decision, corefixture.Decide(t, p, router, batch))
+	for id, reason := range map[string]string{first.MessageID: batch.Reason, second.MessageID: batch.Reason, other.MessageID: separate.Reason} {
+		record := corefixture.ReadRecord[struct{ Routing map[string]string }](t, p, "trigger-messages/"+id)
+		require.Equal(t, "ignored", record.Routing["state"])
+		require.Equal(t, reason, record.Routing["ignoreReason"])
+		raw := corefixture.RoleCall(t, p, router, "get_trigger_message", map[string]any{"messageId": id, "include": []string{"routing"}})
+		require.NotContains(t, string(raw), "ignoreReason")
+		require.NotContains(t, string(raw), reason)
+	}
+}
+
 func TestObserverRouterMessages(t *testing.T) {
 	f := corefixture.New(t)
 	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)

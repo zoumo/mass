@@ -17,9 +17,17 @@ type PullRequest struct {
 	CanonicalURL   string `json:"canonicalUrl"`
 	IssueID        string `json:"issueId"`
 	ThreadID       string `json:"threadId"`
-	SubscriptionID string `json:"subscriptionId"`
+	SubscriptionID string `json:"subscriptionId,omitempty" doc:"Current subscription for this Issue and Thread. Absent after unsubscribe."`
 	CreatedAt      string `json:"createdAt"`
 }
+
+// PR registrations outlive subscriptions. Resolve the current relationship
+// in the same snapshot as the Issue, including subscriptions created by routing.
+const issueWithSubscriptions = `json_replace(issues.body,'$.pullRequests',(
+ SELECT json_group_array(json_patch(pr.value,json_object('subscriptionId',sub.id)) ORDER BY pr.key)
+ FROM json_each(issues.body,'$.pullRequests') pr
+ LEFT JOIN thread_subscriptions sub ON sub.issue_id=issues.id AND sub.thread_id=pr.value->>'$.threadId'
+))`
 
 var (
 	githubPullPath  = regexp.MustCompile(`(?i)^/([a-z0-9-]+)/([a-z0-9_.-]+)/pull/(\d+)/?$`)
@@ -139,14 +147,11 @@ func subscribePullRequests(ctx context.Context, tx *sql.Tx, issue *Issue, urls [
 			})
 		}
 		pr := &issue.PullRequests[index]
-		id, err := ensureSubscription(ctx, tx, Subscription{ThreadID: threadID, IssueID: issue.ID, PullRequestID: pr.ID, CreatedAt: at})
+		created, err := ensureSubscription(ctx, tx, Subscription{ThreadID: threadID, IssueID: issue.ID, PullRequestID: pr.ID, CreatedAt: at})
 		if err != nil {
 			return nil, err
 		}
-		if pr.SubscriptionID != id {
-			pr.SubscriptionID = id
-			changed = true
-		}
+		changed = changed || !known || created
 		refs = append(refs, EventReference{Kind: "pull_request", ID: pr.ID})
 	}
 	if changed {

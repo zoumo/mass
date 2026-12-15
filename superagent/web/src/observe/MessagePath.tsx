@@ -115,7 +115,7 @@ export default function MessagePath({ message }: { message: MessageRecord }) {
   </div>
   const inletSender = initial ? 'router' : 'core'
   const routing = message.routing
-  const result = routingResultLabel(routing) + (routing?.state === 'ignored' ? ' · 原因未记录' : '')
+  const result = routingResultLabel(routing) + (routing?.state === 'ignored' ? ' · ' + (routing.ignoreReason || '原因未记录') : '')
   const delivery = routing?.requestStatus && routeRequestDeliveryLabel(routing.requestStatus)
   return <section className="panel path-panel" aria-label="消息路径">
     <div className="panel-heading"><div className="panel-title"><GitBranch size={17}/><h2>消息路径</h2></div>
