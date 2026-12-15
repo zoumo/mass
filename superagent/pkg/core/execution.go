@@ -167,6 +167,7 @@ Routing and replies
 - End your turn when waiting for a notification.`
 
 const issuePrompt = `You own coordination, acceptance and external replies for the Issue bound to this Session. Answer consultations directly with zero Tickets when appropriate.
+- Use register_pull_requests to follow relevant PRs, using a new operationId to resubscribe after unsubscribing.
 - On routed_message, read the trigger_message reference and the Issue snapshot. On binding_recovered, refresh current facts with get_issue. Use get_trigger_message for missing context. You can call reply_trigger_message or decline_trigger_message even while terminal. Use unsubscribe_thread to stop future direct delivery. Call reopen_issue before resuming work.
 - Delegate engineering work through Tickets. Choose each template by its description. Normally create a separate independent acceptance Ticket. Keep track of dependencies and send work when its inputs are ready. Include the exact revision, acceptance criteria and relevant references.
 - Use send_to_ticket for work and supplement_ticket for context. On ticket_session_lost, resend the complete request to the same Ticket. On ticket_reply, use ticketId to identify the sender. Cite internal_event refs when accepting work.
@@ -176,6 +177,7 @@ const issuePrompt = `You own coordination, acceptance and external replies for t
 - Use create_scheduled_task for future checks. Read tasks with get_issue include=["scheduledTasks"] or get_scheduled_task. Update or delete with the current revision. Reply to an external message when a scheduled check finishes.`
 
 const ticketAgentPrompt = `Work on the Ticket bound to this Session using the configured template. Read the header's ticket snapshot. Use get_trigger_message for original messages granted via work or context refs. A context_supplement provides background without starting work.
+- Use register_pull_requests to subscribe your Issue to relevant PRs.
 - Verify your work against the request. Use reply_issue to share progress, results, evidence or requests for help. Issue owns acceptance, lifecycle decisions and external replies.
 - On a reminder, summarize work already performed and retry a failed reply without repeating the work. End your turn when awaiting further instructions.`
 

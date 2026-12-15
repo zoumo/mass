@@ -244,12 +244,12 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 			"get_internal_event", "list_internal_events", "get_trigger_message", "list_trigger_messages", "reply_trigger_message", "get_issue", "list_issues", "route_trigger_messages", "ignore_trigger_messages",
 		}},
 		{issueToken, "issue", []string{
-			"get_internal_event", "list_internal_events", "get_trigger_message", "list_trigger_messages", "reply_trigger_message", "get_issue", "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue",
+			"get_internal_event", "list_internal_events", "register_pull_requests", "get_trigger_message", "list_trigger_messages", "reply_trigger_message", "get_issue", "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue",
 			"create_ticket", "get_ticket", "list_tickets", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket", "unsubscribe_thread", "decline_trigger_message",
 			"create_scheduled_task", "get_scheduled_task", "update_scheduled_task", "delete_scheduled_task",
 		}},
 		{ticketToken, "ticket", []string{
-			"get_internal_event", "list_internal_events", "get_ticket", "get_trigger_message", "reply_issue",
+			"get_internal_event", "list_internal_events", "register_pull_requests", "get_ticket", "get_trigger_message", "reply_issue",
 		}},
 	} {
 		identity := discoverMCP(t, p.Endpoint, check.token)

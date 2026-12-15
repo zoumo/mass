@@ -48,6 +48,11 @@ func roleTools(role string) []mcp.Tool {
 		tool("get_internal_event", "Read one sent or received event in the selected participant's history.", getEvent, "event_id"),
 		tool("list_internal_events", "Read sent and received events, newest first (default 5). Keep the same participant when using nextCursor.", listEvents),
 	}
+	if role == "issue" || role == "ticket" {
+		urls := array(text)
+		urls["minItems"] = 1
+		tools = append(tools, tool("register_pull_requests", "Subscribe the owning Issue to PR URLs. Reuse operationId for retries. Use a new operationId to resubscribe.", map[string]any{"operationId": text, "urls": urls}, "operationId", "urls"))
+	}
 	if role == "ticket" {
 		return append(tools,
 			tool("get_ticket", "Read your bound Ticket and current status.", nil),
