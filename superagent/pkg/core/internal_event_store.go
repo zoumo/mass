@@ -55,7 +55,7 @@ type internalEvent struct {
 	InternalInfo   json.RawMessage    `json:"internal_info,omitempty"`
 	Refs           []EventReference   `json:"refs,omitempty"`
 	deliveryStatus string
-	lastAttempt    eventAttempt
+	attempts       string
 	// Optional facts on the copy used for dispatch.
 	truncated      bool
 	threadID       string
@@ -271,19 +271,16 @@ func checkEventIdentity(ctx context.Context, tx *sql.Tx, r eventIdentity, recipi
 	return nil
 }
 
-const internalEventColumns = `event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,content,refs,created_at,delivery_status,attempts->'$[#-1]'`
+const internalEventColumns = `event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,content,refs,created_at,delivery_status,attempts`
 
 func scanInternalEvent(row interface{ Scan(...any) error }, d *internalEvent, createdAt *string) error {
 	var senderKind, senderID, receiverKind, receiverID string
-	var content, refs, attempt []byte
-	if err := row.Scan(&d.ID, &d.Kind, &senderKind, &senderID, &receiverKind, &receiverID, &content, &refs, createdAt, &d.deliveryStatus, &attempt); err != nil {
+	var content, refs []byte
+	if err := row.Scan(&d.ID, &d.Kind, &senderKind, &senderID, &receiverKind, &receiverID, &content, &refs, createdAt, &d.deliveryStatus, &d.attempts); err != nil {
 		return err
 	}
 	d.Sender = participant(senderKind, senderID)
 	d.Recipient = participant(receiverKind, receiverID)
-	if len(attempt) > 0 && json.Unmarshal(attempt, &d.lastAttempt) != nil {
-		return storageError()
-	}
 	if len(content) != 0 && json.Unmarshal(content, &d.Content) != nil || json.Unmarshal(refs, &d.Refs) != nil {
 		return storageError()
 	}

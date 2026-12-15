@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -429,6 +430,28 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 	peer.quiet(t, 300*time.Millisecond)
 }
 
+func commitNativeHistory(t *testing.T, mass *client.Client, call nativeSubmitCall) {
+	t.Helper()
+	call.notify("item/completed", map[string]any{
+		"threadId": call.session, "turnId": "turn-" + call.session, "completedAtMs": time.Now().UnixMilli(),
+		"item": map[string]any{"type": "userMessage", "id": "accepted-item", "content": []any{map[string]any{"type": "text", "text": call.text, "text_elements": []any{}}}},
+	})
+	call.end("turn-" + call.session)
+	require.Eventually(t, func() bool {
+		var page store.HistoryPage
+		if err := mass.History(t.Context(), resource.SessionRef{SessionID: call.session}, store.HistoryQuery{Limit: 20}, &page); err != nil {
+			return false
+		}
+		for _, event := range page.Events {
+			message, ok := event.Payload().(events.UserMessage)
+			if ok && len(message.Content) == 1 && message.Content[0].Text != nil && message.Content[0].Text.Text == call.text {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 25*time.Millisecond)
+}
+
 func TestInternalEventRestartWithAcceptedHistory(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
@@ -441,24 +464,7 @@ func TestInternalEventRestartWithAcceptedHistory(t *testing.T) {
 	call := peer.next(t, "turn/start")
 	call.accept()
 	waitWorkGate(t, gate, "internal_event_before_settlement")
-	call.notify("item/completed", map[string]any{
-		"threadId": call.session, "turnId": "turn-" + call.session, "completedAtMs": time.Now().UnixMilli(),
-		"item": map[string]any{"type": "userMessage", "id": "accepted-item", "content": []any{map[string]any{"type": "text", "text": call.text, "text_elements": []any{}}}},
-	})
-	call.end("turn-" + call.session)
-	require.Eventually(t, func() bool {
-		var page store.HistoryPage
-		if err := mass.History(t.Context(), resource.SessionRef{SessionID: b.SessionID}, store.HistoryQuery{Limit: 20}, &page); err != nil {
-			return false
-		}
-		for _, event := range page.Events {
-			message, ok := event.Payload().(events.UserMessage)
-			if ok && len(message.Content) == 1 && message.Content[0].Text != nil && message.Content[0].Text.Text == call.text {
-				return true
-			}
-		}
-		return false
-	}, 5*time.Second, 25*time.Millisecond)
+	commitNativeHistory(t, mass, call)
 	p.Stop(t, true)
 	p = f.Start()
 	corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -510,4 +516,65 @@ func TestInternalEventRollbackAndRecordOnly(t *testing.T) {
  AND requires_delivery=0 AND delivery_status IS NULL AND sent_at IS NULL AND attempts='[]'`, result.Ticket.ID).Scan(&records))
 	require.Equal(t, 1, records)
 	peer.quiet(t, 400*time.Millisecond)
+}
+
+func TestInternalEventEarlierAttemptHistory(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	endpoint, mass := startEventTestMassd(t, peer)
+	var drop, reject atomic.Bool
+	retrying := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
+		return method == "session.prompt" && drop.Swap(false)
+	}, func() {})
+	proxy = corefixture.ControlRPC(t, proxy, func(method string) (string, string, bool) {
+		if method == "session.prompt" && reject.Swap(false) {
+			close(retrying)
+			<-release
+			return "conflict", "input_in_flight", true
+		}
+		return "", "", false
+	}, nil)
+	f, _ := corefixture.EventFixture(t, proxy)
+	p := f.Start()
+	issue, _ := startReminderIssue(t, f, p, peer)
+	drop.Store(true)
+	work, b, first := startReminderWorker(t, f, p, peer, issue)
+	// The first request reached the provider. Change the Ticket snapshot
+	// before losing its receipt so the retry carries different content.
+	supplement := supplementTicket(t, issue, &work.Ticket, "late-history", "New context")
+	reject.Store(true)
+	first.accept()
+	select {
+	case <-retrying:
+	case <-time.After(8 * time.Second):
+		t.Fatal("missing second prompt attempt")
+	}
+	commitNativeHistory(t, mass, first)
+	release <- struct{}{}
+
+	// Only the new context should reach the provider after reconciliation.
+	next := peer.next(t, "thread/inject_items")
+	decodeInternalBatch(t, next, supplement)
+	next.accept()
+	waitInternalEvent(t, f, supplement, "sent")
+	waitInternalEvent(t, f, b.StartEventID, "sent")
+	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
+	require.NoError(t, err)
+	defer db.Close()
+	var count int
+	var firstID, firstHash, secondHash, proof, outcome, observed, execution string
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),
+ attempts->>'$[0].id', attempts->>'$[0].inputHash', attempts->>'$[1].inputHash',
+ attempts->>'$[0].confirmedBy', attempts->>'$[1].outcome',
+ body->>'$.workObservation.attemptId', body->>'$.workObservation.executionEventId'
+ FROM internal_events JOIN session_bindings ON session_bindings.id=?
+ WHERE event_id=?`, b.ID, b.StartEventID).Scan(&count, &firstID, &firstHash, &secondHash, &proof, &outcome, &observed, &execution))
+	require.Equal(t, 2, count)
+	require.NotEqual(t, firstHash, secondHash)
+	require.Equal(t, "history", proof)
+	require.Equal(t, "pending", outcome)
+	require.Equal(t, firstID, observed)
+	require.Equal(t, b.StartEventID, execution)
 }

@@ -357,7 +357,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 			return problem("stale_binding", "internal event is no longer current")
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='dispatching', attempts=json_insert(attempts,'$[#]',json(?))
- WHERE event_id=? AND delivery_status=? AND coalesce(attempts->>'$[#-1].id','')=?`, string(attempt), item.ID, item.deliveryStatus, item.lastAttempt.ID)
+ WHERE event_id=? AND delivery_status=? AND attempts=?`, string(attempt), item.ID, item.deliveryStatus, item.attempts)
 		if err != nil {
 			return err
 		}
@@ -382,12 +382,9 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 	}
 	defer func() { _ = tx.Rollback() }()
 	var at any
-	status := "dispatching"
-	switch {
-	case a.Status == "delivered":
-		status, at = "sent", now()
-	case a.Status == "pending" || a.Status == "blocked" && a.ObservationGap == "":
-		status = "pending"
+	status := deliveryStatus(a.Status, a.ObservationGap)
+	if status == "sent" {
+		at = now()
 	}
 	for _, item := range batch.items {
 		if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[#-1].outcome',?,'$[#-1].errorCode',?,'$[#-1].observationGap',?)

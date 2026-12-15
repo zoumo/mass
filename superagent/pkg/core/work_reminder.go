@@ -64,7 +64,9 @@ func recoverTicketObservations(ctx context.Context, tx *sql.Tx) error {
 func settleTicketObservation(ctx context.Context, tx *sql.Tx, observation *WorkObservation) error {
 	var accepted bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events
- WHERE event_id=? AND delivery_status='sent' AND attempts->>'$[#-1].id'=?)`, observation.ExecutionEventID, observation.AttemptID).Scan(&accepted)
+ WHERE event_id=? AND delivery_status='sent' AND EXISTS (
+ SELECT 1 FROM json_each(attempts) a WHERE a.value->>'$.id'=?
+ AND (a.value->>'$.outcome'='delivered' OR a.value->>'$.confirmedBy'='history')))`, observation.ExecutionEventID, observation.AttemptID).Scan(&accepted)
 	if err != nil || !accepted {
 		return err
 	}
