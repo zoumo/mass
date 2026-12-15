@@ -17,10 +17,6 @@ import (
 
 const inlineMessageBytes = 2 * 1024
 
-const routerDWSReplyRule = "If a reply is due, route it to the relevant Issues or use reply_trigger_message with the Message ID to answer or ask for clarification directly. Send the reply before closing routing with ignore_trigger_messages. Reuse operationId and arguments on retry."
-
-const issueDWSReplyRule = "If a reply is due, use reply_trigger_message with the Message ID to answer or ask for clarification. If you decline the Message, Router takes responsibility again. Reuse operationId and arguments on retry."
-
 type internalEventBatch struct {
 	boundTicketRevision int
 	input               runtime.Input
@@ -212,18 +208,16 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 		return err
 	}
 	columns := `CASE WHEN length(CAST(body->'$.content' AS BLOB))<=? THEN body->'$.content' END,
- source,thread_id, CASE WHEN ` + dwsReplyableMessage + ` THEN 1 ELSE 0 END`
+ source,thread_id,` + recordedReplyProjection
 	params := []any{inlineMessageBytes}
 	var content, routing, quote []byte
 	var source string
-	targets := []any{&content, &source, &d.threadID, &d.checkReplyRequired}
+	targets := []any{&content, &source, &d.threadID, &quote}
 	if b.Role == "router" {
 		columns += "," + agentRouting
 		scope += " AND " + routingState + "='pending'"
 		targets = append(targets, &routing)
 	}
-	columns += "," + recordedReplyProjection
-	targets = append(targets, &quote)
 	id := d.Refs[0].ID
 	params = append(params, id)
 	params = append(params, args...)

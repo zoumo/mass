@@ -73,7 +73,7 @@ func (batch *markdownInputBatch) appendEvent(view, minimal internalEvent) (added
 	}
 	enriched = batch.fits(candidate)
 	if !enriched {
-		minimal.checkReplyRequired, minimal.quotedReply = view.checkReplyRequired, view.quotedReply
+		minimal.quotedReply = view.quotedReply
 		minimal.threadID, minimal.routing = view.threadID, view.routing
 		if minimal.Sender.Kind == "ticket" || minimal.Recipient.Kind == "ticket" {
 			minimal.truncated = true

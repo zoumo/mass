@@ -31,37 +31,49 @@ func TestOutboxIndependentAuthorsRetryAndQuotedReply(t *testing.T) {
 	first, second := decision.Targets[0].IssueID, decision.Targets[1].IssueID
 	require.NotEqual(t, first, second)
 	authors := []string{router, token("issue", first), token("issue", second)}
+	settle := func(item core.OutboxItem, outcome, code string) core.OutboxItem {
+		t.Helper()
+		return corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(item, outcome, code))
+	}
+	readMessage := func(author string) map[string]json.RawMessage {
+		t.Helper()
+		return corefixture.RoleWork[map[string]json.RawMessage](t, p, author, "get_trigger_message", map[string]string{"messageId": message.MessageID})
+	}
+	initial := readMessage(router)
+	require.NotContains(t, initial, "replyRequired")
 	reply := func(author, operation, text string) core.OutboxItem {
 		t.Helper()
+		require.Equal(t, initial, readMessage(author), "another author's delivery state must not change the Message")
 		args := core.ReplyRequest{OperationID: operation, MessageID: message.MessageID, Content: corefixture.MarkdownReply(text)}
 		item := corefixture.RoleWork[core.OutboxItem](t, p, author, "reply_trigger_message", args)
 		require.Equal(t, args.Content, item.Content)
 		require.Equal(t, args.MessageID, item.MessageID)
 		require.Equal(t, item, corefixture.RoleWork[core.OutboxItem](t, p, author, "reply_trigger_message", args))
-		return item
-	}
-	routed := reply(authors[0], "answer", "Assigned")
-	original := reply(authors[1], "answer", "Checking")
-	failed := reply(authors[2], "answer", "Reviewed")
-	followUp := reply(authors[1], "follow-up", "Finished")
-	page := corefixture.ListOutbox(t, p.Endpoint, f.Token, "")
-	require.Len(t, page.Items, 4)
-	for i, want := range []core.OutboxItem{routed, original, failed, followUp} {
 		var delivery struct {
 			core.OutboxItem
 			ReplyTarget json.RawMessage
 		}
-		require.NoError(t, json.Unmarshal(page.Items[i], &delivery))
-		require.Equal(t, want, delivery.OutboxItem)
+		status, data := corefixture.Request(t, "GET", p.Endpoint, corefixture.ChannelOutboxPath+"/"+item.ID+"?view=delivery", f.Token, nil)
+		require.Equal(t, 200, status)
+		require.NoError(t, json.Unmarshal(data, &delivery))
+		require.Equal(t, item, delivery.OutboxItem)
 		require.JSONEq(t, string(input.ReplyTarget), string(delivery.ReplyTarget))
+		return item
 	}
-	settle := func(item core.OutboxItem, outcome, code string) core.OutboxItem {
-		t.Helper()
-		return corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(item, outcome, code))
-	}
+	routed := reply(authors[0], "answer", "Assigned")
+	task := corefixture.OutboxResult(routed, "pending", "")
+	task.TaskID = "router-delivery"
+	routed = corefixture.ResultOutbox(t, p, f.Token, task)
+	require.Equal(t, task.TaskID, routed.Receipt.TaskID)
+	require.Equal(t, "pending", routed.Status)
+	original := reply(authors[1], "answer", "Checking")
 	routed = settle(routed, "sent", "")
 	original = settle(original, "sent", "")
+	require.Equal(t, "sent", original.Status)
+	failed := reply(authors[2], "answer", "Reviewed")
 	failed = settle(failed, "retryable_failure", "busy")
+	require.Equal(t, "failed", failed.Status)
+	followUp := reply(authors[1], "follow-up", "Finished")
 	followUp = settle(followUp, "sent", "")
 	require.Equal(t, "busy", failed.Receipt.ErrorCode)
 	require.NotEmpty(t, failed.Receipt.RetryAt)
