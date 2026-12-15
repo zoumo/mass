@@ -162,7 +162,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, operatorFile := corefixture.EventFixture(t, endpoint)
-	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
+	p := f.Start()
 	router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 	issueBinding, source := nativeWorkIssue(t, f, p, peer, router, "lifecycle-issue")
 	issue := startRoleMCP(t, f, issueBinding)

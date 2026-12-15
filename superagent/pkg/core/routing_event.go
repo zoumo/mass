@@ -214,11 +214,9 @@ func (s *Store) route(ctx context.Context, b SessionBinding, r RouteRequest, kin
 	if _, err = tx.ExecContext(ctx, "UPDATE internal_events SET route_key=?,route_result=? WHERE event_id=?", key, string(raw), r.RequestEventIDs[r.MessageIDs[0]]); err != nil {
 		return nil, storageError()
 	}
-	commitGate("route_before_commit")
 	if err := tx.Commit(); err != nil {
 		return nil, storageError()
 	}
-	commitGate("route_after_commit")
 	return raw, nil
 }
 
@@ -335,11 +333,9 @@ func (s *Store) DeclineMessage(ctx context.Context, b SessionBinding, r DeclineM
 	if err := tx.QueryRowContext(ctx, "SELECT json_remove(body,'$.status') FROM routing_relations WHERE id=?", d.ID).Scan(&result); err != nil {
 		return nil, storageError()
 	}
-	commitGate("return_before_commit")
 	if err := tx.Commit(); err != nil {
 		return nil, storageError()
 	}
-	commitGate("return_after_commit")
 	return result, nil
 }
 

@@ -41,7 +41,7 @@ else
   echo 'Preparing Playwright fixtures (Web-enabled Core and Go fixture runner)'
   time {
     prepare_fixture_runner
-    go build -race -tags coretest,superagentweb -o "$test_bin/superagent" ./cmd/superagent
+    go run ./superagent/internal/corefixture/testdata/corebuild -race -tags coretest,superagentweb -o "$test_bin/superagent" ./cmd/superagent
   }
   export SUPERAGENT_CORE_CLOCK="$test_bin/superagent"
   export SUPERAGENT_BROWSER_FIXTURE="$test_bin/core-browser.test"

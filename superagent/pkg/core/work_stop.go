@@ -131,7 +131,6 @@ func (s *Server) stopBinding(life, call context.Context, b SessionBinding, spec 
 	if err != nil {
 		return
 	}
-	commitGate("stop_before_rpc")
 	if b.PreparationStarted {
 		s.dispatchStop(call, b, spec, &stop)
 	} else {

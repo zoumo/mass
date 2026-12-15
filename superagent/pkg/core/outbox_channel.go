@@ -108,7 +108,7 @@ func (s *Store) listOutboxDelivery(ctx context.Context, source Source, token str
 
 	args := []any{
 		after, c.Upper, source.Source, source.AccountID, limit + 1,
-		outboxNow().Format(utcTimestamp), after, c.Upper, source.Source, source.AccountID, limit + 1,
+		time.Now().UTC().Format(utcTimestamp), after, c.Upper, source.Source, source.AccountID, limit + 1,
 		limit + 1,
 	}
 	return readListPage(ctx, tx, outboxDeliveryPage, args, limit, c)
@@ -210,7 +210,7 @@ func (s *Store) changeOutbox(ctx context.Context, source Source, req OutboxComma
 	if s.telemetry.tracesEnabled {
 		addTraceLinks(ctx, outboxEnqueue.links(ctx, tx, nil, item.ID, 0))
 	}
-	at := outboxNow()
+	at := time.Now().UTC()
 	current, expected := receiptValue(item.OutboxState), receiptValue(req.Expected)
 	next := req.result(at)
 	expectedResult := receiptValue(next)

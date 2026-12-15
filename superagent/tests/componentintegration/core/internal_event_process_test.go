@@ -114,28 +114,31 @@ func decodeInternalBatch(t *testing.T, call nativeSubmitCall, ids ...string) []c
 	return batch.Events
 }
 
+func supplementTicket(t *testing.T, issue *roleMCPClient, ticket *core.Ticket, operation, text string) string {
+	t.Helper()
+	request := corefixture.TicketLifecycle(operation, *ticket)
+	request.Content = corefixture.WorkContent(text)
+	receipt := mcpWork[core.WorkReceipt](t, issue, "supplement_ticket", request)
+	*ticket = receipt.Ticket
+	return receipt.NotificationEventID
+}
+
 func TestInternalEventBatchProcess(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
-	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
-	router := corefixture.WaitBinding(t, p, "router", "", "ready")
-	role := startRoleMCP(t, f, router)
-	recipient := corefixture.EventParty{Kind: "router"}
-	contextEvent := func(id string) corefixture.InternalEvent {
-		return corefixture.NewInternalEvent(id, "context_supplement", recipient)
-	}
-
-	var many []corefixture.InternalEvent
+	p := f.Start()
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, binding, start := startReminderWorker(t, f, p, peer, issue)
+	role := startRoleMCP(t, f, binding)
 	var ids []string
 	for i := range 21 {
 		id := "context-" + strconv.Itoa(i)
-		ids = append(ids, id)
-		many = append(many, contextEvent(id))
+		ids = append(ids, supplementTicket(t, issue, &work.Ticket, id, id))
 	}
-	corefixture.QueueInternal(t, p, many...)
+	start.accept()
 	first := peer.next(t, "thread/inject_items")
-	require.Equal(t, router.SessionID, first.session)
+	require.Equal(t, binding.SessionID, first.session)
 	decodeInternalBatch(t, first, ids[:20]...)
 	waitInternalEvent(t, f, ids[0], "dispatching")
 	peer.quiet(t, 250*time.Millisecond)
@@ -147,51 +150,47 @@ func TestInternalEventBatchProcess(t *testing.T) {
 		require.NotEmpty(t, waitInternalEvent(t, f, id, "sent").SentAt)
 	}
 
-	var large []corefixture.InternalEvent
+	// Fill the first batch so even a truncated ninth event cannot fit.
+	// Measure the real one-event envelope, including the generated ID.
+	var sample struct {
+		Events []json.RawMessage `json:"events"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(internalBatchJSON(t, second.text)), &sample))
+	eventSize := len(sample.Events[0])
+	envelope := len(second.text) - eventSize
+	padding := (64*1024-envelope-7)/8 - (eventSize - len("context-20"))
+	payload := strings.Repeat("x", padding)
+	var large []string
 	for i := range 9 {
-		e := contextEvent("bytes-" + strconv.Itoa(i))
-		content := corefixture.MarkdownReply(strings.Repeat("x", 7900))
-		e.Content = &content
-		large = append(large, e)
+		large = append(large, supplementTicket(t, issue, &work.Ticket, "bytes-"+strconv.Itoa(i), payload))
 	}
-	corefixture.QueueInternal(t, p, large...)
-	offset := 0
-	var lastCall nativeSubmitCall
-	for range 2 {
-		call := peer.next(t, "thread/inject_items")
-		events := decodeInternalBatch(t, call)
-		require.NotEmpty(t, events)
-		for _, e := range events {
-			require.Equal(t, large[offset].ID, e.ID)
-			require.False(t, e.Truncated)
-			offset++
-		}
-		if offset < len(large) {
-			call.accept()
-		} else {
-			lastCall = call
-		}
+	fullBatch := peer.next(t, "thread/inject_items")
+	for _, event := range decodeInternalBatch(t, fullBatch, large[:8]...) {
+		require.False(t, event.Truncated)
+		require.Equal(t, corefixture.WorkContent(payload), event.Content)
 	}
-	require.Len(t, large, offset)
+	fullBatch.accept()
+	lastCall := peer.next(t, "thread/inject_items")
+	last := decodeInternalBatch(t, lastCall, large[8])[0]
+	require.False(t, last.Truncated)
+	require.Equal(t, corefixture.WorkContent(payload), last.Content)
 
-	long := contextEvent("long-context")
-	content := corefixture.MarkdownReply(strings.Repeat("界", 3000))
-	long.Content = &content
-	corefixture.QueueInternal(t, p, long)
-	action := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("batched-route"))
+	text := strings.Repeat("界", 3000)
+	long := supplementTicket(t, issue, &work.Ticket, "long-context", text)
+	action := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("batched-work", work.Ticket))
 	lastCall.accept()
-	waitInternalEvent(t, f, large[offset-1].ID, "sent")
+	waitInternalEvent(t, f, large[8], "sent")
 	mixed := peer.next(t, "turn/start")
-	events := decodeInternalBatch(t, mixed, long.ID, action.EventID)
-	require.Equal(t, "context_supplement", events[0].Kind)
-	require.Equal(t, "route_request", events[1].Kind)
-	require.True(t, events[0].Truncated)
-	require.Empty(t, events[0].InternalInfo)
-	require.Nil(t, events[0].Content)
-	full := mcpWork[corefixture.InternalEvent](t, role, "get_internal_event", map[string]string{"event_id": long.ID})
-	require.Equal(t, long.Content, full.Content)
+	mixedEvents := decodeInternalBatch(t, mixed, long, action.NotificationEventID)
+	require.Equal(t, "context_supplement", mixedEvents[0].Kind)
+	require.Equal(t, "ticket_session_update", mixedEvents[1].Kind)
+	require.True(t, mixedEvents[0].Truncated)
+	require.Empty(t, mixedEvents[0].InternalInfo)
+	require.Nil(t, mixedEvents[0].Content)
+	full := mcpWork[corefixture.InternalEvent](t, role, "get_internal_event", map[string]string{"event_id": long})
+	require.Equal(t, corefixture.WorkContent(text), full.Content)
 	mixed.accept()
-	waitInternalEvent(t, f, action.EventID, "sent")
+	waitInternalEvent(t, f, action.NotificationEventID, "sent")
 	peer.quiet(t, 250*time.Millisecond)
 	t.Log("Serialized count- and byte-limited batches through Inject and submitted mixed items with StartOrSteer. Full UTF-8 content remained available through MCP.")
 }
@@ -212,16 +211,20 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	}, func() { dropped <- struct{}{} })
 	f, _ := corefixture.EventFixture(t, proxy)
 	gate := t.TempDir()
-	p := f.Start("SUPERAGENT_TEST_EVENTS="+corefixture.TestProducerToken, "SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
+	p := f.Start()
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, binding, start := startReminderWorker(t, f, p, peer, issue)
+	start.accept()
+	waitInternalEvent(t, f, binding.StartEventID, "sent")
+	p.Stop(t, false)
+	p = f.Start("SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
 	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
-	router := corefixture.WaitBinding(t, p, "router", "", "ready")
-	recipient := corefixture.EventParty{Kind: "router"}
-	first := corefixture.NewInternalEvent("lost-first", "context_supplement", recipient)
-	second := corefixture.NewInternalEvent("lost-second", "context_supplement", recipient)
-	corefixture.QueueInternal(t, p, first, second)
+	corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
+	first := supplementTicket(t, issue, &work.Ticket, "lost-first", "First")
+	second := supplementTicket(t, issue, &work.Ticket, "lost-second", "Second")
 	call := peer.next(t, "thread/inject_items")
-	require.Equal(t, router.SessionID, call.session)
-	decodeInternalBatch(t, call, first.ID, second.ID)
+	require.Equal(t, binding.SessionID, call.session)
+	decodeInternalBatch(t, call, first, second)
 	call.accept()
 	select {
 	case <-dropped:
@@ -229,33 +232,32 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 		t.Fatal("massd response was not dropped")
 	}
 	waitWorkGate(t, gate, "internal_event_before_settlement")
-	for _, id := range []string{first.ID, second.ID} {
+	for _, id := range []string{first, second} {
 		require.Empty(t, corefixture.WaitWorkEvent(t, p, id, "dispatching").SentAt)
 	}
 	require.EqualValues(t, 1, injects.Load(), "MASS Inject calls before Core exits")
-	pending := corefixture.NewInternalEvent("waiting", "context_supplement", recipient)
-	corefixture.QueueInternal(t, p, pending)
-	require.Empty(t, corefixture.WaitWorkEvent(t, p, pending.ID, "pending").SentAt)
+	pending := supplementTicket(t, issue, &work.Ticket, "waiting", "Waiting")
+	require.Empty(t, corefixture.WaitWorkEvent(t, p, pending, "pending").SentAt)
 	p.Stop(t, true)
 
 	p = f.Start()
-	rebound := corefixture.WaitBinding(t, p, "router", "", "ready")
-	require.Equal(t, router.ID, rebound.ID)
-	require.Equal(t, router.SessionID, rebound.SessionID)
-	require.Equal(t, router.SessionUID, rebound.SessionUID)
+	rebound := corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
+	require.Equal(t, binding.ID, rebound.ID)
+	require.Equal(t, binding.SessionID, rebound.SessionID)
+	require.Equal(t, binding.SessionUID, rebound.SessionUID)
 	recovered := peer.next(t, "thread/inject_items")
-	require.Equal(t, router.SessionID, recovered.session)
+	require.Equal(t, binding.SessionID, recovered.session)
 	require.Equal(t, call.text, recovered.text)
-	for _, id := range []string{first.ID, second.ID} {
+	for _, id := range []string{first, second} {
 		require.Empty(t, corefixture.WaitWorkEvent(t, p, id, "dispatching").SentAt)
 	}
 	require.EqualValues(t, 2, injects.Load(), "MASS Inject calls through the replay")
 	recovered.accept()
 	next := peer.next(t, "thread/inject_items")
-	require.Equal(t, router.SessionID, next.session)
-	decodeInternalBatch(t, next, pending.ID)
+	require.Equal(t, binding.SessionID, next.session)
+	decodeInternalBatch(t, next, pending)
 	next.accept()
-	ids := []string{first.ID, second.ID, pending.ID}
+	ids := []string{first, second, pending}
 	sentAt := make(map[string]string, len(ids))
 	for _, id := range ids {
 		sentAt[id] = corefixture.WaitWorkEvent(t, p, id, "sent").SentAt
@@ -263,7 +265,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	}
 	p.Stop(t, false)
 	p = f.Start()
-	corefixture.WaitBinding(t, p, "router", "", "ready")
+	corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
 	for _, id := range ids {
 		require.Equal(t, sentAt[id], corefixture.WaitWorkEvent(t, p, id, "sent").SentAt)
 	}
@@ -276,23 +278,20 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, operatorFile := corefixture.EventFixture(t, endpoint)
-	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
+	p := f.Start()
 	issue, _ := startReminderIssue(t, f, p, peer)
 	work, old, start := startReminderWorker(t, f, p, peer, issue)
 	start.accept()
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-	recipient := corefixture.EventParty{Kind: "ticket", TicketID: work.Ticket.ID}
-	first := corefixture.NewInternalEvent("retire-dispatching", "context_supplement", recipient)
-	corefixture.QueueInternal(t, p, first)
+	first := supplementTicket(t, issue, &work.Ticket, "retire-dispatching", "Dispatching")
 	held := peer.next(t, "thread/inject_items")
-	decodeInternalBatch(t, held, first.ID)
-	waitInternalEvent(t, f, first.ID, "dispatching")
-	pending := corefixture.NewInternalEvent("retire-pending", "context_supplement", recipient)
-	corefixture.QueueInternal(t, p, pending)
-	waitInternalEvent(t, f, pending.ID, "pending")
+	decodeInternalBatch(t, held, first)
+	waitInternalEvent(t, f, first, "dispatching")
+	pending := supplementTicket(t, issue, &work.Ticket, "retire-pending", "Pending")
+	waitInternalEvent(t, f, pending, "pending")
 	canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("retire", work.Ticket))
 	held.accept()
-	for _, id := range []string{first.ID, pending.ID} {
+	for _, id := range []string{first, pending} {
 		require.Empty(t, waitInternalEvent(t, f, id, "superseded").SentAt)
 	}
 	_ = corefixture.WaitObservedStop(t, p, "session-bindings", work.SessionBinding.ID)
@@ -304,14 +303,14 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	// transaction, which has already superseded both items above.
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
-	res, err := db.ExecContext(t.Context(), "UPDATE internal_events SET delivery_status='dispatching' WHERE event_id=?", first.ID)
+	res, err := db.ExecContext(t.Context(), "UPDATE internal_events SET delivery_status='dispatching' WHERE event_id=?", first)
 	require.NoError(t, err)
 	n, err := res.RowsAffected()
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)
 	require.NoError(t, db.Close())
 	p = f.Start()
-	waitInternalEvent(t, f, first.ID, "superseded")
+	waitInternalEvent(t, f, first, "superseded")
 	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", reopenRequest("reopen", canceled.Ticket))
 	replacement := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("replace", reopened.Ticket))
 	require.NotEqual(t, work.SessionBinding.ID, replacement.SessionBinding.ID)
@@ -322,7 +321,7 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	onlyStart.accept()
 	corefixture.WaitWorkEvent(t, p, replacement.SessionBinding.StartEventID, "sent")
 	peer.quiet(t, 400*time.Millisecond)
-	for _, id := range []string{first.ID, pending.ID} {
+	for _, id := range []string{first, pending} {
 		waitInternalEvent(t, f, id, "superseded")
 	}
 	t.Log("A late acceptance kept the old row superseded. Startup independently fenced a stale dispatching fixture. Ticket Session replacement replayed neither item from the retired SessionBinding.")
@@ -332,7 +331,7 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
-	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
+	p := f.Start()
 	issue, owner := startReminderIssue(t, f, p, peer)
 	router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 	other, _ := nativeWorkIssue(t, f, p, peer, router, "foreign")
@@ -362,36 +361,39 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 	mcpWorkError(t, foreign, list, "not_found", own)
 	mcpWorkError(t, ticket, list, "forbidden", own)
 	mcpWorkError(t, router, list, "forbidden", own)
-	var items []corefixture.InternalEvent
+	var items []string
 	for i := range 7 {
-		e := corefixture.NewInternalEvent("private-"+strconv.Itoa(i), "context_supplement", corefixture.EventParty{Kind: "ticket", TicketID: b.OwnerID})
-		e.InternalInfo = json.RawMessage(`{"reason":"diagnostic-secret"}`)
-		items = append(items, e)
+		id := "private-" + strconv.Itoa(i)
+		items = append(items, supplementTicket(t, issue, &work.Ticket, id, id))
 	}
-	corefixture.QueueInternal(t, p, items...)
 	call := peer.next(t, "thread/inject_items")
-	require.NotContains(t, call.text, "diagnostic-secret")
+	decodeInternalBatch(t, call, items...)
+	var info struct{ Digest string }
+	require.NoError(t, json.Unmarshal(waitInternalEvent(t, f, items[6], "dispatching").InternalInfo, &info))
+	require.NotEmpty(t, info.Digest)
+	require.NotContains(t, call.text, info.Digest)
 	require.NotContains(t, call.text, "internal_info")
 	call.accept()
-	waitInternalEvent(t, f, items[6].ID, "sent")
+	waitInternalEvent(t, f, items[6], "sent")
 	recent := mcpWork[page](t, ticket, list, map[string]string{})
 	require.Len(t, recent.Events, 5)
 	require.NotEmpty(t, recent.Next)
 	for i, event := range recent.Events {
-		require.Equal(t, items[6-i].ID, event["event_id"])
+		require.Equal(t, items[6-i], event["event_id"])
 		require.NotContains(t, event, "internal_info")
 		require.NotContains(t, event, "body")
-		require.Equal(t, "core", event["sender_id"])
+		require.Equal(t, owner.OwnerID, event["sender_id"])
 	}
-	detail := map[string]string{"event_id": items[6].ID}
-	mcpWorkError(t, issue, get, "not_found", detail)
+	detail := map[string]string{"event_id": items[6]}
+	require.Equal(t, recent.Events[0], mcpWork[map[string]any](t, issue, get, detail))
+	mcpWorkError(t, foreign, get, "not_found", detail)
 	detail["ticketId"] = b.OwnerID
 	mcpWorkError(t, foreign, get, "not_found", detail)
 	require.Equal(t, recent.Events[0], mcpWork[map[string]any](t, issue, get, detail))
 	mcpWorkError(t, issue, list, "invalid_argument", map[string]string{"cursor": recent.Next})
 	next := mcpWork[page](t, ticket, list, map[string]string{"cursor": recent.Next})
 	require.Len(t, next.Events, 4)
-	require.Equal(t, items[1].ID, next.Events[0]["event_id"])
+	require.Equal(t, items[1], next.Events[0]["event_id"])
 	require.Equal(t, created, next.Events[3])
 	require.Empty(t, next.Next)
 	peer.quiet(t, 300*time.Millisecond)
