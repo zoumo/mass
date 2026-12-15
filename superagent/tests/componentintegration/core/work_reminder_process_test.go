@@ -147,6 +147,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).WorkObservation
 	require.Equal(t, work.SessionBinding.StartEventID, current.WorkEventID)
 	require.Equal(t, "received", current.ReplyState)
+	require.Equal(t, reply.EventID, current.ReplyEventID)
 	afterReply := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
 	require.Greater(t, afterReply.UpdatedAt, update.Ticket.UpdatedAt)
 	require.Equal(t, update.Ticket.Revision, afterReply.Revision)
@@ -162,6 +163,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	require.Equal(t, "work-two", proof.WorkID)
 	require.Equal(t, update.NotificationEventID, proof.WorkEventID)
 	require.Equal(t, "waiting", proof.ReplyState)
+	require.Empty(t, proof.ReplyEventID)
 	deliverReminderTestReply(t, p, peer, issueBinding)
 	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 	require.NotEqual(t, initial.WorkObservation.AttemptID, proof.AttemptID)
@@ -574,6 +576,82 @@ func TestObservationOfflineIdleAndLateReply(t *testing.T) {
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply_missing"), 1)
 }
 
+func commitTicketInputBeforeSettlement(t *testing.T, mass *client.Client, b core.SessionBinding, gate string, call nativeSubmitCall, id string) {
+	t.Helper()
+	const stage = "internal_event_before_settlement"
+	call.answer <- nativeSubmitAnswer{workID: id}
+	waitWorkGate(t, gate, stage)
+	call.notify("item/completed", map[string]any{
+		"threadId": call.session, "turnId": id, "completedAtMs": time.Now().UnixMilli(),
+		"item": map[string]any{"type": "userMessage", "id": id, "content": []any{map[string]any{"type": "text", "text": call.text, "text_elements": []any{}}}},
+	})
+	call.end(id)
+	require.Eventually(t, func() bool {
+		var page store.HistoryPage
+		if mass.History(t.Context(), resource.SessionRef{SessionID: b.SessionID}, store.HistoryQuery{Limit: 20}, &page) != nil {
+			return false
+		}
+		for _, event := range page.Events {
+			m, ok := event.Payload().(events.UserMessage)
+			if ok && len(m.Content) == 1 && m.Content[0].Text != nil && m.Content[0].Text.Text == call.text {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 25*time.Millisecond)
+}
+
+func TestObservationReplyBeforeFirstSettlement(t *testing.T) {
+	for _, scenario := range []string{"normal", "restart"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			peer := newNativeSubmitPeer(t)
+			endpoint, mass := startEventTestMassd(t, peer)
+			f, _ := corefixture.EventFixture(t, endpoint)
+			gate := t.TempDir()
+			release := filepath.Join(gate, "release")
+			corefixture.WriteFile(t, release, "")
+			const stage = "internal_event_before_settlement"
+			p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
+			issue, owner := startReminderIssue(t, f, p, peer)
+			work, b, first := startReminderWorker(t, f, p, peer, issue)
+			require.NoError(t, os.Remove(release))
+			require.NoError(t, os.Remove(filepath.Join(gate, stage)))
+
+			commitTicketInputBeforeSettlement(t, mass, b, gate, first, "early")
+			corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "dispatching")
+			req := core.ReplyIssueRequest{OperationID: "early-reply", Content: corefixture.MarkdownReply("Work complete")}
+			reply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", req)
+			require.NotEmpty(t, reply.EventID)
+			if scenario == "restart" {
+				p.Stop(t, true)
+				p = f.Start()
+			} else {
+				corefixture.WriteFile(t, release, "")
+			}
+			corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+			current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID)
+			require.NotNil(t, current.WorkObservation)
+			require.Equal(t, work.NotificationEventID, current.WorkObservation.WorkEventID)
+			require.Equal(t, "received", current.WorkObservation.ReplyState)
+			require.Equal(t, reply.EventID, current.WorkObservation.ReplyEventID)
+			if scenario == "restart" {
+				require.Equal(t, "confirmed_by_history", current.WorkObservation.ObservationGap)
+			} else {
+				ended := waitTicketObservation(t, p, &b, "ended")
+				require.Equal(t, "received", ended.WorkObservation.ReplyState)
+				require.Equal(t, reply.EventID, ended.WorkObservation.ReplyEventID)
+			}
+			require.Equal(t, reply, corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", req))
+			deliverReminderTestReply(t, p, peer, owner)
+			corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
+			peer.quiet(t, 350*time.Millisecond)
+			require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply"), 1)
+			require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
+		})
+	}
+}
+
 func TestReminderRecoveryWithCommittedInputHistory(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
@@ -590,26 +668,7 @@ func TestReminderRecoveryWithCommittedInputHistory(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(gate, stage)))
 	acceptThenCrash := func(call nativeSubmitCall, id string) {
 		t.Helper()
-		call.answer <- nativeSubmitAnswer{workID: id}
-		waitWorkGate(t, gate, stage)
-		call.notify("item/completed", map[string]any{
-			"threadId": call.session, "turnId": id, "completedAtMs": time.Now().UnixMilli(),
-			"item": map[string]any{"type": "userMessage", "id": id, "content": []any{map[string]any{"type": "text", "text": call.text, "text_elements": []any{}}}},
-		})
-		call.end(id)
-		require.Eventually(t, func() bool {
-			var page store.HistoryPage
-			if mass.History(t.Context(), resource.SessionRef{SessionID: b.SessionID}, store.HistoryQuery{Limit: 20}, &page) != nil {
-				return false
-			}
-			for _, event := range page.Events {
-				m, ok := event.Payload().(events.UserMessage)
-				if ok && len(m.Content) == 1 && m.Content[0].Text != nil && m.Content[0].Text.Text == call.text {
-					return true
-				}
-			}
-			return false
-		}, 5*time.Second, 25*time.Millisecond)
+		commitTicketInputBeforeSettlement(t, mass, b, gate, call, id)
 		p.Stop(t, true)
 		require.NoError(t, os.Remove(filepath.Join(gate, stage)))
 	}
