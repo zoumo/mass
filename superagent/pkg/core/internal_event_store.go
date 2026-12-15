@@ -64,14 +64,10 @@ type internalEvent struct {
 }
 
 func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
-	event, err := d.agentPromptFields()
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(event)
+	return json.Marshal(d.agentPromptFields())
 }
 
-func (d *internalEvent) agentPromptFields() (map[string]any, error) {
+func (d *internalEvent) agentPromptFields() map[string]any {
 	event := map[string]any{"event_id": d.ID, "kind": d.Kind}
 	if d.Sender.Kind == "ticket" {
 		event["ticketId"] = d.Sender.TicketID
@@ -81,7 +77,7 @@ func (d *internalEvent) agentPromptFields() (map[string]any, error) {
 	}
 	if d.truncated {
 		event["truncated"] = true
-		return event, nil
+		return event
 	}
 	if d.Content != nil {
 		event["content"] = d.Content
@@ -93,7 +89,7 @@ func (d *internalEvent) agentPromptFields() (map[string]any, error) {
 	if len(d.quotedReply) != 0 {
 		event["quotedReply"] = d.quotedReply
 	}
-	return event, nil
+	return event
 }
 
 func issuePromptFields(issue *Issue) map[string]any {
@@ -169,11 +165,11 @@ var eventModes = map[eventRoute]eventMode{
 	{"outbox_failed", "core", "issue"}:             notifyRole,
 }
 
-func (d internalEvent) observesTicketExecution() bool {
+func (d *internalEvent) observesTicketExecution() bool {
 	return eventModes[d.route()] == requestWork || d.Kind == replyReminderKind
 }
 
-func (d internalEvent) route() eventRoute {
+func (d *internalEvent) route() eventRoute {
 	return eventRoute{d.Kind, d.Sender.Kind, d.Recipient.Kind}
 }
 

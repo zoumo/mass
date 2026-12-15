@@ -98,9 +98,9 @@ func decodeInternalBatch(t *testing.T, call nativeSubmitCall, ids ...string) []c
 		require.Len(t, wire, 2)
 		require.True(t, wire["issue"] != nil || wire["ticket"] != nil)
 	}
-	var events []map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(wire["events"], &events))
-	for _, event := range events {
+	var wireEvents []map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(wire["events"], &wireEvents))
+	for _, event := range wireEvents {
 		require.NotContains(t, event, "sender")
 		require.NotContains(t, event, "recipient")
 	}

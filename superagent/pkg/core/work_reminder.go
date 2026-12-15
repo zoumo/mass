@@ -309,7 +309,7 @@ func (o *WorkObservation) expectsReply() bool {
 	return o != nil && (o.ReplyState == "waiting" || o.ReplyState == "reminded")
 }
 
-func (o WorkObservation) matches(b SessionBinding) bool {
+func (o *WorkObservation) matches(b SessionBinding) bool {
 	return o.SessionBindingID == b.ID && o.Generation == b.Generation &&
 		o.SessionID == b.SessionID && o.SessionUID == b.SessionUID
 }
