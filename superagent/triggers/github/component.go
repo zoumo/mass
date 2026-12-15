@@ -89,7 +89,7 @@ func (c Component) connect(ctx context.Context) (githubConfig, *githubAPI, *core
 		return g, nil, nil, errors.New("GitHub token must be distinct from the Core token")
 	}
 	const timeout = 5 * time.Second
-	api := newGitHubAPI(githubEndpoint(), token, timeout)
+	api := newGitHubAPI(githubAPIOrigin, token, timeout)
 	id, err := api.accountID(ctx)
 	if err != nil {
 		return g, nil, nil, fmt.Errorf("cannot identify GitHub account: %w", err)

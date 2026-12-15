@@ -28,15 +28,18 @@ func build() error {
 		return err
 	}
 	root := filepath.Dir(strings.TrimSpace(string(mod)))
-	core := filepath.Join(root, "superagent", "pkg", "core")
+	superagent := filepath.Join(root, "superagent")
 	dir, err := os.MkdirTemp("", "core-overlay-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
 	files := make(map[string]string)
-	for _, name := range []string{"store", "routing_event", "execution", "session_dispatch", "internal_event_dispatch", "work_stop", "scheduled_task_trigger", "scheduled_task", "outbox_channel"} {
-		path := filepath.Join(core, name+".go")
+	for _, name := range []string{"store", "routing_event", "execution", "session_dispatch", "internal_event_dispatch", "work_stop", "scheduled_task_trigger", "scheduled_task", "outbox_channel", "component"} {
+		path := filepath.Join(superagent, "pkg", "core", name+".go")
+		if name == "component" {
+			path = filepath.Join(superagent, "triggers", "github", "component.go")
+		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -55,7 +58,7 @@ func build() error {
 	if err := os.WriteFile(overlay, data, 0o600); err != nil {
 		return err
 	}
-	args := append([]string{"build", "-overlay", overlay}, os.Args[1:]...)
+	args := append([]string{"build", "-race", "-overlay", overlay}, os.Args[1:]...)
 	cmd := exec.CommandContext(context.Background(), "go", args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
@@ -77,6 +80,8 @@ func instrument(name, source string) string {
 		source = strings.ReplaceAll(source, now, "faults.Now(\"SUPERAGENT_TEST_"+env+"_CLOCK\")")
 	}
 	switch name {
+	case "component":
+		replace("newGitHubAPI(githubAPIOrigin,", "newGitHubAPI(faults.GitHubOrigin(),")
 	case "store":
 		clock("SCHEDULED_TASK", 1)
 		const install = "if _, err := tx.ExecContext(ctx, queryIndexSchema); err != nil {\n\t\t\treturn nil, storageError()\n\t\t}"
@@ -103,7 +108,7 @@ func instrument(name, source string) string {
 	case "outbox_channel":
 		clock("OUTBOX", 2)
 	}
-	replace("package core\n", "package core\n"+`import "github.com/zoumo/mass/superagent/internal/corefixture/testdata/corebuild/faults"`+"\n")
+	replace("import (\n", "import (\n"+`"github.com/zoumo/mass/superagent/internal/corefixture/testdata/corebuild/faults"`+"\n")
 	return source
 }
 

@@ -3,7 +3,8 @@
 Run commands from the repository root after completing setup in the
 [development guide](../../docs/development.md). Build a candidate with
 `mise run superagent:build`, or pass the absolute path to an existing
-`-trimpath` build without the race detector or the `coretest` tag.
+`-trimpath` build without the race detector. The fixture builder always enables
+the race detector, so its binaries are excluded from performance runs.
 
 ```sh
 mise run superagent:test:perf -- -core "$PWD/bin/superagent" \

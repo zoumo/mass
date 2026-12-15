@@ -91,9 +91,9 @@ func BuildCoreWithGates(t *testing.T) string {
 		return path
 	}
 	if web.Assets() != nil {
-		return coreGatesBuild.executable(t, "superagent-web", "cmd/superagent", "-race", "-tags", "coretest,superagentweb")
+		return coreGatesBuild.executable(t, "superagent-web", "cmd/superagent", "-tags", "superagentweb")
 	}
-	return coreGatesBuild.executable(t, "superagent-coretest", "cmd/superagent", "-race", "-tags", "coretest")
+	return coreGatesBuild.executable(t, "superagent-instrumented", "cmd/superagent")
 }
 
 func BuildMASSD(t *testing.T) string {

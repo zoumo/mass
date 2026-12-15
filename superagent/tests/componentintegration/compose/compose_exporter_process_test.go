@@ -121,7 +121,7 @@ triggers:
 				exporterState = filepath.Join(home, "exporter.sqlite")
 			}
 			env := append(composeExporterEnv(dir), composeFixtureEnvironment(t, self, dir)...)
-			env = append(env, "TEST_GITHUB_ENDPOINT="+github.URL, "HOME="+home)
+			env = append(env, "MASS_FIXTURE_GITHUB_ADDR="+github.Listener.Addr().String(), "HOME="+home)
 			for range 2 {
 				cwd := t.TempDir()
 				process := startSuperagentProcessFrom(t, binary, "compose", dir, cwd, raw, env...)

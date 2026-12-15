@@ -194,7 +194,7 @@ func githubTestConfigFile(t *testing.T, c githubConfig) string {
 func githubTestBinary(t *testing.T) string {
 	t.Helper()
 	bin := os.Getenv("SUPERAGENT_CORE_CLOCK")
-	require.NotEmpty(t, bin, "SUPERAGENT_CORE_CLOCK must name a same-tree superagent build with the coretest GitHub fixture endpoint")
+	require.NotEmpty(t, bin, "SUPERAGENT_CORE_CLOCK must name the instrumented superagent built by corebuild")
 	return bin
 }
 
@@ -202,7 +202,7 @@ func githubFixtureEnv(endpoint, core string) []string {
 	return []string{
 		"SUPERAGENT_CORE_ENDPOINT=" + core, "SUPERAGENT_TRIGGER_TOKEN=" + triggertest.Token,
 		githubFixtureEnvName + "=" + githubFixtureToken,
-		"TEST_GITHUB_ENDPOINT=" + endpoint, "GORACE=atexit_sleep_ms=0",
+		"MASS_FIXTURE_GITHUB_ADDR=" + strings.TrimPrefix(endpoint, "http://"), "GORACE=atexit_sleep_ms=0",
 	}
 }
 
