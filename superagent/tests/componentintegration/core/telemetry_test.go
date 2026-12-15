@@ -212,7 +212,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	issue := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
 	issueToken := corefixture.RoleToken(t, f, issue)
 	start := corefixture.TicketInput(f.Dir, "http-mcp-ticket")
-	start.Start = true
+	start.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	fenced := start
 	fenced.Title = "This title must not be committed"
 	mismatch, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, issueToken, "create_ticket", fenced)
@@ -245,11 +245,11 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		}},
 		{issueToken, "issue", []string{
 			"get_internal_event", "list_internal_events", "get_message", "list_messages", "send_reply", "get_issue", "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue",
-			"create_ticket", "get_ticket", "list_tickets", "start_ticket", "update_ticket", "get_report", "decline_message",
+			"create_ticket", "get_ticket", "list_tickets", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket", "decline_message",
 			"create_scheduled_task", "get_scheduled_task", "update_scheduled_task", "delete_scheduled_task",
 		}},
 		{ticketToken, "ticket", []string{
-			"get_internal_event", "list_internal_events", "get_ticket", "get_message", "update_ticket", "submit_report",
+			"get_internal_event", "list_internal_events", "get_ticket", "get_trigger_message", "reply_issue",
 		}},
 	} {
 		identity := discoverMCP(t, p.Endpoint, check.token)
@@ -491,39 +491,31 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 	issueToken := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "issue", issueID, "ready"))
 	issueEvent := corefixture.WaitDelivered(t, p, message.MessageID, "issue", issueID)
 	start := corefixture.TicketInput(f.Dir, "usage-ticket")
-	start.Start = true
+	start.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	created := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", start)
 	ticket := created.Ticket
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", created.SessionBinding.ID, "ready")
 	ticketToken := corefixture.RoleToken(t, f, ticketBinding)
 	issueArgs := map[string]any{
 		"operationId": "issue-edit", "ticketId": ticket.ID, "expectedRevision": ticket.Revision,
-		"title": "Edited by Issue", "triggerEventId": issueEvent,
+		"content": corefixture.MarkdownReply("Additional context"), "triggerEventId": issueEvent,
 	}
-	issueEdit := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "update_ticket", issueArgs)
-	ticketArgs := map[string]any{
-		"operationId": "ticket-edit", "expectedRevision": issueEdit.Ticket.Revision, "title": "Edited by Ticket Agent",
-	}
-	ticketEdit := corefixture.RoleWork[core.WorkReceipt](t, p, ticketToken, "update_ticket", ticketArgs)
-	require.Equal(t, "Edited by Ticket Agent", ticketEdit.Ticket.Title)
-	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "update_ticket", issueToken, issueArgs)
+	issueEdit := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "supplement_ticket", issueArgs)
+	corefixture.RoleWork[core.ReplyReceipt](t, p, ticketToken, "reply_issue", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("Verified")})
+	require.Equal(t, issueEdit, corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "supplement_ticket", issueArgs))
+	issueArgs["operationId"] = "stale-edit"
+	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "supplement_ticket", issueToken, issueArgs)
 	errorCode(t, status, body, http.StatusConflict, "conflict")
-	// Reusing an operation ID with the current revision runs the update again.
-	issueArgs["expectedRevision"] = ticketEdit.Ticket.Revision
-	current := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "update_ticket", issueArgs).Ticket
-	require.Equal(t, "Edited by Issue", current.Title)
-	require.Equal(t, ticketEdit.Ticket.Revision+1, current.Revision)
-
 	labels := func(attrs attribute.Set) [3]string {
 		role, _ := attrs.Value("superagent.role")
 		outcome, _ := attrs.Value("superagent.outcome")
-		action, _ := attrs.Value("superagent.action")
+		action, _ := attrs.Value("superagent.tool")
 		return [3]string{role.AsString(), outcome.AsString(), action.AsString()}
 	}
 	wanted := map[[3]string]uint64{
-		{"issue", "ok", "edit"}:       2,
-		{"issue", "conflict", "edit"}: 1,
-		{"ticket", "ok", "edit"}:      1,
+		{"issue", "ok", "supplement_ticket"}:       2,
+		{"issue", "conflict", "supplement_ticket"}: 1,
+		{"ticket", "ok", "reply_issue"}:            1,
 	}
 	var collected metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(t.Context(), &collected))
@@ -535,9 +527,9 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 			}
 			for _, point := range sample.Data.(metricdata.Histogram[float64]).DataPoints {
 				tool, _ := point.Attributes.Value("superagent.tool")
-				if tool.AsString() == "update_ticket" {
+				if tool.AsString() == "supplement_ticket" || tool.AsString() == "reply_issue" {
 					require.Positive(t, point.Sum)
-					require.Equal(t, 4, point.Attributes.Len())
+					require.Equal(t, 3, point.Attributes.Len())
 					recorded[labels(point.Attributes)] += point.Count
 				}
 			}
@@ -552,7 +544,7 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 			}
 			attrs := attribute.NewSet(span.Attributes()...)
 			tool, _ := attrs.Value("superagent.tool")
-			if tool.AsString() != "update_ticket" {
+			if tool.AsString() != "supplement_ticket" && tool.AsString() != "reply_issue" {
 				continue
 			}
 			key := labels(attrs)

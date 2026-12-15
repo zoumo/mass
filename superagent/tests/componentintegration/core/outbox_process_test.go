@@ -119,7 +119,7 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 	require.Equal(t, routerReply, corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "send_reply", routerArgs))
 
 	create := corefixture.TicketInput(f.Dir, "outbox-ticket")
-	create.Start = true
+	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	ticketMCP := startRoleMCP(t, f, ticket)

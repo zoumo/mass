@@ -145,12 +145,10 @@ func TestObserverIssueActivitySavedActions(t *testing.T) {
 	issue := corefixture.WaitBinding(t, p, "issue", d.Targets[0].IssueID, "ready")
 	token := corefixture.RoleToken(t, f, issue)
 	created := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", corefixture.TicketInput(f.Dir, "activity-saved"))
-	b := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_update_blockers", core.UpdateBlockersRequest{
-		OperationID: "hold", TicketID: created.Ticket.ID, ExpectedRevision: created.Ticket.Revision, Add: []core.BlockerInput{corefixture.Human("review needed")},
-	})
-	resolved := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_update_blockers", core.UpdateBlockersRequest{OperationID: "resolve", TicketID: b.Ticket.ID, ExpectedRevision: b.Ticket.Revision, UnblockedStatus: "pending", Resolve: []core.BlockerResolution{{BlockerID: b.Ticket.Blockers[0].ID, Reason: "review recorded"}}})
-	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_cancel", corefixture.TicketLifecycle("cancel", resolved.Ticket))
-	corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_reopen", corefixture.TicketLifecycle("reopen", canceled.Ticket))
+	held := corefixture.RoleWork[core.WorkReceipt](t, p, token, "block_ticket", corefixture.TicketLifecycle("hold", created.Ticket))
+	resolved := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", corefixture.StartRequest("resolve", held.Ticket))
+	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, token, "cancel_ticket", corefixture.TicketLifecycle("cancel", resolved.Ticket))
+	corefixture.RoleWork[core.WorkReceipt](t, p, token, "reopen_ticket", reopenRequest("reopen", canceled.Ticket))
 	got, _ := issueEvents(t, p, "issueId="+issue.OwnerID+"&filter=ticket")
 	kinds := []string{}
 	for _, event := range got {

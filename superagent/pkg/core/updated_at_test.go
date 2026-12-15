@@ -43,7 +43,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 
 	tx, err = db.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	require.NoError(t, saveTicketReport(ctx, tx, Ticket{ID: "mass-i1-t1", IssueID: "mass-i1"}, "$.r", "mass-i1-t1-r1", "d"))
+	require.NoError(t, saveTicket(ctx, tx, &storedTicket))
 	require.NoError(t, tx.Commit())
 	var next string
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT updated_at FROM tickets WHERE id='mass-i1-t1'").Scan(&next))
@@ -92,8 +92,8 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	require.Equal(t, issueReceipt.UpdatedAt, readTimestamp("issues", issueID))
 
 	input, err := json.Marshal(CreateTicketRequest{
-		OperationID: "create", Title: "Ticket", Goal: "Verify the result",
-		Template: store.config.Sessions.Ticket.Templates[0].Name, Start: true,
+		OperationID: "create", Title: "Ticket", Content: markdownText("Verify the result"),
+		Template: store.config.Sessions.Ticket.Templates[0].Name,
 	})
 	require.NoError(t, err)
 	ticketResponse, err := store.workCommand(ctx, binding, "create_ticket", input)
@@ -104,24 +104,19 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	require.Equal(t, createdAt.Add(2*time.Nanosecond).Format(utcTimestamp), ticketReceipt.Ticket.UpdatedAt)
 	require.Equal(t, ticketReceipt.Ticket.UpdatedAt, readTimestamp("tickets", ticketID))
 
-	reportInput := []byte(`{"operationId":"report","kind":"progress","summary":"private report summary","goalRevision":1}`)
-	reportResponse, err := store.submitTicketReport(ctx, *ticketReceipt.SessionBinding, reportInput)
+	replyInput := []byte(`{"operationId":"reply","content":{"type":"markdown","data":{"text":"private reply"}}}`)
+	reply, err := store.replyIssue(ctx, *ticketReceipt.SessionBinding, replyInput)
 	require.NoError(t, err)
-	var report Report
-	require.NoError(t, json.Unmarshal(reportResponse, &report))
-	reportAt := readTimestamp("tickets", ticketID)
-	require.Equal(t, createdAt.Add(3*time.Nanosecond).Format(utcTimestamp), reportAt)
-	replayedReport, err := store.submitTicketReport(ctx, *ticketReceipt.SessionBinding, reportInput)
+	replay, err := store.replyIssue(ctx, *ticketReceipt.SessionBinding, replyInput)
 	require.NoError(t, err)
-	require.JSONEq(t, string(reportResponse), string(replayedReport))
-	require.Equal(t, reportAt, readTimestamp("tickets", ticketID))
+	require.JSONEq(t, string(reply), string(replay))
+	require.Equal(t, ticketReceipt.Ticket.UpdatedAt, readTimestamp("tickets", ticketID))
 	status, _, body := resourceRequest(t, httpServer.URL, http.MethodGet, "/apis/core/v1/tickets/"+ticketID+"?view=sync")
 	require.Equal(t, http.StatusOK, status, "%s", body)
 	var ticketSync ticketSyncProjection
 	require.NoError(t, json.Unmarshal(body, &ticketSync))
-	require.Equal(t, reportAt, ticketSync.UpdatedAt)
-	require.Equal(t, &ticketSyncReport{Kind: report.Kind, CreatedAt: report.CreatedAt}, ticketSync.LatestReport)
-	require.NotContains(t, string(body), "private report summary")
+	require.Equal(t, ticketReceipt.Ticket.UpdatedAt, ticketSync.UpdatedAt)
+	require.NotContains(t, string(body), "private reply")
 }
 
 func TestChangeListCursorAndIssueRange(t *testing.T) {

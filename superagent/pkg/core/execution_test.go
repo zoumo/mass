@@ -436,7 +436,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
 					ID: id, Kind: routeRequestKind,
 					Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"},
-					Refs: []eventReference{{Kind: messageRefKind, ID: "mass-m1"}},
+					Refs: []EventReference{{Kind: messageRefKind, ID: "mass-m1"}},
 				}))
 			}
 			_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status=? WHERE event_id='uncertain-or-pending'", tc.pendingState)
@@ -521,9 +521,9 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	batch, err := store.selectInternalBatch(ctx, binding)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 2)
-	_, err = store.admitInternalBatch(ctx, binding, batch, "attempt-1", nil)
+	err = store.admitInternalBatch(ctx, binding, batch, "attempt-1")
 	require.NoError(t, err)
-	_, err = store.admitInternalBatch(ctx, binding, batch, "stale-attempt", nil)
+	err = store.admitInternalBatch(ctx, binding, batch, "stale-attempt")
 	require.Error(t, err)
 	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}, nil))
 	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "stale-attempt", Status: "delivered"}, nil))

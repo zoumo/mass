@@ -19,7 +19,7 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 	p := f.Start()
 	issue, issueToken := workBoundaryIssue(t, f, p)
 	create := corefixture.TicketInput(f.Dir, "ticket")
-	create.Start = true
+	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	ticketToken := corefixture.RoleToken(t, f, binding)

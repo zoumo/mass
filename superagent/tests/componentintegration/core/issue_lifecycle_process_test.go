@@ -107,7 +107,7 @@ func TestExecutionTemplateClaudeRoleTools(t *testing.T) {
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", issue.OwnerID)
 	request := corefixture.TicketInput(workspace, "role-tools")
-	request.Start = true
+	request.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, corefixture.RoleToken(t, f, issue), "create_ticket", request)
 	corefixture.WaitWorkEvent(t, p, ticket.SessionBinding.StartEventID, "sent")
 	raw, err := os.ReadFile(filepath.Join(native, "mcp.jsonl"))

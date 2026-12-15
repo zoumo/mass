@@ -12,7 +12,7 @@ import (
 )
 
 const outboxProjection = `json_patch(json_object('id',outbox.id,'messageId',outbox.message_id,'content',json(outbox.content),'status',outbox.status),
- json_object('receipt',json(outbox.receipt),'blockerRef',json(outbox.blocker_ref)))`
+ json_object('receipt',json(outbox.receipt)))`
 
 // json_set preserves null-valued fields in the opaque reply target.
 const channelOutboxProjection = `(SELECT CASE WHEN target IS NOT NULL
@@ -42,20 +42,13 @@ type ReplyRequest struct {
 	Content     StructuredContent `json:"content"`
 	MessageID   string            `json:"messageId,omitempty"`
 	MessageIDs  []string          `json:"messageIds,omitempty"`
-	BlockerRef  *BlockerRef       `json:"blockerRef,omitempty"`
-}
-
-type BlockerRef struct {
-	TicketID  string `json:"ticketId"`
-	BlockerID string `json:"blockerId"`
 }
 
 type OutboxItem struct {
 	OutboxState
-	ID         string            `json:"id"`
-	MessageID  string            `json:"messageId"`
-	Content    StructuredContent `json:"content"`
-	BlockerRef *BlockerRef       `json:"blockerRef,omitempty"`
+	ID        string            `json:"id"`
+	MessageID string            `json:"messageId"`
+	Content   StructuredContent `json:"content"`
 }
 
 type OutboxState struct {
@@ -118,11 +111,6 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 		}
 		return json.Marshal(item)
 	}
-	if req.BlockerRef != nil {
-		if err := validateBlockerReply(ctx, tx, b, *req.BlockerRef); err != nil {
-			return nil, err
-		}
-	}
 	message, err := replyTarget(ctx, tx, b, req)
 	if err != nil {
 		return nil, err
@@ -134,7 +122,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 		addTraceLinks(ctx, messageAdmission.links(ctx, tx, nil, message.ID, 0))
 	}
 	item := OutboxItem{
-		ID: id, MessageID: message.ID, Content: req.Content, BlockerRef: req.BlockerRef,
+		ID: id, MessageID: message.ID, Content: req.Content,
 		Status: "pending",
 	}
 	content, err := json.Marshal(item.Content)
@@ -143,13 +131,6 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 	}
 	create := entClientForTx(tx).Outbox.Create().SetID(item.ID).SetMessageID(item.MessageID).
 		SetContent(string(content)).SetStatus(outbox.StatusPending)
-	if item.BlockerRef != nil {
-		raw, err := json.Marshal(item.BlockerRef)
-		if err != nil {
-			return nil, storageError()
-		}
-		create.SetBlockerRef(string(raw))
-	}
 	if err := create.Exec(ctx); err != nil {
 		return nil, storageError()
 	}
@@ -205,23 +186,4 @@ func replyTarget(ctx context.Context, tx *sql.Tx, b SessionBinding, req ReplyReq
 		return message, storageError()
 	}
 	return message, nil
-}
-
-func validateBlockerReply(ctx context.Context, tx *sql.Tx, b SessionBinding, ref BlockerRef) error {
-	if b.Role != "issue" {
-		return problem("forbidden", "only Issue can attach a blocker to a reply")
-	}
-	if ref.TicketID == "" || ref.BlockerID == "" {
-		return problem("invalid_argument", "blockerRef requires ticketId and blockerId")
-	}
-	ticket, err := issueTicket(ctx, tx, b, ref.TicketID)
-	if err != nil {
-		return err
-	}
-	for _, blocker := range ticket.Blockers {
-		if blocker.ID == ref.BlockerID && blocker.Kind == "human" && !terminal(ticket.Status) {
-			return nil
-		}
-	}
-	return problem("failed_precondition", "blockerRef must name a currently open human blocker")
 }

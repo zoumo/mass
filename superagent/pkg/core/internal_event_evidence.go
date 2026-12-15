@@ -86,13 +86,27 @@ func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, batch
 	if err := checkBinding(ctx, tx, b); err != nil {
 		return err
 	}
+	var work WorkObservation
 	for _, item := range batch.items {
 		if item.deliveryStatus != "dispatching" || item.lastAttempt.InputHash != hash {
 			continue
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,'$[#-1].confirmedBy','history')
+		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,'$[#-1].confirmedBy','history')
  WHERE event_id=? AND delivery_status='dispatching' AND attempts->>'$[#-1].id'=?`, now(), item.ID, item.lastAttempt.ID)
 		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count == 1 && eventModes[item.route()] == requestWork {
+			work = WorkObservation{SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID, Provider: b.RuntimeType, AttemptID: item.lastAttempt.ID, WorkEventID: item.ID}
+			work.loseContinuity("confirmed_by_history")
+		}
+	}
+	if work.WorkEventID != "" {
+		if err := settleTicketObservation(ctx, tx, work); err != nil {
 			return err
 		}
 	}

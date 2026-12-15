@@ -697,7 +697,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		projection = observerTraceProjection(kind, idCol, projection)
 	}
 	query := "SELECT " + projection + "," + timeCol + "," + idCol + " FROM " + table
-	args := projectionArgs(kind, binding)
+	var args []any
 	if changeMode {
 		if token == "" {
 			query += " WHERE updated_at>? AND updated_at<=?"
@@ -862,7 +862,7 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 		return readScheduledTaskBody(ctx, tx, id, binding)
 	}
 	var body []byte
-	args = append(append(projectionArgs(kind, binding), id), args...)
+	args = append([]any{id}, args...)
 	project := projection(kind, binding)
 	if kind == "internal-events" {
 		project = "COALESCE((SELECT " + routingEventProjection + " FROM routing_events WHERE event_id=internal_events.event_id)," + project + ")"
@@ -879,7 +879,7 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 			project = observerTicketActivityTraces(project, "tickets.id")
 		}
 	}
-	if kind == "tickets" {
+	if kind == "tickets" && binding == nil {
 		report := ticketReportProjection(binding, includeTrace)
 		project = "json_replace(" + project + ",'$.reports',(SELECT json_group_array(json(" + report + ")) FROM json_each(tickets.body,'$.reports') report))"
 	}

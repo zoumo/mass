@@ -40,9 +40,9 @@ type markdownEvent struct {
 }
 
 type markdownAttachment struct {
-	Index         int    `json:"inputIndex"`
-	Type          string `json:"type"`
-	MaterialIndex int    `json:"materialIndex,omitempty"`
+	Index    int    `json:"inputIndex"`
+	Type     string `json:"type"`
+	RefIndex int    `json:"refIndex,omitempty"`
 }
 
 func newMarkdownInputBatch(binding SessionBinding) *markdownInputBatch {
@@ -75,7 +75,10 @@ func (batch *markdownInputBatch) appendEvent(view, minimal internalEvent) (added
 	if !enriched {
 		minimal.checkReplyRequired, minimal.quotedReply = view.checkReplyRequired, view.quotedReply
 		minimal.threadID, minimal.routing = view.threadID, view.routing
-		minimal.truncated = minimal.truncated || view.report != nil
+		if minimal.Sender.Kind == "ticket" || minimal.Recipient.Kind == "ticket" {
+			minimal.truncated = true
+			minimal.Refs = nil
+		}
 		candidate, err = batch.renderEvent(minimal)
 		if err != nil {
 			return false, false, err
@@ -119,10 +122,6 @@ func (batch *markdownInputBatch) renderEvent(view internalEvent) (markdownEvent,
 			}
 			candidate.size += len(`"ticket":,`) + len(candidate.ticket)
 		}
-		view.ticket = nil
-	}
-	if view.Kind == routedMessageKind {
-		view.ticket = nil
 	}
 	fields, err := view.agentPromptFields()
 	if err != nil {
@@ -130,7 +129,7 @@ func (batch *markdownInputBatch) renderEvent(view internalEvent) (markdownEvent,
 	}
 	var body strings.Builder
 	var attachments []markdownAttachment
-	var inlineMaterials []int
+	var inlineRefs []int
 	for _, content := range view.messageContent {
 		var message strings.Builder
 		for _, block := range content.Blocks {
@@ -148,18 +147,18 @@ func (batch *markdownInputBatch) renderEvent(view internalEvent) (markdownEvent,
 			candidate.size += 1 + len(raw)
 			candidate.attachments = append(candidate.attachments, block)
 			attachments = append(attachments, markdownAttachment{
-				Index:         len(batch.attachments) + len(candidate.attachments),
-				Type:          kind,
-				MaterialIndex: content.MaterialIndex,
+				Index:    len(batch.attachments) + len(candidate.attachments),
+				Type:     kind,
+				RefIndex: content.RefIndex,
 			})
 		}
 		if message.Len() != 0 {
-			if content.MaterialIndex != 0 {
-				inlineMaterials = append(inlineMaterials, content.MaterialIndex)
+			if content.RefIndex != 0 {
+				inlineRefs = append(inlineRefs, content.RefIndex)
 				if body.Len() != 0 {
 					body.WriteByte('\n')
 				}
-				body.WriteString("### 材料 " + strconv.Itoa(content.MaterialIndex) + "\n\n")
+				body.WriteString("### 引用 " + strconv.Itoa(content.RefIndex) + "\n\n")
 			}
 			if content.Source != "" {
 				writePromptQuote(&body, "来源 · "+content.Source)
@@ -175,8 +174,8 @@ func (batch *markdownInputBatch) renderEvent(view internalEvent) (markdownEvent,
 	if len(attachments) != 0 {
 		fields["attachments"] = attachments
 	}
-	if len(inlineMaterials) != 0 {
-		fields["inlineMaterials"] = inlineMaterials
+	if len(inlineRefs) != 0 {
+		fields["inlineRefs"] = inlineRefs
 	}
 	candidate.json, err = json.Marshal(fields)
 	candidate.size += len(candidate.json) + len(candidate.section)

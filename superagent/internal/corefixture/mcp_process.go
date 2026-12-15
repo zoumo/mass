@@ -127,7 +127,6 @@ func modernMCPParams(method string, params any) (json.RawMessage, string, error)
 }
 
 func NewMCPToolRequest(ctx context.Context, endpoint, token, tool string, args any) (*http.Request, error) {
-	tool, args = MutationFixture(tool, args)
 	return NewMCPRequest(ctx, endpoint, token, "tools/call", 1, map[string]any{"name": tool, "arguments": args})
 }
 

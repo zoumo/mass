@@ -102,7 +102,7 @@ type internalEventReadProjection struct {
 	SentAt          *string          `json:"sentAt" nullable:"true"`
 	Sender          eventIdentity    `json:"sender"`
 	Recipient       eventIdentity    `json:"recipient"`
-	Refs            []eventReference `json:"refs"`
+	Refs            []EventReference `json:"refs"`
 	Content         json.RawMessage  `json:"content,omitempty"`
 	Body            json.RawMessage  `json:"body,omitempty"`
 	Revision        *int             `json:"revision,omitempty" nullable:"true"`

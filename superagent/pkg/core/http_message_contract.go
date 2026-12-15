@@ -67,8 +67,7 @@ type triggerMessageRecord struct {
 }
 
 type quotedReplyRecordHTTP struct {
-	OutboxID   string      `json:"outboxId"`
-	BlockerRef *BlockerRef `json:"blockerRef,omitempty"`
+	OutboxID string `json:"outboxId"`
 }
 
 type routingStatus struct{}
@@ -117,7 +116,6 @@ type outboxHistoryRecord struct {
 	OutboxState
 	MessageID         string             `json:"messageId"`
 	Content           *StructuredContent `json:"content,omitempty"`
-	BlockerRef        *BlockerRef        `json:"blockerRef,omitempty"`
 	Preview           *string            `json:"preview,omitempty"`
 	TraceAssociations []messageTrace     `json:"traceAssociations,omitempty"`
 }

@@ -18,7 +18,7 @@ func RoleWork[T any](t *testing.T, p *Process, token, name string, request any) 
 }
 
 func TicketInput(workspace, id string) core.CreateTicketRequest {
-	return core.CreateTicketRequest{OperationID: id, Title: "Validate sample output", Goal: "Run the checks and record exact output.", Workspace: workspace, Template: "default"}
+	return core.CreateTicketRequest{OperationID: id, Title: "Validate sample output", Workspace: workspace, Template: "default"}
 }
 
 type WorkEventRecord struct {
@@ -48,4 +48,16 @@ func WaitWorkEvent(t *testing.T, p *Process, id, status string) WorkEventRecord 
 		return found.Status == status
 	}, 7*time.Second, 20*time.Millisecond, "%s should be %s", id, status)
 	return found
+}
+
+func WorkContent(text string) *core.StructuredContent {
+	content := MarkdownReply(text)
+	return &content
+}
+func MessageRefs(ids ...string) []core.EventReference {
+	var refs []core.EventReference
+	for _, id := range ids {
+		refs = append(refs, core.EventReference{Kind: "trigger_message", ID: id})
+	}
+	return refs
 }

@@ -36,13 +36,11 @@ const conversationEvents = `
     json_extract(d.internal_info,'$.instruction')),1,240),
   'content',json(d.content),
   'status',d.delivery_status,
-  'dispatchKind',CASE WHEN d.kind='ticket_session_update' AND d.event_id GLOB 'goal-update_*' THEN 'goal_notification' ELSE d.kind END)
+  'dispatchKind',d.kind)
  FROM internal_events d
- JOIN tickets i ON i.id=d.receiver_id AND i.id=json_extract(d.refs,'$[0].id')
+ JOIN tickets i ON i.id=d.receiver_id
  WHERE d.kind IN ('ticket_session_started','ticket_session_update','context_supplement')
-  AND ((d.sender_kind='issue' AND d.sender_id=i.issue_id)
-   OR (d.sender_kind='core' AND d.kind='ticket_session_started'))
-  AND d.receiver_kind='ticket' AND json_extract(d.refs,'$[0].kind')='ticket'
+ AND d.sender_kind='issue' AND d.sender_id=i.issue_id AND d.receiver_kind='ticket'
   AND d.rowid<=:internalEvents AND i.seq<=:tickets AND (:issue='' OR i.issue_id=:issue)
  UNION ALL
  SELECT issue_id,'report',report->>'$.createdAt',report->>'$.id',

@@ -87,7 +87,7 @@ func permanentHandshakeRejection(err error) bool {
 }
 
 func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spec resource.SessionSpec, a Attempt,
-	batch internalEventBatch, admit func(*ticketWatch) (bool, error),
+	batch internalEventBatch, admit func() error,
 ) (Attempt, *ticketWatch) {
 	c, err := s.massClient()
 	if err != nil {
@@ -136,25 +136,21 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	switch b.Role {
 	case "ticket":
 		commitGate("ticket_before_rpc")
-		if method == "start_or_steer" {
-			watch = s.prepareTicketWatch(ctx, b, a)
+		for i := len(batch.items) - 1; i >= 0; i-- {
+			item := batch.items[i]
+			if eventModes[item.route()] == requestWork {
+				watch = s.prepareTicketWatch(ctx, b, a)
+				watch.evidence.WorkEventID = item.ID
+				break
+			}
 		}
 	case "issue":
 		commitGate("issue_before_rpc")
 	}
-	armed, err := admit(watch)
-	if err != nil {
+	if err := admit(); err != nil {
 		watch.close()
 		a.Status, a.ErrorCode = "pending", "dispatch_no_longer_admitted"
 		return a, nil
-	}
-	if watch != nil {
-		if armed {
-			s.stopTicketWatch(b.ID)
-		} else {
-			watch.close()
-			watch = nil
-		}
 	}
 	commitGate("after_session_input_admission")
 	if method == "inject" {

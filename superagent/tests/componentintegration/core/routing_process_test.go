@@ -652,10 +652,9 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	}
 
 	ticket := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "quoted-work")).Ticket
-	ticket = blockers(t, issue, ticket, "wait-for-date", corefixture.Human("Confirm the release date"))
-	blocker := core.BlockerRef{TicketID: ticket.ID, BlockerID: ticket.Blockers[0].ID}
+	ticket = block(t, issue, ticket, "wait-for-date", ("Confirm the release date"))
 	question := mcpWork[core.OutboxItem](t, issue, "send_reply", core.ReplyRequest{
-		OperationID: "ask-date", MessageID: msg.MessageID, Content: corefixture.MarkdownReply("Which date?"), BlockerRef: &blocker,
+		OperationID: "ask-date", MessageID: msg.MessageID, Content: corefixture.MarkdownReply("Which date?"),
 	})
 	sent := corefixture.OutboxResult(question, "sent", "")
 	corefixture.ResultOutbox(t, p, f.Token, sent)
@@ -668,15 +667,10 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	answer := corefixture.SubmitTriggerInput(t, p, f, reply)
 	call := peer.next(t, "turn/start")
 	require.Equal(t, binding.SessionID, call.session)
-	require.JSONEq(t, fmt.Sprintf(`{"issue":%s,"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"checkReplyRequired":true,"quotedReply":{"outboxId":%q,"blockerRef":{"ticketId":%q,"blockerId":%q}}}]}`, issueView, answer.EventID, answer.MessageID, question.ID, ticket.ID, blocker.BlockerID), internalBatchJSON(t, call.text))
+	require.JSONEq(t, fmt.Sprintf(`{"issue":%s,"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"checkReplyRequired":true,"quotedReply":{"outboxId":%q}}]}`, issueView, answer.EventID, answer.MessageID, question.ID), internalBatchJSON(t, call.text))
 	quotedTicket := mcpWork[core.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": ticket.ID})
 	call.answer <- nativeSubmitAnswer{complete: true}
-	resolved := mcpWork[core.WorkReceipt](t, issue, "ticket_update_blockers", core.UpdateBlockersRequest{
-		OperationID: "resolve-date", TicketID: quotedTicket.ID, ExpectedRevision: quotedTicket.Revision, UnblockedStatus: "pending",
-		Resolve: []core.BlockerResolution{{BlockerID: quotedTicket.Blockers[0].ID, Reason: reply.Message.Content[0].Text.Text, MessageID: answer.MessageID}},
-	})
-	require.Empty(t, resolved.Ticket.Blockers)
-
+	require.Equal(t, "blocked", quotedTicket.Status)
 	long := corefixture.TriggerInput("long-router")
 	long.Message.ThreadID, long.ReplyTarget = corefixture.FixtureThreadID("unsubscribed"), nil
 	long.Message.Content[0].Text.Text = strings.Repeat("界", 700)

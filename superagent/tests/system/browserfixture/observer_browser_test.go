@@ -145,7 +145,7 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": conversation.Process.Endpoint})
 	})
 	mux.HandleFunc("POST /issue-conversation-fixture/report", func(w http.ResponseWriter, r *http.Request) {
-		if err := corefixture.PostReport(r.Context(), conversation.Process, conversation.TicketToken, conversation.Report); err != nil {
+		if err := corefixture.PostReply(r.Context(), conversation.Process, conversation.TicketToken, core.ReplyIssueRequest{OperationID: "conversation", Content: corefixture.MarkdownReply(conversation.Report.Summary)}); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -307,7 +307,7 @@ func serveNativeChatFixture(t *testing.T, mux *http.ServeMux) {
 	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
 	token := corefixture.RoleToken(t, f, issue)
 	create := corefixture.TicketInput(f.Dir, "native-disabled")
-	create.Template, create.Start = "review", true
+	create.Template, create.Content = "review", corefixture.WorkContent("Review")
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
 	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
@@ -436,7 +436,7 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
 	issueToken := corefixture.RoleToken(t, f, issue)
 	create := corefixture.TicketInput(f.Dir, "reuse-ticket-session")
-	create.Title, create.Start = "Resume the sample Ticket Session", true
+	create.Title, create.Content = "Resume the sample Ticket Session", corefixture.WorkContent("Resume")
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	original := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, original.StartEventID, "sent")
@@ -448,15 +448,14 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	}, 5*time.Second, 25*time.Millisecond)
 	const stored = "Session history recorded before the binding changed"
 	storeObserverMessage(t, p, boundary.Driver, original, stored)
-	oldReport := corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, original), "submit_report", core.ReportRequest{
-		OperationID: "before-reuse", Kind: "progress", Summary: "Report before Session reuse", GoalRevision: original.StartGoalRevision,
+	oldReport := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, original), "reply_issue", core.ReplyIssueRequest{
+		OperationID: "before-reuse", Content: corefixture.MarkdownReply("Report before Session reuse"),
 	})
-	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_cancel", corefixture.TicketLifecycle("cancel-reuse", work.Ticket))
+	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "cancel_ticket", corefixture.TicketLifecycle("cancel-reuse", work.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", original.ID)
 	settled := corefixture.RecoverRoleBinding(t, p, operatorFile, corefixture.RecoveryFor("settle-reuse", "settle", original.ID))
 	require.True(t, settled.Close.Reusable)
-	reopened := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_reopen", corefixture.TicketLifecycle("reopen-reuse", canceled.Ticket))
-	started := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "start_ticket", corefixture.StartRequest("start-reuse", reopened.Ticket))
+	started := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "reopen_ticket", corefixture.StartRequest("start-reuse", canceled.Ticket))
 	current := corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready")
 	require.NotEqual(t, original.ID, current.ID)
 	require.Equal(t, original.SessionID, current.SessionID)
@@ -464,11 +463,11 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	corefixture.WaitWorkEvent(t, p, current.StartEventID, "sent")
 	const continued = "Session history recorded only after the binding changed"
 	storeObserverMessage(t, p, boundary.Driver, current, continued)
-	newReport := corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, current), "submit_report", core.ReportRequest{
-		OperationID: "after-reuse", Kind: "progress", Summary: "Report after Session reuse", GoalRevision: current.StartGoalRevision,
+	newReport := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, current), "reply_issue", core.ReplyIssueRequest{
+		OperationID: "after-reuse", Content: corefixture.MarkdownReply("Report after Session reuse"),
 	})
 	return map[string]string{
 		"endpoint": p.Endpoint, "ticketId": work.Ticket.ID, "originalSessionBindingId": original.ID, "currentSessionBindingId": current.ID,
-		"originalReportId": oldReport.ID, "currentReportId": newReport.ID, "retainedHistory": stored, "continuedHistory": continued,
+		"originalReportId": oldReport.EventID, "currentReportId": newReport.EventID, "retainedHistory": stored, "continuedHistory": continued,
 	}
 }

@@ -40,16 +40,14 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	var result any
 	var err error
 	switch tool {
-	case "get_message", "list_messages", "list_issues", "get_issue", "get_ticket", "list_tickets", "get_report", "get_scheduled_task":
+	case "get_message", "list_messages", "list_issues", "get_issue", "get_ticket", "list_tickets", "get_trigger_message", "get_scheduled_task":
 		result, err = s.mcpQuery(ctx, b, tool, raw)
 	case "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue":
 		result, err = s.store.mutateIssue(ctx, b, tool, raw)
-	case "update_ticket":
-		result, err = s.store.updateMCPTicket(ctx, b, raw)
-	case "create_ticket", "start_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
+	case "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
 		result, err = s.store.workCommand(ctx, b, tool, raw)
-	case "submit_report":
-		result, err = s.store.submitTicketReport(ctx, b, raw)
+	case "reply_issue":
+		result, err = s.store.replyIssue(ctx, b, raw)
 	case "route_messages":
 		var args RouteRequest
 		err = decodeStrict(raw, &args)
@@ -67,17 +65,13 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 			OperationID string            `json:"operationId"`
 			MessageID   string            `json:"messageId"`
 			Content     StructuredContent `json:"content"`
-			BlockerRef  *BlockerRef       `json:"blockerRef,omitempty"`
 		}
 		err = decodeStrict(raw, &args)
 		if err == nil && args.MessageID == "" {
 			err = problem("invalid_argument", "messageId is required")
 		}
-		if err == nil && b.Role != "issue" && args.BlockerRef != nil {
-			err = problem("forbidden", "only Issue can attach a blocker")
-		}
 		if err == nil {
-			result, err = s.store.reply(ctx, b, ReplyRequest{OperationID: args.OperationID, MessageID: args.MessageID, Content: args.Content, BlockerRef: args.BlockerRef})
+			result, err = s.store.reply(ctx, b, ReplyRequest{OperationID: args.OperationID, MessageID: args.MessageID, Content: args.Content})
 		}
 	case "get_internal_event":
 		var args struct {
@@ -206,7 +200,7 @@ func projection(kind string, b *SessionBinding) string {
 	case "messages":
 		if b != nil {
 			if b.Role == "issue" {
-				return "json_patch(" + agentSourceMessageProjection + ",json_object('quotedReply',json(" + quotedReplyForIssue + ")))"
+				return "json_patch(" + agentSourceMessageProjection + ",json_object('quotedReply',json(" + recordedReplyProjection + ")))"
 			}
 			return `json_set(` + agentSourceMessageProjection + `,
  '$.routing',json(CASE WHEN ` + routingState + ` IS NOT NULL
@@ -255,26 +249,15 @@ func projection(kind string, b *SessionBinding) string {
  '$.reminder',json(` + workNotificationProjection("session_bindings", "reminderEventId") + `),
  '$.reminderEligibility',CASE
   WHEN state='revoked' THEN 'session_binding_retired'
-  WHEN EXISTS (SELECT 1 FROM tickets i CROSS JOIN json_each(i.body,'$.reports') r
-   WHERE i.id=session_bindings.owner_id AND i.body->>'$.currentSessionBindingId'=session_bindings.id
-   AND r.value->>'$.sessionBindingId'=session_bindings.id AND r.value->>'$.historical'=0
-   AND r.value->>'$.goalRevision'=i.body->>'$.goalRevision') THEN 'report_received'
+  WHEN body->>'$.workObservation.replyState'='received' THEN 'reply_received'
   WHEN json_extract(body,'$.reminderEventId') IS NOT NULL THEN 'already_scheduled'
   WHEN json_extract(body,'$.workObservation.state') IN ('awaiting_receipt','observing') THEN 'awaiting_correlated_end'
   ELSE 'end_unconfirmed' END) END`
 	case "tickets":
-		return `json_patch(tickets.body,json_object('latestRequirementsNotification',json_remove(` + workNotificationProjection("tickets", "latestRequirementsEventId") + `,'$.internal_info','$.content')))`
+		return "tickets.body"
 	}
 	return "body"
 }
 
 const agentSourceMessageProjection = `json_patch(json_object('id',id,'source',source,'threadId',thread_id,
  'content',json(body->'$.content')),CASE WHEN ` + dwsReplyRequired + ` THEN '{"replyRequired":true}' ELSE '{}' END)`
-
-// Projection placeholders precede filter placeholders in both list and detail queries.
-func projectionArgs(kind string, b *SessionBinding) []any {
-	if kind == "messages" && b != nil && b.Role == "issue" {
-		return []any{b.OwnerID}
-	}
-	return nil
-}

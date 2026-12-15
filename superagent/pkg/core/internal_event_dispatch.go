@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -32,7 +31,7 @@ type internalEventBatch struct {
 }
 
 // prepareEvent checks the referenced facts in both the selection and admission
-// transactions, and loads any eligible inline Report into the dispatch view.
+// transactions, before constructing Session input.
 func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internalEvent) (bool, error) {
 	if d.Recipient.Kind == "router" && d.Kind == routeRequestKind && d.deliveryStatus == "pending" {
 		var current bool
@@ -42,12 +41,6 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
   SELECT max(seq) FROM routing_events WHERE kind='route_request' AND message_id=message.id
  ))`, d.ID).Scan(&current)
 		return current, err
-	}
-	if d.Kind == reportSubmittedKind || d.Kind == contextSupplement && slices.ContainsFunc(d.Refs, func(r eventReference) bool { return r.Kind == "report" }) {
-		valid, err := d.resolveReport(ctx, tx, b)
-		if err != nil || !valid {
-			return false, err
-		}
 	}
 	if d.Recipient.Kind == "ticket" {
 		return workEventCurrent(ctx, tx, b, *d)
@@ -137,7 +130,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		if err == nil && len(raw) > previewBytes {
 			view.truncated = true
 			minimal.truncated = true
-			view.ticket, view.report = nil, nil
+			view.ticket = nil
 		}
 		inlineIssue := b.Role == "issue" && view.Kind == routedMessageKind
 		inlineRouter := b.Role == "router" && view.Kind == routeRequestKind
@@ -178,9 +171,6 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		if !added {
 			full = true
 			break
-		}
-		if enriched && view.report != nil {
-			q.item.reportTicketRevision = view.ticket.Revision
 		}
 		if enriched && ticketContext {
 			batch.boundTicketRevision = boundTicket.Revision
@@ -225,8 +215,7 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 		scope += " AND " + routingState + "='pending'"
 		targets = append(targets, &routing)
 	} else {
-		columns += "," + quotedReplyForIssue
-		params = append(params, b.OwnerID)
+		columns += "," + recordedReplyProjection
 		targets = append(targets, &quote)
 	}
 	id := d.Refs[0].ID
@@ -241,11 +230,7 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 		return err
 	}
 	d.routing = routing
-	if len(quote) != 0 {
-		if _, err := d.attachQuotedReply(ctx, tx, b, quote); err != nil {
-			return err
-		}
-	}
+	d.quotedReply = quote
 	if len(content) != 0 {
 		if err := d.attachMessageContent(content); err != nil {
 			return err
@@ -271,63 +256,11 @@ func (d *internalEvent) attachMessageContent(raw json.RawMessage) error {
 	return nil
 }
 
-func (d *internalEvent) attachQuotedReply(ctx context.Context, tx *sql.Tx, b SessionBinding, raw []byte) (bool, error) {
-	var match quotedReply
-	if err := json.Unmarshal(raw, &match); err != nil {
-		return false, err
-	}
-	if match.BlockerRef != nil {
-		ticket, err := issueTicket(ctx, tx, b, match.BlockerRef.TicketID)
-		if errorCode(err) == "not_found" {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		if terminal(ticket.Status) || !slices.ContainsFunc(ticket.Blockers, func(blocker Blocker) bool {
-			return blocker.ID == match.BlockerRef.BlockerID && blocker.Kind == "human"
-		}) {
-			return false, nil
-		}
-		d.ticket = &ticket
-	}
-	d.quotedReply = raw
-	return true, nil
-}
-
-// resolveReport validates the durable reference, including for historical notices
-// that only carry IDs. Only a still-current submission supplies inline facts.
-func (d *internalEvent) resolveReport(ctx context.Context, tx *sql.Tx, b SessionBinding) (bool, error) {
-	if b.Role != "issue" || d.Recipient != (eventIdentity{Kind: "issue", IssueID: b.OwnerID}) ||
-		len(d.Refs) != 1 || d.Refs[0].TicketID == "" {
-		return false, nil
-	}
-	ref := d.Refs[0]
-	ticket, err := issueTicket(ctx, tx, b, ref.TicketID)
-	if errorCode(err) == "not_found" {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	report, ok := ticket.findReport(ref.ID)
-	if !ok || !report.matchesEvent(*d) {
-		return false, nil
-	}
-	if d.Kind == reportSubmittedKind && reportIsCurrent(report, ticket) {
-		report.Current = true
-		d.ticket, d.report = &ticket, &report
-	}
-	return true, nil
-}
-
 func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx, ticket *Ticket, markdown *markdownInputBatch) error {
+	if d.Sender.Kind != "issue" {
+		return nil
+	}
 	if d.Kind != contextSupplement {
-		// A durable startup still reaches the Ticket Session after a new blocker.
-		// Without an inline Ticket the Ticket Session must read the current state.
-		if !canContinueTicket(*ticket) {
-			return nil
-		}
 		d.ticket = ticket
 	}
 	candidate, err := markdown.renderEvent(*d)
@@ -335,28 +268,13 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 		return err
 	}
 	renderedSize := candidate.size
-	materials := make(map[string]int, len(ticket.Materials))
-	ids := make([]string, 0, len(ticket.Materials))
-	for index, material := range ticket.Materials {
-		if material.MessageID == "" {
-			continue
-		}
-		if _, exists := materials[material.MessageID]; !exists {
-			materials[material.MessageID] = index + 1
-			ids = append(ids, material.MessageID)
-		}
-	}
-	if d.Kind == contextSupplement {
-		ids = ids[:0]
-		scoped := make(map[string]int)
-		for _, ref := range d.Refs {
-			if ref.Kind != messageRefKind || materials[ref.ID] == 0 || scoped[ref.ID] != 0 {
-				continue
-			}
+	indices := make(map[string]int)
+	var ids []string
+	for index, ref := range d.Refs {
+		if ref.Kind == messageRefKind && indices[ref.ID] == 0 {
+			indices[ref.ID] = index + 1
 			ids = append(ids, ref.ID)
-			scoped[ref.ID] = len(ids)
 		}
-		materials = scoped
 	}
 	if len(ids) == 0 {
 		return nil
@@ -387,7 +305,7 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 			continue
 		}
 		content := &d.messageContent[before]
-		content.MaterialIndex, content.Source = materials[id], source
+		content.RefIndex, content.Source = indices[id], source
 		candidate, err := markdown.renderEvent(*d)
 		if err != nil {
 			return err
@@ -401,32 +319,32 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 	return rows.Err()
 }
 
-func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch internalEventBatch, attemptID string, watch *ticketWatch) (bool, error) {
+func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch internalEventBatch, attemptID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := checkBinding(ctx, tx, b); err != nil {
-		return false, err
+		return err
 	}
 	var ready bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM session_bindings WHERE id=? AND state='ready'
  AND json_extract(body,'$.sessionId')=? AND json_extract(body,'$.sessionUid')=?)`,
 		b.ID, b.SessionID, b.SessionUID).Scan(&ready)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if !ready {
-		return false, problem("stale_binding", "Session binding changed before submission")
+		return problem("stale_binding", "Session binding changed before submission")
 	}
 	if batch.boundTicketRevision != 0 {
 		ticket, _, err := currentBoundTicket(ctx, tx, b)
 		if err != nil {
-			return false, err
+			return err
 		}
 		if ticket.Revision != batch.boundTicketRevision {
-			return false, problem("conflict", "Ticket changed before Ticket Session input submission")
+			return problem("conflict", "Ticket changed before Ticket Session input submission")
 		}
 	}
 	attempt, err := json.Marshal(eventAttempt{
@@ -434,43 +352,33 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 		Method: batch.method, InputHash: inputHash(batch.input.Content), StartedAt: now(),
 	})
 	if err != nil {
-		return false, err
+		return err
 	}
 	for _, item := range batch.items {
 		current, err := prepareEvent(ctx, tx, b, &item)
 		if err != nil {
-			return false, err
-		}
-		if item.reportTicketRevision != 0 && (item.ticket == nil || item.reportTicketRevision != item.ticket.Revision) {
-			return false, problem("conflict", "Ticket changed before Report delivery")
+			return err
 		}
 		if !current {
-			return false, problem("stale_binding", "internal event is no longer current")
+			return problem("stale_binding", "internal event is no longer current")
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='dispatching', attempts=json_insert(attempts,'$[#]',json(?))
  WHERE event_id=? AND delivery_status=? AND coalesce(attempts->>'$[#-1].id','')=?`, string(attempt), item.ID, item.deliveryStatus, item.lastAttempt.ID)
 		if err != nil {
-			return false, err
+			return err
 		}
 		count, err := result.RowsAffected()
 		if err != nil {
-			return false, err
+			return err
 		}
 		if count != 1 {
-			return false, problem("stale_binding", "internal event was settled or superseded")
+			return problem("stale_binding", "internal event was settled or superseded")
 		}
 		if err := internalDispatch.save(ctx, tx, item.ID, b.Generation); err != nil {
-			return false, err
+			return err
 		}
 	}
-	var armed bool
-	if watch != nil {
-		armed, err = beginTicketObservation(ctx, tx, b, watch.evidence)
-		if err != nil {
-			return false, err
-		}
-	}
-	return armed, tx.Commit()
+	return tx.Commit()
 }
 
 func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatch, a Attempt, watch *ticketWatch) error {
@@ -508,7 +416,7 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 			}
 		}
 	}
-	if watch != nil {
+	if watch != nil && a.Status == "delivered" {
 		if err := settleTicketObservation(ctx, tx, watch.evidence); err != nil {
 			return err
 		}
@@ -539,10 +447,10 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 	}
 	a := Attempt{ID: newID("attempt")}
 	admitted := false
-	a, watch := s.dispatchSessionInput(call, b, spec, a, batch, func(watch *ticketWatch) (bool, error) {
-		armed, err := s.store.admitInternalBatch(call, b, batch, a.ID, watch)
+	a, watch := s.dispatchSessionInput(call, b, spec, a, batch, func() error {
+		err := s.store.admitInternalBatch(call, b, batch, a.ID)
 		admitted = err == nil
-		return armed, err
+		return err
 	})
 	outcome := a.Status
 	switch outcome {
@@ -560,6 +468,9 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 			outcome = "unknown"
 		}
 		if watch != nil {
+			if settled && a.Status == "delivered" {
+				s.stopTicketWatch(b.ID)
+			}
 			s.startTicketWatch(life, b, watch, settled)
 		}
 	}

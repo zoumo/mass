@@ -57,7 +57,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Len(t, corefixture.Page(t, p, "threads").Items, 1)
 
 	work := corefixture.TicketInput(f.Dir, "start-ticket")
-	work.Start = true
+	work.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	current := mcpWork[core.WorkReceipt](t, primary, "create_ticket", work)
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", current.SessionBinding.ID, "ready")
 	ticket := startRoleMCP(t, f, ticketBinding)
@@ -147,8 +147,8 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	assertNoTicketPullRequests(p)
 	require.Equal(t, issueWork.PullRequests, corefixture.ReadRecord[core.Issue](t, p, "issues/"+first.OwnerID).PullRequests)
 
-	report := core.ReportRequest{OperationID: "url-in-report", Kind: "ready", Summary: "See " + corefixture.InternalPR, Evidence: []string{corefixture.InternalPR}, GoalRevision: current.SessionBinding.StartGoalRevision}
-	mcpWork[core.Report](t, ticket, "submit_report", report)
+	report := core.ReplyIssueRequest{OperationID: "url", Content: corefixture.MarkdownReply("See " + corefixture.InternalPR)}
+	reply := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", report)
 	require.Len(t, corefixture.Page(t, p, "threads").Items, 2)
 	assertNoTicketPullRequests(p)
 	require.Equal(t, issueWork.PullRequests, corefixture.ReadRecord[core.Issue](t, p, "issues/"+first.OwnerID).PullRequests)
@@ -214,16 +214,12 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)
 	require.Equal(t, current.Ticket.Status, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+current.Ticket.ID).Status)
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+first.OwnerID).Status)
-	completion := mcpWork[core.WorkReceipt](t, primary, "ticket_complete", core.CompleteTicketRequest{
-		TicketID: current.Ticket.ID, CompleteRequest: acceptance("accept-pr-ticket", linked.Ticket.Revision, multi.MessageID),
-	})
+	completion := mcpWork[core.WorkReceipt](t, primary, "complete_ticket", acceptance("accept-pr-ticket", linked.Ticket, reply.EventID))
 	require.Equal(t, "completed", completion.Ticket.Status)
 	mcpWorkError(t, ticket, "update_ticket", "stale_binding", ticketRequest)
 	mcpWorkError(t, ticket, "update_ticket", "stale_binding", corefixture.PRUpdate("retired-write", linked.Ticket.Revision, corefixture.InternalPR))
 	report.OperationID = "historical"
-	historical := mcpWork[core.Report](t, ticket, "submit_report", report)
-	require.True(t, historical.Historical)
-	require.Equal(t, "context_supplement", corefixture.WaitRouteStatus(t, p, historical.EventID, "sent").Kind)
+	mcpWorkError(t, ticket, "reply_issue", "stale_binding", report)
 	assertNoTicketPullRequests(p)
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)
 	// The AntCode Trigger strips the query and fragment from its native PR web_url.

@@ -54,7 +54,7 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at stri
 		b.Stop = &StopRequest{Status: "requested", RequestedAt: at, WorkState: "unknown"}
 	}
 	b.State, b.NextAttemptAt = "revoked", ""
-	b.RetiredAt, b.RetiredGoalRevision = at, ticket.RequirementsRevision
+	b.RetiredAt = at
 	if observation := b.WorkObservation; observation != nil && observation.inProgress() {
 		observation.loseContinuity("session_binding_retired")
 	}

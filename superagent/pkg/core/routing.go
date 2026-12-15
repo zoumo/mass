@@ -53,11 +53,10 @@ type SessionBinding struct {
 	Stop                     *StopRequest       `json:"stop,omitempty"`
 	Recovery                 *Recovery          `json:"recovery,omitempty"`
 	StartEventID             string             `json:"startEventId,omitempty"`
-	StartGoalRevision        int                `json:"startGoalRevision,omitempty"`
-	RetiredGoalRevision      int                `json:"retiredGoalRevision,omitempty"`
-	RetiredAt                string             `json:"retiredAt,omitempty"`
-	WorkObservation          *WorkObservation   `json:"workObservation,omitempty"`
-	ReminderEventID          string             `json:"reminderEventId,omitempty"`
+
+	RetiredAt       string           `json:"retiredAt,omitempty"`
+	WorkObservation *WorkObservation `json:"workObservation,omitempty"`
+	ReminderEventID string           `json:"reminderEventId,omitempty"`
 }
 
 func (b SessionBinding) eventRecipientID() string {

@@ -16,7 +16,7 @@ type mcpCallTelemetryContextKey struct{}
 
 type mcpCallTelemetry struct {
 	role, callerID, issueID, ticketID, sessionBindingID string
-	targetTicketID, eventID, action                     string
+	targetTicketID, eventID                             string
 }
 
 func newMCPCallTelemetry(b SessionBinding) *mcpCallTelemetry {
@@ -60,9 +60,6 @@ func (s *Store) recordMCPTool(ctx context.Context, start time.Time, usage *mcpCa
 		attribute.String("superagent.role", usage.role),
 		attribute.String("superagent.tool", tool),
 		attribute.String("superagent.outcome", outcome),
-	}
-	if usage.action != "" {
-		attrs = append(attrs, attribute.String("superagent.action", usage.action))
 	}
 	s.telemetry.mcpToolDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(attrs...))
 	span := trace.SpanFromContext(ctx)

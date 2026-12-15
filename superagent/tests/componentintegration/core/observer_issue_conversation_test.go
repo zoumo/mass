@@ -165,7 +165,7 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	issues, _ := conversationPage(t, p, url.Values{})
 	require.Equal(t, other.OwnerID, issues[0].ID, "creating a Ticket alone does not promote its Issue")
 
-	started := corefixture.RoleWork[core.WorkReceipt](t, p, token, "start_ticket", corefixture.StartRequest("start", ticket))
+	started := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", corefixture.StartRequest("start", ticket))
 	corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready")
 	before, cursor := conversationPage(t, p, url.Values{"issueId": {issue.OwnerID}, "limit": {"1"}})
 	require.Len(t, before, 1)
@@ -174,17 +174,17 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	issues, _ = conversationPage(t, p, url.Values{})
 	require.Equal(t, issue.OwnerID, issues[0].ID, "Ticket Session startup is a conversation message")
 
-	supplemented := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_session_input", core.TicketSessionInputRequest{
-		OperationID: "supplement", TicketID: ticket.ID, ExpectedRevision: started.Ticket.Revision, Mode: "context_supplement",
-		Content:   &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Context for Ticket Session"}`)},
-		Materials: []core.Material{{Label: "Ingress", MessageID: ingress.MessageID}},
+	supplemented := corefixture.RoleWork[core.WorkReceipt](t, p, token, "supplement_ticket", core.TicketRequest{
+		OperationID: "supplement", TicketID: ticket.ID, ExpectedRevision: started.Ticket.Revision,
+		Content: &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Context for Ticket Session"}`)},
+		Refs:    corefixture.MessageRefs(ingress.MessageID),
 	})
-	continued := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_session_input", core.TicketSessionInputRequest{
-		OperationID: "continue", TicketID: ticket.ID, ExpectedRevision: supplemented.Ticket.Revision, Mode: "continue",
+	continued := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", core.TicketRequest{
+		OperationID: "continue", TicketID: ticket.ID, ExpectedRevision: supplemented.Ticket.Revision,
 		Content: &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue the current work"}`)},
 	})
-	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_update_requirements", core.UpdateRequirementsRequest{
-		OperationID: "goal", TicketID: ticket.ID, ExpectedRevision: continued.Ticket.Revision, Goal: "Updated goal", NotifyTicketSession: true,
+	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", core.TicketRequest{
+		OperationID: "goal", TicketID: ticket.ID, ExpectedRevision: continued.Ticket.Revision, Content: corefixture.WorkContent("Updated goal"),
 	})
 	remainder, end := conversationPage(t, p, url.Values{"issueId": {issue.OwnerID}, "cursor": {cursor}})
 	require.Empty(t, end)
@@ -196,7 +196,7 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	want := []struct {
 		kind, id, sessionBindingID string
 	}{
-		{"goal_notification", updated.NotificationEventID, started.SessionBinding.ID},
+		{"ticket_session_update", updated.NotificationEventID, started.SessionBinding.ID},
 		{"ticket_session_update", continued.NotificationEventID, started.SessionBinding.ID},
 		{"context_supplement", supplemented.NotificationEventID, started.SessionBinding.ID},
 		{"ticket_session_started", started.SessionBinding.StartEventID, started.SessionBinding.ID},

@@ -99,11 +99,11 @@ func assertTemplateInputs(t *testing.T, issue *roleMCPClient) {
 	require.NoError(t, json.Unmarshal(issue.call("tools/list", struct{}{})["result"], &result))
 	checked := 0
 	for _, tool := range result.Tools {
-		if tool.Name != "create_ticket" && tool.Name != "start_ticket" {
+		if tool.Name != "create_ticket" && tool.Name != "send_to_ticket" {
 			continue
 		}
 		checked++
-		require.Contains(t, tool.InputSchema.Properties, "template")
+		require.Equal(t, tool.Name == "create_ticket", tool.InputSchema.Properties["template"] != nil)
 		for _, key := range []string{"runtimeRef", "model", "effort"} {
 			require.NotContains(t, tool.InputSchema.Properties, key)
 		}
@@ -133,7 +133,7 @@ func TestSingleTicketTemplateRequiresName(t *testing.T) {
 
 	request := corefixture.TicketInput(f.Dir, "single-template")
 	mcpWorkError(t, issue, "create_ticket", "invalid_argument", map[string]any{
-		"operationId": request.OperationID, "title": request.Title, "goal": request.Goal, "start": true,
+		"operationId": request.OperationID, "title": request.Title, "content": corefixture.WorkContent("Verify"),
 	})
 	require.Empty(t, corefixture.Page(t, p, "tickets").Items)
 	require.Empty(t, ticketBindings(t, p))
@@ -225,9 +225,9 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	mcpWorkError(t, issue, "get_issue", "invalid_argument", map[string]string{"runtimeRef": "agent"})
 
 	started := corefixture.TicketInput(f.Dir, "start-with-create")
-	started.Start = true
+	started.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	invalid := map[string]any{
-		"operationId": started.OperationID, "title": started.Title, "goal": started.Goal, "start": true,
+		"operationId": started.OperationID, "title": started.Title, "content": started.Content,
 	}
 	mcpWorkError(t, issue, "create_ticket", "invalid_argument", invalid)
 	for _, value := range []any{nil, "", "  ", "unknown", 123} {
@@ -261,20 +261,19 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 
 	keep := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "use-removed-template")).Ticket
 	switchTicket := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "switch-template")).Ticket
-	switchTicket = blockers(t, issue, switchTicket, "pending-approval", corefixture.Human("Wait for evidence"))
+	switchTicket = block(t, issue, switchTicket, "pending-approval", ("Wait for evidence"))
 	baseStart := corefixture.StartRequest("replace-profile", switchTicket)
 	for _, invalid := range []map[string]any{{"template": nil}, {"model": "review-model"}, {"runtimeRef": "agent"}, {"effort": "high"}} {
 		invalid["operationId"] = "invalid-selection"
 		invalid["ticketId"] = switchTicket.ID
 		invalid["expectedRevision"] = switchTicket.Revision
-		mcpWorkError(t, issue, "start_ticket", "invalid_argument", invalid)
+		mcpWorkError(t, issue, "send_to_ticket", "invalid_argument", invalid)
 	}
 	override := baseStart
-	override.Template = new("review")
 	stale := override
 	stale.ExpectedRevision--
-	mcpWorkError(t, issue, "start_ticket", "conflict", stale)
-	mcpWorkError(t, issue, "start_ticket", "failed_precondition", override)
+	mcpWorkError(t, issue, "send_to_ticket", "conflict", stale)
+
 	current := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+switchTicket.ID)
 	require.Equal(t, switchTicket, current)
 	require.Len(t, ticketBindings(t, p), 1)
@@ -331,21 +330,13 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	wantTemplates[1]["description"] = "Review results with new guidance"
 	require.Equal(t, wantTemplates[1:], queryTemplates(t, issue))
 
-	removed := corefixture.StartRequest("explicit-removed", keep)
-	removed.Template = new("default")
-	mcpWorkError(t, issue, "start_ticket", "invalid_argument", removed)
-	require.Equal(t, keep, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+keep.ID))
-	verifyTemplateTicket(t, p, massd, peer, mcpWork[core.WorkReceipt](t, issue, "start_ticket", corefixture.StartRequest("keep-profile", keep)), corefixture.TicketModel)
+	verifyTemplateTicket(t, p, massd, peer, mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("keep-profile", keep)), corefixture.TicketModel)
 
-	override.Resolve = []core.BlockerResolution{{BlockerID: switchTicket.Blockers[0].ID, Reason: "Verified evidence"}}
-	replacement := mcpWork[core.WorkReceipt](t, issue, "start_ticket", override)
-	require.Empty(t, replacement.Ticket.Blockers)
-	require.Equal(t, "review", replacement.Ticket.Template)
-	require.Equal(t, corefixture.ReviewModel, replacement.Ticket.ExecutionProfile)
-	verifyTemplateTicket(t, p, massd, peer, replacement, corefixture.ReviewModel)
-
+	replacement := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", override)
+	require.Nil(t, replacement.Ticket.StatusContent)
+	verifyTemplateTicket(t, p, massd, peer, replacement, corefixture.TicketModel)
 	badRuntime := corefixture.TicketInput(f.Dir, "missing-runtime")
-	badRuntime.Template, badRuntime.Start = "unavailable", true
+	badRuntime.Template, badRuntime.Content = "unavailable", corefixture.WorkContent("Verify")
 	unavailable := mcpWork[core.WorkReceipt](t, issue, "create_ticket", badRuntime)
 	require.Equal(t, missing, unavailable.Ticket.ExecutionProfile)
 	var pending core.SessionBinding
@@ -365,7 +356,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 		{"native", core.ExecutionProfile{RuntimeRef: "agent"}},
 	} {
 		req := corefixture.TicketInput(f.Dir, "select-"+selection.name)
-		req.Template, req.Start = selection.name, true
+		req.Template, req.Content = selection.name, corefixture.WorkContent("Verify")
 		selected := mcpWork[core.WorkReceipt](t, issue, "create_ticket", req)
 		require.Equal(t, selection.name, selected.Ticket.Template)
 		binding := verifyTemplateTicket(t, p, massd, peer, selected, selection.want)

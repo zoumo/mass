@@ -53,7 +53,7 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	issueToken := corefixture.RoleToken(t, f, issue)
 
 	create := corefixture.TicketInput(f.Dir, "session-chat")
-	create.Start = true
+	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	worker := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, worker.StartEventID, "sent")
@@ -104,7 +104,7 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	errorCode(t, status, data, http.StatusConflict, "conflict")
 
 	ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+worker.OwnerID)
-	corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_cancel", corefixture.TicketLifecycle("retire-session-chat", ticket))
+	corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "cancel_ticket", corefixture.TicketLifecycle("retire-session-chat", ticket))
 	status, data = corefixture.Request(t, http.MethodGet, p.Endpoint, path(worker)+"/history?order=desc", "", nil)
 	errorCode(t, status, data, http.StatusNotFound, "not_found")
 	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(worker), "", answer)

@@ -132,7 +132,8 @@ type systemEvent struct {
 	}
 	Routing     struct{ Round int }
 	Ticket      core.Ticket
-	Report      *core.Report
+	TicketID    string
+	Content     struct{ Data struct{ Text string } }
 	Truncated   bool
 	QuotedReply *systemQuotedReply
 	Markdown    bool `json:"-"`
@@ -148,6 +149,7 @@ type systemScript struct {
 	cwd      string
 	original string
 	question core.OutboxItem
+	ticketID string
 }
 
 func expect(ok bool, format string, args ...any) {
@@ -162,12 +164,15 @@ type messageView struct {
 }
 
 type systemQuotedReply struct {
-	OutboxID   string
-	BlockerRef *core.BlockerRef
+	OutboxID string
 }
 
 func (s *systemScript) message(id string) messageView {
-	return toolResult[messageView](s.mcp, "get_message", map[string]string{"messageId": id})
+	tool := "get_message"
+	if s.mcp.binding.Role == "ticket" {
+		tool = "get_trigger_message"
+	}
+	return toolResult[messageView](s.mcp, tool, map[string]string{"messageId": id})
 }
 
 func (m messageView) text() string {
@@ -191,28 +196,25 @@ func (s *systemScript) handle(e systemEvent) string {
 		return "route_messages"
 	case role == "issue" && e.Kind == "routed_message":
 		return s.onIssueMessage(e)
-	case role == "issue" && e.Kind == "report_submitted":
+	case role == "issue" && e.Kind == "ticket_reply":
 		return s.onIssueReport(e)
 	case role == "ticket" && e.Kind == "ticket_session_started":
-		expect(e.Ticket.ID == s.mcp.binding.TicketID && e.Ticket.RequirementsRevision > 0, "invalid Ticket start snapshot")
-		if e.Ticket.Requirements == sizeGoal {
+		expect(e.Ticket.ID == s.mcp.binding.TicketID && e.Content.Data.Text != "", "invalid Ticket start snapshot")
+		if e.Content.Data.Text == sizeGoal {
 			return s.reportNote(e)
 		}
-		report := s.report(e, "blocked", "A region is required", []string{"Which region should I check?"}, nil)
-		expect(report.SessionBindingID == s.mcp.binding.ID, "blocked Report has wrong binding")
+		s.replyIssue(e, "Which region should I check?")
 		return "submit_blocked_report"
 	case role == "ticket" && e.Kind == "ticket_session_update":
-		if e.Ticket.Requirements == digestGoal {
+		if e.Content.Data.Text == digestGoal {
 			return s.reportNote(e)
 		}
 		ticket := toolResult[core.WorkReceipt](s.mcp, "get_ticket", map[string]any{}).Ticket
 		expect(ticket.ID == e.Ticket.ID && ticket.CurrentSessionBindingID == s.mcp.binding.ID && ticket.Status == "active", "continued Ticket has no current active binding")
-		expect(len(ticket.ResolvedBlockers) == 1 && ticket.ResolvedBlockers[0].Resolution != nil, "continued Ticket lacks its resolved blocker")
-		answer := s.message(ticket.ResolvedBlockers[0].Resolution.MessageID)
+		answer := s.message(e.ref("trigger_message"))
 		region, ok := strings.CutPrefix(answer.text(), "Use region ")
 		expect(ok && region != "", "channel reply %s did not specify a region", answer.ID)
-		report := s.report(e, "ready", "Region checked: "+region, nil, []string{answer.ID})
-		expect(report.SessionBindingID == s.mcp.binding.ID, "ready Report has wrong binding")
+		s.replyIssue(e, "Region checked: "+region)
 		return "submit_ready_report"
 	case role == "ticket" && e.Kind == "report_reminder":
 		// The lifecycle may observe an idle Session before the Report dispatch.
@@ -223,32 +225,21 @@ func (s *systemScript) handle(e systemEvent) string {
 	}
 }
 
-func (s *systemScript) report(e systemEvent, kind, summary string, questions, evidence []string) core.Report {
-	var request struct {
-		core.ReportRequest
-		TriggerEventID string `json:"triggerEventId"`
-	}
-	request.TriggerEventID = e.ID
-	request.ReportRequest = core.ReportRequest{
-		OperationID: e.ID, Kind: kind, Summary: summary, Questions: questions, Evidence: evidence,
-		GoalRevision: e.Ticket.RequirementsRevision,
-	}
-	if kind == "ready" {
-		// Exercise ref-only delivery to this peer's Issue.
-		request.Details = strings.Repeat("Verified the region.\n", 500)
-	}
-	return toolResult[core.Report](s.mcp, "submit_report", request)
+func markdown(text string) core.StructuredContent {
+	data, err := json.Marshal(map[string]string{"text": text})
+	check(err)
+	return core.StructuredContent{Type: "markdown", Data: data}
 }
-
+func (s *systemScript) replyIssue(e systemEvent, text string) {
+	toolResult[core.ReplyReceipt](s.mcp, "reply_issue", map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "content": markdown(text)})
+}
 func (s *systemScript) onIssueMessage(e systemEvent) string {
 	msg := s.message(e.ref("trigger_message"))
 	if e.Markdown {
 		expect(e.Ticket.ID == "", "routed Message %s contains a Ticket snapshot", msg.ID)
 		expect((e.QuotedReply == nil) == (msg.QuotedReply == nil), "event and get_message disagree about whether Message %s quotes a reply", msg.ID)
 		if msg.QuotedReply != nil {
-			expect(e.QuotedReply.OutboxID == msg.QuotedReply.OutboxID &&
-				e.QuotedReply.BlockerRef != nil && msg.QuotedReply.BlockerRef != nil && *e.QuotedReply.BlockerRef == *msg.QuotedReply.BlockerRef,
-				"event and get_message disagree about the quoted reply for Message %s", msg.ID)
+			expect(e.QuotedReply.OutboxID == msg.QuotedReply.OutboxID, "event and get_message disagree about the quoted reply for Message %s", msg.ID)
 		}
 	}
 	if msg.QuotedReply == nil {
@@ -261,25 +252,18 @@ func (s *systemScript) onIssueMessage(e systemEvent) string {
 			return s.publishNote(e, value, true)
 		}
 		work := toolResult[core.WorkReceipt](s.mcp, "create_ticket", map[string]any{
-			"operationId": e.ID, "triggerEventId": e.ID, "title": "Check the region", "goal": msg.text(),
-			"template": "default", "start": true, "materials": []core.Material{{MessageID: msg.ID}},
+			"operationId": e.ID, "triggerEventId": e.ID, "title": "Check the region", "content": markdown(msg.text()),
+			"template": "default", "refs": []core.EventReference{{Kind: "trigger_message", ID: msg.ID}},
 		})
 		expect(work.SessionBinding != nil && work.SessionBinding.StartEventID != "", "Ticket creation did not schedule Ticket input")
 		return "create_ticket"
 	}
 	quote := msg.QuotedReply
-	expect(quote.OutboxID == s.question.ID && quote.BlockerRef != nil && *quote.BlockerRef == *s.question.BlockerRef,
-		"channel reply %s did not quote the pending question", msg.ID)
-	ticket := s.issueTicket(quote.BlockerRef.TicketID)
-	continued := toolResult[core.WorkReceipt](s.mcp, "update_ticket", map[string]any{
+	expect(quote.OutboxID == s.question.ID, "unexpected quoted reply")
+	ticket := s.issueTicket(s.ticketID)
+	continued := toolResult[core.WorkReceipt](s.mcp, "send_to_ticket", map[string]any{
 		"operationId": e.ID, "triggerEventId": e.ID, "ticketId": ticket.ID, "expectedRevision": ticket.Revision,
-		"blockers": map[string]any{
-			"resolve":         []core.BlockerResolution{{BlockerID: quote.BlockerRef.BlockerID, Reason: msg.text(), MessageID: msg.ID}},
-			"unblockedStatus": "active",
-		},
-		"materials":    map[string]any{"add": []core.Material{{MessageID: msg.ID}}},
-		"sessionInput": map[string]string{"mode": "continue"},
-	})
+		"content": markdown(msg.text()), "refs": []core.EventReference{{Kind: "trigger_message", ID: msg.ID}}})
 	expect(continued.NotificationEventID != "" && continued.Ticket.CurrentSessionBindingID == ticket.CurrentSessionBindingID,
 		"quote resolution did not continue the current Ticket Session")
 	return "resolve_blocker"
@@ -290,48 +274,23 @@ func (s *systemScript) issueTicket(id string) core.Ticket {
 }
 
 func (s *systemScript) onIssueReport(e systemEvent) string {
-	id := e.ref("report")
-	ref := e.Refs[0]
-	report := toolResult[struct {
-		core.Report
-		Current bool
-	}](s.mcp, "get_report", map[string]string{"ticketId": ref.TicketID, "reportId": id})
-	expect(report.ID == id && report.TicketID == ref.TicketID && report.Revision == ref.GoalRevision, "Report does not match event %s", e.ID)
-	ticket := s.issueTicket(ref.TicketID)
-	expect(report.Current && report.Revision == ticket.RequirementsRevision, "Report %s is not current", report.ID)
-	args := map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "ticketId": ticket.ID, "expectedRevision": ticket.Revision}
-	if ticket.Requirements == sizeGoal || ticket.Requirements == digestGoal {
-		return s.acceptNoteReport(e, ticket, report.Report)
+	ticket := s.issueTicket(e.TicketID)
+	text := e.Content.Data.Text
+	args := map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "ticketId": ticket.ID, "expectedRevision": ticket.Revision, "content": markdown(text), "refs": []core.EventReference{{Kind: "internal_event", ID: e.ID}}}
+	if ticket.Title == "Audit the release note" {
+		return s.acceptNoteReply(e, args)
 	}
-	switch report.Kind {
-	case "blocked":
-		expect(!e.Truncated && e.Report != nil && e.Report.ID == id && e.Ticket.ID == ref.TicketID, "blocked Report was not inlined")
-		expect(len(report.Questions) == 1, "blocked Report %s lacks a single question", report.ID)
-		question := report.Questions[0]
-		args["blockers"] = map[string]any{"add": []core.BlockerInput{{Kind: "human", Reason: question}}}
-		work := toolResult[core.WorkReceipt](s.mcp, "update_ticket", args)
-		expect(work.Ticket.Status == "blocked" && len(work.Ticket.Blockers) == 1, "blocked Report did not result in an open blocker")
-		s.question = s.sendReply(e.ID, question, &core.BlockerRef{TicketID: ticket.ID, BlockerID: work.Ticket.Blockers[0].ID})
+	if text == "Which region should I check?" {
+		s.ticketID = ticket.ID
+		toolResult[core.WorkReceipt](s.mcp, "block_ticket", args)
+		s.question = s.sendReply(e.ID, text)
 		return "ask_channel"
-	case "ready":
-		expect(e.Truncated && e.Ticket.ID == "" && e.Report == nil && len(report.Details) > 8192, "ready Report did not exercise ref-only delivery")
-		expect(len(report.Evidence) == 1 && len(ticket.ResolvedBlockers) == 1 && ticket.ResolvedBlockers[0].Resolution != nil &&
-			ticket.ResolvedBlockers[0].Resolution.MessageID == report.Evidence[0], "Report %s lacks the channel reply as evidence", report.ID)
-		args["transition"] = map[string]any{"action": "complete", "reason": "Verified the channel answer", "evidence": []string{report.ID}}
-		work := toolResult[core.WorkReceipt](s.mcp, "update_ticket", args)
-		expect(work.Ticket.Status == "completed", "Ticket %s did not complete", ticket.ID)
-		s.sendReply(e.ID, report.Summary, nil)
-		return "complete_ticket"
-	default:
-		check(fmt.Errorf("unexpected Report kind %q", report.Kind))
-		return ""
 	}
+	expect(strings.HasPrefix(text, "Region checked: "), "unexpected reply")
+	toolResult[core.WorkReceipt](s.mcp, "complete_ticket", args)
+	s.sendReply(e.ID, text)
+	return "complete_ticket"
 }
-
-func (s *systemScript) sendReply(eventID, text string, blocker *core.BlockerRef) core.OutboxItem {
-	markdown, err := json.Marshal(map[string]string{"text": text})
-	check(err)
-	return toolResult[core.OutboxItem](s.mcp, "send_reply", core.ReplyRequest{
-		OperationID: eventID, MessageID: s.original, Content: core.StructuredContent{Type: "markdown", Data: markdown}, BlockerRef: blocker,
-	})
+func (s *systemScript) sendReply(eventID, text string) core.OutboxItem {
+	return toolResult[core.OutboxItem](s.mcp, "send_reply", core.ReplyRequest{OperationID: eventID, MessageID: s.original, Content: markdown(text)})
 }
