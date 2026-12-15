@@ -16,10 +16,10 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 		const suffix = `"}]`
 		return json.RawMessage(prefix + strings.Repeat("a", size-len(prefix)-len(suffix)) + suffix)
 	}
-	view := internalEvent{ID: "first", Kind: routeRequestKind, replyInstruction: dwsReplyInstructionPrefix}
-	require.NoError(t, view.attachMessageContent("message-id", message(inlineMessageBytes)))
+	view := internalEvent{ID: "first", Kind: routeRequestKind, checkReplyRequired: true}
+	require.NoError(t, view.attachMessageContent(message(inlineMessageBytes)))
 	require.Len(t, view.messageContent, 1)
-	require.NoError(t, view.attachMessageContent("omitted-id", message(inlineMessageBytes+1)))
+	require.NoError(t, view.attachMessageContent(message(inlineMessageBytes+1)))
 	require.Len(t, view.messageContent, 1)
 
 	batch := newMarkdownInputBatch(SessionBinding{Role: "router", RuntimeType: "codex"})
@@ -80,14 +80,14 @@ func TestTicketMarkdownSharesSnapshotAcrossEvents(t *testing.T) {
 	start := internalEvent{ID: "start", Kind: ticketSessionStarted}
 	startView := start
 	startView.ticket = ticket
-	startView.messageContent = []eventMessageContent{{ID: "media", MaterialIndex: 1, Blocks: []events.ContentBlock{image}}}
+	startView.messageContent = []eventMessageContent{{MaterialIndex: 1, Blocks: []events.ContentBlock{image}}}
 	update := internalEvent{
 		ID: "update", Kind: ticketSessionUpdateKind,
 		Content: &StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue."}`)},
 	}
 	updateView := update
 	updateView.ticket = ticket
-	updateView.messageContent = []eventMessageContent{{ID: "text", MaterialIndex: 2, Blocks: []events.ContentBlock{events.Text("Evidence")}}}
+	updateView.messageContent = []eventMessageContent{{MaterialIndex: 2, Blocks: []events.ContentBlock{events.Text("Evidence")}}}
 	for _, pair := range [][2]internalEvent{{startView, start}, {updateView, update}} {
 		added, enriched, err := batch.appendEvent(pair[0], pair[1])
 		require.NoError(t, err)

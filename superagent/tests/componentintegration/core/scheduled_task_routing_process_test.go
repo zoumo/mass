@@ -57,10 +57,7 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 	require.Equal(t, second.EventID, corefixture.WaitDelivered(t, p, second.MessageID, "issue", issueID))
 	require.NotEqual(t, first.MessageID, second.MessageID)
 
-	completed := corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, issue), "issue_complete", core.CompleteRequest{
-		OperationID: "complete-subscribed-issue", ExpectedRevision: 1,
-		Reason: "Completed", Evidence: []string{second.MessageID},
-	})
+	completed := corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, issue), "complete_issue", corefixture.CompleteIssue("finish", 1, second.MessageID))
 	require.Equal(t, "completed", completed.Status)
 	third := trigger("third")
 	require.Equal(t, first.ThreadID, third.ThreadID)

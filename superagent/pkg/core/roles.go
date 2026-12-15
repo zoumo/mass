@@ -42,8 +42,8 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	switch tool {
 	case "get_message", "list_messages", "list_issues", "get_issue", "get_ticket", "list_tickets", "get_report", "get_scheduled_task":
 		result, err = s.mcpQuery(ctx, b, tool, raw)
-	case "update_issue":
-		result, err = s.store.updateMCPIssue(ctx, b, raw)
+	case "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue":
+		result, err = s.store.mutateIssue(ctx, b, tool, raw)
 	case "update_ticket":
 		result, err = s.store.updateMCPTicket(ctx, b, raw)
 	case "create_ticket", "start_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
@@ -222,10 +222,9 @@ func projection(kind string, b *SessionBinding) string {
 		return "json_patch(" + base + ",json_object('quotedReply',json(" + recordedReplyProjection + ")))"
 	case "issues":
 		if b != nil && b.Role == "router" {
-			return "json_object('id',id,'title',json_extract(body,'$.title'),'description',json_extract(body,'$.description'),'goal',json_extract(body,'$.goal'),'status',json_extract(body,'$.status'),'revision',json_extract(body,'$.revision'),'createdAt',created_at,'updatedAt',json_extract(body,'$.updatedAt'))"
+			return "json_object('id',id,'title',json_extract(body,'$.title'),'summary',json_extract(body,'$.summary'),'statusContent',json_extract(body,'$.statusContent'),'workspace',json_extract(body,'$.workspace'),'status',json_extract(body,'$.status'),'revision',json_extract(body,'$.revision'),'createdAt',created_at,'updatedAt',json_extract(body,'$.updatedAt'))"
 		}
-		return `json_patch(issues.body,COALESCE((SELECT json_object('stop',json_extract(st.body,'$.stop')) FROM session_bindings st
- WHERE st.id=json_extract(issues.body,'$.cancellation.sessionBindingId')),'{}'))`
+		return "issues.body"
 	case "session-bindings":
 		return `CASE WHEN role='issue' THEN json_patch(json_remove(body,'$.issueOwnerResume','$.issueOwnerUnknownRetry','$.issueOwnerRebuild'),
  json_object(

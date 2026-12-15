@@ -16,7 +16,7 @@ const triggerEventDescription = "For an action caused by an input event, copy it
 
 func traceRoleTool(tool string) bool {
 	switch tool {
-	case "route_messages", "create_ticket", "start_ticket", "submit_report", "update_ticket", "update_issue":
+	case "route_messages", "create_ticket", "start_ticket", "submit_report", "update_ticket", "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue":
 		return true
 	default:
 		return false

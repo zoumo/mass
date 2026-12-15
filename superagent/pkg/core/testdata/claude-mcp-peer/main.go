@@ -201,11 +201,11 @@ func main() {
 	check(json.Unmarshal(first, &initialize))
 	expect(initialize.Type == "control_request" && initialize.Request.Subtype == "initialize", "expected Claude initialize request")
 	input := io.MultiReader(bytes.NewReader(first), reader)
-	questionsDisabled := false
+	var disallowed []string
 	resumed := false
 	for _, arg := range args {
 		if tools, ok := strings.CutPrefix(arg, "--disallowedTools="); ok {
-			questionsDisabled = slices.Contains(strings.Split(tools, ","), "AskUserQuestion")
+			disallowed = strings.Split(tools, ",")
 		}
 		if strings.HasPrefix(arg, "--resume=") {
 			resumed = true
@@ -241,7 +241,7 @@ func main() {
 	log := json.NewEncoder(record)
 	check(log.Encode(map[string]any{
 		"method": "opened", "nativePid": native.Process.Pid, "binding": binding,
-		"questionsDisabled": questionsDisabled, "mcpPath": endpoint.Path, "tool": tool,
+		"questionsDisabled": slices.Contains(disallowed, "AskUserQuestion"), "disallowed": disallowed, "mcpPath": endpoint.Path, "tool": tool,
 		"protocolVersion": roleMCPVersion, "resumed": resumed,
 		"credentialSha256": credentialFingerprint(server.Headers),
 	}))

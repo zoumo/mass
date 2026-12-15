@@ -116,7 +116,7 @@ func (f *titleFixture) editTicket(t *testing.T, token string, ticket core.Ticket
 
 func (f *titleFixture) editIssue(t *testing.T, revision int, title string) core.Issue {
 	t.Helper()
-	return corefixture.RoleWork[core.Issue](t, f.process, f.issueToken, "update_issue", map[string]any{
+	return corefixture.RoleWork[core.Issue](t, f.process, f.issueToken, "retitle_issue", map[string]any{
 		"operationId": "edit-" + title, "expectedRevision": revision, "title": title,
 	})
 }
@@ -135,7 +135,7 @@ func TestIssueTitleAndTicketTitleStayIndependent(t *testing.T) {
 	renamed := f.editIssue(t, 1, "新 Issue 标题")
 	f.expectWrite(t, f.issue, renamed.Title)
 	require.Equal(t, active.Ticket.Title, f.session(t, ticket).Metadata.Annotations[resource.SessionTitleAnnotation])
-	require.Equal(t, renamed.Revision, f.editIssue(t, renamed.Revision, renamed.Title).Revision)
+	require.Equal(t, renamed.Revision, f.editIssue(t, 1, renamed.Title).Revision)
 	f.expectQuiet(t)
 
 	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "start_ticket", core.StartTicketRequest{
@@ -162,12 +162,12 @@ func TestIssueTitleAndTicketTitleStayIndependent(t *testing.T) {
 func TestSessionTitleRollbackAndOfflineRecovery(t *testing.T) {
 	f := newTitleFixture(t, nil)
 	f.createTicket(t, "unfinished", false)
-	status, body := corefixture.RequestMCPTool(t, f.process.Endpoint, "update_issue", f.issueToken, map[string]any{
+	status, body := corefixture.RequestMCPTool(t, f.process.Endpoint, "retitle_issue", f.issueToken, map[string]any{
 		"operationId": "rollback", "expectedRevision": 1, "title": "must roll back",
 		"transition": map[string]any{"action": "complete", "reason": "finish", "evidence": []string{"verified"}},
 	})
-	require.Equal(t, http.StatusConflict, status, string(body))
-	require.Contains(t, string(body), "every Ticket must be terminal")
+	require.Equal(t, http.StatusBadRequest, status, string(body))
+	require.Contains(t, string(body), "invalid_argument")
 	issue := corefixture.ReadRecord[core.Issue](t, f.process, "issues/"+f.issue.OwnerID)
 	require.Equal(t, "原 Issue 标题", issue.Title)
 	require.Equal(t, 1, issue.Revision)

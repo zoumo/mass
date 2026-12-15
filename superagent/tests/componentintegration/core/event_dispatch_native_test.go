@@ -121,6 +121,8 @@ type nativeSubmitBlock struct {
 }
 
 type nativeSubmitConfig struct {
+	MultiAgent      *bool  `json:"features.multi_agent"`
+	MultiAgentV2    *bool  `json:"features.multi_agent_v2.enabled"`
 	Effort          string `json:"model_reasoning_effort"`
 	Elicitation     *bool  `json:"tools.experimental_request_user_input.enabled"`
 	ShellTool       *bool  `json:"features.shell_tool"`
