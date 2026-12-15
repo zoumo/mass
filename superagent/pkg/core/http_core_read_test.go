@@ -79,12 +79,12 @@ func TestInternalEventResourceMessageFilter(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
 	_, err := s.store.db.ExecContext(t.Context(), `
 INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{"title":"Saved Issue"}','fixture','');
-INSERT INTO internal_events(event_id,kind,sender,recipient,body,refs,created_at,status) VALUES
- ('original','routed_message','{"kind":"router"}','{"kind":"issue","issue_id":"mass-i1"}','{"text":"delivery"}',
+INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,internal_info,refs,created_at,delivery_status) VALUES
+ ('original','routed_message','router','router','issue','mass-i1',1,'{"text":"delivery"}',
  '[{"kind":"trigger_message","id":"message-1"}]','2026-01-02','sent'),
- ('returned','route_request','{"kind":"issue","issue_id":"mass-i1"}','{"kind":"router"}','{"reason":"re-route"}',
+ ('returned','route_request','issue','mass-i1','router','router',1,'{"reason":"re-route"}',
  '[{"kind":"trigger_message","id":"message-1"},{"kind":"internal_event","id":"original"}]','2026-01-03','pending'),
- ('independent','context_supplement','{"kind":"core"}','{"kind":"router"}',NULL,'[]','2026-01-04','pending');
+ ('independent','context_supplement','core','core','router','router',1,NULL,'[]','2026-01-04','pending');
 INSERT INTO trace_associations VALUES('internal-events','returned','enqueue',0,'00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01','','2026-01-03');`)
 	require.NoError(t, err)
 	const collection = "/apis/core/v1/internal-events"

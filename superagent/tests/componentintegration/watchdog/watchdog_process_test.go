@@ -110,12 +110,12 @@ func TestWatchdogOutcomes(t *testing.T) {
 	require.NoFileExists(t, log)
 
 	watchdogfixture.SeedReports(t, db)
-	_, err := db.ExecContext(t.Context(), `UPDATE internal_events SET status='pending' WHERE event_id IN ('evt-8', 'evt-9')`)
+	_, err := db.ExecContext(t.Context(), `UPDATE internal_events SET delivery_status='pending',sent_at=NULL WHERE event_id IN ('evt-8', 'evt-9')`)
 	require.NoError(t, err)
 	result = watchdogfixture.RunCLI(t, binary, endpoint, token)
 	require.Equal(t, "no_candidate", result.Reason, "old goal, blocker, accepted, canceled, too recent, pending and wrong Issue deliveries are ineligible")
 	require.NoFileExists(t, log)
-	_, err = db.ExecContext(t.Context(), `UPDATE internal_events SET status='sent' WHERE event_id='evt-8'`)
+	_, err = db.ExecContext(t.Context(), `UPDATE internal_events SET delivery_status='sent',sent_at=? WHERE event_id='evt-8'`, time.Now().UTC().Add(-90*time.Minute).Format(time.RFC3339Nano))
 	require.NoError(t, err)
 
 	for _, scenario := range []struct {

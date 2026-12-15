@@ -381,6 +381,9 @@ func (s *Store) createTicket(r CreateTicketRequest) workMutation {
 			return nil, err
 		}
 		markMCPTicketTarget(ctx, ticket.ID)
+		if err := recordTicketEvent(ctx, tx, ticket, "ticket_created", ticket.Title); err != nil {
+			return nil, err
+		}
 		if r.Start {
 			return s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "issue", IssueID: b.OwnerID})
 		}
@@ -456,9 +459,9 @@ func (s *Store) scheduleTicket(ctx context.Context, tx *sql.Tx, ticket Ticket, s
 	}
 	err = enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: b.StartEventID, Kind: ticketSessionStarted,
-		Sender:    sender,
-		Recipient: eventIdentity{Kind: "ticket", SessionBindingID: b.ID},
-		Body:      payload, Refs: []eventReference{ticketGoalRef(ticket)},
+		Sender:       sender,
+		Recipient:    eventIdentity{Kind: "ticket", TicketID: ticket.ID},
+		InternalInfo: payload, Refs: []eventReference{ticketGoalRef(ticket)},
 	})
 	return WorkReceipt{Ticket: ticket, SessionBinding: &b}, err
 }

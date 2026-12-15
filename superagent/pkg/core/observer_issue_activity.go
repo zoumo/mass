@@ -25,7 +25,7 @@ type issueActivityCursor struct {
 }
 
 const issueMessageEvents = `
- SELECT d.kind, d.created_at, d.event_id, NULL, json_extract(d.sender,'$.kind'),
+ SELECT d.kind, d.created_at, d.event_id, NULL, d.sender_kind,
  json_object('messageId',d.message_id,'title',substr(` + observerMessagePreview + `,1,120),
   'status',d.status,'eventId',d.event_id,'returnedEventId',d.returned_event_id)
  FROM routing_events d LEFT JOIN trigger_messages ON trigger_messages.id=d.message_id
@@ -35,19 +35,19 @@ const issueTicketEvents = `
  SELECT 'ticket_created', i.created_at, i.id AS ref, i.id AS ticket_id, 'issue', '{}'
  FROM owned i
  UNION ALL
- SELECT 'ticket_session_started', x.created_at, x.id, x.owner_id, json_extract(d.sender,'$.kind'),
+ SELECT 'ticket_session_started', x.created_at, x.id, x.owner_id, d.sender_kind,
  json_object('sessionBindingId',x.id,'goalRevision',json_extract(x.body,'$.startGoalRevision'),
-  'eventId',d.event_id,'status',d.status)
+  'eventId',d.event_id,'status',d.delivery_status)
  FROM owned i JOIN session_bindings x ON x.role='ticket' AND x.owner_id=i.id LEFT JOIN internal_events d ON d.event_id=json_extract(x.body,'$.startEventId')
  WHERE x.seq<=:sessionBindings
  UNION ALL
  SELECT CASE WHEN d.event_id=json_extract(i.body,'$.latestRequirementsEventId') OR d.event_id GLOB 'goal-update_*'
-  THEN 'goal_notification' ELSE d.kind END, d.created_at,d.event_id,i.id,json_extract(d.sender,'$.kind'),
+  THEN 'goal_notification' ELSE d.kind END, d.created_at,d.event_id,i.id,d.sender_kind,
  json_object('goalRevision',json_extract(d.refs,'$[0].goal_revision'),'eventId',d.event_id,
-  'sessionBindingId',json_extract(d.recipient,'$.session_binding_id'),'status',d.status)
+  'sessionBindingId',d.attempts->>'$[#-1].bindingId','status',d.delivery_status)
  FROM internal_events d JOIN owned i ON i.id=json_extract(d.refs,'$[0].id')
  WHERE d.rowid<=:internalEvents AND d.kind IN ('ticket_session_update','context_supplement')
-  AND json_extract(d.refs,'$[0].kind')='ticket' AND json_extract(d.recipient,'$.kind')='ticket'
+  AND json_extract(d.refs,'$[0].kind')='ticket' AND d.receiver_kind='ticket'
  UNION ALL
  SELECT 'report_submitted',report->>'$.createdAt',report->>'$.id',ticket_id,'ticket',
  json_object('reportId',report->>'$.id','sessionBindingId',report->>'$.sessionBindingId',

@@ -750,8 +750,8 @@ func TestIssueSessionOwnerRebuildGuards(t *testing.T) {
 		p.Stop(t, true)
 		db := issueRecoveryDB(t, f)
 		var eventID string
-		require.NoError(t, db.QueryRowContext(t.Context(), `UPDATE internal_events SET status='dispatching',sent_at=NULL
- WHERE json_extract(recipient,'$.issue_id')=? AND status='sent' RETURNING event_id`, original.OwnerID).Scan(&eventID))
+		require.NoError(t, db.QueryRowContext(t.Context(), `UPDATE internal_events SET delivery_status='dispatching',sent_at=NULL
+ WHERE receiver_kind='issue' AND receiver_id=? AND delivery_status='sent' RETURNING event_id`, original.OwnerID).Scan(&eventID))
 		require.NotEmpty(t, eventID)
 
 		massEndpoint, mass, massToken, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
@@ -1023,8 +1023,8 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 			_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET spec=json_set(spec,'$.cwd','/different') WHERE id=?`, b.ID)
 		case "dispatching":
 			// Simulate a lost Core settlement for input that already reached the native peer.
-			err = db.QueryRowContext(t.Context(), `UPDATE internal_events SET status='dispatching',sent_at=NULL
- WHERE json_extract(recipient,'$.issue_id')=? AND status='sent' RETURNING event_id`, b.OwnerID).Scan(&unsettledID)
+			err = db.QueryRowContext(t.Context(), `UPDATE internal_events SET delivery_status='dispatching',sent_at=NULL
+ WHERE receiver_kind='issue' AND receiver_id=? AND delivery_status='sent' RETURNING event_id`, b.OwnerID).Scan(&unsettledID)
 		}
 		require.NoError(t, err)
 		require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, nil))

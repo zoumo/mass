@@ -77,8 +77,8 @@ func TestObserverIssueActivityWatermark(t *testing.T) {
 	insert(`INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES('mass-i1',2,?1,
  json_object('id','mass-i1-t2','issueId','mass-i1','title','Ticket B','status','pending','createdAt',?1,'updatedAt',?1),'b','')`, at)
 	addEvent := func(id string) {
-		insert(`INSERT INTO internal_events(event_id,kind,created_at,sender,recipient,refs,status)
- VALUES(?1,'routed_message',?2,'{"kind":"router"}','{"kind":"issue","issue_id":"mass-i1"}',
+		insert(`INSERT INTO internal_events(event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,refs,delivery_status)
+ VALUES(?1,'routed_message',?2,'router','router','issue','mass-i1',1,
  json_array(json_object('kind','trigger_message','id',?3)),'sent')`, id, at, receipt.MessageID)
 	}
 	addEvent("receive")
@@ -197,8 +197,8 @@ func TestObserverReportNotifications(t *testing.T) {
 		if refReport == "" {
 			refReport = id
 		}
-		exec(`INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status)
- VALUES(?,?,'{"kind":"ticket"}',json_object('kind','issue','issue_id',?),json_array(json_object('kind',?,'ticket_id',?,'id',?,'goal_revision',1)),?,?)`,
+		exec(`INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,refs,created_at,delivery_status)
+ VALUES(?,?,'ticket','ticket','issue',?,1,json_array(json_object('kind',?,'ticket_id',?,'id',?,'goal_revision',1)),?,?)`,
 			event, kind, recipient, refKind, refTicket, refReport, at, status)
 	}
 	add(1, "report_submitted", "pending", issue, ticket, "", "report", false)
@@ -208,8 +208,8 @@ func TestObserverReportNotifications(t *testing.T) {
 	add(5, "report_submitted", "sent", issue, "mass-i1-t2", "", "report", false)
 	add(6, "report_submitted", "sent", issue, ticket, ticket+"-r1", "report", false)
 	// A second event that references the same Report cannot replace its saved event ID.
-	exec(`INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status)
- SELECT 'duplicate',kind,sender,recipient,refs,created_at,'sent' FROM internal_events WHERE event_id='event-1'`)
+	exec(`INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,refs,created_at,delivery_status)
+ SELECT 'duplicate',kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,refs,created_at,'sent' FROM internal_events WHERE event_id='event-1'`)
 	activityQuery := "issueId=" + issue + "&filter=ticket&limit=1"
 	activity, activityCursor := issueEvents(t, p, activityQuery)
 	require.Len(t, activity, 1)

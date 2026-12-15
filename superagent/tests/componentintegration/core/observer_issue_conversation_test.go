@@ -215,7 +215,9 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &dispatch))
 		require.Equal(t, "ticket_session_dispatch/"+want[i].id, dispatch.ID)
 		require.Equal(t, want[i].kind, dispatch.DispatchKind)
-		require.Equal(t, want[i].sessionBindingID, dispatch.SessionBindingID)
+		if dispatch.Status == "dispatching" || dispatch.Status == "sent" {
+			require.Equal(t, want[i].sessionBindingID, dispatch.SessionBindingID)
+		}
 		require.Equal(t, ticket.ID, dispatch.TicketID)
 		require.NotEmpty(t, dispatch.Status)
 		if i == 0 {

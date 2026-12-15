@@ -309,59 +309,6 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 	require.Equal(t, "Old result", ticket.LatestReport.Summary)
 }
 
-func TestStoreMigrationBackfillsUpdatedAt(t *testing.T) {
-	config := testStoreConfig(t)
-	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
-	require.NoError(t, err)
-	require.NoError(t, store.Close())
-
-	db, err := sql.Open("sqlite", filepath.Join(config.DataDir, "core.sqlite"))
-	require.NoError(t, err)
-	db.SetMaxOpenConns(1)
-	_, err = db.ExecContext(t.Context(), `
-DROP INDEX issues_updated_at;
-DROP INDEX tickets_updated_at;
-ALTER TABLE issues DROP COLUMN updated_at;
-ALTER TABLE tickets DROP COLUMN updated_at;
-ALTER TABLE issues DROP COLUMN meta;
-ALTER TABLE tickets DROP COLUMN meta;
-PRAGMA user_version=32;
-INSERT INTO issues(seq,created_at,body,creation_key,creation_digest) VALUES
- (1,'2026-01-01T00:00:00.000000000Z','{"title":"Preferred","updatedAt":"2026-03-01T00:00:00.000000000Z"}','legacy-1',''),
- (2,'2026-01-01T00:00:00.000000000Z','{"title":"Fallback"}','legacy-2','');
-INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,'2026-01-01T00:00:00.000000000Z','{"id":"mass-i1-t1","updatedAt":"2026-02-01T00:00:00.000000000Z"}','legacy-ticket','');`)
-	require.NoError(t, err)
-	require.NoError(t, db.Close())
-
-	store, err = OpenStore(t.Context(), config, TelemetryOptions{})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	var version int
-	require.NoError(t, store.db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, schemaVersion, version)
-	rows, err := store.db.QueryContext(t.Context(), `
-SELECT id,updated_at,coalesce(json_extract(body,'$.updatedAt'),'') FROM issues
-UNION ALL
-SELECT id,updated_at,coalesce(json_extract(body,'$.updatedAt'),'') FROM tickets
-ORDER BY updated_at,id`)
-	require.NoError(t, err)
-	defer func() { require.NoError(t, rows.Close()) }()
-	var stamps []string
-	for rows.Next() {
-		var id, updatedAt, bodyUpdatedAt string
-		require.NoError(t, rows.Scan(&id, &updatedAt, &bodyUpdatedAt))
-		require.Equal(t, updatedAt, bodyUpdatedAt, "business JSON %s", id)
-		stamps = append(stamps, updatedAt)
-	}
-	require.NoError(t, rows.Err())
-	require.Equal(t, []string{
-		"2026-01-01T00:00:00.000000000Z",
-		"2026-02-01T00:00:00.000000000Z",
-		"2026-03-01T00:00:00.000000000Z",
-	}, stamps)
-}
-
 func openSchemaDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "core.sqlite"))

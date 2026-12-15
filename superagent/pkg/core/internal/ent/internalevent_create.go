@@ -25,15 +25,27 @@ func (_c *InternalEventCreate) SetKind(v string) *InternalEventCreate {
 	return _c
 }
 
-// SetSender sets the "sender" field.
-func (_c *InternalEventCreate) SetSender(v string) *InternalEventCreate {
-	_c.mutation.SetSender(v)
+// SetSenderKind sets the "sender_kind" field.
+func (_c *InternalEventCreate) SetSenderKind(v string) *InternalEventCreate {
+	_c.mutation.SetSenderKind(v)
 	return _c
 }
 
-// SetRecipient sets the "recipient" field.
-func (_c *InternalEventCreate) SetRecipient(v string) *InternalEventCreate {
-	_c.mutation.SetRecipient(v)
+// SetSenderID sets the "sender_id" field.
+func (_c *InternalEventCreate) SetSenderID(v string) *InternalEventCreate {
+	_c.mutation.SetSenderID(v)
+	return _c
+}
+
+// SetReceiverKind sets the "receiver_kind" field.
+func (_c *InternalEventCreate) SetReceiverKind(v string) *InternalEventCreate {
+	_c.mutation.SetReceiverKind(v)
+	return _c
+}
+
+// SetReceiverID sets the "receiver_id" field.
+func (_c *InternalEventCreate) SetReceiverID(v string) *InternalEventCreate {
+	_c.mutation.SetReceiverID(v)
 	return _c
 }
 
@@ -51,16 +63,16 @@ func (_c *InternalEventCreate) SetNillableContent(v *string) *InternalEventCreat
 	return _c
 }
 
-// SetBody sets the "body" field.
-func (_c *InternalEventCreate) SetBody(v string) *InternalEventCreate {
-	_c.mutation.SetBody(v)
+// SetInternalInfo sets the "internal_info" field.
+func (_c *InternalEventCreate) SetInternalInfo(v string) *InternalEventCreate {
+	_c.mutation.SetInternalInfo(v)
 	return _c
 }
 
-// SetNillableBody sets the "body" field if the given value is not nil.
-func (_c *InternalEventCreate) SetNillableBody(v *string) *InternalEventCreate {
+// SetNillableInternalInfo sets the "internal_info" field if the given value is not nil.
+func (_c *InternalEventCreate) SetNillableInternalInfo(v *string) *InternalEventCreate {
 	if v != nil {
-		_c.SetBody(*v)
+		_c.SetInternalInfo(*v)
 	}
 	return _c
 }
@@ -85,9 +97,23 @@ func (_c *InternalEventCreate) SetCreatedAt(v string) *InternalEventCreate {
 	return _c
 }
 
+// SetRequiresDelivery sets the "requires_delivery" field.
+func (_c *InternalEventCreate) SetRequiresDelivery(v bool) *InternalEventCreate {
+	_c.mutation.SetRequiresDelivery(v)
+	return _c
+}
+
 // SetStatus sets the "status" field.
 func (_c *InternalEventCreate) SetStatus(v internalevent.Status) *InternalEventCreate {
 	_c.mutation.SetStatus(v)
+	return _c
+}
+
+// SetNillableStatus sets the "status" field if the given value is not nil.
+func (_c *InternalEventCreate) SetNillableStatus(v *internalevent.Status) *InternalEventCreate {
+	if v != nil {
+		_c.SetStatus(*v)
+	}
 	return _c
 }
 
@@ -157,11 +183,17 @@ func (_c *InternalEventCreate) check() error {
 	if _, ok := _c.mutation.Kind(); !ok {
 		return &ValidationError{Name: "kind", err: errors.New(`ent: missing required field "InternalEvent.kind"`)}
 	}
-	if _, ok := _c.mutation.Sender(); !ok {
-		return &ValidationError{Name: "sender", err: errors.New(`ent: missing required field "InternalEvent.sender"`)}
+	if _, ok := _c.mutation.SenderKind(); !ok {
+		return &ValidationError{Name: "sender_kind", err: errors.New(`ent: missing required field "InternalEvent.sender_kind"`)}
 	}
-	if _, ok := _c.mutation.Recipient(); !ok {
-		return &ValidationError{Name: "recipient", err: errors.New(`ent: missing required field "InternalEvent.recipient"`)}
+	if _, ok := _c.mutation.SenderID(); !ok {
+		return &ValidationError{Name: "sender_id", err: errors.New(`ent: missing required field "InternalEvent.sender_id"`)}
+	}
+	if _, ok := _c.mutation.ReceiverKind(); !ok {
+		return &ValidationError{Name: "receiver_kind", err: errors.New(`ent: missing required field "InternalEvent.receiver_kind"`)}
+	}
+	if _, ok := _c.mutation.ReceiverID(); !ok {
+		return &ValidationError{Name: "receiver_id", err: errors.New(`ent: missing required field "InternalEvent.receiver_id"`)}
 	}
 	if _, ok := _c.mutation.Refs(); !ok {
 		return &ValidationError{Name: "refs", err: errors.New(`ent: missing required field "InternalEvent.refs"`)}
@@ -169,8 +201,8 @@ func (_c *InternalEventCreate) check() error {
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "InternalEvent.created_at"`)}
 	}
-	if _, ok := _c.mutation.Status(); !ok {
-		return &ValidationError{Name: "status", err: errors.New(`ent: missing required field "InternalEvent.status"`)}
+	if _, ok := _c.mutation.RequiresDelivery(); !ok {
+		return &ValidationError{Name: "requires_delivery", err: errors.New(`ent: missing required field "InternalEvent.requires_delivery"`)}
 	}
 	if v, ok := _c.mutation.Status(); ok {
 		if err := internalevent.StatusValidator(v); err != nil {
@@ -216,21 +248,29 @@ func (_c *InternalEventCreate) createSpec() (*InternalEvent, *sqlgraph.CreateSpe
 		_spec.SetField(internalevent.FieldKind, field.TypeString, value)
 		_node.Kind = value
 	}
-	if value, ok := _c.mutation.Sender(); ok {
-		_spec.SetField(internalevent.FieldSender, field.TypeString, value)
-		_node.Sender = value
+	if value, ok := _c.mutation.SenderKind(); ok {
+		_spec.SetField(internalevent.FieldSenderKind, field.TypeString, value)
+		_node.SenderKind = value
 	}
-	if value, ok := _c.mutation.Recipient(); ok {
-		_spec.SetField(internalevent.FieldRecipient, field.TypeString, value)
-		_node.Recipient = value
+	if value, ok := _c.mutation.SenderID(); ok {
+		_spec.SetField(internalevent.FieldSenderID, field.TypeString, value)
+		_node.SenderID = value
+	}
+	if value, ok := _c.mutation.ReceiverKind(); ok {
+		_spec.SetField(internalevent.FieldReceiverKind, field.TypeString, value)
+		_node.ReceiverKind = value
+	}
+	if value, ok := _c.mutation.ReceiverID(); ok {
+		_spec.SetField(internalevent.FieldReceiverID, field.TypeString, value)
+		_node.ReceiverID = value
 	}
 	if value, ok := _c.mutation.Content(); ok {
 		_spec.SetField(internalevent.FieldContent, field.TypeString, value)
 		_node.Content = value
 	}
-	if value, ok := _c.mutation.Body(); ok {
-		_spec.SetField(internalevent.FieldBody, field.TypeString, value)
-		_node.Body = value
+	if value, ok := _c.mutation.InternalInfo(); ok {
+		_spec.SetField(internalevent.FieldInternalInfo, field.TypeString, value)
+		_node.InternalInfo = value
 	}
 	if value, ok := _c.mutation.Refs(); ok {
 		_spec.SetField(internalevent.FieldRefs, field.TypeString, value)
@@ -239,6 +279,10 @@ func (_c *InternalEventCreate) createSpec() (*InternalEvent, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(internalevent.FieldCreatedAt, field.TypeString, value)
 		_node.CreatedAt = value
+	}
+	if value, ok := _c.mutation.RequiresDelivery(); ok {
+		_spec.SetField(internalevent.FieldRequiresDelivery, field.TypeBool, value)
+		_node.RequiresDelivery = value
 	}
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(internalevent.FieldStatus, field.TypeEnum, value)

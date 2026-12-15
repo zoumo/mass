@@ -94,6 +94,11 @@ func applyBlockerChanges(ctx context.Context, tx *sql.Tx, b SessionBinding, tick
 			return nil, problem("invalid_argument", "unblockedStatus is only available when resolving the last blocker")
 		}
 		ticket.Status = "blocked"
+		for _, input := range changes.Add {
+			if err := recordTicketEvent(ctx, tx, *ticket, "ticket_blocked", input.Reason); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if changes.UnblockedStatus == "active" && ticket.CurrentSessionBindingID == "" {
 		return nil, problem("failed_precondition", "active requires a current SessionBinding")
@@ -199,6 +204,21 @@ func saveTicketLifecycleTransition(ctx context.Context, tx *sql.Tx, ticket *Tick
 	if previousStatus == ticket.Status || (!terminal(ticket.Status) && !terminal(previousStatus)) {
 		return nil
 	}
+	kind := "ticket_reopened"
+	reason := ""
+	switch ticket.Status {
+	case "completed":
+		kind = "ticket_completed"
+		reason = ticket.Completion.Reason
+	case "canceled":
+		kind = "ticket_canceled"
+		reason = ticket.Cancellation.Reason
+	default:
+		reason = ticket.Reopening.Reason
+	}
+	if err := recordTicketEvent(ctx, tx, *ticket, kind, reason); err != nil {
+		return err
+	}
 	if err := ticketLifecycle.save(ctx, tx, ticket.ID+"/"+ticket.UpdatedAt, ticket.Revision); err != nil {
 		return err
 	}
@@ -228,7 +248,7 @@ func saveTicketLifecycleTransition(ctx context.Context, tx *sql.Tx, ticket *Tick
 	if err := enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: newID("evt"), Kind: contextSupplement,
 		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "issue", IssueID: ticket.IssueID},
-		Body: payload, Refs: []eventReference{{Kind: "ticket", ID: ticket.ID}},
+		InternalInfo: payload, Refs: []eventReference{{Kind: "ticket", ID: ticket.ID}},
 	}); err != nil {
 		return err
 	}

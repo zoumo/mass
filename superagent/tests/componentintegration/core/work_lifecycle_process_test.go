@@ -385,6 +385,8 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 				foundFollowup = true
 			}
 		}
+		require.NotContains(t, call.text, "previousSessionBindingId")
+		require.NotContains(t, call.text, "internal_info")
 		foundRecovery = foundRecovery || strings.Contains(call.text, "binding_recovered")
 		call.answer <- nativeSubmitAnswer{complete: true}
 		if foundFollowup && foundRecovery {

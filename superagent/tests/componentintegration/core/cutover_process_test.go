@@ -22,7 +22,7 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-const currentCoreSchemaVersion = 33
+const currentCoreSchemaVersion = 34
 
 func TestCutoverDefaultAndSchema(t *testing.T) {
 	f := corefixture.New(t)
@@ -87,7 +87,7 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 }
 
 func TestCutoverRejectsPriorSchemasWithoutWriting(t *testing.T) {
-	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31} {
+	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			f := corefixture.New(t)
 			require.NoError(t, os.MkdirAll(f.Data, 0o700))
@@ -135,7 +135,7 @@ INSERT INTO issues VALUES ('mass-t1-i1','mass-t1','{"id":"mass-t1-i1"}','2026-12
 	before, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	f.Fails("schema version 32 does not have the Issue/Ticket layout")
+	f.Fails("schema version 32 is unsupported")
 
 	after, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -193,7 +193,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "blocker_ref"})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
-		[]string{"event_id", "kind", "sender", "recipient", "content", "body", "refs", "created_at", "status", "sent_at"})
+		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
 	check(`SELECT name||':'||hidden FROM pragma_table_xinfo('scheduled_tasks') ORDER BY cid`,
 		[]string{
 			"seq:0", "id:3", "owner_type:0", "owner_id:0", "issue_generation:0", "created_at:0", "schedule_anchor:0",
@@ -214,8 +214,8 @@ func assertCutoverSchema(t *testing.T, path string) {
 	tx, err := db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, tx.Rollback()) }()
-	insert := `INSERT INTO internal_events (event_id,kind,sender,recipient,content,body,created_at,status)
- VALUES ('constraint-probe','test','{"kind":"core"}','{"kind":"router"}',?,'"reason"',?,'pending')`
+	insert := `INSERT INTO internal_events (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,content,internal_info,created_at,requires_delivery,delivery_status)
+ VALUES ('constraint-probe','test','core','core','router','router',?,'"reason"',?,1,'pending')`
 	for _, value := range []string{"plain text", "[]", "null"} {
 		_, err := tx.ExecContext(t.Context(), insert, value, time.Now().UTC().Format(time.RFC3339Nano))
 		require.ErrorContains(t, err, "constraint failed")

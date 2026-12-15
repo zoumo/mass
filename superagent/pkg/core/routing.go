@@ -65,8 +65,8 @@ type SessionBinding struct {
 }
 
 func (b SessionBinding) eventRecipientID() string {
-	if b.Role == "ticket" {
-		return b.ID
+	if b.Role == "router" {
+		return "router"
 	}
 	return b.OwnerID
 }

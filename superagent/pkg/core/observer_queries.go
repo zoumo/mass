@@ -40,7 +40,7 @@ func (s *Store) observerHealth(ctx context.Context) (CoreStatus, error) {
 	}{
 		{&health.IssueStates, `SELECT json_extract(body,'$.status') AS state,count(*) FROM issues GROUP BY state`},
 		{&health.TicketStates, `SELECT json_extract(body,'$.status') AS state,count(*) FROM tickets GROUP BY state`},
-		{&health.EventStates, `SELECT status,count(*) FROM internal_events GROUP BY status`},
+		{&health.EventStates, `SELECT delivery_status,count(*) FROM internal_events WHERE requires_delivery GROUP BY delivery_status`},
 		{&health.OutboxStates, `SELECT status AS state,count(*) FROM outbox GROUP BY status`},
 		{&health.ScheduledTaskStates, `SELECT status,count(*) FROM scheduled_tasks WHERE deleted_at IS NULL GROUP BY status`},
 	} {
@@ -85,7 +85,7 @@ func observerListProjection(kind, full string) string {
 	case "session-bindings":
 		return `json_remove(` + full + `,'$.startup.payload','$.startup.receipt','$.startup.content','$.reminder.payload','$.reminder.receipt','$.reminder.content')`
 	case "internal-events":
-		return `json_set(json_remove(` + full + `,'$.body','$.content'),'$.goalUpdate',json(CASE WHEN kind='ticket_session_update' AND event_id GLOB 'goal-update_*' THEN 'true' ELSE 'false' END))`
+		return `json_set(json_remove(` + full + `,'$.internal_info','$.body','$.content'),'$.goalUpdate',json(CASE WHEN kind='ticket_session_update' AND event_id GLOB 'goal-update_*' THEN 'true' ELSE 'false' END))`
 	default:
 		return full
 	}
@@ -99,10 +99,12 @@ const observerMessagePreview = `coalesce(
   FROM json_each(trigger_messages.body,'$.content')))`
 
 const internalEventProjection = `json_patch(json_object(
- 'event_id',event_id,'kind',kind,'createdAt',created_at,'status',status,'sentAt',sent_at,
- 'sender',json(sender),'recipient',json(recipient),'refs',json(refs),
+ 'event_id',event_id,'kind',kind,'createdAt',created_at,'status',delivery_status,'sentAt',sent_at,
+ 'seq',seq,'requires_delivery',json(CASE WHEN requires_delivery THEN 'true' ELSE 'false' END),
+ 'sender',json_patch(json_object('kind',sender_kind),json_object('issue_id',CASE WHEN sender_kind='issue' THEN sender_id END,'ticket_id',CASE WHEN sender_kind='ticket' THEN sender_id END)),
+ 'recipient',json_patch(json_object('kind',receiver_kind),json_object('issue_id',CASE WHEN receiver_kind='issue' THEN receiver_id END,'ticket_id',CASE WHEN receiver_kind='ticket' THEN receiver_id END)),'refs',json(refs),
  'revision',json_extract(refs,'$[0].goal_revision')),
- json_object('content',json(content),'body',json(body)))`
+ json_object('content',json(content),'internal_info',json(internal_info)))`
 
 func workNotificationProjection(table, field string) string {
 	return "(SELECT " + internalEventProjection + " FROM internal_events WHERE event_id=json_extract(" + table + ".body,'$." + field + "'))"

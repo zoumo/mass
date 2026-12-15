@@ -87,7 +87,7 @@ func permanentHandshakeRejection(err error) bool {
 }
 
 func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spec resource.SessionSpec, a Attempt,
-	method string, input runtime.Input, admit func(*ticketWatch) (bool, error),
+	batch internalEventBatch, admit func(*ticketWatch) (bool, error),
 ) (Attempt, *ticketWatch) {
 	c, err := s.massClient()
 	if err != nil {
@@ -123,6 +123,15 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 		a.Status, a.ErrorCode, a.ErrorReason = "pending", "conflict", "session_resume_required"
 		return a, nil
 	}
+	reconciled, err := s.store.reconcileEventInput(ctx, c, b, batch)
+	if err != nil || reconciled {
+		a.Status, a.ErrorCode = "pending", "dispatch_recheck"
+		if reconciled && err == nil {
+			a.Status, a.ErrorCode = "delivered", ""
+		}
+		return a, nil
+	}
+	method, input := batch.method, batch.input
 	var watch *ticketWatch
 	switch b.Role {
 	case "ticket":

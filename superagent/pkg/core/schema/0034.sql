@@ -20,6 +20,7 @@ CREATE INDEX trigger_messages_thread ON trigger_messages(thread_id,accepted_at,i
 CREATE INDEX trigger_messages_scheduled_task ON trigger_messages(scheduled_task_id,accepted_at,id) WHERE scheduled_task_id IS NOT NULL;
 CREATE INDEX trigger_messages_source ON trigger_messages(source,accepted_at,id);
 CREATE TABLE issues (
+ updated_at TEXT NOT NULL DEFAULT '', meta TEXT NOT NULL DEFAULT '{}',
  seq INTEGER PRIMARY KEY AUTOINCREMENT,
  id TEXT GENERATED ALWAYS AS ('mass-i' || seq) STORED NOT NULL UNIQUE,
  created_at TEXT NOT NULL, body BLOB NOT NULL,
@@ -29,6 +30,7 @@ CREATE TABLE issues (
 CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, spec BLOB NOT NULL, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL, UNIQUE(role,owner_id,generation));
 CREATE UNIQUE INDEX sole_router ON session_bindings(role) WHERE role='router' AND state<>'revoked';
 CREATE TABLE tickets (
+ updated_at TEXT NOT NULL DEFAULT '', meta TEXT NOT NULL DEFAULT '{}',
  seq INTEGER PRIMARY KEY AUTOINCREMENT, issue_id TEXT NOT NULL REFERENCES issues(id),
  number INTEGER NOT NULL CHECK(number>0),
  id TEXT GENERATED ALWAYS AS (issue_id || '-t' || number) STORED NOT NULL UNIQUE,
@@ -64,14 +66,20 @@ CREATE TABLE outbox (
 );
 CREATE INDEX outbox_message ON outbox(message_id);
 CREATE TABLE internal_events (
- event_id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL,
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
+ sender_kind TEXT NOT NULL, sender_id TEXT NOT NULL, receiver_kind TEXT NOT NULL, receiver_id TEXT NOT NULL,
  content TEXT CHECK (content IS NULL OR (CASE WHEN typeof(content)='text' AND json_valid(content)
  THEN json_type(content)='object' ELSE 0 END)),
- body TEXT, refs TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL,
- status TEXT NOT NULL CHECK(status IN ('pending','dispatching','sent','superseded')), sent_at TEXT
+ internal_info TEXT, refs TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL,
+ requires_delivery INTEGER NOT NULL CHECK(requires_delivery IN (0,1)),
+ delivery_status TEXT CHECK(delivery_status IN ('pending','dispatching','sent','superseded')), sent_at TEXT, attempts TEXT NOT NULL DEFAULT '[]',
+ CHECK(requires_delivery=(delivery_status IS NOT NULL)),
+ CHECK(sent_at IS NULL OR (requires_delivery AND delivery_status='sent'))
 );
-CREATE INDEX internal_events_pending ON internal_events(json_extract(recipient,'$.kind'), COALESCE(json_extract(recipient,'$.issue_id'),json_extract(recipient,'$.session_binding_id'),''))
- WHERE status IN ('pending','dispatching');
+CREATE INDEX internal_events_sender ON internal_events(sender_kind,sender_id,seq);
+CREATE INDEX internal_events_receiver ON internal_events(receiver_kind,receiver_id,seq);
+CREATE INDEX internal_events_pending ON internal_events(receiver_kind,receiver_id,seq)
+ WHERE delivery_status IN ('pending','dispatching');
 
 CREATE INDEX internal_events_route_message ON internal_events(json_extract(refs,'$[0].id'))
  WHERE kind IN ('routed_message','route_request');
@@ -85,9 +93,11 @@ CREATE VIEW thread_subscriptions AS
  FROM threads t,json_each(t.subscriptions) sub;
 
 CREATE VIEW routing_events AS
- SELECT rowid AS seq, event_id, kind, created_at, status, sent_at, sender, recipient, content, body, refs,
+ SELECT seq, event_id, kind, created_at, delivery_status AS status, sent_at, sender_kind, sender_id, receiver_kind, receiver_id,
+ json_object('kind',sender_kind,'issue_id',CASE WHEN sender_kind='issue' THEN sender_id END) AS sender, json_object('kind',receiver_kind,'issue_id',CASE WHEN receiver_kind='issue' THEN receiver_id END) AS recipient,
+ content, internal_info AS body, refs,
  json_extract(refs,'$[0].id') AS message_id, json_extract(refs,'$[1].id') AS returned_event_id,
- coalesce(json_extract(recipient,'$.issue_id'),json_extract(sender,'$.issue_id')) AS issue_id
+ CASE WHEN receiver_kind='issue' THEN receiver_id WHEN sender_kind='issue' THEN sender_id END AS issue_id
  FROM internal_events WHERE kind IN ('routed_message','route_request');
 
 CREATE VIEW routing_relations AS
