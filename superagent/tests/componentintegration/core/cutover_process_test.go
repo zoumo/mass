@@ -323,28 +323,28 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	accept(issueBinding.SessionID, target.EventIDs[first.ID], "cutover-issue")
 	issue := startRoleMCP(t, f, issueBinding)
 	create := corefixture.TicketInput(f.Dir, "cutover-ticket")
-	create.Start = true
+	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
 	x := work.SessionBinding
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", x.ID, "ready")
 	ticket := startRoleMCP(t, f, ticketBinding)
+	mcpWorkError(t, ticket, "get_trigger_message", "not_found", map[string]string{"messageId": first.ID})
+	mcpWorkError(t, ticket, "reply_issue", "not_found", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("unauthorized"), Refs: corefixture.MessageRefs(first.ID)})
 	firstWork := peer.next(t, "turn/start")
 	require.Equal(t, ticketBinding.SessionID, firstWork.session)
 	decodeInternalBatch(t, firstWork, x.StartEventID)
 	firstWork.answer <- nativeSubmitAnswer{workID: "cutover-start"}
 	corefixture.WaitWorkEvent(t, p, x.StartEventID, "sent")
 
-	report := func(op, kind, summary string, questions []string) core.Report {
-		return mcpWork[core.Report](t, ticket, "submit_report", core.ReportRequest{
-			OperationID: op, Kind: kind, Summary: summary, Questions: questions, GoalRevision: x.StartGoalRevision,
-		})
+	replyIssue := func(op, text string) core.ReplyReceipt {
+		return mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", core.ReplyIssueRequest{OperationID: op, Content: corefixture.MarkdownReply(text)})
 	}
 	const question = "Which region should I check?"
-	blockedReport := report("cutover-blocked", "blocked", "Region required", []string{question})
+	blockedReport := replyIssue("cutover-blocked", question)
 	firstWork.end("cutover-start")
 	firstWork.idle()
 	accept(issueBinding.SessionID, blockedReport.EventID, "cutover-blocked-report")
-	waiting := blockers(t, issue, work.Ticket, "cutover-human-blocker", corefixture.Human(question))
+	waiting := block(t, issue, work.Ticket, "cutover-human-blocker", question)
 	require.Equal(t, "blocked", waiting.Status)
 	reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
 		OperationID: "cutover-question", MessageID: first.ID, Content: corefixture.MarkdownReply(question),
@@ -396,12 +396,9 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	quoted := mcpWork[corefixture.QuotedReplyRecord](t, issue, "get_trigger_message", map[string]string{"messageId": answer.ID})
 	require.NotNil(t, quoted.QuotedReply)
 	require.Equal(t, reply.ID, quoted.QuotedReply.OutboxID)
-	continued := mcpWork[core.WorkReceipt](t, issue, "ticket_update_blockers", core.UpdateBlockersRequest{
+	continued := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", core.TicketRequest{
 		OperationID: "cutover-resolve", TicketID: waiting.ID, ExpectedRevision: waiting.Revision,
-		Resolve:             []core.BlockerResolution{{BlockerID: waiting.Blockers[0].ID, Reason: "User confirmed the region", MessageID: answer.ID}},
-		NotifyTicketSession: true,
-		UnblockedStatus:     "active",
-	})
+		Content: corefixture.WorkContent("Check east region"), Refs: corefixture.MessageRefs(answer.ID)})
 	next := peer.next(t, "turn/start")
 	require.Equal(t, ticketBinding.SessionID, next.session)
 	internalEvent := decodeInternalBatch(t, next, continued.NotificationEventID)[0]
@@ -410,15 +407,15 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	next.answer <- nativeSubmitAnswer{workID: "cutover-continue"}
 	corefixture.WaitWorkEvent(t, p, continued.NotificationEventID, "sent")
 	require.Equal(t, x.ID, continued.Ticket.CurrentSessionBindingID)
-	corefixture.AssertResolvedQuote(t, continued.Ticket, waiting, answer.ID)
-	ready := report("cutover-ready", "ready", "East region checked.", nil)
+	require.Nil(t, continued.Ticket.StatusContent)
+	ready := replyIssue("cutover-ready", "East region checked.")
 	next.end("cutover-continue")
 	next.idle()
 	accept(issueBinding.SessionID, ready.EventID, "cutover-ready-report")
-	complete := core.CompleteTicketRequest{TicketID: waiting.ID, CompleteRequest: acceptance("cutover-complete", continued.Ticket.Revision, ready.ID)}
-	outcome := mcpWork[core.WorkReceipt](t, issue, "ticket_complete", complete)
+	complete := acceptance("cutover-complete", continued.Ticket, ready.EventID)
+	outcome := mcpWork[core.WorkReceipt](t, issue, "complete_ticket", complete)
 	require.Equal(t, "completed", outcome.Ticket.Status)
-	require.Len(t, outcome.Ticket.Reports, 2)
+	require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply"), 2)
 	require.Len(t, corefixture.Page(t, p, "session-bindings?ticketId="+waiting.ID).Items, 1)
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_update"), 1)
 	require.Len(t, corefixture.Page(t, p, "outbox-messages").Items, 1)

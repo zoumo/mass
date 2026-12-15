@@ -32,17 +32,15 @@ func (r eventIdentity) valid() bool {
 	}
 }
 
-type eventReference struct {
-	Kind         string `json:"kind"`
-	ID           string `json:"id"`
-	TicketID     string `json:"ticket_id,omitempty"`
-	GoalRevision int    `json:"goal_revision,omitempty"`
+type EventReference struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
 }
 
 type eventMessageContent struct {
-	Source        string
-	Blocks        []events.ContentBlock
-	MaterialIndex int
+	Source   string
+	Blocks   []events.ContentBlock
+	RefIndex int
 }
 
 type internalEvent struct {
@@ -52,20 +50,18 @@ type internalEvent struct {
 	Recipient      eventIdentity      `json:"recipient"`
 	Content        *StructuredContent `json:"content,omitempty"`
 	InternalInfo   json.RawMessage    `json:"internal_info,omitempty"`
-	Refs           []eventReference   `json:"refs,omitempty"`
+	Refs           []EventReference   `json:"refs,omitempty"`
 	deliveryStatus string
 	lastAttempt    eventAttempt
 	// Optional facts on the copy used for dispatch.
-	truncated            bool
-	threadID             string
-	routing              json.RawMessage
-	quotedReply          json.RawMessage
-	issue                *Issue
-	ticket               *Ticket
-	report               *Report
-	reportTicketRevision int
-	messageContent       []eventMessageContent
-	checkReplyRequired   bool
+	truncated          bool
+	threadID           string
+	routing            json.RawMessage
+	quotedReply        json.RawMessage
+	issue              *Issue
+	ticket             *Ticket
+	messageContent     []eventMessageContent
+	checkReplyRequired bool
 }
 
 func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
@@ -78,14 +74,11 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 
 func (d *internalEvent) agentPromptFields() (map[string]any, error) {
 	event := map[string]any{"event_id": d.ID, "kind": d.Kind}
-	var refs []eventReference
-	for _, ref := range d.Refs {
-		if ref.Kind != "ticket" {
-			refs = append(refs, ref)
-		}
+	if d.Sender.Kind == "ticket" {
+		event["ticketId"] = d.Sender.TicketID
 	}
-	if len(refs) > 0 {
-		event["refs"] = refs
+	if len(d.Refs) > 0 {
+		event["refs"] = d.Refs
 	}
 	if d.checkReplyRequired {
 		event["checkReplyRequired"] = true
@@ -103,22 +96,6 @@ func (d *internalEvent) agentPromptFields() (map[string]any, error) {
 	}
 	if len(d.quotedReply) != 0 {
 		event["quotedReply"] = d.quotedReply
-	}
-	if d.ticket != nil {
-		ticket := *d.ticket
-		ticket.promptEventKind = d.Kind
-		raw, err := ticket.MarshalAgentPromptJSON()
-		if err != nil {
-			return nil, err
-		}
-		event["ticket"] = json.RawMessage(raw)
-	}
-	if d.report != nil {
-		raw, err := d.report.MarshalAgentPromptJSON()
-		if err != nil {
-			return nil, err
-		}
-		event["report"] = json.RawMessage(raw)
 	}
 	return event, nil
 }
@@ -164,15 +141,14 @@ const (
 type eventRoute struct{ kind, sender, receiver string }
 
 var eventModes = map[eventRoute]eventMode{
-	{ticketSessionStarted, "issue", "ticket"}:      requestWork,
-	{ticketSessionStarted, "core", "ticket"}:       requestWork,
-	{ticketSessionUpdateKind, "issue", "ticket"}:   requestWork,
-	{contextSupplement, "issue", "ticket"}:         injectContext,
-	{contextSupplement, "ticket", "issue"}:         injectContext,
+	{ticketSessionStarted, "issue", "ticket"}:    requestWork,
+	{ticketSessionUpdateKind, "issue", "ticket"}: requestWork,
+	{contextSupplement, "issue", "ticket"}:       injectContext,
+
 	{contextSupplement, "core", "issue"}:           injectContext,
 	{contextSupplement, "core", "ticket"}:          injectContext,
 	{contextSupplement, "core", "router"}:          injectContext,
-	{reportSubmittedKind, "ticket", "issue"}:       notifyRole,
+	{ticketReplyKind, "ticket", "issue"}:           notifyRole,
 	{reportReminderKind, "core", "ticket"}:         notifyRole,
 	{"issue_retitled", "issue", "issue"}:           recordOnly,
 	{"issue_summary_updated", "issue", "issue"}:    recordOnly,
@@ -190,6 +166,7 @@ var eventModes = map[eventRoute]eventMode{
 	{routeRequestKind, "issue", "router"}:          notifyRole,
 	{routedMessageKind, "router", "issue"}:         notifyRole,
 	{routedMessageKind, "core", "issue"}:           notifyRole,
+	{"ticket_session_lost", "core", "issue"}:       notifyRole,
 	{"binding_recovered", "core", "issue"}:         notifyRole,
 	{"binding_recovered", "core", "router"}:        notifyRole,
 	{"outbox_failed", "core", "router"}:            notifyRole,
@@ -209,7 +186,7 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 		return problem("invalid_argument", "invalid internal event identity or content")
 	}
 	for _, ref := range d.Refs {
-		if ref.Kind == "" || ref.ID == "" || ref.GoalRevision < 0 {
+		if ref.Kind == "" || ref.ID == "" {
 			return problem("invalid_argument", "invalid internal event reference")
 		}
 	}
@@ -227,7 +204,7 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 				return problem("forbidden", "event participants belong to different issues")
 			}
 		}
-		if err := checkEventIdentity(ctx, tx, r, mode != recordOnly && r == d.Recipient); err != nil {
+		if err := checkEventIdentity(ctx, tx, r, mode != recordOnly && r == d.Recipient && d.Kind != contextSupplement); err != nil {
 			return err
 		}
 	}
@@ -330,7 +307,7 @@ func supersedeTicketBindingEvents(ctx context.Context, tx *sql.Tx, ticketID stri
 
 func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT receiver_id FROM internal_events
- WHERE receiver_kind='ticket' AND delivery_status IN ('pending','dispatching')`)
+ WHERE receiver_kind='ticket' AND kind<>'context_supplement' AND delivery_status IN ('pending','dispatching')`)
 	if err != nil {
 		return err
 	}
@@ -359,14 +336,4 @@ func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
-}
-
-func recordTicketEvent(ctx context.Context, tx *sql.Tx, ticket Ticket, kind, text string) error {
-	data, err := json.Marshal(map[string]string{"text": text})
-	if err != nil {
-		return err
-	}
-	return enqueueInternalEvent(ctx, tx, internalEvent{ID: newID("evt"), Kind: kind,
-		Sender: eventIdentity{Kind: "issue", IssueID: ticket.IssueID}, Recipient: eventIdentity{Kind: "ticket", TicketID: ticket.ID},
-		Content: &StructuredContent{Type: "markdown", Data: data}})
 }

@@ -9,8 +9,8 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-func PostReport(ctx context.Context, p *Process, token string, report core.ReportRequest) error {
-	req, err := NewMCPToolRequest(ctx, p.Endpoint, token, "submit_report", report)
+func PostReply(ctx context.Context, p *Process, token string, report core.ReplyIssueRequest) error {
+	req, err := NewMCPToolRequest(ctx, p.Endpoint, token, "reply_issue", report)
 	if err != nil {
 		return err
 	}

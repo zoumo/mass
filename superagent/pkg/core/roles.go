@@ -40,16 +40,14 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	var result any
 	var err error
 	switch tool {
-	case "get_trigger_message", "list_trigger_messages", "list_issues", "get_issue", "get_ticket", "list_tickets", "get_report", "get_scheduled_task":
+	case "get_trigger_message", "list_trigger_messages", "list_issues", "get_issue", "get_ticket", "list_tickets", "get_scheduled_task":
 		result, err = s.mcpQuery(ctx, b, tool, raw)
 	case "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue":
 		result, err = s.store.mutateIssue(ctx, b, tool, raw)
-	case "update_ticket":
-		result, err = s.store.updateMCPTicket(ctx, b, raw)
-	case "create_ticket", "start_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
+	case "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
 		result, err = s.store.workCommand(ctx, b, tool, raw)
-	case "submit_report":
-		result, err = s.store.submitTicketReport(ctx, b, raw)
+	case "reply_issue":
+		result, err = s.store.replyIssue(ctx, b, raw)
 	case "route_trigger_messages", "ignore_trigger_messages":
 		var args RouteRequest
 		err = decodeStrict(raw, &args)
@@ -253,15 +251,12 @@ func projection(kind string, b *SessionBinding) string {
  '$.reminder',json(` + workNotificationProjection("session_bindings", "reminderEventId") + `),
  '$.reminderEligibility',CASE
   WHEN state='revoked' THEN 'session_binding_retired'
-  WHEN EXISTS (SELECT 1 FROM tickets i CROSS JOIN json_each(i.body,'$.reports') r
-   WHERE i.id=session_bindings.owner_id AND i.body->>'$.currentSessionBindingId'=session_bindings.id
-   AND r.value->>'$.sessionBindingId'=session_bindings.id AND r.value->>'$.historical'=0
-   AND r.value->>'$.goalRevision'=i.body->>'$.goalRevision') THEN 'report_received'
+  WHEN body->>'$.workObservation.replyState'='received' THEN 'reply_received'
   WHEN json_extract(body,'$.reminderEventId') IS NOT NULL THEN 'already_scheduled'
   WHEN json_extract(body,'$.workObservation.state') IN ('awaiting_receipt','observing') THEN 'awaiting_correlated_end'
   ELSE 'end_unconfirmed' END) END`
 	case "tickets":
-		return `json_patch(tickets.body,json_object('latestRequirementsNotification',json_remove(` + workNotificationProjection("tickets", "latestRequirementsEventId") + `,'$.internal_info','$.content')))`
+		return "tickets.body"
 	}
 	return "body"
 }

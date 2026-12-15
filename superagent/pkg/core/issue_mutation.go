@@ -1,19 +1,23 @@
 package core
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 )
 
+type mutationRevision struct {
+	OperationID      string `json:"operationId"`
+	ExpectedRevision int    `json:"expectedRevision"`
+}
+
 type issueChange struct {
 	mutationRevision
 	kind    string
 	title   string
 	content *StructuredContent
-	refs    []eventReference
+	refs    []EventReference
 }
 
 func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
@@ -68,7 +72,7 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 			return change, problem("invalid_argument", "completion requires evidence references")
 		}
 		for _, ref := range r.Refs {
-			change.refs = append(change.refs, eventReference{Kind: ref.Kind, ID: ref.ID})
+			change.refs = append(change.refs, EventReference{Kind: ref.Kind, ID: ref.ID})
 		}
 	case "cancel_issue":
 		var r struct {
@@ -194,12 +198,7 @@ func (change issueChange) apply(ctx context.Context, tx *sql.Tx, b SessionBindin
 		issue.Status, issue.StatusContent = "completed", change.content
 		issue.LifecycleGeneration++
 	case "issue_canceled":
-		var reason struct{ Text, Prompt string }
-		if err := json.Unmarshal(change.content.Data, &reason); err != nil {
-			return err
-		}
-		cancellation := LifecycleChange{Reason: cmp.Or(reason.Text, reason.Prompt), At: now(), SessionBindingID: b.ID}
-		if err := cancelIssueWork(ctx, tx, b, issue.LifecycleGeneration, cancellation); err != nil {
+		if err := cancelIssueWork(ctx, tx, b, issue.LifecycleGeneration, change.content); err != nil {
 			return err
 		}
 		issue.Status, issue.StatusContent = "canceled", change.content
@@ -208,7 +207,7 @@ func (change issueChange) apply(ctx context.Context, tx *sql.Tx, b SessionBindin
 	return nil
 }
 
-func checkIssueEvidence(ctx context.Context, tx *sql.Tx, issueID string, ref eventReference) error {
+func checkIssueEvidence(ctx context.Context, tx *sql.Tx, issueID string, ref EventReference) error {
 	var query string
 	switch ref.Kind {
 	case messageRefKind:

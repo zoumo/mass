@@ -62,7 +62,8 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	for i := range 8 {
 		create := corefixture.TicketInput(f.Dir, fmt.Sprintf("path-reference-%d", i))
 		create.Title = fmt.Sprintf("检查发布材料 %d", i+1)
-		create.Materials = []core.Material{{Label: "发布前检查", MessageID: m.MessageID}}
+		create.Content = corefixture.WorkContent("发布前检查")
+		create.Refs = corefixture.MessageRefs(m.MessageID)
 		token := firstToken
 		if i == 0 || i == 7 {
 			token = secondToken
@@ -103,7 +104,8 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	corefixture.WaitDelivered(t, p, gap.MessageID, "issue", second)
 	material := corefixture.TicketInput(f.Dir, "path-history-gap")
 	material.Title = "留存材料核对"
-	material.Materials = []core.Material{{MessageID: gap.MessageID}}
+	material.Content = corefixture.WorkContent("Review")
+	material.Refs = corefixture.MessageRefs(gap.MessageID)
 	corefixture.RoleWork[core.WorkReceipt](t, p, secondToken, "create_ticket", material)
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)

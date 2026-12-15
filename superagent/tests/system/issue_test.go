@@ -86,31 +86,29 @@ func TestSystemIssueMixedDelegation(t *testing.T) {
 	require.Equal(t, result.issue.ID, ticket.IssueID)
 	require.Equal(t, "completed", ticket.Status)
 	require.Equal(t, result.issue.Workspace, ticket.Workspace)
-	require.Len(t, ticket.Reports, 2)
-	first, final := ticket.Reports[0], ticket.Reports[1]
-	require.Less(t, first.Revision, final.Revision)
-	require.Equal(t, ticket.RequirementsRevision, final.Revision)
-	require.Equal(t, fmt.Sprintf("%d bytes", len(note)), first.Summary)
+	replies := corefixture.WorkEvents(t, sys.p, "ticket_reply")
+	require.Len(t, replies, 2)
+	first, final := replies[0], replies[1]
+	require.Equal(t, corefixture.WorkContent(fmt.Sprintf("%d bytes", len(note))), first.Content)
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(note)))
-	require.Equal(t, digest, final.Summary)
-	require.Equal(t, ticket.ID, final.TicketID)
-	require.Equal(t, result.issue.ID, final.IssueID)
-	require.Equal(t, final, corefixture.ReadRecord[core.Report](t, sys.p, "tickets/"+ticket.ID+"/reports/"+final.ID))
-	require.Equal(t, []string{"release-note.txt"}, final.Evidence)
-	require.NotNil(t, ticket.Completion)
-	require.Equal(t, result.binding.ID, ticket.Completion.SessionBindingID)
-	require.Equal(t, []string{final.ID}, ticket.Completion.Evidence)
+	require.Equal(t, corefixture.WorkContent(digest), final.Content)
+	require.Equal(t, final.Content, ticket.StatusContent)
 	reason := fmt.Sprintf("Published %s (%s)", note, digest)
 	require.Equal(t, corefixture.MarkdownReply(reason), *result.issue.StatusContent)
 	require.Equal(t, corefixture.MarkdownReply(reason), result.reply.Content)
-	binding := corefixture.WaitBinding(t, sys.p, "ticket", final.SessionBindingID, "revoked")
-	require.Equal(t, binding.ID, first.SessionBindingID)
+	var binding core.SessionBinding
+	for _, b := range corefixture.Bindings(t, sys.p) {
+		if b.TicketID == ticket.ID {
+			binding = b
+		}
+	}
+	require.Equal(t, "revoked", binding.State)
 	require.NotEqual(t, result.binding.SessionID, binding.SessionID)
 	require.Len(t, corefixture.Bindings(t, sys.p), 3)
 	issuePID := assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, result.event, "publish_and_delegate")
-	ticketPID := assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, binding, binding.StartEventID, "report_note")
+	ticketPID := assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, binding, binding.StartEventID, "reply_note")
 	require.NotEqual(t, issuePID, ticketPID)
-	require.Equal(t, issuePID, assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, first.EventID, "reject_superseded_report"))
-	require.Equal(t, issuePID, assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, final.EventID, "accept_and_complete"))
-	t.Logf("Ticket=%s Session=%s superseded Report=%s (goal %d) accepted Report=%s (goal %d) digest=%s", ticket.ID, binding.SessionID, first.ID, first.Revision, final.ID, final.Revision, digest)
+	require.Equal(t, issuePID, assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, first.ID, "request_digest"))
+	require.Equal(t, issuePID, assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, final.ID, "accept_and_complete"))
+
 }

@@ -47,8 +47,8 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	}
 	mixed, media := submitMedia("mixed", true), submitMedia("media-only", false)
 	create := corefixture.TicketInput(fixture.Dir, "prompt")
-	create.Start = true
-	create.Materials = []core.Material{{MessageID: initial.MessageID}, {MessageID: media.MessageID}, {MessageID: mixed.MessageID}}
+	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
+	create.Refs = corefixture.MessageRefs(initial.MessageID, media.MessageID, mixed.MessageID)
 	issue := startRoleMCP(t, fixture, issueBinding)
 	holdCreate.Store(true)
 	old := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
@@ -71,8 +71,8 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	restarted := corefixture.WaitBinding(t, process, "ticket", oldBinding.ID, "ready")
 	require.Equal(t, oldBinding.SessionUID, restarted.SessionUID)
 	issue = startRoleMCP(t, fixture, issueBinding)
-	resume := mcpWork[core.WorkReceipt](t, issue, "ticket_session_input", core.TicketSessionInputRequest{
-		OperationID: "markdown-resume", TicketID: old.Ticket.ID, ExpectedRevision: old.Ticket.Revision, Mode: "continue",
+	resume := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", core.TicketRequest{
+		OperationID: "markdown-resume", TicketID: old.Ticket.ID, ExpectedRevision: old.Ticket.Revision, Content: corefixture.WorkContent("Resume"), Refs: create.Refs,
 	})
 	resumed := peer.next(t, "turn/start")
 	require.Equal(t, oldBinding.SessionID, resumed.session)
@@ -94,13 +94,13 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	require.Empty(t, event.Ticket)
 	require.Empty(t, event.MessageContent)
 	require.NotNil(t, readTicketBatchSnapshot(t, call.text))
-	require.Contains(t, internalBatchJSON(t, call.text), `"inlineMaterials":[1,3]`)
-	require.Contains(t, internalBatchJSON(t, call.text), `"attachments":[{"inputIndex":1,"type":"image","materialIndex":2},{"inputIndex":2,"type":"image","materialIndex":3}]`)
+	require.Contains(t, internalBatchJSON(t, call.text), `"inlineRefs":[1,3]`)
+	require.Contains(t, internalBatchJSON(t, call.text), `"attachments":[{"inputIndex":1,"type":"image","refIndex":2},{"inputIndex":2,"type":"image","refIndex":3}]`)
 	require.Len(t, call.blocks, 3)
 	require.Equal(t, initialCall.blocks[1], call.blocks[1])
 	require.Equal(t, initialCall.blocks[2], call.blocks[2])
 	require.Equal(t, "image", call.blocks[1].Type)
-	require.NotContains(t, call.text, "\n### 材料 2\n")
+	require.NotContains(t, call.text, "\n### 引用 2\n")
 	prompt, found = peer.initialPrompts.Load(binding.SessionID)
 	require.True(t, found)
 	require.Contains(t, prompt, "Read each attachment at its inputIndex")
@@ -110,22 +110,22 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	corefixture.WaitWorkEvent(t, process, event.ID, "sent")
 
 	options := &core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"Choose the evidence format","options":[{"id":"capture","label":"Capture"},{"id":"log","label":"Log"}]}`)}
-	supplement := mcpWork[core.WorkReceipt](t, issue, "ticket_session_input", core.TicketSessionInputRequest{
-		OperationID: "native-supplement", TicketID: current.Ticket.ID, ExpectedRevision: current.Ticket.Revision, Mode: "context_supplement",
-		Content: options, Materials: []core.Material{{MessageID: mixed.MessageID}, {MessageID: media.MessageID}},
+	supplement := mcpWork[core.WorkReceipt](t, issue, "supplement_ticket", core.TicketRequest{
+		OperationID: "native-supplement", TicketID: current.Ticket.ID, ExpectedRevision: current.Ticket.Revision,
+		Content: options, Refs: corefixture.MessageRefs(mixed.MessageID, media.MessageID),
 	})
 	injected := peer.next(t, "thread/inject_items")
 	require.Equal(t, binding.SessionID, injected.session)
 	injectedEvent := decodeInternalBatch(t, injected, supplement.NotificationEventID)[0]
 	require.Equal(t, options, injectedEvent.Content)
 	require.Nil(t, readTicketBatchSnapshot(t, injected.text))
-	require.Contains(t, internalBatchJSON(t, injected.text), `"inlineMaterials":[1]`)
-	require.Contains(t, internalBatchJSON(t, injected.text), `"attachments":[{"inputIndex":1,"type":"image","materialIndex":1},{"inputIndex":2,"type":"image","materialIndex":2}]`)
+	require.Contains(t, internalBatchJSON(t, injected.text), `"inlineRefs":[1]`)
+	require.Contains(t, internalBatchJSON(t, injected.text), `"attachments":[{"inputIndex":1,"type":"image","refIndex":1},{"inputIndex":2,"type":"image","refIndex":2}]`)
 	require.Len(t, injected.blocks, 3)
 	require.Equal(t, call.blocks[2].URL, injected.blocks[1].ImageURL)
 	require.Equal(t, call.blocks[1].URL, injected.blocks[2].ImageURL)
 	require.Equal(t, "input_image", injected.blocks[1].Type)
-	require.NotContains(t, injected.text, "\n### 材料 2\n")
+	require.NotContains(t, injected.text, "\n### 引用 2\n")
 	injected.accept()
 	corefixture.WaitWorkEvent(t, process, supplement.NotificationEventID, "sent")
 }

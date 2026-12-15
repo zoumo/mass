@@ -88,7 +88,7 @@ func acceptRoute(ctx context.Context, tx *sql.Tx, m Message, policy, at string) 
 	d := internalEvent{
 		ID: m.EventID, Kind: routeRequestKind,
 		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"},
-		Refs: []eventReference{{Kind: messageRefKind, ID: m.ID}},
+		Refs: []EventReference{{Kind: messageRefKind, ID: m.ID}},
 	}
 	if err := enqueueInternalEvent(ctx, tx, d); err != nil {
 		return err
@@ -114,7 +114,7 @@ func recordRoutedMessage(ctx context.Context, tx *sql.Tx, messageID, threadID, i
 	d := internalEvent{
 		ID: eventID, Kind: routedMessageKind,
 		Sender: eventIdentity{Kind: sender}, Recipient: eventIdentity{Kind: "issue", IssueID: issueID},
-		InternalInfo: body, Refs: []eventReference{{Kind: messageRefKind, ID: messageID}},
+		InternalInfo: body, Refs: []EventReference{{Kind: messageRefKind, ID: messageID}},
 	}
 	if err := enqueueInternalEvent(ctx, tx, d); err != nil {
 		return "", err
@@ -318,7 +318,7 @@ func (s *Store) DeclineMessage(ctx context.Context, b SessionBinding, r DeclineM
 	d := internalEvent{
 		ID: newID("evt"), Kind: routeRequestKind,
 		Sender: eventIdentity{Kind: "issue", IssueID: b.OwnerID}, Recipient: eventIdentity{Kind: "router"},
-		InternalInfo: raw, Refs: []eventReference{
+		InternalInfo: raw, Refs: []EventReference{
 			{Kind: messageRefKind, ID: messageID}, {Kind: returnedRefKind, ID: r.EventID},
 		},
 	}

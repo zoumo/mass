@@ -106,10 +106,15 @@ func SeedReports(t *testing.T, db *sql.DB) {
 	for n := 1; n <= 10; n++ {
 		id := fmt.Sprintf("mass-i1-t%d", n)
 		binding, event := "binding-"+id, fmt.Sprintf("evt-%d", n)
-		ticket := core.Ticket{
+		ticket := struct {
+			core.Ticket
+			RequirementsRevision int                 `json:"goalRevision"`
+			Reports              []core.Report       `json:"reports"`
+			Blockers             []map[string]string `json:"blockers,omitempty"`
+		}{Ticket: core.Ticket{
 			ID: id, IssueID: "mass-i1", Status: "active", Template: "default", CurrentSessionBindingID: binding,
-			Requirements: "Confirm the fixture output is healthy.", RequirementsRevision: 1,
-			CreatedAt: at.Format(time.RFC3339Nano), UpdatedAt: at.Format(time.RFC3339Nano),
+
+			CreatedAt: at.Format(time.RFC3339Nano), UpdatedAt: at.Format(time.RFC3339Nano)}, RequirementsRevision: 1,
 			Reports: []core.Report{{
 				ID: id + "-r1", IssueID: "mass-i1", TicketID: id, SessionBindingID: binding,
 				Revision: 1, Kind: "ready", Summary: "Fixture output checked.",
@@ -121,13 +126,13 @@ func SeedReports(t *testing.T, db *sql.DB) {
 		switch n {
 		case 1:
 			ticket.Status = "completed"
-			ticket.Completion = &core.Completion{Reason: "Accepted fixture output."}
+
 		case 2:
 			ticket.RequirementsRevision++
 		case 3:
 			status = "pending"
 		case 4:
-			ticket.Blockers = []core.Blocker{{ID: "wait", Kind: "human", Reason: "Waiting for manual verification."}}
+			ticket.Blockers = []map[string]string{{"id": "wait", "kind": "human", "reason": "Waiting for manual verification."}}
 		case 5:
 			sent = at.Add(3 * time.Hour)
 		case 6:

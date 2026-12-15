@@ -213,27 +213,9 @@ func TestMCPModernAdmission(t *testing.T) {
 		require.Equal(t, http.StatusMethodNotAllowed, response.StatusCode)
 	})
 
-	t.Run("revoked ticket keeps only submit_report", func(t *testing.T) {
+	t.Run("revoked Ticket cannot discover or call tools", func(t *testing.T) {
 		response, body := callToken("revoked-ticket-token", http.MethodPost, discover, nil)
-		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
-		require.Contains(t, string(body), `"role":"ticket"`)
-		require.Contains(t, string(body), `"id":"revoked-ticket"`)
-		require.Equal(t, "no-store", response.Header.Get("Cache-Control"))
-
-		response, body = callToken("revoked-ticket-token", http.MethodPost, toolsList, map[string]string{
-			mcpMethodHeader: "tools/list",
-		})
-		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
-		require.Equal(t, "no-store", response.Header.Get("Cache-Control"))
-		var listed struct {
-			Result mcp.ListToolsResult
-		}
-		require.NoError(t, json.Unmarshal(body, &listed))
-		require.Equal(t, "private", listed.Result.CacheScope)
-		require.Zero(t, listed.Result.TTLMs)
-		require.Len(t, listed.Result.Tools, 1)
-		require.Equal(t, "submit_report", listed.Result.Tools[0].Name)
-
+		require.Contains(t, string(body), `"code":"stale_binding"`)
 		response, body = callToken("revoked-ticket-token", http.MethodPost, toolsCall("get_ticket"), map[string]string{
 			mcpMethodHeader: "tools/call", mcpNameHeader: "get_ticket",
 		})

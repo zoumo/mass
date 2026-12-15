@@ -30,31 +30,26 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	original := readThread(t, p, review.ThreadID)
 	require.Equal(t, corefixture.FirstPR, original.ID)
 	r := corefixture.NewRoute("create-first-issue", f.Dir, review)
-	decision := mcpWork[core.RouteRequest](t, router, "route_trigger_messages", r)
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", r)
 	first := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	primary := startRoleMCP(t, f, first)
 	work := corefixture.TicketInput(f.Dir, "start-ticket")
-	work.Start = true
+	work.Content = corefixture.WorkContent("Check the PR")
 	current := mcpWork[core.WorkReceipt](t, primary, "create_ticket", work)
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", current.SessionBinding.ID, "ready")
 	ticket := startRoleMCP(t, f, ticketBinding)
-	require.Contains(t, string(ticket.call("tools/list", struct{}{})["result"]), "update_ticket")
+	require.Contains(t, string(ticket.call("tools/list", struct{}{})["result"]), "register_pull_requests")
 
-	prUpdate := func(op, url string) map[string]any {
-		request := corefixture.PRUpdate(op, current.Ticket.Revision, url)
-		request["ticketId"] = current.Ticket.ID
-		return request
-	}
 	registerPR := func(request map[string]any) core.Issue {
 		t.Helper()
-		mcpWork[core.WorkReceipt](t, primary, "update_ticket", request)
+		mcpWork[json.RawMessage](t, primary, "register_pull_requests", request)
 		return mcpWork[core.Issue](t, primary, "get_issue", map[string][]string{"include": {"pullRequests"}})
 	}
 	mcpWorkError(t, primary, "get_topic", "forbidden", struct{}{})
 	oldStatus, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/topics/"+first.OwnerID, "", nil)
 	require.Equal(t, http.StatusNotFound, oldStatus)
-	register := prUpdate("first-register", corefixture.FirstPR)
-	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "update_ticket", corefixture.RoleToken(t, f, routerBinding), register)
+	register := corefixture.PRRegistration("first-register", corefixture.FirstPR)
+	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "register_pull_requests", corefixture.RoleToken(t, f, routerBinding), register)
 	errorCode(t, status, data, http.StatusForbidden, "forbidden")
 	before := readThread(t, p, corefixture.FirstPR)
 	require.Len(t, before.Subscriptions, 1)
@@ -68,21 +63,21 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, before, readThread(t, p, corefixture.FirstPR))
 	require.Equal(t, before.Subscriptions[0].ID, association.SubscriptionID)
 	require.Equal(t, registered, registerPR(register))
-	require.Equal(t, registered, registerPR(prUpdate("same-association", corefixture.FirstPR)))
+	require.Equal(t, registered, registerPR(corefixture.PRRegistration("same-association", corefixture.FirstPR)))
 	require.Len(t, corefixture.Page(t, p, "threads").Items, 1)
 
 	require.Equal(t, registered.PullRequests, corefixture.ReadRecord[core.Issue](t, p, "issues/"+first.OwnerID).PullRequests)
 	require.NotContains(t, corefixture.ReadRecord[map[string]any](t, p, "tickets/"+current.Ticket.ID), "pullRequests")
 	require.Len(t, corefixture.Page(t, p, "threads").Items, 1)
-	ticketRequest := corefixture.PRUpdate("ticket-register", current.Ticket.Revision, corefixture.SecondPR)
-	forged := corefixture.PRUpdate("scope-override", current.Ticket.Revision, corefixture.SecondPR)
+	ticketRequest := corefixture.PRRegistration("ticket-register", corefixture.SecondPR)
+	forged := corefixture.PRRegistration("scope-override", corefixture.SecondPR)
 	forged["ticketId"] = current.Ticket.ID
-	mcpWorkError(t, ticket, "update_ticket", "invalid_argument", forged)
-	forged = corefixture.PRUpdate("scope-override", registered.Revision, corefixture.SecondPR)
+	mcpWorkError(t, ticket, "register_pull_requests", "invalid_argument", forged)
+	forged = corefixture.PRRegistration("scope-override", corefixture.SecondPR)
 	forged["sessionBindingId"] = current.SessionBinding.ID
-	mcpWorkError(t, primary, "update_ticket", "invalid_argument", forged)
-	linked := mcpWork[core.WorkReceipt](t, ticket, "update_ticket", ticketRequest)
-	require.Equal(t, current.Ticket, linked.Ticket)
+	mcpWorkError(t, primary, "register_pull_requests", "invalid_argument", forged)
+	linked := mcpWork[json.RawMessage](t, ticket, "register_pull_requests", ticketRequest)
+	require.Equal(t, current.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+current.Ticket.ID))
 	issueWork := mcpWork[core.Issue](t, primary, "get_issue", map[string][]string{"include": {"pullRequests"}})
 	require.Len(t, issueWork.PullRequests, 2)
 	ticketPR := issueWork.PullRequests[1]
@@ -91,8 +86,8 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, first.OwnerID, ticketPR.IssueID)
 	require.Equal(t, registered.Revision+1, issueWork.Revision)
 	require.Equal(t, issueWork, registerPR(
-		prUpdate("same-issue-url", corefixture.SecondPR)))
-	require.Equal(t, linked, mcpWork[core.WorkReceipt](t, ticket, "update_ticket", ticketRequest))
+		corefixture.PRRegistration("same-issue-url", corefixture.SecondPR)))
+	require.Equal(t, linked, mcpWork[json.RawMessage](t, ticket, "register_pull_requests", ticketRequest))
 	require.NotContains(t, mcpWork[map[string]any](t, primary, "get_issue", struct{}{}), "pullRequests")
 	for _, page := range []core.Page{
 		corefixture.Page(t, p, "issues"),
@@ -144,9 +139,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, current.Ticket.Status, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+current.Ticket.ID).Status)
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+first.OwnerID).Status)
 
-	sameTicket := corefixture.PRUpdate("same-ticket", linked.Ticket.Revision, corefixture.SecondPR)
-	sameTicket["ticketId"] = current.Ticket.ID
-	require.Equal(t, linked, mcpWork[core.WorkReceipt](t, primary, "update_ticket", sameTicket))
+	registerPR(corefixture.PRRegistration("repeat-registration", corefixture.SecondPR))
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 1)
 	mcpWorkError(t, primary, "get_ticket", "invalid_argument", map[string]any{
 		"ticketId": current.Ticket.ID, "include": []string{"pullRequests"},
@@ -159,8 +152,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	assertNoTicketPullRequests(p)
 	require.Equal(t, issueWork.PullRequests, corefixture.ReadRecord[core.Issue](t, p, "issues/"+first.OwnerID).PullRequests)
 
-	report := core.ReportRequest{OperationID: "url-in-report", Kind: "ready", Summary: "See " + corefixture.InternalPR, Evidence: []string{corefixture.InternalPR}, GoalRevision: current.SessionBinding.StartGoalRevision}
-	mcpWork[core.Report](t, ticket, "submit_report", report)
+	reply := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", core.ReplyIssueRequest{OperationID: "reply-pr", Content: corefixture.MarkdownReply("See " + corefixture.InternalPR)})
 	require.Len(t, corefixture.Page(t, p, "threads").Items, 2)
 	assertNoTicketPullRequests(p)
 	require.Equal(t, issueWork.PullRequests, corefixture.ReadRecord[core.Issue](t, p, "issues/"+first.OwnerID).PullRequests)
@@ -168,9 +160,9 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 		"/change/42", "https://me:secret@internal.invalid/42", "http://:80/42",
 		"https://short.example.invalid/x?change=%", corefixture.FirstPR + " ",
 	} {
-		mcpWorkError(t, primary, "update_ticket", "invalid_argument", prUpdate("invalid", raw))
+		mcpWorkError(t, primary, "register_pull_requests", "invalid_argument", corefixture.PRRegistration("invalid", raw))
 	}
-	withInternal := registerPR(prUpdate("internal-register", corefixture.InternalPR))
+	withInternal := registerPR(corefixture.PRRegistration("internal-register", corefixture.InternalPR))
 	internal := withInternal.PullRequests[2]
 	require.Equal(t, corefixture.InternalPR, internal.CanonicalURL)
 	internalMessage := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("internal", corefixture.InternalPR, "Internal review"))
@@ -180,28 +172,16 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, withInternal.PullRequests, saved.PullRequests)
 	require.Equal(t, issueWork.PullRequests, saved.PullRequests[:2])
 
-	alias := registerPR(prUpdate("exact-pr-key", corefixture.FirstPRAlias)).PullRequests[3]
-	require.Equal(t, corefixture.FirstPRAlias, alias.CanonicalURL)
-	require.Equal(t, corefixture.FirstPRAlias, alias.ThreadID)
-	literal := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("exact-key", corefixture.FirstPRAlias, "Fixture literal key"))
-	require.Equal(t, corefixture.FirstPRAlias, literal.ThreadID)
-	require.Equal(t, corefixture.FirstPRAlias, readThread(t, p, corefixture.FirstPRAlias).ID)
-	require.Equal(t, first.OwnerID, corefixture.WaitRouteStatus(t, p, literal.EventID, "sent").Recipient.IssueID)
-
+	alias := registerPR(corefixture.PRRegistration("alias-pr-key", corefixture.FirstPRAlias))
+	require.Equal(t, saved.PullRequests, alias.PullRequests)
 	seed := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("independent-issue"))
-	d := mcpWork[core.RouteRequest](t, router, "route_trigger_messages", corefixture.NewRoute("create-second-issue", f.Dir, seed))
+	d := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", corefixture.NewRoute("create-second-issue", f.Dir, seed))
 	second := corefixture.WaitBinding(t, p, "issue", d.Targets[0].IssueID, "ready")
 	foreign := startRoleMCP(t, f, second)
-	foreignPR := corefixture.PRUpdate("foreign-ticket", linked.Ticket.Revision, corefixture.SecondPR)
-	foreignPR["ticketId"] = current.Ticket.ID
-	mcpWorkError(t, foreign, "update_ticket", "not_found", foreignPR)
 	mcpWorkError(t, foreign, "get_ticket", "not_found", map[string]any{
 		"ticketId": current.Ticket.ID,
 	})
-	other := mcpWork[core.WorkReceipt](t, foreign, "create_ticket", corefixture.TicketInput(f.Dir, "other-ticket"))
-	sharedRequest := corefixture.PRUpdate("shared-pr", other.Ticket.Revision, corefixture.SecondPR)
-	sharedRequest["ticketId"] = other.Ticket.ID
-	mcpWork[core.WorkReceipt](t, foreign, "update_ticket", sharedRequest)
+	mcpWork[json.RawMessage](t, foreign, "register_pull_requests", corefixture.PRRegistration("shared-pr", corefixture.SecondPR))
 	shared := mcpWork[core.Issue](t, foreign, "get_issue", map[string][]string{"include": {"pullRequests"}}).PullRequests[0]
 	require.Equal(t, second.OwnerID+"-pr1", shared.ID)
 	require.Equal(t, ticketPR.ThreadID, shared.ThreadID)
@@ -216,7 +196,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+first.OwnerID).Status)
 	// The AntCode Trigger strips the query and fragment from its native PR web_url.
 	const antcodePR = "https://antcode.example/tools/fixture/pull_requests/1"
-	registerPR(prUpdate("antcode-link", antcodePR))
+	registerPR(corefixture.PRRegistration("antcode-link", antcodePR))
 	antcode := corefixture.AcceptPRMessage(t, p, f.Token, "antcode", corefixture.PRMessage("check-transition", antcodePR, "CI check passed"))
 	require.Equal(t, antcodePR, antcode.ThreadID)
 	recipient := corefixture.WaitRouteStatus(t, p, antcode.EventID, "sent").Recipient
@@ -226,22 +206,16 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Len(t, subscriptions, 1)
 	require.Equal(t, first.OwnerID, subscriptions[0].IssueID)
 	t.Logf("AntCode threadId=%s recipient=%s subscription=%s", antcode.ThreadID, recipient.IssueID, subscriptions[0].ID)
-	completion := mcpWork[core.WorkReceipt](t, primary, "ticket_complete", core.CompleteTicketRequest{
-		TicketID: current.Ticket.ID, CompleteRequest: acceptance("accept-pr-ticket", linked.Ticket.Revision, multi.MessageID),
-	})
+	completion := mcpWork[core.WorkReceipt](t, primary, "complete_ticket", acceptance("accept-pr-ticket", current.Ticket, reply.EventID))
 	require.Equal(t, "completed", completion.Ticket.Status)
-	mcpWorkError(t, ticket, "update_ticket", "stale_binding", ticketRequest)
-	mcpWorkError(t, ticket, "update_ticket", "stale_binding", corefixture.PRUpdate("retired-write", linked.Ticket.Revision, corefixture.InternalPR))
-	report.OperationID = "historical"
-	historical := mcpWork[core.Report](t, ticket, "submit_report", report)
-	require.True(t, historical.Historical)
-	require.Equal(t, "context_supplement", corefixture.WaitRouteStatus(t, p, historical.EventID, "sent").Kind)
+	mcpWorkError(t, ticket, "register_pull_requests", "stale_binding", ticketRequest)
+	mcpWorkError(t, ticket, "reply_issue", "stale_binding", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("late")})
 	assertNoTicketPullRequests(p)
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)
 	p.Stop(t, false)
 	p = f.Start()
 	require.NotContains(t, corefixture.ReadRecord[map[string]any](t, p, "tickets/"+current.Ticket.ID), "pullRequests")
-	mcpWorkError(t, primary, "update_ticket", "conflict", register)
+	mcpWorkError(t, primary, "register_pull_requests", "conflict", corefixture.PRRegistration("first-register", corefixture.SecondPR))
 	savedLink := readThread(t, p, antcodePR)
 	require.Equal(t, subscriptions, savedLink.Subscriptions)
 	require.Equal(t, recipient, corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+antcode.EventID).Recipient)

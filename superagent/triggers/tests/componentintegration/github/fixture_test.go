@@ -16,7 +16,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/zoumo/mass/superagent/internal/corefixture"
-	"github.com/zoumo/mass/superagent/pkg/core"
+
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
 
@@ -294,11 +294,8 @@ func githubRegisterFixturePR(t *testing.T, f *triggertest.CoreFixture, issueID, 
 		PullRequests []struct{ CanonicalURL, ThreadID, IssueID string }
 	}
 	before := triggertest.CallRoleTool[issueView](t, f.Endpoint, token, "get_issue", struct{}{})
-	create := corefixture.TicketInput(f.Dir, "review-"+prURL)
-	ticket := triggertest.CallRoleTool[core.WorkReceipt](t, f.Endpoint, token, "create_ticket", create).Ticket
-	body := corefixture.PRUpdate("register-"+prURL, ticket.Revision, prURL)
-	body["ticketId"] = ticket.ID
-	triggertest.CallRoleTool[core.WorkReceipt](t, f.Endpoint, token, "update_ticket", body)
+	body := corefixture.PRRegistration("register-"+prURL, prURL)
+	triggertest.CallRoleTool[json.RawMessage](t, f.Endpoint, token, "register_pull_requests", body)
 	issue := triggertest.CallRoleTool[issueView](t, f.Endpoint, token, "get_issue", map[string][]string{"include": {"pullRequests"}})
 	require.Equal(t, issueID, issue.ID)
 	require.Equal(t, before.Revision+1, issue.Revision)

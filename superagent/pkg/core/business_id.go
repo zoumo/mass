@@ -7,9 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-
-	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 )
 
 // Scope the operation ID to its creator. The request digest detects changed
@@ -30,39 +27,6 @@ func creationDigest(request any) string {
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:16])
-}
-
-// numberedCreation returns the existing short ID when the persisted request
-// matches, or an empty ID when the operation has not created a record.
-func numberedCreation(ctx context.Context, tx *sql.Tx, digest, query string, args ...any) (string, error) {
-	var id, savedDigest string
-	err := tx.QueryRowContext(ctx, query, args...).Scan(&id, &savedDigest)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return "", nil
-	case err != nil:
-		return "", storageError()
-	default:
-		return checkCreationReplay(id, savedDigest, digest)
-	}
-}
-
-func checkCreationReplay(id, savedDigest, digest string) (string, error) {
-	if savedDigest != digest {
-		return "", problem("conflict", "operationId has different creation parameters")
-	}
-	return id, nil
-}
-
-func ticketCreationReplay(ctx context.Context, tickets *coreent.TicketClient, key, digest string) (string, error) {
-	row, err := tickets.Query().Where(ticket.CreationKeyEQ(key)).Select(ticket.FieldBusinessID, ticket.FieldCreationDigest).Only(ctx)
-	if coreent.IsNotFound(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", storageError()
-	}
-	return checkCreationReplay(row.BusinessID, row.CreationDigest, digest)
 }
 
 func existingCreation(ctx context.Context, tx *sql.Tx, table, idColumn, key, id string) (bool, error) {

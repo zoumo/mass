@@ -880,7 +880,7 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 			project = observerTicketActivityTraces(project, "tickets.id")
 		}
 	}
-	if kind == "tickets" {
+	if kind == "tickets" && binding == nil {
 		report := ticketReportProjection(binding, includeTrace)
 		project = "json_replace(" + project + ",'$.reports',(SELECT json_group_array(json(" + report + ")) FROM json_each(tickets.body,'$.reports') report))"
 	}

@@ -295,7 +295,7 @@ func TestGitHubThreadDiscussionReplyRoundTrip(t *testing.T) {
 			issueID := githubCreateIssue(t, f.core, message)
 			token := f.core.WaitRoleToken("issue", issueID)
 			if kind == "Issue" {
-				assertReportDoesNotSend(t, f, token)
+				assertTicketReplyDoesNotSend(t, f, token)
 			}
 			item := f.reply(token, message, "discussion-reply", "**Public reply**")
 			require.Equal(t, "pending", item.Status)
@@ -366,16 +366,14 @@ func TestGitHubOutboxDefiniteNonDeliveryRestoresFallbackWhenDisabled(t *testing.
 	}
 }
 
-func assertReportDoesNotSend(t *testing.T, f *githubOutboxFixture, token string) {
+func assertTicketReplyDoesNotSend(t *testing.T, f *githubOutboxFixture, token string) {
 	t.Helper()
-	create := corefixture.TicketInput(f.core.Dir, "report-only")
-	create.Start = true
+	create := corefixture.TicketInput(f.core.Dir, "ticket-reply-only")
+	create.Content = corefixture.WorkContent("Review")
 	ticket := triggertest.CallRoleTool[core.WorkReceipt](t, f.core.Endpoint, token, "create_ticket", create).Ticket
 	author := f.core.WaitRoleToken("ticket", ticket.ID)
-	report := triggertest.CallRoleTool[core.Report](t, f.core.Endpoint, author, "submit_report", core.ReportRequest{
-		OperationID: "private-report", Kind: "ready", Summary: "Internal detail", GoalRevision: ticket.RequirementsRevision,
-	})
-	require.NotEmpty(t, report.ID)
+	reply := triggertest.CallRoleTool[core.ReplyReceipt](t, f.core.Endpoint, author, "reply_issue", core.ReplyIssueRequest{OperationID: "private", Content: corefixture.MarkdownReply("Internal detail")})
+	require.NotEmpty(t, reply.EventID)
 	var result struct{ Items []core.OutboxItem }
 	require.Equal(t, http.StatusOK, triggertest.Request(t, http.MethodGet, f.core.Endpoint, "/apis/core/v1/outbox-messages", "", nil, &result))
 	require.Empty(t, result.Items)

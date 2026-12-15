@@ -33,9 +33,6 @@ func AcceptPRMessage(t *testing.T, p *Process, token, source string, input core.
 	return receipt
 }
 
-func PRUpdate(operationID string, expectedRevision int, rawURL string) map[string]any {
-	return map[string]any{
-		"operationId": operationID, "expectedRevision": expectedRevision,
-		"pullRequests": map[string][]string{"add": {rawURL}},
-	}
+func PRRegistration(operationID string, urls ...string) map[string]any {
+	return map[string]any{"operationId": operationID, "urls": urls}
 }

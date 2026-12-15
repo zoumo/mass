@@ -213,7 +213,7 @@ type mcpHTTPResponse struct {
 }
 
 func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, error) {
-	if b.State == "revoked" && b.Role != "ticket" {
+	if b.State == "revoked" {
 		return nil, problem("stale_binding", "binding was revoked")
 	}
 	switch request.Method {
@@ -231,11 +231,6 @@ func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, erro
 			return nil, mcpInvalidParams()
 		}
 		tools := mcpToolsByRole[b.Role]
-		if b.State == "revoked" {
-			tools = slices.DeleteFunc(slices.Clone(tools), func(tool mcp.Tool) bool {
-				return tool.Name != "submit_report"
-			})
-		}
 		return mcpPrivateResult(map[string]any{"tools": tools}, nil), nil
 	default:
 		return nil, &rpc2.Error{Code: rpc2.CodeMethodNotFound, Message: "Method not found"}
@@ -297,7 +292,7 @@ func prepareMCPTool(params *json.RawMessage, b SessionBinding) (mcpToolCall, err
 	if !slices.ContainsFunc(mcpToolsByRole[b.Role], func(tool mcp.Tool) bool { return tool.Name == p.Name }) {
 		return call, problem("forbidden", "tool is outside current role capability")
 	}
-	if b.State == "revoked" && !(b.Role == "ticket" && p.Name == "submit_report") && !(b.Role == "issue" && p.Name == "cancel_issue") {
+	if b.State == "revoked" && !(b.Role == "issue" && p.Name == "cancel_issue") {
 		return call, problem("stale_binding", "binding was revoked")
 	}
 	call.arguments = bytes.TrimSpace(p.Arguments)

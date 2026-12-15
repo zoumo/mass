@@ -3,9 +3,7 @@ package core
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -19,6 +17,8 @@ import (
 // WorkObservation ties the latest observed Ticket Session input to a particular
 // subscription and attempt. It does not express business or stop status.
 type WorkObservation struct {
+	WorkEventID      string   `json:"workEventId"`
+	ReplyState       string   `json:"replyState"`
 	SessionBindingID string   `json:"sessionBindingId"`
 	Generation       int      `json:"generation"`
 	SessionID        string   `json:"sessionId"`
@@ -55,25 +55,31 @@ func recoverTicketObservations(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-func beginTicketObservation(ctx context.Context, tx *sql.Tx, b SessionBinding, observation WorkObservation) (bool, error) {
-	_, x, err := currentBoundTicket(ctx, tx, b)
-	if err != nil || x.ReminderEventID != "" {
-		return false, err
-	}
-	x.WorkObservation = &observation
-	return true, saveWorkObservation(ctx, tx, x)
-}
-
+// Only an accepted input can replace the current request. A cancellation or
+// block racing the RPC has already fenced its event in the same database.
 func settleTicketObservation(ctx context.Context, tx *sql.Tx, observation WorkObservation) error {
-	x, err := loadTicketBinding(ctx, tx, observation.SessionBindingID)
+	var accepted bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events
+ WHERE event_id=? AND delivery_status='sent' AND attempts->>'$[#-1].id'=?)`, observation.WorkEventID, observation.AttemptID).Scan(&accepted)
+	if err != nil || !accepted {
+		return err
+	}
+	b, err := loadTicketBinding(ctx, tx, observation.SessionBindingID)
 	if err != nil {
 		return err
 	}
-	if x.WorkObservation == nil || x.WorkObservation.AttemptID != observation.AttemptID || x.WorkObservation.State != "awaiting_receipt" {
+	if b.State == "revoked" || b.SessionUID != observation.SessionUID || b.SessionID != observation.SessionID {
 		return nil
 	}
-	x.WorkObservation = &observation
-	return saveWorkObservation(ctx, tx, x)
+	if b.ReminderEventID != "" {
+		if err := supersedeInternalEvent(ctx, tx, b.ReminderEventID); err != nil {
+			return err
+		}
+		b.ReminderEventID = ""
+	}
+	observation.ReplyState = "waiting"
+	b.WorkObservation = &observation
+	return saveWorkObservation(ctx, tx, b)
 }
 
 type ticketWatch struct {
@@ -240,8 +246,9 @@ func (s *Store) recordTicketObservation(ctx context.Context, b SessionBinding, e
 		evidence.End = nil
 		evidence.loseContinuity("ticket_session_changed")
 	}
+	evidence.ReplyState = x.WorkObservation.ReplyState
 	x.WorkObservation = &evidence
-	if evidence.End != nil && x.ReminderEventID == "" && !ticketHasCurrentReport(ticket) {
+	if evidence.End != nil && x.ReminderEventID == "" && evidence.ReplyState != "received" && ticket.Status == "active" {
 		var links []trace.Link
 		if s.telemetry.tracesEnabled {
 			links = bindingCreation.links(ctx, tx, nil, x.ID, 0)
@@ -263,28 +270,7 @@ func saveWorkObservation(ctx context.Context, tx *sql.Tx, b SessionBinding) erro
 }
 
 func enqueueReportReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, ticket Ticket) error {
-	payload, err := json.Marshal(struct {
-		TicketID    string   `json:"ticketId"`
-		WorkID      string   `json:"workId,omitempty"`
-		End         *WorkEnd `json:"end"`
-		Instruction string   `json:"instruction"`
-	}{
-		TicketID: x.TicketID, WorkID: x.WorkObservation.WorkID, End: x.WorkObservation.End,
-		Instruction: "Use submit_report to summarize only results, progress, or blockers from work already done on this Ticket. Use an operationId stable for this event_id and the goalRevision you actually used. Do not run the Ticket again.",
-	})
-	if err != nil {
-		return err
-	}
 	x.ReminderEventID = newID("evt")
-	return enqueueInternalEvent(ctx, tx, internalEvent{
-		ID: x.ReminderEventID, Kind: reportReminderKind,
-		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", TicketID: ticket.ID},
-		InternalInfo: payload, Refs: []eventReference{ticketGoalRef(ticket)},
-	})
-}
-
-func ticketHasCurrentReport(ticket Ticket) bool {
-	return slices.ContainsFunc(ticket.Reports, func(report Report) bool {
-		return reportIsCurrent(report, ticket)
-	})
+	return enqueueInternalEvent(ctx, tx, internalEvent{ID: x.ReminderEventID, Kind: reportReminderKind, Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", TicketID: ticket.ID},
+		Content: markdownText("Your session appears to have gone idle, and Core has not received a reply for the current request. Please use `reply_issue` to share your progress, results, or any help you need. If a previous reply attempt failed, try submitting it again. Summarize what you have already done without repeating the work.")})
 }
