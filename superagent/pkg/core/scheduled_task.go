@@ -214,7 +214,7 @@ func createScheduledTask(r CreateScheduledTaskRequest) workMutation {
 		if err := validateScheduledContent(r.Content); err != nil {
 			return nil, err
 		}
-		at := scheduledTaskNow()
+		at := time.Now().UTC()
 		next, err := r.Schedule.next(at, at)
 		if err != nil {
 			return nil, err
@@ -287,7 +287,7 @@ func updateScheduledTask(r UpdateScheduledTaskRequest) workMutation {
 		if err := task.checkOwner(ctx, tx); err != nil {
 			return nil, err
 		}
-		if err := task.apply(r.ScheduledTaskChanges, scheduledTaskNow()); err != nil {
+		if err := task.apply(r.ScheduledTaskChanges, time.Now().UTC()); err != nil {
 			return nil, err
 		}
 		return task.ScheduledTask, task.saveRevision(ctx, tx, tasks)
@@ -346,7 +346,7 @@ func deleteScheduledTask(r ScheduledTaskRevision) workMutation {
 				return nil, err
 			}
 		}
-		task.end(scheduledTaskNow())
+		task.end(time.Now().UTC())
 		task.Revision++
 		task.deletedAt = &task.UpdatedAt
 		return map[string]string{"scheduledTaskId": task.ID}, task.saveRevision(ctx, tx, tasks)

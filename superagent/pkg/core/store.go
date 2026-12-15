@@ -198,7 +198,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 	if err := recoverInternalEvents(ctx, tx); err != nil {
 		return nil, err
 	}
-	if err := recoverScheduledTasks(ctx, tx, scheduledTaskNow()); err != nil {
+	if err := recoverScheduledTasks(ctx, tx, time.Now().UTC()); err != nil {
 		return nil, err
 	}
 	if err := recoverStops(ctx, tx); err != nil {
@@ -219,7 +219,6 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		if _, err := tx.ExecContext(ctx, queryIndexSchema); err != nil {
 			return nil, storageError()
 		}
-		commitGate("query_indexes_before_commit")
 	}
 	if ctx.Err() != nil {
 		return nil, storageError()
@@ -372,11 +371,9 @@ func (s *Store) submitMessage(ctx context.Context, source Source, message Messag
 	if err != nil {
 		return Receipt{}, err
 	}
-	commitGate("before_commit")
 	if err = tx.Commit(); err != nil {
 		return Receipt{}, storageError()
 	}
-	commitGate("after_commit")
 	if s.telemetry.tracesEnabled {
 		trace.SpanFromContext(ctx).SetAttributes(messageIDAttribute(result.MessageID))
 	}

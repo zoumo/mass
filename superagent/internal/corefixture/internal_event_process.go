@@ -2,10 +2,6 @@ package corefixture
 
 import (
 	"encoding/json"
-	"net/http"
-	"testing"
-
-	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
@@ -33,16 +29,4 @@ type InternalEvent struct {
 	Ticket         json.RawMessage         `json:"ticket,omitempty"`
 	Messages       []json.RawMessage       `json:"messages,omitempty"`
 	MessageContent []AttachedMessage       `json:"messageContent,omitempty"`
-}
-
-func NewInternalEvent(id, kind string, recipient EventParty) InternalEvent {
-	e := InternalEvent{ID: id, Kind: kind, Sender: EventParty{Kind: "core"}, Recipient: recipient}
-	e.InternalInfo = json.RawMessage(`{"example":"fixture"}`)
-	return e
-}
-
-func QueueInternal(t *testing.T, p *Process, items ...InternalEvent) {
-	t.Helper()
-	status, data := Request(t, http.MethodPost, p.Endpoint, "/_test/internal-events", TestProducerToken, items)
-	require.Equal(t, http.StatusOK, status, string(data))
 }

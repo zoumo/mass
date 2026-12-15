@@ -955,9 +955,6 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 			return
 		}
 		defer s.sessionInputs.Delete(b.SessionUID)
-		if b.Role == "ticket" {
-			commitGate("ticket_before_claim")
-		}
 		if !s.coordinateInternalEvents(ctx, call, b, spec) && b.Role == "ticket" && b.WorkObservation != nil {
 			s.resumeTicketObservation(ctx, call, b, spec)
 		}

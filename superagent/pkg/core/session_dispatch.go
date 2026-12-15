@@ -134,9 +134,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	}
 	method, input := batch.method, batch.input
 	var watch *ticketWatch
-	switch b.Role {
-	case "ticket":
-		commitGate("ticket_before_rpc")
+	if b.Role == "ticket" {
 		for _, item := range slices.Backward(batch.items) {
 			if item.observesTicketExecution() {
 				watch = s.prepareTicketWatch(ctx, b, a)
@@ -144,15 +142,12 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 				break
 			}
 		}
-	case "issue":
-		commitGate("issue_before_rpc")
 	}
 	if err := admit(); err != nil {
 		watch.close()
 		a.Status, a.ErrorCode = "pending", "dispatch_no_longer_admitted"
 		return a, nil
 	}
-	commitGate("after_session_input_admission")
 	if method == "inject" {
 		var receipt runtime.InjectReceipt
 		err := c.Inject(ctx, ref, input, &receipt)

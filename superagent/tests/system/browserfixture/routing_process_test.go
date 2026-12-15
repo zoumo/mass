@@ -43,7 +43,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	oldListen, _, _ := strings.Cut(strings.SplitN(string(data), "listen: ", 2)[1], "\n")
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(data), "listen: "+oldListen, "listen: 127.0.0.1:"+port, 1))
 	otlp := audit.startWebOTLPReceivers(t)
-	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
+	p := f.Start()
 	traces := corefixture.New(t).Start(otlp.env(true, false)...)
 	metricsFixture := corefixture.New(t)
 	metricsFixture.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
@@ -80,8 +80,6 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	boundary.Driver.Mu.Lock()
 	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
 	boundary.Driver.Mu.Unlock()
-	corefixture.QueueInternal(t, p, corefixture.NewInternalEvent("browser-accepted", "context_supplement", corefixture.EventParty{Kind: "router"}))
-	corefixture.WaitWorkEvent(t, p, "browser-accepted", "sent")
 	issueToken := corefixture.RoleToken(t, f, issue)
 	corefixture.RoleWork[core.Issue](t, p, issueToken, "update_issue_summary", map[string]any{"operationId": "observer-summary", "expectedRevision": 1, "summary": corefixture.MarkdownReply("Review the **sample build** and archive.")})
 	taskRequest := corefixture.ScheduledTaskInput("observer-scheduled-task", corefixture.ScheduledTaskLater)

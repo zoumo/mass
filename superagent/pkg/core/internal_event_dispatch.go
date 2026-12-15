@@ -454,7 +454,6 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 		outcome = "failed"
 	}
 	if admitted {
-		commitGate("internal_event_before_settlement")
 		settled := persistInputSettlement(life, batch.items[0].ID, func(ctx context.Context) error {
 			return s.store.finishInternalBatch(trace.ContextWithSpan(ctx, trace.SpanFromContext(call)), batch, a, watch)
 		})
