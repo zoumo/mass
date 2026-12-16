@@ -35,16 +35,19 @@ func openTestStore(t *testing.T, config githubConfig) (githubStore, error) {
 	t.Helper()
 	store, closeDB, err := openGitHubStore(t.Context(), config)
 	if closeDB != nil {
-		t.Cleanup(func() {
-			closeDB()
-			_, unlock, lockErr := triggerdb.Lock(config.DatabasePath)
-			if unlock != nil {
-				unlock()
-			}
-			require.NoError(t, lockErr)
-		})
+		t.Cleanup(func() { closeTestStore(t, config.DatabasePath, closeDB) })
 	}
 	return store, err
+}
+
+func closeTestStore(t *testing.T, path string, closeDB func()) {
+	t.Helper()
+	closeDB()
+	_, unlock, err := triggerdb.Lock(path)
+	if unlock != nil {
+		unlock()
+	}
+	require.NoError(t, err)
 }
 
 func TestGitHubStoreEarlyReturn(t *testing.T) {
@@ -245,9 +248,13 @@ func TestGitHubAccountUpgrade(t *testing.T) {
 			config := githubConfig{DatabasePath: source, Repositories: []githubRepository{repo}}
 			var first githubPendingItem
 			for step, account := range []string{"2", owner, "2", owner} {
-				t.Run(account, func(t *testing.T) {
+				func() {
+					t.Logf("step %d account %s", step, account)
 					config.AccountID = account
-					store, err := openTestStore(t, config)
+					store, closeDB, err := openGitHubStore(ctx, config)
+					if closeDB != nil {
+						defer closeTestStore(t, config.DatabasePath, closeDB)
+					}
 					require.NoError(t, err)
 					status, err := store.readStatus(ctx, config)
 					require.NoError(t, err)
@@ -303,7 +310,7 @@ func TestGitHubAccountUpgrade(t *testing.T) {
 						require.Equal(t, now.Add(time.Duration(step-2)*time.Hour), stream.NextAttemptAt)
 						require.Equal(t, stream.NextAttemptAt, status.RateLimitedUntil)
 					}
-				})
+				}()
 			}
 		})
 	}
