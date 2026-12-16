@@ -375,27 +375,6 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 	return tx.Commit()
 }
 
-// Preserve the receipt for replies that race settlement, including after a
-// restart. Leave outcome unset so recovery still checks the input history.
-func (s *Store) recordTicketAcceptance(ctx context.Context, batch internalEventBatch, attemptID string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	for _, item := range batch.items {
-		if eventModes[item.route()] != requestWork {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[#-1].accepted',json('true'))
- WHERE event_id=? AND delivery_status='dispatching' AND attempts->>'$[#-1].id'=?
- AND attempts->>'$[#-1].outcome' IS NULL`, item.ID, attemptID); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
 func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatch, a Attempt, watch *ticketWatch) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -472,15 +451,6 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 		outcome = "failed"
 	}
 	if admitted {
-		if watch != nil && a.Status == "delivered" && batch.items[0].Kind != replyReminderKind {
-			if !persistInputSettlement(life, watch.evidence.ExecutionEventID, func(ctx context.Context) error {
-				return s.store.recordTicketAcceptance(ctx, batch, a.ID)
-			}) {
-				watch.close()
-				finish("unknown")
-				return true
-			}
-		}
 		settled := persistInputSettlement(life, batch.items[0].ID, func(ctx context.Context) error {
 			return s.store.finishInternalBatch(trace.ContextWithSpan(ctx, trace.SpanFromContext(call)), batch, a, watch)
 		})

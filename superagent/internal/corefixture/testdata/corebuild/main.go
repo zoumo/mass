@@ -99,7 +99,6 @@ func instrument(name, source string) string {
 		replace("create.SetCreatedAt(now())", `create.SetCreatedAt(faults.Now("SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK").Format(utcTimestamp))`)
 	case "internal_event_dispatch":
 		replace("at, full := time.Now(), false", `at, full := faults.Now("SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK"), false`)
-		before("if !persistInputSettlement(life, watch.evidence.ExecutionEventID,", `faults.PauseAt("ticket_before_acceptance")`)
 		before("settled := persistInputSettlement(", `faults.PauseAt("internal_event_before_settlement")`)
 	case "work_stop":
 		before("if b.PreparationStarted {", `faults.PauseAt("stop_before_rpc")`)

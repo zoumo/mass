@@ -222,10 +222,21 @@ returns to `active` and clears `statusContent` while retaining prior events.
 
 ### Reply observation
 
-A confirmed work delivery starts `waiting` on the current SessionBinding.
-A reply commits the event and `received` together. Core retries notification
-delivery independently. A supplement or PR registration leaves the expectation
-intact. After execution returns to Idle without a reply, Core commits one
+Core counts a new `reply_issue` from the current Ticket Session toward the
+latest request once Core starts dispatching it to MASS. Replies while the
+request is still queued and replays of earlier operations do not count.
+A late reply to the previous request can suppress a reminder for the new
+one. Issue decides whether the reply addresses the work.
+
+Core records the reply immediately, even while the RPC or a history check
+is in progress. Delivery still requires a MASS receipt or matching Session
+history. Once confirmed, the request starts in `received` if a reply already
+counts, or `waiting` otherwise. Dispatch failures and notifications about
+unconfirmed execution remain independent of replies.
+
+Core retries delivery of the reply to Issue independently. Supplements and
+PR registrations leave the reply expectation intact. After execution returns
+to Idle without a reply, Core commits one
 `reply_reminder` and `reminded`. After that reminder runs and returns to Idle,
 Core records `missing` and sends one `ticket_reply_missing` to Issue. A late
 valid reply ends observation and supersedes pending reminders.
