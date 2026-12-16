@@ -578,6 +578,12 @@ func TestObservationOfflineIdleAndLateReply(t *testing.T) {
 
 func commitTicketInputBeforeSettlement(t *testing.T, mass *client.Client, b core.SessionBinding, gate string, call nativeSubmitCall, id string) {
 	t.Helper()
+	recordRunningTicketInput(t, mass, b, gate, call, id)
+	call.end(id)
+}
+
+func recordRunningTicketInput(t *testing.T, mass *client.Client, b core.SessionBinding, gate string, call nativeSubmitCall, id string) {
+	t.Helper()
 	const stage = "internal_event_before_settlement"
 	call.answer <- nativeSubmitAnswer{workID: id}
 	waitWorkGate(t, gate, stage)
@@ -585,7 +591,6 @@ func commitTicketInputBeforeSettlement(t *testing.T, mass *client.Client, b core
 		"threadId": call.session, "turnId": id, "completedAtMs": time.Now().UnixMilli(),
 		"item": map[string]any{"type": "userMessage", "id": id, "content": []any{map[string]any{"type": "text", "text": call.text, "text_elements": []any{}}}},
 	})
-	call.end(id)
 	require.Eventually(t, func() bool {
 		var page store.HistoryPage
 		if mass.History(t.Context(), resource.SessionRef{SessionID: b.SessionID}, store.HistoryQuery{Limit: 20}, &page) != nil {
@@ -648,6 +653,93 @@ func TestObservationReplyBeforeFirstSettlement(t *testing.T) {
 			peer.quiet(t, 350*time.Millisecond)
 			require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply"), 1)
 			require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
+		})
+	}
+}
+
+func TestObservationReplyBeforeUpdateSettlement(t *testing.T) {
+	for _, scenario := range []string{"running", "ended", "restart", "unaccepted"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			peer := newNativeSubmitPeer(t)
+			endpoint, mass := startEventTestMassd(t, peer)
+			f, _ := corefixture.EventFixture(t, endpoint)
+			gate := t.TempDir()
+			release := filepath.Join(gate, "release")
+			corefixture.WriteFile(t, release, "")
+			const stage = "internal_event_before_settlement"
+			p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
+			issue, owner := startReminderIssue(t, f, p, peer)
+			work, b, first := startReminderWorker(t, f, p, peer, issue)
+			reply := func(id string) core.ReplyReceipt {
+				t.Helper()
+				return corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue",
+					core.ReplyIssueRequest{OperationID: id, Content: corefixture.MarkdownReply(id)})
+			}
+			first.answer <- nativeSubmitAnswer{workID: "A"}
+			corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+			initial := reply("first")
+			deliverReminderTestReply(t, p, peer, owner)
+			first.end("A")
+			previous := waitTicketObservation(t, p, &b, "ended").WorkObservation
+			require.Equal(t, "received", previous.ReplyState)
+			require.Equal(t, initial.EventID, previous.ReplyEventID)
+
+			require.NoError(t, os.Remove(release))
+			require.NoError(t, os.Remove(filepath.Join(gate, stage)))
+			update := updateReminderWork(t, issue, work)
+			second := peer.next(t, "turn/start")
+			require.Equal(t, b.SessionID, second.session)
+			decodeInternalBatch(t, second, update.NotificationEventID)
+			switch scenario {
+			case "running":
+				recordRunningTicketInput(t, mass, b, gate, second, "B")
+			case "ended", "restart":
+				commitTicketInputBeforeSettlement(t, mass, b, gate, second, "B")
+			}
+			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "dispatching")
+			answer := reply("second")
+			require.NotEmpty(t, answer.EventID)
+			require.NotEqual(t, initial.EventID, answer.EventID)
+			before := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).WorkObservation
+			require.Equal(t, work.NotificationEventID, before.WorkEventID)
+			if scenario == "unaccepted" {
+				require.Equal(t, answer.EventID, before.ReplyEventID)
+				second.answer <- nativeSubmitAnswer{workID: "B"}
+				waitWorkGate(t, gate, stage)
+			} else {
+				require.Equal(t, initial.EventID, before.ReplyEventID)
+			}
+			if scenario == "restart" {
+				p.Stop(t, true)
+				p = f.Start()
+			} else {
+				corefixture.WriteFile(t, release, "")
+			}
+			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
+			current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).WorkObservation
+			require.Equal(t, update.NotificationEventID, current.WorkEventID)
+			if scenario == "unaccepted" {
+				require.Equal(t, "waiting", current.ReplyState)
+				require.Empty(t, current.ReplyEventID)
+			} else {
+				require.Equal(t, "received", current.ReplyState)
+				require.Equal(t, answer.EventID, current.ReplyEventID)
+				if scenario == "restart" {
+					require.Equal(t, "confirmed_by_history", current.ObservationGap)
+				} else {
+					if scenario == "running" {
+						second.end("B")
+					}
+					require.Equal(t, "received", waitTicketObservation(t, p, &b, "ended").WorkObservation.ReplyState)
+				}
+			}
+			require.Equal(t, answer, reply("second"))
+			deliverReminderTestReply(t, p, peer, owner)
+			corefixture.WaitWorkEvent(t, p, answer.EventID, "sent")
+			require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply"), 2)
+			require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
+			require.Empty(t, corefixture.WorkEvents(t, p, "ticket_reply_missing"))
 		})
 	}
 }

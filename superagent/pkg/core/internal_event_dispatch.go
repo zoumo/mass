@@ -451,6 +451,12 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 		outcome = "failed"
 	}
 	if admitted {
+		// A Ticket can reply after MASS accepts the input but before the
+		// dispatch transaction commits. The Session lane serializes receipts.
+		if watch != nil && a.Status == "delivered" {
+			s.store.acceptedTicketInputs.Store(b.ID, a.ID)
+			defer s.store.acceptedTicketInputs.Delete(b.ID)
+		}
 		settled := persistInputSettlement(life, batch.items[0].ID, func(ctx context.Context) error {
 			return s.store.finishInternalBatch(trace.ContextWithSpan(ctx, trace.SpanFromContext(call)), batch, a, watch)
 		})
