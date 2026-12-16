@@ -587,6 +587,11 @@ func recordRunningTicketInput(t *testing.T, mass *client.Client, b core.SessionB
 	const stage = "internal_event_before_settlement"
 	call.answer <- nativeSubmitAnswer{workID: id}
 	waitWorkGate(t, gate, stage)
+	waitTicketInputHistory(t, mass, b, call, id)
+}
+
+func waitTicketInputHistory(t *testing.T, mass *client.Client, b core.SessionBinding, call nativeSubmitCall, id string) {
+	t.Helper()
 	call.notify("item/completed", map[string]any{
 		"threadId": call.session, "turnId": id, "completedAtMs": time.Now().UnixMilli(),
 		"item": map[string]any{"type": "userMessage", "id": id, "content": []any{map[string]any{"type": "text", "text": call.text, "text_elements": []any{}}}},
@@ -751,7 +756,7 @@ func TestObservationReplyBeforeUpdateSettlement(t *testing.T) {
 }
 
 func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
-	for _, scenario := range []string{"ended", "running", "earlier_attempt"} {
+	for _, scenario := range []string{"ended", "running", "earlier_attempt", "unknown", "retry_after_unknown"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			peer := newNativeSubmitPeer(t)
@@ -761,7 +766,7 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			resume := make(chan struct{})
 			defer close(resume)
 			method := "session.history"
-			if scenario == "earlier_attempt" {
+			if scenario == "earlier_attempt" || scenario == "retry_after_unknown" {
 				method = "session.prompt"
 			}
 			proxy := corefixture.ControlRPC(t, endpoint, func(name string) (string, string, bool) {
@@ -779,7 +784,10 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			gate := t.TempDir()
 			release := filepath.Join(gate, "release")
 			corefixture.WriteFile(t, release, "")
-			const stage = "internal_event_before_settlement"
+			stage := "internal_event_before_settlement"
+			if scenario == "unknown" || scenario == "retry_after_unknown" {
+				stage = "ticket_before_acceptance"
+			}
 			p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
 			issue, owner := startReminderIssue(t, f, p, peer)
 			work, b, initial := startAnsweredTicket(t, f, p, peer, issue, owner)
@@ -793,6 +801,12 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 				commitTicketInputBeforeSettlement(t, mass, b, gate, second, "B")
 			case "running":
 				recordRunningTicketInput(t, mass, b, gate, second, "B")
+			case "unknown", "retry_after_unknown":
+				second.answer <- nativeSubmitAnswer{workID: "B"}
+				waitWorkGate(t, gate, stage)
+				if scenario == "unknown" {
+					waitTicketInputHistory(t, mass, b, second, "B")
+				}
 			case "earlier_attempt":
 				// History lags the receipt. Let recovery admit a second attempt.
 				second.answer <- nativeSubmitAnswer{workID: "turn-" + second.session}
@@ -806,20 +820,47 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			case <-time.After(8 * time.Second):
 				t.Fatalf("recovery did not reach %s", method)
 			}
-			answer := submitObservationReply(t, f, p, b, "second")
-			require.NotEmpty(t, answer.EventID)
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "dispatching")
+			require.Equal(t, initial, submitObservationReply(t, f, p, b, "first"))
+			var answer core.ReplyReceipt
+			if scenario == "unknown" {
+				ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
+				err := mcpWorkError(t, startRoleMCP(t, f, b), "reply_issue", "unavailable",
+					core.ReplyIssueRequest{OperationID: "second", Content: corefixture.MarkdownReply("second")})
+				require.True(t, err.Retryable)
+				require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID))
+				require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply"), 1)
+			} else {
+				answer = submitObservationReply(t, f, p, b, "second")
+				require.NotEmpty(t, answer.EventID)
+			}
 			before := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).WorkObservation
-			require.Equal(t, initial.EventID, before.ReplyEventID)
+			if scenario == "retry_after_unknown" {
+				require.Equal(t, answer.EventID, before.ReplyEventID)
+				waitTicketInputHistory(t, mass, b, second, "B")
+			} else {
+				require.Equal(t, initial.EventID, before.ReplyEventID)
+			}
 			if scenario == "earlier_attempt" {
 				commitNativeHistory(t, mass, second)
 			}
 			resume <- struct{}{}
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
+			if scenario == "unknown" {
+				answer = submitObservationReply(t, f, p, b, "second")
+				require.NotEmpty(t, answer.EventID)
+			}
 			deliverReminderTestReply(t, p, peer, owner)
 			corefixture.WaitWorkEvent(t, p, answer.EventID, "sent")
 			require.Equal(t, answer, submitObservationReply(t, f, p, b, "second"))
-			if scenario == "running" {
+			if scenario == "retry_after_unknown" {
+				current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).WorkObservation
+				require.Equal(t, update.NotificationEventID, current.WorkEventID)
+				require.Equal(t, "waiting", current.ReplyState)
+				require.Empty(t, current.ReplyEventID)
+				return
+			}
+			if scenario == "running" || scenario == "unknown" {
 				waitTicketObservation(t, p, &b, "observing")
 				second.end("B")
 			}
