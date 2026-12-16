@@ -134,6 +134,19 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 		t.Status, t.StatusContent = "pending", nil
 		event.Kind, event.Content, event.Refs = "ticket_reopened", nil, nil
 	case "send_to_ticket":
+		if t.CurrentSessionBindingID != "" {
+			binding, err := loadTicketBinding(ctx, tx, t.CurrentSessionBindingID)
+			if err != nil {
+				return result, event, err
+			}
+			if binding.State != "pending" && binding.State != "ready" {
+				reason := "Ticket Session binding is " + binding.State
+				if binding.LastError != "" {
+					reason += ": " + binding.LastError
+				}
+				return result, event, problem("failed_precondition", reason)
+			}
+		}
 		event.Kind = ticketSessionUpdateKind
 	case "supplement_ticket":
 		event.Kind = contextSupplement
