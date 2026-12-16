@@ -31,6 +31,84 @@ FROM (SELECT 'sent' phase UNION ALL SELECT 'unknown' UNION ALL SELECT 'uncertain
 	return db
 }
 
+func openTestStore(t *testing.T, config githubConfig) (githubStore, error) {
+	t.Helper()
+	store, closeDB, err := openGitHubStore(t.Context(), config)
+	if closeDB != nil {
+		t.Cleanup(func() {
+			closeDB()
+			_, unlock, lockErr := triggerdb.Lock(config.DatabasePath)
+			if unlock != nil {
+				unlock()
+			}
+			require.NoError(t, lockErr)
+		})
+	}
+	return store, err
+}
+
+func TestGitHubStoreEarlyReturn(t *testing.T) {
+	config := githubConfig{DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), AccountID: "1"}
+	t.Run("early", func(t *testing.T) {
+		_, err := openTestStore(t, config)
+		require.NoError(t, err)
+	})
+	_, err := openTestStore(t, config)
+	require.NoError(t, err)
+}
+
+func TestGitHubRejectReadableMismatch(t *testing.T) {
+	for _, mode := range []string{"foreign-corrupt", "blob-v7", "blob-v8"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			source := filepath.Join(t.TempDir(), "source.sqlite")
+			db := legacyFixture(t, source, "1")
+			if mode == "blob-v8" {
+				require.NoError(t, triggerdb.Transaction(db, func(tx *sql.Tx) error { return upgradeGitHub(ctx, tx, "1") }))
+			}
+			statement := "UPDATE trigger_identity SET source=CAST(source AS BLOB)"
+			if mode == "foreign-corrupt" {
+				statement = "CREATE TABLE foreign_table(value TEXT)"
+			}
+			_, err := db.ExecContext(ctx, statement)
+			require.NoError(t, err)
+			_, err = db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+			require.NoError(t, err)
+			main, err := os.ReadFile(source)
+			require.NoError(t, err)
+			path := filepath.Join(t.TempDir(), "github.sqlite")
+			if mode == "foreign-corrupt" {
+				var pageSize, page int
+				require.NoError(t, db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize))
+				require.NoError(t, db.QueryRowContext(ctx, "SELECT rootpage FROM sqlite_schema WHERE name='trigger_identity'").Scan(&page))
+				clear(main[(page-1)*pageSize : page*pageSize])
+				_, err = db.ExecContext(ctx, "UPDATE trigger_identity SET account_id='3'")
+				require.NoError(t, err)
+				wal, err := os.ReadFile(source + "-wal")
+				require.NoError(t, err)
+				require.NotEmpty(t, wal)
+				require.NoError(t, os.WriteFile(path+"-wal", wal, 0600))
+			} else {
+				var storage string
+				var matches bool
+				require.NoError(t, db.QueryRowContext(ctx, "SELECT typeof(source),source='github' FROM trigger_identity").Scan(&storage, &matches))
+				require.Equal(t, "blob", storage)
+				require.False(t, matches)
+			}
+			require.NoError(t, os.WriteFile(path, main, 0600))
+			before := captureFiles(t, path)
+			checkErr := checkGitHubDatabase(ctx, path)
+			require.Error(t, checkErr)
+			require.Equal(t, before, captureFiles(t, path))
+			_, err = openTestStore(t, githubConfig{DatabasePath: path, AccountID: "2"})
+			require.EqualError(t, err, checkErr.Error())
+			after := captureFiles(t, path)
+			delete(after, "github.sqlite.lock")
+			require.Equal(t, before, after)
+		})
+	}
+}
+
 func TestGitHubMixedCheckpoint(t *testing.T) {
 	ctx := t.Context()
 	for _, owner := range []string{"9223372036854775807", "9223372036854775808", "18446744073709551615"} {
@@ -78,16 +156,17 @@ func TestGitHubMixedCheckpoint(t *testing.T) {
 					require.NoError(t, checkGitHubDatabase(ctx, path))
 					require.Equal(t, before, captureFiles(t, path))
 					for _, account := range []string{"2", owner, owner} {
-						store, closeDB, err := openGitHubStore(ctx, githubConfig{DatabasePath: path, AccountID: account})
-						require.NoError(t, err)
-						record, err := store.outboxEvidence("sent")
-						require.NoError(t, err)
-						if account == owner {
-							require.Equal(t, githubOutboxSent, record.Phase)
-						} else {
-							require.Zero(t, record)
-						}
-						closeDB()
+						t.Run(account, func(t *testing.T) {
+							store, err := openTestStore(t, githubConfig{DatabasePath: path, AccountID: account})
+							require.NoError(t, err)
+							record, err := store.outboxEvidence("sent")
+							require.NoError(t, err)
+							if account == owner {
+								require.Equal(t, githubOutboxSent, record.Phase)
+							} else {
+								require.Zero(t, record)
+							}
+						})
 					}
 				})
 			}
@@ -123,7 +202,7 @@ func TestGitHubRejectInvalidLegacy(t *testing.T) {
 			before := captureFiles(t, path)
 			require.Error(t, checkGitHubDatabase(ctx, path))
 			require.Equal(t, before, captureFiles(t, path))
-			_, _, err = openGitHubStore(ctx, githubConfig{DatabasePath: path, AccountID: "2"})
+			_, err = openTestStore(t, githubConfig{DatabasePath: path, AccountID: "2"})
 			require.Error(t, err)
 			after, err := os.ReadFile(path)
 			require.NoError(t, err)
@@ -166,64 +245,65 @@ func TestGitHubAccountUpgrade(t *testing.T) {
 			config := githubConfig{DatabasePath: source, Repositories: []githubRepository{repo}}
 			var first githubPendingItem
 			for step, account := range []string{"2", owner, "2", owner} {
-				config.AccountID = account
-				store, closeDB, err := openGitHubStore(ctx, config)
-				require.NoError(t, err)
-				status, err := store.readStatus(ctx, config)
-				require.NoError(t, err)
-				if account == owner {
-					require.Equal(t, githubOutboxStatus{Confirmed: 1, Unknown: 1, Uncertain: 1}, status.Outbox)
-					for _, phase := range []githubOutboxPhase{"sent", "unknown", "uncertain", "retryable", "rejected"} {
-						evidence, err := store.outboxEvidence(string(phase))
-						require.NoError(t, err)
-						require.Equal(t, phase, evidence.Phase)
-						require.Equal(t, int64(123), evidence.StartedAt.UnixNano())
-						require.Equal(t, "retry", evidence.RetryFrom)
-						require.Equal(t, "code", evidence.ErrorCode)
-					}
-				} else {
-					require.Zero(t, status.Outbox)
-				}
-				found, err := store.outboxDiscussion(repo.Repository, githubNotice{Number: 42})
-				require.NoError(t, err)
-				require.Equal(t, account == owner, found)
-				now := time.Unix(100, 0).UTC()
-				scope := githubNoticePrefix + "1"
-				if step < 2 {
-					require.Zero(t, status.Repositories[repo.Repository].Backlog)
-					require.Zero(t, status.RateLimitedUntil)
-					require.NoError(t, triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
-						return store.saveGitHubNotice(ctx, tx, repo.Repository, now, githubNotice{ID: "1", UpdatedAt: now})
-					}))
-					stream, err := store.stream(repo.Repository, scope)
+				t.Run(account, func(t *testing.T) {
+					config.AccountID = account
+					store, err := openTestStore(t, config)
 					require.NoError(t, err)
-					stream.NextAttemptAt = now.Add(time.Duration(step) * time.Hour)
-					observations := []githubObservation{{Key: "key", Kind: "opened", Data: []byte("{}"), UpdatedAt: now}}
-					queued, err := store.commitReadback(repo, scope, stream, observations, stream.NextAttemptAt, nil)
+					status, err := store.readStatus(ctx, config)
 					require.NoError(t, err)
-					require.Equal(t, 1, queued)
-					head, err := store.pendingHead(repo.Repository)
-					require.NoError(t, err)
-					if step == 0 {
-						first = head
+					if account == owner {
+						require.Equal(t, githubOutboxStatus{Confirmed: 1, Unknown: 1, Uncertain: 1}, status.Outbox)
+						for _, phase := range []githubOutboxPhase{"sent", "unknown", "uncertain", "retryable", "rejected"} {
+							evidence, err := store.outboxEvidence(string(phase))
+							require.NoError(t, err)
+							require.Equal(t, phase, evidence.Phase)
+							require.Equal(t, int64(123), evidence.StartedAt.UnixNano())
+							require.Equal(t, "retry", evidence.RetryFrom)
+							require.Equal(t, "code", evidence.ErrorCode)
+						}
 					} else {
-						require.Error(t, store.finishDelivery(repo.Repository, githubDeliveryState{}, first.sequence, ""))
-						require.Error(t, store.finishDelivery(repo.Repository, githubDeliveryState{}, first.sequence, "conflict"))
-						require.Equal(t, first.payload, head.payload)
+						require.Zero(t, status.Outbox)
 					}
-				} else {
-					head, err := store.pendingHead(repo.Repository)
+					found, err := store.outboxDiscussion(repo.Repository, githubNotice{Number: 42})
 					require.NoError(t, err)
-					require.Equal(t, account, head.accountID)
-					require.Equal(t, first.payload, head.payload)
-					require.Equal(t, 1, status.Repositories[repo.Repository].Backlog)
-					stream, err := store.stream(repo.Repository, scope)
-					require.NoError(t, err)
-					require.Equal(t, 2, stream.ItemCount)
-					require.Equal(t, now.Add(time.Duration(step-2)*time.Hour), stream.NextAttemptAt)
-					require.Equal(t, stream.NextAttemptAt, status.RateLimitedUntil)
-				}
-				closeDB()
+					require.Equal(t, account == owner, found)
+					now := time.Unix(100, 0).UTC()
+					scope := githubNoticePrefix + "1"
+					if step < 2 {
+						require.Zero(t, status.Repositories[repo.Repository].Backlog)
+						require.Zero(t, status.RateLimitedUntil)
+						require.NoError(t, triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
+							return store.saveGitHubNotice(ctx, tx, repo.Repository, now, githubNotice{ID: "1", UpdatedAt: now})
+						}))
+						stream, err := store.stream(repo.Repository, scope)
+						require.NoError(t, err)
+						stream.NextAttemptAt = now.Add(time.Duration(step) * time.Hour)
+						observations := []githubObservation{{Key: "key", Kind: "opened", Data: []byte("{}"), UpdatedAt: now}}
+						queued, err := store.commitReadback(repo, scope, stream, observations, stream.NextAttemptAt, nil)
+						require.NoError(t, err)
+						require.Equal(t, 1, queued)
+						head, err := store.pendingHead(repo.Repository)
+						require.NoError(t, err)
+						if step == 0 {
+							first = head
+						} else {
+							require.Error(t, store.finishDelivery(repo.Repository, githubDeliveryState{}, first.sequence, ""))
+							require.Error(t, store.finishDelivery(repo.Repository, githubDeliveryState{}, first.sequence, "conflict"))
+							require.Equal(t, first.payload, head.payload)
+						}
+					} else {
+						head, err := store.pendingHead(repo.Repository)
+						require.NoError(t, err)
+						require.Equal(t, account, head.accountID)
+						require.Equal(t, first.payload, head.payload)
+						require.Equal(t, 1, status.Repositories[repo.Repository].Backlog)
+						stream, err := store.stream(repo.Repository, scope)
+						require.NoError(t, err)
+						require.Equal(t, 2, stream.ItemCount)
+						require.Equal(t, now.Add(time.Duration(step-2)*time.Hour), stream.NextAttemptAt)
+						require.Equal(t, stream.NextAttemptAt, status.RateLimitedUntil)
+					}
+				})
 			}
 		})
 	}
@@ -264,7 +344,7 @@ func TestGitHubRejectOrphanSidecars(t *testing.T) {
 		before := captureFiles(t, path)
 		require.Error(t, checkGitHubDatabase(t.Context(), path))
 		require.Equal(t, before, captureFiles(t, path))
-		_, _, err := openGitHubStore(t.Context(), githubConfig{DatabasePath: path, AccountID: "1"})
+		_, err := openTestStore(t, githubConfig{DatabasePath: path, AccountID: "1"})
 		require.Error(t, err)
 		require.NoFileExists(t, path)
 	}
@@ -310,10 +390,9 @@ func TestGitHubRecoveryMustMatchCandidate(t *testing.T) {
 			require.NoError(t, os.WriteFile(path, main, 0600))
 			require.NoError(t, os.WriteFile(path+"-wal", wal, 0600))
 			require.NoError(t, checkGitHubDatabase(ctx, path))
-			store, closeDB, err := openGitHubStore(ctx, githubConfig{AccountID: "2", DatabasePath: path})
+			store, err := openTestStore(t, githubConfig{AccountID: "2", DatabasePath: path})
 			if mode == "empty-evidence" {
 				require.NoError(t, err)
-				defer closeDB()
 				status, err := store.readStatus(ctx, githubConfig{AccountID: "2"})
 				require.NoError(t, err)
 				require.Zero(t, status.Outbox)

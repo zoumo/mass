@@ -1,6 +1,8 @@
 package github_test
 
 import (
+	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -57,6 +60,91 @@ func TestGitHubCheckProbesNotifications(t *testing.T) {
 	out, err := exec.CommandContext(t.Context(), githubTestBinary(t), "triggers", "github", "check", "--config", path).CombinedOutput()
 	require.Error(t, err)
 	require.Contains(t, string(out), "invalid configuration YAML on line")
+}
+
+func TestGitHubEmptyWALCrashRestart(t *testing.T) {
+	t.Run("no additional writes", func(t *testing.T) { testEmptyWALRestart(t, false) })
+	t.Run("sentinel", func(t *testing.T) { testEmptyWALRestart(t, true) })
+}
+
+func testEmptyWALRestart(t *testing.T, writeSentinel bool) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "trigger-state", "github.sqlite")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	var mode string
+	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA journal_mode=WAL").Scan(&mode))
+	require.Equal(t, "wal", mode)
+	require.NoError(t, db.Close())
+	require.NoError(t, os.Chmod(path, 0600))
+	header, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, []byte{2, 2}, header[18:20])
+	require.Zero(t, binary.BigEndian.Uint32(header[60:64]))
+	require.Zero(t, binary.BigEndian.Uint32(header[68:72]))
+	require.NoFileExists(t, path+"-wal")
+	require.NoFileExists(t, path+"-shm")
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/user" {
+			githubFixtureJSON(w, map[string]int{"id": 2})
+			return
+		}
+		githubFixtureJSON(w, []any{})
+	}))
+	defer provider.Close()
+	cfg := githubTestConfigFile(t, githubConfig{Dir: dir})
+	env := githubFixtureEnv(provider.URL, "http://127.0.0.1:1")
+	args := []string{"triggers", "github", "serve", "--config", cfg}
+	check := func() {
+		cmd := exec.CommandContext(t.Context(), githubTestBinary(t), "triggers", "github", "check", "--config", cfg)
+		cmd.Env = append(os.Environ(), env...)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		require.Contains(t, string(out), "notifications_checked")
+	}
+	check()
+	proc := triggertest.Start(t, githubTestBinary(t), args, env)
+	endpoint := proc.Endpoint(t, "statusEndpoint")
+	triggertest.Wait(t, "first poll persisted", func() bool { return readGitHubStatus(t, endpoint).Notifications.State == "ready" })
+	if writeSentinel {
+		sentinel, err := sql.Open("sqlite", path)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, sentinel.Close()) })
+		_, err = sentinel.ExecContext(t.Context(), "INSERT INTO github_repositories(account_id,name,accepted) VALUES ('2','demo/sentinel',73)")
+		require.NoError(t, err)
+		require.NoError(t, sentinel.Close())
+	}
+	require.NoError(t, proc.Kill())
+	select {
+	case err := <-proc.Done:
+		proc.Done <- err
+		var exit *exec.ExitError
+		require.ErrorAs(t, err, &exit)
+		require.Equal(t, syscall.SIGKILL, exit.Sys().(syscall.WaitStatus).Signal())
+	case <-time.After(5 * time.Second):
+		t.Fatal("trigger did not exit")
+	}
+	header, err = os.ReadFile(path)
+	require.NoError(t, err)
+	wal, err := os.Stat(path + "-wal")
+	require.NoError(t, err)
+	require.Positive(t, wal.Size())
+	version := binary.BigEndian.Uint32(header[60:64])
+	t.Logf("after kill main=%d version=%d wal=%d", len(header), version, wal.Size())
+	require.EqualValues(t, 8, version)
+	require.EqualValues(t, 0x47485452, binary.BigEndian.Uint32(header[68:72]))
+	check()
+	for range 2 {
+		proc = triggertest.Start(t, githubTestBinary(t), args, env)
+		status := readGitHubStatus(t, proc.Endpoint(t, "statusEndpoint"))
+		require.Equal(t, "2", status.AccountID)
+		if writeSentinel {
+			require.EqualValues(t, 73, status.Repositories["demo/sentinel"].Accepted)
+		}
+		triggertest.Terminate(t, proc)
+	}
 }
 
 func TestGitHubStandaloneServeAndStatus(t *testing.T) {
