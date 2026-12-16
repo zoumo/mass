@@ -291,6 +291,9 @@ func (t *githubTrigger) deliver(ctx context.Context, name string, current github
 		if err := t.checkDeliveryIdentity(); err != nil {
 			return err
 		}
+		if item.accountID != t.store.accountID {
+			return errors.New("GitHub pending owner mismatch")
+		}
 		result := t.core.SubmitPayload(ctx, item.payload)
 		if ctx.Err() != nil {
 			return nil //nolint:nilerr // Cancellation ends polling normally.
@@ -306,7 +309,7 @@ func (t *githubTrigger) deliver(ctx context.Context, name string, current github
 				base = time.Minute
 			}
 			current.NextDeliveryAt = time.Now().UTC().Add(githubBackoff(base, current.DeliveryFailures, 15*time.Minute))
-			if err := writeGitHubDelivery(ctx, t.store.entities, name, current); err != nil {
+			if err := t.store.writeGitHubDelivery(ctx, t.store.entities, name, current); err != nil {
 				return errors.New("cannot persist GitHub delivery retry")
 			}
 			trigger.WriteDiagnostic(t.log, map[string]string{"event": "github_delivery_failed", "repository": name, "error": result.Code})

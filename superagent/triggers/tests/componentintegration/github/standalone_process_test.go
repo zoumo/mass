@@ -111,13 +111,18 @@ func TestGitHubStandaloneServeAndStatus(t *testing.T) {
 	triggertest.Terminate(t, process)
 
 	triggertest.Write(t, tokenPath, []byte(different+"\n"))
-	for _, action := range []string{"check", "serve"} {
-		cmd := exec.CommandContext(t.Context(), githubTestBinary(t), "triggers", "github", action, "--config", path)
-		cmd.Env = append(os.Environ(), env...)
-		output, err := cmd.CombinedOutput()
-		require.Error(t, err)
-		require.Contains(t, string(output), "different source or account")
-		require.NotContains(t, string(output), different)
+	for _, account := range []string{"100", githubFixtureAccount} {
+		if account == githubFixtureAccount {
+			triggertest.Write(t, tokenPath, []byte(rotated+"\n"))
+		}
+		check := exec.CommandContext(t.Context(), githubTestBinary(t), "triggers", "github", "check", "--config", path)
+		check.Env = append(os.Environ(), env...)
+		output, err := check.CombinedOutput()
+		require.NoError(t, err)
+		require.Contains(t, string(output), "notifications_checked")
+		process = triggertest.Start(t, githubTestBinary(t), serve, env)
+		require.Equal(t, account, readGitHubStatus(t, process.Endpoint(t, "statusEndpoint")).AccountID)
+		triggertest.Terminate(t, process)
 	}
 	require.NoError(t, os.Chmod(tokenPath, 0o644))
 	cmd := exec.CommandContext(t.Context(), githubTestBinary(t), "triggers", "github", "check", "--config", path)

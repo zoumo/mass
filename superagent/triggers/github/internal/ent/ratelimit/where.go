@@ -8,48 +8,58 @@ import (
 )
 
 // ID filters vertices based on their ID field.
-func ID(id int) predicate.RateLimit {
+func ID(id string) predicate.RateLimit {
 	return predicate.RateLimit(sql.FieldEQ(FieldID, id))
 }
 
 // IDEQ applies the EQ predicate on the ID field.
-func IDEQ(id int) predicate.RateLimit {
+func IDEQ(id string) predicate.RateLimit {
 	return predicate.RateLimit(sql.FieldEQ(FieldID, id))
 }
 
 // IDNEQ applies the NEQ predicate on the ID field.
-func IDNEQ(id int) predicate.RateLimit {
+func IDNEQ(id string) predicate.RateLimit {
 	return predicate.RateLimit(sql.FieldNEQ(FieldID, id))
 }
 
 // IDIn applies the In predicate on the ID field.
-func IDIn(ids ...int) predicate.RateLimit {
+func IDIn(ids ...string) predicate.RateLimit {
 	return predicate.RateLimit(sql.FieldIn(FieldID, ids...))
 }
 
 // IDNotIn applies the NotIn predicate on the ID field.
-func IDNotIn(ids ...int) predicate.RateLimit {
+func IDNotIn(ids ...string) predicate.RateLimit {
 	return predicate.RateLimit(sql.FieldNotIn(FieldID, ids...))
 }
 
 // IDGT applies the GT predicate on the ID field.
-func IDGT(id int) predicate.RateLimit {
+func IDGT(id string) predicate.RateLimit {
 	return predicate.RateLimit(sql.FieldGT(FieldID, id))
 }
 
 // IDGTE applies the GTE predicate on the ID field.
-func IDGTE(id int) predicate.RateLimit {
+func IDGTE(id string) predicate.RateLimit {
 	return predicate.RateLimit(sql.FieldGTE(FieldID, id))
 }
 
 // IDLT applies the LT predicate on the ID field.
-func IDLT(id int) predicate.RateLimit {
+func IDLT(id string) predicate.RateLimit {
 	return predicate.RateLimit(sql.FieldLT(FieldID, id))
 }
 
 // IDLTE applies the LTE predicate on the ID field.
-func IDLTE(id int) predicate.RateLimit {
+func IDLTE(id string) predicate.RateLimit {
 	return predicate.RateLimit(sql.FieldLTE(FieldID, id))
+}
+
+// IDEqualFold applies the EqualFold predicate on the ID field.
+func IDEqualFold(id string) predicate.RateLimit {
+	return predicate.RateLimit(sql.FieldEqualFold(FieldID, id))
+}
+
+// IDContainsFold applies the ContainsFold predicate on the ID field.
+func IDContainsFold(id string) predicate.RateLimit {
+	return predicate.RateLimit(sql.FieldContainsFold(FieldID, id))
 }
 
 // PauseUntil applies equality check predicate on the "pause_until" field. It's identical to PauseUntilEQ.

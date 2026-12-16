@@ -20,7 +20,7 @@ func TestGitHubSQLiteDueScopeOrderAndEligibility(t *testing.T) {
 	} {
 		t.Run(kind.name, func(t *testing.T) {
 			c := githubConfig{
-				AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+				AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
 				Repositories: []githubRepository{{Repository: "demo/b"}, {Repository: "demo/a"}, {Repository: "demo/0"}},
 			}
 			store, closeDB, err := openGitHubStore(t.Context(), c)
@@ -28,9 +28,9 @@ func TestGitHubSQLiteDueScopeOrderAndEligibility(t *testing.T) {
 			t.Cleanup(closeDB)
 			now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 			const seed = `INSERT INTO github_streams
-				(repository, scope, kind, active, enabled_at, next_attempt_at, last_success_at)
-				VALUES (?, ?, ?, ?, 0, ?, ?)`
-			_, err = store.db.ExecContext(t.Context(), "INSERT INTO github_repositories (name) VALUES ('demo/removed')")
+				(account_id, repository, scope, kind, active, enabled_at, next_attempt_at, last_success_at)
+				VALUES ('1', ?, ?, ?, ?, 0, ?, ?)`
+			_, err = store.db.ExecContext(t.Context(), "INSERT INTO github_repositories (account_id, name) VALUES ('1', 'demo/removed')")
 			require.NoError(t, err)
 			insert := func(repo, scope, streamKind string, active int, nextAttempt, lastSuccess time.Duration) {
 				t.Helper()
@@ -88,17 +88,17 @@ func TestGitHubSQLiteDueScopeQueryPlansAndReads(t *testing.T) {
 	for _, size := range []int{0, 5_000} {
 		t.Run(fmt.Sprintf("future_and_removed_%d_each", size), func(t *testing.T) {
 			c := githubConfig{
-				AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+				AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
 				Repositories: []githubRepository{{Repository: "demo/kept"}, {Repository: "demo/only-future"}},
 			}
 			ctx := t.Context()
-			db, closeSeed, err := triggerdb.Open(ctx, c.DatabasePath, githubDatabaseIdentity(c), githubSchema)
+			db, closeSeed, err := triggerdb.Open(ctx, c.DatabasePath, githubDatabaseIdentity(), githubSchema)
 			require.NoError(t, err)
 			t.Cleanup(closeSeed)
-			const seed = `INSERT INTO github_streams (repository, scope, kind, active, enabled_at, next_attempt_at, last_success_at)
-				SELECT ?, printf('notification/%06d', n), 'discussion', 1, 0, ?, ? FROM
+			const seed = `INSERT INTO github_streams (account_id, repository, scope, kind, active, enabled_at, next_attempt_at, last_success_at)
+				SELECT '1', ?, printf('notification/%06d', n), 'discussion', 1, 0, ?, ? FROM
 				(WITH RECURSIVE fixture(n) AS (SELECT 1 WHERE ? > 0 UNION ALL SELECT n + 1 FROM fixture WHERE n < ?) SELECT n FROM fixture)`
-			_, err = db.ExecContext(ctx, "INSERT INTO github_repositories (name) VALUES ('demo/kept'), ('demo/removed'), ('demo/only-future')")
+			_, err = db.ExecContext(ctx, "INSERT INTO github_repositories (account_id, name) VALUES ('1', 'demo/kept'), ('1', 'demo/removed'), ('1', 'demo/only-future')")
 			require.NoError(t, err)
 			for _, group := range []struct {
 				repo                        string
@@ -119,10 +119,10 @@ func TestGitHubSQLiteDueScopeQueryPlansAndReads(t *testing.T) {
 			t.Cleanup(closeDB)
 			_, err = store.db.ExecContext(ctx, "ANALYZE github_streams")
 			require.NoError(t, err)
-			allPlan := githubQueryPlan(t, store.db, githubDueScopesAll, "discussion", githubNoticePrefix+"*", 20, 16)
-			require.Equal(t, []string{"SEARCH github_streams USING COVERING INDEX github_due_streams_by_kind (kind=? AND next_attempt_at<?)"}, allPlan)
-			subsetPlan := githubQueryPlan(t, store.db, githubDueScopesByRepository, "demo/kept", "discussion", githubNoticePrefix+"*", 20, 16)
-			require.Equal(t, []string{"SEARCH github_streams USING COVERING INDEX github_due_streams_by_repository (repository=? AND kind=? AND next_attempt_at<?)"}, subsetPlan)
+			allPlan := githubQueryPlan(t, store.db, githubDueScopesAll, "1", "discussion", githubNoticePrefix+"*", 20, 16)
+			require.Equal(t, []string{"SEARCH github_streams USING COVERING INDEX github_due_streams_by_kind (account_id=? AND kind=? AND next_attempt_at<?)"}, allPlan)
+			subsetPlan := githubQueryPlan(t, store.db, githubDueScopesByRepository, "1", "demo/kept", "discussion", githubNoticePrefix+"*", 20, 16)
+			require.Equal(t, []string{"SEARCH github_streams USING COVERING INDEX github_due_streams_by_repository (account_id=? AND repository=? AND kind=? AND next_attempt_at<?)"}, subsetPlan)
 
 			all := c
 			all.Repositories = nil

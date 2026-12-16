@@ -13,11 +13,11 @@ type RateLimit struct {
 
 func (RateLimit) Fields() []ent.Field {
 	return []ent.Field{
-		field.Int("id").Annotations(entsql.Annotation{Incremental: new(false)}),
+		field.String("id").StorageKey("account_id"),
 		field.Int64("pause_until"),
 	}
 }
 
 func (RateLimit) Annotations() []schema.Annotation {
-	return []schema.Annotation{entsql.Annotation{Table: "github_rate_limit"}, entsql.Check("id = 1")}
+	return []schema.Annotation{entsql.Annotation{Table: "github_rate_limit"}}
 }

@@ -365,7 +365,7 @@ func (t *githubTrigger) sendOutbox(ctx context.Context, item githubOutboxItem, e
 
 func (t *githubTrigger) persistOutboxRateLimit(previous time.Time) error {
 	if t.api.pauseUntil.After(previous) {
-		if err := writeGitHubRateLimit(t.store.ctx, t.store.entities, t.api.pauseUntil); err != nil {
+		if err := t.store.writeGitHubRateLimit(t.store.ctx, t.store.entities, t.api.pauseUntil); err != nil {
 			return errors.New("cannot persist GitHub Outbox rate limit")
 		}
 	}
