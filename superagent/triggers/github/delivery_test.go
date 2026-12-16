@@ -24,7 +24,7 @@ func TestGitHubPendingIdentity(t *testing.T) {
 	store, closeDB, err := openGitHubStore(t.Context(), config)
 	require.NoError(t, err)
 	defer closeDB()
-	_, err = store.db.ExecContext(t.Context(), `INSERT INTO github_pending (repository, message_id, payload) VALUES (?, 'first', ?)`, repo, []byte("{}"))
+	_, err = store.db.ExecContext(t.Context(), `INSERT INTO github_pending (account_id, repository, message_id, payload) VALUES ('1', ?, 'first', ?)`, repo, []byte("{}"))
 	require.NoError(t, err)
 	head, err := store.pendingHead(repo)
 	require.NoError(t, err)
@@ -38,26 +38,15 @@ func TestGitHubPendingIdentity(t *testing.T) {
 	}))
 	defer server.Close()
 	for _, tc := range []struct {
-		name, source, account, startup, bound, mutation string
+		name, source, account, startup, bound string
 	}{
-		{"client account", githubSource, "2", "1", "1", ""},
-		{"client source", "other", "1", "1", "1", ""},
-		{"missing account", githubSource, "", "", "1", ""},
-		{"startup", githubSource, "1", "2", "1", ""},
-		{"store", githubSource, "1", "1", "2", ""},
-		{"owner", githubSource, "1", "1", "1", "UPDATE trigger_identity SET account_id = '2'"},
-		{"source", githubSource, "1", "1", "1", "UPDATE trigger_identity SET source = 'other'"},
-		{"missing owner", githubSource, "1", "1", "1", "DELETE FROM trigger_identity"},
+		{"client account", githubSource, "2", "1", "1"},
+		{"client source", "other", "1", "1", "1"},
+		{"missing account", githubSource, "", "", "1"},
+		{"startup", githubSource, "1", "2", "1"},
+		{"store", githubSource, "1", "1", "2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.mutation != "" {
-				_, err := store.db.ExecContext(t.Context(), tc.mutation)
-				require.NoError(t, err)
-				defer func() {
-					_, err := store.db.ExecContext(t.Context(), "INSERT OR REPLACE INTO trigger_identity VALUES (1, 'github', '1')")
-					require.NoError(t, err)
-				}()
-			}
 			client, err := coreclient.New(server.URL, time.Second, strings.Repeat("x", 32), tc.source, tc.account)
 			require.NoError(t, err)
 			adapter := githubTrigger{config: config, store: store, core: client}
@@ -101,19 +90,19 @@ func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const repo = "demo/project"
-			config := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{{Repository: repo}}}
-			db, closeSeed, err := triggerdb.Open(t.Context(), config.DatabasePath, githubDatabaseIdentity(config), githubSchema)
+			config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{{Repository: repo}}}
+			db, closeSeed, err := triggerdb.Open(t.Context(), config.DatabasePath, githubDatabaseIdentity(), githubSchema)
 			require.NoError(t, err)
 			t.Cleanup(closeSeed)
-			_, err = db.ExecContext(t.Context(), `INSERT INTO github_repositories (name) VALUES (?)`, repo)
+			_, err = db.ExecContext(t.Context(), `INSERT INTO github_repositories (account_id, name) VALUES ('1', ?)`, repo)
 			require.NoError(t, err)
 			first := `{"operationId":"first","message":{"sourceMessageId":"first","threadId":"issue","routingPolicy":"router","content":[{"type":"text","text":"changed"}]}}`
 			second := `{"operationId":"second","message":{"sourceMessageId":"second","threadId":"issue","routingPolicy":"router","content":[{"type":"text","text":"next"}]}}`
-			_, err = db.ExecContext(t.Context(), `INSERT INTO github_pending (repository, message_id, payload) VALUES (?, 'first', ?), (?, 'second', ?)`, repo, []byte(first), repo, []byte(second))
+			_, err = db.ExecContext(t.Context(), `INSERT INTO github_pending (account_id, repository, message_id, payload) VALUES ('1', ?, 'first', ?), ('1', ?, 'second', ?)`, repo, []byte(first), repo, []byte(second))
 			require.NoError(t, err)
 
 			closeSeed()
-			require.NoError(t, triggerdb.CheckDestination(t.Context(), config.DatabasePath, githubDatabaseIdentity(config)))
+			require.NoError(t, triggerdb.CheckDestination(t.Context(), config.DatabasePath, githubDatabaseIdentity()))
 			store, closeDB, err := openGitHubStore(t.Context(), config)
 			require.NoError(t, err)
 			t.Cleanup(closeDB)

@@ -15,37 +15,37 @@ func init() {
 	pendingFields := schema.Pending{}.Fields()
 	_ = pendingFields
 	// pendingDescRejectionCode is the schema descriptor for rejection_code field.
-	pendingDescRejectionCode := pendingFields[4].Descriptor()
+	pendingDescRejectionCode := pendingFields[5].Descriptor()
 	// pending.DefaultRejectionCode holds the default value on creation for the rejection_code field.
 	pending.DefaultRejectionCode = pendingDescRejectionCode.Default.(string)
 	repositoryFields := schema.Repository{}.Fields()
 	_ = repositoryFields
 	// repositoryDescBacklog is the schema descriptor for backlog field.
-	repositoryDescBacklog := repositoryFields[1].Descriptor()
+	repositoryDescBacklog := repositoryFields[2].Descriptor()
 	// repository.DefaultBacklog holds the default value on creation for the backlog field.
 	repository.DefaultBacklog = repositoryDescBacklog.Default.(int)
 	// repositoryDescAccepted is the schema descriptor for accepted field.
-	repositoryDescAccepted := repositoryFields[2].Descriptor()
+	repositoryDescAccepted := repositoryFields[3].Descriptor()
 	// repository.DefaultAccepted holds the default value on creation for the accepted field.
 	repository.DefaultAccepted = repositoryDescAccepted.Default.(uint64)
 	// repositoryDescDuplicates is the schema descriptor for duplicates field.
-	repositoryDescDuplicates := repositoryFields[3].Descriptor()
+	repositoryDescDuplicates := repositoryFields[4].Descriptor()
 	// repository.DefaultDuplicates holds the default value on creation for the duplicates field.
 	repository.DefaultDuplicates = repositoryDescDuplicates.Default.(uint64)
 	// repositoryDescLastReceipt is the schema descriptor for last_receipt field.
-	repositoryDescLastReceipt := repositoryFields[4].Descriptor()
+	repositoryDescLastReceipt := repositoryFields[5].Descriptor()
 	// repository.DefaultLastReceipt holds the default value on creation for the last_receipt field.
 	repository.DefaultLastReceipt = repositoryDescLastReceipt.Default.([]byte)
 	// repositoryDescLastDeliveryError is the schema descriptor for last_delivery_error field.
-	repositoryDescLastDeliveryError := repositoryFields[5].Descriptor()
+	repositoryDescLastDeliveryError := repositoryFields[6].Descriptor()
 	// repository.DefaultLastDeliveryError holds the default value on creation for the last_delivery_error field.
 	repository.DefaultLastDeliveryError = repositoryDescLastDeliveryError.Default.(string)
 	// repositoryDescNextDeliveryAt is the schema descriptor for next_delivery_at field.
-	repositoryDescNextDeliveryAt := repositoryFields[6].Descriptor()
+	repositoryDescNextDeliveryAt := repositoryFields[7].Descriptor()
 	// repository.DefaultNextDeliveryAt holds the default value on creation for the next_delivery_at field.
 	repository.DefaultNextDeliveryAt = repositoryDescNextDeliveryAt.Default.(int64)
 	// repositoryDescDeliveryFailures is the schema descriptor for delivery_failures field.
-	repositoryDescDeliveryFailures := repositoryFields[7].Descriptor()
+	repositoryDescDeliveryFailures := repositoryFields[8].Descriptor()
 	// repository.DefaultDeliveryFailures holds the default value on creation for the delivery_failures field.
 	repository.DefaultDeliveryFailures = repositoryDescDeliveryFailures.Default.(int)
 }

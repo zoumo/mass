@@ -4,7 +4,6 @@ package pending
 
 import (
 	"entgo.io/ent/dialect/sql"
-	"entgo.io/ent/dialect/sql/sqlgraph"
 )
 
 const (
@@ -12,6 +11,8 @@ const (
 	Label = "pending"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "sequence"
+	// FieldAccountID holds the string denoting the account_id field in the database.
+	FieldAccountID = "account_id"
 	// FieldRepository holds the string denoting the repository field in the database.
 	FieldRepository = "repository"
 	// FieldMessageID holds the string denoting the message_id field in the database.
@@ -20,24 +21,14 @@ const (
 	FieldPayload = "payload"
 	// FieldRejectionCode holds the string denoting the rejection_code field in the database.
 	FieldRejectionCode = "rejection_code"
-	// EdgeOwner holds the string denoting the owner edge name in mutations.
-	EdgeOwner = "owner"
-	// RepositoryFieldID holds the string denoting the ID field of the Repository.
-	RepositoryFieldID = "name"
 	// Table holds the table name of the pending in the database.
 	Table = "github_pending"
-	// OwnerTable is the table that holds the owner relation/edge.
-	OwnerTable = "github_pending"
-	// OwnerInverseTable is the table name for the Repository entity.
-	// It exists in this package in order to avoid circular dependency with the "repository" package.
-	OwnerInverseTable = "github_repositories"
-	// OwnerColumn is the table column denoting the owner relation/edge.
-	OwnerColumn = "repository"
 )
 
 // Columns holds all SQL columns for pending fields.
 var Columns = []string{
 	FieldID,
+	FieldAccountID,
 	FieldRepository,
 	FieldMessageID,
 	FieldPayload,
@@ -67,6 +58,11 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
 }
 
+// ByAccountID orders the results by the account_id field.
+func ByAccountID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAccountID, opts...).ToFunc()
+}
+
 // ByRepository orders the results by the repository field.
 func ByRepository(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRepository, opts...).ToFunc()
@@ -80,18 +76,4 @@ func ByMessageID(opts ...sql.OrderTermOption) OrderOption {
 // ByRejectionCode orders the results by the rejection_code field.
 func ByRejectionCode(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRejectionCode, opts...).ToFunc()
-}
-
-// ByOwnerField orders the results by owner field.
-func ByOwnerField(field string, opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newOwnerStep(), sql.OrderByField(field, opts...))
-	}
-}
-func newOwnerStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(OwnerInverseTable, RepositoryFieldID),
-		sqlgraph.Edge(sqlgraph.M2O, true, OwnerTable, OwnerColumn),
-	)
 }

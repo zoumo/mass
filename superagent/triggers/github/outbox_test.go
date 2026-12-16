@@ -385,11 +385,11 @@ func TestGitHubOutboxResumesOnlyUnchangedScans(t *testing.T) {
 
 func TestGitHubOutboxRestartPreservesInboundState(t *testing.T) {
 	config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
-	identity := githubDatabaseIdentity(config)
+	identity := githubDatabaseIdentity()
 	old, closeOld, err := triggerdb.Open(t.Context(), config.DatabasePath, identity, githubSchema)
 	require.NoError(t, err)
 	t.Cleanup(closeOld)
-	_, err = old.ExecContext(t.Context(), `INSERT INTO github_repositories (name, accepted) VALUES ('demo/project', 7)`)
+	_, err = old.ExecContext(t.Context(), `INSERT INTO github_repositories (account_id, name, accepted) VALUES ('1', 'demo/project', 7)`)
 	require.NoError(t, err)
 	closeOld()
 
@@ -398,7 +398,7 @@ func TestGitHubOutboxRestartPreservesInboundState(t *testing.T) {
 	t.Cleanup(closeDB)
 	var version int
 	require.NoError(t, store.db.QueryRowContext(t.Context(), `PRAGMA user_version`).Scan(&version))
-	require.Equal(t, 7, version)
+	require.Equal(t, 8, version)
 	status, err := store.readStatus(t.Context(), config)
 	require.NoError(t, err)
 	require.EqualValues(t, 7, status.Repositories["demo/project"].Accepted)

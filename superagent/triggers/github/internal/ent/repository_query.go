@@ -4,7 +4,6 @@ package ent
 
 import (
 	"context"
-	"database/sql/driver"
 	"fmt"
 	"math"
 
@@ -12,7 +11,6 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/pending"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/repository"
 )
@@ -20,11 +18,10 @@ import (
 // RepositoryQuery is the builder for querying Repository entities.
 type RepositoryQuery struct {
 	config
-	ctx         *QueryContext
-	order       []repository.OrderOption
-	inters      []Interceptor
-	predicates  []predicate.Repository
-	withPending *PendingQuery
+	ctx        *QueryContext
+	order      []repository.OrderOption
+	inters     []Interceptor
+	predicates []predicate.Repository
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -61,28 +58,6 @@ func (_q *RepositoryQuery) Order(o ...repository.OrderOption) *RepositoryQuery {
 	return _q
 }
 
-// QueryPending chains the current query on the "pending" edge.
-func (_q *RepositoryQuery) QueryPending() *PendingQuery {
-	query := (&PendingClient{config: _q.config}).Query()
-	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
-		if err := _q.prepareQuery(ctx); err != nil {
-			return nil, err
-		}
-		selector := _q.sqlQuery(ctx)
-		if err := selector.Err(); err != nil {
-			return nil, err
-		}
-		step := sqlgraph.NewStep(
-			sqlgraph.From(repository.Table, repository.FieldID, selector),
-			sqlgraph.To(pending.Table, pending.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, repository.PendingTable, repository.PendingColumn),
-		)
-		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
-		return fromU, nil
-	}
-	return query
-}
-
 // First returns the first Repository entity from the query.
 // Returns a *NotFoundError when no Repository was found.
 func (_q *RepositoryQuery) First(ctx context.Context) (*Repository, error) {
@@ -107,8 +82,8 @@ func (_q *RepositoryQuery) FirstX(ctx context.Context) *Repository {
 
 // FirstID returns the first Repository ID from the query.
 // Returns a *NotFoundError when no Repository ID was found.
-func (_q *RepositoryQuery) FirstID(ctx context.Context) (id string, err error) {
-	var ids []string
+func (_q *RepositoryQuery) FirstID(ctx context.Context) (id int, err error) {
+	var ids []int
 	if ids, err = _q.Limit(1).IDs(setContextOp(ctx, _q.ctx, ent.OpQueryFirstID)); err != nil {
 		return
 	}
@@ -120,7 +95,7 @@ func (_q *RepositoryQuery) FirstID(ctx context.Context) (id string, err error) {
 }
 
 // FirstIDX is like FirstID, but panics if an error occurs.
-func (_q *RepositoryQuery) FirstIDX(ctx context.Context) string {
+func (_q *RepositoryQuery) FirstIDX(ctx context.Context) int {
 	id, err := _q.FirstID(ctx)
 	if err != nil && !IsNotFound(err) {
 		panic(err)
@@ -158,8 +133,8 @@ func (_q *RepositoryQuery) OnlyX(ctx context.Context) *Repository {
 // OnlyID is like Only, but returns the only Repository ID in the query.
 // Returns a *NotSingularError when more than one Repository ID is found.
 // Returns a *NotFoundError when no entities are found.
-func (_q *RepositoryQuery) OnlyID(ctx context.Context) (id string, err error) {
-	var ids []string
+func (_q *RepositoryQuery) OnlyID(ctx context.Context) (id int, err error) {
+	var ids []int
 	if ids, err = _q.Limit(2).IDs(setContextOp(ctx, _q.ctx, ent.OpQueryOnlyID)); err != nil {
 		return
 	}
@@ -175,7 +150,7 @@ func (_q *RepositoryQuery) OnlyID(ctx context.Context) (id string, err error) {
 }
 
 // OnlyIDX is like OnlyID, but panics if an error occurs.
-func (_q *RepositoryQuery) OnlyIDX(ctx context.Context) string {
+func (_q *RepositoryQuery) OnlyIDX(ctx context.Context) int {
 	id, err := _q.OnlyID(ctx)
 	if err != nil {
 		panic(err)
@@ -203,7 +178,7 @@ func (_q *RepositoryQuery) AllX(ctx context.Context) []*Repository {
 }
 
 // IDs executes the query and returns a list of Repository IDs.
-func (_q *RepositoryQuery) IDs(ctx context.Context) (ids []string, err error) {
+func (_q *RepositoryQuery) IDs(ctx context.Context) (ids []int, err error) {
 	if _q.ctx.Unique == nil && _q.path != nil {
 		_q.Unique(true)
 	}
@@ -215,7 +190,7 @@ func (_q *RepositoryQuery) IDs(ctx context.Context) (ids []string, err error) {
 }
 
 // IDsX is like IDs, but panics if an error occurs.
-func (_q *RepositoryQuery) IDsX(ctx context.Context) []string {
+func (_q *RepositoryQuery) IDsX(ctx context.Context) []int {
 	ids, err := _q.IDs(ctx)
 	if err != nil {
 		panic(err)
@@ -270,27 +245,15 @@ func (_q *RepositoryQuery) Clone() *RepositoryQuery {
 		return nil
 	}
 	return &RepositoryQuery{
-		config:      _q.config,
-		ctx:         _q.ctx.Clone(),
-		order:       append([]repository.OrderOption{}, _q.order...),
-		inters:      append([]Interceptor{}, _q.inters...),
-		predicates:  append([]predicate.Repository{}, _q.predicates...),
-		withPending: _q.withPending.Clone(),
+		config:     _q.config,
+		ctx:        _q.ctx.Clone(),
+		order:      append([]repository.OrderOption{}, _q.order...),
+		inters:     append([]Interceptor{}, _q.inters...),
+		predicates: append([]predicate.Repository{}, _q.predicates...),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
-}
-
-// WithPending tells the query-builder to eager-load the nodes that are connected to
-// the "pending" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *RepositoryQuery) WithPending(opts ...func(*PendingQuery)) *RepositoryQuery {
-	query := (&PendingClient{config: _q.config}).Query()
-	for _, opt := range opts {
-		opt(query)
-	}
-	_q.withPending = query
-	return _q
 }
 
 // GroupBy is used to group vertices by one or more fields/columns.
@@ -299,12 +262,12 @@ func (_q *RepositoryQuery) WithPending(opts ...func(*PendingQuery)) *RepositoryQ
 // Example:
 //
 //	var v []struct {
-//		Backlog int `json:"backlog,omitempty"`
+//		AccountID string `json:"account_id,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.Repository.Query().
-//		GroupBy(repository.FieldBacklog).
+//		GroupBy(repository.FieldAccountID).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *RepositoryQuery) GroupBy(field string, fields ...string) *RepositoryGroupBy {
@@ -322,11 +285,11 @@ func (_q *RepositoryQuery) GroupBy(field string, fields ...string) *RepositoryGr
 // Example:
 //
 //	var v []struct {
-//		Backlog int `json:"backlog,omitempty"`
+//		AccountID string `json:"account_id,omitempty"`
 //	}
 //
 //	client.Repository.Query().
-//		Select(repository.FieldBacklog).
+//		Select(repository.FieldAccountID).
 //		Scan(ctx, &v)
 func (_q *RepositoryQuery) Select(fields ...string) *RepositorySelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
@@ -369,11 +332,8 @@ func (_q *RepositoryQuery) prepareQuery(ctx context.Context) error {
 
 func (_q *RepositoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Repository, error) {
 	var (
-		nodes       = []*Repository{}
-		_spec       = _q.querySpec()
-		loadedTypes = [1]bool{
-			_q.withPending != nil,
-		}
+		nodes = []*Repository{}
+		_spec = _q.querySpec()
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
 		return (*Repository).scanValues(nil, columns)
@@ -381,7 +341,6 @@ func (_q *RepositoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*R
 	_spec.Assign = func(columns []string, values []any) error {
 		node := &Repository{config: _q.config}
 		nodes = append(nodes, node)
-		node.Edges.loadedTypes = loadedTypes
 		return node.assignValues(columns, values)
 	}
 	for i := range hooks {
@@ -393,45 +352,7 @@ func (_q *RepositoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*R
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
-	if query := _q.withPending; query != nil {
-		if err := _q.loadPending(ctx, query, nodes,
-			func(n *Repository) { n.Edges.Pending = []*Pending{} },
-			func(n *Repository, e *Pending) { n.Edges.Pending = append(n.Edges.Pending, e) }); err != nil {
-			return nil, err
-		}
-	}
 	return nodes, nil
-}
-
-func (_q *RepositoryQuery) loadPending(ctx context.Context, query *PendingQuery, nodes []*Repository, init func(*Repository), assign func(*Repository, *Pending)) error {
-	fks := make([]driver.Value, 0, len(nodes))
-	nodeids := make(map[string]*Repository)
-	for i := range nodes {
-		fks = append(fks, nodes[i].ID)
-		nodeids[nodes[i].ID] = nodes[i]
-		if init != nil {
-			init(nodes[i])
-		}
-	}
-	if len(query.ctx.Fields) > 0 {
-		query.ctx.AppendFieldOnce(pending.FieldRepository)
-	}
-	query.Where(predicate.Pending(func(s *sql.Selector) {
-		s.Where(sql.InValues(s.C(repository.PendingColumn), fks...))
-	}))
-	neighbors, err := query.All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, n := range neighbors {
-		fk := n.Repository
-		node, ok := nodeids[fk]
-		if !ok {
-			return fmt.Errorf(`unexpected referenced foreign-key "repository" returned %v for node %v`, fk, n.ID)
-		}
-		assign(node, n)
-	}
-	return nil
 }
 
 func (_q *RepositoryQuery) sqlCount(ctx context.Context) (int, error) {
@@ -444,7 +365,7 @@ func (_q *RepositoryQuery) sqlCount(ctx context.Context) (int, error) {
 }
 
 func (_q *RepositoryQuery) querySpec() *sqlgraph.QuerySpec {
-	_spec := sqlgraph.NewQuerySpec(repository.Table, repository.Columns, sqlgraph.NewFieldSpec(repository.FieldID, field.TypeString))
+	_spec := sqlgraph.NewQuerySpec(repository.Table, repository.Columns, sqlgraph.NewFieldSpec(repository.FieldID, field.TypeInt))
 	_spec.From = _q.sql
 	if unique := _q.ctx.Unique; unique != nil {
 		_spec.Unique = *unique

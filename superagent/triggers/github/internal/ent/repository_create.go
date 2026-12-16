@@ -9,7 +9,6 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/pending"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/repository"
 )
 
@@ -18,6 +17,18 @@ type RepositoryCreate struct {
 	config
 	mutation *RepositoryMutation
 	hooks    []Hook
+}
+
+// SetAccountID sets the "account_id" field.
+func (_c *RepositoryCreate) SetAccountID(v string) *RepositoryCreate {
+	_c.mutation.SetAccountID(v)
+	return _c
+}
+
+// SetName sets the "name" field.
+func (_c *RepositoryCreate) SetName(v string) *RepositoryCreate {
+	_c.mutation.SetName(v)
+	return _c
 }
 
 // SetBacklog sets the "backlog" field.
@@ -110,27 +121,6 @@ func (_c *RepositoryCreate) SetNillableDeliveryFailures(v *int) *RepositoryCreat
 	return _c
 }
 
-// SetID sets the "id" field.
-func (_c *RepositoryCreate) SetID(v string) *RepositoryCreate {
-	_c.mutation.SetID(v)
-	return _c
-}
-
-// AddPendingIDs adds the "pending" edge to the Pending entity by IDs.
-func (_c *RepositoryCreate) AddPendingIDs(ids ...int64) *RepositoryCreate {
-	_c.mutation.AddPendingIDs(ids...)
-	return _c
-}
-
-// AddPending adds the "pending" edges to the Pending entity.
-func (_c *RepositoryCreate) AddPending(v ...*Pending) *RepositoryCreate {
-	ids := make([]int64, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _c.AddPendingIDs(ids...)
-}
-
 // Mutation returns the RepositoryMutation object of the builder.
 func (_c *RepositoryCreate) Mutation() *RepositoryMutation {
 	return _c.mutation
@@ -198,6 +188,12 @@ func (_c *RepositoryCreate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *RepositoryCreate) check() error {
+	if _, ok := _c.mutation.AccountID(); !ok {
+		return &ValidationError{Name: "account_id", err: errors.New(`ent: missing required field "Repository.account_id"`)}
+	}
+	if _, ok := _c.mutation.Name(); !ok {
+		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Repository.name"`)}
+	}
 	if _, ok := _c.mutation.Backlog(); !ok {
 		return &ValidationError{Name: "backlog", err: errors.New(`ent: missing required field "Repository.backlog"`)}
 	}
@@ -233,13 +229,8 @@ func (_c *RepositoryCreate) sqlSave(ctx context.Context) (*Repository, error) {
 		}
 		return nil, err
 	}
-	if _spec.ID.Value != nil {
-		if id, ok := _spec.ID.Value.(string); ok {
-			_node.ID = id
-		} else {
-			return nil, fmt.Errorf("unexpected Repository.ID type: %T", _spec.ID.Value)
-		}
-	}
+	id := _spec.ID.Value.(int64)
+	_node.ID = int(id)
 	_c.mutation.id = &_node.ID
 	_c.mutation.done = true
 	return _node, nil
@@ -248,11 +239,15 @@ func (_c *RepositoryCreate) sqlSave(ctx context.Context) (*Repository, error) {
 func (_c *RepositoryCreate) createSpec() (*Repository, *sqlgraph.CreateSpec) {
 	var (
 		_node = &Repository{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(repository.Table, sqlgraph.NewFieldSpec(repository.FieldID, field.TypeString))
+		_spec = sqlgraph.NewCreateSpec(repository.Table, sqlgraph.NewFieldSpec(repository.FieldID, field.TypeInt))
 	)
-	if id, ok := _c.mutation.ID(); ok {
-		_node.ID = id
-		_spec.ID.Value = id
+	if value, ok := _c.mutation.AccountID(); ok {
+		_spec.SetField(repository.FieldAccountID, field.TypeString, value)
+		_node.AccountID = value
+	}
+	if value, ok := _c.mutation.Name(); ok {
+		_spec.SetField(repository.FieldName, field.TypeString, value)
+		_node.Name = value
 	}
 	if value, ok := _c.mutation.Backlog(); ok {
 		_spec.SetField(repository.FieldBacklog, field.TypeInt, value)
@@ -281,22 +276,6 @@ func (_c *RepositoryCreate) createSpec() (*Repository, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.DeliveryFailures(); ok {
 		_spec.SetField(repository.FieldDeliveryFailures, field.TypeInt, value)
 		_node.DeliveryFailures = value
-	}
-	if nodes := _c.mutation.PendingIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   repository.PendingTable,
-			Columns: []string{repository.PendingColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(pending.FieldID, field.TypeInt64),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec
 }
@@ -346,6 +325,10 @@ func (_c *RepositoryCreateBulk) Save(ctx context.Context) ([]*Repository, error)
 					return nil, err
 				}
 				mutation.id = &nodes[i].ID
+				if specs[i].ID.Value != nil {
+					id := specs[i].ID.Value.(int64)
+					nodes[i].ID = int(id)
+				}
 				mutation.done = true
 				return nodes[i], nil
 			})

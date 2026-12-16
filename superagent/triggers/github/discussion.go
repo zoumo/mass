@@ -20,7 +20,7 @@ type githubAuthor struct {
 	Login string
 	Type  string `graphql:"__typename" json:"__typename"`
 	User  struct {
-		DatabaseID int64 `graphql:"databaseId" json:"databaseId"`
+		DatabaseID uint64 `graphql:"databaseId" json:"databaseId"`
 	} `graphql:"... on User" json:"-"`
 }
 
@@ -205,7 +205,7 @@ func githubCommentObservations(repo string, expectedNumber int, scope *githubStr
 
 var errGitHubCommentAuthorUnconfirmed = errors.New("github_comment_author_unconfirmed")
 
-func suppressGitHubMainComment(accountID string, comment *githubComment, lookupAuthorID func(int64) (int64, error)) (bool, error) {
+func suppressGitHubMainComment(accountID string, comment *githubComment, lookupAuthorID func(int64) (uint64, error)) (bool, error) {
 	if comment.User == nil {
 		return false, nil
 	}
@@ -218,10 +218,10 @@ func suppressGitHubMainComment(accountID string, comment *githubComment, lookupA
 		author.User.DatabaseID = authorID
 		comment.User = &author
 	}
-	return strconv.FormatInt(comment.User.User.DatabaseID, 10) == accountID, nil
+	return strconv.FormatUint(comment.User.User.DatabaseID, 10) == accountID, nil
 }
 
-func (a *githubAPI) issueCommentAuthorID(ctx context.Context, repo string, commentID int64) int64 {
+func (a *githubAPI) issueCommentAuthorID(ctx context.Context, repo string, commentID int64) uint64 {
 	if time.Now().Before(a.pauseUntil) {
 		return 0
 	}
@@ -241,7 +241,7 @@ func (a *githubAPI) issueCommentAuthorID(ctx context.Context, repo string, comme
 	var comment struct {
 		ID   int64 `json:"id"`
 		User struct {
-			ID int64 `json:"id"`
+			ID uint64 `json:"id"`
 		} `json:"user"`
 	}
 	body, err := io.ReadAll(response.Body)
@@ -284,7 +284,7 @@ func githubDiscussionAuthor(author *githubAuthor, meta map[string]any) (string, 
 	}
 	meta["authorLogin"] = author.Login
 	if author.User.DatabaseID > 0 {
-		meta["authorId"] = strconv.FormatInt(author.User.DatabaseID, 10)
+		meta["authorId"] = strconv.FormatUint(author.User.DatabaseID, 10)
 	}
 	return author.Login, author.Type == "User"
 }

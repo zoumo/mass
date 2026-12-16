@@ -4,6 +4,34 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Upgrade GitHub state from v7 to v8
+
+Stop the old sender. Drain pending input if possible. For rollback, save a
+consistent backup of the database, its SQLite sidecars, matching Core state,
+configuration and binaries. Allow temporary disk space for the transaction.
+Keep the original state file paired with its Core.
+
+`check` probes the main file read-only. On first `serve`, SQLite recovers
+the database under the owner lock. A verified v7 database upgrades in one
+transaction, even when the new token belongs to a different account. All
+Outbox evidence stays with the original numeric account. The upgrade drops
+pending and rejected input, rate limits, delivery counters and backoff,
+polling checkpoints and snapshots. Check stderr for counts. Unsubmitted
+work can be lost. Historical changes can trigger work again because v8
+uses new observation IDs. Later starts resume each account independently.
+
+If startup fails, preserve the entire file group and investigate the error.
+Never remove a WAL or start with an empty replacement to bypass recovery.
+Restarting retries a rolled-back v7 upgrade or resumes committed v8 state.
+If evidence is missing, pause sends and reconcile prior comments manually.
+
+Prefer fixing forward. To roll back after commit, stop all writers, retain
+the complete v8 state and reconcile each account's new input and outgoing
+effects, including future retries. Resolve uncertain sends before restoring
+the matching backup and old binaries together. The old sender cannot use
+v8. Discarded data cannot be recovered without a backup. Reconcile any
+intervening changes before reusing the saved v8 state.
+
 ## Preserve Compose state when upgrading
 
 If your deployment used the previous Compose defaults, keep its existing

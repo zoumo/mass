@@ -10,7 +10,6 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/pending"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/repository"
 )
@@ -25,6 +24,34 @@ type RepositoryUpdate struct {
 // Where appends a list predicates to the RepositoryUpdate builder.
 func (_u *RepositoryUpdate) Where(ps ...predicate.Repository) *RepositoryUpdate {
 	_u.mutation.Where(ps...)
+	return _u
+}
+
+// SetAccountID sets the "account_id" field.
+func (_u *RepositoryUpdate) SetAccountID(v string) *RepositoryUpdate {
+	_u.mutation.SetAccountID(v)
+	return _u
+}
+
+// SetNillableAccountID sets the "account_id" field if the given value is not nil.
+func (_u *RepositoryUpdate) SetNillableAccountID(v *string) *RepositoryUpdate {
+	if v != nil {
+		_u.SetAccountID(*v)
+	}
+	return _u
+}
+
+// SetName sets the "name" field.
+func (_u *RepositoryUpdate) SetName(v string) *RepositoryUpdate {
+	_u.mutation.SetName(v)
+	return _u
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_u *RepositoryUpdate) SetNillableName(v *string) *RepositoryUpdate {
+	if v != nil {
+		_u.SetName(*v)
+	}
 	return _u
 }
 
@@ -153,45 +180,9 @@ func (_u *RepositoryUpdate) AddDeliveryFailures(v int) *RepositoryUpdate {
 	return _u
 }
 
-// AddPendingIDs adds the "pending" edge to the Pending entity by IDs.
-func (_u *RepositoryUpdate) AddPendingIDs(ids ...int64) *RepositoryUpdate {
-	_u.mutation.AddPendingIDs(ids...)
-	return _u
-}
-
-// AddPending adds the "pending" edges to the Pending entity.
-func (_u *RepositoryUpdate) AddPending(v ...*Pending) *RepositoryUpdate {
-	ids := make([]int64, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddPendingIDs(ids...)
-}
-
 // Mutation returns the RepositoryMutation object of the builder.
 func (_u *RepositoryUpdate) Mutation() *RepositoryMutation {
 	return _u.mutation
-}
-
-// ClearPending clears all "pending" edges to the Pending entity.
-func (_u *RepositoryUpdate) ClearPending() *RepositoryUpdate {
-	_u.mutation.ClearPending()
-	return _u
-}
-
-// RemovePendingIDs removes the "pending" edge to Pending entities by IDs.
-func (_u *RepositoryUpdate) RemovePendingIDs(ids ...int64) *RepositoryUpdate {
-	_u.mutation.RemovePendingIDs(ids...)
-	return _u
-}
-
-// RemovePending removes "pending" edges to Pending entities.
-func (_u *RepositoryUpdate) RemovePending(v ...*Pending) *RepositoryUpdate {
-	ids := make([]int64, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemovePendingIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -222,13 +213,19 @@ func (_u *RepositoryUpdate) ExecX(ctx context.Context) {
 }
 
 func (_u *RepositoryUpdate) sqlSave(ctx context.Context) (_node int, err error) {
-	_spec := sqlgraph.NewUpdateSpec(repository.Table, repository.Columns, sqlgraph.NewFieldSpec(repository.FieldID, field.TypeString))
+	_spec := sqlgraph.NewUpdateSpec(repository.Table, repository.Columns, sqlgraph.NewFieldSpec(repository.FieldID, field.TypeInt))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.AccountID(); ok {
+		_spec.SetField(repository.FieldAccountID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Name(); ok {
+		_spec.SetField(repository.FieldName, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Backlog(); ok {
 		_spec.SetField(repository.FieldBacklog, field.TypeInt, value)
@@ -266,51 +263,6 @@ func (_u *RepositoryUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	if value, ok := _u.mutation.AddedDeliveryFailures(); ok {
 		_spec.AddField(repository.FieldDeliveryFailures, field.TypeInt, value)
 	}
-	if _u.mutation.PendingCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   repository.PendingTable,
-			Columns: []string{repository.PendingColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(pending.FieldID, field.TypeInt64),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedPendingIDs(); len(nodes) > 0 && !_u.mutation.PendingCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   repository.PendingTable,
-			Columns: []string{repository.PendingColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(pending.FieldID, field.TypeInt64),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.PendingIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   repository.PendingTable,
-			Columns: []string{repository.PendingColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(pending.FieldID, field.TypeInt64),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
-	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{repository.Label}
@@ -329,6 +281,34 @@ type RepositoryUpdateOne struct {
 	fields   []string
 	hooks    []Hook
 	mutation *RepositoryMutation
+}
+
+// SetAccountID sets the "account_id" field.
+func (_u *RepositoryUpdateOne) SetAccountID(v string) *RepositoryUpdateOne {
+	_u.mutation.SetAccountID(v)
+	return _u
+}
+
+// SetNillableAccountID sets the "account_id" field if the given value is not nil.
+func (_u *RepositoryUpdateOne) SetNillableAccountID(v *string) *RepositoryUpdateOne {
+	if v != nil {
+		_u.SetAccountID(*v)
+	}
+	return _u
+}
+
+// SetName sets the "name" field.
+func (_u *RepositoryUpdateOne) SetName(v string) *RepositoryUpdateOne {
+	_u.mutation.SetName(v)
+	return _u
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_u *RepositoryUpdateOne) SetNillableName(v *string) *RepositoryUpdateOne {
+	if v != nil {
+		_u.SetName(*v)
+	}
+	return _u
 }
 
 // SetBacklog sets the "backlog" field.
@@ -456,45 +436,9 @@ func (_u *RepositoryUpdateOne) AddDeliveryFailures(v int) *RepositoryUpdateOne {
 	return _u
 }
 
-// AddPendingIDs adds the "pending" edge to the Pending entity by IDs.
-func (_u *RepositoryUpdateOne) AddPendingIDs(ids ...int64) *RepositoryUpdateOne {
-	_u.mutation.AddPendingIDs(ids...)
-	return _u
-}
-
-// AddPending adds the "pending" edges to the Pending entity.
-func (_u *RepositoryUpdateOne) AddPending(v ...*Pending) *RepositoryUpdateOne {
-	ids := make([]int64, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.AddPendingIDs(ids...)
-}
-
 // Mutation returns the RepositoryMutation object of the builder.
 func (_u *RepositoryUpdateOne) Mutation() *RepositoryMutation {
 	return _u.mutation
-}
-
-// ClearPending clears all "pending" edges to the Pending entity.
-func (_u *RepositoryUpdateOne) ClearPending() *RepositoryUpdateOne {
-	_u.mutation.ClearPending()
-	return _u
-}
-
-// RemovePendingIDs removes the "pending" edge to Pending entities by IDs.
-func (_u *RepositoryUpdateOne) RemovePendingIDs(ids ...int64) *RepositoryUpdateOne {
-	_u.mutation.RemovePendingIDs(ids...)
-	return _u
-}
-
-// RemovePending removes "pending" edges to Pending entities.
-func (_u *RepositoryUpdateOne) RemovePending(v ...*Pending) *RepositoryUpdateOne {
-	ids := make([]int64, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _u.RemovePendingIDs(ids...)
 }
 
 // Where appends a list predicates to the RepositoryUpdate builder.
@@ -538,7 +482,7 @@ func (_u *RepositoryUpdateOne) ExecX(ctx context.Context) {
 }
 
 func (_u *RepositoryUpdateOne) sqlSave(ctx context.Context) (_node *Repository, err error) {
-	_spec := sqlgraph.NewUpdateSpec(repository.Table, repository.Columns, sqlgraph.NewFieldSpec(repository.FieldID, field.TypeString))
+	_spec := sqlgraph.NewUpdateSpec(repository.Table, repository.Columns, sqlgraph.NewFieldSpec(repository.FieldID, field.TypeInt))
 	id, ok := _u.mutation.ID()
 	if !ok {
 		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Repository.id" for update`)}
@@ -562,6 +506,12 @@ func (_u *RepositoryUpdateOne) sqlSave(ctx context.Context) (_node *Repository, 
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.AccountID(); ok {
+		_spec.SetField(repository.FieldAccountID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Name(); ok {
+		_spec.SetField(repository.FieldName, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Backlog(); ok {
 		_spec.SetField(repository.FieldBacklog, field.TypeInt, value)
@@ -598,51 +548,6 @@ func (_u *RepositoryUpdateOne) sqlSave(ctx context.Context) (_node *Repository, 
 	}
 	if value, ok := _u.mutation.AddedDeliveryFailures(); ok {
 		_spec.AddField(repository.FieldDeliveryFailures, field.TypeInt, value)
-	}
-	if _u.mutation.PendingCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   repository.PendingTable,
-			Columns: []string{repository.PendingColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(pending.FieldID, field.TypeInt64),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.RemovedPendingIDs(); len(nodes) > 0 && !_u.mutation.PendingCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   repository.PendingTable,
-			Columns: []string{repository.PendingColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(pending.FieldID, field.TypeInt64),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.PendingIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   repository.PendingTable,
-			Columns: []string{repository.PendingColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(pending.FieldID, field.TypeInt64),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	_node = &Repository{config: _u.config}
 	_spec.Assign = _node.assignValues

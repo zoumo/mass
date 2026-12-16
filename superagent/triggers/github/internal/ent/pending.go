@@ -9,7 +9,6 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/pending"
-	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/repository"
 )
 
 // Pending is the model entity for the Pending schema.
@@ -17,6 +16,8 @@ type Pending struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID int64 `json:"id,omitempty"`
+	// AccountID holds the value of the "account_id" field.
+	AccountID string `json:"account_id,omitempty"`
 	// Repository holds the value of the "repository" field.
 	Repository string `json:"repository,omitempty"`
 	// MessageID holds the value of the "message_id" field.
@@ -25,30 +26,7 @@ type Pending struct {
 	Payload []byte `json:"payload,omitempty"`
 	// RejectionCode holds the value of the "rejection_code" field.
 	RejectionCode string `json:"rejection_code,omitempty"`
-	// Edges holds the relations/edges for other nodes in the graph.
-	// The values are being populated by the PendingQuery when eager-loading is set.
-	Edges        PendingEdges `json:"edges"`
-	selectValues sql.SelectValues
-}
-
-// PendingEdges holds the relations/edges for other nodes in the graph.
-type PendingEdges struct {
-	// Owner holds the value of the owner edge.
-	Owner *Repository `json:"owner,omitempty"`
-	// loadedTypes holds the information for reporting if a
-	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [1]bool
-}
-
-// OwnerOrErr returns the Owner value or an error if the edge
-// was not loaded in eager-loading, or loaded but was not found.
-func (e PendingEdges) OwnerOrErr() (*Repository, error) {
-	if e.Owner != nil {
-		return e.Owner, nil
-	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: repository.Label}
-	}
-	return nil, &NotLoadedError{edge: "owner"}
+	selectValues  sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -60,7 +38,7 @@ func (*Pending) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case pending.FieldID:
 			values[i] = new(sql.NullInt64)
-		case pending.FieldRepository, pending.FieldMessageID, pending.FieldRejectionCode:
+		case pending.FieldAccountID, pending.FieldRepository, pending.FieldMessageID, pending.FieldRejectionCode:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -83,6 +61,12 @@ func (_m *Pending) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field id", value)
 			}
 			_m.ID = int64(value.Int64)
+		case pending.FieldAccountID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field account_id", values[i])
+			} else if value.Valid {
+				_m.AccountID = value.String
+			}
 		case pending.FieldRepository:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field repository", values[i])
@@ -120,11 +104,6 @@ func (_m *Pending) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
 }
 
-// QueryOwner queries the "owner" edge of the Pending entity.
-func (_m *Pending) QueryOwner() *RepositoryQuery {
-	return NewPendingClient(_m.config).QueryOwner(_m)
-}
-
 // Update returns a builder for updating this Pending.
 // Note that you need to call Pending.Unwrap() before calling this method if this Pending
 // was returned from a transaction, and the transaction was committed or rolled back.
@@ -148,6 +127,9 @@ func (_m *Pending) String() string {
 	var builder strings.Builder
 	builder.WriteString("Pending(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
+	builder.WriteString("account_id=")
+	builder.WriteString(_m.AccountID)
+	builder.WriteString(", ")
 	builder.WriteString("repository=")
 	builder.WriteString(_m.Repository)
 	builder.WriteString(", ")
