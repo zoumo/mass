@@ -256,6 +256,38 @@ func prepareEmptyDatabase(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
+func verifyRecovery(ctx context.Context, tx *sql.Tx, candidate databaseCandidate) (databaseCandidate, error) {
+	actual, err := readDatabase(ctx, tx)
+	if err != nil {
+		return actual, err
+	}
+	upgraded := candidate.version == 7 && actual.version == 8
+	if !consistent(actual) || (actual != candidate && !upgraded) {
+		return actual, errIdentity
+	}
+	return actual, nil
+}
+
+func inspectWAL(ctx context.Context, path string, candidate databaseCandidate) error {
+	info, err := os.Lstat(path + "-wal")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || info.Size() == 0 {
+		return err
+	}
+	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return triggerdb.Transaction(db, func(tx *sql.Tx) error {
+		_, err := verifyRecovery(ctx, tx, candidate)
+		return err
+	})
+}
+
 func openLocked(ctx context.Context, path string) (*sql.DB, error) {
 	candidate, err := inspectDestination(ctx, path)
 	if err != nil {
@@ -271,6 +303,10 @@ func openLocked(ctx context.Context, path string) (*sql.DB, error) {
 		}
 		candidate.missing = false
 	}
+	start := time.Now()
+	if err := inspectWAL(ctx, path, candidate); err != nil {
+		return nil, err
+	}
 	db, err := triggerdb.Connect(path)
 	if err != nil {
 		return nil, err
@@ -281,16 +317,11 @@ func openLocked(ctx context.Context, path string) (*sql.DB, error) {
 			return nil, err
 		}
 	}
-	start := time.Now()
 	var commitStart time.Time
 	err = triggerdb.Transaction(db, func(tx *sql.Tx) error {
-		actual, err := readDatabase(ctx, tx)
+		actual, err := verifyRecovery(ctx, tx, candidate)
 		if err != nil {
 			return err
-		}
-		upgraded := candidate.version == 7 && actual.version == 8
-		if !consistent(actual) || (actual != candidate && !upgraded) {
-			return errIdentity
 		}
 		if actual.version == 0 {
 			return triggerdb.CreateSchema(ctx, tx, githubDatabaseIdentity(), githubSchema)
@@ -371,6 +402,14 @@ DROP TABLE github_rate_limit;`+githubSchema); err != nil {
 		FROM github_outbox_evidence AS copied
 		JOIN legacy_evidence USING (`+evidenceColumns+`)
 		WHERE copied.account_id = ?
+		  AND typeof(copied.outbox_id) = 'text'
+		  AND typeof(copied.repository) = 'text'
+		  AND typeof(copied.subject_type) = 'text'
+		  AND typeof(copied.subject_id) = 'text'
+		  AND typeof(copied.phase) = 'text'
+		  AND typeof(copied.comment_url) = 'text'
+		  AND typeof(copied.error_code) = 'text'
+		  AND typeof(copied.retry_from) = 'text'
 		  AND typeof(copied.number) = 'integer'
 		  AND copied.number <= ?
 		  AND typeof(copied.started_at) = 'integer'
