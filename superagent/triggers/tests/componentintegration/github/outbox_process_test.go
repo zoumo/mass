@@ -489,19 +489,48 @@ func (f *githubOutboxFixture) seedLegacyEvidence() {
 	require.EqualValues(f.t, 1, count)
 }
 
-func (f *githubOutboxFixture) visitAlternate(id string) {
+func (f *githubOutboxFixture) visitOtherAccount(id string) {
 	f.t.Helper()
 	beforeReads, beforePosts := f.reads.Load(), f.posts.Load()
-	f.alternate.Store(true)
-	f.phase.Store(0)
+	original := f.config.CoreEndpoint
+	previous := f.alternate.Load()
+	phase := f.phase.Swap(0)
+	defer func() {
+		f.config.CoreEndpoint = original
+		f.alternate.Store(previous)
+		f.phase.Store(phase)
+	}()
+	f.alternate.Store(!previous)
+	account := f.alternateAccount
+	if previous {
+		account = githubFixtureAccount
+	}
+	var polls, unexpected atomic.Int32
+	deliveryList := func(r *http.Request) bool {
+		return r.Method == http.MethodGet && r.URL.Path == "/apis/core/v1/outbox-messages" &&
+			r.URL.Query().Get("view") == "delivery" && r.Header.Get("X-Superagent-Account-Id") == account
+	}
+	f.config.CoreEndpoint = f.core.Proxy(func(_ http.ResponseWriter, r *http.Request) bool {
+		if !deliveryList(r) {
+			unexpected.Add(1)
+		}
+		return false
+	}, func(response *http.Response) error {
+		req := response.Request
+		if response.StatusCode == http.StatusOK && deliveryList(req) && req.URL.Query().Get("cursor") == "" {
+			polls.Add(1)
+		}
+		return nil
+	}).URL
 	f.start()
-	require.Equal(f.t, "18446744073709551615", f.status().AccountID)
+	triggertest.Wait(f.t, "next successful delivery poll for "+account, func() bool { return polls.Load() >= 2 })
+	require.Equal(f.t, account, f.status().AccountID)
 	require.Zero(f.t, f.status().Outbox)
-	require.Equal(f.t, "pending", f.outbox(id).Status)
 	triggertest.Terminate(f.t, f.process)
+	require.Equal(f.t, "pending", f.outbox(id).Status)
+	require.Zero(f.t, unexpected.Load())
 	require.Equal(f.t, beforeReads, f.reads.Load())
 	require.Equal(f.t, beforePosts, f.posts.Load())
-	f.alternate.Store(false)
 }
 
 func TestGitHubOutboxRestartWithOpenIntentExpiresWithoutResending(t *testing.T) {
@@ -522,7 +551,7 @@ func TestGitHubOutboxRestartWithOpenIntentExpiresWithoutResending(t *testing.T) 
 	}
 	require.Equal(t, "pending", f.outbox(item.ID).Status)
 	f.seedLegacyEvidence()
-	f.visitAlternate(item.ID)
+	f.visitOtherAccount(item.ID)
 	f.start()
 	require.True(t, f.await(item.ID, "failed", "github_comment_outcome_unknown").Receipt.Uncertain)
 	require.EqualValues(t, 1, f.posts.Load())
@@ -641,7 +670,7 @@ func TestGitHubOutboxConfirmedEvidenceSurvivesCorePatchTimeoutAndConflict(t *tes
 	f.config.Repositories[0].ReplyEnabled = new(false)
 	prior := patches.Load()
 	f.seedLegacyEvidence()
-	f.visitAlternate(item.ID)
+	f.visitOtherAccount(item.ID)
 	require.Equal(t, prior, patches.Load())
 	allow.Store(true)
 	before := f.reads.Load()
@@ -717,7 +746,10 @@ func testAccountSwitch(t *testing.T, account string) {
 	})
 	require.NotEmpty(t, first["sourceMessageId"])
 	require.Equal(t, first["sourceMessageId"], second["sourceMessageId"])
+	triggertest.Terminate(t, f.process)
 	item := f.reply(f.core.RoleToken, second, "alternate-reply", "Second account")
+	f.visitOtherAccount(item.ID)
+	f.start()
 	f.await(item.ID, "sent", "")
 	require.True(t, readback.Load())
 	require.EqualValues(t, 1, f.posts.Load())

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
@@ -43,6 +44,12 @@ func checkGitHubDatabase(ctx context.Context, path string) error {
 	}
 	_, err := inspectDestination(ctx, path)
 	return err
+}
+
+func corruptPage(err error) bool {
+	const primaryCodeMask = 0xff
+	var failure *sqlite.Error
+	return errors.As(err, &failure) && failure.Code()&primaryCodeMask == sqlite3.SQLITE_CORRUPT
 }
 
 func inspectDestination(ctx context.Context, path string) (databaseCandidate, error) {
@@ -114,9 +121,7 @@ func inspectDestination(ctx context.Context, path string) (databaseCandidate, er
 	if err == nil && candidate.version == version && consistent(candidate) {
 		return candidate, nil
 	}
-	var failure *sqlite.Error
-	corrupt := errors.As(err, &failure) && failure.Code()&255 == 11
-	if header[18] == 2 && files["-wal"] > 0 && version != 0 && (corrupt || (err == nil && candidate.version == version && !consistent(candidate))) {
+	if header[18] == 2 && files["-wal"] > 0 && version != 0 && (corruptPage(err) || (err == nil && candidate.version == version && !consistent(candidate))) {
 		return databaseCandidate{version: 8}, nil
 	}
 	if err != nil {
@@ -152,11 +157,16 @@ func readDatabase(ctx context.Context, db databaseReader) (databaseCandidate, er
 		return result, errDatabaseType
 	}
 	var count, id int
-	var source, kind string
-	if err := db.QueryRowContext(ctx, "SELECT count(*) OVER (),id,source,typeof(account_id),account_id FROM trigger_identity LIMIT 1").Scan(&count, &id, &source, &kind, &result.owner); err != nil {
+	var source, sourceKind, kind string
+	if err := db.QueryRowContext(ctx, "SELECT count(*) OVER (),id,typeof(source),source,typeof(account_id),account_id FROM trigger_identity LIMIT 1").Scan(&count, &id, &sourceKind, &source, &kind, &result.owner); err != nil {
+		if corruptPage(err) {
+			if schemaErr := checkSchema(ctx, db, result.version); schemaErr != nil {
+				return result, schemaErr
+			}
+		}
 		return result, err
 	}
-	if count != 1 || id != 1 || source != githubSource || kind != "text" || (result.owner != "" && !validAccount(result.owner)) {
+	if count != 1 || id != 1 || sourceKind != "text" || source != githubSource || kind != "text" || (result.owner != "" && !validAccount(result.owner)) {
 		return result, errIdentity
 	}
 	return result, checkSchema(ctx, db, result.version)
@@ -225,6 +235,24 @@ func openGitHubDatabase(ctx context.Context, config githubConfig) (*sql.DB, func
 	}, nil
 }
 
+func prepareEmptyDatabase(ctx context.Context, db *sql.DB) error {
+	actual, err := readDatabase(ctx, db)
+	if err != nil {
+		return err
+	}
+	if actual.version != 0 {
+		return errIdentity
+	}
+	var mode string
+	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode=DELETE").Scan(&mode); err != nil {
+		return err
+	}
+	if mode != "delete" {
+		return errors.New("cannot persist initial GitHub identity in the main database")
+	}
+	return nil
+}
+
 func openLocked(ctx context.Context, path string) (*sql.DB, error) {
 	candidate, err := inspectDestination(ctx, path)
 	if err != nil {
@@ -243,6 +271,12 @@ func openLocked(ctx context.Context, path string) (*sql.DB, error) {
 	db, err := triggerdb.Connect(path)
 	if err != nil {
 		return nil, err
+	}
+	if candidate.version == 0 {
+		if err := prepareEmptyDatabase(ctx, db); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
 	}
 	start := time.Now()
 	var commitStart time.Time
