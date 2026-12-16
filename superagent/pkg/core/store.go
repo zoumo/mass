@@ -42,7 +42,6 @@ type Store struct {
 	lock                 *os.File
 	mu                   sync.Mutex
 	pendingSessionTitles sync.Map
-	acceptedTicketInputs sync.Map // binding ID -> delivered attempt ID until settlement commits
 	telemetry            *coreTelemetry
 	queueRegistration    metric.Registration
 	hasTraceAssociations bool

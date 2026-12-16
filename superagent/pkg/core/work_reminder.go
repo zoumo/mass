@@ -398,7 +398,8 @@ func (s *Server) ticketObservationCandidates(ctx context.Context) []eventCandida
 	rows, err := s.store.db.QueryContext(ctx, `SELECT b.id FROM session_bindings b
  JOIN tickets t ON t.id=b.owner_id AND t.body->>'$.currentSessionBindingId'=b.id
  WHERE b.role='ticket' AND b.state='ready' AND t.body->>'$.status'='active'
- AND b.body->>'$.workObservation.replyState' IN ('waiting','reminded')
+ AND (b.body->>'$.workObservation.replyState' IN ('waiting','reminded')
+ OR (b.body->>'$.workObservation.replyState'='received' AND b.body->>'$.workObservation.observationGap'='confirmed_by_history'))
  AND b.body->>'$.workObservation.state'<>'ended'
  AND NOT EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=+b.owner_id
  AND delivery_status IN ('pending','dispatching')) ORDER BY b.seq`)
@@ -421,7 +422,13 @@ func (s *Server) ticketObservationCandidates(ctx context.Context) []eventCandida
 
 func (s *Server) resumeTicketObservation(life, call context.Context, b SessionBinding, spec resource.SessionSpec) {
 	o := b.WorkObservation
-	if !o.expectsReply() || !o.matches(b) || o.State == "ended" {
+	if o == nil || !o.matches(b) || o.State == "ended" {
+		return
+	}
+	// A recovered reply ends reminder eligibility, but the execution can
+	// still be running and needs the same end observation as a live input.
+	replied := o.ReplyState == "received" && o.ObservationGap == "confirmed_by_history"
+	if !o.expectsReply() && !replied {
 		return
 	}
 	if _, live := s.ticketWatches.Load(b.ID); live {
@@ -445,6 +452,11 @@ func (s *Server) resumeTicketObservation(life, call context.Context, b SessionBi
 	if err != nil || !bindingMatches(b, spec, session) {
 		w.close()
 		if errorCode(err) == "not_found" || err == nil {
+			if replied {
+				w.evidence.loseContinuity("session_missing")
+				_ = s.store.recordTicketObservation(life, b, w.evidence)
+				return
+			}
 			b.State, b.LastError = "pending", "session_missing"
 			_ = s.store.updateBinding(life, b)
 		}
@@ -468,6 +480,10 @@ func (s *Server) resumeTicketObservation(life, call context.Context, b SessionBi
 	case events.Unknown:
 		e.loseContinuity("execution_unconfirmed")
 	case "offline", "closing", "opening":
+		if replied {
+			e.loseContinuity("session_offline")
+			break
+		}
 		w.close()
 		b.State, b.LastError = "pending", "session_resume_required"
 		_ = s.store.updateBinding(life, b)
