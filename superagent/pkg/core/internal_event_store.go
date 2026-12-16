@@ -333,5 +333,13 @@ func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
-	return nil
+	// An interrupted call has no live sender left to record its receipt.
+	// Keep it dispatching so Session history can still settle the attempt.
+	_, err = tx.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,
+ '$[#-1].outcome','transport_unknown','$[#-1].errorCode','transport_unknown',
+ '$[#-1].observationGap','massd_receipt_unconfirmed')
+ WHERE receiver_kind='ticket' AND kind IN (?,?) AND delivery_status='dispatching'
+ AND attempts->>'$[#-1].id' IS NOT NULL AND attempts->>'$[#-1].outcome' IS NULL
+ AND coalesce(attempts->>'$[#-1].accepted',0)=0`, ticketSessionStarted, ticketSessionUpdateKind)
+	return err
 }
