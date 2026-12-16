@@ -95,27 +95,19 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 			}
 		}
 		facts := map[string]string{"digest": digest, "sessionBindingId": current.ID}
-		// Any receipt takes precedence. Without one, only the latest attempt
-		// distinguishes an interrupted call from a live, unaccepted retry.
-		var workID, attemptID, outcome, gap string
-		var accepted bool
-		err = tx.QueryRowContext(ctx, `SELECT e.event_id, a.value->>'$.id', coalesce(a.value->>'$.accepted',0) AS accepted,
- coalesce(a.value->>'$.outcome',''), coalesce(a.value->>'$.observationGap','')
- FROM internal_events e, json_each(e.attempts) a
- WHERE e.receiver_kind='ticket' AND e.receiver_id=? AND e.delivery_status='dispatching' AND e.kind IN (?,?)
- AND a.value->>'$.bindingId'=? AND a.value->>'$.sessionId'=? AND a.value->>'$.sessionUid'=?
- AND (a.value->>'$.accepted'=1 OR a.key=json_array_length(e.attempts)-1)
- ORDER BY accepted DESC, e.seq DESC, a.key LIMIT 1`, t.ID, ticketSessionStarted, ticketSessionUpdateKind,
-			current.ID, current.SessionID, current.SessionUID).Scan(&workID, &attemptID, &accepted, &outcome, &gap)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		if err == nil && (accepted || current.WorkObservation == nil) {
+		// Dispatch admission starts the reminder window. Only settlement
+		// or Session history can establish delivery and replace the observation.
+		var workID, attemptID string
+		err = tx.QueryRowContext(ctx, `SELECT event_id, attempts->>'$[#-1].id'
+ FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching'
+ AND kind IN (?,?) AND attempts->>'$[#-1].bindingId'=? AND attempts->>'$[#-1].sessionId'=?
+ AND attempts->>'$[#-1].sessionUid'=? ORDER BY seq DESC LIMIT 1`,
+			t.ID, ticketSessionStarted, ticketSessionUpdateKind, current.ID, current.SessionID, current.SessionUID).Scan(&workID, &attemptID)
+		if err == nil {
 			facts["workEventId"], facts["executionEventId"], facts["attemptId"] = workID, workID, attemptID
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
 		} else if o := current.WorkObservation; o != nil {
-			if outcome != "" && deliveryStatus(outcome, gap) == "dispatching" {
-				return nil, problem("unavailable", "Ticket input delivery is unconfirmed. Retry with the same operationId.")
-			}
 			facts["workEventId"] = o.WorkEventID
 			facts["attemptId"] = o.AttemptID
 			facts["executionEventId"] = o.ExecutionEventID
