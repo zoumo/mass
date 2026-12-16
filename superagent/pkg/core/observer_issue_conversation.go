@@ -5,77 +5,22 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
 )
 
-// Both the sidebar and timeline use these same facts. Scope and sequence
-// fences apply before filtering, ranking and pagination.
-const conversationEvents = `
- SELECT d.issue_id,
- CASE json_extract(d.sender,'$.kind') WHEN 'router' THEN 'router_routed' ELSE 'thread_direct' END,
- d.created_at,d.event_id,
- json_object('actor',json_extract(d.sender,'$.kind'),'recipient','issue',
-  'messageId',d.message_id,'eventId',d.event_id,'threadId',trigger_messages.thread_id,
-  'summary',substr(` + observerMessagePreview + `,1,240),'status',d.status)
- FROM routing_events d LEFT JOIN trigger_messages ON trigger_messages.id=d.message_id
- WHERE d.kind='routed_message' AND json_extract(d.recipient,'$.kind')='issue'
-  AND json_extract(d.sender,'$.kind') IN ('router','core') AND d.seq<=:internalEvents
-  AND (:issue='' OR d.issue_id=:issue)
- UNION ALL
- SELECT i.issue_id,'ticket_created',i.created_at,i.id,
- json_object('actor','issue','ticketId',i.id,'title',json_extract(i.body,'$.title'))
- FROM tickets i WHERE i.seq<=:tickets AND (:issue='' OR i.issue_id=:issue)
- UNION ALL
- SELECT i.issue_id,'ticket_session_dispatch',d.created_at,d.event_id,
- json_object('actor',json_extract(d.sender,'$.kind'),'recipient','ticket','eventId',d.event_id,'ticketId',i.id,
-  'sessionBindingId',b.id,'title',json_extract(i.body,'$.title'),
-  'summary',substr(coalesce(json_extract(d.content,'$.data.text'),json_extract(d.content,'$.data.prompt'),
-    json_extract(d.body,'$.instruction')),1,240),
-  'content',json(d.content),
-  'status',d.status,
-  'dispatchKind',CASE WHEN d.kind='ticket_session_update' AND d.event_id GLOB 'goal-update_*' THEN 'goal_notification' ELSE d.kind END)
- FROM internal_events d
- JOIN session_bindings b ON b.role='ticket' AND b.id=json_extract(d.recipient,'$.session_binding_id')
- JOIN tickets i ON i.id=b.owner_id AND i.id=json_extract(d.refs,'$[0].id')
- WHERE d.kind IN ('ticket_session_started','ticket_session_update','context_supplement')
-  AND ((json_extract(d.sender,'$.kind')='issue' AND json_extract(d.sender,'$.issue_id')=i.issue_id)
-   OR (json_extract(d.sender,'$.kind')='core' AND d.kind='ticket_session_started'))
-  AND json_extract(d.recipient,'$.kind')='ticket' AND json_extract(d.refs,'$[0].kind')='ticket'
-  AND d.rowid<=:internalEvents AND i.seq<=:tickets AND (:issue='' OR i.issue_id=:issue)
- UNION ALL
- SELECT issue_id,'report',report->>'$.createdAt',report->>'$.id',
- json_object('actor','ticket','recipient','issue','reportId',report->>'$.id','ticketId',ticket_id,
-  'sessionBindingId',report->>'$.sessionBindingId','historical',json(report->'$.historical'),
-  'title',title,'reportKind',report->>'$.kind','summary',substr(report->>'$.summary',1,240),
-  'eventId',report->>'$.eventId') FROM report_facts`
+// The same event kinds drive the conversation sidebar and timeline.
+const conversationKind = `CASE
+ WHEN kind='routed_message' THEN CASE sender_kind WHEN 'router' THEN 'router_routed' ELSE 'thread_direct' END
+ WHEN kind IN ('ticket_session_started','ticket_session_update','context_supplement') AND receiver_kind='ticket' THEN 'ticket_session_dispatch'
+ WHEN kind IN ('ticket_created','ticket_reply') THEN kind END`
 
-const conversationFacts = `events(issue_id,kind,at,ref,detail) AS (` + conversationEvents + `),
- facts AS (SELECT *,kind||'/'||ref AS event_id FROM events)`
-
-const conversationPage = scopedReportFacts + conversationFacts + `
- , page AS (SELECT * FROM facts WHERE (:filter='all' OR kind=:filter) AND (:event='' OR event_id=:event)
-  AND (:afterAt='' OR (at,event_id)<(:afterAt,:afterID))
- ORDER BY at DESC,event_id DESC LIMIT :limit)`
-
-const (
-	conversationBody     = `json_patch(json_object('id',event_id,'kind',kind,'issueId',issue_id,'at',at),detail)`
-	conversationTimeline = conversationPage + ` SELECT ` + conversationBody + `,at,event_id FROM page ORDER BY at DESC,event_id DESC`
-)
-
-var (
-	ticketCreationTracesSQL        = observerTraceList("tickets", "page.ref")
-	conversationEventTracesSQL     = observerTraceList("internal-events", "json_extract(page.detail,'$.eventId')")
-	conversationTimelineWithTraces = conversationPage + `
- SELECT json_set(` + conversationBody + `,
-  '$.traceAssociations',json(CASE WHEN kind='ticket_created' THEN ` + ticketCreationTracesSQL + `
-  ELSE ` + conversationEventTracesSQL + ` END)),at,event_id
- FROM page ORDER BY at DESC,event_id DESC`
-)
-
-const conversationIssues = allReportFacts + conversationFacts + `,
- recent AS (SELECT issue_id,max(at) AS last_message_at FROM facts WHERE kind<>'ticket_created' GROUP BY issue_id),
+const conversationIssues = `WITH recent AS (
+ SELECT CASE WHEN sender_kind='issue' THEN sender_id ELSE receiver_id END AS issue_id,max(created_at) AS last_message_at
+ FROM internal_events WHERE seq<=:internalEvents AND (sender_kind='issue' OR receiver_kind='issue')
+ AND (` + conversationKind + `) IS NOT NULL AND kind<>'ticket_created' GROUP BY issue_id),
  ranked AS (
   SELECT t.id,t.body,t.created_at,r.last_message_at,
    CASE WHEN r.last_message_at IS NULL THEN '0'||t.created_at ELSE '1'||r.last_message_at END AS sort_at
@@ -87,38 +32,72 @@ const conversationIssues = allReportFacts + conversationFacts + `,
  FROM ranked WHERE (:afterAt='' OR (sort_at,id)<(:afterAt,:afterID))
  ORDER BY sort_at DESC,id DESC LIMIT :limit`
 
-type conversationScope struct {
-	Issue  string `json:"issue,omitempty"`
-	Search string `json:"search,omitempty"`
-	Filter string `json:"filter"`
+type activityCursor struct {
+	Issue          string
+	Search         string
+	Filter         string
+	View           string
+	Issues         int64
+	InternalEvents int64
+	At             string
+	ID             string
 }
 
-type conversationCursor struct {
-	conversationScope
-	Issues         int64  `json:"issues"`
-	Tickets        int64  `json:"tickets"`
-	InternalEvents int64  `json:"internalEvents"`
-	Version        int    `json:"version"`
-	At             string `json:"at"`
-	ID             string `json:"id"`
-}
+// Match each side before merging so a self-addressed transition appears once.
+// Only enrich the requested page with Ticket titles, message text and traces.
+const activityPage = `WITH events AS NOT MATERIALIZED (
+ SELECT seq,event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,refs,
+ content,delivery_status,attempts,internal_info,CASE WHEN :view='conversation' THEN ` + conversationKind + ` ELSE kind END AS activity_kind,
+ CASE WHEN sender_kind='ticket' THEN sender_id WHEN receiver_kind='ticket' THEN receiver_id
+ WHEN kind IN ('ticket_reply_missing','ticket_execution_unconfirmed','ticket_session_lost') AND refs->>'$[0].kind'='ticket' THEN refs->>'$[0].id' END AS ticket_id,
+ CASE WHEN kind IN ('routed_message','route_request') THEN refs->>'$[0].id' END AS message_id
+ FROM internal_events WHERE seq<:before
+ AND CASE WHEN :view='conversation' THEN activity_kind IS NOT NULL AND (:filter='all' OR activity_kind=:filter)
+ ELSE :filter='all' OR (:filter='message' AND message_id IS NOT NULL) OR (:filter='ticket' AND ticket_id IS NOT NULL) END
+ AND (:event='' OR activity_kind||'/'||event_id=:event)
+), page AS (
+ SELECT * FROM (SELECT * FROM events WHERE sender_kind='issue' AND sender_id=:issue ORDER BY seq DESC LIMIT :limit)
+ UNION
+ SELECT * FROM (SELECT * FROM events WHERE receiver_kind='issue' AND receiver_id=:issue ORDER BY seq DESC LIMIT :limit)
+ ORDER BY seq DESC LIMIT :limit)
+ SELECT d.seq,json_patch(json_object(
+ 'id',d.activity_kind||'/'||d.event_id,'seq',d.seq,'eventId',d.event_id,'kind',d.activity_kind,'at',d.created_at,
+ 'issueId',:issue,'sender_kind',d.sender_kind,'sender_id',d.sender_id,'receiver_kind',d.receiver_kind,'receiver_id',d.receiver_id,
+ 'refs',json(d.refs)),
+ json_object('ticketId',d.ticket_id,'messageId',d.message_id,'threadId',trigger_messages.thread_id,
+ 'title',coalesce(t.body->>'$.title',substr(` + observerMessagePreview + `,1,120)),
+ 'summary',substr(coalesce(d.content->>'$.data.text',d.content->>'$.data.prompt',` + observerMessagePreview + `),1,240),
+ 'content',json(d.content),'status',d.delivery_status,
+ 'dispatchKind',CASE WHEN d.activity_kind='ticket_session_dispatch' THEN d.kind END,
+ 'returnedEventId',CASE WHEN d.kind='route_request' THEN d.refs->>'$[1].id' END,
+ 'sessionBindingId',CASE WHEN d.kind='ticket_reply' THEN d.internal_info->>'$.sessionBindingId'
+ WHEN d.receiver_kind='ticket' THEN coalesce(d.attempts->>'$[#-1].bindingId',
+ CASE WHEN d.kind='ticket_session_started' THEN (SELECT id FROM session_bindings
+ WHERE role='ticket' AND owner_id=d.receiver_id AND body->>'$.startEventId'=d.event_id) END) END,
+ 'traceAssociations',`
 
-func (s *Store) issueConversation(ctx context.Context, q url.Values) (Page, error) {
+const activityFrom = `)) FROM page d
+ LEFT JOIN tickets t ON t.id=d.ticket_id AND t.issue_id=:issue
+ LEFT JOIN trigger_messages ON trigger_messages.id=d.message_id ORDER BY d.seq DESC`
+
+func (s *Store) issueActivity(ctx context.Context, q url.Values) (Page, error) {
 	p := Page{Items: []json.RawMessage{}}
-	scope := conversationScope{Issue: q.Get("issueId"), Search: strings.ToLower(strings.TrimSpace(q.Get("search"))), Filter: q.Get("filter")}
-	if scope.Filter == "" {
-		scope.Filter = "all"
+	c := activityCursor{Issue: q.Get("issueId"), Search: strings.ToLower(strings.TrimSpace(q.Get("search"))), Filter: q.Get("filter"), View: q.Get("view")}
+	if c.Filter == "" {
+		c.Filter = "all"
 	}
-	event := q.Get("eventId")
-	cursorToken := q.Get("cursor")
-	switch scope.Filter {
-	case "all", "router_routed", "thread_direct", "ticket_created", "ticket_session_dispatch", "report":
+	event, token := q.Get("eventId"), q.Get("cursor")
+	valid := c.Filter == "all"
+	switch c.View {
+	case "conversation":
+		valid = valid || c.Filter == "router_routed" || c.Filter == "thread_direct" || c.Filter == "ticket_created" || c.Filter == "ticket_session_dispatch" || c.Filter == "ticket_reply"
+	case "":
+		valid = (valid || c.Filter == "message" || c.Filter == "ticket") && event == ""
 	default:
-		return p, problem("invalid_argument", "invalid Issue conversation filter")
+		valid = false
 	}
-	if (scope.Issue == "" && (event != "" || scope.Filter != "all")) || (scope.Issue != "" && scope.Search != "") ||
-		(event != "" && (cursorToken != "" || scope.Filter != "all")) {
-		return p, problem("invalid_argument", "invalid Issue conversation scope or filter")
+	if !valid || (q.Get("order") != "" && q.Get("order") != "newest") || (event != "" && (token != "" || c.Filter != "all")) {
+		return p, problem("invalid_argument", "invalid activity scope or filter")
 	}
 	limit := 20
 	if raw := q.Get("limit"); raw != "" {
@@ -133,43 +112,41 @@ func (s *Store) issueConversation(ctx context.Context, q url.Values) (Page, erro
 		return p, storageError()
 	}
 	defer func() { _ = tx.Rollback() }()
-	c := conversationCursor{Version: reportTimelineVersion, conversationScope: scope}
-	if cursorToken != "" {
-		var next conversationCursor
-		data, err := base64.RawURLEncoding.DecodeString(cursorToken)
-		if err != nil || json.Unmarshal(data, &next) != nil || next.conversationScope != scope || next.At == "" || next.ID == "" {
-			return p, problem("invalid_argument", "invalid or mismatched Issue conversation cursor")
-		}
-		if next.Version != reportTimelineVersion {
-			return p, problem("invalid_argument", "Issue conversation cursor expired; restart from the first page")
+	if token != "" {
+		data, err := base64.RawURLEncoding.DecodeString(token)
+		var next activityCursor
+		if err != nil || decodeStrict(data, &next) != nil || next.Issue != c.Issue || next.Search != c.Search || next.View != c.View || next.Filter != c.Filter || (c.Issue != "" && next.InternalEvents < 1) || (c.Issue == "" && (next.At == "" || next.ID == "")) {
+			return p, problem("invalid_argument", "invalid or mismatched activity cursor")
 		}
 		c = next
-	} else if err := tx.QueryRowContext(ctx, `SELECT
- (SELECT coalesce(max(seq),0) FROM issues),
- (SELECT coalesce(max(seq),0) FROM tickets),
- (SELECT coalesce(max(rowid),0) FROM internal_events)`).Scan(&c.Issues, &c.Tickets, &c.InternalEvents); err != nil {
-		return p, storageError()
 	}
+	args := []any{sql.Named("limit", limit+1)}
 	query := conversationIssues
-	args := []any{
-		sql.Named("issue", scope.Issue), sql.Named("tickets", c.Tickets), sql.Named("internalEvents", c.InternalEvents),
-		sql.Named("afterAt", c.At), sql.Named("afterID", c.ID), sql.Named("limit", limit+1),
-	}
-	if scope.Issue == "" {
-		args = append(args, sql.Named("issues", c.Issues), sql.Named("search", scope.Search))
+	if c.Issue == "" {
+		if token == "" {
+			err = tx.QueryRowContext(ctx, `SELECT (SELECT coalesce(max(seq),0) FROM issues),(SELECT coalesce(max(seq),0) FROM internal_events)`).Scan(&c.Issues, &c.InternalEvents)
+			if err != nil {
+				return p, storageError()
+			}
+		}
+		args = append(args, sql.Named("issues", c.Issues), sql.Named("internalEvents", c.InternalEvents), sql.Named("search", c.Search), sql.Named("afterAt", c.At), sql.Named("afterID", c.ID))
 	} else {
 		var exists bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM issues WHERE id=?)", scope.Issue).Scan(&exists); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM issues WHERE id=?)", c.Issue).Scan(&exists); err != nil {
 			return p, storageError()
 		}
 		if !exists {
 			return p, problem("not_found", "Issue not found")
 		}
-		query = conversationTimeline
-		if s.hasTraceAssociations {
-			query = conversationTimelineWithTraces
+		if token == "" {
+			c.InternalEvents = math.MaxInt64
 		}
-		args = append(args, sql.Named("filter", scope.Filter), sql.Named("event", event))
+		traces := "NULL"
+		if s.hasTraceAssociations {
+			traces = observerTraceList("internal-events", "d.event_id")
+		}
+		query = activityPage + traces + activityFrom
+		args = append(args, sql.Named("issue", c.Issue), sql.Named("before", c.InternalEvents), sql.Named("filter", c.Filter), sql.Named("view", c.View), sql.Named("event", event))
 	}
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -186,7 +163,12 @@ func (s *Store) issueConversation(ctx context.Context, q url.Values) (Page, erro
 			break
 		}
 		var raw []byte
-		if err := rows.Scan(&raw, &c.At, &c.ID); err != nil {
+		if c.Issue == "" {
+			err = rows.Scan(&raw, &c.At, &c.ID)
+		} else {
+			err = rows.Scan(&c.InternalEvents, &raw)
+		}
+		if err != nil {
 			return p, storageError()
 		}
 		p.Items = append(p.Items, raw)

@@ -92,12 +92,9 @@ func TestGitHubSQLiteDueScopeQueryPlansAndReads(t *testing.T) {
 				Repositories: []githubRepository{{Repository: "demo/kept"}, {Repository: "demo/only-future"}},
 			}
 			ctx := t.Context()
-			legacyIdentity := githubDatabaseIdentity(c)
-			legacyIdentity.Version = 4
-			legacyIdentity.Upgrades = nil
-			db, closeV4, err := triggerdb.Open(t.Context(), c.DatabasePath, legacyIdentity, githubBootstrapSchema)
+			db, closeSeed, err := triggerdb.Open(ctx, c.DatabasePath, githubDatabaseIdentity(c), githubSchema)
 			require.NoError(t, err)
-			t.Cleanup(closeV4)
+			t.Cleanup(closeSeed)
 			const seed = `INSERT INTO github_streams (repository, scope, kind, active, enabled_at, next_attempt_at, last_success_at)
 				SELECT ?, printf('notification/%06d', n), 'discussion', 1, 0, ?, ? FROM
 				(WITH RECURSIVE fixture(n) AS (SELECT 1 WHERE ? > 0 UNION ALL SELECT n + 1 FROM fixture WHERE n < ?) SELECT n FROM fixture)`
@@ -115,28 +112,7 @@ func TestGitHubSQLiteDueScopeQueryPlansAndReads(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			const legacy = `SELECT repository, scope FROM github_streams
-				WHERE kind = ? AND scope GLOB ? AND active = 1 AND next_attempt_at <= ?
-				ORDER BY last_success_at, next_attempt_at, repository, scope`
-			legacyPlan := githubQueryPlan(t, db, legacy, "discussion", githubNoticePrefix+"*", 20)
-			before := githubSchedulePageLookups(t, db)
-			rows, err := db.QueryContext(ctx, legacy, "discussion", githubNoticePrefix+"*", 20)
-			require.NoError(t, err)
-			accepted, candidates := 0, 0
-			for rows.Next() && accepted < 16 {
-				var repo, scope string
-				require.NoError(t, rows.Scan(&repo, &scope))
-				candidates++
-				if _, ok := c.repository(repo); ok {
-					accepted++
-				}
-			}
-			require.NoError(t, rows.Err())
-			require.NoError(t, rows.Close())
-			require.Equal(t, 16, accepted)
-			legacyReads := githubSchedulePageLookups(t, db) - before
-			t.Logf("v4 legacy subset plan=%v candidates=%d SQLite page lookups=%d", legacyPlan, candidates, legacyReads)
-			closeV4()
+			closeSeed()
 
 			store, closeDB, err := openGitHubStore(t.Context(), c)
 			require.NoError(t, err)
@@ -151,7 +127,7 @@ func TestGitHubSQLiteDueScopeQueryPlansAndReads(t *testing.T) {
 			all := c
 			all.Repositories = nil
 			now := time.Unix(0, 20)
-			before = githubSchedulePageLookups(t, store.db)
+			before := githubSchedulePageLookups(t, store.db)
 			globalDue, err := store.dueScopes(all, "discussion", githubNoticePrefix, now)
 			require.NoError(t, err)
 			allReads := githubSchedulePageLookups(t, store.db) - before
@@ -169,7 +145,6 @@ func TestGitHubSQLiteDueScopeQueryPlansAndReads(t *testing.T) {
 				// A deeper B-tree can add a few page lookups per seek.
 				require.LessOrEqual(t, allReads, smallAll+12)
 				require.LessOrEqual(t, subsetReads, smallSubset+12)
-				require.Greater(t, legacyReads, 100)
 			}
 		})
 	}

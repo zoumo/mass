@@ -1,21 +1,15 @@
 package exporter
 
 import (
-	"context"
-	"database/sql"
 	"encoding/binary"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
-
-	"github.com/zoumo/mass/superagent/exporter/mirror"
 )
 
 const (
-	stateVersion       = 3
-	issueTicketStateV1 = 1
-	issueTicketStateV2 = 2
+	stateVersion       = 4
 	stateApplicationID = 0x53414558 // SAEX
 )
 
@@ -68,52 +62,8 @@ func checkStateHeader(f io.Reader) error {
 	}
 	version := binary.BigEndian.Uint32(header[60:64])
 	if n != len(header) || string(header[:16]) != "SQLite format 3\x00" ||
-		(version < issueTicketStateV1 || version > stateVersion) || binary.BigEndian.Uint32(header[68:72]) != stateApplicationID {
+		version != stateVersion || binary.BigEndian.Uint32(header[68:72]) != stateApplicationID {
 		return errOldState
 	}
 	return nil
-}
-
-// migrateCandidateState keeps checkpoints, intents and retry state. A v1 Card
-// intent has no attempt token, so its result must not be inferred from a source
-// marker. Reconciliation can settle it if Core already has the card UUID.
-func migrateCandidateState(ctx context.Context, tx *sql.Tx, binding QueueBinding) error {
-	var version int
-	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	if version == issueTicketStateV1 {
-		if err := migrateIssueTicketV1(ctx, tx, binding); err != nil {
-			return err
-		}
-	}
-	if version == issueTicketStateV1 || version == issueTicketStateV2 {
-		_, err := tx.ExecContext(ctx, "ALTER TABLE queue_binding DROP COLUMN project_id")
-		return err
-	}
-	return nil
-}
-
-func migrateIssueTicketV1(ctx context.Context, tx *sql.Tx, binding QueueBinding) error {
-	var old QueueBinding
-	var oldServer string
-	if err := tx.QueryRowContext(ctx, `
-SELECT core_endpoint, target_instance, workspace_id, issue_created_from
-FROM queue_binding WHERE singleton = 1`).Scan(&old.CoreEndpoint, &oldServer, &old.WorkspaceID,
-		&old.IssueCreatedAtFrom); err != nil {
-		return err
-	}
-	old.TargetRoute = mirror.RouteFingerprint(oldServer)
-	if old != binding {
-		return errQueueBinding
-	}
-	if _, err := tx.ExecContext(ctx, `
-ALTER TABLE queue_binding DROP COLUMN core_id;
-ALTER TABLE queue_binding RENAME COLUMN target_instance TO target_route;
-ALTER TABLE candidate ADD COLUMN create_attempt TEXT NOT NULL DEFAULT '';
-`); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, "UPDATE queue_binding SET target_route = ? WHERE singleton = 1", binding.TargetRoute)
-	return err
 }

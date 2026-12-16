@@ -41,17 +41,23 @@ func (_u *ThreadUpdate) SetNillableLastMessageAt(v *string) *ThreadUpdate {
 	return _u
 }
 
-// SetSubscriptions sets the "subscriptions" field.
-func (_u *ThreadUpdate) SetSubscriptions(v string) *ThreadUpdate {
-	_u.mutation.SetSubscriptions(v)
+// SetRoutingPolicy sets the "routing_policy" field.
+func (_u *ThreadUpdate) SetRoutingPolicy(v string) *ThreadUpdate {
+	_u.mutation.SetRoutingPolicy(v)
 	return _u
 }
 
-// SetNillableSubscriptions sets the "subscriptions" field if the given value is not nil.
-func (_u *ThreadUpdate) SetNillableSubscriptions(v *string) *ThreadUpdate {
+// SetNillableRoutingPolicy sets the "routing_policy" field if the given value is not nil.
+func (_u *ThreadUpdate) SetNillableRoutingPolicy(v *string) *ThreadUpdate {
 	if v != nil {
-		_u.SetSubscriptions(*v)
+		_u.SetRoutingPolicy(*v)
 	}
+	return _u
+}
+
+// ClearRoutingPolicy clears the value of the "routing_policy" field.
+func (_u *ThreadUpdate) ClearRoutingPolicy() *ThreadUpdate {
+	_u.mutation.ClearRoutingPolicy()
 	return _u
 }
 
@@ -99,8 +105,11 @@ func (_u *ThreadUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.LastMessageAt(); ok {
 		_spec.SetField(thread.FieldLastMessageAt, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.Subscriptions(); ok {
-		_spec.SetField(thread.FieldSubscriptions, field.TypeString, value)
+	if value, ok := _u.mutation.RoutingPolicy(); ok {
+		_spec.SetField(thread.FieldRoutingPolicy, field.TypeString, value)
+	}
+	if _u.mutation.RoutingPolicyCleared() {
+		_spec.ClearField(thread.FieldRoutingPolicy, field.TypeString)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -136,17 +145,23 @@ func (_u *ThreadUpdateOne) SetNillableLastMessageAt(v *string) *ThreadUpdateOne 
 	return _u
 }
 
-// SetSubscriptions sets the "subscriptions" field.
-func (_u *ThreadUpdateOne) SetSubscriptions(v string) *ThreadUpdateOne {
-	_u.mutation.SetSubscriptions(v)
+// SetRoutingPolicy sets the "routing_policy" field.
+func (_u *ThreadUpdateOne) SetRoutingPolicy(v string) *ThreadUpdateOne {
+	_u.mutation.SetRoutingPolicy(v)
 	return _u
 }
 
-// SetNillableSubscriptions sets the "subscriptions" field if the given value is not nil.
-func (_u *ThreadUpdateOne) SetNillableSubscriptions(v *string) *ThreadUpdateOne {
+// SetNillableRoutingPolicy sets the "routing_policy" field if the given value is not nil.
+func (_u *ThreadUpdateOne) SetNillableRoutingPolicy(v *string) *ThreadUpdateOne {
 	if v != nil {
-		_u.SetSubscriptions(*v)
+		_u.SetRoutingPolicy(*v)
 	}
+	return _u
+}
+
+// ClearRoutingPolicy clears the value of the "routing_policy" field.
+func (_u *ThreadUpdateOne) ClearRoutingPolicy() *ThreadUpdateOne {
+	_u.mutation.ClearRoutingPolicy()
 	return _u
 }
 
@@ -224,8 +239,11 @@ func (_u *ThreadUpdateOne) sqlSave(ctx context.Context) (_node *Thread, err erro
 	if value, ok := _u.mutation.LastMessageAt(); ok {
 		_spec.SetField(thread.FieldLastMessageAt, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.Subscriptions(); ok {
-		_spec.SetField(thread.FieldSubscriptions, field.TypeString, value)
+	if value, ok := _u.mutation.RoutingPolicy(); ok {
+		_spec.SetField(thread.FieldRoutingPolicy, field.TypeString, value)
+	}
+	if _u.mutation.RoutingPolicyCleared() {
+		_spec.ClearField(thread.FieldRoutingPolicy, field.TypeString)
 	}
 	_node = &Thread{config: _u.config}
 	_spec.Assign = _node.assignValues

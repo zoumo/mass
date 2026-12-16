@@ -17,7 +17,7 @@ type RouterMessage = {
 type InternalEvent = {
   event_id: string; kind: string; status: string; createdAt: string; sentAt?: string
   sender: { kind: string }; recipient: { kind: string }; issueId?: string
-  returnedEventId?: string; returned: boolean; body?: string; traceAssociations?: TraceAssociation[]
+  returnedEventId?: string; returned: boolean; internal_info?: string; traceAssociations?: TraceAssociation[]
 }
 function activity(kind: string, returned?: string, sender?: string) {
   if (returned) return '退回'
@@ -36,7 +36,7 @@ function EventFacts({ row }: { row: InternalEvent }) {
     <dt>登记时间</dt><dd><time dateTime={row.createdAt}>{row.createdAt}</time></dd>
     {row.sentAt && <><dt>Session 受理时间</dt><dd><time dateTime={row.sentAt}>{row.sentAt}</time></dd></>}
     {(row.kind === 'routed_message' || row.returnedEventId) && <>
-      <dt>{row.returnedEventId ? '退回理由' : row.sender.kind === 'core' ? '直投依据' : '分发理由'}</dt><dd className="router-full-reason">{row.body || '原因未记录'}</dd>
+      <dt>{row.returnedEventId ? '退回理由' : row.sender.kind === 'core' ? '直投依据' : '分发理由'}</dt><dd className="router-full-reason">{row.internal_info || '原因未记录'}</dd>
     </>}
   </dl>
 }
@@ -104,7 +104,7 @@ function routerLanes(row: RouterMessage, limit: string): FlowLane[] {
   }
   // A Message can be pending again while another branch still has an active target.
   if (!row.targets.length || state !== 'routed') {
-    const detail = state === 'ignored' ? ' · 原因未记录' : state === 'routed' ? ' · 目标事件记录缺失' : ''
+    const detail = state === 'ignored' ? ' · ' + (row.routing?.ignoreReason || '原因未记录') : state === 'routed' ? ' · 目标事件记录缺失' : ''
     lanes.push({ id: row.id + '-outcome', nodes: [message, router, { kind: 'state', label: outcome + detail }], edges: ['进入路由', '当前结果'],
       detail: <div className="router-flow-evidence"><p>最后可核实活动 · {activity(row.activityKind, row.returnedEventId, row.activitySender)}登记 <time dateTime={row.activityAt}>{row.activityAt}</time></p>{evidence(row.activityId)}</div> })
   }
@@ -134,10 +134,9 @@ function RouterRow({ row, open, toggle, copyHref }: { row: RouterMessage; open: 
         {open ? <ChevronDown size={16}/> : <ChevronRight size={16}/>}<span><small>{sourceLabel(row.source)}</small><strong>{messageTitle({ text: row.text })}</strong></span>
       </button>
       <div><span className={'router-outcome ' + (state || '')}>{routingResultLabel(row.routing)}</span>
-        {row.routing && <small className="router-muted"> · 第 {row.routing.round} 轮</small>}
         {row.routing?.requestStatus && <p className="router-muted">{routeRequestDeliveryLabel(row.routing.requestStatus)}</p>}</div>
       <div className="router-reasons">
-        {state === 'ignored' && <span>原因未记录</span>}
+        {state === 'ignored' && <span>{row.routing?.ignoreReason || '原因未记录'}</span>}
         {row.returnedEventId && <div className="router-brief"><small>退回{row.activityIssueId && <> · <IssueLink id={row.activityIssueId} title={row.activityIssueTitle}/></>}</small><span>{row.activityReason || '原因未记录'}</span></div>}
         {row.targets.map(target => <div key={target.id} className="router-brief"><IssueLink id={target.issueId} title={target.title}/><span>{target.reason || '原因未记录'}</span>
           <small>{state === 'pending' && '仍有效目标 · '}投递 · {eventStatusLabel(target.status)}</small></div>)}

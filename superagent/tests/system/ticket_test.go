@@ -75,28 +75,24 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 			assert.NoError(c, json.Unmarshal(items[0], &question))
 		}
 	}, 15*time.Second, 50*time.Millisecond, "Issue should queue the blocker question")
-	require.NotNil(t, question.BlockerRef)
-	ref := *question.BlockerRef
-	blocked := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ref.TicketID)
+	page := corefixture.Page(t, p, "tickets")
+	require.Len(t, page.Items, 1)
+	var blocked core.Ticket
+	require.NoError(t, json.Unmarshal(page.Items[0], &blocked))
 	require.Equal(t, "blocked", blocked.Status)
-	require.Equal(t, firstInput.Message.Content[0].Text.Text, blocked.Requirements)
-	require.Len(t, blocked.Blockers, 1)
-	require.Equal(t, ref.BlockerID, blocked.Blockers[0].ID)
-	require.Equal(t, "human", blocked.Blockers[0].Kind)
-	require.Equal(t, "Which region should I check?", blocked.Blockers[0].Reason)
+	require.Equal(t, corefixture.WorkContent("Which region should I check?"), blocked.StatusContent)
 	issue := corefixture.WaitBinding(t, p, "issue", blocked.IssueID, "ready")
 	ticket := corefixture.WaitBinding(t, p, "ticket", blocked.CurrentSessionBindingID, "ready")
 	require.Equal(t, blocked.ID, ticket.TicketID)
 	require.Equal(t, blocked.IssueID, ticket.IssueID)
-	require.Len(t, blocked.Reports, 1)
-	blockedReport := blocked.Reports[0]
-	require.Equal(t, "blocked", blockedReport.Kind)
-	require.Equal(t, ticket.ID, blockedReport.SessionBindingID)
-	require.Equal(t, []string{blocked.Blockers[0].Reason}, blockedReport.Questions)
-	require.Equal(t, corefixture.MarkdownReply(blocked.Blockers[0].Reason), question.Content)
+	replies := corefixture.WorkEvents(t, p, "ticket_reply")
+	require.Len(t, replies, 1)
+	blockedReply := replies[0]
+	require.Equal(t, blocked.StatusContent, blockedReply.Content)
+	require.Equal(t, *blocked.StatusContent, question.Content)
 	issueInput := corefixture.WaitDelivered(t, p, first.MessageID, "issue", issue.OwnerID)
 	corefixture.WaitWorkEvent(t, p, ticket.StartEventID, "sent")
-	corefixture.WaitWorkEvent(t, p, blockedReport.EventID, "sent")
+	corefixture.WaitWorkEvent(t, p, blockedReply.ID, "sent")
 	for _, binding := range []core.SessionBinding{router, issue, ticket} {
 		var session resource.Session
 		require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
@@ -116,7 +112,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	quoted := corefixture.ReadRecord[corefixture.QuotedReplyRecord](t, p, "trigger-messages/"+answer.MessageID)
 	require.NotNil(t, quoted.QuotedReply)
 	require.Equal(t, question.ID, quoted.QuotedReply.OutboxID)
-	require.Equal(t, ref, quoted.QuotedReply.BlockerRef)
+
 	corefixture.WaitDelivered(t, p, answer.MessageID, "issue", issue.OwnerID)
 
 	var completed core.Ticket
@@ -124,25 +120,17 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		completed = corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+blocked.ID)
 		return completed.Status == "completed"
 	}, 15*time.Second, 50*time.Millisecond)
-	corefixture.AssertResolvedQuote(t, completed, ref, answer.MessageID)
 	require.Empty(t, completed.CurrentSessionBindingID)
-	require.Len(t, completed.Reports, 2)
-	ready := completed.Reports[1]
-	require.Equal(t, "ready", ready.Kind)
-	require.Equal(t, "Region checked: east", ready.Summary)
-	require.Equal(t, []string{answer.MessageID}, ready.Evidence)
-	require.Equal(t, ticket.ID, ready.SessionBindingID)
-	require.Equal(t, ticket.StartGoalRevision, ready.Revision)
-	require.False(t, ready.Historical)
-	require.Equal(t, ready, corefixture.ReadRecord[core.Report](t, p, "tickets/"+ready.TicketID+"/reports/"+ready.ID))
-	require.NotNil(t, completed.Completion)
-	require.Equal(t, issue.ID, completed.Completion.SessionBindingID)
-	require.Equal(t, []string{ready.ID}, completed.Completion.Evidence)
+	replies = corefixture.WorkEvents(t, p, "ticket_reply")
+	require.Len(t, replies, 2)
+	ready := replies[1]
+	require.Equal(t, corefixture.WorkContent("Region checked: east"), ready.Content)
+	require.Equal(t, ready.Content, completed.StatusContent)
 	updates := corefixture.WorkEvents(t, p, "ticket_session_update")
 	require.Len(t, updates, 1)
 	update := corefixture.WaitWorkEvent(t, p, updates[0].ID, "sent")
-	require.Equal(t, ticket.ID, update.Recipient.SessionBindingID)
-	corefixture.WaitWorkEvent(t, p, ready.EventID, "sent")
+	require.Equal(t, blocked.ID, update.Recipient.TicketID)
+	corefixture.WaitWorkEvent(t, p, ready.ID, "sent")
 	require.Len(t, corefixture.Page(t, p, "session-bindings?ticketId="+blocked.ID).Items, 1)
 	corefixture.WaitBinding(t, p, "ticket", ticket.ID, "revoked")
 
@@ -154,8 +142,8 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		}
 	}, 7*time.Second, 50*time.Millisecond)
 	require.NotEqual(t, question.ID, final.ID)
-	require.Nil(t, final.BlockerRef)
-	require.Equal(t, corefixture.MarkdownReply(ready.Summary), final.Content)
+
+	require.Equal(t, *ready.Content, final.Content)
 	deliverSystemReply(t, p, f, final, first, firstInput, "final-task")
 	require.Empty(t, corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items)
 	require.Len(t, corefixture.Page(t, p, "outbox-messages").Items, 2)
@@ -164,13 +152,13 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		eventID, step string
 		binding       core.SessionBinding
 	}{
-		{first.EventID, "route_messages", router},
+		{first.EventID, "route_trigger_messages", router},
 		{issueInput, "create_ticket", issue},
-		{ticket.StartEventID, "submit_blocked_report", ticket},
-		{blockedReport.EventID, "ask_channel", issue},
-		{answer.EventID, "resolve_blocker", issue},
-		{update.ID, "submit_ready_report", ticket},
-		{ready.EventID, "complete_ticket", issue},
+		{ticket.StartEventID, "request_input", ticket},
+		{blockedReply.ID, "ask_channel", issue},
+		{answer.EventID, "send_to_ticket", issue},
+		{update.ID, "reply_with_result", ticket},
+		{ready.ID, "complete_ticket", issue},
 	}
 	agentPIDs := map[string]int{}
 	for _, step := range steps {
@@ -181,8 +169,8 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		agentPIDs[step.binding.Role] = pid
 	}
 	require.Len(t, map[int]bool{agentPIDs["router"]: true, agentPIDs["issue"]: true, agentPIDs["ticket"]: true}, 3)
-	t.Logf("Ticket=%s binding=%s continued via %s; Reports=%s,%s; Outbox=%s,%s sent; Agent PIDs=%v",
-		blocked.ID, ticket.ID, update.ID, blockedReport.ID, ready.ID, question.ID, final.ID, agentPIDs)
+	t.Logf("Ticket=%s binding=%s continued via %s; Replies=%s,%s; Outbox=%s,%s sent; Agent PIDs=%v",
+		blocked.ID, ticket.ID, update.ID, blockedReply.ID, ready.ID, question.ID, final.ID, agentPIDs)
 }
 
 func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fixture, item core.OutboxItem, first core.Receipt, request core.SubmitTriggerMessageRequest, task string) {

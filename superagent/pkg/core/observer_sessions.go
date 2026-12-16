@@ -46,7 +46,7 @@ const sessionWorkspaceFacts = `
    WHEN 'issue' THEN CASE WHEN i.body->>'$.sessionBindingId'=b.id THEN i.updated_at END
    WHEN 'ticket' THEN CASE WHEN t.body->>'$.currentSessionBindingId'=b.id THEN t.updated_at END
    WHEN 'router' THEN CASE WHEN b.state<>'revoked' THEN (
-    SELECT max(sent_at) FROM internal_events WHERE json_extract(recipient,'$.kind')='router' AND created_at>=b.created_at
+    SELECT max(sent_at) FROM internal_events WHERE receiver_kind='router' AND created_at>=b.created_at
    ) END
   END,'')) AS activity_at
  FROM session_bindings b

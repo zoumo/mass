@@ -22,7 +22,7 @@ import (
 func TestWatchdogCompose(t *testing.T) {
 	binary := watchdogfixture.BuildSuperagent(t)
 	dir := t.TempDir()
-	seedComposeReports(t, filepath.Join(dir, "core-state"))
+	seedComposeReplies(t, filepath.Join(dir, "core-state"))
 	peerDir, log := peerFixture(t, "gated-invalid")
 	const interval = 300 * time.Millisecond
 	path, _ := writeWatchdogCompose(t, dir, interval)
@@ -49,7 +49,7 @@ func TestWatchdogCompose(t *testing.T) {
 	require.Equal(t, "mass-i1-t9", snapshot.Latest.TicketID)
 	require.Equal(t, "mass-i1", snapshot.Latest.IssueID)
 	require.Equal(t, "Fixture assessment.", snapshot.Latest.Judgment)
-	require.Equal(t, "Review the fixture report.", snapshot.Latest.Recommendation)
+	require.Equal(t, "Review the fixture reply.", snapshot.Latest.Recommendation)
 	data, err := os.ReadFile(logs)
 	require.NoError(t, err)
 	require.Contains(t, string(data), `"reason":"invalid_output"`)
@@ -63,7 +63,7 @@ func TestWatchdogCompose(t *testing.T) {
 	require.NoDirExists(t, active.Cwd)
 }
 
-func seedComposeReports(t *testing.T, coreDir string) {
+func seedComposeReplies(t *testing.T, coreDir string) {
 	t.Helper()
 	config, err := core.LoadComposeConfig(filepath.Join(filepath.Dir(coreDir), "stack.yaml"),
 		strings.NewReader("dataDir: "+filepath.Base(coreDir)+"\n"))
@@ -73,7 +73,7 @@ func seedComposeReports(t *testing.T, coreDir string) {
 	require.NoError(t, store.Close())
 	db, err := sql.Open("sqlite", filepath.Join(coreDir, "core.sqlite"))
 	require.NoError(t, err)
-	watchdogfixture.SeedReports(t, db)
+	watchdogfixture.SeedReplies(t, db)
 	require.NoError(t, db.Close())
 }
 

@@ -16,7 +16,7 @@ const triggerEventDescription = "For an action caused by an input event, copy it
 
 func traceRoleTool(tool string) bool {
 	switch tool {
-	case "route_messages", "create_ticket", "start_ticket", "submit_report", "update_ticket", "update_issue":
+	case "route_trigger_messages", "ignore_trigger_messages", "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket", "reply_issue", "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue":
 		return true
 	default:
 		return false
@@ -42,8 +42,8 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
 
 	var kind, firstReference string
 	err := s.db.QueryRowContext(ctx, `SELECT kind,coalesce(json_extract(refs,'$[0].id'),'')
- FROM internal_events WHERE event_id=? AND `+eventRecipientKind+`=? AND `+eventRecipientOwner+`=?
- AND status IN ('dispatching','sent')`, id, b.Role, b.eventRecipientID()).Scan(&kind, &firstReference)
+ FROM internal_events WHERE event_id=? AND receiver_kind=? AND receiver_id=?
+ AND delivery_status IN ('dispatching','sent')`, id, b.Role, b.eventRecipientID()).Scan(&kind, &firstReference)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, parent, problem("not_found", "triggering event is unavailable to this role")
 	}
@@ -52,7 +52,7 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
 	}
 
 	singleSource := true
-	if tool == "route_messages" && b.Role == "router" {
+	if (tool == "route_trigger_messages" || tool == "ignore_trigger_messages") && b.Role == "router" {
 		var messages []string
 		if err := json.Unmarshal(fields["messageIds"], &messages); err != nil ||
 			kind != routeRequestKind || !slices.Contains(messages, firstReference) {

@@ -59,7 +59,7 @@ smoke test.
 In **Traces**, search by the Message's `trace_id` across services. A Message
 submission produces `POST /apis/core/v1/trigger-messages` and its `superagent.message.admit`
 child span. A single-source workflow continues through role input, routing, Ticket
-creation, Ticket Session preparation, and the Report. The trace can also include
+creation, Ticket Session preparation, and the Ticket reply. The trace can also include
 MASS RPC, Service, and SDK spans.
 
 Use these PromQL expressions in **Metrics**.

@@ -27,6 +27,9 @@ func TestNormalizeNativeIdentity(t *testing.T) {
 		t.Fatalf("wrong normalized message: %+v", s)
 	}
 	b := testMarshalMessage(t, s)
+	if !strings.Contains(string(b), `"routingPolicy":"router"`) {
+		t.Fatal("missing DWS routing policy")
+	}
 	if strings.Contains(string(b), `"human"`) || strings.Contains(string(b), `"url"`) {
 		t.Fatal("invented optional facts")
 	}

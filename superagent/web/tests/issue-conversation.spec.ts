@@ -117,12 +117,12 @@ test('reads Ticket creation and Ticket Session dispatch separately, with real gr
   await expect(startup.locator('header code')).toHaveText(/^evt_/)
   await startup.getByRole('link', { name: /启动 Ticket Session/ }).click()
   await expect(details.getByText('Session 已受理', { exact: true })).toBeVisible()
-  await expect(details.getByText('artifacts/build-notes.md', { exact: true })).toBeVisible()
+  await expect(details.getByText(/artifacts\/build-notes.md/)).toBeVisible()
   await expect(details.getByRole('link', { name: '查看 SessionBinding →' })).toHaveAttribute('href', /view=session-bindings&id=/)
   await expect(details.getByRole('link', { name: '查看事件记录 →' })).toHaveAttribute('href', /view=internal-events&id=/)
 
-  await timeline.getByRole('link', { name: /目标更新/ }).click()
-  await expect(details.getByText('目标修订', { exact: true })).toBeVisible()
+  await timeline.getByRole('link', { name: /发送指令/ }).click()
+  await expect(details.getByText('Inspect the archived build output.')).toBeVisible()
 })
 
 test('opens Router, Issue and Ticket workspace chats and returns to the conversation', async ({ page, request }) => {
@@ -153,13 +153,13 @@ test('opens Router, Issue and Ticket workspace chats and returns to the conversa
   await expect(group.getByRole('link', { name: /^Review blocked build/ })).toBeVisible()
 })
 
-test('the historical report and current Ticket open different bindings even with the same MASS Session', async ({ page, request }) => {
+test('the historical reply and current Ticket open different bindings even with the same MASS Session', async ({ page, request }) => {
   const fixture = await (await request.get(`${audit}/session-reuse-fixture`)).json()
   const { endpoint, ticketId, originalSessionBindingId, currentSessionBindingId, continuedHistory } = fixture
   const issueId = ticketId.replace(/-t\d+$/, '')
-  await page.goto(`${endpoint}${observer}?${new URLSearchParams({ id: issueId, filter: 'report' })}`)
-  const report = page.getByRole('article').filter({ hasText: 'Report before Session reuse' })
-  const sender = report.getByRole('group', { name: '发送方' }).getByRole('link', { name: /查看 Ticket Session/ })
+  await page.goto(`${endpoint}${observer}?${new URLSearchParams({ id: issueId, filter: 'ticket_reply' })}`)
+  const reply = page.getByRole('article').filter({ hasText: 'Reply before Session reuse' })
+  const sender = reply.getByRole('group', { name: '发送方' }).getByRole('link', { name: /查看 Ticket Session/ })
   await expect(sender).toHaveAttribute('href', sessionHref(originalSessionBindingId))
   const current = page.getByRole('complementary', { name: '群组信息' }).getByRole('link', { name: /查看 Ticket Session/ })
   await expect(current).toHaveAttribute('href', sessionHref(currentSessionBindingId))
@@ -190,7 +190,7 @@ test('renders Markdown and previews a structured choice directly in the conversa
   await expect(page.getByRole('complementary', { name: '群组信息' })).toBeVisible()
 })
 
-test('defaults to Issue conversations and refreshes Report order while preserving selection and reading position', async ({ page, context, request }, testInfo) => {
+test('defaults to Issue conversations and refreshes Reply order while preserving selection and reading position', async ({ page, context, request }, testInfo) => {
   const endpoint = await fixtureOrigin(request, 'issue-conversation-fixture')
   await page.goto(endpoint + '/console/')
   await expect(page.getByRole('heading', { name: 'Issue 会话', exact: true })).toBeVisible()
@@ -224,8 +224,8 @@ test('defaults to Issue conversations and refreshes Report order while preservin
   expect(Math.abs(await anchorOffset() - offset)).toBeLessThan(2)
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const report = await request.post(audit + '/issue-conversation-fixture/report')
-    expect(report.status()).toBe(204)
+    const reply = await request.post(audit + '/issue-conversation-fixture/reply')
+    expect(reply.status()).toBe(204)
   }
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(issues.locator('.conversation-issue-link').first()).toHaveText(/Conversation pipeline/)
@@ -241,23 +241,21 @@ test('defaults to Issue conversations and refreshes Report order while preservin
     /Issue.*Ticket.*创建 Ticket.*Verify conversation build/,
     /Issue.*Ticket Session.*启动 Ticket Session.*Verify conversation build/,
     /Core.+Original input conversation-direct/,
-    /Ticket Session.*Issue.*申请验收.*Conversation build verified/,
+    /Ticket Session.*Issue.*Ticket 回复.*Conversation build verified/,
   ])
   await reading.getByRole('button', { name: /有新消息 · 跳到最新/ }).click()
-  const report = timeline.getByRole('link', { name: /申请验收.+Conversation build verified/ })
-  await expect(report).toBeInViewport()
-  await report.click()
+  const reply = timeline.getByRole('link', { name: /Ticket 回复.+Conversation build verified/ })
+  await expect(reply).toBeInViewport()
+  await reply.click()
   const details = reading.getByRole('complementary', { name: '消息详情' })
-  await expect(details.getByText('All conversation build checks passed.')).toBeVisible()
-  await expect(details.getByText('artifacts/conversation.log')).toBeVisible()
-  await expect(details.getByText('当前报告', { exact: true })).toBeVisible()
-  await expect(details.getByText('待 Issue 验收')).toBeVisible()
+  await expect(details.getByTestId('structured-content')).toContainText('artifacts/conversation.log')
+  await expect(details.getByRole('heading',{name:'Ticket 当前状态 · 进行中'})).toBeVisible()
   await expect(details.getByRole('link', { name: '查看 Ticket →' })).toHaveAttribute('href', /\/console\/ticket\?id=/)
   await expect(details.getByRole('link', { name: '查看 SessionBinding →' })).toHaveAttribute('href', /view=session-bindings&id=/)
-  await expect(details.getByRole('link', { name: '查看 Report →' })).toHaveAttribute('href', /view=reports&id=[^&]+&ticketId=[^&]+/)
+  await expect(details.getByRole('link', { name: '查看事件记录 →' })).toHaveAttribute('href', /view=internal-events&id=/)
   await expect(details.getByRole('link', { name: '查看启动事件 →' })).toHaveAttribute('href', /view=internal-events&id=/)
   await reading.reload()
-  await expect(details.getByText('artifacts/conversation.log')).toBeVisible()
+  await expect(details.getByText(/artifacts\/conversation.log/)).toBeVisible()
   await reading.screenshot({ path: testInfo.outputPath('issue-conversation.png') })
   await reading.getByRole('link', { name: 'Message', exact: true }).click()
   await reading.getByRole('link', { name: 'Superagent Web 首页' }).click()
@@ -265,16 +263,15 @@ test('defaults to Issue conversations and refreshes Report order while preservin
   await expect(reading.getByRole('heading', { name: 'Conversation pipeline' })).toBeVisible()
 })
 
-test('reads Ticket acceptance from the saved completion alongside its Ticket Report', async ({ page }) => {
+test('reads Ticket acceptance from the saved completion alongside its Ticket 回复', async ({ page }) => {
   await page.goto('/console/')
   const timeline = page.getByRole('region', { name: '群聊时间线' })
-  await timeline.getByRole('link', { name: 'Ticket Report', exact: true }).click()
+  await timeline.getByRole('link', { name: 'Ticket 回复', exact: true }).click()
   await expect(timeline.getByRole('article')).toHaveCount(2)
   await timeline.getByRole('link', { name: /Sample build verified/ }).click()
   const details = page.getByRole('complementary', { name: '消息详情' })
-  await expect(details.getByText('Build exited with code 0.')).toBeVisible()
-  await expect(details.getByText('历史报告', { exact: true })).toBeVisible()
-  await expect(details.getByRole('heading', { name: 'Ticket 已验收' })).toBeVisible()
+  await expect(details.getByText(/Build exited with code 0/)).toBeVisible()
+  await expect(details.getByRole('heading', { name: 'Ticket 当前状态 · 已完成' })).toBeVisible()
   await expect(details.getByText('Reviewed the sample build log')).toBeVisible()
 })
 
@@ -290,7 +287,7 @@ test('opens event Trace in Superagent Web and returns to the conversation', asyn
   await page.route(url => url.pathname.endsWith('/traces/' + traceId), route => route.fulfill({ json: {
     traceId, startedAt: '2026-11-20T00:00:00Z', truncated: false, spans: [
       { id: start, name: 'root request', service: 'core', offsetUs: 0, durationUs: 4200, status: 0 },
-      { id: '6a147a1058d5e09f', parentId: start, name: 'mcp handler', tool: 'update_ticket', role: 'ticket', service: 'core', offsetUs: 130, durationUs: 610, status: 0 },
+      { id: '6a147a1058d5e09f', parentId: start, name: 'mcp handler', tool: 'reply_issue', role: 'ticket', service: 'core', offsetUs: 130, durationUs: 610, status: 0 },
     ],
   } }))
   await page.goto(observer + '?id=mass-i1')
@@ -304,7 +301,7 @@ test('opens event Trace in Superagent Web and returns to the conversation', asyn
   await link.click()
   await expect(page).toHaveURL(/\/console\/trace/)
   await expect(page.getByRole('region', { name: 'Trace 瀑布图' })).toBeVisible()
-  await page.getByRole('button', { name: /update_ticket/ }).click()
+  await page.getByRole('button', { name: /reply_issue/ }).click()
   const detail = page.getByRole('complementary', { name: 'Span 详情' })
   await expect(detail).toContainText('610 µs')
   await detail.getByRole('button', { name: '跳转父 Span' }).click()

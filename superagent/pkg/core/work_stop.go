@@ -41,20 +41,20 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at stri
 	}
 	var dispatched bool
 	if b.Close == nil {
-		err = tx.QueryRowContext(ctx, `SELECT ? OR EXISTS (SELECT 1 FROM internal_events WHERE `+eventRecipientKind+`='ticket' AND `+eventRecipientOwner+`=?
- AND status IN ('dispatching','sent'))`, cancel, b.ID).Scan(&dispatched)
+		err = tx.QueryRowContext(ctx, `SELECT ? OR EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=?
+ AND seq >= (SELECT seq FROM internal_events WHERE event_id=?) AND delivery_status IN ('dispatching','sent'))`, cancel, ticket.ID, b.StartEventID).Scan(&dispatched)
 		if err != nil {
 			return b, storageError()
 		}
 	}
-	if err := supersedeTicketBindingEvents(ctx, tx, b.ID); err != nil {
+	if err := supersedeTicketBindingEvents(ctx, tx, ticket.ID); err != nil {
 		return b, err
 	}
 	if dispatched {
 		b.Stop = &StopRequest{Status: "requested", RequestedAt: at, WorkState: "unknown"}
 	}
 	b.State, b.NextAttemptAt = "revoked", ""
-	b.RetiredAt, b.RetiredGoalRevision = at, ticket.RequirementsRevision
+	b.RetiredAt = at
 	if observation := b.WorkObservation; observation != nil && observation.inProgress() {
 		observation.loseContinuity("session_binding_retired")
 	}
@@ -131,7 +131,6 @@ func (s *Server) stopBinding(life, call context.Context, b SessionBinding, spec 
 	if err != nil {
 		return
 	}
-	commitGate("stop_before_rpc")
 	if b.PreparationStarted {
 		s.dispatchStop(call, b, spec, &stop)
 	} else {

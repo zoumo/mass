@@ -5,9 +5,9 @@ import { test, expect, type APIRequestContext } from '@playwright/test'
 type Message = { id: string, sourceMessageId: string }
 type InternalEvent = {
   event_id: string, kind: string, status: string, issueId?: string, sender: { kind: string }, recipient: { kind: string },
-  createdAt: string, sentAt?: string, body: string, returnedEventId?: string
+  createdAt: string, sentAt?: string, internal_info: string, returnedEventId?: string
 }
-type Ticket = { id: string, title: string, issueId: string, materials: { messageId?: string }[] }
+type Ticket = { id: string, title: string, issueId: string }
 async function get<T>(request: APIRequestContext, url: string): Promise<T> {
   const response = await request.get(url)
   expect(response.ok(), url).toBeTruthy()
@@ -30,7 +30,8 @@ test('Message branches use the sender, acceptance and explicit return ID committ
   const original = routes.find(row => row.event_id === returned.returnedEventId)!
   expect(original.status).toBe('superseded')
   const redispatched = routes.filter(row => row.sender.kind === 'router' && row.recipient.kind === 'issue')
-  expect(new Set(redispatched.map(row => row.issueId)).size).toBe(2)
+  expect(redispatched.map(row => row.issueId)).toEqual([expect.any(String)])
+  expect(redispatched[0].issueId).not.toBe(original.issueId)
   await page.setViewportSize({ width: 1380, height: 960 })
   await page.goto(origin + '/console/message?id=' + msg.id)
   const graph = page.getByRole('region', { name: '消息路径' })
@@ -45,7 +46,7 @@ test('Message branches use the sender, acceptance and explicit return ID committ
     await expect(panel).toBeFocused()
     await expect(panel).toContainText(d.event_id)
     await expect(panel).toContainText(d.createdAt)
-    await expect(panel).toContainText(d.body)
+    await expect(panel).toContainText(d.internal_info)
     await expect(panel).toContainText(d.sender.kind === 'core' ? 'Core' : d.sender.kind === 'router' ? 'Router' : 'Issue')
     if (d.sentAt) await expect(panel).toContainText(d.sentAt)
     await expect(edge).toHaveText(new RegExp(d.status === 'sent' ? 'Session 已受理' : '已被替代'))
@@ -61,7 +62,10 @@ test('Message branches use the sender, acceptance and explicit return ID committ
   expect(next.items).toHaveLength(2)
   expect((await request.get(api + 'tickets?messageId=elsewhere&cursor=' + encodeURIComponent(first.nextCursor))).status()).toBe(400)
   const hits = [...first.items, ...next.items]
-  expect(hits.every(row => row.materials.some(material => material.messageId === msg.id))).toBe(true)
+  for (const hit of hits) {
+    const events = await get<{items: {kind:string; refs: {kind:string; id:string}[]}[]}>(request, api + 'internal-events?ticketId=' + hit.id)
+    expect(events.items.find(e => e.kind === 'ticket_session_started')?.refs).toContainEqual({kind:'trigger_message',id:msg.id})
+  }
   await graph.getByRole('button', { name: '加载更多Ticket 引用' }).click()
   await expect(graph.getByRole('button', { name: '引用本消息', exact: true })).toHaveCount(hits.length)
   for (const hit of hits) {
@@ -82,7 +86,7 @@ test('Message branches use the sender, acceptance and explicit return ID committ
   await expect(page).toHaveURL(new RegExp('/console/issue\\?id=' + target.issueId))
   await page.goBack()
   await graph.locator('[data-event-id="' + returned.event_id + '"]').click()
-  await expect(panel).toContainText(returned.body)
+  await expect(panel).toContainText(returned.internal_info)
   await page.screenshot({ path: testInfo.outputPath('message-branches-desktop.png'), animations: 'disabled', fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(graph.locator('.path-trunk')).toHaveCSS('flex-direction', 'column')
@@ -101,11 +105,11 @@ test('direct, pending, ignored and channel acknowledgements stop at their record
   await expect(graph.getByText('Core 直投', { exact: true })).toBeVisible()
   await expect(graph.getByRole('button', { name: /直投/ })).toBeVisible()
   await expect(graph.getByRole('button', { name: 'Router', exact: true })).toHaveCount(0)
-  await expect(graph.getByText('尚无 Ticket 材料引用本消息')).toBeVisible()
+  await expect(graph.getByText('尚无 Ticket 引用本消息')).toBeVisible()
 
   const missingRoute = await findMessage(request, extra, 'observer-path-material-only')
   await page.goto(extra + '/console/message?id=' + missingRoute.id)
-  await expect(graph.getByRole('heading', { name: '材料引用 · 缺少对应 Issue 事件记录' })).toBeVisible()
+  await expect(graph.getByRole('heading', { name: '引用 · 缺少对应 Issue 事件记录' })).toBeVisible()
   await expect(graph.locator('[data-target-event]')).toHaveCount(0)
   await graph.getByRole('button', { name: 'Ticket 留存材料核对' }).click()
   await expect(page.getByRole('region', { name: '路径详情' })).toContainText(missingRoute.id)
@@ -120,9 +124,11 @@ test('direct, pending, ignored and channel acknowledgements stop at their record
   await replies.getByText('渠道已发送').click()
   await expect(replies).toContainText('observer-send-task')
 
-  const ignored = await findMessage(request, standard, 'observer-routing')
-  await page.goto(standard + '/console/message?id=' + ignored.id)
-  await expect(graph.getByText('已忽略 · 原因未记录', { exact: true })).toBeVisible()
+  for (const source of ['batch-ignore', 'observer-routing']) {
+    const ignored = await findMessage(request, standard, source)
+    await page.goto(standard + '/console/message?id=' + ignored.id)
+    await expect(graph.getByText('已忽略 · Observer ignore reason', { exact: true })).toBeVisible()
+  }
 })
 
 test('one Message separates Core decisions, event delivery, and a returned historical target', async ({ page, request }) => {
@@ -138,26 +144,26 @@ test('one Message separates Core decisions, event delivery, and a returned histo
 
   await page.goto(`${endpoint}/console/message?id=${messageId}`)
   await expect(graph.getByText('待决策', { exact: true })).toBeVisible()
-  await expect(graph.getByText('当前轮次 1 · Internal Event 投递 · 路由请求待投递')).toBeVisible()
+  await expect(graph.getByText('Internal Event 投递 · 路由请求待投递')).toBeVisible()
   await expect(graph.getByRole('button', { name: /分发/ })).toHaveCount(0)
 
   await stage('deliver')
   await expect.poll(async () => (await (await request.get(messageURL)).json()).routing?.requestStatus,
     { timeout: 12000 }).toBe('sent')
   await refresh.click()
-  await expect(graph.getByText('当前轮次 1 · Internal Event 投递 · 路由请求 · Session 已受理')).toBeVisible()
+  await expect(graph.getByText('Internal Event 投递 · 路由请求 · Session 已受理')).toBeVisible()
   await expect(graph.getByText('待决策', { exact: true })).toBeVisible()
   await stage('route')
   await expect(graph.getByText('已分发', { exact: true })).toBeVisible()
   await expect(graph.getByRole('button', { name: /^分发/ })).toBeVisible()
 
   await stage('return')
-  await expect(graph.getByText('退回待重新决策', { exact: true })).toBeVisible()
-  await expect(graph.getByText('当前轮次 2 · Internal Event 投递 · 路由请求待投递')).toBeVisible()
+  await expect(graph.getByText('待决策', { exact: true })).toBeVisible()
+  await expect(graph.getByText('Internal Event 投递 · 路由请求待投递')).toBeVisible()
   await expect(graph.getByRole('button', { name: /^历史分发/ })).toBeVisible()
   await page.goto(`${endpoint}/console/router?id=${messageId}`)
   const row = page.locator(`[data-message-id="${messageId}"]`)
-  await expect(row.getByText('退回待重新决策', { exact: true })).toBeVisible()
+  await expect(row.getByText('待决策', { exact: true })).toBeVisible()
   await expect(row.getByText('路由请求待投递', { exact: true })).toBeVisible()
   await expect(row.getByRole('region', { name: '路由事件记录' }).getByText('历史分发')).toBeVisible()
 })
@@ -174,7 +180,7 @@ test('a failed reference page preserves known branches and does not announce an 
   await more.click()
   await expect(graph.getByRole('status')).toContainText('读取失败（HTTP 503）')
   await expect(graph.getByRole('button', { name: '引用本消息', exact: true })).toHaveCount(6)
-  await expect(graph.getByText('尚无 Ticket 材料引用本消息')).toHaveCount(0)
+  await expect(graph.getByText('尚无 Ticket 引用本消息')).toHaveCount(0)
   await page.unroute(match)
   await more.click()
   await expect(graph.getByRole('button', { name: '引用本消息', exact: true })).toHaveCount(8)

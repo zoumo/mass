@@ -15,20 +15,26 @@ const (
 	FieldID = "event_id"
 	// FieldKind holds the string denoting the kind field in the database.
 	FieldKind = "kind"
-	// FieldSender holds the string denoting the sender field in the database.
-	FieldSender = "sender"
-	// FieldRecipient holds the string denoting the recipient field in the database.
-	FieldRecipient = "recipient"
+	// FieldSenderKind holds the string denoting the sender_kind field in the database.
+	FieldSenderKind = "sender_kind"
+	// FieldSenderID holds the string denoting the sender_id field in the database.
+	FieldSenderID = "sender_id"
+	// FieldReceiverKind holds the string denoting the receiver_kind field in the database.
+	FieldReceiverKind = "receiver_kind"
+	// FieldReceiverID holds the string denoting the receiver_id field in the database.
+	FieldReceiverID = "receiver_id"
 	// FieldContent holds the string denoting the content field in the database.
 	FieldContent = "content"
-	// FieldBody holds the string denoting the body field in the database.
-	FieldBody = "body"
+	// FieldInternalInfo holds the string denoting the internal_info field in the database.
+	FieldInternalInfo = "internal_info"
 	// FieldRefs holds the string denoting the refs field in the database.
 	FieldRefs = "refs"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
+	// FieldRequiresDelivery holds the string denoting the requires_delivery field in the database.
+	FieldRequiresDelivery = "requires_delivery"
 	// FieldStatus holds the string denoting the status field in the database.
-	FieldStatus = "status"
+	FieldStatus = "delivery_status"
 	// FieldSentAt holds the string denoting the sent_at field in the database.
 	FieldSentAt = "sent_at"
 	// Table holds the table name of the internalevent in the database.
@@ -39,12 +45,15 @@ const (
 var Columns = []string{
 	FieldID,
 	FieldKind,
-	FieldSender,
-	FieldRecipient,
+	FieldSenderKind,
+	FieldSenderID,
+	FieldReceiverKind,
+	FieldReceiverID,
 	FieldContent,
-	FieldBody,
+	FieldInternalInfo,
 	FieldRefs,
 	FieldCreatedAt,
+	FieldRequiresDelivery,
 	FieldStatus,
 	FieldSentAt,
 }
@@ -102,14 +111,24 @@ func ByKind(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldKind, opts...).ToFunc()
 }
 
-// BySender orders the results by the sender field.
-func BySender(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSender, opts...).ToFunc()
+// BySenderKind orders the results by the sender_kind field.
+func BySenderKind(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSenderKind, opts...).ToFunc()
 }
 
-// ByRecipient orders the results by the recipient field.
-func ByRecipient(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldRecipient, opts...).ToFunc()
+// BySenderID orders the results by the sender_id field.
+func BySenderID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSenderID, opts...).ToFunc()
+}
+
+// ByReceiverKind orders the results by the receiver_kind field.
+func ByReceiverKind(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldReceiverKind, opts...).ToFunc()
+}
+
+// ByReceiverID orders the results by the receiver_id field.
+func ByReceiverID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldReceiverID, opts...).ToFunc()
 }
 
 // ByContent orders the results by the content field.
@@ -117,9 +136,9 @@ func ByContent(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldContent, opts...).ToFunc()
 }
 
-// ByBody orders the results by the body field.
-func ByBody(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldBody, opts...).ToFunc()
+// ByInternalInfo orders the results by the internal_info field.
+func ByInternalInfo(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldInternalInfo, opts...).ToFunc()
 }
 
 // ByRefs orders the results by the refs field.
@@ -130,6 +149,11 @@ func ByRefs(opts ...sql.OrderTermOption) OrderOption {
 // ByCreatedAt orders the results by the created_at field.
 func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreatedAt, opts...).ToFunc()
+}
+
+// ByRequiresDelivery orders the results by the requires_delivery field.
+func ByRequiresDelivery(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRequiresDelivery, opts...).ToFunc()
 }
 
 // ByStatus orders the results by the status field.

@@ -26,11 +26,11 @@ SELECT json_object(
  'id',p.message_id,'text',p.preview,'source',p.source,'state',p.routing_state,'routing',json(p.routing),
  'activityAt',p.created_at,'activityId',p.event_id,'activityKind',a.kind,'returnedEventId',a.returned_event_id,
  'activitySender',json_extract(a.sender,'$.kind'),
- 'activityReason',substr(json_extract(a.body,'$'),1,240),'activityIssueId',a.issue_id,
+ 'activityReason',substr(json_extract(a.internal_info,'$'),1,240),'activityIssueId',a.issue_id,
  'activityIssueTitle',json_extract(t.body,'$.title'),
  'targets',json((SELECT json_group_array(json_object('id',d.event_id,'issueId',d.issue_id,
  'sender',json_extract(d.sender,'$.kind'),'status',d.status,
- 'title',json_extract(target.body,'$.title'),'reason',substr(json_extract(d.body,'$'),1,240)) ORDER BY d.created_at,d.seq)
+ 'title',json_extract(target.body,'$.title'),'reason',substr(json_extract(d.internal_info,'$'),1,240)) ORDER BY d.created_at,d.seq)
  FROM routing_events d LEFT JOIN issues target ON target.id=d.issue_id
  WHERE d.message_id=p.message_id AND ` + activeRoute + `))),
  p.created_at,p.message_id

@@ -5,7 +5,7 @@ Triggers, trusted readers, Superagent Web, and Operators under `/apis/core/v1/`.
 
 - Wire methods, JSON schemas, and credential requirements: [OpenAPI](openapi.json)
 - Session preparation, Role MCP (`/apis/mcp/core_tools`), CUA MCP (`/apis/mcp/cua`),
-  routing/Ticket/Report orchestration, Internal Event dispatch, and Trigger Outbox:
+  routing and Ticket orchestration, Internal Event dispatch, and Trigger Outbox:
   [Role MCP and orchestration](docs/role-mcp.md)
 - Startup, default role runtimes, health setup, and CLI commands (`observe`,
   `watchdog`, `recover-input`, `scheduled-tasks`): [Superagent deployment guide](README.md)
@@ -44,15 +44,17 @@ schemas.
   that enables replies and is visible in that Source/Account Outbox.
   `inReplyToOutboxId` links an answer to a sent Outbox item whose original
   Message shares the same Source, Account, and Thread.
-- **Atomic commit and routing**: Message, Thread update, and the initial Internal
-  Event commit together. The receipt's `eventId` is readable at
-  `GET /apis/core/v1/internal-events/{eventId}`. Zero or multiple Thread
-  subscriptions enqueue `route_request` to Router; exactly one enqueues
-  `routed_message` to that Issue. Initial status is `pending` and becomes `sent`
-  after `massd` accepts the Session input.
+- **Routing**. Set `message.routingPolicy` to `direct` or `router`. The first
+  explicit declaration wins. A conflicting declaration is recorded in
+  `routingPolicyConflict`. Undeclared Threads default to Router. For `direct`,
+  Core delivers separately to every subscribed Issue or asks Router when there
+  are no subscribers. Message, Thread update and initial events commit together.
+  Inspect the receipt's `eventId` with `GET /apis/core/v1/internal-events/{eventId}`
+  and list all destinations with `?messageId=...`. Acceptance by MASS changes
+  delivery status to `sent`.
 - **Deduplication**: Admission deduplicates by `(Source, Account ID, sourceMessageId)`.
   Duplicate intake returns the original receipt with `duplicate: true`. Changing
-  `threadId`, ordered `content`, `replyTarget`, or `inReplyToOutboxId` under the
+  `threadId`, `routingPolicy`, ordered `content`, `replyTarget`, or `inReplyToOutboxId` under the
   same identity returns `conflict` (object field order is immaterial). Changing
   `_meta` alone returns the original receipt and preserves the first metadata.
   `operationId` correlates a caller's request and does not participate in
@@ -95,7 +97,6 @@ schemas):
 | Issue activity and conversation | `/apis/core/v1/issues/{issueId}/activity` |
 | Tickets | `/apis/core/v1/tickets[/{ticketId}]` |
 | Current Ticket facts | `/apis/core/v1/tickets/{ticketId}?view=summary` |
-| Ticket Report | `/apis/core/v1/tickets/{ticketId}/reports/{reportId}` |
 | Internal Events | `/apis/core/v1/internal-events[/{eventId}]` |
 | Session Bindings | `/apis/core/v1/session-bindings[/{bindingId}]` |
 | Stored Session history | `/apis/core/v1/session-bindings/{bindingId}/history` |
@@ -104,16 +105,17 @@ schemas):
 | Performance | `/apis/core/v1/telemetry/performance` |
 | Watchdog | `/apis/core/v1/watchdog` |
 
-Percent-encode `threadId` as one path segment. Issue and Ticket details include PR
-links, Thread details include subscriptions, and Trigger Message details include
-routing relations.
+Percent-encode `threadId` as one path segment. Issue details include PR links,
+Thread details include subscriptions and Message details include routing relations.
 
-Ticket details return `reports` in submission order across SessionBindings. Ticket
-lists omit Report bodies. Reading a single Report requires both `ticketId` and the
-full `reportId` (a missing Ticket or Report outside that Ticket returns `not_found`,
-and former top-level Reports paths return 404). The Ticket summary exposes current
-goal, revision, `currentSessionBindingId`, `blocked`, and `completed` (title and
-goal are limited to 1,500 characters each).
+Issues expose `title`, optional structured `summary` and `statusContent`.
+Tickets expose their owning Issue, execution settings, status, revision and
+current binding. `view=summary` includes the first 1,500 title characters,
+`blocked` and `completed` flags, and the current status explanation.
+Read `GET /apis/core/v1/internal-events?ticketId=mass-i1-t1` for work,
+supplements, replies and lifecycle history across bindings. Follow `nextCursor`
+in sequence order. Each `ticket_reply` carries structured `content`, its own
+`event_id` and the submitting `sessionBindingId`.
 
 The in-memory Watchdog snapshot includes `enabled`, `running`, and the latest
 completed scheduled check. `POST /apis/core/v1/watchdog/check` runs one check
@@ -134,14 +136,12 @@ ascending `(updatedAt, id)` order. The first page freezes the upper bound.
 Use the same filters and timestamp on each subsequent page. When there is no
 `nextCursor`, use `updatedThrough` as the next scan's `updatedSince`. An
 empty collection with no history may omit `updatedThrough`. Ticket changes
-include new Reports. Ticket change lists also support `issueCreatedAtFrom`,
+include new replies. A replay of the same reply preserves the timestamp. Ticket change lists also support `issueCreatedAtFrom`,
 an inclusive RFC 3339 filter on the parent Issue's creation time. List all
 Tickets under one parent, without change bounds, using `/tickets?issueId=…`.
 
 `/apis/core/v1/tickets/{ticketId}?view=sync` returns bounded current facts
-without the Report history. Add `includeSummaries=true` to include the
-bounded goal, up to five blocker summaries, and the current Report summary.
-Fetch the full Ticket detail to read its complete Report history.
+and accepts `includeSummaries=true` to include structured `statusContent`.
 
 ### Resource metadata
 
@@ -236,26 +236,25 @@ creation Trace link when saved.
 
 ### Issue activity and conversation
 
-`GET /apis/core/v1/issues/{issueId}/activity` merges routing events and saved
-Ticket facts in descending `(at, id)` order (`filter=all|message|ticket`, `limit`
-1–200 default 20, `nextCursor` bound to Issue, filter, and watermark). Each row
-identifies its source record; `ticket_snapshot` reflects saved state at
-`updatedAt`, and lifecycle entries use saved transition timestamps.
+`GET /apis/core/v1/issues/{issueId}/activity` lists events sent or received by
+the Issue in descending `seq` order. Use `filter=all|message|ticket` and
+`limit` from 1 to 200 (default 20). Follow `nextCursor` within the same scope.
+Ticket-only events such as Core reminders appear in Ticket history.
 
 `GET /apis/core/v1/issues?view=conversation` orders Issues by latest conversation
 message (newest first, then Issues without messages by creation time newest
 first, tie-breaking by Issue ID descending) and supports `search` on title or ID.
 `GET /apis/core/v1/issues/{issueId}/activity?view=conversation` lists the
-conversation timeline in descending `(at, id)` order with `filter` in `all`,
+conversation timeline in descending `seq` order with `filter` in `all`,
 `router_routed`, `thread_direct`, `ticket_created`, `ticket_session_dispatch`, or
-`report`:
+`ticket_reply`:
 
 - Ingress rows identify the saved Message, event, and optional `threadId`. Ticket
   creation appears on the timeline while Issue list ordering uses conversation
   messages.
 - Dispatch rows identify the event, Ticket, recipient `sessionBindingId`, and
-  `dispatchKind` (startup, continuation, goal notification, context supplement).
-- Report rows identify the Report, Ticket, SessionBinding, and notification event;
+  `dispatchKind` (startup, continuation, context supplement).
+- Reply rows identify the reply, Ticket, SessionBinding, and notification event;
   notification retries keep the same row.
 - Supplying an exact `eventId` returns a single row in the standard envelope
   (`limit` 1–200 default 20, continuation cursors bound to scope and watermarks).
@@ -279,7 +278,7 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
 
 - **Projections**: Router is `not_started` (when execution is omitted) or its
   persisted `pending`/`ready`/`blocked` preparation state. Messages expose
-  `routing: {round,state}` plus source reception/return relations (Issue-role
+  `routing: {state,requestEventId?}` plus source reception/return relations (Issue-role
   queries omit other Issues' relations). Thread details expose `id`, `createdAt`,
   and `lastMessageAt` (`null` before first source input). SessionBindings expose
   role, owner, generation, workspace, namespace/name, `runtimeRef`, `model`,
@@ -290,9 +289,7 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
   with default `limit` 50 (range 1–200). Supply one parent filter at a time:
   `threadId` (Trigger Messages, Outbox), `issueId` (Tickets, Outbox), `ticketId`
   (SessionBindings, Internal Events), or `messageId` (Tickets across Issues,
-  Internal Events, Outbox). Message-filtered Ticket/Event previews include Issue
-  names, and Event previews mark goal updates with `goalUpdate` and target
-  revision. Supported lists accept `preview=true` (240-char Message/reply
+  Internal Events, Outbox). Message-filtered Ticket and event previews include Issue names. Supported lists accept `preview=true` (240-char Message/reply
   previews). Cursors bind collection, filter, order, and first-page sequence
   high-water mark so later rows never enter traversal; malformed or mismatched
   cursors fail. Ordering uses nanosecond UTC timestamps plus stable ID (Thread
@@ -387,13 +384,11 @@ Operator recovery modes:
   identity-checked local Claude Session after verified offline close, atomically
   publishing the next-generation credential at the same path before resuming.
   During normal Ticket dispatch, if `massd` reports `session_recovery_missing`
-  after verified release, Core retires the binding and starts a fresh Ticket
-  Session in the same workspace.
-- `replace`: Requests a fresh Session after verified release (retiring a current
-  Ticket binding and scheduling a fresh one, recording release policy for a
-  retired Ticket binding, or preserving valid unsubmitted facts and enqueuing a
-  recovery notification for Router/Issue). Sent Internal Events keep their
-  original IDs and timestamps.
+  after verified release, Core retires the binding and sends `ticket_session_lost`
+  to Issue. Issue sends the complete request to the Ticket for a new Session.
+- `replace` requests replacement after verified release. A lost Ticket Session
+  requires a new request from Issue. Router and Issue receive a recovery
+  notification. Sent events retain their original IDs and timestamps.
 
 For Codex Sessions, closing releases only the SDK attachment to the shared app
 server; settling or replacing authority requires stopping the shared local
@@ -459,55 +454,36 @@ For CLI usage, run `bin/superagent scheduled-tasks --help` or see
 
 ## Pull request registration and subscriptions
 
-Register PR URLs with an Issue through `update_issue.pullRequests.add` or with
-the owning Issue through `update_ticket.pullRequests.add`. Core checks the
-caller's scope and commits links, Threads, Issue subscriptions, and any Ticket
-changes in one transaction. A registration by itself only changes the Issue.
-Each new link gets the next Issue-local ID (for example, `mass-i2-pr1`).
-Repeating a canonical URL in an Issue reuses its link and subscription.
+Issue and Ticket call `register_pull_requests` with `operationId` and `urls`.
+Core records the caller in `pull_request_registered` and commits the links,
+Threads and owning Issue subscriptions together. Read `pullRequests` on the
+Issue detail or request it with `get_issue`. A new operation restores missing
+subscriptions. Replaying an older operation preserves later unsubscriptions.
 
-Read links in registration order in `GET /apis/core/v1/issues/{issueId}` or
-in Issue MCP with `get_issue(include: ["pullRequests"])`.
-
-Each entry must be an absolute HTTP(S) PR URL without embedded credentials; Core
-stores it verbatim as both `canonicalUrl` and `threadId`, so callers must match
-the Trigger's Thread ID normalization. For public GitHub, use
-`https://github.com/{owner}/{repo}/pull/{number}` (lowercase owner/repo, positive
-decimal without leading zeros, no trailing slash, port, query, fragment, or
-comment permalink).
-
-Admission with one subscription routes directly to that Issue; zero or multiple
-subscriptions route to Router. Registering after earlier Messages reuses their
-Thread and preserves prior routing history. PR registration does not scan
-Reports, source updates do not implicitly change Ticket/Issue states, and
-cancellation leaves PR links and subscriptions intact.
+Use absolute HTTP(S) URLs without credentials. GitHub PRs use lowercase owner
+and repository names and a positive decimal PR number. AntCode PR page URLs
+drop the query and fragment. The canonical URL identifies the Thread. A
+pre-created Thread waits for the first explicit routing policy. Registration
+preserves earlier routing decisions.
 
 ## Message replies
 
-`send_reply` atomically creates one pending Outbox item with `markdown` or
-`options` content. Retry with the same `operationId` and parameters to retrieve
-the same item. Router and Issue each supply one explicit `messageId`. An Issue
-can reply to a Message in its routing history. Core rejects missing IDs,
-Messages outside the caller's scope, and Messages without a `replyTarget`.
-Ticket Sessions cannot send replies.
+Router and each Issue in a Message's routing history can call
+`reply_trigger_message` with an explicit `messageId`, `operationId` and
+`markdown` or `options` content. The Message must have a `replyTarget`.
+Each author can send multiple replies. Each new operation queues one pending
+Outbox item. Reusing the same operation and parameters returns its current
+state, including after restart. Changing the parameters causes a conflict.
+Different authors can use the same operation ID independently.
 
-An Outbox item carries `id`, `messageId`, `content`, `status` (`pending`, `sent`,
-or `failed`), and optional `receipt` and `blockerRef`. An Issue (not Router) may
-set `blockerRef: {ticketId, blockerId}` for one open human blocker in its own
-Ticket. The default Outbox history view (`GET /apis/core/v1/outbox-messages`)
-exposes pending, failed, and sent replies by `messageId`, `issueId`, or
-`threadId`. For Trigger Outbox delivery pulls and result writes, see
+Each item has an `id`, `messageId`, `content`, `status` (`pending`, `sent` or
+`failed`) and optional `receipt`. The history view of
+`GET /apis/core/v1/outbox-messages` supports filters by `messageId`,
+authoring `issueId` or `threadId`. For delivery pulls and result writes, see
 [Trigger Outbox](docs/role-mcp.md#trigger-outbox).
 
 ### Quoted answers
 
-`inReplyToOutboxId` records the adapter's quote match at admission so Issue
-`get_message` can return `quotedReply: {outboxId, blockerRef?}` and supply
-related blocker context while that blocker remains open in the Issue.
-
-When resolving a blocker via `update_ticket.blockers.resolve` with a reply Message
-ID as basis, Core rejects a matched quoted Message as the basis for any other
-blocker (including a replacement blocker for the same question). To continue the
-current Ticket Session after resolving the last blocker, set
-`blockers.unblockedStatus: "active"` and `sessionInput.mode: "continue"` in the
-same update.
+The adapter can supply `inReplyToOutboxId` for a sent reply from the same
+Source, Account and Thread. Core retains that exact ID in `quotedReply.outboxId`
+for the routed input and `get_trigger_message`. Thread policy determines routing.

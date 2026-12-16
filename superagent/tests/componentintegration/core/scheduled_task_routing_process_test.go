@@ -47,7 +47,7 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 
 	first := trigger("first")
 	require.Equal(t, first.EventID, corefixture.WaitDelivered(t, p, first.MessageID, "router", ""))
-	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("schedule-system-task", []string{first.MessageID}, f.Dir))
+	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("schedule-system-task", f.Dir, first))
 	issueID := route.Targets[0].IssueID
 	issue := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
 	corefixture.WaitDelivered(t, p, first.MessageID, "issue", issueID)
@@ -57,10 +57,7 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 	require.Equal(t, second.EventID, corefixture.WaitDelivered(t, p, second.MessageID, "issue", issueID))
 	require.NotEqual(t, first.MessageID, second.MessageID)
 
-	completed := corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, issue), "issue_complete", core.CompleteRequest{
-		OperationID: "complete-subscribed-issue", ExpectedRevision: 1,
-		Reason: "Completed", Evidence: []string{second.MessageID},
-	})
+	completed := corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, issue), "complete_issue", corefixture.CompleteIssue("finish", 1, second.MessageID))
 	require.Equal(t, "completed", completed.Status)
 	third := trigger("third")
 	require.Equal(t, first.ThreadID, third.ThreadID)

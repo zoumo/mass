@@ -48,27 +48,27 @@ type messageTrace struct {
 }
 
 type triggerMessageRecord struct {
-	ScheduledTaskID   string                 `json:"scheduledTaskId,omitempty"`
-	SourceMessageID   string                 `json:"sourceMessageId"`
-	ThreadID          string                 `json:"threadId"`
-	Content           []events.ContentBlock  `json:"content,omitempty"`
-	Meta              json.RawMessage        `json:"_meta,omitempty"`
-	ID                string                 `json:"id"`
-	Source            string                 `json:"source"`
-	AccountID         string                 `json:"accountId"`
-	ReceivedAt        string                 `json:"receivedAt"`
-	Acceptance        string                 `json:"acceptance"`
-	EventID           string                 `json:"eventId,omitempty"`
-	Text              string                 `json:"text,omitempty"`
-	Routing           *routingStatus         `json:"routing,omitempty" nullable:"true"`
-	Relations         []Relation             `json:"relations,omitempty"`
-	QuotedReply       *quotedReplyRecordHTTP `json:"quotedReply,omitempty"`
-	TraceAssociations []messageTrace         `json:"traceAssociations,omitempty"`
+	RoutingPolicyConflict string                 `json:"routingPolicyConflict,omitempty"`
+	ScheduledTaskID       string                 `json:"scheduledTaskId,omitempty"`
+	SourceMessageID       string                 `json:"sourceMessageId"`
+	ThreadID              string                 `json:"threadId"`
+	Content               []events.ContentBlock  `json:"content,omitempty"`
+	Meta                  json.RawMessage        `json:"_meta,omitempty"`
+	ID                    string                 `json:"id"`
+	Source                string                 `json:"source"`
+	AccountID             string                 `json:"accountId"`
+	ReceivedAt            string                 `json:"receivedAt"`
+	Acceptance            string                 `json:"acceptance"`
+	EventID               string                 `json:"eventId,omitempty"`
+	Text                  string                 `json:"text,omitempty"`
+	Routing               *routingStatus         `json:"routing,omitempty" nullable:"true"`
+	Relations             []Relation             `json:"relations,omitempty"`
+	QuotedReply           *quotedReplyRecordHTTP `json:"quotedReply,omitempty"`
+	TraceAssociations     []messageTrace         `json:"traceAssociations,omitempty"`
 }
 
 type quotedReplyRecordHTTP struct {
-	OutboxID   string      `json:"outboxId"`
-	BlockerRef *BlockerRef `json:"blockerRef,omitempty"`
+	OutboxID string `json:"outboxId"`
 }
 
 type routingStatus struct{}
@@ -76,12 +76,13 @@ type routingStatus struct{}
 func (routingStatus) Schema(huma.Registry) *huma.Schema {
 	return &huma.Schema{
 		Type: huma.TypeObject, Nullable: true, AdditionalProperties: false,
-		Required: []string{"round", "state"},
+		Required: []string{"state"},
 		Properties: map[string]*huma.Schema{
-			"round":         {Type: huma.TypeInteger},
-			"state":         {Type: huma.TypeString},
-			"origin":        {Type: huma.TypeString, Enum: []any{"core", "router"}, Description: "Sender of the effective routed event, when known."},
-			"requestStatus": {Type: huma.TypeString, Description: "Internal Event delivery status for the pending round's route request, not the routing result."},
+			"requestEventId": {Type: huma.TypeString, Description: "Current route_request event ID for Router decisions."},
+			"state":          {Type: huma.TypeString},
+			"ignoreReason":   {Type: huma.TypeString, Description: "Recorded Router reason for the current ignored Message."},
+			"origin":         {Type: huma.TypeString, Enum: []any{"core", "router"}, Description: "Sender of the effective routed event, when known."},
+			"requestStatus":  {Type: huma.TypeString, Description: "Internal Event delivery status for the current route request."},
 		},
 	}
 }
@@ -113,11 +114,12 @@ type routerMessageTarget struct {
 }
 
 type outboxHistoryRecord struct {
-	ID string `json:"id"`
+	AuthorKind string `json:"authorKind"`
+	AuthorID   string `json:"authorId"`
+	ID         string `json:"id"`
 	OutboxState
 	MessageID         string             `json:"messageId"`
 	Content           *StructuredContent `json:"content,omitempty"`
-	BlockerRef        *BlockerRef        `json:"blockerRef,omitempty"`
 	Preview           *string            `json:"preview,omitempty"`
 	TraceAssociations []messageTrace     `json:"traceAssociations,omitempty"`
 }
@@ -212,7 +214,7 @@ func (s *Server) registerOutboxMessages(api *httpAPI) {
 	}})
 	list.Parameters = append(messageListParams(), delivery,
 		messageQueryParam("messageId", "Exact Trigger Message ID in the history view", &huma.Schema{Type: huma.TypeString}),
-		messageQueryParam("issueId", "Issue routing history filter in the history view", &huma.Schema{Type: huma.TypeString}),
+		messageQueryParam("issueId", "Issue that authored the reply in the history view", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("threadId", "Exact Thread ID in the history view", &huma.Schema{Type: huma.TypeString}),
 	)
 	list.Description = "The history view uses the trusted-read boundary. The delivery view requires the Trigger token and the Source and Account headers. It returns pending or retry-eligible records using limit and cursor."

@@ -44,15 +44,15 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 			message := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("defaults"))
 			corefixture.WaitDelivered(t, p, message.MessageID, "router", "")
 			router := startRoleMCPAt(t, f, routerBinding, p.Endpoint)
-			route := corefixture.NewRoute("defaults", []string{message.MessageID}, f.Dir)
-			decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
+			route := corefixture.NewRoute("defaults", f.Dir, message)
+			decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
 			issueID := decision.Targets[0].IssueID
 			issueBinding := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
 			assertDefaultSession(t, massd, issueBinding, "codex", f.Dir)
 			issue := startRoleMCPAt(t, f, issueBinding, p.Endpoint)
 			require.Equal(t, []map[string]string{{"name": "default", "description": ""}}, queryTemplates(t, issue))
 			ticketRequest := corefixture.TicketInput(f.Dir, "default-ticket")
-			ticketRequest.Start = true
+			ticketRequest.Content = corefixture.WorkContent("Run the checks and record exact output.")
 			work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", ticketRequest)
 			require.NotNil(t, work.SessionBinding)
 			ticketBinding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")

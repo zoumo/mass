@@ -3,7 +3,7 @@ import { fixtureOrigin, fixtureTriggerHeaders, routing } from './endpoints.mjs'
 
 
 type Message = { id: string; sourceMessageId: string; eventId: string }
-type InternalEvent = { event_id: string; createdAt: string; kind: string; issueId?: string; returnedEventId?: string; body?: string }
+type InternalEvent = { event_id: string; createdAt: string; kind: string; issueId?: string; returnedEventId?: string; internal_info?: string }
 type RouterRow = { id: string; state: string; activityAt: string; activityId: string; targets: { id: string; issueId: string; reason: string }[] }
 async function list<T>(request: APIRequestContext, url: string): Promise<T[]> {
   const result = await request.get(url)
@@ -81,11 +81,13 @@ test('Router connects each target and return reason to its source event', async 
   await page.goto(endpoint + '/console/router')
   const row = page.locator(`[data-message-id="${partial.id}"]`)
   await expect(row).toContainText('已分发')
+  expect(summary.targets).toHaveLength(1)
   await expect(row.locator('.router-brief')).toHaveCount(2)
+  await expect(row.locator('.router-brief').first()).toContainText(returned.internal_info!)
   for (const target of summary.targets) {
     const branch = row.locator('.router-brief').filter({ has: page.locator(`a[href*="${target.issueId}"]`) })
     const fact = internalEvents.find(d => d.event_id === target.id)!
-    await expect(branch).toContainText(fact.body!)
+    await expect(branch).toContainText(fact.internal_info!)
     expect(fact.issueId).toBe(target.issueId)
   }
   await expect(row.locator('time')).toHaveAttribute('datetime', internalEvents.find(d => d.event_id === summary.activityId)!.createdAt)
@@ -100,12 +102,12 @@ test('Router connects each target and return reason to its source event', async 
   for (const d of internalEvents) {
     // Locate by the persisted ID, which also occurs inside the return reference.
     const entry = history.locator('li').filter({ has: page.getByText(d.event_id, { exact: true }) })
-    if (d.body) await expect(entry.first()).toContainText(d.body)
+    if (d.internal_info) await expect(entry.first()).toContainText(d.internal_info)
     await expect(entry.first().locator('time').first()).toHaveAttribute('datetime', d.createdAt)
   }
   const ref = history.getByRole('button', { name: '原事件 ' + original.event_id })
   await ref.click()
-  await expect(ref.locator('..').locator('dd').last()).toHaveText(original.body!)
+  await expect(ref.locator('..').locator('dd').last()).toHaveText(original.internal_info!)
   await ref.click()
   await row.evaluate(el => {
     const scroll = el.closest('.router-scroll')!
@@ -116,7 +118,7 @@ test('Router connects each target and return reason to its source event', async 
   await expect(page).toHaveURL(new RegExp('/console/message\\?id=' + partial.id))
   await page.goBack()
   await expect(history).toBeVisible()
-  await row.locator('.router-brief a').first().click()
+  await row.locator('.router-brief a').last().click()
   await expect(page).toHaveURL(new RegExp('/console/issue\\?id=' + summary.targets[0].issueId))
   await page.goBack()
   await expect(history).toBeVisible()
@@ -132,7 +134,7 @@ test('Router connects each target and return reason to its source event', async 
   await expect(toggle).toBeFocused()
 })
 
-test('ignored Message displays the recorded return time and identifies the missing ignore reason', async ({ page, request }) => {
+test('ignored Message keeps the return and batch ignore reasons distinct', async ({ page, request }) => {
   const messages = await list<Message>(request, routing + '/apis/core/v1/trigger-messages?preview=true')
   const ignored = messages.find(m => m.sourceMessageId === 'observer-routing')!
   const internalEvents = await list<InternalEvent>(request, routing + '/apis/core/v1/internal-events?messageId=' + ignored.id)
@@ -140,16 +142,15 @@ test('ignored Message displays the recorded return time and identifies the missi
   await page.goto(routing + '/console/router?id=' + ignored.id)
   const row = page.locator(`[data-message-id="${ignored.id}"]`)
   await expect(row.locator('.router-grid')).toContainText('已忽略')
-  await expect(row.locator('.router-grid')).toContainText('原因未记录')
-  await expect(row.locator('.router-brief')).toContainText(returned.body!)
+  await expect(row.locator('.router-grid')).toContainText('Observer ignore reason')
+  await expect(row.locator('.router-brief')).toContainText(returned.internal_info!)
   await expect(row.locator('.router-time')).toContainText('退回登记')
   await expect(row.locator('.router-time time')).toHaveAttribute('datetime', returned.createdAt)
-  await expect(row).not.toContainText('Observer ignore reason')
   const flow = page.getByRole('region', { name: 'Router 处理流程' })
-  await expect(flow.locator('.flow-state')).toContainText('已忽略 · 原因未记录')
+  await expect(flow.locator('.flow-state')).toContainText('已忽略 · Observer ignore reason')
   const returnLane = flow.locator(`[data-flow-id="${returned.event_id}"]`)
   await expect(returnLane.locator('.flow-node').last()).toHaveText('Router')
-  await expect(returnLane.locator('.flow-edge').last()).toContainText(returned.body!)
+  await expect(returnLane.locator('.flow-edge').last()).toContainText(returned.internal_info!)
 })
 
 for (const [size, width, height] of [['desktop', 1360, 900], ['narrow', 390, 844]] as const) {
@@ -181,13 +182,13 @@ for (const [size, width, height] of [['desktop', 1360, 900], ['narrow', 390, 844
     const row = page.locator(`[data-message-id="${partial.id}"]`)
     await row.getByRole('button').first().click()
     await expect(flow).toContainText('当前消息')
-    await expect(flow.locator('[data-flow-id]')).toHaveCount(record.targets.length)
-    const lane = flow.locator(`[data-flow-id="${record.targets[1].id}"]`)
+    await expect(flow.locator('[data-flow-id]')).toHaveCount(record.targets.length + 1)
+    const lane = flow.locator(`[data-flow-id="${record.targets[0].id}"]`)
     await lane.getByText('展开记录', { exact: true }).click()
-    await expect(lane.getByRole('link', { name: /事件记录/ })).toHaveAttribute('href', new RegExp(record.targets[1].id))
+    await expect(lane.getByRole('link', { name: /事件记录/ })).toHaveAttribute('href', new RegExp(record.targets[0].id))
     await expect(flow.locator('.flow-message').first()).toHaveAttribute('href', new RegExp(partial.id))
     await lane.locator('.flow-issue').click()
-    await expect(page).toHaveURL(new RegExp('/console/issue\\?id=' + record.targets[1].issueId))
+    await expect(page).toHaveURL(new RegExp('/console/issue\\?id=' + record.targets[0].issueId))
     await page.goBack()
     await expect(flow).toContainText('当前消息')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)

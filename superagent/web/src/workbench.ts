@@ -4,7 +4,6 @@ export type RoutingRelation = {
  id: string
  issueId: string
  action: string
- round?: number
  reason?: string
  status?: string
  returned?: boolean
@@ -21,19 +20,15 @@ export type WorkbenchRow = {
  runtimeRef?: string; model?: string; effort?: string
  id?: string; key?: string; title?: string; text?: string; actor?: string; source?: string
  issueId?: string; messageId?: string; threadId?: string; createdAt?: string; receivedAt?: string
- status?: string; kind?: string; at?: string; updatedAt?: string; summary?: string
- description?: string; acceptance?: string; goal?: string
- goalRevision?: number; currentSessionBindingId?: string; sessionBindingId?: string
+ status?: string; kind?: string; at?: string; updatedAt?: string; summary?: import('./observe/StructuredContent').StructuredBody
+ acceptance?: string
+ currentSessionBindingId?: string; sessionBindingId?: string
  reason?: string; decisionId?: string; action?: string
- completion?: { reason: string; evidence: string[]; completedAt: string; sessionBindingId: string }
- cancellation?: { reason: string; at: string; sessionBindingId: string }
- reopening?: { reason: string; at: string; sessionBindingId?: string }
- blockers?: { id: string; kind: 'human' | 'dependency'; reason: string; dependencyTicketId?: string }[]
- materials?: { label?: string; uri?: string; messageId?: string }[]
+ statusContent?: import('./observe/StructuredContent').StructuredBody
  ticketSession?: { sessionBindingId: string; state: string; observedAt?: string; observationGap?: string }
  startup?: { status: string }
  targets?: { issueId: string; messageIds: string[]; create?: { title: string } }[]
- round?: number; rounds?: Record<string, number>; messageIds?: string[]
+ messageIds?: string[]
  relations?: RoutingRelation[]
  routing?: RoutingStatus
  [key: string]: unknown
@@ -48,7 +43,7 @@ export function formatTime(at?: string) {
 }
 
 const statusLabels: Record<string, string> = {
- active: '进行中', completed: '已完成', blocked: '受阻', canceled: '已取消', reopened: '已重开',
+ reminded: '已提醒', missing: '缺少回复', unconfirmed: '执行未确认', active: '进行中', completed: '已完成', blocked: '受阻', canceled: '已取消', reopened: '已重开',
  ready: '已就绪', pending: '待处理', sent: '已送达', failed: '失败', unknown: '未知',
  accepted: '已接收', ignored: '已忽略', routed: '已路由', received: '已收到', returned: '已退回',
  route: '路由', ignore: '忽略', route_request: '路由请求', routed_message: 'Issue 消息', progress: '进展',
@@ -68,11 +63,11 @@ export function stateLabel(state?: string) {
  return Object.hasOwn(statusLabels, state) ? statusLabels[state]! : state
 }
 
-export type RoutingStatus = { round: number; state: string; origin?: 'core' | 'router'; requestStatus?: string }
+export type RoutingStatus = { state: string; origin?: 'core' | 'router'; requestStatus?: string; ignoreReason?: string }
 
 export function routingResultLabel(routing?: RoutingStatus | null) {
  switch (routing?.state) {
-  case 'pending': return routing.round > 1 ? '退回待重新决策' : '待决策'
+  case 'pending': return '待决策'
   case 'routed': return routing.origin === 'core' ? 'Core 直投' : '已分发'
   case 'ignored': return '已忽略'
   default: return '状态未记录'

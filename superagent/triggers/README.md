@@ -82,7 +82,7 @@ lookup budget, a reply that matches its own text starts an independent Thread,
 and the Trigger records the resolution outcome in its diagnostics.
 
 Use a fresh DWS state directory (`trigger-state/dws.sqlite` beside the
-configuration file for standalone Triggers) for SQLite schema v5. The local
+configuration file for standalone Triggers) for SQLite schema v6. The local
 forwarding index starts empty; keep the previous state directory if you need its
 history. The Trigger writes the confirmed forwarding record and clears or
 settles the queue entry in one SQLite transaction. An interrupted submission
@@ -174,8 +174,8 @@ accepts notifications without enabling replies for any repository. These
 settings apply to standalone and Compose deployments.
 
 In repositories with replies enabled, new Issue, PR, and main discussion
-comment messages carry a reply target for `send_reply`. Inline review, Actions,
-and existing messages do not get reply targets. A Report does not send a comment.
+comment messages carry a reply target for `reply_trigger_message`. Inline review, Actions,
+and existing messages do not get reply targets. Only an explicit external reply queues a comment.
 A reply becomes `sent` when the Trigger confirms the GitHub comment and Core
 records the delivery result.
 

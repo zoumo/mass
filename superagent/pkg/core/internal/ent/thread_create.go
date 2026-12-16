@@ -49,16 +49,16 @@ func (_c *ThreadCreate) SetLastMessageAt(v string) *ThreadCreate {
 	return _c
 }
 
-// SetSubscriptions sets the "subscriptions" field.
-func (_c *ThreadCreate) SetSubscriptions(v string) *ThreadCreate {
-	_c.mutation.SetSubscriptions(v)
+// SetRoutingPolicy sets the "routing_policy" field.
+func (_c *ThreadCreate) SetRoutingPolicy(v string) *ThreadCreate {
+	_c.mutation.SetRoutingPolicy(v)
 	return _c
 }
 
-// SetNillableSubscriptions sets the "subscriptions" field if the given value is not nil.
-func (_c *ThreadCreate) SetNillableSubscriptions(v *string) *ThreadCreate {
+// SetNillableRoutingPolicy sets the "routing_policy" field if the given value is not nil.
+func (_c *ThreadCreate) SetNillableRoutingPolicy(v *string) *ThreadCreate {
 	if v != nil {
-		_c.SetSubscriptions(*v)
+		_c.SetRoutingPolicy(*v)
 	}
 	return _c
 }
@@ -76,7 +76,6 @@ func (_c *ThreadCreate) Mutation() *ThreadMutation {
 
 // Save creates the Thread in the database.
 func (_c *ThreadCreate) Save(ctx context.Context) (*Thread, error) {
-	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -102,14 +101,6 @@ func (_c *ThreadCreate) ExecX(ctx context.Context) {
 	}
 }
 
-// defaults sets the default values of the builder before save.
-func (_c *ThreadCreate) defaults() {
-	if _, ok := _c.mutation.Subscriptions(); !ok {
-		v := thread.DefaultSubscriptions
-		_c.mutation.SetSubscriptions(v)
-	}
-}
-
 // check runs all checks and user-defined validators on the builder.
 func (_c *ThreadCreate) check() error {
 	if _, ok := _c.mutation.BusinessID(); !ok {
@@ -126,9 +117,6 @@ func (_c *ThreadCreate) check() error {
 	}
 	if _, ok := _c.mutation.LastMessageAt(); !ok {
 		return &ValidationError{Name: "last_message_at", err: errors.New(`ent: missing required field "Thread.last_message_at"`)}
-	}
-	if _, ok := _c.mutation.Subscriptions(); !ok {
-		return &ValidationError{Name: "subscriptions", err: errors.New(`ent: missing required field "Thread.subscriptions"`)}
 	}
 	return nil
 }
@@ -182,9 +170,9 @@ func (_c *ThreadCreate) createSpec() (*Thread, *sqlgraph.CreateSpec) {
 		_spec.SetField(thread.FieldLastMessageAt, field.TypeString, value)
 		_node.LastMessageAt = value
 	}
-	if value, ok := _c.mutation.Subscriptions(); ok {
-		_spec.SetField(thread.FieldSubscriptions, field.TypeString, value)
-		_node.Subscriptions = value
+	if value, ok := _c.mutation.RoutingPolicy(); ok {
+		_spec.SetField(thread.FieldRoutingPolicy, field.TypeString, value)
+		_node.RoutingPolicy = &value
 	}
 	return _node, _spec
 }
@@ -207,7 +195,6 @@ func (_c *ThreadCreateBulk) Save(ctx context.Context) ([]*Thread, error) {
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
-			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*ThreadMutation)
 				if !ok {

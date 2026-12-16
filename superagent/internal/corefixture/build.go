@@ -50,7 +50,12 @@ func (a *artifact) executable(t *testing.T, name, pkg string, flags ...string) s
 	require.NotEmpty(t, buildDir, "call corefixture.Run from TestMain before building fixtures")
 	a.once.Do(func() {
 		a.path = filepath.Join(buildDir, filepath.Base(name))
-		args := append([]string{"build", "-o", a.path}, flags...)
+		args := []string{"build"}
+		if a == &coreGatesBuild {
+			args = []string{"run", module + "superagent/internal/corefixture/testdata/corebuild"}
+		}
+		args = append(args, "-o", a.path)
+		args = append(args, flags...)
 		cmd := exec.CommandContext(context.Background(), "go", append(args, module+pkg)...)
 		cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOSUMDB=off")
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -86,9 +91,9 @@ func BuildCoreWithGates(t *testing.T) string {
 		return path
 	}
 	if web.Assets() != nil {
-		return coreGatesBuild.executable(t, "superagent-web", "cmd/superagent", "-race", "-tags", "coretest,superagentweb")
+		return coreGatesBuild.executable(t, "superagent-web", "cmd/superagent", "-tags", "superagentweb")
 	}
-	return coreGatesBuild.executable(t, "superagent-coretest", "cmd/superagent", "-race", "-tags", "coretest")
+	return coreGatesBuild.executable(t, "superagent-instrumented", "cmd/superagent")
 }
 
 func BuildMASSD(t *testing.T) string {

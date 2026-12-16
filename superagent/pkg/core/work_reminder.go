@@ -3,9 +3,7 @@ package core
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -16,9 +14,14 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
-// WorkObservation ties the latest observed Ticket Session input to a particular
-// subscription and attempt. It does not express business or stop status.
+// WorkEventID identifies the current request across its reminder. ExecutionEventID
+// and AttemptID identify the input whose activity can advance this observation.
 type WorkObservation struct {
+	ExecutionEventID string   `json:"executionEventId"`
+	ActivityObserved bool     `json:"activityObserved"`
+	WorkEventID      string   `json:"workEventId"`
+	ReplyEventID     string   `json:"replyEventId,omitempty"`
+	ReplyState       string   `json:"replyState"`
 	SessionBindingID string   `json:"sessionBindingId"`
 	Generation       int      `json:"generation"`
 	SessionID        string   `json:"sessionId"`
@@ -40,7 +43,7 @@ type WorkEnd struct {
 }
 
 func (o *WorkObservation) inProgress() bool {
-	return o.State == "awaiting_receipt" || o.State == "observing"
+	return o.State == "observing"
 }
 
 func (o *WorkObservation) loseContinuity(reason string) {
@@ -51,43 +54,77 @@ func recoverTicketObservations(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,
  '$.workObservation.state','unknown','$.workObservation.observedAt',?,'$.workObservation.continuous',json('false'),
  '$.workObservation.observationGap','core_observation_interrupted')
- WHERE role='ticket' AND json_extract(body,'$.workObservation.state') IN ('awaiting_receipt','observing')`, now())
+ WHERE role='ticket' AND state<>'revoked' AND body->>'$.workObservation.state'='observing'
+ AND body->>'$.workObservation.replyState' IN ('waiting','reminded')`, now())
 	return err
 }
 
-func beginTicketObservation(ctx context.Context, tx *sql.Tx, b SessionBinding, observation WorkObservation) (bool, error) {
-	_, x, err := currentBoundTicket(ctx, tx, b)
-	if err != nil || x.ReminderEventID != "" {
-		return false, err
+// Only an accepted input can replace the current request. A cancellation or
+// block racing the RPC has already fenced its event in the same database.
+func settleTicketObservation(ctx context.Context, tx *sql.Tx, observation *WorkObservation) error {
+	var accepted bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events
+ WHERE event_id=? AND delivery_status='sent' AND EXISTS (
+ SELECT 1 FROM json_each(attempts) a WHERE a.value->>'$.id'=?
+ AND (a.value->>'$.outcome'='delivered' OR a.value->>'$.confirmedBy'='history')))`, observation.ExecutionEventID, observation.AttemptID).Scan(&accepted)
+	if err != nil || !accepted {
+		return err
 	}
-	x.WorkObservation = &observation
-	return true, saveWorkObservation(ctx, tx, x)
-}
-
-func settleTicketObservation(ctx context.Context, tx *sql.Tx, observation WorkObservation) error {
-	x, err := loadTicketBinding(ctx, tx, observation.SessionBindingID)
+	b, err := loadTicketBinding(ctx, tx, observation.SessionBindingID)
 	if err != nil {
 		return err
 	}
-	if x.WorkObservation == nil || x.WorkObservation.AttemptID != observation.AttemptID || x.WorkObservation.State != "awaiting_receipt" {
+	if b.State != "ready" || !observation.matches(b) {
 		return nil
 	}
-	x.WorkObservation = &observation
-	return saveWorkObservation(ctx, tx, x)
+	if previous := b.WorkObservation; previous != nil && previous.AttemptID == observation.AttemptID {
+		return nil
+	}
+	if b.ReminderEventID == observation.ExecutionEventID {
+		if b.WorkObservation == nil || b.WorkObservation.ReplyState != "reminded" {
+			return nil
+		}
+		observation.WorkEventID = b.WorkObservation.WorkEventID
+		observation.ReplyState = "reminded"
+	} else {
+		if b.ReminderEventID != "" {
+			if err := supersedeInternalEvent(ctx, tx, b.ReminderEventID); err != nil {
+				return err
+			}
+			b.ReminderEventID = ""
+		}
+		observation.WorkEventID = observation.ExecutionEventID
+		observation.ReplyState = "waiting"
+		// A reply may commit before either the RPC receipt or history
+		// confirms this input. Retries keep the same work event ID.
+		err := tx.QueryRowContext(ctx, `SELECT coalesce((
+ SELECT event_id FROM internal_events WHERE sender_kind='ticket' AND sender_id=? AND kind=?
+ AND seq>(SELECT seq FROM internal_events WHERE event_id=?)
+ AND internal_info->>'$.sessionBindingId'=? AND internal_info->>'$.workEventId'=?
+ ORDER BY seq DESC LIMIT 1), '')`, b.TicketID, ticketReplyKind, observation.WorkEventID,
+			b.ID, observation.WorkEventID).Scan(&observation.ReplyEventID)
+		if err != nil {
+			return err
+		}
+		if observation.ReplyEventID != "" {
+			observation.ReplyState = "received"
+		}
+	}
+	b.WorkObservation = observation
+	return saveBindingBody(ctx, tx, b)
 }
 
 type ticketWatch struct {
 	evidence     WorkObservation
 	sub          *client.Subscription
 	dispatchedAt time.Time
-	steered      bool
 }
 
 func (s *Server) prepareTicketWatch(ctx context.Context, b SessionBinding, a Attempt) *ticketWatch {
 	w := &ticketWatch{evidence: WorkObservation{
 		SessionBindingID: b.ID, Generation: b.Generation,
 		SessionID: b.SessionID, SessionUID: b.SessionUID, AttemptID: a.ID,
-		State: "awaiting_receipt", ObservedAt: now(), Provider: b.RuntimeType,
+		Provider: b.RuntimeType,
 	}}
 	// The Session can become idle before its prompt call returns.
 	setup, cancel := context.WithTimeout(ctx, time.Second)
@@ -113,7 +150,7 @@ func (w *ticketWatch) recordReceipt(a Attempt, result agent.InputResult, workID 
 	if w.sub == nil {
 		o.ObservationGap = "live_subscription_unavailable"
 	} else {
-		w.steered = result == agent.InputAppliedCurrentWork
+		o.ActivityObserved = result == agent.InputAppliedCurrentWork
 		o.State, o.Continuous = "observing", true
 	}
 }
@@ -131,7 +168,7 @@ func (s *Server) stopTicketWatch(bindingID string) {
 }
 
 func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *ticketWatch, settled bool) {
-	if !settled || w.evidence.State != "observing" || life.Err() != nil {
+	if !settled || w.evidence.WorkEventID == "" || w.evidence.State != "observing" || life.Err() != nil {
 		w.close()
 		return
 	}
@@ -139,7 +176,7 @@ func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *tic
 	s.ticketWatchGroup.Go(func() {
 		defer s.ticketWatches.CompareAndDelete(b.ID, w)
 		defer w.close()
-		w.consume(life, b)
+		w.consume(life, b, s.store)
 		if life.Err() != nil {
 			return
 		}
@@ -158,9 +195,8 @@ func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *tic
 	})
 }
 
-func (w *ticketWatch) consume(ctx context.Context, b SessionBinding) {
+func (w *ticketWatch) consume(ctx context.Context, b SessionBinding, store *Store) {
 	o := &w.evidence
-	active := w.steered
 	for {
 		event, err := w.sub.Next(ctx)
 		switch {
@@ -192,11 +228,17 @@ func (w *ticketWatch) consume(ctx context.Context, b SessionBinding) {
 		}
 		switch state.State {
 		case events.Running, events.RequiresAction:
-			active = true
+			if !o.ActivityObserved {
+				o.ActivityObserved, o.ObservedAt = true, now()
+				if err := store.recordTicketObservation(ctx, b, *o); err != nil {
+					o.loseContinuity("activity_not_persisted")
+					return
+				}
+			}
 		case events.Idle:
 			// For a new or best-effort submission, an idle from the work
 			// that preceded it can arrive while the submission is in flight.
-			if active && (state.PreviousState == events.Running || state.PreviousState == events.RequiresAction) {
+			if o.ActivityObserved && (state.PreviousState == events.Running || state.PreviousState == events.RequiresAction) {
 				o.State, o.ObservedAt = "ended", now()
 				o.End = &WorkEnd{EventID: event.EventID, At: event.Time.Format(time.RFC3339Nano), Reason: "idle"}
 				return
@@ -214,6 +256,9 @@ func inTicketDispatchWindow(at, dispatchedAt time.Time) bool {
 	return !at.Before(dispatchedAt)
 }
 
+const unsettledTicketExecution = `SELECT EXISTS(SELECT 1 FROM internal_events
+ WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching' AND kind<>'context_supplement')`
+
 func (s *Store) recordTicketObservation(ctx context.Context, b SessionBinding, evidence WorkObservation) (retErr error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -226,65 +271,227 @@ func (s *Store) recordTicketObservation(ctx context.Context, b SessionBinding, e
 		return nil
 	case err != nil:
 		return err
-	case x.WorkObservation == nil || x.WorkObservation.AttemptID != evidence.AttemptID || x.WorkObservation.State != "observing":
+	case ticket.Status != "active" || x.State != "ready" || !evidence.matches(x):
 		return nil
 	}
-	var current bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_bindings WHERE id=? AND state='ready'
- AND json_extract(body,'$.sessionId')=? AND json_extract(body,'$.sessionUid')=?)`,
-		b.ID, evidence.SessionID, evidence.SessionUID).Scan(&current)
-	if err != nil {
-		return err
+	current := x.WorkObservation
+	if current == nil || !current.matches(x) || current.WorkEventID != evidence.WorkEventID || current.AttemptID != evidence.AttemptID ||
+		current.ExecutionEventID != evidence.ExecutionEventID || current.State == "ended" || current.ReplyState == "unconfirmed" {
+		return nil
 	}
-	if !current {
-		evidence.End = nil
-		evidence.loseContinuity("ticket_session_changed")
-	}
+	evidence.ReplyState, evidence.ReplyEventID = current.ReplyState, current.ReplyEventID
 	x.WorkObservation = &evidence
-	if evidence.End != nil && x.ReminderEventID == "" && !ticketHasCurrentReport(ticket) {
-		var links []trace.Link
-		if s.telemetry.tracesEnabled {
-			links = bindingCreation.links(ctx, tx, nil, x.ID, 0)
-		}
-		enqueueCtx, finish := s.telemetry.startOperation(ctx, "report.reminder", b.Role, trace.WithLinks(links...))
-		defer func() { finish(operationOutcome(retErr, "queued")) }()
-		if err := enqueueReportReminder(enqueueCtx, tx, &x, ticket); err != nil {
+	if (evidence.End != nil || evidence.ObservationGap == "execution_unconfirmed") && current.expectsReply() {
+		// A newer input may have reached MASS while Core was offline.
+		// Reconcile that attempt before acting on this Session's idle state.
+		var unsettled bool
+		err := tx.QueryRowContext(ctx, unsettledTicketExecution, x.OwnerID).Scan(&unsettled)
+		if err != nil || unsettled {
 			return err
 		}
+
+		if evidence.End == nil || evidence.ReplyState == "reminded" {
+			if err := notifyTicketSilence(ctx, tx, &x, ticket); err != nil {
+				return err
+			}
+		} else {
+			var links []trace.Link
+			if s.telemetry.tracesEnabled {
+				links = bindingCreation.links(ctx, tx, nil, x.ID, 0)
+			}
+			enqueueCtx, finish := s.telemetry.startOperation(ctx, "reply.reminder", b.Role, trace.WithLinks(links...))
+			defer func() { finish(operationOutcome(retErr, "queued")) }()
+			if err := enqueueReplyReminder(enqueueCtx, tx, &x, ticket); err != nil {
+				return err
+			}
+		}
 	}
-	if err := saveWorkObservation(ctx, tx, x); err != nil {
+	if err := saveBindingBody(ctx, tx, x); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func saveWorkObservation(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
-	return saveBindingBody(ctx, tx, b)
+func enqueueReplyReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, ticket Ticket) error {
+	x.WorkObservation.ReplyState = "reminded"
+	x.ReminderEventID = creationKey("evt", replyReminderKind, x.WorkObservation.WorkEventID)
+	return enqueueInternalEvent(ctx, tx, internalEvent{
+		ID: x.ReminderEventID, Kind: replyReminderKind, Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", TicketID: ticket.ID},
+		Content: markdownText("Your session appears to have gone idle, and Core has not received a reply for the current request. Please use `reply_issue` to share your progress, results, or any help you need. If a previous reply attempt failed, try submitting it again. Summarize what you have already done without repeating the work."),
+	})
 }
 
-func enqueueReportReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, ticket Ticket) error {
-	payload, err := json.Marshal(struct {
-		TicketID    string   `json:"ticketId"`
-		WorkID      string   `json:"workId,omitempty"`
-		End         *WorkEnd `json:"end"`
-		Instruction string   `json:"instruction"`
-	}{
-		TicketID: x.TicketID, WorkID: x.WorkObservation.WorkID, End: x.WorkObservation.End,
-		Instruction: "Use submit_report to summarize only results, progress, or blockers from work already done on this Ticket. Use an operationId stable for this event_id and the goalRevision you actually used. Do not run the Ticket again.",
-	})
+func (o *WorkObservation) expectsReply() bool {
+	return o != nil && (o.ReplyState == "waiting" || o.ReplyState == "reminded")
+}
+
+func (o *WorkObservation) matches(b SessionBinding) bool {
+	return o.SessionBindingID == b.ID && o.Generation == b.Generation &&
+		o.SessionID == b.SessionID && o.SessionUID == b.SessionUID
+}
+
+// Only delivered work has an observation. Pending requests keep their own
+// identity until MASS confirms delivery or the original binding is retired.
+func notifyUnavailableTicket(ctx context.Context, tx *sql.Tx, b *SessionBinding) error {
+	t, err := ticketForBinding(ctx, tx, *b)
+	if err != nil || t.Status != "active" {
+		return err
+	}
+	if b.WorkObservation.expectsReply() {
+		if b.ReminderEventID != "" {
+			if err := supersedeInternalEvent(ctx, tx, b.ReminderEventID); err != nil {
+				return err
+			}
+		}
+		b.WorkObservation.loseContinuity("session_missing")
+		if err := notifyTicketSilence(ctx, tx, b, t); err != nil {
+			return err
+		}
+	}
+	var pending []string
+	err = readJSON(ctx, tx, `SELECT json_group_array(event_id ORDER BY seq) FROM internal_events
+ WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status IN ('pending','dispatching')
+ AND kind IN (?,?)`, &pending, t.ID, ticketSessionStarted, ticketSessionUpdateKind)
 	if err != nil {
 		return err
 	}
-	x.ReminderEventID = newID("evt")
+	for _, id := range pending {
+		if err := notifyUnconfirmedExecution(ctx, tx, t, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func notifyTicketSilence(ctx context.Context, tx *sql.Tx, b *SessionBinding, t Ticket) error {
+	o := b.WorkObservation
+	if o.State != "ended" {
+		o.ReplyState = "unconfirmed"
+		return notifyUnconfirmedExecution(ctx, tx, t, o.WorkEventID)
+	}
+	o.ReplyState = "missing"
+	return enqueueTicketNotice(ctx, tx, t, o.WorkEventID, missingReplyKind,
+		"Ticket "+t.ID+" went idle after the reminder without replying. Review the work and decide whether to follow up.")
+}
+
+func notifyUnconfirmedExecution(ctx context.Context, tx *sql.Tx, t Ticket, workID string) error {
+	return enqueueTicketNotice(ctx, tx, t, workID, uncertainReplyKind,
+		"Core could not confirm execution for Ticket "+t.ID+". Check its Session and event history before retrying.")
+}
+
+func enqueueTicketNotice(ctx context.Context, tx *sql.Tx, t Ticket, workID, kind, message string) error {
+	id := creationKey("evt", kind, workID)
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events WHERE event_id=?)`, id).Scan(&exists); err != nil || exists {
+		return err
+	}
 	return enqueueInternalEvent(ctx, tx, internalEvent{
-		ID: x.ReminderEventID, Kind: reportReminderKind,
-		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", SessionBindingID: x.ID},
-		Body: payload, Refs: []eventReference{ticketGoalRef(ticket)},
+		ID: id, Kind: kind,
+		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "issue", IssueID: t.IssueID},
+		Content: markdownText(message), Refs: []EventReference{{Kind: "ticket", ID: t.ID}, {Kind: "internal_event", ID: workID}},
 	})
 }
 
-func ticketHasCurrentReport(ticket Ticket) bool {
-	return slices.ContainsFunc(ticket.Reports, func(report Report) bool {
-		return reportIsCurrent(report, ticket)
-	})
+// Recheck interrupted subscriptions under the same per-binding lock as dispatch.
+// A queued reminder resumes through the ordinary event queue.
+func (s *Server) ticketObservationCandidates(ctx context.Context) []eventCandidate {
+	rows, err := s.store.db.QueryContext(ctx, `SELECT b.id FROM session_bindings b
+ JOIN tickets t ON t.id=b.owner_id AND t.body->>'$.currentSessionBindingId'=b.id
+ WHERE b.role='ticket' AND b.state='ready' AND t.body->>'$.status'='active'
+ AND (b.body->>'$.workObservation.replyState' IN ('waiting','reminded')
+ OR (b.body->>'$.workObservation.replyState'='received' AND b.body->>'$.workObservation.observationGap'='confirmed_by_history'))
+ AND b.body->>'$.workObservation.state'<>'ended'
+ AND NOT EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=+b.owner_id
+ AND delivery_status IN ('pending','dispatching')) ORDER BY b.seq`)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+	var candidates []eventCandidate
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) != nil {
+			return nil
+		}
+		if _, live := s.ticketWatches.Load(id); !live {
+			candidates = append(candidates, eventCandidate{id: id, role: "ticket"})
+		}
+	}
+	return candidates
+}
+
+func (s *Server) resumeTicketObservation(life, call context.Context, b SessionBinding, spec resource.SessionSpec) {
+	o := b.WorkObservation
+	if o == nil || !o.matches(b) || o.State == "ended" {
+		return
+	}
+	// A recovered reply ends reminder eligibility, but the execution can
+	// still be running and needs the same end observation as a live input.
+	replied := o.ReplyState == "received" && o.ObservationGap == "confirmed_by_history"
+	if !o.expectsReply() && !replied {
+		return
+	}
+	if _, live := s.ticketWatches.Load(b.ID); live {
+		return
+	}
+	var outstanding bool
+	if err := s.store.db.QueryRowContext(call, unsettledTicketExecution, b.OwnerID).Scan(&outstanding); err != nil || outstanding {
+		return
+	}
+	w := s.prepareTicketWatch(call, b, Attempt{ID: o.AttemptID})
+	w.evidence = *o
+	// Subscribe first so a transition racing GetSession remains visible.
+	c, err := s.massClient()
+	if err != nil {
+		w.close()
+		return
+	}
+	defer func() { _ = c.Close() }()
+	var session resource.Session
+	err = c.GetSession(call, bindingSessionRef(b), &session)
+	if err != nil || !bindingMatches(b, spec, session) {
+		w.close()
+		if errorCode(err) == "not_found" || err == nil {
+			if replied {
+				w.evidence.loseContinuity("session_missing")
+				_ = s.store.recordTicketObservation(life, b, w.evidence)
+				return
+			}
+			b.State, b.LastError = "pending", "session_missing"
+			_ = s.store.updateBinding(life, b)
+		}
+		return
+	}
+	e := &w.evidence
+	e.ObservedAt, e.Continuous = now(), false
+	switch session.Status.State {
+	case events.Running, events.RequiresAction:
+		if w.sub == nil {
+			return
+		}
+		e.State, e.ActivityObserved = "observing", true
+	case events.Idle:
+		if e.ReplyState == "reminded" && !e.ActivityObserved {
+			e.loseContinuity("execution_unconfirmed")
+		} else {
+			e.State = "ended"
+			e.End = &WorkEnd{At: e.ObservedAt, Reason: "idle"}
+		}
+	case events.Unknown:
+		e.loseContinuity("execution_unconfirmed")
+	case "offline", "closing", "opening":
+		if replied {
+			e.loseContinuity("session_offline")
+			break
+		}
+		w.close()
+		b.State, b.LastError = "pending", "session_resume_required"
+		_ = s.store.updateBinding(life, b)
+		return
+	default:
+		w.close()
+		return
+	}
+	err = s.store.recordTicketObservation(life, b, *e)
+	s.startTicketWatch(life, b, w, err == nil)
 }

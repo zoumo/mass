@@ -74,7 +74,7 @@ func (s *Store) scanScheduledTasks(ctx context.Context) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		if err := s.fireDueScheduledTasks(ctx, scheduledTaskNow()); err != nil && ctx.Err() == nil {
+		if err := s.fireDueScheduledTasks(ctx, time.Now().UTC()); err != nil && ctx.Err() == nil {
 			slog.Warn("ScheduledTask scan failed", "error", err)
 		}
 		select {
@@ -94,7 +94,6 @@ func (s *Store) fireDueScheduledTasks(ctx context.Context, cutoff time.Time) err
 		if ctx.Err() != nil {
 			break
 		}
-		commitGate("scheduled_task_before_fire")
 		result = errors.Join(result, s.fireScheduledTask(ctx, candidate))
 	}
 	return result
@@ -116,7 +115,7 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTas
 	if err != nil {
 		return err
 	}
-	at := scheduledTaskNow()
+	at := time.Now().UTC()
 	if task.Status != scheduledTaskActive || task.Revision != candidate.revision ||
 		task.NextRunAt != candidate.runAt || task.NextRunAt > at.Format(utcTimestamp) {
 		return nil
@@ -131,18 +130,16 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTas
 		return err
 	}
 	// A slow scan produces one message for the claimed time and skips elapsed slots.
-	advanceAt := scheduledTaskNow()
+	advanceAt := time.Now().UTC()
 	if advanceAt.Before(at) {
 		advanceAt = at
 	}
 	if err := task.advance(ctx, tasks, advanceAt, advanceAt); err != nil {
 		return err
 	}
-	commitGate("scheduled_task_before_commit")
 	if err := tx.Commit(); err != nil {
 		return storageError()
 	}
-	commitGate("scheduled_task_after_commit")
 	return nil
 }
 
@@ -219,8 +216,8 @@ func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledTa
 	source := Source{Source: scheduledTaskSource}
 	request := SubmitTriggerMessageRequest{Message: TriggerMessage{
 		SourceMessageID: sourceMessageID,
-		ThreadID:        scheduledTaskThreadPrefix + task.ID,
-		Content:         task.Content,
+		RoutingPolicy:   "direct", ThreadID: scheduledTaskThreadPrefix + task.ID,
+		Content: task.Content,
 	}}
 	message, canonical, err := request.prepare(source)
 	if err != nil {

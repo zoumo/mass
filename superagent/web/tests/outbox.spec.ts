@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { routing } from './endpoints.mjs'
+import { routing, fixtureOrigin } from './endpoints.mjs'
 
 test.use({
  baseURL: routing,
@@ -65,4 +65,30 @@ test('Message and Thread link to read-only reply history and channel evidence', 
  expect(methods).toEqual(new Set(['GET']))
  expect((await request.head('/apis/core/v1/outbox-messages')).status()).toBe(200)
  expect((await request.post('/apis/core/v1/outbox-messages', { data: {} })).status()).toBe(405)
+})
+
+test('Message shows independent Router and Issue receipts and the one retry', async ({ page, request }) => {
+ const endpoint = await fixtureOrigin(request, 'message-path-fixture')
+ const api = endpoint + '/apis/core/v1/'
+ const messages = (await (await request.get(api + 'trigger-messages')).json()).items
+ const message = messages.find((m: {sourceMessageId:string}) => m.sourceMessageId === 'observer-path-partial-return')
+ const {items} = await (await request.get(api + 'outbox-messages?messageId=' + message.id)).json()
+ expect(items.map((r: {authorKind:string}) => r.authorKind)).toEqual(['router','issue','issue'])
+ expect(items[1].authorId).not.toBe(items[2].authorId)
+ await page.goto(endpoint + '/console/message?id=' + message.id)
+ const rows = page.locator('.path-outbox details')
+ await expect(rows).toHaveCount(3)
+ for (const item of items) {
+   const row = rows.filter({hasText:item.content.data.text})
+   await row.locator('summary').click()
+   await expect(row).toContainText(item.id)
+   await expect(row).toContainText(item.authorKind === 'router' ? 'Router' : item.authorId)
+   if (item.id === items[2].id) {
+     await expect(row).toContainText('channel_busy')
+     await expect(row).toContainText(item.receipt.retryAt)
+   } else {
+     await expect(row).toContainText('渠道已发送')
+     await expect(row).not.toContainText('channel_busy')
+   }
+ }
 })

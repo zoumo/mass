@@ -46,7 +46,7 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	routerToken := corefixture.RoleToken(t, f, router)
 	routerMCP := startRoleMCP(t, f, router)
-	require.Contains(t, string(routerMCP.call("tools/list", map[string]any{})["result"]), "send_reply")
+	require.Contains(t, string(routerMCP.call("tools/list", map[string]any{})["result"]), "reply_trigger_message")
 
 	addressless := corefixture.TriggerInput("addressless")
 	addressless.ReplyTarget = nil
@@ -57,13 +57,13 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 	second := corefixture.SubmitTriggerInput(t, p, f, addressed)
 	var code int
 	var raw []byte
-	route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("outbox-scope", []string{second.MessageID, first.MessageID}, f.Dir))
+	route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("outbox-scope", f.Dir, second, first))
 	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
 	issueToken := corefixture.RoleToken(t, f, issue)
 	unrelatedInput := corefixture.TriggerInput("unrelated")
 	corefixture.SetTriggerConversation(&unrelatedInput, "another-conversation")
 	unrelated := corefixture.SubmitTriggerInput(t, p, f, unrelatedInput)
-	otherDecision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("other-issue", []string{unrelated.MessageID}, f.Dir))
+	otherDecision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("other-issue", f.Dir, unrelated))
 	otherIssue := corefixture.WaitBinding(t, p, "issue", otherDecision.Targets[0].IssueID, "ready")
 
 	for _, tc := range []struct {
@@ -78,55 +78,55 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 		{issueToken, core.ReplyRequest{OperationID: "no-address-issue", MessageID: first.MessageID, Content: corefixture.MarkdownReply("no fallback")}, "failed_precondition", 409},
 		{issueToken, core.ReplyRequest{OperationID: "outside", Content: corefixture.MarkdownReply("out of Issue"), MessageID: unrelated.MessageID}, "forbidden", 403},
 	} {
-		code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "send_reply", tc.token, tc.req)
+		code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "reply_trigger_message", tc.token, tc.req)
 		errorCode(t, code, raw, tc.http, tc.code)
 	}
 	issueMCP := startRoleMCP(t, f, issue)
 	for _, role := range []*roleMCPClient{routerMCP, issueMCP} {
 		getMessage := func(id string) map[string]json.RawMessage {
-			return mcpWork[map[string]json.RawMessage](t, role, "get_message", map[string]string{"messageId": id})
+			return mcpWork[map[string]json.RawMessage](t, role, "get_trigger_message", map[string]string{"messageId": id})
 		}
 		require.NotContains(t, getMessage(first.MessageID), "replyRequired")
 		item := getMessage(second.MessageID)
 		require.JSONEq(t, `"dws"`, string(item["source"]))
-		require.JSONEq(t, `true`, string(item["replyRequired"]))
+		require.NotContains(t, item, "replyRequired")
 		require.NotContains(t, item, "replyTarget")
 	}
 	args := core.ReplyRequest{OperationID: "explicit", Content: corefixture.MarkdownReply("From the owning Issue"), MessageID: second.MessageID}
-	mcpReply := issueMCP.call("tools/call", map[string]any{"name": "send_reply", "arguments": args})
+	mcpReply := issueMCP.call("tools/call", map[string]any{"name": "reply_trigger_message", "arguments": args})
 	var mcpResult struct {
 		StructuredContent core.OutboxItem
 	}
 	require.NoError(t, json.Unmarshal(mcpReply["result"], &mcpResult))
-	reply := corefixture.RoleWork[core.OutboxItem](t, p, issueToken, "send_reply", args)
+	reply := corefixture.RoleWork[core.OutboxItem](t, p, issueToken, "reply_trigger_message", args)
 	require.Equal(t, mcpResult.StructuredContent, reply)
 	require.Equal(t, second.MessageID, reply.MessageID)
 	require.Equal(t, "pending", reply.Status)
 	require.Nil(t, reply.Receipt)
 	for _, role := range []*roleMCPClient{routerMCP, issueMCP} {
-		item := mcpWork[map[string]json.RawMessage](t, role, "get_message", map[string]string{"messageId": second.MessageID})
+		item := mcpWork[map[string]json.RawMessage](t, role, "get_trigger_message", map[string]string{"messageId": second.MessageID})
 		require.NotContains(t, item, "replyRequired")
 	}
 	args.Content = corefixture.MarkdownReply("changed payload")
-	code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "send_reply", issueToken, args)
+	code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "reply_trigger_message", issueToken, args)
 	errorCode(t, code, raw, 409, "conflict")
 
-	issueReply := corefixture.RoleWork[core.OutboxItem](t, p, corefixture.RoleToken(t, f, otherIssue), "send_reply", core.ReplyRequest{OperationID: "own-message", MessageID: unrelated.MessageID, Content: corefixture.MarkdownReply("Own Message")})
+	issueReply := corefixture.RoleWork[core.OutboxItem](t, p, corefixture.RoleToken(t, f, otherIssue), "reply_trigger_message", core.ReplyRequest{OperationID: "own-message", MessageID: unrelated.MessageID, Content: corefixture.MarkdownReply("Own Message")})
 	require.Equal(t, unrelated.MessageID, issueReply.MessageID)
 	routerArgs := core.ReplyRequest{OperationID: "router-reply", Content: corefixture.MarkdownReply("Router reply"), MessageID: second.MessageID}
-	routerReply := corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "send_reply", routerArgs)
+	routerReply := corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message", routerArgs)
 	require.Equal(t, second.MessageID, routerReply.MessageID)
-	require.Equal(t, routerReply, corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "send_reply", routerArgs))
+	require.Equal(t, routerReply, corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message", routerArgs))
 
 	create := corefixture.TicketInput(f.Dir, "outbox-ticket")
-	create.Start = true
+	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	ticketMCP := startRoleMCP(t, f, ticket)
-	require.NotContains(t, string(ticketMCP.call("tools/list", map[string]any{})["result"]), "send_reply")
-	code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "send_reply", corefixture.RoleToken(t, f, ticket), args)
+	require.NotContains(t, string(ticketMCP.call("tools/list", map[string]any{})["result"]), "reply_trigger_message")
+	code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "reply_trigger_message", corefixture.RoleToken(t, f, ticket), args)
 	errorCode(t, code, raw, 403, "forbidden")
-	own := corefixture.RoleWork[struct{ Replies []core.OutboxItem }](t, p, issueToken, "get_message", map[string]any{
+	own := corefixture.RoleWork[struct{ Replies []core.OutboxItem }](t, p, issueToken, "get_trigger_message", map[string]any{
 		"messageId": second.MessageID, "include": []string{"replies"},
 	})
 	require.Len(t, own.Replies, 1)
@@ -171,7 +171,7 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, "%s", raw)
 	var accepted core.Receipt
 	require.NoError(t, json.Unmarshal(raw, &accepted))
-	newReply := corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "send_reply",
+	newReply := corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message",
 		core.ReplyRequest{OperationID: "reply-on-account", Content: corefixture.MarkdownReply("Reply to a new account"), MessageID: accepted.MessageID})
 	require.Len(t, corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items, 3)
 	require.Len(t, corefixture.ListOutbox(t, p.Endpoint, f.Token, "", other).Items, 1)
@@ -188,7 +188,7 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 	require.Equal(t, 405, code)
 	require.Equal(t, "pending", corefixture.ReadOutbox(t, p, reply.ID).Status)
 	require.Nil(t, corefixture.ReadOutbox(t, p, reply.ID).Receipt)
-	t.Log("Router/Issue MCP and role operations, authenticated Message provenance, earliest target/address errors, scoped history and read-only pulls verified")
+	t.Log("Router/Issue MCP and role operations, authenticated Message provenance, explicit target/address errors, scoped history and read-only pulls verified")
 }
 
 func TestOutboxDurableResultAndRetry(t *testing.T) {
@@ -203,7 +203,7 @@ func TestOutboxDurableResultAndRetry(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	token := corefixture.RoleToken(t, f, router)
 	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("durable-reply"))
-	item := corefixture.RoleWork[core.OutboxItem](t, p, token, "send_reply", core.ReplyRequest{
+	item := corefixture.RoleWork[core.OutboxItem](t, p, token, "reply_trigger_message", core.ReplyRequest{
 		OperationID: "reply", MessageID: message.MessageID, Content: corefixture.MarkdownReply("Reply in progress"),
 	})
 	enqueued := observedTraces(t, p, "outbox-messages", item.ID)
@@ -252,7 +252,7 @@ func TestOutboxDurableResultAndRetry(t *testing.T) {
 	defer db.Close()
 	var columns string
 	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT group_concat(name) FROM pragma_table_info('outbox')").Scan(&columns))
-	require.Equal(t, "id,message_id,content,status,receipt,blocker_ref", columns)
+	require.Equal(t, "id,message_id,content,status,receipt,author_kind,author_id", columns)
 	for _, invalid := range []any{nil, "plain text", "[]", "null"} {
 		_, err = db.ExecContext(t.Context(), "UPDATE outbox SET content=? WHERE id=?", invalid, sent.ID)
 		require.ErrorContains(t, err, "constraint failed")
@@ -282,8 +282,8 @@ func TestOutboxStructuredContentDiscoveryAndValidation(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	client := startRoleMCP(t, f, router)
 	tools := client.call("tools/list", map[string]any{})
-	require.Contains(t, string(tools["result"]), `"name":"send_reply"`)
-	require.NotContains(t, string(tools["result"]), `"name":"message_reply"`)
+	require.Contains(t, string(tools["result"]), `"name":"reply_trigger_message"`)
+	require.NotContains(t, string(tools["result"]), `"name":"send_reply"`)
 	var result struct {
 		Tools []struct {
 			Name        string `json:"name"`
@@ -295,7 +295,7 @@ func TestOutboxStructuredContentDiscoveryAndValidation(t *testing.T) {
 	require.NoError(t, json.Unmarshal(tools["result"], &result))
 	var contentSchema json.RawMessage
 	for _, tool := range result.Tools {
-		if tool.Name == "send_reply" {
+		if tool.Name == "reply_trigger_message" {
 			contentSchema = tool.InputSchema.Properties["content"]
 			break
 		}
@@ -313,18 +313,18 @@ func TestOutboxStructuredContentDiscoveryAndValidation(t *testing.T) {
 		`{"type":"options","data":{"prompt":"Prompt"}}`,
 		`{"type":"options","data":{"prompt":"Prompt","options":[{"id":"same","label":"A"},{"id":"same","label":"B"}]}}`,
 	} {
-		mcpWorkError(t, client, "send_reply", "invalid_argument", call(json.RawMessage(invalid)))
+		mcpWorkError(t, client, "reply_trigger_message", "invalid_argument", call(json.RawMessage(invalid)))
 	}
 	require.Empty(t, corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items)
 	content := core.StructuredContent{Type: "options", Data: json.RawMessage(`{"options":[{"label":"Continue","id":"yes"},{"label":"Pause","id":"no"}],"prompt":"**First line**\n\nSecond line"}`)}
-	item := mcpWork[core.OutboxItem](t, client, "send_reply", call(content))
+	item := mcpWork[core.OutboxItem](t, client, "reply_trigger_message", call(content))
 	reordered := core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**First line**\n\nSecond line","options":[{"id":"yes","label":"Continue"},{"id":"no","label":"Pause"}]}`)}
-	require.Equal(t, item, mcpWork[core.OutboxItem](t, client, "send_reply", call(reordered)))
+	require.Equal(t, item, mcpWork[core.OutboxItem](t, client, "reply_trigger_message", call(reordered)))
 	changed := core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**First line**\n\nSecond line","options":[{"id":"no","label":"Pause"},{"id":"yes","label":"Continue"}]}`)}
-	mcpWorkError(t, client, "send_reply", "conflict", call(changed))
+	mcpWorkError(t, client, "reply_trigger_message", "conflict", call(changed))
 	require.JSONEq(t, string(content.Data), string(item.Content.Data))
 	markdown := corefixture.MarkdownReply("**First line**\n\nSecond line")
-	markdownItem := mcpWork[core.OutboxItem](t, client, "send_reply", core.ReplyRequest{
+	markdownItem := mcpWork[core.OutboxItem](t, client, "reply_trigger_message", core.ReplyRequest{
 		OperationID: "markdown", MessageID: message.MessageID, Content: markdown,
 	})
 	require.Equal(t, markdown, markdownItem.Content)
@@ -357,7 +357,7 @@ func TestOutboxPermanentFailureEvent(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	token := corefixture.RoleToken(t, f, router)
 	target := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("failed-reply"))
-	item := corefixture.RoleWork[core.OutboxItem](t, p, token, "send_reply", core.ReplyRequest{
+	item := corefixture.RoleWork[core.OutboxItem](t, p, token, "reply_trigger_message", core.ReplyRequest{
 		OperationID: "reply", MessageID: target.MessageID, Content: corefixture.MarkdownReply("Cannot reach this peer"),
 	})
 	cmd := corefixture.OutboxResult(item, "permanent_failure", "permission_denied")
@@ -372,4 +372,71 @@ func TestOutboxPermanentFailureEvent(t *testing.T) {
 	require.Len(t, items, 1)
 	require.Equal(t, "router", items[0].Recipient.Kind)
 	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, items[0].ID, "sent").SentAt)
+}
+
+func TestOutboxPermanentFailureAfterIssueTermination(t *testing.T) {
+	for _, status := range []string{"completed", "canceled"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			peer := newNativeSubmitPeer(t)
+			peer.autoCompleteInputs.Store(true)
+			endpoint, _ := startEventTestMassd(t, peer)
+			f, operator := corefixture.EventFixture(t, endpoint)
+			p := f.Start()
+			router := corefixture.WaitBinding(t, p, "router", "", "ready")
+			source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("final-answer"))
+			decodeInternalBatch(t, peer.next(t, "turn/start"), source.EventID)
+			corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
+			route := corefixture.NewRoute("final-answer", f.Dir, source)
+			decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), route)
+			binding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
+			delivery := corefixture.WaitDelivered(t, p, source.MessageID, "issue", binding.OwnerID)
+			decodeInternalBatch(t, peer.next(t, "turn/start"), delivery)
+			issue := startRoleMCP(t, f, binding)
+			reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
+				OperationID: "answer", MessageID: source.MessageID, Content: corefixture.MarkdownReply("Final answer"),
+			})
+			var closed core.Issue
+			if status == "completed" {
+				closed = mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("done", 1, source.MessageID))
+			} else {
+				closed = mcpWork[core.Issue](t, issue, "cancel_issue", corefixture.CancelIssue("cancel", 1))
+			}
+			require.Equal(t, status, closed.Status)
+
+			cmd := corefixture.OutboxResult(reply, "permanent_failure", "permission_denied")
+			failed := corefixture.ResultOutbox(t, p, f.Token, cmd)
+			require.Equal(t, "failed", failed.Status)
+			require.Equal(t, failed, corefixture.ResultOutbox(t, p, f.Token, cmd))
+			notices := corefixture.WorkEvents(t, p, "outbox_failed")
+			require.Len(t, notices, 1)
+			notice := notices[0]
+			require.Equal(t, binding.OwnerID, notice.Recipient.IssueID)
+			if status == "canceled" {
+				corefixture.WaitObservedStop(t, p, "session-bindings", binding.ID)
+				recovery := corefixture.RecoveryFor("restore-issue", "settle", binding.ID)
+				recovery.StopRuntime = true
+				restored := corefixture.RecoverRoleBinding(t, p, operator, recovery)
+				binding = corefixture.WaitBinding(t, p, "issue", closed.ID, "ready")
+				require.Equal(t, restored.ReplacementSessionBindingID, binding.ID)
+				issue = startRoleMCP(t, f, binding)
+			}
+			corefixture.WaitWorkEvent(t, p, notice.ID, "sent")
+			call := peer.next(t, "turn/start")
+			require.Equal(t, binding.SessionID, call.session)
+			events := decodeInternalBatch(t, call)
+			require.NotEmpty(t, events)
+			event := events[0]
+			require.Equal(t, notice.ID, event.ID)
+			require.Equal(t, "outbox_failed", event.Kind)
+			require.Len(t, event.Refs, 2)
+			require.JSONEq(t, `{"kind":"outbox","id":"`+reply.ID+`"}`, string(event.Refs[0]))
+			require.JSONEq(t, `{"kind":"trigger_message","id":"`+source.MessageID+`"}`, string(event.Refs[1]))
+			current := mcpWork[core.Issue](t, issue, "get_issue", struct{}{})
+			require.Equal(t, closed.Status, current.Status)
+			require.Equal(t, closed.StatusContent, current.StatusContent)
+			require.Equal(t, closed.LifecycleGeneration, current.LifecycleGeneration)
+			require.Equal(t, closed.Revision, current.Revision)
+		})
+	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"slices"
-	"strings"
 
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -21,7 +20,6 @@ var (
 	bindingCreation       = tracePhase{"session-bindings", "creation"}
 	scheduledTaskRevision = tracePhase{"scheduled-tasks", "revision"}
 	ticketCreation        = tracePhase{"tickets", "creation"}
-	ticketLifecycle       = tracePhase{"ticket-lifecycle", "transition"}
 	outboxEnqueue         = tracePhase{"outbox", "enqueue"}
 )
 
@@ -93,8 +91,6 @@ func addTraceLinks(ctx context.Context, links []trace.Link) {
 // Look up associations through their primary key inside the page query.
 func observerTraceProjection(collection, id, body string) string {
 	switch collection {
-	case "routing-events":
-		collection = "internal-events"
 	case "tickets", "messages", "internal-events", "scheduled-tasks", "session-bindings", "outbox":
 	default:
 		return body
@@ -107,18 +103,4 @@ func observerTraceList(collection, id string) string {
 	return `(SELECT json_group_array(json_object('phase',phase,'traceId',trace_id)) FROM (
  SELECT DISTINCT phase,substr(traceparent,4,32) AS trace_id FROM trace_associations
  WHERE collection='` + collection + `' AND object_id=` + id + ` ORDER BY phase,revision DESC LIMIT 20))`
-}
-
-func ticketLifecycleTraces(id, at string) string {
-	return observerTraceList("ticket-lifecycle", "("+id+"||'/'||"+at+")")
-}
-
-func observerTicketActivityTraces(body, id string) string {
-	// The activity uses the transition timestamp stored in the same transaction.
-	var lifecycle []string
-	for _, transition := range []struct{ kind, at string }{{"completion", "completedAt"}, {"cancellation", "at"}, {"reopening", "at"}} {
-		at := "json_extract(" + body + ",'$." + transition.kind + "." + transition.at + "')"
-		lifecycle = append(lifecycle, "'"+transition.kind+"',json("+ticketLifecycleTraces(id, at)+")")
-	}
-	return "json_set(" + body + ",'$.lifecycleTraces',json_object(" + strings.Join(lifecycle, ",") + "))"
 }

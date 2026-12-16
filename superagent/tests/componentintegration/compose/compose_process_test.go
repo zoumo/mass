@@ -539,7 +539,7 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "github.token"), []byte(composeGitHubToken+"\n"), 0o600))
-			env := append(composeFixtureEnvironment(t, self, dir), "TEST_GITHUB_ENDPOINT="+github.URL)
+			env := append(composeFixtureEnvironment(t, self, dir), "MASS_FIXTURE_GITHUB_ADDR="+github.Listener.Addr().String())
 			p := startComposeProcess(t, binary, dir, tc.config, env...)
 			// Core and both Trigger preflights run in sequence under the full race suite.
 			startup := p.awaitStartup(t, 30*time.Second)

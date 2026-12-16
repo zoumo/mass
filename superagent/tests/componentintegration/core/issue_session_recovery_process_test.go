@@ -60,6 +60,13 @@ func TestIssueSessionOwnerRecovery(t *testing.T) {
 		err := mass.GetSession(t.Context(), ref, &session)
 		return err == nil && session.Status.State == "idle"
 	}, 5*time.Second, 25*time.Millisecond)
+	restoredTools, ok := peer.nativeConfigs.Load(issue.SessionID)
+	require.True(t, ok)
+	require.Equal(t, new(false), restoredTools.(nativeSubmitConfig).MultiAgent)
+	require.Equal(t, new(false), restoredTools.(nativeSubmitConfig).MultiAgentV2)
+	resumedPrompt, ok := peer.resumePrompts.Load(issue.SessionID)
+	require.True(t, ok)
+	require.Equal(t, original.Spec.SystemPrompt, resumedPrompt)
 	atIdle := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+issue.ID)
 	setIssueOwnerRecheckFence(t, db, issue.ID, false)
 	require.Eventually(t, func() bool {
@@ -547,7 +554,11 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 			require.NotEmpty(t, waitInternalEvent(t, f, batch[0].ID, "sent").SentAt)
 			recorded := corefixture.WorkEvents(t, p, "binding_recovered")
 			require.Len(t, recorded, 1)
-			require.Contains(t, string(recorded[0].Body), original.ID)
+			require.Empty(t, recorded[0].InternalInfo)
+			var previous string
+			require.NoError(t, issueRecoveryDB(t, f).QueryRowContext(t.Context(),
+				"SELECT internal_info->>'$.previousSessionBindingId' FROM internal_events WHERE event_id=?", recorded[0].ID).Scan(&previous))
+			require.Equal(t, original.ID, previous)
 
 			newRef := resource.SessionRef{SessionID: ready.SessionID}
 			waitNewSessionState := func(state events.SessionState) {
@@ -750,8 +761,8 @@ func TestIssueSessionOwnerRebuildGuards(t *testing.T) {
 		p.Stop(t, true)
 		db := issueRecoveryDB(t, f)
 		var eventID string
-		require.NoError(t, db.QueryRowContext(t.Context(), `UPDATE internal_events SET status='dispatching',sent_at=NULL
- WHERE json_extract(recipient,'$.issue_id')=? AND status='sent' RETURNING event_id`, original.OwnerID).Scan(&eventID))
+		require.NoError(t, db.QueryRowContext(t.Context(), `UPDATE internal_events SET delivery_status='dispatching',sent_at=NULL
+ WHERE receiver_kind='issue' AND receiver_id=? AND delivery_status='sent' RETURNING event_id`, original.OwnerID).Scan(&eventID))
 		require.NotEmpty(t, eventID)
 
 		massEndpoint, mass, massToken, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
@@ -1023,8 +1034,8 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 			_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET spec=json_set(spec,'$.cwd','/different') WHERE id=?`, b.ID)
 		case "dispatching":
 			// Simulate a lost Core settlement for input that already reached the native peer.
-			err = db.QueryRowContext(t.Context(), `UPDATE internal_events SET status='dispatching',sent_at=NULL
- WHERE json_extract(recipient,'$.issue_id')=? AND status='sent' RETURNING event_id`, b.OwnerID).Scan(&unsettledID)
+			err = db.QueryRowContext(t.Context(), `UPDATE internal_events SET delivery_status='dispatching',sent_at=NULL
+ WHERE receiver_kind='issue' AND receiver_id=? AND delivery_status='sent' RETURNING event_id`, b.OwnerID).Scan(&unsettledID)
 		}
 		require.NoError(t, err)
 		require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, nil))
@@ -1100,7 +1111,7 @@ func TestIssueSessionOwnerRecoveryDoesNotReviveRetiredBinding(t *testing.T) {
 
 	issue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.OwnerID)
 	role := startRoleMCP(t, f, b)
-	canceled := mcpWork[core.Issue](t, role, "issue_cancel", corefixture.Lifecycle("cancel-during-recovery", issue.Revision))
+	canceled := mcpWork[core.Issue](t, role, "cancel_issue", corefixture.CancelIssue("cancel-during-recovery", issue.Revision))
 	require.Equal(t, "canceled", canceled.Status)
 	// Return from native resume after retirement committed. The coordinator
 	// must keep the retired binding fenced and proceed to its queued stop.

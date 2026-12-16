@@ -25,8 +25,6 @@ const (
 	FieldCreationKey = "creation_key"
 	// FieldCreationDigest holds the string denoting the creation_digest field in the database.
 	FieldCreationDigest = "creation_digest"
-	// FieldReportCreations holds the string denoting the report_creations field in the database.
-	FieldReportCreations = "report_creations"
 	// Table holds the table name of the ticket in the database.
 	Table = "tickets"
 )
@@ -41,7 +39,6 @@ var Columns = []string{
 	FieldBody,
 	FieldCreationKey,
 	FieldCreationDigest,
-	FieldReportCreations,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -57,8 +54,6 @@ func ValidColumn(column string) bool {
 var (
 	// NumberValidator is a validator for the "number" field. It is called by the builders before save.
 	NumberValidator func(int64) error
-	// DefaultReportCreations holds the default value on creation for the "report_creations" field.
-	DefaultReportCreations string
 )
 
 // OrderOption defines the ordering options for the Ticket queries.
@@ -97,9 +92,4 @@ func ByCreationKey(opts ...sql.OrderTermOption) OrderOption {
 // ByCreationDigest orders the results by the creation_digest field.
 func ByCreationDigest(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreationDigest, opts...).ToFunc()
-}
-
-// ByReportCreations orders the results by the report_creations field.
-func ByReportCreations(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldReportCreations, opts...).ToFunc()
 }

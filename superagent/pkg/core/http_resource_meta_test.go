@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestResourceMetaSurvivesMigrationAndRestart(t *testing.T) {
+func TestResourceMetaSurvivesRestart(t *testing.T) {
 	ctx := t.Context()
 	config := testStoreConfig(t)
 	config.Listen = "127.0.0.1:0"
@@ -29,21 +29,23 @@ func TestResourceMetaSurvivesMigrationAndRestart(t *testing.T) {
 	config.Massd = &MassdConfig{Endpoint: "ws" + strings.TrimPrefix(peer.URL, "http")}
 
 	require.NoError(t, os.MkdirAll(config.DataDir, 0o700))
-	legacy, err := sql.Open("sqlite", filepath.Join(config.DataDir, "core.sqlite"))
+	seed, err := sql.Open("sqlite", filepath.Join(config.DataDir, "core.sqlite"))
 	require.NoError(t, err)
 	const stamp = "2026-01-01T00:00:00.000000000Z"
-	_, err = legacy.ExecContext(ctx, issueTicketSchema+`
+	_, err = seed.ExecContext(ctx, schema+`
 PRAGMA application_id=1398096210;
-PRAGMA user_version=32;
+PRAGMA user_version=35;
 INSERT INTO issues(seq,created_at,body,creation_key,creation_digest) VALUES
  (1,'`+stamp+`','{"id":"mass-i1","revision":7,"updatedAt":"`+stamp+`"}','t1',''),
  (2,'`+stamp+`','{"id":"mass-i2","revision":3,"updatedAt":"`+stamp+`"}','t2','');
 INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES
  ('mass-i1',1,'`+stamp+`','{"id":"mass-i1-t1","issueId":"mass-i1","revision":8,"updatedAt":"`+stamp+`"}','i1',''),
  ('mass-i1',2,'`+stamp+`','{"id":"mass-i1-t2","issueId":"mass-i1","revision":4,"updatedAt":"`+stamp+`"}','i2','');
+UPDATE issues SET updated_at=created_at;
+UPDATE tickets SET updated_at=created_at;
 `)
 	require.NoError(t, err)
-	require.NoError(t, legacy.Close())
+	require.NoError(t, seed.Close())
 
 	startCore := func() (*Server, func()) {
 		server, startErr := StartWithContext(ctx, config, TelemetryOptions{})

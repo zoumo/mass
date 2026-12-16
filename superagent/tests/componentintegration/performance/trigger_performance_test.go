@@ -116,7 +116,6 @@ func TestTriggerDispatchPerformance(t *testing.T) {
 	}
 	require.Equal(t, "true", report.CoreBuild["-trimpath"])
 	require.NotEqual(t, "true", report.CoreBuild["-race"])
-	require.NotContains(t, strings.Split(report.CoreBuild["-tags"], ","), "coretest")
 
 	var test *corefixture.DispatchPressure
 	t.Cleanup(func() {

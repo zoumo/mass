@@ -34,7 +34,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	other := corefixture.TriggerInput("ticket-list-other-issue")
 	other.Message.ThreadID, other.ReplyTarget = corefixture.FixtureThreadID("ticket-list-other"), nil
 	message := corefixture.SubmitTriggerInput(t, p, f, other)
-	decision := corefixture.Decide(t, p, router.token, corefixture.NewRoute("ticket-list-other", []string{message.MessageID}, f.Dir))
+	decision := corefixture.Decide(t, p, router.token, corefixture.NewRoute("ticket-list-other", f.Dir, message))
 	foreignBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	foreign := startRoleMCP(t, f, foreignBinding)
 
@@ -44,14 +44,13 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	}
 	first := create(issue, "first-pending")
 	active := create(issue, "active")
-	active = mcpWork[core.WorkReceipt](t, issue, "start_ticket", corefixture.StartRequest("start-active", active)).Ticket
-	blocked := blockers(t, issue, create(issue, "blocked"), "block", corefixture.Human("Await approval"))
+	started := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("start-active", active))
+	active, activeEvent := started.Ticket, started.NotificationEventID
+	blocked := block(t, issue, create(issue, "blocked"), "block", "Await approval")
 	completed := create(issue, "completed")
-	completed = mcpWork[core.WorkReceipt](t, issue, "ticket_complete", core.CompleteTicketRequest{
-		TicketID: completed.ID, CompleteRequest: acceptance("complete", completed.Revision, "verified.txt"),
-	}).Ticket
+	completed = mcpWork[core.WorkReceipt](t, issue, "complete_ticket", acceptance("complete", completed, activeEvent)).Ticket
 	canceled := create(issue, "canceled")
-	canceled = mcpWork[core.WorkReceipt](t, issue, "ticket_cancel", corefixture.TicketLifecycle("cancel", canceled)).Ticket
+	canceled = mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", canceled)).Ticket
 	second := create(issue, "second-pending")
 	foreignTicket := create(foreign, "foreign-pending")
 
@@ -100,7 +99,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	read := func(c *roleMCPClient) map[string]json.RawMessage {
 		t.Helper()
 		return mcpWork[map[string]json.RawMessage](t, c, "get_ticket", map[string]any{
-			"ticketId": first.ID, "include": []string{"reports"},
+			"ticketId": first.ID,
 		})
 	}
 	baseline := map[string]core.Page{}
@@ -110,7 +109,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	}
 	schemas := issue.call("tools/list", struct{}{})["result"]
 	detail := read(issue)
-	require.JSONEq(t, `[]`, string(detail["reports"]))
+	require.NotContains(t, detail, "reports")
 	delete(detail, "reports")
 	delete(detail, "pullRequests")
 	full, err := json.Marshal(detail)
@@ -153,7 +152,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
  "status":{"type":"string","enum":["pending","active","blocked","completed","canceled"]},
  "cursor":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":200}}}`, string(inputs["list_tickets"]))
 	require.JSONEq(t, `{"type":"object","required":["ticketId"],"additionalProperties":false,"properties":{
- "ticketId":{"type":"string","minLength":1},"include":{"type":"array","items":{"type":"string","enum":["reports"]},"uniqueItems":true}}}`, string(inputs["get_ticket"]))
+ "ticketId":{"type":"string","minLength":1}}}`, string(inputs["get_ticket"]))
 
 	for _, c := range cases[2:] {
 		require.Equal(t, baseline[c.status], list(issue, c.status, 50, ""))
@@ -173,5 +172,5 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	mcpWorkError(t, router, "get_ticket", "forbidden", map[string]string{"ticketId": first.ID})
 	mcpWorkError(t, foreign, "get_ticket", "not_found", map[string]string{"ticketId": first.ID})
 	require.JSONEq(t, string(full), string(mcpWork[json.RawMessage](t, issue, "get_ticket", map[string]string{"ticketId": first.ID})))
-	require.JSONEq(t, `[]`, string(read(issue)["reports"]))
+	require.NotContains(t, read(issue), "reports")
 }

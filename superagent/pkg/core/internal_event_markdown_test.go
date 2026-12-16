@@ -16,10 +16,10 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 		const suffix = `"}]`
 		return json.RawMessage(prefix + strings.Repeat("a", size-len(prefix)-len(suffix)) + suffix)
 	}
-	view := internalEvent{ID: "first", Kind: routeRequestKind, replyInstruction: dwsReplyInstructionPrefix}
-	require.NoError(t, view.attachMessageContent("message-id", message(inlineMessageBytes)))
+	view := internalEvent{ID: "first", Kind: routeRequestKind}
+	require.NoError(t, view.attachMessageContent("dws", message(inlineMessageBytes)))
 	require.Len(t, view.messageContent, 1)
-	require.NoError(t, view.attachMessageContent("omitted-id", message(inlineMessageBytes+1)))
+	require.NoError(t, view.attachMessageContent("dws", message(inlineMessageBytes+1)))
 	require.Len(t, view.messageContent, 1)
 
 	batch := newMarkdownInputBatch(SessionBinding{Role: "router", RuntimeType: "codex"})
@@ -73,21 +73,20 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 func TestTicketMarkdownSharesSnapshotAcrossEvents(t *testing.T) {
 	batch := newMarkdownInputBatch(SessionBinding{Role: "ticket", RuntimeType: "codex"})
 	ticket := &Ticket{
-		ID: "ticket-1", Status: "active", Revision: 7, RequirementsRevision: 2, Requirements: "Verify the release.",
-		Materials: []Material{{MessageID: "media"}, {MessageID: "text"}},
+		ID: "ticket-1", Status: "active", Revision: 7, Title: "Verify the release.",
 	}
 	image := events.ContentBlock{Image: &events.ContentBlockImage{Data: "aA==", MIMEType: "image/png"}}
 	start := internalEvent{ID: "start", Kind: ticketSessionStarted}
 	startView := start
 	startView.ticket = ticket
-	startView.messageContent = []eventMessageContent{{ID: "media", MaterialIndex: 1, Blocks: []events.ContentBlock{image}}}
+	startView.messageContent = []eventMessageContent{{RefIndex: 1, Blocks: []events.ContentBlock{image}}}
 	update := internalEvent{
 		ID: "update", Kind: ticketSessionUpdateKind,
 		Content: &StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue."}`)},
 	}
 	updateView := update
 	updateView.ticket = ticket
-	updateView.messageContent = []eventMessageContent{{ID: "text", MaterialIndex: 2, Blocks: []events.ContentBlock{events.Text("Evidence")}}}
+	updateView.messageContent = []eventMessageContent{{RefIndex: 2, Blocks: []events.ContentBlock{events.Text("Evidence")}}}
 	for _, pair := range [][2]internalEvent{{startView, start}, {updateView, update}} {
 		added, enriched, err := batch.appendEvent(pair[0], pair[1])
 		require.NoError(t, err)
@@ -103,13 +102,13 @@ func TestTicketMarkdownSharesSnapshotAcrossEvents(t *testing.T) {
 	header, sections, ok := strings.Cut(content, markdownHeaderEnd)
 	require.True(t, ok)
 	require.JSONEq(t, `{
-		"ticket":{"id":"ticket-1","revision":7,"goalRevision":2,"status":"active","goal":"Verify the release.","materials":[{"messageId":"media"},{"messageId":"text"}]},
+		"ticket":{"id":"ticket-1","revision":7,"status":"active","title":"Verify the release."},
 		"events":[
-			{"event_id":"start","kind":"ticket_session_started","attachments":[{"inputIndex":1,"type":"image","materialIndex":1}]},
-			{"event_id":"update","kind":"ticket_session_update","content":{"type":"markdown","data":{"text":"Continue."}},"inline":true,"inlineMaterials":[2]}
+			{"event_id":"start","kind":"ticket_session_started","attachments":[{"inputIndex":1,"type":"image","refIndex":1}]},
+			{"event_id":"update","kind":"ticket_session_update","content":{"type":"markdown","data":{"text":"Continue."}},"inline":true,"inlineRefs":[2]}
 		]
 	}`, header)
-	require.Equal(t, "\n## 消息 2\n\n### 材料 2\n\n> Evidence\n", sections)
+	require.Equal(t, "\n## 消息 2\n\n### 引用 2\n\n> Evidence\n", sections)
 	raw, err := json.Marshal(image)
 	require.NoError(t, err)
 	require.Equal(t, len(input.Content[0].Text.Text)+len(raw)+1, batch.size)

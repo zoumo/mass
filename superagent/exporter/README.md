@@ -1,7 +1,7 @@
 # Superagent Exporter
 
 The exporter mirrors selected Superagent Issues as Multica parent cards and
-their Tickets as child cards. Each Report becomes a top-level note on its Ticket
+their Tickets as child cards. Each `ticket_reply` event becomes a top-level note on its Ticket
 card. The exporter updates card titles, descriptions, status, and parent
 relationships. Multica retains human comments, labels, assignees, and
 subscriptions.
@@ -50,8 +50,9 @@ Use one exporter instance and one SQLite `stateFile` per Core deployment.
 The process locks the database itself, so an alias cannot open a queue that
 another exporter is using. Keep the database and its journal together on a
 local filesystem. Do not hard-link the database or move or replace it while
-an exporter is running. Keep the database across restarts and stop any
-older exporter before upgrading.
+an exporter is running. Reuse state version 4 across restarts. When upgrading
+from earlier versions, stop the old exporter, preserve its files and choose
+a fresh state path for the new deployment.
 
 The database is bound to the Core endpoint, the resolved Multica server and
 workspace, and the Issue scope. Stop the exporter before changing the
@@ -65,27 +66,27 @@ in that project. If you omit it, the exporter does not pass `--project`.
 Multica creates a parent card without a project. A child inherits its
 parent's project if the parent has one.
 
-The exporter updates existing cards and adds Report notes anywhere in the
+The exporter updates existing cards and adds reply notes anywhere in the
 configured workspace that the CLI account can access. Moving a card to
 another project in that workspace keeps its binding and notes. Changing
 `multica.project` does not move cards or require a new state file.
 The exporter resolves the project only when it needs to create a card.
 
-## Enable Report notes
+## Enable reply notes
 
 Set `multica.noteSupportVerified` only after confirming that the CLI profile's
 server handles `/note` before it dispatches mentions or assignee work. The
 exporter also checks the CLI build for the verified stdin behavior. If
-either check is missing, it leaves Reports pending and continues to
+either check is missing, it leaves replies pending and continues to
 reconcile other cards.
 
-The exporter publishes Reports in Core order. `meta.multica.issueId` stores the
+The exporter publishes replies in Core order. `meta.multica.issueId` stores the
 card ID on each Core Issue or Ticket. A Ticket can also have
-`meta.multica.lastPublishedReportId`. To recover an uncertain card create, the
+`meta.multica.lastPublishedReplyId`. To recover an uncertain card create, the
 exporter searches the workspace for the exact marker for that persisted
 attempt. A source ID alone cannot identify a card when multiple Core
 deployments export to the same workspace. Note recovery checks the exact
-Report marker on the bound Ticket card.
+reply marker on the bound Ticket card.
 
 ## Recover a pending write
 
@@ -100,10 +101,10 @@ next retry.
 
 Multica CLI 0.9.0 returns the same issue 404 for a deleted card and for a
 card the account cannot see. The exporter logs `multica_card_unavailable`,
-keeps the binding and Report progress, and retries the same card ID. It
+keeps the binding and reply progress, and retries the same card ID. It
 does not create a replacement. Other objects that do not depend on the
 unavailable card continue to sync. Restore access or restore the original
 card to resume sync.
 
 See the [upgrade guide](../../docs/upgrading.md#upgrade-the-superagent-exporter)
-for both the existing Issue/Ticket exporter and the older Topic/Issue exporter.
+for fresh state and restart requirements.

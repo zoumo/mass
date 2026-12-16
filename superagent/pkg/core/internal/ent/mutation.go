@@ -43,22 +43,25 @@ const (
 // InternalEventMutation represents an operation that mutates the InternalEvent nodes in the graph.
 type InternalEventMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *string
-	kind          *string
-	sender        *string
-	recipient     *string
-	content       *string
-	body          *string
-	refs          *string
-	created_at    *string
-	status        *internalevent.Status
-	sent_at       *string
-	clearedFields map[string]struct{}
-	done          bool
-	oldValue      func(context.Context) (*InternalEvent, error)
-	predicates    []predicate.InternalEvent
+	op                Op
+	typ               string
+	id                *string
+	kind              *string
+	sender_kind       *string
+	sender_id         *string
+	receiver_kind     *string
+	receiver_id       *string
+	content           *string
+	internal_info     *string
+	refs              *string
+	created_at        *string
+	requires_delivery *bool
+	status            *internalevent.Status
+	sent_at           *string
+	clearedFields     map[string]struct{}
+	done              bool
+	oldValue          func(context.Context) (*InternalEvent, error)
+	predicates        []predicate.InternalEvent
 }
 
 var _ ent.Mutation = (*InternalEventMutation)(nil)
@@ -201,76 +204,148 @@ func (m *InternalEventMutation) ResetKind() {
 	m.kind = nil
 }
 
-// SetSender sets the "sender" field.
-func (m *InternalEventMutation) SetSender(s string) {
-	m.sender = &s
+// SetSenderKind sets the "sender_kind" field.
+func (m *InternalEventMutation) SetSenderKind(s string) {
+	m.sender_kind = &s
 }
 
-// Sender returns the value of the "sender" field in the mutation.
-func (m *InternalEventMutation) Sender() (r string, exists bool) {
-	v := m.sender
+// SenderKind returns the value of the "sender_kind" field in the mutation.
+func (m *InternalEventMutation) SenderKind() (r string, exists bool) {
+	v := m.sender_kind
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldSender returns the old "sender" field's value of the InternalEvent entity.
+// OldSenderKind returns the old "sender_kind" field's value of the InternalEvent entity.
 // If the InternalEvent object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *InternalEventMutation) OldSender(ctx context.Context) (v string, err error) {
+func (m *InternalEventMutation) OldSenderKind(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSender is only allowed on UpdateOne operations")
+		return v, errors.New("OldSenderKind is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSender requires an ID field in the mutation")
+		return v, errors.New("OldSenderKind requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSender: %w", err)
+		return v, fmt.Errorf("querying old value for OldSenderKind: %w", err)
 	}
-	return oldValue.Sender, nil
+	return oldValue.SenderKind, nil
 }
 
-// ResetSender resets all changes to the "sender" field.
-func (m *InternalEventMutation) ResetSender() {
-	m.sender = nil
+// ResetSenderKind resets all changes to the "sender_kind" field.
+func (m *InternalEventMutation) ResetSenderKind() {
+	m.sender_kind = nil
 }
 
-// SetRecipient sets the "recipient" field.
-func (m *InternalEventMutation) SetRecipient(s string) {
-	m.recipient = &s
+// SetSenderID sets the "sender_id" field.
+func (m *InternalEventMutation) SetSenderID(s string) {
+	m.sender_id = &s
 }
 
-// Recipient returns the value of the "recipient" field in the mutation.
-func (m *InternalEventMutation) Recipient() (r string, exists bool) {
-	v := m.recipient
+// SenderID returns the value of the "sender_id" field in the mutation.
+func (m *InternalEventMutation) SenderID() (r string, exists bool) {
+	v := m.sender_id
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldRecipient returns the old "recipient" field's value of the InternalEvent entity.
+// OldSenderID returns the old "sender_id" field's value of the InternalEvent entity.
 // If the InternalEvent object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *InternalEventMutation) OldRecipient(ctx context.Context) (v string, err error) {
+func (m *InternalEventMutation) OldSenderID(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldRecipient is only allowed on UpdateOne operations")
+		return v, errors.New("OldSenderID is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldRecipient requires an ID field in the mutation")
+		return v, errors.New("OldSenderID requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldRecipient: %w", err)
+		return v, fmt.Errorf("querying old value for OldSenderID: %w", err)
 	}
-	return oldValue.Recipient, nil
+	return oldValue.SenderID, nil
 }
 
-// ResetRecipient resets all changes to the "recipient" field.
-func (m *InternalEventMutation) ResetRecipient() {
-	m.recipient = nil
+// ResetSenderID resets all changes to the "sender_id" field.
+func (m *InternalEventMutation) ResetSenderID() {
+	m.sender_id = nil
+}
+
+// SetReceiverKind sets the "receiver_kind" field.
+func (m *InternalEventMutation) SetReceiverKind(s string) {
+	m.receiver_kind = &s
+}
+
+// ReceiverKind returns the value of the "receiver_kind" field in the mutation.
+func (m *InternalEventMutation) ReceiverKind() (r string, exists bool) {
+	v := m.receiver_kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReceiverKind returns the old "receiver_kind" field's value of the InternalEvent entity.
+// If the InternalEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *InternalEventMutation) OldReceiverKind(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReceiverKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReceiverKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReceiverKind: %w", err)
+	}
+	return oldValue.ReceiverKind, nil
+}
+
+// ResetReceiverKind resets all changes to the "receiver_kind" field.
+func (m *InternalEventMutation) ResetReceiverKind() {
+	m.receiver_kind = nil
+}
+
+// SetReceiverID sets the "receiver_id" field.
+func (m *InternalEventMutation) SetReceiverID(s string) {
+	m.receiver_id = &s
+}
+
+// ReceiverID returns the value of the "receiver_id" field in the mutation.
+func (m *InternalEventMutation) ReceiverID() (r string, exists bool) {
+	v := m.receiver_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReceiverID returns the old "receiver_id" field's value of the InternalEvent entity.
+// If the InternalEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *InternalEventMutation) OldReceiverID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReceiverID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReceiverID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReceiverID: %w", err)
+	}
+	return oldValue.ReceiverID, nil
+}
+
+// ResetReceiverID resets all changes to the "receiver_id" field.
+func (m *InternalEventMutation) ResetReceiverID() {
+	m.receiver_id = nil
 }
 
 // SetContent sets the "content" field.
@@ -322,53 +397,53 @@ func (m *InternalEventMutation) ResetContent() {
 	delete(m.clearedFields, internalevent.FieldContent)
 }
 
-// SetBody sets the "body" field.
-func (m *InternalEventMutation) SetBody(s string) {
-	m.body = &s
+// SetInternalInfo sets the "internal_info" field.
+func (m *InternalEventMutation) SetInternalInfo(s string) {
+	m.internal_info = &s
 }
 
-// Body returns the value of the "body" field in the mutation.
-func (m *InternalEventMutation) Body() (r string, exists bool) {
-	v := m.body
+// InternalInfo returns the value of the "internal_info" field in the mutation.
+func (m *InternalEventMutation) InternalInfo() (r string, exists bool) {
+	v := m.internal_info
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldBody returns the old "body" field's value of the InternalEvent entity.
+// OldInternalInfo returns the old "internal_info" field's value of the InternalEvent entity.
 // If the InternalEvent object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *InternalEventMutation) OldBody(ctx context.Context) (v string, err error) {
+func (m *InternalEventMutation) OldInternalInfo(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBody is only allowed on UpdateOne operations")
+		return v, errors.New("OldInternalInfo is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBody requires an ID field in the mutation")
+		return v, errors.New("OldInternalInfo requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBody: %w", err)
+		return v, fmt.Errorf("querying old value for OldInternalInfo: %w", err)
 	}
-	return oldValue.Body, nil
+	return oldValue.InternalInfo, nil
 }
 
-// ClearBody clears the value of the "body" field.
-func (m *InternalEventMutation) ClearBody() {
-	m.body = nil
-	m.clearedFields[internalevent.FieldBody] = struct{}{}
+// ClearInternalInfo clears the value of the "internal_info" field.
+func (m *InternalEventMutation) ClearInternalInfo() {
+	m.internal_info = nil
+	m.clearedFields[internalevent.FieldInternalInfo] = struct{}{}
 }
 
-// BodyCleared returns if the "body" field was cleared in this mutation.
-func (m *InternalEventMutation) BodyCleared() bool {
-	_, ok := m.clearedFields[internalevent.FieldBody]
+// InternalInfoCleared returns if the "internal_info" field was cleared in this mutation.
+func (m *InternalEventMutation) InternalInfoCleared() bool {
+	_, ok := m.clearedFields[internalevent.FieldInternalInfo]
 	return ok
 }
 
-// ResetBody resets all changes to the "body" field.
-func (m *InternalEventMutation) ResetBody() {
-	m.body = nil
-	delete(m.clearedFields, internalevent.FieldBody)
+// ResetInternalInfo resets all changes to the "internal_info" field.
+func (m *InternalEventMutation) ResetInternalInfo() {
+	m.internal_info = nil
+	delete(m.clearedFields, internalevent.FieldInternalInfo)
 }
 
 // SetRefs sets the "refs" field.
@@ -443,6 +518,42 @@ func (m *InternalEventMutation) ResetCreatedAt() {
 	m.created_at = nil
 }
 
+// SetRequiresDelivery sets the "requires_delivery" field.
+func (m *InternalEventMutation) SetRequiresDelivery(b bool) {
+	m.requires_delivery = &b
+}
+
+// RequiresDelivery returns the value of the "requires_delivery" field in the mutation.
+func (m *InternalEventMutation) RequiresDelivery() (r bool, exists bool) {
+	v := m.requires_delivery
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequiresDelivery returns the old "requires_delivery" field's value of the InternalEvent entity.
+// If the InternalEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *InternalEventMutation) OldRequiresDelivery(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequiresDelivery is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequiresDelivery requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequiresDelivery: %w", err)
+	}
+	return oldValue.RequiresDelivery, nil
+}
+
+// ResetRequiresDelivery resets all changes to the "requires_delivery" field.
+func (m *InternalEventMutation) ResetRequiresDelivery() {
+	m.requires_delivery = nil
+}
+
 // SetStatus sets the "status" field.
 func (m *InternalEventMutation) SetStatus(i internalevent.Status) {
 	m.status = &i
@@ -474,9 +585,22 @@ func (m *InternalEventMutation) OldStatus(ctx context.Context) (v internalevent.
 	return oldValue.Status, nil
 }
 
+// ClearStatus clears the value of the "status" field.
+func (m *InternalEventMutation) ClearStatus() {
+	m.status = nil
+	m.clearedFields[internalevent.FieldStatus] = struct{}{}
+}
+
+// StatusCleared returns if the "status" field was cleared in this mutation.
+func (m *InternalEventMutation) StatusCleared() bool {
+	_, ok := m.clearedFields[internalevent.FieldStatus]
+	return ok
+}
+
 // ResetStatus resets all changes to the "status" field.
 func (m *InternalEventMutation) ResetStatus() {
 	m.status = nil
+	delete(m.clearedFields, internalevent.FieldStatus)
 }
 
 // SetSentAt sets the "sent_at" field.
@@ -562,27 +686,36 @@ func (m *InternalEventMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *InternalEventMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 12)
 	if m.kind != nil {
 		fields = append(fields, internalevent.FieldKind)
 	}
-	if m.sender != nil {
-		fields = append(fields, internalevent.FieldSender)
+	if m.sender_kind != nil {
+		fields = append(fields, internalevent.FieldSenderKind)
 	}
-	if m.recipient != nil {
-		fields = append(fields, internalevent.FieldRecipient)
+	if m.sender_id != nil {
+		fields = append(fields, internalevent.FieldSenderID)
+	}
+	if m.receiver_kind != nil {
+		fields = append(fields, internalevent.FieldReceiverKind)
+	}
+	if m.receiver_id != nil {
+		fields = append(fields, internalevent.FieldReceiverID)
 	}
 	if m.content != nil {
 		fields = append(fields, internalevent.FieldContent)
 	}
-	if m.body != nil {
-		fields = append(fields, internalevent.FieldBody)
+	if m.internal_info != nil {
+		fields = append(fields, internalevent.FieldInternalInfo)
 	}
 	if m.refs != nil {
 		fields = append(fields, internalevent.FieldRefs)
 	}
 	if m.created_at != nil {
 		fields = append(fields, internalevent.FieldCreatedAt)
+	}
+	if m.requires_delivery != nil {
+		fields = append(fields, internalevent.FieldRequiresDelivery)
 	}
 	if m.status != nil {
 		fields = append(fields, internalevent.FieldStatus)
@@ -600,18 +733,24 @@ func (m *InternalEventMutation) Field(name string) (ent.Value, bool) {
 	switch name {
 	case internalevent.FieldKind:
 		return m.Kind()
-	case internalevent.FieldSender:
-		return m.Sender()
-	case internalevent.FieldRecipient:
-		return m.Recipient()
+	case internalevent.FieldSenderKind:
+		return m.SenderKind()
+	case internalevent.FieldSenderID:
+		return m.SenderID()
+	case internalevent.FieldReceiverKind:
+		return m.ReceiverKind()
+	case internalevent.FieldReceiverID:
+		return m.ReceiverID()
 	case internalevent.FieldContent:
 		return m.Content()
-	case internalevent.FieldBody:
-		return m.Body()
+	case internalevent.FieldInternalInfo:
+		return m.InternalInfo()
 	case internalevent.FieldRefs:
 		return m.Refs()
 	case internalevent.FieldCreatedAt:
 		return m.CreatedAt()
+	case internalevent.FieldRequiresDelivery:
+		return m.RequiresDelivery()
 	case internalevent.FieldStatus:
 		return m.Status()
 	case internalevent.FieldSentAt:
@@ -627,18 +766,24 @@ func (m *InternalEventMutation) OldField(ctx context.Context, name string) (ent.
 	switch name {
 	case internalevent.FieldKind:
 		return m.OldKind(ctx)
-	case internalevent.FieldSender:
-		return m.OldSender(ctx)
-	case internalevent.FieldRecipient:
-		return m.OldRecipient(ctx)
+	case internalevent.FieldSenderKind:
+		return m.OldSenderKind(ctx)
+	case internalevent.FieldSenderID:
+		return m.OldSenderID(ctx)
+	case internalevent.FieldReceiverKind:
+		return m.OldReceiverKind(ctx)
+	case internalevent.FieldReceiverID:
+		return m.OldReceiverID(ctx)
 	case internalevent.FieldContent:
 		return m.OldContent(ctx)
-	case internalevent.FieldBody:
-		return m.OldBody(ctx)
+	case internalevent.FieldInternalInfo:
+		return m.OldInternalInfo(ctx)
 	case internalevent.FieldRefs:
 		return m.OldRefs(ctx)
 	case internalevent.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
+	case internalevent.FieldRequiresDelivery:
+		return m.OldRequiresDelivery(ctx)
 	case internalevent.FieldStatus:
 		return m.OldStatus(ctx)
 	case internalevent.FieldSentAt:
@@ -659,19 +804,33 @@ func (m *InternalEventMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetKind(v)
 		return nil
-	case internalevent.FieldSender:
+	case internalevent.FieldSenderKind:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetSender(v)
+		m.SetSenderKind(v)
 		return nil
-	case internalevent.FieldRecipient:
+	case internalevent.FieldSenderID:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetRecipient(v)
+		m.SetSenderID(v)
+		return nil
+	case internalevent.FieldReceiverKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReceiverKind(v)
+		return nil
+	case internalevent.FieldReceiverID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReceiverID(v)
 		return nil
 	case internalevent.FieldContent:
 		v, ok := value.(string)
@@ -680,12 +839,12 @@ func (m *InternalEventMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetContent(v)
 		return nil
-	case internalevent.FieldBody:
+	case internalevent.FieldInternalInfo:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetBody(v)
+		m.SetInternalInfo(v)
 		return nil
 	case internalevent.FieldRefs:
 		v, ok := value.(string)
@@ -700,6 +859,13 @@ func (m *InternalEventMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCreatedAt(v)
+		return nil
+	case internalevent.FieldRequiresDelivery:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequiresDelivery(v)
 		return nil
 	case internalevent.FieldStatus:
 		v, ok := value.(internalevent.Status)
@@ -748,8 +914,11 @@ func (m *InternalEventMutation) ClearedFields() []string {
 	if m.FieldCleared(internalevent.FieldContent) {
 		fields = append(fields, internalevent.FieldContent)
 	}
-	if m.FieldCleared(internalevent.FieldBody) {
-		fields = append(fields, internalevent.FieldBody)
+	if m.FieldCleared(internalevent.FieldInternalInfo) {
+		fields = append(fields, internalevent.FieldInternalInfo)
+	}
+	if m.FieldCleared(internalevent.FieldStatus) {
+		fields = append(fields, internalevent.FieldStatus)
 	}
 	if m.FieldCleared(internalevent.FieldSentAt) {
 		fields = append(fields, internalevent.FieldSentAt)
@@ -771,8 +940,11 @@ func (m *InternalEventMutation) ClearField(name string) error {
 	case internalevent.FieldContent:
 		m.ClearContent()
 		return nil
-	case internalevent.FieldBody:
-		m.ClearBody()
+	case internalevent.FieldInternalInfo:
+		m.ClearInternalInfo()
+		return nil
+	case internalevent.FieldStatus:
+		m.ClearStatus()
 		return nil
 	case internalevent.FieldSentAt:
 		m.ClearSentAt()
@@ -788,23 +960,32 @@ func (m *InternalEventMutation) ResetField(name string) error {
 	case internalevent.FieldKind:
 		m.ResetKind()
 		return nil
-	case internalevent.FieldSender:
-		m.ResetSender()
+	case internalevent.FieldSenderKind:
+		m.ResetSenderKind()
 		return nil
-	case internalevent.FieldRecipient:
-		m.ResetRecipient()
+	case internalevent.FieldSenderID:
+		m.ResetSenderID()
+		return nil
+	case internalevent.FieldReceiverKind:
+		m.ResetReceiverKind()
+		return nil
+	case internalevent.FieldReceiverID:
+		m.ResetReceiverID()
 		return nil
 	case internalevent.FieldContent:
 		m.ResetContent()
 		return nil
-	case internalevent.FieldBody:
-		m.ResetBody()
+	case internalevent.FieldInternalInfo:
+		m.ResetInternalInfo()
 		return nil
 	case internalevent.FieldRefs:
 		m.ResetRefs()
 		return nil
 	case internalevent.FieldCreatedAt:
 		m.ResetCreatedAt()
+		return nil
+	case internalevent.FieldRequiresDelivery:
+		m.ResetRequiresDelivery()
 		return nil
 	case internalevent.FieldStatus:
 		m.ResetStatus()
@@ -1534,7 +1715,8 @@ type OutboxMutation struct {
 	content       *string
 	status        *outbox.Status
 	receipt       *string
-	blocker_ref   *string
+	author_kind   *string
+	author_id     *string
 	clearedFields map[string]struct{}
 	done          bool
 	oldValue      func(context.Context) (*Outbox, error)
@@ -1802,53 +1984,76 @@ func (m *OutboxMutation) ResetReceipt() {
 	delete(m.clearedFields, outbox.FieldReceipt)
 }
 
-// SetBlockerRef sets the "blocker_ref" field.
-func (m *OutboxMutation) SetBlockerRef(s string) {
-	m.blocker_ref = &s
+// SetAuthorKind sets the "author_kind" field.
+func (m *OutboxMutation) SetAuthorKind(s string) {
+	m.author_kind = &s
 }
 
-// BlockerRef returns the value of the "blocker_ref" field in the mutation.
-func (m *OutboxMutation) BlockerRef() (r string, exists bool) {
-	v := m.blocker_ref
+// AuthorKind returns the value of the "author_kind" field in the mutation.
+func (m *OutboxMutation) AuthorKind() (r string, exists bool) {
+	v := m.author_kind
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldBlockerRef returns the old "blocker_ref" field's value of the Outbox entity.
+// OldAuthorKind returns the old "author_kind" field's value of the Outbox entity.
 // If the Outbox object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *OutboxMutation) OldBlockerRef(ctx context.Context) (v string, err error) {
+func (m *OutboxMutation) OldAuthorKind(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBlockerRef is only allowed on UpdateOne operations")
+		return v, errors.New("OldAuthorKind is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBlockerRef requires an ID field in the mutation")
+		return v, errors.New("OldAuthorKind requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBlockerRef: %w", err)
+		return v, fmt.Errorf("querying old value for OldAuthorKind: %w", err)
 	}
-	return oldValue.BlockerRef, nil
+	return oldValue.AuthorKind, nil
 }
 
-// ClearBlockerRef clears the value of the "blocker_ref" field.
-func (m *OutboxMutation) ClearBlockerRef() {
-	m.blocker_ref = nil
-	m.clearedFields[outbox.FieldBlockerRef] = struct{}{}
+// ResetAuthorKind resets all changes to the "author_kind" field.
+func (m *OutboxMutation) ResetAuthorKind() {
+	m.author_kind = nil
 }
 
-// BlockerRefCleared returns if the "blocker_ref" field was cleared in this mutation.
-func (m *OutboxMutation) BlockerRefCleared() bool {
-	_, ok := m.clearedFields[outbox.FieldBlockerRef]
-	return ok
+// SetAuthorID sets the "author_id" field.
+func (m *OutboxMutation) SetAuthorID(s string) {
+	m.author_id = &s
 }
 
-// ResetBlockerRef resets all changes to the "blocker_ref" field.
-func (m *OutboxMutation) ResetBlockerRef() {
-	m.blocker_ref = nil
-	delete(m.clearedFields, outbox.FieldBlockerRef)
+// AuthorID returns the value of the "author_id" field in the mutation.
+func (m *OutboxMutation) AuthorID() (r string, exists bool) {
+	v := m.author_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorID returns the old "author_id" field's value of the Outbox entity.
+// If the Outbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OutboxMutation) OldAuthorID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorID: %w", err)
+	}
+	return oldValue.AuthorID, nil
+}
+
+// ResetAuthorID resets all changes to the "author_id" field.
+func (m *OutboxMutation) ResetAuthorID() {
+	m.author_id = nil
 }
 
 // Where appends a list predicates to the OutboxMutation builder.
@@ -1885,7 +2090,7 @@ func (m *OutboxMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OutboxMutation) Fields() []string {
-	fields := make([]string, 0, 5)
+	fields := make([]string, 0, 6)
 	if m.message_id != nil {
 		fields = append(fields, outbox.FieldMessageID)
 	}
@@ -1898,8 +2103,11 @@ func (m *OutboxMutation) Fields() []string {
 	if m.receipt != nil {
 		fields = append(fields, outbox.FieldReceipt)
 	}
-	if m.blocker_ref != nil {
-		fields = append(fields, outbox.FieldBlockerRef)
+	if m.author_kind != nil {
+		fields = append(fields, outbox.FieldAuthorKind)
+	}
+	if m.author_id != nil {
+		fields = append(fields, outbox.FieldAuthorID)
 	}
 	return fields
 }
@@ -1917,8 +2125,10 @@ func (m *OutboxMutation) Field(name string) (ent.Value, bool) {
 		return m.Status()
 	case outbox.FieldReceipt:
 		return m.Receipt()
-	case outbox.FieldBlockerRef:
-		return m.BlockerRef()
+	case outbox.FieldAuthorKind:
+		return m.AuthorKind()
+	case outbox.FieldAuthorID:
+		return m.AuthorID()
 	}
 	return nil, false
 }
@@ -1936,8 +2146,10 @@ func (m *OutboxMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldStatus(ctx)
 	case outbox.FieldReceipt:
 		return m.OldReceipt(ctx)
-	case outbox.FieldBlockerRef:
-		return m.OldBlockerRef(ctx)
+	case outbox.FieldAuthorKind:
+		return m.OldAuthorKind(ctx)
+	case outbox.FieldAuthorID:
+		return m.OldAuthorID(ctx)
 	}
 	return nil, fmt.Errorf("unknown Outbox field %s", name)
 }
@@ -1975,12 +2187,19 @@ func (m *OutboxMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetReceipt(v)
 		return nil
-	case outbox.FieldBlockerRef:
+	case outbox.FieldAuthorKind:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetBlockerRef(v)
+		m.SetAuthorKind(v)
+		return nil
+	case outbox.FieldAuthorID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorID(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Outbox field %s", name)
@@ -2015,9 +2234,6 @@ func (m *OutboxMutation) ClearedFields() []string {
 	if m.FieldCleared(outbox.FieldReceipt) {
 		fields = append(fields, outbox.FieldReceipt)
 	}
-	if m.FieldCleared(outbox.FieldBlockerRef) {
-		fields = append(fields, outbox.FieldBlockerRef)
-	}
 	return fields
 }
 
@@ -2034,9 +2250,6 @@ func (m *OutboxMutation) ClearField(name string) error {
 	switch name {
 	case outbox.FieldReceipt:
 		m.ClearReceipt()
-		return nil
-	case outbox.FieldBlockerRef:
-		m.ClearBlockerRef()
 		return nil
 	}
 	return fmt.Errorf("unknown Outbox nullable field %s", name)
@@ -2058,8 +2271,11 @@ func (m *OutboxMutation) ResetField(name string) error {
 	case outbox.FieldReceipt:
 		m.ResetReceipt()
 		return nil
-	case outbox.FieldBlockerRef:
-		m.ResetBlockerRef()
+	case outbox.FieldAuthorKind:
+		m.ResetAuthorKind()
+		return nil
+	case outbox.FieldAuthorID:
+		m.ResetAuthorID()
 		return nil
 	}
 	return fmt.Errorf("unknown Outbox field %s", name)
@@ -4057,7 +4273,7 @@ type ThreadMutation struct {
 	native_id       *string
 	created_at      *string
 	last_message_at *string
-	subscriptions   *string
+	routing_policy  *string
 	clearedFields   map[string]struct{}
 	done            bool
 	oldValue        func(context.Context) (*Thread, error)
@@ -4348,40 +4564,53 @@ func (m *ThreadMutation) ResetLastMessageAt() {
 	m.last_message_at = nil
 }
 
-// SetSubscriptions sets the "subscriptions" field.
-func (m *ThreadMutation) SetSubscriptions(s string) {
-	m.subscriptions = &s
+// SetRoutingPolicy sets the "routing_policy" field.
+func (m *ThreadMutation) SetRoutingPolicy(s string) {
+	m.routing_policy = &s
 }
 
-// Subscriptions returns the value of the "subscriptions" field in the mutation.
-func (m *ThreadMutation) Subscriptions() (r string, exists bool) {
-	v := m.subscriptions
+// RoutingPolicy returns the value of the "routing_policy" field in the mutation.
+func (m *ThreadMutation) RoutingPolicy() (r string, exists bool) {
+	v := m.routing_policy
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldSubscriptions returns the old "subscriptions" field's value of the Thread entity.
+// OldRoutingPolicy returns the old "routing_policy" field's value of the Thread entity.
 // If the Thread object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ThreadMutation) OldSubscriptions(ctx context.Context) (v string, err error) {
+func (m *ThreadMutation) OldRoutingPolicy(ctx context.Context) (v *string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSubscriptions is only allowed on UpdateOne operations")
+		return v, errors.New("OldRoutingPolicy is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSubscriptions requires an ID field in the mutation")
+		return v, errors.New("OldRoutingPolicy requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSubscriptions: %w", err)
+		return v, fmt.Errorf("querying old value for OldRoutingPolicy: %w", err)
 	}
-	return oldValue.Subscriptions, nil
+	return oldValue.RoutingPolicy, nil
 }
 
-// ResetSubscriptions resets all changes to the "subscriptions" field.
-func (m *ThreadMutation) ResetSubscriptions() {
-	m.subscriptions = nil
+// ClearRoutingPolicy clears the value of the "routing_policy" field.
+func (m *ThreadMutation) ClearRoutingPolicy() {
+	m.routing_policy = nil
+	m.clearedFields[thread.FieldRoutingPolicy] = struct{}{}
+}
+
+// RoutingPolicyCleared returns if the "routing_policy" field was cleared in this mutation.
+func (m *ThreadMutation) RoutingPolicyCleared() bool {
+	_, ok := m.clearedFields[thread.FieldRoutingPolicy]
+	return ok
+}
+
+// ResetRoutingPolicy resets all changes to the "routing_policy" field.
+func (m *ThreadMutation) ResetRoutingPolicy() {
+	m.routing_policy = nil
+	delete(m.clearedFields, thread.FieldRoutingPolicy)
 }
 
 // Where appends a list predicates to the ThreadMutation builder.
@@ -4434,8 +4663,8 @@ func (m *ThreadMutation) Fields() []string {
 	if m.last_message_at != nil {
 		fields = append(fields, thread.FieldLastMessageAt)
 	}
-	if m.subscriptions != nil {
-		fields = append(fields, thread.FieldSubscriptions)
+	if m.routing_policy != nil {
+		fields = append(fields, thread.FieldRoutingPolicy)
 	}
 	return fields
 }
@@ -4455,8 +4684,8 @@ func (m *ThreadMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case thread.FieldLastMessageAt:
 		return m.LastMessageAt()
-	case thread.FieldSubscriptions:
-		return m.Subscriptions()
+	case thread.FieldRoutingPolicy:
+		return m.RoutingPolicy()
 	}
 	return nil, false
 }
@@ -4476,8 +4705,8 @@ func (m *ThreadMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldCreatedAt(ctx)
 	case thread.FieldLastMessageAt:
 		return m.OldLastMessageAt(ctx)
-	case thread.FieldSubscriptions:
-		return m.OldSubscriptions(ctx)
+	case thread.FieldRoutingPolicy:
+		return m.OldRoutingPolicy(ctx)
 	}
 	return nil, fmt.Errorf("unknown Thread field %s", name)
 }
@@ -4522,12 +4751,12 @@ func (m *ThreadMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetLastMessageAt(v)
 		return nil
-	case thread.FieldSubscriptions:
+	case thread.FieldRoutingPolicy:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetSubscriptions(v)
+		m.SetRoutingPolicy(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Thread field %s", name)
@@ -4558,7 +4787,11 @@ func (m *ThreadMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *ThreadMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(thread.FieldRoutingPolicy) {
+		fields = append(fields, thread.FieldRoutingPolicy)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -4571,6 +4804,11 @@ func (m *ThreadMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *ThreadMutation) ClearField(name string) error {
+	switch name {
+	case thread.FieldRoutingPolicy:
+		m.ClearRoutingPolicy()
+		return nil
+	}
 	return fmt.Errorf("unknown Thread nullable field %s", name)
 }
 
@@ -4593,8 +4831,8 @@ func (m *ThreadMutation) ResetField(name string) error {
 	case thread.FieldLastMessageAt:
 		m.ResetLastMessageAt()
 		return nil
-	case thread.FieldSubscriptions:
-		m.ResetSubscriptions()
+	case thread.FieldRoutingPolicy:
+		m.ResetRoutingPolicy()
 		return nil
 	}
 	return fmt.Errorf("unknown Thread field %s", name)
@@ -4651,22 +4889,21 @@ func (m *ThreadMutation) ResetEdge(name string) error {
 // TicketMutation represents an operation that mutates the Ticket nodes in the graph.
 type TicketMutation struct {
 	config
-	op               Op
-	typ              string
-	id               *int64
-	issue_id         *string
-	number           *int64
-	addnumber        *int64
-	business_id      *string
-	created_at       *string
-	body             *[]byte
-	creation_key     *string
-	creation_digest  *string
-	report_creations *string
-	clearedFields    map[string]struct{}
-	done             bool
-	oldValue         func(context.Context) (*Ticket, error)
-	predicates       []predicate.Ticket
+	op              Op
+	typ             string
+	id              *int64
+	issue_id        *string
+	number          *int64
+	addnumber       *int64
+	business_id     *string
+	created_at      *string
+	body            *[]byte
+	creation_key    *string
+	creation_digest *string
+	clearedFields   map[string]struct{}
+	done            bool
+	oldValue        func(context.Context) (*Ticket, error)
+	predicates      []predicate.Ticket
 }
 
 var _ ent.Mutation = (*TicketMutation)(nil)
@@ -5058,42 +5295,6 @@ func (m *TicketMutation) ResetCreationDigest() {
 	m.creation_digest = nil
 }
 
-// SetReportCreations sets the "report_creations" field.
-func (m *TicketMutation) SetReportCreations(s string) {
-	m.report_creations = &s
-}
-
-// ReportCreations returns the value of the "report_creations" field in the mutation.
-func (m *TicketMutation) ReportCreations() (r string, exists bool) {
-	v := m.report_creations
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldReportCreations returns the old "report_creations" field's value of the Ticket entity.
-// If the Ticket object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TicketMutation) OldReportCreations(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldReportCreations is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldReportCreations requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldReportCreations: %w", err)
-	}
-	return oldValue.ReportCreations, nil
-}
-
-// ResetReportCreations resets all changes to the "report_creations" field.
-func (m *TicketMutation) ResetReportCreations() {
-	m.report_creations = nil
-}
-
 // Where appends a list predicates to the TicketMutation builder.
 func (m *TicketMutation) Where(ps ...predicate.Ticket) {
 	m.predicates = append(m.predicates, ps...)
@@ -5128,7 +5329,7 @@ func (m *TicketMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *TicketMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 7)
 	if m.issue_id != nil {
 		fields = append(fields, ticket.FieldIssueID)
 	}
@@ -5149,9 +5350,6 @@ func (m *TicketMutation) Fields() []string {
 	}
 	if m.creation_digest != nil {
 		fields = append(fields, ticket.FieldCreationDigest)
-	}
-	if m.report_creations != nil {
-		fields = append(fields, ticket.FieldReportCreations)
 	}
 	return fields
 }
@@ -5175,8 +5373,6 @@ func (m *TicketMutation) Field(name string) (ent.Value, bool) {
 		return m.CreationKey()
 	case ticket.FieldCreationDigest:
 		return m.CreationDigest()
-	case ticket.FieldReportCreations:
-		return m.ReportCreations()
 	}
 	return nil, false
 }
@@ -5200,8 +5396,6 @@ func (m *TicketMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldCreationKey(ctx)
 	case ticket.FieldCreationDigest:
 		return m.OldCreationDigest(ctx)
-	case ticket.FieldReportCreations:
-		return m.OldReportCreations(ctx)
 	}
 	return nil, fmt.Errorf("unknown Ticket field %s", name)
 }
@@ -5259,13 +5453,6 @@ func (m *TicketMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCreationDigest(v)
-		return nil
-	case ticket.FieldReportCreations:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetReportCreations(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Ticket field %s", name)
@@ -5360,9 +5547,6 @@ func (m *TicketMutation) ResetField(name string) error {
 		return nil
 	case ticket.FieldCreationDigest:
 		m.ResetCreationDigest()
-		return nil
-	case ticket.FieldReportCreations:
-		m.ResetReportCreations()
 		return nil
 	}
 	return fmt.Errorf("unknown Ticket field %s", name)

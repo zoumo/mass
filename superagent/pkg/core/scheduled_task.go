@@ -160,18 +160,6 @@ func readScheduledTask(ctx context.Context, tasks *coreent.ScheduledTaskClient, 
 	return task, nil
 }
 
-func readScheduledTaskBody(ctx context.Context, tx *sql.Tx, id string, binding *SessionBinding) (json.RawMessage, error) {
-	query := entClientForTx(tx).ScheduledTask.Query().Where(scheduledtask.BusinessIDEQ(id), scheduledtask.DeletedAtIsNil())
-	if binding != nil {
-		query.Where(scheduledtask.OwnerTypeEQ(scheduledtask.OwnerTypeIssue), scheduledtask.OwnerIDEQ(binding.OwnerID))
-	}
-	row, err := queryScheduledTask(ctx, query.Select(scheduledtask.FieldBody))
-	if err != nil {
-		return nil, err
-	}
-	return row.Body, nil
-}
-
 func (t *scheduledTaskRecord) save(ctx context.Context, tasks *coreent.ScheduledTaskClient) error {
 	body, err := json.Marshal(t.ScheduledTask)
 	if err != nil {
@@ -226,7 +214,7 @@ func createScheduledTask(r CreateScheduledTaskRequest) workMutation {
 		if err := validateScheduledContent(r.Content); err != nil {
 			return nil, err
 		}
-		at := scheduledTaskNow()
+		at := time.Now().UTC()
 		next, err := r.Schedule.next(at, at)
 		if err != nil {
 			return nil, err
@@ -299,7 +287,7 @@ func updateScheduledTask(r UpdateScheduledTaskRequest) workMutation {
 		if err := task.checkOwner(ctx, tx); err != nil {
 			return nil, err
 		}
-		if err := task.apply(r.ScheduledTaskChanges, scheduledTaskNow()); err != nil {
+		if err := task.apply(r.ScheduledTaskChanges, time.Now().UTC()); err != nil {
 			return nil, err
 		}
 		return task.ScheduledTask, task.saveRevision(ctx, tx, tasks)
@@ -358,7 +346,7 @@ func deleteScheduledTask(r ScheduledTaskRevision) workMutation {
 				return nil, err
 			}
 		}
-		task.end(scheduledTaskNow())
+		task.end(time.Now().UTC())
 		task.Revision++
 		task.deletedAt = &task.UpdatedAt
 		return map[string]string{"scheduledTaskId": task.ID}, task.saveRevision(ctx, tx, tasks)
@@ -401,8 +389,8 @@ func closeIssueScheduledTasks(ctx context.Context, tx *sql.Tx, issueID string, g
 		return storageError()
 	}
 	// A task can be deleted or have finished scheduling while its Message is still in flight.
-	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET status='superseded'
- WHERE status IN ('pending','dispatching') AND event_id IN (
+	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
+ WHERE delivery_status IN ('pending','dispatching') AND event_id IN (
  SELECT m.body->>'$.eventId' FROM scheduled_tasks t JOIN trigger_messages m ON m.scheduled_task_id=t.id
  WHERE t.owner_type='issue' AND t.owner_id=? AND t.issue_generation=?)`, issueID, generation); err != nil {
 		return storageError()

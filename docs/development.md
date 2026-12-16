@@ -244,8 +244,8 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run massd:record` | Explicitly capture real Agent recordings with operator-provided settings |
 | `mise run massd:check` | Run `massd` lint, offline tests, builds, and formatting check |
 | `mise run superagent:fmt` | Format Superagent Go code |
-| `mise run superagent:lint` | Lint regular and `coretest` Superagent packages |
-| `mise run superagent:vet` | Vet regular and `coretest` Superagent packages offline |
+| `mise run superagent:lint` | Lint Superagent packages and the fixture builder |
+| `mise run superagent:vet` | Vet Superagent packages and the fixture builder offline |
 | `mise run superagent:test` | Run offline Superagent Go race tests with isolated Core binaries |
 | `mise run superagent:test:perf` | Run offline Superagent Trigger dispatch performance workload |
 | `mise run superagent:web:build` | Install locked Web dependencies from cache and build `superagent/web/dist` |

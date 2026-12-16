@@ -57,7 +57,7 @@ func newTitleFixture(t *testing.T, setTitle func(context.Context, string) error)
 	f.process = f.Start()
 	router := corefixture.WaitBinding(t, f.process, "router", "", "ready")
 	msg := corefixture.SubmitTriggerInput(t, f.process, f.Fixture, corefixture.TriggerInput("title"))
-	route := corefixture.NewRoute("title", []string{msg.MessageID}, f.Dir)
+	route := corefixture.NewRoute("title", f.Dir, msg)
 	route.Targets[0].Create.Title = "原 Issue 标题"
 	decision := corefixture.Decide(t, f.process, corefixture.RoleToken(t, f.Fixture, router), route)
 	f.issue = corefixture.WaitBinding(t, f.process, "issue", decision.Targets[0].IssueID, "ready")
@@ -101,22 +101,16 @@ func (f *titleFixture) expectQuiet(t *testing.T) {
 func (f *titleFixture) createTicket(t *testing.T, title string, start bool) core.WorkReceipt {
 	t.Helper()
 	input := corefixture.TicketInput(f.Dir, "create-"+title)
-	input.Title, input.Start = title, start
-	return corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "create_ticket", input)
-}
-
-func (f *titleFixture) editTicket(t *testing.T, token string, ticket core.Ticket, title string) core.Ticket {
-	t.Helper()
-	args := map[string]any{"operationId": "edit-" + title, "expectedRevision": ticket.Revision, "title": title}
-	if token == f.issueToken {
-		args["ticketId"] = ticket.ID
+	input.Title = title
+	if start {
+		input.Content = corefixture.WorkContent("Start")
 	}
-	return corefixture.RoleWork[core.WorkReceipt](t, f.process, token, "update_ticket", args).Ticket
+	return corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "create_ticket", input)
 }
 
 func (f *titleFixture) editIssue(t *testing.T, revision int, title string) core.Issue {
 	t.Helper()
-	return corefixture.RoleWork[core.Issue](t, f.process, f.issueToken, "update_issue", map[string]any{
+	return corefixture.RoleWork[core.Issue](t, f.process, f.issueToken, "retitle_issue", map[string]any{
 		"operationId": "edit-" + title, "expectedRevision": revision, "title": title,
 	})
 }
@@ -128,17 +122,17 @@ func TestIssueTitleAndTicketTitleStayIndependent(t *testing.T) {
 	ticket := corefixture.WaitBinding(t, f.process, "ticket", active.SessionBinding.ID, "ready")
 	f.expectWrite(t, ticket, active.Ticket.Title)
 	pending := f.createTicket(t, "unstarted", false).Ticket
-	pending = f.editTicket(t, f.issueToken, pending, "最新待启动标题")
 	require.Empty(t, pending.CurrentSessionBindingID)
 	require.Len(t, corefixture.Bindings(t, f.process), 3)
 
 	renamed := f.editIssue(t, 1, "新 Issue 标题")
 	f.expectWrite(t, f.issue, renamed.Title)
 	require.Equal(t, active.Ticket.Title, f.session(t, ticket).Metadata.Annotations[resource.SessionTitleAnnotation])
-	require.Equal(t, renamed.Revision, f.editIssue(t, renamed.Revision, renamed.Title).Revision)
+	require.Equal(t, renamed.Revision, f.editIssue(t, 1, renamed.Title).Revision)
 	f.expectQuiet(t)
 
-	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "start_ticket", core.StartTicketRequest{
+	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "send_to_ticket", core.TicketRequest{
+		Content:     corefixture.WorkContent("Start"),
 		OperationID: "start", TicketID: pending.ID, ExpectedRevision: pending.Revision,
 	})
 	startedBinding := corefixture.WaitBinding(t, f.process, "ticket", started.SessionBinding.ID, "ready")
@@ -162,12 +156,12 @@ func TestIssueTitleAndTicketTitleStayIndependent(t *testing.T) {
 func TestSessionTitleRollbackAndOfflineRecovery(t *testing.T) {
 	f := newTitleFixture(t, nil)
 	f.createTicket(t, "unfinished", false)
-	status, body := corefixture.RequestMCPTool(t, f.process.Endpoint, "update_issue", f.issueToken, map[string]any{
+	status, body := corefixture.RequestMCPTool(t, f.process.Endpoint, "retitle_issue", f.issueToken, map[string]any{
 		"operationId": "rollback", "expectedRevision": 1, "title": "must roll back",
 		"transition": map[string]any{"action": "complete", "reason": "finish", "evidence": []string{"verified"}},
 	})
-	require.Equal(t, http.StatusConflict, status, string(body))
-	require.Contains(t, string(body), "every Ticket must be terminal")
+	require.Equal(t, http.StatusBadRequest, status, string(body))
+	require.Contains(t, string(body), "invalid_argument")
 	issue := corefixture.ReadRecord[core.Issue](t, f.process, "issues/"+f.issue.OwnerID)
 	require.Equal(t, "原 Issue 标题", issue.Title)
 	require.Equal(t, 1, issue.Revision)
@@ -205,72 +199,24 @@ func TestSessionTitleRollbackAndOfflineRecovery(t *testing.T) {
 	require.Equal(t, "live/model", f.session(t, resumed).Spec.Config.Model)
 	require.Equal(t, "live/effort", f.session(t, resumed).Spec.Config.Effort)
 	f.expectWrite(t, resumed, latest.Title)
-	router := corefixture.WaitBinding(t, f.process, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, f.process, f.Fixture, corefixture.TriggerInput("after live configuration"))
-	route := corefixture.NewRoute("route-after-config", []string{message.MessageID}, f.Dir)
-	route.Targets = []core.RouteTarget{{IssueID: resumed.OwnerID, MessageIDs: route.MessageIDs}}
-	corefixture.Decide(t, f.process, corefixture.RoleToken(t, f.Fixture, router), route)
+	require.Equal(t, "issue", corefixture.WaitRouteStatus(t, f.process, message.EventID, "sent").Recipient.Kind)
 	corefixture.WaitDelivered(t, f.process, message.MessageID, "issue", resumed.OwnerID)
 	f.expectQuiet(t)
 }
 
-func TestTicketTitleLatestWinsAndRetirement(t *testing.T) {
-	release := make(chan struct{}, 2)
-	f := newTitleFixture(t, func(ctx context.Context, title string) error {
-		switch title {
-		case "first rename", "retiring rename":
-			select {
-			case <-release:
-				if title == "first rename" {
-					return &runtime.OperationError{Code: "outcome_unknown", Reason: "fixture"}
-				}
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		case "unsupported rename":
-			return runtime.Unsupported()
-		case "unknown rename":
-			return &runtime.OperationError{Code: "outcome_unknown", Reason: "fixture"}
-		}
-		return nil
-	})
+func TestTicketTitleAcrossRetirement(t *testing.T) {
+	f := newTitleFixture(t, nil)
 	work := f.createTicket(t, "ticket", true)
 	ticket := corefixture.WaitBinding(t, f.process, "ticket", work.SessionBinding.ID, "ready")
 	f.expectWrite(t, ticket, work.Ticket.Title)
 	updated, err := f.Svc.SetSessionConfig(t.Context(), resource.SessionRef{SessionID: ticket.SessionID}, runtime.ConfigChange{ID: agent.ConfigModel, Value: "live/ticket-model"})
 	require.NoError(t, err)
 	require.Equal(t, runtime.ConfigPersistenceCommitted, updated.Receipt.Persistence)
-	token := corefixture.RoleToken(t, f.Fixture, ticket)
-	current := f.editTicket(t, token, work.Ticket, "first rename")
-	f.expectNativeWrite(t, ticket, current.Title)
-	require.Equal(t, work.Ticket.Title, f.session(t, ticket).Metadata.Annotations[resource.SessionTitleAnnotation])
-	current = f.editTicket(t, f.issueToken, current, "intermediate rename")
-	current = f.editTicket(t, token, current, "latest rename")
-	f.expectQuiet(t)
-	release <- struct{}{}
-	f.expectWrite(t, ticket, current.Title)
-	saved := current.Title
-
-	for _, title := range []string{"unsupported rename", "unknown rename"} {
-		current = f.editTicket(t, f.issueToken, current, title)
-		f.expectNativeWrite(t, ticket, title)
-		require.Equal(t, title, corefixture.ReadRecord[core.Ticket](t, f.process, "tickets/"+current.ID).Title)
-		f.expectQuiet(t)
-		require.Equal(t, saved, f.session(t, ticket).Metadata.Annotations[resource.SessionTitleAnnotation])
-	}
-
-	current = f.editTicket(t, token, current, "retiring rename")
-	f.expectNativeWrite(t, ticket, current.Title)
-	current = f.editTicket(t, token, current, "queued before retirement")
-	retired := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "update_ticket", map[string]any{
-		"operationId": "cancel", "expectedRevision": current.Revision, "ticketId": current.ID,
-		"transition": map[string]string{"action": "cancel", "reason": "replace work"},
-	})
+	current := work.Ticket
+	retired := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "cancel_ticket", corefixture.TicketLifecycle("cancel", current))
 	require.Empty(t, retired.Ticket.CurrentSessionBindingID)
 	require.Equal(t, "revoked", retired.SessionBinding.State)
-	release <- struct{}{}
-	f.expectQuiet(t)
-	require.Equal(t, "retiring rename", f.session(t, ticket).Metadata.Annotations[resource.SessionTitleAnnotation])
 
 	if goruntime.GOOS != "darwin" && goruntime.GOOS != "linux" {
 		return
@@ -294,11 +240,9 @@ func TestTicketTitleLatestWinsAndRetirement(t *testing.T) {
 			"acceptPossibleDuplicate": true,
 		})
 	require.Equal(t, http.StatusOK, status, string(body))
-	reopened := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "update_ticket", map[string]any{
-		"operationId": "reopen", "expectedRevision": retired.Ticket.Revision, "ticketId": current.ID,
-		"title": "replacement title", "transition": map[string]string{"action": "reopen", "reason": "new work"},
-	})
-	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "start_ticket", core.StartTicketRequest{
+	reopened := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "reopen_ticket", core.TicketRequest{OperationID: "reopen", TicketID: current.ID, ExpectedRevision: retired.Ticket.Revision})
+	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "send_to_ticket", core.TicketRequest{
+		Content:     corefixture.WorkContent("Start"),
 		OperationID: "start-replacement", TicketID: current.ID, ExpectedRevision: reopened.Ticket.Revision,
 	})
 	replacement := corefixture.WaitBinding(t, f.process, "ticket", started.SessionBinding.ID, "ready")
@@ -307,6 +251,6 @@ func TestTicketTitleLatestWinsAndRetirement(t *testing.T) {
 	require.Equal(t, ticket.SessionUID, replacement.SessionUID)
 	require.Equal(t, ticket.ExecutionProfile, replacement.ExecutionProfile)
 	require.Equal(t, "live/ticket-model", f.session(t, replacement).Spec.Config.Model)
-	f.expectWrite(t, replacement, reopened.Ticket.Title)
+	require.Equal(t, reopened.Ticket.Title, f.session(t, replacement).Metadata.Annotations[resource.SessionTitleAnnotation])
 	f.expectQuiet(t)
 }

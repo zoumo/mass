@@ -21,7 +21,7 @@ import (
 
 const dwsDatabaseApplicationID = 0x44575354 // DWST
 
-//go:embed schema/v5.sql
+//go:embed schema/v6.sql
 var dwsQueueSchema string
 
 var errDWSQueueConflict = errors.New("pending_message_conflict")
@@ -40,7 +40,7 @@ type dwsQueue struct {
 
 func dwsDatabaseIdentity(c dwsConfig) triggerdb.Identity {
 	return triggerdb.Identity{
-		ApplicationID: dwsDatabaseApplicationID, Version: 5,
+		ApplicationID: dwsDatabaseApplicationID, Version: 6,
 		Source: c.Source, AccountID: c.AccountID,
 	}
 }

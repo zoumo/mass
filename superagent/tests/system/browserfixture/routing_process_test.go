@@ -43,7 +43,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	oldListen, _, _ := strings.Cut(strings.SplitN(string(data), "listen: ", 2)[1], "\n")
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(data), "listen: "+oldListen, "listen: 127.0.0.1:"+port, 1))
 	otlp := audit.startWebOTLPReceivers(t)
-	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
+	p := f.Start()
 	traces := corefixture.New(t).Start(otlp.env(true, false)...)
 	metricsFixture := corefixture.New(t)
 	metricsFixture.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
@@ -57,34 +57,36 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	token := corefixture.RoleToken(t, f, router)
 	m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-routing"))
-	r := corefixture.NewRoute("observer-routing", []string{m.MessageID}, f.Dir)
+	r := corefixture.NewRoute("observer-routing", f.Dir, m)
 	r.Targets[0].Create.Title = "Observer routing Issue"
 	decision := corefixture.Decide(t, p, token, r)
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	corefixture.WaitDelivered(t, p, m.MessageID, "issue", issue.OwnerID)
-	corefixture.RoleCall(t, p, corefixture.RoleToken(t, f, issue), "decline_message", core.DeclineMessageRequest{EventID: decision.Targets[0].EventIDs[m.MessageID], Reason: "Observer return reason"})
+	returned := corefixture.RoleWork[core.Relation](t, p, corefixture.RoleToken(t, f, issue), "decline_trigger_message", core.DeclineMessageRequest{EventID: decision.Targets[0].EventIDs[m.MessageID], Reason: "Observer return reason"})
 	corefixture.WaitDelivered(t, p, m.MessageID, "router", "")
+	otherInput := corefixture.TriggerInput("batch-ignore")
+	corefixture.SetTriggerConversation(&otherInput, "batch-ignore")
+	other := corefixture.SubmitTriggerInput(t, p, f, otherInput)
+	corefixture.WaitDelivered(t, p, other.MessageID, "router", "")
 	corefixture.Decide(t, p, token, core.RouteRequest{
-		OperationID: "observer-ignore", MessageIDs: []string{m.MessageID}, Rounds: map[string]int{m.MessageID: 2},
-		Kind: "ignore", Reason: "Observer ignore reason",
+		OperationID: "observer-ignore", MessageIDs: []string{other.MessageID, m.MessageID},
+		RequestEventIDs: map[string]string{other.MessageID: other.EventID, m.MessageID: returned.ID},
+		Reason:          "Observer ignore reason",
 	})
 	finishedInput := corefixture.TriggerInput("observer-finished")
 	corefixture.SetTriggerConversation(&finishedInput, "observer-finished")
 	finished := corefixture.SubmitTriggerInput(t, p, f, finishedInput)
-	finishedRoute := corefixture.NewRoute("observer-finished", []string{finished.MessageID}, f.Dir)
+	finishedRoute := corefixture.NewRoute("observer-finished", f.Dir, finished)
 	finishedRoute.Targets[0].Create.Title = "Archived sample Issue"
 	finishedDecision := corefixture.Decide(t, p, token, finishedRoute)
 	finishedBinding := corefixture.WaitBinding(t, p, "issue", finishedDecision.Targets[0].IssueID, "ready")
 	corefixture.WaitDelivered(t, p, finished.MessageID, "issue", finishedBinding.OwnerID)
-	corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, finishedBinding), "issue_complete", core.CompleteRequest{
-		OperationID: "observer-finished-accept", ExpectedRevision: 1, Reason: "Reviewed the archived result", Evidence: []string{"artifacts/archive.log"},
-	})
+	corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, finishedBinding), "complete_issue", corefixture.CompleteIssue("finish", 1, finished.MessageID))
 	boundary.Driver.Mu.Lock()
 	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
 	boundary.Driver.Mu.Unlock()
-	corefixture.QueueInternal(t, p, corefixture.NewInternalEvent("browser-accepted", "context_supplement", corefixture.EventParty{Kind: "router"}))
-	corefixture.WaitWorkEvent(t, p, "browser-accepted", "sent")
 	issueToken := corefixture.RoleToken(t, f, issue)
+	corefixture.RoleWork[core.Issue](t, p, issueToken, "update_issue_summary", map[string]any{"operationId": "observer-summary", "expectedRevision": 1, "summary": corefixture.MarkdownReply("Review the **sample build** and archive.")})
 	taskRequest := corefixture.ScheduledTaskInput("observer-scheduled-task", corefixture.ScheduledTaskLater)
 	task := corefixture.RoleWork[core.ScheduledTask](t, p, issueToken, "create_scheduled_task", taskRequest)
 	content := []events.ContentBlock{events.Text("Review the archived build.")}
@@ -99,56 +101,44 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	corefixture.WaitWorkEvent(t, p, scheduledMessage.EventID, "sent")
 	create := corefixture.TicketInput(f.Dir, "observer-ticket")
 	create.Title = "Verify sample build"
-	create.Goal = "Run the sample build and inspect its exit code."
-	create.Materials = []core.Material{{Label: "Build notes", URI: "artifacts/build-notes.md"}}
-	create.Start = true
+	create.Content = corefixture.WorkContent("Run the sample build and inspect its exit code. See artifacts/build-notes.md")
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-	corefixture.RoleWork[core.Issue](t, p, issueToken, "update_issue", corefixture.PRUpdate("observer-pr-without-input", 1, corefixture.InternalPR))
-	work.Ticket = corefixture.RoleWork[core.WorkReceipt](t, p, corefixture.RoleToken(t, f, ticket), "update_ticket",
-		corefixture.PRUpdate("observer-pr-with-input", work.Ticket.Revision, corefixture.FirstPR)).Ticket
+	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "register_pull_requests", corefixture.PRRegistration("observer-pr-without-input", corefixture.InternalPR))
+	corefixture.RoleWork[json.RawMessage](t, p, corefixture.RoleToken(t, f, ticket), "register_pull_requests", corefixture.PRRegistration("observer-pr-with-input", corefixture.FirstPR))
+	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", map[string]string{"operationId": "leave-internal", "threadId": corefixture.InternalPR})
 	corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("observer-pr", corefixture.FirstPR, "Synthetic PR review arrived."))
-	report := corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, ticket), "submit_report",
-		core.ReportRequest{
-			OperationID: "observer-report", Kind: "ready", Summary: "Sample build verified",
-			Details: "Build exited with code 0.", Evidence: []string{"artifacts/build.log"}, GoalRevision: work.SessionBinding.StartGoalRevision,
-		})
-	corefixture.WaitWorkEvent(t, p, report.EventID, "sent")
-	corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_complete", core.CompleteTicketRequest{
+	reply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, ticket), "reply_issue", core.ReplyIssueRequest{OperationID: "build", Content: corefixture.MarkdownReply("Sample build verified. Build exited with code 0. See artifacts/build.log")})
+	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
+	corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "complete_ticket", core.TicketRequest{
 		TicketID:    work.Ticket.ID,
 		OperationID: "observer-complete", ExpectedRevision: work.Ticket.Revision,
-		Reason: "Reviewed the sample build log", Evidence: []string{"artifacts/build.log"},
+		Content: corefixture.WorkContent("Reviewed the sample build log"), Refs: []core.EventReference{{Kind: "internal_event", ID: reply.EventID}},
 	})
 	create.OperationID = "observer-blocked"
 	create.Title = "Review blocked build"
 	blocked := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	corefixture.WaitWorkEvent(t, p, blocked.SessionBinding.StartEventID, "sent")
 	blockedTicket := corefixture.WaitBinding(t, p, "ticket", blocked.SessionBinding.ID, "ready")
-	corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, blockedTicket), "submit_report", core.ReportRequest{
-		OperationID: "observer-blocked-report", Kind: "progress", Summary: "Archive review in progress",
-		GoalRevision: blocked.SessionBinding.StartGoalRevision,
-	})
-	updated := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_update_requirements", core.UpdateRequirementsRequest{
-		OperationID: "observer-update-requirements", TicketID: blocked.Ticket.ID, ExpectedRevision: blocked.Ticket.Revision,
-		Goal: "Inspect the archived build output.", NotifyTicketSession: true,
-	})
+	corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, blockedTicket), "reply_issue", core.ReplyIssueRequest{OperationID: "archive", Content: corefixture.MarkdownReply("Archive review in progress")})
+	updated := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "send_to_ticket", core.TicketRequest{OperationID: "inspect", TicketID: blocked.Ticket.ID, ExpectedRevision: blocked.Ticket.Revision, Content: corefixture.WorkContent("Inspect the archived build output.")})
 	corefixture.WaitWorkEvent(t, p, updated.NotificationEventID, "sent")
 	markdown := core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"### Archive review checklist\n\nThe **current build** is ready for review.\n\n- Check the build log\n- Compare the manifest with the previous build\n\nRun ` + "`" + `make verify` + "`" + ` before approving."}`)}
-	checklist := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_session_input", core.TicketSessionInputRequest{
+	checklist := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "supplement_ticket", core.TicketRequest{
 		OperationID: "observer-archive-checklist", TicketID: blocked.Ticket.ID, ExpectedRevision: updated.Ticket.Revision,
-		Mode: "context_supplement", Content: &markdown,
+		Content: &markdown,
 	})
 	corefixture.WaitWorkEvent(t, p, checklist.NotificationEventID, "sent")
 	card := core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Which archive should we review?**","options":[{"id":"current","label":"Current build"},{"id":"previous","label":"Previous build"}]}`)}
-	supplement := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_session_input", core.TicketSessionInputRequest{
+	supplement := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "supplement_ticket", core.TicketRequest{
 		OperationID: "observer-supplement", TicketID: blocked.Ticket.ID, ExpectedRevision: checklist.Ticket.Revision,
-		Mode: "context_supplement", Content: &card,
+		Content: &card,
 	})
 	corefixture.WaitWorkEvent(t, p, supplement.NotificationEventID, "sent")
-	_ = corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_update_blockers", core.UpdateBlockersRequest{
-		OperationID: "observer-add-blockers", TicketID: blocked.Ticket.ID, ExpectedRevision: supplement.Ticket.Revision,
-		Add: []core.BlockerInput{corefixture.Human("Confirm the archive with the reviewer"), corefixture.Dependency(work.Ticket)},
+	_ = corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "block_ticket", core.TicketRequest{
+		OperationID: "observer-block", TicketID: blocked.Ticket.ID, ExpectedRevision: supplement.Ticket.Revision,
+		Content: corefixture.WorkContent("Confirm the archive with the reviewer"),
 	})
 
 	create.OperationID, create.Title = "observer-canceled", "Canceled sample validation"
@@ -157,8 +147,8 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	archived := corefixture.WaitBinding(t, p, "ticket", canceled.SessionBinding.ID, "ready")
 	storeObserverMessage(t, p, boundary.Driver, archived, "Stored before the Ticket was archived")
 	cancel := corefixture.TicketLifecycle("observer-cancel", canceled.Ticket)
-	cancel.Reason = "The sample build was withdrawn"
-	stopped := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_cancel", cancel)
+	cancel.Content = corefixture.WorkContent("The sample build was withdrawn")
+	stopped := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "cancel_ticket", cancel)
 	_ = corefixture.WaitObservedStop(t, p, "session-bindings", stopped.SessionBinding.ID)
 	channel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/send" {

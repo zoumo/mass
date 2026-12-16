@@ -156,13 +156,13 @@ func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 	decided := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-decided-before-delivery"))
 	corefixture.WaitRouteStatus(t, process, decided.EventID, "pending")
 	token := corefixture.RoleToken(t, fixture, original)
-	page := corefixture.RoleWork[core.Page](t, process, token, "list_messages", map[string]string{"threadId": decided.ThreadID})
+	page := corefixture.RoleWork[core.Page](t, process, token, "list_trigger_messages", map[string]string{"threadId": decided.ThreadID})
 	require.True(t, slices.ContainsFunc(page.Items, func(item json.RawMessage) bool {
 		return strings.Contains(string(item), fmt.Sprintf(`"id":%q`, decided.MessageID))
 	}))
 	decision := corefixture.Decide(t, process, token, core.RouteRequest{
-		OperationID: "router-decided-before-delivery", Kind: "ignore", Reason: "Already decided from source history",
-		MessageIDs: []string{decided.MessageID}, Rounds: map[string]int{decided.MessageID: 1},
+		OperationID: "router-decided-before-delivery", Reason: "Already decided from source history",
+		MessageIDs: []string{decided.MessageID}, RequestEventIDs: map[string]string{decided.MessageID: decided.EventID},
 	})
 	require.NotEmpty(t, decision.ID)
 	decidedRecord := corefixture.ReadRecord[map[string]any](t, process, "trigger-messages/"+decided.MessageID)

@@ -12,8 +12,8 @@ const statuses = {
 
 const reasons: Record<string, string> = {
   suspected_missed_acceptance: '疑似漏验收',
-  no_candidate: '没有待巡检的 Report',
-  normal_waiting: 'Report 正在正常等待验收',
+  no_candidate: '没有待巡检的 回复',
+  normal_waiting: '回复 正在正常等待验收',
   insufficient_evidence: '证据不足',
   core_read_failed: '读取 Core 状态失败',
   invalid_endpoint: 'Core 地址无效',

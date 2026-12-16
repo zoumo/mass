@@ -13,8 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const TestProducerToken = "test-internal-event-producer"
-
 func EventFixture(t *testing.T, endpoint string) (*Fixture, string) {
 	t.Helper()
 	f := New(t)

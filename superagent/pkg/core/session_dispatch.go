@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,7 +88,7 @@ func permanentHandshakeRejection(err error) bool {
 }
 
 func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spec resource.SessionSpec, a Attempt,
-	method string, input runtime.Input, admit func(*ticketWatch) (bool, error),
+	batch internalEventBatch, admit func() error,
 ) (Attempt, *ticketWatch) {
 	c, err := s.massClient()
 	if err != nil {
@@ -110,7 +111,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	err = c.GetSession(ctx, ref, &session)
 	switch {
 	case b.Role == "ticket" && errorCode(err) == "not_found":
-		a.Status, a.ErrorCode, a.ErrorReason = "pending", "not_found", "session_resume_required"
+		a.Status, a.ErrorCode, a.ErrorReason = "pending", "not_found", "session_missing"
 		return a, nil
 	case errorCode(err) == "not_found" || err == nil && !bindingMatches(b, spec, session):
 		a.Status, a.ErrorCode = "blocked", "session_configuration_conflict"
@@ -123,31 +124,30 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 		a.Status, a.ErrorCode, a.ErrorReason = "pending", "conflict", "session_resume_required"
 		return a, nil
 	}
-	var watch *ticketWatch
-	switch b.Role {
-	case "ticket":
-		commitGate("ticket_before_rpc")
-		if method == "start_or_steer" {
-			watch = s.prepareTicketWatch(ctx, b, a)
+	reconciled, err := s.store.reconcileEventInput(ctx, c, b, batch)
+	if err != nil || reconciled {
+		a.Status, a.ErrorCode = "pending", "dispatch_recheck"
+		if reconciled && err == nil {
+			a.Status, a.ErrorCode = "delivered", ""
 		}
-	case "issue":
-		commitGate("issue_before_rpc")
+		return a, nil
 	}
-	armed, err := admit(watch)
-	if err != nil {
+	method, input := batch.method, batch.input
+	var watch *ticketWatch
+	if b.Role == "ticket" {
+		for _, item := range slices.Backward(batch.items) {
+			if item.observesTicketExecution() {
+				watch = s.prepareTicketWatch(ctx, b, a)
+				watch.evidence.ExecutionEventID = item.ID
+				break
+			}
+		}
+	}
+	if err := admit(); err != nil {
 		watch.close()
 		a.Status, a.ErrorCode = "pending", "dispatch_no_longer_admitted"
 		return a, nil
 	}
-	if watch != nil {
-		if armed {
-			s.stopTicketWatch(b.ID)
-		} else {
-			watch.close()
-			watch = nil
-		}
-	}
-	commitGate("after_session_input_admission")
 	if method == "inject" {
 		var receipt runtime.InjectReceipt
 		err := c.Inject(ctx, ref, input, &receipt)

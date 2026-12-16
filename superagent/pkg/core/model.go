@@ -40,19 +40,21 @@ const utcTimestamp = "2006-01-02T15:04:05.000000000Z"
 func now() string { return time.Now().UTC().Format(utcTimestamp) }
 
 type Message struct {
-	Source            string                `json:"source"`
-	AccountID         string                `json:"accountId"`
-	SourceMessageID   string                `json:"sourceMessageId"`
-	Content           []events.ContentBlock `json:"content"`
-	TriggerMeta       json.RawMessage       `json:"_meta,omitempty"`
-	ReplyTarget       json.RawMessage       `json:"replyTarget,omitempty"`
-	InReplyToOutboxID string                `json:"inReplyToOutboxId,omitempty"`
-	ID                string                `json:"id"`
-	ThreadID          string                `json:"threadId"`
-	ReceivedAt        string                `json:"receivedAt"`
-	Acceptance        string                `json:"acceptance"`
-	EventID           string                `json:"eventId,omitempty"`
-	scheduled         *scheduledTaskActivation
+	Source                string                `json:"source"`
+	AccountID             string                `json:"accountId"`
+	SourceMessageID       string                `json:"sourceMessageId"`
+	Content               []events.ContentBlock `json:"content"`
+	TriggerMeta           json.RawMessage       `json:"_meta,omitempty"`
+	ReplyTarget           json.RawMessage       `json:"replyTarget,omitempty"`
+	InReplyToOutboxID     string                `json:"inReplyToOutboxId,omitempty"`
+	ID                    string                `json:"id"`
+	ThreadID              string                `json:"threadId"`
+	ReceivedAt            string                `json:"receivedAt"`
+	Acceptance            string                `json:"acceptance"`
+	EventID               string                `json:"eventId,omitempty"`
+	RoutingPolicyConflict string                `json:"routingPolicyConflict,omitempty"`
+	routingPolicy         string
+	scheduled             *scheduledTaskActivation
 }
 
 type scheduledTaskActivation struct {
@@ -65,6 +67,8 @@ func (m Message) MarshalAgentPromptJSON() ([]byte, error) {
 }
 
 type Thread struct {
+	Source        string `json:"source"`
+	RoutingPolicy string `json:"routingPolicy"`
 	ID            string `json:"id"`
 	CreatedAt     string `json:"createdAt"`
 	LastMessageAt string `json:"lastMessageAt,omitempty"`

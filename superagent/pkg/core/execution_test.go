@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -63,22 +62,20 @@ func TestEventCandidates(t *testing.T) {
 	}{
 		{"issue-pending", "pending", eventIdentity{Kind: "issue", IssueID: "issue-1"}},
 		{"issue-dispatching", "dispatching", eventIdentity{Kind: "issue", IssueID: "issue-1"}},
-		{"retired-input", "dispatching", eventIdentity{Kind: "ticket", SessionBindingID: "old-ticket"}},
-		{"ticket-owner-id", "pending", eventIdentity{Kind: "ticket", SessionBindingID: "ticket-3"}},
-		{"current-input", "pending", eventIdentity{Kind: "ticket", SessionBindingID: "ready-ticket"}},
-		{"ticket-retry", "dispatching", eventIdentity{Kind: "ticket", SessionBindingID: "ticket-with-input"}},
+		{"retired-input", "dispatching", eventIdentity{Kind: "ticket", TicketID: "old-ticket"}},
+		{"ticket-owner-id", "pending", eventIdentity{Kind: "ticket", TicketID: "ticket-3"}},
+		{"current-input", "pending", eventIdentity{Kind: "ticket", TicketID: "ticket-4"}},
+		{"ticket-retry", "dispatching", eventIdentity{Kind: "ticket", TicketID: "ticket-5"}},
 		{"router-input", "dispatching", eventIdentity{Kind: "router"}},
 		{"router-queued", "pending", eventIdentity{Kind: "router"}},
 		{"settled-input", "sent", eventIdentity{Kind: "issue", IssueID: "issue-2"}},
 		{"superseded-input", "superseded", eventIdentity{Kind: "issue", IssueID: "issue-2"}},
 		{"wrong-role", "pending", eventIdentity{Kind: "issue", IssueID: "current-ticket"}},
-		{"future-input", "pending", eventIdentity{Kind: "ticket", SessionBindingID: "future"}},
+		{"future-input", "pending", eventIdentity{Kind: "ticket", TicketID: "ticket-2"}},
 	} {
-		recipient, err := json.Marshal(event.recipient)
-		require.NoError(t, err)
 		_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events
- (event_id,kind,status,sender,recipient,created_at) VALUES(?,'context_supplement',?,'{"kind":"core"}',?,?)`,
-			event.id, event.status, string(recipient), now())
+ (event_id,kind,requires_delivery,delivery_status,sender_kind,sender_id,receiver_kind,receiver_id,created_at) VALUES(?,'context_supplement',1,?,'core','core',?,?,?)`,
+			event.id, event.status, event.recipient.Kind, event.recipient.id(), now())
 		require.NoError(t, err)
 	}
 
@@ -86,6 +83,7 @@ func TestEventCandidates(t *testing.T) {
 		{id: routerBindingID, role: "router"},
 		{id: "current-issue", role: "issue"},
 		{id: "stop-only", role: "ticket", stop: true},
+		{id: "current-ticket", role: "ticket"},
 		{id: "ready-ticket", role: "ticket", stop: true},
 		{id: "ticket-with-input", role: "ticket"},
 		{id: "due", role: "issue"},
@@ -102,7 +100,7 @@ func TestEventCandidates(t *testing.T) {
 	_, err = store.db.ExecContext(ctx, "UPDATE session_bindings SET owner_id='',next_attempt_at='' WHERE id=?", routerBindingID)
 	require.NoError(t, err)
 
-	_, err = store.db.ExecContext(ctx, "UPDATE internal_events SET status='sent' WHERE status IN ('pending','dispatching')")
+	_, err = store.db.ExecContext(ctx, "UPDATE internal_events SET delivery_status='sent' WHERE delivery_status IN ('pending','dispatching')")
 	require.NoError(t, err)
 	require.Equal(t, []eventCandidate{
 		{id: "stop-only", role: "ticket", stop: true},
@@ -127,8 +125,8 @@ func TestEventCandidates(t *testing.T) {
 	require.NotContains(t, details, "\nSCAN internal_events")
 	for _, access := range []string{
 		"session_bindings_pending (next_attempt_at<?)",
-		"internal_events_pending (<expr>=? AND <expr>=?)",
-		"internal_events_pending (<expr>=?)",
+		"internal_events_pending (receiver_kind=? AND receiver_id=?)",
+		"internal_events_pending (receiver_kind=?)",
 		"session_bindings_ready_owner (role=? AND owner_id=?)",
 		"SCAN session_bindings USING INDEX session_bindings_stop",
 		"SCAN c\nSEARCH b USING INDEX",
@@ -334,7 +332,7 @@ func TestRoleMCPEndpointDefaultsToLoopback(t *testing.T) {
 	require.Equal(t, "http://127.0.0.1:24370/apis/mcp/core_tools", endpoint)
 }
 
-func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
+func TestMarkdownPromptRouterRestart(t *testing.T) {
 	config := testStoreConfig(t)
 	config.ExternalURL = "https://core.example.com"
 	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
@@ -360,10 +358,6 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.Equal(t, agent.PermissionPresetFullAccess, spec.Config.PermissionPreset)
 	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false)}, spec.Tools)
 	require.Contains(t, spec.SystemPrompt, "deduplicate by event_id")
-	require.True(t, usesMarkdownRolePrompt(binding, spec.SystemPrompt))
-	require.False(t, usesMarkdownRolePrompt(binding, "unrecognized instructions\n"+spec.SystemPrompt))
-	spec.SystemPrompt = legacyBindingSystemPrompt(binding)
-	require.NoError(t, putJSON(t.Context(), tx, "UPDATE session_bindings SET spec=?2 WHERE id=?1", spec, binding.ID))
 	_, err = tx.ExecContext(t.Context(), "UPDATE internal_events SET created_at=? WHERE event_id=?", time.Now().Add(-time.Minute).Format(time.RFC3339Nano), receipt.EventID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
@@ -380,10 +374,12 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.NoError(t, tx.Rollback())
 	batch, err := reopened.selectInternalBatch(t.Context(), binding)
 	require.NoError(t, err)
-	wire := fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"route_request","refs":[{"kind":"trigger_message","id":%q}],"threadId":"saved-thread","routing":{"round":1,"state":"pending"},"messageContent":[{"messageId":%q,"blockCount":1}]}]}`, receipt.EventID, receipt.MessageID, receipt.MessageID)
-	require.Len(t, batch.input.Content, 2)
-	require.JSONEq(t, wire, batch.input.Content[0].Text.Text)
-	require.Equal(t, events.Text("saved message"), batch.input.Content[1])
+	require.Len(t, batch.input.Content, 1)
+	text := batch.input.Content[0].Text.Text
+	require.Contains(t, text, receipt.EventID)
+	require.Contains(t, text, receipt.MessageID)
+	require.Contains(t, text, "saved message")
+	require.Contains(t, text, "# Router")
 }
 
 func TestInternalBatchRejectsMissingBinding(t *testing.T) {
@@ -439,12 +435,12 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
 					ID: id, Kind: routeRequestKind,
 					Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"},
-					Refs: []eventReference{{Kind: messageRefKind, ID: "mass-m1"}},
+					Refs: []EventReference{{Kind: messageRefKind, ID: "mass-m1"}},
 				}))
 			}
-			_, err = tx.ExecContext(ctx, "UPDATE internal_events SET status=? WHERE event_id='uncertain-or-pending'", tc.pendingState)
+			_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status=? WHERE event_id='uncertain-or-pending'", tc.pendingState)
 			require.NoError(t, err)
-			_, err = tx.ExecContext(ctx, "UPDATE internal_events SET status='sent' WHERE event_id='already-sent'")
+			_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status='sent' WHERE event_id='already-sent'")
 			require.NoError(t, err)
 			require.NoError(t, tx.Commit())
 
@@ -487,15 +483,15 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.Empty(t, next.CapabilityFileID)
 			}
 			var status string
-			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT status FROM internal_events WHERE event_id='uncertain-or-pending'").Scan(&status))
+			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='uncertain-or-pending'").Scan(&status))
 			require.Equal(t, tc.pendingState, status)
-			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT status FROM internal_events WHERE event_id='already-sent'").Scan(&status))
+			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='already-sent'").Scan(&status))
 			require.Equal(t, "sent", status)
 		})
 	}
 }
 
-func TestRouterPreparationRetainsPriorUnsettledDispatch(t *testing.T) {
+func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.T) {
 	ctx := t.Context()
 	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
@@ -510,12 +506,12 @@ func TestRouterPreparationRetainsPriorUnsettledDispatch(t *testing.T) {
 	require.NoError(t, saveBinding(ctx, tx, binding))
 	for _, id := range []string{"previously-dispatched", "first-attempt"} {
 		require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
-			ID: id, Kind: contextSupplement,
+			ID: id, Kind: "binding_recovered",
 			Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"},
-			Body: json.RawMessage(`{}`),
+			InternalInfo: json.RawMessage(`{}`),
 		}))
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET status='dispatching' WHERE event_id='previously-dispatched'")
+	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status='dispatching' WHERE event_id='previously-dispatched'")
 	require.NoError(t, err)
 	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET created_at=?", after(-time.Minute))
 	require.NoError(t, err)
@@ -524,12 +520,15 @@ func TestRouterPreparationRetainsPriorUnsettledDispatch(t *testing.T) {
 	batch, err := store.selectInternalBatch(ctx, binding)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 2)
-	_, err = store.admitInternalBatch(ctx, binding, batch, nil)
+	err = store.admitInternalBatch(ctx, binding, batch, "attempt-1")
 	require.NoError(t, err)
-	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{Status: "pending", ErrorCode: "unavailable"}, nil))
+	err = store.admitInternalBatch(ctx, binding, batch, "stale-attempt")
+	require.Error(t, err)
+	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}, nil))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "stale-attempt", Status: "delivered"}, nil))
 	var previous, first string
-	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT status FROM internal_events WHERE event_id='previously-dispatched'").Scan(&previous))
-	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT status FROM internal_events WHERE event_id='first-attempt'").Scan(&first))
+	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='previously-dispatched'").Scan(&previous))
+	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='first-attempt'").Scan(&first))
 	require.Equal(t, "dispatching", previous)
 	require.Equal(t, "pending", first)
 }

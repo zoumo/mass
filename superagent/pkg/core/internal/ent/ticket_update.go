@@ -33,20 +33,6 @@ func (_u *TicketUpdate) SetBody(v []byte) *TicketUpdate {
 	return _u
 }
 
-// SetReportCreations sets the "report_creations" field.
-func (_u *TicketUpdate) SetReportCreations(v string) *TicketUpdate {
-	_u.mutation.SetReportCreations(v)
-	return _u
-}
-
-// SetNillableReportCreations sets the "report_creations" field if the given value is not nil.
-func (_u *TicketUpdate) SetNillableReportCreations(v *string) *TicketUpdate {
-	if v != nil {
-		_u.SetReportCreations(*v)
-	}
-	return _u
-}
-
 // Mutation returns the TicketMutation object of the builder.
 func (_u *TicketUpdate) Mutation() *TicketMutation {
 	return _u.mutation
@@ -94,9 +80,6 @@ func (_u *TicketUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Body(); ok {
 		_spec.SetField(ticket.FieldBody, field.TypeBytes, value)
 	}
-	if value, ok := _u.mutation.ReportCreations(); ok {
-		_spec.SetField(ticket.FieldReportCreations, field.TypeString, value)
-	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{ticket.Label}
@@ -120,20 +103,6 @@ type TicketUpdateOne struct {
 // SetBody sets the "body" field.
 func (_u *TicketUpdateOne) SetBody(v []byte) *TicketUpdateOne {
 	_u.mutation.SetBody(v)
-	return _u
-}
-
-// SetReportCreations sets the "report_creations" field.
-func (_u *TicketUpdateOne) SetReportCreations(v string) *TicketUpdateOne {
-	_u.mutation.SetReportCreations(v)
-	return _u
-}
-
-// SetNillableReportCreations sets the "report_creations" field if the given value is not nil.
-func (_u *TicketUpdateOne) SetNillableReportCreations(v *string) *TicketUpdateOne {
-	if v != nil {
-		_u.SetReportCreations(*v)
-	}
 	return _u
 }
 
@@ -213,9 +182,6 @@ func (_u *TicketUpdateOne) sqlSave(ctx context.Context) (_node *Ticket, err erro
 	}
 	if value, ok := _u.mutation.Body(); ok {
 		_spec.SetField(ticket.FieldBody, field.TypeBytes, value)
-	}
-	if value, ok := _u.mutation.ReportCreations(); ok {
-		_spec.SetField(ticket.FieldReportCreations, field.TypeString, value)
 	}
 	_node = &Ticket{config: _u.config}
 	_spec.Assign = _node.assignValues

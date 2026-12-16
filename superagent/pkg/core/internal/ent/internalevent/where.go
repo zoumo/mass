@@ -67,14 +67,24 @@ func Kind(v string) predicate.InternalEvent {
 	return predicate.InternalEvent(sql.FieldEQ(FieldKind, v))
 }
 
-// Sender applies equality check predicate on the "sender" field. It's identical to SenderEQ.
-func Sender(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldEQ(FieldSender, v))
+// SenderKind applies equality check predicate on the "sender_kind" field. It's identical to SenderKindEQ.
+func SenderKind(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldSenderKind, v))
 }
 
-// Recipient applies equality check predicate on the "recipient" field. It's identical to RecipientEQ.
-func Recipient(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldEQ(FieldRecipient, v))
+// SenderID applies equality check predicate on the "sender_id" field. It's identical to SenderIDEQ.
+func SenderID(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldSenderID, v))
+}
+
+// ReceiverKind applies equality check predicate on the "receiver_kind" field. It's identical to ReceiverKindEQ.
+func ReceiverKind(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldReceiverKind, v))
+}
+
+// ReceiverID applies equality check predicate on the "receiver_id" field. It's identical to ReceiverIDEQ.
+func ReceiverID(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldReceiverID, v))
 }
 
 // Content applies equality check predicate on the "content" field. It's identical to ContentEQ.
@@ -82,9 +92,9 @@ func Content(v string) predicate.InternalEvent {
 	return predicate.InternalEvent(sql.FieldEQ(FieldContent, v))
 }
 
-// Body applies equality check predicate on the "body" field. It's identical to BodyEQ.
-func Body(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldEQ(FieldBody, v))
+// InternalInfo applies equality check predicate on the "internal_info" field. It's identical to InternalInfoEQ.
+func InternalInfo(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldInternalInfo, v))
 }
 
 // Refs applies equality check predicate on the "refs" field. It's identical to RefsEQ.
@@ -95,6 +105,11 @@ func Refs(v string) predicate.InternalEvent {
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v string) predicate.InternalEvent {
 	return predicate.InternalEvent(sql.FieldEQ(FieldCreatedAt, v))
+}
+
+// RequiresDelivery applies equality check predicate on the "requires_delivery" field. It's identical to RequiresDeliveryEQ.
+func RequiresDelivery(v bool) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldRequiresDelivery, v))
 }
 
 // SentAt applies equality check predicate on the "sent_at" field. It's identical to SentAtEQ.
@@ -167,134 +182,264 @@ func KindContainsFold(v string) predicate.InternalEvent {
 	return predicate.InternalEvent(sql.FieldContainsFold(FieldKind, v))
 }
 
-// SenderEQ applies the EQ predicate on the "sender" field.
-func SenderEQ(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldEQ(FieldSender, v))
+// SenderKindEQ applies the EQ predicate on the "sender_kind" field.
+func SenderKindEQ(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldSenderKind, v))
 }
 
-// SenderNEQ applies the NEQ predicate on the "sender" field.
-func SenderNEQ(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldNEQ(FieldSender, v))
+// SenderKindNEQ applies the NEQ predicate on the "sender_kind" field.
+func SenderKindNEQ(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNEQ(FieldSenderKind, v))
 }
 
-// SenderIn applies the In predicate on the "sender" field.
-func SenderIn(vs ...string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldIn(FieldSender, vs...))
+// SenderKindIn applies the In predicate on the "sender_kind" field.
+func SenderKindIn(vs ...string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldIn(FieldSenderKind, vs...))
 }
 
-// SenderNotIn applies the NotIn predicate on the "sender" field.
-func SenderNotIn(vs ...string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldNotIn(FieldSender, vs...))
+// SenderKindNotIn applies the NotIn predicate on the "sender_kind" field.
+func SenderKindNotIn(vs ...string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNotIn(FieldSenderKind, vs...))
 }
 
-// SenderGT applies the GT predicate on the "sender" field.
-func SenderGT(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldGT(FieldSender, v))
+// SenderKindGT applies the GT predicate on the "sender_kind" field.
+func SenderKindGT(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldGT(FieldSenderKind, v))
 }
 
-// SenderGTE applies the GTE predicate on the "sender" field.
-func SenderGTE(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldGTE(FieldSender, v))
+// SenderKindGTE applies the GTE predicate on the "sender_kind" field.
+func SenderKindGTE(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldGTE(FieldSenderKind, v))
 }
 
-// SenderLT applies the LT predicate on the "sender" field.
-func SenderLT(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldLT(FieldSender, v))
+// SenderKindLT applies the LT predicate on the "sender_kind" field.
+func SenderKindLT(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldLT(FieldSenderKind, v))
 }
 
-// SenderLTE applies the LTE predicate on the "sender" field.
-func SenderLTE(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldLTE(FieldSender, v))
+// SenderKindLTE applies the LTE predicate on the "sender_kind" field.
+func SenderKindLTE(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldLTE(FieldSenderKind, v))
 }
 
-// SenderContains applies the Contains predicate on the "sender" field.
-func SenderContains(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldContains(FieldSender, v))
+// SenderKindContains applies the Contains predicate on the "sender_kind" field.
+func SenderKindContains(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldContains(FieldSenderKind, v))
 }
 
-// SenderHasPrefix applies the HasPrefix predicate on the "sender" field.
-func SenderHasPrefix(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldHasPrefix(FieldSender, v))
+// SenderKindHasPrefix applies the HasPrefix predicate on the "sender_kind" field.
+func SenderKindHasPrefix(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldHasPrefix(FieldSenderKind, v))
 }
 
-// SenderHasSuffix applies the HasSuffix predicate on the "sender" field.
-func SenderHasSuffix(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldHasSuffix(FieldSender, v))
+// SenderKindHasSuffix applies the HasSuffix predicate on the "sender_kind" field.
+func SenderKindHasSuffix(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldHasSuffix(FieldSenderKind, v))
 }
 
-// SenderEqualFold applies the EqualFold predicate on the "sender" field.
-func SenderEqualFold(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldEqualFold(FieldSender, v))
+// SenderKindEqualFold applies the EqualFold predicate on the "sender_kind" field.
+func SenderKindEqualFold(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEqualFold(FieldSenderKind, v))
 }
 
-// SenderContainsFold applies the ContainsFold predicate on the "sender" field.
-func SenderContainsFold(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldContainsFold(FieldSender, v))
+// SenderKindContainsFold applies the ContainsFold predicate on the "sender_kind" field.
+func SenderKindContainsFold(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldContainsFold(FieldSenderKind, v))
 }
 
-// RecipientEQ applies the EQ predicate on the "recipient" field.
-func RecipientEQ(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldEQ(FieldRecipient, v))
+// SenderIDEQ applies the EQ predicate on the "sender_id" field.
+func SenderIDEQ(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldSenderID, v))
 }
 
-// RecipientNEQ applies the NEQ predicate on the "recipient" field.
-func RecipientNEQ(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldNEQ(FieldRecipient, v))
+// SenderIDNEQ applies the NEQ predicate on the "sender_id" field.
+func SenderIDNEQ(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNEQ(FieldSenderID, v))
 }
 
-// RecipientIn applies the In predicate on the "recipient" field.
-func RecipientIn(vs ...string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldIn(FieldRecipient, vs...))
+// SenderIDIn applies the In predicate on the "sender_id" field.
+func SenderIDIn(vs ...string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldIn(FieldSenderID, vs...))
 }
 
-// RecipientNotIn applies the NotIn predicate on the "recipient" field.
-func RecipientNotIn(vs ...string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldNotIn(FieldRecipient, vs...))
+// SenderIDNotIn applies the NotIn predicate on the "sender_id" field.
+func SenderIDNotIn(vs ...string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNotIn(FieldSenderID, vs...))
 }
 
-// RecipientGT applies the GT predicate on the "recipient" field.
-func RecipientGT(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldGT(FieldRecipient, v))
+// SenderIDGT applies the GT predicate on the "sender_id" field.
+func SenderIDGT(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldGT(FieldSenderID, v))
 }
 
-// RecipientGTE applies the GTE predicate on the "recipient" field.
-func RecipientGTE(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldGTE(FieldRecipient, v))
+// SenderIDGTE applies the GTE predicate on the "sender_id" field.
+func SenderIDGTE(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldGTE(FieldSenderID, v))
 }
 
-// RecipientLT applies the LT predicate on the "recipient" field.
-func RecipientLT(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldLT(FieldRecipient, v))
+// SenderIDLT applies the LT predicate on the "sender_id" field.
+func SenderIDLT(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldLT(FieldSenderID, v))
 }
 
-// RecipientLTE applies the LTE predicate on the "recipient" field.
-func RecipientLTE(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldLTE(FieldRecipient, v))
+// SenderIDLTE applies the LTE predicate on the "sender_id" field.
+func SenderIDLTE(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldLTE(FieldSenderID, v))
 }
 
-// RecipientContains applies the Contains predicate on the "recipient" field.
-func RecipientContains(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldContains(FieldRecipient, v))
+// SenderIDContains applies the Contains predicate on the "sender_id" field.
+func SenderIDContains(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldContains(FieldSenderID, v))
 }
 
-// RecipientHasPrefix applies the HasPrefix predicate on the "recipient" field.
-func RecipientHasPrefix(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldHasPrefix(FieldRecipient, v))
+// SenderIDHasPrefix applies the HasPrefix predicate on the "sender_id" field.
+func SenderIDHasPrefix(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldHasPrefix(FieldSenderID, v))
 }
 
-// RecipientHasSuffix applies the HasSuffix predicate on the "recipient" field.
-func RecipientHasSuffix(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldHasSuffix(FieldRecipient, v))
+// SenderIDHasSuffix applies the HasSuffix predicate on the "sender_id" field.
+func SenderIDHasSuffix(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldHasSuffix(FieldSenderID, v))
 }
 
-// RecipientEqualFold applies the EqualFold predicate on the "recipient" field.
-func RecipientEqualFold(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldEqualFold(FieldRecipient, v))
+// SenderIDEqualFold applies the EqualFold predicate on the "sender_id" field.
+func SenderIDEqualFold(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEqualFold(FieldSenderID, v))
 }
 
-// RecipientContainsFold applies the ContainsFold predicate on the "recipient" field.
-func RecipientContainsFold(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldContainsFold(FieldRecipient, v))
+// SenderIDContainsFold applies the ContainsFold predicate on the "sender_id" field.
+func SenderIDContainsFold(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldContainsFold(FieldSenderID, v))
+}
+
+// ReceiverKindEQ applies the EQ predicate on the "receiver_kind" field.
+func ReceiverKindEQ(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldReceiverKind, v))
+}
+
+// ReceiverKindNEQ applies the NEQ predicate on the "receiver_kind" field.
+func ReceiverKindNEQ(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNEQ(FieldReceiverKind, v))
+}
+
+// ReceiverKindIn applies the In predicate on the "receiver_kind" field.
+func ReceiverKindIn(vs ...string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldIn(FieldReceiverKind, vs...))
+}
+
+// ReceiverKindNotIn applies the NotIn predicate on the "receiver_kind" field.
+func ReceiverKindNotIn(vs ...string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNotIn(FieldReceiverKind, vs...))
+}
+
+// ReceiverKindGT applies the GT predicate on the "receiver_kind" field.
+func ReceiverKindGT(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldGT(FieldReceiverKind, v))
+}
+
+// ReceiverKindGTE applies the GTE predicate on the "receiver_kind" field.
+func ReceiverKindGTE(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldGTE(FieldReceiverKind, v))
+}
+
+// ReceiverKindLT applies the LT predicate on the "receiver_kind" field.
+func ReceiverKindLT(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldLT(FieldReceiverKind, v))
+}
+
+// ReceiverKindLTE applies the LTE predicate on the "receiver_kind" field.
+func ReceiverKindLTE(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldLTE(FieldReceiverKind, v))
+}
+
+// ReceiverKindContains applies the Contains predicate on the "receiver_kind" field.
+func ReceiverKindContains(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldContains(FieldReceiverKind, v))
+}
+
+// ReceiverKindHasPrefix applies the HasPrefix predicate on the "receiver_kind" field.
+func ReceiverKindHasPrefix(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldHasPrefix(FieldReceiverKind, v))
+}
+
+// ReceiverKindHasSuffix applies the HasSuffix predicate on the "receiver_kind" field.
+func ReceiverKindHasSuffix(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldHasSuffix(FieldReceiverKind, v))
+}
+
+// ReceiverKindEqualFold applies the EqualFold predicate on the "receiver_kind" field.
+func ReceiverKindEqualFold(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEqualFold(FieldReceiverKind, v))
+}
+
+// ReceiverKindContainsFold applies the ContainsFold predicate on the "receiver_kind" field.
+func ReceiverKindContainsFold(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldContainsFold(FieldReceiverKind, v))
+}
+
+// ReceiverIDEQ applies the EQ predicate on the "receiver_id" field.
+func ReceiverIDEQ(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldReceiverID, v))
+}
+
+// ReceiverIDNEQ applies the NEQ predicate on the "receiver_id" field.
+func ReceiverIDNEQ(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNEQ(FieldReceiverID, v))
+}
+
+// ReceiverIDIn applies the In predicate on the "receiver_id" field.
+func ReceiverIDIn(vs ...string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldIn(FieldReceiverID, vs...))
+}
+
+// ReceiverIDNotIn applies the NotIn predicate on the "receiver_id" field.
+func ReceiverIDNotIn(vs ...string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNotIn(FieldReceiverID, vs...))
+}
+
+// ReceiverIDGT applies the GT predicate on the "receiver_id" field.
+func ReceiverIDGT(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldGT(FieldReceiverID, v))
+}
+
+// ReceiverIDGTE applies the GTE predicate on the "receiver_id" field.
+func ReceiverIDGTE(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldGTE(FieldReceiverID, v))
+}
+
+// ReceiverIDLT applies the LT predicate on the "receiver_id" field.
+func ReceiverIDLT(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldLT(FieldReceiverID, v))
+}
+
+// ReceiverIDLTE applies the LTE predicate on the "receiver_id" field.
+func ReceiverIDLTE(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldLTE(FieldReceiverID, v))
+}
+
+// ReceiverIDContains applies the Contains predicate on the "receiver_id" field.
+func ReceiverIDContains(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldContains(FieldReceiverID, v))
+}
+
+// ReceiverIDHasPrefix applies the HasPrefix predicate on the "receiver_id" field.
+func ReceiverIDHasPrefix(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldHasPrefix(FieldReceiverID, v))
+}
+
+// ReceiverIDHasSuffix applies the HasSuffix predicate on the "receiver_id" field.
+func ReceiverIDHasSuffix(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldHasSuffix(FieldReceiverID, v))
+}
+
+// ReceiverIDEqualFold applies the EqualFold predicate on the "receiver_id" field.
+func ReceiverIDEqualFold(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEqualFold(FieldReceiverID, v))
+}
+
+// ReceiverIDContainsFold applies the ContainsFold predicate on the "receiver_id" field.
+func ReceiverIDContainsFold(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldContainsFold(FieldReceiverID, v))
 }
 
 // ContentEQ applies the EQ predicate on the "content" field.
@@ -372,79 +517,79 @@ func ContentContainsFold(v string) predicate.InternalEvent {
 	return predicate.InternalEvent(sql.FieldContainsFold(FieldContent, v))
 }
 
-// BodyEQ applies the EQ predicate on the "body" field.
-func BodyEQ(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldEQ(FieldBody, v))
+// InternalInfoEQ applies the EQ predicate on the "internal_info" field.
+func InternalInfoEQ(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldInternalInfo, v))
 }
 
-// BodyNEQ applies the NEQ predicate on the "body" field.
-func BodyNEQ(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldNEQ(FieldBody, v))
+// InternalInfoNEQ applies the NEQ predicate on the "internal_info" field.
+func InternalInfoNEQ(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNEQ(FieldInternalInfo, v))
 }
 
-// BodyIn applies the In predicate on the "body" field.
-func BodyIn(vs ...string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldIn(FieldBody, vs...))
+// InternalInfoIn applies the In predicate on the "internal_info" field.
+func InternalInfoIn(vs ...string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldIn(FieldInternalInfo, vs...))
 }
 
-// BodyNotIn applies the NotIn predicate on the "body" field.
-func BodyNotIn(vs ...string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldNotIn(FieldBody, vs...))
+// InternalInfoNotIn applies the NotIn predicate on the "internal_info" field.
+func InternalInfoNotIn(vs ...string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNotIn(FieldInternalInfo, vs...))
 }
 
-// BodyGT applies the GT predicate on the "body" field.
-func BodyGT(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldGT(FieldBody, v))
+// InternalInfoGT applies the GT predicate on the "internal_info" field.
+func InternalInfoGT(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldGT(FieldInternalInfo, v))
 }
 
-// BodyGTE applies the GTE predicate on the "body" field.
-func BodyGTE(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldGTE(FieldBody, v))
+// InternalInfoGTE applies the GTE predicate on the "internal_info" field.
+func InternalInfoGTE(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldGTE(FieldInternalInfo, v))
 }
 
-// BodyLT applies the LT predicate on the "body" field.
-func BodyLT(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldLT(FieldBody, v))
+// InternalInfoLT applies the LT predicate on the "internal_info" field.
+func InternalInfoLT(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldLT(FieldInternalInfo, v))
 }
 
-// BodyLTE applies the LTE predicate on the "body" field.
-func BodyLTE(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldLTE(FieldBody, v))
+// InternalInfoLTE applies the LTE predicate on the "internal_info" field.
+func InternalInfoLTE(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldLTE(FieldInternalInfo, v))
 }
 
-// BodyContains applies the Contains predicate on the "body" field.
-func BodyContains(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldContains(FieldBody, v))
+// InternalInfoContains applies the Contains predicate on the "internal_info" field.
+func InternalInfoContains(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldContains(FieldInternalInfo, v))
 }
 
-// BodyHasPrefix applies the HasPrefix predicate on the "body" field.
-func BodyHasPrefix(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldHasPrefix(FieldBody, v))
+// InternalInfoHasPrefix applies the HasPrefix predicate on the "internal_info" field.
+func InternalInfoHasPrefix(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldHasPrefix(FieldInternalInfo, v))
 }
 
-// BodyHasSuffix applies the HasSuffix predicate on the "body" field.
-func BodyHasSuffix(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldHasSuffix(FieldBody, v))
+// InternalInfoHasSuffix applies the HasSuffix predicate on the "internal_info" field.
+func InternalInfoHasSuffix(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldHasSuffix(FieldInternalInfo, v))
 }
 
-// BodyIsNil applies the IsNil predicate on the "body" field.
-func BodyIsNil() predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldIsNull(FieldBody))
+// InternalInfoIsNil applies the IsNil predicate on the "internal_info" field.
+func InternalInfoIsNil() predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldIsNull(FieldInternalInfo))
 }
 
-// BodyNotNil applies the NotNil predicate on the "body" field.
-func BodyNotNil() predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldNotNull(FieldBody))
+// InternalInfoNotNil applies the NotNil predicate on the "internal_info" field.
+func InternalInfoNotNil() predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNotNull(FieldInternalInfo))
 }
 
-// BodyEqualFold applies the EqualFold predicate on the "body" field.
-func BodyEqualFold(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldEqualFold(FieldBody, v))
+// InternalInfoEqualFold applies the EqualFold predicate on the "internal_info" field.
+func InternalInfoEqualFold(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEqualFold(FieldInternalInfo, v))
 }
 
-// BodyContainsFold applies the ContainsFold predicate on the "body" field.
-func BodyContainsFold(v string) predicate.InternalEvent {
-	return predicate.InternalEvent(sql.FieldContainsFold(FieldBody, v))
+// InternalInfoContainsFold applies the ContainsFold predicate on the "internal_info" field.
+func InternalInfoContainsFold(v string) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldContainsFold(FieldInternalInfo, v))
 }
 
 // RefsEQ applies the EQ predicate on the "refs" field.
@@ -577,6 +722,16 @@ func CreatedAtContainsFold(v string) predicate.InternalEvent {
 	return predicate.InternalEvent(sql.FieldContainsFold(FieldCreatedAt, v))
 }
 
+// RequiresDeliveryEQ applies the EQ predicate on the "requires_delivery" field.
+func RequiresDeliveryEQ(v bool) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldEQ(FieldRequiresDelivery, v))
+}
+
+// RequiresDeliveryNEQ applies the NEQ predicate on the "requires_delivery" field.
+func RequiresDeliveryNEQ(v bool) predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNEQ(FieldRequiresDelivery, v))
+}
+
 // StatusEQ applies the EQ predicate on the "status" field.
 func StatusEQ(v Status) predicate.InternalEvent {
 	return predicate.InternalEvent(sql.FieldEQ(FieldStatus, v))
@@ -595,6 +750,16 @@ func StatusIn(vs ...Status) predicate.InternalEvent {
 // StatusNotIn applies the NotIn predicate on the "status" field.
 func StatusNotIn(vs ...Status) predicate.InternalEvent {
 	return predicate.InternalEvent(sql.FieldNotIn(FieldStatus, vs...))
+}
+
+// StatusIsNil applies the IsNil predicate on the "status" field.
+func StatusIsNil() predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldIsNull(FieldStatus))
+}
+
+// StatusNotNil applies the NotNil predicate on the "status" field.
+func StatusNotNil() predicate.InternalEvent {
+	return predicate.InternalEvent(sql.FieldNotNull(FieldStatus))
 }
 
 // SentAtEQ applies the EQ predicate on the "sent_at" field.

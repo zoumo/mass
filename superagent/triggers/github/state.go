@@ -82,8 +82,10 @@ func (o githubObservation) submission(repo githubRepository, stream string, vers
 		meta["sourceEventId"] = o.SourceEventID
 	}
 	content := []events.ContentBlock{trigger.SourceText(githubMessageText(o.Title, o.Body, repo.Prompt), o.Actor, o.At)}
+	policy := "router"
 	prURL := ""
 	if strings.HasPrefix(o.ThreadID, "https://github.com/"+repo.Repository+"/pull/") {
+		policy = "direct"
 		prURL = o.ThreadID
 		content = append(content, trigger.WebLink(prURL))
 	}
@@ -102,7 +104,7 @@ func (o githubObservation) submission(repo githubRepository, stream string, vers
 		}
 	}
 	return coreclient.TriggerSubmission{OperationID: id, Message: coreclient.TriggerMessage{
-		SourceMessageID: id, ThreadID: o.ThreadID, Content: content, Meta: diagnostics,
+		SourceMessageID: id, ThreadID: o.ThreadID, RoutingPolicy: policy, Content: content, Meta: diagnostics,
 	}, ReplyTarget: replyTarget}, nil
 }
 

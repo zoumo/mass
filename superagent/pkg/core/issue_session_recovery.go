@@ -139,8 +139,8 @@ func (s *Store) issueOwnerRecheckCandidates(ctx context.Context) []eventCandidat
  AND COALESCE(json_extract(b.body,'$.sessionId'),'')<>''
  AND COALESCE(json_extract(b.body,'$.sessionUid'),'')<>''
  AND NOT COALESCE(json_extract(b.body,'$.previousOwnerUnknown'),0)
- AND NOT EXISTS (SELECT 1 FROM internal_events WHERE status='dispatching'
-   AND `+eventRecipientKind+`='issue' AND `+eventRecipientOwner+`=+b.owner_id)
+ AND NOT EXISTS (SELECT 1 FROM internal_events WHERE delivery_status='dispatching'
+   AND receiver_kind='issue' AND receiver_id=+b.owner_id)
  ORDER BY b.next_attempt_at,b.seq LIMIT 4`, now(), sessionNativeOwnerUnknown)
 	if err != nil {
 		return nil

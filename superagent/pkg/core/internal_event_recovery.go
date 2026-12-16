@@ -255,7 +255,7 @@ func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.S
 
 func hasUnsettledBindingInput(ctx context.Context, tx *sql.Tx, b SessionBinding) (bool, error) {
 	var found bool
-	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM internal_events WHERE "+eventRecipientKind+"=? AND "+eventRecipientOwner+"=? AND status='dispatching')", b.Role, b.eventRecipientID()).Scan(&found)
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching')", b.Role, b.eventRecipientID()).Scan(&found)
 	return found, err
 }
 
@@ -418,7 +418,7 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 		}
 		if b.Role == "ticket" {
 			if b.State != "revoked" {
-				if err := s.replaceTicket(ctx, tx, b, &r); err != nil {
+				if err := detachLostTicket(ctx, tx, b); err != nil {
 					return r, err
 				}
 			}
@@ -455,6 +455,13 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 			return problem("stale_binding", "Issue has a newer binding")
 		}
 	}
+	// Replacement follows verified release. Never replay an uncertain input
+	// against a different Session or let it block later pending work.
+	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
+ WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching'
+ AND attempts->>'$[#-1].bindingId'=?`, b.Role, b.eventRecipientID(), b.ID); err != nil {
+		return storageError()
+	}
 	if err := revokeBinding(ctx, tx, b.ID); err != nil {
 		return err
 	}
@@ -471,6 +478,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 	}
 	recipient := eventIdentity{Kind: b.Role, IssueID: b.OwnerID}
 	kind := "binding_recovered"
+	var content *StructuredContent
 	if b.Role == "issue" {
 		t, err := readIssue(ctx, tx, b.OwnerID)
 		if err != nil {
@@ -478,6 +486,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 		}
 		if terminal(t.Status) {
 			kind = contextSupplement
+			content = &StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"binding_recovered: Review the current Issue and its event history before continuing."}`)}
 		}
 	}
 	payload, err := json.Marshal(map[string]string{"previousSessionBindingId": b.ID, "recovery": "binding_recovered"})
@@ -486,7 +495,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 	}
 	return enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: newID("evt"), Kind: kind, Sender: eventIdentity{Kind: "core"}, Recipient: recipient,
-		Body: payload,
+		Content: content, InternalInfo: payload,
 	})
 }
 
@@ -529,7 +538,7 @@ func (s *Store) replaceUnrecoverableBinding(ctx context.Context, b SessionBindin
 		current.Close = &settlement
 		err = s.replaceBinding(ctx, tx, current, &Recovery{})
 	} else {
-		err = s.replaceTicket(ctx, tx, current, &Recovery{})
+		err = detachLostTicket(ctx, tx, current)
 	}
 	if err != nil {
 		return err
@@ -537,7 +546,7 @@ func (s *Store) replaceUnrecoverableBinding(ctx context.Context, b SessionBindin
 	return tx.Commit()
 }
 
-func (s *Store) replaceTicket(ctx context.Context, tx *sql.Tx, b SessionBinding, r *Recovery) error {
+func detachLostTicket(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 	ticket, _, err := currentBoundTicket(ctx, tx, b)
 	if err != nil {
 		return err
@@ -547,15 +556,14 @@ func (s *Store) replaceTicket(ctx context.Context, tx *sql.Tx, b SessionBinding,
 		return err
 	}
 	ticket.CurrentSessionBindingID = ""
-	if !canContinueTicket(ticket) {
-		ticket.Revision++
-		ticket.UpdatedAt = at
-		return saveTicket(ctx, tx, &ticket)
-	}
-	next, err := s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "core"})
-	if err != nil {
+	ticket.Revision++
+	if err := saveTicket(ctx, tx, &ticket); err != nil {
 		return err
 	}
-	r.ReplacementSessionBindingID = next.SessionBinding.ID
-	return nil
+	return enqueueInternalEvent(ctx, tx, internalEvent{
+		ID: newID("evt"), Kind: "ticket_session_lost",
+		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "issue", IssueID: ticket.IssueID},
+		Content: markdownText("The Session for " + ticket.ID + " is unavailable. Use send_to_ticket with the complete request to resume this Ticket."),
+		Refs:    []EventReference{{Kind: "ticket", ID: ticket.ID}},
+	})
 }

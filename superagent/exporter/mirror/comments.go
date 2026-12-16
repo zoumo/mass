@@ -20,17 +20,17 @@ func (m *CLI) SilentNotesAvailable() bool {
 	return m.silentNote
 }
 
-// AddReport posts one standalone note. The caller must first record a durable
-// intent for this card and Report ID. On any uncertain result, use FindReport.
-func (m *CLI) AddReport(ctx context.Context, cardID string, report Report) (string, error) {
-	if err := m.validateReport(cardID, report.ID); err != nil {
+// AddReply posts one standalone note. The caller must first record a durable
+// intent for this card and Reply ID. On any uncertain result, use FindReply.
+func (m *CLI) AddReply(ctx context.Context, cardID string, reply Reply) (string, error) {
+	if err := m.validateReply(cardID, reply.ID); err != nil {
 		return "", err
 	}
 	if !m.silentNote {
 		return "", ErrSilentNotesUnavailable
 	}
 	var receipt comment
-	if _, err := m.request(ctx, &receipt, renderReport(report), "issue", "comment", "add", cardID,
+	if _, err := m.request(ctx, &receipt, renderReply(reply), "issue", "comment", "add", cardID,
 		"--content-stdin", "--output", "json"); err != nil {
 		return "", err
 	}
@@ -40,10 +40,10 @@ func (m *CLI) AddReport(ctx context.Context, cardID string, report Report) (stri
 	return receipt.ID, nil
 }
 
-// FindReport returns the ID of a top-level note with exactly the Report marker.
+// FindReply returns the ID of a top-level note with exactly the Reply marker.
 // A successful empty result is a lack of confirmation, not permission to repost.
-func (m *CLI) FindReport(ctx context.Context, cardID, reportID string) (string, error) {
-	if err := m.validateReport(cardID, reportID); err != nil {
+func (m *CLI) FindReply(ctx context.Context, cardID, replyID string) (string, error) {
+	if err := m.validateReply(cardID, replyID); err != nil {
 		return "", err
 	}
 	var match string
@@ -60,7 +60,7 @@ func (m *CLI) FindReport(ctx context.Context, cardID, reportID string) (string, 
 			return "", err
 		}
 		for _, item := range items {
-			if item.ParentID != "" || !hasReportMarker(item.Content, reportID) {
+			if item.ParentID != "" || !hasReplyMarker(item.Content, replyID) {
 				continue
 			}
 			if item.IssueID != cardID || !fullUUID(item.ID) {
@@ -89,21 +89,21 @@ func (m *CLI) FindReport(ctx context.Context, cardID, reportID string) (string, 
 	}
 }
 
-func (m *CLI) validateReport(cardID, reportID string) error {
+func (m *CLI) validateReply(cardID, replyID string) error {
 	if m.target.WorkspaceID == "" || !fullUUID(cardID) {
 		return ErrTarget
 	}
 	// The complete marker and newline must fit in the 200-rune summary.
-	if reportID == "" || len("/note\n\n"+reportMarker(reportID)+"\n") > 200 {
+	if replyID == "" || len("/note\n\n"+replyMarker(replyID)+"\n") > 200 {
 		return ErrReceipt
 	}
 	return nil
 }
 
-func hasReportMarker(content, reportID string) bool {
+func hasReplyMarker(content, replyID string) bool {
 	rest, ok := strings.CutPrefix(content, "/note\n\n")
 	line, _, _ := strings.Cut(rest, "\n")
-	return ok && line == reportMarker(reportID)
+	return ok && line == replyMarker(replyID)
 }
 
 type threadCursor struct {

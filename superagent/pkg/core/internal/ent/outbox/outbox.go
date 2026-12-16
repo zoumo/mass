@@ -21,8 +21,10 @@ const (
 	FieldStatus = "status"
 	// FieldReceipt holds the string denoting the receipt field in the database.
 	FieldReceipt = "receipt"
-	// FieldBlockerRef holds the string denoting the blocker_ref field in the database.
-	FieldBlockerRef = "blocker_ref"
+	// FieldAuthorKind holds the string denoting the author_kind field in the database.
+	FieldAuthorKind = "author_kind"
+	// FieldAuthorID holds the string denoting the author_id field in the database.
+	FieldAuthorID = "author_id"
 	// Table holds the table name of the outbox in the database.
 	Table = "outbox"
 )
@@ -34,7 +36,8 @@ var Columns = []string{
 	FieldContent,
 	FieldStatus,
 	FieldReceipt,
-	FieldBlockerRef,
+	FieldAuthorKind,
+	FieldAuthorID,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -99,7 +102,12 @@ func ByReceipt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldReceipt, opts...).ToFunc()
 }
 
-// ByBlockerRef orders the results by the blocker_ref field.
-func ByBlockerRef(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldBlockerRef, opts...).ToFunc()
+// ByAuthorKind orders the results by the author_kind field.
+func ByAuthorKind(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAuthorKind, opts...).ToFunc()
+}
+
+// ByAuthorID orders the results by the author_id field.
+func ByAuthorID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAuthorID, opts...).ToFunc()
 }

@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Thread maps threads in core/schema/0032.sql.
+// Thread maps threads in core/schema/0035.sql.
 type Thread struct{ ent.Schema }
 
 func (Thread) Fields() []ent.Field {
@@ -19,14 +19,14 @@ func (Thread) Fields() []ent.Field {
 		field.String("native_id").Immutable(),
 		field.String("created_at").Immutable(),
 		field.String("last_message_at"),
-		field.String("subscriptions").Default("[]"),
+		field.String("routing_policy").Optional().Nillable(),
 	}
 }
 
 func (Thread) Annotations() []schema.Annotation {
 	return []schema.Annotation{
 		entsql.Table("threads"),
-		// SQLite owns the Thread upsert and the subscription view.
+		// SQLite owns the Thread upsert.
 		entsql.Skip(),
 	}
 }

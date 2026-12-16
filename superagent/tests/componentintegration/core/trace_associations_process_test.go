@@ -63,7 +63,7 @@ func TestTraceAssociationsOnCurrentSchema(t *testing.T) {
 		require.Equal(t, currentCoreSchemaVersion, schemaVersion)
 		require.Equal(t, expectedTables, tables)
 	}
-	checkSchema(8)
+	checkSchema(9)
 
 	receiver, _ := corefixture.OTLPReceiver(t, "")
 	p = f.Start(corefixture.TraceTestEnv(receiver.URL)...)
@@ -72,7 +72,7 @@ func TestTraceAssociationsOnCurrentSchema(t *testing.T) {
 	original := observedTraces(t, p, "trigger-messages", saved.MessageID)
 	require.Len(t, original, 1)
 	require.Equal(t, "admission", original[0].Phase)
-	checkSchema(9)
+	checkSchema(10)
 	var persisted string
 	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT traceparent FROM trace_associations WHERE collection='messages' AND object_id=?", saved.MessageID).Scan(&persisted))
 	require.Contains(t, persisted, original[0].TraceID)
@@ -208,8 +208,8 @@ func TestTraceAssociationsSingleEventParent(t *testing.T) {
 	route := struct {
 		core.RouteRequest
 		TriggerEventID string `json:"triggerEventId"`
-	}{corefixture.NewRoute("single-trace", []string{source.MessageID}, f.Dir), source.EventID}
-	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
+	}{corefixture.NewRoute("single-trace", f.Dir, source), source.EventID}
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
 	target := decision.Targets[0]
 	internalEvent := target.EventIDs[source.MessageID]
 	waitInternalEvent(t, f, internalEvent, "sent")

@@ -84,8 +84,7 @@ button:disabled { cursor: default }
 .thread-form { display: grid; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px }
 .thread-form div { display: flex; gap: 6px }
 .thread-form input { width: 0; flex: 1; min-width: 0; border: 1px solid #37516a; border-radius: 6px; padding: 3px 8px; color: var(--text); background: var(--canvas) }
-.thread-form a, .legacy-link { color: var(--teal) }
-.legacy-link { display: block; padding: 16px }
+.thread-form a { color: var(--teal) }
 .detail-column, .message-detail { min-width: 0 }
 .message-detail { display: grid; gap: 18px }
 .detail-body { padding: clamp(16px, 2vw, 28px) }

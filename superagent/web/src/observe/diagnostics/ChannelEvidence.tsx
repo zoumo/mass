@@ -13,7 +13,7 @@ export default function ChannelEvidence({ kind, detail, navigate }: RecordProps)
           <dd>{detail.threadId}</dd>
           <dt>路由状态</dt>
           <dd>
-            {detail.routing ? `第 ${detail.routing.round} 轮 · ${stateLabel(detail.routing.state)}` : '无路由记录'}
+            {detail.routing ? stateLabel(detail.routing.state) : '无路由记录'}
           </dd>
         </dl>
       )}
@@ -72,7 +72,8 @@ export default function ChannelEvidence({ kind, detail, navigate }: RecordProps)
       )}
       {kind === 'outbox' && (
         <>
-          {(detail.receipt || detail.blockerRef) && (
+          <p>回复来源 · {detail.authorKind === 'router' ? 'Router' : 'Issue · ' + detail.authorId}</p>
+          {detail.receipt && (
             <dl>
               {detail.receipt?.taskId && (
                 <>
@@ -92,23 +93,12 @@ export default function ChannelEvidence({ kind, detail, navigate }: RecordProps)
                   <dd>{detail.receipt.retryAt}</dd>
                 </>
               )}
-              {detail.blockerRef && (
-                <>
-                  <dt>关联 blocker</dt>
-                  <dd>{detail.blockerRef.blockerId}</dd>
-                </>
-              )}
             </dl>
           )}
           {detail.receipt?.uncertain && <p>之前的发送结果未确认，恢复时可能重复发送。</p>}
           {detail.messageId && (
             <button onClick={() => showRecord('messages', detail.messageId!)} type="button">
               查看目标消息
-            </button>
-          )}
-          {detail.blockerRef && (
-            <button onClick={() => showRecord('tickets', detail.blockerRef!.ticketId)} type="button">
-              查看关联 Ticket
             </button>
           )}
         </>

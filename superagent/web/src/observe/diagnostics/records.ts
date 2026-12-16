@@ -6,17 +6,15 @@ export type DiagnosticRow = WorkbenchRow & {
   type?: string
   canonicalUrl?: string
   lastMessageAt?: string
-  subscriptionId?: string
-  pullRequestId?: string
+  sender?: { kind: string }
   close?: { at: string; resourceVersion?: string; method: string; reusable: boolean }
-  resolvedBlockers?: {
-    id: string
-    reason: string
-    resolution?: { reason: string; at: string; messageId?: string }
-  }[]
-  reports?: { id: string; summary: string; current: boolean }[]
-  latestRequirementsNotification?: DiagnosticRow
+  authorKind?: string
+  authorId?: string
+  internal_info?: unknown
+  refs?: {kind: string; id: string}[]
   workObservation?: {
+    replyState: string
+    workEventId: string
     state: string
     observedAt: string
     sessionId: string
@@ -28,8 +26,6 @@ export type DiagnosticRow = WorkbenchRow & {
     end?: { eventId: string; at: string; reason: string }
   }
   reminder?: DiagnosticRow
-  evidence?: string[]
-  questions?: string[]
   messageId?: string
   connection?: string
   admission?: string
@@ -43,8 +39,7 @@ export type DiagnosticRow = WorkbenchRow & {
     retryAt?: string
     uncertain?: boolean
   }
-  blockerRef?: { ticketId: string; blockerId: string }
-  quotedReply?: { outboxId: string; blockerRef: { ticketId: string; blockerId: string } }
+  quotedReply?: {outboxId: string}
   stop?: {
     status: string
     workState: string
@@ -70,13 +65,9 @@ export type DiagnosticRow = WorkbenchRow & {
   runtimeRef?: string
   startEventId?: string
   reminderEventId?: string
-  startGoalRevision?: number
   retiredAt?: string
   previousSessionBindingId?: string
   recovery?: { status: string; mode: string; createdAt: string; completedAt?: string; lastError?: string; replacementSessionBindingId?: string }
-  recipient?: { session_binding_id?: string }
-  sender?: { session_binding_id?: string }
-  current?: boolean
   reminderEligibility?: string
   event_id?: string
   ownerId?: string
@@ -90,21 +81,20 @@ export const kinds = [
   'session-bindings',
   'internal-events',
 ] as const
-export type Kind = (typeof kinds)[number] | 'reports'
+export type Kind = (typeof kinds)[number]
 const collectionLabels: Record<Kind, string> = {
   messages: '消息',
   threads: '线程',
   outbox: '回执',
   issues: 'Issue',
   tickets: 'Ticket',
-  reports: '报告',
   'session-bindings': '会话绑定',
   'internal-events': '内部事件',
 }
 export const viewLabel = (view: Kind) => collectionLabels[view]
 export const reminderBasis: Record<string, string> = {
   session_binding_retired: '会话绑定已停用',
-  report_received: '已收到当前报告',
+  reply_received: '已收到回复', reply_missing: '缺少回复', execution_unconfirmed: '执行未确认',
   already_scheduled: '已安排一次提醒',
   awaiting_correlated_end: '等待 Session 空闲',
   end_unconfirmed: 'Session 空闲状态未确认',

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -28,11 +29,10 @@ import (
 )
 
 const (
-	issueTicketSchemaVersion = 32
-	schemaVersion            = 33
-	applicationID            = 1398096210
-	storeStartupTimeout      = 10 * time.Second
-	queryIndexTimeout        = 2 * time.Minute
+	schemaVersion       = 35
+	applicationID       = 1398096210
+	storeStartupTimeout = 10 * time.Second
+	queryIndexTimeout   = 2 * time.Minute
 )
 
 type Store struct {
@@ -99,7 +99,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		}
 	}
 	dbPath := filepath.Join(c.DataDir, "core.sqlite")
-	if _, err := checkDatabaseHeader(ctx, dbPath); err != nil {
+	if _, err := checkDatabaseHeader(dbPath); err != nil {
 		return nil, err
 	}
 	f, err := os.OpenFile(filepath.Join(c.DataDir, ".core.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
@@ -119,7 +119,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 			_ = s.Close()
 		}
 	}()
-	hasHeader, err := checkDatabaseHeader(ctx, dbPath)
+	hasHeader, err := checkDatabaseHeader(dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -181,21 +181,6 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 			return nil, err
 		}
 	}
-	if version == issueTicketSchemaVersion {
-		migrationCtx := ctx
-		if buildExistingIndexes {
-			migrationCtx = txCtx
-		}
-		if err := migrateExporterResources(migrationCtx, tx); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(migrationCtx, fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {
-			return nil, storageError()
-		}
-		var cancelRecovery context.CancelFunc
-		ctx, cancelRecovery = context.WithTimeout(txCtx, storeStartupTimeout)
-		defer cancelRecovery()
-	}
 	if s.telemetry.tracesEnabled {
 		if _, err = tx.ExecContext(ctx, traceAssociationSchema); err != nil {
 			return nil, storageError()
@@ -213,7 +198,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 	if err := recoverInternalEvents(ctx, tx); err != nil {
 		return nil, err
 	}
-	if err := recoverScheduledTasks(ctx, tx, scheduledTaskNow()); err != nil {
+	if err := recoverScheduledTasks(ctx, tx, time.Now().UTC()); err != nil {
 		return nil, err
 	}
 	if err := recoverStops(ctx, tx); err != nil {
@@ -234,7 +219,6 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		if _, err := tx.ExecContext(ctx, queryIndexSchema); err != nil {
 			return nil, storageError()
 		}
-		commitGate("query_indexes_before_commit")
 	}
 	if ctx.Err() != nil {
 		return nil, storageError()
@@ -303,7 +287,7 @@ func checkCoreSubdirectory(path, name string) error {
 	return nil
 }
 
-func checkDatabaseHeader(ctx context.Context, path string) (bool, error) {
+func checkDatabaseHeader(path string) (bool, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -325,9 +309,6 @@ func checkDatabaseHeader(ctx context.Context, path string) (bool, error) {
 	if err := checkDatabaseIdentity(version, app); err != nil {
 		return true, err
 	}
-	if version == issueTicketSchemaVersion {
-		return true, checkIssueTicketSchema(ctx, path)
-	}
 	return true, nil
 }
 
@@ -335,7 +316,7 @@ func checkDatabaseIdentity(version, app uint32) error {
 	if app != applicationID {
 		return problem("failed_precondition", "database belongs to another format; set dataDir to a new empty directory")
 	}
-	if version != issueTicketSchemaVersion && version != schemaVersion {
+	if version != schemaVersion {
 		return problem("unsupported", fmt.Sprintf("schema version %d is unsupported; set dataDir to a new empty directory for schema %d", version, schemaVersion))
 	}
 	return nil
@@ -349,7 +330,7 @@ func (s *Store) ping(ctx context.Context) error {
 func (s *Store) queueDepth(ctx context.Context) (int64, int64, error) {
 	var internalEvents, outbox int64
 	err := s.db.QueryRowContext(ctx, `SELECT
- (SELECT count(*) FROM internal_events WHERE status IN ('pending','dispatching')),
+ (SELECT count(*) FROM internal_events WHERE delivery_status IN ('pending','dispatching')),
  (SELECT count(*) FROM outbox WHERE status='pending')`).Scan(&internalEvents, &outbox)
 	return internalEvents, outbox, err
 }
@@ -390,11 +371,9 @@ func (s *Store) submitMessage(ctx context.Context, source Source, message Messag
 	if err != nil {
 		return Receipt{}, err
 	}
-	commitGate("before_commit")
 	if err = tx.Commit(); err != nil {
 		return Receipt{}, storageError()
 	}
-	commitGate("after_commit")
 	if s.telemetry.tracesEnabled {
 		trace.SpanFromContext(ctx).SetAttributes(messageIDAttribute(result.MessageID))
 	}
@@ -431,8 +410,12 @@ func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Messa
 	at := now()
 	m.ReceivedAt, m.Acceptance = at, "accepted"
 	m.EventID = newID("evt")
-	if err := upsertThread(ctx, tx, m.ThreadID, at, at); err != nil {
+	policy, err := upsertThread(ctx, tx, m.ThreadID, m.Source, m.routingPolicy, at, at)
+	if err != nil {
 		return Receipt{}, err
+	}
+	if m.routingPolicy != "" && m.routingPolicy != policy {
+		m.RoutingPolicyConflict = "declared " + m.routingPolicy + ", retained " + policy
 	}
 	create := messages.Create().SetSource(source.Source).SetAccountID(source.AccountID).
 		SetNativeID(m.SourceMessageID).SetThreadID(m.ThreadID).SetAcceptedAt(at).
@@ -464,7 +447,7 @@ func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Messa
 	if err := messageAdmission.save(ctx, tx, m.ID, 0); err != nil {
 		return Receipt{}, err
 	}
-	return messageReceipt(m, false), acceptRoute(ctx, tx, m, m.EventID, at)
+	return messageReceipt(m, false), acceptRoute(ctx, tx, m, policy, at)
 }
 
 func messageReceipt(m Message, duplicate bool) Receipt {
@@ -482,16 +465,19 @@ func (s *Store) channelMessageReceipt(ctx context.Context, source Source, native
 	return messageReceipt(m, false), nil
 }
 
-// The conditional UPSERT preserves created_at and the last source input on
-// subscription-only writes, including an INSERT attempt on existing rows.
-func upsertThread(ctx context.Context, tx *sql.Tx, threadID, createdAt, lastMessageAt string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES(?,'',?,?,?)
- ON CONFLICT(id) DO UPDATE SET last_message_at=excluded.last_message_at WHERE excluded.last_message_at<>''`,
-		threadID, threadID, createdAt, lastMessageAt)
+// A pre-registered PR or an undeclared message leaves the policy open.
+func upsertThread(ctx context.Context, tx *sql.Tx, threadID, source, policy, createdAt, lastMessageAt string) (string, error) {
+	var effective string
+	err := tx.QueryRowContext(ctx, `INSERT INTO threads(id,source,native_id,routing_policy,created_at,last_message_at)
+ VALUES(?,?,?,nullif(?,''),?,?) ON CONFLICT(id) DO UPDATE SET
+ source=CASE WHEN threads.source='' THEN excluded.source ELSE threads.source END,
+ routing_policy=coalesce(threads.routing_policy,excluded.routing_policy),
+ last_message_at=coalesce(nullif(excluded.last_message_at,''),threads.last_message_at)
+ RETURNING coalesce(routing_policy,'router')`, threadID, source, threadID, policy, createdAt, lastMessageAt).Scan(&effective)
 	if err != nil {
-		return storageError()
+		return "", storageError()
 	}
-	return nil
+	return effective, nil
 }
 
 type cursor struct {
@@ -535,10 +521,6 @@ func (c *cursor) resume(token string) error {
 	return nil
 }
 
-func (s *Store) List(ctx context.Context, kind, thread, token string, limit int) (Page, error) {
-	return s.listScoped(ctx, QueryRequest{Collection: kind, ThreadID: thread, Cursor: token, Limit: limit}, nil, nil)
-}
-
 func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *SessionBinding, source *Source) (Page, error) {
 	p := Page{Items: []json.RawMessage{}}
 	kind, thread, token, limit := q.Collection, q.ThreadID, q.Cursor, q.Limit
@@ -555,15 +537,13 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	var parentColumn, parent string
 	var relatedFilter string
 	switch {
-	case q.IssueID != "" && q.TicketID == "" && (kind == "tickets" || kind == "subscriptions" || kind == "relations" || kind == "routing-events"):
+	case q.IssueID != "" && q.TicketID == "" && kind == "tickets":
 		parentColumn, parent = "issue_id", q.IssueID
 	case q.IssueID != "" && q.TicketID == "" && binding == nil && kind == "outbox":
-		parentColumn, parent = "related_issue", q.IssueID
-		relatedFilter = "message_id IN (SELECT message_id FROM issue_message_history WHERE issue_id=?)"
+		parentColumn, parent = "author_id", q.IssueID
+		relatedFilter = "author_kind='issue' AND author_id=?"
 	case q.TicketID != "" && q.IssueID == "" && binding == nil && kind == "internal-events":
-		parentColumn, parent = "referenced_ticket", q.TicketID
-		relatedFilter = `EXISTS (SELECT 1 FROM json_each(refs) ref
- WHERE CASE json_extract(ref.value,'$.kind') WHEN 'ticket' THEN json_extract(ref.value,'$.id') ELSE json_extract(ref.value,'$.ticket_id') END=?)`
+		parentColumn, parent = "participant_ticket", q.TicketID
 	case q.TicketID != "" && q.IssueID == "" && kind == "session-bindings" && binding == nil:
 		parentColumn, parent = "owner_id", q.TicketID
 		relatedFilter = "role='ticket' AND owner_id=?"
@@ -615,14 +595,8 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		table, timeCol, idCol = "trigger_messages", "accepted_at", "id"
 	case "threads":
 		table, timeCol, idCol = "threads", "created_at", "id"
-	case "subscriptions":
-		table, timeCol, idCol = "thread_subscriptions", "created_at", "id"
-	case "relations":
-		table, timeCol, idCol = "routing_relations", "created_at", "id"
 	case "internal-events":
-		table, timeCol, idCol = "(SELECT rowid AS seq,* FROM internal_events)", "created_at", "event_id"
-	case "routing-events":
-		table, timeCol, idCol = "routing_events", "created_at", "event_id"
+		table, timeCol, idCol = "internal_events", "seq", "event_id"
 	case "session-bindings":
 		table, timeCol, idCol = "session_bindings", "created_at", "id"
 	case "outbox":
@@ -638,18 +612,21 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	default:
 		return p, problem("not_found", "unknown collection")
 	}
-	if thread != "" && kind != "messages" && kind != "subscriptions" && kind != "outbox" {
-		return p, problem("invalid_argument", "threadId filters Messages, subscriptions and Outbox")
+	if thread != "" && kind != "messages" && kind != "outbox" {
+		return p, problem("invalid_argument", "threadId filters Messages and Outbox")
 	}
 	if q.MessageID != "" {
-		materialFilter := kind == "tickets" && binding == nil
+		grantFilter := kind == "tickets" && binding == nil
 		internalEventFilter := kind == "internal-events" && binding == nil
-		if parent != "" || (!materialFilter && !internalEventFilter && kind != "outbox" && kind != "relations" && kind != "routing-events") {
+		if parent != "" || (!grantFilter && !internalEventFilter && kind != "outbox") {
 			return p, problem("invalid_argument", "unsupported messageId filter; use only one parent")
 		}
 		parentColumn, parent, c.Parent = "message_id", q.MessageID, q.MessageID
-		if materialFilter {
-			relatedFilter = `EXISTS (SELECT 1 FROM json_each(tickets.body,'$.materials') AS m WHERE json_extract(m.value,'$.messageId')=?)`
+		if grantFilter {
+			relatedFilter = `EXISTS (SELECT 1 FROM internal_events e, json_each(e.refs) ref
+ WHERE e.sender_kind='issue' AND e.sender_id=tickets.issue_id AND e.receiver_kind='ticket' AND e.receiver_id=tickets.id
+ AND e.kind IN ('ticket_session_started','ticket_session_update','context_supplement')
+ AND ref.value->>'$.kind'='trigger_message' AND ref.value->>'$.id'=?)`
 		}
 		if internalEventFilter {
 			// The indexed first reference is the Trigger Message for routing events.
@@ -692,9 +669,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		return p, storageError()
 	}
 	projection := projection(kind, binding)
-	if kind == "tickets" {
-		projection = "json_remove(" + projection + ",'$.reports')"
-	} else if kind == "issues" && (binding == nil || binding.Role != "router") {
+	if kind == "issues" && (binding == nil || binding.Role != "router") {
 		projection = "json_remove(" + projection + ",'$.pullRequests')"
 	}
 	if kind == "internal-events" && q.MessageID != "" {
@@ -756,6 +731,23 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	if q.newest {
 		operator, order = "<", " DESC"
 	}
+	if parentColumn == "participant_ticket" {
+		lower, upper := int64(1), c.Upper
+		if token != "" {
+			seq, err := strconv.ParseInt(c.At, 10, 64)
+			if err != nil || seq < 1 || seq > c.Upper {
+				return p, problem("invalid_argument", "invalid Ticket event cursor")
+			}
+			if q.newest {
+				upper = seq - 1
+			} else {
+				lower = seq + 1
+			}
+		}
+		query += ticketEventPageSQL(order)
+		args = append(args, sql.Named("ticket", parent), sql.Named("lower", lower), sql.Named("upper", upper), sql.Named("limit", limit+1))
+		return readListPage(ctx, tx, query, args, limit, c)
+	}
 	if token != "" {
 		if changeMode || kind == "issues" || (kind == "tickets" && (parentColumn == "issue_id" || q.status != "")) {
 			query += " AND (" + timeCol + "," + idCol + ")" + operator + "(?,?)"
@@ -793,6 +785,14 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	query += " ORDER BY " + timeCol + order + "," + idCol + order + " LIMIT ?"
 	args = append(args, limit+1)
 	return readListPage(ctx, tx, query, args, limit, c)
+}
+
+func ticketEventPageSQL(order string) string {
+	return ` AND seq IN (
+ SELECT seq FROM (SELECT seq FROM internal_events WHERE sender_kind='ticket' AND sender_id=:ticket AND seq BETWEEN :lower AND :upper ORDER BY seq` + order + ` LIMIT :limit)
+ UNION
+ SELECT seq FROM (SELECT seq FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=:ticket AND seq BETWEEN :lower AND :upper ORDER BY seq` + order + ` LIMIT :limit)
+ ) ORDER BY seq` + order + ` LIMIT :limit`
 }
 
 func readListPage(ctx context.Context, tx *sql.Tx, query string, args []any, limit int, c cursor) (Page, error) {
@@ -845,14 +845,8 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 	switch kind {
 	case "messages":
 		table = "trigger_messages"
-	case "subscriptions":
-		table = "thread_subscriptions"
-	case "relations":
-		table = "routing_relations"
 	case "internal-events":
 		table, idCol = "internal_events", "event_id"
-	case "routing-events":
-		table, idCol = "routing_events", "event_id"
 	case "session-bindings":
 		table = "session_bindings"
 	case "threads", "issues", "tickets", "outbox":
@@ -872,15 +866,12 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 			return nil, err
 		}
 	}
-	if kind == "threads" && binding == nil && source == nil && !observerTrace {
-		return readThreadRecord(ctx, tx, id)
-	}
-	if kind == "scheduled-tasks" && source == nil && !observerTrace {
-		return readScheduledTaskBody(ctx, tx, id, binding)
-	}
 	var body []byte
 	args = append(append(projectionArgs(kind, binding), id), args...)
 	project := projection(kind, binding)
+	if kind == "issues" && (binding == nil || binding.Role == "issue") {
+		project = issueWithSubscriptions
+	}
 	if kind == "internal-events" {
 		project = "COALESCE((SELECT " + routingEventProjection + " FROM routing_events WHERE event_id=internal_events.event_id)," + project + ")"
 	}
@@ -892,13 +883,6 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 	includeTrace := observerTrace && s.hasTraceAssociations && binding == nil && source == nil
 	if includeTrace {
 		project = observerTraceProjection(kind, table+"."+idCol, project)
-		if kind == "tickets" {
-			project = observerTicketActivityTraces(project, "tickets.id")
-		}
-	}
-	if kind == "tickets" {
-		report := ticketReportProjection(binding, includeTrace)
-		project = "json_replace(" + project + ",'$.reports',(SELECT json_group_array(json(" + report + ")) FROM json_each(tickets.body,'$.reports') report))"
 	}
 	err = tx.QueryRowContext(ctx, "SELECT "+project+" FROM "+table+" WHERE "+idCol+"=?"+scope, args...).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -10,22 +10,18 @@ import (
 )
 
 type Issue struct {
-	ID                  string           `json:"id"`
-	Title               string           `json:"title"`
-	Description         string           `json:"description,omitempty"`
-	Goal                string           `json:"goal"`
-	PullRequests        []PullRequest    `json:"pullRequests,omitempty"`
-	Workspace           string           `json:"workspace"`
-	Status              string           `json:"status"`
-	Revision            int              `json:"revision"`
-	SessionBindingID    string           `json:"sessionBindingId"`
-	CreatedAt           string           `json:"createdAt"`
-	UpdatedAt           string           `json:"updatedAt"`
-	Completion          *Completion      `json:"completion,omitempty"`
-	LifecycleGeneration int              `json:"lifecycleGeneration,omitempty"`
-	Cancellation        *LifecycleChange `json:"cancellation,omitempty"`
-	Reopening           *LifecycleChange `json:"reopening,omitempty"`
-	Stop                *StopRequest     `json:"stop,omitempty"`
+	ID                  string             `json:"id"`
+	Title               string             `json:"title"`
+	Summary             *StructuredContent `json:"summary,omitempty"`
+	PullRequests        []PullRequest      `json:"pullRequests,omitempty"`
+	Workspace           string             `json:"workspace"`
+	Status              string             `json:"status"`
+	Revision            int                `json:"revision"`
+	SessionBindingID    string             `json:"sessionBindingId"`
+	CreatedAt           string             `json:"createdAt"`
+	UpdatedAt           string             `json:"updatedAt"`
+	StatusContent       *StructuredContent `json:"statusContent,omitempty"`
+	LifecycleGeneration int                `json:"lifecycleGeneration,omitempty"`
 }
 type SessionBinding struct {
 	ID         string `json:"id"`
@@ -57,25 +53,22 @@ type SessionBinding struct {
 	Stop                     *StopRequest       `json:"stop,omitempty"`
 	Recovery                 *Recovery          `json:"recovery,omitempty"`
 	StartEventID             string             `json:"startEventId,omitempty"`
-	StartGoalRevision        int                `json:"startGoalRevision,omitempty"`
-	RetiredGoalRevision      int                `json:"retiredGoalRevision,omitempty"`
-	RetiredAt                string             `json:"retiredAt,omitempty"`
-	WorkObservation          *WorkObservation   `json:"workObservation,omitempty"`
-	ReminderEventID          string             `json:"reminderEventId,omitempty"`
+
+	RetiredAt       string           `json:"retiredAt,omitempty"`
+	WorkObservation *WorkObservation `json:"workObservation,omitempty"`
+	ReminderEventID string           `json:"reminderEventId,omitempty"`
 }
 
 func (b SessionBinding) eventRecipientID() string {
-	if b.Role == "ticket" {
-		return b.ID
+	if b.Role == "router" {
+		return "router"
 	}
 	return b.OwnerID
 }
 
 type NewIssue struct {
-	Title       string `json:"title"`
-	Description string `json:"description,omitempty"`
-	Goal        string `json:"goal,omitempty"`
-	Workspace   string `json:"workspace"`
+	Title     string `json:"title"`
+	Workspace string `json:"workspace"`
 }
 type RouteTarget struct {
 	IssueID    string            `json:"issueId,omitempty"`
@@ -84,15 +77,16 @@ type RouteTarget struct {
 	EventIDs   map[string]string `json:"eventIds,omitempty"`
 }
 type RouteRequest struct {
-	OperationID string         `json:"operationId"`
-	MessageIDs  []string       `json:"messageIds"`
-	Rounds      map[string]int `json:"rounds"`
-	Kind        string         `json:"kind"`
-	Targets     []RouteTarget  `json:"targets,omitempty"`
-	Reason      string         `json:"reason"`
+	OperationID     string            `json:"operationId"`
+	MessageIDs      []string          `json:"messageIds"`
+	RequestEventIDs map[string]string `json:"requestEventIds"`
+
+	Targets []RouteTarget `json:"targets,omitempty"`
+	Reason  string        `json:"reason"`
 }
 type RouteDecision struct {
-	ID string `json:"id"`
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
 	RouteRequest
 	CreatedAt string `json:"createdAt"`
 }
@@ -101,11 +95,11 @@ type DeclineMessageRequest struct {
 	Reason  string `json:"reason"`
 }
 type Relation struct {
-	ID         string `json:"id"`
-	MessageID  string `json:"messageId"`
-	IssueID    string `json:"issueId"`
-	Action     string `json:"action"`
-	Round      int    `json:"round"`
+	ID        string `json:"id"`
+	MessageID string `json:"messageId"`
+	IssueID   string `json:"issueId"`
+	Action    string `json:"action"`
+
 	Reason     string `json:"reason"`
 	DecisionID string `json:"decisionId,omitempty"`
 	CreatedAt  string `json:"createdAt"`
@@ -149,21 +143,18 @@ func readJSON(ctx context.Context, tx *sql.Tx, query string, dest any, args ...a
 	return nil
 }
 
-func validateRoute(r RouteRequest) error {
-	if strings.TrimSpace(r.OperationID) == "" || len(r.MessageIDs) == 0 || len(r.Rounds) != len(r.MessageIDs) || strings.TrimSpace(r.Reason) == "" {
-		return problem("invalid_argument", "operationId, explicit messageIds, rounds and reason are required")
-	}
-	if r.Kind != "route" && r.Kind != "ignore" {
-		return problem("invalid_argument", "kind must be route or ignore; clarification is delivered separately by Outbox")
+func validateRoute(r RouteRequest, kind string) error {
+	if strings.TrimSpace(r.OperationID) == "" || len(r.MessageIDs) == 0 || len(r.RequestEventIDs) != len(r.MessageIDs) || strings.TrimSpace(r.Reason) == "" {
+		return problem("invalid_argument", "operationId, explicit messageIds, requestEventIds and reason are required")
 	}
 	ids := map[string]bool{}
 	for _, id := range r.MessageIDs {
-		if id == "" || ids[id] || r.Rounds[id] < 1 {
-			return problem("invalid_argument", "messageIds must be unique and each needs a positive round")
+		if id == "" || ids[id] || r.RequestEventIDs[id] == "" {
+			return problem("invalid_argument", "messageIds must be unique and each needs a request event ID")
 		}
 		ids[id] = true
 	}
-	if r.Kind == "ignore" {
+	if kind == "ignore" {
 		if len(r.Targets) > 0 {
 			return problem("invalid_argument", "ignore cannot have targets")
 		}

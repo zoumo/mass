@@ -20,11 +20,11 @@ func validIncludes(includes []string, allowed ...string) error {
 
 func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
 	switch tool {
-	case "list_messages", "list_issues", "list_tickets":
+	case "list_trigger_messages", "list_issues", "list_tickets":
 		return s.mcpList(ctx, b, tool, raw)
-	case "get_message":
+	case "get_trigger_message":
 		if b.Role == "ticket" {
-			return s.store.queryBoundTicket(ctx, b, "get_message", raw)
+			return s.store.queryBoundTicket(ctx, b, "get_trigger_message", raw)
 		}
 		var q struct {
 			MessageID string   `json:"messageId"`
@@ -64,6 +64,18 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		}
 		return value, nil
 	case "get_issue":
+		if b.Role == "router" {
+			var q struct {
+				IssueID string `json:"issueId"`
+			}
+			if err := decodeStrict(raw, &q); err != nil {
+				return nil, err
+			}
+			if q.IssueID == "" {
+				return nil, problem("invalid_argument", "issueId is required")
+			}
+			return s.store.mcpRecord(ctx, b, "issues", q.IssueID)
+		}
 		var q struct {
 			Include []string `json:"include,omitempty"`
 		}
@@ -95,35 +107,19 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		return value, nil
 	case "get_ticket":
 		if b.Role == "ticket" {
-			value, err := s.store.queryBoundTicket(ctx, b, "get_ticket", raw)
-			if err != nil {
-				return nil, err
-			}
-			receipt := value.(WorkReceipt)
-			receipt.Ticket.Reports = nil
-			return receipt, nil
+			return s.store.queryBoundTicket(ctx, b, tool, raw)
 		}
 		var q struct {
-			TicketID string   `json:"ticketId"`
-			Include  []string `json:"include,omitempty"`
+			TicketID string `json:"ticketId"`
 		}
 		if err := decodeStrict(raw, &q); err != nil {
 			return nil, err
 		}
-		if err := validIncludes(q.Include, "reports"); err != nil {
-			return nil, err
-		}
 		value, err := s.store.mcpRecord(ctx, b, "tickets", q.TicketID)
-		if err != nil {
-			return nil, err
+		if err == nil {
+			markMCPTicketTarget(ctx, q.TicketID)
 		}
-		markMCPTicketTarget(ctx, q.TicketID)
-		if !slices.Contains(q.Include, "reports") {
-			delete(value, "reports")
-		} else if value["reports"] == nil {
-			value["reports"] = json.RawMessage(`[]`)
-		}
-		return value, nil
+		return value, err
 	case "get_scheduled_task":
 		var q struct {
 			ScheduledTaskID string `json:"scheduledTaskId"`
@@ -132,22 +128,6 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 			return nil, err
 		}
 		return s.store.mcpRecord(ctx, b, "scheduled-tasks", q.ScheduledTaskID)
-	case "get_report":
-		var q struct {
-			TicketID string `json:"ticketId"`
-			ReportID string `json:"reportId"`
-		}
-		if err := decodeStrict(raw, &q); err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(q.TicketID) == "" || strings.TrimSpace(q.ReportID) == "" {
-			return nil, problem("invalid_argument", "ticketId and reportId are required")
-		}
-		value, err := s.store.getTicketReport(ctx, q.TicketID, q.ReportID, &b, false)
-		if err == nil {
-			markMCPTicketTarget(ctx, q.TicketID)
-		}
-		return value, err
 	}
 	return nil, problem("forbidden", "unknown scoped query")
 }
@@ -190,7 +170,7 @@ func (s *Store) mcpExpansion(ctx context.Context, b SessionBinding, q QueryReque
 func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
 	var q QueryRequest
 	switch tool {
-	case "list_messages":
+	case "list_trigger_messages":
 		var r struct {
 			ThreadID string `json:"threadId,omitempty"`
 			Cursor   string `json:"cursor,omitempty"`
@@ -236,19 +216,6 @@ func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw
 	page, err := s.store.listScoped(ctx, q, &b, nil)
 	if err != nil {
 		return nil, err
-	}
-	if tool == "list_tickets" {
-		for i, raw := range page.Items {
-			var ticket map[string]json.RawMessage
-			if json.Unmarshal(raw, &ticket) != nil {
-				return nil, storageError()
-			}
-			delete(ticket, "reports")
-			page.Items[i], err = json.Marshal(ticket)
-			if err != nil {
-				return nil, err
-			}
-		}
 	}
 	return page, nil
 }

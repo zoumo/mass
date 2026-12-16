@@ -239,7 +239,7 @@ func (f *fixtureMultica) comment(args []string, body string) (any, error) {
 	if args[2] == "list" {
 		return append([]fixtureComment{}, card.Notes...), nil
 	}
-	if args[2] != "add" || !strings.HasPrefix(body, "/note\n\n<!-- superagent-report:") ||
+	if args[2] != "add" || !strings.HasPrefix(body, "/note\n\n<!-- superagent-reply:") ||
 		!slices.Contains(args, "--content-stdin") || slices.Contains(args, "--parent") || strings.Contains(body, "mention://") {
 		return nil, errors.New("expected a top-level silent note")
 	}

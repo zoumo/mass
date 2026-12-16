@@ -7,71 +7,68 @@ import (
 	"net/url"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
 type Resource struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
-	Revision  int    `json:"revision"`
-	CreatedAt string `json:"createdAt"`
-	UpdatedAt string `json:"updatedAt"`
+	ID            string   `json:"id"`
+	Title         string   `json:"title"`
+	Status        string   `json:"status"`
+	Revision      int      `json:"revision"`
+	CreatedAt     string   `json:"createdAt"`
+	UpdatedAt     string   `json:"updatedAt"`
+	StatusContent *Content `json:"statusContent,omitempty"`
 }
 
 type Issue struct {
 	Resource
-	Description  string        `json:"description"`
-	Goal         string        `json:"goal"`
+	Summary      *Content      `json:"summary,omitempty"`
 	PullRequests []PullRequest `json:"pullRequests"`
-	Completion   *Completion   `json:"completion"`
-	Cancellation *Cancellation `json:"cancellation"`
 }
 
 type PullRequest struct {
 	CanonicalURL string `json:"canonicalUrl"`
 }
 
-type Completion struct {
-	Reason      string   `json:"reason"`
-	Evidence    []string `json:"evidence"`
-	CompletedAt string   `json:"completedAt"`
-}
-
-type Cancellation struct {
-	Reason string `json:"reason"`
-	At     string `json:"at"`
-}
-
 type Ticket struct {
 	Resource
-	IssueID      string        `json:"issueId"`
-	Goal         string        `json:"goal"`
-	GoalRevision int           `json:"goalRevision"`
-	Blockers     []Blocker     `json:"blockers"`
-	Completion   *Completion   `json:"completion"`
-	Cancellation *Cancellation `json:"cancellation"`
-	Reports      []Report      `json:"reports"`
+	IssueID string  `json:"issueId"`
+	Replies []Reply `json:"-"`
 }
 
-type Blocker struct {
-	Kind               string    `json:"kind"`
-	Reason             string    `json:"reason"`
-	DependencyTicketID string    `json:"dependencyTicketId"`
-	Resolution         *struct{} `json:"resolution"`
+type Reply struct {
+	ID        string  `json:"event_id"`
+	CreatedAt string  `json:"createdAt"`
+	Content   Content `json:"content"`
 }
 
-type Report struct {
-	ID           string   `json:"id"`
-	GoalRevision int      `json:"goalRevision"`
-	Kind         string   `json:"kind"`
-	Summary      string   `json:"summary"`
-	Details      string   `json:"details"`
-	Evidence     []string `json:"evidence"`
-	Questions    []string `json:"questions"`
-	CreatedAt    string   `json:"createdAt"`
+type Content struct {
+	Type string `json:"type"`
+	Data struct {
+		Text    string `json:"text,omitempty"`
+		Prompt  string `json:"prompt,omitempty"`
+		Options []struct {
+			Label string `json:"label"`
+		} `json:"options,omitempty"`
+	} `json:"data"`
+}
+
+func (c *Content) markdown() string {
+	if c == nil {
+		return ""
+	}
+	switch c.Type {
+	case "markdown":
+		return c.Data.Text
+	case "options":
+		lines := []string{c.Data.Prompt}
+		for _, option := range c.Data.Options {
+			lines = append(lines, "- "+option.Label)
+		}
+		return strings.Join(lines, "\n")
+	}
+	return ""
 }
 
 type Card struct {
@@ -101,21 +98,6 @@ func HasSourceMarker(description, key string) bool {
 	return line == cardMarker(key)
 }
 
-// HasBoundSourceMarker also accepts the 08 format, but only after the caller
-// has fetched the card UUID already stored in Core meta.
-func HasBoundSourceMarker(description, key string) bool {
-	if HasSourceMarker(description, key) {
-		return true
-	}
-	line, _, _ := strings.Cut(description, "\n")
-	legacy, ok := strings.CutPrefix(line, "<!-- superagent-export:issue-ticket-v1/")
-	instance, suffix, split := strings.Cut(legacy, "/")
-	resource, current := strings.CutPrefix(key, "issue-ticket-v2/")
-	decoded, err := url.PathUnescape(instance)
-	return ok && split && current && decoded != "" && err == nil &&
-		url.PathEscape(decoded) == instance && suffix == resource+" -->"
-}
-
 func createMarker(attempt string) string {
 	return "<!-- superagent-create:" + attempt + " -->"
 }
@@ -133,8 +115,8 @@ func hasCreateMarker(description, key, attempt string) bool {
 	return attempt != "" && HasSourceMarker(description, key) && second == createMarker(attempt)
 }
 
-func reportMarker(reportID string) string {
-	return "<!-- superagent-report:" + url.PathEscape(reportID) + " -->"
+func replyMarker(replyID string) string {
+	return "<!-- superagent-reply:" + url.PathEscape(replyID) + " -->"
 }
 
 func (r Renderer) Issue(issue Issue) (Card, error) {
@@ -142,8 +124,7 @@ func (r Renderer) Issue(issue Issue) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
-	section(body, "描述", issue.Description)
-	section(body, "目标", issue.Goal)
+	section(body, "摘要", issue.Summary.markdown())
 	var links []string
 	seen := make(map[string]bool)
 	for _, pr := range issue.PullRequests {
@@ -153,7 +134,7 @@ func (r Renderer) Issue(issue Issue) (Card, error) {
 		}
 	}
 	writeList(body, "已登记 PR", links)
-	writeLifecycle(body, issue.Completion, issue.Cancellation)
+	section(body, "状态说明", issue.StatusContent.markdown())
 	card.Description = bounded(body.String(), cardBodyLimit, "\n\n[正文已截断]\n")
 	return card, nil
 }
@@ -167,21 +148,7 @@ func (r Renderer) Ticket(ticket Ticket, parentID string) (Card, error) {
 		return Card{}, err
 	}
 	card.ParentID = parentID
-	fact(body, "需求版本", strconv.Itoa(ticket.GoalRevision))
-	section(body, "当前需求", ticket.Goal)
-	var blockers []string
-	for _, blocker := range ticket.Blockers {
-		if blocker.Resolution != nil {
-			continue
-		}
-		label := safeMarkdown(blocker.Kind)
-		if blocker.DependencyTicketID != "" {
-			label += " · 依赖 " + safeMarkdown(blocker.DependencyTicketID)
-		}
-		blockers = append(blockers, label+"\n"+safeMarkdown(blocker.Reason))
-	}
-	writeList(body, "未解阻塞与依赖", blockers)
-	writeLifecycle(body, ticket.Completion, ticket.Cancellation)
+	section(body, "状态说明", ticket.StatusContent.markdown())
 	card.Description = bounded(body.String(), cardBodyLimit, "\n\n[正文已截断]\n")
 	return card, nil
 }
@@ -226,30 +193,13 @@ func (r Renderer) detailURL(kind, id string) string {
 	return u.String()
 }
 
-func renderReport(report Report) string {
+func renderReply(reply Reply) string {
 	var body strings.Builder
-	body.WriteString("/note\n\n" + reportMarker(report.ID) + "\n\n")
-	fact(&body, "Report ID", report.ID)
-	fact(&body, "需求版本", strconv.Itoa(report.GoalRevision))
-	fact(&body, "类型", report.Kind)
-	fact(&body, "提交时间", report.CreatedAt)
-	section(&body, "摘要", report.Summary)
-	section(&body, "详情", report.Details)
-	writeList(&body, "证据", safeList(report.Evidence))
-	writeList(&body, "问题", safeList(report.Questions))
-	return bounded(body.String(), commentBodyLimit, "\n\n[Report 正文已截断]\n")
-}
-
-func writeLifecycle(body *strings.Builder, completion *Completion, cancellation *Cancellation) {
-	if completion != nil {
-		section(body, "完成与验收结论", completion.Reason)
-		fact(body, "完成时间", completion.CompletedAt)
-		writeList(body, "验收证据", safeList(completion.Evidence))
-	}
-	if cancellation != nil {
-		section(body, "取消原因", cancellation.Reason)
-		fact(body, "取消时间", cancellation.At)
-	}
+	body.WriteString("/note\n\n" + replyMarker(reply.ID) + "\n\n")
+	fact(&body, "Reply ID", reply.ID)
+	fact(&body, "提交时间", reply.CreatedAt)
+	section(&body, "回复", reply.Content.markdown())
+	return bounded(body.String(), commentBodyLimit, "\n\n[Reply 正文已截断]\n")
 }
 
 func section(body *strings.Builder, title, value string) {
@@ -272,16 +222,6 @@ func writeList(body *strings.Builder, title string, values []string) {
 	for _, value := range values {
 		body.WriteString("- " + strings.ReplaceAll(strings.TrimSpace(value), "\n", "\n  ") + "\n")
 	}
-}
-
-func safeList(values []string) []string {
-	var result []string
-	for _, value := range values {
-		if value = strings.TrimSpace(safeMarkdown(value)); value != "" {
-			result = append(result, value)
-		}
-	}
-	return result
 }
 
 func targetStatus(status string) (string, error) {
@@ -331,7 +271,7 @@ var (
 	plainMention    = regexp.MustCompile(`(^|[\s(])@([\pL\pN][\pL\pN_.-]*)`)
 	httpURL         = regexp.MustCompile(`(?i)https?://[^\s<>()\x60"']+`)
 	// Bare relative paths need a file extension, a conventional runtime
-	// directory, or an explicit path label. Keep identifiers like report/1.
+	// directory, or an explicit path label. Keep identifiers like reply/1.
 	localPath   = regexp.MustCompile(`(?m)(^|[\s(\[=:\x60"'*>])(?:(?:[A-Za-z]:\\|\\\\|~/|/|\.\.?[/\\]|\.[\pL\pN_-]+[/\\]|(?i:logs?|out(?:put)?|runtime|runs?|state|tmp|temp|workspace|sessions?)[/\\])[^\s<>()\[\]{}\x60"']+|(?:[\pL\pN_.-]+[/\\])+[\pL\pN_.-]+\.[\pL\pN_.-]+)`)
 	labeledPath = regexp.MustCompile(`(?i)(\b(?:cwd|workdir|workspace|path|(?:log|output)[ _-]+(?:file|path))[\x60*_]*[ \t]*[:=][\x60*_ \t"']*)(?:[\pL\pN_.-]+[/\\])+[\pL\pN_.-]+`)
 	// Core issues role credentials as newID("cap") + newID("key").

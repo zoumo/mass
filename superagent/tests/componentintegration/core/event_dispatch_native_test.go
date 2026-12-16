@@ -44,7 +44,7 @@ type nativeSubmitPeer struct {
 	calls          chan nativeSubmitCall
 	trace          chan string
 	active         sync.Map
-	done           chan struct{}
+	done           <-chan struct{}
 	released       chan struct{}
 	threadIDs      atomic.Int64
 	workspaces     sync.Map
@@ -70,7 +70,7 @@ func newNativeSubmitPeer(t *testing.T) *nativeSubmitPeer {
 	t.Helper()
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	p := &nativeSubmitPeer{listener: l, calls: make(chan nativeSubmitCall, 32), trace: make(chan string, 256), done: make(chan struct{}), released: make(chan struct{}, 16)}
+	p := &nativeSubmitPeer{listener: l, calls: make(chan nativeSubmitCall, 32), trace: make(chan string, 256), done: t.Context().Done(), released: make(chan struct{}, 16)}
 	var accepting, serving sync.WaitGroup
 	accepting.Go(func() {
 		for {
@@ -88,7 +88,6 @@ func newNativeSubmitPeer(t *testing.T) *nativeSubmitPeer {
 		}
 	})
 	t.Cleanup(func() {
-		close(p.done)
 		require.NoError(t, l.Close())
 		accepting.Wait()
 		p.active.Range(func(key, _ any) bool {
@@ -121,6 +120,8 @@ type nativeSubmitBlock struct {
 }
 
 type nativeSubmitConfig struct {
+	MultiAgent      *bool  `json:"features.multi_agent"`
+	MultiAgentV2    *bool  `json:"features.multi_agent_v2.enabled"`
 	Effort          string `json:"model_reasoning_effort"`
 	Elicitation     *bool  `json:"tools.experimental_request_user_input.enabled"`
 	ShellTool       *bool  `json:"features.shell_tool"`
@@ -319,19 +320,7 @@ func (p *nativeSubmitPeer) input(req nativeSubmitRequest, respond, send func(any
 	if len(call.blocks) != 0 {
 		call.text = call.blocks[0].Text
 	}
-	select {
-	case p.calls <- call:
-	case <-p.done:
-		return
-	}
-	result := nativeSubmitAnswer{complete: p.autoCompleteInputs.Load()}
-	if !result.complete {
-		select {
-		case result = <-call.answer:
-		case <-p.done:
-			return
-		}
-	}
+	result := p.awaitAnswer(call)
 	switch {
 	case result.code != 0:
 		send(map[string]any{"id": req.ID, "error": map[string]any{"code": result.code, "message": result.message}})
@@ -365,6 +354,25 @@ func (p *nativeSubmitPeer) input(req nativeSubmitRequest, respond, send func(any
 			}
 			call.end(id)
 		}
+	}
+}
+
+func (p *nativeSubmitPeer) awaitAnswer(call nativeSubmitCall) nativeSubmitAnswer {
+	// Release unanswered RPCs before massd waits for the Runtime to stop.
+	canceled := nativeSubmitAnswer{code: -32800, message: "test finished"}
+	select {
+	case p.calls <- call:
+	case <-p.done:
+		return canceled
+	}
+	if p.autoCompleteInputs.Load() {
+		return nativeSubmitAnswer{complete: true}
+	}
+	select {
+	case result := <-call.answer:
+		return result
+	case <-p.done:
+		return canceled
 	}
 }
 

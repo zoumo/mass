@@ -21,15 +21,13 @@ type conversationRow struct {
 	ThreadID         string `json:"threadId"`
 	MessageID        string `json:"messageId"`
 	EventID          string `json:"eventId"`
-	Actor            string `json:"actor"`
-	Recipient        string `json:"recipient"`
+	SenderKind       string `json:"sender_kind"`
+	ReceiverKind     string `json:"receiver_kind"`
 	LastMessageAt    string `json:"lastMessageAt"`
 	DispatchKind     string `json:"dispatchKind"`
 	SessionBindingID string `json:"sessionBindingId"`
 	TicketID         string `json:"ticketId"`
 	At               string `json:"at"`
-	ReportID         string `json:"reportId"`
-	ReportKind       string `json:"reportKind"`
 	Summary          string `json:"summary"`
 }
 
@@ -67,7 +65,7 @@ func TestObserverIssueConversationIngress(t *testing.T) {
 	token := corefixture.RoleToken(t, f, router)
 
 	shared := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("shared", "shared:thread/%项目"))
-	route := corefixture.NewRoute("first", []string{shared.MessageID}, f.Dir)
+	route := corefixture.NewRoute("first", f.Dir, shared)
 	route.Targets = append(route.Targets, core.RouteTarget{
 		Create: &core.NewIssue{Title: "Issue second", Workspace: f.Dir}, MessageIDs: []string{shared.MessageID},
 	})
@@ -75,7 +73,7 @@ func TestObserverIssueConversationIngress(t *testing.T) {
 	issueA, issueB := decision.Targets[0].IssueID, decision.Targets[1].IssueID
 
 	unique := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("unique", "unique"))
-	routeUnique := corefixture.NewRoute("unique", []string{unique.MessageID}, f.Dir)
+	routeUnique := corefixture.NewRoute("unique", f.Dir, unique)
 	routeUnique.Targets[0].Create, routeUnique.Targets[0].IssueID = nil, issueB
 	corefixture.Decide(t, p, token, routeUnique)
 
@@ -90,7 +88,7 @@ func TestObserverIssueConversationIngress(t *testing.T) {
 	// Promote the earlier Issue after the first page. Its older position
 	// remains available across continuation, and a fresh reader sees the move.
 	promote := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("promote", "another"))
-	routePromote := corefixture.NewRoute("promote", []string{promote.MessageID}, f.Dir)
+	routePromote := corefixture.NewRoute("promote", f.Dir, promote)
 	routePromote.Targets[0].Create, routePromote.Targets[0].IssueID = nil, issueA
 	corefixture.Decide(t, p, token, routePromote)
 	older, end := conversationPage(t, p, url.Values{"limit": {"1"}, "cursor": {cursor}})
@@ -112,14 +110,14 @@ func TestObserverIssueConversationIngress(t *testing.T) {
 	require.Equal(t, direct.ThreadID, both[0].ThreadID)
 	require.Equal(t, direct.MessageID, both[0].MessageID)
 	require.Equal(t, direct.EventID, both[0].EventID)
-	require.Equal(t, "core", both[0].Actor)
-	require.Equal(t, "issue", both[0].Recipient)
+	require.Equal(t, "core", both[0].SenderKind)
+	require.Equal(t, "issue", both[0].ReceiverKind)
 	routed, _ := conversationPage(t, p, url.Values{"issueId": {issueB}, "filter": {"router_routed"}})
 	require.Len(t, routed, 2)
 	require.Equal(t, shared.ThreadID, routed[1].ThreadID)
 	require.Equal(t, shared.MessageID, routed[1].MessageID)
 	require.Equal(t, decision.Targets[1].EventIDs[shared.MessageID], routed[1].EventID)
-	require.Equal(t, "router", routed[1].Actor)
+	require.Equal(t, "router", routed[1].SenderKind)
 	directRows, _ := conversationPage(t, p, url.Values{"issueId": {issueB}, "filter": {"thread_direct"}})
 	require.Equal(t, both, directRows)
 
@@ -149,7 +147,7 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	createIssue := func(label string) (core.SessionBinding, core.Receipt) {
 		t.Helper()
 		message := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput(label, label))
-		route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute(label, []string{message.MessageID}, f.Dir))
+		route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute(label, f.Dir, message))
 		return corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready"), message
 	}
 	issue, ingress := createIssue("dispatch")
@@ -161,11 +159,11 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	require.Empty(t, rows)
 	rows, _ = conversationPage(t, p, url.Values{"issueId": {issue.OwnerID}, "filter": {"ticket_created"}})
 	require.Len(t, rows, 1)
-	require.Equal(t, "ticket_created/"+ticket.ID, rows[0].ID)
+	require.Equal(t, ticket.ID, rows[0].TicketID)
 	issues, _ := conversationPage(t, p, url.Values{})
 	require.Equal(t, other.OwnerID, issues[0].ID, "creating a Ticket alone does not promote its Issue")
 
-	started := corefixture.RoleWork[core.WorkReceipt](t, p, token, "start_ticket", corefixture.StartRequest("start", ticket))
+	started := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", corefixture.StartRequest("start", ticket))
 	corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready")
 	before, cursor := conversationPage(t, p, url.Values{"issueId": {issue.OwnerID}, "limit": {"1"}})
 	require.Len(t, before, 1)
@@ -174,29 +172,29 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	issues, _ = conversationPage(t, p, url.Values{})
 	require.Equal(t, issue.OwnerID, issues[0].ID, "Ticket Session startup is a conversation message")
 
-	supplemented := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_session_input", core.TicketSessionInputRequest{
-		OperationID: "supplement", TicketID: ticket.ID, ExpectedRevision: started.Ticket.Revision, Mode: "context_supplement",
-		Content:   &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Context for Ticket Session"}`)},
-		Materials: []core.Material{{Label: "Ingress", MessageID: ingress.MessageID}},
+	supplemented := corefixture.RoleWork[core.WorkReceipt](t, p, token, "supplement_ticket", core.TicketRequest{
+		OperationID: "supplement", TicketID: ticket.ID, ExpectedRevision: started.Ticket.Revision,
+		Content: &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Context for Ticket Session"}`)},
+		Refs:    corefixture.MessageRefs(ingress.MessageID),
 	})
-	continued := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_session_input", core.TicketSessionInputRequest{
-		OperationID: "continue", TicketID: ticket.ID, ExpectedRevision: supplemented.Ticket.Revision, Mode: "continue",
+	continued := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", core.TicketRequest{
+		OperationID: "continue", TicketID: ticket.ID, ExpectedRevision: supplemented.Ticket.Revision,
 		Content: &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue the current work"}`)},
 	})
-	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_update_requirements", core.UpdateRequirementsRequest{
-		OperationID: "goal", TicketID: ticket.ID, ExpectedRevision: continued.Ticket.Revision, Goal: "Updated goal", NotifyTicketSession: true,
+	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", core.TicketRequest{
+		OperationID: "goal", TicketID: ticket.ID, ExpectedRevision: continued.Ticket.Revision, Content: corefixture.WorkContent("Updated goal"),
 	})
 	remainder, end := conversationPage(t, p, url.Values{"issueId": {issue.OwnerID}, "cursor": {cursor}})
 	require.Empty(t, end)
 	require.Len(t, remainder, 2)
-	require.Equal(t, "ticket_created/"+ticket.ID, remainder[0].ID)
+	require.Equal(t, ticket.ID, remainder[0].TicketID)
 	require.Equal(t, ingress.MessageID, remainder[1].MessageID)
 
 	result := corefixture.Page(t, p, "issues/"+issue.OwnerID+"/activity?view=conversation&filter=ticket_session_dispatch")
 	want := []struct {
 		kind, id, sessionBindingID string
 	}{
-		{"goal_notification", updated.NotificationEventID, started.SessionBinding.ID},
+		{"ticket_session_update", updated.NotificationEventID, started.SessionBinding.ID},
 		{"ticket_session_update", continued.NotificationEventID, started.SessionBinding.ID},
 		{"context_supplement", supplemented.NotificationEventID, started.SessionBinding.ID},
 		{"ticket_session_started", started.SessionBinding.StartEventID, started.SessionBinding.ID},
@@ -215,7 +213,9 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &dispatch))
 		require.Equal(t, "ticket_session_dispatch/"+want[i].id, dispatch.ID)
 		require.Equal(t, want[i].kind, dispatch.DispatchKind)
-		require.Equal(t, want[i].sessionBindingID, dispatch.SessionBindingID)
+		if dispatch.Status == "dispatching" || dispatch.Status == "sent" {
+			require.Equal(t, want[i].sessionBindingID, dispatch.SessionBindingID)
+		}
 		require.Equal(t, ticket.ID, dispatch.TicketID)
 		require.NotEmpty(t, dispatch.Status)
 		if i == 0 {
@@ -229,53 +229,21 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	require.True(t, strings.HasPrefix(rows[0].ID, "router_routed/"))
 }
 
-func TestObserverIssueConversationReport(t *testing.T) {
+func TestObserverIssueConversationReply(t *testing.T) {
 	f := corefixture.SeedIssueConversation(t, 0)
 	p := f.Process
-	issues, sidebarCursor := conversationPage(t, p, url.Values{"limit": {"1"}})
-	require.Len(t, issues, 1)
-	require.Equal(t, f.OtherIssueID, issues[0].ID)
-	require.NotEmpty(t, sidebarCursor)
-	first, timelineCursor := conversationPage(t, p, url.Values{"issueId": {f.IssueID}, "limit": {"1"}})
-	require.Len(t, first, 1)
-	require.Equal(t, "thread_direct/"+f.Direct.EventID, first[0].ID)
-	require.Equal(t, f.Direct.ThreadID, first[0].ThreadID)
-	require.NotEmpty(t, timelineCursor)
-
-	report := corefixture.RoleWork[core.Report](t, p, f.TicketToken, "submit_report", f.Report)
-	require.Equal(t, report, corefixture.RoleWork[core.Report](t, p, f.TicketToken, "submit_report", f.Report))
-	notification := corefixture.ReadRecord[corefixture.WorkEventRecord](t, p, "internal-events/"+report.EventID)
-	require.Equal(t, "report_submitted", notification.Kind)
-	require.Equal(t, report, corefixture.ReadRecord[core.Report](t, p, "tickets/"+report.TicketID+"/reports/"+report.ID))
-
-	older, next := conversationPage(t, p, url.Values{"limit": {"1"}, "cursor": {sidebarCursor}})
-	require.Empty(t, next)
-	require.Len(t, older, 1)
-	require.Equal(t, f.IssueID, older[0].ID)
-	require.Equal(t, first[0].At, older[0].LastMessageAt, "the Report cannot change sidebar continuation")
-	issues, _ = conversationPage(t, p, url.Values{})
-	require.Len(t, issues, 2)
-	require.Equal(t, f.IssueID, issues[0].ID)
-	require.Equal(t, report.CreatedAt, issues[0].LastMessageAt)
-
-	remainder, _ := conversationPage(t, p, url.Values{"issueId": {f.IssueID}, "cursor": {timelineCursor}})
-	require.Len(t, remainder, 3)
-	require.Equal(t, "ticket_session_dispatch/"+f.Binding.StartEventID, remainder[0].ID)
-	require.Equal(t, "ticket_created/"+f.Ticket.ID, remainder[1].ID)
-	require.Equal(t, "router_routed/"+f.RoutedEventID, remainder[2].ID)
-
-	all, _ := conversationPage(t, p, url.Values{"issueId": {f.IssueID}})
-	require.Len(t, all, 5)
-	require.Equal(t, append(first, remainder...), all[1:])
-	want := conversationRow{
-		ID: "report/" + report.ID, IssueID: f.IssueID, Kind: "report",
-		Title: f.Ticket.Title, Actor: "ticket", Recipient: "issue", At: report.CreatedAt, ReportID: report.ID,
-		TicketID: f.Ticket.ID, SessionBindingID: f.Binding.ID,
-		ReportKind: f.Report.Kind, Summary: f.Report.Summary, EventID: report.EventID,
+	reply := func() core.ReplyReceipt {
+		return corefixture.RoleWork[core.ReplyReceipt](t, p, f.TicketToken, "reply_issue", f.Reply)
 	}
-	require.Equal(t, want, all[0])
-	filtered, _ := conversationPage(t, p, url.Values{"issueId": {f.IssueID}, "filter": {"report"}})
-	require.Equal(t, []conversationRow{want}, filtered)
-	linked, _ := conversationPage(t, p, url.Values{"issueId": {f.IssueID}, "eventId": {want.ID}})
-	require.Equal(t, filtered, linked)
+	sent := reply()
+	require.Equal(t, sent, reply())
+	rows, _ := conversationPage(t, p, url.Values{"issueId": {f.IssueID}, "filter": {"ticket_reply"}})
+	require.Len(t, rows, 1)
+	require.Equal(t, sent.EventID, rows[0].EventID)
+	require.Equal(t, f.Binding.ID, rows[0].SessionBindingID)
+	require.Contains(t, rows[0].Summary, "artifacts/conversation.log")
+	issues, _ := conversationPage(t, p, url.Values{})
+	require.Equal(t, f.IssueID, issues[0].ID)
+	status, _ := corefixture.Request(t, "GET", p.Endpoint, issueConversationPath(url.Values{"issueId": {f.OtherIssueID}, "eventId": {rows[0].ID}}), "", nil)
+	require.Equal(t, 404, status)
 }

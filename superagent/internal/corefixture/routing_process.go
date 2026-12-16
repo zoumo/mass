@@ -391,7 +391,20 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 // runs exactly once per forwarded call and may block.
 func ControlRPC(t *testing.T, upstream string, fail func(string) (string, string, bool), before func(string)) string {
 	t.Helper()
-	return controlRPC(t, upstream, fail, before, nil)
+	return controlRPC(t, upstream, func(method string, _ json.RawMessage) (string, string, bool) {
+		if fail == nil {
+			return "", "", false
+		}
+		return fail(method)
+	}, before, nil)
+}
+
+func MissingSessionRPC(t *testing.T, upstream string, missing func(string) bool) string {
+	t.Helper()
+	return controlRPC(t, upstream, func(method string, params json.RawMessage) (string, string, bool) {
+		var request struct{ Session resource.SessionRef }
+		return "not_found", "session_missing", method == "session.get" && json.Unmarshal(params, &request) == nil && missing(request.Session.SessionID)
+	}, nil, nil)
 }
 
 func ObserveRPCNotifications(t *testing.T, upstream string, observed func(string, json.RawMessage)) string {
@@ -399,7 +412,7 @@ func ObserveRPCNotifications(t *testing.T, upstream string, observed func(string
 	return controlRPC(t, upstream, nil, nil, observed)
 }
 
-func controlRPC(t *testing.T, upstream string, fail func(string) (string, string, bool), before func(string), observed func(string, json.RawMessage)) string {
+func controlRPC(t *testing.T, upstream string, fail func(string, json.RawMessage) (string, string, bool), before func(string), observed func(string, json.RawMessage)) string {
 	t.Helper()
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		headers := http.Header{}
@@ -439,12 +452,13 @@ func controlRPC(t *testing.T, upstream string, fail func(string) (string, string
 					return
 				}
 				var req struct {
+					Params json.RawMessage `json:"params"`
 					Method string          `json:"method"`
 					ID     json.RawMessage `json:"id"`
 				}
 				if json.Unmarshal(data, &req) == nil && req.Method != "" {
 					if fail != nil {
-						if code, reason, ok := fail(req.Method); ok {
+						if code, reason, ok := fail(req.Method, req.Params); ok {
 							response := struct {
 								JSONRPC string          `json:"jsonrpc"`
 								ID      json.RawMessage `json:"id"`
@@ -622,17 +636,23 @@ func RoleCall(t *testing.T, p *Process, token, tool string, args any) json.RawMe
 	return result.Result
 }
 
-func NewRoute(op string, ids []string, workspace string) core.RouteRequest {
-	rounds := map[string]int{}
-	for _, id := range ids {
-		rounds[id] = 1
+func NewRoute(op, workspace string, receipts ...core.Receipt) core.RouteRequest {
+	ids := make([]string, 0, len(receipts))
+	requests := map[string]string{}
+	for _, receipt := range receipts {
+		ids = append(ids, receipt.MessageID)
+		requests[receipt.MessageID] = receipt.EventID
 	}
-	return core.RouteRequest{OperationID: op, MessageIDs: ids, Rounds: rounds, Kind: "route", Reason: "independent requested work", Targets: []core.RouteTarget{{Create: &core.NewIssue{Title: "Issue " + op, Workspace: workspace}, MessageIDs: ids}}}
+	return core.RouteRequest{OperationID: op, MessageIDs: ids, RequestEventIDs: requests, Reason: "independent requested work", Targets: []core.RouteTarget{{Create: &core.NewIssue{Title: "Issue " + op, Workspace: workspace}, MessageIDs: ids}}}
 }
 
 func Decide(t *testing.T, p *Process, token string, r core.RouteRequest) core.RouteDecision {
 	t.Helper()
-	data := RoleCall(t, p, token, "route_messages", r)
+	tool := "route_trigger_messages"
+	if len(r.Targets) == 0 {
+		tool = "ignore_trigger_messages"
+	}
+	data := RoleCall(t, p, token, tool, r)
 	var result core.RouteDecision
 	require.NoError(t, json.Unmarshal(data, &result))
 	return result
@@ -650,7 +670,7 @@ type ObservedRoutingEvent struct {
 		Kind    string `json:"kind"`
 		IssueID string `json:"issue_id"`
 	} `json:"recipient"`
-	Body            string `json:"body"`
+	InternalInfo    string `json:"internal_info"`
 	Returned        bool   `json:"returned"`
 	ReturnedEventID string `json:"returnedEventId"`
 }

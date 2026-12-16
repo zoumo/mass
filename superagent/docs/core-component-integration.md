@@ -9,8 +9,10 @@ actions a fake Agent process makes through its injected role MCP.
 
 ## Runtime configurations
 
-All cases launch the race-built Core process with the `coretest` build tag
-and an isolated SQLite data directory. A Core restart reuses that directory.
+Each case launches a race-built Core process with an isolated SQLite data directory.
+The [fixture builder](../internal/corefixture/testdata/corebuild/main.go) uses a
+temporary Go build overlay for crash boundaries, controlled clocks and the
+loopback GitHub server. A Core restart reuses the same data directory.
 Listeners use loopback addresses. Each case's test controller submits Messages
 or calls role operations where required.
 
@@ -25,9 +27,9 @@ or calls role operations where required.
 
 | Test | Runtime configuration | Main assertion |
 | --- | --- | --- |
-| [`TestInternalEventBatchProcess`](../tests/componentintegration/core/internal_event_process_test.go) | Standalone massd, test-only event producer | Ordered size- and count-limited batches use Inject for context supplements and Prompt for mixed batches. Large content remains readable through role MCP. |
-| [`TestInternalEventRestartAfterLostReceipt`](../tests/componentintegration/core/internal_event_process_test.go) | Standalone massd, test-only event producer, WebSocket proxy, commit gate | The peer accepts an Inject batch and the proxy drops the successful MASS response. Public reads show the original IDs still `dispatching` without `sentAt`. After Core exits and restarts, the same Session and UID get one retry with the original payload. A separate pending batch follows. A second restart preserves all three settlements and the proxy observes no further Inject call. |
-| [`TestInternalEventRetiredSessionBinding`](../tests/componentintegration/core/internal_event_process_test.go) | Standalone massd, test-only event producer and a seeded stale row | A late Inject acceptance and restart leave retired binding inputs superseded. Starting a replacement sends only its own start event. |
+| [`TestInternalEventBatchProcess`](../tests/componentintegration/core/internal_event_process_test.go) | Standalone massd, Issue `supplement_ticket` calls | Ordered size- and count-limited batches use Inject for context supplements and Prompt for mixed batches. Large content remains readable through role MCP. |
+| [`TestInternalEventRestartAfterLostReceipt`](../tests/componentintegration/core/internal_event_process_test.go) | Standalone massd, Issue `supplement_ticket` calls, WebSocket proxy, commit gate | The peer accepts an Inject batch and the proxy drops the successful MASS response. Public reads show the original IDs still `dispatching` without `sentAt`. After Core exits and restarts, the same Session and UID get one retry with the original payload. A separate pending batch follows. A second restart preserves all three settlements and the proxy observes no further Inject call. |
+| [`TestInternalEventRetiredSessionBinding`](../tests/componentintegration/core/internal_event_process_test.go) | Standalone massd, Issue `supplement_ticket` calls and a seeded stale row | A late Inject acceptance and restart leave retired binding inputs superseded. Starting a replacement sends only its own start event. |
 | [`TestTraceAssociationsRestartEvent`](../tests/componentintegration/core/trace_associations_process_test.go) | Controlled RuntimeCore, WebSocket proxy, local OTLP receiver | Trigger HTTP admission exposes the pending event IDs before restart. The controlled RuntimeCore observes two submissions of the same Prompt batch on one Session after the first successful MASS response is dropped. The dispatch trace reports the unknown outcome and both public event records settle as `sent`. |
 | [`TestRoutingLostCreateAndPreparationRetry`](../tests/componentintegration/core/routing_process_test.go) | Controlled RuntimeCore, WebSocket proxy | Core reconciles the fixed Session name after a lost create response. It retries a failed Issue preparation after restart and refuses to adopt an unrelated Session at a conflicting name. |
 | [`TestRoutingRestartWithPendingEvents`](../tests/componentintegration/core/routing_process_test.go) | Controlled RuntimeCore, unavailable MASS endpoint before restart | Core preserves public ingress and the pending Router binding until MASS becomes reachable. Delivery and binding identity survive a subsequent restart. |
@@ -39,8 +41,8 @@ or calls role operations where required.
 | [`TestOutboxPermanentFailureEvent`](../tests/componentintegration/core/outbox_process_test.go) | Trigger client | A terminal failure survives restart and produces one failure event for the author. The item remains ineligible for delivery. |
 
 The standalone Inject case exercises the production MASS service and RuntimeCore
-after a native peer accepts input. Its test-only producer fixes the batch
-boundary. The Prompt case starts with public Trigger admission and records
+after a native peer accepts input. The Issue sends supplements through role MCP while the native
+peer holds the preceding Ticket input. The Prompt case starts with public Trigger admission and records
 input at the controlled RuntimeCore. The embedded case covers a Core process loss
 that also ends its in-process MASS instance, with operator reconciliation
 required before retry. The [settlement contract](adr/0002-settle-session-input-with-evidence.md)
@@ -78,7 +80,7 @@ temporary directory. Go tests can run from their own package directory.
 | Fixture | Use |
 | --- | --- |
 | `New(t)`, `Fixture.Start` | Create a case-owned config, data directory, and Trigger credential. The fixture starts Core on a loopback listener and verifies release during test cleanup. Use the same fixture for a restart that needs the original data. |
-| `BuildCore(t)`, `BuildCoreWithGates(t)` | Pick the race-built Core without or with the `coretest` tag. `Fixture.Start` uses the gated build by default. Set `Fixture.Executable` to use a specific binary. |
+| `BuildCore(t)`, `BuildCoreWithGates(t)` | Pick the ordinary race build or the instrumented fixture build. `Fixture.Start` uses the gated build by default. Set `Fixture.Executable` to use a specific binary. |
 | `BuildMASSD(t)`, `StartNativeMASSD(t, executable, runtimeSpec)` | Start race-built massd with its own data and the supplied production Runtime. The helper returns the RPC endpoint, client, and data path. Call `Fixture.ConfigureExecution(endpoint)` to point Core at massd. |
 | `BuildClaudeMCPPeer(t, dir)`, `BuildCodexRelay(t)` | Install the fake Claude Agent at a case-owned path or select the protocol relay used by the controlled Codex peer. Supply the executable and the case environment through the Runtime config. |
 | `NewRouteBoundary(t)`, `ProxyRPC` | Start the controlled `runtimefixture` RuntimeCore behind real MASS transport and Service. Point Core at `boundary.URL`. Use the proxy to control replies after the upstream RPC runs. |

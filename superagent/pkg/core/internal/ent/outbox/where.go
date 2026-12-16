@@ -77,9 +77,14 @@ func Receipt(v string) predicate.Outbox {
 	return predicate.Outbox(sql.FieldEQ(FieldReceipt, v))
 }
 
-// BlockerRef applies equality check predicate on the "blocker_ref" field. It's identical to BlockerRefEQ.
-func BlockerRef(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldEQ(FieldBlockerRef, v))
+// AuthorKind applies equality check predicate on the "author_kind" field. It's identical to AuthorKindEQ.
+func AuthorKind(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldEQ(FieldAuthorKind, v))
+}
+
+// AuthorID applies equality check predicate on the "author_id" field. It's identical to AuthorIDEQ.
+func AuthorID(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldEQ(FieldAuthorID, v))
 }
 
 // MessageIDEQ applies the EQ predicate on the "message_id" field.
@@ -307,79 +312,134 @@ func ReceiptContainsFold(v string) predicate.Outbox {
 	return predicate.Outbox(sql.FieldContainsFold(FieldReceipt, v))
 }
 
-// BlockerRefEQ applies the EQ predicate on the "blocker_ref" field.
-func BlockerRefEQ(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldEQ(FieldBlockerRef, v))
+// AuthorKindEQ applies the EQ predicate on the "author_kind" field.
+func AuthorKindEQ(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldEQ(FieldAuthorKind, v))
 }
 
-// BlockerRefNEQ applies the NEQ predicate on the "blocker_ref" field.
-func BlockerRefNEQ(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldNEQ(FieldBlockerRef, v))
+// AuthorKindNEQ applies the NEQ predicate on the "author_kind" field.
+func AuthorKindNEQ(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldNEQ(FieldAuthorKind, v))
 }
 
-// BlockerRefIn applies the In predicate on the "blocker_ref" field.
-func BlockerRefIn(vs ...string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldIn(FieldBlockerRef, vs...))
+// AuthorKindIn applies the In predicate on the "author_kind" field.
+func AuthorKindIn(vs ...string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldIn(FieldAuthorKind, vs...))
 }
 
-// BlockerRefNotIn applies the NotIn predicate on the "blocker_ref" field.
-func BlockerRefNotIn(vs ...string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldNotIn(FieldBlockerRef, vs...))
+// AuthorKindNotIn applies the NotIn predicate on the "author_kind" field.
+func AuthorKindNotIn(vs ...string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldNotIn(FieldAuthorKind, vs...))
 }
 
-// BlockerRefGT applies the GT predicate on the "blocker_ref" field.
-func BlockerRefGT(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldGT(FieldBlockerRef, v))
+// AuthorKindGT applies the GT predicate on the "author_kind" field.
+func AuthorKindGT(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldGT(FieldAuthorKind, v))
 }
 
-// BlockerRefGTE applies the GTE predicate on the "blocker_ref" field.
-func BlockerRefGTE(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldGTE(FieldBlockerRef, v))
+// AuthorKindGTE applies the GTE predicate on the "author_kind" field.
+func AuthorKindGTE(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldGTE(FieldAuthorKind, v))
 }
 
-// BlockerRefLT applies the LT predicate on the "blocker_ref" field.
-func BlockerRefLT(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldLT(FieldBlockerRef, v))
+// AuthorKindLT applies the LT predicate on the "author_kind" field.
+func AuthorKindLT(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldLT(FieldAuthorKind, v))
 }
 
-// BlockerRefLTE applies the LTE predicate on the "blocker_ref" field.
-func BlockerRefLTE(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldLTE(FieldBlockerRef, v))
+// AuthorKindLTE applies the LTE predicate on the "author_kind" field.
+func AuthorKindLTE(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldLTE(FieldAuthorKind, v))
 }
 
-// BlockerRefContains applies the Contains predicate on the "blocker_ref" field.
-func BlockerRefContains(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldContains(FieldBlockerRef, v))
+// AuthorKindContains applies the Contains predicate on the "author_kind" field.
+func AuthorKindContains(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldContains(FieldAuthorKind, v))
 }
 
-// BlockerRefHasPrefix applies the HasPrefix predicate on the "blocker_ref" field.
-func BlockerRefHasPrefix(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldHasPrefix(FieldBlockerRef, v))
+// AuthorKindHasPrefix applies the HasPrefix predicate on the "author_kind" field.
+func AuthorKindHasPrefix(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldHasPrefix(FieldAuthorKind, v))
 }
 
-// BlockerRefHasSuffix applies the HasSuffix predicate on the "blocker_ref" field.
-func BlockerRefHasSuffix(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldHasSuffix(FieldBlockerRef, v))
+// AuthorKindHasSuffix applies the HasSuffix predicate on the "author_kind" field.
+func AuthorKindHasSuffix(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldHasSuffix(FieldAuthorKind, v))
 }
 
-// BlockerRefIsNil applies the IsNil predicate on the "blocker_ref" field.
-func BlockerRefIsNil() predicate.Outbox {
-	return predicate.Outbox(sql.FieldIsNull(FieldBlockerRef))
+// AuthorKindEqualFold applies the EqualFold predicate on the "author_kind" field.
+func AuthorKindEqualFold(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldEqualFold(FieldAuthorKind, v))
 }
 
-// BlockerRefNotNil applies the NotNil predicate on the "blocker_ref" field.
-func BlockerRefNotNil() predicate.Outbox {
-	return predicate.Outbox(sql.FieldNotNull(FieldBlockerRef))
+// AuthorKindContainsFold applies the ContainsFold predicate on the "author_kind" field.
+func AuthorKindContainsFold(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldContainsFold(FieldAuthorKind, v))
 }
 
-// BlockerRefEqualFold applies the EqualFold predicate on the "blocker_ref" field.
-func BlockerRefEqualFold(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldEqualFold(FieldBlockerRef, v))
+// AuthorIDEQ applies the EQ predicate on the "author_id" field.
+func AuthorIDEQ(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldEQ(FieldAuthorID, v))
 }
 
-// BlockerRefContainsFold applies the ContainsFold predicate on the "blocker_ref" field.
-func BlockerRefContainsFold(v string) predicate.Outbox {
-	return predicate.Outbox(sql.FieldContainsFold(FieldBlockerRef, v))
+// AuthorIDNEQ applies the NEQ predicate on the "author_id" field.
+func AuthorIDNEQ(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldNEQ(FieldAuthorID, v))
+}
+
+// AuthorIDIn applies the In predicate on the "author_id" field.
+func AuthorIDIn(vs ...string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldIn(FieldAuthorID, vs...))
+}
+
+// AuthorIDNotIn applies the NotIn predicate on the "author_id" field.
+func AuthorIDNotIn(vs ...string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldNotIn(FieldAuthorID, vs...))
+}
+
+// AuthorIDGT applies the GT predicate on the "author_id" field.
+func AuthorIDGT(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldGT(FieldAuthorID, v))
+}
+
+// AuthorIDGTE applies the GTE predicate on the "author_id" field.
+func AuthorIDGTE(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldGTE(FieldAuthorID, v))
+}
+
+// AuthorIDLT applies the LT predicate on the "author_id" field.
+func AuthorIDLT(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldLT(FieldAuthorID, v))
+}
+
+// AuthorIDLTE applies the LTE predicate on the "author_id" field.
+func AuthorIDLTE(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldLTE(FieldAuthorID, v))
+}
+
+// AuthorIDContains applies the Contains predicate on the "author_id" field.
+func AuthorIDContains(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldContains(FieldAuthorID, v))
+}
+
+// AuthorIDHasPrefix applies the HasPrefix predicate on the "author_id" field.
+func AuthorIDHasPrefix(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldHasPrefix(FieldAuthorID, v))
+}
+
+// AuthorIDHasSuffix applies the HasSuffix predicate on the "author_id" field.
+func AuthorIDHasSuffix(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldHasSuffix(FieldAuthorID, v))
+}
+
+// AuthorIDEqualFold applies the EqualFold predicate on the "author_id" field.
+func AuthorIDEqualFold(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldEqualFold(FieldAuthorID, v))
+}
+
+// AuthorIDContainsFold applies the ContainsFold predicate on the "author_id" field.
+func AuthorIDContainsFold(v string) predicate.Outbox {
+	return predicate.Outbox(sql.FieldContainsFold(FieldAuthorID, v))
 }
 
 // And groups predicates with the AND operator between them.

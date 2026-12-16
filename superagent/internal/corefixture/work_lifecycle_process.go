@@ -10,16 +10,12 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-func Lifecycle(op string, revision int) core.LifecycleRequest {
-	return core.LifecycleRequest{OperationID: op, ExpectedRevision: revision, Reason: op + " by explicit request"}
+func TicketLifecycle(op string, t core.Ticket) core.TicketRequest {
+	return core.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision, Content: WorkContent(op)}
 }
 
-func TicketLifecycle(op string, ticket core.Ticket) core.TicketLifecycleRequest {
-	return core.TicketLifecycleRequest{LifecycleRequest: Lifecycle(op, ticket.Revision), TicketID: ticket.ID}
-}
-
-func StartRequest(op string, ticket core.Ticket) core.StartTicketRequest {
-	return core.StartTicketRequest{OperationID: op, TicketID: ticket.ID, ExpectedRevision: ticket.Revision}
+func StartRequest(op string, t core.Ticket) core.TicketRequest {
+	return core.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision, Content: WorkContent("Run the checks and record exact output.")}
 }
 
 func RecoverRoleBinding(t *testing.T, p *Process, operatorFile string, req core.RecoveryRequest) core.Recovery {
