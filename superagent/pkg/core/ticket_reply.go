@@ -95,24 +95,28 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 			}
 		}
 		facts := map[string]string{"digest": digest, "sessionBindingId": current.ID}
-		// A delivered request owns the reply even while the next input is
-		// in flight. Only the first input can race its own initial settlement.
-		if o := current.WorkObservation; o != nil {
-			facts["workEventId"] = o.WorkEventID
-			facts["attemptId"] = o.AttemptID
-			facts["executionEventId"] = o.ExecutionEventID
-		} else {
+		// Admission alone cannot move a reply away from the previous work.
+		// With no previous work, the first in-flight request is unambiguous.
+		accepted, hasReceipt := s.acceptedTicketInputs.Load(current.ID)
+		if hasReceipt || current.WorkObservation == nil {
 			var workID, attemptID string
 			err := tx.QueryRowContext(ctx, `SELECT event_id, attempts->>'$[#-1].id' FROM internal_events
  WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching' AND kind IN (?,?)
  AND attempts->>'$[#-1].bindingId'=? AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?
+ AND (? IS NULL OR attempts->>'$[#-1].id'=?)
  ORDER BY seq DESC LIMIT 1`, t.ID, ticketSessionStarted, ticketSessionUpdateKind,
-				current.ID, current.SessionID, current.SessionUID).Scan(&workID, &attemptID)
+				current.ID, current.SessionID, current.SessionUID, accepted, accepted).Scan(&workID, &attemptID)
 			if err == nil {
 				facts["workEventId"], facts["executionEventId"], facts["attemptId"] = workID, workID, attemptID
 			} else if !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
 			}
+		}
+		if o := current.WorkObservation; o != nil && facts["workEventId"] == "" {
+			facts["workEventId"] = o.WorkEventID
+			facts["attemptId"] = o.AttemptID
+			facts["executionEventId"] = o.ExecutionEventID
+			o.ReplyState, o.ReplyEventID = "received", receipt.EventID
 		}
 		info, err := json.Marshal(facts)
 		if err != nil {
@@ -134,9 +138,6 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 				return nil, err
 			}
 			current.ReminderEventID = ""
-		}
-		if o := current.WorkObservation; o != nil {
-			o.ReplyState, o.ReplyEventID = "received", receipt.EventID
 		}
 		return receipt, saveBindingBody(ctx, tx, current)
 	})

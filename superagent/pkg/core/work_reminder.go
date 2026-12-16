@@ -95,21 +95,19 @@ func settleTicketObservation(ctx context.Context, tx *sql.Tx, observation *WorkO
 		}
 		observation.WorkEventID = observation.ExecutionEventID
 		observation.ReplyState = "waiting"
-		if b.WorkObservation == nil {
-			// A reply may commit before either the RPC receipt or history
-			// confirms this input. Retries keep the same work event ID.
-			err := tx.QueryRowContext(ctx, `SELECT coalesce((
+		// A reply may commit before either the RPC receipt or history
+		// confirms this input. Retries keep the same work event ID.
+		err := tx.QueryRowContext(ctx, `SELECT coalesce((
  SELECT event_id FROM internal_events WHERE sender_kind='ticket' AND sender_id=? AND kind=?
  AND seq>(SELECT seq FROM internal_events WHERE event_id=?)
  AND internal_info->>'$.sessionBindingId'=? AND internal_info->>'$.workEventId'=?
  ORDER BY seq DESC LIMIT 1), '')`, b.TicketID, ticketReplyKind, observation.WorkEventID,
-				b.ID, observation.WorkEventID).Scan(&observation.ReplyEventID)
-			if err != nil {
-				return err
-			}
-			if observation.ReplyEventID != "" {
-				observation.ReplyState = "received"
-			}
+			b.ID, observation.WorkEventID).Scan(&observation.ReplyEventID)
+		if err != nil {
+			return err
+		}
+		if observation.ReplyEventID != "" {
+			observation.ReplyState = "received"
 		}
 	}
 	b.WorkObservation = observation
