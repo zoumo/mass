@@ -42,9 +42,10 @@ const githubUpsertSnapshot = `INSERT INTO github_snapshots (repository, scope, o
 		version = excluded.version, updated_at = excluded.updated_at, data = excluded.data`
 
 type githubStore struct {
-	ctx      context.Context
-	db       *sql.DB
-	entities *githubent.Client
+	accountID string
+	ctx       context.Context
+	db        *sql.DB
+	entities  *githubent.Client
 }
 
 type githubPendingItem struct {
@@ -64,7 +65,7 @@ func openGitHubStore(ctx context.Context, c githubConfig) (githubStore, func(), 
 	if err != nil {
 		return githubStore{}, nil, err
 	}
-	store := githubStore{ctx: context.WithoutCancel(ctx), db: db, entities: githubent.NewClient(githubent.Driver(entsql.OpenDB(dialect.SQLite, db)))}
+	store := githubStore{accountID: c.AccountID, ctx: context.WithoutCancel(ctx), db: db, entities: githubent.NewClient(githubent.Driver(entsql.OpenDB(dialect.SQLite, db)))}
 	if err := store.configureRepositories(c.Repositories); err != nil {
 		closeDB()
 		return githubStore{}, nil, errors.New("cannot configure GitHub database repositories")
@@ -475,6 +476,16 @@ func githubCIStatusFor(stream githubStreamState, pullData, snapshotData []byte) 
 		}
 	}
 	return status
+}
+
+func (s githubStore) checkOwner(accountID string) error {
+	var source, owner string
+	if s.accountID == "" || s.accountID != accountID ||
+		s.db.QueryRowContext(s.ctx, "SELECT source, account_id FROM trigger_identity WHERE id = 1").Scan(&source, &owner) != nil ||
+		source != githubSource || owner != s.accountID {
+		return errors.New("GitHub store identity mismatch")
+	}
+	return nil
 }
 
 func (s githubStore) pendingHead(repository string) (githubPendingItem, error) {

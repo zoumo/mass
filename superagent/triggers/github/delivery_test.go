@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,69 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
+
+func TestGitHubPendingIdentity(t *testing.T) {
+	const repo = "demo/project"
+	config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{{Repository: repo}}}
+	store, closeDB, err := openGitHubStore(t.Context(), config)
+	require.NoError(t, err)
+	defer closeDB()
+	_, err = store.db.ExecContext(t.Context(), `INSERT INTO github_pending (repository, message_id, payload) VALUES (?, 'first', ?)`, repo, []byte("{}"))
+	require.NoError(t, err)
+	head, err := store.pendingHead(repo)
+	require.NoError(t, err)
+	current, err := store.delivery(repo)
+	require.NoError(t, err)
+	require.Equal(t, 1, current.Backlog)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		name, source, account, startup, bound, mutation string
+	}{
+		{"client account", githubSource, "2", "1", "1", ""},
+		{"client source", "other", "1", "1", "1", ""},
+		{"missing account", githubSource, "", "", "1", ""},
+		{"startup", githubSource, "1", "2", "1", ""},
+		{"store", githubSource, "1", "1", "2", ""},
+		{"owner", githubSource, "1", "1", "1", "UPDATE trigger_identity SET account_id = '2'"},
+		{"source", githubSource, "1", "1", "1", "UPDATE trigger_identity SET source = 'other'"},
+		{"missing owner", githubSource, "1", "1", "1", "DELETE FROM trigger_identity"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.mutation != "" {
+				_, err := store.db.ExecContext(t.Context(), tc.mutation)
+				require.NoError(t, err)
+				defer func() {
+					_, err := store.db.ExecContext(t.Context(), "INSERT OR REPLACE INTO trigger_identity VALUES (1, 'github', '1')")
+					require.NoError(t, err)
+				}()
+			}
+			client, err := coreclient.New(server.URL, time.Second, strings.Repeat("x", 32), tc.source, tc.account)
+			require.NoError(t, err)
+			adapter := githubTrigger{config: config, store: store, core: client}
+			adapter.config.AccountID, adapter.store.accountID = tc.startup, tc.bound
+			require.Error(t, adapter.deliver(t.Context(), repo, current))
+			require.Zero(t, calls.Load())
+			remaining, err := store.pendingHead(repo)
+			require.NoError(t, err)
+			require.Equal(t, head, remaining)
+			state, err := store.delivery(repo)
+			require.NoError(t, err)
+			require.Equal(t, current, state)
+		})
+	}
+	for _, code := range []string{"", "conflict"} {
+		require.Error(t, store.finishDelivery("other/project", current, head.sequence, code))
+		require.Error(t, store.finishDelivery(repo, current, head.sequence+1, code))
+	}
+	require.NoError(t, store.finishDelivery(repo, current, head.sequence, "conflict"))
+	require.Error(t, store.finishDelivery(repo, current, head.sequence, ""))
+	require.Error(t, store.finishDelivery(repo, current, head.sequence, "invalid_argument"))
+}
 
 func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 	for _, tc := range []struct {
@@ -68,7 +132,7 @@ func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 			t.Cleanup(server.Close)
 			core, err := coreclient.New(server.URL, time.Second, strings.Repeat("x", 32), githubSource, config.AccountID)
 			require.NoError(t, err)
-			trigger := githubTrigger{core: core, store: store, log: json.NewEncoder(io.Discard)}
+			trigger := githubTrigger{config: config, core: core, store: store, log: json.NewEncoder(io.Discard)}
 			current, err := store.delivery(repo)
 			require.NoError(t, err)
 			require.NoError(t, trigger.deliver(t.Context(), repo, current))
