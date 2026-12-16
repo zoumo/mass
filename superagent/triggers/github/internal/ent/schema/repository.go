@@ -28,6 +28,7 @@ func (Repository) Fields() []ent.Field {
 func (Repository) Indexes() []ent.Index {
 	return []ent.Index{index.Fields("account_id", "name").Unique()}
 }
+
 func (Repository) Annotations() []schema.Annotation {
 	return []schema.Annotation{
 		entsql.Annotation{Table: "github_repositories"},

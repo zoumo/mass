@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"slices"
@@ -35,8 +36,10 @@ func validAccount(value string) bool {
 	return err == nil && number != 0 && strconv.FormatUint(number, 10) == value
 }
 
-var errDatabaseType = errors.New("invalid Trigger database type")
-var errIdentity = errors.New("invalid GitHub Trigger database identity")
+var (
+	errDatabaseType = errors.New("invalid Trigger database type")
+	errIdentity     = errors.New("invalid GitHub Trigger database identity")
+)
 
 func checkGitHubDatabase(ctx context.Context, path string) error {
 	if err := triggerdb.CheckParent(path); err != nil {
@@ -259,11 +262,11 @@ func openLocked(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, err
 	}
 	if candidate.missing {
-		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			return nil, err
 		}
-		if err = file.Close(); err != nil {
+		if err := file.Close(); err != nil {
 			return nil, err
 		}
 		candidate.missing = false
@@ -285,7 +288,8 @@ func openLocked(ctx context.Context, path string) (*sql.DB, error) {
 		if err != nil {
 			return err
 		}
-		if !consistent(actual) || (actual != candidate && !(candidate.version == 7 && actual.version == 8)) {
+		upgraded := candidate.version == 7 && actual.version == 8
+		if !consistent(actual) || (actual != candidate && !upgraded) {
 			return errIdentity
 		}
 		if actual.version == 0 {
@@ -334,6 +338,10 @@ func checkIntegrity(ctx context.Context, tx *sql.Tx) error {
 const evidenceColumns = "outbox_id,repository,subject_type,number,subject_id,phase,started_at,comment_id,comment_url,error_code,retry_from"
 
 func upgradeGitHub(ctx context.Context, tx *sql.Tx, owner string) error {
+	return upgradeGitHubWithNumberLimit(ctx, tx, owner, math.MaxInt)
+}
+
+func upgradeGitHubWithNumberLimit(ctx context.Context, tx *sql.Tx, owner string, maxNumber int) error {
 	start := time.Now()
 	if err := checkIntegrity(ctx, tx); err != nil {
 		return err
@@ -356,37 +364,22 @@ DROP TABLE github_rate_limit;`+githubSchema); err != nil {
 	if _, err := tx.ExecContext(ctx, "INSERT INTO github_outbox_evidence (account_id,"+evidenceColumns+") SELECT ?,"+evidenceColumns+" FROM legacy_evidence", owner); err != nil {
 		return err
 	}
-	before := "SELECT ?," + evidenceColumns + " FROM legacy_evidence"
-	after := "SELECT account_id," + evidenceColumns + " FROM github_outbox_evidence"
-	for _, query := range []string{before + " EXCEPT " + after, after + " EXCEPT " + before} {
-		var different bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS("+query+")", owner).Scan(&different); err != nil {
-			return err
-		}
-		if different {
-			return errors.New("GitHub evidence copy mismatch")
-		}
-	}
-	rows, err := tx.QueryContext(ctx, after)
+	var count, matched int
+	err := tx.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM github_outbox_evidence),
+		count(*)
+		FROM github_outbox_evidence AS copied
+		JOIN legacy_evidence USING (`+evidenceColumns+`)
+		WHERE copied.account_id = ?
+		  AND typeof(copied.number) = 'integer'
+		  AND copied.number <= ?
+		  AND typeof(copied.started_at) = 'integer'
+		  AND typeof(copied.comment_id) = 'integer'`, owner, maxNumber).Scan(&count, &matched)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	count := 0
-	for rows.Next() {
-		var account, id string
-		var evidence githubOutboxEvidence
-		var started int64
-		if err := rows.Scan(&account, &id, &evidence.Target.Repository, &evidence.Target.SubjectType, &evidence.Target.Number, &evidence.Target.SubjectID, &evidence.Phase, &started, &evidence.CommentID, &evidence.URL, &evidence.ErrorCode, &evidence.RetryFrom); err != nil {
-			return err
-		}
-		count++
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if count != retained {
-		return errors.New("GitHub evidence count mismatch")
+	if count != retained || matched != retained {
+		return errors.New("GitHub evidence copy mismatch")
 	}
 	if _, err = tx.ExecContext(ctx, "DROP TABLE legacy_evidence; UPDATE trigger_identity SET account_id=''; PRAGMA user_version=8"); err != nil {
 		return err

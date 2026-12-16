@@ -535,7 +535,7 @@ func (s githubStore) finishDelivery(repository string, delivery githubDeliverySt
 	})
 }
 
-func (s githubStore) readStatus(ctx context.Context, c githubConfig) (githubStatus, error) {
+func (s githubStore) readStatus(ctx context.Context) (githubStatus, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return githubStatus{}, err

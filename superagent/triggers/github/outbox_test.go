@@ -91,7 +91,7 @@ func TestGitHubOutboxReceiptIdentity(t *testing.T) {
 			require.NoError(t, err)
 			var logs strings.Builder
 			adapter := githubTrigger{config: config, store: store, core: client, api: newGitHubAPI(server.URL, "fixture", time.Second), log: json.NewEncoder(&logs)}
-			item := githubOutboxItem{ID: "item", Source: githubSource, AccountID: "2", githubOutboxState: githubOutboxState{Status: "pending"}}
+			item := githubOutboxItem{ID: "item", Source: githubSource, AccountID: "2", Status: "pending"}
 			require.NoError(t, adapter.deliverOutbox(t.Context(), item))
 			require.Zero(t, patches.Load())
 			require.Zero(t, posts.Load())
@@ -399,7 +399,7 @@ func TestGitHubOutboxRestartPreservesInboundState(t *testing.T) {
 	var version int
 	require.NoError(t, store.db.QueryRowContext(t.Context(), `PRAGMA user_version`).Scan(&version))
 	require.Equal(t, 8, version)
-	status, err := store.readStatus(t.Context(), config)
+	status, err := store.readStatus(t.Context())
 	require.NoError(t, err)
 	require.EqualValues(t, 7, status.Repositories["demo/project"].Accepted)
 	require.Equal(t, githubOutboxStatus{}, status.Outbox)
