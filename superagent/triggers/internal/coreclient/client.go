@@ -50,6 +50,10 @@ func New(endpoint string, timeout time.Duration, token, source, account string) 
 	}, nil
 }
 
+func (c *Client) MatchesIdentity(source, account string) bool {
+	return c != nil && source != "" && account != "" && c.source == source && c.account == account
+}
+
 func (c *Client) SubmitPayload(ctx context.Context, payload []byte) SubmitResult {
 	data, code, retry := c.Request(ctx, http.MethodPost, TriggerMessagesPath, bytes.NewReader(payload), 65536)
 	if code != "" {

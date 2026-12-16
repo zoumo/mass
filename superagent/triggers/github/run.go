@@ -275,11 +275,21 @@ func (t *githubTrigger) finishPoll(ctx context.Context, repo, scope string, stre
 	return nil
 }
 
+func (t *githubTrigger) checkDeliveryIdentity() error {
+	if !t.core.MatchesIdentity(githubSource, t.config.AccountID) {
+		return errors.New("GitHub Core client identity mismatch")
+	}
+	return t.store.checkOwner(t.config.AccountID)
+}
+
 func (t *githubTrigger) deliver(ctx context.Context, name string, current githubDeliveryState) error {
 	for n := 0; n < min(16, current.Backlog) && ctx.Err() == nil; n++ {
 		item, err := t.store.pendingHead(name)
 		if err != nil {
 			return errors.New("cannot read GitHub pending head")
+		}
+		if err := t.checkDeliveryIdentity(); err != nil {
+			return err
 		}
 		result := t.core.SubmitPayload(ctx, item.payload)
 		if ctx.Err() != nil {
