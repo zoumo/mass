@@ -4,13 +4,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
@@ -251,4 +256,66 @@ func TestTicketContextBlockAndRestart(t *testing.T) {
 	require.Nil(t, reopened.Ticket.StatusContent)
 	require.NotEmpty(t, reopened.Ticket.CurrentSessionBindingID)
 	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "sent")
+}
+
+type ticketIdentityConflict struct {
+	transport.API
+	replacedUID atomic.Pointer[string]
+}
+
+func (api *ticketIdentityConflict) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	session, err := api.API.GetSession(ref)
+	if uid := api.replacedUID.Load(); err == nil && uid != nil && session.Metadata.UID == *uid {
+		session.Metadata.UID = "replacement-uid"
+	}
+	return session, err
+}
+
+func TestTicketRejectWorkAfterBindingConflict(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	api := &ticketIdentityConflict{API: boundary.Svc}
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "ticket-conflict"})
+	require.NoError(t, err)
+	server := httptest.NewServer(rpc)
+	t.Cleanup(func() { rpc.Shutdown(); server.Close() })
+	f := corefixture.New(t)
+	f.ConfigureExecution("ws" + strings.TrimPrefix(server.URL, "http") + "/jsonrpc")
+	p := f.Start()
+	owner, _ := workBoundaryIssue(t, f, p)
+	issue := startRoleMCP(t, f, owner)
+	create := corefixture.TicketInput(f.Dir, "start")
+	create.Content = corefixture.WorkContent("Verify A")
+	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+	reply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, binding), "reply_issue", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("A complete")})
+	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
+
+	api.replacedUID.Store(&binding.SessionUID)
+	update := updateReminderWork(t, issue, work)
+	blocked := corefixture.WaitBinding(t, p, "ticket", binding.ID, "blocked")
+	require.Equal(t, "session_configuration_conflict", blocked.LastError)
+	api.replacedUID.Store(nil)
+	notices := corefixture.WorkEvents(t, p, "ticket_execution_unconfirmed")
+	require.Len(t, notices, 1)
+	require.Len(t, notices[0].Refs, 2)
+	require.Contains(t, string(notices[0].Refs[1]), update.NotificationEventID)
+	corefixture.WaitWorkEvent(t, p, notices[0].ID, "sent")
+
+	follow := corefixture.TicketLifecycle("send-C", update.Ticket)
+	for _, phase := range []string{"normal", "restart"} {
+		if phase == "restart" {
+			p.Stop(t, true)
+			p = f.Start()
+			owner = corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
+			issue = startRoleMCP(t, f, owner)
+		}
+		require.Equal(t, update, updateReminderWork(t, issue, work))
+		before := corefixture.Page(t, p, "internal-events")
+		failure := mcpWorkError(t, issue, "send_to_ticket", "failed_precondition", follow)
+		require.Contains(t, failure.Message, blocked.LastError)
+		require.Equal(t, update.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+update.Ticket.ID))
+		require.Equal(t, []core.SessionBinding{blocked}, ticketBindings(t, p))
+		require.Equal(t, before, corefixture.Page(t, p, "internal-events"))
+	}
 }
