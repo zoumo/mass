@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"slices"
@@ -337,6 +338,10 @@ func checkIntegrity(ctx context.Context, tx *sql.Tx) error {
 const evidenceColumns = "outbox_id,repository,subject_type,number,subject_id,phase,started_at,comment_id,comment_url,error_code,retry_from"
 
 func upgradeGitHub(ctx context.Context, tx *sql.Tx, owner string) error {
+	return upgradeGitHubWithNumberLimit(ctx, tx, owner, math.MaxInt)
+}
+
+func upgradeGitHubWithNumberLimit(ctx context.Context, tx *sql.Tx, owner string, maxNumber int) error {
 	start := time.Now()
 	if err := checkIntegrity(ctx, tx); err != nil {
 		return err
@@ -367,8 +372,9 @@ DROP TABLE github_rate_limit;`+githubSchema); err != nil {
 		JOIN legacy_evidence USING (`+evidenceColumns+`)
 		WHERE copied.account_id = ?
 		  AND typeof(copied.number) = 'integer'
+		  AND copied.number <= ?
 		  AND typeof(copied.started_at) = 'integer'
-		  AND typeof(copied.comment_id) = 'integer'`, owner).Scan(&count, &matched)
+		  AND typeof(copied.comment_id) = 'integer'`, owner, maxNumber).Scan(&count, &matched)
 	if err != nil {
 		return err
 	}

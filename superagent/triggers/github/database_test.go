@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -408,6 +409,49 @@ func TestGitHubRecoveryMustMatchCandidate(t *testing.T) {
 				require.Error(t, err)
 			}
 		})
+	}
+}
+
+func TestGitHubUpgradeNumberLimit(t *testing.T) {
+	const owner = "18446744073709551615"
+	for _, limit := range []struct {
+		name    string
+		maximum int
+		upgrade func(context.Context, *sql.Tx, string) error
+	}{
+		{"native", math.MaxInt, upgradeGitHub},
+		{"int32", math.MaxInt32, func(ctx context.Context, tx *sql.Tx, owner string) error {
+			return upgradeGitHubWithNumberLimit(ctx, tx, owner, math.MaxInt32)
+		}},
+	} {
+		for _, number := range []int64{2147483647, 2147483648} {
+			t.Run(fmt.Sprintf("%s/%d", limit.name, number), func(t *testing.T) {
+				ctx := t.Context()
+				db := legacyFixture(ctx, t, filepath.Join(t.TempDir(), "github.sqlite"), owner)
+				_, err := db.ExecContext(ctx, "UPDATE github_outbox_evidence SET number=? WHERE phase='sent'", number)
+				require.NoError(t, err)
+				err = triggerdb.Transaction(db, func(tx *sql.Tx) error { return limit.upgrade(ctx, tx, owner) })
+				if number > int64(limit.maximum) {
+					require.ErrorContains(t, err, "GitHub evidence copy mismatch")
+					state, err := readDatabase(ctx, db)
+					require.NoError(t, err)
+					require.Equal(t, databaseCandidate{version: 7, owner: owner}, state)
+					var pending, rejected int
+					require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*), count(*) FILTER (WHERE rejection_code<>'') FROM github_pending").Scan(&pending, &rejected))
+					require.Equal(t, 2, pending)
+					require.Equal(t, 1, rejected)
+					var original int64
+					require.NoError(t, db.QueryRowContext(ctx, "SELECT number FROM github_outbox_evidence WHERE phase='sent'").Scan(&original))
+					require.Equal(t, number, original)
+					return
+				}
+				require.NoError(t, err)
+				store := githubStore{ctx: ctx, db: db, accountID: owner}
+				evidence, err := store.outboxEvidence("sent")
+				require.NoError(t, err)
+				require.Equal(t, number, int64(evidence.Target.Number))
+			})
+		}
 	}
 }
 
