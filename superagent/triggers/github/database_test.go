@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
@@ -16,12 +17,12 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
 
-func legacyFixture(t *testing.T, path, owner string) *sql.DB {
+func legacyFixture(ctx context.Context, t *testing.T, path, owner string) *sql.DB {
 	t.Helper()
-	db, closeDB, err := triggerdb.Open(t.Context(), path, triggerdb.Identity{ApplicationID: githubDatabaseApplicationID, Version: 7, Source: githubSource, AccountID: owner}, githubLegacySchema)
+	db, closeDB, err := triggerdb.Open(ctx, path, triggerdb.Identity{ApplicationID: githubDatabaseApplicationID, Version: 7, Source: githubSource, AccountID: owner}, githubLegacySchema)
 	require.NoError(t, err)
 	t.Cleanup(closeDB)
-	_, err = db.ExecContext(t.Context(), `INSERT INTO github_repositories(name) VALUES ('demo/project');
+	_, err = db.ExecContext(ctx, `INSERT INTO github_repositories(name) VALUES ('demo/project');
 INSERT INTO github_pending(repository,message_id,payload) VALUES ('demo/project','one','{}'),('demo/project','two','{}');
 UPDATE github_pending SET rejection_code='conflict' WHERE message_id='two';
 INSERT INTO github_outbox_evidence
@@ -31,9 +32,9 @@ FROM (SELECT 'sent' phase UNION ALL SELECT 'unknown' UNION ALL SELECT 'uncertain
 	return db
 }
 
-func openTestStore(t *testing.T, config githubConfig) (githubStore, error) {
+func openTestStore(ctx context.Context, t *testing.T, config githubConfig) (githubStore, error) {
 	t.Helper()
-	store, closeDB, err := openGitHubStore(t.Context(), config)
+	store, closeDB, err := openGitHubStore(ctx, config)
 	if closeDB != nil {
 		t.Cleanup(func() { closeTestStore(t, config.DatabasePath, closeDB) })
 	}
@@ -53,10 +54,10 @@ func closeTestStore(t *testing.T, path string, closeDB func()) {
 func TestGitHubStoreEarlyReturn(t *testing.T) {
 	config := githubConfig{DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), AccountID: "1"}
 	t.Run("early", func(t *testing.T) {
-		_, err := openTestStore(t, config)
+		_, err := openTestStore(t.Context(), t, config)
 		require.NoError(t, err)
 	})
-	_, err := openTestStore(t, config)
+	_, err := openTestStore(t.Context(), t, config)
 	require.NoError(t, err)
 }
 
@@ -65,7 +66,7 @@ func TestGitHubRejectReadableMismatch(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			source := filepath.Join(t.TempDir(), "source.sqlite")
-			db := legacyFixture(t, source, "1")
+			db := legacyFixture(ctx, t, source, "1")
 			if mode == "blob-v8" {
 				require.NoError(t, triggerdb.Transaction(db, func(tx *sql.Tx) error { return upgradeGitHub(ctx, tx, "1") }))
 			}
@@ -90,7 +91,7 @@ func TestGitHubRejectReadableMismatch(t *testing.T) {
 				wal, err := os.ReadFile(source + "-wal")
 				require.NoError(t, err)
 				require.NotEmpty(t, wal)
-				require.NoError(t, os.WriteFile(path+"-wal", wal, 0600))
+				require.NoError(t, os.WriteFile(path+"-wal", wal, 0o600))
 			} else {
 				var storage string
 				var matches bool
@@ -98,12 +99,12 @@ func TestGitHubRejectReadableMismatch(t *testing.T) {
 				require.Equal(t, "blob", storage)
 				require.False(t, matches)
 			}
-			require.NoError(t, os.WriteFile(path, main, 0600))
+			require.NoError(t, os.WriteFile(path, main, 0o600))
 			before := captureFiles(t, path)
 			checkErr := checkGitHubDatabase(ctx, path)
 			require.Error(t, checkErr)
 			require.Equal(t, before, captureFiles(t, path))
-			_, err = openTestStore(t, githubConfig{DatabasePath: path, AccountID: "2"})
+			_, err = openTestStore(ctx, t, githubConfig{DatabasePath: path, AccountID: "2"})
 			require.EqualError(t, err, checkErr.Error())
 			after := captureFiles(t, path)
 			delete(after, "github.sqlite.lock")
@@ -117,7 +118,7 @@ func TestGitHubMixedCheckpoint(t *testing.T) {
 	for _, owner := range []string{"9223372036854775807", "9223372036854775808", "18446744073709551615"} {
 		t.Run(owner, func(t *testing.T) {
 			source := filepath.Join(t.TempDir(), "github.sqlite")
-			db := legacyFixture(t, source, owner)
+			db := legacyFixture(ctx, t, source, owner)
 			checkpoint := func() []byte {
 				_, err := db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
 				require.NoError(t, err)
@@ -148,19 +149,19 @@ func TestGitHubMixedCheckpoint(t *testing.T) {
 						clear(identity(main))
 					}
 					path := filepath.Join(t.TempDir(), "github.sqlite")
-					require.NoError(t, os.WriteFile(path, main, 0600))
+					require.NoError(t, os.WriteFile(path, main, 0o600))
 					if mode != "7-committed" {
 						require.Error(t, checkGitHubDatabase(ctx, path))
-						require.NoError(t, os.WriteFile(path+"-wal", nil, 0600))
+						require.NoError(t, os.WriteFile(path+"-wal", nil, 0o600))
 						require.Error(t, checkGitHubDatabase(ctx, path))
 					}
-					require.NoError(t, os.WriteFile(path+"-wal", wal, 0600))
+					require.NoError(t, os.WriteFile(path+"-wal", wal, 0o600))
 					before := captureFiles(t, path)
 					require.NoError(t, checkGitHubDatabase(ctx, path))
 					require.Equal(t, before, captureFiles(t, path))
 					for _, account := range []string{"2", owner, owner} {
 						t.Run(account, func(t *testing.T) {
-							store, err := openTestStore(t, githubConfig{DatabasePath: path, AccountID: account})
+							store, err := openTestStore(ctx, t, githubConfig{DatabasePath: path, AccountID: account})
 							require.NoError(t, err)
 							record, err := store.outboxEvidence("sent")
 							require.NoError(t, err)
@@ -193,7 +194,7 @@ func TestGitHubRejectInvalidLegacy(t *testing.T) {
 	} {
 		t.Run(statement, func(t *testing.T) {
 			source := filepath.Join(t.TempDir(), "source.sqlite")
-			db := legacyFixture(t, source, "1")
+			db := legacyFixture(ctx, t, source, "1")
 			_, err := db.ExecContext(ctx, statement)
 			require.NoError(t, err)
 			_, err = db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
@@ -201,11 +202,11 @@ func TestGitHubRejectInvalidLegacy(t *testing.T) {
 			data, err := os.ReadFile(source)
 			require.NoError(t, err)
 			path := filepath.Join(t.TempDir(), "github.sqlite")
-			require.NoError(t, os.WriteFile(path, data, 0600))
+			require.NoError(t, os.WriteFile(path, data, 0o600))
 			before := captureFiles(t, path)
 			require.Error(t, checkGitHubDatabase(ctx, path))
 			require.Equal(t, before, captureFiles(t, path))
-			_, err = openTestStore(t, githubConfig{DatabasePath: path, AccountID: "2"})
+			_, err = openTestStore(ctx, t, githubConfig{DatabasePath: path, AccountID: "2"})
 			require.Error(t, err)
 			after, err := os.ReadFile(path)
 			require.NoError(t, err)
@@ -234,12 +235,12 @@ func TestGitHubAccountUpgrade(t *testing.T) {
 		t.Run(owner, func(t *testing.T) {
 			ctx := t.Context()
 			path := filepath.Join(t.TempDir(), "github.sqlite")
-			legacyFixture(t, path, owner)
+			legacyFixture(ctx, t, path, owner)
 			source := filepath.Join(t.TempDir(), "copy.sqlite")
 			for _, suffix := range []string{"", "-wal"} {
 				data, err := os.ReadFile(path + suffix)
 				require.NoError(t, err)
-				require.NoError(t, os.WriteFile(source+suffix, data, 0600))
+				require.NoError(t, os.WriteFile(source+suffix, data, 0o600))
 			}
 			before := captureFiles(t, source)
 			require.NoError(t, checkGitHubDatabase(ctx, source))
@@ -256,7 +257,7 @@ func TestGitHubAccountUpgrade(t *testing.T) {
 						defer closeTestStore(t, config.DatabasePath, closeDB)
 					}
 					require.NoError(t, err)
-					status, err := store.readStatus(ctx, config)
+					status, err := store.readStatus(ctx)
 					require.NoError(t, err)
 					if account == owner {
 						require.Equal(t, githubOutboxStatus{Confirmed: 1, Unknown: 1, Uncertain: 1}, status.Outbox)
@@ -347,11 +348,11 @@ func TestGitHubAccountInput(t *testing.T) {
 func TestGitHubRejectOrphanSidecars(t *testing.T) {
 	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
 		path := filepath.Join(t.TempDir(), "github.sqlite")
-		require.NoError(t, os.WriteFile(path+suffix, []byte("test"), 0600))
+		require.NoError(t, os.WriteFile(path+suffix, []byte("test"), 0o600))
 		before := captureFiles(t, path)
 		require.Error(t, checkGitHubDatabase(t.Context(), path))
 		require.Equal(t, before, captureFiles(t, path))
-		_, err := openTestStore(t, githubConfig{DatabasePath: path, AccountID: "1"})
+		_, err := openTestStore(t.Context(), t, githubConfig{DatabasePath: path, AccountID: "1"})
 		require.Error(t, err)
 		require.NoFileExists(t, path)
 	}
@@ -362,7 +363,7 @@ func TestGitHubRecoveryMustMatchCandidate(t *testing.T) {
 	for _, mode := range []string{"changed-owner", "mixed-to-seven", "downgrade", "invalid-wal", "empty-evidence"} {
 		t.Run(mode, func(t *testing.T) {
 			source := filepath.Join(t.TempDir(), "source.sqlite")
-			db := legacyFixture(t, source, "1")
+			db := legacyFixture(ctx, t, source, "1")
 			exec := func(statement string) {
 				_, err := db.ExecContext(ctx, statement)
 				require.NoError(t, err)
@@ -394,13 +395,13 @@ func TestGitHubRecoveryMustMatchCandidate(t *testing.T) {
 				wal = []byte("invalid")
 			}
 			path := filepath.Join(t.TempDir(), "github.sqlite")
-			require.NoError(t, os.WriteFile(path, main, 0600))
-			require.NoError(t, os.WriteFile(path+"-wal", wal, 0600))
+			require.NoError(t, os.WriteFile(path, main, 0o600))
+			require.NoError(t, os.WriteFile(path+"-wal", wal, 0o600))
 			require.NoError(t, checkGitHubDatabase(ctx, path))
-			store, err := openTestStore(t, githubConfig{AccountID: "2", DatabasePath: path})
+			store, err := openTestStore(ctx, t, githubConfig{AccountID: "2", DatabasePath: path})
 			if mode == "empty-evidence" {
 				require.NoError(t, err)
-				status, err := store.readStatus(ctx, githubConfig{AccountID: "2"})
+				status, err := store.readStatus(ctx)
 				require.NoError(t, err)
 				require.Zero(t, status.Outbox)
 			} else {
@@ -412,7 +413,7 @@ func TestGitHubRecoveryMustMatchCandidate(t *testing.T) {
 
 func TestGitHubCopyFailureRollsBack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "github.sqlite")
-	db := legacyFixture(t, path, "1")
+	db := legacyFixture(t.Context(), t, path, "1")
 	_, err := db.ExecContext(t.Context(), "UPDATE github_outbox_evidence SET started_at='invalid' WHERE phase='unknown'")
 	require.NoError(t, err)
 	require.Error(t, triggerdb.Transaction(db, func(tx *sql.Tx) error { return upgradeGitHub(t.Context(), tx, "1") }))

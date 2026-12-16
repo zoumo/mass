@@ -395,7 +395,7 @@ func (t *githubTrigger) serveStatus(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	status, err := t.store.readStatus(r.Context(), t.config)
+	status, err := t.store.readStatus(r.Context())
 	if err != nil {
 		http.Error(w, "GitHub status unavailable", http.StatusServiceUnavailable)
 		return

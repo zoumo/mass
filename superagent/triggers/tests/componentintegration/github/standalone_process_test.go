@@ -70,7 +70,7 @@ func TestGitHubEmptyWALCrashRestart(t *testing.T) {
 func testEmptyWALRestart(t *testing.T, writeSentinel bool) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "trigger-state", "github.sqlite")
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
@@ -78,7 +78,7 @@ func testEmptyWALRestart(t *testing.T, writeSentinel bool) {
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA journal_mode=WAL").Scan(&mode))
 	require.Equal(t, "wal", mode)
 	require.NoError(t, db.Close())
-	require.NoError(t, os.Chmod(path, 0600))
+	require.NoError(t, os.Chmod(path, 0o600))
 	header, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, []byte{2, 2}, header[18:20])

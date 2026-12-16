@@ -35,8 +35,10 @@ func validAccount(value string) bool {
 	return err == nil && number != 0 && strconv.FormatUint(number, 10) == value
 }
 
-var errDatabaseType = errors.New("invalid Trigger database type")
-var errIdentity = errors.New("invalid GitHub Trigger database identity")
+var (
+	errDatabaseType = errors.New("invalid Trigger database type")
+	errIdentity     = errors.New("invalid GitHub Trigger database identity")
+)
 
 func checkGitHubDatabase(ctx context.Context, path string) error {
 	if err := triggerdb.CheckParent(path); err != nil {
@@ -259,11 +261,11 @@ func openLocked(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, err
 	}
 	if candidate.missing {
-		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			return nil, err
 		}
-		if err = file.Close(); err != nil {
+		if err := file.Close(); err != nil {
 			return nil, err
 		}
 		candidate.missing = false
@@ -285,7 +287,8 @@ func openLocked(ctx context.Context, path string) (*sql.DB, error) {
 		if err != nil {
 			return err
 		}
-		if !consistent(actual) || (actual != candidate && !(candidate.version == 7 && actual.version == 8)) {
+		upgraded := candidate.version == 7 && actual.version == 8
+		if !consistent(actual) || (actual != candidate && !upgraded) {
 			return errIdentity
 		}
 		if actual.version == 0 {
