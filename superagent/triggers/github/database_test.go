@@ -160,7 +160,7 @@ func TestGitHubMixedCheckpoint(t *testing.T) {
 					before := captureFiles(t, path)
 					require.NoError(t, checkGitHubDatabase(ctx, path))
 					require.Equal(t, before, captureFiles(t, path))
-					for _, account := range []string{"2", owner, owner} {
+					for _, account := range []string{"2", "2", owner} {
 						t.Run(account, func(t *testing.T) {
 							store, err := openTestStore(ctx, t, githubConfig{DatabasePath: path, AccountID: account})
 							require.NoError(t, err)
@@ -266,6 +266,14 @@ func TestGitHubAccountUpgrade(t *testing.T) {
 							evidence, err := store.outboxEvidence(string(phase))
 							require.NoError(t, err)
 							require.Equal(t, phase, evidence.Phase)
+							require.Equal(t, "demo/project", evidence.Target.Repository)
+							require.Equal(t, "issue", evidence.Target.SubjectType)
+							require.Equal(t, 42, evidence.Target.Number)
+							require.Equal(t, "subject", evidence.Target.SubjectID)
+							if phase == githubOutboxSent {
+								require.Equal(t, int64(2), evidence.CommentID)
+								require.Equal(t, "link", evidence.URL)
+							}
 							require.Equal(t, int64(123), evidence.StartedAt.UnixNano())
 							require.Equal(t, "retry", evidence.RetryFrom)
 							require.Equal(t, "code", evidence.ErrorCode)
@@ -399,14 +407,22 @@ func TestGitHubRecoveryMustMatchCandidate(t *testing.T) {
 			require.NoError(t, os.WriteFile(path, main, 0o600))
 			require.NoError(t, os.WriteFile(path+"-wal", wal, 0o600))
 			require.NoError(t, checkGitHubDatabase(ctx, path))
-			store, err := openTestStore(ctx, t, githubConfig{AccountID: "2", DatabasePath: path})
 			if mode == "empty-evidence" {
+				store, err := openTestStore(ctx, t, githubConfig{AccountID: "2", DatabasePath: path})
 				require.NoError(t, err)
 				status, err := store.readStatus(ctx)
 				require.NoError(t, err)
 				require.Zero(t, status.Outbox)
-			} else {
+				return
+			}
+			for _, account := range []string{"2", "2", "1"} {
+				_, err := openTestStore(ctx, t, githubConfig{AccountID: account, DatabasePath: path})
 				require.Error(t, err)
+				for suffix, expected := range map[string][]byte{"": main, "-wal": wal} {
+					actual, err := os.ReadFile(path + suffix)
+					require.NoError(t, err)
+					require.Equal(t, expected, actual)
+				}
 			}
 		})
 	}
@@ -456,26 +472,31 @@ func TestGitHubUpgradeNumberLimit(t *testing.T) {
 }
 
 func TestGitHubCopyFailureRollsBack(t *testing.T) {
-	for _, mutation := range []struct {
-		name string
-		sql  string
-	}{
-		{"started_at", "UPDATE github_outbox_evidence SET started_at='invalid' WHERE phase='unknown'"},
-		{"number", "UPDATE github_outbox_evidence SET number=1.5 WHERE phase='retryable'"},
-		{"comment_id", "UPDATE github_outbox_evidence SET comment_id=1.5 WHERE phase='sent'"},
-	} {
-		t.Run(mutation.name, func(t *testing.T) {
+	mutations := map[string]string{
+		"started_at": "UPDATE github_outbox_evidence SET started_at='invalid' WHERE phase='unknown'",
+		"number":     "UPDATE github_outbox_evidence SET number=1.5 WHERE phase='retryable'",
+		"comment_id": "UPDATE github_outbox_evidence SET comment_id=1.5 WHERE phase='sent'",
+	}
+	for _, column := range []string{"outbox_id", "repository", "subject_type", "subject_id", "phase", "comment_url", "error_code", "retry_from"} {
+		mutations[column] = fmt.Sprintf("PRAGMA ignore_check_constraints=ON; UPDATE github_outbox_evidence SET %[1]s=CAST(%[1]s AS BLOB) WHERE phase='sent'; PRAGMA ignore_check_constraints=OFF", column)
+	}
+	for name, statement := range mutations {
+		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "github.sqlite")
 			db := legacyFixture(t.Context(), t, path, "1")
-			_, err := db.ExecContext(t.Context(), mutation.sql)
+			_, err := db.ExecContext(t.Context(), statement)
 			require.NoError(t, err)
 			require.Error(t, triggerdb.Transaction(db, func(tx *sql.Tx) error { return upgradeGitHub(t.Context(), tx, "1") }))
 			state, err := readDatabase(t.Context(), db)
 			require.NoError(t, err)
 			require.Equal(t, databaseCandidate{version: 7, owner: "1"}, state)
-			var count int
-			require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM github_pending").Scan(&count))
-			require.Equal(t, 2, count)
+			var pending, rejected int
+			require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FILTER (WHERE rejection_code=''), count(*) FILTER (WHERE rejection_code='conflict') FROM github_pending").Scan(&pending, &rejected))
+			require.Equal(t, 1, pending)
+			require.Equal(t, 1, rejected)
+			var phases string
+			require.NoError(t, db.QueryRowContext(t.Context(), "SELECT group_concat(CAST(phase AS TEXT) ORDER BY CAST(phase AS TEXT)) FROM github_outbox_evidence").Scan(&phases))
+			require.Equal(t, "rejected,retryable,sent,uncertain,unknown", phases)
 		})
 	}
 }
