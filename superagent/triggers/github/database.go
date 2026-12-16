@@ -359,37 +359,21 @@ DROP TABLE github_rate_limit;`+githubSchema); err != nil {
 	if _, err := tx.ExecContext(ctx, "INSERT INTO github_outbox_evidence (account_id,"+evidenceColumns+") SELECT ?,"+evidenceColumns+" FROM legacy_evidence", owner); err != nil {
 		return err
 	}
-	before := "SELECT ?," + evidenceColumns + " FROM legacy_evidence"
-	after := "SELECT account_id," + evidenceColumns + " FROM github_outbox_evidence"
-	for _, query := range []string{before + " EXCEPT " + after, after + " EXCEPT " + before} {
-		var different bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS("+query+")", owner).Scan(&different); err != nil {
-			return err
-		}
-		if different {
-			return errors.New("GitHub evidence copy mismatch")
-		}
-	}
-	rows, err := tx.QueryContext(ctx, after)
+	var count, matched int
+	err := tx.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM github_outbox_evidence),
+		count(*)
+		FROM github_outbox_evidence AS copied
+		JOIN legacy_evidence USING (`+evidenceColumns+`)
+		WHERE copied.account_id = ?
+		  AND typeof(copied.number) = 'integer'
+		  AND typeof(copied.started_at) = 'integer'
+		  AND typeof(copied.comment_id) = 'integer'`, owner).Scan(&count, &matched)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	count := 0
-	for rows.Next() {
-		var account, id string
-		var evidence githubOutboxEvidence
-		var started int64
-		if err := rows.Scan(&account, &id, &evidence.Target.Repository, &evidence.Target.SubjectType, &evidence.Target.Number, &evidence.Target.SubjectID, &evidence.Phase, &started, &evidence.CommentID, &evidence.URL, &evidence.ErrorCode, &evidence.RetryFrom); err != nil {
-			return err
-		}
-		count++
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if count != retained {
-		return errors.New("GitHub evidence count mismatch")
+	if count != retained || matched != retained {
+		return errors.New("GitHub evidence copy mismatch")
 	}
 	if _, err = tx.ExecContext(ctx, "DROP TABLE legacy_evidence; UPDATE trigger_identity SET account_id=''; PRAGMA user_version=8"); err != nil {
 		return err

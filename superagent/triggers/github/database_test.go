@@ -412,15 +412,26 @@ func TestGitHubRecoveryMustMatchCandidate(t *testing.T) {
 }
 
 func TestGitHubCopyFailureRollsBack(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "github.sqlite")
-	db := legacyFixture(t.Context(), t, path, "1")
-	_, err := db.ExecContext(t.Context(), "UPDATE github_outbox_evidence SET started_at='invalid' WHERE phase='unknown'")
-	require.NoError(t, err)
-	require.Error(t, triggerdb.Transaction(db, func(tx *sql.Tx) error { return upgradeGitHub(t.Context(), tx, "1") }))
-	state, err := readDatabase(t.Context(), db)
-	require.NoError(t, err)
-	require.Equal(t, databaseCandidate{version: 7, owner: "1"}, state)
-	var count int
-	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM github_pending").Scan(&count))
-	require.Equal(t, 2, count)
+	for _, mutation := range []struct {
+		name string
+		sql  string
+	}{
+		{"started_at", "UPDATE github_outbox_evidence SET started_at='invalid' WHERE phase='unknown'"},
+		{"number", "UPDATE github_outbox_evidence SET number=1.5 WHERE phase='retryable'"},
+		{"comment_id", "UPDATE github_outbox_evidence SET comment_id=1.5 WHERE phase='sent'"},
+	} {
+		t.Run(mutation.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "github.sqlite")
+			db := legacyFixture(t.Context(), t, path, "1")
+			_, err := db.ExecContext(t.Context(), mutation.sql)
+			require.NoError(t, err)
+			require.Error(t, triggerdb.Transaction(db, func(tx *sql.Tx) error { return upgradeGitHub(t.Context(), tx, "1") }))
+			state, err := readDatabase(t.Context(), db)
+			require.NoError(t, err)
+			require.Equal(t, databaseCandidate{version: 7, owner: "1"}, state)
+			var count int
+			require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM github_pending").Scan(&count))
+			require.Equal(t, 2, count)
+		})
+	}
 }
