@@ -9,7 +9,7 @@ sources:
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
   by: "codex"
-  at: "2026-12-17T19:18:53+08:00"
+  at: "2026-12-17T19:53:07+08:00"
 ---
 
 # massctl 模块设计
@@ -80,7 +80,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 | `session set-config TARGET` | 必填 `--id model\|effort\|title --value VALUE` | 当前主 Session 单项更新，返回 ConfigUpdated；model/effort 写 spec，title 写 annotation |
 | `session get TARGET` | 无专属参数 | 查询目标资源，包含已归档会话 |
 | `session list` | 可选 `--limit`、`--after`、`-n/--namespace`、`--runtime`、`--state`、`--archive` | 按给定条件请求一页 Session |
-| `session archive TARGET` | 无专属参数 | 设置 MASS 归档标记，返回 Session 快照 |
+| `session archive TARGET` | 可选 `--force` | 关闭后归档，返回 Session 快照 |
 | `session unarchive TARGET` | 无专属参数 | 清除 MASS 归档标记，返回 Session 快照 |
 | `session resume TARGET` | 可选互斥 `--text TEXT` 或 `--input-file FILE`，可选 `--system-prompt TEXT` | 恢复原身份，可显式提交一次新输入；失败不新建替代 |
 | `session close TARGET` | 无业务请求体 | 请求关闭目标并输出返回的 Session |
@@ -91,7 +91,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 
 Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必填；可选 --system-prompt TEXT 或 --system-prompt-file FILE（二者互斥），以及可重复 --additional-dir PATH，分别对应 systemPrompt 和 additionalDirs。`--tools-json` 与 `--mcp-servers-json` 写入 Session spec 的显式 tools/mcpServers，由 Service 与当前 Runtime 默认值合并后交给 RuntimeSession.open；CLI 不回写合并结果。创建省略输入时不发送 prompt；可选互斥 --text TEXT 与 --input-file FILE，后者读取 UTF-8 SessionInput JSON 并保留内容块结构。输入不进入 spec 或恢复配置，receipt 不代表完成；不支持字段在副作用前拒绝。文件 - 读取 stdin，两个文件参数不得同时读 stdin。cwd 与额外目录按 Agent 所在环境解释，不以本机路径是否存在决定有效性；额外目录不授予权限。
 
-`session close`、`session archive` 和 `session unarchive` 只接收 TARGET，以 params.session 发送引用并输出返回的 Session 快照。close 失败或结果未知时非零退出；用户可显式重试。重复操作的结果由 [Session close](../service/session.md#session-close) 和[归档合同](../service/session.md#session-归档)决定。
+`session close`、`session archive` 和 `session unarchive` 以 params.session 发送 TARGET 引用并输出返回的 Session 快照。归档指定 `--force` 时发送 `params.force=true`，允许中断活跃工作。显式恢复成功后自动解档。close 失败或结果未知时非零退出；用户可显式重试。重复操作的结果由 [Session close](../service/session.md#session-close) 和[归档合同](../service/session.md#session-归档)决定。
 
 除归档和取消归档外，Session 不提供通用持久更新。主配置支持初始值与在线单项更新。原生接受 model、effort 或 title 后，Service 将值写入 Session。本版不提供删除、待决交互补查、任意 ACP 配置选项写入或远程 EventHandler 管理。
 

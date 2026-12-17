@@ -87,7 +87,7 @@ interface Methods {
   `session/create`(input: SessionCreate): SessionCreated;
   `session/get`(session: SessionRef): Session;
   `session/list`(query?: SessionQuery): Page<Session>;
-  `session/archive`(session: SessionRef): Session;
+  `session/archive`(session: SessionRef, force?: boolean): Session;
   `session/unarchive`(session: SessionRef): Session;
   /** SessionResumed 可先于首个在线观察。Service 错误仍用 -32000，error.data 为 OperationError。
    * 透传 SessionService 的 code 和 reason，不把材料缺失解释为旧控制释放。

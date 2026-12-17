@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex"
-  at: "2026-12-17T19:23:52+08:00"
+  at: "2026-12-17T19:53:07+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -101,7 +101,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 | `session/create` | `{input: SessionCreate}` | SessionCreated |
 | `session/get` | `{session: SessionRef}` | Session |
 | `session/list` | `{query?: SessionQuery}` | Page&lt;Session&gt; |
-| `session/archive` | `{session: SessionRef}` | Session |
+| `session/archive` | `{session: SessionRef, force?: boolean}` | Session |
 | `session/unarchive` | `{session: SessionRef}` | Session |
 | `session/resume` | `{session: SessionRef, input?: SessionResume}` | SessionResumed |
 | `session/close` | `{session: SessionRef, precondition?: SessionClosePrecondition}` | Session |

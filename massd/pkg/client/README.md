@@ -10,6 +10,10 @@ Use [`client.New`](client.go) with a `ws://` or `wss://` origin, mount base, or 
 
 An explicit clean `subscription/closed` notification yields `io.EOF`. An unexpected disconnect or queue overflow yields an error. Reconnect explicitly and query history if you need events from the gap. A connection failure or expired request context ends your wait. Reconcile an unknown side effect before repeating the call. The [WebSocket contract](../../../harness/bindings/websocket.md#连接与订阅隔离) defines isolation and closure behavior.
 
+## Archive and resume a Session
+
+Use `ArchiveSession(ctx, ref, &session)` to close an inactive Session and hide it from the default list. To interrupt active work before closing, use `ArchiveSessionWithForce(ctx, ref, true, &session)`. Inspect `session.Spec.Archived` and read committed events with `History`. Use `UnarchiveSession` to restore visibility or `ResumeSession` to reconnect and restore visibility in one call. A successful MASS archive can outlive a failed native update. Repeat the explicit archive or unarchive to retry the Codex operation.
+
 ## Load retained history
 
 Call `LoadSession` to start a load and receive a `loadId` and accepted Session. Poll `GetSession` until load completion before sending input on the retained connection, read imported events via `History` with its opaque cursor, and pass `loadId` to `CancelHistoryLoad` to cancel an unfinished load. Replayed interactions carry no live answer authority. See the [load contract](../../../harness/modules/service/load.md) for completion, delivery, and cleanup fields (`historyLoad.completed`, `deliveryCompleted`, `cleanupCompleted`).

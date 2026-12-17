@@ -33,6 +33,16 @@ interface RuntimeCore {
   stop(): void | OperationError;
 }
 
+/** 已启动 Core 的可选能力，按主会话 ID 操作持久记录。 */
+interface SessionArchiver {
+  setSessionArchived(sessionId: string, archived: boolean): void | OperationError;
+}
+
+/** 强制归档时在关闭前尝试一次普通中断。 */
+interface ArchiveInterrupter {
+  interruptForArchive(): void;
+}
+
 /** 每次附着独占一个对象。控制只作用于该对象，不得按持久 ID 重新选择目标。 */
 interface RuntimeSession {
   /** 读取当前附着的前台状态与明确报告的后台工作。不派发原生请求，可独立于事件流读取。 */

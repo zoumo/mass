@@ -139,13 +139,30 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		}
 		return func(context.Context) (any, error) { return c.api.ListSessions(query) }, true, nil
 
-	case "session/archive", "session/unarchive":
-		ref, err := decodeSessionRefParams(raw)
+	case "session/archive":
+		var params struct {
+			Session json.RawMessage `json:"session"`
+			Force   json.RawMessage `json:"force"`
+		}
+		if decodeRPCParams(raw, &params) != nil {
+			return nil, true, errInvalidRPCParams
+		}
+		ref, err := decodeSessionRef(params.Session)
 		if err != nil {
 			return nil, true, err
 		}
-		if method == "session/archive" {
-			return func(context.Context) (any, error) { return c.api.ArchiveSession(ref) }, true, nil
+		force, err := decodeOptionalValue[bool](params.Force)
+		if err != nil {
+			return nil, true, err
+		}
+		return func(ctx context.Context) (any, error) {
+			return c.api.ArchiveSessionWithForce(ctx, ref, force != nil && *force)
+		}, true, nil
+
+	case "session/unarchive":
+		ref, err := decodeSessionRefParams(raw)
+		if err != nil {
+			return nil, true, err
 		}
 		return func(context.Context) (any, error) { return c.api.UnarchiveSession(ref) }, true, nil
 

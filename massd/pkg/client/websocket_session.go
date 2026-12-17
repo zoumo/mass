@@ -155,12 +155,21 @@ func (c *Client) ListSessions(ctx context.Context, q resource.SessionQuery, out 
 	return c.call(ctx, "session/list", params, out)
 }
 
-// ArchiveSession hides a Session from the default list.
+// ArchiveSession closes an inactive Session and hides it from the default list.
 func (c *Client) ArchiveSession(ctx context.Context, ref resource.SessionRef, out any) error {
+	return c.ArchiveSessionWithForce(ctx, ref, false, out)
+}
+
+// ArchiveSessionWithForce allows interrupting active work before close.
+func (c *Client) ArchiveSessionWithForce(ctx context.Context, ref resource.SessionRef, force bool, out any) error {
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	return c.callWork(ctx, "session/archive", sessionRefParams{Session: ref}, out)
+	params := struct {
+		Session resource.SessionRef `json:"session"`
+		Force   bool                `json:"force,omitempty"`
+	}{Session: ref, Force: force}
+	return c.callWork(ctx, "session/archive", params, out)
 }
 
 // UnarchiveSession restores a Session to the default list.

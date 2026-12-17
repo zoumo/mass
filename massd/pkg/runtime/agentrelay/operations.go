@@ -70,6 +70,20 @@ func (session *Session) submit(ctx context.Context, input runtime.Input) (runtim
 	return MapInputReceipt(native), MapError(err)
 }
 
+// Force archive makes one best-effort interrupt even when observation failed.
+func (session *Session) InterruptForArchive(ctx context.Context) {
+	if session.ready != nil {
+		select {
+		case <-session.ready:
+		default:
+			return
+		}
+	}
+	if session.native != nil && !session.NativeCloseInitiated() {
+		_, _ = session.native.Interrupt(ctx, agent.InterruptOptions{})
+	}
+}
+
 func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, error) {
 	unsent := runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
 	if err := ctx.Err(); err != nil {

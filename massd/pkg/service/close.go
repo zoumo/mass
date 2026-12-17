@@ -38,11 +38,11 @@ func (s *Service) CloseSessionWithPrecondition(ctx context.Context, ref resource
 		return resource.Session{}, runtime.InvalidArgument("resourceVersion must not be empty")
 	}
 	return awaitSessionLifecycle(ctx, func(owner context.Context) (resource.Session, error) {
-		return s.closeSession(owner, ref, precondition)
+		return s.closeSession(owner, ref, precondition, closeOnly)
 	})
 }
 
-func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (_ resource.Session, resultErr error) {
+func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition, mode closeMode) (_ resource.Session, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.close")
 	span.SetAttributes(attribute.String("trigger", "explicit"))
 	defer func() { finishOperation(span, resultErr, "") }()
@@ -58,15 +58,15 @@ func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, pre
 			return r, closeOperationError()
 		}
 		if attempt != nil {
-			if attempt.drainRetry == nil {
+			if attempt.drainRetry == nil && (attempt.err != nil || mode == closeOnly) {
 				return attempt.value, attempt.err
 			}
-			// A bounded background Close ran out of drain time after native
-			// release. Continue settling the same binding under public Close.
-			return s.closeResolvedSession(ctx, r, nil, nil, attempt.drainRetry)
+			// Continue a bounded drain or acquire the fence for the archive
+			// commit after joining an already successful close.
+			return s.closeResolvedSession(ctx, r, nil, nil, attempt.drainRetry, mode)
 		}
 	}
-	return s.closeResolvedSession(ctx, r, precondition, nil, nil)
+	return s.closeResolvedSession(ctx, r, precondition, nil, nil, mode)
 }
 
 func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, guard func(resource.Session, bool) bool) (resource.Session, error) {
@@ -74,10 +74,18 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	if err != nil {
 		return r, err
 	}
-	return s.closeResolvedSession(ctx, r, nil, guard, nil)
+	return s.closeResolvedSession(ctx, r, nil, guard, nil, closeOnly)
 }
 
-func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, precondition *resource.SessionClosePrecondition, guard func(resource.Session, bool) bool, drainRetry *closeBinding) (value resource.Session, resultErr error) {
+type closeMode int
+
+const (
+	closeOnly closeMode = iota
+	archiveIdle
+	archiveForce
+)
+
+func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, precondition *resource.SessionClosePrecondition, guard func(resource.Session, bool) bool, drainRetry *closeBinding, mode closeMode) (value resource.Session, resultErr error) {
 	id := r.Status.SessionID
 	ref := resource.SessionRef{SessionID: id}
 	ctx = closetrace.Bind(ctx, id, "")
@@ -93,6 +101,14 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	}
 	keepCloseFence := true
 	defer func() { unlock(keepCloseFence) }()
+	// Keep the admission fence through both writes, after releasing runtime admission.
+	if mode != closeOnly {
+		defer func() {
+			if resultErr == nil && value.Status.State == "offline" {
+				value, resultErr = s.commitArchive(ctx, ref, true)
+			}
+		}()
+	}
 
 	r, err = s.GetSession(ref)
 	if err != nil {
@@ -120,10 +136,19 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		}
 		return r, closeOperationError()
 	}
-	if run != nil && guard == nil {
-		s.invalidateIdleLocked(run.lanes[id])
-	}
 	s.mu.Unlock()
+	if mode != closeOnly && prior == "offline" && !unresolvedHistoryLoad(r) {
+		return r, nil
+	}
+	if mode == archiveIdle && prior != "closing" && s.archiveBusy(run, r) {
+		keepCloseFence = false
+		return r, runtime.FailedPrecondition("session has active work; use force to archive")
+	}
+	if run != nil && guard == nil {
+		s.mu.Lock()
+		s.invalidateIdleLocked(run.lanes[id])
+		s.mu.Unlock()
+	}
 	if run == nil {
 		return s.closeWithoutHandle(ctx, ref, r, prior, false, false)
 	}
@@ -223,6 +248,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 			l.releasing = true
 			s.clearContextBindingLocked(l)
 		}
+		interruptPending := mode == archiveForce && !pending.released && pending.binding != nil && pending.native.SessionID == id
 		hasDeliveryOwner := (pending.binding != nil && pending.binding.blocked != nil) || len(pending.events) != 0 || pending.processExited || pending.hasFailedResumeBinding()
 		s.mu.Unlock()
 		if l == nil && hasDeliveryOwner {
@@ -235,6 +261,9 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 			adoptedPending = true
 		}
 		if l == nil {
+			if interruptPending {
+				interruptForArchive(ctx, pending.binding)
+			}
 			if err := s.closePendingTarget(ctx, run, pending); err != nil {
 				nativeReleaseFailed = true
 				return r, s.failClose(ctx, ref, err)
@@ -315,6 +344,9 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	finish(err)
 	if err != nil {
 		return r, failLaneClose(err)
+	}
+	if mode == archiveForce {
+		interruptForArchive(ctx, l.binding)
 	}
 	loadClosed, err := s.closeHistoryLoad(ctx, run, l, true)
 	if err != nil {

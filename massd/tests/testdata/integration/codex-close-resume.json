@@ -328,6 +328,48 @@
       "direction": "c2s",
       "epoch": 1,
       "wire": {
+        "id": 900,
+        "method": "thread/read",
+        "params": {
+          "threadId": "codex-session",
+          "includeTurns": false
+        }
+      }
+    },
+    {
+      "ordinal": 20,
+      "channel": "protocol",
+      "direction": "s2c",
+      "epoch": 1,
+      "wire": {
+        "id": 900,
+        "result": {
+          "thread": {
+            "id": "codex-session",
+            "turns": [],
+            "cliVersion": "synthetic",
+            "createdAt": 1,
+            "updatedAt": 1,
+            "cwd": "/synthetic",
+            "ephemeral": false,
+            "modelProvider": "synthetic",
+            "preview": "",
+            "projectId": null,
+            "source": "appServer",
+            "status": {
+              "type": "idle"
+            },
+            "sessionId": "codex-session"
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 21,
+      "channel": "protocol",
+      "direction": "c2s",
+      "epoch": 1,
+      "wire": {
         "id": 205,
         "method": "thread/resume",
         "params": {
@@ -337,7 +379,7 @@
       }
     },
     {
-      "ordinal": 20,
+      "ordinal": 22,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -379,7 +421,7 @@
       }
     },
     {
-      "ordinal": 21,
+      "ordinal": 23,
       "channel": "protocol",
       "direction": "c2s",
       "epoch": 1,
@@ -399,7 +441,7 @@
       }
     },
     {
-      "ordinal": 22,
+      "ordinal": 24,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -429,7 +471,7 @@
           }
         }
       },
-      "ordinal": 23
+      "ordinal": 25
     },
     {
       "channel": "protocol",
@@ -453,7 +495,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 24
+      "ordinal": 26
     },
     {
       "channel": "protocol",
@@ -468,7 +510,7 @@
           "delta": "preview "
         }
       },
-      "ordinal": 25
+      "ordinal": 27
     },
     {
       "channel": "protocol",
@@ -483,7 +525,7 @@
           "delta": "only"
         }
       },
-      "ordinal": 26
+      "ordinal": 28
     },
     {
       "channel": "protocol",
@@ -505,7 +547,7 @@
           "startedAtMs": 1792458123000
         }
       },
-      "ordinal": 27
+      "ordinal": 29
     },
     {
       "channel": "protocol",
@@ -529,7 +571,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 28
+      "ordinal": 30
     },
     {
       "channel": "protocol",
@@ -548,7 +590,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 29
+      "ordinal": 31
     },
     {
       "channel": "protocol",
@@ -565,7 +607,7 @@
           }
         }
       },
-      "ordinal": 30
+      "ordinal": 32
     },
     {
       "direction": "c2s",
@@ -578,7 +620,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 31
+      "ordinal": 33
     },
     {
       "direction": "s2c",
@@ -590,7 +632,7 @@
           "status": "unsubscribed"
         }
       },
-      "ordinal": 32
+      "ordinal": 34
     },
     {
       "direction": "s2c",
@@ -602,7 +644,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 33
+      "ordinal": 35
     }
   ]
 }

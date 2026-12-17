@@ -119,6 +119,10 @@ func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 		}
 		s.Require().NoError(json.Unmarshal(b, &text))
 		args = append(args, "--text", text.Text)
+	case "session.archive":
+		if p.Force {
+			args = append(args, "--force")
+		}
 	case "session.resume":
 		if len(p.Input.Content) > 0 {
 			b, e := json.Marshal(p.Input.Content[0])

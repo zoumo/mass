@@ -59,6 +59,14 @@ func main() {
 	threads, interrupts := 0, 0
 	turns := 0
 	threadCwds := map[string]any{}
+	// A replacement peer must answer thread/read before resume supplies cwd.
+	if data, err := os.ReadFile(pidPath + ".threads"); err == nil {
+		if err := json.Unmarshal(data, &threadCwds); err != nil {
+			panic(err)
+		}
+	} else if !os.IsNotExist(err) {
+		panic(err)
+	}
 	latestTurns := map[string]map[string]any{}
 	scan := bufio.NewScanner(os.Stdin)
 	for scan.Scan() {
@@ -116,10 +124,20 @@ func main() {
 			}
 			record(v.Method, map[string]string{"threadId": id})
 			threadCwds[id] = v.Params["cwd"]
+			if v.Method == "thread/start" {
+				data, err := json.Marshal(threadCwds)
+				if err != nil {
+					panic(err)
+				}
+				if err := os.WriteFile(pidPath+".threads", data, 0o600); err != nil {
+					panic(err)
+				}
+			}
 			respond(map[string]any{"thread": map[string]any{"id": id, "sessionId": id, "turns": []any{}, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 1, "cwd": v.Params["cwd"], "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}}, "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": v.Params["cwd"], "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
 			notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}})
 		case "thread/read":
 			id := v.Params["threadId"].(string)
+			record(v.Method, map[string]string{"threadId": id})
 			respond(map[string]any{"thread": map[string]any{"id": id, "sessionId": id, "turns": []any{}, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 1, "cwd": threadCwds[id], "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}}})
 		case "thread/turns/list":
 			data := []any{}
