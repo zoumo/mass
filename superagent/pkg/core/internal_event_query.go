@@ -9,10 +9,14 @@ import (
 	"math"
 )
 
+// Expansion choices belong to delivery. Public reads retain order and duplicates.
+const publicEventRefs = `(SELECT json_group_array(json_object('kind',value->>'$.kind','id',value->>'$.id'))
+ FROM json_each(refs))`
+
 // Project only collaboration facts. Neither query reads internal_info.
 const agentEventColumns = `seq,json_object('seq',seq,'event_id',event_id,'kind',kind,'created_at',created_at,
  'sender_kind',sender_kind,'sender_id',sender_id,'receiver_kind',receiver_kind,'receiver_id',receiver_id,
- 'content',json(content),'refs',json(refs),'requires_delivery',json(CASE WHEN requires_delivery THEN 'true' ELSE 'false' END),
+ 'content',json(content),'refs',` + publicEventRefs + `,'requires_delivery',json(CASE WHEN requires_delivery THEN 'true' ELSE 'false' END),
  'delivery_status',delivery_status,'sent_at',sent_at)`
 
 // Bound each index walk before merging. UNION removes a self-addressed event
