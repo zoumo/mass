@@ -133,7 +133,7 @@ runtime/update 仍完整替换 spec；create/resume/load 仍使用 Runtime Sessi
 
 `session/create` 的 `input.spec.disableNativeEvents` 和 `session/load` 的 `input.disableNativeEvents` 均可省略。提供时须使用该字段名和布尔值。其他大小写写法（包括与正名同时出现）和 `null` 返回 `-32602`。重复 JSON 键按[基础规则](#基础规则)返回 `-32600`。
 
-`session/resume` 的 `input.requireUnarchived` 为可选布尔值。自动重连传 `true`，已归档时返回 `conflict/session_archived`。显式恢复可省略或传 `false`。传入 `null` 或其他类型返回 `-32602`。
+`session/resume` 的 `input.requireUnarchived` 为可选布尔值。自动重连传 `true`，MASS 或 Codex 原生会话已归档时返回 `conflict/session_archived`。显式恢复可省略或传 `false`。传入 `null` 或其他类型返回 `-32602`。
 
 `session/resume` 保留 `SessionResumed`，成功可以先于首次在线观察。[恢复失败](../modules/service/session.md#恢复失败)的 `code` 和 `reason` 经 `-32000` 的 `error.data` 返回，不增加新的 JSON-RPC 错误码。请求可能已发出却没有可靠响应时，调用者按结果未确认处理，不将断线或超时视为未派发。
 
