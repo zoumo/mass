@@ -155,3 +155,29 @@ func (d *sharedFailedResumeDriver) Open(ctx context.Context, address runtime.Add
 	}
 	return d.sharedProcessDriver.Open(ctx, address, request)
 }
+
+func TestLateExitAndCloseCannotRetireResumedLane(t *testing.T) {
+	svc, ctx, d, original, release := plainResumeFixture(t)
+	release()
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
+	first, err := svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	svc.mu.Lock()
+	run := svc.runs["agent"]
+	old := run.lanes[ref.SessionID]
+	svc.mu.Unlock()
+	_, err = svc.CloseSession(ctx, ref)
+	require.NoError(t, err)
+	second, err := svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	require.Equal(t, first.Metadata.UID, second.Metadata.UID)
+	svc.releaseExitedSession(ctx, run, old, ref.SessionID, old.source)
+	svc.observationLost(run, old, runtime.SessionInfo{SessionID: ref.SessionID, Source: old.source})
+	_, err = svc.closeOverloadedSession(ctx, ref, run, old.source)
+	require.ErrorIs(t, err, errSessionOperationGuardRejected)
+	current, err := svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	require.Equal(t, second, current)
+	require.EqualValues(t, 2, d.opens.Load())
+	require.EqualValues(t, 1, d.closes.Load())
+}

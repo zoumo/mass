@@ -57,7 +57,10 @@ interface SessionService {
   /** 将 MASS 归档标记设为 false，返回 Session 快照。任意运行状态均可重复调用。 */
   unarchiveSession(session: SessionRef): Session | OperationError;
 
-  /** 从 offline 或重启后的 unknown 接纳；校验后按需启动所属 Runtime，读取当前 Session 默认值
+  /** 普通恢复通过授权后复用同一 Session uid 的有效运行，返回当前快照，保留工作、
+   * 待答交互、订阅和配置。并发请求共享一次打开，等待者可独立取消等待。
+   * 关闭或停止期间拒绝冲突恢复。旧运行退出只清理原代次。
+   * 从 offline 或无控制者且责任已结算的 unknown 打开时，校验后按需启动所属 Runtime，读取当前 Session 默认值
    * 并与持久 Session 显式值合并，再恢复原会话，
    * 延续身份与历史且不恢复其他 Session。unknown 失败仍为 unknown，不重放旧输入、
    * 工具或交互。未结算旧责任阻止冲突激活；失败不以新建替代。服务重启不自动调用本操作。

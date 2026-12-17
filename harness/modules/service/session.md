@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-14T02:20:00+08:00"
+  at: "2026-12-17T16:58:30+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -171,7 +171,12 @@ sendPrompt 不隐式 resume，也不启动 Runtime。`unknown` 的输入准入�
 
 ## 恢复
 
-resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当前观察进入 `idle`、`running` 或 `requires_action`。恢复在同一 Session 内与 close 和其他打开操作串行协调；已有有效运行控制者、`closing` 或仍有打开结算的会话不能建立替代运行连接。
+普通 resumeSession 省略 initialInput。通过原有授权检查后，以解析出的 sessionId、Session uid 和所属 Runtime 核对当前运行。按名称和按 ID 的请求共享同一控制者。恢复、关闭和其他打开操作在同一 Session 内确定先后。
+
+- 当前运行有效且状态为 `idle`、`running` 或 `requires_action` 时，直接返回当前 Session 快照。首次状态观察到达前也可复用已确认的绑定。保留原工作、待答交互、订阅和配置，零输入。明确观察到 `unknown` 或失去观察时，旧控制责任须先结算。
+- 并发普通恢复共享一次打开及其失败结果。首个实际打开者决定恢复配置。等待者可独立放弃等待，成功后重读快照并核对同一运行代次。一次调用放弃等待不取消打开。
+- close 已接纳或 Runtime 正在停止时拒绝冲突恢复。显式 close 关闭当前共享运行，无引用计数。关闭结算后再次恢复可建立下一代。退出通知、观察和后台关闭只作用于原运行。
+- `offline` 或无控制者且无未结算责任的 `unknown` 可按以下步骤恢复。旧记录缺少关闭证据仍可尝试。
 
 1. 读取并校验未被替换的持久元信息、Runtime 名称归属及配置绑定。
 2. 先校验持久 sessionId 的合法性，再由会话历史验证全部已提交公共记录的格式、身份和连续顺序。
@@ -191,7 +196,7 @@ resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当�
 |---|---|---|
 | `conflict` | `resume_capacity_exhausted` | 已确认容量不足，未开始本次原生恢复，也未派发输入。 |
 | `conflict` | `resume_runtime_temporarily_unavailable` | 已确认 Runtime 当前不能接纳恢复，未开始本次原生恢复，也未派发输入。 |
-| `conflict` | `resume_owner_conflict` | 已有控制者、close 已接纳或原打开操作尚未结算。 |
+| `conflict` | `resume_owner_conflict` | 控制者无法复用、运行代次已改变、close 已接纳或原操作仍有未结算责任。 |
 | `conflict` | `session_recovery_material_missing` | 原 Session 仍为 `unknown`。Runtime 以结构化证据确认同一 Session 的恢复材料缺失，Service 确认本次恢复未派发输入且责任已结算。 |
 | `conflict` | `session_recovery_missing` | 已有 `offline/session_owner_released`，且本次确认材料缺失并结算。保留既有状态原因与释放语义。 |
 | `outcome_unknown` | `operation_unconfirmed` 或更具体的未知原因 | 无法确认恢复副作用、可能已派发的输入、身份提交或清理结果。 |
@@ -203,7 +208,7 @@ resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当�
 
 先校验保存的目标身份、cwd 与归属，再通过 SDK 恢复原生会话。恢复得到的 Session 与目标匹配后，原操作所有者登记工作并提交本次显式输入。公开成功、回执和早到事实前，Service 还须核对本次运行并完成本地身份提交。[SDK Claude 恢复身份合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/design.md#身份确认)
 
-恢复可提供 `SessionResume.systemPrompt`，覆盖本次附着的追加系统指令。省略使用保存值，空字符串清空本次附着的追加值。请求值须为有效 UTF-8 字符串且不含 NUL。该选项可以与新输入一起使用，不改写 Session spec。下次恢复仍以保存的 spec 为准。
+复用在线运行时忽略恢复配置，在线变更使用 `session.setConfig`。实际打开时可提供 `SessionResume.systemPrompt`，覆盖本次附着的追加系统指令。省略使用保存值，空字符串清空本次附着的追加值。请求值须为有效 UTF-8 字符串且不含 NUL。该选项可以与新输入一起使用，不改写 Session spec。下次恢复仍以保存的 spec 为准。
 
 成功返回 SessionResumed，包含既有 Session 字段和可选的本次 initialInputReceipt；回执不持久。Service 已提交同一持久身份与本次运行连接才返回成功，首个在线状态观察仍可能尚未到达。result 和接受证据沿用 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)。工作在提交前登记，身份验证前或回执返回前的终态事实保持原关联和顺序，安装回执不能重置已完成工作。未证归属、冲突及旧来源不能猜测关联。
 
@@ -270,6 +275,7 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 | 打开超时后迟到返回 ID | 原操作继续结算；同名创建仍受预留约束 |
 | close 与 prompt/resume 并发 | 同一 Session 操作序列决定先后，不产生越过关闭栅栏的新派发或两个有效运行控制者 |
 | 已提交历史后部损坏 | 即使请求第一页，也明确失败；不先修尾或激活 |
+| 同一 Session 并发普通恢复 | 至多打开一次，复用同一事件流，原审批和配置可用，零输入。取消任一等待者不影响其他调用，旧运行退出不能关闭新运行。 |
 | 冷恢复成功 | 保持原 ID、已提交历史前缀、已存 UUID 与同步位置；不重演业务动作 |
 | Runtime 默认值已更新后的恢复 | 使用 Session 保存的初始权限与最新 tools 和 mcpServers 合并结果建立连接。Session spec 不写回合并结果 |
 | Session 显式 MCP 与 Runtime 默认同名 | 用 Session server 整体替换默认项并保持默认顺序；Session 新名称追加，空列表不删除默认项 |
