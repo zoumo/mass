@@ -37,6 +37,11 @@ func TestWatchdogDeliveryAgeAndOrder(t *testing.T) {
 		ids = append(ids, delivery.EventID)
 	}
 	require.Equal(t, []string{"a", "b", "cutoff"}, ids)
+	_, err = s.store.db.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.status','blocked') WHERE id='mass-i1'`)
+	require.NoError(t, err)
+	blocked, err := s.store.watchdogDeliveries(t.Context(), cutoff)
+	require.NoError(t, err)
+	require.Equal(t, deliveries, blocked)
 
 	_, err = s.store.db.ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,created_at,delivery_status)
  VALUES('new-work','ticket_session_update','issue','mass-i1','ticket','mass-i1-t4',1,'now','pending'),

@@ -374,8 +374,8 @@ func TestOutboxPermanentFailureEvent(t *testing.T) {
 	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, items[0].ID, "sent").SentAt)
 }
 
-func TestOutboxPermanentFailureAfterIssueTermination(t *testing.T) {
-	for _, status := range []string{"completed", "canceled"} {
+func TestOutboxPermanentFailureAfterIssueStatusChange(t *testing.T) {
+	for _, status := range []string{"completed", "canceled", "blocked"} {
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
 			peer := newNativeSubmitPeer(t)
@@ -393,16 +393,21 @@ func TestOutboxPermanentFailureAfterIssueTermination(t *testing.T) {
 			delivery := corefixture.WaitDelivered(t, p, source.MessageID, "issue", binding.OwnerID)
 			decodeInternalBatch(t, peer.next(t, "turn/start"), delivery)
 			issue := startRoleMCP(t, f, binding)
+			var decisionState core.Issue
+			if status == "blocked" {
+				decisionState = mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("wait", 1, corefixture.MarkdownReply("Confirm implementation")))
+			}
 			reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
 				OperationID: "answer", MessageID: source.MessageID, Content: corefixture.MarkdownReply("Final answer"),
 			})
-			var closed core.Issue
-			if status == "completed" {
-				closed = mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("done", 1, source.MessageID))
-			} else {
-				closed = mcpWork[core.Issue](t, issue, "cancel_issue", corefixture.CancelIssue("cancel", 1))
+
+			switch status {
+			case "completed":
+				decisionState = mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("done", 1, source.MessageID))
+			case "canceled":
+				decisionState = mcpWork[core.Issue](t, issue, "cancel_issue", corefixture.CancelIssue("cancel", 1))
 			}
-			require.Equal(t, status, closed.Status)
+			require.Equal(t, status, decisionState.Status)
 
 			cmd := corefixture.OutboxResult(reply, "permanent_failure", "permission_denied")
 			failed := corefixture.ResultOutbox(t, p, f.Token, cmd)
@@ -417,7 +422,7 @@ func TestOutboxPermanentFailureAfterIssueTermination(t *testing.T) {
 				recovery := corefixture.RecoveryFor("restore-issue", "settle", binding.ID)
 				recovery.StopRuntime = true
 				restored := corefixture.RecoverRoleBinding(t, p, operator, recovery)
-				binding = corefixture.WaitBinding(t, p, "issue", closed.ID, "ready")
+				binding = corefixture.WaitBinding(t, p, "issue", decisionState.ID, "ready")
 				require.Equal(t, restored.ReplacementSessionBindingID, binding.ID)
 				issue = startRoleMCP(t, f, binding)
 			}
@@ -433,10 +438,10 @@ func TestOutboxPermanentFailureAfterIssueTermination(t *testing.T) {
 			require.JSONEq(t, `{"kind":"outbox","id":"`+reply.ID+`"}`, string(event.Refs[0]))
 			require.JSONEq(t, `{"kind":"trigger_message","id":"`+source.MessageID+`"}`, string(event.Refs[1]))
 			current := mcpWork[core.Issue](t, issue, "get_issue", struct{}{})
-			require.Equal(t, closed.Status, current.Status)
-			require.Equal(t, closed.StatusContent, current.StatusContent)
-			require.Equal(t, closed.LifecycleGeneration, current.LifecycleGeneration)
-			require.Equal(t, closed.Revision, current.Revision)
+			require.Equal(t, decisionState.Status, current.Status)
+			require.Equal(t, decisionState.StatusContent, current.StatusContent)
+			require.Equal(t, decisionState.LifecycleGeneration, current.LifecycleGeneration)
+			require.Equal(t, decisionState.Revision, current.Revision)
 		})
 	}
 }

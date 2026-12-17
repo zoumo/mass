@@ -471,6 +471,7 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	b, _ := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, router), "issue-lost-resume")
+	waiting := corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, b), "update_issue_block", issueBlockArgs("wait", 1, corefixture.MarkdownReply("Confirm implementation")))
 	p.Stop(t, true)
 	endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
 	require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: router.SessionID}, nil))
@@ -488,7 +489,10 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 		t.Fatal("missing Resume response was not exercised")
 	}
 	ready := corefixture.WaitBinding(t, p, "issue", b.OwnerID, "ready")
+	require.Equal(t, b.ID, ready.ID)
+	require.Equal(t, b.SessionID, ready.SessionID)
 	require.Equal(t, b.SessionUID, ready.SessionUID)
+	require.Equal(t, waiting, corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, ready), "get_issue", struct{}{}))
 	require.True(t, ready.PreviousOwnerUnknown)
 	routeNextIssueTask(t, f, p, peer, ready)
 	require.EqualValues(t, 1, calls.Load())

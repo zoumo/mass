@@ -127,7 +127,7 @@ func workTraceOperation(tool string) string {
 		return "ticket.reply"
 	case "block_ticket", "cancel_ticket", "reopen_ticket":
 		return "ticket.update"
-	case "retitle_issue", "update_issue_summary", "cancel_issue", "reopen_issue":
+	case "retitle_issue", "update_issue_summary", "update_issue_block", "cancel_issue", "reopen_issue":
 		return "issue.update"
 	case "complete_ticket":
 		return "ticket.complete"
@@ -144,13 +144,17 @@ func workTraceOperation(tool string) string {
 	}
 }
 
+func (i Issue) runnable() bool {
+	return i.Status == "active" || i.Status == "blocked"
+}
+
 func currentIssue(ctx context.Context, tx *sql.Tx, b SessionBinding) (Issue, error) {
 	t, err := readIssue(ctx, tx, b.OwnerID)
 	if err != nil {
 		return t, err
 	}
-	if t.Status != "active" {
-		return t, problem("failed_precondition", "Issue must be active")
+	if !t.runnable() {
+		return t, problem("failed_precondition", "Issue must be active or blocked")
 	}
 	return t, nil
 }

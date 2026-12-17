@@ -92,10 +92,12 @@ func roleTools(role string) []mcp.Tool {
 	registry := mcpSchemaRegistry{huma.NewMapRegistry("", huma.DefaultSchemaNamer)}
 	scheduledContent := map[string]any{"type": "array", "items": (triggerContentSchema{}).Schema(registry), "minItems": 1}
 	schedule := scheduledTaskScheduleSchema()
+	nullableContent := map[string]any{"anyOf": []any{structuredContentInputSchema(), map[string]any{"type": "null"}}}
 	return append(tools,
 		tool("get_issue", "Read your bound Issue. Expand templates, scheduled tasks, or PR associations when needed.", map[string]any{"include": include("executionTemplates", "scheduledTasks", "pullRequests")}),
-		tool("retitle_issue", "Replace the title of your active Issue.", map[string]any{"operationId": text, "expectedRevision": revision, "title": text}, "operationId", "expectedRevision", "title"),
-		tool("update_issue_summary", "Replace the entire summary. Pass null to clear it.", map[string]any{"operationId": text, "expectedRevision": revision, "summary": map[string]any{"anyOf": []any{structuredContentInputSchema(), map[string]any{"type": "null"}}}}, "operationId", "expectedRevision", "summary"),
+		tool("retitle_issue", "Replace the title of your bound Issue.", map[string]any{"operationId": text, "expectedRevision": revision, "title": text}, "operationId", "expectedRevision", "title"),
+		tool("update_issue_summary", "Replace the entire summary. Pass null to clear it.", map[string]any{"operationId": text, "expectedRevision": revision, "summary": nullableContent}, "operationId", "expectedRevision", "summary"),
+		tool("update_issue_block", "Set or replace the reason your Issue is blocked without pausing work. Pass null to clear it.", map[string]any{"operationId": text, "expectedRevision": revision, "reason": nullableContent}, "operationId", "expectedRevision", "reason"),
 		tool("complete_issue", "Record your conclusion after every Ticket is terminal. Cite Trigger Messages in your history or any existing internal event as evidence.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": evidence}, "operationId", "expectedRevision", "content", "refs"),
 		tool("cancel_issue", "Record a reason, cancel unfinished Tickets and stop related work.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema()}, "operationId", "expectedRevision", "content"),
 		tool("reopen_issue", "Resume a terminal Issue and clear its current conclusion.", map[string]any{"operationId": text, "expectedRevision": revision}, "operationId", "expectedRevision"),

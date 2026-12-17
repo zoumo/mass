@@ -563,6 +563,10 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	corefixture.WaitRouteStatus(t, p, queued.EventID, "sent")
 	require.Equal(t, "canceled", corefixture.ReadRecord[core.Issue](t, p, "issues/"+oldIssue.ID).Status)
 	newOwner := startRoleMCP(t, f, newIssue)
+	mcpWorkError(t, issue, "update_issue_block", "stale_binding", issueBlockArgs("late", oldIssue.Revision, nil))
+	for _, reason := range []any{nil, corefixture.MarkdownReply("Waiting")} {
+		mcpWorkError(t, newOwner, "update_issue_block", "failed_precondition", issueBlockArgs("late", oldIssue.Revision, reason))
+	}
 	reopenedIssue := mcpWork[core.Issue](t, newOwner, "reopen_issue", corefixture.ReopenIssue("reopen-issue", oldIssue.Revision))
 	require.Equal(t, "active", reopenedIssue.Status)
 	require.Equal(t, oldIssue.LifecycleGeneration+1, reopenedIssue.LifecycleGeneration)
@@ -910,16 +914,31 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 }
 
 func TestIssueLifecycleCancelRollsBackTicketStopsAndEvents(t *testing.T) {
+	for _, status := range []string{"active", "blocked"} {
+		t.Run(status, func(t *testing.T) { testIssueCancelRollback(t, status) })
+	}
+}
+
+func testIssueCancelRollback(t *testing.T, status string) {
 	f := corefixture.New(t)
 	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
 	p := f.Start()
 	binding, token := workBoundaryIssue(t, f, p)
 	issue := startRoleMCP(t, f, binding)
 	original := mcpWork[core.Issue](t, issue, "get_issue", struct{}{})
+	if status == "blocked" {
+		original = mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("wait", original.Revision, corefixture.MarkdownReply("Await approval")))
+	}
+	require.Equal(t, status, original.Status)
 	create := corefixture.TicketInput(f.Dir, "cancel-active")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	started := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
 	corefixture.WaitWorkEvent(t, p, started.SessionBinding.StartEventID, "sent")
+	ticket := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready"))
+	reply := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", core.ReplyIssueRequest{OperationID: "progress", Content: corefixture.MarkdownReply("Checks passed")})
+	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
+	active := mcpWork[core.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": started.Ticket.ID})
+	require.Equal(t, original, mcpWork[core.Issue](t, issue, "get_issue", struct{}{}))
 	dependent := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-dependent")).Ticket
 	dependent = block(t, issue, dependent, "block-on-active", "Waiting for input")
 	pending := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-pending")).Ticket
@@ -935,7 +954,7 @@ func TestIssueLifecycleCancelRollsBackTicketStopsAndEvents(t *testing.T) {
 	_, err = db.ExecContext(t.Context(), "DROP TRIGGER reject_cancel")
 	require.NoError(t, err)
 	require.Equal(t, original, mcpWork[core.Issue](t, issue, "get_issue", struct{}{}))
-	for _, before := range []core.Ticket{started.Ticket, dependent, pending} {
+	for _, before := range []core.Ticket{active, dependent, pending} {
 		require.Equal(t, before, mcpWork[core.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": before.ID}))
 	}
 	for _, id := range []string{binding.ID, started.SessionBinding.ID} {
@@ -947,8 +966,8 @@ func TestIssueLifecycleCancelRollsBackTicketStopsAndEvents(t *testing.T) {
 
 	canceled := mcpWork[core.Issue](t, issue, "cancel_issue", cancel)
 	require.Equal(t, "canceled", canceled.Status)
-	require.NotNil(t, canceled.StatusContent)
-	for _, before := range []core.Ticket{started.Ticket, dependent, pending} {
+	require.Equal(t, cancel["content"], *canceled.StatusContent)
+	for _, before := range []core.Ticket{active, dependent, pending} {
 		after := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+before.ID)
 		require.Equal(t, "canceled", after.Status)
 		require.Equal(t, before.Revision+1, after.Revision)

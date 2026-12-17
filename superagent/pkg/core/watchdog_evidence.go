@@ -36,7 +36,7 @@ const watchdogCurrentReply = ` FROM session_bindings b
  WHERE b.role='ticket' AND b.state<>'revoked' AND b.body->>'$.workObservation.replyState'='received'
  AND e.kind='ticket_reply' AND e.sender_kind='ticket' AND e.sender_id=t.id
  AND e.receiver_kind='issue' AND e.receiver_id=i.id AND e.internal_info->>'$.sessionBindingId'=b.id
- AND e.delivery_status='sent' AND t.body->>'$.status'='active' AND i.body->>'$.status'='active'
+ AND e.delivery_status='sent' AND t.body->>'$.status'='active' AND i.body->>'$.status' IN ('active','blocked')
  AND NOT EXISTS (SELECT 1 FROM internal_events work WHERE work.receiver_kind='ticket'
  AND work.receiver_id=t.id AND work.kind IN ('ticket_session_started','ticket_session_update')
  AND work.seq>coalesce((SELECT seq FROM internal_events WHERE event_id=b.body->>'$.workObservation.workEventId'),0)
