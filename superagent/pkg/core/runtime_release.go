@@ -4,13 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	goruntime "runtime"
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 type RuntimeBindingRelease struct {
@@ -91,9 +89,13 @@ func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []RuntimeBind
 
 // Closing a shared app-server attachment alone cannot fence an active writer.
 // Follow skipped generations to the last worker on this exact Session.
-func (s *Store) ticketWriterReleased(ctx context.Context, b SessionBinding) bool {
+func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
 	if b.PreviousOwnerUnknown {
 		return false
+	}
+	if b.Role != "ticket" {
+		// Router and Issue authority is fenced by the binding transaction.
+		return true
 	}
 	if b.RuntimeType == "claude" && (goruntime.GOOS == "darwin" || goruntime.GOOS == "linux") {
 		return true
@@ -116,21 +118,10 @@ func (s *Store) ticketWriterReleased(ctx context.Context, b SessionBinding) bool
 	return err == nil && !unsettled
 }
 
-func canReplaceAfterTimeout(b SessionBinding, session resource.Session, err error) bool {
-	if b.PreviousOwnerUnknown ||
-		session.Status.State != "offline" || session.Status.Reason != resource.SessionReasonOwnerReleased ||
-		session.Metadata.ResourceVersion == "" || !recoveryExpired(b.Recovery) {
-		return false
-	}
-	op, ok := errors.AsType[*runtime.OperationError](err)
-	if !ok || op.Code != "conflict" {
-		return false
-	}
-	switch op.Reason {
-	case runtime.ResumeReasonCapacity, runtime.ResumeReasonRuntimeUnavailable:
-		return true
-	}
-	return false
+func canReplaceAfterTimeout(b SessionBinding, session resource.Session) bool {
+	return session.Status.State == "offline" && session.Status.Reason == resource.SessionReasonOwnerReleased &&
+		session.Metadata.ResourceVersion != "" && b.Recovery.Resume.Classification == "temporarily_unavailable" &&
+		recoveryExpired(b.Recovery)
 }
 
 func recoveryExpired(r *Recovery) bool {

@@ -29,7 +29,9 @@ type internalEventBatch struct {
 // prepareEvent checks the referenced facts in both the selection and admission
 // transactions, before constructing Session input.
 func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internalEvent) (bool, error) {
-	if d.Recipient.Kind == "router" && d.Kind == routeRequestKind && d.deliveryStatus == "pending" {
+	// A routing decision can commit before the input receipt. Recheck the
+	// current request even when retrying the same event after a crash.
+	if d.Recipient.Kind == "router" && d.Kind == routeRequestKind {
 		var current bool
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS (
  SELECT 1 FROM routing_events request JOIN trigger_messages message ON message.id=request.message_id

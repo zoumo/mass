@@ -152,9 +152,9 @@ test('Session chat retries a pending Ticket Session until it becomes ready', asy
   expect(bindingReads).toBeGreaterThanOrEqual(2)
 })
 
-test('Session chat explains a blocked Issue and opens the original chat after recovery', async ({ page }) => {
+test('Session chat explains a pending Issue and opens the original chat after recovery', async ({ page }) => {
   let ready = false
-  let issueResumeStatus = ''
+  let classification = 'attempting'
   const privateValue = 'synthetic-private-binding-value'
   await page.route('**/apis/core/v1/issues/blocked-issue', route => route.fulfill({
     json: { title: 'Blocked Issue', sessionBindingId: 'original-binding' },
@@ -162,9 +162,8 @@ test('Session chat explains a blocked Issue and opens the original chat after re
   await page.route('**/apis/core/v1/session-bindings/original-binding', route => route.fulfill({
     json: {
       id: 'original-binding', name: 'original-session', namespace: 'fixture',
-      role: 'issue', ownerId: 'blocked-issue', state: ready ? 'ready' : 'blocked',
-      lastError: ready ? '' : 'session_native_owner_unknown',
-      issueResumeStatus,
+      role: 'issue', ownerId: 'blocked-issue', state: ready ? 'ready' : 'pending',
+      recovery: { status: ready ? 'completed' : 'observing', resume: { classification } },
       sessionId: 'original-session', sessionUid: 'original-uid', token: privateValue,
     },
   }))
@@ -185,13 +184,13 @@ test('Session chat explains a blocked Issue and opens the original chat after re
 
   await page.goto('/console/?chat=issue&id=blocked-issue')
   const status = page.getByRole('status')
-  await expect(status).toContainText('无法确认原 Session 的归属')
+  await expect(status).toContainText('正在恢复原 Session')
   await expect(status).toContainText('original-binding')
   await expect(page.getByText(privateValue)).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: '消息' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /发送|取消工作|回答/ })).toHaveCount(0)
 
-  issueResumeStatus = 'waiting_online'
+  classification = 'waiting_online'
   await expect(status).toContainText('正在等待连接上线')
   await expect(page.getByRole('textbox', { name: '消息' })).toHaveCount(0)
 
@@ -213,8 +212,8 @@ test('Session chat shows only the public Issue resume classification', async ({ 
   await page.route('**/apis/core/v1/session-bindings/original-binding', route => route.fulfill({
     json: {
       id: 'original-binding', name: 'original-session', namespace: 'fixture',
-      role: 'issue', ownerId: 'blocked-issue', state: 'blocked',
-      lastError: 'session_resume_failed', issueResumeStatus, errorReason: privateReason,
+      role: 'issue', ownerId: 'blocked-issue', state: 'pending',
+      recovery: { status: 'observing', resume: { classification: issueResumeStatus } }, errorReason: privateReason,
     },
   }))
   const classifications = {
@@ -241,8 +240,8 @@ test('Session chat shows Issue Session rebuild progress and links the retired co
   await page.route('**/apis/core/v1/session-bindings/original-binding', route => route.fulfill({
     json: {
       id: 'original-binding', name: 'original-session', namespace: 'fixture',
-      role: 'issue', ownerId: 'rebuilt-issue', state: 'blocked',
-      lastError: 'session_native_owner_unknown', issueRebuildStatus: 'rebuilding',
+      role: 'issue', ownerId: 'rebuilt-issue', state: 'pending',
+      recovery: { status: 'observing', closeExpectedVersion: 'version' },
       sessionId: 'original-session', sessionUid: 'original-uid',
     },
   }))
@@ -251,7 +250,7 @@ test('Session chat shows Issue Session rebuild progress and links the retired co
       id: 'rebuilt-binding', name: 'rebuilt-session', namespace: 'fixture',
       role: 'issue', ownerId: 'rebuilt-issue', state: 'ready',
       sessionId: 'rebuilt-session', sessionUid: 'rebuilt-uid',
-      issueRebuildStatus: 'rebuilt', previousSessionBindingId: 'original-binding',
+      previousSessionBindingId: 'original-binding',
     },
   }))
   await page.addInitScript(() => {
