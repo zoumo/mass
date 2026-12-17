@@ -18,8 +18,10 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-const chatPrompt = `{"action":"prompt","text":"hello"}`
-const chatCancel = `{"action":"cancel"}`
+const (
+	chatPrompt = `{"action":"prompt","text":"hello"}`
+	chatCancel = `{"action":"cancel"}`
+)
 
 // Pause the first matching RPC before the peer applies it. Each request uses
 // its own connection, so a concurrent handoff or Cancel can make progress.
@@ -170,6 +172,8 @@ func TestSessionChatHandoff(t *testing.T) {
 				before := peer.reads.Load()
 				s.coordinateBinding(t.Context(), "next")
 				if first == "control" {
+					// A failed handoff must leave the in-flight control's reservation intact.
+					s.coordinateBinding(t.Context(), "next")
 					require.Equal(t, before, peer.reads.Load(), "handoff reached MASS while old control was paused")
 					close(peer.resume)
 					require.Equal(t, http.StatusOK, <-done)
