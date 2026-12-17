@@ -102,7 +102,7 @@ const internalEventProjection = `json_patch(json_object(
  'event_id',event_id,'kind',kind,'createdAt',created_at,'status',delivery_status,'sentAt',sent_at,
  'seq',seq,'requires_delivery',json(CASE WHEN requires_delivery THEN 'true' ELSE 'false' END),
  'sender',json_patch(json_object('kind',sender_kind),json_object('issue_id',CASE WHEN sender_kind='issue' THEN sender_id END,'ticket_id',CASE WHEN sender_kind='ticket' THEN sender_id END)),
- 'recipient',json_patch(json_object('kind',receiver_kind),json_object('issue_id',CASE WHEN receiver_kind='issue' THEN receiver_id END,'ticket_id',CASE WHEN receiver_kind='ticket' THEN receiver_id END)),'refs',json(refs)),
+ 'recipient',json_patch(json_object('kind',receiver_kind),json_object('issue_id',CASE WHEN receiver_kind='issue' THEN receiver_id END,'ticket_id',CASE WHEN receiver_kind='ticket' THEN receiver_id END)),'refs',` + publicEventRefs + `),
  json_object('content',json(content),'sessionBindingId',CASE
  WHEN kind='ticket_reply' THEN internal_info->>'$.sessionBindingId'
  WHEN receiver_kind='ticket' THEN attempts->>'$[#-1].bindingId' END))`
