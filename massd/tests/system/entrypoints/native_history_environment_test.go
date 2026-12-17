@@ -162,7 +162,8 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 			if kind == "claude" {
 				require.Equal(t, resource.SessionReasonRecoveryMissing, rejected.Reason)
 			} else {
-				require.Equal(t, "read_historyfailed", rejected.Reason)
+				require.Equal(t, "native_rejected", rejected.Code)
+				require.Equal(t, "resume_native_rejected", rejected.Reason)
 			}
 			var offline resource.Session
 			require.NoError(t, client.GetSession(ctx, ref, &offline))
