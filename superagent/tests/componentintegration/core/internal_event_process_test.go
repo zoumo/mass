@@ -387,9 +387,27 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 	require.Nil(t, created["delivery_status"])
 	require.Nil(t, created["sent_at"])
 	require.Equal(t, created, mcpWork[map[string]any](t, issue, get, map[string]any{"event_id": created["event_id"]}))
-	mcpWorkError(t, foreign, list, "not_found", own)
-	mcpWorkError(t, ticket, list, "forbidden", own)
-	mcpWorkError(t, router, list, "forbidden", own)
+	for _, caller := range []*roleMCPClient{foreign, ticket, router} {
+		require.Equal(t, history, mcpWork[page](t, caller, list, own))
+	}
+	for _, caller := range []*roleMCPClient{foreign, router} {
+		defaults := mcpWork[page](t, caller, list, struct{}{})
+		require.NotEmpty(t, defaults.Events)
+		for _, event := range defaults.Events {
+			require.NotEqual(t, b.OwnerID, event["sender_id"])
+			require.NotEqual(t, b.OwnerID, event["receiver_id"])
+		}
+	}
+	for _, args := range []map[string]any{
+		{"issueId": owner.OwnerID, "ticketId": b.OwnerID}, {"issueId": ""}, {"ticketId": nil},
+		{"cursor": "!"}, {"limit": 0}, {"limit": 201},
+	} {
+		mcpWorkError(t, router, list, "invalid_argument", args)
+	}
+	mcpWorkError(t, ticket, list, "not_found", map[string]string{"issueId": b.OwnerID})
+	mcpWorkError(t, ticket, list, "not_found", map[string]string{"ticketId": owner.OwnerID})
+	mcpWorkError(t, router, get, "not_found", map[string]string{"event_id": "missing"})
+	mcpWorkError(t, ticket, get, "invalid_argument", struct{}{})
 	_, advance := processClock(t, f, eventClock)
 	var items []string
 	for i := range 7 {
@@ -417,12 +435,20 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 	}
 	detail := map[string]string{"event_id": items[6]}
 	require.Equal(t, recent.Events[0], mcpWork[map[string]any](t, issue, get, detail))
-	mcpWorkError(t, foreign, get, "not_found", detail)
-	detail["ticketId"] = b.OwnerID
-	mcpWorkError(t, foreign, get, "not_found", detail)
+	for _, caller := range []*roleMCPClient{foreign, router, ticket} {
+		require.Equal(t, recent.Events[0], mcpWork[map[string]any](t, caller, get, detail))
+	}
+	detail["ticketId"] = "unrelated"
 	require.Equal(t, recent.Events[0], mcpWork[map[string]any](t, issue, get, detail))
+	issueHistory := mcpWork[page](t, issue, list, struct{}{})
+	require.Equal(t, issueHistory, mcpWork[page](t, foreign, list, map[string]string{"issueId": owner.OwnerID}))
+	require.Equal(t, recent.Events, issueHistory.Events)
+	require.NotEmpty(t, issueHistory.Next)
+	mcpWorkError(t, ticket, list, "invalid_argument", map[string]string{"issueId": other.OwnerID, "cursor": issueHistory.Next})
+	mcpWorkError(t, router, list, "invalid_argument", map[string]string{"issueId": owner.OwnerID, "cursor": recent.Next})
 	mcpWorkError(t, issue, list, "invalid_argument", map[string]string{"cursor": recent.Next})
 	next := mcpWork[page](t, ticket, list, map[string]string{"cursor": recent.Next})
+	require.Equal(t, next, mcpWork[page](t, foreign, list, map[string]string{"ticketId": b.OwnerID, "cursor": recent.Next}))
 	require.Len(t, next.Events, 4)
 	require.Equal(t, items[1], next.Events[0]["event_id"])
 	require.Equal(t, created, next.Events[3])

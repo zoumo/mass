@@ -296,12 +296,12 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(tool.InputSchema, &schema))
 			require.False(t, schema.AdditionalProperties)
-			_, canSelectTicket := schema.Properties["ticketId"]
-			require.Equal(t, check.role == "issue", canSelectTicket)
+			require.Contains(t, schema.Properties, "ticketId")
 			if tool.Name == "get_internal_event" {
 				require.JSONEq(t, `{"type":"string","minLength":1}`, string(schema.Properties["event_id"]))
 				require.Equal(t, []string{"event_id"}, schema.Required)
 			} else {
+				require.Contains(t, schema.Properties, "issueId")
 				require.Contains(t, schema.Properties, "cursor")
 				require.Contains(t, schema.Properties, "limit")
 				require.Empty(t, schema.Required)

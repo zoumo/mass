@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strings"
 )
 
 // Project only collaboration facts. Neither query reads internal_info.
@@ -34,7 +35,26 @@ type eventCursor struct {
 	Before int64
 }
 
-func (s *Store) queryEvents(ctx context.Context, b SessionBinding, ticketID, id, token string, limit int) (any, error) {
+// An explicit empty or null selector must never fall back to the caller.
+type eventSelector string
+
+func (s *eventSelector) UnmarshalJSON(raw []byte) error {
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil || strings.TrimSpace(value) == "" {
+		return problem("invalid_argument", "expected a non-empty string")
+	}
+	*s = eventSelector(value)
+	return nil
+}
+
+type eventListArgs struct {
+	IssueID  eventSelector `json:"issueId"`
+	TicketID eventSelector `json:"ticketId"`
+	Cursor   string        `json:"cursor"`
+	Limit    int           `json:"limit"`
+}
+
+func (s *Store) queryEvents(ctx context.Context, b SessionBinding, id string, args eventListArgs) (any, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, storageError()
@@ -43,23 +63,12 @@ func (s *Store) queryEvents(ctx context.Context, b SessionBinding, ticketID, id,
 	if err := checkBinding(ctx, tx, b); err != nil {
 		return nil, err
 	}
-	c := eventCursor{b.Role, b.eventRecipientID(), math.MaxInt64}
-	if ticketID != "" {
-		if b.Role != "issue" {
-			return nil, problem("forbidden", "only Issue may select a Ticket")
-		}
-		if _, err := issueTicket(ctx, tx, b, ticketID); err != nil {
-			return nil, err
-		}
-		c.Kind, c.ID = "ticket", ticketID
-	}
 	if id != "" {
 		var seq int64
 		var raw []byte
-		err = tx.QueryRowContext(ctx, `SELECT `+agentEventColumns+` FROM internal_events WHERE event_id=?3 AND
- ((sender_kind=?1 AND sender_id=?2) OR (receiver_kind=?1 AND receiver_id=?2))`, c.Kind, c.ID, id).Scan(&seq, &raw)
+		err = tx.QueryRowContext(ctx, `SELECT `+agentEventColumns+` FROM internal_events WHERE event_id=?`, id).Scan(&seq, &raw)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, problem("not_found", "event is unavailable to this role")
+			return nil, problem("not_found", "event not found")
 		}
 		if err != nil {
 			return nil, storageError()
@@ -69,8 +78,24 @@ func (s *Store) queryEvents(ctx context.Context, b SessionBinding, ticketID, id,
 		}
 		return json.RawMessage(raw), nil
 	}
-	if token != "" {
-		raw, err := base64.RawURLEncoding.DecodeString(token)
+	c := eventCursor{b.Role, b.eventRecipientID(), math.MaxInt64}
+	switch {
+	case args.IssueID != "" && args.TicketID != "":
+		return nil, problem("invalid_argument", "issueId and ticketId are mutually exclusive")
+	case args.IssueID != "":
+		c.Kind, c.ID = "issue", string(args.IssueID)
+		if _, err := readIssue(ctx, tx, c.ID); err != nil {
+			return nil, err
+		}
+	case args.TicketID != "":
+		c.Kind, c.ID = "ticket", string(args.TicketID)
+		if _, err := readTicket(ctx, tx, c.ID); err != nil {
+			return nil, err
+		}
+	}
+	limit := args.Limit
+	if args.Cursor != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(args.Cursor)
 		var next eventCursor
 		if err != nil || decodeStrict(raw, &next) != nil || next.Kind != c.Kind || next.ID != c.ID || next.Before < 1 {
 			return nil, problem("invalid_argument", "invalid or mismatched cursor")
