@@ -180,7 +180,15 @@ model SessionResume {
 
 /** 实际原生 ID/cwd 验证及绑定提交之后才公开；回执不是持久字段。 */
 model SessionResumed extends Session {
-  initialInputReceipt?: InputReceipt;
+  /** 显式输入的本次证据。未知字段省略，失败时也保留已知关联。 */
+  initialInputReceipt?:
+    | InputReceipt
+    | (AgentSDK.FailedInputReceipt & {
+        workId?: string;
+      });
+
+  /** 已恢复后输入失败或结果未知。恢复本身失败走外层错误。 */
+  initialInputError?: OperationError;
 }
 
 /** 恢复已知原生会话并加载历史到新空目标；不发送业务输入。 */

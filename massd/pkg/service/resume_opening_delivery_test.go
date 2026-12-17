@@ -34,7 +34,7 @@ type resumeOpeningBurstDriver struct {
 
 func (*resumeOpeningBurstDriver) ValidateInitialInput(runtime.Input) error { return nil }
 
-func (d *resumeOpeningBurstDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
+func (d *resumeOpeningBurstDriver) openRestore(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	for _, e := range d.initial {
 		if err := d.pipe.Send(ctx, e); err != nil {
 			return d.native, err
@@ -169,7 +169,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			require.NoError(t, broadcast.AddHandler(delivered))
 			result := make(chan error, 1)
 			go func() {
-				_, err := svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 				result <- err
 			}()
 			select {
@@ -331,7 +331,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			peerFirst := acceptedExitFact(t, peer, peer, d.peer.Source)
 			peerSecond := acceptedExitFact(t, peer, peer, d.peer.Source)
 			peerLast := acceptedExitFact(t, peer, peer, d.peer.Source)
-			burst := []events.SessionEvent{peerFirst, peerSecond}
+			burst := []events.SessionEvent{peerSecond}
 			for range laneRetentionCapacity {
 				idle := events.Idle
 				e, err := events.NewEvent(events.EventBase{
@@ -388,7 +388,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			ref := resource.SessionRef{SessionID: id}
 			resumed := make(chan error, 1)
 			go func() {
-				_, err := svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 				resumed <- err
 			}()
 			awaitPeerResumeStep(t, ctx, d.sent, "native resume did not start")
@@ -396,11 +396,14 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				allowNative()
 				awaitPeerResumeStep(t, ctx, d.closeEntered, "resume cleanup did not enter Driver Close")
 			}
+			// Keep peerSecond out of the first append batch. It must reach the
+			// injected failure only after the handler releases peerFirst.
+			require.NoError(t, d.pipe.Send(ctx, peerFirst))
+			awaitPeerResumeStep(t, ctx, entered, "peer delivery did not reach its handler")
 			for _, event := range burst {
 				require.NoError(t, d.pipe.Send(ctx, event))
 			}
 			allowClose()
-			awaitPeerResumeStep(t, ctx, entered, "peer delivery did not reach its handler")
 			require.Eventually(t, func() bool {
 				svc.mu.Lock()
 				defer svc.mu.Unlock()
@@ -425,13 +428,15 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			require.EqualValues(t, 1, d.closes.Load(), "another Session must not block native cleanup")
 			releasePeer()
 			if test.faultsHistory {
-				_, err = svc.StopRuntime(ctx, "agent")
-				require.ErrorIs(t, err, historyErr)
+				// Releasing the handler only permits the next append. Wait for
+				// the injected fault before asking Stop to retry that append.
 				require.Eventually(t, func() bool {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
 					return svc.runs["agent"].lanes[peer].historyRetry != nil
 				}, time.Second, time.Millisecond)
+				_, err = svc.StopRuntime(ctx, "agent")
+				require.ErrorIs(t, err, historyErr)
 			}
 			exit()
 			if test.faultsHistory {
@@ -472,8 +477,8 @@ func awaitPeerResumeStep(t *testing.T, ctx context.Context, ready <-chan struct{
 }
 
 func (d *resumeOpeningBurstDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	if request.ResumeID != "" {
+		return d.openRestore(ctx, request.ResumeID, address, request.Spec)
 	}
 	return d.sharedProcessDriver.Open(ctx, address, request)
 }

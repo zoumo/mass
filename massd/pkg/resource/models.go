@@ -205,7 +205,45 @@ type SessionResume struct {
 // SessionResumed is an operation result, not a durable Session resource.
 type SessionResumed struct {
 	Session
-	InitialInputReceipt *runtime.InputReceipt `json:"initialInputReceipt,omitempty"`
+	InitialInputError   *runtime.OperationError `json:"initialInputError,omitempty"`
+	InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt,omitempty"`
+}
+
+// MarshalJSON omits unknown fields on partial receipts. A definite
+// not_applied receipt retains the SDK's required empty submission.
+func (r SessionResumed) MarshalJSON() ([]byte, error) {
+	type response SessionResumed
+	receipt := r.InitialInputReceipt
+	if receipt == nil || receipt.Result != "" {
+		return json.Marshal(response(r))
+	}
+	type partial struct {
+		Submission string             `json:"submission,omitempty"`
+		WorkID     string             `json:"workId,omitempty"`
+		Acceptance runtime.Acceptance `json:"acceptance"`
+	}
+	return json.Marshal(struct {
+		response
+		Receipt partial `json:"initialInputReceipt"`
+	}{response(r), partial{receipt.Submission, receipt.WorkID, receipt.Acceptance}})
+}
+
+// InputError requires evidence of delivery for an explicit resume input.
+func (r SessionResumed) InputError() *runtime.OperationError {
+	if r.InitialInputError != nil {
+		return r.InitialInputError
+	}
+	if receipt := r.InitialInputReceipt; receipt != nil {
+		switch receipt.Result {
+		case agent.InputNotApplied:
+			return &runtime.OperationError{Code: "conflict", Reason: "input_not_applied", Message: "Resume input was not applied"}
+		case agent.InputAppliedCurrentWork, agent.InputAppliedNewWork, agent.InputAppliedBestEffort:
+			if receipt.Submission != "" && (receipt.Acceptance.Sent == nil || *receipt.Acceptance.Sent) {
+				return nil
+			}
+		}
+	}
+	return &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "Resume input result unconfirmed; inspect the event stream before sending again"}
 }
 
 type SessionRef struct {

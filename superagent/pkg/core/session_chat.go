@@ -438,13 +438,19 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 	if err := chat.requireCurrent(ctx); err != nil {
 		return receipt, err
 	}
-	if err := chat.client.ResumeSessionWithInput(ctx, chat.ref, input, &resumed); err != nil {
+	if err := chat.client.ResumeSessionWithOptions(ctx, chat.ref, resource.SessionResume{InitialInput: &input}, &resumed); err != nil {
 		return receipt, err
 	}
-	if !previewSessionMatches(resumed.Session, chat.binding) || resumed.InitialInputReceipt == nil || resumed.InitialInputReceipt.Result == "" {
+	if !previewSessionMatches(resumed.Session, chat.binding) {
 		return receipt, problem("outcome_unknown", "Resume input result unconfirmed; inspect the event stream before sending again")
 	}
-	return *resumed.InitialInputReceipt, nil
+	if resumed.InitialInputReceipt != nil {
+		receipt = *resumed.InitialInputReceipt
+	}
+	if failure := resumed.InputError(); failure != nil {
+		return receipt, failure
+	}
+	return receipt, nil
 }
 
 func (s *Server) failSessionChat(w http.ResponseWriter, err error) {

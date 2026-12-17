@@ -796,7 +796,11 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				if readErr != nil || !sameBinding(current, b) || current.State != "pending" {
 					return
 				}
-				err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{CredentialRotation: rotation}, &found)
+				var resumed resource.SessionResumed
+				err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{CredentialRotation: rotation}, &resumed)
+				if err == nil {
+					found = resumed.Session
+				}
 			} else {
 				err = c.ResumeSession(call, original, &found)
 			}

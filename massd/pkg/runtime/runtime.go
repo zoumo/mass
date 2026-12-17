@@ -164,6 +164,21 @@ func NewCoreRegistry(factories map[string]CoreFactory) *Registry {
 	return &Registry{factories: copied, cores: map[string]Core{}}
 }
 
+// ValidateInitialInput checks provider restrictions before starting a cold Core.
+func (r *Registry) ValidateInitialInput(kind, name string, input Input) error {
+	r.mu.Lock()
+	f := r.factories[kind]
+	core := r.cores[name]
+	r.mu.Unlock()
+	if core != nil {
+		return core.ValidateInitialInput(input)
+	}
+	if validator, ok := f.(interface{ ValidateInitialInput(Input) error }); ok {
+		return validator.ValidateInitialInput(input)
+	}
+	return nil
+}
+
 func (r *Registry) ValidateConfig(kind string, c Config) error {
 	r.mu.Lock()
 	f := r.factories[kind]

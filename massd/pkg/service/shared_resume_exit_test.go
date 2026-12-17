@@ -27,7 +27,7 @@ type sharedFailedResumeDriver struct {
 
 func (*sharedFailedResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
 
-func (d *sharedFailedResumeDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
+func (d *sharedFailedResumeDriver) openRestore(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if err := d.pipe.Send(ctx, d.fact); err != nil {
 		return d.native, err
 	}
@@ -124,7 +124,7 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 		defer cancel()
 		_ = svc.ReconcileHistory(cleanup, ref)
 	})
-	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	if bindingWriteFails {
 		require.ErrorIs(t, err, bindingErr)
@@ -150,8 +150,8 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 }
 
 func (d *sharedFailedResumeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	if request.ResumeID != "" {
+		return d.openRestore(ctx, request.ResumeID, address, request.Spec)
 	}
 	return d.sharedProcessDriver.Open(ctx, address, request)
 }

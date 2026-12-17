@@ -75,7 +75,6 @@ type SessionService interface {
 	CloseSessionWithPrecondition(context.Context, resource.SessionRef, *resource.SessionClosePrecondition) (resource.Session, error)
 	ResumeSession(context.Context, resource.SessionRef) (resource.Session, error)
 	ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionResumed, error)
-	ResumeSessionWithInput(context.Context, resource.SessionRef, runtime.Input) (resource.SessionResumed, error)
 	LoadSession(context.Context, resource.SessionLoad) (resource.SessionLoadAccepted, error)
 	CancelHistoryLoad(context.Context, resource.SessionRef, string) (resource.HistoryLoadStatus, error)
 	SendPrompt(context.Context, resource.SessionRef, runtime.Input) (runtime.InputReceipt, error)
@@ -171,6 +170,7 @@ func (failure *historyCommitFailure) Error() string {
 func (failure *historyCommitFailure) Unwrap() error { return failure.cause }
 
 type lane struct {
+	resumeInput         sync.Mutex // serialize explicit inputs sharing this restored connection
 	binding             *sessionBinding
 	inputInFlight       bool          // protected by Service.mu
 	unknownInputSource  events.Source // protected by Service.mu; fences this native run
@@ -787,7 +787,16 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 	if err != nil {
 		return notSent, err
 	}
-	return sessionWork(ctx, s, resource.SessionRef{SessionID: r.Status.SessionID}, sessionWorkOptions{operation: "mass.session.prompt", input: true, prompt: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
+	return s.sendPrompt(ctx, r.Status.SessionID, input, nil)
+}
+
+func (s *Service) sendPrompt(ctx context.Context, id string, input runtime.Input, expected *lane) (runtime.InputReceipt, error) {
+	notSent := runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
+	opts := sessionWorkOptions{
+		operation: "mass.session.prompt", input: true, prompt: true,
+		expected: expected, allowObservedUnknown: expected != nil,
+	}
+	return sessionWork(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
 		return lane.binding.SendPrompt(owner, input)
 	})
 }

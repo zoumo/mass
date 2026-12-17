@@ -166,24 +166,29 @@ func (c *Client) UnarchiveSession(ctx context.Context, ref resource.SessionRef, 
 	return c.callWork(ctx, "session.unarchive", sessionRefParams{Session: ref}, out)
 }
 
-// ResumeSession resumes a Session without sending a new input.
-func (c *Client) ResumeSession(ctx context.Context, ref resource.SessionRef, out any) error {
+// ResumeSession resumes without sending input.
+func (c *Client) ResumeSession(ctx context.Context, ref resource.SessionRef, out *resource.Session) error {
+	var result resource.SessionResumed
+	if err := c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{}, &result); err != nil {
+		return err
+	}
+	if out != nil {
+		*out = result.Session
+	}
+	return nil
+}
+
+// ResumeSessionWithOptions returns the restore outcome and any input evidence separately.
+func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume, out *resource.SessionResumed) error {
+	if out == nil {
+		return invalid()
+	}
+	*out = resource.SessionResumed{}
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	return c.callWork(ctx, "session.resume", sessionResumeParams{Session: ref}, out)
-}
-
-// ResumeSessionWithInput resumes a Session and preserves the one-use receipt.
-func (c *Client) ResumeSessionWithInput(ctx context.Context, ref resource.SessionRef, input runtime.Input, out any) error {
-	return c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input}, out)
-}
-
-// ResumeSessionWithOptions applies one-time instructions and input or rotates
-// an offline Session's persistent credential reference without sending input.
-func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume, out any) error {
-	if err := validateSessionRef(ref); err != nil {
-		return err
+	if options.CredentialRotation != nil && (ref.SessionID == "" || options.SystemPrompt != nil || options.InitialInput != nil) {
+		return invalid()
 	}
 	if options.SystemPrompt != nil && (!utf8.ValidString(*options.SystemPrompt) || strings.ContainsRune(*options.SystemPrompt, 0)) {
 		return invalid()
@@ -195,7 +200,19 @@ func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.Sess
 		}
 		options.InitialInput = &input
 	}
-	return c.callWork(ctx, "session.resume", sessionResumeParams{Session: ref, Input: &options}, out)
+	params := sessionResumeParams{Session: ref}
+	if options != (resource.SessionResume{}) {
+		params.Input = &options
+	}
+	var result resource.SessionResumed
+	if err := c.callWork(ctx, "session.resume", params, &result); err != nil {
+		return err
+	}
+	if options.InitialInput != nil {
+		result.InitialInputError = result.InputError()
+	}
+	*out = result
+	return nil
 }
 
 // CloseSession waits for the existing Service close settlement.
