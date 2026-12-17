@@ -89,9 +89,11 @@ func (s *Store) queryEvents(ctx context.Context, b SessionBinding, id string, ar
 		}
 	case args.TicketID != "":
 		c.Kind, c.ID = "ticket", string(args.TicketID)
-		if _, err := readTicket(ctx, tx, c.ID); err != nil {
+		ticket, err := readTicket(ctx, tx, c.ID)
+		if err != nil {
 			return nil, err
 		}
+		markMCPTicketTarget(ctx, ticket.ID)
 	}
 	limit := args.Limit
 	if args.Cursor != "" {
