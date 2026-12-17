@@ -151,6 +151,7 @@ func (*sessionRPCDriver) Cancel(context.Context, string) (runtime.CancelReceipt,
 func (*sessionRPCDriver) AnswerInteraction(context.Context, string, string, any) (runtime.Acceptance, error) {
 	return runtime.Acceptance{}, errors.New("unexpected answer")
 }
+
 func (d *sessionRPCDriver) CloseSession(context.Context, string) error {
 	d.mu.Lock()
 	d.closes++
