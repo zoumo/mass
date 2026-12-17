@@ -53,10 +53,12 @@ type nativeSubmitPeer struct {
 	resumeConfigs  sync.Map
 	resumePrompts  sync.Map
 	nativeConfigs  sync.Map
+	nativeAuth     sync.Map
 	resumeGates    sync.Map
 	resumeIdle     sync.Map
 	rejectResume   sync.Map
 	nextStartGate  atomic.Pointer[nativeOpenGate]
+	interruptGate  atomic.Pointer[nativeOpenGate]
 
 	autoCompleteInputs atomic.Bool
 }
@@ -233,6 +235,18 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 					pendingResumePrompts[session] = req.Params.DeveloperInstructions
 				}
 			}
+			var wire struct {
+				Params struct {
+					Config struct {
+						Server struct {
+							Headers map[string]string `json:"http_headers"`
+						} `json:"mcp_servers.superagent"`
+					} `json:"config"`
+				} `json:"params"`
+			}
+			if json.Unmarshal(scanner.Bytes(), &wire) == nil {
+				p.nativeAuth.Store(session, wire.Params.Config.Server.Headers["Authorization"])
+			}
 			p.nativeConfigs.Store(session, req.Params.Config)
 			opened := func() {
 				respond(map[string]any{
@@ -275,6 +289,14 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 			delete(pendingResumePrompts, session)
 			respond(map[string]string{"status": "unsubscribed"})
 		case "turn/interrupt":
+			if gate := p.interruptGate.Swap(nil); gate != nil {
+				close(gate.entered)
+				select {
+				case <-gate.release:
+				case <-p.done:
+					return
+				}
+			}
 			respond(map[string]any{})
 			notify("turn/completed", map[string]any{"threadId": session, "turn": map[string]any{"id": req.Params.TurnID, "status": "interrupted", "items": []any{}}})
 		case "thread/inject_items", "turn/start":

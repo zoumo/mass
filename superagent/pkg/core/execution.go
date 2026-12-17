@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/zoumo/mass/internal/httpaddress"
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
@@ -246,7 +247,11 @@ func issueNamespace(c Config, issueID string) string {
 	return c.Sessions.Namespace + "-" + strings.ReplaceAll(creationKey("issue", issueID, ""), "_", "-")
 }
 
-func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, previous SessionBinding, at, eventID string) (SessionBinding, error) {
+func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at, eventID string) (SessionBinding, error) {
+	previous, err := previousTicketBinding(ctx, tx, ticket.ID)
+	if err != nil {
+		return SessionBinding{}, err
+	}
 	generation := previous.Generation + 1
 	b := SessionBinding{
 		ID: newID("session-binding"), Role: "ticket", OwnerID: ticket.ID, IssueID: ticket.IssueID, TicketID: ticket.ID,
@@ -260,7 +265,11 @@ func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Tick
 
 func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, previous SessionBinding, expectedPrompt string, c Config) (*resource.SessionSpec, error) {
 	next.PreviousSessionBindingID = previous.ID
-	if previous.Close != nil && previous.Close.Reusable && next.Workspace == previous.Workspace &&
+	reuse := previous.Close != nil && previous.Close.Reusable
+	if next.Role == "ticket" && previous.Close == nil && previous.Role == next.Role && previous.OwnerID == next.OwnerID {
+		reuse = previous.SessionID != "" && previous.SessionUID != ""
+	}
+	if reuse && next.Workspace == previous.Workspace &&
 		next.ExecutionProfile.sameSessionProfile(previous.ExecutionProfile) && next.Namespace == previous.Namespace && previous.SessionID != "" {
 		spec, err := readBindingSpec(ctx, tx, previous.ID)
 		if err != nil {
@@ -270,17 +279,22 @@ func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, p
 			return nil, nil
 		}
 		next.SessionID, next.SessionUID, next.Name = previous.SessionID, previous.SessionUID, previous.Name
-		next.CapabilityFileID = previous.capabilityFileID()
+		next.ReusedSession = true
+		if err := c.applySessionTools(*next, &spec); err != nil {
+			return nil, err
+		}
+		next.PreviousOwnerUnknown = previous.PreviousOwnerUnknown
 		return &spec, nil
 	}
 	return nil, nil
 }
 
-func (b SessionBinding) capabilityFileID() string {
-	if b.CapabilityFileID != "" {
-		return b.CapabilityFileID
-	}
-	return b.ID
+func (b SessionBinding) credentialBinding() resource.CredentialBinding {
+	return resource.CredentialBinding{ID: b.ID, Generation: b.Generation}
+}
+
+func (c Config) credentialPath(b SessionBinding) string {
+	return filepath.Join(c.DataDir, mcpCredentialsDir, b.credentialBinding().FileName(b.Namespace, b.Name))
 }
 
 const roleTokenPrefix = "cap"
@@ -296,6 +310,9 @@ func (s *Store) insertBinding(ctx context.Context, tx *sql.Tx, b, previous Sessi
 		return SessionBinding{}, err
 	}
 	if request == nil {
+		if b.Role == "ticket" && (previous.PreparationStarted || previous.SessionID != "") && previous.Close == nil {
+			return SessionBinding{}, &Error{Code: "failed_precondition", Message: "Previous Ticket Session identity or configuration is incompatible; inspect the retired binding", Resource: previous.ID}
+		}
 		request = &fresh
 	}
 	spec, err := json.Marshal(request)
@@ -428,6 +445,49 @@ func (c Config) roleMCPEndpoint() (string, error) {
 	return endpoint, nil
 }
 
+// A canceled successor may never have reached massd. Only a revoked ancestor
+// whose complete saved request matches the live snapshot can authorize rotation.
+func (s *Server) credentialOwner(ctx context.Context, b SessionBinding, found resource.Session) (SessionBinding, resource.SessionSpec, error) {
+	for b.ReusedSession {
+		old, spec, _, err := s.store.bindingCredentials(ctx, b.PreviousSessionBindingID)
+		if err != nil {
+			return SessionBinding{}, resource.SessionSpec{}, err
+		}
+		if old.State != "revoked" || old.Role != b.Role || old.OwnerID != b.OwnerID || old.Generation >= b.Generation ||
+			old.SessionUID != b.SessionUID || old.SessionID != b.SessionID || old.Name != b.Name || old.Namespace != b.Namespace {
+			break
+		}
+		if bindingMatches(old, spec, found) && s.config.matchesSessionTools(old, spec) {
+			return old, spec, nil
+		}
+		b = old
+	}
+	return SessionBinding{}, resource.SessionSpec{}, problem("conflict", "Session credential owner mismatch")
+}
+
+// Delete only immutable, strictly older binding paths, including skipped
+// generations. A late retry can never remove its own or a successor's file.
+func (s *Server) removeRetiredCredentials(ctx context.Context, b SessionBinding) error {
+	rows, err := s.store.db.QueryContext(ctx, `SELECT id, generation FROM session_bindings
+ WHERE role=? AND owner_id=? AND generation<? AND state='revoked'
+ AND json_extract(body,'$.sessionUid')=? AND json_extract(body,'$.sessionId')=?`,
+		b.Role, b.OwnerID, b.Generation, b.SessionUID, b.SessionID)
+	if err != nil {
+		return storageError()
+	}
+	defer rows.Close()
+	for rows.Next() {
+		old := b
+		if err := rows.Scan(&old.ID, &old.Generation); err != nil {
+			return storageError()
+		}
+		if err := os.Remove(s.config.credentialPath(old)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return problem("unavailable", "cannot retire previous credential")
+		}
+	}
+	return rows.Err()
+}
+
 func (s *Server) capabilityFile(b SessionBinding, token string) error {
 	dir := filepath.Join(s.config.DataDir, mcpCredentialsDir)
 	if err := s.config.prepareMCPFiles(); err != nil {
@@ -452,7 +512,7 @@ func (s *Server) capabilityFile(b SessionBinding, token string) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(path, filepath.Join(dir, b.capabilityFileID()+".env"))
+	return os.Rename(path, s.config.credentialPath(b))
 }
 
 func bindingSessionRef(b SessionBinding) resource.SessionRef {
@@ -463,6 +523,10 @@ func bindingSessionRef(b SessionBinding) resource.SessionRef {
 }
 
 func (s *Store) updateBinding(ctx context.Context, b SessionBinding) error {
+	return s.updateBindingAtRevision(ctx, b, 0)
+}
+
+func (s *Store) updateBindingAtRevision(ctx context.Context, b SessionBinding, revision int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -474,6 +538,18 @@ func (s *Store) updateBinding(ctx context.Context, b SessionBinding) error {
 		sessionbinding.BusinessIDEQ(b.ID), sessionbinding.StateIn("ready", "pending"))
 	if err != nil {
 		return err
+	}
+	if revision != 0 {
+		if !sameBinding(saved, b) || saved.StartEventID != b.StartEventID {
+			return problem("stale_binding", "Ticket preparation changed")
+		}
+		ticket, err := ticketForBinding(ctx, tx, saved)
+		if err != nil {
+			return err
+		}
+		if err := checkRevision(ticket.ID, revision, ticket.Revision); err != nil {
+			return err
+		}
 	}
 	if saved.Role == "ticket" && (b.LastError == "session_missing" || b.LastError == "session_configuration_conflict") {
 		if err := notifyUnavailableTicket(ctx, tx, &saved); err != nil {
@@ -529,8 +605,16 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	call = trace.ContextWithSpan(call, trace.SpanFromContext(ctx))
 	outcome := "failed"
 	defer func() { finish(outcome) }()
+	var revision int
+	if b.Role == "ticket" && b.ReusedSession {
+		var err error
+		revision, err = s.store.ticketHandoffRevision(ctx, b)
+		if err != nil {
+			return
+		}
+	}
 	record := func() {
-		if s.store.updateBinding(ctx, b) == nil {
+		if s.store.updateBindingAtRevision(ctx, b, revision) == nil {
 			outcome = b.State
 		}
 	}
@@ -604,28 +688,50 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			return
 		}
 	}
-	if marked, err := s.store.markBindingFlag(ctx, b.ID, "pending", "$.preparationStarted"); err != nil || !marked {
-		return
+	var rotation *resource.CredentialRotation
+	if b.ReusedSession && err == nil && !bindingMatches(b, spec, found) {
+		old, oldSpec, ownerErr := s.credentialOwner(ctx, b, found)
+		if ownerErr != nil {
+			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
+			record()
+			return
+		}
+		if found.Status.State != "offline" {
+			if b.Role != "ticket" {
+				b.State, b.LastError, b.NextAttemptAt = "blocked", "session_reuse_offline_precondition", ""
+				record()
+				return
+			}
+			found, err = detachTicketSession(call, c, b, oldSpec, found)
+			if err != nil {
+				retry(err)
+				return
+			}
+		}
+		if resumeRecoveryMissing(found) {
+			// The verified ancestor already lost its native material. Evaluate
+			// replacement using that snapshot without publishing a rotation.
+			spec = oldSpec
+		} else {
+			rotation = &resource.CredentialRotation{
+				SessionUID: b.SessionUID, ResourceVersion: found.Metadata.ResourceVersion,
+				PreviousPath: s.config.credentialPath(old), Previous: old.credentialBinding(), Next: b.credentialBinding(),
+			}
+		}
 	}
-	b.PreparationStarted = true
-	if b.CapabilityFileID != "" && firstPreparation && !b.PreviousOwnerUnknown &&
-		b.SessionID != "" && b.SessionUID != "" && errorCode(err) == "not_found" {
-		if s.store.previousSessionReleased(ctx, b) {
+	if b.ReusedSession && err != nil {
+		if errorCode(err) == "not_found" && firstPreparation && !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" && s.store.previousSessionReleased(ctx, b) {
 			b.ReuseError = "session_missing"
 			outcome = operationOutcome(s.useFreshSession(ctx, b), "pending")
 			return
 		}
-	}
-	if b.CapabilityFileID != "" && err == nil && !bindingMatches(b, spec, found) {
-		b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
-		record()
+		retry(err)
 		return
 	}
-	if b.CapabilityFileID != "" && firstPreparation && err == nil && found.Status.State != "offline" {
-		b.State, b.LastError, b.NextAttemptAt = "blocked", "session_reuse_offline_precondition", ""
-		record()
+	if marked, err := s.store.markBindingFlag(ctx, b.ID, "pending", "$.preparationStarted"); err != nil || !marked {
 		return
 	}
+	b.PreparationStarted = true
 	if err := s.capabilityFile(b, token); err != nil {
 		b.LastError = "capability_file_unavailable"
 		b.NextAttemptAt = after(2 * time.Second)
@@ -655,7 +761,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		}
 	}
 	if err == nil {
-		if !bindingMatches(b, spec, found) {
+		if rotation == nil && !bindingMatches(b, spec, found) {
 			b.State = "blocked"
 			b.LastError = "session_configuration_conflict"
 			b.NextAttemptAt = ""
@@ -685,7 +791,15 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			}
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
-			err = c.ResumeSession(call, original, &found)
+			if rotation != nil {
+				current, _, _, readErr := s.store.bindingCredentials(ctx, b.ID)
+				if readErr != nil || !sameBinding(current, b) || current.State != "pending" {
+					return
+				}
+				err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{CredentialRotation: rotation}, &found)
+			} else {
+				err = c.ResumeSession(call, original, &found)
+			}
 			if err != nil {
 				acceptMissing := !recheckRecoveryMissing
 				if recheckRecoveryMissing {
@@ -733,14 +847,19 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 					return
 				}
 			}
-		case b.CapabilityFileID != "" && firstPreparation && !b.PreviousOwnerUnknown:
+		case b.ReusedSession && firstPreparation && !b.PreviousOwnerUnknown:
 			b.ReuseError = resource.SessionReasonRecoveryMissing
 			outcome = operationOutcome(s.useFreshSession(ctx, b), "pending")
 			return
 		}
 		err = &runtime.OperationError{Code: "conflict", Reason: resource.SessionReasonRecoveryMissing}
 	}
-	if err == nil && !sessionPrepared(found) {
+	if err == nil && revision != 0 && b.WorkObservation == nil &&
+		(found.Status.State == "running" || found.Status.State == "requires_action") {
+		retry(problem("conflict", "waiting for previous Ticket work to settle"))
+		return
+	}
+	if err == nil && (!sessionPrepared(found) || b.ReusedSession && found.Status.AppliedGeneration != found.Metadata.Generation) {
 		phase = "readiness"
 		err = problem("unavailable", "Session preparation remains unsettled")
 	}
@@ -748,10 +867,46 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		retry(err)
 		return
 	}
+	if b.ReusedSession {
+		if err := s.removeRetiredCredentials(ctx, b); err != nil {
+			retry(err)
+			return
+		}
+	}
 	b.State, b.LastError, b.NextAttemptAt = "ready", "", ""
 	b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
 	readRuntime()
 	record()
+}
+
+// An online Resume keeps the previous MCP headers. Detach only the idle
+// controller we just inspected. A concurrent turn changes the resource version.
+func detachTicketSession(ctx context.Context, c *client.Client, b SessionBinding, spec resource.SessionSpec, found resource.Session) (resource.Session, error) {
+	ref := bindingSessionRef(b)
+	if ownershipUnconfirmed(found) {
+		// Re-establish observation with the retired credential before rotating it.
+		if err := c.ResumeSession(ctx, ref, &found); err != nil {
+			return found, err
+		}
+	}
+	if !bindingMatches(b, spec, found) || !ownedOnlineSession(found) || found.Status.State != "idle" {
+		return found, problem("conflict", "waiting for previous Ticket work to settle")
+	}
+	var closed resource.Session
+	if err := c.CloseSessionWithPrecondition(ctx, ref, found.Metadata.ResourceVersion, &closed); err != nil {
+		return found, err
+	}
+	if !bindingMatches(b, spec, closed) || closed.Status.State != "offline" {
+		return found, problem("conflict", "Ticket Session close was not confirmed")
+	}
+	var observed resource.Session
+	if err := c.GetSession(ctx, ref, &observed); err != nil {
+		return found, err
+	}
+	if !bindingMatches(b, spec, observed) || observed.Status.State != "offline" {
+		return found, problem("conflict", "Ticket Session changed after close")
+	}
+	return observed, nil
 }
 
 func ownershipUnconfirmed(session resource.Session) bool {
@@ -773,7 +928,7 @@ func (s *Server) useFreshSession(ctx context.Context, b SessionBinding) error {
 	// Persist an independent name and capability file before creating.
 	b.Name = b.Role + "-" + strings.ReplaceAll(b.ID, "_", "-")
 	b.PreparationStarted = false
-	b.SessionID, b.SessionUID, b.CapabilityFileID, b.LastError, b.NextAttemptAt = "", "", "", "session_reuse_failed", ""
+	b.SessionID, b.SessionUID, b.ReusedSession, b.LastError, b.NextAttemptAt = "", "", false, "session_reuse_failed", ""
 	spec, err := makeSpec(s.config, b)
 	if err != nil {
 		return err
@@ -930,6 +1085,16 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		s.stopTicketWatch(b.ID)
 		s.stopBinding(ctx, call, b, spec)
 	case "pending", "blocked":
+		if b.Role == "ticket" && b.ReusedSession {
+			if _, busy := s.bindingOperations.LoadOrStore(b.PreviousSessionBindingID, struct{}{}); busy {
+				return
+			}
+			defer s.bindingOperations.Delete(b.PreviousSessionBindingID)
+			if _, busy := s.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
+				return
+			}
+			defer s.sessionInputs.Delete(b.SessionUID)
+		}
 		if (b.State == "pending" || b.recheckableIssueOwner()) && b.NextAttemptAt <= now() && ctx.Err() == nil {
 			s.prepare(ctx, call, b, token, spec)
 		}

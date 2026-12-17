@@ -381,8 +381,10 @@ Operator recovery modes:
   normal `massd` admission. Seeing `idle` alone is insufficient.
 - `settle`: Releases a retired Ticket or Issue binding so the next explicit Ticket
   start or Issue generation can proceed. On macOS/Linux, Core prefers reusing an
-  identity-checked local Claude Session after verified offline close, atomically
-  publishing the next-generation credential at the same path before resuming.
+  identity-checked local Claude Session after verified offline close. Ticket
+  [reopening and credential rotation](docs/role-mcp.md) can also resume the same
+  Session without an Operator settlement. A newer binding fences further
+  settlement of the retired generation.
   During normal Ticket dispatch, if `massd` reports `session_recovery_missing`
   after verified release, Core retires the binding and sends `ticket_session_lost`
   to Issue. Issue sends the complete request to the Ticket for a new Session.
@@ -391,7 +393,9 @@ Operator recovery modes:
   notification. Sent events retain their original IDs and timestamps.
 
 For Codex Sessions, closing releases only the SDK attachment to the shared app
-server; settling or replacing authority requires stopping the shared local
+server. Continuing the same Ticket on that Session can rotate its MCP credential
+after the idle attachment closes. Operator settlement for replacement requires
+stopping the shared local
 Runtime (`stopRuntime: true` / `--stop-runtime`), which interrupts its other
 Sessions and requires verified Runtime stop and offline readback (covering other
 matching retired bindings with per-binding release evidence). When saved role MCP

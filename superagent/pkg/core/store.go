@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	schemaVersion       = 35
+	schemaVersion       = 36
 	applicationID       = 1398096210
 	storeStartupTimeout = 10 * time.Second
 	queryIndexTimeout   = 2 * time.Minute

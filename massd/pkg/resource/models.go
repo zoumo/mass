@@ -3,7 +3,9 @@ package resource
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"time"
 	"unicode/utf8"
 
@@ -173,7 +175,28 @@ type ConfigUpdated struct {
 	Receipt runtime.ConfigReceipt `json:"receipt"`
 }
 
+type CredentialBinding struct {
+	ID         string `json:"id"`
+	Generation int    `json:"generation"`
+}
+
+// FileName scopes the credential to one Session address and authority generation.
+// Binding identifiers never become path components.
+func (b CredentialBinding) FileName(namespace, name string) string {
+	digest := sha256.Sum256([]byte(namespace + "\x00" + name + "\x00" + b.ID))
+	return fmt.Sprintf("g%d-%x.env", b.Generation, digest)
+}
+
+type CredentialRotation struct {
+	SessionUID      string            `json:"sessionUid"`
+	ResourceVersion string            `json:"resourceVersion"`
+	PreviousPath    string            `json:"previousPath"`
+	Previous        CredentialBinding `json:"previous"`
+	Next            CredentialBinding `json:"next"`
+}
+
 type SessionResume struct {
+	CredentialRotation *CredentialRotation `json:"credentialRotation,omitempty"`
 	// SystemPrompt overrides the saved additional instructions for this attachment.
 	SystemPrompt *string        `json:"systemPrompt,omitempty"`
 	InitialInput *runtime.Input `json:"initialInput,omitempty"`

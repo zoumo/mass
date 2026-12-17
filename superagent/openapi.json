@@ -43,9 +43,6 @@
       "BindingReadProjection": {
         "additionalProperties": true,
         "properties": {
-          "capabilityFileId": {
-            "type": "string"
-          },
           "close": {
             "$ref": "#/components/schemas/BindingClose"
           },
@@ -129,6 +126,9 @@
           },
           "reuseError": {
             "type": "string"
+          },
+          "reusedSession": {
+            "type": "boolean"
           },
           "role": {
             "type": "string"
@@ -3725,9 +3725,6 @@
       "SessionBinding": {
         "additionalProperties": false,
         "properties": {
-          "capabilityFileId": {
-            "type": "string"
-          },
           "close": {
             "$ref": "#/components/schemas/BindingClose"
           },
@@ -3789,6 +3786,9 @@
           },
           "reuseError": {
             "type": "string"
+          },
+          "reusedSession": {
+            "type": "boolean"
           },
           "role": {
             "type": "string"
