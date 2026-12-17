@@ -35,7 +35,7 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	s.call("runtime.stop", workflowParams{Name: "agent"}, &savedRuntime)
 	var savedSession resource.Session
 	s.call("session.get", workflowParams{Session: ref}, &savedSession)
-	require.True(t, savedSession.Archived)
+	require.True(t, savedSession.Spec.Archived)
 	history := s.history(ref)
 	require.NotEmpty(t, history.Events)
 

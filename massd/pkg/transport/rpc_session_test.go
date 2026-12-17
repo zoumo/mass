@@ -387,7 +387,10 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Nil(t, archiveResponse.Error)
 	var archived resource.Session
 	require.NoError(t, json.Unmarshal(archiveResponse.Result, &archived))
-	require.True(t, archived.Archived)
+	require.True(t, archived.Spec.Archived)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(archiveResponse.Result, &fields))
+	require.NotContains(t, fields, "archived")
 	require.Equal(t, resumed.Status, archived.Status)
 	require.Equal(t, resumed.Metadata.Generation, archived.Metadata.Generation)
 	require.NotEqual(t, resumed.Metadata.ResourceVersion, archived.Metadata.ResourceVersion)
@@ -576,6 +579,7 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "create retired tool field", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work","tools":{"agentQuestions":false}}}}`},
 		{name: "create readonly status", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{}}}`},
 		{name: "create readonly archive", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"archived":true}}`},
+		{name: "create readonly spec archive", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work","archived":false}}}`},
 		{name: "create null spec", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":null}}`},
 		{name: "create null initial input", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":null}}`},
 		{name: "get missing session", method: "session.get", params: `{}`},

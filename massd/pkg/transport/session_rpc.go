@@ -404,6 +404,11 @@ func decodeSessionSpec(raw json.RawMessage) (resource.SessionSpec, error) {
 	if json.Unmarshal(data, &fields) != nil || bytes.Equal(fields["config"], []byte("null")) {
 		return resource.SessionSpec{}, errInvalidRPCParams
 	}
+	for key := range fields {
+		if strings.EqualFold(key, "archived") {
+			return resource.SessionSpec{}, errInvalidRPCParams
+		}
+	}
 	if err := validateDisableNativeEvents(fields); err != nil {
 		return resource.SessionSpec{}, err
 	}

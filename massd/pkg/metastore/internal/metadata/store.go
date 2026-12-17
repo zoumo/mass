@@ -417,6 +417,8 @@ func updatedSession(old, r resource.Session) (resource.Metadata, bool, error) {
 		return r.Metadata, false, errors.New("native identity is immutable")
 	}
 	changed := !fileio.Equal(old, r)
+	// Visibility changes the resource version but not the execution configuration.
+	old.Spec.Archived = r.Spec.Archived
 	metadata, err := updated(old.Metadata, r.Metadata, !fileio.Equal(old.Spec, r.Spec), changed)
 	return metadata, changed, err
 }

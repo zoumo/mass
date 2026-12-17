@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-17
+
+- **v0.3.37** [Session](modules/service/models.tsp) 将归档标记迁至 `spec.archived`。创建输入须省略该字段。[MetaStore](modules/metastore/design.md) 保留旧归档值，仅变更归档标记时更新 resourceVersion 并沿用 generation。
+
 ## 2026-12-14
 
 - **v0.3.36** [JSON-RPC 通知](bindings/jsonrpc.md#基础规则)统一校验所有字段。发送前可归一化原生对象中的重复键和孤立 UTF-16 代理项，订阅继续交付后续事件。应用协议保持 v2。

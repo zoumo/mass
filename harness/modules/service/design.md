@@ -4,8 +4,8 @@ title: Service 模块设计
 description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨运行操作编排。
 status: stable
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex"
+  at: "2026-12-17T19:20:23+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -63,7 +63,7 @@ Service 解析 Session 身份，按[历史查询合同](history.md#统一历史�
 
 ## 统一资源结构
 
-Runtime 与 Session 都采用 metadata/spec/status。Session 另有只读布尔字段 `archived`。RuntimeSpec 包含 type、类型专属 config，以及顶层 Session 默认值 tools、mcpServers 和 permissionPreset。Runtime namespace 为空，name 全局唯一。Session 的名称键是 namespace/name，sessionId 跨 Runtime 和 namespace 唯一。
+Runtime 与 Session 都采用 metadata/spec/status。Session 的 `spec.archived` 为只读布尔字段，创建输入须省略。RuntimeSpec 包含 type、类型专属 config，以及顶层 Session 默认值 tools、mcpServers 和 permissionPreset。Runtime namespace 为空，name 全局唯一。Session 的名称键是 namespace/name，sessionId 跨 Runtime 和 namespace 唯一。
 
 只有 Session metadata 支持 [annotation](session.md#session-annotation-与标题)。annotation 写入更新 `resourceVersion`，不更新 spec 的 `generation`。
 

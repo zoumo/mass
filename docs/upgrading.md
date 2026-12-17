@@ -222,6 +222,14 @@ and original `dataDir` — never delete the original directory.
   `HOME` for Claude, or `CODEX_HOME` / shared app-server for Codex) and require
   the returned native `sessionId` to match the persisted Session.
 
+### Read Session archive visibility from `spec.archived`
+
+Update response readers from `archived` to `spec.archived` and Go callers from
+`Session.Archived` to `Session.Spec.Archived`. Omit the field on creation.
+Both metadata backends read existing archive flags automatically. Back up the
+data directory before upgrading because older readers may reject the nested
+field after a write.
+
 ### Check for `archived` Sessions before reusing an older data directory
 
 Before reusing a data directory from an older release, check whether it contains

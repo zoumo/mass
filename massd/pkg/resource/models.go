@@ -55,6 +55,7 @@ type Runtime struct {
 }
 type SessionSpec struct {
 	runtime.SessionSpec
+	Archived   bool   `json:"archived"`
 	RuntimeRef string `json:"runtimeRef"`
 }
 
@@ -151,7 +152,6 @@ type Session struct {
 	Metadata Metadata      `json:"metadata"`
 	Spec     SessionSpec   `json:"spec"`
 	Status   SessionStatus `json:"status"`
-	Archived bool          `json:"archived"`
 }
 
 // SessionCreateInput is transient operation data, not a persistent Session.

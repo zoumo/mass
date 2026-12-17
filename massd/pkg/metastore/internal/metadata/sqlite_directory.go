@@ -6,7 +6,6 @@ import (
 	"errors"
 	"math"
 
-	"github.com/zoumo/mass/massd/pkg/internal/fileio"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
@@ -21,7 +20,7 @@ func querySQLResource[T any](conn *sql.Conn, query string, args ...any) (T, erro
 	if err != nil {
 		return item, err
 	}
-	if err := fileio.Decode(payload, &item); err != nil {
+	if err := decodeSQLResource(payload, &item); err != nil {
 		var empty T
 		return empty, err
 	}
@@ -107,7 +106,7 @@ func querySQLResources[T any](conn *sql.Conn, limit int, query string, args ...a
 			return nil, false, err
 		}
 		var item T
-		if err := fileio.Decode(payload, &item); err != nil {
+		if err := decodeSQLResource(payload, &item); err != nil {
 			return nil, false, err
 		}
 		items = append(items, item)

@@ -20,7 +20,7 @@ interface MetaStore<Resource extends {}, Query extends {}, ListResult> {
 
   /** 完整替换资源；以 metadata.resourceVersion 原子检查并发冲突，不存在则报错。
    * namespace/name、uid、createdAt 和 Session 原生 ID 不可修改。generation 由 Store 维护。
-   * 持久内容变化生成新 resourceVersion，只有 spec 变化递增 generation。
+   * 持久内容变化生成新 resourceVersion，只有 spec 变化递增 generation，比较时忽略 Session 的 archived。
    * 版本有效且持久内容相同时返回原快照和版本。 */
   update(resource: Resource): Resource | OperationError;
 

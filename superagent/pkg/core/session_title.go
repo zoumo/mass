@@ -81,7 +81,7 @@ func (s *Server) syncSessionTitle(ctx context.Context, sessionID string, target 
 
 	ref := resource.SessionRef{SessionID: sessionID}
 	var observed resource.Session
-	if err := c.GetSession(call, ref, &observed); err != nil || observed.Archived ||
+	if err := c.GetSession(call, ref, &observed); err != nil || observed.Spec.Archived ||
 		observed.Status.SessionID != sessionID || observed.Metadata.UID != target.sessionUID || !sessionPrepared(observed) {
 		return
 	}

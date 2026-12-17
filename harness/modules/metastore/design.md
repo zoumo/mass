@@ -4,8 +4,8 @@ title: MetaStore 模块设计
 description: 独立管理 Runtime 与 Session 资源，配置选择唯一权威后端，默认 SQLite。
 status: stable
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex"
+  at: "2026-12-17T19:20:23+08:00"
 sources:
   - id: split-direction
     resource: 项目负责人在 2026-10-20 确认拆分 MetaStore 与 EventStore，并配置选择元数据权威后端
@@ -35,7 +35,7 @@ MetaStore 提供 create、get、list、update 和 delete。update 接收完整�
 - 原子保证 Runtime 名称、Session namespace/name 与全局 sessionId 唯一，不能覆盖其他操作的记录。
 - Runtime 列表按 type 和 state 筛选，按名称升序返回全部匹配项。Session 列表按 namespace、runtimeRef、state、sessionId 和归档范围筛选，再按 namespace 和 name 分页。分页游标遵循 [Service 查询合同](../service/design.md#查询与订阅)。
 - MetaStore 省略归档范围时查询全部 Session。Service 为公共列表应用未归档默认值，为启动校正和 Runtime 引用检查选择全部记录。
-- create 初始化 generation 为 1；update 中 spec 真正变化时递增，相同 spec 保持原值。只修改 status 或其他非 spec 字段不递增。
+- create 初始化 generation 为 1；update 比较 spec 时排除 Session 的 `archived`。其余 spec 字段变化时递增。
 - spec 比较、generation 分配与资源写入原子完成，返回本次写入后的资源快照；Service 不计算或传入新的 generation。
 - 状态更新不能覆盖并发 spec 修改。spec 的准确相等比较与规范化规则仍待定义，不在存储层擅自增加类型专属默认值。
 
@@ -47,13 +47,13 @@ MetaStore 提供 create、get、list、update 和 delete。update 接收完整�
 |---|---|---|
 | namespace/name | 资源键 | 创建后不可修改 |
 | resourceVersion | 乐观并发版本 | MetaStore 生成的不透明字符串，调用方不解析、不排序、不递增 |
-| generation | spec 修订号 | 创建为 1，仅 spec 变化时递增 |
+| generation | spec 修订号 | 创建为 1，仅 spec 变化时递增，排除 Session 的 archived |
 
 RuntimeMetaStore 与 SessionMetaStore 分别绑定资源、查询和列表类型。
 
 create 不接受调用方指定的 resourceVersion，由 MetaStore 分配初始值。update 使用输入资源 metadata.resourceVersion 作为预期版本。delete 显式携带预期版本。Session 删除支持以 namespace/name 或 sessionId 定位目标。MetaStore 原子比较当前版本并完成写入或删除，不匹配则返回冲突且不修改资源。Service 重新读取后决定如何处理，不能盲目覆盖并发修改。
 
-spec 或 status 等持久内容发生变化时生成新的 resourceVersion。只有 spec 变化才递增 generation。预期版本有效且持久内容完全相同的更新，返回原快照和原 resourceVersion。resourceVersion 由 MetaStore 独立生成。Service 继续协调跨资源引用检查。
+spec 或 status 等持久内容发生变化时生成新的 resourceVersion。仅修改 Session 的 `spec.archived` 时沿用 generation。预期版本有效且持久内容完全相同的更新，返回原快照和原 resourceVersion。resourceVersion 由 MetaStore 独立生成。Service 继续协调跨资源引用检查。
 
 get/list 与写入结果返回资源快照。修改返回对象不会直接改变持久数据。Service 读取资源快照、应用完整 spec 替换并完成业务校验，再以该快照的 resourceVersion 调用 update。发生冲突后由 Service 重新读取并重新判断操作。update 和 delete 在目标不存在时返回未找到。
 
