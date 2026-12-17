@@ -37,7 +37,7 @@ func (d *sharedFailedResumeDriver) openRestore(ctx context.Context, _ string, _ 
 	if d.resumeSucceeds {
 		return d.native, nil
 	}
-	return d.native, &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}
+	return d.native, &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}
 }
 
 func (d *sharedFailedResumeDriver) CloseSession(ctx context.Context, id string) error {

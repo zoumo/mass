@@ -60,6 +60,9 @@ func (d *loadDriver) Replay(ctx context.Context, id string, a runtime.Address, _
 type loadFactory struct{ d *loadDriver }
 
 func (loadFactory) Validate(runtime.Config) error { return nil }
+
+func (loadFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f loadFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }

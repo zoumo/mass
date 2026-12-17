@@ -57,7 +57,6 @@ func workflowHTTP(c *client.Client, ctx context.Context, op string, p workflowPa
 		return c.Cancel(ctx, p.Session, out)
 	case "session.close":
 		return c.CloseSession(ctx, p.Session, out)
-
 	}
 	return transport.Invalid()
 }

@@ -48,6 +48,9 @@ func (d *injectWorkDriver) Inject(ctx context.Context, _ string, _ runtime.Input
 type injectWorkFactory struct{ d runtimefixture.Scenario }
 
 func (injectWorkFactory) Validate(runtime.Config) error { return nil }
+
+func (injectWorkFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f injectWorkFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }
@@ -188,13 +191,13 @@ func TestIndependentInputAfterUnknownDispatch(t *testing.T) {
 
 				prompt, err := svc.SendPrompt(t.Context(), ref, b)
 				require.NoError(t, err)
-				require.EqualValues(t, "work-1", prompt.Submission)
+				require.Equal(t, "work-1", prompt.Submission)
 				require.Equal(t, runtime.Bool(true), prompt.Acceptance.Sent)
 			}
 			require.EqualValues(t, 2, d.Calls.Load())
 			cancel, err := svc.Cancel(t.Context(), ref)
 			require.NoError(t, err)
-			require.EqualValues(t, "noActiveWork", cancel.Result)
+			require.Equal(t, "noActiveWork", cancel.Result)
 		})
 	}
 }

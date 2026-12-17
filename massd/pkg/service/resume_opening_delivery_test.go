@@ -86,7 +86,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 	for _, test := range []struct {
 		name          string
 		bindingFails  bool
-		inputFails    bool
+		restoreFails  bool
 		pauseOnClose  bool
 		faultsHistory bool
 		closeFirst    bool
@@ -94,10 +94,10 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 	}{
 		{name: "successful resume", events: queueCapacity + 1},
 		{name: "paused binding write failure and temporary history fault", bindingFails: true, faultsHistory: true, events: queueCapacity + 4},
-		{name: "paused input failure resolved by Close", inputFails: true, closeFirst: true, events: queueCapacity + 1},
+		{name: "paused restore failure resolved by Close", restoreFails: true, closeFirst: true, events: queueCapacity + 1},
 		{name: "pause during cleanup after binding write failure", bindingFails: true, pauseOnClose: true, events: queueCapacity + 1},
-		{name: "pause during cleanup after input failure", inputFails: true, pauseOnClose: true, events: queueCapacity + 1},
-		{name: "released binding still has undelivered facts", inputFails: true, events: queueCapacity},
+		{name: "pause during cleanup after restore failure", restoreFails: true, pauseOnClose: true, events: queueCapacity + 1},
+		{name: "released binding still has undelivered facts", restoreFails: true, events: queueCapacity},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			const id = "thread-original"
@@ -110,8 +110,8 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				sent:   make(chan struct{}), returnNative: make(chan struct{}),
 				closeEntered: make(chan struct{}), continueClose: make(chan struct{}),
 			}
-			if test.inputFails {
-				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}
+			if test.restoreFails {
+				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}
 			}
 			first := acceptedExitFact(t, id, "original", d.native.Source)
 			last := acceptedExitFact(t, id, "original", d.native.Source)
@@ -200,7 +200,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("resume never relinquished ownership of the buffered opening")
 			}
-			if test.inputFails || test.bindingFails {
+			if test.restoreFails || test.bindingFails {
 				require.ErrorContains(t, err, "outcome_unknown")
 				if test.bindingFails {
 					require.ErrorIs(t, err, bindingErr)
@@ -217,7 +217,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
-			if test.closeFirst || !test.inputFails && !test.bindingFails {
+			if test.closeFirst || !test.restoreFails && !test.bindingFails {
 				closed, err := svc.CloseSession(ctx, ref)
 				require.NoError(t, err)
 				require.Equal(t, events.SessionState("offline"), closed.Status.State)
@@ -302,9 +302,9 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 		pauseOnClose  bool
 		faultsHistory bool
 	}{
-		{name: "input failure after peer pause"},
+		{name: "restore failure after peer pause"},
 		{name: "binding write failure after peer pause", bindingFails: true, faultsHistory: true},
-		{name: "peer pauses during input failure cleanup", pauseOnClose: true},
+		{name: "peer pauses during restore failure cleanup", pauseOnClose: true},
 		{name: "peer pauses during binding write failure cleanup", bindingFails: true, pauseOnClose: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -323,7 +323,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				peer: runtime.SessionInfo{SessionID: peer, Source: events.NewSource()},
 			}
 			if !test.bindingFails {
-				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}
+				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}
 			}
 			resumeFirst := acceptedExitFact(t, id, "original", d.native.Source)
 			resumeLast := acceptedExitFact(t, id, "original", d.native.Source)

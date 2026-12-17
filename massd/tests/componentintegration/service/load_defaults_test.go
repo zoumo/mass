@@ -50,6 +50,9 @@ func (d *defaultsLoadDriver) Replay(ctx context.Context, id string, address runt
 type defaultsLoadFactory struct{ driver *defaultsLoadDriver }
 
 func (defaultsLoadFactory) Validate(runtime.Config) error { return nil }
+
+func (defaultsLoadFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f defaultsLoadFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

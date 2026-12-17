@@ -405,8 +405,8 @@ func TestResumeInputUnknownAllowsIndependentPrompt(t *testing.T) {
 
 	next, err := svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("B")}})
 	require.NoError(t, err)
-	require.EqualValues(t, "B", next.Submission)
-	require.EqualValues(t, "A", resumed.InitialInputReceipt.Submission)
+	require.Equal(t, "B", next.Submission)
+	require.Equal(t, "A", resumed.InitialInputReceipt.Submission)
 	require.EqualValues(t, 2, calls.Load())
 	require.EqualValues(t, 1, d.opens.Load())
 }

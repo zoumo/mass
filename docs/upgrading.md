@@ -71,6 +71,10 @@ Core schema 38 stores a shared recovery operation on each Session binding,
 including any conditional close and replacement candidate. Each generation
 has its own MCP file reference. Core records which newer input deferred an uncertain attempt and rejects directories through schema 37.
 Deploy massd with offline credential rotation support before starting this Core.
+Upgrade massctl and RPC clients together with massd. Both peers require MASS application protocol v3 at initialization. Clients that submit input with `session.resume`
+must check `initialInputError` and `initialInputReceipt` even when restoration succeeds.
+Use the [typed Go client](../massd/pkg/client/README.md#resume-a-session) for this result.
+Custom Runtime factories must implement `ValidateInitialInput` before startup.
 
 1. Pause intake and stop the old Trigger, exporter and Core owners. Record
    pending inputs, Outbox receipts, scheduled tasks and unconfirmed remote

@@ -68,6 +68,9 @@ func (d *pendingCloseDriver) Stop(context.Context) error {
 type pendingCloseFactory struct{ driver *pendingCloseDriver }
 
 func (f pendingCloseFactory) Validate(runtime.Config) error { return nil }
+
+func (pendingCloseFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f pendingCloseFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

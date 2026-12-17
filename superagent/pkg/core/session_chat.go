@@ -447,8 +447,8 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 	if resumed.InitialInputReceipt != nil {
 		receipt = *resumed.InitialInputReceipt
 	}
-	if failure := resumed.InputError(); failure != nil {
-		return receipt, failure
+	if resumed.InitialInputError != nil {
+		return receipt, resumed.InitialInputError
 	}
 	return receipt, nil
 }

@@ -568,6 +568,9 @@ func (d *pendingRestoreDriver) SendPrompt(context.Context, string, runtime.Input
 type pendingRestoreFactory struct{ d *pendingRestoreDriver }
 
 func (f pendingRestoreFactory) Validate(runtime.Config) error { return nil }
+
+func (pendingRestoreFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f pendingRestoreFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }

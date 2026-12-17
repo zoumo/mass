@@ -32,6 +32,9 @@ func (s *RuntimeConfigSuite) SetupTest() {
 type configFactory struct{}
 
 func (configFactory) Validate(runtime.Config) error { return nil }
+
+func (configFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (configFactory) New(string, runtime.Config) (runtime.Core, error) {
 	panic("configuration must not construct a Driver")
 }

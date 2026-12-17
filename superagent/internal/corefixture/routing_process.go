@@ -216,6 +216,8 @@ type routeFactory map[string]runtimefixture.Scenario
 
 func (routeFactory) Validate(runtime.Config) error { return nil }
 
+func (routeFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f routeFactory) New(name string, _ runtime.Config) (runtime.Core, error) {
 	driver, found := f[name]
 	if !found {

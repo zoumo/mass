@@ -143,6 +143,11 @@ func (m *metadataStore) UpdateSession(session resource.Session) (resource.Sessio
 type metadataConfigFactory struct{ driver runtimefixture.Scenario }
 
 func (metadataConfigFactory) Validate(runtime.Config) error { return nil }
+
+func (f metadataConfigFactory) ValidateInitialInput(input runtime.Input) error {
+	return runtimefixture.ValidateInitialInput(f.driver, input)
+}
+
 func (f metadataConfigFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

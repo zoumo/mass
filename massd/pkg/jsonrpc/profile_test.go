@@ -208,7 +208,7 @@ func TestParsePreservesLosslessUnicodeAcrossMessage(t *testing.T) {
 func TestParseResponseProfile(t *testing.T) {
 	valid := []string{
 		`{"jsonrpc":"2.0","id":"a","result":null}`,
-		`{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2"}}`,
+		`{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"3"}}`,
 		`{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}`,
 	}
 	for _, data := range valid {

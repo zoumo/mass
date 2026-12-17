@@ -858,6 +858,9 @@ func (d *idleReplayDriver) Stop(context.Context) error {
 type idleReplayFactory struct{ driver *idleReplayDriver }
 
 func (idleReplayFactory) Validate(runtime.Config) error { return nil }
+
+func (idleReplayFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f idleReplayFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

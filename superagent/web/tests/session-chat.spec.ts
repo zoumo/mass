@@ -204,7 +204,7 @@ test('Session chat explains a pending Issue and opens the original chat after re
 })
 
 test('Session chat shows only the public Issue resume classification', async ({ page }) => {
-  let issueResumeStatus = ''
+  let resumeClassification = ''
   const privateReason = '/private/provider/material.json'
   await page.route('**/apis/core/v1/issues/blocked-issue', route => route.fulfill({
     json: { title: 'Blocked Issue', sessionBindingId: 'original-binding' },
@@ -213,7 +213,7 @@ test('Session chat shows only the public Issue resume classification', async ({ 
     json: {
       id: 'original-binding', name: 'original-session', namespace: 'fixture',
       role: 'issue', ownerId: 'blocked-issue', state: 'pending',
-      recovery: { status: 'observing', resume: { classification: issueResumeStatus } }, errorReason: privateReason,
+      recovery: { status: 'observing', resume: { classification: resumeClassification } }, errorReason: privateReason,
     },
   }))
   const classifications = {
@@ -224,7 +224,7 @@ test('Session chat shows only the public Issue resume classification', async ({ 
     failed: '原 Session 恢复失败，原因未分类',
   }
   for (const [classification, hint] of Object.entries(classifications)) {
-    issueResumeStatus = classification
+    resumeClassification = classification
     await page.goto('/console/?chat=issue&id=blocked-issue')
     await expect(page.getByRole('status')).toContainText(hint)
     await expect(page.getByText(privateReason)).toHaveCount(0)

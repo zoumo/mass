@@ -35,7 +35,8 @@ func TestResumeCLIRequiresExplicitInputEvidence(t *testing.T) {
 			if tc.reason == "" {
 				require.Zero(t, code, stderr.String())
 			} else {
-				require.NotZero(t, code)
+				require.Equal(t, 1, code)
+				require.Contains(t, out.String(), tc.reason)
 				require.Contains(t, stderr.String(), tc.reason)
 			}
 		})

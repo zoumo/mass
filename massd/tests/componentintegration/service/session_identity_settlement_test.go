@@ -52,6 +52,9 @@ func (d *invalidRestoreDriver) Stop(context.Context) error { d.pipe.End(nil); re
 type invalidRestoreFactory struct{ driver *invalidRestoreDriver }
 
 func (f invalidRestoreFactory) Validate(runtime.Config) error { return nil }
+
+func (invalidRestoreFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f invalidRestoreFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
