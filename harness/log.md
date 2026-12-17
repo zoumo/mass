@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-18
+
+- **v0.3.41** [恢复](modules/service/session.md#恢复)将 `requireUnarchived` 经 [Runtime](modules/runtime/runtime-core.tsp) 传给 SDK。仅 Codex 原生归档时，自动重连返回 `conflict/session_archived`。
+
 ## 2026-12-17
 
 - **v0.3.40** [恢复](modules/service/session.md#恢复) 增加可选的 `input.requireUnarchived`。自动重连时，Service 在会话操作串行区内核对归档标记，拒绝恢复已归档的会话。

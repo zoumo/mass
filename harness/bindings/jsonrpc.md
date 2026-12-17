@@ -135,7 +135,7 @@ runtime/update 仍完整替换 spec；create/resume/load 仍使用 Runtime Sessi
 
 `session/archive` 和 `session/resume` 的请求参数及其嵌套固定字段区分大小写。字段名大小写有误时返回 `-32602`，即使同时提供了正确字段名。服务端在关闭会话、解档或派发输入之前拒绝请求。`session/archive` 的 `force` 可省略，默认值为 `false`，传入 `null` 或其他非布尔值返回 `-32602`。
 
-`session/resume` 的 `input.requireUnarchived` 为可选布尔值。自动重连传 `true`，已归档时返回 `conflict/session_archived`。显式恢复可省略或传 `false`。传入 `null` 或其他类型返回 `-32602`。
+`session/resume` 的 `input.requireUnarchived` 为可选布尔值。自动重连传 `true`，MASS 或 Codex 原生会话已归档时返回 `conflict/session_archived`。显式恢复可省略或传 `false`。传入 `null` 或其他类型返回 `-32602`。
 
 `session/resume` 保留 `SessionResumed`，成功可以先于首次在线观察。[恢复失败](../modules/service/session.md#恢复失败)的 `code` 和 `reason` 经 `-32000` 的 `error.data` 返回，不增加新的 JSON-RPC 错误码。请求可能已发出却没有可靠响应时，调用者按结果未确认处理，不将断线或超时视为未派发。
 

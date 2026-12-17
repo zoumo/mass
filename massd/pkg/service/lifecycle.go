@@ -721,7 +721,13 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		return current, statusErr
 	}
 	binding := s.bindOpening(nativeCtx, run, op)
-	native, err := binding.Open(nativeCtx, runtime.OpenRequest{ResumeID: r.Status.SessionID, Spec: resolvedSpec, InitialInput: initial, OverridePrompt: options.SystemPrompt != nil})
+	native, err := binding.Open(nativeCtx, runtime.OpenRequest{
+		ResumeID:          r.Status.SessionID,
+		RequireUnarchived: options.RequireUnarchived,
+		Spec:              resolvedSpec,
+		InitialInput:      initial,
+		OverridePrompt:    options.SystemPrompt != nil,
+	})
 	if err != nil {
 		// A failed input dispatch can still return a verified native connection.
 		// Retain its source and settle only that original connection's resources.

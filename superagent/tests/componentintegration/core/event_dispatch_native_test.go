@@ -47,6 +47,7 @@ type nativeSubmitPeer struct {
 	done           <-chan struct{}
 	released       chan struct{}
 	threadIDs      atomic.Int64
+	archived       sync.Map
 	workspaces     sync.Map
 	initialConfigs sync.Map
 	initialPrompts sync.Map
@@ -182,8 +183,13 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 			return value
 		}
 		thread := func() map[string]any {
+			dir := "sessions"
+			if _, archived := p.archived.Load(session); archived {
+				dir = "archived_sessions"
+			}
 			return map[string]any{
-				"id": session, "sessionId": session, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2,
+				"path": "/synthetic/" + dir + "/" + session + ".jsonl",
+				"id":   session, "sessionId": session, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2,
 				"cwd": workspace(), "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": idle, "turns": []any{},
 			}
 		}
@@ -269,6 +275,9 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 				case <-p.done:
 				}
 			}()
+		case "thread/unarchive":
+			p.archived.Delete(session)
+			respond(map[string]any{"thread": thread()})
 		case "thread/read":
 			respond(map[string]any{"thread": thread()})
 		case "thread/unsubscribe":

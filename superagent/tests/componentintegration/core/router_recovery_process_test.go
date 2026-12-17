@@ -526,3 +526,54 @@ func TestRouterArchiveWinsWhileAutomaticResumeInFlight(t *testing.T) {
 	defer boundary.Driver.Mu.Unlock()
 	require.Len(t, boundary.Driver.Inputs[original.SessionID], 1)
 }
+
+func TestRouterNativeArchiveWaitsForExplicitResume(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	peer.autoCompleteInputs.Store(true)
+	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
+	endpoint, mass, _ := startRecoveryMASS(t, t.TempDir(), "", &spec)
+	fixture, _ := corefixture.EventFixture(t, endpoint)
+	process := fixture.Start()
+	original := corefixture.WaitBinding(t, process, "router", "", "ready")
+	ref := resource.SessionRef{SessionID: original.SessionID}
+	require.NoError(t, mass.CloseSession(t.Context(), ref, nil))
+	peer.archived.Store(original.SessionID, true)
+
+	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("native-archive"))
+	var binding core.SessionBinding
+	require.Eventually(t, func() bool {
+		binding = corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+original.ID)
+		return strings.Contains(binding.LastError, "session_archived") || len(peer.calls) > 0
+	}, 10*time.Second, 25*time.Millisecond)
+	_, archived := peer.archived.Load(original.SessionID)
+	require.True(t, archived, "automatic resume cleared native archive, business inputs=%d", len(peer.calls))
+	require.Empty(t, peer.calls)
+	require.Equal(t, "pending", binding.State)
+	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
+	var current resource.Session
+	require.NoError(t, mass.GetSession(t.Context(), ref, &current))
+	require.False(t, current.Spec.Archived)
+	require.EqualValues(t, "offline", current.Status.State)
+	for len(peer.trace) > 0 {
+		require.NotContains(t, []string{"thread/unarchive", "thread/resume", "turn/start", "thread/inject_items"}, <-peer.trace)
+	}
+
+	require.NoError(t, mass.ResumeSession(t.Context(), ref, nil))
+	corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
+	ready := corefixture.WaitBinding(t, process, "router", "", "ready")
+	require.Equal(t, original.ID, ready.ID)
+	require.Equal(t, original.SessionUID, ready.SessionUID)
+	_, archived = peer.archived.Load(original.SessionID)
+	require.False(t, archived)
+	call := peer.next(t, "")
+	require.Equal(t, original.SessionID, call.session)
+	require.Contains(t, call.text, waiting.EventID)
+	require.Empty(t, peer.calls)
+	var restores []string
+	for len(peer.trace) > 0 {
+		if method := <-peer.trace; method == "thread/unarchive" || method == "thread/resume" {
+			restores = append(restores, method)
+		}
+	}
+	require.Equal(t, []string{"thread/unarchive", "thread/resume"}, restores)
+}
