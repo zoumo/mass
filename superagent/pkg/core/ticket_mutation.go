@@ -60,7 +60,7 @@ func decodeTicketInput(raw []byte, tool string, dst any) error {
 			ID     string          `json:"id"`
 			Inline json.RawMessage `json:"inline"`
 		}
-		if err := decodeStrict(data, &input); err != nil {
+		if err := jsonv2.Unmarshal(data, &input, jsonv2.RejectUnknownMembers(true)); err != nil {
 			return err
 		}
 		ref.Kind, ref.ID = input.Kind, input.ID
