@@ -712,29 +712,47 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 		raw, _ := os.ReadFile(filepath.Join(native, "wire.jsonl"))
 		return string(raw)
 	}
-	checkStart := func(binding *core.SessionBinding, observation *core.WorkObservation) int {
+	nativeInput := func(sessionID, eventID string) (int, string) {
 		t.Helper()
-		require.Equal(t, binding.ID, observation.SessionBindingID)
-		require.Equal(t, binding.Generation, observation.Generation)
+		require.NotEmpty(t, eventID)
 		for line := range strings.SplitSeq(readTrace(), "\n") {
 			var row struct {
 				Method string
 				PID    int
 				Params struct{ SessionID, Text, Submission string }
 			}
-			if json.Unmarshal([]byte(line), &row) == nil && row.Method == "input" && row.Params.SessionID == observation.SessionID &&
-				strings.Contains(row.Params.Text, binding.StartEventID) {
+			if json.Unmarshal([]byte(line), &row) == nil && row.Method == "input" && row.Params.SessionID == sessionID &&
+				strings.Contains(row.Params.Text, eventID) {
 				require.Positive(t, row.PID)
 				require.NotEmpty(t, row.Params.Submission)
-				require.Equal(t, row.Params.Submission, observation.WorkID)
-				return row.PID
+				return row.PID, row.Params.Submission
 			}
 		}
-		t.Fatalf("missing Claude input for start event %s", binding.StartEventID)
-		return 0
+		t.Fatalf("missing Claude input for event %s", eventID)
+		return 0, ""
 	}
-	require.Equal(t, old.SessionID, observed.WorkObservation.SessionID)
-	nativePID := checkStart(work.SessionBinding, observed.WorkObservation)
+	checkStart := func(binding core.SessionBinding, observed bindingObservation) (int, string) {
+		t.Helper()
+		observation := observed.WorkObservation
+		require.Equal(t, binding.ID, observation.SessionBindingID)
+		require.Equal(t, binding.Generation, observation.Generation)
+		require.Equal(t, binding.SessionID, observation.SessionID)
+		require.Equal(t, binding.SessionUID, observation.SessionUID)
+		require.Equal(t, binding.StartEventID, observation.WorkEventID)
+		pid, submission := nativeInput(binding.SessionID, binding.StartEventID)
+		// A reminder can become the latest execution for the same work event.
+		execution := submission
+		if observation.ExecutionEventID != binding.StartEventID {
+			require.Equal(t, observed.ReminderEventID, observation.ExecutionEventID)
+			_, execution = nativeInput(binding.SessionID, observation.ExecutionEventID)
+		}
+		// Claude can observe idle before the write settles, clearing the interrupt target.
+		if observation.WorkID != "" {
+			require.Equal(t, execution, observation.WorkID)
+		}
+		return pid, submission
+	}
+	nativePID, firstSubmission := checkStart(old, observed)
 	require.Contains(t, string(reminder.Content.Data), "reply_issue")
 	require.NoError(t, syscall.Kill(nativePID, 0))
 	for _, want := range []struct{ id, tool string }{
@@ -826,9 +844,10 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	require.Equal(t, reply, mcpWork[core.ReplyReceipt](t, current, "reply_issue", replyReq))
 	corefixture.WaitWorkEvent(t, p, next.SessionBinding.StartEventID, "sent")
 	resumed := waitTicketObservation(t, p, next.SessionBinding, "ended")
-	require.Equal(t, fresh.SessionID, resumed.WorkObservation.SessionID)
-	checkStart(next.SessionBinding, resumed.WorkObservation)
-	require.NotEqual(t, observed.WorkObservation.WorkID, resumed.WorkObservation.WorkID)
+	require.NotEqual(t, old.ID, fresh.ID)
+	require.NotEqual(t, old.StartEventID, fresh.StartEventID)
+	_, resumedSubmission := checkStart(fresh, resumed)
+	require.NotEqual(t, firstSubmission, resumedSubmission)
 	mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-resumed", next.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", next.SessionBinding.ID)
 	settled := corefixture.RecoverRoleBinding(t, p, operatorFile, corefixture.RecoveryFor("settle-resumed", "settle", fresh.ID))
