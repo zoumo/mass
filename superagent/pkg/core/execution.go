@@ -703,6 +703,14 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			return
 		}
 	}
+	if err == nil && found.Spec.Archived && (bindingMatches(b, spec, found) ||
+		b.ReusedSession && b.SessionID != "" && b.SessionUID != "" && matchesSessionIdentity(found, b.SessionID, b.SessionUID)) {
+		// Wait for explicit unarchive before probing or rotating the old owner.
+		b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
+		b.LastError, b.NextAttemptAt = "session_archived", after(2*time.Second)
+		record()
+		return
+	}
 	// Persist uncertainty before even a credential-owner probe can reattach.
 	uncertain := ownershipUnconfirmed(found) || found.Status.State == "offline" && found.Status.Reason != resource.SessionReasonOwnerReleased && !resumeRecoveryMissing(found)
 	if (b.Role == "ticket" || b.ReusedSession) && revision != 0 && err == nil && uncertain && !b.PreviousOwnerUnknown && matchesSessionIdentity(found, b.SessionID, b.SessionUID) {
@@ -780,7 +788,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		}
 	}
 	if err == nil {
-		if found.Archived || rotation == nil && !bindingMatches(b, spec, found) {
+		if found.Spec.Archived || rotation == nil && !bindingMatches(b, spec, found) {
 			b.State = "blocked"
 			b.LastError = "session_configuration_conflict"
 			b.NextAttemptAt = ""
@@ -819,19 +827,19 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				if readErr != nil || !sameBinding(current, b) || current.State != "pending" {
 					return
 				}
-				var resumed resource.SessionResumed
-				err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{CredentialRotation: rotation}, &resumed)
-				if err == nil {
-					found = resumed.Session
-				}
-			} else {
-				err = c.ResumeSession(call, original, &found)
+			}
+			var resumed resource.SessionResumed
+			err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{
+				CredentialRotation: rotation, RequireUnarchived: true,
+			}, &resumed)
+			if err == nil {
+				found = resumed.Session
 			}
 			if err != nil {
 				b.Recovery.Resume = resumeDiagnostic(err)
 				missing := b.Recovery.Resume.Classification == "recovery_material_missing"
 				var observed resource.Session
-				if readBack(original, &observed) == nil && !observed.Archived && matchesSessionIdentity(observed, original.SessionID, uid) {
+				if readBack(original, &observed) == nil && !observed.Spec.Archived && matchesSessionIdentity(observed, original.SessionID, uid) {
 					applied := bindingMatches(b, spec, observed)
 					// Admission can fail before massd commits the rotation. The
 					// unchanged predecessor proves release only, never readiness.
@@ -859,7 +867,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			}
 		}
 	}
-	if err == nil && (found.Archived || !bindingMatches(b, spec, found)) {
+	if err == nil && (found.Spec.Archived || !bindingMatches(b, spec, found)) {
 		b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
 		record()
 		return
@@ -903,9 +911,11 @@ func detachSessionForRotation(ctx context.Context, c *client.Client, b SessionBi
 	ref := bindingSessionRef(b)
 	if ownershipUnconfirmed(found) {
 		// Re-establish observation with the retired credential before rotating it.
-		if err := c.ResumeSession(ctx, ref, &found); err != nil {
+		var resumed resource.SessionResumed
+		if err := c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{RequireUnarchived: true}, &resumed); err != nil {
 			return found, err
 		}
+		found = resumed.Session
 	}
 	if !bindingMatches(b, spec, found) || !ownedOnlineSession(found) || found.Status.State != "idle" {
 		return found, problem("conflict", "waiting for previous work to settle")
@@ -936,7 +946,7 @@ func ownershipUnconfirmed(session resource.Session) bool {
 func sessionPrepared(session resource.Session) bool {
 	switch session.Status.State {
 	case "idle", "running", "requires_action", "unknown":
-		return session.Status.AppliedGeneration != 0 && !ownershipUnconfirmed(session)
+		return !session.Spec.Archived && session.Status.AppliedGeneration != 0 && !ownershipUnconfirmed(session)
 	default:
 		return false
 	}

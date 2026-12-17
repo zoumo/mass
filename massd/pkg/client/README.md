@@ -8,7 +8,11 @@ Use [`client.New`](client.go) with a `ws://` or `wss://` origin, mount base, or 
 2. Send work on the client. Read future events with `Next`. Use `History` for committed events. Keep the original interaction ID from live events when you call `Answer`. Passing `nil` as the answer sends a JSON `null`.
 3. Call `Subscription.Close` when you finish observing. Call `Client.Close` when you finish using the client. It closes all connections owned by that client.
 
-An explicit clean `subscription.closed` notification yields `io.EOF`. An unexpected disconnect or queue overflow yields an error. Reconnect explicitly and query history if you need events from the gap. A connection failure or expired request context ends your wait. Reconcile an unknown side effect before repeating the call. The [WebSocket contract](../../../harness/bindings/websocket.md#连接与订阅隔离) defines isolation and closure behavior.
+An explicit clean `subscription/closed` notification yields `io.EOF`. An unexpected disconnect or queue overflow yields an error. Reconnect explicitly and query history if you need events from the gap. A connection failure or expired request context ends your wait. Reconcile an unknown side effect before repeating the call. The [WebSocket contract](../../../harness/bindings/websocket.md#连接与订阅隔离) defines isolation and closure behavior.
+
+## Archive and resume a Session
+
+Use `ArchiveSession(ctx, ref, &session)` to close an inactive Session and hide it from the default list. To interrupt active work before closing, use `ArchiveSessionWithForce(ctx, ref, true, &session)`. Inspect `session.Spec.Archived` and read committed events with `History`. Use `UnarchiveSession` to restore visibility or `ResumeSession` to reconnect and restore visibility in one call. A successful MASS archive can outlive a failed native update. Repeat the explicit archive or unarchive to retry the Codex operation.
 
 ## Resume a Session
 
@@ -20,4 +24,4 @@ Call `LoadSession` to start a load and receive a `loadId` and accepted Session. 
 
 ## Change live Session configuration
 
-Use `SetSessionConfig` to send one `session.setConfig` request to the current online main Session. The request sets `model`, `effort`, or `title`. Wait for each call before sending the next change or input when order matters. The result contains the persisted Session and the receipt for that request. After native acceptance, MASS saves model and effort in the Session spec and saves title in `metadata.annotations["session.title"]`. A resume uses the saved model and effort. See the [configuration contract](../../../harness/modules/runtime/session-config.md) and the [Go method](websocket_session.go) for request, receipt, and error handling.
+Use `SetSessionConfig` to send one `session/setConfig` request to the current online main Session. The request sets `model`, `effort`, or `title`. Wait for each call before sending the next change or input when order matters. The result contains the persisted Session and the receipt for that request. After native acceptance, MASS saves model and effort in the Session spec and saves title in `metadata.annotations["session.title"]`. A resume uses the saved model and effort. See the [configuration contract](../../../harness/modules/runtime/session-config.md) and the [Go method](websocket_session.go) for request, receipt, and error handling.

@@ -217,12 +217,12 @@ func (r *Report) runTurn(ctx context.Context, api *client.Client, workingDir, mo
 		return
 	}
 	if err := api.GetSession(ctx, ref, &session); err != nil || session.Status.State != events.Idle {
-		r.set("completion", failed, detail(err, "session.get did not confirm idle"))
+		r.set("completion", failed, detail(err, "session/get did not confirm idle"))
 		return
 	}
 	r.set("completion", passed, "")
 	if err := readHistory(ctx, api, ref, r.AssistantEventID); err != nil {
-		r.set("history", failed, detail(err, "session.history did not contain the observed marker event"))
+		r.set("history", failed, detail(err, "session/history did not contain the observed marker event"))
 		return
 	}
 	r.set("history", passed, "")

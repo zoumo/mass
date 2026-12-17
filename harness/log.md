@@ -1,16 +1,28 @@
 # 设计知识包更新记录
 
+## 2026-12-18
+
+- **v0.3.46** [MASS 应用协议](bindings/jsonrpc.md#初始化与版本)升至 v3，双方在提交业务请求前确认恢复与输入分开结算的合同。[massctl](modules/massctl/design.md#输出与退出) 在显式输入失败时仍输出恢复结果并以 1 退出。[RuntimeRegistry](modules/runtime/runtime-registry.tsp) 在恢复前校验显式输入，冷启动与已有 Core 使用相同的输入规则。
+
+- **v0.3.45** sendPrompt 和 inject 派发返回后允许独立输入，结果未知时保留原回执并按当前 SDK 状态重新判断[空闲回收](modules/service/session.md#session-空闲自动-close)。
+
+- **v0.3.44** [恢复后的显式输入](modules/service/session.md#恢复后的显式输入)在绑定提交后按调用独立发送。SessionResumed 增加 initialInputError，失败时保留本次输入证据。RuntimeSession.open 仅创建时接收输入。
+
+- **v0.3.43** [离线凭据轮换](modules/service/session.md#离线凭据轮换)按 Session 身份、版本和原文件引用校验，通过后将新绑定的授权文件引用与 opening 一起提交。
+
+- **v0.3.42** [普通 Session 恢复](modules/service/session.md#恢复)复用当前有效运行，并发调用共享一次打开，保留待答交互、工作和配置。关闭与退出清理按运行代次生效。
+
+- **v0.3.41** [恢复](modules/service/session.md#恢复)将 `requireUnarchived` 经 [Runtime](modules/runtime/runtime-core.tsp) 传给 SDK。仅 Codex 原生归档时，自动重连返回 `conflict/session_archived`。
+
 ## 2026-12-17
 
-- **v0.3.41** [MASS 应用协议](bindings/jsonrpc.md#初始化与版本)升至 v3，双方在提交业务请求前确认恢复与输入分开结算的合同。[massctl](modules/massctl/design.md#输出与退出) 在显式输入失败时仍输出恢复结果并以 1 退出。[RuntimeRegistry](modules/runtime/runtime-registry.tsp) 在恢复前校验显式输入，冷启动与已有 Core 使用相同的输入规则。
+- **v0.3.40** [恢复](modules/service/session.md#恢复) 增加可选的 `input.requireUnarchived`。自动重连时，Service 在会话操作串行区内核对归档标记，拒绝恢复已归档的会话。
 
-- **v0.3.40** sendPrompt 和 inject 派发返回后允许独立输入，结果未知时保留原回执并按当前 SDK 状态重新判断[空闲回收](modules/service/session.md#session-空闲自动-close)。
+- **v0.3.39** [归档](modules/service/session.md#session-归档) 先关闭会话。[massctl](modules/massctl/design.md) 的 `--force` 映射 [JSON-RPC](bindings/jsonrpc.md) 的可选 `force`。Codex 支持按原 ID 归档与解档。显式恢复成功后清除 MASS 归档标记。
 
-- **v0.3.39** [恢复后的显式输入](modules/service/session.md#恢复后的显式输入)在绑定提交后按调用独立发送。SessionResumed 增加 initialInputError，失败时保留本次输入证据。RuntimeSession.open 仅创建时接收输入。
+- **v0.3.38** [Session](modules/service/models.tsp) 将归档标记迁至 `spec.archived`。创建输入须省略该字段。[MetaStore](modules/metastore/design.md) 保留旧归档值，仅变更归档标记时更新 resourceVersion 并沿用 generation。
 
-- **v0.3.38** [离线凭据轮换](modules/service/session.md#离线凭据轮换)按 Session 身份、版本和原文件引用校验，通过后将新绑定的授权文件引用与 opening 一起提交。
-
-- **v0.3.37** [普通 Session 恢复](modules/service/session.md#恢复)复用当前有效运行，并发调用共享一次打开，保留待答交互、工作和配置。关闭与退出清理按运行代次生效。
+- **v0.3.37** [JSON-RPC](bindings/jsonrpc.md#方法与寻址) 的 24 个业务请求和 2 个通知统一使用斜杠分隔资源与动作。初始化后，点号方法返回 `-32601`。应用协议保持 v2。
 
 ## 2026-12-14
 

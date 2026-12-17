@@ -336,7 +336,7 @@ func TestReleaseRetainsReleasingWhenFlushTimesOutOrCancelsAfterNativeClose(t *te
 			if tc.load {
 				firstErr = svc.cancelBoundHistoryLoad(attemptCtx, run, l)
 			} else {
-				_, firstErr = svc.closeResolvedSession(attemptCtx, l.session, nil, nil, nil)
+				_, firstErr = svc.closeResolvedSession(attemptCtx, l.session, nil, nil, nil, closeOnly)
 			}
 			require.Error(t, firstErr)
 			require.EqualValues(t, 1, native.closes.Load(), "native release must succeed before Flush timeout/cancel")

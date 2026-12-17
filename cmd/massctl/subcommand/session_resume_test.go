@@ -24,7 +24,7 @@ func TestResumeCLIRequiresExplicitInputEvidence(t *testing.T) {
 			var count atomic.Int32
 			endpoint := newRPCService(t, "", func(call *rpcTestCall) {
 				count.Add(1)
-				assert.Equal(t, "session.resume", call.Method)
+				assert.Equal(t, "session/resume", call.Method)
 				call.respond(json.RawMessage(`{"status":{"sessionId":"original"}` + tc.fields + `}`))
 			})
 			var out, stderr bytes.Buffer

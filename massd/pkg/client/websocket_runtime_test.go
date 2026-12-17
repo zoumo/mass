@@ -128,12 +128,12 @@ func TestClientRuntimeCRUDAndConcurrentQueries(t *testing.T) {
 		var out resource.Runtime
 		started <- wsClient.StartRuntime(t.Context(), "agent", &out)
 	}()
-	awaitSignal(t, driver.startEntered, "runtime.start was not dispatched")
+	awaitSignal(t, driver.startEntered, "runtime/start was not dispatched")
 
 	queryCtx, cancelQuery := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancelQuery()
 	var duringStart resource.Runtime
-	require.NoError(t, wsClient.GetRuntime(queryCtx, "agent", &duringStart), "runtime.get must not wait for a slow start")
+	require.NoError(t, wsClient.GetRuntime(queryCtx, "agent", &duringStart), "runtime/get must not wait for a slow start")
 	var listedDuringStart []resource.Runtime
 	require.NoError(t, wsClient.ListRuntimes(queryCtx, resource.RuntimeQuery{}, &listedDuringStart))
 
@@ -147,10 +147,10 @@ func TestClientRuntimeCRUDAndConcurrentQueries(t *testing.T) {
 		var out resource.Runtime
 		stopped <- wsClient.StopRuntime(t.Context(), "agent", &out)
 	}()
-	awaitSignal(t, driver.stopEntered, "runtime.stop was not dispatched")
+	awaitSignal(t, driver.stopEntered, "runtime/stop was not dispatched")
 	stopQueryCtx, cancelStopQuery := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancelStopQuery()
-	require.NoError(t, wsClient.GetRuntime(stopQueryCtx, "agent", &duringStart), "runtime.get must not wait for a slow stop")
+	require.NoError(t, wsClient.GetRuntime(stopQueryCtx, "agent", &duringStart), "runtime/get must not wait for a slow stop")
 	close(driver.stopRelease)
 	require.NoError(t, <-stopped)
 

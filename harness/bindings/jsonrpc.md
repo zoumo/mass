@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex"
-  at: "2026-12-17T20:50:53+08:00"
+  at: "2026-12-18T04:08:21+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -37,7 +37,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 - 成功在 `result` 内直接放业务值；无返回值使用 `null`。失败只带 `error`，不把 OperationError 放进成功结果。
 - 字段使用 camelCase。日期、内容块、开放值、缺失与 null 的语义沿用业务类型。
 - 拒绝重复 JSON 键、非法 UTF-8、转义的孤立 UTF-16 代理项、非有限数值、固定结构的未知字段和只读字段写入。明确开放的 config、answer、`_meta` 仍允许合同规定的 JSON 值。
-- 服务端发送 `session.event` 前可归一化原生 JSON 对象中的重复键和孤立 UTF-16 代理项。业务事件附带的原文与独立原生事件均保留未知字段、显式 null、数组顺序、大整数精度和有效 Unicode，不保证对象成员顺序或转义拼写。每次收到的原生事件都按序交付，归一化不得丢弃事件或中断订阅。整条通知遵守同一套校验规则。
+- 服务端发送 `session/event` 前可归一化原生 JSON 对象中的重复键和孤立 UTF-16 代理项。业务事件附带的原文与独立原生事件均保留未知字段、显式 null、数组顺序、大整数精度和有效 Unicode，不保证对象成员顺序或转义拼写。每次收到的原生事件都按序交付，归一化不得丢弃事件或中断订阅。整条通知遵守同一套校验规则。
 - 不静默字符串化语言对象、丢字段或损失大整数精度。没有无损 JSON 表示时明确失败。
 - 不接受客户端通知作为业务命令。结构合法但没有 ID 的通知不执行、不回复，只记录脱敏诊断；不能因它没有响应而让副作用悄悄发生。
 - 服务端仅发响应和已定义的通知。
@@ -78,41 +78,43 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 - 初始化成功响应必须先完成本地发送排序，连接才允许业务派发。客户端必须等到成功响应后再发业务请求，不流水发送初始化和业务。
 - initialize 不创建 Session、不启动 Runtime、不补历史。成功只证明协议入口已就绪。
 - v3 方法集固定且必须完整实现。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
-- Runtime spec 的 `tools` 提供默认工具选项。Session spec 和 `session.load` 的 `tools` 提供显式覆盖。Session 在附着成功后提供 `effectiveTools`，同时返回 `elicitation` 和 `restrictLocal` 两个布尔字段。
+- Runtime spec 的 `tools` 提供默认工具选项。Session spec 和 `session/load` 的 `tools` 提供显式覆盖。Session 在附着成功后提供 `effectiveTools`，同时返回 `elicitation` 和 `restrictLocal` 两个布尔字段。
 - 破坏性协议变更升级 protocolVersion；软件版本、业务合同版本与原生 Agent 版本不能替代它。
 
 初始化是额外的一次往返，用于客户端与独立升级的 massd 在业务副作用发生前确认协议兼容。
 
 ## 方法与寻址
 
+除 `initialize` 外，业务请求和服务端通知的 `method` 均采用 `resource/action`，区分大小写。初始化成功后，使用点号分隔的业务请求返回 `-32601`（Method not found）。
+
 准确声明见 [JSON-RPC TypeSpec](jsonrpc.tsp)，业务值引用现有 Service TypeSpec，`?` 表示属性可省略。create 输入应用现有 Create visibility，拒绝只读 metadata/status。没有新增业务 DTO 或削弱原有保证。
 
 | method | params | result |
 |---|---|---|
-| `runtime.create` | `{input: RuntimeCreate}` | Runtime |
-| `runtime.get` | `{runtimeRef: string}` | Runtime |
-| `runtime.list` | `{query?: RuntimeQuery}` | Runtime[] |
-| `runtime.update` | `{runtimeRef: string, spec: RuntimeSpec}` | Runtime |
-| `runtime.start` | `{runtimeRef: string}` | Runtime |
-| `runtime.stop` | `{runtimeRef: string}` | Runtime |
-| `runtime.delete` | `{runtimeRef: string}` | null |
-| `session.create` | `{input: SessionCreate}` | SessionCreated |
-| `session.get` | `{session: SessionRef}` | Session |
-| `session.list` | `{query?: SessionQuery}` | Page&lt;Session&gt; |
-| `session.archive` | `{session: SessionRef}` | Session |
-| `session.unarchive` | `{session: SessionRef}` | Session |
-| `session.resume` | `{session: SessionRef, input?: SessionResume}` | SessionResumed |
-| `session.close` | `{session: SessionRef, precondition?: SessionClosePrecondition}` | Session |
-| `session.inject` | `{session: SessionRef, input: SessionInput}` | InjectReceipt |
-| `session.prompt` | `{session: SessionRef, input: SessionInput}` | InputReceipt |
-| `session.answer` | `{session: SessionRef, interaction: InteractionRef, answer: InteractionAnswer}` | InteractionReceipt |
-| `session.setConfig` | `{session: SessionRef, change: ConfigChange}` | ConfigUpdated |
-| `session.cancel` | `{session: SessionRef}` | 成功返回 CancelReceipt，业务失败在 `error.data.receipt` 保留控制目标和 `acceptance`。仅 `sent: false` 证明未发送，缺失的证据表示未知。控制确认不代表工作结束。 |
-| `session.history` | `{session: SessionRef, query?: HistoryQuery}` | HistoryPage |
-| `session.load` | `{input: SessionLoad}` | SessionLoadAccepted |
-| `session.cancelLoad` | `{session: SessionRef, loadId: string}` | HistoryLoadStatus |
-| `session.subscribe` | `{session: SessionRef, pendingInteractions?: boolean}` | `{subscriptionId: string}` |
-| `session.unsubscribe` | `{subscriptionId: string}` | null |
+| `runtime/create` | `{input: RuntimeCreate}` | Runtime |
+| `runtime/get` | `{runtimeRef: string}` | Runtime |
+| `runtime/list` | `{query?: RuntimeQuery}` | Runtime[] |
+| `runtime/update` | `{runtimeRef: string, spec: RuntimeSpec}` | Runtime |
+| `runtime/start` | `{runtimeRef: string}` | Runtime |
+| `runtime/stop` | `{runtimeRef: string}` | Runtime |
+| `runtime/delete` | `{runtimeRef: string}` | null |
+| `session/create` | `{input: SessionCreate}` | SessionCreated |
+| `session/get` | `{session: SessionRef}` | Session |
+| `session/list` | `{query?: SessionQuery}` | Page&lt;Session&gt; |
+| `session/archive` | `{session: SessionRef, force?: boolean}` | Session |
+| `session/unarchive` | `{session: SessionRef}` | Session |
+| `session/resume` | `{session: SessionRef, input?: SessionResume}` | SessionResumed |
+| `session/close` | `{session: SessionRef, precondition?: SessionClosePrecondition}` | Session |
+| `session/inject` | `{session: SessionRef, input: SessionInput}` | InjectReceipt |
+| `session/prompt` | `{session: SessionRef, input: SessionInput}` | InputReceipt |
+| `session/answer` | `{session: SessionRef, interaction: InteractionRef, answer: InteractionAnswer}` | InteractionReceipt |
+| `session/setConfig` | `{session: SessionRef, change: ConfigChange}` | ConfigUpdated |
+| `session/cancel` | `{session: SessionRef}` | 成功返回 CancelReceipt，业务失败在 `error.data.receipt` 保留控制目标和 `acceptance`。仅 `sent: false` 证明未发送，缺失的证据表示未知。控制确认不代表工作结束。 |
+| `session/history` | `{session: SessionRef, query?: HistoryQuery}` | HistoryPage |
+| `session/load` | `{input: SessionLoad}` | SessionLoadAccepted |
+| `session/cancelLoad` | `{session: SessionRef, loadId: string}` | HistoryLoadStatus |
+| `session/subscribe` | `{session: SessionRef, pendingInteractions?: boolean}` | `{subscriptionId: string}` |
+| `session/unsubscribe` | `{subscriptionId: string}` | null |
 
 `SessionRef` 直接使用已有互斥联合：
 
@@ -121,19 +123,21 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 
 不提供 nameOrID 字段，不按 UUID 外形猜测、不尝试另一种引用作为回退。ID 和 interaction 都作为原始 JSON 字符串传输，无 URL escape 或 base64url。继续保留 Service 已有的合法性限制，包括 sessionId 不得为 `.` 或 `..`；是否删除旧限制是独立的业务合同决定。
 
-`session.answer` 的 answer 属性必填，但值可以为 null；缺失和显式 null 不等价。分页保持 `SessionQuery.page` 和 `HistoryQuery` 的原始嵌套，不复制 HTTP query 的平铺规则。`session.history` 将 `order` 放在 `query` 内。字段只能省略或取 `"asc"`、`"desc"`。历史响应遵循[统一历史查询](../modules/service/history.md#统一历史查询)。
+`session/answer` 的 answer 属性必填，但值可以为 null；缺失和显式 null 不等价。分页保持 `SessionQuery.page` 和 `HistoryQuery` 的原始嵌套，不复制 HTTP query 的平铺规则。`session/history` 将 `order` 放在 `query` 内。字段只能省略或取 `"asc"`、`"desc"`。历史响应遵循[统一历史查询](../modules/service/history.md#统一历史查询)。
 
-`session.list` 默认排除已归档会话。`query.archive` 可为 `exclude`、`only` 或 `all`，与 namespace、runtimeRef 和 state 取交集。翻页沿用有效筛选条件并传入 `query.page.after`。`session.get` 仍按 SessionRef 查找已归档会话。归档与取消归档返回包含最新 `archived` 值的 Session 快照。操作语义见 [Session 归档](../modules/service/session.md#session-归档)。
+`session/list` 默认排除已归档会话。`query.archive` 可为 `exclude`、`only` 或 `all`，与 namespace、runtimeRef 和 state 取交集。翻页沿用有效筛选条件并传入 `query.page.after`。`session/get` 仍按 SessionRef 查找已归档会话。归档与取消归档返回包含最新 `spec.archived` 值的 Session 快照。创建请求携带 `input.spec.archived` 时返回参数错误，即使值为 false。操作语义见 [Session 归档](../modules/service/session.md#session-归档)。
 
-runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Session 默认配置合并规则。create 与 load 的显式 `config` 保存在 Session spec；create/resume 的 initialInput 仅在调用者明确提供时发送，receipt 不持久化。session.load 的结果只表示接纳，之后查询 status.historyLoad；不因为没有 HTTP 202 就改变异步语义。
+runtime/update 仍完整替换 spec；create/resume/load 仍使用 Runtime Session 默认配置合并规则。create 与 load 的显式 `config` 保存在 Session spec；create/resume 的 initialInput 仅在调用者明确提供时发送，receipt 不持久化。session/load 的结果只表示接纳，之后查询 status.historyLoad；不因为没有 HTTP 202 就改变异步语义。
 
-`runtime.create`、`session.create` 和 `session.load` 接受 `input.metadata.annotations` 与 `input.metadata.labels` 中的字符串值。启动后没有通用 metadata 更新。标题修改使用 `session.setConfig` 的 `title` 项。参见 [Session annotation 合同](../modules/service/session.md#session-annotation-与标题)。
+`runtime/create`、`session/create` 和 `session/load` 接受 `input.metadata.annotations` 与 `input.metadata.labels` 中的字符串值。启动后没有通用 metadata 更新。标题修改使用 `session/setConfig` 的 `title` 项。参见 [Session annotation 合同](../modules/service/session.md#session-annotation-与标题)。
 
-`session.create` 的 `input.spec.disableNativeEvents` 和 `session.load` 的 `input.disableNativeEvents` 均可省略。提供时须使用该字段名和布尔值。其他大小写写法（包括与正名同时出现）和 `null` 返回 `-32602`。重复 JSON 键按[基础规则](#基础规则)返回 `-32600`。
+`session/create` 的 `input.spec.disableNativeEvents` 和 `session/load` 的 `input.disableNativeEvents` 均可省略。提供时须使用该字段名和布尔值。其他大小写写法（包括与正名同时出现）和 `null` 返回 `-32602`。重复 JSON 键按[基础规则](#基础规则)返回 `-32600`。
 
-`session.resume` 的 `input.credentialRotation` 仅适用于按 sessionId 发起的[离线凭据轮换](../modules/service/session.md#离线凭据轮换)，与 systemPrompt 和 initialInput 互斥。
+`session/resume` 的 `input.credentialRotation` 仅适用于按 sessionId 发起的[离线凭据轮换](../modules/service/session.md#离线凭据轮换)，与 systemPrompt 和 initialInput 互斥。
 
-`session.resume` 保留 `SessionResumed`，成功可以先于首次在线观察。[恢复失败](../modules/service/session.md#恢复失败)的 `code` 和 `reason` 经 `-32000` 的 `error.data` 返回，不增加新的 JSON-RPC 错误码。请求可能已发出却没有可靠响应时，调用者按结果未确认处理，不将断线或超时视为未派发。
+`session/archive` 和 `session/resume` 的请求参数及其嵌套固定字段区分大小写。字段名大小写有误时返回 `-32602`，即使同时提供了正确字段名。服务端在关闭会话、解档或派发输入之前拒绝请求。`session/archive` 的 `force` 可省略，默认值为 `false`，传入 `null` 或其他非布尔值返回 `-32602`。
+
+`session/resume` 的 `input.requireUnarchived` 为可选布尔值。自动重连传 `true`，MASS 或 Codex 原生会话已归档时返回 `conflict/session_archived`。显式恢复可省略或传 `false`。传入 `null` 或其他类型返回 `-32602`。
 
 显式输入的结果随已恢复的 Session 返回。例如原生已发送但响应超时时，`result` 除 Session 字段外包含以下字段。Go 客户端通过 `ResumeSessionWithOptions` 接收 `SessionResume`，要求提供 `*SessionResumed` 输出。调用者检查 `initialInputError` 和回执，缺少可确认的结果时按未知处理。仅核对连接时省略 `initialInput`。
 
@@ -144,9 +148,11 @@ runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Sessi
 }
 ```
 
-`session.close` 的 `precondition.resourceVersion` 可选。省略时保持既有调用与结果；提供时 Service 在取得同一 Session 操作顺序后核对最新持久版本。身份或版本不符返回 `conflict/session_resource_version_conflict`，不建立关闭栅栏，也不关闭已被重新接管的 Session。
+`session/resume` 保留 `SessionResumed`，成功可以先于首次在线观察。[恢复失败](../modules/service/session.md#恢复失败)的 `code` 和 `reason` 经 `-32000` 的 `error.data` 返回，不增加新的 JSON-RPC 错误码。请求可能已发出却没有可靠响应时，调用者按结果未确认处理，不将断线或超时视为未派发。
 
-所有方法保留 [RuntimeService](../modules/service/runtime-service.tsp) 和 [SessionService](../modules/service/session-service.tsp) 的前置条件、成功保证和错误。`session.setConfig` 在原生接受后持久化 model/effort 到 spec 或 title 到 annotation，成功返回持久 Session 和分阶段 receipt；失败在 error.data.receipt 保留已有证据。新协议不新增 Session 删除或任意事件注入。
+`session/close` 的 `precondition.resourceVersion` 可选。省略时保持既有调用与结果；提供时 Service 在取得同一 Session 操作顺序后核对最新持久版本。身份或版本不符返回 `conflict/session_resource_version_conflict`，不建立关闭栅栏，也不关闭已被重新接管的 Session。
+
+所有方法保留 [RuntimeService](../modules/service/runtime-service.tsp) 和 [SessionService](../modules/service/session-service.tsp) 的前置条件、成功保证和错误。`session/setConfig` 在原生接受后持久化 model/effort 到 spec 或 title 到 annotation，成功返回持久 Session 和分阶段 receipt；失败在 error.data.receipt 保留已有证据。新协议不新增 Session 删除或任意事件注入。
 
 ## 回执、超时与重试
 
@@ -154,7 +160,7 @@ runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Sessi
 {
   "jsonrpc": "2.0",
   "id": "3",
-  "method": "session.prompt",
+  "method": "session/prompt",
   "params": {
     "session": {"sessionId": "example-session"},
     "input": {"content": [{"type": "text", "text": "检查这个项目"}]}
@@ -179,7 +185,7 @@ runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Sessi
 
 本地超时或 context 取消只结束该调用的等待，不自动发 cancel、close 或重发。未发送到传输前取消可报告本地未发送；开始发送后无法证明服务端未接纳时，副作用结果按未知处理。迟到响应不触发第二次操作，ID 不复用以免错误匹配。
 
-连接断开只撤销仍未接纳的连接工作和观察资源。已经接纳的操作由 Service 继续持有、结算；连接 context 不能直接成为业务责任的唯一存活条件。需要取消 Agent 工作必须显式 session.cancel，取消 load 必须携带原 loadId。
+连接断开只撤销仍未接纳的连接工作和观察资源。已经接纳的操作由 Service 继续持有、结算；连接 context 不能直接成为业务责任的唯一存活条件。需要取消 Agent 工作必须显式 session/cancel，取消 load 必须携带原 loadId。
 
 close 仍等待现有合同规定的结算，成功返回 offline；失败或未知保持 closing。不为追求“所有请求都立即返回”而擅自把 start/stop/create/close 改成另一套后台任务协议。
 
@@ -201,8 +207,8 @@ subscribe 响应就是订阅就绪证明，不再发送独立 ready 通知。客
 
 | method | params | 含义 |
 |---|---|---|
-| `session.event` | `{subscriptionId: string, event: SessionEvent}` | 原始统一事件 |
-| `subscription.closed` | `{subscriptionId: string, error?: OperationError}` | 该订阅正常或异常结束 |
+| `session/event` | `{subscriptionId: string, event: SessionEvent}` | 原始统一事件 |
+| `subscription/closed` | `{subscriptionId: string, error?: OperationError}` | 该订阅正常或异常结束 |
 
 通知没有 JSON-RPC id。subscriptionId 是投递路由信息，不添加到 SessionEvent 本体、不写入历史，不替代 eventId。
 
@@ -212,7 +218,7 @@ subscribe 响应就是订阅就绪证明，不再发送独立 ready 通知。客
 
 - unsubscribe 只作用于本连接登记的 ID；不存在或已结束时幂等返回 null，不查询其他连接或泄露其信息。
 - 取消建立转发栅栏，停止新事件进入连接发送队列，关闭底层 Subscription，丢弃尚未转发的缓冲。
-- 连接可写时，已转发的事件先发，再发唯一一次 subscription.closed，最后返回 unsubscribe 成功响应。客户端收到成功响应后不会再收到该订阅事件。
+- 连接可写时，已转发的事件先发，再发唯一一次 subscription/closed，最后返回 unsubscribe 成功响应。客户端收到成功响应后不会再收到该订阅事件。
 - 并发主动取消和自然终止共享一个终止结算；已确定的错误不能被主动取消覆盖。重复取消不再发送 closed。
 - cancel、Session close、idle 或 Runtime 停止不直接销毁健康订阅，仍遵守现有 Broadcast 生命周期。
 - 连接断开时释放全部订阅；缺少明确 closed 就遇到 EOF 的活动订阅按异常结束处理。服务端不承诺断网后还能交付错误通知。
@@ -221,7 +227,7 @@ subscribe 响应就是订阅就绪证明，不再发送独立 ready 通知。客
 
 新连接重新 initialize，再按需建立新订阅。协议不自动恢复订阅，不补发断线通知，不缓存或重发输入。历史查询只返回已提交事实，仍不保证历史分页与实时流无缝衔接。
 
-交互继续采用既有 SessionEvent 加 session.answer，不增加反向 RPC。多个客户端看到同一交互时，由 Service 与 RuntimeSession 依据原交互身份校验回答，不在连接层引入独占“控制客户端”。当控制聊天显式传入 `pendingInteractions: true` 时，服务端仅针对该订阅在成功响应后补发当前附着内仍可回答的原 `session.interaction_requested`，并按原运行和 `InteractionRef` 与实时流去重；离线会话、不支持查询的 RuntimeSession、普通订阅、只读预览和历史查询均不受影响。进程重启后的交互恢复、持久历史回放权限动作及跨客户端接管仍不在本版范围。
+交互继续采用既有 SessionEvent 加 session/answer，不增加反向 RPC。多个客户端看到同一交互时，由 Service 与 RuntimeSession 依据原交互身份校验回答，不在连接层引入独占“控制客户端”。当控制聊天显式传入 `pendingInteractions: true` 时，服务端仅针对该订阅在成功响应后补发当前附着内仍可回答的原 `session.interaction_requested`，并按原运行和 `InteractionRef` 与实时流去重；离线会话、不支持查询的 RuntimeSession、普通订阅、只读预览和历史查询均不受影响。进程重启后的交互恢复、持久历史回放权限动作及跨客户端接管仍不在本版范围。
 
 创建时带 initialInput、以及异步 load，均可能在客户端拿到 Session 身份并建立订阅前产生事件；这些早期实时通知不能保证收到。需要先观察再发送的客户端使用无输入创建、subscribe、prompt；已提交事实可查历史。
 
@@ -231,7 +237,7 @@ subscribe 响应就是订阅就绪证明，不再发送独立 ready 通知。客
 
 订阅在 Service 中保留自己的有界队列；传输采用单一有序写入路径和明确写入期限。实现可以直接逐条消费并等待发送，不强制为每个订阅再建一层事件搬运队列。任何新增发送队列都必须有界，网络写入不能阻塞 Service 的历史提交或其他连接。
 
-- 单个 Subscription 溢出时异常终止该订阅，保留原错误；连接仍可写时发送 subscription.closed。
+- 单个 Subscription 溢出时异常终止该订阅，保留原错误；连接仍可写时发送 subscription/closed。
 - 网络写入超时、连接缓冲耗尽或传输失败时关闭该连接。默认独立订阅连接仅使对应观察失败，不关闭普通 RPC 连接或其他订阅连接。
 - 客户端每个订阅独立消费，不在公共调用响应的读循环内等待业务回调。客户端本地订阅队列溢出也须明确结束观察并释放该订阅连接。
 - subscriptionId 只负责关联，网络写入成功不证明客户端业务消费成功；本版没有逐事件 ACK、消费窗口或流级调度。
@@ -302,7 +308,7 @@ Service 的业务输入输出和 SessionEvent 不依赖 JSON-RPC 或 WebSocket�
 
 ### Context injection
 
-`session.inject` uses the same explicit SessionRef and SessionInput as prompt.
+`session/inject` uses the same explicit SessionRef and SessionInput as prompt.
 It appends context without requesting a model response or allocating work identity.
 It never starts, steers, interrupts, queues, retries, creates or resumes a Session,
 and unsupported capability never falls back to prompt. Only a current valid binding

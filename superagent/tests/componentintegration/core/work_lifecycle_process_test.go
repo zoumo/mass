@@ -167,18 +167,18 @@ func TestTicketRecoveryRestartAtReplacement(t *testing.T) {
 		<-proceed
 	}
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-		if method == "session.resume" && stage.CompareAndSwap(1, 2) {
+		if method == "session/resume" && stage.CompareAndSwap(1, 2) {
 			pause(1)
 			return "conflict", runtime.ResumeReasonCapacity, true
 		}
-		if method == "session.create" && stage.CompareAndSwap(2, 3) {
+		if method == "session/create" && stage.CompareAndSwap(2, 3) {
 			pause(2)
 			return "unavailable", "interrupted", true
 		}
 		return "", "", false
 	}, nil)
 	proxy = corefixture.DropRPCResponse(t, proxy, func(method string) bool {
-		return method == "session.create" && stage.CompareAndSwap(3, 4)
+		return method == "session/create" && stage.CompareAndSwap(3, 4)
 	}, func() { pause(3) })
 	f, _ := corefixture.EventFixture(t, proxy)
 	p := f.Start()
@@ -255,7 +255,7 @@ func TestTicketRecoveryCapacityBeforeCredentialRotation(t *testing.T) {
 	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
 	endpoint, massd, _ := startRecoveryMASS(t, t.TempDir(), "", &spec)
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-		return "conflict", runtime.ResumeReasonCapacity, method == "session.resume"
+		return "conflict", runtime.ResumeReasonCapacity, method == "session/resume"
 	}, nil)
 	f, _ := corefixture.EventFixture(t, proxy)
 	p := f.Start()
@@ -293,7 +293,7 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 			endpoint, massd, factory := startRecoveryMASS(t, t.TempDir(), "", &spec)
 			var calls atomic.Int32
 			proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-				if method != "session.resume" {
+				if method != "session/resume" {
 					return "", "", false
 				}
 				attempt := calls.Add(1)

@@ -81,7 +81,7 @@ func TestLiveSessionConfigurationRPCValidation(t *testing.T) {
 	for i, tc := range cases {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
 			id := fmt.Sprintf("invalid-%d", i)
-			sendCall(t, conn, id, "session.setConfig", fmt.Sprintf(`{"session":{"sessionId":"native"},"change":%s}`, tc.change))
+			sendCall(t, conn, id, "session/setConfig", fmt.Sprintf(`{"session":{"sessionId":"native"},"change":%s}`, tc.change))
 			response := readRPC(t, conn)
 			require.NotNil(t, response.Error)
 			require.Equal(t, tc.code, response.Error.Code)
@@ -97,7 +97,7 @@ func TestLiveSessionConfigurationRPCValidation(t *testing.T) {
 	invalidUTF8 := dialRPC(t, server, nil)
 	sendText(t, invalidUTF8, initializeMessage(`"init-invalid-utf8"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, invalidUTF8).Error)
-	sendText(t, invalidUTF8, `{"jsonrpc":"2.0","id":"invalid-utf8","method":"session.setConfig","params":{"session":{"sessionId":"native"},"change":{"id":"model","value":"`+string([]byte{0xff})+`"}}}`)
+	sendText(t, invalidUTF8, `{"jsonrpc":"2.0","id":"invalid-utf8","method":"session/setConfig","params":{"session":{"sessionId":"native"},"change":{"id":"model","value":"`+string([]byte{0xff})+`"}}}`)
 	_, _, err := invalidUTF8.ReadMessage()
 	var closeErr *websocket.CloseError
 	require.ErrorAs(t, err, &closeErr)
@@ -114,7 +114,7 @@ func TestLiveSessionConfigurationRPCWireReceipt(t *testing.T) {
 		conn := dialRPC(t, server, nil)
 		sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 		require.Nil(t, readRPC(t, conn).Error)
-		sendCall(t, conn, "set", "session.setConfig", fmt.Sprintf(`{
+		sendCall(t, conn, "set", "session/setConfig", fmt.Sprintf(`{
 			"session":%s,
 			"change":{"id":"model","value":" Native Model "}
 		}`, session))
@@ -147,7 +147,7 @@ func TestLiveSessionConfigurationRPCErrorReceipt(t *testing.T) {
 	conn := dialRPC(t, server, nil)
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "set", "session.setConfig", `{
+	sendCall(t, conn, "set", "session/setConfig", `{
 		"session":{"sessionId":"native"},
 		"change":{"id":"effort","value":"high"}
 	}`)
@@ -163,6 +163,24 @@ func TestLiveSessionConfigurationRPCErrorReceipt(t *testing.T) {
 		"acceptance":{"sent":true,"nativeAccepted":false},
 		"persistence":"not_attempted"
 	}`, string(data.Receipt))
+}
+
+func TestRPCDottedMethodsAreMethodNotFound(t *testing.T) {
+	_, server := newLiveConfigRPCFixture(t)
+	conn := dialRPC(t, server, nil)
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+	require.Nil(t, readRPC(t, conn).Error)
+	for _, method := range []string{
+		"runtime.create", "runtime.get", "runtime.list", "runtime.update",
+		"runtime.start", "runtime.stop", "runtime.delete", "session.create",
+		"session.get", "session.list", "session.archive", "session.unarchive",
+		"session.resume", "session.close", "session.inject", "session.prompt",
+		"session.answer", "session.setConfig", "session.cancel", "session.history",
+		"session.load", "session.cancelLoad", "session.subscribe", "session.unsubscribe",
+	} {
+		sendCall(t, conn, method, method, `{}`)
+		requireRPCError(t, readRPC(t, conn), -32601, fmt.Sprintf("%q", method), "")
+	}
 }
 
 func TestRemovedSessionMetadataMethodsAreMethodNotFound(t *testing.T) {

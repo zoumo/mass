@@ -171,7 +171,7 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 					"input":   json.RawMessage(invalid),
 				})
 				require.NoError(t, e)
-				response := fixture.CallRawRPC(t, fixture.RPCEndpoint(server.URL), "", "session.resume", params)
+				response := fixture.CallRawRPC(t, fixture.RPCEndpoint(server.URL), "", "session/resume", params)
 				require.NotNil(t, response.Error)
 				wire, e := os.ReadFile(filepath.Join(native, "wire.jsonl"))
 				require.NoError(t, e)
@@ -674,6 +674,11 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				f := ticket20Setup(t, kind, "early-terminal")
+				if fail {
+					archived, err := f.svc.ArchiveSession(f.ref)
+					require.NoError(t, err)
+					require.True(t, archived.Spec.Archived)
+				}
 				f.close()
 				gate := &ticket20ResumeCommit{entered: make(chan struct{}), release: make(chan struct{}), fail: fail}
 				release := sync.OnceFunc(func() { close(gate.release) })
@@ -739,7 +744,18 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 					})
 					require.ErrorContains(t, got.err, "injected resume identity commit failure")
 					require.Nil(t, got.value.InitialInputReceipt)
+					stored, err := f.svc.GetSession(f.ref)
+					require.NoError(t, err)
+					require.True(t, stored.Spec.Archived)
+					_, err = f.svc.UnarchiveSession(f.ref)
+					require.NoError(t, err)
 					require.NoError(t, f.svc.ReconcileOpening(fixture.Context(t), "agent", runtime.Address{Namespace: "default", SessionName: "original"}))
+					stored, err = f.svc.GetSession(f.ref)
+					require.NoError(t, err)
+					require.False(t, stored.Spec.Archived)
+					resumed, err := f.svc.ResumeSession(fixture.Context(t), f.ref)
+					require.NoError(t, err)
+					require.Equal(t, f.ref.SessionID, resumed.Status.SessionID)
 				} else {
 					require.NoError(t, got.err)
 					require.NotNil(t, got.value.InitialInputReceipt)

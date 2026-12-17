@@ -21,10 +21,10 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 	var drop atomic.Bool
 	var lifecycle atomic.Int32
 	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
-		if method == "session.close" || method == "session.resume" {
+		if method == "session/close" || method == "session/resume" {
 			lifecycle.Add(1)
 		}
-		return method == "session.prompt" && drop.Swap(false)
+		return method == "session/prompt" && drop.Swap(false)
 	}, func() {})
 	f, operatorFile := corefixture.EventFixture(t, proxy)
 	p := f.Start()

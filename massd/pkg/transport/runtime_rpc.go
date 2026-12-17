@@ -38,7 +38,7 @@ type runtimeListRPCParams struct {
 
 func (c *rpcConnection) prepareRuntimeCall(method string, raw *json.RawMessage) (rpcCall, bool, error) {
 	switch method {
-	case "runtime.create":
+	case "runtime/create":
 		var params runtimeCreateRPCParams
 		if err := decodeRPCParams(raw, &params); err != nil || params.Input == nil || len(params.Input.Metadata) == 0 || params.Input.Spec == nil {
 			return nil, true, errInvalidRPCParams
@@ -55,21 +55,21 @@ func (c *rpcConnection) prepareRuntimeCall(method string, raw *json.RawMessage) 
 			})
 		}, true, nil
 
-	case "runtime.get":
+	case "runtime/get":
 		ref, err := decodeRuntimeRef(raw)
 		if err != nil {
 			return nil, true, err
 		}
 		return func(context.Context) (any, error) { return c.api.GetRuntime(ref) }, true, nil
 
-	case "runtime.list":
+	case "runtime/list":
 		query, err := decodeRuntimeQuery(raw)
 		if err != nil {
 			return nil, true, err
 		}
 		return func(context.Context) (any, error) { return c.api.ListRuntimes(query) }, true, nil
 
-	case "runtime.update":
+	case "runtime/update":
 		var params runtimeUpdateRPCParams
 		if err := decodeRPCParams(raw, &params); err != nil || params.RuntimeRef == nil || params.Spec == nil {
 			return nil, true, errInvalidRPCParams
@@ -77,7 +77,7 @@ func (c *rpcConnection) prepareRuntimeCall(method string, raw *json.RawMessage) 
 		ref, spec := *params.RuntimeRef, *params.Spec
 		return func(context.Context) (any, error) { return c.api.UpdateRuntime(ref, spec) }, true, nil
 
-	case "runtime.start":
+	case "runtime/start":
 		ref, err := decodeRuntimeRef(raw)
 		if err != nil {
 			return nil, true, err
@@ -86,7 +86,7 @@ func (c *rpcConnection) prepareRuntimeCall(method string, raw *json.RawMessage) 
 			return c.api.StartRuntime(ctx, ref)
 		}, true, nil
 
-	case "runtime.stop":
+	case "runtime/stop":
 		ref, err := decodeRuntimeRef(raw)
 		if err != nil {
 			return nil, true, err
@@ -95,7 +95,7 @@ func (c *rpcConnection) prepareRuntimeCall(method string, raw *json.RawMessage) 
 			return c.api.StopRuntime(ctx, ref)
 		}, true, nil
 
-	case "runtime.delete":
+	case "runtime/delete":
 		ref, err := decodeRuntimeRef(raw)
 		if err != nil {
 			return nil, true, err
@@ -155,15 +155,15 @@ func (c *rpcConnection) dispatchCall(ctx context.Context, conn *rpc2.Conn, req *
 	if err != nil {
 		var receipt any
 		switch req.Method {
-		case "session.cancel":
+		case "session/cancel":
 			if value, ok := result.(runtime.CancelReceipt); ok {
 				receipt = value
 			}
-		case "session.inject":
+		case "session/inject":
 			if value, ok := result.(runtime.InjectReceipt); ok {
 				receipt = value
 			}
-		case "session.setConfig":
+		case "session/setConfig":
 			if value, ok := result.(resource.ConfigUpdated); ok {
 				receipt = value.Receipt
 			}

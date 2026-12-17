@@ -545,7 +545,9 @@ func TestCloseSessionWithPreconditionLeavesChangedUnknownUntouched(t *testing.T)
 	f.driver.releaseClose()
 	f.setState(t, events.Unknown)
 	stale := mustSession(t, f.svc, f.ref)
-	changed, err := f.svc.ArchiveSession(f.ref)
+	staleCopy := stale
+	staleCopy.Metadata.Annotations = map[string]string{"test": "changed"}
+	changed, err := f.store.Meta.UpdateSession(staleCopy)
 	require.NoError(t, err)
 	require.NotEqual(t, stale.Metadata.ResourceVersion, changed.Metadata.ResourceVersion)
 
@@ -794,4 +796,39 @@ func (d *closeDriver) Open(ctx context.Context, address runtime.Address, request
 		return d.OpenSession(ctx, address, request.Spec)
 	}
 	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+}
+
+func TestArchiveRejectsWorkAndFencesForceUntilClose(t *testing.T) {
+	f := newCloseFixture(t)
+	for _, status := range []agent.SessionStatus{
+		{State: agent.StateRunning},
+		{State: agent.StateRequiresAction},
+		{State: agent.StateIdle, Background: []agent.BackgroundWork{{}}},
+	} {
+		f.driver.setStatus(status)
+		_, err := f.svc.ArchiveSession(f.ref)
+		require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
+		require.Zero(t, f.driver.closes.Load())
+	}
+	f.driver.closeErrors = []error{errors.New("close failed")}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.svc.ArchiveSessionWithForce(t.Context(), f.ref, true)
+		done <- err
+	}()
+	select {
+	case <-f.driver.closeEntered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("force did not close")
+	}
+	require.False(t, mustSession(t, f.svc, f.ref).Spec.Archived)
+	_, err := f.svc.SendPrompt(t.Context(), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("blocked")}})
+	require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
+	f.driver.releaseClose()
+	require.Error(t, <-done)
+	require.False(t, mustSession(t, f.svc, f.ref).Spec.Archived)
+	archived, err := f.svc.ArchiveSession(f.ref)
+	require.NoError(t, err)
+	require.True(t, archived.Spec.Archived)
+	require.EqualValues(t, "offline", archived.Status.State)
 }

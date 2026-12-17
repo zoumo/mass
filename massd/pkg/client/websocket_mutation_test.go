@@ -30,57 +30,57 @@ func (a *blockingMutationAPI) wait(method string) {
 }
 
 func (a *blockingMutationAPI) CreateSession(context.Context, resource.Session) (resource.Session, error) {
-	a.wait("session.create")
+	a.wait("session/create")
 	return resource.Session{}, nil
 }
 
 func (a *blockingMutationAPI) CreateSessionWithInput(context.Context, resource.SessionCreateInput) (resource.SessionCreated, error) {
-	a.wait("session.create")
+	a.wait("session/create")
 	return resource.SessionCreated{}, nil
 }
 
 func (a *blockingMutationAPI) ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionResumed, error) {
-	a.wait("session.resume")
+	a.wait("session/resume")
 	return resource.SessionResumed{}, nil
 }
 
 func (a *blockingMutationAPI) CloseSession(context.Context, resource.SessionRef) (resource.Session, error) {
-	a.wait("session.close")
+	a.wait("session/close")
 	return resource.Session{}, nil
 }
 
 func (a *blockingMutationAPI) LoadSession(context.Context, resource.SessionLoad) (resource.SessionLoadAccepted, error) {
-	a.wait("session.load")
+	a.wait("session/load")
 	return resource.SessionLoadAccepted{}, nil
 }
 
 func (a *blockingMutationAPI) CancelHistoryLoad(context.Context, resource.SessionRef, string) (resource.HistoryLoadStatus, error) {
-	a.wait("session.cancelLoad")
+	a.wait("session/cancelLoad")
 	return resource.HistoryLoadStatus{}, nil
 }
 
 func (a *blockingMutationAPI) CreateRuntime(resource.Runtime) (resource.Runtime, error) {
-	a.wait("runtime.create")
+	a.wait("runtime/create")
 	return resource.Runtime{}, nil
 }
 
 func (a *blockingMutationAPI) UpdateRuntime(string, resource.RuntimeSpec) (resource.Runtime, error) {
-	a.wait("runtime.update")
+	a.wait("runtime/update")
 	return resource.Runtime{}, nil
 }
 
 func (a *blockingMutationAPI) StartRuntime(context.Context, string) (resource.Runtime, error) {
-	a.wait("runtime.start")
+	a.wait("runtime/start")
 	return resource.Runtime{}, nil
 }
 
 func (a *blockingMutationAPI) StopRuntime(context.Context, string) (resource.Runtime, error) {
-	a.wait("runtime.stop")
+	a.wait("runtime/stop")
 	return resource.Runtime{}, nil
 }
 
 func (a *blockingMutationAPI) DeleteRuntime(string) error {
-	a.wait("runtime.delete")
+	a.wait("runtime/delete")
 	return nil
 }
 
@@ -127,40 +127,40 @@ func TestClientMutatingCallWithUnconfirmedReplyIsOutcomeUnknown(t *testing.T) {
 		method string
 		call   func(context.Context, *client.Client) error
 	}{
-		{name: "create session", method: "session.create", call: func(ctx context.Context, c *client.Client) error {
+		{name: "create session", method: "session/create", call: func(ctx context.Context, c *client.Client) error {
 			return c.CreateSession(ctx, session, nil)
 		}},
-		{name: "create session with input", method: "session.create", call: func(ctx context.Context, c *client.Client) error {
+		{name: "create session with input", method: "session/create", call: func(ctx context.Context, c *client.Client) error {
 			return c.CreateSessionWithInput(ctx, createInput, nil)
 		}},
-		{name: "resume session", method: "session.resume", call: func(ctx context.Context, c *client.Client) error {
+		{name: "resume session", method: "session/resume", call: func(ctx context.Context, c *client.Client) error {
 			return c.ResumeSession(ctx, ref, nil)
 		}},
-		{name: "resume session with input", method: "session.resume", call: func(ctx context.Context, c *client.Client) error {
+		{name: "resume session with input", method: "session/resume", call: func(ctx context.Context, c *client.Client) error {
 			return c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input}, &resource.SessionResumed{})
 		}},
-		{name: "close session", method: "session.close", call: func(ctx context.Context, c *client.Client) error {
+		{name: "close session", method: "session/close", call: func(ctx context.Context, c *client.Client) error {
 			return c.CloseSession(ctx, ref, nil)
 		}},
-		{name: "load session", method: "session.load", call: func(ctx context.Context, c *client.Client) error {
+		{name: "load session", method: "session/load", call: func(ctx context.Context, c *client.Client) error {
 			return c.LoadSession(ctx, load, nil)
 		}},
-		{name: "cancel history load", method: "session.cancelLoad", call: func(ctx context.Context, c *client.Client) error {
+		{name: "cancel history load", method: "session/cancelLoad", call: func(ctx context.Context, c *client.Client) error {
 			return c.CancelHistoryLoad(ctx, ref, "load-1", nil)
 		}},
-		{name: "create runtime", method: "runtime.create", call: func(ctx context.Context, c *client.Client) error {
+		{name: "create runtime", method: "runtime/create", call: func(ctx context.Context, c *client.Client) error {
 			return c.CreateRuntime(ctx, run, nil)
 		}},
-		{name: "update runtime", method: "runtime.update", call: func(ctx context.Context, c *client.Client) error {
+		{name: "update runtime", method: "runtime/update", call: func(ctx context.Context, c *client.Client) error {
 			return c.UpdateRuntime(ctx, "agent", runSpec, nil)
 		}},
-		{name: "start runtime", method: "runtime.start", call: func(ctx context.Context, c *client.Client) error {
+		{name: "start runtime", method: "runtime/start", call: func(ctx context.Context, c *client.Client) error {
 			return c.StartRuntime(ctx, "agent", nil)
 		}},
-		{name: "stop runtime", method: "runtime.stop", call: func(ctx context.Context, c *client.Client) error {
+		{name: "stop runtime", method: "runtime/stop", call: func(ctx context.Context, c *client.Client) error {
 			return c.StopRuntime(ctx, "agent", nil)
 		}},
-		{name: "delete runtime", method: "runtime.delete", call: func(ctx context.Context, c *client.Client) error {
+		{name: "delete runtime", method: "runtime/delete", call: func(ctx context.Context, c *client.Client) error {
 			return c.DeleteRuntime(ctx, "agent")
 		}},
 	}

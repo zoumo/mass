@@ -137,7 +137,11 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 		return info, err
 	}
 	session.owned = true
-	resume := agent.ResumeOptions{SessionID: request.ResumeID, OpenOptions: options}
+	resume := agent.ResumeOptions{
+		SessionID:         request.ResumeID,
+		RequireUnarchived: request.RequireUnarchived,
+		OpenOptions:       options,
+	}
 	var native agent.Session
 	var err error
 	dispatch := ctx

@@ -12,6 +12,7 @@ import (
 
 // workflowParams describes existing executable scenario tables; no wire envelope.
 type workflowParams struct {
+	Force        bool
 	Name         string
 	Session      resource.SessionRef
 	Runtime      *resource.Runtime

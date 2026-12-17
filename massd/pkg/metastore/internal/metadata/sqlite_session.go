@@ -31,7 +31,7 @@ func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
 		(key, session_id, namespace, name, runtime_ref, state, archived, payload, resource_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		key(m.Namespace, m.Name), saved.Status.SessionID, m.Namespace, m.Name, saved.Spec.RuntimeRef,
-		saved.Status.State, saved.Archived, payload, m.ResourceVersion)
+		saved.Status.State, saved.Spec.Archived, payload, m.ResourceVersion)
 	if err != nil {
 		return resource.Session{}, mapSQLUniqueConflict(err)
 	}
@@ -69,7 +69,7 @@ func (s *Store) updateSessionSQL(r resource.Session) (resource.Session, error) {
 	}
 	err = execSQLVersioned(ctx, tx, `UPDATE session SET runtime_ref = ?, state = ?, archived = ?, payload = ?, resource_version = ?
 		WHERE key = ? AND resource_version = ?`,
-		saved.Spec.RuntimeRef, saved.Status.State, saved.Archived, payload, saved.Metadata.ResourceVersion,
+		saved.Spec.RuntimeRef, saved.Status.State, saved.Spec.Archived, payload, saved.Metadata.ResourceVersion,
 		key(ref.Namespace, ref.Name), version)
 	if err != nil {
 		return resource.Session{}, err

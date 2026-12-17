@@ -16,7 +16,7 @@ mise run massd:test:perf -- --massd "$PWD/bin/massd" --mode steady \
 The rate applies to each Session. Each Session submits one work request per
 phase. Its controlled Codex peer sends paced complete facts on the native
 protocol stream. The Go client subscribes before work and samples
-`session.get` during the phase. The daemon opens real event and metadata stores
+`session/get` during the phase. The daemon opens real event and metadata stores
 in a private temporary directory. Use `--meta-store file` to select the file
 metadata store. Use `--scratch` to keep the test data on a specific filesystem.
 

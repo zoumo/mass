@@ -94,7 +94,7 @@ func resumeDiagnostic(err error) *ResumeDiagnostic {
 // close. The durable precondition survives a lost reply and a Core restart.
 func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client, b SessionBinding, revision int, spec resource.SessionSpec, found resource.Session) error {
 	r := b.Recovery
-	if b.PreviousOwnerUnknown || found.Archived || !bindingMatches(b, spec, found) ||
+	if b.PreviousOwnerUnknown || found.Spec.Archived || !bindingMatches(b, spec, found) ||
 		found.Metadata.Generation == 0 || found.Metadata.ResourceVersion == "" {
 		return problem("stale_binding", "cannot verify Session before close")
 	}
@@ -117,7 +117,7 @@ func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client,
 		}
 	}
 	version := offlineSessionVersion(found)
-	if version == "" || version == r.CloseExpectedVersion || found.Archived ||
+	if version == "" || version == r.CloseExpectedVersion || found.Spec.Archived ||
 		found.Metadata.Generation != r.CloseGeneration || !bindingMatches(b, spec, found) {
 		return problem("conflict", "conditional Session close is unsettled")
 	}

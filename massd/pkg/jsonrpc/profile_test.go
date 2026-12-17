@@ -216,7 +216,7 @@ func TestParseResponseProfile(t *testing.T) {
 		require.Nil(t, err, data)
 		require.Equal(t, Response, message.Kind)
 	}
-	message, err := Parse([]byte(`{"jsonrpc":"2.0","method":"session.event","params":{"subscriptionId":"1"}}`), RoleClient)
+	message, err := Parse([]byte(`{"jsonrpc":"2.0","method":"session/event","params":{"subscriptionId":"1"}}`), RoleClient)
 	require.Nil(t, err)
 	require.Equal(t, Notification, message.Kind)
 	invalid := []string{

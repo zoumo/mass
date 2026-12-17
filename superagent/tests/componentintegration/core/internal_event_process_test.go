@@ -229,7 +229,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	var injects atomic.Int32
 	dropped := make(chan struct{}, 1)
 	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
-		if method != "session.inject" {
+		if method != "session/inject" {
 			return false
 		}
 		injects.Add(1)
@@ -647,7 +647,7 @@ func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
 	endpoint, mass := startEventTestMassd(t, peer)
 	var drop atomic.Bool
 	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
-		return method == "session.prompt" && drop.Swap(false)
+		return method == "session/prompt" && drop.Swap(false)
 	}, func() {})
 	f, _ := corefixture.EventFixture(t, proxy)
 	p := f.Start()
@@ -692,10 +692,10 @@ func TestInternalEventEarlierAttemptHistory(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
-		return method == "session.prompt" && drop.Swap(false)
+		return method == "session/prompt" && drop.Swap(false)
 	}, func() {})
 	proxy = corefixture.ControlRPC(t, proxy, func(method string) (string, string, bool) {
-		if method == "session.prompt" && reject.Swap(false) {
+		if method == "session/prompt" && reject.Swap(false) {
 			close(retrying)
 			<-release
 			return "conflict", "input_in_flight", true

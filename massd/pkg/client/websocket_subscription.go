@@ -138,11 +138,11 @@ func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, mode su
 		Session             resource.SessionRef `json:"session"`
 		PendingInteractions bool                `json:"pendingInteractions,omitempty"`
 	}{Session: ref, PendingInteractions: pending}
-	err = conn.Call(ctx, "session.subscribe", params, &raw, stream.callOptions(ctx)...)
+	err = conn.Call(ctx, "session/subscribe", params, &raw, stream.callOptions(ctx)...)
 	if rpcErr, ok := errors.AsType[*rpc2.Error](err); pending && ok && rpcErr.Code == rpc2.CodeInvalidParams && ctx.Err() == nil {
 		// Older v1 servers reject the extra field before reserving a subscription.
 		params.PendingInteractions = false
-		err = conn.Call(ctx, "session.subscribe", params, &raw, stream.callOptions(ctx)...)
+		err = conn.Call(ctx, "session/subscribe", params, &raw, stream.callOptions(ctx)...)
 	}
 	if err != nil {
 		err = c.callError(ctx, stream, err)
@@ -151,8 +151,8 @@ func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, mode su
 	}
 	var subscribed subscribeResult
 	if err := rpcwire.DecodeStrict(raw, &subscribed); err != nil || subscribed.SubscriptionID == "" {
-		subscription.failSetup(errors.New("invalid session.subscribe result"))
-		return nil, errors.New("invalid session.subscribe result")
+		subscription.failSetup(errors.New("invalid session/subscribe result"))
+		return nil, errors.New("invalid session/subscribe result")
 	}
 	subscription.id = subscribed.SubscriptionID
 	subscription.ready.Do(func() { close(subscription.idReady) })
@@ -180,7 +180,7 @@ func (s *Subscription) failSetup(err error) {
 	s.ready.Do(func() { close(s.idReady) })
 }
 
-// Next returns the next ordered event. A clean subscription.closed is io.EOF.
+// Next returns the next ordered event. A clean subscription/closed is io.EOF.
 // EOF without that notification is reported as an abnormal termination.
 func (s *Subscription) Next(ctx context.Context) (events.SessionEvent, error) {
 	for {
@@ -255,10 +255,10 @@ func (s *Subscription) handle(req *rpc2.Request) {
 		return
 	}
 	switch req.Method {
-	case "session.event":
+	case "session/event":
 		var notification sessionEventNotification
 		if req.Params == nil {
-			s.protocolFailure("invalid session.event notification")
+			s.protocolFailure("invalid session/event notification")
 			return
 		}
 		if err := rpcwire.DecodeStrict(*req.Params, &notification); err != nil {
@@ -266,22 +266,22 @@ func (s *Subscription) handle(req *rpc2.Request) {
 				s.finish(err)
 				return
 			}
-			s.protocolFailure("invalid session.event notification")
+			s.protocolFailure("invalid session/event notification")
 			return
 		}
 		if notification.SubscriptionID != s.id {
-			s.protocolFailure("invalid session.event notification")
+			s.protocolFailure("invalid session/event notification")
 			return
 		}
 		if s.mode == subscriptionBusiness && notification.Event.Type() == string(agent.EventSessionNativeEvent) {
 			return
 		}
 		s.enqueue(notification.Event)
-	case "subscription.closed":
+	case "subscription/closed":
 		var notification subscriptionClosedNotification
 		if req.Params == nil || rpcwire.DecodeStrict(*req.Params, &notification) != nil ||
 			notification.SubscriptionID != s.id {
-			s.protocolFailure("invalid subscription.closed notification")
+			s.protocolFailure("invalid subscription/closed notification")
 			return
 		}
 		if notification.Error != nil {
@@ -366,7 +366,7 @@ func (s *Subscription) connectionLost() {
 		s.finish(profileErr)
 		return
 	}
-	s.finish(fmt.Errorf("WebSocket observation ended without subscription.closed: %w", io.ErrUnexpectedEOF))
+	s.finish(fmt.Errorf("WebSocket observation ended without subscription/closed: %w", io.ErrUnexpectedEOF))
 }
 
 func (s *Subscription) protocolFailure(message string) {

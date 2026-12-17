@@ -77,7 +77,7 @@ func openSlowWatch(ctx context.Context, url string, ref resource.SessionRef) (_ 
 	if _, err := askObserver(conn, 1, "initialize", rpcwire.InitializeParams{ProtocolVersion: rpcwire.Version}); err != nil {
 		return nil, err
 	}
-	result, err := askObserver(conn, 2, "session.subscribe", map[string]any{"session": ref})
+	result, err := askObserver(conn, 2, "session/subscribe", map[string]any{"session": ref})
 	if err != nil {
 		return nil, err
 	}
@@ -140,9 +140,9 @@ func (w *slowWatch) readTermination(ctx context.Context) (slowResult, error) {
 			return result, errors.New("unexpected slow subscription identity")
 		}
 		switch frame.Method {
-		case "session.event":
+		case "session/event":
 			result.FramesReadAfterPause++
-		case "subscription.closed":
+		case "subscription/closed":
 			if notice.Error != nil {
 				result.Code, result.Reason = notice.Error.Code, notice.Error.Reason
 			}

@@ -4,6 +4,14 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Migrate MASS JSON-RPC methods
+
+Upgrade clients and servers together. Use a slash between the resource and
+action for all [business requests and notifications](../harness/bindings/jsonrpc.md),
+including `session/setConfig`, `session/event` and `subscription/closed`.
+Use `initialize` with protocol version `3`. After initialization, dotted
+request names return `-32601` (Method not found).
+
 ## Upgrade GitHub state from v7 to v8
 
 Stop the old sender. Drain pending input if possible. For rollback, save a
@@ -74,7 +82,7 @@ automatic recovery and replacement. Each generation has its own MCP file
 reference. Core records which newer input deferred an uncertain attempt and
 rejects directories through schema 38.
 Deploy massd with offline credential rotation support before starting this Core.
-Upgrade massctl and RPC clients together with massd. Both peers require MASS application protocol v3 at initialization. Clients that submit input with `session.resume`
+Upgrade massctl and RPC clients together with massd. Both peers require MASS application protocol v3 at initialization. Clients that submit input with `session/resume`
 must check `initialInputError` and `initialInputReceipt` even when restoration succeeds.
 Use the [typed Go client](../massd/pkg/client/README.md#resume-a-session) for this result.
 Custom Runtime factories must implement `ValidateInitialInput` before startup.
@@ -228,16 +236,24 @@ and original `dataDir` — never delete the original directory.
 
 #### Review API and recovery contract changes
 
-- **`session.cancel` receipt and error shape:** `CancelReceipt.acceptance` is
-  now required, and `session.cancel` business errors return
+- **`session/cancel` receipt and error shape:** `CancelReceipt.acceptance` is
+  now required, and `session/cancel` business errors return
   `error.data.receipt` (`CancelFailure`, carrying `acceptance` and optional
   `target`). JSON-RPC and Go `Client.Cancel(ctx, ref, out)` callers should
   inspect the receipt on both success and business failure.
 - **Native-only Session recovery:** MASS private recovery material has been
-  removed. `session.resume` and `session.load` now depend solely on the native
+  removed. `session/resume` and `session/load` now depend solely on the native
   Agent store (resolved via the Runtime's effective `CLAUDE_CONFIG_DIR` or
   `HOME` for Claude, or `CODEX_HOME` / shared app-server for Codex) and require
   the returned native `sessionId` to match the persisted Session.
+
+### Read Session archive visibility from `spec.archived`
+
+Update response readers from `archived` to `spec.archived` and Go callers from
+`Session.Archived` to `Session.Spec.Archived`. Omit the field on creation.
+Both metadata backends read existing archive flags automatically. Back up the
+data directory before upgrading because older readers may reject the nested
+field after a write.
 
 ### Check for `archived` Sessions before reusing an older data directory
 

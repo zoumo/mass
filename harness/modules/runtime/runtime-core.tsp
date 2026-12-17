@@ -19,6 +19,8 @@ model LoadControl {
 model OpenRequest {
   spec: RuntimeSessionSpec;
   resumeId?: string;
+  /** 自动恢复时透传给 SDK，发现原生归档时拒绝附着。 */
+  requireUnarchived?: boolean;
   loadId?: string;
 
   /** 仅创建可用，与 resumeId 互斥。 */
@@ -34,6 +36,16 @@ interface RuntimeCore {
   newSession(address: SessionAddress): RuntimeSession;
   wait(): void | OperationError;
   stop(): void | OperationError;
+}
+
+/** 已启动 Core 的可选能力，按主会话 ID 操作持久记录。 */
+interface SessionArchiver {
+  setSessionArchived(sessionId: string, archived: boolean): void | OperationError;
+}
+
+/** 强制归档时在关闭前尝试一次普通中断。 */
+interface ArchiveInterrupter {
+  interruptForArchive(): void;
 }
 
 /** 每次附着独占一个对象。控制只作用于该对象，不得按持久 ID 重新选择目标。 */

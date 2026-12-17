@@ -145,7 +145,7 @@ Superagent is experimental.
 | 🧩 Runtime adapters | Codex and Claude SDK adapters | The Agent CLI must be on the daemon's `PATH` or configured by absolute path. |
 | 🧪 Demonstration | Isolated end-to-end runtime scenarios | Uses mock CLIs. Real-agent checks run separately. |
 | 💬 Claude input | Text input, close, and resume | Each input uses one text block. Resume requires an absolute `CLAUDE_CONFIG_DIR`. |
-| 🤝 Permissions & questions | JSON-RPC `session.answer` | Answer through the API. |
+| 🤝 Permissions & questions | JSON-RPC `session/answer` | Answer through the API. |
 | Superagent | Message routing, Ticket Session coordination, and embedded Superagent Web (including Session chat) | Experimental. Embeds `massd` by default (external `massd` optional). |
 
 ## Development

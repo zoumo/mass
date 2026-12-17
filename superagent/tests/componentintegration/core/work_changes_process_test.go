@@ -239,9 +239,11 @@ func TestTicketConcurrentRepliesAndRestart(t *testing.T) {
 }
 
 func TestTicketContextBlockAndRestart(t *testing.T) {
-	f := corefixture.New(t)
 	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.Mu.Lock()
 	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
+	boundary.Driver.Mu.Unlock()
+	f := corefixture.New(t)
 	f.ConfigureExecution(boundary.URL)
 	p := f.Start()
 	_, token := workBoundaryIssue(t, f, p)

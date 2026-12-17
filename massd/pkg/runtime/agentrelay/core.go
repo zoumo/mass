@@ -50,6 +50,19 @@ func (core *Core) Start(ctx context.Context) (agent.Capabilities, error) {
 	return core.caps.Clone(), nil
 }
 
+func (core *Core) SetSessionArchived(ctx context.Context, id string, archived bool) error {
+	archiver, ok := core.provider.(agent.SessionArchiver)
+	if !ok {
+		return nil
+	}
+	if archived {
+		_, err := archiver.ArchiveSession(ctx, id)
+		return MapError(err)
+	}
+	_, err := archiver.UnarchiveSession(ctx, id)
+	return MapError(err)
+}
+
 func (core *Core) Wait(ctx context.Context) error { return core.provider.Wait(ctx) }
 
 func localProcess(value any) (agent.LocalProcess, bool) {

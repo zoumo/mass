@@ -122,9 +122,9 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 			defer release()
 			proxy := corefixture.ProxyRPC(t, massEndpoint, func(method string, _ func()) bool {
 				switch method {
-				case "session.resume":
+				case "session/resume":
 					resumes.Add(1)
-				case "session.close":
+				case "session/close":
 					attempt := closes.Add(1)
 					return (tc.restartOnClose || tc.reopenBeforeReadback) && attempt == 1
 				}
@@ -334,9 +334,9 @@ func TestIssueSessionOwnerRebuildUsesSettledOffline(t *testing.T) {
 	var closes, resumes atomic.Int32
 	proxy := corefixture.ControlRPC(t, massEndpoint, nil, func(method string) {
 		switch method {
-		case "session.resume":
+		case "session/resume":
 			resumes.Add(1)
-		case "session.close":
+		case "session/close":
 			closes.Add(1)
 		}
 	})
@@ -395,9 +395,9 @@ func TestIssueSessionOwnerRetry(t *testing.T) {
 			require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: router.SessionID}, nil))
 			var calls, closes atomic.Int32
 			proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-				return tc.code, tc.reason, method == "session.resume" && calls.Add(1) == 1
+				return tc.code, tc.reason, method == "session/resume" && calls.Add(1) == 1
 			}, func(method string) {
-				if method == "session.close" {
+				if method == "session/close" {
 					closes.Add(1)
 				}
 			})
@@ -477,7 +477,7 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 	var calls atomic.Int32
 	dropped := make(chan struct{}, 1)
 	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
-		return method == "session.resume" && calls.Add(1) == 1
+		return method == "session/resume" && calls.Add(1) == 1
 	}, func() { dropped <- struct{}{} })
 	path := f.SeedToken("massd-lost.token", token)
 	corefixture.WriteFile(t, f.Config, config+fmt.Sprintf("massd:\n  endpoint: %s\n  tokenFile: %s\n", proxy, path))
@@ -492,4 +492,34 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 	require.True(t, ready.PreviousOwnerUnknown)
 	routeNextIssueTask(t, f, p, peer, ready)
 	require.EqualValues(t, 1, calls.Load())
+}
+
+func TestArchivedIssueWaitsForExplicitResume(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.AllowResume = true
+	f := corefixture.New(t)
+	f.ConfigureExecution(boundary.URL)
+	p := f.Start()
+	original, _ := workBoundaryIssue(t, f, p)
+	p.Stop(t, false)
+	ref := resource.SessionRef{SessionID: original.SessionID}
+	_, err := boundary.Svc.ArchiveSession(ref)
+	require.NoError(t, err)
+
+	p = f.Start()
+	require.Eventually(t, func() bool {
+		b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
+		return b.State == "pending" && b.LastError == "session_archived"
+	}, 8*time.Second, 25*time.Millisecond)
+	stored, err := boundary.Svc.GetSession(ref)
+	require.NoError(t, err)
+	require.True(t, stored.Spec.Archived)
+	require.Equal(t, original.SessionUID, stored.Metadata.UID)
+
+	_, err = boundary.Svc.ResumeSession(t.Context(), ref)
+	require.NoError(t, err)
+	ready := corefixture.WaitBinding(t, p, "issue", original.OwnerID, "ready")
+	require.Equal(t, original.ID, ready.ID)
+	require.Equal(t, original.SessionID, ready.SessionID)
+	require.Equal(t, original.SessionUID, ready.SessionUID)
 }

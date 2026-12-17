@@ -8,8 +8,8 @@ sources:
     resource: 项目负责人在 2026-10-20 的 massctl 设计讨论
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-17T20:56:01+08:00"
+  by: "codex"
+  at: "2026-12-18T04:08:21+08:00"
 ---
 
 # massctl 模块设计
@@ -80,7 +80,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 | `session set-config TARGET` | 必填 `--id model\|effort\|title --value VALUE` | 当前主 Session 单项更新，返回 ConfigUpdated；model/effort 写 spec，title 写 annotation |
 | `session get TARGET` | 无专属参数 | 查询目标资源，包含已归档会话 |
 | `session list` | 可选 `--limit`、`--after`、`-n/--namespace`、`--runtime`、`--state`、`--archive` | 按给定条件请求一页 Session |
-| `session archive TARGET` | 无专属参数 | 设置 MASS 归档标记，返回 Session 快照 |
+| `session archive TARGET` | 可选 `--force` | 关闭后归档，返回 Session 快照 |
 | `session unarchive TARGET` | 无专属参数 | 清除 MASS 归档标记，返回 Session 快照 |
 | `session resume TARGET` | 可选互斥 `--text TEXT` 或 `--input-file FILE`，可选 `--system-prompt TEXT` | 复用在线连接或恢复原身份，恢复成功后按本次请求提交一次显式输入 |
 | `session close TARGET` | 无业务请求体 | 请求关闭目标并输出返回的 Session |
@@ -91,7 +91,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 
 Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必填；可选 --system-prompt TEXT 或 --system-prompt-file FILE（二者互斥），以及可重复 --additional-dir PATH，分别对应 systemPrompt 和 additionalDirs。`--tools-json` 与 `--mcp-servers-json` 写入 Session spec 的显式 tools/mcpServers，由 Service 与当前 Runtime 默认值合并后交给 RuntimeSession.open；CLI 不回写合并结果。创建省略输入时不发送 prompt；可选互斥 --text TEXT 与 --input-file FILE，后者读取 UTF-8 SessionInput JSON 并保留内容块结构。输入不进入 spec 或恢复配置，receipt 不代表完成；不支持字段在副作用前拒绝。文件 - 读取 stdin，两个文件参数不得同时读 stdin。cwd 与额外目录按 Agent 所在环境解释，不以本机路径是否存在决定有效性；额外目录不授予权限。
 
-`session close`、`session archive` 和 `session unarchive` 只接收 TARGET，以 params.session 发送引用并输出返回的 Session 快照。close 失败或结果未知时非零退出；用户可显式重试。重复操作的结果由 [Session close](../service/session.md#session-close) 和[归档合同](../service/session.md#session-归档)决定。
+`session close`、`session archive` 和 `session unarchive` 以 params.session 发送 TARGET 引用并输出返回的 Session 快照。归档指定 `--force` 时发送 `params.force=true`，允许中断活跃工作。显式恢复成功后自动解档。close 失败或结果未知时非零退出；用户可显式重试。重复操作的结果由 [Session close](../service/session.md#session-close) 和[归档合同](../service/session.md#session-归档)决定。
 
 除归档和取消归档外，Session 不提供通用持久更新。主配置支持初始值与在线单项更新。原生接受 model、effort 或 title 后，Service 将值写入 Session。本版不提供删除、待决交互补查、任意 ACP 配置选项写入或远程 EventHandler 管理。
 
@@ -146,7 +146,7 @@ prompt 的 --text 值直接作为文本，不解释为文件路径或 JSON。缺
 
 客户端只连接已配置的服务，不负责拉起或停止 massd。普通请求复用普通 RPC 连接；watch 使用独立订阅连接，同一客户端多个观察分别建连和认证。订阅 Close/Ctrl-C 只释放该观察；客户端整体关闭才释放自己拥有的全部连接，不取消 Agent 工作。慢观察连接被驱逐不得连带关闭其他观察或普通 RPC。
 
-超时规则已确认：普通请求默认 30 秒，--timeout 0 表示不限时；watch 只限制建连及等待 initialize 和 session.subscribe 成功响应的时间，不限制就绪后的订阅持续时间。请求截止或进程中断只结束本次等待，不自动取消 Agent 工作、close Session 或停止 Runtime。没有可验证响应的副作用请求按结果未知处理，不自动重发。
+超时规则已确认：普通请求默认 30 秒，--timeout 0 表示不限时；watch 只限制建连及等待 initialize 和 session/subscribe 成功响应的时间，不限制就绪后的订阅持续时间。请求截止或进程中断只结束本次等待，不自动取消 Agent 工作、close Session 或停止 Runtime。没有可验证响应的副作用请求按结果未知处理，不自动重发。
 
 ## 输出与退出
 
@@ -168,7 +168,7 @@ stdout 只承载结果，stderr 承载错误、订阅 ready 和诊断。JSON 模
 
 Session 列表将 `--archive exclude|only|all`、namespace、Runtime 与状态参数映射到[目录查询](../service/design.md#查询与订阅)，默认使用 exclude。human 模式以 `ARCHIVED` 列显示标记。翻页沿用原筛选。历史 CLI 只提供 `--limit` 和 `--after`。
 
-watch 在独立 WebSocket 完成 initialize 和 session.subscribe 后确认就绪，再向 stderr 输出就绪提示；json 模式下 stdout 每行输出一个原始 SessionEvent，不混入 ready、心跳或控制帧。human 模式展示同一流的可读事件，不拼造完整历史。
+watch 在独立 WebSocket 完成 initialize 和 session/subscribe 后确认就绪，再向 stderr 输出就绪提示；json 模式下 stdout 每行输出一个原始 SessionEvent，不混入 ready、心跳或控制帧。human 模式展示同一流的可读事件，不拼造完整历史。
 
 历史查询与实时订阅是独立操作，不提供暗示无缝衔接的 `history --follow`。watch 不补历史、不自动重连；正常关闭成功结束，异常关闭、队列溢出和意外 EOF 明确失败。idle 或一次输入结束不自动终止观察。Ctrl-C 释放本订阅，不发送 cancel，退出码为 130。
 

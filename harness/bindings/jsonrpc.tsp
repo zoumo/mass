@@ -75,58 +75,58 @@ interface Methods {
   ): Initialized;
 
   @parameterVisibility(Lifecycle.Create)
-  `runtime.create`(input: RuntimeCreate): Runtime;
-  `runtime.get`(runtimeRef: string): Runtime;
-  `runtime.list`(query?: RuntimeQuery): Runtime[];
-  `runtime.update`(runtimeRef: string, spec: RuntimeSpec): Runtime;
-  `runtime.start`(runtimeRef: string): Runtime;
-  `runtime.stop`(runtimeRef: string): Runtime;
-  `runtime.delete`(runtimeRef: string): null;
+  `runtime/create`(input: RuntimeCreate): Runtime;
+  `runtime/get`(runtimeRef: string): Runtime;
+  `runtime/list`(query?: RuntimeQuery): Runtime[];
+  `runtime/update`(runtimeRef: string, spec: RuntimeSpec): Runtime;
+  `runtime/start`(runtimeRef: string): Runtime;
+  `runtime/stop`(runtimeRef: string): Runtime;
+  `runtime/delete`(runtimeRef: string): null;
 
   @parameterVisibility(Lifecycle.Create)
-  `session.create`(input: SessionCreate): SessionCreated;
-  `session.get`(session: SessionRef): Session;
-  `session.list`(query?: SessionQuery): Page<Session>;
-  `session.archive`(session: SessionRef): Session;
-  `session.unarchive`(session: SessionRef): Session;
+  `session/create`(input: SessionCreate): SessionCreated;
+  `session/get`(session: SessionRef): Session;
+  `session/list`(query?: SessionQuery): Page<Session>;
+  `session/archive`(session: SessionRef, force?: boolean): Session;
+  `session/unarchive`(session: SessionRef): Session;
   /** SessionResumed 可先于首个在线观察。Service 错误仍用 -32000，error.data 为 OperationError。
    * 恢复后的输入失败在 result.initialInputError 返回，保留 initialInputReceipt 中的证据。
    * 透传 SessionService 的 code 和 reason，不把材料缺失解释为旧控制释放。
    * 请求可能发出但没有可靠响应时，调用方按结果未知处理。 */
-  `session.resume`(session: SessionRef, input?: SessionResume): SessionResumed;
+  `session/resume`(session: SessionRef, input?: SessionResume): SessionResumed;
   /** 可选 resourceVersion 前置条件；省略保持普通 close。版本变化返回 conflict 且不关闭。 */
-  `session.close`(
+  `session/close`(
     session: SessionRef,
     precondition?: SessionClosePrecondition,
   ): Session;
-  `session.inject`(session: SessionRef, input: SessionInput): InjectReceipt;
-  `session.prompt`(session: SessionRef, input: SessionInput): InputReceipt;
-  `session.answer`(
+  `session/inject`(session: SessionRef, input: SessionInput): InjectReceipt;
+  `session/prompt`(session: SessionRef, input: SessionInput): InputReceipt;
+  `session/answer`(
     session: SessionRef,
     interaction: InteractionRef,
     answer: InteractionAnswer,
   ): InteractionReceipt;
-  `session.setConfig`(session: SessionRef, change: ConfigChange): ConfigUpdated;
-  `session.cancel`(session: SessionRef): CancelReceipt;
-  `session.history`(session: SessionRef, query?: HistoryQuery): HistoryPage;
+  `session/setConfig`(session: SessionRef, change: ConfigChange): ConfigUpdated;
+  `session/cancel`(session: SessionRef): CancelReceipt;
+  `session/history`(session: SessionRef, query?: HistoryQuery): HistoryPage;
 
   @parameterVisibility(Lifecycle.Create)
-  `session.load`(input: SessionLoad): SessionLoadAccepted;
-  `session.cancelLoad`(session: SessionRef, loadId: string): HistoryLoadStatus;
+  `session/load`(input: SessionLoad): SessionLoadAccepted;
+  `session/cancelLoad`(session: SessionRef, loadId: string): HistoryLoadStatus;
   /** pendingInteractions 为 true 时仅接受 sessionId 形式的 SessionRef，
    * 先返回订阅成功响应，再按序发送当前运行的待答交互补发事件与实时事件。 */
-  `session.subscribe`(
+  `session/subscribe`(
     session: SessionRef,
     pendingInteractions?: boolean,
   ): Subscribed;
-  `session.unsubscribe`(subscriptionId: string): null;
+  `session/unsubscribe`(subscriptionId: string): null;
 }
 
 /** 服务端通知无 ID；没有要求客户端回执的反向业务请求。 */
 interface Notifications {
   /** event.native.raw 遵守通用 JSON 校验，发送前可归一化重复键和孤立 UTF-16 代理项。 */
-  `session.event`(subscriptionId: string, event: SessionEvent): void;
-  `subscription.closed`(
+  `session/event`(subscriptionId: string, event: SessionEvent): void;
+  `subscription/closed`(
     subscriptionId: string,
     error?: MASS.Design.OperationError,
   ): void;

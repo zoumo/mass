@@ -59,6 +59,7 @@ type sessionResumeRPCInput struct {
 	CredentialRotation json.RawMessage `json:"credentialRotation"`
 	SystemPrompt       json.RawMessage `json:"systemPrompt"`
 	InitialInput       json.RawMessage `json:"initialInput"`
+	RequireUnarchived  json.RawMessage `json:"requireUnarchived"`
 }
 type sessionListRPCParams struct {
 	Query json.RawMessage `json:"query"`
@@ -112,7 +113,7 @@ type sessionConfigChangeRPC struct {
 
 func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) (rpcCall, bool, error) {
 	switch method {
-	case "session.create":
+	case "session/create":
 		input, err := decodeSessionCreate(raw)
 		if err != nil {
 			return nil, true, err
@@ -126,31 +127,48 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.CreateSessionWithInput(ctx, input)
 		}, true, nil
 
-	case "session.get":
+	case "session/get":
 		ref, err := decodeSessionRefParams(raw)
 		if err != nil {
 			return nil, true, err
 		}
 		return func(context.Context) (any, error) { return c.api.GetSession(ref) }, true, nil
 
-	case "session.list":
+	case "session/list":
 		query, err := decodeSessionQuery(raw)
 		if err != nil {
 			return nil, true, err
 		}
 		return func(context.Context) (any, error) { return c.api.ListSessions(query) }, true, nil
 
-	case "session.archive", "session.unarchive":
+	case "session/archive":
+		var params struct {
+			Session json.RawMessage `json:"session"`
+			Force   json.RawMessage `json:"force"`
+		}
+		if decodeFixedObject(raw, &params) != nil {
+			return nil, true, errInvalidRPCParams
+		}
+		ref, err := decodeSessionRef(params.Session)
+		if err != nil {
+			return nil, true, err
+		}
+		force, err := decodeOptionalValue[bool](params.Force)
+		if err != nil {
+			return nil, true, err
+		}
+		return func(ctx context.Context) (any, error) {
+			return c.api.ArchiveSessionWithForce(ctx, ref, force != nil && *force)
+		}, true, nil
+
+	case "session/unarchive":
 		ref, err := decodeSessionRefParams(raw)
 		if err != nil {
 			return nil, true, err
 		}
-		if method == "session.archive" {
-			return func(context.Context) (any, error) { return c.api.ArchiveSession(ref) }, true, nil
-		}
 		return func(context.Context) (any, error) { return c.api.UnarchiveSession(ref) }, true, nil
 
-	case "session.resume":
+	case "session/resume":
 		ref, input, err := decodeSessionResume(raw)
 		if err != nil {
 			return nil, true, err
@@ -159,7 +177,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.ResumeSessionWithOptions(ctx, ref, input)
 		}, true, nil
 
-	case "session.close":
+	case "session/close":
 		ref, precondition, err := decodeSessionClose(raw)
 		if err != nil {
 			return nil, true, err
@@ -171,14 +189,14 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		}
 		return func(ctx context.Context) (any, error) { return c.api.CloseSession(ctx, ref) }, true, nil
 
-	case "session.inject":
+	case "session/inject":
 		ref, input, err := decodeSessionPrompt(raw)
 		if err != nil {
 			return nil, true, err
 		}
 		return func(ctx context.Context) (any, error) { return c.api.Inject(ctx, ref, input) }, true, nil
 
-	case "session.prompt":
+	case "session/prompt":
 		ref, input, err := decodeSessionPrompt(raw)
 		if err != nil {
 			return nil, true, err
@@ -187,7 +205,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.SendPrompt(ctx, ref, input)
 		}, true, nil
 
-	case "session.answer":
+	case "session/answer":
 		ref, interaction, answer, err := decodeSessionAnswer(raw)
 		if err != nil {
 			return nil, true, err
@@ -196,7 +214,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.AnswerInteraction(ctx, ref, interaction, answer)
 		}, true, nil
 
-	case "session.setConfig":
+	case "session/setConfig":
 		ref, change, err := decodeSessionSetConfig(raw)
 		if err != nil {
 			return nil, true, err
@@ -205,7 +223,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.SetSessionConfig(ctx, ref, change)
 		}, true, nil
 
-	case "session.cancel":
+	case "session/cancel":
 		ref, err := decodeSessionRefParams(raw)
 		if err != nil {
 			return nil, true, err
@@ -214,14 +232,14 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.Cancel(ctx, ref)
 		}, true, nil
 
-	case "session.load":
+	case "session/load":
 		input, err := decodeSessionLoad(raw)
 		if err != nil {
 			return nil, true, err
 		}
 		return func(ctx context.Context) (any, error) { return c.api.LoadSession(ctx, input) }, true, nil
 
-	case "session.cancelLoad":
+	case "session/cancelLoad":
 		ref, loadID, err := decodeSessionCancelLoad(raw)
 		if err != nil {
 			return nil, true, err
@@ -230,7 +248,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.CancelHistoryLoad(ctx, ref, loadID)
 		}, true, nil
 
-	case "session.history":
+	case "session/history":
 		ref, query, err := decodeSessionHistory(raw)
 		if err != nil {
 			return nil, true, err
@@ -260,7 +278,7 @@ func decodeSessionPrompt(raw *json.RawMessage) (resource.SessionRef, runtime.Inp
 
 func decodeSessionInput(raw json.RawMessage) (runtime.Input, error) {
 	var wire sessionPromptRPCInput
-	if decodeObject(raw, &wire) != nil {
+	if decodeFixedObject(&raw, &wire) != nil {
 		return runtime.Input{}, errInvalidRPCParams
 	}
 	content := bytes.TrimSpace(wire.Content)
@@ -389,6 +407,11 @@ func decodeSessionSpec(raw json.RawMessage) (resource.SessionSpec, error) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(data, &fields) != nil || bytes.Equal(fields["config"], []byte("null")) {
 		return resource.SessionSpec{}, errInvalidRPCParams
+	}
+	for key := range fields {
+		if strings.EqualFold(key, "archived") {
+			return resource.SessionSpec{}, errInvalidRPCParams
+		}
 	}
 	if err := validateDisableNativeEvents(fields); err != nil {
 		return resource.SessionSpec{}, err
@@ -523,7 +546,7 @@ func decodeSessionRef(raw json.RawMessage) (resource.SessionRef, error) {
 
 func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, resource.SessionResume, error) {
 	var params sessionResumeRPCParams
-	if decodeRPCParams(raw, &params) != nil || len(params.Session) == 0 {
+	if decodeFixedObject(raw, &params) != nil || len(params.Session) == 0 {
 		return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
 	}
 	ref, err := decodeSessionRef(params.Session)
@@ -534,7 +557,7 @@ func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, resource.Se
 		return ref, resource.SessionResume{}, nil
 	}
 	var wire sessionResumeRPCInput
-	if decodeObject(params.Input, &wire) != nil {
+	if decodeFixedObject(&params.Input, &wire) != nil {
 		return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
 	}
 	initial, err := decodeOptionalSessionInput(wire.InitialInput)
@@ -544,11 +567,16 @@ func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, resource.Se
 	input := resource.SessionResume{InitialInput: initial}
 	if len(wire.CredentialRotation) != 0 {
 		var rotation resource.CredentialRotation
-		if decodeObject(wire.CredentialRotation, &rotation) != nil || initial != nil || len(wire.SystemPrompt) != 0 {
+		if decodeFixedObject(&wire.CredentialRotation, &rotation) != nil || initial != nil || len(wire.SystemPrompt) != 0 {
 			return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
 		}
 		input.CredentialRotation = &rotation
 	}
+	requireUnarchived, err := decodeOptionalValue[bool](wire.RequireUnarchived)
+	if err != nil {
+		return resource.SessionRef{}, resource.SessionResume{}, err
+	}
+	input.RequireUnarchived = requireUnarchived != nil && *requireUnarchived
 	if len(wire.SystemPrompt) != 0 {
 		prompt, err := decodeJSONString(wire.SystemPrompt)
 		if err != nil || !utf8.Valid(wire.SystemPrompt) || !runtime.ValidConfigStringJSON(bytes.TrimSpace(wire.SystemPrompt)) {
@@ -732,6 +760,17 @@ func decodeSessionHistory(raw *json.RawMessage) (resource.SessionRef, store.Hist
 		query.Limit = *limit
 	}
 	return ref, query, nil
+}
+
+func decodeFixedObject(raw *json.RawMessage, out any) error {
+	if raw == nil {
+		return errInvalidRPCParams
+	}
+	data := bytes.TrimSpace(*raw)
+	if len(data) == 0 || data[0] != '{' || rpcwire.DecodeFixed(data, out) != nil {
+		return errInvalidRPCParams
+	}
+	return nil
 }
 
 func decodeObject(raw json.RawMessage, out any) error {

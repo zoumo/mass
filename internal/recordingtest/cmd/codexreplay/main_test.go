@@ -56,12 +56,25 @@ func TestBehaviorReadsOncePerBinding(t *testing.T) {
 	const read = `{"id":"mass-legacy-thread-read1","method":"thread/read","params":{"includeTurns":false,"threadId":"opened"}}` + "\n"
 	const response = `{"id":"mass-legacy-thread-read1","result":{"thread":{"id":"opened","status":{"type":"idle"}}}}` + "\n"
 	const reply = `{"id":3,"result":{"turn":{"id":"work"}}}` + "\n"
-	exchange := legacyExchange{behaviorThread: "opened"}
 	var native, client bytes.Buffer
+	exchange := legacyExchange{behaviorThread: "opened", client: &client}
 	require.NoError(t, exchange.forwardInput(strings.NewReader(start+settings+turn+resume+inject+turn), &native))
 	require.Equal(t, start+read+settings+turn+resume+inject+strings.Replace(read, "read1", "read2", 1)+turn, native.String())
 	require.NoError(t, exchange.forwardOutput(strings.NewReader(response+reply+strings.Replace(response, "read1", "read2", 1)), &client))
 	if got := client.String(); got != reply {
 		t.Fatalf("forwarded reply = %q, want %q", got, reply)
 	}
+}
+
+func TestArchiveProbeUsesRecordedIdleMetadata(t *testing.T) {
+	var native, client bytes.Buffer
+	exchange := legacyExchange{behaviorThread: "opened", client: &client}
+	exchange.reads.Store(1)
+	const reply = `{"id":"mass-legacy-thread-read1","result":{"thread":{"id":"opened","status":{"type":"idle"}}}}`
+	require.NoError(t, exchange.forwardOutput(strings.NewReader(reply+"\n"), &client))
+	const closeFrame = `{"id":10,"method":"thread/unsubscribe","params":{"threadId":"opened"}}` + "\n"
+	const read = `{"id":11,"method":"thread/read","params":{"threadId":"opened","includeTurns":false}}` + "\n"
+	require.NoError(t, exchange.forwardInput(strings.NewReader(closeFrame+read), &native))
+	require.JSONEq(t, closeFrame, native.String())
+	require.JSONEq(t, strings.Replace(reply, `"mass-legacy-thread-read1"`, "11", 1), client.String())
 }

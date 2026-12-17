@@ -71,16 +71,16 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 			switch req.Method {
 			case "initialize":
 				result = map[string]any{"protocolVersion": rpcwire.Version, "serverInfo": map[string]string{"name": rpcwire.ServerName, "version": "test"}}
-			case "session.get":
+			case "session/get":
 				peer.reads.Add(1)
 				result = session
-			case "session.resume":
+			case "session/resume":
 				peer.controls.Add(1)
 				result = resource.SessionResumed{
 					Session:             session,
 					InitialInputReceipt: &runtime.InputReceipt{Submission: "submission", Result: agent.InputAppliedNewWork},
 				}
-			case "session.prompt", "session.cancel", "session.answer":
+			case "session/prompt", "session/cancel", "session/answer":
 				peer.controls.Add(1)
 				result = struct{}{}
 			default:
@@ -138,18 +138,18 @@ UPDATE tickets SET body=json_set(body,'$.currentSessionBindingId','next','$.revi
 
 func TestSessionChatHandoff(t *testing.T) {
 	for _, tc := range []struct{ method, body string }{
-		{"session.prompt", chatPrompt},
-		{"session.resume", chatPrompt},
-		{"session.cancel", chatCancel},
-		{"session.answer", `{"action":"answer","interaction":"permission","answer":true}`},
+		{"session/prompt", chatPrompt},
+		{"session/resume", chatPrompt},
+		{"session/cancel", chatCancel},
+		{"session/answer", `{"action":"answer","interaction":"permission","answer":true}`},
 	} {
 		for _, first := range []string{"control", "handoff"} {
 			t.Run(tc.method+"/"+first, func(t *testing.T) {
 				pause := tc.method
 				if first == "handoff" {
-					pause = "session.get"
+					pause = "session/get"
 				}
-				s, peer := newChatHandoff(t, pause, tc.method == "session.resume")
+				s, peer := newChatHandoff(t, pause, tc.method == "session/resume")
 				done := make(chan int, 1)
 				go func() { done <- chatControl(t, s, "old", tc.body) }()
 				select {
@@ -162,9 +162,9 @@ func TestSessionChatHandoff(t *testing.T) {
 				if first == "control" {
 					require.Equal(t, http.StatusConflict, chatControl(t, s, "old", tc.body))
 					switch tc.method {
-					case "session.prompt", "session.answer":
+					case "session/prompt", "session/answer":
 						require.Equal(t, http.StatusOK, chatControl(t, s, "old", chatCancel))
-					case "session.resume":
+					case "session/resume":
 						require.Equal(t, http.StatusConflict, chatControl(t, s, "old", chatCancel))
 					}
 				}

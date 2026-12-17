@@ -53,20 +53,12 @@ func (s *Service) updateSession(ref resource.SessionRef, change func(*resource.S
 	}
 }
 
-func (s *Service) ArchiveSession(ref resource.SessionRef) (resource.Session, error) {
-	return s.setSessionArchived(ref, true)
-}
-
-func (s *Service) UnarchiveSession(ref resource.SessionRef) (resource.Session, error) {
-	return s.setSessionArchived(ref, false)
-}
-
 func (s *Service) setSessionArchived(ref resource.SessionRef, archived bool) (resource.Session, error) {
 	return s.updateSession(ref, func(r *resource.Session) bool {
-		if r.Archived == archived {
+		if r.Spec.Archived == archived {
 			return false
 		}
-		r.Archived = archived
+		r.Spec.Archived = archived
 		return true
 	})
 }
@@ -578,10 +570,11 @@ func resumeOpeningConflictLocked(run *runBinding, sessionID, key string) string 
 // Resume shares only the original opening outcome. Each waiter
 // reads its own snapshot and checks that the same lane is still current.
 type resumeAttempt struct {
-	rotating bool
-	done     chan struct{}
-	lane     *lane
-	err      error
+	rotating          bool
+	requireUnarchived bool
+	done              chan struct{}
+	lane              *lane
+	err               error
 }
 
 // A caller joining an already confirmed opening can finish its own input
@@ -641,6 +634,10 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	if !sameSessionIdentity(identity, r) || r.Spec.RuntimeRef != runtimeName || r.Status.SessionID != ref.SessionID {
 		return reject("session_identity_changed")
+	}
+	if options.RequireUnarchived && r.Spec.Archived {
+		span.SetAttributes(attribute.String("resume.admission_rejection", "session_archived"))
+		return resource.SessionResumed{Session: r}, resumeRejection("session_archived", "Automatic resume requires an unarchived Session")
 	}
 	s.mu.Lock()
 	attempt.lane = s.reusableLaneLocked(r, nil)
@@ -811,7 +808,12 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		return current, statusErr
 	}
 	binding := s.bindOpening(nativeCtx, run, op)
-	native, err := binding.Open(nativeCtx, runtime.OpenRequest{ResumeID: r.Status.SessionID, Spec: resolvedSpec, OverridePrompt: options.SystemPrompt != nil})
+	native, err := binding.Open(nativeCtx, runtime.OpenRequest{
+		ResumeID:          r.Status.SessionID,
+		RequireUnarchived: options.RequireUnarchived,
+		Spec:              resolvedSpec,
+		OverridePrompt:    options.SystemPrompt != nil,
+	})
 	if err != nil {
 		// A failed open can still return a verified native connection.
 		// Retain its source and settle only that original connection's resources.
@@ -927,12 +929,36 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		recordSettlement("delivery_unsettled")
 		return resource.SessionResumed{Session: r}, unconfirmedResume(err)
 	}
+	archived := r.Spec.Archived
+	if archived {
+		// Keep input admission closed until the original delivery and the
+		// visibility update have settled. Never resubmit the initial input.
+		err = s.drainLane(ctx, l)
+		s.mu.Lock()
+		err = errors.Join(err, l.err, l.publicationErr)
+		s.mu.Unlock()
+		if err != nil {
+			recordSettlement("delivery_unsettled")
+			return resource.SessionResumed{Session: r}, unconfirmedResume(err)
+		}
+		restored, err := s.setSessionArchived(ref, false)
+		if err != nil {
+			recordSettlement("status_commit_failed")
+			return resource.SessionResumed{Session: r}, unconfirmedResume(err)
+		}
+		r = restored
+	}
 	s.mu.Lock()
 	if run.pending[k] == op {
 		delete(run.pending, k)
 	}
 	s.scheduleIdleLocked(ctx, run, l)
-	resumeErr := l.err
+	// For archived sessions the delivery barrier above is the commit point.
+	// Later events belong to the restored connection.
+	var resumeErr error
+	if !archived {
+		resumeErr = l.err
+	}
 	attempt.lane = l
 	s.mu.Unlock()
 	recordSettlement("bound")
@@ -1148,7 +1174,7 @@ func (s *Service) ResumeSession(ctx context.Context, ref resource.SessionRef) (r
 func (s *Service) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionResumed, error) {
 	if options.CredentialRotation != nil {
 		if options.InitialInput != nil || options.SystemPrompt != nil || ref.SessionID == "" {
-			return resource.SessionResumed{}, runtime.InvalidArgument("credential rotation requires a Session ID and no other resume options")
+			return resource.SessionResumed{}, runtime.InvalidArgument("credential rotation requires a Session ID and excludes initialInput and systemPrompt")
 		}
 		rotation := *options.CredentialRotation
 		options.CredentialRotation = &rotation
@@ -1176,6 +1202,9 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 		return resource.SessionResumed{Session: r}, err
 	}
 	id := r.Status.SessionID
+	if options.RequireUnarchived && r.Spec.Archived {
+		return resource.SessionResumed{Session: r}, resumeRejection("session_archived", "Automatic resume requires an unarchived Session")
+	}
 	if options.InitialInput != nil {
 		rt, err := s.GetRuntime(r.Spec.RuntimeRef)
 		if err != nil {
@@ -1199,7 +1228,7 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 	var result resource.SessionResumed
 	if attempt != nil {
 		s.mu.Unlock()
-		if attempt.rotating || options.CredentialRotation != nil {
+		if attempt.rotating || options.CredentialRotation != nil || options.RequireUnarchived && !attempt.requireUnarchived {
 			return resource.SessionResumed{Session: r}, resumeOwnerConflict()
 		}
 		result, err = s.waitForResume(ctx, r, attempt, options.InitialInput != nil)
@@ -1210,7 +1239,7 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 			s.mu.Unlock()
 			return resource.SessionResumed{}, resumeCapacityExceeded()
 		}
-		attempt = &resumeAttempt{done: make(chan struct{}), rotating: options.CredentialRotation != nil}
+		attempt = &resumeAttempt{done: make(chan struct{}), rotating: options.CredentialRotation != nil, requireUnarchived: options.RequireUnarchived}
 		s.resumes[id] = attempt
 		s.mu.Unlock()
 		result, err = awaitSessionLifecycle(ctx, func(owner context.Context) (resource.SessionResumed, error) {
