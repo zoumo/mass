@@ -29,6 +29,7 @@ type defaultsDriver struct {
 	opens       []runtime.SessionSpec
 	resumes     []runtime.SessionSpec
 	resumeError error
+	resumeGate  func()
 	next        int
 }
 
@@ -58,8 +59,11 @@ func (d *defaultsDriver) OpenSession(_ context.Context, a runtime.Address, spec 
 func (d *defaultsDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.resumes = append(d.resumes, spec)
-	err := d.resumeError
+	err, gate := d.resumeError, d.resumeGate
 	d.mu.Unlock()
+	if gate != nil {
+		gate()
+	}
 	if err != nil {
 		return runtime.SessionInfo{}, err
 	}
@@ -360,20 +364,48 @@ func TestResumeCredentialRotation(t *testing.T) {
 	before, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.Equal(t, original, before)
-	driver.mu.Lock()
-	driver.resumeError = runtime.ErrResourcesReleased
-	driver.mu.Unlock()
-	require.Error(t, resume(rotation))
+	raceResume := func(owner, contender resource.SessionResume, openErr error) error {
+		t.Helper()
+		entered, release := make(chan struct{}), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		driver.mu.Lock()
+		driver.resumeError = openErr
+		driver.resumeGate = sync.OnceFunc(func() {
+			close(entered)
+			<-release
+		})
+		driver.mu.Unlock()
+		done := make(chan error, 1)
+		go func() {
+			_, err := svc.ResumeSessionWithOptions(ctx, ref, owner)
+			done <- err
+		}()
+		select {
+		case <-entered:
+		case err := <-done:
+			t.Fatalf("owner ended before open: %v", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("owner did not reach open")
+		}
+		wait, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		_, err := svc.ResumeSessionWithOptions(wait, ref, contender)
+		var conflict *runtime.OperationError
+		require.ErrorAs(t, err, &conflict)
+		require.Equal(t, runtime.ResumeReasonOwnerConflict, conflict.Reason)
+		unblock()
+		return <-done
+	}
+	plain := resource.SessionResume{}
+	rotate := resource.SessionResume{CredentialRotation: &rotation}
+	require.Error(t, raceResume(rotate, plain, runtime.ErrResourcesReleased))
 	failed, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.Equal(t, "offline", string(failed.Status.State))
 	require.Equal(t, target, (*failed.Spec.MCPServers)[0].Headers[0].ValueFrom.FileKeyRef.Path)
 	require.Error(t, resume(rotation))
-	driver.mu.Lock()
-	driver.resumeError = nil
-	driver.mu.Unlock()
-	_, err = svc.ResumeSession(ctx, ref)
-	require.NoError(t, err)
+	require.NoError(t, raceResume(plain, rotate, nil))
 	current, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.Equal(t, original.Metadata.Generation+1, current.Metadata.Generation)
