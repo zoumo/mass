@@ -402,8 +402,12 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 			return err
 		}
 	}
+	// Answer can run concurrently with a prompt. If it reserved the Session
+	// first, its admission could not yet mark this attempt.
+	_, answering := s.sessionInputs.Load(sessionAnswerKey(b.SessionUID))
 	attempt, err := json.Marshal(eventAttempt{
-		ID: attemptID, BindingID: b.ID, SessionID: b.SessionID, SessionUID: b.SessionUID,
+		InterleavedChat: b.Role == "ticket" && answering,
+		ID:              attemptID, BindingID: b.ID, SessionID: b.SessionID, SessionUID: b.SessionUID,
 		Method: batch.method, InputHash: inputHash(batch.input.Content), StartedAt: now(),
 	})
 	if err != nil {

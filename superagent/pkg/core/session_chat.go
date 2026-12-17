@@ -125,7 +125,11 @@ func (s *Store) sessionChatBinding(ctx context.Context, id string) (SessionBindi
 		return b, storageError()
 	}
 	defer func() { _ = tx.Rollback() }()
-	b, err = readBindingByID(ctx, tx, id)
+	return currentChatBinding(ctx, tx, id)
+}
+
+func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (SessionBinding, error) {
+	b, err := readBindingByID(ctx, tx, id)
 	if err != nil {
 		return b, err
 	}
@@ -177,6 +181,10 @@ func (chat chatSession) requireCurrent(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return chat.checkIdentity(current)
+}
+
+func (chat chatSession) checkIdentity(current SessionBinding) error {
 	if !sameBinding(current, chat.binding) || current.SessionID != chat.binding.SessionID || current.SessionUID != chat.binding.SessionUID ||
 		current.Namespace != chat.binding.Namespace || current.Name != chat.binding.Name {
 		return problem("conflict", "Session binding identity changed")
@@ -371,14 +379,36 @@ type (
 	sessionAnswerKey string
 )
 
+func (chat chatSession) admitControl(ctx context.Context, key any) error {
+	if _, cancel := key.(sessionCancelKey); cancel || chat.binding.Role != "ticket" {
+		return chat.requireCurrent(ctx)
+	}
+	tx, err := chat.server.store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return storageError()
+	}
+	defer func() { _ = tx.Rollback() }()
+	current, err := currentChatBinding(ctx, tx, chat.binding.ID)
+	if err != nil {
+		return err
+	}
+	if err := chat.checkIdentity(current); err != nil {
+		return err
+	}
+	if err := fenceTicketWriter(ctx, tx, current); err != nil {
+		return storageError()
+	}
+	return tx.Commit()
+}
+
 func (chat chatSession) control(ctx context.Context, key any, call func(context.Context) error) error {
-	inputs := &chat.server.sessionInputs
+	inputs := &chat.server.store.sessionInputs
 	if _, busy := inputs.LoadOrStore(key, struct{}{}); busy {
 		return problem("conflict", "Session operation in progress")
 	}
 	defer inputs.Delete(key)
 	// A reopen can retain both native identifiers while changing the binding.
-	if err := chat.requireCurrent(ctx); err != nil {
+	if err := chat.admitControl(ctx, key); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {

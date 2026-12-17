@@ -18,16 +18,17 @@ import (
 // The attempt belongs to the actual Session, independent of the logical
 // participant. Store a digest, not another copy of the Session input.
 type eventAttempt struct {
-	ID             string `json:"id"`
-	BindingID      string `json:"bindingId"`
-	SessionID      string `json:"sessionId"`
-	SessionUID     string `json:"sessionUid"`
-	Method         string `json:"method"`
-	InputHash      string `json:"inputHash"`
-	StartedAt      string `json:"startedAt"`
-	DeferredBy     string `json:"deferredBy,omitempty"`
-	Outcome        string `json:"outcome,omitempty"`
-	ObservationGap string `json:"observationGap,omitempty"`
+	ID              string `json:"id"`
+	BindingID       string `json:"bindingId"`
+	SessionID       string `json:"sessionId"`
+	SessionUID      string `json:"sessionUid"`
+	Method          string `json:"method"`
+	InputHash       string `json:"inputHash"`
+	StartedAt       string `json:"startedAt"`
+	DeferredBy      string `json:"deferredBy,omitempty"`
+	InterleavedChat bool   `json:"interleavedChat,omitempty"`
+	Outcome         string `json:"outcome,omitempty"`
+	ObservationGap  string `json:"observationGap,omitempty"`
 }
 
 func (a eventAttempt) belongsTo(b SessionBinding) bool {

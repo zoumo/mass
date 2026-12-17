@@ -285,7 +285,7 @@ func TestTicketRecoveryCapacityBeforeCredentialRotation(t *testing.T) {
 }
 
 func TestTicketRecoveryDeadline(t *testing.T) {
-	for _, scenario := range []string{"temporary", "persistent", "writer_unconfirmed", "forbidden"} {
+	for _, scenario := range []string{"temporary", "persistent", "writer_unconfirmed", "chat_after_end", "forbidden"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			peer := newNativeSubmitPeer(t)
@@ -300,7 +300,7 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 				switch scenario {
 				case "temporary":
 					return "conflict", runtime.ResumeReasonRuntimeUnavailable, attempt == 1
-				case "persistent":
+				case "persistent", "chat_after_end":
 					return "conflict", runtime.ResumeReasonCapacity, true
 				case "forbidden":
 					return "forbidden", "access_denied", true
@@ -322,12 +322,34 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 			} else {
 				factory.missing.Store(&old)
 			}
+			if scenario == "chat_after_end" {
+				submitted := make(chan nativeSubmitCall, 1)
+				go func() {
+					select {
+					case chat := <-peer.calls:
+						submitted <- chat
+						chat.answer <- nativeSubmitAnswer{workID: "chat"}
+					case <-t.Context().Done():
+					}
+				}()
+				status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/session-bindings/"+old.ID+"/chat", "",
+					map[string]string{"action": "prompt", "text": "Continue editing"})
+				require.Equal(t, http.StatusOK, status, string(data))
+				select {
+				case chat := <-submitted:
+					require.Equal(t, "turn/start", chat.method)
+					require.Equal(t, old.SessionID, chat.session)
+					require.Equal(t, "Continue editing", chat.text)
+				default:
+					t.Fatal("chat returned before the native submission")
+				}
+			}
 			var closed resource.Session
 			require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{SessionID: old.SessionID}, &closed))
 			update := updateReminderWork(t, issue, work)
 			require.Eventually(t, func() bool { return calls.Load() >= 1 }, 6*time.Second, 25*time.Millisecond)
 			require.Len(t, ticketBindings(t, p), 1)
-			if scenario == "writer_unconfirmed" || scenario == "forbidden" {
+			if scenario == "writer_unconfirmed" || scenario == "chat_after_end" || scenario == "forbidden" {
 				require.Eventually(t, func() bool {
 					current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
 					return current.State == "pending" && strings.Contains(current.LastError, "operator_review_required") && current.NextAttemptAt != ""

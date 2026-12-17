@@ -27,7 +27,6 @@ type Server struct {
 	admitting                    atomic.Bool
 	cua                          *cuaHTTP
 	bindingOperations            sync.Map
-	sessionInputs                sync.Map
 	sessionTitleWrites           sync.Map
 	internalEventDispatchRetries sync.Map
 	runtimeOperations            sync.RWMutex

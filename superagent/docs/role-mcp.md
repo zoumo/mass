@@ -375,7 +375,11 @@ revision again before committing a result. A canceled binding stays revoked.
 For Ticket writers, a released local Claude process on macOS or Linux
 provides writer isolation. For a shared app server, Core also requires a
 continuous work-end observation for the exact binding and Session, with no
-unsettled work dispatch. Skipped generations refer back to the last worker.
+unsettled work dispatch. Chat prompts (including Resume with initial input)
+and interaction answers disqualify earlier and overlapping attempts as proof
+of release, even if their end arrives late. A subsequent independent request
+can establish fresh continuous evidence. Cancel alone preserves prior evidence.
+Skipped generations refer back to the last worker.
 Unconfirmed prior ownership fences replacement. Core continues checking the
 original Session and leaves the shared Runtime running.
 
