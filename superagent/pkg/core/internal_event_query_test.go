@@ -62,7 +62,7 @@ func TestInternalEventMixed200k(t *testing.T) {
 	var token string
 	count := 0
 	for {
-		result, err := s.queryEvents(ctx, b, "", "", token, 5)
+		result, err := s.queryEvents(ctx, b, "", eventListArgs{Cursor: token, Limit: 5})
 		require.NoError(t, err)
 		page := result.(eventPage)
 		require.Len(t, page.Events, 5)

@@ -38,15 +38,12 @@ func roleTools(role string) []mcp.Tool {
 	ticketTool := func(name, description string, required ...string) mcp.Tool {
 		return tool(name, description, map[string]any{"operationId": text, "ticketId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": refs}, append([]string{"operationId", "ticketId", "expectedRevision"}, required...)...)
 	}
-	getEvent := map[string]any{"event_id": text}
-	listEvents := map[string]any{"cursor": text, "limit": limit}
-	if role == "issue" {
-		getEvent["ticketId"] = text
-		listEvents["ticketId"] = text
-	}
+	getEvent := map[string]any{"event_id": text, "ticketId": map[string]any{"type": "string", "minLength": 1, "description": "Legacy parameter. Ignored."}}
+	listEvents := toolSchema("list_internal_events", map[string]any{"issueId": text, "ticketId": text, "cursor": text, "limit": limit})
+	listEvents["not"] = map[string]any{"required": []string{"issueId", "ticketId"}}
 	tools := []mcp.Tool{
-		tool("get_internal_event", "Read one sent or received event in the selected participant's history.", getEvent, "event_id"),
-		tool("list_internal_events", "Read sent and received events, newest first (default 5). Keep the same participant when using nextCursor.", listEvents),
+		tool("get_internal_event", "Read any internal event by event_id across Issues and Tickets.", getEvent, "event_id"),
+		{Name: "list_internal_events", Description: "Read your sent and received events or select any one issueId or ticketId. Newest first (default 5). Keep the same participant when using nextCursor.", InputSchema: listEvents},
 	}
 	if role == "issue" || role == "ticket" {
 		urls := array(text)
