@@ -25,8 +25,13 @@ type eventAttempt struct {
 	Method         string `json:"method"`
 	InputHash      string `json:"inputHash"`
 	StartedAt      string `json:"startedAt"`
+	DeferredBy     string `json:"deferredBy,omitempty"`
 	Outcome        string `json:"outcome,omitempty"`
 	ObservationGap string `json:"observationGap,omitempty"`
+}
+
+func (a eventAttempt) belongsTo(b SessionBinding) bool {
+	return a.BindingID == b.ID && a.SessionID == b.SessionID && a.SessionUID == b.SessionUID
 }
 
 func inputHash(content []events.ContentBlock) string {
@@ -74,13 +79,13 @@ func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b Ses
 			if deliveryStatus(prev.Outcome, prev.ObservationGap) != "dispatching" {
 				continue
 			}
-			if prev.BindingID != b.ID || prev.SessionID != b.SessionID || prev.SessionUID != b.SessionUID {
+			if prev.ID == "" || prev.InputHash == "" || !prev.belongsTo(b) {
 				return false, problem("stale_binding", "unconfirmed input belongs to a different Session")
 			}
 			// Identical retries share one piece of evidence. Attribute it
 			// once, to the earliest unresolved attempt for this event.
 			matches := pending[prev.InputHash]
-			if prev.InputHash == "" || len(matches) > 0 && matches[len(matches)-1].event == item {
+			if len(matches) > 0 && matches[len(matches)-1].event == item {
 				continue
 			}
 			pending[prev.InputHash] = append(matches, unresolvedInput{item, index, prev.ID})

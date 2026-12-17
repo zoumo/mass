@@ -372,9 +372,38 @@ Process the `events` array in order and deduplicate by `event_id`. The optional
 attachment `refIndex` use one-based reference positions. Read an inline
 Message from its numbered Markdown section and attachments from their
 `inputIndex`. Retrieve truncated facts with `get_internal_event`.
-Record-only events have no delivery status. Core persists attempts for pending,
-dispatching, sent and superseded deliveries. See the
-[Session input evidence contract](adr/0002-settle-session-input-with-evidence.md).
+
+On replacement, Router checks the current request and prior targets with
+`get_trigger_message` including `routing`. Issue gets its bound ID and refreshes
+the goal, status and revision with `get_issue`. Ticket gets its Issue and Ticket
+IDs, the Session working directory, the current request and its references.
+Read missing revision or status information with `get_ticket`. Respect blind
+review instructions when looking up evidence. A failed read calls for reporting
+the missing fact and retrying the query before dependent work. Reading history
+grants no extra write authority or access to original Trigger Messages.
+
+### Delivery after recovery
+
+Record-only events have no delivery status. Session preparation sends no input.
+Core selects `pending` events ahead of uncertain attempts, even inside one
+batch window. A confirmed unsent input can return to the pending queue.
+An unknown result stays `dispatching` with its event ID and attempt evidence.
+
+Before retrying a current batch, Core verifies the original binding, Session
+ID, UID and configuration and checks committed user messages against the
+input digests. A match settles the corresponding events as `sent`. A failed
+history read leaves delivery unresolved. After a successful read with no
+match, [ADR 0002](adr/0002-settle-session-input-with-evidence.md) allows a
+delivery retry with the same event IDs on that binding. Deduplicate by ID
+before acting, since the native operation may already have taken effect.
+
+Admission of new input defers earlier uncertain attempts in the same
+transaction. Core still checks history for those attempts. Only an
+[Operator retry](../API.md#operator-reconciliation) can enable their
+resubmission. Late evidence for older work preserves the newer Ticket's
+reply and observation. A binding change supersedes uncertain events.
+A late receipt can update the recorded attempt while delivery remains
+`superseded`, including for scheduled Messages.
 
 ## Trigger Outbox
 

@@ -64,7 +64,12 @@ func recoverTicketObservations(ctx context.Context, tx *sql.Tx) error {
 func settleTicketObservation(ctx context.Context, tx *sql.Tx, observation *WorkObservation) error {
 	var accepted bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events
- WHERE event_id=? AND delivery_status='sent' AND EXISTS (
+ WHERE event_id=? AND delivery_status='sent'
+ AND NOT EXISTS (SELECT 1 FROM internal_events newer
+ WHERE newer.receiver_kind='ticket' AND newer.receiver_id=internal_events.receiver_id
+ AND newer.seq>internal_events.seq AND newer.kind IN ('ticket_session_started','ticket_session_update','reply_reminder')
+ AND newer.delivery_status='sent')
+ AND EXISTS (
  SELECT 1 FROM json_each(attempts) a WHERE a.value->>'$.id'=?
  AND (a.value->>'$.outcome'='delivered' OR a.value->>'$.confirmedBy'='history')))`, observation.ExecutionEventID, observation.AttemptID).Scan(&accepted)
 	if err != nil || !accepted {
@@ -259,6 +264,12 @@ func inTicketDispatchWindow(at, dispatchedAt time.Time) bool {
 const unsettledTicketExecution = `SELECT EXISTS(SELECT 1 FROM internal_events
  WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching' AND kind<>'context_supplement')`
 
+// A prior uncertain request still fences writer release, but only newer
+// requests can invalidate the current execution's idle observation.
+const newerTicketExecution = `SELECT EXISTS(SELECT 1 FROM internal_events
+ WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching' AND kind<>'context_supplement'
+ AND seq>(SELECT seq FROM internal_events WHERE event_id=?))`
+
 func (s *Store) recordTicketObservation(ctx context.Context, b SessionBinding, evidence WorkObservation) (retErr error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -285,7 +296,7 @@ func (s *Store) recordTicketObservation(ctx context.Context, b SessionBinding, e
 		// A newer input may have reached MASS while Core was offline.
 		// Reconcile that attempt before acting on this Session's idle state.
 		var unsettled bool
-		err := tx.QueryRowContext(ctx, unsettledTicketExecution, x.OwnerID).Scan(&unsettled)
+		err := tx.QueryRowContext(ctx, newerTicketExecution, x.OwnerID, current.ExecutionEventID).Scan(&unsettled)
 		if err != nil || unsettled {
 			return err
 		}
@@ -435,7 +446,7 @@ func (s *Server) resumeTicketObservation(life, call context.Context, b SessionBi
 		return
 	}
 	var outstanding bool
-	if err := s.store.db.QueryRowContext(call, unsettledTicketExecution, b.OwnerID).Scan(&outstanding); err != nil || outstanding {
+	if err := s.store.db.QueryRowContext(call, newerTicketExecution, b.OwnerID, o.ExecutionEventID).Scan(&outstanding); err != nil || outstanding {
 		return
 	}
 	w := s.prepareTicketWatch(call, b, Attempt{ID: o.AttemptID})

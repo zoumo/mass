@@ -364,20 +364,22 @@ The binding's `recovery.resume.classification` can be `attempting`,
 The new binding points to its predecessor via `previousSessionBindingId`.
 Router decisions, Issue subscriptions and business history survive replacement.
 Pending work follows the current role. An uncertain dispatch stays on the old
-generation as `superseded`. A retry on the same Session follows the existing
-Internal Event delivery rules and retains the event ID. Before each Router
+generation as `superseded`. A retry follows the [delivery rules](docs/role-mcp.md#delivery-after-recovery)
+and retains the original binding, Session identity and event ID. Before each Router
 submission, Core verifies that the message still needs that routing request.
 A committed decision supersedes the request even if its receipt was lost.
 
 Operator recovery modes:
 
-- `retry`: Targets a current blocked Router, Issue, or Ticket binding after the
+- `retry`: Targets a current Router, Issue, or Ticket binding with unresolved input or blocked recovery after the
   operator records checked facts and accepts possible duplication. Core verifies
   Session identity/spec through `massd`, closes an applied online owner and
   verifies offline readback before resuming (or resumes an already offline/unknown
   Session on the same authority without recording a close; unconfirmed prior
-  ownership fences future replacement), and reschedules unknown input under
-  normal `massd` admission. Seeing `idle` alone is insufficient.
+  ownership fences future replacement), and releases deferred attempts on
+  that binding for history reconciliation and possible retry. Inspect the
+  affected event IDs and external effects first. This action applies to the
+  binding as a whole. Reuse the same operation ID for a lost response. Seeing `idle` alone is insufficient.
 - `settle`: Releases a retired Ticket or Issue binding so the next explicit Ticket
   start or Issue generation can proceed. On macOS/Linux, Core prefers reusing an
   identity-checked local Claude Session after verified offline close. Ticket
