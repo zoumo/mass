@@ -296,11 +296,14 @@ func TestCutoverMCPRoleContracts(t *testing.T) {
 		}
 	}
 	check(router, "list_trigger_messages", "list_issues", "get_issue", "route_trigger_messages", "ignore_trigger_messages", "reply_trigger_message")
-	check(primary, "get_issue", "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue",
+	check(primary, "get_issue", "retitle_issue", "update_issue_summary", "update_issue_block", "complete_issue", "cancel_issue", "reopen_issue",
 		"list_trigger_messages", "decline_trigger_message", "reply_trigger_message", "unsubscribe_thread", "register_pull_requests",
 		"create_ticket", "get_ticket", "list_tickets", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket",
 		"cancel_ticket", "reopen_ticket", "create_scheduled_task", "get_scheduled_task", "update_scheduled_task", "delete_scheduled_task")
 	check(ticket, "get_ticket", "reply_issue", "register_pull_requests")
+	for _, other := range []*roleMCPClient{router, ticket} {
+		mcpWorkError(t, other, "update_issue_block", "forbidden", issueBlockArgs("unauthorized", 1, nil))
+	}
 	for _, name := range []string{"submit_report", "update_ticket", "complete_ticket", "reply_trigger_message", "list_tickets"} {
 		mcpWorkError(t, ticket, name, "forbidden", struct{}{})
 	}

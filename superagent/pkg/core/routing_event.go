@@ -57,7 +57,7 @@ func acceptRoute(ctx context.Context, tx *sql.Tx, m Message, policy, at string) 
 	} else if policy == "direct" {
 		query := "SELECT issue_id FROM thread_subscriptions WHERE thread_id=?"
 		if m.scheduled != nil {
-			query += ` AND EXISTS(SELECT 1 FROM issues WHERE id=thread_subscriptions.issue_id AND body->>'$.status'='active')`
+			query += ` AND EXISTS(SELECT 1 FROM issues WHERE id=thread_subscriptions.issue_id AND body->>'$.status' IN ('active','blocked'))`
 		}
 		rows, err := tx.QueryContext(ctx, query+" ORDER BY seq", m.ThreadID)
 		if err != nil {

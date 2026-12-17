@@ -33,6 +33,7 @@ func TestIssueSessionOwnerRecovery(t *testing.T) {
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
 	issue, _ := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, routerBinding), "issue-owner-recovery")
 	chat := "/apis/core/v1/session-bindings/" + issue.ID + "/chat"
+	waiting := corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, issue), "update_issue_block", issueBlockArgs("wait", 1, corefixture.MarkdownReply("Confirm implementation")))
 	const history = "Original Issue history before owner loss"
 	sendIssueRecoveryChat(t, p, peer, issue, "Leave a history marker", "issue-history", history)
 
@@ -108,6 +109,7 @@ func TestIssueSessionOwnerRecovery(t *testing.T) {
 	require.Equal(t, issue.SessionID, recovered.SessionID)
 	require.Equal(t, issue.SessionUID, recovered.SessionUID)
 	require.Equal(t, issue.ID, corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID).SessionBindingID)
+	require.Equal(t, waiting, corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, recovered), "get_issue", struct{}{}))
 	var online resource.Session
 	require.NoError(t, mass.GetSession(t.Context(), ref, &online))
 	require.Equal(t, "idle", string(online.Status.State))
