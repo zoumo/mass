@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -12,6 +13,110 @@ import (
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
+
+func issueBlockArgs(id string, revision int, reason any) map[string]any {
+	return map[string]any{"operationId": id, "expectedRevision": revision, "reason": reason}
+}
+
+func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
+	t.Parallel()
+	f, _ := corefixture.EventFixture(t, corefixture.NewRouteBoundary(t).URL)
+	p := f.Start()
+	binding, _ := workBoundaryIssue(t, f, p)
+	issue := startRoleMCP(t, f, binding)
+	read := func() core.Issue { return mcpWork[core.Issue](t, issue, "get_issue", struct{}{}) }
+	original := mcpWork[core.Issue](t, issue, "update_issue_summary", map[string]any{"operationId": "summary", "expectedRevision": 1, "summary": corefixture.MarkdownReply("Design reviewed")})
+	const tool = "update_issue_block"
+	for _, field := range []string{"operationId", "expectedRevision", "reason"} {
+		incomplete := issueBlockArgs("missing", original.Revision, nil)
+		delete(incomplete, field)
+		mcpWorkError(t, issue, tool, "invalid_argument", incomplete)
+	}
+	for _, bad := range []any{"", map[string]any{}, corefixture.MarkdownReply("  ")} {
+		mcpWorkError(t, issue, tool, "invalid_argument", issueBlockArgs("bad", original.Revision, bad))
+	}
+	require.Equal(t, original, read())
+	reason := corefixture.MarkdownReply("Confirm design and implementation")
+	request := issueBlockArgs("wait", original.Revision, reason)
+	db := issueRecoveryDB(t, f)
+	_, err := db.ExecContext(t.Context(), `CREATE TRIGGER reject_block BEFORE INSERT ON internal_events WHEN NEW.kind='issue_blocked' BEGIN SELECT RAISE(ABORT,'block'); END`)
+	require.NoError(t, err)
+	mcpWorkError(t, issue, tool, "unavailable", request)
+	require.Equal(t, original, read())
+	require.Empty(t, corefixture.WorkEvents(t, p, "issue_blocked"))
+	_, err = db.ExecContext(t.Context(), "DROP TRIGGER reject_block")
+	require.NoError(t, err)
+	blocked := mcpWork[core.Issue](t, issue, tool, request)
+	require.Equal(t, "blocked", blocked.Status)
+	require.Equal(t, reason, *blocked.StatusContent)
+	require.Equal(t, original.Revision+1, blocked.Revision)
+	require.Greater(t, blocked.UpdatedAt, original.UpdatedAt)
+	require.Equal(t, original.LifecycleGeneration, blocked.LifecycleGeneration)
+	require.Equal(t, original.SessionBindingID, blocked.SessionBindingID)
+	mcpWorkError(t, issue, tool, "conflict", issueBlockArgs("wait", original.Revision, nil))
+	mcpWorkError(t, issue, tool, "conflict", issueBlockArgs("stale", original.Revision, nil))
+	for _, id := range []string{"extra-context", "design-approved"} {
+		received := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput(id))
+		corefixture.WaitDelivered(t, p, received.MessageID, "issue", binding.OwnerID)
+		require.Equal(t, blocked, read())
+	}
+	remaining := corefixture.MarkdownReply("Confirm implementation")
+	revised := mcpWork[core.Issue](t, issue, tool, issueBlockArgs("narrow", blocked.Revision, remaining))
+	require.Equal(t, "blocked", revised.Status)
+	require.Equal(t, remaining, *revised.StatusContent)
+	p.Stop(t, false)
+	p = f.Start()
+	issue = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "ready"))
+	require.Equal(t, revised, read())
+	confirmed := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("implementation-approved"))
+	corefixture.WaitDelivered(t, p, confirmed.MessageID, "issue", binding.OwnerID)
+	require.Equal(t, blocked, mcpWork[core.Issue](t, issue, tool, request))
+	require.Equal(t, revised, read())
+	current := revised
+	for _, id := range []string{"clear", "clear-again"} {
+		cleared := mcpWork[core.Issue](t, issue, tool, issueBlockArgs(id, current.Revision, nil))
+		require.Equal(t, "active", cleared.Status)
+		require.Nil(t, cleared.StatusContent)
+		require.Equal(t, current.Revision+1, cleared.Revision)
+		require.Equal(t, original.LifecycleGeneration, cleared.LifecycleGeneration)
+		require.Equal(t, original.Summary, cleared.Summary)
+		current = cleared
+	}
+	require.Equal(t, blocked, mcpWork[core.Issue](t, issue, tool, request))
+	require.Equal(t, current, read())
+	history := internalRows(t, f, "kind IN ('issue_blocked','issue_unblocked')")
+	require.Len(t, history, 4)
+	for i, want := range []string{"issue_blocked", "issue_blocked", "issue_unblocked", "issue_unblocked"} {
+		require.Equal(t, want, history[i].Kind)
+		require.Empty(t, history[i].Status)
+	}
+	for i, want := range []core.StructuredContent{reason, remaining} {
+		var content core.StructuredContent
+		require.NoError(t, json.Unmarshal(history[i].Content, &content))
+		require.Equal(t, want, content)
+	}
+	t.Logf("%s generation %d: blocked r%d, restored revised reason r%d, active r%d", binding.OwnerID, current.LifecycleGeneration, blocked.Revision, revised.Revision, current.Revision)
+}
+
+func TestIssueBlockConcurrentDecisions(t *testing.T) {
+	t.Parallel()
+	f, _ := corefixture.EventFixture(t, corefixture.NewRouteBoundary(t).URL)
+	p := f.Start()
+	_, token := workBoundaryIssue(t, f, p)
+	var wg sync.WaitGroup
+	codes := make([]int, 2)
+	for i, id := range []string{"design", "implementation"} {
+		wg.Go(func() {
+			codes[i], _ = corefixture.RequestMCPTool(t, p.Endpoint, "update_issue_block", token, issueBlockArgs(id, 1, corefixture.MarkdownReply(id)))
+		})
+	}
+	wg.Wait()
+	require.ElementsMatch(t, []int{200, 409}, codes)
+	current := corefixture.RoleWork[core.Issue](t, p, token, "get_issue", struct{}{})
+	require.Equal(t, 2, current.Revision)
+	require.Equal(t, "blocked", current.Status)
+	require.Len(t, corefixture.WorkEvents(t, p, "issue_blocked"), 1)
+}
 
 func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	t.Parallel()
@@ -30,7 +135,7 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	require.Equal(t, route.Targets[0].Create.Title, read().Title)
 	tools := string(issue.call("tools/list", struct{}{})["result"])
 	require.NotContains(t, tools, `"update_issue"`)
-	for _, name := range []string{"retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue"} {
+	for _, name := range []string{"retitle_issue", "update_issue_summary", "update_issue_block", "complete_issue", "cancel_issue", "reopen_issue"} {
 		require.Contains(t, tools, name)
 	}
 	renamed := mcpWork[core.Issue](t, issue, "retitle_issue", map[string]any{"operationId": "title", "expectedRevision": 1, "title": "Review"})
@@ -50,14 +155,18 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	clearSummary := map[string]any{"operationId": "clear", "expectedRevision": replaced.Revision, "summary": nil}
 	cleared := mcpWork[core.Issue](t, issue, "update_issue_summary", clearSummary)
 	require.Nil(t, read().Summary)
-	complete := corefixture.CompleteIssue("done", cleared.Revision, source.MessageID)
-	invalid := corefixture.CompleteIssue("bad", cleared.Revision, "missing")
+	blocked := mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("wait", cleared.Revision, corefixture.MarkdownReply("Confirm scope")))
+	complete := corefixture.CompleteIssue("done", blocked.Revision, source.MessageID)
+	invalid := corefixture.CompleteIssue("bad", blocked.Revision, "missing")
 	mcpWorkError(t, issue, "complete_issue", "not_found", invalid)
 	delete(invalid, "refs")
 	mcpWorkError(t, issue, "complete_issue", "invalid_argument", invalid)
 	done := mcpWork[core.Issue](t, issue, "complete_issue", complete)
 	require.Equal(t, "completed", done.Status)
 	require.Equal(t, done, read())
+	for _, reason := range []any{nil, replacement} {
+		mcpWorkError(t, issue, "update_issue_block", "failed_precondition", issueBlockArgs("late-block", done.Revision, reason))
+	}
 	require.Equal(t, complete["content"], *done.StatusContent)
 	p.Stop(t, false)
 	p = f.Start()

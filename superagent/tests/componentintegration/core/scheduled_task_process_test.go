@@ -309,6 +309,39 @@ func TestScheduledTaskSkipsRestartAndPauseWindows(t *testing.T) {
 	require.NotEqual(t, history[0].EventID, history[1].EventID)
 }
 
+func TestScheduledTaskDeliveryAcrossIssueBlock(t *testing.T) {
+	t.Parallel()
+	for _, transition := range []string{"block", "unblock"} {
+		t.Run(transition, func(t *testing.T) {
+			t.Parallel()
+			f, operatorFile := corefixture.EventFixture(t, corefixture.NewRouteBoundary(t).URL)
+			p := f.Start()
+			_, token := workBoundaryIssue(t, f, p)
+			current := corefixture.RoleWork[core.Issue](t, p, token, "get_issue", struct{}{})
+			reason := corefixture.MarkdownReply("Await confirmation")
+			if transition == "unblock" {
+				current = corefixture.RoleWork[core.Issue](t, p, token, "update_issue_block", issueBlockArgs("wait", current.Revision, reason))
+			}
+			p.Stop(t, false)
+			gate := t.TempDir()
+			p = f.Start("SUPERAGENT_TEST_GATE_STAGE=issue_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
+			t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
+			task := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("wake", corefixture.ScheduledTaskPast))
+			message := waitScheduledTaskHistory(t, p, operatorFile, task.ID, 1)[0]
+			waitWorkGate(t, gate, "issue_before_rpc")
+			change := issueBlockArgs("transition", current.Revision, reason)
+			if transition == "unblock" {
+				change["reason"] = nil
+			}
+			changed := corefixture.RoleWork[core.Issue](t, p, token, "update_issue_block", change)
+			require.Equal(t, current.LifecycleGeneration, changed.LifecycleGeneration)
+			corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
+			require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, message.EventID, "sent").SentAt)
+			require.Equal(t, changed, corefixture.RoleWork[core.Issue](t, p, token, "get_issue", struct{}{}))
+		})
+	}
+}
+
 func TestScheduledTaskIssueLifecycleFence(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"complete", "cancel"} {

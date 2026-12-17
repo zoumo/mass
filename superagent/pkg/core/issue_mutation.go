@@ -55,6 +55,24 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 		if err := decodeStrict(r.Summary, &change.content); err != nil {
 			return change, err
 		}
+	case "update_issue_block":
+		var r struct {
+			mutationRevision
+			Reason json.RawMessage `json:"reason"`
+		}
+		if err := decodeStrict(raw, &r); err != nil {
+			return change, err
+		}
+		if len(r.Reason) == 0 {
+			return change, problem("invalid_argument", "reason is required; pass null to clear it")
+		}
+		if err := decodeStrict(r.Reason, &change.content); err != nil {
+			return change, err
+		}
+		change.mutationRevision, change.kind = r.mutationRevision, "issue_blocked"
+		if change.content == nil {
+			change.kind = "issue_unblocked"
+		}
 	case "complete_issue":
 		var r struct {
 			mutationRevision
@@ -184,6 +202,10 @@ func (change issueChange) apply(ctx context.Context, tx *sql.Tx, b SessionBindin
 		issue.Title = change.title
 	case "issue_summary_updated":
 		issue.Summary = change.content
+	case "issue_blocked":
+		issue.Status, issue.StatusContent = "blocked", change.content
+	case "issue_unblocked":
+		issue.Status, issue.StatusContent = "active", nil
 	case "issue_reopened":
 		issue.Status, issue.StatusContent = "active", nil
 		issue.LifecycleGeneration++

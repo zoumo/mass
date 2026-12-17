@@ -42,7 +42,7 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	switch tool {
 	case "get_trigger_message", "list_trigger_messages", "list_issues", "get_issue", "get_ticket", "list_tickets", "get_scheduled_task":
 		result, err = s.mcpQuery(ctx, b, tool, raw)
-	case "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue":
+	case "retitle_issue", "update_issue_summary", "update_issue_block", "complete_issue", "cancel_issue", "reopen_issue":
 		result, err = s.store.mutateIssue(ctx, b, tool, raw)
 	case "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
 		result, err = s.store.workCommand(ctx, b, tool, raw)
