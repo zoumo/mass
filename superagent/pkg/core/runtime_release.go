@@ -109,13 +109,53 @@ func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
 		b = old
 	}
 	o := b.WorkObservation
-	if o == nil || !o.matches(b) || !o.Continuous || o.State != "ended" || o.End == nil || o.End.EventID == "" {
+	if o == nil || !o.matches(b) || !o.Continuous || o.State != "ended" || o.End == nil || o.End.EventID == "" ||
+		o.AttemptID == "" || o.ExecutionEventID == "" {
 		return false
 	}
 	// A later attempt may have reached the writer before Core lost its reply.
 	var unsettled bool
 	err := s.db.QueryRowContext(ctx, unsettledTicketExecution, b.OwnerID).Scan(&unsettled)
-	return err == nil && !unsettled
+	if err != nil || unsettled {
+		return false
+	}
+
+	// Retirement supersedes events, but cannot retract an admitted input.
+	// Inspect every attempt on this Session, including skipped generations.
+	// As in dispatch, the last work event in a batch owns its observation.
+	rows, err := s.db.QueryContext(ctx, `SELECT e.event_id, a.value->>'$.bindingId', a.value->>'$.id',
+ coalesce(a.value->>'$.outcome',''), coalesce(a.value->>'$.observationGap',''), coalesce(a.value->>'$.confirmedBy','')
+ FROM internal_events e, json_each(e.attempts) a
+ WHERE e.receiver_kind='ticket' AND e.receiver_id=? AND e.kind<>'context_supplement'
+ AND a.value->>'$.sessionId'=? AND a.value->>'$.sessionUid'=?
+ ORDER BY e.seq DESC, a.key DESC`, b.OwnerID, b.SessionID, b.SessionUID)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = rows.Close() }()
+	ended := false
+	for rows.Next() {
+		var eventID, bindingID, attemptID, outcome, gap, confirmedBy string
+		if rows.Scan(&eventID, &bindingID, &attemptID, &outcome, &gap, &confirmedBy) != nil {
+			return false
+		}
+		if confirmedBy != "history" {
+			switch deliveryStatus(outcome, gap) {
+			case "pending":
+				continue
+			case "dispatching":
+				// Even an earlier lost receipt can still represent live work.
+				return false
+			}
+		}
+		if !ended {
+			if bindingID != b.ID || eventID != o.ExecutionEventID || attemptID != o.AttemptID || outcome != "delivered" {
+				return false
+			}
+			ended = true
+		}
+	}
+	return rows.Err() == nil && ended
 }
 
 func canReplaceAfterTimeout(b SessionBinding, session resource.Session) bool {
