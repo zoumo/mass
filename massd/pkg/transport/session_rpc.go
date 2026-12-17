@@ -111,7 +111,7 @@ type sessionConfigChangeRPC struct {
 
 func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) (rpcCall, bool, error) {
 	switch method {
-	case "session.create":
+	case "session/create":
 		input, err := decodeSessionCreate(raw)
 		if err != nil {
 			return nil, true, err
@@ -125,31 +125,31 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.CreateSessionWithInput(ctx, input)
 		}, true, nil
 
-	case "session.get":
+	case "session/get":
 		ref, err := decodeSessionRefParams(raw)
 		if err != nil {
 			return nil, true, err
 		}
 		return func(context.Context) (any, error) { return c.api.GetSession(ref) }, true, nil
 
-	case "session.list":
+	case "session/list":
 		query, err := decodeSessionQuery(raw)
 		if err != nil {
 			return nil, true, err
 		}
 		return func(context.Context) (any, error) { return c.api.ListSessions(query) }, true, nil
 
-	case "session.archive", "session.unarchive":
+	case "session/archive", "session/unarchive":
 		ref, err := decodeSessionRefParams(raw)
 		if err != nil {
 			return nil, true, err
 		}
-		if method == "session.archive" {
+		if method == "session/archive" {
 			return func(context.Context) (any, error) { return c.api.ArchiveSession(ref) }, true, nil
 		}
 		return func(context.Context) (any, error) { return c.api.UnarchiveSession(ref) }, true, nil
 
-	case "session.resume":
+	case "session/resume":
 		ref, input, err := decodeSessionResume(raw)
 		if err != nil {
 			return nil, true, err
@@ -173,7 +173,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.ResumeSessionWithInput(ctx, ref, *input.InitialInput)
 		}, true, nil
 
-	case "session.close":
+	case "session/close":
 		ref, precondition, err := decodeSessionClose(raw)
 		if err != nil {
 			return nil, true, err
@@ -185,14 +185,14 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		}
 		return func(ctx context.Context) (any, error) { return c.api.CloseSession(ctx, ref) }, true, nil
 
-	case "session.inject":
+	case "session/inject":
 		ref, input, err := decodeSessionPrompt(raw)
 		if err != nil {
 			return nil, true, err
 		}
 		return func(ctx context.Context) (any, error) { return c.api.Inject(ctx, ref, input) }, true, nil
 
-	case "session.prompt":
+	case "session/prompt":
 		ref, input, err := decodeSessionPrompt(raw)
 		if err != nil {
 			return nil, true, err
@@ -201,7 +201,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.SendPrompt(ctx, ref, input)
 		}, true, nil
 
-	case "session.answer":
+	case "session/answer":
 		ref, interaction, answer, err := decodeSessionAnswer(raw)
 		if err != nil {
 			return nil, true, err
@@ -210,7 +210,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.AnswerInteraction(ctx, ref, interaction, answer)
 		}, true, nil
 
-	case "session.setConfig":
+	case "session/setConfig":
 		ref, change, err := decodeSessionSetConfig(raw)
 		if err != nil {
 			return nil, true, err
@@ -219,7 +219,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.SetSessionConfig(ctx, ref, change)
 		}, true, nil
 
-	case "session.cancel":
+	case "session/cancel":
 		ref, err := decodeSessionRefParams(raw)
 		if err != nil {
 			return nil, true, err
@@ -228,14 +228,14 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.Cancel(ctx, ref)
 		}, true, nil
 
-	case "session.load":
+	case "session/load":
 		input, err := decodeSessionLoad(raw)
 		if err != nil {
 			return nil, true, err
 		}
 		return func(ctx context.Context) (any, error) { return c.api.LoadSession(ctx, input) }, true, nil
 
-	case "session.cancelLoad":
+	case "session/cancelLoad":
 		ref, loadID, err := decodeSessionCancelLoad(raw)
 		if err != nil {
 			return nil, true, err
@@ -244,7 +244,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return c.api.CancelHistoryLoad(ctx, ref, loadID)
 		}, true, nil
 
-	case "session.history":
+	case "session/history":
 		ref, query, err := decodeSessionHistory(raw)
 		if err != nil {
 			return nil, true, err

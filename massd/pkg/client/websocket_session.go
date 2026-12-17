@@ -119,7 +119,7 @@ func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionC
 		}
 		initial = &copied
 	}
-	return c.callWork(ctx, "session.create", sessionCreateParams{Input: sessionCreateInput{
+	return c.callWork(ctx, "session/create", sessionCreateParams{Input: sessionCreateInput{
 		Metadata:     createMetadata(v.Metadata),
 		Spec:         v.Spec,
 		InitialInput: initial,
@@ -131,7 +131,7 @@ func (c *Client) GetSession(ctx context.Context, ref resource.SessionRef, out an
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	return c.call(ctx, "session.get", sessionRefParams{Session: ref}, out)
+	return c.call(ctx, "session/get", sessionRefParams{Session: ref}, out)
 }
 
 // ListSessions uses the nested page object and returns the same page shape as Service.
@@ -147,7 +147,7 @@ func (c *Client) ListSessions(ctx context.Context, q resource.SessionQuery, out 
 	if query != (sessionQuery{}) {
 		params.Query = &query
 	}
-	return c.call(ctx, "session.list", params, out)
+	return c.call(ctx, "session/list", params, out)
 }
 
 // ArchiveSession hides a Session from the default list.
@@ -155,7 +155,7 @@ func (c *Client) ArchiveSession(ctx context.Context, ref resource.SessionRef, ou
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	return c.callWork(ctx, "session.archive", sessionRefParams{Session: ref}, out)
+	return c.callWork(ctx, "session/archive", sessionRefParams{Session: ref}, out)
 }
 
 // UnarchiveSession restores a Session to the default list.
@@ -163,7 +163,7 @@ func (c *Client) UnarchiveSession(ctx context.Context, ref resource.SessionRef, 
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	return c.callWork(ctx, "session.unarchive", sessionRefParams{Session: ref}, out)
+	return c.callWork(ctx, "session/unarchive", sessionRefParams{Session: ref}, out)
 }
 
 // ResumeSession resumes a Session without sending a new input.
@@ -171,7 +171,7 @@ func (c *Client) ResumeSession(ctx context.Context, ref resource.SessionRef, out
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	return c.callWork(ctx, "session.resume", sessionResumeParams{Session: ref}, out)
+	return c.callWork(ctx, "session/resume", sessionResumeParams{Session: ref}, out)
 }
 
 // ResumeSessionWithInput resumes a Session and preserves the one-use receipt.
@@ -194,7 +194,7 @@ func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.Sess
 		}
 		options.InitialInput = &input
 	}
-	return c.callWork(ctx, "session.resume", sessionResumeParams{Session: ref, Input: &options}, out)
+	return c.callWork(ctx, "session/resume", sessionResumeParams{Session: ref, Input: &options}, out)
 }
 
 // CloseSession waits for the existing Service close settlement.
@@ -202,7 +202,7 @@ func (c *Client) CloseSession(ctx context.Context, ref resource.SessionRef, out 
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	return c.callWork(ctx, "session.close", sessionRefParams{Session: ref}, out)
+	return c.callWork(ctx, "session/close", sessionRefParams{Session: ref}, out)
 }
 
 // CloseSessionWithPrecondition closes only the Session snapshot matching resourceVersion.
@@ -214,7 +214,7 @@ func (c *Client) CloseSessionWithPrecondition(ctx context.Context, ref resource.
 	if resourceVersion == "" {
 		return invalid()
 	}
-	return c.callWork(ctx, "session.close", sessionCloseParams{
+	return c.callWork(ctx, "session/close", sessionCloseParams{
 		Session: ref, Precondition: &resource.SessionClosePrecondition{ResourceVersion: resourceVersion},
 	}, out)
 }
@@ -229,7 +229,7 @@ func (c *Client) SendPrompt(ctx context.Context, ref resource.SessionRef, input 
 			return invalid()
 		}
 	}
-	return c.callWork(ctx, "session.prompt", sessionPromptParams{Session: ref, Input: input}, out)
+	return c.callWork(ctx, "session/prompt", sessionPromptParams{Session: ref, Input: input}, out)
 }
 
 // Inject appends context without requesting a response. After the RPC attempt,
@@ -244,7 +244,7 @@ func (c *Client) Inject(ctx context.Context, ref resource.SessionRef, input runt
 		return invalid()
 	}
 	var raw json.RawMessage
-	err = c.callWork(ctx, "session.inject", sessionPromptParams{Session: ref, Input: copied}, &raw)
+	err = c.callWork(ctx, "session/inject", sessionPromptParams{Session: ref, Input: copied}, &raw)
 	if decodeErr := decodeWorkReceipt(raw, out); decodeErr != nil {
 		return errors.Join(err, decodeErr)
 	}
@@ -293,7 +293,7 @@ func (c *Client) Answer(ctx context.Context, ref resource.SessionRef, interactio
 	if err != nil {
 		return err
 	}
-	return c.callWork(ctx, "session.answer", sessionAnswerParams{
+	return c.callWork(ctx, "session/answer", sessionAnswerParams{
 		Session:     ref,
 		Interaction: interaction,
 		Answer:      json.RawMessage(encoded),
@@ -309,7 +309,7 @@ func (c *Client) SetSessionConfig(ctx context.Context, ref resource.SessionRef, 
 	if err := runtime.ValidateConfigChange(change); err != nil {
 		return invalid()
 	}
-	return c.callWork(ctx, "session.setConfig", sessionSetConfigParams{
+	return c.callWork(ctx, "session/setConfig", sessionSetConfigParams{
 		Session: ref,
 		Change:  change,
 	}, out)
@@ -321,7 +321,7 @@ func (c *Client) Cancel(ctx context.Context, ref resource.SessionRef, out any) e
 		return err
 	}
 	var raw json.RawMessage
-	err := c.callWork(ctx, "session.cancel", sessionRefParams{Session: ref}, &raw)
+	err := c.callWork(ctx, "session/cancel", sessionRefParams{Session: ref}, &raw)
 	if decodeErr := decodeWorkReceipt(raw, out); decodeErr != nil {
 		return errors.Join(err, decodeErr)
 	}
@@ -342,7 +342,7 @@ func (c *Client) LoadSession(ctx context.Context, input resource.SessionLoad, ou
 	if err := input.Config.Validate(); err != nil {
 		return invalid()
 	}
-	return c.callWork(ctx, "session.load", sessionLoadParams{Input: sessionLoadInput{
+	return c.callWork(ctx, "session/load", sessionLoadParams{Input: sessionLoadInput{
 		Metadata:   createMetadata(input.Metadata),
 		RuntimeRef: input.RuntimeRef,
 		Cwd:        input.Cwd,
@@ -361,7 +361,7 @@ func (c *Client) CancelHistoryLoad(ctx context.Context, ref resource.SessionRef,
 	if loadID == "" || !utf8.ValidString(loadID) {
 		return invalid()
 	}
-	return c.callWork(ctx, "session.cancelLoad", sessionCancelLoadParams{Session: ref, LoadID: loadID}, out)
+	return c.callWork(ctx, "session/cancelLoad", sessionCancelLoadParams{Session: ref, LoadID: loadID}, out)
 }
 
 // History reads committed events only.
@@ -379,7 +379,7 @@ func (c *Client) History(ctx context.Context, ref resource.SessionRef, q store.H
 	if len(q.Types) != 0 || q.After != "" || q.Limit != 0 || q.Order != "" {
 		params.Query = &q
 	}
-	return c.call(ctx, "session.history", params, out)
+	return c.call(ctx, "session/history", params, out)
 }
 
 func validateSessionRef(ref resource.SessionRef) error {

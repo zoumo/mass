@@ -252,7 +252,7 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 			var calls atomic.Int32
 			competing := make(chan error, 1)
 			proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
-				if method != "session.resume" || calls.Add(1) != 1 {
+				if method != "session/resume" || calls.Add(1) != 1 {
 					return false
 				}
 				if tc.name == "conflicting-owner" {
@@ -422,9 +422,9 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 			defer release()
 			proxy := corefixture.ProxyRPC(t, massEndpoint, func(method string, _ func()) bool {
 				switch method {
-				case "session.resume":
+				case "session/resume":
 					resumes.Add(1)
-				case "session.close":
+				case "session/close":
 					attempt := closes.Add(1)
 					return (tc.restartOnClose || tc.reopenBeforeReadback) && attempt == 1
 				}
@@ -648,9 +648,9 @@ func TestIssueSessionOwnerRebuildUsesSettledOffline(t *testing.T) {
 	var closes, resumes atomic.Int32
 	proxy := corefixture.ControlRPC(t, massEndpoint, nil, func(method string) {
 		switch method {
-		case "session.resume":
+		case "session/resume":
 			resumes.Add(1)
-		case "session.close":
+		case "session/close":
 			closes.Add(1)
 		}
 	})
@@ -712,13 +712,13 @@ func TestIssueSessionOwnerRebuildRejectsNonTerminalResumeResults(t *testing.T) {
 			massEndpoint, mass, massToken, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
 			var resumes, closes atomic.Int32
 			proxy := corefixture.ControlRPC(t, massEndpoint, func(method string) (string, string, bool) {
-				if method != "session.resume" {
+				if method != "session/resume" {
 					return "", "", false
 				}
 				resumes.Add(1)
 				return tc.code, tc.reason, true
 			}, func(method string) {
-				if method == "session.close" {
+				if method == "session/close" {
 					closes.Add(1)
 				}
 			})
@@ -772,9 +772,9 @@ func TestIssueSessionOwnerRebuildGuards(t *testing.T) {
 		var resumes, closes atomic.Int32
 		proxy := corefixture.ControlRPC(t, massEndpoint, nil, func(method string) {
 			switch method {
-			case "session.resume":
+			case "session/resume":
 				resumes.Add(1)
-			case "session.close":
+			case "session/close":
 				closes.Add(1)
 			}
 		})
@@ -811,9 +811,9 @@ func TestIssueSessionOwnerRebuildGuards(t *testing.T) {
 		var resumes, closes atomic.Int32
 		proxy := corefixture.ControlRPC(t, massEndpoint, nil, func(method string) {
 			switch method {
-			case "session.resume":
+			case "session/resume":
 				resumes.Add(1)
-			case "session.close":
+			case "session/close":
 				closes.Add(1)
 			}
 		})
@@ -854,7 +854,7 @@ func TestIssueSessionOwnerRebuildGuards(t *testing.T) {
 
 		var closes atomic.Int32
 		proxy := corefixture.ControlRPC(t, massEndpoint, nil, func(method string) {
-			if method == "session.close" {
+			if method == "session/close" {
 				closes.Add(1)
 			}
 		})
@@ -892,7 +892,7 @@ func TestIssueSessionOwnerRebuildGuards(t *testing.T) {
 		factory.missing.Store(&original)
 		var closes atomic.Int32
 		proxy := corefixture.ControlRPC(t, massEndpoint, func(method string) (string, string, bool) {
-			if method != "session.close" {
+			if method != "session/close" {
 				return "", "", false
 			}
 			closes.Add(1)
@@ -939,12 +939,12 @@ func TestIssueSessionOwnerRebuildGuards(t *testing.T) {
 		releaseClose := make(chan struct{})
 		var hold sync.Once
 		proxy := corefixture.ControlRPC(t, massEndpoint, func(method string) (string, string, bool) {
-			if method != "session.resume" || resumes.Add(1) != 1 {
+			if method != "session/resume" || resumes.Add(1) != 1 {
 				return "", "", false
 			}
 			return "conflict", resource.SessionReasonRecoveryMissing, true
 		}, func(method string) {
-			if method != "session.close" {
+			if method != "session/close" {
 				return
 			}
 			hold.Do(func() {

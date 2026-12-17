@@ -1178,11 +1178,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
 
 
         <!-- Messages -->
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.create" data-edge-key="0" data-edge-id="scene-1-message-1">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/create" data-edge-key="0" data-edge-id="scene-1-message-1">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-1-message-1" data-composition-points="129.5,160;284,160" d="M 129.5 160 L 284 160" class="a-emphasis" data-animate="edge" style="--step: 0;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g>
           <rect x="154.55" y="140" width="104.39999999999999" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="150" class="t-edge-emphasis" font-size="11" text-anchor="middle">session.create</text>
+          <text x="206.75" y="150" class="t-edge-emphasis" font-size="11" text-anchor="middle">session/create</text>
         </g>
         <text x="141.5" y="178" class="t-muted" font-size="7">省略 initialInput。</text>
         </g>
@@ -1203,11 +1203,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         </g>
         </g>
 
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.subscribe" data-edge-key="3" data-edge-id="scene-1-message-4">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/subscribe" data-edge-key="3" data-edge-id="scene-1-message-4">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-1-message-4" data-composition-points="129.5,314;284,314" d="M 129.5 314 L 284 314" class="a-emphasis" data-animate="edge" style="--step: 3;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g>
           <rect x="144.65" y="294" width="124.19999999999999" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="304" class="t-edge-emphasis" font-size="11" text-anchor="middle">session.subscribe</text>
+          <text x="206.75" y="304" class="t-edge-emphasis" font-size="11" text-anchor="middle">session/subscribe</text>
         </g>
         </g>
 
@@ -1219,11 +1219,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         </g>
         </g>
 
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.prompt" data-edge-key="5" data-edge-id="scene-1-message-6">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/prompt" data-edge-key="5" data-edge-id="scene-1-message-6">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-1-message-6" data-composition-points="129.5,390;284,390" d="M 129.5 390 L 284 390" class="a-emphasis" data-animate="edge" style="--step: 5;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g>
           <rect x="154.55" y="370" width="104.39999999999999" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="380" class="t-edge-emphasis" font-size="11" text-anchor="middle">session.prompt</text>
+          <text x="206.75" y="380" class="t-edge-emphasis" font-size="11" text-anchor="middle">session/prompt</text>
         </g>
         </g>
 
@@ -1243,19 +1243,19 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         </g>
         </g>
 
-        <g data-edge-from="mass" data-edge-to="client" data-edge-label="session.event" data-edge-key="8" data-edge-id="scene-1-message-9">
+        <g data-edge-from="mass" data-edge-to="client" data-edge-label="session/event" data-edge-key="8" data-edge-id="scene-1-message-9">
           <path data-composition-edge-from="mass" data-composition-edge-to="client" data-composition-edge-id="scene-1-message-9" data-composition-points="284,504;129.5,504" d="M 284 504 L 129.5 504" class="a-dashed" data-animate="edge" style="--step: 8;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <g>
           <rect x="157.85" y="484" width="97.8" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="494" class="t-edge-dashed" font-size="11" text-anchor="middle">session.event</text>
+          <text x="206.75" y="494" class="t-edge-dashed" font-size="11" text-anchor="middle">session/event</text>
         </g>
         </g>
 
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.subscribe" data-edge-key="9" data-edge-id="scene-2-message-1">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/subscribe" data-edge-key="9" data-edge-id="scene-2-message-1">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-2-message-1" data-composition-points="129.5,570;284,570" d="M 129.5 570 L 284 570" class="a-emphasis" data-animate="edge" style="--step: 9;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g>
           <rect x="144.65" y="550" width="124.19999999999999" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="560" class="t-edge-emphasis" font-size="11" text-anchor="middle">session.subscribe</text>
+          <text x="206.75" y="560" class="t-edge-emphasis" font-size="11" text-anchor="middle">session/subscribe</text>
         </g>
         <text x="141.5" y="588" class="t-muted" font-size="7"><tspan x="141.5" dy="0">用原</tspan><tspan x="141.5" dy="11">SessionRef。已有健康订阅时复用。</tspan></text>
         </g>
@@ -1268,11 +1268,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         </g>
         </g>
 
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.resume" data-edge-key="11" data-edge-id="scene-2-message-3">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/resume" data-edge-key="11" data-edge-id="scene-2-message-3">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-2-message-3" data-composition-points="129.5,686;284,686" d="M 129.5 686 L 284 686" class="a-emphasis" data-animate="edge" style="--step: 11;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g>
           <rect x="154.55" y="666" width="104.39999999999999" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="676" class="t-edge-emphasis" font-size="11" text-anchor="middle">session.resume</text>
+          <text x="206.75" y="676" class="t-edge-emphasis" font-size="11" text-anchor="middle">session/resume</text>
         </g>
         </g>
 
@@ -1293,11 +1293,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         </g>
         </g>
 
-        <g data-edge-from="mass" data-edge-to="client" data-edge-label="session.event" data-edge-key="14" data-edge-id="scene-2-message-6">
+        <g data-edge-from="mass" data-edge-to="client" data-edge-label="session/event" data-edge-key="14" data-edge-id="scene-2-message-6">
           <path data-composition-edge-from="mass" data-composition-edge-to="client" data-composition-edge-id="scene-2-message-6" data-composition-points="284,840;129.5,840" d="M 284 840 L 129.5 840" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <g>
           <rect x="157.85" y="820" width="97.8" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="830" class="t-edge-dashed" font-size="11" text-anchor="middle">session.event</text>
+          <text x="206.75" y="830" class="t-edge-dashed" font-size="11" text-anchor="middle">session/event</text>
         </g>
         <text x="141.5" y="858" class="t-muted" font-size="7"><tspan x="141.5" dy="0">事件可能先于普通连接上的 resume</tspan><tspan x="141.5" dy="11">响应到达。</tspan></text>
         </g>
@@ -1310,11 +1310,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         </g>
         </g>
 
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.close" data-edge-key="16" data-edge-id="scene-3-message-1">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/close" data-edge-key="16" data-edge-id="scene-3-message-1">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-3-message-1" data-composition-points="129.5,984;284,984" d="M 129.5 984 L 284 984" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <g>
           <rect x="157.85" y="964" width="97.8" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="974" class="t-muted" font-size="11" text-anchor="middle">session.close</text>
+          <text x="206.75" y="974" class="t-muted" font-size="11" text-anchor="middle">session/close</text>
         </g>
         </g>
 
@@ -1335,11 +1335,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         <text x="141.5" y="1078" class="t-muted" font-size="7"><tspan x="141.5" dy="0">保留同一订阅。空闲回收也保留健康</tspan><tspan x="141.5" dy="11">订阅。</tspan></text>
         </g>
 
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.resume" data-edge-key="19" data-edge-id="scene-3-message-4">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/resume" data-edge-key="19" data-edge-id="scene-3-message-4">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-3-message-4" data-composition-points="129.5,1138;284,1138" d="M 129.5 1138 L 284 1138" class="a-emphasis" data-animate="edge" style="--step: 12;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g>
           <rect x="154.55" y="1118" width="104.39999999999999" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="1128" class="t-edge-emphasis" font-size="11" text-anchor="middle">session.resume</text>
+          <text x="206.75" y="1128" class="t-edge-emphasis" font-size="11" text-anchor="middle">session/resume</text>
         </g>
         <text x="141.5" y="1156" class="t-muted" font-size="7">沿用已经就绪的订阅。</text>
         </g>
@@ -1385,11 +1385,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         </g>
         </g>
 
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.subscribe" data-edge-key="25" data-edge-id="scene-4-message-3">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/subscribe" data-edge-key="25" data-edge-id="scene-4-message-3">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-4-message-3" data-composition-points="129.5,1474;284,1474" d="M 129.5 1474 L 284 1474" class="a-emphasis" data-animate="edge" style="--step: 12;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g>
           <rect x="144.65" y="1454" width="124.19999999999999" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="1464" class="t-edge-emphasis" font-size="11" text-anchor="middle">session.subscribe</text>
+          <text x="206.75" y="1464" class="t-edge-emphasis" font-size="11" text-anchor="middle">session/subscribe</text>
         </g>
         </g>
 
@@ -1401,11 +1401,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         </g>
         </g>
 
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.history" data-edge-key="27" data-edge-id="scene-4-message-5">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/history" data-edge-key="27" data-edge-id="scene-4-message-5">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-4-message-5" data-composition-points="129.5,1550;284,1550" d="M 129.5 1550 L 284 1550" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <g>
           <rect x="151.25" y="1530" width="111" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="1540" class="t-muted" font-size="11" text-anchor="middle">session.history</text>
+          <text x="206.75" y="1540" class="t-muted" font-size="11" text-anchor="middle">session/history</text>
         </g>
         <text x="141.5" y="1568" class="t-muted" font-size="7"><tspan x="141.5" dy="0">持续接收实时事件，同时补查已提交</tspan><tspan x="141.5" dy="11">历史。</tspan></text>
         </g>
@@ -1419,11 +1419,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         <text x="141.5" y="1646" class="t-muted" font-size="7">客户端按 eventId 去重合并。</text>
         </g>
 
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.resume" data-edge-key="29" data-edge-id="scene-5-message-1">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/resume" data-edge-key="29" data-edge-id="scene-5-message-1">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-5-message-1" data-composition-points="129.5,1734;284,1734" d="M 129.5 1734 L 284 1734" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <g>
           <rect x="154.55" y="1714" width="104.39999999999999" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="1724" class="t-muted" font-size="11" text-anchor="middle">session.resume</text>
+          <text x="206.75" y="1724" class="t-muted" font-size="11" text-anchor="middle">session/resume</text>
         </g>
         </g>
 
@@ -1436,11 +1436,11 @@ been cleared for every commercial, promotional, or redistributive use.</metadata
         <text x="141.5" y="1790" class="t-muted" font-size="7"><tspan x="141.5" dy="0">running、idle、requires_action</tspan><tspan x="141.5" dy="11">都已有运行上下文。</tspan></text>
         </g>
 
-        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session.prompt" data-edge-key="31" data-edge-id="scene-5-message-3">
+        <g data-edge-from="client" data-edge-to="mass" data-edge-label="session/prompt" data-edge-key="31" data-edge-id="scene-5-message-3">
           <path data-composition-edge-from="client" data-composition-edge-to="mass" data-composition-edge-id="scene-5-message-3" data-composition-points="129.5,1850;284,1850" d="M 129.5 1850 L 284 1850" class="a-emphasis" data-animate="edge" style="--step: 12;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g>
           <rect x="154.55" y="1830" width="104.39999999999999" height="18" rx="3" class="c-mask"/>
-          <text x="206.75" y="1840" class="t-edge-emphasis" font-size="11" text-anchor="middle">session.prompt</text>
+          <text x="206.75" y="1840" class="t-edge-emphasis" font-size="11" text-anchor="middle">session/prompt</text>
         </g>
         </g>
 

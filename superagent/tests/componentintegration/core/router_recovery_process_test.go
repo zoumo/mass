@@ -103,7 +103,7 @@ func TestRouterPreparationRetriesUnavailableResume(t *testing.T) {
 	endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
 	var unavailable atomic.Bool
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-		return "conflict", runtime.ResumeReasonRuntimeUnavailable, method == "session.resume" && unavailable.Load()
+		return "conflict", runtime.ResumeReasonRuntimeUnavailable, method == "session/resume" && unavailable.Load()
 	}, nil)
 	fixture, _ := routerClaudeFixture(t, proxy, workspace)
 	process := fixture.Start()
@@ -137,7 +137,7 @@ func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 	endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
 	var holdResume atomic.Bool
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-		return "conflict", runtime.ResumeReasonRuntimeUnavailable, method == "session.resume" && holdResume.Load()
+		return "conflict", runtime.ResumeReasonRuntimeUnavailable, method == "session/resume" && holdResume.Load()
 	}, nil)
 	fixture, _ := routerClaudeFixture(t, proxy, workspace)
 	process := fixture.Start()
@@ -186,12 +186,12 @@ func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) 
 	endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
 	var holdReads atomic.Bool
 	readGate := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-		return "unavailable", "", method == "session.get" && holdReads.Load()
+		return "unavailable", "", method == "session/get" && holdReads.Load()
 	}, nil)
 	var drop atomic.Bool
 	drop.Store(true)
 	proxy := corefixture.DropRPCResponse(t, readGate, func(method string) bool {
-		return method == "session.create" && drop.Swap(false)
+		return method == "session/create" && drop.Swap(false)
 	}, func() { holdReads.Store(true) })
 	fixture, _ := routerClaudeFixture(t, proxy, workspace)
 	process := fixture.Start()
@@ -232,7 +232,7 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 			endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
 			var holdResume atomic.Bool
 			proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-				return "conflict", runtime.ResumeReasonRuntimeUnavailable, method == "session.resume" && holdResume.Load()
+				return "conflict", runtime.ResumeReasonRuntimeUnavailable, method == "session/resume" && holdResume.Load()
 			}, nil)
 			fixture, _ := routerClaudeFixture(t, proxy, workspace)
 			process := fixture.Start()
@@ -325,7 +325,7 @@ func TestRouterPreparationRetainsUnknownInput(t *testing.T) {
 	drop.Store(true)
 	dropped := make(chan struct{}, 1)
 	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
-		return method == "session.prompt" && drop.Swap(false)
+		return method == "session/prompt" && drop.Swap(false)
 	}, func() { dropped <- struct{}{} })
 	fixture, operatorFile := routerClaudeFixture(t, proxy, workspace)
 	gate := t.TempDir()

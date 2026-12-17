@@ -140,7 +140,7 @@ func TestPendingRestoreStopOutcomeUnknownOverWebSocket(t *testing.T) {
 		initialized := readPendingRestoreRPC(t, conn)
 		require.Nil(t, initialized.Error)
 
-		require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":"stop","method":"runtime.stop","params":{"runtimeRef":"agent"}}`)))
+		require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":"stop","method":"runtime/stop","params":{"runtimeRef":"agent"}}`)))
 		response := readPendingRestoreRPC(t, conn)
 		require.Equal(t, `"stop"`, string(response.ID))
 		require.NotNil(t, response.Error)

@@ -8,8 +8,8 @@ sources:
     resource: 项目负责人在 2026-10-20 的 massctl 设计讨论
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-13T06:25:34+08:00"
+  by: "codex"
+  at: "2026-12-17T19:18:53+08:00"
 ---
 
 # massctl 模块设计
@@ -146,7 +146,7 @@ prompt 的 --text 值直接作为文本，不解释为文件路径或 JSON。缺
 
 客户端只连接已配置的服务，不负责拉起或停止 massd。普通请求复用普通 RPC 连接；watch 使用独立订阅连接，同一客户端多个观察分别建连和认证。订阅 Close/Ctrl-C 只释放该观察；客户端整体关闭才释放自己拥有的全部连接，不取消 Agent 工作。慢观察连接被驱逐不得连带关闭其他观察或普通 RPC。
 
-超时规则已确认：普通请求默认 30 秒，--timeout 0 表示不限时；watch 只限制建连及等待 initialize 和 session.subscribe 成功响应的时间，不限制就绪后的订阅持续时间。请求截止或进程中断只结束本次等待，不自动取消 Agent 工作、close Session 或停止 Runtime。没有可验证响应的副作用请求按结果未知处理，不自动重发。
+超时规则已确认：普通请求默认 30 秒，--timeout 0 表示不限时；watch 只限制建连及等待 initialize 和 session/subscribe 成功响应的时间，不限制就绪后的订阅持续时间。请求截止或进程中断只结束本次等待，不自动取消 Agent 工作、close Session 或停止 Runtime。没有可验证响应的副作用请求按结果未知处理，不自动重发。
 
 ## 输出与退出
 
@@ -166,7 +166,7 @@ stdout 只承载结果，stderr 承载错误、订阅 ready 和诊断。JSON 模
 
 Session 列表将 `--archive exclude|only|all`、namespace、Runtime 与状态参数映射到[目录查询](../service/design.md#查询与订阅)，默认使用 exclude。human 模式以 `ARCHIVED` 列显示标记。翻页沿用原筛选。历史 CLI 只提供 `--limit` 和 `--after`。
 
-watch 在独立 WebSocket 完成 initialize 和 session.subscribe 后确认就绪，再向 stderr 输出就绪提示；json 模式下 stdout 每行输出一个原始 SessionEvent，不混入 ready、心跳或控制帧。human 模式展示同一流的可读事件，不拼造完整历史。
+watch 在独立 WebSocket 完成 initialize 和 session/subscribe 后确认就绪，再向 stderr 输出就绪提示；json 模式下 stdout 每行输出一个原始 SessionEvent，不混入 ready、心跳或控制帧。human 模式展示同一流的可读事件，不拼造完整历史。
 
 历史查询与实时订阅是独立操作，不提供暗示无缝衔接的 `history --follow`。watch 不补历史、不自动重连；正常关闭成功结束，异常关闭、队列溢出和意外 EOF 明确失败。idle 或一次输入结束不自动终止观察。Ctrl-C 释放本订阅，不发送 cancel，退出码为 130。
 

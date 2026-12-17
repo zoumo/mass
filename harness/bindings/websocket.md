@@ -4,8 +4,8 @@ title: WebSocket 承载
 description: 定义 JSON-RPC 的 WebSocket 分帧、独立订阅连接、认证、服务实例与退出行为。
 status: draft
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex"
+  at: "2026-12-17T19:18:53+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-11-12 确定只使用 WebSocket，并要求考虑多个事件流的慢消费者驱逐
@@ -46,13 +46,13 @@ subscriptionId 只在产生它的连接内有效；unsubscribe 必须在该订�
 
 | 故障 | 行为 | 默认客户端的影响范围 |
 |---|---|---|
-| Service 的单订阅队列溢出 | 结束订阅，保留错误，可写时发送 subscription.closed | 该观察 |
+| Service 的单订阅队列溢出 | 结束订阅，保留错误，可写时发送 subscription/closed | 该观察 |
 | 客户端某订阅的业务消费慢 | 本地有界缓冲；溢出后明确失败并关闭该订阅连接 | 该观察 |
 | 单连接写入超时或网络阻塞 | 终止连接并释放所属订阅，尽力发送 1011 Close | 该观察；不关闭其他连接 |
 | 普通 RPC 连接失败 | 唤醒在途等待；无响应的副作用结果未知 | 该连接的 RPC，不取消已接纳工作 |
 | 服务退出或公共网络失效 | 所有受影响连接结束 | 不宣称独立连接可以隔离公共故障 |
 
-subscriptionId 不提供独立流控，写入成功也不证明业务消费成功。本绑定通过独立连接隔离驱逐，不引入逐流 ACK、消费额度或公平调度。终止通知和 Close frame 都可能因网络失效无法送达；活动观察未收到明确 subscription.closed 就遇到 EOF，必须报告异常，不能按“工作完成”处理。
+subscriptionId 不提供独立流控，写入成功也不证明业务消费成功。本绑定通过独立连接隔离驱逐，不引入逐流 ACK、消费额度或公平调度。终止通知和 Close frame 都可能因网络失效无法送达；活动观察未收到明确 subscription/closed 就遇到 EOF，必须报告异常，不能按“工作完成”处理。
 
 ## 认证与部署
 

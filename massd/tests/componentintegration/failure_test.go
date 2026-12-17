@@ -756,7 +756,7 @@ func dialSubscriptionOverflow(t *testing.T, server *httptest.Server, ref resourc
 	requireNoError(t, conn.WriteJSON(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      "subscribe",
-		"method":  "session.subscribe",
+		"method":  "session/subscribe",
 		"params":  map[string]any{"session": ref},
 	}))
 	frame := readSubscriptionOverflowFrame(t, conn)
@@ -818,7 +818,7 @@ func (s *failureSuite) TestSubscriptionOverflowIsExplicit() {
 	conn, subscriptionID := dialSubscriptionOverflow(s.T(), server, ref)
 
 	first := readSubscriptionOverflowFrame(s.T(), conn)
-	s.Equal("session.event", first.Method)
+	s.Equal("session/event", first.Method)
 	var firstParams struct {
 		SubscriptionID string              `json:"subscriptionId"`
 		Event          events.SessionEvent `json:"event"`
@@ -828,7 +828,7 @@ func (s *failureSuite) TestSubscriptionOverflowIsExplicit() {
 	s.Equal(history.Events[0].EventID, firstParams.Event.EventID)
 
 	closed := readSubscriptionOverflowFrame(s.T(), conn)
-	s.Equal("subscription.closed", closed.Method)
+	s.Equal("subscription/closed", closed.Method)
 	var closedParams struct {
 		SubscriptionID string                  `json:"subscriptionId"`
 		Error          *runtime.OperationError `json:"error"`
@@ -841,5 +841,5 @@ func (s *failureSuite) TestSubscriptionOverflowIsExplicit() {
 	s.Equal("Observation capacity exceeded", closedParams.Error.Message)
 	s.NotContains(closedParams.Error.Message, "slow subscriber")
 	s.requireSlowSubscriberHistory(ref, facts)
-	s.T().Log("PASS overflowed EventBroadcast maps to one historical event followed by explicit redacted subscription.closed; full 140-fact history preserved")
+	s.T().Log("PASS overflowed EventBroadcast maps to one historical event followed by explicit redacted subscription/closed; full 140-fact history preserved")
 }

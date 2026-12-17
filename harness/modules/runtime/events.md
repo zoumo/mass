@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-14T15:24:50+08:00"
+  at: "2026-12-17T19:18:53+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -110,7 +110,7 @@ Service 在交付前完成上游来源与业务路由校验。实时 Broadcast �
 
 ## 显式回放来源
 
-显式 [load](../service/load.md)的历史事实保留 replay 来源；不包装 SessionEvent 或另建事件流。回放只投递原生可证明的完整持久内容，历史工作状态、权限和旧交互不成为当前通知。客户端通过 `session.get` 的 `status.historyLoad` 查询加载进度。内部开始和终止信号的顺序、输入门禁与资源归属见[加载合同](../service/load.md#接纳原生结束与可继续输入)。
+显式 [load](../service/load.md)的历史事实保留 replay 来源；不包装 SessionEvent 或另建事件流。回放只投递原生可证明的完整持久内容，历史工作状态、权限和旧交互不成为当前通知。客户端通过 `session/get` 的 `status.historyLoad` 查询加载进度。内部开始和终止信号的顺序、输入门禁与资源归属见[加载合同](../service/load.md#接纳原生结束与可继续输入)。
 
 SDK 将原生记录转换为完整内容事件。MASS 沿用 SDK 的 `eventId`、`itemId`、`time` 和
 `_meta.timeSource`。同一原生记录可以产生多条事实，每条使用独立的 `eventId`。

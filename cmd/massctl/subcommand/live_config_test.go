@@ -18,7 +18,7 @@ func TestLiveSessionConfigurationCLI(t *testing.T) {
 			calls := 0
 			endpoint := newRPCService(t, "", func(call *rpcTestCall) {
 				calls++
-				assert.Equal(t, "session.setConfig", call.Method)
+				assert.Equal(t, "session/setConfig", call.Method)
 				expected := `{"session":{"sessionId":"target"},"change":{"id":"model","value":" Native Model "}}`
 				if namespace != "" {
 					expected = `{"session":{"namespace":"demo","name":"target"},"change":{"id":"model","value":" Native Model "}}`

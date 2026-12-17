@@ -372,7 +372,7 @@ func (s *rpcSubscription) notifyEvent(ctx context.Context, event events.SessionE
 	if err := rpcwire.ValidateLossless(event.Payload()); err != nil {
 		return err
 	}
-	return s.conn.Notify(ctx, "session.event", params)
+	return s.conn.Notify(ctx, "session/event", params)
 }
 
 func (s *rpcSubscription) abort() {
@@ -441,7 +441,7 @@ func (s *rpcSubscription) sendClosed(ctx context.Context, cause error) {
 			Message: "Event delivery failed",
 		}
 	}
-	if err := s.conn.Notify(ctx, "subscription.closed", notification); err != nil {
+	if err := s.conn.Notify(ctx, "subscription/closed", notification); err != nil {
 		_ = s.conn.Close()
 	}
 }

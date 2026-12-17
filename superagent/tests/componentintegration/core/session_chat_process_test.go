@@ -289,7 +289,7 @@ func TestReadOnlyRouterPreviewDuringIdentityCheck(t *testing.T) {
 			burstEnd := uuid.NewString()
 			forwarded := make(chan struct{}, 1)
 			proxy := corefixture.ObserveRPCNotifications(t, endpoint, func(method string, params json.RawMessage) {
-				if method == "session.event" && bytes.Contains(params, []byte(burstEnd)) {
+				if method == "session/event" && bytes.Contains(params, []byte(burstEnd)) {
 					select {
 					case forwarded <- struct{}{}:
 					default:
@@ -520,7 +520,7 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	lastEventID := uuid.NewString()
 	lastDelivered := make(chan struct{}, 1)
 	proxy := corefixture.ObserveRPCNotifications(t, endpoint, func(method string, params json.RawMessage) {
-		if method != "session.event" {
+		if method != "session/event" {
 			return
 		}
 		var notification struct {

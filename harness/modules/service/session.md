@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-14T02:20:00+08:00"
+  at: "2026-12-17T19:18:53+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -104,11 +104,11 @@ SessionStatus.state 使用 [SessionState](../../shared/states.tsp)。SessionQuer
 
 ### 上下文快照
 
-`SessionStatus.contextUsage` 只保存从内部 Session lane 收到的实时 `session.usage_update.context`。`turn`、`totals` 和费用只走复合事件订阅，不进入 Session 状态、EventStore 或 `session.history`。快照复用 MetaStore 的 Session 记录，不新增表。
+`SessionStatus.contextUsage` 只保存从内部 Session lane 收到的实时 `session.usage_update.context`。`turn`、`totals` 和费用只走复合事件订阅，不进入 Session 状态、EventStore 或 `session/history`。快照复用 MetaStore 的 Session 记录，不新增表。
 
 快照以当前服务进程的本地绑定和 stream 状态核对归属。只有当前绑定已成功投影观测时才返回 `fresh`；close、stream EOF、服务重启或换绑后保留原读数和 `observedAt`，但只返回 `stale`。新绑定首次保存与旧值相同的读数也恢复为 `fresh` 并更新观测时间。`unknown` 作废旧读数，不携带 token、窗口、百分比或模型；没有观测时省略该字段，不显示为零。
 
-`session.get` 返回最近一次成功保存的快照和读取时计算的新鲜度，不调用 RuntimeCore 或 RuntimeSession、不启动 Runtime，也不查询原生 Agent。来源、绑定顺序和投影内部字段不暴露于 RPC。公开广播、Replay、旧绑定、子 Agent、`turn` 和 `totals` 都不能修改该快照。
+`session/get` 返回最近一次成功保存的快照和读取时计算的新鲜度，不调用 RuntimeCore 或 RuntimeSession、不启动 Runtime，也不查询原生 Agent。来源、绑定顺序和投影内部字段不暴露于 RPC。公开广播、Replay、旧绑定、子 Agent、`turn` 和 `totals` 都不能修改该快照。
 
 ## Session 归档
 
@@ -221,7 +221,7 @@ Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；
 
 Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Core 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后，Service 保存这两个版本、SDK Session 的 `capabilities` 快照与 SDK 的 `effectiveTools` 结果。快照可以为空对象。确认关闭后清除快照和工具结果。未知状态按 [Session close](#session-close) 结算并保留最后确认的事实。[工具选项合并规则](../runtime/session-defaults.md#tools)
 
-当前未增加 updateSession，也没有启动后的通用 metadata 更新。close、恢复、输入、交互与状态变化不改变 Session spec 或 generation。`session.setConfig` 是唯一的在线配置入口：model 和 effort 在原生接受后写 spec.config，实际改变时递增 generation；title 在原生接受后写 annotation，不改变 generation。Runtime 更新不自动改变 Session spec；create、resume 和 load 在每次打开时重新读取当前 Runtime 的 tools/mcpServers 默认值并合并，已打开且仍有效的 Session 不热更新。重新启动 Runtime 后恢复 Session 直接使用当前 Runtime 配置由 SDK 确认同一原生会话身份，不额外核对旧类型配置兼容性。
+当前未增加 updateSession，也没有启动后的通用 metadata 更新。close、恢复、输入、交互与状态变化不改变 Session spec 或 generation。`session/setConfig` 是唯一的在线配置入口：model 和 effort 在原生接受后写 spec.config，实际改变时递增 generation；title 在原生接受后写 annotation，不改变 generation。Runtime 更新不自动改变 Session spec；create、resume 和 load 在每次打开时重新读取当前 Runtime 的 tools/mcpServers 默认值并合并，已打开且仍有效的 Session 不热更新。重新启动 Runtime 后恢复 Session 直接使用当前 Runtime 配置由 SDK 确认同一原生会话身份，不额外核对旧类型配置兼容性。
 
 路径按 Agent 所在环境解释；additionalDirs 不授予权限。systemPrompt 只用于配置，创建与恢复只有显式 initialInput 才发送业务输入。公共 spec 不接收无约束的 _meta、permissions 或任意 MCP 透传 map。字段声明见 [SessionSpec](models.tsp)，初始配置和在线单项更新见[配置合同](../runtime/session-config.md)。
 
@@ -231,7 +231,7 @@ Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 
 
 创建时携带的 `session.title` 与 Session 一起保存，再用同一附着尝试原生写入。原生能力缺失、明确不支持、拒绝或结果未知都不改变创建成功、持久 annotation 或 initialInput 回执。
 
-启动后仅通过 `session.setConfig` 的 `title` 项修改标题。Service 先调用可选标题 setter；明确接受后才用 resourceVersion 条件更新 annotation。无变化时不写，重复请求仍派发。原生能力缺失或明确不支持时静默跳过，不返回业务错误，也不写 annotation；拒绝或结果未知时返回错误且不写。没有清空标题的写路径。
+启动后仅通过 `session/setConfig` 的 `title` 项修改标题。Service 先调用可选标题 setter；明确接受后才用 resourceVersion 条件更新 annotation。无变化时不写，重复请求仍派发。原生能力缺失或明确不支持时静默跳过，不返回业务错误，也不写 annotation；拒绝或结果未知时返回错误且不写。没有清空标题的写路径。
 
 annotation 记录调用者请求的值，不是原生写回执。Service 不回读原生标题修正 annotation，也不在恢复时补写。`loadSession` 可保存 annotation 和 label，但不对导入的 Session 命名。普通 annotation 与同名 label 不触发命名。
 

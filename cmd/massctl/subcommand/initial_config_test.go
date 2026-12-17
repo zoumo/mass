@@ -23,10 +23,10 @@ func TestInitialSessionConfigurationCLI(t *testing.T) {
 				input := params["input"].(map[string]any)
 				target := input
 				if action == "create" {
-					assert.Equal(t, "session.create", call.Method)
+					assert.Equal(t, "session/create", call.Method)
 					target = input["spec"].(map[string]any)
 				} else {
-					assert.Equal(t, "session.load", call.Method)
+					assert.Equal(t, "session/load", call.Method)
 				}
 				assert.Equal(t, map[string]any{"model": " Native Model ", "effort": " MAX "}, target["config"])
 				call.respond(json.RawMessage(`{}`))

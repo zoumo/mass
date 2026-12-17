@@ -267,11 +267,11 @@ Acceptance evidence, replies, workspaces, and Session history remain accessible;
 cancellation does not undo external effects.
 
 Core serializes stop with the binding's current dispatch, verifies the original
-MASS Session identity, and invokes `session.cancel`. SessionBinding details show
+MASS Session identity, and invokes `session/cancel`. SessionBinding details show
 `stop.status` (`requested`, `dispatching`, `observed`, `blocked`, or `unknown`),
 timestamps, receipt/error, Session observation, and any gap. Pre-cancel
 configuration or identity mismatches settle `stop.status` to `blocked`. When
-`session.cancel` fails, Core retains any decoded `receipt` (when `result`,
+`session/cancel` fails, Core retains any decoded `receipt` (when `result`,
 `target`, or any `acceptance` field is present) and sets `stop.errorCode`: if
 `receipt.acceptance.sent` is `false`, `stop.status` settles to `blocked`;
 otherwise `stop.status` settles to `unknown` (with `stop_response_unconfirmed`
