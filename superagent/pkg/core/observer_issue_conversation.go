@@ -49,7 +49,7 @@ const activityPage = `WITH events AS NOT MATERIALIZED (
  SELECT seq,event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,refs,
  content,delivery_status,attempts,internal_info,CASE WHEN :view='conversation' THEN ` + conversationKind + ` ELSE kind END AS activity_kind,
  CASE WHEN sender_kind='ticket' THEN sender_id WHEN receiver_kind='ticket' THEN receiver_id
- WHEN kind IN ('ticket_reply_missing','ticket_execution_unconfirmed','ticket_session_lost') AND refs->>'$[0].kind'='ticket' THEN refs->>'$[0].id' END AS ticket_id,
+ WHEN kind IN ('ticket_reply_missing','ticket_execution_unconfirmed') AND refs->>'$[0].kind'='ticket' THEN refs->>'$[0].id' END AS ticket_id,
  CASE WHEN kind IN ('routed_message','route_request') THEN refs->>'$[0].id' END AS message_id
  FROM internal_events WHERE seq<:before
  AND CASE WHEN :view='conversation' THEN activity_kind IS NOT NULL AND (:filter='all' OR activity_kind=:filter)

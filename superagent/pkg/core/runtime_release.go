@@ -4,9 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	goruntime "runtime"
+	"time"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 type RuntimeBindingRelease struct {
@@ -83,4 +87,52 @@ func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []RuntimeBind
 		}
 	}
 	return nil
+}
+
+// Closing a shared app-server attachment alone cannot fence an active writer.
+// Follow skipped generations to the last worker on this exact Session.
+func (s *Store) ticketWriterReleased(ctx context.Context, b SessionBinding) bool {
+	if b.PreviousOwnerUnknown {
+		return false
+	}
+	if b.RuntimeType == "claude" && (goruntime.GOOS == "darwin" || goruntime.GOOS == "linux") {
+		return true
+	}
+	for b.WorkObservation == nil && b.ReusedSession {
+		old, _, _, err := s.bindingCredentials(ctx, b.PreviousSessionBindingID)
+		if err != nil || old.State != "revoked" || old.Role != "ticket" || old.OwnerID != b.OwnerID ||
+			old.SessionUID != b.SessionUID || old.SessionID != b.SessionID || old.Generation >= b.Generation || old.PreviousOwnerUnknown {
+			return false
+		}
+		b = old
+	}
+	o := b.WorkObservation
+	if o == nil || !o.matches(b) || !o.Continuous || o.State != "ended" || o.End == nil || o.End.EventID == "" {
+		return false
+	}
+	// A later attempt may have reached the writer before Core lost its reply.
+	var unsettled bool
+	err := s.db.QueryRowContext(ctx, unsettledTicketExecution, b.OwnerID).Scan(&unsettled)
+	return err == nil && !unsettled
+}
+
+func canReplaceAfterTimeout(b SessionBinding, session resource.Session, err error) bool {
+	if b.PreviousOwnerUnknown ||
+		session.Status.State != "offline" || session.Status.Reason != resource.SessionReasonOwnerReleased ||
+		session.Metadata.ResourceVersion == "" || !recoveryExpired(b.Recovery) {
+		return false
+	}
+	op, ok := errors.AsType[*runtime.OperationError](err)
+	if !ok || op.Code != "conflict" {
+		return false
+	}
+	switch op.Reason {
+	case runtime.ResumeReasonCapacity, runtime.ResumeReasonRuntimeUnavailable:
+		return true
+	}
+	return false
+}
+
+func recoveryExpired(r *Recovery) bool {
+	return r.CreatedAt <= after(-12*time.Second)
 }

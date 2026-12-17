@@ -1900,6 +1900,13 @@
               "null"
             ]
           },
+          "replacementGeneration": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "replacementName": {
+            "type": "string"
+          },
           "replacementSessionBindingId": {
             "type": "string"
           },
