@@ -156,6 +156,9 @@ model SessionCreated extends Session {
 
 /** 仅本次恢复使用的选项。 */
 model SessionResume {
+  /** 自动重连时传 true。已归档时返回 conflict/session_archived。省略或 false 允许显式恢复解档。 */
+  requireUnarchived?: boolean;
+
   /** 省略为零输入，不持久或重放。 */
   initialInput?: SessionInput;
 

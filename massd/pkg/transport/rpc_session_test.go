@@ -357,6 +357,18 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.NoError(t, json.Unmarshal(closedResponse.Result, &closed))
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 
+	sendCall(t, conn, "archive-before-resume", "session/archive", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	require.Nil(t, readRPC(t, conn).Error)
+	sendCall(t, conn, "guarded-resume", "session/resume", fmt.Sprintf(`{
+		"session":{"sessionId":%q},
+		"input":{"requireUnarchived":true,"initialInput":{"content":[{"type":"text","text":"automatic input"}]}}
+	}`, created.Status.SessionID))
+	response := readRPC(t, conn)
+	requireRPCError(t, response, -32000, `"guarded-resume"`, "session_archived")
+	var rejection runtime.OperationError
+	require.NoError(t, json.Unmarshal(response.Error.Data, &rejection))
+	require.Equal(t, "conflict", rejection.Code)
+
 	sendCall(t, conn, "resume-input", "session/resume", fmt.Sprintf(`{
 		"session":{"sessionId":%q},
 		"input":{"initialInput":{"content":[{"type":"text","text":"explicit resume"}]}}
@@ -601,6 +613,8 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "unarchive mixed reference", method: "session/unarchive", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
 		{name: "list unknown page field", method: "session/list", params: `{"query":{"page":{"kind":"one"}}}`},
 		{name: "list zero limit", method: "session/list", params: `{"query":{"page":{"limit":0}}}`},
+		{name: "resume null archive guard", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"requireUnarchived":null}}`},
+		{name: "resume string archive guard", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"requireUnarchived":"true"}}`},
 		{name: "resume null input", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":null}`},
 		{name: "resume null system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":null}}`},
 		{name: "resume lone surrogate in system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":"\ud800"}}`},

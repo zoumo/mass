@@ -475,3 +475,54 @@ func TestArchivedRouterWaitsForExplicitResume(t *testing.T) {
 		})
 	}
 }
+
+func TestRouterArchiveWinsWhileAutomaticResumeInFlight(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.AllowResume = true
+	arrived, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	var requests atomic.Int32
+	proxy := corefixture.ControlRPC(t, boundary.URL, nil, func(method string) {
+		if method == "session/resume" && requests.Add(1) == 1 {
+			close(arrived)
+			<-release
+		}
+	})
+	fixture, _ := corefixture.EventFixture(t, proxy)
+	process := fixture.Start()
+	original := corefixture.WaitBinding(t, process, "router", "", "ready")
+	ref := resource.SessionRef{SessionID: original.SessionID}
+	_, err := boundary.Svc.CloseSession(t.Context(), ref)
+	require.NoError(t, err)
+	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("archive-in-flight"))
+	select {
+	case <-arrived:
+	case <-time.After(8 * time.Second):
+		t.Fatal("automatic resume did not reach the proxy")
+	}
+	archived, err := boundary.Svc.ArchiveSession(ref)
+	require.NoError(t, err)
+	unblock()
+	var binding core.SessionBinding
+	require.Eventually(t, func() bool {
+		binding = corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+original.ID)
+		return binding.State == "ready" || strings.Contains(binding.LastError, "session_archived")
+	}, 5*time.Second, 25*time.Millisecond)
+	current, err := boundary.Svc.GetSession(ref)
+	require.NoError(t, err)
+	require.True(t, current.Spec.Archived)
+	require.Equal(t, archived.Metadata.ResourceVersion, current.Metadata.ResourceVersion)
+	require.Equal(t, "pending", binding.State)
+	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
+	_, err = boundary.Svc.ResumeSession(t.Context(), ref)
+	require.NoError(t, err)
+	corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
+	ready := corefixture.WaitBinding(t, process, "router", "", "ready")
+	require.Equal(t, original.ID, ready.ID)
+	require.Equal(t, original.SessionUID, ready.SessionUID)
+	require.EqualValues(t, 1, requests.Load())
+	boundary.Driver.Mu.Lock()
+	defer boundary.Driver.Mu.Unlock()
+	require.Len(t, boundary.Driver.Inputs[original.SessionID], 1)
+}

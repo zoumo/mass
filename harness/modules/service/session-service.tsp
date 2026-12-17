@@ -61,6 +61,7 @@ interface SessionService {
    * 并与持久 Session 显式值合并，再恢复原会话，
    * 延续身份与历史且不恢复其他 Session。unknown 失败仍为 unknown，不重放旧输入、
    * 工具或交互。未结算旧责任阻止冲突激活；失败不以新建替代。服务重启不自动调用本操作。
+   * requireUnarchived 为 true 且已归档时，在启动 Runtime 前返回 conflict/session_archived。
    * 成功可以先于首次在线观察。新增 conflict reason 包括 resume_capacity_exhausted、
    * resume_runtime_temporarily_unavailable、resume_owner_conflict 和
    * session_recovery_material_missing。前两者要求未开始原生恢复且未派发输入。

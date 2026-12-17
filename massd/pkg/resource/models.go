@@ -174,6 +174,8 @@ type ConfigUpdated struct {
 }
 
 type SessionResume struct {
+	// RequireUnarchived prevents automatic reconnect from restoring visibility.
+	RequireUnarchived bool `json:"requireUnarchived,omitempty"`
 	// SystemPrompt overrides the saved additional instructions for this attachment.
 	SystemPrompt *string        `json:"systemPrompt,omitempty"`
 	InitialInput *runtime.Input `json:"initialInput,omitempty"`
