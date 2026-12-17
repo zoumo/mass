@@ -215,10 +215,17 @@ returns to `active` and clears `statusContent` while retaining prior events.
    ```
 
 4. Issue can `block_ticket` with a reason, `cancel_ticket` with a reason or
-   `complete_ticket` with a conclusion and evidence. An `internal_event` ref
-   can cite an independent verification reply in the same Issue. Reopen
-   explicitly with `reopen_ticket`, optionally supplying new work. State changes
-   store `statusContent` and clear it on resume or reopen.
+   `complete_ticket` with a conclusion and evidence. Reopen explicitly with
+   `reopen_ticket`, optionally supplying new work. State changes store
+   `statusContent` and clear it on resume or reopen.
+
+In work, context, replies and completion evidence, an `internal_event` entry in
+`refs` can cite any existing event by ID, including a sibling Ticket's reply or
+an event from a closed Issue. An unknown ID returns `not_found`. The caller's
+binding still determines the recipient and permitted write targets.
+`triggerEventId` requires a triggering event addressed to the caller with
+delivery status `dispatching` or `sent`. Trigger Message access follows the
+[source rules](#role-mcp-and-source-scope).
 
 ### Reply observation
 
