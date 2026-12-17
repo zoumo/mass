@@ -65,39 +65,7 @@ func recoverStops(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.stop.status','unknown',
  '$.stop.errorCode','stop_response_unconfirmed','$.stop.observationGap','core_stopped_before_stop_settlement',
  '$.stop.observedAt',?) WHERE json_extract(body,'$.stop.status')='dispatching'`, now())
-	if err != nil {
-		return err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT body FROM session_bindings WHERE role='ticket'
- AND json_extract(body,'$.stop.workState')='unknown'
- AND json_extract(body,'$.stop.receipt.result')='noActiveWork'`)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	var settled []SessionBinding
-	for rows.Next() {
-		var raw []byte
-		var b SessionBinding
-		if err := rows.Scan(&raw); err != nil {
-			return err
-		}
-		if err := json.Unmarshal(raw, &b); err != nil {
-			return err
-		}
-		if settleEndedStop(b, b.Stop) {
-			settled = append(settled, b)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, b := range settled {
-		if err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.stop',json(?2)) WHERE id=?1", b.Stop, b.ID); err != nil {
-			return err
-		}
-	}
-	return nil
+	return err
 }
 
 func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (*StopRequest, error) {

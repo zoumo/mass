@@ -352,8 +352,14 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	require.Nil(t, spec)
 	old.PreparationStarted = true
 	old.SessionID, old.SessionUID = "session", "uid"
-	old.Stop = &StopRequest{Status: "unknown", WorkState: "unknown"}
+	old.Stop = &StopRequest{Status: "dispatching", WorkState: "unknown"}
 	require.NoError(t, saveBinding(ctx, tx, old))
+	require.NoError(t, recoverStops(ctx, tx))
+	recovered, err := previousTicketBinding(ctx, tx, ticket.ID)
+	require.NoError(t, err)
+	require.Equal(t, "unknown", recovered.Stop.Status)
+	require.Equal(t, "stop_response_unconfirmed", recovered.Stop.ErrorCode)
+	require.Nil(t, recovered.Close)
 	changed := ticket
 	changed.Workspace = "/other"
 	_, err = store.createTicketBinding(ctx, tx, changed, now(), "wrong")
