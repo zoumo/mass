@@ -671,6 +671,13 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				return
 			}
 		}
+		if found.Spec.Archived {
+			// Keep the original binding and queued input until an explicit resume or unarchive.
+			b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
+			b.LastError, b.NextAttemptAt = "session_archived", after(2*time.Second)
+			record()
+			return
+		}
 		recoveryMissing := resumeRecoveryMissing(found)
 		recheckRecoveryMissing := recoveryMissing && b.Role == "router" && b.RuntimeType == "claude"
 		switch {
@@ -763,7 +770,7 @@ func ownershipUnconfirmed(session resource.Session) bool {
 func sessionPrepared(session resource.Session) bool {
 	switch session.Status.State {
 	case "idle", "running", "requires_action", "unknown":
-		return session.Status.AppliedGeneration != 0 && !ownershipUnconfirmed(session)
+		return !session.Spec.Archived && session.Status.AppliedGeneration != 0 && !ownershipUnconfirmed(session)
 	default:
 		return false
 	}

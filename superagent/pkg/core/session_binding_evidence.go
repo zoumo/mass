@@ -41,7 +41,7 @@ func configWithoutLiveValues(config *runtime.InitialSessionConfig) *runtime.Init
 }
 
 func resumeRecoveryMissing(session resource.Session) bool {
-	return session.Status.State == "offline" && session.Status.Reason == resource.SessionReasonRecoveryMissing
+	return !session.Spec.Archived && session.Status.State == "offline" && session.Status.Reason == resource.SessionReasonRecoveryMissing
 }
 
 func offlineSessionVersion(session resource.Session) string {

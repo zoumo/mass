@@ -1001,7 +1001,7 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 		binding core.SessionBinding
 	}
 	var cases []guardCase
-	for _, name := range []string{"fenced-unknown", "no-release-proof", "wrong-uid", "wrong-spec", "dispatching", "previous-owner"} {
+	for _, name := range []string{"archived", "fenced-unknown", "no-release-proof", "wrong-uid", "wrong-spec", "dispatching", "previous-owner"} {
 		b, _ := nativeWorkIssue(t, f, p, peer, router, name)
 		cases = append(cases, guardCase{name, b})
 	}
@@ -1040,6 +1040,9 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, nil))
 		closeReleasedIssueSession(t, mass, b)
+		if tc.name == "archived" {
+			require.NoError(t, mass.ArchiveSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, nil))
+		}
 		if tc.name != "previous-owner" {
 			setIssueOwnerRecheckFence(t, db, b.ID, false)
 		}
@@ -1062,6 +1065,7 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 			var session resource.Session
 			require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, &session))
 			require.Equal(t, b.SessionUID, session.Metadata.UID)
+			require.Equal(t, tc.name == "archived", session.Spec.Archived)
 			var attempted bool
 			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT body->'$.issueOwnerUnknownRetry' IS NOT NULL FROM session_bindings WHERE id=?`, b.ID).Scan(&attempted))
 			require.False(t, attempted)

@@ -421,3 +421,57 @@ func routerEventSessions(t *testing.T, native, eventID string) []string {
 	}
 	return sessions
 }
+
+func TestArchivedRouterWaitsForExplicitResume(t *testing.T) {
+	for _, scenario := range []string{"restart", "internal event"} {
+		t.Run(scenario, func(t *testing.T) {
+			boundary := corefixture.NewRouteBoundary(t)
+			boundary.Driver.AllowResume = true
+			var resumes atomic.Int32
+			proxy := corefixture.ControlRPC(t, boundary.URL, nil, func(method string) {
+				if method == "session/resume" {
+					resumes.Add(1)
+				}
+			})
+			fixture, _ := corefixture.EventFixture(t, proxy)
+			process := fixture.Start()
+			original := corefixture.WaitBinding(t, process, "router", "", "ready")
+			ref := resource.SessionRef{SessionID: original.SessionID}
+			if scenario == "restart" {
+				process.Stop(t, false)
+			}
+			_, err := boundary.Svc.ArchiveSession(ref)
+			require.NoError(t, err)
+			if scenario == "restart" {
+				process = fixture.Start()
+			}
+			waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("archived-router"))
+			var binding core.SessionBinding
+			require.Eventually(t, func() bool {
+				binding = corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+original.ID)
+				return binding.LastError == "session_archived" || resumes.Load() > 0
+			}, 8*time.Second, 25*time.Millisecond)
+			require.Zero(t, resumes.Load())
+			require.Equal(t, "pending", binding.State)
+			require.NotEmpty(t, binding.NextAttemptAt)
+			corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
+			current, err := boundary.Svc.GetSession(ref)
+			require.NoError(t, err)
+			require.True(t, current.Spec.Archived)
+
+			_, err = boundary.Svc.ResumeSession(t.Context(), ref)
+			require.NoError(t, err)
+			corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
+			ready := corefixture.WaitBinding(t, process, "router", "", "ready")
+			require.Equal(t, original.ID, ready.ID)
+			require.Equal(t, original.SessionID, ready.SessionID)
+			require.Equal(t, original.SessionUID, ready.SessionUID)
+			require.Len(t, corefixture.Bindings(t, process), 1)
+			require.Zero(t, resumes.Load())
+			boundary.Driver.Mu.Lock()
+			defer boundary.Driver.Mu.Unlock()
+			require.Len(t, boundary.Driver.Inputs[original.SessionID], 1)
+			require.Contains(t, boundary.Driver.Inputs[original.SessionID][0].Content[0].Text.Text, waiting.EventID)
+		})
+	}
+}

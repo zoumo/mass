@@ -201,7 +201,7 @@ func (s *Server) rebuildIssueOwner(ctx, call context.Context, c *client.Client, 
 	}
 	var found resource.Session
 	if err := c.GetSession(call, bindingSessionRef(b), &found); err != nil ||
-		!bindingMatches(b, spec, found) || found.Metadata.Generation != rebuild.SpecGeneration {
+		found.Spec.Archived || !bindingMatches(b, spec, found) || found.Metadata.Generation != rebuild.SpecGeneration {
 		return "blocked"
 	}
 	candidate := func(observed resource.Session) bool {
@@ -277,7 +277,7 @@ func (s *Server) rebuildIssueOwner(ctx, call context.Context, c *client.Client, 
 
 func rebuildSettlementMatches(rebuild issueOwnerRebuild, b SessionBinding, spec resource.SessionSpec, session resource.Session) bool {
 	version := offlineSessionVersion(session)
-	if version == "" || !bindingMatches(b, spec, session) || session.Metadata.Generation != rebuild.SpecGeneration {
+	if session.Spec.Archived || version == "" || !bindingMatches(b, spec, session) || session.Metadata.Generation != rebuild.SpecGeneration {
 		return false
 	}
 	switch rebuild.CloseState {
@@ -489,7 +489,11 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 		Rebuild              *issueOwnerRebuild      `json:"issueOwnerRebuild,omitempty"`
 	}{State: current.State, LastError: current.LastError, NextAttemptAt: after(issueOwnerRecheckInterval)}
 	action := "blocked"
-	matched := observed != nil && !observed.Spec.Archived && observed.Metadata.ResourceVersion != "" && bindingMatches(current, spec, *observed)
+	if observed != nil && observed.Spec.Archived {
+		// Wait for visibility before using release or replacement evidence.
+		observed = nil
+	}
+	matched := observed != nil && observed.Metadata.ResourceVersion != "" && bindingMatches(current, spec, *observed)
 	retry, rebuild := stored.Retry, stored.IssueOwnerRebuild
 	if rebuild != nil {
 		if rebuild.SessionID != current.SessionID || rebuild.SessionUID != current.SessionUID ||
