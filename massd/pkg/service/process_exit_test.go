@@ -596,7 +596,7 @@ func (d *failedInputResumeDriver) OpenSession(context.Context, runtime.Address, 
 
 func (*failedInputResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
 
-func (d *failedInputResumeDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
+func (d *failedInputResumeDriver) openRestore(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.inputs.Add(1)
 	if d.fact.EventID != "" {
 		if err := d.pipe.Send(ctx, d.fact); err != nil {
@@ -1003,8 +1003,8 @@ func (d *sharedProcessDriver) Open(ctx context.Context, address runtime.Address,
 }
 
 func (d *failedInputResumeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	if request.ResumeID != "" && !d.released.Load() {
+		return d.openRestore(ctx, request.ResumeID, address, request.Spec)
 	}
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)

@@ -702,12 +702,9 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 					t.Fatal("resume never reached binding commit")
 				}
 				select {
-				case observed := <-seen:
-					require.Equal(t, "agent.message", observed.Type())
-					require.Equal(t, f.ref.SessionID, observed.SessionID)
-					require.Equal(t, events.Text("before commit"), observed.Payload().(events.AgentMessage).Content[0])
-				case <-fixture.Context(t).Done():
-					t.Fatal("native resume answer did not reach the public runtime stream before commit")
+				case <-seen:
+					t.Fatal("input reached the native stream before commit")
+				default:
 				}
 				page, err := f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{})
 				require.NoError(t, err)
@@ -744,14 +741,17 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 					require.NoError(t, got.err)
 					require.NotNil(t, got.value.InitialInputReceipt)
 				}
-				// SDK input precedes the metadata commit; reconciliation preserves
-				// its original facts even when that commit reports failure.
 				wantMessages := 2
+				if fail {
+					wantMessages = 1
+				}
 				require.Eventually(t, func() bool {
 					page, err = f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{Types: []string{"agent.message"}})
 					return err == nil && len(page.Events) == wantMessages
 				}, 5*time.Second, 10*time.Millisecond)
-				require.Equal(t, events.Text("before commit"), page.Events[1].Payload().(events.AgentMessage).Content[0])
+				if !fail {
+					require.Equal(t, events.Text("before commit"), page.Events[1].Payload().(events.AgentMessage).Content[0])
+				}
 				f.close()
 				ticket20Released(t, f)
 			})

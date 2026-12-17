@@ -85,25 +85,6 @@ func (d *typedSessionDriver) ResumeSession(_ context.Context, id string, _ runti
 	return session, nil
 }
 
-func (d *typedSessionDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
-	copied, err := runtime.CopyInput(input)
-	if err != nil {
-		return runtime.SessionInfo{}, err
-	}
-	d.mu.Lock()
-	d.resumeInputs = append(d.resumeInputs, copied)
-	d.resumePrompts = append(d.resumePrompts, spec.SystemPrompt)
-	dispatchErr := d.resumeErr
-	d.mu.Unlock()
-	session := d.nativeSession(spec)
-	session.SessionID = id
-	session.InitialInputReceipt = &runtime.InputReceipt{
-		Submission: "typed-resume",
-		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
-	}
-	return session, dispatchErr
-}
-
 func (d *typedSessionDriver) nativeSession(spec runtime.SessionSpec) runtime.SessionInfo {
 	d.mu.Lock()
 	d.next++
@@ -121,8 +102,20 @@ func (*typedSessionDriver) Replay(context.Context, string, runtime.Address, runt
 	return nil
 }
 func (*typedSessionDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
-func (*typedSessionDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
-	return runtime.InputReceipt{}, errors.New("unexpected prompt")
+func (d *typedSessionDriver) SendPrompt(_ context.Context, _ string, input runtime.Input) (runtime.InputReceipt, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.resumeInputs = append(d.resumeInputs, input)
+	switch input.Content[0].Text.Text {
+	case "rejected":
+		return runtime.InputReceipt{Result: agent.InputNotApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}}, &runtime.OperationError{Code: "native_rejected", Reason: "refused", Message: "Rejected"}
+	case "timeout":
+		return runtime.InputReceipt{Submission: "uncertain", WorkID: "work", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, &runtime.OperationError{Code: "outcome_unknown", Reason: "timeout", Message: "Timed out"}
+	case "missing":
+		return runtime.InputReceipt{}, nil
+	}
+	return runtime.InputReceipt{Submission: "typed-resume", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (*typedSessionDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
@@ -413,7 +406,7 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.NoError(t, wsClient.ResumeSession(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, &plainResumed))
 	require.Nil(t, plainResumed.InitialInputReceipt)
 	driver.mu.Lock()
-	require.Equal(t, 1, driver.plainResumes)
+	require.Equal(t, 2, driver.plainResumes)
 	driver.mu.Unlock()
 }
 
@@ -488,10 +481,71 @@ func (d *typedSessionDriver) Open(ctx context.Context, address runtime.Address, 
 		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
 	}
 	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+		return runtime.SessionInfo{}, errors.New("resume dispatched input before commit")
 	}
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)
 	}
 	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+}
+
+func TestClientResumeInputResults(t *testing.T) {
+	server, driver, st := newTypedSessionServer(t)
+	ws := newTestClient(t, websocketURL(server), "test-token")
+	t.Cleanup(func() { _ = ws.Close() })
+	ref := resource.SessionRef{SessionID: "resume-results"}
+	_, err := st.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "results"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+		Status:   resource.SessionStatus{State: "offline", SessionID: ref.SessionID},
+	})
+	require.NoError(t, err)
+	var result resource.SessionResumed
+	for _, tc := range []struct{ text, reason string }{{"rejected", "refused"}, {"success", ""}, {"missing", "resume_input_unverified"}, {"timeout", "timeout"}} {
+		input := runtime.Input{Content: []events.ContentBlock{events.Text(tc.text)}}
+		require.NoError(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: &input}, &result))
+		require.Equal(t, ref.SessionID, result.Status.SessionID)
+		if tc.reason == "" {
+			require.Nil(t, result.InitialInputError)
+			require.Equal(t, "typed-resume", result.InitialInputReceipt.Submission)
+		} else {
+			require.NotNil(t, result.InitialInputError)
+			require.Equal(t, tc.reason, result.InitialInputError.Reason)
+		}
+		switch tc.text {
+		case "timeout":
+			require.Equal(t, "uncertain", result.InitialInputReceipt.Submission)
+			require.Equal(t, "work", result.InitialInputReceipt.WorkID)
+			require.Nil(t, result.InitialInputReceipt.Acceptance.NativeAccepted)
+		case "rejected":
+			require.Equal(t, runtime.Bool(false), result.InitialInputReceipt.Acceptance.NativeAccepted)
+		}
+		require.NoError(t, ws.ResumeSession(t.Context(), ref, &result))
+		require.Nil(t, result.InitialInputReceipt)
+		require.Nil(t, result.InitialInputError)
+	}
+	driver.mu.Lock()
+	defer driver.mu.Unlock()
+	require.Equal(t, 1, driver.plainResumes)
+	require.Len(t, driver.resumeInputs, 4)
+}
+
+func TestResumeLegacyClientRequiresReceipt(t *testing.T) {
+	server, _, _ := newTypedSessionServer(t)
+	ws := newTestClient(t, websocketURL(server), "test-token")
+	t.Cleanup(func() { _ = ws.Close() })
+	var created resource.Session
+	require.NoError(t, ws.CreateSession(t.Context(), resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "legacy"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+	}, &created))
+	ref := resource.SessionRef{SessionID: created.Status.SessionID}
+	var legacy resource.Session
+	for _, out := range []any{&legacy, nil} {
+		err := ws.ResumeSessionWithInput(t.Context(), ref, runtime.Input{Content: []events.ContentBlock{events.Text("missing")}}, out)
+		var failure *runtime.OperationError
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, "outcome_unknown", failure.Code)
+	}
+	require.Equal(t, ref.SessionID, legacy.Status.SessionID)
 }

@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- **v0.3.38** [恢复后的显式输入](modules/service/session.md#恢复后的显式输入)在绑定提交后按调用独立发送。SessionResumed 增加 initialInputError，失败时保留本次输入证据。RuntimeSession.open 仅创建时接收输入。
 - **v0.3.37** [普通 Session 恢复](modules/service/session.md#恢复)复用当前有效运行，并发调用共享一次打开，保留待答交互、工作和配置。关闭与退出清理按运行代次生效。
 
 ## 2026-12-14

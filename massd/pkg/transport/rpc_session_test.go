@@ -116,23 +116,6 @@ func (d *sessionRPCDriver) ResumeSession(_ context.Context, id string, _ runtime
 	return session, nil
 }
 
-func (d *sessionRPCDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
-	copied, err := runtime.CopyInput(input)
-	if err != nil {
-		return runtime.SessionInfo{}, err
-	}
-	d.mu.Lock()
-	d.resumeInputs = append(d.resumeInputs, &copied)
-	d.mu.Unlock()
-	session := d.nativeSession(spec)
-	session.SessionID = id
-	session.InitialInputReceipt = &runtime.InputReceipt{
-		Submission: "resume-submission",
-		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
-	}
-	return session, nil
-}
-
 func (d *sessionRPCDriver) nativeSession(spec runtime.SessionSpec) runtime.SessionInfo {
 	d.mu.Lock()
 	d.next++
@@ -161,11 +144,15 @@ func (d *sessionRPCDriver) Replay(ctx context.Context, _ string, _ runtime.Addre
 }
 
 func (*sessionRPCDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
-func (d *sessionRPCDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
+func (d *sessionRPCDriver) SendPrompt(_ context.Context, _ string, input runtime.Input) (runtime.InputReceipt, error) {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.prompts++
-	d.mu.Unlock()
-	return runtime.InputReceipt{}, errors.New("unexpected prompt")
+	d.resumeInputs = append(d.resumeInputs, &input)
+	if input.Content[0].Text.Text == "reject" {
+		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, &runtime.OperationError{Code: "conflict", Reason: "input_not_sent", Message: "Input rejected"}
+	}
+	return runtime.InputReceipt{Submission: "resume-submission", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (*sessionRPCDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
@@ -446,7 +433,7 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	sendCall(t, conn, "resume-plain", "session.resume", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
 	require.Nil(t, readRPC(t, conn).Error)
 	fixture.driver.mu.Lock()
-	require.Equal(t, 1, fixture.driver.plainResumes)
+	require.Equal(t, 2, fixture.driver.plainResumes)
 	fixture.driver.mu.Unlock()
 }
 
@@ -829,7 +816,7 @@ func (d *sessionRPCDriver) Open(ctx context.Context, address runtime.Address, re
 		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
 	}
 	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+		return runtime.SessionInfo{}, errors.New("resume dispatched input before commit")
 	}
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)
@@ -933,4 +920,53 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 			require.Empty(t, d.resumeInputs)
 		})
 	}
+}
+
+func TestRPCConcurrentResumeInput(t *testing.T) {
+	f := newSessionRPCFixture(t, false)
+	d := f.driver
+	d.resumeGate = make(chan struct{})
+	defer closeSignal(d.resumeGate)
+	original, err := f.store.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "shared"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+		Status:   resource.SessionStatus{SessionID: "shared-id", State: "offline"},
+	})
+	require.NoError(t, err)
+	conn := dialRPC(t, f.server, rpcHeaders("test-token"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+	require.Nil(t, readRPC(t, conn).Error)
+	sendCall(t, conn, "reject", "session.resume", `{"session":{"sessionId":"shared-id"},"input":{"initialInput":{"content":[{"type":"text","text":"reject"}]}}}`)
+	require.Eventually(t, func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return d.plainResumes == 1
+	}, 3*time.Second, time.Millisecond)
+	sendCall(t, conn, "accept", "session.resume", `{"session":{"namespace":"demo","name":"shared"},"input":{"initialInput":{"content":[{"type":"text","text":"accept"}]}}}`)
+	close(d.resumeGate)
+	var ids []string
+	for range 2 {
+		response := readRPC(t, conn)
+		require.Nil(t, response.Error)
+		var result resource.SessionResumed
+		require.NoError(t, json.Unmarshal(response.Result, &result))
+		require.Equal(t, original.Metadata.UID, result.Metadata.UID)
+		require.NotNil(t, result.InitialInputReceipt)
+		ids = append(ids, string(response.ID))
+		if string(response.ID) == `"reject"` {
+			require.NotNil(t, result.InitialInputError)
+			require.Equal(t, "input_not_sent", result.InitialInputError.Reason)
+			require.Equal(t, runtime.Bool(false), result.InitialInputReceipt.Acceptance.Sent)
+			require.NotContains(t, string(response.Result), `"result":""`)
+			require.NotContains(t, string(response.Result), `"submission":""`)
+		} else {
+			require.Nil(t, result.InitialInputError)
+			require.Equal(t, "resume-submission", result.InitialInputReceipt.Submission)
+		}
+	}
+	require.ElementsMatch(t, []string{`"reject"`, `"accept"`}, ids)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	require.Equal(t, 1, d.plainResumes)
+	require.Equal(t, 2, d.prompts)
 }

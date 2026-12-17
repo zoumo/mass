@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-17T16:58:30+08:00"
+  at: "2026-12-17T17:57:13+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -199,20 +199,22 @@ sendPrompt 不隐式 resume，也不启动 Runtime。`unknown` 的输入准入�
 | `conflict` | `resume_owner_conflict` | 控制者无法复用、运行代次已改变、close 已接纳或原操作仍有未结算责任。 |
 | `conflict` | `session_recovery_material_missing` | 原 Session 仍为 `unknown`。Runtime 以结构化证据确认同一 Session 的恢复材料缺失，Service 确认本次恢复未派发输入且责任已结算。 |
 | `conflict` | `session_recovery_missing` | 已有 `offline/session_owner_released`，且本次确认材料缺失并结算。保留既有状态原因与释放语义。 |
-| `outcome_unknown` | `operation_unconfirmed` 或更具体的未知原因 | 无法确认恢复副作用、可能已派发的输入、身份提交或清理结果。 |
+| `outcome_unknown` | `operation_unconfirmed` 或更具体的未知原因 | 无法确认恢复副作用、身份提交或清理结果。 |
 | `conflict` | `native_open_failed` | 本次打开已确认失败且资源已释放，无法判定为暂态或缺件。 |
 
 参数、配置、身份和历史校验错误不按暂态或缺件归类。材料缺失需要针对已保存身份的明确查找结果。权限、挂载、I/O 和材料校验错误不构成缺件证据。缺件只描述本次恢复所见的材料，不保证此 Session 永远无法修复。`unknown` 下的缺件不改变原状态，也不证明旧控制已释放。
 
-恢复可显式提供仅本次操作使用的 SessionResume.initialInput，使用既有 SessionInput；省略仍零输入，显式空输入和不支持的内容或可选恢复输入能力在原生恢复、提交及运行激活副作用前拒绝。输入快照由原恢复所有者提交一次，不持久为 spec 或 status；后续 resume/load/restart 不重放。
+### 恢复后的显式输入
 
-先校验保存的目标身份、cwd 与归属，再通过 SDK 恢复原生会话。恢复得到的 Session 与目标匹配后，原操作所有者登记工作并提交本次显式输入。公开成功、回执和早到事实前，Service 还须核对本次运行并完成本地身份提交。[SDK Claude 恢复身份合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/design.md#身份确认)
+每次调用可单独提供 `SessionResume.initialInput`。Service 在激活 Runtime 和原生打开前校验并快照输入，拒绝空输入和提供方不支持的内容。恢复失败走外层错误，本次输入未发送。恢复和复用均须先确认原生身份与当前绑定，再提交输入。[SDK Claude 恢复身份合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/design.md#身份确认)
+
+并发调用共享打开结果，各自串行提交自己的输入，每次至多一次。本次恢复已确认的附着可以完成随请求提交的输入，即使首个工作状态观察为 `unknown`。后续独立调用仍按[输入准入](#显式恢复与输入准入)检查。发送前复核原运行代次，已切代或关闭时返回未发送证据。首个打开者放弃等待后原操作仍负责结算，等待者在打开期间取消则放弃自己的输入。提交后放弃等待保留未知结果。输入、回执和输入错误均为本次调用的临时数据。普通恢复、加载和重启零重放。再次显式携带输入视为新请求。
 
 复用在线运行时忽略恢复配置，在线变更使用 `session.setConfig`。实际打开时可提供 `SessionResume.systemPrompt`，覆盖本次附着的追加系统指令。省略使用保存值，空字符串清空本次附着的追加值。请求值须为有效 UTF-8 字符串且不含 NUL。该选项可以与新输入一起使用，不改写 Session spec。下次恢复仍以保存的 spec 为准。
 
-成功返回 SessionResumed，包含既有 Session 字段和可选的本次 initialInputReceipt；回执不持久。Service 已提交同一持久身份与本次运行连接才返回成功，首个在线状态观察仍可能尚未到达。result 和接受证据沿用 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)。工作在提交前登记，身份验证前或回执返回前的终态事实保持原关联和顺序，安装回执不能重置已完成工作。未证归属、冲突及旧来源不能猜测关联。
+成功返回 `SessionResumed`，首个在线观察可以稍后到达。省略输入时省略两个输入字段。显式输入使用 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，`initialInputReceipt` 保留本次可证明的提交身份、工作身份、结果和各阶段接受证据。工作登记先于提交，迟到回执保留早到终态与原关联。
 
-输入在本次绑定提交前可能已经产生不可回滚的业务效果。此后的身份/cwd 不符、提交失败、取消或资源释放确认均不能声称 NotSent 或撤销效果；失败不返回成功回执，不替换持久身份，不发布未经验证的事实，只清理原恢复操作的资源。资源释放与业务执行结果分别表达，不确定执行返回 outcome_unknown 且不自动重发；清理未知保留责任并阻止冲突恢复。调用者放弃等待不撤销原所有者；Stop/Shutdown 继续拥有取消、迟到结算与已接纳事实排空责任。
+明确拒绝、未应用和结果未知时保留已恢复的 Session，在 `initialInputError` 返回 OperationError。未派发时 `acceptance.sent=false`，结果未知时省略未知字段。调用者先检查输入错误，再检查回执。请求了输入却缺失回执或无法识别结果时按未知处理，禁止自动重发。丢失整个响应时可用普通恢复确认连接。
 
 不支持恢复的类型应在修尾和激活前明确失败。Runtime 按 spec.runtimeRef 名称定位，不比较其 uid；由 SDK 按持久会话 ID 与当前配置确认原生会话身份，不另做独立远端归属复核。
 

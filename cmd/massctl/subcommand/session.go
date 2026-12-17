@@ -76,7 +76,7 @@ func (o *options) sessionCommands() *cobra.Command {
 			cmd.MarkFlagsOneRequired("text", "input-file")
 		}
 		if action == "resume" {
-			cmd.Long += " Optional --text or --input-file supplies one new input. --system-prompt replaces the saved additional instructions for this attachment. Success requires observed original identity."
+			cmd.Long += " Optional --text or --input-file submits once after resume. Input failure prints the restored Session and exits nonzero. Inspect initialInputError and initialInputReceipt with -o json. Omit input to check the connection. --system-prompt applies only when opening a new attachment."
 			cmd.Flags().StringVar(&systemPrompt, "system-prompt", "", "Additional instructions for this attachment (empty clears them)")
 		}
 
@@ -271,6 +271,23 @@ func (o *options) sessionCommands() *cobra.Command {
 			op := action
 			if op == "prompt" {
 				op = "input"
+			}
+			if action == "resume" && initial != nil {
+				var raw json.RawMessage
+				if err := o.request(cmd, "session.resume", call, &raw); err != nil {
+					return err
+				}
+				if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
+					return err
+				}
+				var result resource.SessionResumed
+				if err := json.Unmarshal(raw, &result); err != nil {
+					return requestError(err, "session.resume")
+				}
+				if failure := result.InputError(); failure != nil {
+					return requestError(failure, "session.resume")
+				}
+				return nil
 			}
 			return o.result(cmd, "session."+op, "", call)
 		}

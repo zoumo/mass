@@ -20,7 +20,10 @@ model OpenRequest {
   spec: RuntimeSessionSpec;
   resumeId?: string;
   loadId?: string;
+
+  /** 仅创建可用，与 resumeId 互斥。 */
   initialInput?: SessionInput;
+
   overridePrompt?: boolean;
 }
 

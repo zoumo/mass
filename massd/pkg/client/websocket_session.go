@@ -171,7 +171,7 @@ func (c *Client) ResumeSession(ctx context.Context, ref resource.SessionRef, out
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	return c.callWork(ctx, "session.resume", sessionResumeParams{Session: ref}, out)
+	return c.resume(ctx, sessionResumeParams{Session: ref}, out)
 }
 
 // ResumeSessionWithInput resumes a Session and preserves the one-use receipt.
@@ -194,7 +194,43 @@ func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.Sess
 		}
 		options.InitialInput = &input
 	}
-	return c.callWork(ctx, "session.resume", sessionResumeParams{Session: ref, Input: &options}, out)
+	return c.resume(ctx, sessionResumeParams{Session: ref, Input: &options}, out)
+}
+
+func (c *Client) resume(ctx context.Context, params sessionResumeParams, out any) error {
+	// Decode into a fresh result so an omitted field cannot reuse prior evidence.
+	explicit := params.Input != nil && params.Input.InitialInput != nil
+	target, typed := out.(*resource.SessionResumed)
+	session, legacy := out.(*resource.Session)
+	checkLegacy := explicit && (legacy || out == nil)
+	if !typed && !checkLegacy {
+		return c.callWork(ctx, "session.resume", params, out)
+	}
+	if typed && target == nil || legacy && session == nil {
+		return invalid()
+	}
+	if typed {
+		*target = resource.SessionResumed{}
+	}
+	var result resource.SessionResumed
+	if err := c.callWork(ctx, "session.resume", params, &result); err != nil {
+		return err
+	}
+	if explicit {
+		result.InitialInputError = result.InputError()
+	}
+	if typed {
+		*target = result
+		return nil
+	}
+	// Legacy targets have no field for the input failure.
+	if legacy {
+		*session = result.Session
+	}
+	if result.InitialInputError != nil {
+		return result.InitialInputError
+	}
+	return nil
 }
 
 // CloseSession waits for the existing Service close settlement.
