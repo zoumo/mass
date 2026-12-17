@@ -34,6 +34,7 @@ type sessionRPCDriver struct {
 	resumeInputs    []*runtime.Input
 	plainOpens      int
 	plainResumes    int
+	closes          int
 	resumeErr       error
 	loadEntry       chan struct{}
 	loadRelease     chan struct{}
@@ -150,7 +151,13 @@ func (*sessionRPCDriver) Cancel(context.Context, string) (runtime.CancelReceipt,
 func (*sessionRPCDriver) AnswerInteraction(context.Context, string, string, any) (runtime.Acceptance, error) {
 	return runtime.Acceptance{}, errors.New("unexpected answer")
 }
-func (*sessionRPCDriver) CloseSession(context.Context, string) error { return nil }
+func (d *sessionRPCDriver) CloseSession(context.Context, string) error {
+	d.mu.Lock()
+	d.closes++
+	d.mu.Unlock()
+	return nil
+}
+
 func (d *sessionRPCDriver) Stop(context.Context) error {
 	d.pipe.End(nil)
 	return nil
@@ -275,6 +282,83 @@ func TestRPCSessionDisableNativeEvents(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRPCSessionArchiveResumeFieldNames(t *testing.T) {
+	fixture := newSessionRPCFixture(t, false)
+	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+	require.Nil(t, readRPC(t, conn).Error)
+	sendCall(t, conn, "create", "session/create", `{
+		"input":{"metadata":{"namespace":"demo","name":"one","labels":{"Team":"a","team":"b"}},
+		"spec":{"runtimeRef":"agent","cwd":"/work"}}
+	}`)
+	created := readRPC(t, conn)
+	require.Nil(t, created.Error)
+	var session resource.Session
+	require.NoError(t, json.Unmarshal(created.Result, &session))
+	require.Equal(t, map[string]string{"Team": "a", "team": "b"}, session.Metadata.Labels)
+
+	const ref = `"session":{"namespace":"demo","name":"one"}`
+	reject := func(id, method, params string) {
+		t.Run(id, func(t *testing.T) {
+			sendCall(t, conn, id, method, params)
+			requireRPCError(t, readRPC(t, conn), -32602, fmt.Sprintf("%q", id), "")
+		})
+	}
+	reject("force", "session/archive", `{`+ref+`,"Force":true}`)
+	reject("force-alias", "session/archive", `{`+ref+`,"force":false,"FORCE":true}`)
+	reject("session", "session/archive", `{"Session":{"namespace":"demo","name":"one"}}`)
+	fixture.driver.mu.Lock()
+	closes := fixture.driver.closes
+	fixture.driver.mu.Unlock()
+	require.Zero(t, closes)
+
+	sendCall(t, conn, "archive", "session/archive", `{`+ref+`,"force":true}`)
+	archived := readRPC(t, conn)
+	require.Nil(t, archived.Error)
+	fixture.driver.mu.Lock()
+	closes = fixture.driver.closes
+	fixture.driver.mu.Unlock()
+	require.Equal(t, 1, closes)
+
+	const start = `{` + ref + `,"input":{`
+	const input = `"initialInput":{"content":[{"type":"text","text":"hello"}]}`
+	reject("input", "session/resume", `{`+ref+`,"Input":{`+input+`}}`)
+	reject("guard", "session/resume", start+`"RequireUnarchived":false,`+input+`}}`)
+	reject("guard-alias", "session/resume", start+`"requireUnarchived":true,"requireunarchived":false,`+input+`}}`)
+	reject("prompt", "session/resume", start+`"SystemPrompt":"hello"}}`)
+	reject("initial", "session/resume", start+`"InitialInput":{"content":[{"type":"text","text":"hello"}]}}}`)
+	reject("content", "session/resume", start+`"initialInput":{"Content":[{"type":"text","text":"hello"}]}}}`)
+	reject("block", "session/resume", start+`"initialInput":{"content":[{"type":"text","Text":"hello"}]}}}`)
+	reject("annotations", "session/resume", start+`"initialInput":{"content":[{"type":"text","text":"hello","annotations":{"Priority":0.5}}]}}}`)
+	reject("resource", "session/resume", start+`"initialInput":{"content":[{"type":"resource","resource":{"URI":"file:///note","text":"hello"}}]}}}`)
+	reject("icon", "session/resume", start+`"initialInput":{"content":[{"type":"resource_link","uri":"file:///note","name":"note","icons":[{"Src":"https://example.org/icon.png"}]}]}}}`)
+
+	sendCall(t, conn, "get", "session/get", `{`+ref+`}`)
+	got := readRPC(t, conn)
+	require.Nil(t, got.Error)
+	require.JSONEq(t, string(archived.Result), string(got.Result))
+	fixture.driver.mu.Lock()
+	resumes, inputs := fixture.driver.plainResumes, len(fixture.driver.resumeInputs)
+	fixture.driver.mu.Unlock()
+	require.Zero(t, resumes)
+	require.Zero(t, inputs)
+
+	sendCall(t, conn, "resume", "session/resume", start+`
+		"requireUnarchived":false,
+		"initialInput":{"content":[
+			{"type":"text","text":"hello","annotations":{"priority":0.5}},
+			{"type":"resource","resource":{"uri":"file:///note","text":"hello","mimeType":"text/plain"}},
+			{"type":"resource_link","uri":"file:///note","name":"note","icons":[{"src":"https://example.org/icon.png"}]}
+		]}
+	}}`)
+	response := readRPC(t, conn)
+	require.Nil(t, response.Error)
+	var resumed resource.SessionResumed
+	require.NoError(t, json.Unmarshal(response.Result, &resumed))
+	require.False(t, resumed.Spec.Archived)
+	require.NotNil(t, resumed.InitialInputReceipt)
 }
 
 func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {

@@ -3,6 +3,7 @@ package jsonrpc
 import (
 	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"strconv"
@@ -313,6 +314,12 @@ func decodeStringOK(raw json.RawMessage) (string, bool) {
 		return "", false
 	}
 	return value, true
+}
+
+// DecodeFixed matches JSON field names exactly in closed wire structures.
+// Open JSON values use DecodeStrict to retain json.Number precision.
+func DecodeFixed(data []byte, out any) error {
+	return jsonv2.Unmarshal(data, out, jsonv2.RejectUnknownMembers(true))
 }
 
 // DecodeStrict decodes one fixed-structure JSON value with unknown fields rejected.
