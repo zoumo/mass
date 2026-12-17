@@ -158,7 +158,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 			require.NotNil(t, readTicketBatchSnapshot(t, input.text))
 			var body struct{ Text string }
 			require.NoError(t, json.Unmarshal(content.Data, &body))
-			t.Logf("%s instruction_chars=%d markdown_chars=%d native_input_bytes=%d attachments=%d reads_before_delivery=0", event.Kind, utf8.RuneCountInString(body.Text), utf8.RuneCountInString(input.text), input.inputBytes, len(input.blocks)-1)
+			t.Logf("%s instruction_chars=%d markdown_chars=%d native_input_bytes=%d attachments=%d", event.Kind, utf8.RuneCountInString(body.Text), utf8.RuneCountInString(input.text), input.inputBytes, len(input.blocks)-1)
 		}
 		input.accept()
 		corefixture.WaitWorkEvent(t, process, id, "sent")
@@ -167,6 +167,18 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	update := corefixture.TicketLifecycle("Revise the plan.", started.Ticket)
 	update.Refs = corefixture.MessageRefs(initial.MessageID, mixed.MessageID)
 	update.Refs = append(update.Refs, core.EventReference{Kind: "internal_event", ID: started.NotificationEventID})
+	before := corefixture.WorkEvents(t, process, "ticket_session_update")
+	for _, fields := range []string{`"inline":false,"Inline":true`, `"inline":null,"Inline":true`, `"Inline":true`} {
+		t.Logf("rejecting ref with %s", fields)
+		ref := json.RawMessage(`{"kind":"trigger_message","id":"` + mixed.MessageID + `",` + fields + `}`)
+		mcpWorkError(t, issue, "send_to_ticket", "invalid_argument", map[string]any{
+			"operationId": update.OperationID, "ticketId": update.TicketID,
+			"expectedRevision": update.ExpectedRevision, "content": update.Content,
+			"refs": []json.RawMessage{ref},
+		})
+	}
+	require.Equal(t, before, corefixture.WorkEvents(t, process, "ticket_session_update"))
+	require.Equal(t, started.Ticket, corefixture.ReadRecord[core.Ticket](t, process, "tickets/"+update.TicketID))
 	updated := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", update)
 	checkPlain("turn/start", worker.SessionID, updated.NotificationEventID, update.Content, update.Refs, 0)
 	require.Equal(t, updated, mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", update))
