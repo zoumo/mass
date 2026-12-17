@@ -578,9 +578,10 @@ func resumeOpeningConflictLocked(run *runBinding, sessionID, key string) string 
 // Resume shares only the original opening outcome. Each waiter
 // reads its own snapshot and checks that the same lane is still current.
 type resumeAttempt struct {
-	done chan struct{}
-	lane *lane
-	err  error
+	rotating bool
+	done     chan struct{}
+	lane     *lane
+	err      error
 }
 
 // A caller joining an already confirmed opening can finish its own input
@@ -649,10 +650,19 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		return resource.SessionResumed{Session: r}, resumeRuntimeUnavailable()
 	}
 	if attempt.lane != nil {
+		if options.CredentialRotation != nil {
+			return reject("credential_rotation_online")
+		}
 		recordSettlement("reused")
 		return resource.SessionResumed{Session: r}, nil
 	}
 	spec := r.Spec.SessionSpec
+	if rotation := options.CredentialRotation; rotation != nil {
+		spec.MCPServers, err = rotatedCredentialServers(r, *rotation)
+		if err != nil {
+			return resource.SessionResumed{Session: r}, err
+		}
+	}
 	if options.SystemPrompt != nil {
 		spec.SystemPrompt = *options.SystemPrompt
 	}
@@ -725,6 +735,13 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	defer cancel()
 	op := &opening{address: a, done: make(chan struct{}), requested: r, restoring: true, buffering: true, cancel: cancel}
 	defer op.finish()
+	if rotation := options.CredentialRotation; rotation != nil {
+		if r.Metadata.ResourceVersion != rotation.ResourceVersion || r.Status.State != "offline" {
+			return reject("credential_snapshot_changed")
+		}
+		// Reconciliation compares the requested spec with the persisted one.
+		op.requested.Spec.MCPServers = spec.MCPServers
+	}
 	s.mu.Lock()
 	if conflict := resumeOpeningConflictLocked(run, r.Status.SessionID, k); conflict != "" {
 		s.mu.Unlock()
@@ -744,10 +761,23 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	run.pending[k] = op
 	s.mu.Unlock()
-	if _, err = s.sessionStatus(ref, func(r *resource.Session) {
-		r.Status.State = "opening"
-		r.Status.Reason = ""
-	}); err != nil {
+	markOpening := func(session *resource.Session) {
+		session.Status.State = "opening"
+		session.Status.Reason = ""
+	}
+	if options.CredentialRotation != nil {
+		// A conflict invalidates the caller's snapshot. Never retry this write
+		// against a newer generation or a different controller.
+		openingSession := op.requested
+		markOpening(&openingSession)
+		_, err = s.meta.UpdateSession(openingSession)
+		if errors.Is(err, store.ErrConflict) {
+			err = resumeOwnerConflict()
+		}
+	} else {
+		_, err = s.sessionStatus(ref, markOpening)
+	}
+	if err != nil {
 		s.mu.Lock()
 		if run.pending[k] == op {
 			delete(run.pending, k)
@@ -1126,6 +1156,13 @@ func (s *Service) ResumeSessionWithInput(ctx context.Context, ref resource.Sessi
 
 // ResumeSessionWithOptions snapshots each caller’s input before sharing the restore.
 func (s *Service) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionResumed, error) {
+	if options.CredentialRotation != nil {
+		if options.InitialInput != nil || options.SystemPrompt != nil || ref.SessionID == "" {
+			return resource.SessionResumed{}, runtime.InvalidArgument("credential rotation requires a Session ID and no other resume options")
+		}
+		rotation := *options.CredentialRotation
+		options.CredentialRotation = &rotation
+	}
 	if options.InitialInput != nil {
 		input, err := runtime.CopyInput(*options.InitialInput)
 		if err != nil {
@@ -1172,6 +1209,9 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 	var result resource.SessionResumed
 	if attempt != nil {
 		s.mu.Unlock()
+		if attempt.rotating || options.CredentialRotation != nil {
+			return resource.SessionResumed{Session: r}, resumeOwnerConflict()
+		}
 		result, err = s.waitForResume(ctx, r, attempt, options.InitialInput != nil)
 	} else {
 		select {
@@ -1180,7 +1220,7 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 			s.mu.Unlock()
 			return resource.SessionResumed{}, resumeCapacityExceeded()
 		}
-		attempt = &resumeAttempt{done: make(chan struct{})}
+		attempt = &resumeAttempt{done: make(chan struct{}), rotating: options.CredentialRotation != nil}
 		s.resumes[id] = attempt
 		s.mu.Unlock()
 		result, err = awaitSessionLifecycle(ctx, func(owner context.Context) (resource.SessionResumed, error) {

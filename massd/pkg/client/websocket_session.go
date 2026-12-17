@@ -179,7 +179,8 @@ func (c *Client) ResumeSessionWithInput(ctx context.Context, ref resource.Sessio
 	return c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input}, out)
 }
 
-// ResumeSessionWithOptions applies optional instructions and input once on the original Session.
+// ResumeSessionWithOptions applies one-time instructions and input or rotates
+// an offline Session's persistent credential reference without sending input.
 func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume, out any) error {
 	if err := validateSessionRef(ref); err != nil {
 		return err

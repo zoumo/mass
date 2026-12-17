@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
@@ -237,7 +238,9 @@ func TestTicketConcurrentRepliesAndRestart(t *testing.T) {
 
 func TestTicketContextBlockAndRestart(t *testing.T) {
 	f := corefixture.New(t)
-	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
+	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
+	f.ConfigureExecution(boundary.URL)
 	p := f.Start()
 	_, token := workBoundaryIssue(t, f, p)
 	command := func(tool string, req any) core.WorkReceipt {

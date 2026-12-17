@@ -284,10 +284,29 @@ latest work end before the stop request and cancel returns `noActiveWork`,
 and EOF leave work state unknown. A verified resource release appears as `close`
 on the retired SessionBinding with its method, time, and `massd` resource version.
 
-Reopening returns a Ticket to pending. Starting work creates a fresh SessionBinding and credential after Core verifies that prior
-preparation never began or the original native owner was released. When a
-previous Session was verified reusable, Core reuses it only with the same
-workspace, Runtime, model, effort, and namespace. A canceled Issue still accepts
+A bare `reopen_ticket` returns a completed or canceled Ticket to pending.
+Supplying work on reopen or calling `send_to_ticket` afterward starts one new
+binding generation. Repeating an operation with identical input returns its
+original receipt. A different request using that operation ID or a competing
+decision with a stale revision returns `conflict`.
+
+Core waits for queued and in-flight stops on older generations. A settled
+unknown stop or missing `close` permits recovery of the same Session ID and UID.
+Core verifies the workspace, namespace, execution profile, prompt and managed
+tools. It waits for idle before detaching an online controller with a resource
+version precondition, verifies offline state, then resumes without input.
+Only the current binding can deliver the new work. Its credential is private to
+the generation. The `reusedSession` flag identifies reuse of an existing
+Session. Core publishes the new credential only at its own binding path.
+massd checks the offline Session UID, resource version and previous file
+reference, then commits the new reference together with the opening state.
+After a timeout or restart, Core reads the saved reference before retrying.
+A confirmed attachment permits cleanup of revoked earlier generations only.
+Earlier tokens stay revoked and prior stop and observation records stay with
+their original bindings. Incompatible ownership or configuration requires
+settlement before a fresh Session can take over.
+
+A canceled Issue still accepts
 new Messages through its subscriptions; Messages wait durably until settlement
 prepares the next Issue generation with the same IDs, and the Issue stays
 canceled until explicitly reopened via `reopen_issue`.

@@ -65,45 +65,25 @@ func recoverStops(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.stop.status','unknown',
  '$.stop.errorCode','stop_response_unconfirmed','$.stop.observationGap','core_stopped_before_stop_settlement',
  '$.stop.observedAt',?) WHERE json_extract(body,'$.stop.status')='dispatching'`, now())
-	if err != nil {
-		return err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT body FROM session_bindings WHERE role='ticket'
- AND json_extract(body,'$.stop.workState')='unknown'
- AND json_extract(body,'$.stop.receipt.result')='noActiveWork'`)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	var settled []SessionBinding
-	for rows.Next() {
-		var raw []byte
-		var b SessionBinding
-		if err := rows.Scan(&raw); err != nil {
-			return err
-		}
-		if err := json.Unmarshal(raw, &b); err != nil {
-			return err
-		}
-		if settleEndedStop(b, b.Stop) {
-			settled = append(settled, b)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, b := range settled {
-		if err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.stop',json(?2)) WHERE id=?1", b.Stop, b.ID); err != nil {
-			return err
-		}
-	}
-	return nil
+	return err
 }
 
 func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (*StopRequest, error) {
 	stop := &StopRequest{Status: "requested", RequestedAt: at, WorkState: "unknown"}
 	err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.stop',json(?2)) WHERE id=?1", stop, bindingID)
 	return stop, err
+}
+
+// A second cancellation can retire a pending successor before the first
+// cancellation returns. Drain every earlier generation of the same Ticket.
+func (s *Store) ticketHandoffRevision(ctx context.Context, b SessionBinding) (int, error) {
+	var revision int
+	err := s.db.QueryRowContext(ctx, `SELECT json_extract(body,'$.revision') FROM tickets
+ WHERE id=? AND issue_id=? AND json_extract(body,'$.currentSessionBindingId')=?
+ AND NOT EXISTS(SELECT 1 FROM session_bindings WHERE role='ticket' AND owner_id=? AND generation<?
+ AND json_extract(body,'$.stop.status') IN ('requested','dispatching'))`,
+		b.OwnerID, b.IssueID, b.ID, b.OwnerID, b.Generation).Scan(&revision)
+	return revision, err
 }
 
 func (s *Store) claimStop(ctx context.Context, bindingID string) (StopRequest, error) {

@@ -150,8 +150,27 @@ model SessionCreated extends Session {
   initialInputReceipt?: InputReceipt;
 }
 
-/** 仅本次恢复使用的选项。 */
+model CredentialBinding {
+  @minLength(1)
+  id: string;
+
+  @minValue(1)
+  generation: integer;
+}
+
+/** 新绑定代次必须递增，目标文件由会话地址和绑定推导。 */
+model CredentialRotation {
+  sessionUid: string;
+  resourceVersion: string;
+  previousPath: string;
+  previous: CredentialBinding;
+  next: CredentialBinding;
+}
+
 model SessionResume {
+  /** 仅离线且按 sessionId 调用。与其他选项互斥，原子持久化授权文件引用。 */
+  credentialRotation?: CredentialRotation;
+
   /** 省略为零输入，不持久或重放。 */
   initialInput?: SessionInput;
 

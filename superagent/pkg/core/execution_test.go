@@ -245,7 +245,7 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 	require.False(t, bindingMatches(binding, withoutInitialConfig, session))
 }
 
-func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
+func TestTicketSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 	previous := SessionBinding{
 		ID: "previous", Role: "ticket", SessionID: "native", SessionUID: "uid", Name: "old", Workspace: "/project", Namespace: "issue",
 		RuntimeRef: "agent", Model: "model", Effort: "medium",
@@ -309,20 +309,92 @@ func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, previous.ID, next.PreviousSessionBindingID)
 			if tc.reuse {
+				require.NoError(t, wantedConfig.applySessionTools(next, &spec))
 				require.Equal(t, &spec, saved)
 				require.Equal(t, previous.SessionID, next.SessionID)
 				require.Equal(t, previous.SessionUID, next.SessionUID)
 				require.Equal(t, previous.Name, next.Name)
-				require.Equal(t, previous.ID, next.CapabilityFileID)
+				require.True(t, next.ReusedSession)
 			} else {
 				require.Nil(t, saved)
 				require.Empty(t, next.SessionID)
 				require.Empty(t, next.SessionUID)
-				require.Empty(t, next.CapabilityFileID)
+				require.False(t, next.ReusedSession)
 				require.Equal(t, "new", next.Name)
 			}
 		})
 	}
+}
+
+func TestTicketPreviousBindingWithoutClose(t *testing.T) {
+	ctx := t.Context()
+	config := testStoreConfig(t)
+	store, err := OpenStore(ctx, config, TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	ticket := Ticket{ID: "ticket", IssueID: "issue", Workspace: "/project", ExecutionProfile: config.Sessions.Issue}
+	old := SessionBinding{
+		ID: "previous", Generation: 1, State: "revoked", Role: "ticket", OwnerID: ticket.ID, TicketID: ticket.ID,
+		IssueID: ticket.IssueID, Workspace: ticket.Workspace, Namespace: issueNamespace(config, ticket.IssueID),
+		Name: "original", ExecutionProfile: ticket.ExecutionProfile, CreatedAt: now(),
+	}
+	_, err = store.insertBinding(ctx, tx, old, SessionBinding{})
+	require.NoError(t, err)
+	saved, err := previousTicketBinding(ctx, tx, ticket.ID)
+	require.NoError(t, err)
+	require.False(t, saved.PreparationStarted)
+	next := old
+	next.ID = "new"
+	spec, err := usePreviousSession(ctx, tx, &next, saved, bindingSystemPrompt(next), config)
+	require.NoError(t, err)
+	require.Nil(t, spec)
+	old.PreparationStarted = true
+	old.SessionID, old.SessionUID = "session", "uid"
+	old.Stop = &StopRequest{Status: "dispatching", WorkState: "unknown"}
+	require.NoError(t, saveBinding(ctx, tx, old))
+	require.NoError(t, recoverStops(ctx, tx))
+	recovered, err := previousTicketBinding(ctx, tx, ticket.ID)
+	require.NoError(t, err)
+	require.Equal(t, "unknown", recovered.Stop.Status)
+	require.Equal(t, "stop_response_unconfirmed", recovered.Stop.ErrorCode)
+	require.Nil(t, recovered.Close)
+	changed := ticket
+	changed.Workspace = "/other"
+	_, err = store.createTicketBinding(ctx, tx, changed, now(), "wrong")
+	require.Equal(t, "failed_precondition", errorCode(err))
+	current, err := store.createTicketBinding(ctx, tx, ticket, now(), "start")
+	require.NoError(t, err)
+	require.Equal(t, old.SessionUID, current.SessionUID)
+	require.Equal(t, old.SessionID, current.SessionID)
+	require.Nil(t, current.Stop)
+	require.Equal(t, 2, current.Generation)
+
+	// A pending generation can retire before it ever reaches massd.
+	current.State = "revoked"
+	require.NoError(t, saveBinding(ctx, tx, current))
+	last, err := store.createTicketBinding(ctx, tx, ticket, now(), "last")
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	server := &Server{store: store, config: config}
+	for _, b := range []SessionBinding{old, current, last} {
+		require.NoError(t, server.capabilityFile(b, b.ID))
+	}
+	_, original, _, err := store.bindingCredentials(ctx, old.ID)
+	require.NoError(t, err)
+	owner, _, err := server.credentialOwner(ctx, last, resource.Session{
+		Metadata: resource.Metadata{Namespace: old.Namespace, Name: old.Name, UID: old.SessionUID},
+		Spec:     original, Status: resource.SessionStatus{SessionID: old.SessionID},
+	})
+	require.NoError(t, err)
+	require.Equal(t, old.ID, owner.ID)
+	require.NoError(t, server.removeRetiredCredentials(ctx, last))
+	require.NoError(t, server.removeRetiredCredentials(ctx, current))
+	require.NoFileExists(t, config.credentialPath(old))
+	require.NoFileExists(t, config.credentialPath(current))
+	require.FileExists(t, config.credentialPath(last))
 }
 
 func TestRoleMCPEndpointDefaultsToLoopback(t *testing.T) {
@@ -480,7 +552,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.Equal(t, binding.Generation+1, next.Generation)
 				require.Equal(t, binding.ID, next.PreviousSessionBindingID)
 				require.Empty(t, next.SessionID)
-				require.Empty(t, next.CapabilityFileID)
+				require.False(t, next.ReusedSession)
 			}
 			var status string
 			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='uncertain-or-pending'").Scan(&status))

@@ -618,11 +618,8 @@ func RoleToken(t *testing.T, f *Fixture, b core.SessionBinding) string {
 }
 
 func CapabilityPath(f *Fixture, b core.SessionBinding) string {
-	id := b.ID
-	if b.CapabilityFileID != "" {
-		id = b.CapabilityFileID
-	}
-	return filepath.Join(f.Data, "mcp-files", id+".env")
+	binding := resource.CredentialBinding{ID: b.ID, Generation: b.Generation}
+	return filepath.Join(f.Data, "mcp-files", binding.FileName(b.Namespace, b.Name))
 }
 
 func RoleCall(t *testing.T, p *Process, token, tool string, args any) json.RawMessage {

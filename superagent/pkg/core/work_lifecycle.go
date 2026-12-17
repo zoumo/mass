@@ -88,8 +88,8 @@ func previousTicketBinding(ctx context.Context, tx *sql.Tx, ticketID string) (Se
 	if err != nil {
 		return b, err
 	}
-	if b.State != "revoked" || b.PreparationStarted && b.Close == nil {
-		return b, &Error{Code: "failed_precondition", Message: "Previous Ticket Session release is unconfirmed; inspect and recover the retired binding", Resource: b.ID}
+	if b.State != "revoked" || b.Recovery != nil && b.Recovery.Status == "reconciling" {
+		return b, &Error{Code: "failed_precondition", Message: "Previous Ticket Session still has an active owner or recovery", Resource: b.ID}
 	}
 	return b, nil
 }
