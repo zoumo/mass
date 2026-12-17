@@ -1095,10 +1095,12 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 				return
 			}
 			defer s.bindingOperations.Delete(b.PreviousSessionBindingID)
-			if _, busy := s.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
-				return
+			for _, key := range []any{b.SessionUID, sessionCancelKey(b.SessionUID), sessionAnswerKey(b.SessionUID)} {
+				if _, busy := s.sessionInputs.LoadOrStore(key, struct{}{}); busy {
+					return
+				}
+				defer s.sessionInputs.Delete(key)
 			}
-			defer s.sessionInputs.Delete(b.SessionUID)
 		}
 		if b.NextAttemptAt <= now() && ctx.Err() == nil {
 			s.prepare(ctx, call, b, token, spec)
