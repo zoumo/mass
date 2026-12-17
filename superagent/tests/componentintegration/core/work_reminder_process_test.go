@@ -353,7 +353,7 @@ func TestReplyReminderObservationGaps(t *testing.T) {
 	endpoint, massd := startEventTestMassd(t, peer)
 	sockets := make(chan func(), 8)
 	proxy := corefixture.ProxyRPC(t, endpoint, func(method string, disconnect func()) bool {
-		if method == "session.subscribe" {
+		if method == "session/subscribe" {
 			sockets <- disconnect
 		}
 		return false
@@ -764,9 +764,9 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			reached := make(chan struct{})
 			resume := make(chan struct{})
 			defer close(resume)
-			method := "session.history"
+			method := "session/history"
 			if scenario == "earlier_attempt" {
-				method = "session.prompt"
+				method = "session/prompt"
 			}
 			proxy := corefixture.ControlRPC(t, endpoint, func(name string) (string, string, bool) {
 				if name != method || !pause.Swap(false) {
@@ -777,7 +777,7 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 				case <-resume:
 				case <-t.Context().Done():
 				}
-				return "conflict", "input_in_flight", name == "session.prompt"
+				return "conflict", "input_in_flight", name == "session/prompt"
 			}, nil)
 			f, _ := corefixture.EventFixture(t, proxy)
 			gate := t.TempDir()
@@ -939,7 +939,7 @@ func TestObservationMissingSessionBeforeDelivery(t *testing.T) {
 			defer close(release)
 			if scenario == "reply_during_failed_attempt" {
 				proxy = corefixture.ControlRPC(t, proxy, func(method string) (string, string, bool) {
-					if method != "session.prompt" || !reject.Swap(false) {
+					if method != "session/prompt" || !reject.Swap(false) {
 						return "", "", false
 					}
 					close(started)

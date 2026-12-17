@@ -66,7 +66,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "create", "session.create", fmt.Sprintf(`{
+	sendCall(t, conn, "create", "session/create", fmt.Sprintf(`{
 		"input":{"metadata":{"namespace":"demo","name":"claude"},"spec":{"runtimeRef":"agent","cwd":%q}}
 	}`, peer.CWD))
 	created := readRPC(t, conn)
@@ -80,7 +80,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	sendText(t, getter, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, getter).Error)
 	readSnapshot := func() *resource.ContextUsage {
-		sendCall(t, getter, "get", "session.get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
+		sendCall(t, getter, "get", "session/get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
 		frame := readRPC(t, getter)
 		require.Nil(t, frame.Error)
 		var current resource.Session
@@ -105,7 +105,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.Equal(t, resource.ContextUsageFresh, snapshot.Freshness)
 	require.Equal(t, usage.Context.ObservedAt, snapshot.ObservedAt)
 
-	sendCall(t, getter, "prompt", "session.prompt", fmt.Sprintf(`{
+	sendCall(t, getter, "prompt", "session/prompt", fmt.Sprintf(`{
 		"session":{"sessionId":%q},"input":{"content":[{"type":"text","text":"count"}]}
 	}`, sessionID))
 	require.Nil(t, readRPC(t, getter).Error)
@@ -146,13 +146,13 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.Nil(t, totals.Turn)
 	beforeGet := peer.Trace()
 	require.Equal(t, snapshot, readSnapshot())
-	require.Equal(t, beforeGet, peer.Trace(), "session.get must not query Claude")
+	require.Equal(t, beforeGet, peer.Trace(), "session/get must not query Claude")
 
 	require.Eventually(t, func() bool {
 		page, err := svc.ListHistoryEvents(resource.SessionRef{SessionID: sessionID}, store.HistoryQuery{})
 		return err == nil && len(page.Events) != 0
 	}, 3*time.Second, 10*time.Millisecond)
-	sendCall(t, getter, "history", "session.history", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
+	sendCall(t, getter, "history", "session/history", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
 	history := readRPC(t, getter)
 	require.Nil(t, history.Error)
 	var page store.HistoryPage
@@ -162,7 +162,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, []events.ContentBlock{events.Text("counted")}, message.Content)
 	require.NotContains(t, string(history.Result), "session.usage_update")
-	require.Equal(t, beforeGet, peer.Trace(), "session.history must not query Claude")
+	require.Equal(t, beforeGet, peer.Trace(), "session/history must not query Claude")
 }
 
 func readClaudeUsage(t *testing.T, conn *websocket.Conn) events.UsageUpdate {

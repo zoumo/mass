@@ -395,7 +395,7 @@ func (f *fixture) monitor(ctx context.Context, metrics *latencyMetrics, started 
 				if isTimeout(err) {
 					result.Timeouts++
 				}
-				reading.Errors = append(reading.Errors, "session.get: "+err.Error())
+				reading.Errors = append(reading.Errors, "session/get: "+err.Error())
 			} else {
 				duration := time.Since(queryStart)
 				metrics.query.add(duration)
@@ -444,7 +444,7 @@ func (f *fixture) turn(ctx context.Context, s session, job workload, turn string
 	err = f.client.SendPrompt(rpcCtx, s.ref, runtime.Input{Content: []events.ContentBlock{events.Text(string(input))}}, &receipt)
 	cancel()
 	if err != nil {
-		return fmt.Errorf("session.prompt: %w", err)
+		return fmt.Errorf("session/prompt: %w", err)
 	}
 	metrics.trackInput(time.Since(start))
 	if receipt.Result != agent.InputAppliedNewWork || receipt.Submission != turn ||

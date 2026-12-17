@@ -43,10 +43,10 @@ func initialReject(t *testing.T, url, cwd string) {
 		for _, field := range []string{"model", "effort"} {
 			for _, value := range []string{`null`, `42`, `true`, `"a\u0000b"`, `"\ud800"`} {
 				config := `{"` + field + `":` + value + `}`
-				method := "session.create"
+				method := "session/create"
 				params := fmt.Sprintf(`{"input":{"metadata":{"namespace":"one","name":"configured"},"spec":{"runtimeRef":"agent","cwd":%q,"config":%s}}}`, cwd, config)
 				if action == "load" {
-					method = "session.load"
+					method = "session/load"
 					params = fmt.Sprintf(`{"input":{"metadata":{"namespace":"one","name":"configured"},"runtimeRef":"agent","cwd":%q,"sessionId":"invalid-native","config":%s}}`, cwd, config)
 				}
 				response := fixture.CallRawRPC(t, fixture.RPCEndpoint(url), "", method, json.RawMessage(params))

@@ -97,7 +97,7 @@ Poll `session get` for `historyLoad`. Wait for `historyLoad.completed=true` and 
 
 Standalone `massd` uses the shared OTLP environment variables documented in [Enable Core telemetry](../superagent/telemetry/README.md#enable-core-telemetry) (see the [local telemetry guide](../superagent/telemetry/README.md) for Collector setup and query examples). Configure the native Agent CLI's environment separately if it exports its own telemetry.
 
-In proxy deployments, preserve the `Mass-Trace-Context` Upgrade response header so the Go client can forward request trace context. In the trace backend, filter on `service.name=massd` and the RPC span name; for `session.load`, inspect the child `mass.session.load` span for background settlement.
+In proxy deployments, preserve the `Mass-Trace-Context` Upgrade response header so the Go client can forward request trace context. In the trace backend, filter on `service.name=massd` and the RPC span name; for `session/load`, inspect the child `mass.session.load` span for background settlement.
 
 ## Verify the implementation
 

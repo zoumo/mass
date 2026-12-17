@@ -240,9 +240,9 @@ func (c *Client) callWith(ctx context.Context, method string, params, out any, w
 			if json.Unmarshal(*rpcErr.Data, &data) == nil && len(data.Receipt) > 0 {
 				var target any
 				switch method {
-				case "session.inject", "session.cancel":
+				case "session/inject", "session/cancel":
 					target = out
-				case "session.setConfig":
+				case "session/setConfig":
 					if updated, ok := out.(*resource.ConfigUpdated); ok {
 						target = &updated.Receipt
 					}

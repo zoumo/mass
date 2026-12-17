@@ -4,8 +4,8 @@ title: Superagent 的测试分层与验收边界
 description: 定义 Superagent 的测试归属、离线门禁和真实依赖验收所需的证据。
 status: draft
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex"
+  at: "2026-12-17T19:18:53+08:00"
 sources:
   - id: istqb-test-levels
     resource: https://istqb.org/wp-content/uploads/2024/11/ISTQB_CTFL_Syllabus_v4.0.1.pdf#page=29
@@ -20,7 +20,7 @@ sources:
 
 组件用例覆盖配置校验、消息转换或状态判断，以及模块公开接口的事务、持久化和恢复。验证 Core 向 massd 投递 Internal Event 时，使用生产装配、真实本地传输和临时存储。受控 MASS 协议对端可验证 Core 请求及错误传播。要断言 massd 已接纳，须运行真实 massd，可用代理控制回执，用原生协议对端控制 Agent 响应。验证崩溃、重启、退出或资源所有权时，运行实际二进制并记录参与组件、对端观察与公开读回。
 
-例如，massd 接纳 `session.inject` 后丢失回执，Core 在结算前退出。重启使用同一临时数据目录。对照公开状态和对端观察，断言结果未知时保留待结算状态，重试指向原 Session 并沿用 Internal Event ID。后续凭接纳证据结算，再次重启时跳过已结算的事件。
+例如，massd 接纳 `session/inject` 后丢失回执，Core 在结算前退出。重启使用同一临时数据目录。对照公开状态和对端观察，断言结果未知时保留待结算状态，重试指向原 Session 并沿用 Internal Event ID。后续凭接纳证据结算，再次重启时跳过已结算的事件。
 
 录制的 MASS 协议应答可以回放 Core 的投递，验证请求匹配及回执处理。它为这条轨迹提供组件集成证据。受控对端还可安排回执丢失、断连和重复请求。
 

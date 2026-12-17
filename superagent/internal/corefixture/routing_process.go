@@ -287,7 +287,7 @@ func newRouteBoundary(t *testing.T, runtimeType string, setTitle func(context.Co
 	upstream := httptest.NewServer(api)
 	f.Svc = svc
 	f.URL = DropRPCResponse(t, "ws"+strings.TrimPrefix(upstream.URL, "http")+"/jsonrpc", func(method string) bool {
-		return method == "session.create" && f.DropNextCreate.CompareAndSwap(true, false)
+		return method == "session/create" && f.DropNextCreate.CompareAndSwap(true, false)
 	}, func() { f.Dropped.Add(1) })
 	t.Cleanup(func() {
 		api.Shutdown()
@@ -403,7 +403,7 @@ func MissingSessionRPC(t *testing.T, upstream string, missing func(string) bool)
 	t.Helper()
 	return controlRPC(t, upstream, func(method string, params json.RawMessage) (string, string, bool) {
 		var request struct{ Session resource.SessionRef }
-		return "not_found", "session_missing", method == "session.get" && json.Unmarshal(params, &request) == nil && missing(request.Session.SessionID)
+		return "not_found", "session_missing", method == "session/get" && json.Unmarshal(params, &request) == nil && missing(request.Session.SessionID)
 	}, nil, nil)
 }
 
