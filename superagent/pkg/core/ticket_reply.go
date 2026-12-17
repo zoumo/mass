@@ -51,7 +51,7 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 		return nil, problem("forbidden", "only Ticket can reply to Issue")
 	}
 	var r ReplyIssueRequest
-	if err := decodeStrict(raw, &r); err != nil {
+	if err := decodeTicketInput(raw, "reply_issue", &r); err != nil {
 		return nil, err
 	}
 	if err := r.Content.normalize(); err != nil {

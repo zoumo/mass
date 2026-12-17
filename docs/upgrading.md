@@ -79,6 +79,12 @@ must check `initialInputError` and `initialInputReceipt` even when restoration s
 Use the [typed Go client](../massd/pkg/client/README.md#resume-a-session) for this result.
 Custom Runtime factories must implement `ValidateInitialInput` before startup.
 
+Update Issue and Ticket clients that rely on automatic Message expansion.
+Ticket work, supplements and replies now send IDs by default. Set `inline: true`
+on each `trigger_message` ref whose original content the recipient needs
+immediately. Check the delivered blocks and retrieve missing content with
+`get_trigger_message`. See [Selecting original Messages](../superagent/docs/role-mcp.md#selecting-original-messages).
+
 1. Pause intake and stop the old Trigger, exporter and Core owners. Record
    pending inputs, Outbox receipts, scheduled tasks and unconfirmed remote
    writes. Preserve the entire old directories including SQLite sidecars,

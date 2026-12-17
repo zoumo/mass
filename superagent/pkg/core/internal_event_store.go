@@ -36,8 +36,9 @@ func (r eventIdentity) valid() bool {
 }
 
 type EventReference struct {
-	Kind string `json:"kind"`
-	ID   string `json:"id"`
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Inline bool   `json:"inline,omitempty" hidden:"true"`
 }
 
 func checkInternalEventRef(ctx context.Context, tx *sql.Tx, id string) error {
@@ -87,7 +88,11 @@ func (d *internalEvent) agentPromptFields() map[string]any {
 		event["ticketId"] = d.Sender.TicketID
 	}
 	if len(d.Refs) > 0 {
-		event["refs"] = d.Refs
+		refs := make([]EventReference, len(d.Refs))
+		for i, ref := range d.Refs {
+			refs[i] = EventReference{Kind: ref.Kind, ID: ref.ID}
+		}
+		event["refs"] = refs
 	}
 	if d.truncated {
 		event["truncated"] = true
