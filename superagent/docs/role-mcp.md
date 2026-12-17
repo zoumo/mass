@@ -252,8 +252,8 @@ On restart Core reconciles unknown attempts against Session input evidence,
 checks the current binding and resumes observation from persisted work and
 Session state. A confirmed Idle snapshot can trigger one reminder even if
 intermediate activity was missed. An unresolved execution calls for Issue
-review. After `ticket_session_lost`, send the full request to the same Ticket
-to start a new binding.
+review. After automatic Session replacement, read the Ticket's current
+binding and check the original request by event ID before sending more work.
 
 ### Retirement and stop observation
 
@@ -305,6 +305,19 @@ A confirmed attachment permits cleanup of revoked earlier generations only.
 Earlier tokens stay revoked and prior stop and observation records stay with
 their original bindings. Incompatible ownership or configuration requires
 settlement before a fresh Session can take over.
+
+Core evaluates [automatic replacement](../API.md) only after verifying release
+of the original Session. A released local Claude process on macOS or Linux
+provides writer isolation. For a shared app server, Core also requires a
+continuous work-end observation for the exact binding and Session, with no
+unsettled work dispatch. Skipped generations refer back to the last worker.
+Unconfirmed prior ownership fences replacement. Core continues checking the
+original Session and leaves the shared Runtime running.
+
+Core commits the new generation, its credential, the Ticket revision and
+revocation of the old binding together. Only pending events can follow the
+Ticket to the new Session. Historical receipts and observations stay on the
+original generation. Completion or cancellation fences late recovery results.
 
 A canceled Issue still accepts
 new Messages through its subscriptions; Messages wait durably until settlement

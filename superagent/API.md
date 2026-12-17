@@ -385,12 +385,31 @@ Operator recovery modes:
   [reopening and credential rotation](docs/role-mcp.md) can also resume the same
   Session without an Operator settlement. A newer binding fences further
   settlement of the retired generation.
-  During normal Ticket dispatch, if `massd` reports `session_recovery_missing`
-  after verified release, Core retires the binding and sends `ticket_session_lost`
-  to Issue. Issue sends the complete request to the Ticket for a new Session.
-- `replace` requests replacement after verified release. A lost Ticket Session
-  requires a new request from Issue. Router and Issue receive a recovery
-  notification. Sent events retain their original IDs and timestamps.
+- `replace` switches a current binding after verified release. For a retired
+  Ticket it records release for a later explicit start. Router and Issue
+  receive a recovery notification. Sent events retain their IDs and timestamps.
+
+When preparing a known Ticket Session, Core records an automatic recovery with `mode: automatic`,
+`status: observing` and a stable operation ID. Core retries the original
+Session at two-second intervals against a shared 12-second deadline that
+survives restart. A settled `offline/session_recovery_missing` qualifies for
+immediate evaluation. After the deadline, capacity or temporary Runtime
+admission failures qualify only with a matching
+`offline/session_owner_released` readback. When admission fails before credential
+rotation, Core verifies the prior credential reference and the exact resource
+version before counting that release. A missing metadata record requires
+a verified prior release before the first reuse attempt. In every case Core
+requires [writer isolation](docs/role-mcp.md#retirement-and-stop-observation).
+Unresolved recovery backs off to 15 seconds. Use `nextAttemptAt` and
+`lastError` on the binding to inspect the next retry and
+`operator_review_required` diagnostic.
+
+The retired binding's completed recovery identifies the committed candidate
+by `replacementSessionBindingId`, `replacementGeneration` and `replacementName`.
+The Ticket's `currentSessionBindingId` points to it. Check the new binding's
+`state` for readiness. A restart looks up that same name before attempting
+creation. The original Ticket, workspace, grants, history and pending requests
+survive the switch. Core supersedes unresolved dispatches on the old binding.
 
 For Codex Sessions, closing releases only the SDK attachment to the shared app
 server. Continuing the same Ticket on that Session can rotate its MCP credential
@@ -403,9 +422,9 @@ URLs, CUA transport, or local tool restrictions differ from current policy,
 bindings block with `remote_computer_configuration_changed` until inspected and
 replaced.
 
-Core persists recovery operations before issuing lifecycle calls, holding the
-current binding in `recovering`; replaying the latest completed recovery returns
-its saved result.
+Core persists Operator recovery operations before issuing lifecycle calls and
+holds the current binding in `recovering`. Replaying the latest completed
+Operator recovery returns its saved result.
 
 ## Scheduled tasks
 
