@@ -282,13 +282,18 @@ func TestPlainResumeSharesOpeningAndCancellation(t *testing.T) {
 			}
 			release()
 			for _, result := range []<-chan error{first, waiting} {
-				if fail {
-					require.ErrorContains(t, <-result, "native refused")
-				} else {
-					require.NoError(t, <-result)
+				select {
+				case err := <-result:
+					if fail {
+						require.ErrorContains(t, err, "native refused")
+					} else {
+						require.NoError(t, err)
+					}
+				case <-time.After(time.Second):
+					t.Fatal("resume waiter never released")
 				}
 			}
-			require.EqualValues(t, 1, d.opens.Load())
+			require.EqualValues(t, 1, d.opens.Load(), "duplicate native open")
 			current, err = svc.GetSession(ref)
 			require.NoError(t, err)
 			require.Equal(t, original.Metadata.UID, current.Metadata.UID)
@@ -369,7 +374,7 @@ func TestResumeInputsShareOnlyOpening(t *testing.T) {
 	require.Nil(t, plain.InitialInputReceipt)
 	require.Nil(t, plain.InitialInputError)
 	require.EqualValues(t, 1, d.opens.Load())
-	require.EqualValues(t, 2, calls.Load())
+	require.EqualValues(t, 2, calls.Load(), "replayed resume input")
 }
 
 func TestResumeInputLateReplyAndReplacement(t *testing.T) {

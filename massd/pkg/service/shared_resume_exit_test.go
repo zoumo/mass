@@ -174,7 +174,7 @@ func TestLateExitAndCloseCannotRetireResumedLane(t *testing.T) {
 	svc.releaseExitedSession(ctx, run, old, ref.SessionID, old.source)
 	svc.observationLost(run, old, runtime.SessionInfo{SessionID: ref.SessionID, Source: old.source})
 	_, err = svc.closeOverloadedSession(ctx, ref, run, old.source)
-	require.ErrorIs(t, err, errSessionOperationGuardRejected)
+	require.ErrorIs(t, err, errSessionOperationGuardRejected, "late close admitted")
 	current, err := svc.ResumeSession(ctx, ref)
 	require.NoError(t, err)
 	require.Equal(t, second, current)

@@ -1,0 +1,45 @@
+{
+  "model": "Session.tla",
+  "package": "./massd/pkg/service",
+  "tests": [
+    "TestPlainResumeSharesOpeningAndCancellation",
+    "TestResumeInputsShareOnlyOpening",
+    "TestResumeInputLateReplyAndReplacement",
+    "TestLateExitAndCloseCannotRetireResumedLane",
+    "TestResumeCredentialRotation"
+  ],
+  "mutations": {
+    "double": {
+      "error": "Invariant UniqueOwner is violated",
+      "test": "TestPlainResumeSharesOpeningAndCancellation",
+      "file": "lifecycle.go",
+      "old": "native, err := binding.Open(nativeCtx, runtime.OpenRequest{ResumeID:",
+      "new": "_, _ = binding.Open(nativeCtx, runtime.OpenRequest{ResumeID: r.Status.SessionID, Spec: resolvedSpec})\n\tnative, err := binding.Open(nativeCtx, runtime.OpenRequest{ResumeID:",
+      "message": "duplicate native open"
+    },
+    "late": {
+      "error": "Invariant GenerationSafe is violated",
+      "test": "TestLateExitAndCloseCannotRetireResumedLane",
+      "file": "lifecycle.go",
+      "old": "l != nil && l.overloaded && l.source.SameRun(source)",
+      "new": "l != nil",
+      "message": "late close admitted"
+    },
+    "replay": {
+      "error": "Invariant NoReplay is violated",
+      "test": "TestResumeInputsShareOnlyOpening",
+      "file": "lifecycle.go",
+      "old": "return s.submitResumeInput(ctx, result, attempt.lane, *options.InitialInput), nil",
+      "new": "s.submitResumeInput(ctx, result, attempt.lane, *options.InitialInput)\n\treturn s.submitResumeInput(ctx, result, attempt.lane, *options.InitialInput), nil",
+      "message": "replayed resume input"
+    },
+    "lost": {
+      "error": "Temporal properties were violated",
+      "test": "TestPlainResumeSharesOpeningAndCancellation",
+      "file": "lifecycle.go",
+      "old": "attempt.err = resultErr\n\t\tclose(attempt.done)",
+      "new": "attempt.err = resultErr",
+      "message": "resume waiter never released"
+    }
+  }
+}
