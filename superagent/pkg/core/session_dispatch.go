@@ -26,10 +26,12 @@ type Attempt struct {
 	Status         string
 	ErrorCode      string
 	ErrorReason    string
+	Acceptance     runtime.Acceptance
 	ObservationGap string
 }
 
 func classifyAttempt(a Attempt, acceptance runtime.Acceptance, result string, isPrompt bool, err error) Attempt {
+	a.Acceptance = acceptance
 	a.Status = "blocked"
 	var op *runtime.OperationError
 	var rpc *rpcwire.RPCError
@@ -39,12 +41,14 @@ func classifyAttempt(a Attempt, acceptance runtime.Acceptance, result string, is
 	case errors.As(err, &op):
 		a.ErrorCode, a.ErrorReason = op.Code, op.Reason
 		switch {
+		case acceptance.Sent != nil && !*acceptance.Sent:
+			a.Status = "pending"
 		case op.Code == "outcome_unknown":
 			a.Status, a.ObservationGap = "blocked_unknown", "native_input_outcome_unknown"
 		case op.Reason == "input_in_flight" || op.Reason == "session_resume_required" || op.Reason == "session_delivery_overloaded":
 			a.Status = "pending"
 		case op.Code == "unavailable" || op.Code == "resource_exhausted" || op.Code == "deadline_exceeded":
-			if acceptance.Sent != nil && !*acceptance.Sent || acceptance.NativeAccepted != nil && !*acceptance.NativeAccepted {
+			if acceptance.NativeAccepted != nil && !*acceptance.NativeAccepted {
 				a.Status = "pending"
 			} else {
 				a.Status, a.ObservationGap = "blocked_unknown", "missing_submission_evidence"
@@ -57,6 +61,8 @@ func classifyAttempt(a Attempt, acceptance runtime.Acceptance, result string, is
 		}
 	case err != nil:
 		a.Status, a.ErrorCode, a.ObservationGap = "transport_unknown", "transport_unknown", "massd_response_missing"
+	case acceptance.Sent != nil && !*acceptance.Sent:
+		a.Status, a.ErrorCode = "pending", "input_not_sent"
 	case result == "not_applied":
 		a.ErrorCode = "not_applied"
 	case acceptance.NativeAccepted != nil && !*acceptance.NativeAccepted:
@@ -125,7 +131,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 		return a, nil
 	}
 	reconciled, err := s.store.reconcileEventInput(ctx, c, b, batch)
-	if err != nil || reconciled {
+	if err != nil || reconciled || batch.historyOnly {
 		a.Status, a.ErrorCode = "pending", "dispatch_recheck"
 		if reconciled && err == nil {
 			a.Status, a.ErrorCode = "delivered", ""

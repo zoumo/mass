@@ -3,6 +3,8 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
+	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -233,7 +235,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 		injects.Add(1)
 		return drop.Swap(false)
 	}, func() { dropped <- struct{}{} })
-	f, _ := corefixture.EventFixture(t, proxy)
+	f, operatorFile := corefixture.EventFixture(t, proxy)
 	gate := t.TempDir()
 	p := f.Start()
 	issue, _ := startReminderIssue(t, f, p, peer)
@@ -262,36 +264,70 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 		require.Empty(t, corefixture.WaitWorkEvent(t, p, id, "dispatching").SentAt)
 	}
 	require.EqualValues(t, 1, injects.Load(), "MASS Inject calls before Core exits")
-	// The replay must exclude the next window even after Core loses the receipt.
-	advance(eventBatchWindow + time.Nanosecond)
+	// An independent request should pass the lost batch, even within the same window.
 	pending := supplementTicket(t, issue, &work.Ticket, "waiting", "Waiting")
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, pending, "pending").SentAt)
 	p.Stop(t, true)
 
+	advance(2*eventBatchWindow + time.Nanosecond)
 	p = f.Start(clock)
 	rebound := corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
 	require.Equal(t, binding.ID, rebound.ID)
 	require.Equal(t, binding.SessionID, rebound.SessionID)
 	require.Equal(t, binding.SessionUID, rebound.SessionUID)
-	recovered := peer.next(t, "thread/inject_items")
-	require.Equal(t, binding.SessionID, recovered.session)
-	require.Equal(t, call.text, recovered.text)
-	for _, id := range []string{first, second} {
-		require.Empty(t, corefixture.WaitWorkEvent(t, p, id, "dispatching").SentAt)
-	}
-	require.EqualValues(t, 2, injects.Load(), "MASS Inject calls through the replay")
-	recovered.accept()
-	advance(2*eventBatchWindow + time.Nanosecond)
 	next := peer.next(t, "thread/inject_items")
 	require.Equal(t, binding.SessionID, next.session)
 	decodeInternalBatch(t, next, pending)
 	next.accept()
+	corefixture.WaitWorkEvent(t, p, pending, "sent")
+	peer.quiet(t, 1300*time.Millisecond)
+	require.EqualValues(t, 2, injects.Load())
+	p.Stop(t, false)
+	p = f.Start(clock)
+	corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
+	peer.quiet(t, 1200*time.Millisecond)
+	require.EqualValues(t, 2, injects.Load(), "restart retains the deferral")
+	for _, id := range []string{first, second} {
+		require.Empty(t, corefixture.WaitWorkEvent(t, p, id, "dispatching").SentAt)
+	}
+	operator, err := os.ReadFile(operatorFile)
+	require.NoError(t, err)
+	path := "/apis/core/v1/session-bindings/" + binding.ID + "/recoveries"
+	retry := map[string]any{
+		"operationId": "retry-lost-batch", "mode": "retry", "acceptPossibleDuplicate": true,
+		"reconciliation": "Verified the original Session and reviewed both unsettled IDs",
+	}
+	recoverBatch := func() core.Recovery {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, path, strings.TrimSpace(string(operator)), retry)
+			if status == http.StatusConflict && time.Now().Before(deadline) {
+				// Background history reconciliation holds the same binding lock.
+				errorCode(t, status, data, http.StatusConflict, "conflict")
+				time.Sleep(25 * time.Millisecond)
+				continue
+			}
+			require.Equal(t, http.StatusOK, status, "%s", data)
+			var result core.Recovery
+			require.NoError(t, json.Unmarshal(data, &result))
+			require.Equal(t, "completed", result.Status)
+			return result
+		}
+	}
+	recovery := recoverBatch()
+	require.Equal(t, binding.SessionUID, recovery.SessionUID)
+	recovered := peer.next(t, "thread/inject_items")
+	require.Equal(t, binding.SessionID, recovered.session)
+	require.Equal(t, call.text, recovered.text)
+	recovered.accept()
 	ids := []string{first, second, pending}
 	sentAt := make(map[string]string, len(ids))
 	for _, id := range ids {
 		sentAt[id] = corefixture.WaitWorkEvent(t, p, id, "sent").SentAt
 		require.NotEmpty(t, sentAt[id])
 	}
+	require.Equal(t, recovery, recoverBatch())
 	p.Stop(t, false)
 	p = f.Start()
 	corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
@@ -300,7 +336,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	}
 	peer.quiet(t, 400*time.Millisecond)
 	require.EqualValues(t, 3, injects.Load(), "MASS Inject calls after restarting with settled events")
-	t.Log("Dropped massd acceptance after the native reply, killed Core before settlement, and recovered dispatching and pending IDs. A second restart skipped sent items.")
+	t.Log("Dropped massd acceptance after the native reply, killed Core before settlement, and recovered dispatching and pending IDs. A final restart skipped sent items.")
 }
 
 func TestInternalEventRetiredSessionBinding(t *testing.T) {
@@ -460,6 +496,64 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 	peer.quiet(t, 300*time.Millisecond)
 }
 
+func TestInternalEventReplacementReadsOldTicket(t *testing.T) {
+	for _, role := range []string{"issue", "ticket"} {
+		t.Run(role, func(t *testing.T) {
+			peer := newNativeSubmitPeer(t)
+			endpoint, _ := startEventTestMassd(t, peer)
+			f, operatorFile := corefixture.EventFixture(t, endpoint)
+			p := f.Start()
+			issue, owner := startReminderIssue(t, f, p, peer)
+			work, binding, start := startReminderWorker(t, f, p, peer, issue)
+			start.accept()
+			corefixture.WaitWorkEvent(t, p, binding.StartEventID, "sent")
+			old, prior, identity := owner, issue, owner.OwnerID
+			if role == "ticket" {
+				old, prior = binding, startRoleMCP(t, f, binding)
+			}
+			req := corefixture.RecoveryFor("replace-"+role, "replace", old.ID)
+			req.StopRuntime = true
+			recovery := corefixture.RecoverRoleBinding(t, p, operatorFile, req)
+			if role == "ticket" {
+				identity = recovery.ReplacementSessionBindingID
+			}
+			current := corefixture.WaitBinding(t, p, role, identity, "ready")
+			require.Equal(t, recovery.ReplacementSessionBindingID, current.ID)
+			require.NotEqual(t, old.SessionUID, current.SessionUID)
+			caller := startRoleMCP(t, f, current)
+			if role == "issue" {
+				notice := peer.next(t, "turn/start")
+				require.Equal(t, "binding_recovered", decodeInternalBatch(t, notice)[0].Kind)
+				require.Contains(t, notice.text, owner.OwnerID)
+				require.NotContains(t, notice.text, "Run the checks")
+				notice.accept()
+			}
+			type page struct {
+				Events     []map[string]any
+				NextCursor string
+			}
+			args := map[string]any{"ticketId": work.Ticket.ID, "limit": 1}
+			first := mcpWork[page](t, caller, "list_internal_events", args)
+			require.Len(t, first.Events, 1)
+			require.Equal(t, binding.StartEventID, first.Events[0]["event_id"])
+			require.NotEmpty(t, first.NextCursor)
+			args["cursor"] = first.NextCursor
+			last := mcpWork[page](t, caller, "list_internal_events", args)
+			require.Len(t, last.Events, 1)
+			require.Empty(t, last.NextCursor)
+			require.Equal(t, "ticket_created", last.Events[0]["kind"])
+			detail := map[string]any{"event_id": last.Events[0]["event_id"]}
+			require.Equal(t, last.Events[0], mcpWork[map[string]any](t, caller, "get_internal_event", detail))
+			mcpWorkError(t, prior, "get_internal_event", "stale_binding", detail)
+			mcpWorkError(t, caller, "route_trigger_messages", "forbidden", struct{}{})
+			if role == "ticket" {
+				mcpWorkError(t, caller, "send_to_ticket", "forbidden", corefixture.StartRequest("ticket-self", work.Ticket))
+			}
+			peer.quiet(t, 300*time.Millisecond)
+		})
+	}
+}
+
 func commitNativeHistory(t *testing.T, mass *client.Client, call nativeSubmitCall) {
 	t.Helper()
 	call.notify("item/completed", map[string]any{
@@ -548,6 +642,48 @@ func TestInternalEventRollbackAndRecordOnly(t *testing.T) {
 	peer.quiet(t, 400*time.Millisecond)
 }
 
+func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	endpoint, mass := startEventTestMassd(t, peer)
+	var drop atomic.Bool
+	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
+		return method == "session.prompt" && drop.Swap(false)
+	}, func() {})
+	f, _ := corefixture.EventFixture(t, proxy)
+	p := f.Start()
+	issue, _ := startReminderIssue(t, f, p, peer)
+	drop.Store(true)
+	work, b, first := startReminderWorker(t, f, p, peer, issue)
+	request := corefixture.StartRequest("independent", work.Ticket)
+	request.Content = corefixture.WorkContent("Check only the new revision.")
+	update := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", request)
+	first.accept()
+	next := peer.next(t, "turn/start")
+	decodeInternalBatch(t, next, update.NotificationEventID)
+	next.accept()
+	waitInternalEvent(t, f, update.NotificationEventID, "sent")
+	ticket := startRoleMCP(t, f, b)
+	reply := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", core.ReplyIssueRequest{
+		OperationID: "reply-new", Content: corefixture.MarkdownReply("New result"),
+	})
+	report := peer.next(t, "turn/start")
+	decodeInternalBatch(t, report, reply.EventID)
+	report.accept()
+	commitNativeHistory(t, mass, first)
+	waitInternalEvent(t, f, b.StartEventID, "sent")
+	db := issueRecoveryDB(t, f)
+	var count int
+	var proof, execution, received string
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),
+ attempts->>'$[0].confirmedBy',body->>'$.workObservation.executionEventId',body->>'$.workObservation.replyEventId'
+ FROM internal_events JOIN session_bindings ON session_bindings.id=?
+ WHERE event_id=?`, b.ID, b.StartEventID).Scan(&count, &proof, &execution, &received))
+	require.Equal(t, 1, count)
+	require.Equal(t, "history", proof)
+	require.Equal(t, update.NotificationEventID, execution)
+	require.Equal(t, reply.EventID, received)
+}
+
 func TestInternalEventEarlierAttemptHistory(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
@@ -570,10 +706,8 @@ func TestInternalEventEarlierAttemptHistory(t *testing.T) {
 	p := f.Start()
 	issue, _ := startReminderIssue(t, f, p, peer)
 	drop.Store(true)
-	work, b, first := startReminderWorker(t, f, p, peer, issue)
-	// The first request reached the provider. Change the Ticket snapshot
-	// before losing its receipt so the retry carries different content.
-	supplement := supplementTicket(t, issue, &work.Ticket, "late-history", "New context")
+	_, b, first := startReminderWorker(t, f, p, peer, issue)
+	// A definite rejection of the retry must preserve evidence for the earlier uncertain attempt.
 	reject.Store(true)
 	first.accept()
 	select {
@@ -584,11 +718,6 @@ func TestInternalEventEarlierAttemptHistory(t *testing.T) {
 	commitNativeHistory(t, mass, first)
 	release <- struct{}{}
 
-	// Only the new context should reach the provider after reconciliation.
-	next := peer.next(t, "thread/inject_items")
-	decodeInternalBatch(t, next, supplement)
-	next.accept()
-	waitInternalEvent(t, f, supplement, "sent")
 	waitInternalEvent(t, f, b.StartEventID, "sent")
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
@@ -602,7 +731,7 @@ func TestInternalEventEarlierAttemptHistory(t *testing.T) {
  FROM internal_events JOIN session_bindings ON session_bindings.id=?
  WHERE event_id=?`, b.ID, b.StartEventID).Scan(&count, &firstID, &firstHash, &secondHash, &proof, &outcome, &observed, &execution))
 	require.Equal(t, 2, count)
-	require.NotEqual(t, firstHash, secondHash)
+	require.Equal(t, firstHash, secondHash)
 	require.Equal(t, "history", proof)
 	require.Equal(t, "pending", outcome)
 	require.Equal(t, firstID, observed)

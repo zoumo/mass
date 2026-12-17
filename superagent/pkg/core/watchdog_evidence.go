@@ -39,6 +39,7 @@ const watchdogCurrentReply = ` FROM session_bindings b
  AND e.delivery_status='sent' AND t.body->>'$.status'='active' AND i.body->>'$.status'='active'
  AND NOT EXISTS (SELECT 1 FROM internal_events work WHERE work.receiver_kind='ticket'
  AND work.receiver_id=t.id AND work.kind IN ('ticket_session_started','ticket_session_update')
+ AND work.seq>coalesce((SELECT seq FROM internal_events WHERE event_id=b.body->>'$.workObservation.workEventId'),0)
  AND work.delivery_status IN ('pending','dispatching'))`
 
 func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]WatchdogDelivery, error) {

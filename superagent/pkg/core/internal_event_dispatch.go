@@ -18,6 +18,7 @@ import (
 const inlineMessageBytes = 2 * 1024
 
 type internalEventBatch struct {
+	historyOnly         bool
 	boundTicketRevision int
 	input               runtime.Input
 	items               []internalEvent
@@ -69,13 +70,14 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+`
  FROM internal_events WHERE receiver_kind=? AND receiver_id=?
  AND delivery_status IN ('pending','dispatching')
- ORDER BY seq LIMIT ?`, b.Role, b.eventRecipientID(), batchLimit)
+ ORDER BY delivery_status='pending' DESC, attempts->>'$[#-1].deferredBy' IS NOT NULL, seq`, b.Role, b.eventRecipientID())
 	if err != nil {
 		return batch, err
 	}
 	defer func() { _ = rows.Close() }()
 	type queued struct {
 		item internalEvent
+		last eventAttempt
 		at   string
 	}
 	var queue []queued
@@ -84,7 +86,26 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		if err := scanInternalEvent(rows, &q.item, &q.at); err != nil {
 			return batch, err
 		}
+		if len(queue) > 0 && queue[0].item.deliveryStatus != q.item.deliveryStatus {
+			break
+		}
+		if q.item.deliveryStatus == "dispatching" {
+			var attempts []eventAttempt
+			if err := json.Unmarshal([]byte(q.item.attempts), &attempts); err != nil || len(attempts) == 0 {
+				return batch, storageError()
+			}
+			q.last = attempts[len(attempts)-1]
+			if len(queue) > 0 && !batch.historyOnly && (queue[0].last.ID != q.last.ID || q.last.DeferredBy != "") {
+				break
+			}
+			batch.historyOnly = q.last.DeferredBy != ""
+		}
 		queue = append(queue, q)
+		// One history scan checks all deferred digests, including those
+		// behind an older attempt which may never appear in history.
+		if !batch.historyOnly && len(queue) == batchLimit {
+			break
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return batch, err
@@ -111,6 +132,16 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			if err := supersedeInternalEvent(ctx, tx, q.item.ID); err != nil {
 				return batch, err
 			}
+			continue
+		}
+		if view.deliveryStatus == "dispatching" && !q.last.belongsTo(b) {
+			if err := supersedeInternalEvent(ctx, tx, view.ID); err != nil {
+				return batch, err
+			}
+			continue
+		}
+		if batch.historyOnly {
+			batch.items = append(batch.items, view)
 			continue
 		}
 		// A reminder must have its own receipt and execution boundary.
@@ -141,7 +172,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		inlineRouter := b.Role == "router" && view.Kind == routeRequestKind
 
 		ticketContext := false
-		if !view.truncated && inlineIssue {
+		if !view.truncated && (inlineIssue || b.Role == "issue" && b.PreviousSessionBindingID != "") {
 			if boundIssue == nil {
 				issue, err := readIssue(ctx, tx, b.OwnerID)
 				if err != nil {
@@ -187,6 +218,10 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		if eventModes[q.item.route()] != injectContext {
 			batch.method = "start_or_steer"
 		}
+	}
+	if batch.historyOnly {
+		batch.method = "history"
+		return batch, tx.Commit()
 	}
 	if len(batch.items) == 0 || !full && len(batch.items) < batchLimit && at.Before(deadline) {
 		batch = internalEventBatch{}
@@ -343,6 +378,29 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 			return problem("conflict", "Ticket changed before Ticket Session input submission")
 		}
 	}
+	if batch.historyOnly {
+		return problem("failed_precondition", "operator reconciliation required before retry")
+	}
+	if batch.items[0].deliveryStatus == "dispatching" {
+		var pending bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events
+ WHERE receiver_kind=? AND receiver_id=? AND delivery_status='pending')`, b.Role, b.eventRecipientID()).Scan(&pending); err != nil {
+			return err
+		}
+		if pending {
+			return problem("conflict", "new input arrived during reconciliation")
+		}
+	} else {
+		// Preserve prior evidence, but never replay older work behind a new input.
+		_, err = tx.ExecContext(ctx, `UPDATE internal_events
+ SET attempts=json_set(attempts,'$[#-1].deferredBy',?)
+ WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching'
+ AND attempts->>'$[#-1].bindingId'=? AND attempts->>'$[#-1].deferredBy' IS NULL`,
+			batch.items[0].ID, b.Role, b.eventRecipientID(), b.ID)
+		if err != nil {
+			return err
+		}
+	}
 	attempt, err := json.Marshal(eventAttempt{
 		ID: attemptID, BindingID: b.ID, SessionID: b.SessionID, SessionUID: b.SessionUID,
 		Method: batch.method, InputHash: inputHash(batch.input.Content), StartedAt: now(),
@@ -384,27 +442,27 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 	}
 	defer func() { _ = tx.Rollback() }()
 	var at any
+	acceptance, err := json.Marshal(a.Acceptance)
+	if err != nil {
+		return err
+	}
 	status := deliveryStatus(a.Status, a.ObservationGap)
 	if status == "sent" {
 		at = now()
 	}
 	for _, item := range batch.items {
-		if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[#-1].outcome',?,'$[#-1].errorCode',?,'$[#-1].observationGap',?)
- WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome' IS NULL`, a.Status, a.ErrorCode, a.ObservationGap, item.ID, a.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[#-1].outcome',?,'$[#-1].errorCode',?,'$[#-1].observationGap',?,
+ '$[#-1].acceptance',json(?),'$[#-1].errorReason',?)
+ WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome' IS NULL`, a.Status, a.ErrorCode, a.ObservationGap, string(acceptance), a.ErrorReason, item.ID, a.ID); err != nil {
 			return err
 		}
 		if status != "dispatching" {
 			if status == "pending" && item.deliveryStatus == "dispatching" {
 				continue
 			}
-			// The Issue may end while MASS is accepting an owned task's input.
-			// Keep the acceptance receipt even if termination superseded the event.
-			if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status=?1,sent_at=?2
- WHERE event_id=?3 AND attempts->>'$[#-1].id'=?4 AND attempts->>'$[#-1].outcome'=?5 AND (delivery_status='dispatching' OR (
- delivery_status='superseded' AND ?1='sent' AND kind='routed_message' AND EXISTS (
- SELECT 1 FROM trigger_messages m JOIN scheduled_tasks t ON t.id=m.scheduled_task_id
- WHERE m.id=`+routingMessageID+` AND t.owner_type='issue' AND m.body->>'$.eventId'=internal_events.event_id
- )))`, status, at, item.ID, a.ID, a.Status); err != nil {
+			// A late receipt belongs to the attempt even after retirement.
+			if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status=?,sent_at=?
+ WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome'=? AND delivery_status='dispatching'`, status, at, item.ID, a.ID, a.Status); err != nil {
 				return err
 			}
 		}
@@ -430,7 +488,9 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 		batch.links = nil
 	}
 	call, finish := s.store.telemetry.startOperation(call, "internal_event.dispatch", b.Role, trace.WithSpanKind(trace.SpanKindConsumer), trace.WithLinks(batch.links...))
-	s.store.telemetry.recordQueueDuration(call, "internal_event", batch.queuedAt)
+	if !batch.historyOnly {
+		s.store.telemetry.recordQueueDuration(call, "internal_event", batch.queuedAt)
+	}
 	trace.SpanFromContext(call).SetAttributes(
 		attribute.Int("superagent.event.batch.size", len(batch.items)),
 		attribute.String("superagent.event.dispatch.method", batch.method),
@@ -460,7 +520,7 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 			outcome = "unknown"
 		}
 		if watch != nil {
-			if settled && a.Status == "delivered" {
+			if settled && watch.evidence.WorkEventID != "" {
 				s.stopTicketWatch(b.ID)
 			}
 			s.startTicketWatch(life, b, watch, settled)
@@ -471,5 +531,5 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 	}
 	s.updateBindingAfterDispatch(life, b, a)
 	finish(outcome)
-	return true
+	return !batch.historyOnly
 }

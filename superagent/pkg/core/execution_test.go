@@ -583,7 +583,9 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 			InternalInfo: json.RawMessage(`{}`),
 		}))
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status='dispatching' WHERE event_id='previously-dispatched'")
+	_, err = tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='dispatching',
+ attempts=json_array(json_object('id','old','bindingId',?,'sessionId',?,'sessionUid',?,'inputHash','digest'))
+ WHERE event_id='previously-dispatched'`, binding.ID, binding.SessionID, binding.SessionUID)
 	require.NoError(t, err)
 	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET created_at=?", after(-time.Minute))
 	require.NoError(t, err)
@@ -591,7 +593,8 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 
 	batch, err := store.selectInternalBatch(ctx, binding)
 	require.NoError(t, err)
-	require.Len(t, batch.items, 2)
+	require.Len(t, batch.items, 1)
+	require.Equal(t, "first-attempt", batch.items[0].ID)
 	err = store.admitInternalBatch(ctx, binding, batch, "attempt-1")
 	require.NoError(t, err)
 	err = store.admitInternalBatch(ctx, binding, batch, "stale-attempt")

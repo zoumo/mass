@@ -446,6 +446,14 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 	} else {
 		b.State, b.LastError, b.NextAttemptAt = "ready", "", ""
 		b.SessionID, b.SessionUID = r.SessionID, r.SessionUID
+		_, err := tx.ExecContext(ctx, `UPDATE internal_events
+ SET attempts=json_remove(attempts,'$[#-1].deferredBy')
+ WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching'
+ AND attempts->>'$[#-1].bindingId'=? AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?
+ AND attempts->>'$[#-1].deferredBy' IS NOT NULL`, b.Role, b.eventRecipientID(), b.ID, b.SessionID, b.SessionUID)
+		if err != nil {
+			return r, err
+		}
 		if err := saveBinding(ctx, tx, b); err != nil {
 			return r, err
 		}
