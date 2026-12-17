@@ -87,6 +87,19 @@ func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []RuntimeBind
 	return nil
 }
 
+// Chat can start or resume work without an internal event. Fence existing
+// attempts, including ones awaiting a receipt, before sending the RPC.
+// A late observation can still settle a reply, but cannot prove release.
+// New attempts get their own evidence, even on a reused Session.
+func fenceTicketWriter(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
+	_, err := tx.ExecContext(ctx, `UPDATE internal_events
+ SET attempts=json_set(attempts,'$[#-1].interleavedChat',json('true'))
+ WHERE receiver_kind='ticket' AND receiver_id=? AND kind<>'context_supplement'
+ AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?
+ AND attempts->>'$[#-1].interleavedChat' IS NULL`, b.OwnerID, b.SessionID, b.SessionUID)
+	return err
+}
+
 // Closing a shared app-server attachment alone cannot fence an active writer.
 // Follow skipped generations to the last worker on this exact Session.
 func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
@@ -124,7 +137,8 @@ func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
 	// Inspect every attempt on this Session, including skipped generations.
 	// As in dispatch, the last work event in a batch owns its observation.
 	rows, err := s.db.QueryContext(ctx, `SELECT e.event_id, a.value->>'$.bindingId', a.value->>'$.id',
- coalesce(a.value->>'$.outcome',''), coalesce(a.value->>'$.observationGap',''), coalesce(a.value->>'$.confirmedBy','')
+ coalesce(a.value->>'$.outcome',''), coalesce(a.value->>'$.observationGap',''), coalesce(a.value->>'$.confirmedBy',''),
+ coalesce(a.value->>'$.interleavedChat',0)
  FROM internal_events e, json_each(e.attempts) a
  WHERE e.receiver_kind='ticket' AND e.receiver_id=? AND e.kind<>'context_supplement'
  AND a.value->>'$.sessionId'=? AND a.value->>'$.sessionUid'=?
@@ -136,7 +150,8 @@ func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
 	ended := false
 	for rows.Next() {
 		var eventID, bindingID, attemptID, outcome, gap, confirmedBy string
-		if rows.Scan(&eventID, &bindingID, &attemptID, &outcome, &gap, &confirmedBy) != nil {
+		var interleavedChat bool
+		if rows.Scan(&eventID, &bindingID, &attemptID, &outcome, &gap, &confirmedBy, &interleavedChat) != nil {
 			return false
 		}
 		if confirmedBy != "history" {
@@ -149,7 +164,7 @@ func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
 			}
 		}
 		if !ended {
-			if bindingID != b.ID || eventID != o.ExecutionEventID || attemptID != o.AttemptID || outcome != "delivered" {
+			if interleavedChat || bindingID != b.ID || eventID != o.ExecutionEventID || attemptID != o.AttemptID || outcome != "delivered" {
 				return false
 			}
 			ended = true

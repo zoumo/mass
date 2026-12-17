@@ -1108,20 +1108,20 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 				return
 			}
 			defer s.bindingOperations.Delete(b.PreviousSessionBindingID)
-			if _, busy := s.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
+			if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
 				return
 			}
-			defer s.sessionInputs.Delete(b.SessionUID)
+			defer s.store.sessionInputs.Delete(b.SessionUID)
 			cancelKey := sessionCancelKey(b.SessionUID)
-			if _, busy := s.sessionInputs.LoadOrStore(cancelKey, struct{}{}); busy {
+			if _, busy := s.store.sessionInputs.LoadOrStore(cancelKey, struct{}{}); busy {
 				return
 			}
-			defer s.sessionInputs.Delete(cancelKey)
+			defer s.store.sessionInputs.Delete(cancelKey)
 			answerKey := sessionAnswerKey(b.SessionUID)
-			if _, busy := s.sessionInputs.LoadOrStore(answerKey, struct{}{}); busy {
+			if _, busy := s.store.sessionInputs.LoadOrStore(answerKey, struct{}{}); busy {
 				return
 			}
-			defer s.sessionInputs.Delete(answerKey)
+			defer s.store.sessionInputs.Delete(answerKey)
 		}
 		if b.NextAttemptAt <= now() && ctx.Err() == nil {
 			s.prepare(ctx, call, b, token, spec)
@@ -1133,10 +1133,10 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 			return
 		}
 		// Serialize input to the same native Session across bindings.
-		if _, busy := s.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
+		if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
 			return
 		}
-		defer s.sessionInputs.Delete(b.SessionUID)
+		defer s.store.sessionInputs.Delete(b.SessionUID)
 		if !s.coordinateInternalEvents(ctx, call, b, spec) && b.Role == "ticket" && b.WorkObservation != nil {
 			s.resumeTicketObservation(ctx, call, b, spec)
 		}
