@@ -340,7 +340,7 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	sub, err := cold.SubscribeEvents(ref)
 	require.NoError(t, err)
 	defer sub.Close()
-	resumed, err := cold.ResumeSessionWithInput(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
+	resumed, err := cold.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
 	require.NoError(t, err)
 	require.Nil(t, resumed.InputError())
 	require.Equal(t, original.Status.SessionID, resumed.Status.SessionID)

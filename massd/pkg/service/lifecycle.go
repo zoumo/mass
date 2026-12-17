@@ -848,9 +848,8 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		if public, ok := errors.AsType[*runtime.OperationError](err); ok && public.Code == "outcome_unknown" {
 			return resource.SessionResumed{Session: r}, err
 		}
-		beforeInput := native.SessionID == "" && native.InitialInputReceipt == nil && !buffered &&
-			!errors.Is(err, runtime.ErrWorkUnsettled)
-		if beforeInput {
+		noNativeEffects := native.SessionID == "" && !buffered && !errors.Is(err, runtime.ErrWorkUnsettled)
+		if noNativeEffects {
 			switch {
 			case errors.Is(err, runtime.ErrResumeCapacity):
 				return resource.SessionResumed{Session: current}, resumeCapacityExceeded()
@@ -1145,13 +1144,8 @@ func unknownOutcome(reason, message string) *runtime.OperationError {
 // Caller cancellation abandons only the wait. A bounded original restore owner
 // keeps settling its SDK operation; no replacement resume is dispatched.
 func (s *Service) ResumeSession(ctx context.Context, ref resource.SessionRef) (resource.Session, error) {
-	result, err := s.resumeSessionOwned(ctx, ref, resource.SessionResume{})
+	result, err := s.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{})
 	return result.Session, err
-}
-
-// ResumeSessionWithInput snapshots new caller input; it is never recovery config.
-func (s *Service) ResumeSessionWithInput(ctx context.Context, ref resource.SessionRef, input runtime.Input) (resource.SessionResumed, error) {
-	return s.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
 }
 
 // ResumeSessionWithOptions snapshots each caller’s input before sharing the restore.

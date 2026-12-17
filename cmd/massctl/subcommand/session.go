@@ -252,17 +252,28 @@ func (o *options) sessionCommands() *cobra.Command {
 			case "close":
 				call = func(ctx context.Context, out any) error { return o.client.CloseSession(ctx, ref, out) }
 			case "resume":
-				if initial != nil || cmd.Flags().Changed("system-prompt") {
-					options := resource.SessionResume{InitialInput: initial}
-					if cmd.Flags().Changed("system-prompt") {
-						options.SystemPrompt = &systemPrompt
-					}
-					call = func(ctx context.Context, out any) error {
-						return o.client.ResumeSessionWithOptions(ctx, ref, options, out)
-					}
-				} else {
-					call = func(ctx context.Context, out any) error { return o.client.ResumeSession(ctx, ref, out) }
+				options := resource.SessionResume{InitialInput: initial}
+				if cmd.Flags().Changed("system-prompt") {
+					options.SystemPrompt = &systemPrompt
 				}
+				var result resource.SessionResumed
+				call = func(ctx context.Context, _ any) error {
+					return o.client.ResumeSessionWithOptions(ctx, ref, options, &result)
+				}
+				if err := o.request(cmd, "session.resume", call, nil); err != nil {
+					return err
+				}
+				raw, err := json.Marshal(result)
+				if err != nil {
+					return requestError(err, "session.resume")
+				}
+				if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
+					return err
+				}
+				if result.InitialInputError != nil {
+					return requestError(result.InitialInputError, "session.resume")
+				}
+				return nil
 			case "cancel":
 				call = func(ctx context.Context, out any) error { return o.client.Cancel(ctx, ref, out) }
 			case "watch":
@@ -271,23 +282,6 @@ func (o *options) sessionCommands() *cobra.Command {
 			op := action
 			if op == "prompt" {
 				op = "input"
-			}
-			if action == "resume" && initial != nil {
-				var raw json.RawMessage
-				if err := o.request(cmd, "session.resume", call, &raw); err != nil {
-					return err
-				}
-				if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
-					return err
-				}
-				var result resource.SessionResumed
-				if err := json.Unmarshal(raw, &result); err != nil {
-					return requestError(err, "session.resume")
-				}
-				if failure := result.InputError(); failure != nil {
-					return requestError(failure, "session.resume")
-				}
-				return nil
 			}
 			return o.result(cmd, "session."+op, "", call)
 		}

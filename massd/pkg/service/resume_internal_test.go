@@ -342,6 +342,10 @@ func TestResumeInputsShareOnlyOpening(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{CredentialRotation: &resource.CredentialRotation{}})
+	var conflict *runtime.OperationError
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, runtime.ResumeReasonOwnerConflict, conflict.Reason)
 	joined := make(chan struct{})
 	second := start(withResumeWait(ctx, joined), "accepted")
 	select {
@@ -444,7 +448,7 @@ func TestResumeInputOnConfirmedLaneWithUnknownObservation(t *testing.T) {
 	require.Nil(t, result.InputError())
 	_, err = svc.SendPrompt(ctx, ref, input)
 	require.ErrorContains(t, err, "explicitly resume")
-	_, err = svc.ResumeSessionWithInput(ctx, ref, input)
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
 	require.Error(t, err)
 	require.EqualValues(t, 1, calls.Load())
 }

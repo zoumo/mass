@@ -228,8 +228,7 @@ func (r SessionResumed) MarshalJSON() ([]byte, error) {
 	}{response(r), partial{receipt.Submission, receipt.WorkID, receipt.Acceptance}})
 }
 
-// InputError checks a response to an explicit input, including older servers
-// that omitted the receipt. A successful resume alone proves no delivery.
+// InputError requires evidence of delivery for an explicit resume input.
 func (r SessionResumed) InputError() *runtime.OperationError {
 	if r.InitialInputError != nil {
 		return r.InitialInputError

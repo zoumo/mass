@@ -614,6 +614,7 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "unarchive mixed reference", method: "session.unarchive", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
 		{name: "list unknown page field", method: "session.list", params: `{"query":{"page":{"kind":"one"}}}`},
 		{name: "list zero limit", method: "session.list", params: `{"query":{"page":{"limit":0}}}`},
+		{name: "rotation with explicit input", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"credentialRotation":{},"initialInput":{"content":[{"type":"text","text":"once"}]}}}`},
 		{name: "resume null input", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":null}`},
 		{name: "resume null system prompt", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":null}}`},
 		{name: "resume lone surrogate in system prompt", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":"\ud800"}}`},

@@ -103,7 +103,7 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			}
 			resumeWithInput := func(svc *service.Service, text string) error {
 				if kind == "claude" {
-					resumed, err := svc.ResumeSessionWithInput(fixture.Context(t), ref, input(text))
+					resumed, err := svc.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: new(input(text))})
 					if err == nil {
 						require.Nil(t, resumed.InputError())
 					}

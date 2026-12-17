@@ -135,7 +135,7 @@ runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Sessi
 
 `session.resume` 保留 `SessionResumed`，成功可以先于首次在线观察。[恢复失败](../modules/service/session.md#恢复失败)的 `code` 和 `reason` 经 `-32000` 的 `error.data` 返回，不增加新的 JSON-RPC 错误码。请求可能已发出却没有可靠响应时，调用者按结果未确认处理，不将断线或超时视为未派发。
 
-显式输入的结果随已恢复的 Session 返回。例如原生已发送但响应超时时，`result` 除 Session 字段外包含以下字段。客户端检查 `initialInputError` 和回执，缺少可确认的结果时按未知处理。仅核对连接时省略 `initialInput`。
+显式输入的结果随已恢复的 Session 返回。例如原生已发送但响应超时时，`result` 除 Session 字段外包含以下字段。Go 客户端通过 `ResumeSessionWithOptions` 接收 `SessionResume`，要求提供 `*SessionResumed` 输出。调用者检查 `initialInputError` 和回执，缺少可确认的结果时按未知处理。仅核对连接时省略 `initialInput`。
 
 ```json
 {

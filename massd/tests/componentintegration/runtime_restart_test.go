@@ -284,7 +284,7 @@ func TestPromptFrameLimitBeforeWrite(t *testing.T) {
 	require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(false)}, receipt.Acceptance)
 	_, err = svc.CloseSession(ctx, ref)
 	require.NoError(t, err)
-	resumed, err := svc.ResumeSessionWithInput(ctx, ref, input)
+	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
 	require.NoError(t, err)
 	require.Equal(t, ref.SessionID, resumed.Status.SessionID)
 	require.NotNil(t, resumed.InitialInputError)

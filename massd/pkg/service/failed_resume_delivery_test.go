@@ -114,7 +114,7 @@ func testFailedResumeCleanupPreservesSourceOrder(t *testing.T, stop bool) {
 	subscription, err := svc.SubscribeEvents(ref)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, subscription.Close()) })
-	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	exit()
 	settle := func() error {
@@ -180,7 +180,7 @@ func TestStopFailedResumeRetainsMisroutedCurrentFact(t *testing.T) {
 	})
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: id}
-	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	_, err = svc.StopRuntime(ctx, "agent")
 	require.ErrorContains(t, err, "runtime_stop_unsettled")
@@ -310,7 +310,7 @@ func testCloseFailedResumeRestartsPausedReader(t *testing.T, retired bool) {
 	driver.firstTaken = firstTaken
 	handler := &firstFactGate{first: driver.burst[0].EventID, wait: gate, entered: firstTaken}
 	require.NoError(t, b.AddHandler(handler))
-	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	close(driver.exit)
 	result := make(chan error, 1)
@@ -353,7 +353,7 @@ func TestFailedResumeAdoptsPausedOpeningDelivery(t *testing.T) {
 			ref := resource.SessionRef{SessionID: id}
 			_, err := svc.meta.CreateSession(failedResumeSession(t, id))
 			require.NoError(t, err)
-			_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+			_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 			require.ErrorContains(t, err, "outcome_unknown")
 			first := acceptedExitFact(t, id, "original", driver.native.Source)
 			require.NoError(t, driver.pipe.Send(ctx, first))
@@ -423,7 +423,7 @@ func testFailedResumeRetriesLateHistoryFailure(t *testing.T, stop bool) {
 	})
 	_, err := svc.meta.CreateSession(failedResumeSession(t, id))
 	require.NoError(t, err)
-	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	close(driver.exit)
 	original := make(chan error, 1)

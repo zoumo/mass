@@ -438,7 +438,7 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 	if err := chat.requireCurrent(ctx); err != nil {
 		return receipt, err
 	}
-	if err := chat.client.ResumeSessionWithInput(ctx, chat.ref, input, &resumed); err != nil {
+	if err := chat.client.ResumeSessionWithOptions(ctx, chat.ref, resource.SessionResume{InitialInput: &input}, &resumed); err != nil {
 		return receipt, err
 	}
 	if !previewSessionMatches(resumed.Session, chat.binding) {
