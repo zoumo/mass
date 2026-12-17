@@ -115,7 +115,7 @@ func TestRPCRuntimeCRUDAndLifecycle(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "create", "runtime.create", `{
+	sendCall(t, conn, "create", "runtime/create", `{
 		"input":{
 			"metadata":{"name":"agent"},
 			"spec":{"type":"fixture","config":{"large":9007199254740993,"nested":{"ok":true}},"tools":{"elicitation":false}}
@@ -128,40 +128,40 @@ func TestRPCRuntimeCRUDAndLifecycle(t *testing.T) {
 	require.NotContains(t, string(created.Result), `"capabilities"`)
 	require.Contains(t, string(created.Result), `"tools":{"elicitation":false}`)
 
-	sendCall(t, conn, "get", "runtime.get", `{"runtimeRef":"agent"}`)
+	sendCall(t, conn, "get", "runtime/get", `{"runtimeRef":"agent"}`)
 	require.Contains(t, string(readRPC(t, conn).Result), `"name":"agent"`)
 
-	sendCall(t, conn, "list", "runtime.list", `{"query":{"type":"fixture","state":"stopped"}}`)
+	sendCall(t, conn, "list", "runtime/list", `{"query":{"type":"fixture","state":"stopped"}}`)
 	list := readRPC(t, conn)
 	require.Nil(t, list.Error)
 	var runtimes []resource.Runtime
 	require.NoError(t, json.Unmarshal(list.Result, &runtimes))
 	require.Len(t, runtimes, 1)
 
-	sendCall(t, conn, "update", "runtime.update", `{"runtimeRef":"agent","spec":{"type":"fixture","config":{"updated":true}}}`)
+	sendCall(t, conn, "update", "runtime/update", `{"runtimeRef":"agent","spec":{"type":"fixture","config":{"updated":true}}}`)
 	updated := readRPC(t, conn)
 	require.Contains(t, string(updated.Result), `"updated":true`)
 	require.NotContains(t, string(updated.Result), `"large"`)
 	require.Contains(t, string(updated.Result), `"generation":2`)
 
-	sendCall(t, conn, "start", "runtime.start", `{"runtimeRef":"agent"}`)
+	sendCall(t, conn, "start", "runtime/start", `{"runtimeRef":"agent"}`)
 	started := readRPC(t, conn)
 	require.Nil(t, started.Error)
 	require.Contains(t, string(started.Result), `"state":"running"`)
 	require.Contains(t, string(started.Result), `"capabilities":{}`)
 
-	sendCall(t, conn, "stop", "runtime.stop", `{"runtimeRef":"agent"}`)
+	sendCall(t, conn, "stop", "runtime/stop", `{"runtimeRef":"agent"}`)
 	stopped := readRPC(t, conn)
 	require.Nil(t, stopped.Error)
 	require.Contains(t, string(stopped.Result), `"state":"stopped"`)
 	require.NotContains(t, string(stopped.Result), `"capabilities"`)
 
-	sendCall(t, conn, "delete", "runtime.delete", `{"runtimeRef":"agent"}`)
+	sendCall(t, conn, "delete", "runtime/delete", `{"runtimeRef":"agent"}`)
 	deleted := readRPC(t, conn)
 	require.Nil(t, deleted.Error)
 	require.Equal(t, "null", string(deleted.Result))
 
-	sendCall(t, conn, "missing", "runtime.get", `{"runtimeRef":"agent"}`)
+	sendCall(t, conn, "missing", "runtime/get", `{"runtimeRef":"agent"}`)
 	requireServiceRPCError(t, readRPC(t, conn), "not_found", "resource_not_found")
 }
 
@@ -176,19 +176,19 @@ func TestRPCRuntimeInvalidParamsAndUnknownMethod(t *testing.T) {
 		method string
 		params string
 	}{
-		{name: "missing create input", method: "runtime.create", params: `{}`},
-		{name: "null create input", method: "runtime.create", params: `{"input":null}`},
-		{name: "missing create metadata", method: "runtime.create", params: `{"input":{"spec":{"type":"fixture","config":{}}}}`},
-		{name: "read-only create metadata", method: "runtime.create", params: `{"input":{"metadata":{"name":"agent","uid":""},"spec":{"type":"fixture","config":{}}}}`},
-		{name: "retired create field", method: "runtime.create", params: `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{},"features":{}}}}`},
-		{name: "read-only create status", method: "runtime.create", params: `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}},"status":{}}}`},
-		{name: "null runtime ref", method: "runtime.get", params: `{"runtimeRef":null}`},
-		{name: "missing runtime ref", method: "runtime.get", params: `{}`},
-		{name: "unknown ref field", method: "runtime.get", params: `{"runtimeRef":"agent","extra":true}`},
-		{name: "null update spec", method: "runtime.update", params: `{"runtimeRef":"agent","spec":null}`},
-		{name: "missing update spec", method: "runtime.update", params: `{"runtimeRef":"agent"}`},
-		{name: "null query", method: "runtime.list", params: `{"query":null}`},
-		{name: "unknown query field", method: "runtime.list", params: `{"query":{"kind":"fixture"}}`},
+		{name: "missing create input", method: "runtime/create", params: `{}`},
+		{name: "null create input", method: "runtime/create", params: `{"input":null}`},
+		{name: "missing create metadata", method: "runtime/create", params: `{"input":{"spec":{"type":"fixture","config":{}}}}`},
+		{name: "read-only create metadata", method: "runtime/create", params: `{"input":{"metadata":{"name":"agent","uid":""},"spec":{"type":"fixture","config":{}}}}`},
+		{name: "retired create field", method: "runtime/create", params: `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{},"features":{}}}}`},
+		{name: "read-only create status", method: "runtime/create", params: `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}},"status":{}}}`},
+		{name: "null runtime ref", method: "runtime/get", params: `{"runtimeRef":null}`},
+		{name: "missing runtime ref", method: "runtime/get", params: `{}`},
+		{name: "unknown ref field", method: "runtime/get", params: `{"runtimeRef":"agent","extra":true}`},
+		{name: "null update spec", method: "runtime/update", params: `{"runtimeRef":"agent","spec":null}`},
+		{name: "missing update spec", method: "runtime/update", params: `{"runtimeRef":"agent"}`},
+		{name: "null query", method: "runtime/list", params: `{"query":null}`},
+		{name: "unknown query field", method: "runtime/list", params: `{"query":{"kind":"fixture"}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			id := "invalid-" + test.name
@@ -197,7 +197,7 @@ func TestRPCRuntimeInvalidParamsAndUnknownMethod(t *testing.T) {
 		})
 	}
 
-	sendText(t, conn, `{"jsonrpc":"2.0","id":"no-params","method":"runtime.get"}`)
+	sendText(t, conn, `{"jsonrpc":"2.0","id":"no-params","method":"runtime/get"}`)
 	requireRPCError(t, readRPC(t, conn), -32602, `"no-params"`, "")
 
 	sendCall(t, conn, "unknown", "runtime.missing", `{}`)
@@ -210,12 +210,12 @@ func TestRPCRuntimeBusinessErrorData(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "bad-type", "runtime.create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"missing","config":{}}}}`)
+	sendCall(t, conn, "bad-type", "runtime/create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"missing","config":{}}}}`)
 	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_request")
 
-	sendCall(t, conn, "create", "runtime.create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}}}}`)
+	sendCall(t, conn, "create", "runtime/create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}}}}`)
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "duplicate", "runtime.create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}}}}`)
+	sendCall(t, conn, "duplicate", "runtime/create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}}}}`)
 	requireServiceRPCError(t, readRPC(t, conn), "conflict", "resource_conflict")
 }
 
@@ -253,7 +253,7 @@ func TestRPCUnclassifiedServiceErrorIsRedactedInternal(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "internal", "runtime.create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}}}}`)
+	sendCall(t, conn, "internal", "runtime/create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}}}}`)
 	response := readRPC(t, conn)
 	require.NotNil(t, response.Error)
 	require.Equal(t, int64(-32603), response.Error.Code)

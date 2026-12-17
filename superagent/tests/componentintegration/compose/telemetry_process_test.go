@@ -150,7 +150,7 @@ func assertCoreOTLPTraces(t *testing.T, enabled bool, packets <-chan receivedTra
 			}
 		}
 	}
-	require.Subset(t, names, []string{"GET /apis/core/v1/issues", "runtime.get"})
+	require.Subset(t, names, []string{"GET /apis/core/v1/issues", "runtime/get"})
 }
 
 func assertCoreOTLPMetrics(t *testing.T, enabled bool, packets <-chan *metricspb.ExportMetricsServiceRequest) {

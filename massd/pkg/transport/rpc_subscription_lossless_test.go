@@ -91,7 +91,7 @@ func TestRPCSubscriptionCloseSanitizesLossyCause(t *testing.T) {
 		} `json:"params"`
 	}
 	require.NoError(t, json.Unmarshal(data, &frame))
-	require.Equal(t, "subscription.closed", frame.Method)
+	require.Equal(t, "subscription/closed", frame.Method)
 	require.Equal(t, &runtime.OperationError{
 		Code:    "internal",
 		Reason:  "event_delivery_failed",

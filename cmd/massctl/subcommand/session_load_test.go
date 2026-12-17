@@ -19,7 +19,7 @@ func TestSessionLoadCLIPrintsAcceptedReceiptWithoutLocalPathAccessOrFollowup(t *
 	var calls atomic.Int32
 	endpoint := newRPCService(t, "", func(call *rpcTestCall) {
 		calls.Add(1)
-		assert.Equal(t, "session.load", call.Method)
+		assert.Equal(t, "session/load", call.Method)
 		assert.JSONEq(t, `{"input":{"metadata":{"namespace":"demo","name":"imported"},"runtimeRef":"agent","cwd":"/agent/does-not-exist-locally","sessionId":"a/b%2F"}}`, string(call.Params))
 		call.respond(json.RawMessage(`{"loadId":"original","session":{"status":{"sessionId":"a/b%2F","historyLoad":{"loadId":"original","phase":"accepted","nativeVerified":false,"nativeResumed":false,"nativeCompleted":false,"deliveryCompleted":false,"cleanupCompleted":false}}}}`))
 	})
@@ -50,7 +50,7 @@ func TestCancelLoadCLIUsesOneRequestWithOriginalLoadIDAndPrintsFalseCleanup(t *t
 			var calls atomic.Int32
 			endpoint := newRPCService(t, "", func(call *rpcTestCall) {
 				calls.Add(1)
-				assert.Equal(t, "session.cancelLoad", call.Method)
+				assert.Equal(t, "session/cancelLoad", call.Method)
 				assert.JSONEq(t, tc.expected, string(call.Params))
 				call.respond(json.RawMessage(`{"loadId":" original/% load ","phase":"canceled","nativeVerified":false,"nativeResumed":false,"nativeCompleted":false,"deliveryCompleted":false,"cleanupCompleted":false}`))
 			})
@@ -98,7 +98,7 @@ func TestLoadCLIUnconfirmedResponseNeverRetriesOrImplicitlyCancels(t *testing.T)
 			var calls atomic.Int32
 			endpoint := newRPCService(t, "", func(call *rpcTestCall) {
 				calls.Add(1)
-				assert.Equal(t, "session.load", call.Method)
+				assert.Equal(t, "session/load", call.Method)
 				switch mode {
 				case "uncertain":
 					call.fail(runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed", Message: "Inspect status"})

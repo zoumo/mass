@@ -44,10 +44,10 @@ func (a *observerBrowserAudit) recordRPC(method string, closeConnection func()) 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.methods[method]++
-	if method == "session.subscribe" {
+	if method == "session/subscribe" {
 		a.closeLatest = closeConnection
 	}
-	if method == "session.get" && a.cutWorkRead.Load() {
+	if method == "session/get" && a.cutWorkRead.Load() {
 		closeConnection()
 	}
 	return false

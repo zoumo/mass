@@ -39,7 +39,7 @@ func (c *Client) CreateRuntime(ctx context.Context, v resource.Runtime, out any)
 		Metadata: createMetadata(v.Metadata),
 		Spec:     v.Spec,
 	}}
-	return c.callWork(ctx, "runtime.create", params, out)
+	return c.callWork(ctx, "runtime/create", params, out)
 }
 
 // GetRuntime returns one persistent Runtime without side effects.
@@ -47,7 +47,7 @@ func (c *Client) GetRuntime(ctx context.Context, name string, out any) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.call(ctx, "runtime.get", runtimeRefParams{RuntimeRef: name}, out)
+	return c.call(ctx, "runtime/get", runtimeRefParams{RuntimeRef: name}, out)
 }
 
 // ListRuntimes returns all registered Runtimes matching the optional query.
@@ -56,7 +56,7 @@ func (c *Client) ListRuntimes(ctx context.Context, q resource.RuntimeQuery, out 
 	if q != (resource.RuntimeQuery{}) {
 		params.Query = &q
 	}
-	return c.call(ctx, "runtime.list", params, out)
+	return c.call(ctx, "runtime/list", params, out)
 }
 
 // UpdateRuntime replaces the complete desired spec.
@@ -67,7 +67,7 @@ func (c *Client) UpdateRuntime(ctx context.Context, name string, spec resource.R
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime.update", runtimeUpdateParams{RuntimeRef: name, Spec: spec}, out)
+	return c.callWork(ctx, "runtime/update", runtimeUpdateParams{RuntimeRef: name, Spec: spec}, out)
 }
 
 // StartRuntime starts an unstarted Runtime and returns its current state.
@@ -75,7 +75,7 @@ func (c *Client) StartRuntime(ctx context.Context, name string, out any) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime.start", runtimeRefParams{RuntimeRef: name}, out)
+	return c.callWork(ctx, "runtime/start", runtimeRefParams{RuntimeRef: name}, out)
 }
 
 // StopRuntime waits for the Runtime's complete release and settlement.
@@ -83,7 +83,7 @@ func (c *Client) StopRuntime(ctx context.Context, name string, out any) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime.stop", runtimeRefParams{RuntimeRef: name}, out)
+	return c.callWork(ctx, "runtime/stop", runtimeRefParams{RuntimeRef: name}, out)
 }
 
 // DeleteRuntime removes a stopped, unreferenced Runtime.
@@ -91,7 +91,7 @@ func (c *Client) DeleteRuntime(ctx context.Context, name string) error {
 	if !validSegment(name) {
 		return invalid()
 	}
-	return c.callWork(ctx, "runtime.delete", runtimeRefParams{RuntimeRef: name}, nil)
+	return c.callWork(ctx, "runtime/delete", runtimeRefParams{RuntimeRef: name}, nil)
 }
 
 func decodeResult(raw json.RawMessage, out any) error {

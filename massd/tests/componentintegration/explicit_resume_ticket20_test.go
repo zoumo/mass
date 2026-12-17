@@ -171,7 +171,7 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 					"input":   json.RawMessage(invalid),
 				})
 				require.NoError(t, e)
-				response := fixture.CallRawRPC(t, fixture.RPCEndpoint(server.URL), "", "session.resume", params)
+				response := fixture.CallRawRPC(t, fixture.RPCEndpoint(server.URL), "", "session/resume", params)
 				require.NotNil(t, response.Error)
 				wire, e := os.ReadFile(filepath.Join(native, "wire.jsonl"))
 				require.NoError(t, e)

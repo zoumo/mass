@@ -4,8 +4,8 @@ title: 异步加载原生历史
 description: 导入已知原生会话，沿既有校验、提交和分发链异步回放。
 status: draft
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex"
+  at: "2026-12-17T19:18:53+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
@@ -131,7 +131,7 @@ Runtime stop 封闭新 load，覆盖尚在验证/落盘的预留和接收绑定�
 
 ## 观察与验收
 
-客户端通过 `session.get` 读取 `status.historyLoad`，区分接纳、来源验证、原生恢复、原生穷尽、本地完成、失败
+客户端通过 `session/get` 读取 `status.historyLoad`，区分接纳、来源验证、原生恢复、原生穷尽、本地完成、失败
 和清理。实时订阅只观察订阅之后的同一 Broadcast；晚订阅者查询已提交历史，不承诺响应
 与订阅就绪无缝衔接，不提供第二条历史补发总线。
 

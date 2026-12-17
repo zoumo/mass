@@ -230,12 +230,15 @@ func (r *telemetryReceiver) checkLifecycle(t *testing.T, provider, grpcSignal st
 		t.Fatalf("%s is missing parent %s", child.GetName(), name)
 		return nil
 	}
+	serviceName := func(rpc string) string {
+		return "mass." + strings.ReplaceAll(rpc, "/", ".")
+	}
 	coverage := map[string]string{
-		"agent.core.open":      "session.create",
-		"agent.core.resume":    "session.resume",
-		"agent.session.close":  "session.close",
-		"agent.start_or_steer": "session.prompt",
-		"agent.core.stop":      "runtime.stop",
+		"agent.core.open":      "session/create",
+		"agent.core.resume":    "session/resume",
+		"agent.session.close":  "session/close",
+		"agent.start_or_steer": "session/prompt",
+		"agent.core.stop":      "runtime/stop",
 	}
 	counts := map[string]int{}
 	for _, span := range spans {
@@ -246,21 +249,21 @@ func (r *telemetryReceiver) checkLifecycle(t *testing.T, provider, grpcSignal st
 		counts[span.GetName()]++
 		require.Equal(t, provider, otlpAttribute(span.GetAttributes(), "provider"))
 		require.GreaterOrEqual(t, span.GetEndTimeUnixNano(), span.GetStartTimeUnixNano())
-		root := parent(parent(span, "mass."+rpc), rpc)
+		root := parent(parent(span, serviceName(rpc)), rpc)
 		require.Empty(t, root.GetParentSpanId())
 	}
 	for name := range coverage {
 		require.Positive(t, counts[name], name)
 	}
 	require.GreaterOrEqual(t, counts["agent.start_or_steer"], 2)
-	for _, rpc := range []string{"session.create", "session.resume"} {
+	for _, rpc := range []string{"session/create", "session/resume"} {
 		require.Condition(t, func() bool {
 			for _, span := range spans {
 				if span.GetName() != "agent.core.start" {
 					continue
 				}
 				for _, serviceSpan := range spans {
-					if serviceSpan.GetName() == "mass."+rpc && bytes.Equal(span.GetTraceId(), serviceSpan.GetTraceId()) {
+					if serviceSpan.GetName() == serviceName(rpc) && bytes.Equal(span.GetTraceId(), serviceSpan.GetTraceId()) {
 						start := parent(span, "mass.runtime.start")
 						require.Equal(t, serviceSpan.GetSpanId(), start.GetParentSpanId())
 						parent(serviceSpan, rpc)

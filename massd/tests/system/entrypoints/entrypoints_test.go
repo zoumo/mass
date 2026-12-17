@@ -514,7 +514,7 @@ func (s *entrypointSuite) TestParametersAndDirectory() {
 	s.Require().Error(e)
 	s.NotContains(string(v), "secret")
 	for _, params := range []string{`null`, `{}`, `{"input":{"metadata":{}}}`, `{"unexpected":"private-diagnostic"}`} {
-		response := fixture.CallRawRPC(s.T(), s.url, "", "session.create", json.RawMessage(params))
+		response := fixture.CallRawRPC(s.T(), s.url, "", "session/create", json.RawMessage(params))
 		s.Require().NotNil(response.Error)
 		s.Equal(int64(-32602), response.Error.Code)
 		s.NotContains(response.Error.Message, "private-diagnostic")
