@@ -8,6 +8,7 @@ const actions: Record<string, string> = {
   context_supplement: '补充上下文', ticket_reply: 'Ticket 回复', ticket_completed: '验收 Ticket',
   ticket_blocked: '阻塞 Ticket', ticket_canceled: '取消 Ticket', ticket_reopened: '重开 Ticket',
   issue_retitled: '修改标题', issue_summary_updated: '更新摘要', issue_completed: '完成 Issue',
+  issue_blocked: '标记 Issue 受阻', issue_unblocked: '解除 Issue 阻塞',
   issue_canceled: '取消 Issue', issue_reopened: '重开 Issue', pull_request_registered: '登记 PR',
   reply_reminder: '提醒回复', ticket_reply_missing: 'Ticket 缺少回复',
   ticket_execution_unconfirmed: 'Ticket 执行未确认', ticket_session_lost: 'Ticket 会话丢失',

@@ -109,6 +109,14 @@ Percent-encode `threadId` as one path segment. Issue details include PR links,
 Thread details include subscriptions and Message details include routing relations.
 
 Issues expose `title`, optional structured `summary` and `statusContent`.
+A `blocked` Issue can still receive messages and run work. Its `statusContent`
+holds the latest reason. Clearing the reason restores `active` and removes
+`statusContent`. Completion or cancellation replaces the reason with the
+conclusion or cancellation explanation. Read `/apis/core/v1/issues/{id}/activity`
+for the history in newest-first order. Each `issue_blocked` event preserves
+its reason in `content`. Each explicit clear records `issue_unblocked`, even
+when already active. Use `eventId` to read the corresponding Internal Event.
+
 Tickets expose their owning Issue, execution settings, status, revision and
 current binding. `view=summary` includes the first 1,500 title characters,
 `blocked` and `completed` flags, and the current status explanation.
