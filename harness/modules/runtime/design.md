@@ -4,8 +4,8 @@ title: Runtime 模块设计
 description: 按类型校验配置，构造 Runtime 并管理实际运行资源。
 status: stable
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex"
+  at: "2026-12-17T19:53:07+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -35,7 +35,7 @@ validateConfig(type, config) 只校验类型与配置。create(type, name, confi
 
 Service 独占管理当前进程中的 Runtime 名称 → 运行绑定映射，保存原 Runtime、配置快照、启动和停止责任。Registry 登记构造的 Core，释放后由 Service 移除；同名并发启动的唯一性由 Service 保证，Registry 拒绝覆盖已有登记。
 
-服务重启后 Service 的当前运行映射为空，不自动重建 Runtime，也不以空映射证明旧资源已经释放。Service 先[校正持久状态](../service/design.md#服务重启与状态校正)，之后由创建/恢复 Session 按需启动所属 Runtime，或由显式 start 启动。冷进程没有该 Runtime 的当前运行绑定且持久状态为 unknown 时，显式 start/resume 可将旧本地 owner 视为不可达并建立新 Runtime；这不证明旧 provider 工作或后端资源已经结束。同一进程已有运行绑定或未结算责任时仍不能重建。
+服务重启后 Service 的当前运行映射为空，不自动重建 Runtime，也不以空映射证明旧资源已经释放。Service 先[校正持久状态](../service/design.md#服务重启与状态校正)，之后由创建、恢复 Session 或显式原生归档与解档按需启动所属 Runtime，或由显式 start 启动。冷进程没有该 Runtime 的当前运行绑定且持久状态为 unknown 时，显式 start/resume 可将旧本地 owner 视为不可达并建立新 Runtime；这不证明旧 provider 工作或后端资源已经结束。同一进程已有运行绑定或未结算责任时仍不能重建。
 
 Service 按名称串行协调构造、运行绑定登记、start、stop 与绑定移除。同名旧运行必须完整释放并结算最终事件后才能移除；启动明确失败且无遗留资源才解除本次绑定，结果未知保留原绑定与责任。迟到清理只处理原绑定，不能移除后来建立的运行。Runtime 的执行方法自行检查运行状态。Registry 不处理资源 CRUD、分页、namespace 或配置 generation。
 
@@ -88,6 +88,8 @@ SDK 创建、恢复或带回放恢复失败时，Runtime 分别读取[打开失�
 RuntimeCore.start 取得本实例拥有的进程或连接，重复启动不创建第二个所有者。同类型可以有多个独立 Runtime；不把类型注册等同于运行实例启动。
 
 Service 模块先封闭接纳并排空会话，再调用 RuntimeCore.stop。Runtime 若仍有未结算执行必须拒绝停止；释放未知时保留清理责任。远端资源释放遵守[远端安全要求](#远端安全要求)。
+
+[强制归档](../service/session.md#session-归档)时，RuntimeSession 在关闭前单独尝试一次普通中断。已启动的 Codex RuntimeCore 通过 [SDK SessionArchiver](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp) 按主会话 ID 操作原生归档，无需建立 Session 绑定。显式恢复使用 SDK 的原生解档与身份检查。
 
 RuntimeSession.close 只作用于一个 Session。Service 可从任意 Session 状态调用。即使 Session 仍在工作或发送输入，Runtime 也将关闭请求交给 SDK。对已确认意外退出的本地进程，Runtime 可用 SDK 释放证据结算。Runtime 在确认释放并排空已接纳的输出后报告成功。该方法须并发安全、重复调用安全且结果可重复读取。失败或无法确认由 Service 保持 `closing` 并公开脱敏原因，Runtime 与其他 Session 不受影响。
 

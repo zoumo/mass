@@ -53,14 +53,6 @@ func (s *Service) updateSession(ref resource.SessionRef, change func(*resource.S
 	}
 }
 
-func (s *Service) ArchiveSession(ref resource.SessionRef) (resource.Session, error) {
-	return s.setSessionArchived(ref, true)
-}
-
-func (s *Service) UnarchiveSession(ref resource.SessionRef) (resource.Session, error) {
-	return s.setSessionArchived(ref, false)
-}
-
 func (s *Service) setSessionArchived(ref resource.SessionRef, archived bool) (resource.Session, error) {
 	return s.updateSession(ref, func(r *resource.Session) bool {
 		if r.Spec.Archived == archived {
@@ -851,12 +843,36 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		recordSettlement("delivery_unsettled")
 		return resource.SessionResumed{Session: r}, unconfirmedResume(err)
 	}
+	archived := r.Spec.Archived
+	if archived {
+		// Keep input admission closed until the original delivery and the
+		// visibility update have settled. Never resubmit the initial input.
+		err = s.drainLane(ctx, l)
+		s.mu.Lock()
+		err = errors.Join(err, l.err, l.publicationErr)
+		s.mu.Unlock()
+		if err != nil {
+			recordSettlement("delivery_unsettled")
+			return resource.SessionResumed{Session: r}, unconfirmedResume(err)
+		}
+		restored, err := s.setSessionArchived(ref, false)
+		if err != nil {
+			recordSettlement("status_commit_failed")
+			return resource.SessionResumed{Session: r}, unconfirmedResume(err)
+		}
+		r = restored
+	}
 	s.mu.Lock()
 	if run.pending[k] == op {
 		delete(run.pending, k)
 	}
 	s.scheduleIdleLocked(ctx, run, l)
-	resumeErr := l.err
+	// For archived sessions the delivery barrier above is the commit point.
+	// Later events belong to the restored connection.
+	var resumeErr error
+	if !archived {
+		resumeErr = l.err
+	}
 	s.mu.Unlock()
 	recordSettlement("bound")
 	result := resource.SessionResumed{Session: r}

@@ -132,7 +132,7 @@ model RuntimeStatus {
 
 /** 会话运行选项来自运行时合同；资源层补充实例归属与归档标记。 */
 model SessionSpec extends Execution.RuntimeSessionSpec {
-  /** MASS 实例内共享的归档标记。新建为 false，由归档与取消归档操作维护。 */
+  /** MASS 实例内共享的归档标记。新建为 false，由归档、解档与成功的显式恢复维护。 */
   @visibility(Lifecycle.Read)
   archived: boolean;
 

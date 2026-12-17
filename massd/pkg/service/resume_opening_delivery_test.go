@@ -331,7 +331,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			peerFirst := acceptedExitFact(t, peer, peer, d.peer.Source)
 			peerSecond := acceptedExitFact(t, peer, peer, d.peer.Source)
 			peerLast := acceptedExitFact(t, peer, peer, d.peer.Source)
-			burst := []events.SessionEvent{peerFirst, peerSecond}
+			burst := []events.SessionEvent{peerSecond}
 			for range laneRetentionCapacity {
 				idle := events.Idle
 				e, err := events.NewEvent(events.EventBase{
@@ -396,11 +396,13 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				allowNative()
 				awaitPeerResumeStep(t, ctx, d.closeEntered, "resume cleanup did not enter Driver Close")
 			}
+			// Force a separate append for peerSecond, the injected failure target.
+			require.NoError(t, d.pipe.Send(ctx, peerFirst))
+			awaitPeerResumeStep(t, ctx, entered, "peer delivery did not reach its handler")
 			for _, event := range burst {
 				require.NoError(t, d.pipe.Send(ctx, event))
 			}
 			allowClose()
-			awaitPeerResumeStep(t, ctx, entered, "peer delivery did not reach its handler")
 			require.Eventually(t, func() bool {
 				svc.mu.Lock()
 				defer svc.mu.Unlock()
@@ -425,13 +427,15 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			require.EqualValues(t, 1, d.closes.Load(), "another Session must not block native cleanup")
 			releasePeer()
 			if test.faultsHistory {
-				_, err = svc.StopRuntime(ctx, "agent")
-				require.ErrorIs(t, err, historyErr)
+				// Releasing the handler only schedules the next append. Stop must
+				// observe the injected fault before it attempts native release.
 				require.Eventually(t, func() bool {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
 					return svc.runs["agent"].lanes[peer].historyRetry != nil
 				}, time.Second, time.Millisecond)
+				_, err = svc.StopRuntime(ctx, "agent")
+				require.ErrorIs(t, err, historyErr)
 			}
 			exit()
 			if test.faultsHistory {

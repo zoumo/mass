@@ -29,6 +29,10 @@ func (o *options) sessionCommands() *cobra.Command {
 		var namespace, runtimeRef, cwd, systemPrompt, systemFile, text, after, inputFile string
 		var nativeSessionID, loadID, configID, configValue string
 		var state, archive string
+		var force bool
+		if action == "archive" {
+			cmd.Flags().BoolVar(&force, "force", false, "Attempt to interrupt active work and close before archiving")
+		}
 		var dirs []string
 		var limit int
 		if action == "list" {
@@ -246,7 +250,9 @@ func (o *options) sessionCommands() *cobra.Command {
 			case "get":
 				call = func(ctx context.Context, out any) error { return o.client.GetSession(ctx, ref, out) }
 			case "archive":
-				call = func(ctx context.Context, out any) error { return o.client.ArchiveSession(ctx, ref, out) }
+				call = func(ctx context.Context, out any) error {
+					return o.client.ArchiveSessionWithForce(ctx, ref, force, out)
+				}
 			case "unarchive":
 				call = func(ctx context.Context, out any) error { return o.client.UnarchiveSession(ctx, ref, out) }
 			case "close":

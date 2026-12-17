@@ -322,6 +322,7 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.Equal(t, []resource.Session{archived}, archivePage.Items)
 	require.NoError(t, wsClient.ListSessions(t.Context(), resource.SessionQuery{Archive: resource.SessionArchiveAll}, &archivePage))
 	require.Equal(t, []resource.Session{archived, second}, archivePage.Items)
+	archivePage = resource.SessionPage{}
 	require.NoError(t, wsClient.ListSessions(t.Context(), resource.SessionQuery{}, &archivePage))
 	require.Equal(t, []resource.Session{second}, archivePage.Items)
 	var unarchived resource.Session

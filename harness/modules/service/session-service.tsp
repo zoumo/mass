@@ -51,8 +51,8 @@ interface SessionService {
    */
   listSessions(query?: SessionQuery): Page<Session> | OperationError;
 
-  /** 将 MASS 归档标记设为 true，返回 Session 快照。任意运行状态均可重复调用。 */
-  archiveSession(session: SessionRef): Session | OperationError;
+  /** 先关闭再归档。默认拒绝活跃工作，force 时尝试中断并继续关闭。 */
+  archiveSession(session: SessionRef, force?: boolean): Session | OperationError;
 
   /** 将 MASS 归档标记设为 false，返回 Session 快照。任意运行状态均可重复调用。 */
   unarchiveSession(session: SessionRef): Session | OperationError;

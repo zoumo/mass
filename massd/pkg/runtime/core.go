@@ -16,6 +16,15 @@ type Core interface {
 	Stop(context.Context) error
 }
 
+// SessionArchiver operates on stored sessions without opening a binding.
+type SessionArchiver interface {
+	SetSessionArchived(context.Context, string, bool) error
+}
+
+type ArchiveInterrupter interface {
+	InterruptForArchive(context.Context)
+}
+
 type OpenRequest struct {
 	Spec           SessionSpec
 	ResumeID       string

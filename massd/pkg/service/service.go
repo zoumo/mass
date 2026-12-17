@@ -70,6 +70,7 @@ type SessionService interface {
 	GetSession(resource.SessionRef) (resource.Session, error)
 	ListSessions(resource.SessionQuery) (resource.SessionPage, error)
 	ArchiveSession(resource.SessionRef) (resource.Session, error)
+	ArchiveSessionWithForce(context.Context, resource.SessionRef, bool) (resource.Session, error)
 	UnarchiveSession(resource.SessionRef) (resource.Session, error)
 	CloseSession(context.Context, resource.SessionRef) (resource.Session, error)
 	CloseSessionWithPrecondition(context.Context, resource.SessionRef, *resource.SessionClosePrecondition) (resource.Session, error)

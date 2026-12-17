@@ -391,7 +391,7 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	var fields map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(archiveResponse.Result, &fields))
 	require.NotContains(t, fields, "archived")
-	require.Equal(t, resumed.Status, archived.Status)
+	require.EqualValues(t, "offline", archived.Status.State)
 	require.Equal(t, resumed.Metadata.Generation, archived.Metadata.Generation)
 	require.NotEqual(t, resumed.Metadata.ResourceVersion, archived.Metadata.ResourceVersion)
 
@@ -595,6 +595,8 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "list invalid archive filter", method: "session/list", params: `{"query":{"archive":"archived"}}`},
 		{name: "list null archive filter", method: "session/list", params: `{"query":{"archive":null}}`},
 		{name: "list invalid state filter", method: "session/list", params: `{"query":{"state":"archived"}}`},
+		{name: "archive null force", method: "session/archive", params: `{"session":{"sessionId":"native"},"force":null}`},
+		{name: "unarchive force", method: "session/unarchive", params: `{"session":{"sessionId":"native"},"force":true}`},
 		{name: "archive missing reference", method: "session/archive", params: `{}`},
 		{name: "unarchive mixed reference", method: "session/unarchive", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
 		{name: "list unknown page field", method: "session/list", params: `{"query":{"page":{"kind":"one"}}}`},

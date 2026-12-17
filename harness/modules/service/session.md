@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-17T19:23:52+08:00"
+  at: "2026-12-17T19:53:07+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -112,9 +112,13 @@ SessionStatus.state 使用 [SessionState](../../shared/states.tsp)。SessionQuer
 
 ## Session 归档
 
-Session 的 `spec.archived` 标记在 MASS 实例内共享。新建 Session 的标记为 `false`。archiveSession 和 unarchiveSession 使用相同的 SessionRef，从任意运行状态接纳，分别将标记设为 `true` 和 `false`。成功时返回持久 Session 快照。标记已达到目标值时直接返回当前快照。标记发生变化时更新 resourceVersion，并沿用已有 generation。
+Session 的 `spec.archived` 在 MASS 实例内共享，初值为 `false`。归档、解档和恢复按同一 Session 身份串行协调。标记变化更新 resourceVersion，沿用 generation、配置、身份和已提交历史。按 ID 查询、历史读取、启动校正和 Runtime 引用检查均包含归档记录。
 
-归档只改变列表可见性。Service 仅提交 MASS 元数据，保留运行绑定、运行状态、Session 身份与历史。运行准入、精确查询和历史查询沿用原规则。启动校正与 Runtime 删除前的引用检查包含已归档记录。
+普通归档遇到前台工作、待交互、后台工作或尚未结算的输入时拒绝，保留连接。已离线可直接归档。其余情况沿用 [Session close](#session-close) 的准入栅栏与交付结算，已有关闭由原操作协调。指定 `force=true` 时，对已连接的 Session 尽力发起一次普通 Interrupt，即使状态投影为空闲或未知。中断失败或无工作仍继续关闭，无需等待工作终态或逐项取消后台工作。用户显式 cancel 仍按目标去重。仅在关闭成功后提交归档标记，关闭失败返回错误。
+
+每次显式 archiveSession 或 unarchiveSession 都先提交 MASS 目标值并返回持久快照。支持原生归档时，在响应前按原 ID 尝试对应操作，本地值已达目标时仍重试原生操作。Codex 可按需启动 Core，使用 [SDK SessionArchiver](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp)。其他 Provider 只处理 MASS 标记。原生操作失败保留 MASS 结果并记录脱敏诊断。解档只恢复可见性。
+
+显式 [恢复](#恢复) 校验已提交历史后，由 SDK 检查 Codex 原生归档并按需解档，即使 MASS 标记为 false。核对原身份、恢复与交付均成功后才清除 MASS 标记。失败保留标记，输入结果未知时禁止重发。自动重连保留可见性。外部归档变化不会反向更新 MASS。
 
 ## Session close
 
@@ -254,6 +258,9 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 任何回滚只操作本次创建的记录与资源，不删改已有会话、凭据或运行数据。名称与 ID 都不直接构成可由用户选择的文件路径。实现可以使用任意语言机制满足这些保证。
 
 ## 验收场景
+
+- 普通归档拒绝活跃工作，强制归档在中断后关闭。关闭失败时保留标记，关闭期间新输入被拒绝。成功后按 ID 可读原历史。
+- 重复归档能重试原生请求。原生解档失败时恢复失败且本地标记保留。恢复成功后原 ID 可见，仅提交本次显式输入。
 
 | 场景 | 应观察到的行为 |
 |---|---|

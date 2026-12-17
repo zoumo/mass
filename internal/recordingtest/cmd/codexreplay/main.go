@@ -17,7 +17,7 @@ import (
 
 func main() {
 	args := os.Args[1:]
-	var startup legacyExchange
+	startup := legacyExchange{client: os.Stdout}
 	if len(args) >= 2 && args[0] == "--behavior" {
 		startup.behaviorThread = args[1]
 		args = args[2:]
@@ -39,6 +39,8 @@ func main() {
 const readID = "mass-legacy-thread-read"
 
 type legacyExchange struct {
+	client         io.Writer
+	metadata       atomic.Pointer[rawjson.Value]
 	requestID      atomic.Pointer[rawjson.Value]
 	behaviorThread string
 	reads          atomic.Int64
@@ -46,10 +48,28 @@ type legacyExchange struct {
 
 func (b *legacyExchange) forwardInput(source io.Reader, destination io.Writer) error {
 	pending := false
+	detached := false
 	return forwardLines(source, destination, func(frame rawjson.Value) ([]byte, error) {
 		method := memberString(frame, "method")
 		if strings.HasPrefix(memberString(frame, "id"), readID) {
 			return nil, errors.New("reserved Codex replay request ID")
+		}
+		// Legacy behavior recordings only read metadata after attachment.
+		// Answer the additional pre-resume probe from that verified idle snapshot.
+		if b.behaviorThread != "" && method == "thread/unsubscribe" {
+			detached = true
+		}
+		if detached && method == "thread/read" {
+			id, ok := frame.Member("id")
+			params, _ := frame.Member("params")
+			turns, _ := params.Member("includeTurns")
+			include, err := turns.Bool()
+			metadata := b.metadata.Load()
+			if !ok || id.Kind() == rawjson.Null || err != nil || include || len(params.Keys()) != 2 || memberString(params, "threadId") != b.behaviorThread || metadata == nil {
+				return nil, errors.New("invalid pre-resume thread/read")
+			}
+			detached = false
+			return nil, json.NewEncoder(b.client).Encode(map[string]json.RawMessage{"id": id.Raw(), "result": metadata.Raw()})
 		}
 		if method == "thread/start" || method == "thread/resume" {
 			pending = true
@@ -107,6 +127,7 @@ func (b *legacyExchange) forwardOutput(source io.Reader, destination io.Writer) 
 				threadID == "" || memberString(thread, "id") != threadID || memberString(status, "type") != "idle" {
 				return nil, errors.New("expected recorded idle Codex thread/read for the opened thread")
 			}
+			b.metadata.Store(&result)
 			confirmed++
 			return nil, nil
 		}

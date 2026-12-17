@@ -261,13 +261,13 @@ func assertCodexResumeCalls(t *testing.T, wire, id string, retried bool) {
 		if strings.HasPrefix(call.Method, "thread/") || strings.HasPrefix(call.Method, "turn/") {
 			methods = append(methods, call.Method)
 		}
-		if call.Method == "thread/resume" || call.Method == "thread/unsubscribe" {
+		if call.Method == "thread/read" || call.Method == "thread/resume" || call.Method == "thread/unsubscribe" {
 			require.Equal(t, id, call.Params["threadId"])
 		}
 	}
-	want := []string{"thread/start", "turn/start", "thread/unsubscribe", "thread/resume", "thread/unsubscribe"}
+	want := []string{"thread/start", "turn/start", "thread/unsubscribe", "thread/read", "thread/resume", "thread/unsubscribe"}
 	if retried {
-		want = append(want, "thread/resume")
+		want = append(want, "thread/read", "thread/resume")
 	}
 	require.Equal(t, want, methods, "no replacement, replay or extra native attempt")
 }

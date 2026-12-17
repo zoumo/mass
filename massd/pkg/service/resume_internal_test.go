@@ -90,6 +90,8 @@ func (d resumeFaultSession) Open(context.Context, runtime.OpenRequest) (runtime.
 
 func TestResumeDeliveryFaultKeepsPendingProtection(t *testing.T) {
 	svc, _, ref := newResumeFixture(t)
+	_, archiveErr := svc.ArchiveSession(ref)
+	require.NoError(t, archiveErr)
 	recorder := recordResumeSpans(t, svc)
 	address := runtime.Address{Namespace: "one", SessionName: "pending"}
 	run := svc.runs["agent"]
@@ -114,6 +116,9 @@ func TestResumeDeliveryFaultKeepsPendingProtection(t *testing.T) {
 	require.ErrorAs(t, err, &public)
 	require.Equal(t, "outcome_unknown", public.Code)
 	assertResumeTraceAttribute(t, recorder, "resume.pending_settlement", "delivery_unsettled")
+	current, readErr := svc.GetSession(ref)
+	require.NoError(t, readErr)
+	require.True(t, current.Spec.Archived)
 
 	_, err = svc.ResumeSession(t.Context(), ref)
 	require.ErrorAs(t, err, &public)
