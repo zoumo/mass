@@ -38,6 +38,26 @@ func TestRenderIssueUsesCompleteBusinessFields(t *testing.T) {
 	}
 }
 
+func TestRenderIssueClearsBlockReason(t *testing.T) {
+	r := Renderer{}
+	reason := &Content{Type: "markdown"}
+	reason.Data.Text = "Confirm implementation"
+	resource := Resource{ID: "issue-1", Title: "Change", Status: "blocked", StatusContent: reason}
+	issue := Issue{Resource: resource}
+	blocked, err := r.Issue(issue)
+	require.NoError(t, err)
+	require.Equal(t, "blocked", blocked.Status)
+	require.Contains(t, blocked.Description, reason.Data.Text)
+
+	issue.Status, issue.StatusContent = "active", nil
+	active, err := r.Issue(issue)
+	require.NoError(t, err)
+	require.Equal(t, blocked.Key, active.Key)
+	require.Equal(t, "in_progress", active.Status)
+	require.NotContains(t, active.Description, reason.Data.Text)
+	require.NotContains(t, active.Description, "状态说明")
+}
+
 func TestRenderTicketStatusOptions(t *testing.T) {
 	var ticket Ticket
 	require.NoError(t, json.Unmarshal([]byte(`{

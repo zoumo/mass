@@ -128,6 +128,7 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 
 	mux := http.NewServeMux()
 	pathCore := seedMessagePathObserver(t, mux)
+	seedIssueBlockObserver(t, mux)
 	conversation := corefixture.SeedIssueConversation(t, 22)
 	rebound := seedObserverSessionReuse(t)
 	for signal, endpoint := range telemetryEndpoints {
