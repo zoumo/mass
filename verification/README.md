@@ -34,3 +34,47 @@ TLC 2.19，单 worker，fp 0，seed 1。正常版生成 2691 个状态，去重 
 TestResumeCredentialRotation 在原生打开处阻塞，交换普通恢复与轮换的先后顺序，检查后到者的 owner conflict、轮换失败后使用新引用恢复和在线复用。TestResumeInputLateReplyAndReplacement 检查取消等待后的迟到输入结果及换代拒发。
 
 Go 回放按反例的关键顺序安排屏障，允许额外观察步骤和调用者。模型抽象掉持久化细节、配置校验、打开内部各阶段、运行时停止、进程崩溃和网络。验证范围限于上述有限交错，未证明模型与 Go 等价或任意数量请求下的进展。
+
+## Core binding recovery
+
+Run `python3 verification/check.py binding` with the same tools and environment as the Session check.
+Run `GOWORK=off GOPROXY=off GOMAXPROCS=2 go test -race -count=1 ./superagent/tests/componentintegration/core -run 'Recovery|Restart|Lifecycle'`
+for the process scenarios. The three-process cutover test requires the local Core and testdws fixtures from
+[the offline Go script](../scripts/test-superagent-go.sh).
+
+[Binding.tla](binding/Binding.tla) models one logical owner, two competing recovery requests,
+Sessions S1 and S2, and two binding credentials. The implementation reference is MASS
+`1595d3bddd6eb08f3b2806ca944cb727716722b8` with Core schema 38.
+The [delivery contract](../superagent/docs/role-mcp.md#delivery-after-recovery)
+allows same-ID retries before a newer input intervenes. This scenario starts after one
+native send of A with an unknown result and a separate pending B. Operator retry is outside the run.
+
+| Transition and property | Implementation and observations |
+|---|---|
+| Restart, Claim, SingleRecovery | [resetReadyBindings and updateBindingAtRevision](../superagent/pkg/core/execution.go) reset readiness and publish recovery. [checkPreparation](../superagent/pkg/core/session_recovery.go) checks the snapshot and observing operation ID. The model remembers the winner of the first race. Subsequent automatic preparation IDs are abstracted. |
+| Resume, FenceWriter, Replace, PrepareCandidate | One massd instance owns each Session as assumed by the [Session model](session/Session.tla). Resume carries no input. Missing material requires [writer release](../superagent/pkg/core/runtime_release.go) before [replaceSession](../superagent/pkg/core/internal_event_recovery.go) commits revocation, candidate identity and supersession together. The candidate has a fresh credential before Create assigns S2. UniqueAuthority checks the active generation and SafeReplacement checks isolation. [checkBinding](../superagent/pkg/core/execution.go) enforces access after token lookup. |
+| AdmitB, SettleB, LateEvidence, RetryA | [selectInternalBatch, admitInternalBatch and finishInternalBatch](../superagent/pkg/core/internal_event_dispatch.go) prioritize B, persist its ID in A's last attempt as deferredBy, then settle B. Deferred A remains dispatching for history checks. Matching evidence may settle it. Replacement makes A superseded. NoReplay counts native A sends. |
+| Usable | Under weak fairness of dependency recovery, writer isolation when needed and finite Core progress, both requests resolve, B reaches sent and the current binding becomes ready again after restart two. Permanent outages, inaccessible writers, unlimited arrivals, cancellation and arbitrary crash points are outside this bound. |
+
+[Go store replay](../superagent/pkg/core/binding_recovery_test.go) uses a temporary SQLite database
+and synthetic Router events. It closes and reopens the store after admitting A and queuing B,
+then again after settling B. It checks actual attempt IDs, binding ID, Session ID and UID,
+credential access, rejection of a second operation and a stale replacement, and late settlement.
+The test supplies massd results. [TestInternalEventRestartAfterLostReceipt](../superagent/tests/componentintegration/core/internal_event_process_test.go)
+drops the actual Inject response for a two-event batch A. The first restart sends B alone.
+The second keeps the native call count at two until explicit Operator retry.
+[TestTicketRecoveryRestartAtReplacement](../superagent/tests/componentintegration/core/work_lifecycle_process_test.go)
+checks the persisted candidate across interrupted Create and response loss.
+
+### Counterexamples
+
+TLC 2.19 with one worker, fingerprint 0 and seed 1 generates 237 states, 90 distinct, queue empty.
+The [mutation plan](binding/checks.json) reproduces these witnesses and checks each corresponding
+Go assertion using a temporary overlay. The evidence directory contains the full traces.
+
+| Fault | Witness and regression |
+|---|---|
+| double | Restart → claim → dependency recovery → fence → replace leaves both grants active. UniqueAuthority fails. The old Router credential passes checkBinding alongside the new one. |
+| close | Dependency recovery → restart → both claims → permanent stutter on S1. Usable fails. [TestTicketPreviousBindingWithoutClose](../superagent/pkg/core/execution_test.go) recovers a dispatching stop as unknown and attempts compatible reuse without a historical Close. |
+| replay | Restart → claim → dependency recovery → resume → admit B without deferring A → settle B → retry A. NoReplay fails. The Go replay also restarts after B and attempts admission of A. |
+| drop | Restart loses pending B → both claims and dependency recovery → resume → permanent stutter. Usable fails. The Go overlay supersedes pending records during startup and the next batch loses B. |
