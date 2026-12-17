@@ -109,14 +109,6 @@ func TestInjectServiceEvidence(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
-			if tc.code == "outcome_unknown" {
-				r, err = svc.Inject(t.Context(), ref, input)
-				require.Error(t, err)
-				require.Equal(t, runtime.Bool(false), r.Acceptance.Sent)
-				_, err = svc.SendPrompt(t.Context(), ref, input)
-				require.Error(t, err)
-				require.EqualValues(t, 1, d.Calls.Load())
-			}
 		})
 	}
 }
@@ -168,22 +160,43 @@ func TestInjectServiceAbandonedWaitRetainsGate(t *testing.T) {
 	require.Eventually(t, func() bool { _, err := svc.Inject(t.Context(), ref, input); return err == nil }, time.Second, time.Millisecond)
 }
 
-func TestInjectServicePromptUnknownBlocksInject(t *testing.T) {
-	d := newInjectWorkDriver()
-	close(d.Release)
-	d.OnFinish = func() error {
-		return &runtime.OperationError{Code: "outcome_unknown", Reason: "synthetic_prompt_unknown", Message: "Prompt outcome unknown"}
+func TestIndependentInputAfterUnknownDispatch(t *testing.T) {
+	for _, first := range []string{"prompt", "inject"} {
+		t.Run(first, func(t *testing.T) {
+			d := newInjectWorkDriver()
+			close(d.Release)
+			unknown := &runtime.OperationError{Code: "outcome_unknown", Reason: "native_timeout"}
+			a := runtime.Input{Content: []events.ContentBlock{events.Text("A")}}
+			b := runtime.Input{Content: []events.ContentBlock{events.Text("B")}}
+			d.receipt.Acceptance.Sent = runtime.Bool(true)
+			svc, ref := injectService(t, d)
+			if first == "prompt" {
+				d.OnFinish = func() error { return unknown }
+				prompt, err := svc.SendPrompt(t.Context(), ref, a)
+				require.ErrorIs(t, err, unknown)
+				require.Nil(t, prompt.Acceptance.Sent)
+
+				injected, err := svc.Inject(t.Context(), ref, b)
+				require.NoError(t, err)
+				require.Equal(t, d.receipt, injected)
+			} else {
+				d.err = unknown
+				injected, err := svc.Inject(t.Context(), ref, a)
+				require.ErrorIs(t, err, unknown)
+				require.Equal(t, d.receipt, injected)
+				require.Nil(t, injected.Acceptance.NativeAccepted)
+
+				prompt, err := svc.SendPrompt(t.Context(), ref, b)
+				require.NoError(t, err)
+				require.EqualValues(t, "work-1", prompt.Submission)
+				require.Equal(t, runtime.Bool(true), prompt.Acceptance.Sent)
+			}
+			require.EqualValues(t, 2, d.Calls.Load())
+			cancel, err := svc.Cancel(t.Context(), ref)
+			require.NoError(t, err)
+			require.EqualValues(t, "noActiveWork", cancel.Result)
+		})
 	}
-	svc, ref := injectService(t, d)
-	input := runtime.Input{Content: []events.ContentBlock{events.Text("context")}}
-	_, err := svc.SendPrompt(t.Context(), ref, input)
-	require.Error(t, err)
-	receipt, err := svc.Inject(t.Context(), ref, input)
-	var p *runtime.OperationError
-	require.ErrorAs(t, err, &p)
-	require.Equal(t, "input_outcome_unknown", p.Reason)
-	require.Equal(t, runtime.Bool(false), receipt.Acceptance.Sent)
-	require.EqualValues(t, 1, d.Calls.Load())
 }
 
 func TestInjectServiceRearmsIdleWithoutNativeStateEvent(t *testing.T) {

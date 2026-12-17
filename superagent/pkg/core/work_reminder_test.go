@@ -25,7 +25,7 @@ func TestTicketSubmissionReceipt(t *testing.T) {
 		{"not sent", "applied_best_effort", runtime.Acceptance{Sent: runtime.Bool(false)}, nil, "blocked", "unknown"},
 		{"no write evidence", "applied_best_effort", runtime.Acceptance{}, nil, "blocked", "unknown"},
 		{"lost response", "", runtime.Acceptance{}, &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}, "transport_unknown", "unknown"},
-		{"native outcome unknown", "", runtime.Acceptance{}, &runtime.OperationError{Code: "outcome_unknown", Reason: "input_outcome_unknown"}, "blocked_unknown", "unknown"},
+		{"native outcome unknown", "", runtime.Acceptance{}, &runtime.OperationError{Code: "outcome_unknown", Reason: "native_timeout"}, "blocked_unknown", "unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			attempt := classifyAttempt(Attempt{}, tc.acceptance, tc.result, true, tc.err)

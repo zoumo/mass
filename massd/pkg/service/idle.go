@@ -139,7 +139,7 @@ func (s *Service) idleCurrentLocked(run *runBinding, l *lane) bool {
 	}
 	if run.stopping || run.admissionError() != nil || !run.started ||
 		l.closing || l.releasing || l.overloaded || l.err != nil ||
-		l.inputInFlight || l.unresolvedPrompt || (l.load != nil && !l.load.complete.Load()) {
+		l.inputInFlight || (l.load != nil && !l.load.complete.Load()) {
 		return false
 	}
 	if !l.admission.TryLock() {

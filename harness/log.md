@@ -2,6 +2,8 @@
 
 ## 2026-12-17
 
+- **v0.3.39** sendPrompt 和 inject 派发返回后允许独立输入，结果未知时保留原回执并按当前 SDK 状态重新判断[空闲回收](modules/service/session.md#session-空闲自动-close)。
+
 - **v0.3.38** [离线凭据轮换](modules/service/session.md#离线凭据轮换)按 Session 身份、版本和原文件引用校验，通过后将新绑定的授权文件引用与 opening 一起提交。
 
 - **v0.3.37** [普通 Session 恢复](modules/service/session.md#恢复)复用当前有效运行，并发调用共享一次打开，保留待答交互、工作和配置。关闭与退出清理按运行代次生效。

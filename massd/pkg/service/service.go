@@ -172,8 +172,7 @@ func (failure *historyCommitFailure) Unwrap() error { return failure.cause }
 
 type lane struct {
 	binding             *sessionBinding
-	inputInFlight       bool          // protected by Service.mu
-	unknownInputSource  events.Source // protected by Service.mu; fences this native run
+	inputInFlight       bool // protected by Service.mu
 	configMu            sync.Mutex
 	load                *historyLoad
 	admission           sync.RWMutex
@@ -199,7 +198,6 @@ type lane struct {
 	publicationErr      error
 	idleTimer           Timer
 	idleVersion         uint64
-	unresolvedPrompt    bool   // an uncertain Prompt requires explicit lifecycle settlement
 	contextBindingOrder uint64 // protected by Service.mu
 	contextSequence     uint64 // protected by Service.mu
 }
@@ -787,7 +785,7 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 	if err != nil {
 		return notSent, err
 	}
-	return sessionWork(ctx, s, resource.SessionRef{SessionID: r.Status.SessionID}, sessionWorkOptions{operation: "mass.session.prompt", input: true, prompt: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
+	return sessionWork(ctx, s, resource.SessionRef{SessionID: r.Status.SessionID}, sessionWorkOptions{operation: "mass.session.prompt", input: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
 		return lane.binding.SendPrompt(owner, input)
 	})
 }

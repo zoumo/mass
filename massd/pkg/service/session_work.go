@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -36,7 +35,6 @@ func sessionResumeRequired(state events.SessionState) error {
 type sessionWorkOptions struct {
 	operation            string
 	input                bool
-	prompt               bool
 	canceling            bool
 	allowObservedUnknown bool
 }
@@ -56,7 +54,7 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 		return rejected, err
 	}
 	if err := ctx.Err(); err != nil {
-		s.settleWork(ctx, run, l, opts, err)
+		s.settleWork(ctx, run, l, opts)
 		return rejected, err
 	}
 	type result struct {
@@ -68,7 +66,7 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 		owner, span := s.telemetry.start(context.WithoutCancel(ctx), opts.operation)
 		span.SetAttributes(providerAttribute(run.provider))
 		value, err := dispatch(owner, run, l)
-		s.settleWork(owner, run, l, opts, err)
+		s.settleWork(owner, run, l, opts)
 		finishOperation(span, err, "")
 		done <- result{value, err}
 	}()
@@ -86,15 +84,9 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 	}
 }
 
-func (s *Service) settleWork(ctx context.Context, run *runBinding, l *lane, opts sessionWorkOptions, err error) {
-	var problem *runtime.OperationError
-	uncertain := opts.input && errors.As(err, &problem) && problem.Code == "outcome_unknown"
+func (s *Service) settleWork(ctx context.Context, run *runBinding, l *lane, opts sessionWorkOptions) {
 	s.mu.Lock()
 	if opts.input {
-		if uncertain {
-			l.unknownInputSource = l.source
-			l.unresolvedPrompt = opts.prompt
-		}
 		l.inputInFlight = false
 	}
 	s.releaseLaneAdmissionLocked(ctx, run, l)

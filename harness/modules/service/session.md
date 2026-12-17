@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-17T17:54:08+08:00"
+  at: "2026-12-17T18:16:35+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -151,7 +151,7 @@ daemon 对所有 Session 使用单一 `sessionIdleTimeout` 配置，默认 `10m`
 
 当前绑定的 SDK 快照同时满足 `state == idle` 和 `background` 为空时，才具备自动回收资格。Service 还须确认当前运行及附着、待处理的生命周期操作、本地输入交接和关闭栅栏。首次具备资格时开始完整超时，失去资格时撤销。重复 Idle、相同快照、无关输出和读取操作均不刷新期限。
 
-Service 按序处理当前附着的有效实时状态通知。通知中的前台非 Idle 或后台清单非空表示空闲已中断，即使处理通知时 SDK 已重新空闲，也撤销旧期限。空闲通知触发重读 SDK 快照及本地条件，满足回收条件时才开始计时。SDK 负责跟踪前台接纳、交互及原生结算。原生 Prompt 派发结果未知时，由显式生命周期操作结算。调用者提前结束等待时，原操作继续持有输入交接，直至实际派发返回。到期后在关闭协调流程中再次核对 SDK 快照、附着、待办、输入和计时器有效性。
+Service 按序处理当前附着的有效实时状态通知。通知中的前台非 Idle 或后台清单非空表示空闲已中断，即使处理通知时 SDK 已重新空闲，也撤销旧期限。空闲通知触发重读 SDK 快照及本地条件，满足回收条件时才开始计时。SDK 负责跟踪前台接纳、交互及原生结算。调用者提前结束等待时，原操作继续持有输入交接，直至实际派发返回。sendPrompt 和 inject 派发返回时立即重查空闲条件，即使结果未知也可开始计时，无需等待新的空闲通知。到期后在关闭协调流程中再次核对 SDK 快照、附着、待办、输入和计时器有效性。
 
 到期后调用与人工 close 相同的 closeSession 路径，并采用相同的成功、失败和重试规则。自动 close 失败保持 `closing`，不自动重试。计时器只存在于当前应用进程，不持久化；服务重启后不为旧 Session 建立自动启动或回收责任。
 
@@ -305,11 +305,10 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 
 `inject` uses the current native binding and the same input admission as `sendPrompt`.
 It cannot implicitly create/resume, request model output or allocate work identity.
-Concurrent input rejects without queueing. An unknown native dispatch seals input on
-that binding until reconciliation and explicit lifecycle recovery; caller wait loss
-alone retains the owner until its actual dispatch settles. Close/stop still drain
-admitted operations, and answer/cancel keep their existing control semantics.
-Injection settlement rearms the existing idle timeout without requiring a new native
-idle event; this does not infer that uncertain input was consumed or unapplied.
+Concurrent input rejects without queueing until the current dispatch returns,
+even if its caller stops waiting. An unknown outcome belongs to that request.
+The binding accepts independent input after dispatch returns and never retries
+the uncertain request automatically. Close/stop still drain admitted operations,
+and answer/cancel keep their existing control semantics.
 Acceptance and OperationError are both retained. Inject does not expand persisted
 event categories or prove that the model consumed or durably retained the context.
