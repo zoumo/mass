@@ -221,13 +221,13 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		}
 		recovery = append(recovery, call)
 	}
-	require.Len(t, recovery, 3, "chat only starts the Runtime, resumes the selected Session, and sends one prompt")
+	require.Len(t, recovery, 4)
 	require.Equal(t, "process/start", recovery[0].Method)
-	require.Equal(t, "thread/resume", recovery[1].Method)
-	require.Equal(t, recovery[0].PID, recovery[1].PID)
-	require.Equal(t, issue.SessionID, recovery[1].Params["threadId"])
-	require.Equal(t, "turn/start", recovery[2].Method)
-	require.Equal(t, recovery[0].PID, recovery[2].PID)
-	require.Equal(t, issue.SessionID, recovery[2].Params["threadId"])
-	require.Equal(t, "new chat prompt", recovery[2].Params["text"])
+	for i, method := range []string{"thread/read", "thread/resume", "turn/start"} {
+		call := recovery[i+1]
+		require.Equal(t, method, call.Method)
+		require.Equal(t, recovery[0].PID, call.PID)
+		require.Equal(t, issue.SessionID, call.Params["threadId"])
+	}
+	require.Equal(t, "new chat prompt", recovery[3].Params["text"])
 }

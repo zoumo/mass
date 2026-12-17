@@ -22,6 +22,8 @@ func bindingMatches(binding SessionBinding, spec resource.SessionSpec, session r
 		session.Spec.Config = configWithoutLiveValues(session.Spec.Config)
 		spec.Config = configWithoutLiveValues(spec.Config)
 	}
+	// Archive visibility is independent of binding identity.
+	session.Spec.Archived = spec.Archived
 	return reflect.DeepEqual(session.Spec, spec)
 }
 
@@ -39,7 +41,7 @@ func configWithoutLiveValues(config *runtime.InitialSessionConfig) *runtime.Init
 }
 
 func resumeRecoveryMissing(session resource.Session) bool {
-	return session.Status.State == "offline" && session.Status.Reason == resource.SessionReasonRecoveryMissing
+	return !session.Spec.Archived && session.Status.State == "offline" && session.Status.Reason == resource.SessionReasonRecoveryMissing
 }
 
 func offlineSessionVersion(session resource.Session) string {

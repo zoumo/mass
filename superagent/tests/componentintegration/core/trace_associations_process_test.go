@@ -93,7 +93,7 @@ func TestTraceAssociationsRestartEvent(t *testing.T) {
 	drop.Store(true)
 	var dropped atomic.Int32
 	retryBoundary := &corefixture.RouteBoundary{URL: corefixture.DropRPCResponse(t, boundary.URL, func(method string) bool {
-		return method == "session.prompt" && drop.Swap(false)
+		return method == "session/prompt" && drop.Swap(false)
 	}, func() { dropped.Add(1) })}
 
 	receiver, spans := corefixture.OTLPReceiver(t, os.Getenv("SUPERAGENT_ACCEPTANCE_OTLP_ENDPOINT"))

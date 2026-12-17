@@ -11,7 +11,7 @@ namespace MASS.Design;
 /** 原因字符串；各具体问题自行定义取值，不维护全局枚举或统一词表。 */
 alias Reason = string;
 
-/** 系统分配的 spec 版本，创建为 1；规范化后的 spec 改变时递增。 */
+/** 系统分配的 spec 版本，创建为 1；规范化后的 spec 改变时递增，Session 的 archived 不参与比较。 */
 @minValue(1)
 scalar Generation extends integer;
 
@@ -130,8 +130,12 @@ model RuntimeStatus {
   reason?: Reason;
 }
 
-/** 会话运行选项来自运行时合同；资源层补充实例归属。 */
+/** 会话运行选项来自运行时合同；资源层补充实例归属与归档标记。 */
 model SessionSpec extends Execution.RuntimeSessionSpec {
+  /** MASS 实例内共享的归档标记。新建为 false，由归档、解档与成功的显式恢复维护。 */
+  @visibility(Lifecycle.Read)
+  archived: boolean;
+
   /** 持久 Runtime 名称归属；不绑定或比较该 Runtime 的 metadata.uid。 */
   runtimeRef: string;
 }
@@ -152,6 +156,9 @@ model SessionCreated extends Session {
 
 /** 仅本次恢复使用的选项。 */
 model SessionResume {
+  /** 自动重连时传 true。MASS 或 Codex 原生会话已归档时返回 conflict/session_archived。省略或 false 允许显式恢复解档。 */
+  requireUnarchived?: boolean;
+
   /** 省略为零输入，不持久或重放。 */
   initialInput?: SessionInput;
 
@@ -243,10 +250,6 @@ model Session {
   metadata: ObjectMetadata;
   spec: SessionSpec;
   status: SessionStatus;
-
-  /** MASS 实例内共享的归档标记。新建为 false，由归档与取消归档操作维护。 */
-  @visibility(Lifecycle.Read)
-  archived: boolean;
 }
 
 /** 一次 setConfig 的持久 Session 和分阶段回执。 */

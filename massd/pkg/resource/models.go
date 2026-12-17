@@ -55,6 +55,7 @@ type Runtime struct {
 }
 type SessionSpec struct {
 	runtime.SessionSpec
+	Archived   bool   `json:"archived"`
 	RuntimeRef string `json:"runtimeRef"`
 }
 
@@ -151,7 +152,6 @@ type Session struct {
 	Metadata Metadata      `json:"metadata"`
 	Spec     SessionSpec   `json:"spec"`
 	Status   SessionStatus `json:"status"`
-	Archived bool          `json:"archived"`
 }
 
 // SessionCreateInput is transient operation data, not a persistent Session.
@@ -174,6 +174,8 @@ type ConfigUpdated struct {
 }
 
 type SessionResume struct {
+	// RequireUnarchived prevents automatic reconnect from restoring visibility.
+	RequireUnarchived bool `json:"requireUnarchived,omitempty"`
 	// SystemPrompt overrides the saved additional instructions for this attachment.
 	SystemPrompt *string        `json:"systemPrompt,omitempty"`
 	InitialInput *runtime.Input `json:"initialInput,omitempty"`

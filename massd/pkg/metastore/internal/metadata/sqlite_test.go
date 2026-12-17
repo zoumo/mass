@@ -173,10 +173,10 @@ func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
 	}
 	created, err := s.CreateSession(freshSession)
 	require.NoError(t, err)
-	saved.Archived = true
+	saved.Spec.Archived = true
 	archived, err := s.UpdateSession(saved)
 	require.NoError(t, err)
-	require.True(t, archived.Archived)
+	require.True(t, archived.Spec.Archived)
 	require.NotEqual(t, saved.Metadata.ResourceVersion, archived.Metadata.ResourceVersion)
 	require.NoError(t, s.DeleteSession(resource.SessionRef{SessionID: "native/fresh"}, created.Metadata.ResourceVersion))
 

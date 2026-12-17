@@ -322,7 +322,7 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		reply(rpcErrorResponse(req.ID, rpcwire.CodeProtocolState, "Connection is not initialized", "not_initialized"), false)
 		return
 	}
-	if req.Method == "session.subscribe" {
+	if req.Method == "session/subscribe" {
 		ref, pending, err := decodeSubscribeParams(req.Params)
 		if err != nil {
 			reply(rpcErrorResponse(req.ID, rpc2.CodeInvalidParams, "Invalid params", ""), false)
@@ -336,7 +336,7 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		dispatch(func() { c.dispatchSubscribe(ctx, conn, req, ref, pending, subscription) })
 		return
 	}
-	if req.Method == "session.unsubscribe" {
+	if req.Method == "session/unsubscribe" {
 		subscriptionID, err := decodeSubscriptionID(req.Params)
 		if err != nil {
 			reply(rpcErrorResponse(req.ID, rpc2.CodeInvalidParams, "Invalid params", ""), false)

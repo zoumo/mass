@@ -313,7 +313,7 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	idRef := resource.SessionRef{SessionID: created.Status.SessionID}
 	var archived resource.Session
 	require.NoError(t, wsClient.ArchiveSession(t.Context(), nameRef, &archived))
-	require.True(t, archived.Archived)
+	require.True(t, archived.Spec.Archived)
 	var again resource.Session
 	require.NoError(t, wsClient.ArchiveSession(t.Context(), idRef, &again))
 	require.Equal(t, archived, again)
@@ -322,11 +322,12 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.Equal(t, []resource.Session{archived}, archivePage.Items)
 	require.NoError(t, wsClient.ListSessions(t.Context(), resource.SessionQuery{Archive: resource.SessionArchiveAll}, &archivePage))
 	require.Equal(t, []resource.Session{archived, second}, archivePage.Items)
+	archivePage = resource.SessionPage{}
 	require.NoError(t, wsClient.ListSessions(t.Context(), resource.SessionQuery{}, &archivePage))
 	require.Equal(t, []resource.Session{second}, archivePage.Items)
 	var unarchived resource.Session
 	require.NoError(t, wsClient.UnarchiveSession(t.Context(), idRef, &unarchived))
-	require.False(t, unarchived.Archived)
+	require.False(t, unarchived.Spec.Archived)
 	require.NoError(t, wsClient.UnarchiveSession(t.Context(), nameRef, &again))
 	require.Equal(t, unarchived, again)
 

@@ -35,6 +35,15 @@ func (s *receiptSession) Interrupt(_ context.Context, options agent.InterruptOpt
 	return s.control, s.failure
 }
 
+func TestForceArchiveInterruptAfterUserCancel(t *testing.T) {
+	native := &receiptSession{failure: io.ErrClosedPipe}
+	session := &Session{native: native, relay: &Relay{done: make(chan struct{})}}
+	_, err := session.Cancel(t.Context())
+	require.Error(t, err)
+	session.InterruptForArchive(t.Context())
+	require.Equal(t, []agent.InterruptOptions{{OncePerTarget: true}, {}}, native.options)
+}
+
 func TestCancelUsesSDKTargetAcrossWorkConfirmation(t *testing.T) {
 	for _, scenario := range []struct {
 		name     string

@@ -23,7 +23,7 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	boundary := corefixture.NewRouteBoundary(t)
 	var holdRead atomic.Bool
 	boundary.URL = corefixture.ControlRPC(t, boundary.URL, func(method string) (string, string, bool) {
-		return "unavailable", "fixture_read_interrupted", method == "session.get" && holdRead.Load()
+		return "unavailable", "fixture_read_interrupted", method == "session/get" && holdRead.Load()
 	}, nil)
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()

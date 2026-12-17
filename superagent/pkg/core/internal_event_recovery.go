@@ -233,7 +233,7 @@ func (s *Server) reconcileSession(ctx context.Context, b SessionBinding, spec re
 		}
 		r.ClosedResource = closed.Metadata.ResourceVersion
 	}
-	found, err = resumeOriginalSession(ctx, c, ref, b, spec)
+	found, err = resumeOriginalSession(ctx, c, ref, b, spec, resource.SessionResume{})
 	if err != nil {
 		return err
 	}
@@ -242,9 +242,9 @@ func (s *Server) reconcileSession(ctx context.Context, b SessionBinding, spec re
 	return nil
 }
 
-func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.SessionRef, b SessionBinding, spec resource.SessionSpec) (resource.Session, error) {
+func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.SessionRef, b SessionBinding, spec resource.SessionSpec, options resource.SessionResume) (resource.Session, error) {
 	var resumed, found resource.Session
-	if err := c.ResumeSession(ctx, ref, &resumed); err != nil || !bindingMatches(b, spec, resumed) {
+	if err := c.ResumeSessionWithOptions(ctx, ref, options, &resumed); err != nil || !bindingMatches(b, spec, resumed) {
 		return found, problem("failed_precondition", "massd could not resume the verified original Session")
 	}
 	if err := c.GetSession(ctx, ref, &found); err != nil || !bindingMatches(b, spec, found) || !ownedOnlineSession(found) {

@@ -20,9 +20,8 @@ func TestSQLiteRuntimeIndexInstallRetriesAfterCommitFailure(t *testing.T) {
 	require.NoError(t, err)
 	session, err := s.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "saved"},
-		Spec:     resource.SessionSpec{RuntimeRef: "saved"},
+		Spec:     resource.SessionSpec{RuntimeRef: "saved", Archived: true},
 		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
-		Archived: true,
 	})
 	require.NoError(t, err)
 	_, err = s.sql.conn.ExecContext(t.Context(), "DROP INDEX session_runtime_name")

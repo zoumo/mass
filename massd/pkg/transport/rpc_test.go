@@ -215,7 +215,7 @@ func TestRPCInitializeLifecycle(t *testing.T) {
 	_, httpServer := newRPCServer(t, transport.Options{Token: "test-token", ServerVersion: "test-version"})
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
 
-	sendText(t, conn, `{"jsonrpc":"2.0","id":"before","method":"runtime.get","params":{"runtimeRef":"agent"}}`)
+	sendText(t, conn, `{"jsonrpc":"2.0","id":"before","method":"runtime/get","params":{"runtimeRef":"agent"}}`)
 	requireRPCError(t, readRPC(t, conn), rpcwire.CodeProtocolState, `"before"`, "not_initialized")
 
 	sendText(t, conn, `{"jsonrpc":"2.0","id":"bad","method":"initialize","params":{}}`)
@@ -405,7 +405,7 @@ func TestRPCCloseExternalAdmission(t *testing.T) {
 	require.NoError(t, err)
 	defer probe.Body.Close()
 	require.Equal(t, http.StatusServiceUnavailable, probe.StatusCode)
-	sendText(t, ws, `{"jsonrpc":"2.0","id":"external","method":"runtime.list"}`)
+	sendText(t, ws, `{"jsonrpc":"2.0","id":"external","method":"runtime/list"}`)
 	requireRPCError(t, readRPC(t, ws), rpcwire.CodeServiceError, `"external"`, "not_ready")
 
 	internal, err := server.Connect(t.Context(), time.Second)
@@ -476,7 +476,7 @@ func TestRPCNotificationHasNoEffect(t *testing.T) {
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
 
 	sendText(t, conn, `{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"`+rpcwire.Version+`"}}`)
-	sendText(t, conn, `{"jsonrpc":"2.0","id":"next","method":"runtime.get"}`)
+	sendText(t, conn, `{"jsonrpc":"2.0","id":"next","method":"runtime/get"}`)
 	requireRPCError(t, readRPC(t, conn), rpcwire.CodeProtocolState, `"next"`, "not_initialized")
 }
 
@@ -586,7 +586,7 @@ func TestRPCTraceContext(t *testing.T) {
 	recordedPrompts := func() []sdktrace.ReadOnlySpan {
 		var spans []sdktrace.ReadOnlySpan
 		for _, span := range recorder.Ended() {
-			if span.Name() == "session.prompt" {
+			if span.Name() == "session/prompt" {
 				spans = append(spans, span)
 			}
 		}
@@ -629,7 +629,7 @@ func TestRPCTraceContext(t *testing.T) {
 		`{"traceparent":"00-0af7651916cd43dd8448eb211c80319c-b9c7c989f97918e1-01","oversized":"` + strings.Repeat("x", 1024) + `"}`,
 		`{"traceparent":"00-0af7651916cd43dd8448eb211c80319c-b9c7c989f97918e1-01","tracestate":"vendor=untrusted","baggage":"ignored=value"}`,
 	} {
-		sendText(t, conn, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"session.prompt","params":{"session":{"sessionId":"native"},"input":{"content":[{"type":"text","text":"prompt"}]}},"meta":%s}`, i, meta))
+		sendText(t, conn, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"session/prompt","params":{"session":{"sessionId":"native"},"input":{"content":[{"type":"text","text":"prompt"}]}},"meta":%s}`, i, meta))
 		require.Nil(t, readRPC(t, conn).Error)
 		count := 4 + i
 		require.Eventually(t, func() bool { return len(recordedPrompts()) == count }, time.Second, time.Millisecond)

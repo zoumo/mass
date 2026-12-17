@@ -17,7 +17,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
-// The public JSON-RPC method is session.prompt. The existing integration
+// The public JSON-RPC method is session/prompt. The existing integration
 // workflow refers to this ordinary input operation as session.input.
 func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 	t.Run("codex_reply_lost", func(t *testing.T) {

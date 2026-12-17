@@ -117,15 +117,15 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 							"protocolVersion": rpcwire.Version,
 							"serverInfo":      map[string]string{"name": rpcwire.ServerName, "version": "test"},
 						}}
-					case "session.get":
+					case "session/get":
 						reply = map[string]any{"result": session}
-					case "session.subscribe":
+					case "session/subscribe":
 						reply = map[string]any{"error": map[string]any{
 							"code":    rpcwire.CodeServiceError,
 							"message": "no subscription in unit test",
 							"data":    map[string]any{"code": "unavailable", "reason": "test", "message": "no subscription"},
 						}}
-					case "session.cancel":
+					case "session/cancel":
 						if tc.dropCancel {
 							return
 						}

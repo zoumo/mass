@@ -99,7 +99,7 @@ exec "$MASS_AGENT" "$@"
 		if content != "" {
 			s.Require().NoError(os.WriteFile(source, []byte(content), 0o600))
 		}
-		response := fixture.CallRawRPC(s.T(), s.url, "", "runtime.start", ref)
+		response := fixture.CallRawRPC(s.T(), s.url, "", "runtime/start", ref)
 		s.Require().NotNil(response.Error)
 		s.Require().Empty(response.Result)
 		s.Require().False(bytes.Contains([]byte(response.Error.Message), marker), "start error message contains a file value")
@@ -136,8 +136,8 @@ exec "$MASS_AGENT" "$@"
 		method string
 		params json.RawMessage
 	}{
-		{"runtime.get", ref},
-		{"runtime.list", json.RawMessage(`{}`)},
+		{"runtime/get", ref},
+		{"runtime/list", json.RawMessage(`{}`)},
 	} {
 		response := fixture.CallRawRPC(s.T(), s.url, "", call.method, call.params)
 		s.Require().Nil(response.Error)

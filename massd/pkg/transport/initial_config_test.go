@@ -31,9 +31,9 @@ func TestInitialSessionConfigurationRPCRejectsInvalidBeforeEffects(t *testing.T)
 			t.Run(fmt.Sprintf("%s/%d", action, index), func(t *testing.T) {
 				id := fmt.Sprintf("%s-%d", action, index)
 				if action == "create" {
-					sendCall(t, conn, id, "session.create", `{"input":{"metadata":{"namespace":"one","name":"configured"},"spec":{"runtimeRef":"missing","cwd":"/work","config":`+config+`}}}`)
+					sendCall(t, conn, id, "session/create", `{"input":{"metadata":{"namespace":"one","name":"configured"},"spec":{"runtimeRef":"missing","cwd":"/work","config":`+config+`}}}`)
 				} else {
-					sendCall(t, conn, id, "session.load", `{"input":{"metadata":{"namespace":"one","name":"configured"},"runtimeRef":"missing","cwd":"/work","sessionId":"native","config":`+config+`}}`)
+					sendCall(t, conn, id, "session/load", `{"input":{"metadata":{"namespace":"one","name":"configured"},"runtimeRef":"missing","cwd":"/work","sessionId":"native","config":`+config+`}}`)
 				}
 				response := readRPC(t, conn)
 				require.NotNil(t, response.Error)
@@ -46,7 +46,7 @@ func TestInitialSessionConfigurationRPCRejectsInvalidBeforeEffects(t *testing.T)
 	invalidUTF8 := dialRPC(t, server, nil)
 	sendText(t, invalidUTF8, initializeMessage(`"init-invalid-utf8"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, invalidUTF8).Error)
-	sendText(t, invalidUTF8, `{"jsonrpc":"2.0","id":"invalid-utf8","method":"session.create","params":{"input":{"metadata":{"namespace":"one","name":"configured"},"spec":{"runtimeRef":"missing","cwd":"/work","config":{"model":"`+string([]byte{0xff})+`"}}}}`)
+	sendText(t, invalidUTF8, `{"jsonrpc":"2.0","id":"invalid-utf8","method":"session/create","params":{"input":{"metadata":{"namespace":"one","name":"configured"},"spec":{"runtimeRef":"missing","cwd":"/work","config":{"model":"`+string([]byte{0xff})+`"}}}}`)
 	_, _, err = invalidUTF8.ReadMessage()
 	var closeErr *websocket.CloseError
 	require.ErrorAs(t, err, &closeErr)

@@ -8,15 +8,15 @@ sources:
     resource: 项目负责人在 2026-10-20 确认 MetaStore 默认 SQLite 权威、可选文件，以及 EventStore 文件权威
     title: 两条独立持久化路径
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex"
+  at: "2026-12-17T19:20:23+08:00"
 ---
 
 # 持久化承载
 
 ## 模块与权威
 
-[MetaStore](../modules/metastore/design.md) 的 sqlite 后端（默认）以元数据数据库为唯一权威，file 后端以完整资源文件为唯一权威。两者都保存 Runtime 和 Session 全部持久字段，包括 Session 的独立布尔标记 `archived` 和以 Runtime 名称表示的 `spec.runtimeRef`。[EventStore](../modules/eventstore/design.md) 以事件文件与身份文件为权威，SQLite 只保存可重建的完整事件查询副本。两个 Store 各自管理连接、排他写入与并发读取，各自恢复。[^split-direction]
+[MetaStore](../modules/metastore/design.md) 的 sqlite 后端（默认）以元数据数据库为唯一权威，file 后端以完整资源文件为唯一权威。两者都保存 Runtime 和 Session 全部持久字段，包括 Session 的布尔标记 `spec.archived` 和以 Runtime 名称表示的 `spec.runtimeRef`。[EventStore](../modules/eventstore/design.md) 以事件文件与身份文件为权威，SQLite 只保存可重建的完整事件查询副本。两个 Store 各自管理连接、排他写入与并发读取，各自恢复。[^split-direction]
 
 Runtime.spec 的 `tools` 保存 Session 工具默认值。Session.spec 保存显式 `tools`、MCP server 覆盖和 `config`，包括创建时应用的权限预设，以及原生接受后保存的 model 和 effort。每次打开时合并的默认值只用于该次运行。Runtime 和 Session 的 status 保存各自的 SDK `capabilities` 快照。已建立的空快照编码为 `{}`，未建立或确认释放后省略。Session.status 的 `effectiveTools` 保存本次运行的两个实际工具值，两个布尔字段都编码，包括 `false`。初始值和在线单项更新遵循[配置合同](../modules/runtime/session-config.md)。
 
@@ -28,7 +28,7 @@ SQLite 权威库使用格式 4。`runtime` 和 `session` 表都包含 `NOT NULL`
 
 文件和 SQLite 后端均将 `metadata.annotations` 保存到现有 Session payload。annotation 条件更新复用 `metadata.resourceVersion`，不增加列、索引或存储格式版本。
 
-两个 MetaStore 后端在打开时都拒绝 `status.state` 为 `archived` 的 Session。布尔字段 `archived` 的两种取值均可读取。其他未识别的持久运行状态由 Service 在开放业务入口前按[启动校正规则](../modules/service/design.md#服务重启与状态校正)处理。
+两个 MetaStore 后端在打开时都拒绝 `status.state` 为 `archived` 的 Session。两种后端读取旧记录和文件事务恢复快照时将顶层 `archived` 映射为 `spec.archived`，保留原值和资源版本。写入完整资源时只使用 `spec.archived`，SQLite 的独立列与该值一致。其他未识别的持久运行状态由 Service 在开放业务入口前按[启动校正规则](../modules/service/design.md#服务重启与状态校正)处理。
 
 SQLite 后端正常打开要求权威标记与数据库均为格式 4，并校验全部资源的版本列、查询列和 payload 一致。file 后端使用格式 3 的 `.store.json` 标记。两个标记都只保存格式版本。旧 MetaStore 格式须使用旧版读取。
 

@@ -188,13 +188,13 @@ func (s *SessionWorkSuite) testRPCWaitCancellationStillPublishesCommittedEvent(i
 		}
 		return points
 	}
-	s.EqualValues(1, inflight()["session.prompt"])
+	s.EqualValues(1, inflight()["session/prompt"])
 	reader := connect()
 	s.T().Cleanup(func() { s.Require().NoError(reader.Close()) })
 	var current resource.Session
 	s.Require().NoError(reader.GetSession(observed, s.ref, &current))
 	s.Equal(s.ref.SessionID, current.Status.SessionID)
-	s.EqualValues(1, inflight()["session.prompt"])
+	s.EqualValues(1, inflight()["session/prompt"])
 	cancelWait()
 	select {
 	case err := <-done:
@@ -220,14 +220,14 @@ func (s *SessionWorkSuite) testRPCWaitCancellationStillPublishesCommittedEvent(i
 	s.Equal("agent.message", page.Events[0].Type())
 	s.Equal(int32(1), s.driver.Calls.Load())
 	s.Require().Eventually(func() bool {
-		return len(s.telemetry.spans("mass.session.prompt")) == 1 && len(s.telemetry.spans("session.prompt")) == 1
+		return len(s.telemetry.spans("mass.session.prompt")) == 1 && len(s.telemetry.spans("session/prompt")) == 1
 	}, time.Second, time.Millisecond)
 	settled := s.telemetry.spans("mass.session.prompt")[0]
 	s.Equal(trace.SpanContextFromContext(owner), settled.SpanContext())
-	s.Equal(s.telemetry.spans("session.prompt")[0].SpanContext(), settled.Parent())
+	s.Equal(s.telemetry.spans("session/prompt")[0].SpanContext(), settled.Parent())
 	s.Contains(settled.Attributes(), attribute.String("outcome", "success"))
-	s.Zero(inflight()["session.prompt"])
-	s.Zero(inflight()["session.get"])
+	s.Zero(inflight()["session/prompt"])
+	s.Zero(inflight()["session/get"])
 }
 
 func (s *SessionWorkSuite) TestCancelAcknowledgmentDoesNotTerminateObservedWork() {

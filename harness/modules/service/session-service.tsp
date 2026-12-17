@@ -51,8 +51,8 @@ interface SessionService {
    */
   listSessions(query?: SessionQuery): Page<Session> | OperationError;
 
-  /** 将 MASS 归档标记设为 true，返回 Session 快照。任意运行状态均可重复调用。 */
-  archiveSession(session: SessionRef): Session | OperationError;
+  /** 先关闭再归档。默认拒绝活跃工作，force 时尝试中断并继续关闭。 */
+  archiveSession(session: SessionRef, force?: boolean): Session | OperationError;
 
   /** 将 MASS 归档标记设为 false，返回 Session 快照。任意运行状态均可重复调用。 */
   unarchiveSession(session: SessionRef): Session | OperationError;
@@ -61,6 +61,7 @@ interface SessionService {
    * 并与持久 Session 显式值合并，再恢复原会话，
    * 延续身份与历史且不恢复其他 Session。unknown 失败仍为 unknown，不重放旧输入、
    * 工具或交互。未结算旧责任阻止冲突激活；失败不以新建替代。服务重启不自动调用本操作。
+   * requireUnarchived 为 true 时，本地归档在启动 Runtime 前拒绝，Codex 原生归档在附着前拒绝，均返回 conflict/session_archived。
    * 成功可以先于首次在线观察。新增 conflict reason 包括 resume_capacity_exhausted、
    * resume_runtime_temporarily_unavailable、resume_owner_conflict 和
    * session_recovery_material_missing。前两者要求未开始原生恢复且未派发输入。

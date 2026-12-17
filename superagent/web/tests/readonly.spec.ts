@@ -139,11 +139,11 @@ test('Session reconnect rereads durable history while browsing produces no depen
  const methods = Object.fromEntries(Object.entries(after.rpc)
   .map(([method, count]) => [method, count - (before.rpc[method] ?? 0)] as const)
   .filter(([, delta]) => delta > 0))
- const reads = ['initialize', 'initialized', 'runtime.list', 'session.get', 'session.history', 'session.subscribe', 'session.unsubscribe']
+ const reads = ['initialize', 'initialized', 'runtime/list', 'session/get', 'session/history', 'session/subscribe', 'session/unsubscribe']
  expect(Object.keys(methods).filter(method => !reads.includes(method))).toEqual([])
- expect(methods['runtime.list']).toBeGreaterThan(0)
- expect(methods['session.history']).toBeGreaterThanOrEqual(3)
- expect(methods['session.subscribe']).toBeGreaterThanOrEqual(3)
+ expect(methods['runtime/list']).toBeGreaterThan(0)
+ expect(methods['session/history']).toBeGreaterThanOrEqual(3)
+ expect(methods['session/subscribe']).toBeGreaterThanOrEqual(3)
  expect(after.polls).toBeGreaterThan(before.polls)
  expect(after.pendingOffers).toBeGreaterThan(before.pendingOffers)
  expect(after.sentOffers).toBe(0)

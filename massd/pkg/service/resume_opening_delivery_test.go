@@ -331,7 +331,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			peerFirst := acceptedExitFact(t, peer, peer, d.peer.Source)
 			peerSecond := acceptedExitFact(t, peer, peer, d.peer.Source)
 			peerLast := acceptedExitFact(t, peer, peer, d.peer.Source)
-			burst := []events.SessionEvent{peerFirst, peerSecond}
+			burst := []events.SessionEvent{peerSecond}
 			for range laneRetentionCapacity {
 				idle := events.Idle
 				e, err := events.NewEvent(events.EventBase{
@@ -396,11 +396,13 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				allowNative()
 				awaitPeerResumeStep(t, ctx, d.closeEntered, "resume cleanup did not enter Driver Close")
 			}
+			// Force a separate append for peerSecond, the injected failure target.
+			require.NoError(t, d.pipe.Send(ctx, peerFirst))
+			awaitPeerResumeStep(t, ctx, entered, "peer delivery did not reach its handler")
 			for _, event := range burst {
 				require.NoError(t, d.pipe.Send(ctx, event))
 			}
 			allowClose()
-			awaitPeerResumeStep(t, ctx, entered, "peer delivery did not reach its handler")
 			require.Eventually(t, func() bool {
 				svc.mu.Lock()
 				defer svc.mu.Unlock()
@@ -425,13 +427,15 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			require.EqualValues(t, 1, d.closes.Load(), "another Session must not block native cleanup")
 			releasePeer()
 			if test.faultsHistory {
-				_, err = svc.StopRuntime(ctx, "agent")
-				require.ErrorIs(t, err, historyErr)
+				// Releasing the handler only schedules the next append. Stop must
+				// observe the injected fault before it attempts native release.
 				require.Eventually(t, func() bool {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
 					return svc.runs["agent"].lanes[peer].historyRetry != nil
 				}, time.Second, time.Millisecond)
+				_, err = svc.StopRuntime(ctx, "agent")
+				require.ErrorIs(t, err, historyErr)
 			}
 			exit()
 			if test.faultsHistory {
@@ -483,4 +487,71 @@ func (d *resumeWithPeerDriver) Open(ctx context.Context, address runtime.Address
 		return d.OpenSession(ctx, address, request.Spec)
 	}
 	return d.resumeOpeningBurstDriver.Open(ctx, address, request)
+}
+
+func TestArchivedResumeInputBlockedAfterPublicationFailure(t *testing.T) {
+	const id = "thread-original"
+	d := &resumeOpeningBurstDriver{
+		sharedProcessDriver: &sharedProcessDriver{
+			pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+			exit:               make(chan struct{}), release: make(chan struct{}),
+		},
+		native: runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
+		sent:   make(chan struct{}), returnNative: make(chan struct{}),
+	}
+	fact := acceptedExitFact(t, id, "original", d.native.Source)
+	d.initial = []events.SessionEvent{fact}
+	close(d.release)
+	svc, ctx := newProcessService(t, d, nil)
+	allowNative := sync.OnceFunc(func() { close(d.returnNative) })
+	t.Cleanup(func() {
+		allowNative()
+		// A required publication failure is permanent. Clear only the injected
+		// evidence after assertions so the fixture can release its process.
+		svc.mu.Lock()
+		if run := svc.runs["agent"]; run != nil && run.lanes[id] != nil {
+			run.lanes[id].publicationErr = nil
+		}
+		svc.mu.Unlock()
+		close(d.exit)
+	})
+	ref := resource.SessionRef{SessionID: id}
+	original, err := svc.meta.CreateSession(failedResumeSession(t, id))
+	require.NoError(t, err)
+	_, err = svc.ArchiveSession(ref)
+	require.NoError(t, err)
+	broadcast, err := svc.EventBroadcast(ref)
+	require.NoError(t, err)
+	failure := errors.New("injected required publication failure")
+	require.NoError(t, broadcast.AddHandler(&failedExitPublication{err: failure}))
+	input := runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}
+	result := make(chan error, 1)
+	go func() {
+		_, err := svc.ResumeSessionWithInput(ctx, ref, input)
+		result <- err
+	}()
+	awaitPeerResumeStep(t, ctx, d.sent, "native resume did not submit the input")
+	require.NoError(t, d.pipe.Session("one", "original").Flush(ctx))
+	allowNative()
+	select {
+	case err = <-result:
+	case <-ctx.Done():
+		t.Fatal("resume did not report the publication failure")
+	}
+	require.ErrorContains(t, err, "outcome_unknown")
+	require.ErrorIs(t, err, failure)
+	current, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.True(t, current.Spec.Archived)
+	require.Equal(t, original.Metadata.UID, current.Metadata.UID)
+	require.NotZero(t, current.Status.AppliedGeneration)
+	awaitServiceHistory(t, svc, ref, fact)
+
+	_, err = svc.ResumeSessionWithInput(ctx, ref, input)
+	var rejection *runtime.OperationError
+	require.ErrorAs(t, err, &rejection)
+	require.Equal(t, runtime.ResumeReasonOwnerConflict, rejection.Reason)
+	_, err = svc.SendPrompt(ctx, ref, input)
+	require.ErrorAs(t, err, &rejection)
+	require.Equal(t, "session_resume_required", rejection.Reason)
 }

@@ -1,5 +1,19 @@
 # 设计知识包更新记录
 
+## 2026-12-18
+
+- **v0.3.41** [恢复](modules/service/session.md#恢复)将 `requireUnarchived` 经 [Runtime](modules/runtime/runtime-core.tsp) 传给 SDK。仅 Codex 原生归档时，自动重连返回 `conflict/session_archived`。
+
+## 2026-12-17
+
+- **v0.3.40** [恢复](modules/service/session.md#恢复) 增加可选的 `input.requireUnarchived`。自动重连时，Service 在会话操作串行区内核对归档标记，拒绝恢复已归档的会话。
+
+- **v0.3.39** [归档](modules/service/session.md#session-归档) 先关闭会话。[massctl](modules/massctl/design.md) 的 `--force` 映射 [JSON-RPC](bindings/jsonrpc.md) 的可选 `force`。Codex 支持按原 ID 归档与解档。显式恢复成功后清除 MASS 归档标记。
+
+- **v0.3.38** [Session](modules/service/models.tsp) 将归档标记迁至 `spec.archived`。创建输入须省略该字段。[MetaStore](modules/metastore/design.md) 保留旧归档值，仅变更归档标记时更新 resourceVersion 并沿用 generation。
+
+- **v0.3.37** [JSON-RPC](bindings/jsonrpc.md#方法与寻址) 的 24 个业务请求和 2 个通知统一使用斜杠分隔资源与动作。初始化后，点号方法返回 `-32601`。应用协议保持 v2。
+
 ## 2026-12-14
 
 - **v0.3.36** [JSON-RPC 通知](bindings/jsonrpc.md#基础规则)统一校验所有字段。发送前可归一化原生对象中的重复键和孤立 UTF-16 代理项，订阅继续交付后续事件。应用协议保持 v2。

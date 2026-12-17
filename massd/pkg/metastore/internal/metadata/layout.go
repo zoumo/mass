@@ -15,6 +15,44 @@ import (
 
 const fileStoreFormat = 3
 
+// Only storage accepts the top-level archive flag from older records.
+type storedSession resource.Session
+
+func (s *storedSession) UnmarshalJSON(data []byte) error {
+	var record struct {
+		resource.Session
+		Archived *bool `json:"archived"`
+	}
+	if err := fileio.Decode(data, &record); err != nil {
+		return err
+	}
+	if record.Archived != nil {
+		record.Spec.Archived = *record.Archived
+	}
+	*s = storedSession(record.Session)
+	return nil
+}
+
+// Pending file transactions may contain sessions written before the move.
+func (d *snapshot) UnmarshalJSON(data []byte) error {
+	var record struct {
+		Format   int                         `json:"format"`
+		Runtimes map[string]resource.Runtime `json:"runtimes"`
+		Sessions map[string]storedSession    `json:"sessions"`
+	}
+	if err := fileio.Decode(data, &record); err != nil {
+		return err
+	}
+	*d = snapshot{Format: record.Format, Runtimes: record.Runtimes}
+	if record.Sessions != nil {
+		d.Sessions = make(map[string]resource.Session, len(record.Sessions))
+		for key, session := range record.Sessions {
+			d.Sessions[key] = resource.Session(session)
+		}
+	}
+	return nil
+}
+
 // Store metadata is separate from the resource JSONL files.
 type storeFile struct {
 	Format int `json:"format"`
@@ -167,7 +205,7 @@ func (s *Store) load(write bool) error {
 		next.Runtimes[r.Metadata.Name] = r
 	}
 	if err := s.walkSessions(func(path, namespace, name string) error {
-		var r resource.Session
+		var r storedSession
 		if err := fileio.ReadJSON(filepath.Join(path, "state.json"), &r); err != nil {
 			if os.IsNotExist(err) {
 				return nil
@@ -177,7 +215,7 @@ func (s *Store) load(write bool) error {
 		if r.Metadata.Namespace != namespace || r.Metadata.Name != name {
 			return errors.New("session directory identity mismatch")
 		}
-		next.Sessions[key(namespace, name)] = r
+		next.Sessions[key(namespace, name)] = resource.Session(r)
 		return nil
 	}); err != nil {
 		return err

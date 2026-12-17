@@ -174,7 +174,7 @@ func (s *Server) reconcileIssueOwner(ctx, call context.Context, c *client.Client
 		}
 		return s.store.recordIssueOwnerRecheck(ctx, b, spec, latest, &result)
 	case "resume_released":
-		if resumed, err := resumeOriginalSession(call, c, bindingSessionRef(b), b, spec); err == nil {
+		if resumed, err := resumeOriginalSession(call, c, bindingSessionRef(b), b, spec, resource.SessionResume{RequireUnarchived: true}); err == nil {
 			return s.store.recordIssueOwnerRecheck(ctx, b, spec, &resumed, nil)
 		}
 		return "blocked"
@@ -201,7 +201,7 @@ func (s *Server) rebuildIssueOwner(ctx, call context.Context, c *client.Client, 
 	}
 	var found resource.Session
 	if err := c.GetSession(call, bindingSessionRef(b), &found); err != nil ||
-		!bindingMatches(b, spec, found) || found.Metadata.Generation != rebuild.SpecGeneration {
+		found.Spec.Archived || !bindingMatches(b, spec, found) || found.Metadata.Generation != rebuild.SpecGeneration {
 		return "blocked"
 	}
 	candidate := func(observed resource.Session) bool {
@@ -277,7 +277,7 @@ func (s *Server) rebuildIssueOwner(ctx, call context.Context, c *client.Client, 
 
 func rebuildSettlementMatches(rebuild issueOwnerRebuild, b SessionBinding, spec resource.SessionSpec, session resource.Session) bool {
 	version := offlineSessionVersion(session)
-	if version == "" || !bindingMatches(b, spec, session) || session.Metadata.Generation != rebuild.SpecGeneration {
+	if session.Spec.Archived || version == "" || !bindingMatches(b, spec, session) || session.Metadata.Generation != rebuild.SpecGeneration {
 		return false
 	}
 	switch rebuild.CloseState {
@@ -430,7 +430,7 @@ func rebuildCloseMethod(rebuild issueOwnerRebuild) string {
 
 func resumeUnknownIssueOwner(ctx context.Context, c *client.Client, b SessionBinding, spec resource.SessionSpec, generation uint64) issueOwnerRetryResult {
 	var resumed resource.Session
-	if err := c.ResumeSession(ctx, bindingSessionRef(b), &resumed); err != nil {
+	if err := c.ResumeSessionWithOptions(ctx, bindingSessionRef(b), resource.SessionResume{RequireUnarchived: true}, &resumed); err != nil {
 		if operation, ok := errors.AsType[*runtime.OperationError](err); ok {
 			outcome := issueOwnerRetryFailed
 			if operation.Code == "outcome_unknown" {
@@ -440,7 +440,7 @@ func resumeUnknownIssueOwner(ctx context.Context, c *client.Client, b SessionBin
 		}
 		return issueOwnerRetryResult{Outcome: issueOwnerRetryUnconfirmed, ErrorCode: "outcome_unknown", ErrorReason: "operation_unconfirmed"}
 	}
-	if resumed.Archived || resumed.Metadata.Generation != generation ||
+	if resumed.Spec.Archived || resumed.Metadata.Generation != generation ||
 		resumed.Status.AppliedGeneration != generation || !bindingMatches(b, spec, resumed) {
 		return issueOwnerRetryResult{Outcome: issueOwnerRetryUnconfirmed, ErrorCode: "outcome_unknown", ErrorReason: "resume_response_unverified"}
 	}
@@ -489,7 +489,11 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 		Rebuild              *issueOwnerRebuild      `json:"issueOwnerRebuild,omitempty"`
 	}{State: current.State, LastError: current.LastError, NextAttemptAt: after(issueOwnerRecheckInterval)}
 	action := "blocked"
-	matched := observed != nil && !observed.Archived && observed.Metadata.ResourceVersion != "" && bindingMatches(current, spec, *observed)
+	if observed != nil && observed.Spec.Archived {
+		// Wait for visibility before using release or replacement evidence.
+		observed = nil
+	}
+	matched := observed != nil && observed.Metadata.ResourceVersion != "" && bindingMatches(current, spec, *observed)
 	retry, rebuild := stored.Retry, stored.IssueOwnerRebuild
 	if rebuild != nil {
 		if rebuild.SessionID != current.SessionID || rebuild.SessionUID != current.SessionUID ||

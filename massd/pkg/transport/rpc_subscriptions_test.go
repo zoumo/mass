@@ -244,7 +244,7 @@ func blockedRPCConn(t *testing.T, fixture *subscriptionRPCFixture) *websocket.Co
 
 func subscribeRPC(t *testing.T, conn *websocket.Conn, id, sessionID string) string {
 	t.Helper()
-	sendCall(t, conn, id, "session.subscribe", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
+	sendCall(t, conn, id, "session/subscribe", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
 	frame := readSubscriptionFrame(t, conn)
 	require.Nil(t, frame.Error)
 	require.Equal(t, `"`+id+`"`, string(frame.ID))
@@ -276,7 +276,7 @@ func subscriptionTestEventFor(t *testing.T, sessionID, text string) events.Sessi
 
 func readSessionEventFrame(t *testing.T, frame rpcSubscriptionFrame) (string, events.SessionEvent) {
 	t.Helper()
-	require.Equal(t, "session.event", frame.Method)
+	require.Equal(t, "session/event", frame.Method)
 	var params struct {
 		SubscriptionID string              `json:"subscriptionId"`
 		Event          events.SessionEvent `json:"event"`
@@ -287,7 +287,7 @@ func readSessionEventFrame(t *testing.T, frame rpcSubscriptionFrame) (string, ev
 
 func readClosedFrame(t *testing.T, frame rpcSubscriptionFrame) (string, *runtime.OperationError) {
 	t.Helper()
-	require.Equal(t, "subscription.closed", frame.Method)
+	require.Equal(t, "subscription/closed", frame.Method)
 	var params struct {
 		SubscriptionID string                  `json:"subscriptionId"`
 		Error          *runtime.OperationError `json:"error"`
@@ -311,7 +311,7 @@ func TestRPCSubscribeReadyBeforeEventsAndUnsubscribeOrdering(t *testing.T) {
 		require.Equal(t, want.EventID, event.EventID)
 	}
 
-	sendCall(t, conn, "unsubscribe", "session.unsubscribe", fmt.Sprintf(`{"subscriptionId":%q}`, subscriptionID))
+	sendCall(t, conn, "unsubscribe", "session/unsubscribe", fmt.Sprintf(`{"subscriptionId":%q}`, subscriptionID))
 	closedID, closedErr := readClosedFrame(t, readSubscriptionFrame(t, conn))
 	require.Equal(t, subscriptionID, closedID)
 	require.Nil(t, closedErr)
@@ -324,12 +324,12 @@ func TestRPCSubscribeReadyBeforeEventsAndUnsubscribeOrdering(t *testing.T) {
 	replacementID := subscribeRPC(t, conn, "resubscribe", "observed")
 	require.NotEqual(t, subscriptionID, replacementID)
 
-	sendCall(t, conn, "again", "session.unsubscribe", fmt.Sprintf(`{"subscriptionId":%q}`, subscriptionID))
+	sendCall(t, conn, "again", "session/unsubscribe", fmt.Sprintf(`{"subscriptionId":%q}`, subscriptionID))
 	again := readSubscriptionFrame(t, conn)
 	require.Equal(t, `"again"`, string(again.ID))
 	require.JSONEq(t, "null", string(again.Result))
 
-	sendCall(t, conn, "stop-replacement", "session.unsubscribe", fmt.Sprintf(`{"subscriptionId":%q}`, replacementID))
+	sendCall(t, conn, "stop-replacement", "session/unsubscribe", fmt.Sprintf(`{"subscriptionId":%q}`, replacementID))
 	_, replacementErr := readClosedFrame(t, readSubscriptionFrame(t, conn))
 	require.Nil(t, replacementErr)
 	stopped := readSubscriptionFrame(t, conn)
@@ -346,10 +346,10 @@ func TestRPCChatSubscribeRejectsInvalidPendingParams(t *testing.T) {
 	fixture := newSessionWorkRPCFixture(t)
 	conn := sessionWorkRPCConn(t, fixture)
 	ref := sessionWorkRefJSON(t, fixture.ref)
-	sendCall(t, conn, "name", "session.subscribe", `{"session":{"namespace":"demo","name":"work"},"pendingInteractions":true}`)
+	sendCall(t, conn, "name", "session/subscribe", `{"session":{"namespace":"demo","name":"work"},"pendingInteractions":true}`)
 	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_request")
 	for _, value := range []string{"null", `"true"`, "1"} {
-		sendCall(t, conn, "invalid", "session.subscribe", fmt.Sprintf(`{"session":%s,"pendingInteractions":%s}`, ref, value))
+		sendCall(t, conn, "invalid", "session/subscribe", fmt.Sprintf(`{"session":%s,"pendingInteractions":%s}`, ref, value))
 		requireRPCError(t, readRPC(t, conn), -32602, `"invalid"`, "")
 	}
 }
@@ -389,7 +389,7 @@ func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T
 	}
 	fixture.driver.mu.Unlock()
 	conn := sessionWorkRPCConn(t, fixture)
-	sendCall(t, conn, "chat", "session.subscribe", fmt.Sprintf(`{"session":%s,"pendingInteractions":true}`, sessionWorkRefJSON(t, fixture.ref)))
+	sendCall(t, conn, "chat", "session/subscribe", fmt.Sprintf(`{"session":%s,"pendingInteractions":true}`, sessionWorkRefJSON(t, fixture.ref)))
 	response := readSubscriptionFrame(t, conn)
 	require.Equal(t, `"chat"`, string(response.ID))
 	require.Nil(t, response.Error)
@@ -473,9 +473,9 @@ func TestRPCSubscribeReservesOneSlotAtomically(t *testing.T) {
 	fixture.api.mu.Unlock()
 	conn := subscriptionRPCConn(t, fixture)
 
-	sendCall(t, conn, "first", "session.subscribe", `{"session":{"sessionId":"observed"}}`)
+	sendCall(t, conn, "first", "session/subscribe", `{"session":{"sessionId":"observed"}}`)
 	<-entered
-	sendCall(t, conn, "second", "session.subscribe", `{"session":{"sessionId":"observed"}}`)
+	sendCall(t, conn, "second", "session/subscribe", `{"session":{"sessionId":"observed"}}`)
 	conflict := readSubscriptionFrame(t, conn)
 	require.NotNil(t, conflict.Error)
 	require.Equal(t, `"second"`, string(conflict.ID))
@@ -518,7 +518,7 @@ func TestRPCSubscriptionIDsAreConnectionLocal(t *testing.T) {
 	other := subscriptionRPCConn(t, fixture)
 	subscriptionID := subscribeRPC(t, owner, "subscribe", "observed")
 
-	sendCall(t, other, "foreign", "session.unsubscribe", fmt.Sprintf(`{"subscriptionId":%q}`, subscriptionID))
+	sendCall(t, other, "foreign", "session/unsubscribe", fmt.Sprintf(`{"subscriptionId":%q}`, subscriptionID))
 	foreign := readSubscriptionFrame(t, other)
 	require.Equal(t, `"foreign"`, string(foreign.ID))
 	require.JSONEq(t, "null", string(foreign.Result))
@@ -560,7 +560,7 @@ func TestRPCSubscriptionWriteBlockIsolatesObserversAndOrdinaryRPC(t *testing.T) 
 				readerErrors <- err
 				return
 			}
-			if frame.Method == "session.event" {
+			if frame.Method == "session/event" {
 				var params struct {
 					SubscriptionID string              `json:"subscriptionId"`
 					Event          events.SessionEvent `json:"event"`
@@ -592,7 +592,7 @@ func TestRPCSubscriptionWriteBlockIsolatesObserversAndOrdinaryRPC(t *testing.T) 
 		}
 	}, 8*time.Second, 10*time.Millisecond, "healthy observer did not receive its event while another write was blocked")
 
-	sendCall(t, ordinary, "query", "session.get", `{"session":{"sessionId":"observed"}}`)
+	sendCall(t, ordinary, "query", "session/get", `{"session":{"sessionId":"observed"}}`)
 	query := readSubscriptionFrame(t, ordinary)
 	require.Equal(t, `"query"`, string(query.ID))
 	require.Nil(t, query.Error)

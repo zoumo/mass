@@ -183,7 +183,7 @@ func (metaSuite *MetaStoreSuite) TestRuntimeWritesPersistAcrossSessionCommits() 
 	r.Status.State = "running"
 	updatedRuntime, err := s.UpdateRuntime(r)
 	require.NoError(t, err)
-	first.Archived = true
+	first.Spec.Archived = true
 	updatedSession, err := s.UpdateSession(first)
 	require.NoError(t, err)
 	current, err = s.GetRuntime("codex")

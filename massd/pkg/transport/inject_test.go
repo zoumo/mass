@@ -51,7 +51,7 @@ func TestRPCInjectEvidenceAndError(t *testing.T) {
 			conn := dialRPC(t, server, nil)
 			sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 			require.Nil(t, readRPC(t, conn).Error)
-			sendCall(t, conn, "inject", "session.inject", `{"session":{"sessionId":"native"},"input":{"content":[{"type":"text","text":"context"}]}}`)
+			sendCall(t, conn, "inject", "session/inject", `{"session":{"sessionId":"native"},"input":{"content":[{"type":"text","text":"context"}]}}`)
 			response := readRPC(t, conn)
 			var receipt runtime.InjectReceipt
 			if tc.code == "" {
@@ -93,7 +93,7 @@ func TestRPCInjectRejectsMalformedInput(t *testing.T) {
 		`{"session":{"sessionId":"native"},"input":{"content":[{"type":"text","text":42}]}}`,
 	} {
 		id := strconv.Itoa(i)
-		sendCall(t, conn, id, "session.inject", params)
+		sendCall(t, conn, id, "session/inject", params)
 		response := readRPC(t, conn)
 		require.NotNil(t, response.Error)
 		require.EqualValues(t, -32602, response.Error.Code)

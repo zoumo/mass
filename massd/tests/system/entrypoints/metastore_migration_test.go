@@ -35,7 +35,7 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	s.call("runtime.stop", workflowParams{Name: "agent"}, &savedRuntime)
 	var savedSession resource.Session
 	s.call("session.get", workflowParams{Session: ref}, &savedSession)
-	require.True(t, savedSession.Archived)
+	require.True(t, savedSession.Spec.Archived)
 	history := s.history(ref)
 	require.NotEmpty(t, history.Events)
 
@@ -159,9 +159,9 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	require.Equal(t, "conflict", problem.Code)
 	require.Equal(t, "operation_rejected", problem.Reason)
 
-	s.call("session.unarchive", workflowParams{Session: ref}, nil)
 	var resumed resource.Session
 	s.call("session.resume", workflowParams{Session: ref}, &resumed)
+	require.False(t, resumed.Spec.Archived)
 	require.Equal(t, savedSession.Metadata.UID, resumed.Metadata.UID)
 	require.Equal(t, savedSession.Status.SessionID, resumed.Status.SessionID)
 	s.runWork(ref, "continue", false)

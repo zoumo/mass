@@ -14,7 +14,7 @@ import (
 func TestSessionArchiveHumanOutput(t *testing.T) {
 	endpoint := newRPCService(t, "", func(call *rpcTestCall) {
 		// The running state remains visible alongside the archive flag.
-		call.respond(json.RawMessage(`{"metadata":{"name":"demo","namespace":"one"},"spec":{"runtimeRef":"agent"},"status":{"sessionId":"native","state":"running"},"archived":true}`))
+		call.respond(json.RawMessage(`{"metadata":{"name":"demo","namespace":"one"},"spec":{"runtimeRef":"agent","archived":true},"status":{"sessionId":"native","state":"running"}}`))
 	})
 	var stdout, stderr bytes.Buffer
 	code := subcommand.Run(t.Context(), []string{"--url", endpoint, "session", "archive", "native"}, nil, &stdout, &stderr)

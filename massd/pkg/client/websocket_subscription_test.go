@@ -148,7 +148,7 @@ func TestClientChatSubscriptionCompatibility(t *testing.T) {
 				eventJSON, err := json.Marshal(event)
 				require.NoError(t, err)
 				notifications = append(notifications, fmt.Appendf(nil,
-					`{"jsonrpc":"2.0","method":"session.event","params":{"subscriptionId":"1","event":%s}}`, eventJSON))
+					`{"jsonrpc":"2.0","method":"session/event","params":{"subscriptionId":"1","event":%s}}`, eventJSON))
 			}
 			sent := make(chan struct{})
 			requests := make(chan []rpc2.Request, 1)
@@ -240,7 +240,7 @@ func TestClientChatSubscriptionCompatibility(t *testing.T) {
 			require.Len(t, received, 1+len(expected))
 			require.Equal(t, "initialize", received[0].Method)
 			for i, params := range expected {
-				require.Equal(t, "session.subscribe", received[i+1].Method)
+				require.Equal(t, "session/subscribe", received[i+1].Method)
 				require.NotNil(t, received[i+1].Params)
 				require.JSONEq(t, params, string(*received[i+1].Params))
 			}
@@ -430,7 +430,7 @@ func TestClientSubscriptionEOFWithoutClosedIsAbnormal(t *testing.T) {
 					`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"`+rpcwire.Version+`","serverInfo":{"name":"mass","version":"test"}}}`,
 					request.ID,
 				))
-			case "session.subscribe":
+			case "session/subscribe":
 				_ = conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil,
 					`{"jsonrpc":"2.0","id":%s,"result":{"subscriptionId":"1"}}`,
 					request.ID,
@@ -479,7 +479,7 @@ func TestClientSubscriptionRejectsMalformedNotification(t *testing.T) {
 			}
 		}
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(
-			`{"jsonrpc":"2.0","method":"session.event","params":{"subscriptionId":"other"}}`,
+			`{"jsonrpc":"2.0","method":"session/event","params":{"subscriptionId":"other"}}`,
 		))
 	})
 	wsClient := newTestClient(t, websocketURL(httpServer), "")
@@ -491,7 +491,7 @@ func TestClientSubscriptionRejectsMalformedNotification(t *testing.T) {
 	_, err = subscription.Next(ctx)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, io.EOF)
-	require.True(t, strings.Contains(err.Error(), "invalid session.event notification") || errors.Is(err, io.ErrUnexpectedEOF))
+	require.True(t, strings.Contains(err.Error(), "invalid session/event notification") || errors.Is(err, io.ErrUnexpectedEOF))
 }
 
 func TestInProcessSlowSubscriptionDoesNotCloseOtherConnections(t *testing.T) {

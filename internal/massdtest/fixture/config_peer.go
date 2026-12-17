@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,9 @@ type ConfigNativeCall struct {
 }
 
 type ConfigNativePeer struct {
+	Archived      atomic.Bool
+	RejectArchive atomic.Bool
+	RejectClose   atomic.Bool
 	Session       runtime.Session
 	Kind, CWD, ID string
 	Executable    string
@@ -123,7 +127,11 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 		}
 	}
 	thread := func() map[string]any {
-		return map[string]any{"id": p.ID, "sessionId": "native-session", "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": p.CWD, "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}}
+		dir := "sessions"
+		if p.Archived.Load() {
+			dir = "archived_sessions"
+		}
+		return map[string]any{"path": "/synthetic/" + dir + "/main.jsonl", "id": p.ID, "sessionId": "native-session", "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": p.CWD, "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}}
 	}
 	scan := bufio.NewScanner(conn)
 	startupSettings := p.Kind == "claude"
@@ -218,7 +226,24 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": p.ID, "status": map[string]any{"type": "idle"}}})
 		case "thread/read":
 			respond(map[string]any{"thread": thread()})
+		case "thread/archive", "thread/unarchive":
+			if p.RejectArchive.Load() || params["threadId"] != p.ID {
+				reject()
+				continue
+			}
+			p.Archived.Store(method == "thread/archive")
+			if method == "thread/unarchive" {
+				respond(map[string]any{"thread": thread()})
+			} else {
+				respond(map[string]any{})
+			}
+		case "turn/interrupt":
+			respond(map[string]any{})
 		case "thread/unsubscribe":
+			if p.RejectClose.Load() {
+				reject()
+				continue
+			}
 			respond(map[string]any{"status": "unsubscribed"})
 		case "get_context_usage":
 			if !p.contextUsage {

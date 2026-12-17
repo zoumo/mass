@@ -520,6 +520,9 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		require.NoError(t, verifyExecution(sessions[phase], filepath.Join(root, phase), false), "strict replay phase %s", phase)
 		if legacyCodexOpen && phase == "open" {
 			require.FileExists(t, filepath.Join(sessions[phase], codexReplayReceipt))
+			if plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume" {
+				t.Log("legacy Codex adapter uses a synthetic pre-resume thread/read response from the last verified recorded idle thread/read for the same thread")
+			}
 		}
 		if plan.Provider == "claude" {
 			require.FileExists(t, filepath.Join(sessions[phase], claudeReplayReceipt))

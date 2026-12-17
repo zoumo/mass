@@ -21,7 +21,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	endpoint, massd := startEventTestMassd(t, peer)
 	var holdCreate atomic.Bool
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-		return "unavailable", "", method == "session.create" && holdCreate.Load()
+		return "unavailable", "", method == "session/create" && holdCreate.Load()
 	}, nil)
 	fixture, _ := corefixture.EventFixture(t, proxy)
 	process := fixture.Start()

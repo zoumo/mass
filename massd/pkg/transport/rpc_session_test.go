@@ -34,6 +34,7 @@ type sessionRPCDriver struct {
 	resumeInputs    []*runtime.Input
 	plainOpens      int
 	plainResumes    int
+	closes          int
 	resumeErr       error
 	loadEntry       chan struct{}
 	loadRelease     chan struct{}
@@ -150,7 +151,14 @@ func (*sessionRPCDriver) Cancel(context.Context, string) (runtime.CancelReceipt,
 func (*sessionRPCDriver) AnswerInteraction(context.Context, string, string, any) (runtime.Acceptance, error) {
 	return runtime.Acceptance{}, errors.New("unexpected answer")
 }
-func (*sessionRPCDriver) CloseSession(context.Context, string) error { return nil }
+
+func (d *sessionRPCDriver) CloseSession(context.Context, string) error {
+	d.mu.Lock()
+	d.closes++
+	d.mu.Unlock()
+	return nil
+}
+
 func (d *sessionRPCDriver) Stop(context.Context) error {
 	d.pipe.End(nil)
 	return nil
@@ -215,10 +223,10 @@ func closeSignal(ch chan struct{}) {
 }
 
 func TestRPCSessionDisableNativeEvents(t *testing.T) {
-	for _, method := range []string{"session.create", "session.load"} {
+	for _, method := range []string{"session/create", "session/load"} {
 		t.Run(method, func(t *testing.T) {
 			fixture := newSessionRPCFixture(t, false)
-			if method == "session.load" {
+			if method == "session/load" {
 				_, err := fixture.svc.StartRuntime(t.Context(), "agent")
 				require.NoError(t, err)
 			}
@@ -247,7 +255,7 @@ func TestRPCSessionDisableNativeEvents(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					metadata := fmt.Sprintf(`"metadata":{"namespace":"demo","name":%q}`, tc.name)
 					params := fmt.Sprintf(`{"input":{%s,"spec":{"runtimeRef":"agent","cwd":"/work"%s}}}`, metadata, tc.fields)
-					if method == "session.load" {
+					if method == "session/load" {
 						params = fmt.Sprintf(`{"input":{%s,"runtimeRef":"agent","cwd":"/work","sessionId":%q%s}}`, metadata, tc.name, tc.fields)
 					}
 					sendCall(t, conn, tc.name, method, params)
@@ -261,7 +269,7 @@ func TestRPCSessionDisableNativeEvents(t *testing.T) {
 						return
 					}
 					require.Nil(t, response.Error)
-					if method == "session.load" {
+					if method == "session/load" {
 						var accepted resource.SessionLoadAccepted
 						require.NoError(t, json.Unmarshal(response.Result, &accepted))
 						require.NotEmpty(t, accepted.LoadID)
@@ -277,13 +285,90 @@ func TestRPCSessionDisableNativeEvents(t *testing.T) {
 	}
 }
 
+func TestRPCSessionArchiveResumeFieldNames(t *testing.T) {
+	fixture := newSessionRPCFixture(t, false)
+	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+	require.Nil(t, readRPC(t, conn).Error)
+	sendCall(t, conn, "create", "session/create", `{
+		"input":{"metadata":{"namespace":"demo","name":"one","labels":{"Team":"a","team":"b"}},
+		"spec":{"runtimeRef":"agent","cwd":"/work"}}
+	}`)
+	created := readRPC(t, conn)
+	require.Nil(t, created.Error)
+	var session resource.Session
+	require.NoError(t, json.Unmarshal(created.Result, &session))
+	require.Equal(t, map[string]string{"Team": "a", "team": "b"}, session.Metadata.Labels)
+
+	const ref = `"session":{"namespace":"demo","name":"one"}`
+	reject := func(id, method, params string) {
+		t.Run(id, func(t *testing.T) {
+			sendCall(t, conn, id, method, params)
+			requireRPCError(t, readRPC(t, conn), -32602, fmt.Sprintf("%q", id), "")
+		})
+	}
+	reject("force", "session/archive", `{`+ref+`,"Force":true}`)
+	reject("force-alias", "session/archive", `{`+ref+`,"force":false,"FORCE":true}`)
+	reject("session", "session/archive", `{"Session":{"namespace":"demo","name":"one"}}`)
+	fixture.driver.mu.Lock()
+	closes := fixture.driver.closes
+	fixture.driver.mu.Unlock()
+	require.Zero(t, closes)
+
+	sendCall(t, conn, "archive", "session/archive", `{`+ref+`,"force":true}`)
+	archived := readRPC(t, conn)
+	require.Nil(t, archived.Error)
+	fixture.driver.mu.Lock()
+	closes = fixture.driver.closes
+	fixture.driver.mu.Unlock()
+	require.Equal(t, 1, closes)
+
+	const start = `{` + ref + `,"input":{`
+	const input = `"initialInput":{"content":[{"type":"text","text":"hello"}]}`
+	reject("input", "session/resume", `{`+ref+`,"Input":{`+input+`}}`)
+	reject("guard", "session/resume", start+`"RequireUnarchived":false,`+input+`}}`)
+	reject("guard-alias", "session/resume", start+`"requireUnarchived":true,"requireunarchived":false,`+input+`}}`)
+	reject("prompt", "session/resume", start+`"SystemPrompt":"hello"}}`)
+	reject("initial", "session/resume", start+`"InitialInput":{"content":[{"type":"text","text":"hello"}]}}}`)
+	reject("content", "session/resume", start+`"initialInput":{"Content":[{"type":"text","text":"hello"}]}}}`)
+	reject("block", "session/resume", start+`"initialInput":{"content":[{"type":"text","Text":"hello"}]}}}`)
+	reject("annotations", "session/resume", start+`"initialInput":{"content":[{"type":"text","text":"hello","annotations":{"Priority":0.5}}]}}}`)
+	reject("resource", "session/resume", start+`"initialInput":{"content":[{"type":"resource","resource":{"URI":"file:///note","text":"hello"}}]}}}`)
+	reject("icon", "session/resume", start+`"initialInput":{"content":[{"type":"resource_link","uri":"file:///note","name":"note","icons":[{"Src":"https://example.org/icon.png"}]}]}}}`)
+
+	sendCall(t, conn, "get", "session/get", `{`+ref+`}`)
+	got := readRPC(t, conn)
+	require.Nil(t, got.Error)
+	require.JSONEq(t, string(archived.Result), string(got.Result))
+	fixture.driver.mu.Lock()
+	resumes, inputs := fixture.driver.plainResumes, len(fixture.driver.resumeInputs)
+	fixture.driver.mu.Unlock()
+	require.Zero(t, resumes)
+	require.Zero(t, inputs)
+
+	sendCall(t, conn, "resume", "session/resume", start+`
+		"requireUnarchived":false,
+		"initialInput":{"content":[
+			{"type":"text","text":"hello","annotations":{"priority":0.5}},
+			{"type":"resource","resource":{"uri":"file:///note","text":"hello","mimeType":"text/plain"}},
+			{"type":"resource_link","uri":"file:///note","name":"note","icons":[{"src":"https://example.org/icon.png"}]}
+		]}
+	}}`)
+	response := readRPC(t, conn)
+	require.Nil(t, response.Error)
+	var resumed resource.SessionResumed
+	require.NoError(t, json.Unmarshal(response.Result, &resumed))
+	require.False(t, resumed.Spec.Archived)
+	require.NotNil(t, resumed.InitialInputReceipt)
+}
+
 func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	fixture := newSessionRPCFixture(t, false)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "create-input", "session.create", `{
+	sendCall(t, conn, "create-input", "session/create", `{
 		"input":{
 			"metadata":{"namespace":"demo","name":"one"},
 			"spec":{"runtimeRef":"agent","cwd":"/work","tools":{"elicitation":false}},
@@ -311,7 +396,7 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Equal(t, "explicit create", fixture.driver.openInputs[0].Content[0].Text.Text)
 	fixture.driver.mu.Unlock()
 
-	sendCall(t, conn, "create-empty", "session.create", `{
+	sendCall(t, conn, "create-empty", "session/create", `{
 		"input":{"metadata":{"namespace":"demo","name":"two"},"spec":{"runtimeRef":"agent","cwd":"/work"}}
 	}`)
 	require.Nil(t, readRPC(t, conn).Error)
@@ -319,7 +404,7 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Equal(t, 1, fixture.driver.plainOpens)
 	fixture.driver.mu.Unlock()
 
-	sendCall(t, conn, "get-id", "session.get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	sendCall(t, conn, "get-id", "session/get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
 	byID := readRPC(t, conn)
 	require.Nil(t, byID.Error)
 	var gotByID resource.Session
@@ -327,14 +412,14 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Equal(t, created.Session, gotByID)
 	require.NotContains(t, string(byID.Result), "initialInputReceipt")
 
-	sendCall(t, conn, "get-name", "session.get", `{"session":{"namespace":"demo","name":"one"}}`)
+	sendCall(t, conn, "get-name", "session/get", `{"session":{"namespace":"demo","name":"one"}}`)
 	byName := readRPC(t, conn)
 	require.Nil(t, byName.Error)
 	var gotByName resource.Session
 	require.NoError(t, json.Unmarshal(byName.Result, &gotByName))
 	require.Equal(t, created.Session, gotByName)
 
-	sendCall(t, conn, "list-first", "session.list", `{"query":{"namespace":"demo","page":{"limit":1}}}`)
+	sendCall(t, conn, "list-first", "session/list", `{"query":{"namespace":"demo","page":{"limit":1}}}`)
 	firstList := readRPC(t, conn)
 	require.Nil(t, firstList.Error)
 	var firstPage resource.SessionPage
@@ -342,7 +427,7 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Len(t, firstPage.Items, 1)
 	require.NotEmpty(t, firstPage.Next)
 
-	sendCall(t, conn, "list-next", "session.list", fmt.Sprintf(`{"query":{"namespace":"demo","page":{"after":%q,"limit":1}}}`, firstPage.Next))
+	sendCall(t, conn, "list-next", "session/list", fmt.Sprintf(`{"query":{"namespace":"demo","page":{"after":%q,"limit":1}}}`, firstPage.Next))
 	secondList := readRPC(t, conn)
 	require.Nil(t, secondList.Error)
 	var secondPage resource.SessionPage
@@ -350,14 +435,26 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Len(t, secondPage.Items, 1)
 	require.NotEqual(t, firstPage.Items[0].Status.SessionID, secondPage.Items[0].Status.SessionID)
 
-	sendCall(t, conn, "close-name", "session.close", `{"session":{"namespace":"demo","name":"one"}}`)
+	sendCall(t, conn, "close-name", "session/close", `{"session":{"namespace":"demo","name":"one"}}`)
 	closedResponse := readRPC(t, conn)
 	require.Nil(t, closedResponse.Error)
 	var closed resource.Session
 	require.NoError(t, json.Unmarshal(closedResponse.Result, &closed))
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 
-	sendCall(t, conn, "resume-input", "session.resume", fmt.Sprintf(`{
+	sendCall(t, conn, "archive-before-resume", "session/archive", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	require.Nil(t, readRPC(t, conn).Error)
+	sendCall(t, conn, "guarded-resume", "session/resume", fmt.Sprintf(`{
+		"session":{"sessionId":%q},
+		"input":{"requireUnarchived":true,"initialInput":{"content":[{"type":"text","text":"automatic input"}]}}
+	}`, created.Status.SessionID))
+	response := readRPC(t, conn)
+	requireRPCError(t, response, -32000, `"guarded-resume"`, "session_archived")
+	var rejection runtime.OperationError
+	require.NoError(t, json.Unmarshal(response.Error.Data, &rejection))
+	require.Equal(t, "conflict", rejection.Code)
+
+	sendCall(t, conn, "resume-input", "session/resume", fmt.Sprintf(`{
 		"session":{"sessionId":%q},
 		"input":{"initialInput":{"content":[{"type":"text","text":"explicit resume"}]}}
 	}`, created.Status.SessionID))
@@ -382,17 +479,20 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	_, err = fixture.store.Events.Append(created.Status.SessionID, []events.SessionEvent{event})
 	require.NoError(t, err)
 
-	sendCall(t, conn, "archive", "session.archive", `{"session":{"namespace":"demo","name":"one"}}`)
+	sendCall(t, conn, "archive", "session/archive", `{"session":{"namespace":"demo","name":"one"}}`)
 	archiveResponse := readRPC(t, conn)
 	require.Nil(t, archiveResponse.Error)
 	var archived resource.Session
 	require.NoError(t, json.Unmarshal(archiveResponse.Result, &archived))
-	require.True(t, archived.Archived)
-	require.Equal(t, resumed.Status, archived.Status)
+	require.True(t, archived.Spec.Archived)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(archiveResponse.Result, &fields))
+	require.NotContains(t, fields, "archived")
+	require.EqualValues(t, "offline", archived.Status.State)
 	require.Equal(t, resumed.Metadata.Generation, archived.Metadata.Generation)
 	require.NotEqual(t, resumed.Metadata.ResourceVersion, archived.Metadata.ResourceVersion)
 
-	sendCall(t, conn, "history", "session.history", fmt.Sprintf(`{
+	sendCall(t, conn, "history", "session/history", fmt.Sprintf(`{
 		"session":{"sessionId":%q},
 		"query":{"types":["agent.message"],"limit":1}
 	}`, created.Status.SessionID))
@@ -404,14 +504,14 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.NotNil(t, history.SyncedEventID)
 	require.Contains(t, string(historyResponse.Result), `"large":9007199254740993`)
 
-	sendCall(t, conn, "unarchive", "session.unarchive", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	sendCall(t, conn, "unarchive", "session/unarchive", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
 	unarchiveResponse := readRPC(t, conn)
 	require.Nil(t, unarchiveResponse.Error)
 	require.Contains(t, string(unarchiveResponse.Result), `"archived":false`)
 
-	sendCall(t, conn, "close-id", "session.close", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	sendCall(t, conn, "close-id", "session/close", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "resume-plain", "session.resume", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	sendCall(t, conn, "resume-plain", "session/resume", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
 	require.Nil(t, readRPC(t, conn).Error)
 	fixture.driver.mu.Lock()
 	require.Equal(t, 1, fixture.driver.plainResumes)
@@ -430,14 +530,14 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "legacy-empty", "session.history", `{"session":{"sessionId":"history"}}`)
+	sendCall(t, conn, "legacy-empty", "session/history", `{"session":{"sessionId":"history"}}`)
 	legacy := readRPC(t, conn)
 	require.Nil(t, legacy.Error)
 	require.JSONEq(t, `{"events":[],"syncedEventId":null}`, string(legacy.Result))
 
 	readPage := func(request string) store.HistoryPage {
 		t.Helper()
-		sendCall(t, conn, "history", "session.history", `{"session":{"sessionId":"history"},"query":`+request+`}`)
+		sendCall(t, conn, "history", "session/history", `{"session":{"sessionId":"history"},"query":`+request+`}`)
 		response := readRPC(t, conn)
 		require.Nil(t, response.Error)
 		var page store.HistoryPage
@@ -490,7 +590,7 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	require.Equal(t, revision.EventID, older.Events[0].EventID)
 	require.Empty(t, older.ResumeAfter)
 
-	sendCall(t, conn, "wrong-direction", "session.history",
+	sendCall(t, conn, "wrong-direction", "session/history",
 		fmt.Sprintf(`{"session":{"sessionId":"history"},"query":{"order":"asc","after":%q}}`, desc.Next))
 	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_request")
 }
@@ -509,7 +609,7 @@ func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "resume", "session.resume", `{"session":{"sessionId":"detached"}}`)
+	sendCall(t, conn, "resume", "session/resume", `{"session":{"sessionId":"detached"}}`)
 	response := readRPC(t, conn)
 	requireRPCError(t, response, -32000, `"resume"`, runtime.ResumeReasonRecoveryMaterialMissing)
 	require.Empty(t, response.Result)
@@ -535,13 +635,13 @@ func TestRPCSessionClosePrecondition(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "stale-close", "session.close", fmt.Sprintf(`{
+	sendCall(t, conn, "stale-close", "session/close", fmt.Sprintf(`{
 		"session":{"sessionId":%q},
 		"precondition":{"resourceVersion":%q}
 	}`, created.Status.SessionID, created.Metadata.ResourceVersion))
 	requireServiceRPCError(t, readRPC(t, conn), "conflict", "session_resource_version_conflict")
 
-	sendCall(t, conn, "conditional-close", "session.close", fmt.Sprintf(`{
+	sendCall(t, conn, "conditional-close", "session/close", fmt.Sprintf(`{
 		"session":{"sessionId":%q},
 		"precondition":{"resourceVersion":%q}
 	}`, changed.Status.SessionID, changed.Metadata.ResourceVersion))
@@ -556,7 +656,7 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 	fixture := newSessionRPCFixture(t, false)
 
 	beforeInit := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendCall(t, beforeInit, "before", "session.get", `{"session":{"sessionId":"native/1 ?#"}}`)
+	sendCall(t, beforeInit, "before", "session/get", `{"session":{"sessionId":"native/1 ?#"}}`)
 	requireRPCError(t, readRPC(t, beforeInit), -32001, `"before"`, "not_initialized")
 
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
@@ -568,58 +668,63 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		method string
 		params string
 	}{
-		{name: "create missing input", method: "session.create", params: `{}`},
-		{name: "create null input", method: "session.create", params: `{"input":null}`},
-		{name: "create missing metadata", method: "session.create", params: `{"input":{"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
-		{name: "create missing name", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
-		{name: "create readonly metadata", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad","uid":"system"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
-		{name: "create retired tool field", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work","tools":{"agentQuestions":false}}}}`},
-		{name: "create readonly status", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{}}}`},
-		{name: "create readonly archive", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"archived":true}}`},
-		{name: "create null spec", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":null}}`},
-		{name: "create null initial input", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":null}}`},
-		{name: "get missing session", method: "session.get", params: `{}`},
-		{name: "get null session", method: "session.get", params: `{"session":null}`},
-		{name: "get mixed union", method: "session.get", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
-		{name: "get partial name union", method: "session.get", params: `{"session":{"namespace":"demo"}}`},
-		{name: "get null id", method: "session.get", params: `{"session":{"sessionId":null}}`},
-		{name: "get empty id", method: "session.get", params: `{"session":{"sessionId":""}}`},
-		{name: "get unknown ref field", method: "session.get", params: `{"session":{"sessionId":"native","extra":true}}`},
-		{name: "list readonly session id", method: "session.list", params: `{"query":{"sessionId":"native"}}`},
-		{name: "list unknown query field", method: "session.list", params: `{"query":{"kind":"one"}}`},
-		{name: "list null query", method: "session.list", params: `{"query":null}`},
-		{name: "list invalid archive filter", method: "session.list", params: `{"query":{"archive":"archived"}}`},
-		{name: "list null archive filter", method: "session.list", params: `{"query":{"archive":null}}`},
-		{name: "list invalid state filter", method: "session.list", params: `{"query":{"state":"archived"}}`},
-		{name: "archive missing reference", method: "session.archive", params: `{}`},
-		{name: "unarchive mixed reference", method: "session.unarchive", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
-		{name: "list unknown page field", method: "session.list", params: `{"query":{"page":{"kind":"one"}}}`},
-		{name: "list zero limit", method: "session.list", params: `{"query":{"page":{"limit":0}}}`},
-		{name: "resume null input", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":null}`},
-		{name: "resume null system prompt", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":null}}`},
-		{name: "resume lone surrogate in system prompt", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":"\ud800"}}`},
-		{name: "resume null initial input", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"initialInput":null}}`},
-		{name: "resume unknown input field", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"input":"text"}}`},
-		{name: "close unknown field", method: "session.close", params: `{"session":{"sessionId":"native"},"wait":true}`},
-		{name: "load missing input", method: "session.load", params: `{}`},
-		{name: "load null input", method: "session.load", params: `{"input":null}`},
-		{name: "load readonly metadata", method: "session.load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded","uid":"system"},"runtimeRef":"agent","cwd":"/work","sessionId":"native"}}`},
-		{name: "load retired features field", method: "session.load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work","sessionId":"native","features":{}}}`},
-		{name: "load readonly status", method: "session.load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work","sessionId":"native","status":{}}}`},
-		{name: "load missing runtime", method: "session.load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"cwd":"/work","sessionId":"native"}}`},
-		{name: "load missing session id", method: "session.load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work"}}`},
-		{name: "cancel load missing id", method: "session.cancelLoad", params: `{"session":{"sessionId":"native"}}`},
-		{name: "cancel load null id", method: "session.cancelLoad", params: `{"session":{"sessionId":"native"},"loadId":null}`},
-		{name: "cancel load unknown field", method: "session.cancelLoad", params: `{"session":{"sessionId":"native"},"loadId":"original","force":true}`},
-		{name: "history unknown query field", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"direction":"next"}}`},
-		{name: "history empty types", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"types":[]}}`},
-		{name: "history invalid type", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"types":["made.up"]}}`},
-		{name: "history null types", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"types":null}}`},
-		{name: "history zero limit", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"limit":0}}`},
-		{name: "history unknown order", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"order":"ASC"}}`},
-		{name: "history empty order", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"order":""}}`},
-		{name: "history numeric order", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"order":1}}`},
-		{name: "history null order", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"order":null}}`},
+		{name: "create missing input", method: "session/create", params: `{}`},
+		{name: "create null input", method: "session/create", params: `{"input":null}`},
+		{name: "create missing metadata", method: "session/create", params: `{"input":{"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
+		{name: "create missing name", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
+		{name: "create readonly metadata", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad","uid":"system"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
+		{name: "create retired tool field", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work","tools":{"agentQuestions":false}}}}`},
+		{name: "create readonly status", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{}}}`},
+		{name: "create readonly archive", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"archived":true}}`},
+		{name: "create readonly spec archive", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work","archived":false}}}`},
+		{name: "create null spec", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":null}}`},
+		{name: "create null initial input", method: "session/create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":null}}`},
+		{name: "get missing session", method: "session/get", params: `{}`},
+		{name: "get null session", method: "session/get", params: `{"session":null}`},
+		{name: "get mixed union", method: "session/get", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
+		{name: "get partial name union", method: "session/get", params: `{"session":{"namespace":"demo"}}`},
+		{name: "get null id", method: "session/get", params: `{"session":{"sessionId":null}}`},
+		{name: "get empty id", method: "session/get", params: `{"session":{"sessionId":""}}`},
+		{name: "get unknown ref field", method: "session/get", params: `{"session":{"sessionId":"native","extra":true}}`},
+		{name: "list readonly session id", method: "session/list", params: `{"query":{"sessionId":"native"}}`},
+		{name: "list unknown query field", method: "session/list", params: `{"query":{"kind":"one"}}`},
+		{name: "list null query", method: "session/list", params: `{"query":null}`},
+		{name: "list invalid archive filter", method: "session/list", params: `{"query":{"archive":"archived"}}`},
+		{name: "list null archive filter", method: "session/list", params: `{"query":{"archive":null}}`},
+		{name: "list invalid state filter", method: "session/list", params: `{"query":{"state":"archived"}}`},
+		{name: "archive null force", method: "session/archive", params: `{"session":{"sessionId":"native"},"force":null}`},
+		{name: "unarchive force", method: "session/unarchive", params: `{"session":{"sessionId":"native"},"force":true}`},
+		{name: "archive missing reference", method: "session/archive", params: `{}`},
+		{name: "unarchive mixed reference", method: "session/unarchive", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
+		{name: "list unknown page field", method: "session/list", params: `{"query":{"page":{"kind":"one"}}}`},
+		{name: "list zero limit", method: "session/list", params: `{"query":{"page":{"limit":0}}}`},
+		{name: "resume null archive guard", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"requireUnarchived":null}}`},
+		{name: "resume string archive guard", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"requireUnarchived":"true"}}`},
+		{name: "resume null input", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":null}`},
+		{name: "resume null system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":null}}`},
+		{name: "resume lone surrogate in system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":"\ud800"}}`},
+		{name: "resume null initial input", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"initialInput":null}}`},
+		{name: "resume unknown input field", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"input":"text"}}`},
+		{name: "close unknown field", method: "session/close", params: `{"session":{"sessionId":"native"},"wait":true}`},
+		{name: "load missing input", method: "session/load", params: `{}`},
+		{name: "load null input", method: "session/load", params: `{"input":null}`},
+		{name: "load readonly metadata", method: "session/load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded","uid":"system"},"runtimeRef":"agent","cwd":"/work","sessionId":"native"}}`},
+		{name: "load retired features field", method: "session/load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work","sessionId":"native","features":{}}}`},
+		{name: "load readonly status", method: "session/load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work","sessionId":"native","status":{}}}`},
+		{name: "load missing runtime", method: "session/load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"cwd":"/work","sessionId":"native"}}`},
+		{name: "load missing session id", method: "session/load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work"}}`},
+		{name: "cancel load missing id", method: "session/cancelLoad", params: `{"session":{"sessionId":"native"}}`},
+		{name: "cancel load null id", method: "session/cancelLoad", params: `{"session":{"sessionId":"native"},"loadId":null}`},
+		{name: "cancel load unknown field", method: "session/cancelLoad", params: `{"session":{"sessionId":"native"},"loadId":"original","force":true}`},
+		{name: "history unknown query field", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"direction":"next"}}`},
+		{name: "history empty types", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"types":[]}}`},
+		{name: "history invalid type", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"types":["made.up"]}}`},
+		{name: "history null types", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"types":null}}`},
+		{name: "history zero limit", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"limit":0}}`},
+		{name: "history unknown order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":"ASC"}}`},
+		{name: "history empty order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":""}}`},
+		{name: "history numeric order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":1}}`},
+		{name: "history null order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":null}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			id := "invalid-" + test.name
@@ -628,15 +733,15 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		})
 	}
 
-	sendCall(t, conn, "invalid-id", "session.get", `{"session":{"sessionId":"."}}`)
+	sendCall(t, conn, "invalid-id", "session/get", `{"session":{"sessionId":"."}}`)
 	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_session_id")
 
-	sendCall(t, conn, "uuid", "session.create", `{"input":{"metadata":{"namespace":"demo","name":"00000000-0000-0000-0000-000000000000"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+	sendCall(t, conn, "uuid", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"00000000-0000-0000-0000-000000000000"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
 	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "session_name_is_uuid")
 
-	sendCall(t, conn, "seed", "session.create", `{"input":{"metadata":{"namespace":"demo","name":"duplicate"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+	sendCall(t, conn, "seed", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"duplicate"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "duplicate", "session.create", `{"input":{"metadata":{"namespace":"demo","name":"duplicate"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+	sendCall(t, conn, "duplicate", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"duplicate"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
 	requireServiceRPCError(t, readRPC(t, conn), "conflict", "resource_conflict")
 
 	sendCall(t, conn, "unknown-method", "session.unknown", `{}`)
@@ -674,14 +779,14 @@ func TestRPCSlowSessionCallDoesNotBlockReadLoop(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "slow", "session.create", `{"input":{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":{"content":[{"type":"text","text":"slow"}]}}}`)
+	sendCall(t, conn, "slow", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":{"content":[{"type":"text","text":"slow"}]}}}`)
 	select {
 	case <-api.entered:
 	case <-time.After(2 * time.Second):
 		t.Fatal("slow create was not dispatched")
 	}
 
-	sendCall(t, conn, "fast", "session.list", `{"query":{"page":{"limit":1}}}`)
+	sendCall(t, conn, "fast", "session/list", `{"query":{"page":{"limit":1}}}`)
 	fast := readRPC(t, conn)
 	require.Nil(t, fast.Error)
 	require.Equal(t, `"fast"`, string(fast.ID))
@@ -706,7 +811,7 @@ func TestRPCDrainWaitsForAdmittedCall(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "slow", "session.create", `{"input":{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":{"content":[{"type":"text","text":"slow"}]}}}`)
+	sendCall(t, conn, "slow", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":{"content":[{"type":"text","text":"slow"}]}}}`)
 	select {
 	case <-api.entered:
 	case <-time.After(2 * time.Second):
@@ -746,7 +851,7 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
-	sendCall(t, conn, "load", "session.load", `{
+	sendCall(t, conn, "load", "session/load", `{
 		"input":{
 			"metadata":{"namespace":"demo","name":"loaded","annotations":{"notes":"  imported\n"},"labels":{"example.org/source":"native"}},
 			"runtimeRef":"agent",
@@ -773,7 +878,7 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 		t.Fatal("native load did not start")
 	}
 
-	sendCall(t, conn, "during-load", "session.get", `{"session":{"namespace":"demo","name":"loaded"}}`)
+	sendCall(t, conn, "during-load", "session/get", `{"session":{"namespace":"demo","name":"loaded"}}`)
 	duringLoad := readRPC(t, conn)
 	require.Nil(t, duringLoad.Error)
 	require.Contains(t, string(duringLoad.Result), `"phase":"accepted"`)
@@ -782,7 +887,7 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	require.Equal(t, receipt.Session.Metadata.Annotations, loaded.Metadata.Annotations)
 	require.Equal(t, receipt.Session.Metadata.Labels, loaded.Metadata.Labels)
 
-	sendCall(t, conn, "cancel", "session.cancelLoad", fmt.Sprintf(`{"session":{"sessionId":"native/load ?#"},"loadId":%q}`, receipt.LoadID))
+	sendCall(t, conn, "cancel", "session/cancelLoad", fmt.Sprintf(`{"session":{"sessionId":"native/load ?#"},"loadId":%q}`, receipt.LoadID))
 	canceled := readRPC(t, conn)
 	require.Nil(t, canceled.Error)
 	var status resource.HistoryLoadStatus

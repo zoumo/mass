@@ -105,8 +105,8 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			continue
 		case "config/read":
 			result = testpeer.CodexConfigReadResult()
-		case "thread/start", "thread/resume":
-			if restarted && id == "failed" {
+		case "thread/start", "thread/resume", "thread/read":
+			if frame.Method == "thread/resume" && restarted && id == "failed" {
 				if err := conn.WriteJSON(object{"id": frame.ID, "error": object{"code": -32602, "message": "unknown thread"}}); err != nil {
 					t.Errorf("reject resume: %v", err)
 					return
@@ -121,6 +121,10 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 					"cwd": cwd, "ephemeral": false, "modelProvider": "test", "preview": "", "projectId": nil, "source": "appServer", "status": status, "turns": []any{},
 				},
 				"approvalPolicy": "never", "approvalsReviewer": "user", "cwd": cwd, "model": "test", "modelProvider": "test", "sandbox": object{"type": "dangerFullAccess"},
+			}
+			if frame.Method == "thread/read" {
+				result = object{"thread": result["thread"]}
+				break
 			}
 			if restarted && (id == "active" || id == "approval") {
 				if id == "approval" {

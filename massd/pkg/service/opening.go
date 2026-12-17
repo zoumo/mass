@@ -94,7 +94,10 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	if err != nil {
 		return resource.Session{}, err
 	}
-	b, err := json.Marshal(op.requested.Spec)
+	// Visibility can change independently while an identity write is unsettled.
+	requested := op.requested.Spec
+	requested.Archived = r.Spec.Archived
+	b, err := json.Marshal(requested)
 	if err != nil {
 		return resource.Session{}, err
 	}
