@@ -84,6 +84,13 @@ func readSQLRecords[T any](ctx context.Context, tx *sql.Tx, query string, versio
 	return records, rows.Err()
 }
 
+func decodeSQLResource(payload []byte, out any) error {
+	if session, ok := out.(*resource.Session); ok {
+		return fileio.Decode(payload, (*storedSession)(session))
+	}
+	return fileio.Decode(payload, out)
+}
+
 func scanRuntimeSQL(row rowScanner, versioned bool) (string, resource.Runtime, error) {
 	var name, driverType, state, version string
 	var payload []byte
@@ -111,11 +118,11 @@ func scanSessionSQL(row rowScanner, versioned bool) (string, resource.Session, e
 	if err := row.Scan(&key, &sessionID, &namespace, &name, &runtimeRef, &state, &archived, &payload, &version); err != nil {
 		return "", r, err
 	}
-	if err := fileio.Decode(payload, &r); err != nil {
+	if err := decodeSQLResource(payload, &r); err != nil {
 		return "", r, fmt.Errorf("session %q: %w", key, err)
 	}
 	if namespace != r.Metadata.Namespace || name != r.Metadata.Name || runtimeRef != r.Spec.RuntimeRef ||
-		state != string(r.Status.State) || sessionID != r.Status.SessionID || archived != r.Archived {
+		state != string(r.Status.State) || sessionID != r.Status.SessionID || archived != r.Spec.Archived {
 		return "", r, fmt.Errorf("session query columns do not match payload for %q", key)
 	}
 	if versioned && version != r.Metadata.ResourceVersion {

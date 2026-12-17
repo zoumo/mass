@@ -440,7 +440,7 @@ func resumeUnknownIssueOwner(ctx context.Context, c *client.Client, b SessionBin
 		}
 		return issueOwnerRetryResult{Outcome: issueOwnerRetryUnconfirmed, ErrorCode: "outcome_unknown", ErrorReason: "operation_unconfirmed"}
 	}
-	if resumed.Archived || resumed.Metadata.Generation != generation ||
+	if resumed.Spec.Archived || resumed.Metadata.Generation != generation ||
 		resumed.Status.AppliedGeneration != generation || !bindingMatches(b, spec, resumed) {
 		return issueOwnerRetryResult{Outcome: issueOwnerRetryUnconfirmed, ErrorCode: "outcome_unknown", ErrorReason: "resume_response_unverified"}
 	}
@@ -489,7 +489,7 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 		Rebuild              *issueOwnerRebuild      `json:"issueOwnerRebuild,omitempty"`
 	}{State: current.State, LastError: current.LastError, NextAttemptAt: after(issueOwnerRecheckInterval)}
 	action := "blocked"
-	matched := observed != nil && !observed.Archived && observed.Metadata.ResourceVersion != "" && bindingMatches(current, spec, *observed)
+	matched := observed != nil && !observed.Spec.Archived && observed.Metadata.ResourceVersion != "" && bindingMatches(current, spec, *observed)
 	retry, rebuild := stored.Retry, stored.IssueOwnerRebuild
 	if rebuild != nil {
 		if rebuild.SessionID != current.SessionID || rebuild.SessionUID != current.SessionUID ||

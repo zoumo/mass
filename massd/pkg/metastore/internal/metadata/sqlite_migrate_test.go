@@ -30,9 +30,8 @@ func newV2Authority(t *testing.T) string {
 		Metadata: resource.Metadata{
 			Namespace: "demo", Name: "saved", UID: "session-uid", ResourceVersion: "session-version", Generation: 2, CreatedAt: created,
 		},
-		Spec:     resource.SessionSpec{RuntimeRef: "saved"},
-		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
-		Archived: true,
+		Spec:   resource.SessionSpec{RuntimeRef: "saved", Archived: true},
+		Status: resource.SessionStatus{SessionID: "native", State: "offline"},
 	}
 	db, err := sql.Open("sqlite", filepath.Join(dir, authorityFile))
 	require.NoError(t, err)
@@ -116,7 +115,7 @@ func TestSQLiteMigrationResumesAfterDatabaseCommit(t *testing.T) {
 	require.Equal(t, "runtime-version", data.Runtimes["saved"].Metadata.ResourceVersion)
 	session := data.Sessions["demo/saved"]
 	require.Equal(t, "session-version", session.Metadata.ResourceVersion)
-	require.True(t, session.Archived)
+	require.True(t, session.Spec.Archived)
 }
 
 func TestSQLiteMigrationRejectsInvalidFormatCombinations(t *testing.T) {

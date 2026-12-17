@@ -176,6 +176,11 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 			found.Spec.Config.Model = "live/model"
 			return found
 		}(), expected: base, match: false},
+		{name: "archive visibility differs", binding: binding, session: func() resource.Session {
+			found := session
+			found.Spec.Archived = true
+			return found
+		}(), expected: base, match: true},
 		{name: "permission preset differs", binding: binding, session: func() resource.Session {
 			found := clone(session)
 			found.Spec.Config.PermissionPreset = agent.PermissionPreset("fullAccess")

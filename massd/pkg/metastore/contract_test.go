@@ -435,7 +435,7 @@ func (metaSuite *MetaStoreSuite) TestSessionArchivePagesAndPersistence() {
 	firstInput.Status.State = "offline"
 	first, err := s.CreateSession(firstInput)
 	require.NoError(t, err)
-	require.False(t, first.Archived)
+	require.False(t, first.Spec.Archived)
 
 	var archived []resource.Session
 	for _, ns := range []string{"one", "two"} {
@@ -444,10 +444,10 @@ func (metaSuite *MetaStoreSuite) TestSessionArchivePagesAndPersistence() {
 		created, err := s.CreateSession(input)
 		require.NoError(t, err)
 		updated := created
-		updated.Archived = true
+		updated.Spec.Archived = true
 		updated, err = s.UpdateSession(updated)
 		require.NoError(t, err)
-		require.True(t, updated.Archived)
+		require.True(t, updated.Spec.Archived)
 		require.Equal(t, created.Metadata.Generation, updated.Metadata.Generation)
 		require.NotEqual(t, created.Metadata.ResourceVersion, updated.Metadata.ResourceVersion)
 		_, err = s.UpdateSession(created)
@@ -540,7 +540,7 @@ func TestStartupCorrectsUnfamiliarStoredSessionState(t *testing.T) {
 			s, dir := open(t, name)
 			created, err := s.CreateSession(session("default", "saved", "native"))
 			require.NoError(t, err)
-			created.Archived = true
+			created.Spec.Archived = true
 			created, err = s.UpdateSession(created)
 			require.NoError(t, err)
 			require.NoError(t, s.Close())
@@ -566,9 +566,47 @@ func TestStartupCorrectsUnfamiliarStoredSessionState(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, events.Unknown, saved.Status.State)
 			require.Equal(t, "state_unconfirmed_after_restart", saved.Status.Reason)
-			require.True(t, saved.Archived)
+			require.True(t, saved.Spec.Archived)
 			require.Equal(t, created.Spec, saved.Spec)
 			require.Equal(t, created.Metadata.UID, saved.Metadata.UID)
+			require.Equal(t, created.Metadata.Generation, saved.Metadata.Generation)
+			require.NotEqual(t, created.Metadata.ResourceVersion, saved.Metadata.ResourceVersion)
+		})
+	}
+}
+
+func TestLegacyArchiveProjection(t *testing.T) {
+	for _, name := range []string{"sqlite", "file"} {
+		t.Run(name, func(t *testing.T) {
+			s, dir := open(t, name)
+			input := session("default", "saved", "native")
+			input.Spec.Archived = true
+			created, err := s.CreateSession(input)
+			require.NoError(t, err)
+			require.NoError(t, s.Close())
+
+			payload, err := json.Marshal(map[string]any{
+				"metadata": created.Metadata,
+				"spec":     map[string]string{"runtimeRef": created.Spec.RuntimeRef, "cwd": created.Spec.Cwd},
+				"status":   created.Status,
+				"archived": true,
+			})
+			require.NoError(t, err)
+			writeSessionPayload(t, dir, name, created, payload)
+
+			reopened, err := backend.Open(dir, metastore.Config{Backend: name}, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+			found, err := reopened.GetSession(resource.SessionRef{SessionID: "native"})
+			require.NoError(t, err)
+			require.Equal(t, created, found)
+			page, err := reopened.ListSessions(resource.SessionQuery{Archive: resource.SessionArchiveOnly})
+			require.NoError(t, err)
+			require.Equal(t, []resource.Session{created}, page.Items)
+			found.Spec.Archived = false
+			saved, err := reopened.UpdateSession(found)
+			require.NoError(t, err)
+			require.False(t, saved.Spec.Archived)
 			require.Equal(t, created.Metadata.Generation, saved.Metadata.Generation)
 			require.NotEqual(t, created.Metadata.ResourceVersion, saved.Metadata.ResourceVersion)
 		})
@@ -579,6 +617,11 @@ func writeStoredSession(t *testing.T, dir, backendName string, session resource.
 	t.Helper()
 	payload, err := json.Marshal(session)
 	require.NoError(t, err)
+	writeSessionPayload(t, dir, backendName, session, payload)
+}
+
+func writeSessionPayload(t *testing.T, dir, backendName string, session resource.Session, payload []byte) {
+	t.Helper()
 	switch backendName {
 	case "sqlite":
 		db, err := sql.Open("sqlite", filepath.Join(dir, "metadata-authority.sqlite"))

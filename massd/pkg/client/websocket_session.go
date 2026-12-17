@@ -17,9 +17,14 @@ import (
 type sessionCreateParams struct {
 	Input sessionCreateInput `json:"input"`
 }
+type sessionCreateSpec struct {
+	runtime.SessionSpec
+	RuntimeRef string `json:"runtimeRef"`
+}
+
 type sessionCreateInput struct {
 	Metadata     objectCreateMetadata `json:"metadata"`
-	Spec         resource.SessionSpec `json:"spec"`
+	Spec         sessionCreateSpec    `json:"spec"`
 	InitialInput *runtime.Input       `json:"initialInput,omitempty"`
 }
 type objectCreateMetadata struct {
@@ -94,14 +99,14 @@ type sessionHistoryParams struct {
 
 // CreateSession creates a Session without sending an initial input.
 func (c *Client) CreateSession(ctx context.Context, v resource.Session, out any) error {
-	if v.Archived {
-		return invalid()
-	}
 	return c.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: v.Metadata, Spec: v.Spec}, out)
 }
 
 // CreateSessionWithInput sends create-only input and preserves its receipt.
 func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionCreateInput, out any) error {
+	if v.Spec.Archived {
+		return invalid()
+	}
 	if err := v.Spec.Config.Validate(); err != nil {
 		return invalid()
 	}
@@ -121,7 +126,7 @@ func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionC
 	}
 	return c.callWork(ctx, "session/create", sessionCreateParams{Input: sessionCreateInput{
 		Metadata:     createMetadata(v.Metadata),
-		Spec:         v.Spec,
+		Spec:         sessionCreateSpec{SessionSpec: v.Spec.SessionSpec, RuntimeRef: v.Spec.RuntimeRef},
 		InitialInput: initial,
 	}}, out)
 }

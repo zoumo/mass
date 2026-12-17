@@ -63,10 +63,10 @@ func (s *Service) UnarchiveSession(ref resource.SessionRef) (resource.Session, e
 
 func (s *Service) setSessionArchived(ref resource.SessionRef, archived bool) (resource.Session, error) {
 	return s.updateSession(ref, func(r *resource.Session) bool {
-		if r.Archived == archived {
+		if r.Spec.Archived == archived {
 			return false
 		}
-		r.Archived = archived
+		r.Spec.Archived = archived
 		return true
 	})
 }

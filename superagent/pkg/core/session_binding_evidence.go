@@ -22,6 +22,8 @@ func bindingMatches(binding SessionBinding, spec resource.SessionSpec, session r
 		session.Spec.Config = configWithoutLiveValues(session.Spec.Config)
 		spec.Config = configWithoutLiveValues(spec.Config)
 	}
+	// Archive visibility is independent of binding identity.
+	session.Spec.Archived = spec.Archived
 	return reflect.DeepEqual(session.Spec, spec)
 }
 
