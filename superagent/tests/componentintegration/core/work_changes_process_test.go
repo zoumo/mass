@@ -34,6 +34,8 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	create.Content = corefixture.WorkContent("Implement and test")
 	create.Refs = corefixture.MessageRefs(foreign.MessageID)
 	mcpWorkError(t, issue, "create_ticket", "not_found", create)
+	create.Refs[0].Inline = true
+	mcpWorkError(t, issue, "create_ticket", "not_found", create)
 	create.Refs = corefixture.MessageRefs(source.MessageID)
 	impl := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
 	require.Equal(t, "mass-i1-t1", impl.Ticket.ID)
