@@ -34,7 +34,7 @@ func (s *storedSession) UnmarshalJSON(data []byte) error {
 }
 
 // Pending file transactions may contain sessions written before the move.
-func (s *snapshot) UnmarshalJSON(data []byte) error {
+func (d *snapshot) UnmarshalJSON(data []byte) error {
 	var record struct {
 		Format   int                         `json:"format"`
 		Runtimes map[string]resource.Runtime `json:"runtimes"`
@@ -43,11 +43,11 @@ func (s *snapshot) UnmarshalJSON(data []byte) error {
 	if err := fileio.Decode(data, &record); err != nil {
 		return err
 	}
-	*s = snapshot{Format: record.Format, Runtimes: record.Runtimes}
+	*d = snapshot{Format: record.Format, Runtimes: record.Runtimes}
 	if record.Sessions != nil {
-		s.Sessions = make(map[string]resource.Session, len(record.Sessions))
+		d.Sessions = make(map[string]resource.Session, len(record.Sessions))
 		for key, session := range record.Sessions {
-			s.Sessions[key] = resource.Session(session)
+			d.Sessions[key] = resource.Session(session)
 		}
 	}
 	return nil
