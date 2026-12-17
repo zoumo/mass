@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 )
 
 const (
@@ -43,15 +44,49 @@ func markdownText(text string) *StructuredContent {
 	return &StructuredContent{Type: "markdown", Data: data}
 }
 
+func canInlineRefs(tool string) bool {
+	switch tool {
+	case "create_ticket", "reopen_ticket", "send_to_ticket", "supplement_ticket", "reply_issue":
+		return true
+	}
+	return false
+}
+
+// Decode presence before collapsing false and omission to the same digest and stored JSON.
+func decodeTicketInput(raw []byte, tool string, dst any) error {
+	decodeRef := jsonv2.UnmarshalFunc(func(data []byte, ref *EventReference) error {
+		var input struct {
+			Kind   string          `json:"kind"`
+			ID     string          `json:"id"`
+			Inline json.RawMessage `json:"inline"`
+		}
+		if err := decodeStrict(data, &input); err != nil {
+			return err
+		}
+		ref.Kind, ref.ID = input.Kind, input.ID
+		if input.Inline != nil {
+			if !canInlineRefs(tool) || ref.Kind != messageRefKind || string(input.Inline) == "null" {
+				return problem("invalid_argument", "invalid inline selection")
+			}
+			return decodeStrict(input.Inline, &ref.Inline)
+		}
+		return nil
+	})
+	if err := jsonv2.Unmarshal(raw, dst, json.DefaultOptionsV1(), jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(decodeRef)); err != nil {
+		return problem("invalid_argument", "invalid or unknown JSON fields")
+	}
+	return nil
+}
+
 func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string, raw []byte) (json.RawMessage, error) {
 	var create CreateTicketRequest
 	var r TicketRequest
 	if tool == "create_ticket" {
-		if err := decodeStrict(raw, &create); err != nil {
+		if err := decodeTicketInput(raw, tool, &create); err != nil {
 			return nil, err
 		}
 		r.OperationID, r.Content, r.Refs = create.OperationID, create.Content, create.Refs
-	} else if err := decodeStrict(raw, &r); err != nil {
+	} else if err := decodeTicketInput(raw, tool, &r); err != nil {
 		return nil, err
 	}
 	if r.Content != nil {

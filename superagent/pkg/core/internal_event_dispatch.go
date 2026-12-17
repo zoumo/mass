@@ -138,7 +138,8 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		inlineIssue := b.Role == "issue" && view.Kind == routedMessageKind
 		inlineRouter := b.Role == "router" && view.Kind == routeRequestKind
 
-		ticketContext := false
+		ticketWork := b.Role == "ticket" &&
+			(view.Kind == ticketSessionStarted || view.Kind == ticketSessionUpdateKind || view.Kind == contextSupplement)
 		if !view.truncated && inlineIssue {
 			if boundIssue == nil {
 				issue, err := readIssue(ctx, tx, b.OwnerID)
@@ -152,8 +153,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		if !view.truncated && view.Content == nil && len(view.Refs) != 0 &&
 			view.Refs[0].Kind == messageRefKind && (inlineIssue || inlineRouter) {
 			err = view.loadStructuredTriggerMessage(ctx, tx, b)
-		} else if !view.truncated && b.Role == "ticket" &&
-			(view.Kind == ticketSessionStarted || view.Kind == ticketSessionUpdateKind || view.Kind == contextSupplement) {
+		} else if !view.truncated && ticketWork {
 			if boundTicket == nil {
 				ticket, _, readErr := currentBoundTicket(ctx, tx, b)
 				if readErr != nil {
@@ -161,8 +161,12 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 				}
 				boundTicket = &ticket
 			}
-			err = view.loadInlineTicketContext(ctx, tx, boundTicket, markdown)
-			ticketContext = view.ticket != nil || len(view.messageContent) != 0
+			if view.Kind != contextSupplement {
+				view.ticket = boundTicket
+			}
+		}
+		if !view.truncated && (ticketWork || (b.Role == "issue" && view.Kind == ticketReplyKind)) {
+			err = view.loadInlineRefs(ctx, tx, markdown)
 		}
 		if err != nil {
 			return batch, err
@@ -175,7 +179,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			full = true
 			break
 		}
-		if enriched && ticketContext {
+		if enriched && ticketWork && (view.ticket != nil || len(view.messageContent) != 0) {
 			batch.boundTicketRevision = boundTicket.Revision
 		}
 		if len(batch.items) == 0 {
@@ -253,19 +257,11 @@ func (d *internalEvent) attachMessageContent(source string, raw json.RawMessage)
 	return nil
 }
 
-func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx, ticket *Ticket, markdown *markdownInputBatch) error {
-	if d.Kind != contextSupplement {
-		d.ticket = ticket
-	}
-	candidate, err := markdown.renderEvent(*d)
-	if err != nil || !markdown.fits(candidate) {
-		return err
-	}
-	renderedSize := candidate.size
+func (d *internalEvent) loadInlineRefs(ctx context.Context, tx *sql.Tx, markdown *markdownInputBatch) error {
 	indices := make(map[string]int)
 	var ids []string
 	for index, ref := range d.Refs {
-		if ref.Kind == messageRefKind && indices[ref.ID] == 0 {
+		if ref.Inline && ref.Kind == messageRefKind && indices[ref.ID] == 0 {
 			indices[ref.ID] = index + 1
 			ids = append(ids, ref.ID)
 		}
@@ -273,6 +269,11 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 	if len(ids) == 0 {
 		return nil
 	}
+	candidate, err := markdown.renderEvent(*d)
+	if err != nil || !markdown.fits(candidate) {
+		return err
+	}
+	renderedSize := candidate.size
 	payload, err := json.Marshal(ids)
 	if err != nil {
 		return err
