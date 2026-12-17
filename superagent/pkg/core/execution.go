@@ -706,12 +706,16 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			return
 		}
 	}
+	// Archive visibility can change between any two lifecycle calls. Wait
+	// for explicit unarchive only after checking the Session identity.
+	waitForUnarchive := func(session resource.Session) {
+		b.SessionID, b.SessionUID = session.Status.SessionID, session.Metadata.UID
+		b.State, b.LastError, b.NextAttemptAt = "pending", "session_archived", after(2*time.Second)
+		record()
+	}
 	if err == nil && found.Spec.Archived && (bindingMatches(b, spec, found) ||
 		b.ReusedSession && b.SessionID != "" && b.SessionUID != "" && matchesSessionIdentity(found, b.SessionID, b.SessionUID)) {
-		// Wait for explicit unarchive before probing or rotating the old owner.
-		b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
-		b.LastError, b.NextAttemptAt = "session_archived", after(2*time.Second)
-		record()
+		waitForUnarchive(found)
 		return
 	}
 	// Persist uncertainty before even a credential-owner probe can reattach.
@@ -740,6 +744,10 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				retry(err)
 				return
 			}
+		}
+		if found.Spec.Archived {
+			waitForUnarchive(found)
+			return
 		}
 		if resumeRecoveryMissing(found) && s.store.writerReleased(ctx, b) {
 			// The verified ancestor already lost its native material. Evaluate
@@ -776,6 +784,18 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		record()
 		return
 	}
+	validateSnapshot := func(session resource.Session) bool {
+		if !bindingMatches(b, spec, session) {
+			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
+			record()
+			return false
+		}
+		if session.Spec.Archived {
+			waitForUnarchive(session)
+			return false
+		}
+		return true
+	}
 	if errorCode(err) == "not_found" {
 		metadata := resource.Metadata{Namespace: b.Namespace, Name: b.Name}
 		if title := s.store.bindingTitle(ctx, b); title != "" {
@@ -791,11 +811,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		}
 	}
 	if err == nil {
-		if found.Spec.Archived || rotation == nil && !bindingMatches(b, spec, found) {
-			b.State = "blocked"
-			b.LastError = "session_configuration_conflict"
-			b.NextAttemptAt = ""
-			record()
+		if rotation == nil && !validateSnapshot(found) {
 			return
 		}
 		if !sessionPrepared(found) && b.SessionID == "" {
@@ -840,9 +856,16 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			}
 			if err != nil {
 				b.Recovery.Resume = resumeDiagnostic(err)
+				if unknown && b.Recovery.Resume.Classification == "outcome_unknown" {
+					b.PreviousOwnerUnknown = true
+				}
 				missing := b.Recovery.Resume.Classification == "recovery_material_missing"
 				var observed resource.Session
-				if readBack(original, &observed) == nil && !observed.Spec.Archived && matchesSessionIdentity(observed, original.SessionID, uid) {
+				if readBack(original, &observed) == nil && matchesSessionIdentity(observed, original.SessionID, uid) {
+					if observed.Spec.Archived {
+						waitForUnarchive(observed)
+						return
+					}
 					applied := bindingMatches(b, spec, observed)
 					// Admission can fail before massd commits the rotation. The
 					// unchanged predecessor proves release only, never readiness.
@@ -865,14 +888,10 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				b.PreviousOwnerUnknown = b.PreviousOwnerUnknown || unknown
 				b.Recovery.ResumedResource = found.Metadata.ResourceVersion
 				b.Recovery.Resume = &ResumeDiagnostic{Classification: "waiting_online"}
-			} else if unknown && b.Recovery.Resume.Classification == "outcome_unknown" {
-				b.PreviousOwnerUnknown = true
 			}
 		}
 	}
-	if err == nil && (found.Spec.Archived || !bindingMatches(b, spec, found)) {
-		b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
-		record()
+	if err == nil && !validateSnapshot(found) {
 		return
 	}
 	if revision != 0 && err == nil && resumeRecoveryMissing(found) {

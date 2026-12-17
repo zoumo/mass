@@ -1,0 +1,132 @@
+package core_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/superagent/internal/corefixture"
+	"github.com/zoumo/mass/superagent/pkg/core"
+)
+
+type archiveAfterClose struct {
+	*ticketIdentityConflict
+	closed   chan resource.Session
+	conflict bool
+}
+
+func (g *archiveAfterClose) CloseSessionWithPrecondition(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (resource.Session, error) {
+	closed, err := g.API.CloseSessionWithPrecondition(ctx, ref, precondition)
+	if err == nil {
+		// Archive after the conditional close commits, before Core can read back.
+		_, err = g.API.ArchiveSessionWithForce(ctx, ref, false)
+		if g.conflict {
+			g.replacedUID.Store(&closed.Metadata.UID)
+		}
+		select {
+		case g.closed <- closed:
+		case <-ctx.Done():
+		}
+	}
+	return closed, err
+}
+
+func TestTicketArchiveAfterRotationClose(t *testing.T) {
+	for _, scenario := range []string{"unarchive", "uid-conflict"} {
+		t.Run(scenario, func(t *testing.T) {
+			testTicketArchiveAfterRotationClose(t, scenario == "uid-conflict")
+		})
+	}
+}
+
+func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
+	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.AllowResume = true
+	identity := &ticketIdentityConflict{API: boundary.Svc}
+	gate := &archiveAfterClose{ticketIdentityConflict: identity, closed: make(chan resource.Session, 1), conflict: conflict}
+	rpc, err := transport.New(gate, transport.Options{WriteTimeout: time.Second, ServerVersion: "rotation-archive"})
+	require.NoError(t, err)
+	server := httptest.NewServer(rpc)
+	t.Cleanup(func() { rpc.Shutdown(); server.Close() })
+	f := corefixture.New(t)
+	f.ConfigureExecution("ws" + strings.TrimPrefix(server.URL, "http") + "/jsonrpc")
+	p := f.Start()
+	owner, _ := workBoundaryIssue(t, f, p)
+	issue := startRoleMCP(t, f, owner)
+	create := corefixture.TicketInput(f.Dir, "start")
+	create.Content = corefixture.WorkContent("Initial work")
+	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	old := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+	done := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
+	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
+	ref := resource.SessionRef{SessionID: old.SessionID}
+	boundary.Driver.Mu.Lock()
+	source := boundary.Driver.Sources[old.SessionID]
+	boundary.Driver.Mu.Unlock()
+	idle, err := events.NewEvent(events.EventBase{
+		EventID: uuid.NewString(), Time: time.Now().UTC(),
+		Namespace: old.Namespace, SessionName: old.Name, SessionID: old.SessionID,
+	}, events.StateUpdate{State: events.Idle}, source)
+	require.NoError(t, err)
+	require.NoError(t, boundary.Driver.Pipe.Send(t.Context(), idle))
+	require.Eventually(t, func() bool {
+		original, err := boundary.Svc.GetSession(ref)
+		return err == nil && original.Status.State == events.Idle
+	}, time.Second, 10*time.Millisecond)
+	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
+	require.True(t, reopened.SessionBinding.ReusedSession)
+	select {
+	case closed := <-gate.closed:
+		require.Equal(t, old.SessionUID, closed.Metadata.UID)
+		require.EqualValues(t, "offline", closed.Status.State)
+	case <-time.After(8 * time.Second):
+		t.Fatal("missing conditional close for credential rotation")
+	}
+	archived, err := boundary.Svc.GetSession(ref)
+	require.NoError(t, err)
+	require.True(t, archived.Spec.Archived)
+	if conflict {
+		blocked := corefixture.WaitBinding(t, p, "ticket", reopened.SessionBinding.ID, "blocked")
+		require.Equal(t, "session_configuration_conflict", blocked.LastError)
+		require.Equal(t, old.SessionUID, blocked.SessionUID)
+		corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
+		return
+	}
+	var waiting core.SessionBinding
+	require.Eventually(t, func() bool {
+		waiting = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
+		return waiting.LastError != ""
+	}, 5*time.Second, 25*time.Millisecond)
+	require.Equal(t, "pending", waiting.State, waiting.LastError)
+	require.Equal(t, "session_archived", waiting.LastError)
+	require.NotEmpty(t, waiting.NextAttemptAt)
+	require.Equal(t, old.SessionID, waiting.SessionID)
+	require.Equal(t, old.SessionUID, waiting.SessionUID)
+	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_execution_unconfirmed"))
+	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
+	current, err := boundary.Svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, archived.Metadata.ResourceVersion, current.Metadata.ResourceVersion)
+
+	_, err = boundary.Svc.UnarchiveSession(ref)
+	require.NoError(t, err)
+	ready := corefixture.WaitBinding(t, p, "ticket", waiting.ID, "ready")
+	require.Equal(t, old.SessionID, ready.SessionID)
+	require.Equal(t, old.SessionUID, ready.SessionUID)
+	require.Equal(t, reopened.NotificationEventID, ready.StartEventID)
+	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "sent")
+	require.Len(t, ticketBindings(t, p), 2)
+	boundary.Driver.Mu.Lock()
+	defer boundary.Driver.Mu.Unlock()
+	require.Len(t, boundary.Driver.Inputs[old.SessionID], 2)
+	require.Contains(t, boundary.Driver.Inputs[old.SessionID][1].Content[0].Text.Text, reopened.NotificationEventID)
+}
