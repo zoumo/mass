@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex"
-  at: "2026-12-17T22:38:43+08:00"
+  at: "2026-12-18T01:08:20+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -132,6 +132,8 @@ runtime/update 仍完整替换 spec；create/resume/load 仍使用 Runtime Sessi
 `runtime/create`、`session/create` 和 `session/load` 接受 `input.metadata.annotations` 与 `input.metadata.labels` 中的字符串值。启动后没有通用 metadata 更新。标题修改使用 `session/setConfig` 的 `title` 项。参见 [Session annotation 合同](../modules/service/session.md#session-annotation-与标题)。
 
 `session/create` 的 `input.spec.disableNativeEvents` 和 `session/load` 的 `input.disableNativeEvents` 均可省略。提供时须使用该字段名和布尔值。其他大小写写法（包括与正名同时出现）和 `null` 返回 `-32602`。重复 JSON 键按[基础规则](#基础规则)返回 `-32600`。
+
+`session/archive` 和 `session/resume` 的请求参数及其嵌套固定字段区分大小写。字段名大小写有误时返回 `-32602`，即使同时提供了正确字段名。服务端在关闭会话、解档或派发输入之前拒绝请求。`session/archive` 的 `force` 可省略，默认值为 `false`，传入 `null` 或其他非布尔值返回 `-32602`。
 
 `session/resume` 的 `input.requireUnarchived` 为可选布尔值。自动重连传 `true`，已归档时返回 `conflict/session_archived`。显式恢复可省略或传 `false`。传入 `null` 或其他类型返回 `-32602`。
 

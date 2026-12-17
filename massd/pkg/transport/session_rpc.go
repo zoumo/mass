@@ -145,7 +145,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			Session json.RawMessage `json:"session"`
 			Force   json.RawMessage `json:"force"`
 		}
-		if decodeRPCParams(raw, &params) != nil {
+		if decodeFixedObject(raw, &params) != nil {
 			return nil, true, errInvalidRPCParams
 		}
 		ref, err := decodeSessionRef(params.Session)
@@ -292,7 +292,7 @@ func decodeSessionPrompt(raw *json.RawMessage) (resource.SessionRef, runtime.Inp
 
 func decodeSessionInput(raw json.RawMessage) (runtime.Input, error) {
 	var wire sessionPromptRPCInput
-	if decodeObject(raw, &wire) != nil {
+	if decodeFixedObject(&raw, &wire) != nil {
 		return runtime.Input{}, errInvalidRPCParams
 	}
 	content := bytes.TrimSpace(wire.Content)
@@ -560,7 +560,7 @@ func decodeSessionRef(raw json.RawMessage) (resource.SessionRef, error) {
 
 func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, *resource.SessionResume, error) {
 	var params sessionResumeRPCParams
-	if decodeRPCParams(raw, &params) != nil || len(params.Session) == 0 {
+	if decodeFixedObject(raw, &params) != nil || len(params.Session) == 0 {
 		return resource.SessionRef{}, nil, errInvalidRPCParams
 	}
 	ref, err := decodeSessionRef(params.Session)
@@ -571,7 +571,7 @@ func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, *resource.S
 		return ref, nil, nil
 	}
 	var wire sessionResumeRPCInput
-	if decodeObject(params.Input, &wire) != nil {
+	if decodeFixedObject(&params.Input, &wire) != nil {
 		return resource.SessionRef{}, nil, errInvalidRPCParams
 	}
 	initial, err := decodeOptionalSessionInput(wire.InitialInput)
@@ -766,6 +766,17 @@ func decodeSessionHistory(raw *json.RawMessage) (resource.SessionRef, store.Hist
 		query.Limit = *limit
 	}
 	return ref, query, nil
+}
+
+func decodeFixedObject(raw *json.RawMessage, out any) error {
+	if raw == nil {
+		return errInvalidRPCParams
+	}
+	data := bytes.TrimSpace(*raw)
+	if len(data) == 0 || data[0] != '{' || rpcwire.DecodeFixed(data, out) != nil {
+		return errInvalidRPCParams
+	}
+	return nil
 }
 
 func decodeObject(raw json.RawMessage, out any) error {
