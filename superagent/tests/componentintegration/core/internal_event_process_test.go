@@ -399,8 +399,12 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 		}
 	}
 	for _, args := range []map[string]any{
-		{"issueId": owner.OwnerID, "ticketId": b.OwnerID}, {"issueId": ""}, {"ticketId": nil},
-		{"cursor": "!"}, {"limit": 0}, {"limit": 201},
+		{"issueId": owner.OwnerID, "ticketId": b.OwnerID},
+		{"issueId": ""},
+		{"ticketId": nil},
+		{"cursor": "!"},
+		{"limit": 0},
+		{"limit": 201},
 	} {
 		mcpWorkError(t, router, list, "invalid_argument", args)
 	}
