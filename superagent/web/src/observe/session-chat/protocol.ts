@@ -22,8 +22,8 @@ export type Binding = {
   sessionUid?: string
   state: string
   lastError?: string
-  issueResumeStatus?: string
-  issueRebuildStatus?: string
+  recovery?: { status: string; resume?: { classification: string }; closeExpectedVersion?: string }
+  reusedSession?: boolean
   previousSessionBindingId?: string
 }
 

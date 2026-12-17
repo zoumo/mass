@@ -11,15 +11,16 @@ const targetLabel = (role: string) => role === 'router' ? 'Router Session' : rol
 const sessionRetryMs = 2000
 const historyPollMs = 10_000
 
-function blockedHint(reason?: string, resume?: string, rebuild?: string) {
-  if (rebuild === 'rebuilding') return '原 Session 已确认不可恢复，正在重建新的 Session。'
-  switch (resume) {
+function recoveryHint(binding: Binding) {
+  const recovery = binding.state === 'pending' ? binding.recovery : undefined
+  if (recovery?.closeExpectedVersion) return '原 Session 已确认不可恢复，正在重建新的 Session。'
+  switch (recovery?.resume?.classification) {
     case 'attempting':
       return '正在恢复原 Session。'
     case 'waiting_online':
       return '原 Session 已接纳恢复，正在等待连接上线。'
     case 'temporarily_unavailable':
-      return '原 Session 暂时无法恢复，请联系管理员核验。'
+      return '原 Session 暂时无法恢复，系统将自动重试。'
     case 'owner_conflict':
       return '原 Session 已有控制者或仍有操作未结算，请联系管理员核验。'
     case 'recovery_material_missing':
@@ -29,9 +30,7 @@ function blockedHint(reason?: string, resume?: string, rebuild?: string) {
     case 'failed':
       return '原 Session 恢复失败，原因未分类，请联系管理员核验。'
   }
-  switch (reason) {
-    case 'session_native_owner_unknown':
-      return '无法确认原 Session 的归属，请联系管理员核验。'
+  switch (binding.lastError) {
     case 'session_configuration_conflict':
     case 'remote_computer_configuration_changed':
       return '原 Session 的配置与绑定不匹配，请联系管理员核验。'
@@ -90,9 +89,8 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
     unavailable = '无法读取 Session 绑定，正在重试。'
   } else if ((ownerID && owner.loading && !owner.data) || (bindingID && binding.loading && !target)) {
     unavailable = '正在读取 Session 绑定…'
-  } else if (target?.state === 'blocked') {
-    unavailable = blockedHint(target.lastError, role === 'issue' ? target.issueResumeStatus : undefined,
-      role === 'issue' ? target.issueRebuildStatus : undefined)
+  } else if (target?.state === 'blocked' || (target?.state === 'pending' && target.recovery?.status === 'observing')) {
+    unavailable = recoveryHint(target)
     blockedID = target.id
   } else if (bindingID && target?.state !== 'revoked') {
     unavailable = '正在等待 Session 就绪…'
@@ -110,13 +108,11 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
     </header>
     <main className="shell sc-main">
       {target && ready ? <>
-          {target.issueRebuildStatus === 'rebuilt' && (
+          {role === 'issue' && target.previousSessionBindingId && !target.reusedSession && (
             <p className="panel sc-rebuilt" role="status">
               已在新的 Session 上恢复，可继续对话。
-              {target.previousSessionBindingId && <>
-                {' '}原会话记录仍可查：
-                <a href={observerHome + '?' + new URLSearchParams({ view: 'session-bindings', id: target.previousSessionBindingId })}>查看原会话绑定</a>
-              </>}
+              {' '}原会话记录仍可查：
+              <a href={observerHome + '?' + new URLSearchParams({ view: 'session-bindings', id: target.previousSessionBindingId })}>查看原会话绑定</a>
             </p>
           )}
           <Chat key={JSON.stringify([target.id, target.sessionId, target.sessionUid, target.namespace, target.name])}
