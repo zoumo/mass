@@ -115,6 +115,8 @@ func TestInjectServiceEvidence(t *testing.T) {
 				require.Equal(t, runtime.Bool(false), r.Acceptance.Sent)
 				_, err = svc.SendPrompt(t.Context(), ref, input)
 				require.Error(t, err)
+				_, err = svc.ArchiveSession(ref)
+				require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
 				require.EqualValues(t, 1, d.Calls.Load())
 			}
 		})
