@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -26,10 +27,11 @@ const (
 // Pause the first matching RPC before the peer applies it. Each request uses
 // its own connection, so a concurrent handoff or Cancel can make progress.
 type chatPeer struct {
-	paused   chan struct{}
-	resume   chan struct{}
-	reads    atomic.Int32
-	controls atomic.Int32
+	paused          chan struct{}
+	resume          chan struct{}
+	reads           atomic.Int32
+	controls        atomic.Int32
+	dropPromptReply atomic.Bool
 }
 
 func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPeer) {
@@ -86,6 +88,9 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 			default:
 				return
 			}
+			if req.Method == "session/prompt" && peer.dropPromptReply.Swap(false) {
+				return
+			}
 			if conn.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result}) != nil {
 				return
 			}
@@ -114,16 +119,20 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
  (id,role,owner_id,state,body,generation,created_at,token,spec) VALUES(?,?,?,?,?,?,?,?,'{}')`,
 		b.ID, b.Role, b.OwnerID, b.State, body, b.Generation, now(), b.ID)
 	require.NoError(t, err)
-	return &Server{config: config, store: store}, peer
+	return &Server{config: config, store: store, observerLife: ctx}, peer
 }
 
 func chatControl(t *testing.T, s *Server, id, body string) int {
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/chat", strings.NewReader(body))
+	return chatControlWithContext(t.Context(), s, id, body).Code
+}
+
+func chatControlWithContext(ctx context.Context, s *Server, id, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/chat", strings.NewReader(body))
 	req.SetPathValue("bindingId", id)
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	s.controlSessionChat(w, req)
-	return w.Code
+	return w
 }
 
 func reopenChatTicket(t *testing.T, s *Server) {
@@ -136,13 +145,15 @@ UPDATE tickets SET body=json_set(body,'$.currentSessionBindingId','next','$.revi
 	require.NoError(t, err)
 }
 
+var chatControls = []struct{ method, body string }{
+	{"session/prompt", chatPrompt},
+	{"session/resume", chatPrompt},
+	{"session/cancel", chatCancel},
+	{"session/answer", `{"action":"answer","interaction":"permission","answer":true}`},
+}
+
 func TestSessionChatHandoff(t *testing.T) {
-	for _, tc := range []struct{ method, body string }{
-		{"session/prompt", chatPrompt},
-		{"session/resume", chatPrompt},
-		{"session/cancel", chatCancel},
-		{"session/answer", `{"action":"answer","interaction":"permission","answer":true}`},
-	} {
+	for _, tc := range chatControls {
 		for _, first := range []string{"control", "handoff"} {
 			t.Run(tc.method+"/"+first, func(t *testing.T) {
 				pause := tc.method
@@ -193,4 +204,59 @@ func TestSessionChatHandoff(t *testing.T) {
 			})
 		}
 	}
+}
+
+func disconnectChatControl(t *testing.T, s *Server, peer *chatPeer, body string) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- chatControlWithContext(ctx, s, "old", body) }()
+	select {
+	case <-peer.paused:
+	case response := <-done:
+		t.Fatalf("control returned %d before reaching peer", response.Code)
+	case <-time.After(3 * time.Second):
+		t.Fatal("control did not reach peer")
+	}
+	cancel()
+	select {
+	case response := <-done:
+		require.Equal(t, http.StatusServiceUnavailable, response.Code)
+		require.Contains(t, response.Body.String(), "outcome_unknown")
+	case <-time.After(3 * time.Second):
+		t.Fatal("HTTP handler still waiting after disconnect")
+	}
+}
+
+func TestSessionChatHandoffAfterDisconnect(t *testing.T) {
+	for _, tc := range chatControls {
+		t.Run(tc.method, func(t *testing.T) {
+			s, peer := newChatHandoff(t, tc.method, tc.method == "session/resume")
+			disconnectChatControl(t, s, peer, tc.body)
+			reopenChatTicket(t, s)
+			before := peer.reads.Load()
+			s.coordinateBinding(t.Context(), "next")
+			require.Equal(t, before, peer.reads.Load(), "handoff overtook disconnected control before execution")
+			close(peer.resume)
+			require.Eventually(t, func() bool {
+				s.coordinateBinding(t.Context(), "next")
+				return peer.reads.Load() > before
+			}, 3*time.Second, 10*time.Millisecond)
+			require.EqualValues(t, 1, peer.controls.Load())
+		})
+	}
+}
+
+func TestSessionChatUnknownAllowsIndependentInput(t *testing.T) {
+	s, peer := newChatHandoff(t, "session/prompt", false)
+	disconnectChatControl(t, s, peer, chatPrompt)
+	require.Equal(t, http.StatusOK, chatControl(t, s, "old", chatCancel))
+	require.Equal(t, http.StatusConflict, chatControl(t, s, "old", chatPrompt))
+	peer.dropPromptReply.Store(true)
+	close(peer.resume)
+	require.Eventually(t, func() bool {
+		return chatControl(t, s, "old", `{"action":"prompt","text":"independent"}`) == http.StatusOK
+	}, 3*time.Second, 10*time.Millisecond)
+	require.EqualValues(t, 3, peer.controls.Load())
 }
