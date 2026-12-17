@@ -225,6 +225,7 @@ type Service struct {
 	nextBroadcastSweep int
 	sessionOps         map[string]*sessionOperation
 	closing            bool
+	resumes            map[string]*resumeAttempt
 	resumeSlots        chan struct{}
 	idleTimeout        time.Duration
 	clock              Clock
@@ -261,6 +262,7 @@ func NewWithOptions(meta metastore.MetaStore, history EventStore, registry *runt
 		broadcasts:    map[string]*sessionBroadcast{},
 		observerSlots: make(chan struct{}, observerLimit),
 		sessionOps:    map[string]*sessionOperation{},
+		resumes:       make(map[string]*resumeAttempt),
 		resumeSlots:   make(chan struct{}, queueCapacity),
 		idleTimeout:   options.SessionIdleTimeout,
 		clock:         clock,

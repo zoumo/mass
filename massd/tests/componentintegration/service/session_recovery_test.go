@@ -648,13 +648,13 @@ func (s *RecoverySuite) TestSameSessionCloseAndResumeHaveOneController() {
 	go func() { _, err := s.svc.ResumeSession(context.Background(), ref); restored <- err }()
 	select {
 	case err := <-restored:
-		s.Fail("restore escaped original close", "%v", err)
-		return
-	case <-time.After(50 * time.Millisecond):
+		s.Require().ErrorIs(err, runtime.ErrFailedPrecondition)
+		s.Equal(runtime.ResumeReasonOwnerConflict, transport.PublicError(err).Reason)
+	case <-time.After(time.Second):
+		s.FailNow("resume did not report the accepted close")
 	}
 	s.release()
 	s.Require().NoError(<-closed)
-	s.Require().ErrorIs(<-restored, runtime.ErrFailedPrecondition)
 	_, err := s.svc.ResumeSession(context.Background(), ref)
 	s.Require().NoError(err)
 	r, err := s.svc.GetSession(ref)

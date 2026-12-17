@@ -3,12 +3,16 @@ package service
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -164,4 +168,132 @@ func assertResumeTraceAttribute(t *testing.T, recorder *tracetest.SpanRecorder, 
 		}
 	}
 	t.Fatalf("span is missing %s", name)
+}
+
+type plainResumeDriver struct {
+	*pendingCloseDriver
+	opens   atomic.Int32
+	entered chan runtime.OpenRequest
+	release chan struct{}
+	failure error
+}
+
+func (d *plainResumeDriver) Open(ctx context.Context, _ runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	d.opens.Add(1)
+	select {
+	case d.entered <- request:
+	default:
+	}
+	select {
+	case <-ctx.Done():
+		return runtime.SessionInfo{}, errors.Join(ctx.Err(), runtime.ErrResourcesReleased)
+	case <-d.release:
+	}
+	if d.failure != nil {
+		return runtime.SessionInfo{}, d.failure
+	}
+	return runtime.SessionInfo{SessionID: request.ResumeID, Source: events.NewSource()}, nil
+}
+
+func plainResumeFixture(t *testing.T) (*Service, context.Context, *plainResumeDriver, resource.Session, func()) {
+	t.Helper()
+	d := &plainResumeDriver{
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+		entered:            make(chan runtime.OpenRequest, 1), release: make(chan struct{}),
+	}
+	svc, ctx := newProcessService(t, d, nil)
+	release := sync.OnceFunc(func() { close(d.release) })
+	t.Cleanup(release)
+	session := stopCloseSession(t, "original")
+	session.Status = resource.SessionStatus{SessionID: "thread-original", State: "offline"}
+	original, err := svc.meta.CreateSession(session)
+	require.NoError(t, err)
+	return svc, ctx, d, original, release
+}
+
+// The waiter's Done channel is consulted when it joins the in-flight attempt.
+type resumeWaitContext struct {
+	context.Context
+	joined chan struct{}
+	once   sync.Once
+}
+
+func withResumeWait(ctx context.Context, joined chan struct{}) context.Context {
+	return &resumeWaitContext{Context: ctx, joined: joined}
+}
+
+func (c *resumeWaitContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.joined) })
+	return c.Context.Done()
+}
+
+func TestPlainResumeSharesOpeningAndCancellation(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		name := "success"
+		if fail {
+			name = "released failure"
+		}
+		t.Run(name, func(t *testing.T) {
+			svc, ctx, d, original, release := plainResumeFixture(t)
+			if fail {
+				d.failure = errors.Join(errors.New("native refused"), runtime.ErrResourcesReleased)
+			}
+			ref := resource.SessionRef{SessionID: original.Status.SessionID}
+			first := make(chan error, 1)
+			go func() {
+				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{SystemPrompt: new("first")})
+				first <- err
+			}()
+			select {
+			case req := <-d.entered:
+				require.Equal(t, "first", req.Spec.SystemPrompt)
+				require.Nil(t, req.InitialInput)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			current, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.EqualValues(t, "opening", current.Status.State)
+			join := func(wait context.Context) <-chan error {
+				joined := make(chan struct{})
+				result := make(chan error, 1)
+				go func(ctx context.Context) {
+					_, err := svc.ResumeSession(ctx, resource.SessionRef{Namespace: "one", Name: "original"})
+					result <- err
+				}(withResumeWait(wait, joined))
+				select {
+				case <-joined:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				return result
+			}
+			waiting := join(ctx)
+			abandoned, cancel := context.WithCancel(ctx)
+			canceled := join(abandoned)
+			cancel()
+			select {
+			case err := <-canceled:
+				require.ErrorContains(t, err, "lifecycle_wait_abandoned")
+			case <-time.After(time.Second):
+				t.Fatal("canceled waiter blocked")
+			}
+			release()
+			for _, result := range []<-chan error{first, waiting} {
+				if fail {
+					require.ErrorContains(t, <-result, "native refused")
+				} else {
+					require.NoError(t, <-result)
+				}
+			}
+			require.EqualValues(t, 1, d.opens.Load())
+			current, err = svc.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, original.Metadata.UID, current.Metadata.UID)
+			require.Equal(t, original.Spec, current.Spec)
+			if fail {
+				require.EqualValues(t, "offline", current.Status.State)
+			}
+		})
+	}
 }

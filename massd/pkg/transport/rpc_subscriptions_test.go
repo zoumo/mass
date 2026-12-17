@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -389,6 +390,16 @@ func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T
 	}
 	fixture.driver.mu.Unlock()
 	conn := sessionWorkRPCConn(t, fixture)
+	for i := range 3 {
+		sendCall(t, conn, strconv.Itoa(i), "session.resume", fmt.Sprintf(`{"session":%s}`, sessionWorkRefJSON(t, fixture.ref)))
+	}
+	for range 3 {
+		require.Nil(t, readRPC(t, conn).Error)
+	}
+	prompts, answers, cancels, _ := fixture.driver.workState()
+	require.Zero(t, prompts)
+	require.Zero(t, answers)
+	require.Zero(t, cancels)
 	sendCall(t, conn, "chat", "session.subscribe", fmt.Sprintf(`{"session":%s,"pendingInteractions":true}`, sessionWorkRefJSON(t, fixture.ref)))
 	response := readSubscriptionFrame(t, conn)
 	require.Equal(t, `"chat"`, string(response.ID))
