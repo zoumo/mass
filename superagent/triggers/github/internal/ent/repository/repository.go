@@ -4,14 +4,17 @@ package repository
 
 import (
 	"entgo.io/ent/dialect/sql"
-	"entgo.io/ent/dialect/sql/sqlgraph"
 )
 
 const (
 	// Label holds the string label denoting the repository type in the database.
 	Label = "repository"
 	// FieldID holds the string denoting the id field in the database.
-	FieldID = "name"
+	FieldID = "id"
+	// FieldAccountID holds the string denoting the account_id field in the database.
+	FieldAccountID = "account_id"
+	// FieldName holds the string denoting the name field in the database.
+	FieldName = "name"
 	// FieldBacklog holds the string denoting the backlog field in the database.
 	FieldBacklog = "backlog"
 	// FieldAccepted holds the string denoting the accepted field in the database.
@@ -26,24 +29,15 @@ const (
 	FieldNextDeliveryAt = "next_delivery_at"
 	// FieldDeliveryFailures holds the string denoting the delivery_failures field in the database.
 	FieldDeliveryFailures = "delivery_failures"
-	// EdgePending holds the string denoting the pending edge name in mutations.
-	EdgePending = "pending"
-	// PendingFieldID holds the string denoting the ID field of the Pending.
-	PendingFieldID = "sequence"
 	// Table holds the table name of the repository in the database.
 	Table = "github_repositories"
-	// PendingTable is the table that holds the pending relation/edge.
-	PendingTable = "github_pending"
-	// PendingInverseTable is the table name for the Pending entity.
-	// It exists in this package in order to avoid circular dependency with the "pending" package.
-	PendingInverseTable = "github_pending"
-	// PendingColumn is the table column denoting the pending relation/edge.
-	PendingColumn = "repository"
 )
 
 // Columns holds all SQL columns for repository fields.
 var Columns = []string{
 	FieldID,
+	FieldAccountID,
+	FieldName,
 	FieldBacklog,
 	FieldAccepted,
 	FieldDuplicates,
@@ -88,6 +82,16 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
 }
 
+// ByAccountID orders the results by the account_id field.
+func ByAccountID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAccountID, opts...).ToFunc()
+}
+
+// ByName orders the results by the name field.
+func ByName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldName, opts...).ToFunc()
+}
+
 // ByBacklog orders the results by the backlog field.
 func ByBacklog(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBacklog, opts...).ToFunc()
@@ -116,25 +120,4 @@ func ByNextDeliveryAt(opts ...sql.OrderTermOption) OrderOption {
 // ByDeliveryFailures orders the results by the delivery_failures field.
 func ByDeliveryFailures(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDeliveryFailures, opts...).ToFunc()
-}
-
-// ByPendingCount orders the results by pending count.
-func ByPendingCount(opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborsCount(s, newPendingStep(), opts...)
-	}
-}
-
-// ByPending orders the results by pending terms.
-func ByPending(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newPendingStep(), append([]sql.OrderTerm{term}, terms...)...)
-	}
-}
-func newPendingStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(PendingInverseTable, PendingFieldID),
-		sqlgraph.Edge(sqlgraph.O2M, false, PendingTable, PendingColumn),
-	)
 }

@@ -12,7 +12,6 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/pending"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/predicate"
-	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/repository"
 )
 
 // PendingUpdate is the builder for updating Pending entities.
@@ -25,6 +24,20 @@ type PendingUpdate struct {
 // Where appends a list predicates to the PendingUpdate builder.
 func (_u *PendingUpdate) Where(ps ...predicate.Pending) *PendingUpdate {
 	_u.mutation.Where(ps...)
+	return _u
+}
+
+// SetAccountID sets the "account_id" field.
+func (_u *PendingUpdate) SetAccountID(v string) *PendingUpdate {
+	_u.mutation.SetAccountID(v)
+	return _u
+}
+
+// SetNillableAccountID sets the "account_id" field if the given value is not nil.
+func (_u *PendingUpdate) SetNillableAccountID(v *string) *PendingUpdate {
+	if v != nil {
+		_u.SetAccountID(*v)
+	}
 	return _u
 }
 
@@ -76,26 +89,9 @@ func (_u *PendingUpdate) SetNillableRejectionCode(v *string) *PendingUpdate {
 	return _u
 }
 
-// SetOwnerID sets the "owner" edge to the Repository entity by ID.
-func (_u *PendingUpdate) SetOwnerID(id string) *PendingUpdate {
-	_u.mutation.SetOwnerID(id)
-	return _u
-}
-
-// SetOwner sets the "owner" edge to the Repository entity.
-func (_u *PendingUpdate) SetOwner(v *Repository) *PendingUpdate {
-	return _u.SetOwnerID(v.ID)
-}
-
 // Mutation returns the PendingMutation object of the builder.
 func (_u *PendingUpdate) Mutation() *PendingMutation {
 	return _u.mutation
-}
-
-// ClearOwner clears the "owner" edge to the Repository entity.
-func (_u *PendingUpdate) ClearOwner() *PendingUpdate {
-	_u.mutation.ClearOwner()
-	return _u
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -125,18 +121,7 @@ func (_u *PendingUpdate) ExecX(ctx context.Context) {
 	}
 }
 
-// check runs all checks and user-defined validators on the builder.
-func (_u *PendingUpdate) check() error {
-	if _u.mutation.OwnerCleared() && len(_u.mutation.OwnerIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "Pending.owner"`)
-	}
-	return nil
-}
-
 func (_u *PendingUpdate) sqlSave(ctx context.Context) (_node int, err error) {
-	if err := _u.check(); err != nil {
-		return _node, err
-	}
 	_spec := sqlgraph.NewUpdateSpec(pending.Table, pending.Columns, sqlgraph.NewFieldSpec(pending.FieldID, field.TypeInt64))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -144,6 +129,12 @@ func (_u *PendingUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.AccountID(); ok {
+		_spec.SetField(pending.FieldAccountID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Repository(); ok {
+		_spec.SetField(pending.FieldRepository, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.MessageID(); ok {
 		_spec.SetField(pending.FieldMessageID, field.TypeString, value)
@@ -153,35 +144,6 @@ func (_u *PendingUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.RejectionCode(); ok {
 		_spec.SetField(pending.FieldRejectionCode, field.TypeString, value)
-	}
-	if _u.mutation.OwnerCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   pending.OwnerTable,
-			Columns: []string{pending.OwnerColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(repository.FieldID, field.TypeString),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.OwnerIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   pending.OwnerTable,
-			Columns: []string{pending.OwnerColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(repository.FieldID, field.TypeString),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -201,6 +163,20 @@ type PendingUpdateOne struct {
 	fields   []string
 	hooks    []Hook
 	mutation *PendingMutation
+}
+
+// SetAccountID sets the "account_id" field.
+func (_u *PendingUpdateOne) SetAccountID(v string) *PendingUpdateOne {
+	_u.mutation.SetAccountID(v)
+	return _u
+}
+
+// SetNillableAccountID sets the "account_id" field if the given value is not nil.
+func (_u *PendingUpdateOne) SetNillableAccountID(v *string) *PendingUpdateOne {
+	if v != nil {
+		_u.SetAccountID(*v)
+	}
+	return _u
 }
 
 // SetRepository sets the "repository" field.
@@ -251,26 +227,9 @@ func (_u *PendingUpdateOne) SetNillableRejectionCode(v *string) *PendingUpdateOn
 	return _u
 }
 
-// SetOwnerID sets the "owner" edge to the Repository entity by ID.
-func (_u *PendingUpdateOne) SetOwnerID(id string) *PendingUpdateOne {
-	_u.mutation.SetOwnerID(id)
-	return _u
-}
-
-// SetOwner sets the "owner" edge to the Repository entity.
-func (_u *PendingUpdateOne) SetOwner(v *Repository) *PendingUpdateOne {
-	return _u.SetOwnerID(v.ID)
-}
-
 // Mutation returns the PendingMutation object of the builder.
 func (_u *PendingUpdateOne) Mutation() *PendingMutation {
 	return _u.mutation
-}
-
-// ClearOwner clears the "owner" edge to the Repository entity.
-func (_u *PendingUpdateOne) ClearOwner() *PendingUpdateOne {
-	_u.mutation.ClearOwner()
-	return _u
 }
 
 // Where appends a list predicates to the PendingUpdate builder.
@@ -313,18 +272,7 @@ func (_u *PendingUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
-// check runs all checks and user-defined validators on the builder.
-func (_u *PendingUpdateOne) check() error {
-	if _u.mutation.OwnerCleared() && len(_u.mutation.OwnerIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "Pending.owner"`)
-	}
-	return nil
-}
-
 func (_u *PendingUpdateOne) sqlSave(ctx context.Context) (_node *Pending, err error) {
-	if err := _u.check(); err != nil {
-		return _node, err
-	}
 	_spec := sqlgraph.NewUpdateSpec(pending.Table, pending.Columns, sqlgraph.NewFieldSpec(pending.FieldID, field.TypeInt64))
 	id, ok := _u.mutation.ID()
 	if !ok {
@@ -350,6 +298,12 @@ func (_u *PendingUpdateOne) sqlSave(ctx context.Context) (_node *Pending, err er
 			}
 		}
 	}
+	if value, ok := _u.mutation.AccountID(); ok {
+		_spec.SetField(pending.FieldAccountID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Repository(); ok {
+		_spec.SetField(pending.FieldRepository, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.MessageID(); ok {
 		_spec.SetField(pending.FieldMessageID, field.TypeString, value)
 	}
@@ -358,35 +312,6 @@ func (_u *PendingUpdateOne) sqlSave(ctx context.Context) (_node *Pending, err er
 	}
 	if value, ok := _u.mutation.RejectionCode(); ok {
 		_spec.SetField(pending.FieldRejectionCode, field.TypeString, value)
-	}
-	if _u.mutation.OwnerCleared() {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   pending.OwnerTable,
-			Columns: []string{pending.OwnerColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(repository.FieldID, field.TypeString),
-			},
-		}
-		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
-	}
-	if nodes := _u.mutation.OwnerIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   pending.OwnerTable,
-			Columns: []string{pending.OwnerColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(repository.FieldID, field.TypeString),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	_node = &Pending{config: _u.config}
 	_spec.Assign = _node.assignValues

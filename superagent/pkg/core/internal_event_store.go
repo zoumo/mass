@@ -40,6 +40,17 @@ type EventReference struct {
 	ID   string `json:"id"`
 }
 
+func checkInternalEventRef(ctx context.Context, tx *sql.Tx, id string) error {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM internal_events WHERE event_id=?)", id).Scan(&exists); err != nil {
+		return storageError()
+	}
+	if !exists {
+		return problem("not_found", "internal event not found")
+	}
+	return nil
+}
+
 type eventMessageContent struct {
 	Source   string
 	Blocks   []events.ContentBlock

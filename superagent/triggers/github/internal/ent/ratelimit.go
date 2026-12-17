@@ -15,7 +15,7 @@ import (
 type RateLimit struct {
 	config `json:"-"`
 	// ID of the ent.
-	ID int `json:"id,omitempty"`
+	ID string `json:"id,omitempty"`
 	// PauseUntil holds the value of the "pause_until" field.
 	PauseUntil   int64 `json:"pause_until,omitempty"`
 	selectValues sql.SelectValues
@@ -26,8 +26,10 @@ func (*RateLimit) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case ratelimit.FieldID, ratelimit.FieldPauseUntil:
+		case ratelimit.FieldPauseUntil:
 			values[i] = new(sql.NullInt64)
+		case ratelimit.FieldID:
+			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
 		}
@@ -44,11 +46,11 @@ func (_m *RateLimit) assignValues(columns []string, values []any) error {
 	for i := range columns {
 		switch columns[i] {
 		case ratelimit.FieldID:
-			value, ok := values[i].(*sql.NullInt64)
-			if !ok {
-				return fmt.Errorf("unexpected type %T for field id", value)
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field id", values[i])
+			} else if value.Valid {
+				_m.ID = value.String
 			}
-			_m.ID = int(value.Int64)
 		case ratelimit.FieldPauseUntil:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field pause_until", values[i])

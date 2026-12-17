@@ -26,7 +26,7 @@ func (_c *RateLimitCreate) SetPauseUntil(v int64) *RateLimitCreate {
 }
 
 // SetID sets the "id" field.
-func (_c *RateLimitCreate) SetID(v int) *RateLimitCreate {
+func (_c *RateLimitCreate) SetID(v string) *RateLimitCreate {
 	_c.mutation.SetID(v)
 	return _c
 }
@@ -82,9 +82,12 @@ func (_c *RateLimitCreate) sqlSave(ctx context.Context) (*RateLimit, error) {
 		}
 		return nil, err
 	}
-	if _spec.ID.Value != _node.ID {
-		id := _spec.ID.Value.(int64)
-		_node.ID = int(id)
+	if _spec.ID.Value != nil {
+		if id, ok := _spec.ID.Value.(string); ok {
+			_node.ID = id
+		} else {
+			return nil, fmt.Errorf("unexpected RateLimit.ID type: %T", _spec.ID.Value)
+		}
 	}
 	_c.mutation.id = &_node.ID
 	_c.mutation.done = true
@@ -94,7 +97,7 @@ func (_c *RateLimitCreate) sqlSave(ctx context.Context) (*RateLimit, error) {
 func (_c *RateLimitCreate) createSpec() (*RateLimit, *sqlgraph.CreateSpec) {
 	var (
 		_node = &RateLimit{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(ratelimit.Table, sqlgraph.NewFieldSpec(ratelimit.FieldID, field.TypeInt))
+		_spec = sqlgraph.NewCreateSpec(ratelimit.Table, sqlgraph.NewFieldSpec(ratelimit.FieldID, field.TypeString))
 	)
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
@@ -151,10 +154,6 @@ func (_c *RateLimitCreateBulk) Save(ctx context.Context) ([]*RateLimit, error) {
 					return nil, err
 				}
 				mutation.id = &nodes[i].ID
-				if specs[i].ID.Value != nil && nodes[i].ID == 0 {
-					id := specs[i].ID.Value.(int64)
-					nodes[i].ID = int(id)
-				}
 				mutation.done = true
 				return nodes[i], nil
 			})

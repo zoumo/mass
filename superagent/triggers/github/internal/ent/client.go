@@ -12,7 +12,6 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
-	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/pending"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/ratelimit"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/repository"
@@ -320,22 +319,6 @@ func (c *PendingClient) GetX(ctx context.Context, id int64) *Pending {
 	return obj
 }
 
-// QueryOwner queries the owner edge of a Pending.
-func (c *PendingClient) QueryOwner(_m *Pending) *RepositoryQuery {
-	query := (&RepositoryClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(pending.Table, pending.FieldID, id),
-			sqlgraph.To(repository.Table, repository.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, pending.OwnerTable, pending.OwnerColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
 // Hooks returns the client hooks.
 func (c *PendingClient) Hooks() []Hook {
 	return c.hooks.Pending
@@ -422,7 +405,7 @@ func (c *RateLimitClient) UpdateOne(_m *RateLimit) *RateLimitUpdateOne {
 }
 
 // UpdateOneID returns an update builder for the given id.
-func (c *RateLimitClient) UpdateOneID(id int) *RateLimitUpdateOne {
+func (c *RateLimitClient) UpdateOneID(id string) *RateLimitUpdateOne {
 	mutation := newRateLimitMutation(c.config, OpUpdateOne, withRateLimitID(id))
 	return &RateLimitUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
@@ -439,7 +422,7 @@ func (c *RateLimitClient) DeleteOne(_m *RateLimit) *RateLimitDeleteOne {
 }
 
 // DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *RateLimitClient) DeleteOneID(id int) *RateLimitDeleteOne {
+func (c *RateLimitClient) DeleteOneID(id string) *RateLimitDeleteOne {
 	builder := c.Delete().Where(ratelimit.ID(id))
 	builder.mutation.id = &id
 	builder.mutation.op = OpDeleteOne
@@ -456,12 +439,12 @@ func (c *RateLimitClient) Query() *RateLimitQuery {
 }
 
 // Get returns a RateLimit entity by its id.
-func (c *RateLimitClient) Get(ctx context.Context, id int) (*RateLimit, error) {
+func (c *RateLimitClient) Get(ctx context.Context, id string) (*RateLimit, error) {
 	return c.Query().Where(ratelimit.ID(id)).Only(ctx)
 }
 
 // GetX is like Get, but panics if an error occurs.
-func (c *RateLimitClient) GetX(ctx context.Context, id int) *RateLimit {
+func (c *RateLimitClient) GetX(ctx context.Context, id string) *RateLimit {
 	obj, err := c.Get(ctx, id)
 	if err != nil {
 		panic(err)
@@ -555,7 +538,7 @@ func (c *RepositoryClient) UpdateOne(_m *Repository) *RepositoryUpdateOne {
 }
 
 // UpdateOneID returns an update builder for the given id.
-func (c *RepositoryClient) UpdateOneID(id string) *RepositoryUpdateOne {
+func (c *RepositoryClient) UpdateOneID(id int) *RepositoryUpdateOne {
 	mutation := newRepositoryMutation(c.config, OpUpdateOne, withRepositoryID(id))
 	return &RepositoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
@@ -572,7 +555,7 @@ func (c *RepositoryClient) DeleteOne(_m *Repository) *RepositoryDeleteOne {
 }
 
 // DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *RepositoryClient) DeleteOneID(id string) *RepositoryDeleteOne {
+func (c *RepositoryClient) DeleteOneID(id int) *RepositoryDeleteOne {
 	builder := c.Delete().Where(repository.ID(id))
 	builder.mutation.id = &id
 	builder.mutation.op = OpDeleteOne
@@ -589,33 +572,17 @@ func (c *RepositoryClient) Query() *RepositoryQuery {
 }
 
 // Get returns a Repository entity by its id.
-func (c *RepositoryClient) Get(ctx context.Context, id string) (*Repository, error) {
+func (c *RepositoryClient) Get(ctx context.Context, id int) (*Repository, error) {
 	return c.Query().Where(repository.ID(id)).Only(ctx)
 }
 
 // GetX is like Get, but panics if an error occurs.
-func (c *RepositoryClient) GetX(ctx context.Context, id string) *Repository {
+func (c *RepositoryClient) GetX(ctx context.Context, id int) *Repository {
 	obj, err := c.Get(ctx, id)
 	if err != nil {
 		panic(err)
 	}
 	return obj
-}
-
-// QueryPending queries the pending edge of a Repository.
-func (c *RepositoryClient) QueryPending(_m *Repository) *PendingQuery {
-	query := (&PendingClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(repository.Table, repository.FieldID, id),
-			sqlgraph.To(pending.Table, pending.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, repository.PendingTable, repository.PendingColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
 }
 
 // Hooks returns the client hooks.

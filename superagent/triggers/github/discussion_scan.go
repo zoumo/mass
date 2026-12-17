@@ -35,7 +35,7 @@ type githubDiscussionScan struct {
 	main      githubDiscussionPages[githubDiscussionComment]
 	reviews   githubDiscussionPages[githubReview]
 	inline    githubInlineScan
-	authorIDs map[int64]int64
+	authorIDs map[int64]uint64
 }
 
 type githubDiscussionPages[T any] struct {
@@ -101,7 +101,7 @@ func (s *githubDiscussionScan) discussion(ctx context.Context, budget *githubDis
 	var suppress func(*githubComment) (bool, error)
 	if echoAccountID != "" {
 		suppress = func(comment *githubComment) (bool, error) {
-			return suppressGitHubMainComment(echoAccountID, comment, func(id int64) (int64, error) {
+			return suppressGitHubMainComment(echoAccountID, comment, func(id int64) (uint64, error) {
 				if author := s.authorIDs[id]; author != 0 {
 					return author, nil
 				}
@@ -113,7 +113,7 @@ func (s *githubDiscussionScan) discussion(ctx context.Context, budget *githubDis
 					return 0, errGitHubCommentAuthorUnconfirmed
 				}
 				if s.authorIDs == nil {
-					s.authorIDs = make(map[int64]int64)
+					s.authorIDs = make(map[int64]uint64)
 				}
 				s.authorIDs[id] = author
 				return author, nil

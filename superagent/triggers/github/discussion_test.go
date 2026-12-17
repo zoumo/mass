@@ -460,7 +460,7 @@ func newGitHubDiscussionTestTrigger(t *testing.T, server *httptest.Server, repos
 func saveGitHubDiscussionTestNotice(t *testing.T, store githubStore, repository string, notice githubNotice) string {
 	t.Helper()
 	require.NoError(t, triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
-		return saveGitHubNotice(t.Context(), tx, repository, notice.UpdatedAt.Add(-time.Hour), notice)
+		return store.saveGitHubNotice(t.Context(), tx, repository, notice.UpdatedAt.Add(-time.Hour), notice)
 	}))
 	return githubNoticePrefix + notice.ID
 }

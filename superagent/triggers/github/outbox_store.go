@@ -31,7 +31,7 @@ func (s githubStore) outboxEvidence(id string) (githubOutboxEvidence, error) {
 	var evidence githubOutboxEvidence
 	var started int64
 	err := s.db.QueryRowContext(s.ctx, `SELECT repository, subject_type, number, subject_id, phase,
-		started_at, comment_id, comment_url, error_code, retry_from FROM github_outbox_evidence WHERE outbox_id = ?`, id).
+		started_at, comment_id, comment_url, error_code, retry_from FROM github_outbox_evidence WHERE account_id = ? AND outbox_id = ?`, s.accountID, id).
 		Scan(&evidence.Target.Repository, &evidence.Target.SubjectType, &evidence.Target.Number, &evidence.Target.SubjectID,
 			&evidence.Phase, &started, &evidence.CommentID, &evidence.URL, &evidence.ErrorCode, &evidence.RetryFrom)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -45,11 +45,11 @@ func (s githubStore) outboxEvidence(id string) (githubOutboxEvidence, error) {
 func (s githubStore) saveOutboxEvidence(id string, evidence githubOutboxEvidence) error {
 	target := evidence.Target
 	_, err := s.db.ExecContext(s.ctx, `INSERT INTO github_outbox_evidence
-		(outbox_id, repository, subject_type, number, subject_id, phase, started_at, comment_id, comment_url, error_code, retry_from)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (outbox_id) DO UPDATE SET phase = excluded.phase, started_at = excluded.started_at,
+		(account_id, outbox_id, repository, subject_type, number, subject_id, phase, started_at, comment_id, comment_url, error_code, retry_from)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (account_id, outbox_id) DO UPDATE SET phase = excluded.phase, started_at = excluded.started_at,
 		comment_id = excluded.comment_id, comment_url = excluded.comment_url, error_code = excluded.error_code, retry_from = excluded.retry_from`,
-		id, target.Repository, target.SubjectType, target.Number, target.SubjectID, evidence.Phase,
+		s.accountID, id, target.Repository, target.SubjectType, target.Number, target.SubjectID, evidence.Phase,
 		githubTimeValue(evidence.StartedAt), evidence.CommentID, evidence.URL, evidence.ErrorCode, evidence.RetryFrom)
 	if err != nil {
 		return errors.New("cannot persist GitHub Outbox evidence")
@@ -64,8 +64,8 @@ func (s githubStore) outboxDiscussion(repo string, notice githubNotice) (bool, e
 	}
 	var found bool
 	err := s.db.QueryRowContext(s.ctx, `SELECT EXISTS (SELECT 1 FROM github_outbox_evidence
-		WHERE repository = ? AND subject_type = ? AND number = ? AND phase IN (?, ?, ?))`,
-		repo, subject, notice.Number, githubOutboxSent, githubOutboxUnknown, githubOutboxUncertain).Scan(&found)
+		WHERE account_id = ? AND repository = ? AND subject_type = ? AND number = ? AND phase IN (?, ?, ?))`,
+		s.accountID, repo, subject, notice.Number, githubOutboxSent, githubOutboxUnknown, githubOutboxUncertain).Scan(&found)
 	return found, err
 }
 
@@ -75,10 +75,10 @@ type githubOutboxStatus struct {
 	Uncertain int `json:"uncertain"`
 }
 
-func readGitHubOutboxStatus(ctx context.Context, tx *sql.Tx) (githubOutboxStatus, error) {
+func (s githubStore) readGitHubOutboxStatus(ctx context.Context, tx *sql.Tx) (githubOutboxStatus, error) {
 	var status githubOutboxStatus
 	err := tx.QueryRowContext(ctx, `SELECT count(CASE WHEN phase = 'sent' THEN 1 END),
 		count(CASE WHEN phase = 'unknown' THEN 1 END), count(CASE WHEN phase = 'uncertain' THEN 1 END)
-		FROM github_outbox_evidence`).Scan(&status.Confirmed, &status.Unknown, &status.Uncertain)
+		FROM github_outbox_evidence WHERE account_id = ?`, s.accountID).Scan(&status.Confirmed, &status.Unknown, &status.Uncertain)
 	return status, err
 }

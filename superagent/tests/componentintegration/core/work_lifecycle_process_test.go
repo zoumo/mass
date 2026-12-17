@@ -286,9 +286,10 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	}
 	mcpWorkError(t, ticketMCP, "get_ticket", "stale_binding", struct{}{})
 	for tool, args := range map[string]any{
-		"reply_issue":         core.ReplyIssueRequest{Content: corefixture.MarkdownReply("Stale")},
-		"get_internal_event":  map[string]string{"event_id": x.StartEventID},
-		"get_trigger_message": map[string]string{"messageId": source.MessageID},
+		"reply_issue":          core.ReplyIssueRequest{Content: corefixture.MarkdownReply("Stale")},
+		"get_internal_event":   map[string]string{"event_id": x.StartEventID},
+		"list_internal_events": map[string]string{"issueId": issueBinding.OwnerID},
+		"get_trigger_message":  map[string]string{"messageId": source.MessageID},
 	} {
 		status, data = corefixture.RequestMCPTool(t, p.Endpoint, tool, ticketToken, args)
 		errorCode(t, status, data, http.StatusConflict, "stale_binding")

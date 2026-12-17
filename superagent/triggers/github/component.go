@@ -11,7 +11,6 @@ import (
 
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
-	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
 
 type Component struct {
@@ -57,7 +56,7 @@ func (c Component) Check(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := triggerdb.CheckDestination(ctx, config.DatabasePath, githubDatabaseIdentity(config)); err != nil {
+	if err := checkGitHubDatabase(ctx, config.DatabasePath); err != nil {
 		return err
 	}
 	if _, _, _, err := api.notificationPage(ctx, time.Time{}, 1, 1); err != nil {

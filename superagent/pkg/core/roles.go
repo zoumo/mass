@@ -88,23 +88,15 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 			if args.ID == "" {
 				return nil, problem("invalid_argument", "event_id is required")
 			}
-			result, err = s.store.queryEvents(ctx, b, args.TicketID, args.ID, "", 1)
+			result, err = s.store.queryEvents(ctx, b, args.ID, eventListArgs{})
 		}
 	case "list_internal_events":
-		var args struct {
-			TicketID string `json:"ticketId"`
-			Cursor   string `json:"cursor"`
-			Limit    *int   `json:"limit"`
-		}
+		args := eventListArgs{Limit: 5}
 		if err = decodeStrict(raw, &args); err == nil {
-			limit := 5
-			if args.Limit != nil {
-				limit = *args.Limit
-			}
-			if limit < 1 || limit > 200 {
+			if args.Limit < 1 || args.Limit > 200 {
 				return nil, problem("invalid_argument", "limit must be between 1 and 200")
 			}
-			result, err = s.store.queryEvents(ctx, b, args.TicketID, "", args.Cursor, limit)
+			result, err = s.store.queryEvents(ctx, b, "", args)
 		}
 	default:
 		err = problem("forbidden", "tool is outside current role capability")
