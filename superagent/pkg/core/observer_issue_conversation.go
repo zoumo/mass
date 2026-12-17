@@ -63,7 +63,7 @@ const activityPage = `WITH events AS NOT MATERIALIZED (
  SELECT d.seq,json_patch(json_object(
  'id',d.activity_kind||'/'||d.event_id,'seq',d.seq,'eventId',d.event_id,'kind',d.activity_kind,'at',d.created_at,
  'issueId',:issue,'sender_kind',d.sender_kind,'sender_id',d.sender_id,'receiver_kind',d.receiver_kind,'receiver_id',d.receiver_id,
- 'refs',json(d.refs)),
+ 'refs',` + publicEventRefs + `),
  json_object('ticketId',d.ticket_id,'messageId',d.message_id,'threadId',trigger_messages.thread_id,
  'title',coalesce(t.body->>'$.title',substr(` + observerMessagePreview + `,1,120)),
  'summary',substr(coalesce(d.content->>'$.data.text',d.content->>'$.data.prompt',` + observerMessagePreview + `),1,240),

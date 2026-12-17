@@ -33,10 +33,19 @@ func roleTools(role string) []mcp.Tool {
 	tool := func(name, description string, props map[string]any, required ...string) mcp.Tool {
 		return mcp.Tool{Name: name, Description: description, InputSchema: toolSchema(name, props, required...)}
 	}
-	refs := array(objectSchema(map[string]any{"kind": enum("trigger_message", "internal_event"), "id": text}, "kind", "id"))
+	evidence := array(objectSchema(map[string]any{"kind": enum("trigger_message", "internal_event"), "id": text}, "kind", "id"))
+	evidence["minItems"] = 1
+	refs := array(map[string]any{"oneOf": []any{
+		objectSchema(map[string]any{"kind": enum(messageRefKind), "id": text, "inline": map[string]any{"type": "boolean", "description": "Set true only when the recipient needs the original text or attachments now. Otherwise grant a reference for on-demand get_trigger_message."}}, "kind", "id"),
+		objectSchema(map[string]any{"kind": enum("internal_event"), "id": text}, "kind", "id"),
+	}})
 	refs["minItems"] = 1
 	ticketTool := func(name, description string, required ...string) mcp.Tool {
-		return tool(name, description, map[string]any{"operationId": text, "ticketId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": refs}, append([]string{"operationId", "ticketId", "expectedRevision"}, required...)...)
+		refsSchema := evidence
+		if canInlineRefs(name) {
+			refsSchema = refs
+		}
+		return tool(name, description, map[string]any{"operationId": text, "ticketId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": refsSchema}, append([]string{"operationId", "ticketId", "expectedRevision"}, required...)...)
 	}
 	getEvent := map[string]any{"event_id": text, "ticketId": map[string]any{"type": "string", "minLength": 1, "description": "Legacy parameter. Ignored."}}
 	listEvents := toolSchema("list_internal_events", map[string]any{"issueId": text, "ticketId": text, "cursor": text, "limit": limit})
@@ -87,7 +96,7 @@ func roleTools(role string) []mcp.Tool {
 		tool("get_issue", "Read your bound Issue. Expand templates, scheduled tasks, or PR associations when needed.", map[string]any{"include": include("executionTemplates", "scheduledTasks", "pullRequests")}),
 		tool("retitle_issue", "Replace the title of your active Issue.", map[string]any{"operationId": text, "expectedRevision": revision, "title": text}, "operationId", "expectedRevision", "title"),
 		tool("update_issue_summary", "Replace the entire summary. Pass null to clear it.", map[string]any{"operationId": text, "expectedRevision": revision, "summary": map[string]any{"anyOf": []any{structuredContentInputSchema(), map[string]any{"type": "null"}}}}, "operationId", "expectedRevision", "summary"),
-		tool("complete_issue", "Record your conclusion after every Ticket is terminal. Cite Trigger Messages in your history or any existing internal event as evidence.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": map[string]any{"type": "array", "minItems": 1, "items": objectSchema(map[string]any{"kind": enum("trigger_message", "internal_event"), "id": text}, "kind", "id")}}, "operationId", "expectedRevision", "content", "refs"),
+		tool("complete_issue", "Record your conclusion after every Ticket is terminal. Cite Trigger Messages in your history or any existing internal event as evidence.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": evidence}, "operationId", "expectedRevision", "content", "refs"),
 		tool("cancel_issue", "Record a reason, cancel unfinished Tickets and stop related work.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema()}, "operationId", "expectedRevision", "content"),
 		tool("reopen_issue", "Resume a terminal Issue and clear its current conclusion.", map[string]any{"operationId": text, "expectedRevision": revision}, "operationId", "expectedRevision"),
 		tool("create_ticket", "Choose a template and title. Include content to start now, or omit it to leave the Ticket pending.", map[string]any{"operationId": text, "title": text, "template": text, "workspace": text, "content": structuredContentInputSchema(), "refs": refs}, "operationId", "title", "template"),
