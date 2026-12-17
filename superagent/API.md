@@ -425,8 +425,11 @@ bindings block with `remote_computer_configuration_changed` until inspected and
 replaced.
 
 Core persists Operator recovery operations before issuing lifecycle calls and
-holds the current binding in `recovering`. Replaying the latest completed
-Operator recovery returns its saved result.
+holds the current binding in `recovering`. Each binding retains the request and
+completed receipt for each Operator `operationId`. Identical retries return the
+original receipt across restarts, automatic recovery and replacement. Reusing
+the ID with different valid parameters returns HTTP 409. To authorize another
+recovery for a later uncertain input, review it and supply a new ID.
 
 ## Scheduled tasks
 
