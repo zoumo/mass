@@ -333,17 +333,35 @@ func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	defer func() { _ = chat.client.Close() }()
 	state, err := chat.state(ctx)
-	if err == nil {
-		var receipt any
-		receipt, err = chat.apply(ctx, state, command)
-		if err == nil {
-			s.write(w, http.StatusOK, receipt)
+	if err != nil {
+		_ = chat.client.Close()
+		s.failSessionChat(w, err)
+		return
+	}
+
+	// The HTTP deadline bounds the caller's wait. The operation owns its
+	// connection until MASS replies or the transport fails.
+	type result struct {
+		receipt any
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		defer func() { _ = chat.client.Close() }()
+		receipt, err := chat.apply(ctx, state, command)
+		done <- result{receipt, err}
+	}()
+	select {
+	case outcome := <-done:
+		if outcome.err != nil {
+			s.failSessionChat(w, outcome.err)
 			return
 		}
+		s.write(w, http.StatusOK, outcome.receipt)
+	case <-ctx.Done():
+		s.failSessionChat(w, problem("outcome_unknown", "Session control result unconfirmed; inspect the event stream before sending again"))
 	}
-	s.failSessionChat(w, err)
 }
 
 // Inputs use the native Session UID. Cancel and Answer must remain available
@@ -353,7 +371,7 @@ type (
 	sessionAnswerKey string
 )
 
-func (chat chatSession) control(ctx context.Context, key any, call func() error) error {
+func (chat chatSession) control(ctx context.Context, key any, call func(context.Context) error) error {
 	inputs := &chat.server.sessionInputs
 	if _, busy := inputs.LoadOrStore(key, struct{}{}); busy {
 		return problem("conflict", "Session operation in progress")
@@ -363,7 +381,16 @@ func (chat chatSession) control(ctx context.Context, key any, call func() error)
 	if err := chat.requireCurrent(ctx); err != nil {
 		return err
 	}
-	return call()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// MASS continues admitted work after disconnect. Keep the handoff
+	// reservation through the RPC, including an unknown result.
+	owner, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stop := context.AfterFunc(chat.server.observerLife, cancel) //nolint:contextcheck // Core shutdown ends the RPC wait.
+	defer stop()
+	return call(owner)
 }
 
 func (chat chatSession) apply(ctx context.Context, state events.SessionState, command sessionChatCommand) (any, error) {
@@ -380,7 +407,7 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 			return nil, problem("conflict", "Session is not running")
 		}
 		var receipt runtime.CancelReceipt
-		err := chat.control(ctx, sessionCancelKey(chat.binding.SessionUID), func() error {
+		err := chat.control(ctx, sessionCancelKey(chat.binding.SessionUID), func(ctx context.Context) error {
 			return chat.client.Cancel(ctx, chat.ref, &receipt)
 		})
 		return receipt, err
@@ -393,7 +420,7 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 				break
 			}
 			var receipt runtime.InteractionReceipt
-			err := chat.control(ctx, sessionAnswerKey(chat.binding.SessionUID), func() error {
+			err := chat.control(ctx, sessionAnswerKey(chat.binding.SessionUID), func(ctx context.Context) error {
 				return chat.client.Answer(ctx, chat.ref, command.Interaction, answer, &receipt)
 			})
 			return receipt, err
@@ -431,7 +458,7 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 		return receipt, err
 	}
 	if state != "offline" {
-		err := chat.control(ctx, chat.binding.SessionUID, func() error {
+		err := chat.control(ctx, chat.binding.SessionUID, func(ctx context.Context) error {
 			return chat.client.SendPrompt(ctx, chat.ref, input, &receipt)
 		})
 		var operation *runtime.OperationError
@@ -452,7 +479,7 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 		}
 	}
 	var resumed resource.SessionResumed
-	err = chat.control(ctx, chat.binding.SessionUID, func() error {
+	err = chat.control(ctx, chat.binding.SessionUID, func(ctx context.Context) error {
 		return chat.client.ResumeSessionWithOptions(ctx, chat.ref, resource.SessionResume{InitialInput: &input}, &resumed)
 	})
 	if err != nil {
