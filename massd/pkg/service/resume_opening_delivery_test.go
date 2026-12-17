@@ -412,7 +412,14 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			}, time.Second, time.Millisecond)
 			require.Eventually(t, func() bool {
 				current, err := svc.GetSession(peerRef)
-				return err == nil && current.Status.Reason == sessionCloseFailed
+				if err != nil || current.Status.Reason != sessionCloseFailed {
+					return false
+				}
+				// Close publishes its failure before releasing runtime admission.
+				// Wait for the peer operation to finish so Stop retries that release.
+				svc.mu.Lock()
+				defer svc.mu.Unlock()
+				return svc.sessionOps[peer] == nil
 			}, time.Second, time.Millisecond)
 			allowNative()
 			select {
