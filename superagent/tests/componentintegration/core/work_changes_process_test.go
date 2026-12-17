@@ -92,9 +92,9 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	mcpWorkError(t, implementer, "complete_ticket", "forbidden", acceptance("self", impl.Ticket, impl.NotificationEventID))
 	mcpWorkError(t, implementer, "reply_issue", "not_found", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("self grant"), Refs: corefixture.MessageRefs(foreign.MessageID)})
 	mcpWorkError(t, implementer, "get_trigger_message", "not_found", map[string]string{"messageId": foreign.MessageID})
-	reply := func(c *roleMCPClient, text string) string {
+	reply := func(c *roleMCPClient, text string, refs ...core.EventReference) string {
 		t.Helper()
-		req := core.ReplyIssueRequest{OperationID: text, Content: corefixture.MarkdownReply(text)}
+		req := core.ReplyIssueRequest{OperationID: text, Content: corefixture.MarkdownReply(text), Refs: refs}
 		result := mcpWork[core.ReplyReceipt](t, c, "reply_issue", req)
 		require.Equal(t, result, mcpWork[core.ReplyReceipt](t, c, "reply_issue", req))
 		require.Contains(t, receive(owner.SessionID, result.EventID), text)
@@ -112,14 +112,26 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.NotEqual(t, worker.SessionID, reviewer.SessionID)
 	verifier := startRoleMCP(t, f, reviewer)
 	read(verifier)
-	mcpWorkError(t, verifier, "get_internal_event", "not_found", map[string]string{"event_id": first})
+	reviewInput := mcpWork[corefixture.InternalEvent](t, verifier, "get_internal_event", map[string]string{"event_id": first})
+	require.Equal(t, first, reviewInput.ID)
+	require.NotNil(t, reviewInput.Content)
+	require.Equal(t, corefixture.MarkdownReply("commit abc"), *reviewInput.Content)
 	injected := peer.next(t, "thread/inject_items")
 	require.Equal(t, reviewer.SessionID, injected.session)
 	decodeInternalBatch(t, injected, extra.NotificationEventID)
 	injected.accept()
 	corefixture.WaitWorkEvent(t, p, extra.NotificationEventID, "sent")
 	require.Contains(t, receive(reviewer.SessionID, verify.NotificationEventID), "Review abc")
-	rejected := reply(verifier, "Missing regression test")
+	mcpWorkError(t, verifier, "reply_issue", "not_found", core.ReplyIssueRequest{
+		Content: corefixture.MarkdownReply("Unknown evidence"), Refs: []core.EventReference{{Kind: "internal_event", ID: "missing"}},
+	})
+	mcpWorkError(t, verifier, "reply_issue", "not_found", map[string]any{
+		"triggerEventId": first, "content": corefixture.MarkdownReply("Wrong trigger"),
+	})
+	sibling := core.EventReference{Kind: "internal_event", ID: first}
+	rejected := reply(verifier, "Missing regression test", sibling)
+	saved := corefixture.ReadRecord[struct{ Refs []core.EventReference }](t, p, "internal-events/"+rejected)
+	require.Equal(t, []core.EventReference{sibling}, saved.Refs)
 	fix := send("Add regression test", impl.Ticket, rejected)
 	require.Contains(t, receive(worker.SessionID, fix.NotificationEventID), "Add regression test")
 	fixed := reply(implementer, "commit def")
@@ -127,7 +139,17 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.Contains(t, receive(reviewer.SessionID, again.NotificationEventID), "Review def")
 	passed := reply(verifier, "Verified def")
 	otherWork := mcpWork[core.WorkReceipt](t, otherIssue, "create_ticket", corefixture.TicketInput("", "foreign"))
-	mcpWorkError(t, otherIssue, "complete_ticket", "not_found", acceptance("foreign-accept", otherWork.Ticket, passed))
+	mcpWorkError(t, otherIssue, "complete_ticket", "not_found", acceptance("foreign-target", fix.Ticket, passed))
+	mcpWorkError(t, otherIssue, "complete_ticket", "not_found", acceptance("unknown", otherWork.Ticket, "missing"))
+	supplement := corefixture.TicketLifecycle("foreign-context", otherWork.Ticket)
+	supplement.Refs = []core.EventReference{{Kind: "internal_event", ID: passed}}
+	updated := mcpWork[core.WorkReceipt](t, otherIssue, "supplement_ticket", supplement)
+	accepted := mcpWork[core.WorkReceipt](t, otherIssue, "complete_ticket", acceptance("foreign-accept", updated.Ticket, passed))
+	require.Equal(t, "completed", accepted.Ticket.Status)
+	conclusion := corefixture.CompleteIssue("finish", 1, foreign.MessageID)
+	conclusion["refs"] = supplement.Refs
+	finished := mcpWork[core.Issue](t, otherIssue, "complete_issue", conclusion)
+	require.Equal(t, "completed", finished.Status)
 	for _, item := range []core.Ticket{fix.Ticket, again.Ticket} {
 		result := mcpWork[core.WorkReceipt](t, issue, "complete_ticket", acceptance("accept-"+item.ID, item, passed))
 		require.Equal(t, "completed", result.Ticket.Status)

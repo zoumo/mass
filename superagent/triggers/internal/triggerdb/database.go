@@ -21,7 +21,7 @@ type Identity struct {
 }
 
 // Lock the configured destination before opening it.
-func lockTriggerDatabase(path string) (canonical string, unlock func(), err error) {
+func Lock(path string) (canonical string, unlock func(), err error) {
 	if !filepath.IsAbs(path) {
 		return "", nil, errors.New("databasePath must be an absolute path")
 	}
@@ -48,7 +48,7 @@ func lockTriggerDatabase(path string) (canonical string, unlock func(), err erro
 }
 
 func Open(ctx context.Context, path string, identity Identity, schema string) (*sql.DB, func(), error) {
-	path, unlock, err := lockTriggerDatabase(path)
+	path, unlock, err := Lock(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -75,7 +75,7 @@ func openLockedTriggerDatabase(ctx context.Context, path string, identity Identi
 	case !errors.Is(err, os.ErrExist):
 		return nil, errors.New("cannot create Trigger database")
 	default:
-		if err := checkTriggerDatabaseFile(path); err != nil {
+		if err := CheckFile(path); err != nil {
 			return nil, err
 		}
 		version, err = checkTriggerDatabase(ctx, path, identity)
@@ -83,6 +83,18 @@ func openLockedTriggerDatabase(ctx context.Context, path string, identity Identi
 			return nil, err
 		}
 	}
+	db, err := Connect(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := initializeTriggerDatabase(ctx, db, identity, schema, version); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func Connect(path string) (*sql.DB, error) {
 	uri := url.URL{Scheme: "file", Path: path}
 	options := uri.Query()
 	options.Set("mode", "rw")
@@ -95,16 +107,12 @@ func openLockedTriggerDatabase(ctx context.Context, path string, identity Identi
 		return nil, errors.New("cannot open Trigger database")
 	}
 	db.SetMaxOpenConns(1)
-	if err := initializeTriggerDatabase(ctx, db, identity, schema, version); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
 	return db, nil
 }
 
 // A missing file is a valid destination. Existing databases must be private and
 // use one path so that the process lock protects every writer.
-func checkTriggerDatabaseFile(path string) error {
+func CheckFile(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -170,6 +178,10 @@ func initializeTriggerDatabase(ctx context.Context, db *sql.DB, identity Identit
 			return err
 		}
 	}
+	return EnableWAL(ctx, db)
+}
+
+func EnableWAL(ctx context.Context, db *sql.DB) error {
 	var journal string
 	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode = WAL").Scan(&journal); err != nil || journal != "wal" {
 		return errors.New("cannot enable WAL for Trigger database")
@@ -177,29 +189,35 @@ func initializeTriggerDatabase(ctx context.Context, db *sql.DB, identity Identit
 	return nil
 }
 
-func createTriggerSchema(ctx context.Context, db *sql.DB, identity Identity, schema string) error {
-	err := Transaction(db, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE trigger_identity (
+const IdentityDDL = `CREATE TABLE trigger_identity (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			source TEXT NOT NULL,
 			account_id TEXT NOT NULL
-		)`); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO trigger_identity VALUES (1, ?, ?)`,
-			identity.Source, identity.AccountID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, schema); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", identity.ApplicationID, identity.Version))
-		return err
+		)`
+
+func createTriggerSchema(ctx context.Context, db *sql.DB, identity Identity, schema string) error {
+	err := Transaction(db, func(tx *sql.Tx) error {
+		return CreateSchema(ctx, tx, identity, schema)
 	})
 	if err != nil {
 		return errors.New("cannot initialize Trigger database")
 	}
 	return nil
+}
+
+func CreateSchema(ctx context.Context, tx *sql.Tx, identity Identity, schema string) error {
+	if _, err := tx.ExecContext(ctx, IdentityDDL); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO trigger_identity VALUES (1, ?, ?)`,
+		identity.Source, identity.AccountID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, schema); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", identity.ApplicationID, identity.Version))
+	return err
 }
 
 // Transactions finish durably even when the Trigger is shutting down.
@@ -233,7 +251,7 @@ func CheckDestination(ctx context.Context, path string, identity Identity) error
 	if err := CheckParent(path); err != nil {
 		return fmt.Errorf("databasePath: %w", err)
 	}
-	if err := checkTriggerDatabaseFile(path); err != nil {
+	if err := CheckFile(path); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(path); err != nil {

@@ -47,15 +47,12 @@ func roleTools(role string) []mcp.Tool {
 		}
 		return tool(name, description, map[string]any{"operationId": text, "ticketId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": refsSchema}, append([]string{"operationId", "ticketId", "expectedRevision"}, required...)...)
 	}
-	getEvent := map[string]any{"event_id": text}
-	listEvents := map[string]any{"cursor": text, "limit": limit}
-	if role == "issue" {
-		getEvent["ticketId"] = text
-		listEvents["ticketId"] = text
-	}
+	getEvent := map[string]any{"event_id": text, "ticketId": map[string]any{"type": "string", "minLength": 1, "description": "Legacy parameter. Ignored."}}
+	listEvents := toolSchema("list_internal_events", map[string]any{"issueId": text, "ticketId": text, "cursor": text, "limit": limit})
+	listEvents["not"] = map[string]any{"required": []string{"issueId", "ticketId"}}
 	tools := []mcp.Tool{
-		tool("get_internal_event", "Read one sent or received event in the selected participant's history.", getEvent, "event_id"),
-		tool("list_internal_events", "Read sent and received events, newest first (default 5). Keep the same participant when using nextCursor.", listEvents),
+		tool("get_internal_event", "Read any internal event by event_id across Issues and Tickets.", getEvent, "event_id"),
+		{Name: "list_internal_events", Description: "Read your sent and received events or select any one issueId or ticketId. Newest first (default 5). Keep the same participant when using nextCursor.", InputSchema: listEvents},
 	}
 	if role == "issue" || role == "ticket" {
 		urls := array(text)
@@ -99,7 +96,7 @@ func roleTools(role string) []mcp.Tool {
 		tool("get_issue", "Read your bound Issue. Expand templates, scheduled tasks, or PR associations when needed.", map[string]any{"include": include("executionTemplates", "scheduledTasks", "pullRequests")}),
 		tool("retitle_issue", "Replace the title of your active Issue.", map[string]any{"operationId": text, "expectedRevision": revision, "title": text}, "operationId", "expectedRevision", "title"),
 		tool("update_issue_summary", "Replace the entire summary. Pass null to clear it.", map[string]any{"operationId": text, "expectedRevision": revision, "summary": map[string]any{"anyOf": []any{structuredContentInputSchema(), map[string]any{"type": "null"}}}}, "operationId", "expectedRevision", "summary"),
-		tool("complete_issue", "Record your conclusion after every Ticket is terminal. Cite visible Trigger Messages or internal events as evidence.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": evidence}, "operationId", "expectedRevision", "content", "refs"),
+		tool("complete_issue", "Record your conclusion after every Ticket is terminal. Cite Trigger Messages in your history or any existing internal event as evidence.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": evidence}, "operationId", "expectedRevision", "content", "refs"),
 		tool("cancel_issue", "Record a reason, cancel unfinished Tickets and stop related work.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema()}, "operationId", "expectedRevision", "content"),
 		tool("reopen_issue", "Resume a terminal Issue and clear its current conclusion.", map[string]any{"operationId": text, "expectedRevision": revision}, "operationId", "expectedRevision"),
 		tool("create_ticket", "Choose a template and title. Include content to start now, or omit it to leave the Ticket pending.", map[string]any{"operationId": text, "title": text, "template": text, "workspace": text, "content": structuredContentInputSchema(), "refs": refs}, "operationId", "title", "template"),
@@ -108,7 +105,7 @@ func roleTools(role string) []mcp.Tool {
 		ticketTool("send_to_ticket", "Start, resume or steer work. Grant original messages via refs.", "content"),
 		ticketTool("supplement_ticket", "Provide context without starting work or requesting a reply.", "content"),
 		ticketTool("block_ticket", "Pause work and record the reason.", "content"),
-		ticketTool("complete_ticket", "Accept work with a conclusion and evidence, including replies from independent Tickets in this Issue.", "content", "refs"),
+		ticketTool("complete_ticket", "Accept work with a conclusion and evidence, including replies from Tickets across Issues.", "content", "refs"),
 		ticketTool("cancel_ticket", "Cancel work and record the reason.", "content"),
 		ticketTool("reopen_ticket", "Return a terminal Ticket to pending. Include content to start work immediately."),
 		tool("unsubscribe_thread", "Stop following a Thread for this Issue.", map[string]any{"operationId": text, "threadId": text}, "operationId", "threadId"),

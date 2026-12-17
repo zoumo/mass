@@ -148,11 +148,6 @@ func (t *githubTrigger) pollOutbox(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
-		if item.ID == "" || item.Source != githubSource || item.AccountID != t.config.AccountID ||
-			(item.Status != "pending" && item.Status != "failed") {
-			delete(t.outboxScans, item.ID)
-			continue
-		}
 		if err := t.deliverOutbox(ctx, item); err != nil {
 			return err
 		}
@@ -165,6 +160,13 @@ func (t *githubTrigger) pollOutbox(ctx context.Context) error {
 }
 
 func (t *githubTrigger) deliverOutbox(ctx context.Context, item githubOutboxItem) error {
+	if item.ID == "" || item.Source != githubSource || item.AccountID != t.config.AccountID ||
+		(item.Status != "pending" && item.Status != "failed") {
+		return nil
+	}
+	if err := t.checkDeliveryIdentity(); err != nil {
+		return err
+	}
 	scan := t.outboxScans[item.ID]
 	delete(t.outboxScans, item.ID)
 	evidence, err := t.store.outboxEvidence(item.ID)
@@ -363,7 +365,7 @@ func (t *githubTrigger) sendOutbox(ctx context.Context, item githubOutboxItem, e
 
 func (t *githubTrigger) persistOutboxRateLimit(previous time.Time) error {
 	if t.api.pauseUntil.After(previous) {
-		if err := writeGitHubRateLimit(t.store.ctx, t.store.entities, t.api.pauseUntil); err != nil {
+		if err := t.store.writeGitHubRateLimit(t.store.ctx, t.store.entities, t.api.pauseUntil); err != nil {
 			return errors.New("cannot persist GitHub Outbox rate limit")
 		}
 	}
@@ -383,11 +385,14 @@ func (t *githubTrigger) settleOutbox(ctx context.Context, item githubOutboxItem,
 	path := coreclient.OutboxMessagesPath + "/" + url.PathEscape(item.ID)
 	result := githubOutboxResult{Expected: item.githubOutboxState, Outcome: outcome, ErrorCode: errorCode, TaskID: item.receipt().TaskID}
 	raw, code, _ := t.core.Patch(ctx, path, result)
-	if code == "conflict" {
+	conflict := code == "conflict"
+	if conflict {
 		raw, code, _ = t.core.Request(ctx, http.MethodGet, path+"?view=delivery", nil, 8<<20)
 	}
 	var confirmed githubOutboxItem
-	if code == "" && json.Unmarshal(raw, &confirmed) == nil && confirmed.ID == item.ID && result.matches(confirmed.githubOutboxState) {
+	if code == "" && json.Unmarshal(raw, &confirmed) == nil && confirmed.ID == item.ID &&
+		(!conflict || confirmed.Source == githubSource && confirmed.AccountID == t.config.AccountID) &&
+		result.matches(confirmed.githubOutboxState) {
 		t.logOutbox("github_outbox_"+outcome, item.ID, errorCode)
 		return
 	}

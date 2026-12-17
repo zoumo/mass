@@ -216,10 +216,17 @@ returns to `active` and clears `statusContent` while retaining prior events.
    ```
 
 4. Issue can `block_ticket` with a reason, `cancel_ticket` with a reason or
-   `complete_ticket` with a conclusion and evidence. An `internal_event` ref
-   can cite an independent verification reply in the same Issue. Reopen
-   explicitly with `reopen_ticket`, optionally supplying new work. State changes
-   store `statusContent` and clear it on resume or reopen.
+   `complete_ticket` with a conclusion and evidence. Reopen explicitly with
+   `reopen_ticket`, optionally supplying new work. State changes store
+   `statusContent` and clear it on resume or reopen.
+
+In work, context, replies and completion evidence, an `internal_event` entry in
+`refs` can cite any existing event by ID, including a sibling Ticket's reply or
+an event from a closed Issue. An unknown ID returns `not_found`. The caller's
+binding still determines the recipient and permitted write targets.
+`triggerEventId` requires a triggering event addressed to the caller with
+delivery status `dispatching` or `sent`. Trigger Message access follows the
+[source rules](#role-mcp-and-source-scope).
 
 ### Selecting original Messages
 
@@ -325,11 +332,18 @@ lifecycle.
 
 ## Internal event dispatch
 
-`get_internal_event` takes `event_id`. `list_internal_events` returns `events`
-in descending `seq` order, five by default, and `nextCursor` for the next page.
-Both cover the caller's sent and received events. Issue can select its own
-Ticket with `ticketId`. Keep the same participant when paging. Routing reasons
-and other `internal_info` stay in trusted diagnostics.
+`get_internal_event` reads any internal event by `event_id` across Issues and
+Tickets. Core accepts and ignores the legacy `ticketId` argument. An unknown
+event ID returns `not_found`.
+
+`list_internal_events` defaults to the caller's sent and received events.
+Router, Issue and Ticket can select any Issue with `issueId` or any Ticket
+with `ticketId`, including completed work. Supply at most one selector.
+An unknown participant returns `not_found`. Core returns `events` in descending
+`seq` order (default 5, limit 1–200). Pass `nextCursor` as `cursor` with the
+same participant. Conflicting selectors and mismatched cursors return
+`invalid_argument`. Routing reasons and other `internal_info` stay in trusted
+diagnostics.
 
 Core dispatches Markdown with a fenced JSON header in the first content block.
 Process the `events` array in order and deduplicate by `event_id`. The optional
@@ -346,7 +360,7 @@ An attachment can arrive without a text section.
 
 Markers describe only the blocks delivered. Budget limits or unsupported
 media can leave gaps. If a truncated event omits refs, recover them with
-`get_internal_event` and `event_id`. When needed, read the full original with
+`get_internal_event` and `event_id`. For Messages you can access, read the original with
 `get_trigger_message({"messageId":"mass-m2"})`. If essential material remains
 unavailable, tell the sender which ID and content you need.
 

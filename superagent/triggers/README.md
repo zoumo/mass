@@ -150,6 +150,13 @@ consumer exit, check that consumer through DWS before restarting.
    Startup reads the token once. Compose uses the same token for preflight and
    serving. Restart after rotating a token or refreshing the GitHub CLI login.
 
+   To switch accounts, stop the sender, change only the credential and restart
+   with the same Core and state file. One process owns the file at a time.
+   The numeric `/user` ID selects the queue, polling history, rate limits,
+   retry state and reply evidence. Switching back resumes that account.
+   Token rotation for the same ID resumes the same state. Before upgrading,
+   review [GitHub state migration](../../docs/upgrading.md#upgrade-github-state-from-v7-to-v8).
+
 3. Run `check` and `serve`. The Trigger identifies the token owner through
    `GET /user`. `check` also reads the Notifications API. Query the local
    status origin printed by `serve` for successful polls, failed readbacks, PR
@@ -200,13 +207,13 @@ notification-only message in its place. After the readback succeeds, changes
 from other users enter Core.
 
 The status command shows `outbox.confirmed`, `outbox.unknown`, and
-`outbox.uncertain` counts from `github.sqlite`. These counts describe retained
+`outbox.uncertain` counts for the active account from `github.sqlite`. These counts describe retained
 evidence, not Core's Outbox backlog. To look up a confirmed comment, query the
-same database:
+same database. Bind `:account_id` as the decimal text from `accountId` in status.
 
 ```sql
 SELECT outbox_id, comment_id, comment_url FROM github_outbox_evidence
-WHERE phase = 'sent';
+WHERE account_id = :account_id AND phase = 'sent';
 ```
 
 If Core rejects a submission with a non-retryable `conflict` or
@@ -216,7 +223,7 @@ the GitHub state database, run:
 
 ```sql
 SELECT repository, sequence, message_id, rejection_code FROM github_pending
-WHERE rejection_code <> '' ORDER BY repository, sequence;
+WHERE account_id = :account_id AND rejection_code <> '' ORDER BY repository, sequence;
 ```
 
 The row retains the original payload. The backlog counts messages still awaiting

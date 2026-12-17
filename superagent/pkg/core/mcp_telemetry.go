@@ -36,7 +36,7 @@ func mcpCallTelemetryFrom(ctx context.Context) *mcpCallTelemetry {
 }
 
 func markMCPTicketTarget(ctx context.Context, ticketID string) {
-	if u := mcpCallTelemetryFrom(ctx); u != nil && u.role == "issue" {
+	if u := mcpCallTelemetryFrom(ctx); u != nil {
 		u.targetTicketID = ticketID
 	}
 }

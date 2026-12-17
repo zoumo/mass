@@ -40,16 +40,7 @@ func checkReplyRef(ctx context.Context, tx *sql.Tx, t Ticket, ref EventReference
 	case messageRefKind:
 		return checkTicketGrant(ctx, tx, t, ref.ID)
 	case "internal_event":
-		var found int
-		err := tx.QueryRowContext(ctx, `SELECT 1 FROM internal_events WHERE event_id=?1 AND
- ((sender_kind='ticket' AND sender_id=?2) OR (receiver_kind='ticket' AND receiver_id=?2))`, ref.ID, t.ID).Scan(&found)
-		if errors.Is(err, sql.ErrNoRows) {
-			return problem("not_found", "event is unavailable to this Ticket")
-		}
-		if err != nil {
-			return storageError()
-		}
-		return nil
+		return checkInternalEventRef(ctx, tx, ref.ID)
 	default:
 		return problem("invalid_argument", "unsupported Ticket reference")
 	}

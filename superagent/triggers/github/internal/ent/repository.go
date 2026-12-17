@@ -15,7 +15,11 @@ import (
 type Repository struct {
 	config `json:"-"`
 	// ID of the ent.
-	ID string `json:"id,omitempty"`
+	ID int `json:"id,omitempty"`
+	// AccountID holds the value of the "account_id" field.
+	AccountID string `json:"account_id,omitempty"`
+	// Name holds the value of the "name" field.
+	Name string `json:"name,omitempty"`
 	// Backlog holds the value of the "backlog" field.
 	Backlog int `json:"backlog,omitempty"`
 	// Accepted holds the value of the "accepted" field.
@@ -30,28 +34,7 @@ type Repository struct {
 	NextDeliveryAt int64 `json:"next_delivery_at,omitempty"`
 	// DeliveryFailures holds the value of the "delivery_failures" field.
 	DeliveryFailures int `json:"delivery_failures,omitempty"`
-	// Edges holds the relations/edges for other nodes in the graph.
-	// The values are being populated by the RepositoryQuery when eager-loading is set.
-	Edges        RepositoryEdges `json:"edges"`
-	selectValues sql.SelectValues
-}
-
-// RepositoryEdges holds the relations/edges for other nodes in the graph.
-type RepositoryEdges struct {
-	// Pending holds the value of the pending edge.
-	Pending []*Pending `json:"pending,omitempty"`
-	// loadedTypes holds the information for reporting if a
-	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [1]bool
-}
-
-// PendingOrErr returns the Pending value or an error if the edge
-// was not loaded in eager-loading.
-func (e RepositoryEdges) PendingOrErr() ([]*Pending, error) {
-	if e.loadedTypes[0] {
-		return e.Pending, nil
-	}
-	return nil, &NotLoadedError{edge: "pending"}
+	selectValues     sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -61,9 +44,9 @@ func (*Repository) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case repository.FieldLastReceipt:
 			values[i] = new([]byte)
-		case repository.FieldBacklog, repository.FieldAccepted, repository.FieldDuplicates, repository.FieldNextDeliveryAt, repository.FieldDeliveryFailures:
+		case repository.FieldID, repository.FieldBacklog, repository.FieldAccepted, repository.FieldDuplicates, repository.FieldNextDeliveryAt, repository.FieldDeliveryFailures:
 			values[i] = new(sql.NullInt64)
-		case repository.FieldID, repository.FieldLastDeliveryError:
+		case repository.FieldAccountID, repository.FieldName, repository.FieldLastDeliveryError:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -81,10 +64,22 @@ func (_m *Repository) assignValues(columns []string, values []any) error {
 	for i := range columns {
 		switch columns[i] {
 		case repository.FieldID:
+			value, ok := values[i].(*sql.NullInt64)
+			if !ok {
+				return fmt.Errorf("unexpected type %T for field id", value)
+			}
+			_m.ID = int(value.Int64)
+		case repository.FieldAccountID:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field id", values[i])
+				return fmt.Errorf("unexpected type %T for field account_id", values[i])
 			} else if value.Valid {
-				_m.ID = value.String
+				_m.AccountID = value.String
+			}
+		case repository.FieldName:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field name", values[i])
+			} else if value.Valid {
+				_m.Name = value.String
 			}
 		case repository.FieldBacklog:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -141,11 +136,6 @@ func (_m *Repository) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
 }
 
-// QueryPending queries the "pending" edge of the Repository entity.
-func (_m *Repository) QueryPending() *PendingQuery {
-	return NewRepositoryClient(_m.config).QueryPending(_m)
-}
-
 // Update returns a builder for updating this Repository.
 // Note that you need to call Repository.Unwrap() before calling this method if this Repository
 // was returned from a transaction, and the transaction was committed or rolled back.
@@ -169,6 +159,12 @@ func (_m *Repository) String() string {
 	var builder strings.Builder
 	builder.WriteString("Repository(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
+	builder.WriteString("account_id=")
+	builder.WriteString(_m.AccountID)
+	builder.WriteString(", ")
+	builder.WriteString("name=")
+	builder.WriteString(_m.Name)
+	builder.WriteString(", ")
 	builder.WriteString("backlog=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Backlog))
 	builder.WriteString(", ")

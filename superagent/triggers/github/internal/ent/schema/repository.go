@@ -4,8 +4,8 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema"
-	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
+	"entgo.io/ent/schema/index"
 )
 
 type Repository struct {
@@ -14,7 +14,7 @@ type Repository struct {
 
 func (Repository) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("id").StorageKey("name"),
+		field.String("account_id"), field.String("name"),
 		field.Int("backlog").Default(0),
 		field.Uint64("accepted").Default(0),
 		field.Uint64("duplicates").Default(0),
@@ -25,8 +25,8 @@ func (Repository) Fields() []ent.Field {
 	}
 }
 
-func (Repository) Edges() []ent.Edge {
-	return []ent.Edge{edge.To("pending", Pending.Type)}
+func (Repository) Indexes() []ent.Index {
+	return []ent.Index{index.Fields("account_id", "name").Unique()}
 }
 
 func (Repository) Annotations() []schema.Annotation {

@@ -13,7 +13,6 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/pending"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/predicate"
-	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/repository"
 )
 
 // PendingQuery is the builder for querying Pending entities.
@@ -23,7 +22,6 @@ type PendingQuery struct {
 	order      []pending.OrderOption
 	inters     []Interceptor
 	predicates []predicate.Pending
-	withOwner  *RepositoryQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -58,28 +56,6 @@ func (_q *PendingQuery) Unique(unique bool) *PendingQuery {
 func (_q *PendingQuery) Order(o ...pending.OrderOption) *PendingQuery {
 	_q.order = append(_q.order, o...)
 	return _q
-}
-
-// QueryOwner chains the current query on the "owner" edge.
-func (_q *PendingQuery) QueryOwner() *RepositoryQuery {
-	query := (&RepositoryClient{config: _q.config}).Query()
-	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
-		if err := _q.prepareQuery(ctx); err != nil {
-			return nil, err
-		}
-		selector := _q.sqlQuery(ctx)
-		if err := selector.Err(); err != nil {
-			return nil, err
-		}
-		step := sqlgraph.NewStep(
-			sqlgraph.From(pending.Table, pending.FieldID, selector),
-			sqlgraph.To(repository.Table, repository.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, pending.OwnerTable, pending.OwnerColumn),
-		)
-		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
-		return fromU, nil
-	}
-	return query
 }
 
 // First returns the first Pending entity from the query.
@@ -274,22 +250,10 @@ func (_q *PendingQuery) Clone() *PendingQuery {
 		order:      append([]pending.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.Pending{}, _q.predicates...),
-		withOwner:  _q.withOwner.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
-}
-
-// WithOwner tells the query-builder to eager-load the nodes that are connected to
-// the "owner" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *PendingQuery) WithOwner(opts ...func(*RepositoryQuery)) *PendingQuery {
-	query := (&RepositoryClient{config: _q.config}).Query()
-	for _, opt := range opts {
-		opt(query)
-	}
-	_q.withOwner = query
-	return _q
 }
 
 // GroupBy is used to group vertices by one or more fields/columns.
@@ -298,12 +262,12 @@ func (_q *PendingQuery) WithOwner(opts ...func(*RepositoryQuery)) *PendingQuery 
 // Example:
 //
 //	var v []struct {
-//		Repository string `json:"repository,omitempty"`
+//		AccountID string `json:"account_id,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.Pending.Query().
-//		GroupBy(pending.FieldRepository).
+//		GroupBy(pending.FieldAccountID).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *PendingQuery) GroupBy(field string, fields ...string) *PendingGroupBy {
@@ -321,11 +285,11 @@ func (_q *PendingQuery) GroupBy(field string, fields ...string) *PendingGroupBy 
 // Example:
 //
 //	var v []struct {
-//		Repository string `json:"repository,omitempty"`
+//		AccountID string `json:"account_id,omitempty"`
 //	}
 //
 //	client.Pending.Query().
-//		Select(pending.FieldRepository).
+//		Select(pending.FieldAccountID).
 //		Scan(ctx, &v)
 func (_q *PendingQuery) Select(fields ...string) *PendingSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)
@@ -368,11 +332,8 @@ func (_q *PendingQuery) prepareQuery(ctx context.Context) error {
 
 func (_q *PendingQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Pending, error) {
 	var (
-		nodes       = []*Pending{}
-		_spec       = _q.querySpec()
-		loadedTypes = [1]bool{
-			_q.withOwner != nil,
-		}
+		nodes = []*Pending{}
+		_spec = _q.querySpec()
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
 		return (*Pending).scanValues(nil, columns)
@@ -380,7 +341,6 @@ func (_q *PendingQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Pend
 	_spec.Assign = func(columns []string, values []any) error {
 		node := &Pending{config: _q.config}
 		nodes = append(nodes, node)
-		node.Edges.loadedTypes = loadedTypes
 		return node.assignValues(columns, values)
 	}
 	for i := range hooks {
@@ -392,43 +352,7 @@ func (_q *PendingQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Pend
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
-	if query := _q.withOwner; query != nil {
-		if err := _q.loadOwner(ctx, query, nodes, nil,
-			func(n *Pending, e *Repository) { n.Edges.Owner = e }); err != nil {
-			return nil, err
-		}
-	}
 	return nodes, nil
-}
-
-func (_q *PendingQuery) loadOwner(ctx context.Context, query *RepositoryQuery, nodes []*Pending, init func(*Pending), assign func(*Pending, *Repository)) error {
-	ids := make([]string, 0, len(nodes))
-	nodeids := make(map[string][]*Pending)
-	for i := range nodes {
-		fk := nodes[i].Repository
-		if _, ok := nodeids[fk]; !ok {
-			ids = append(ids, fk)
-		}
-		nodeids[fk] = append(nodeids[fk], nodes[i])
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	query.Where(repository.IDIn(ids...))
-	neighbors, err := query.All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, n := range neighbors {
-		nodes, ok := nodeids[n.ID]
-		if !ok {
-			return fmt.Errorf(`unexpected foreign-key "repository" returned %v`, n.ID)
-		}
-		for i := range nodes {
-			assign(nodes[i], n)
-		}
-	}
-	return nil
 }
 
 func (_q *PendingQuery) sqlCount(ctx context.Context) (int, error) {
@@ -455,9 +379,6 @@ func (_q *PendingQuery) querySpec() *sqlgraph.QuerySpec {
 			if fields[i] != pending.FieldID {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
-		}
-		if _q.withOwner != nil {
-			_spec.Node.AddColumnOnce(pending.FieldRepository)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {

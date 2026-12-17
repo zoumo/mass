@@ -67,7 +67,7 @@ type githubObservation struct {
 }
 
 func (o githubObservation) submission(repo githubRepository, stream string, version uint64) (coreclient.TriggerSubmission, error) {
-	key := fmt.Sprintf("%s\n%s\n%s\n%s\n%d", repo.Repository, stream, o.Key, o.Kind, version)
+	key := fmt.Sprintf("github:v8\n%s\n%s\n%s\n%s\n%d", repo.Repository, stream, o.Key, o.Kind, version)
 	id := fmt.Sprintf("github:%x", sha256.Sum256([]byte(key)))
 	if o.Actor == "" {
 		o.Actor = "github-trigger"

@@ -10,7 +10,6 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/pending"
-	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/repository"
 )
 
 // PendingCreate is the builder for creating a Pending entity.
@@ -18,6 +17,12 @@ type PendingCreate struct {
 	config
 	mutation *PendingMutation
 	hooks    []Hook
+}
+
+// SetAccountID sets the "account_id" field.
+func (_c *PendingCreate) SetAccountID(v string) *PendingCreate {
+	_c.mutation.SetAccountID(v)
+	return _c
 }
 
 // SetRepository sets the "repository" field.
@@ -56,17 +61,6 @@ func (_c *PendingCreate) SetNillableRejectionCode(v *string) *PendingCreate {
 func (_c *PendingCreate) SetID(v int64) *PendingCreate {
 	_c.mutation.SetID(v)
 	return _c
-}
-
-// SetOwnerID sets the "owner" edge to the Repository entity by ID.
-func (_c *PendingCreate) SetOwnerID(id string) *PendingCreate {
-	_c.mutation.SetOwnerID(id)
-	return _c
-}
-
-// SetOwner sets the "owner" edge to the Repository entity.
-func (_c *PendingCreate) SetOwner(v *Repository) *PendingCreate {
-	return _c.SetOwnerID(v.ID)
 }
 
 // Mutation returns the PendingMutation object of the builder.
@@ -112,6 +106,9 @@ func (_c *PendingCreate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *PendingCreate) check() error {
+	if _, ok := _c.mutation.AccountID(); !ok {
+		return &ValidationError{Name: "account_id", err: errors.New(`ent: missing required field "Pending.account_id"`)}
+	}
 	if _, ok := _c.mutation.Repository(); !ok {
 		return &ValidationError{Name: "repository", err: errors.New(`ent: missing required field "Pending.repository"`)}
 	}
@@ -123,9 +120,6 @@ func (_c *PendingCreate) check() error {
 	}
 	if _, ok := _c.mutation.RejectionCode(); !ok {
 		return &ValidationError{Name: "rejection_code", err: errors.New(`ent: missing required field "Pending.rejection_code"`)}
-	}
-	if len(_c.mutation.OwnerIDs()) == 0 {
-		return &ValidationError{Name: "owner", err: errors.New(`ent: missing required edge "Pending.owner"`)}
 	}
 	return nil
 }
@@ -159,6 +153,14 @@ func (_c *PendingCreate) createSpec() (*Pending, *sqlgraph.CreateSpec) {
 		_node.ID = id
 		_spec.ID.Value = id
 	}
+	if value, ok := _c.mutation.AccountID(); ok {
+		_spec.SetField(pending.FieldAccountID, field.TypeString, value)
+		_node.AccountID = value
+	}
+	if value, ok := _c.mutation.Repository(); ok {
+		_spec.SetField(pending.FieldRepository, field.TypeString, value)
+		_node.Repository = value
+	}
 	if value, ok := _c.mutation.MessageID(); ok {
 		_spec.SetField(pending.FieldMessageID, field.TypeString, value)
 		_node.MessageID = value
@@ -170,23 +172,6 @@ func (_c *PendingCreate) createSpec() (*Pending, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.RejectionCode(); ok {
 		_spec.SetField(pending.FieldRejectionCode, field.TypeString, value)
 		_node.RejectionCode = value
-	}
-	if nodes := _c.mutation.OwnerIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.M2O,
-			Inverse: true,
-			Table:   pending.OwnerTable,
-			Columns: []string{pending.OwnerColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(repository.FieldID, field.TypeString),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_node.Repository = nodes[0]
-		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec
 }
