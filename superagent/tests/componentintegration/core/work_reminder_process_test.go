@@ -411,9 +411,9 @@ func checkMissingReply(t *testing.T, p *corefixture.Process, peer *nativeSubmitP
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply_missing"), 1)
 }
 
-func TestReplyReminderReplyAndCancellationFences(t *testing.T) {
+func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"reply-first", "reminder-first", "cancellation"} {
+	for _, scenario := range []string{"reply-first", "reopen-with-work", "reminder-first", "cancellation"} {
 		t.Run(scenario, func(t *testing.T) {
 			peer := newNativeSubmitPeer(t)
 			endpoint, massd := startEventTestMassd(t, peer)
@@ -431,7 +431,7 @@ func TestReplyReminderReplyAndCancellationFences(t *testing.T) {
 			waitTicketObservation(t, p, work.SessionBinding, "observing")
 			req := core.ReplyIssueRequest{OperationID: "reply", Content: corefixture.MarkdownReply("Done")}
 			token := corefixture.RoleToken(t, f, b)
-			if scenario == "reply-first" {
+			if scenario == "reply-first" || scenario == "reopen-with-work" {
 				reply := corefixture.RoleWork[core.ReplyReceipt](t, p, token, "reply_issue", req)
 				first.end("work-with-reply-race")
 				nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
@@ -452,6 +452,49 @@ func TestReplyReminderReplyAndCancellationFences(t *testing.T) {
 				require.NoError(t, json.Unmarshal(body, &status))
 				require.Zero(t, status.Core.UnknownStops)
 				require.Nil(t, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).Close)
+				oldAuth, ok := peer.nativeAuth.Load(b.SessionID)
+				require.True(t, ok && oldAuth == "Bearer "+token)
+				request := corefixture.StartRequest("again", done.Ticket)
+				tool := "reopen_ticket"
+				if scenario == "reply-first" {
+					pending := mcpWork[core.WorkReceipt](t, issue, tool, reopenRequest("pure", done.Ticket))
+					require.Equal(t, "pending", pending.Ticket.Status)
+					require.Empty(t, pending.Ticket.CurrentSessionBindingID)
+					request = corefixture.StartRequest("again", pending.Ticket)
+					tool = "send_to_ticket"
+				}
+				next := mcpWork[core.WorkReceipt](t, issue, tool, request)
+				require.Equal(t, next, mcpWork[core.WorkReceipt](t, issue, tool, request))
+				request.Content = corefixture.WorkContent("Different request")
+				mcpWorkError(t, issue, tool, "conflict", request)
+				fresh := corefixture.WaitBinding(t, p, "ticket", next.SessionBinding.ID, "ready")
+				require.Equal(t, b.SessionID, fresh.SessionID)
+				require.Equal(t, b.SessionUID, fresh.SessionUID)
+				require.Equal(t, b.Generation+1, fresh.Generation)
+				require.Equal(t, b.ID, fresh.PreviousSessionBindingID)
+				require.Nil(t, fresh.Stop)
+				require.Nil(t, fresh.Close)
+				second := peer.next(t, "turn/start")
+				require.Equal(t, b.SessionID, second.session)
+				decodeInternalBatch(t, second, next.NotificationEventID)
+				second.accept()
+				corefixture.WaitWorkEvent(t, p, next.NotificationEventID, "sent")
+				newToken := corefixture.RoleToken(t, f, fresh)
+				newAuth, ok := peer.nativeAuth.Load(b.SessionID)
+				require.True(t, ok && newAuth == "Bearer "+newToken && newAuth != oldAuth)
+				require.NoFileExists(t, corefixture.CapabilityPath(f, b))
+				statusCode, data := corefixture.RequestMCPTool(t, p.Endpoint, "get_ticket", token, struct{}{})
+				errorCode(t, statusCode, data, http.StatusConflict, "stale_binding")
+				current := corefixture.RoleWork[core.WorkReceipt](t, p, newToken, "get_ticket", struct{}{})
+				require.Equal(t, fresh.ID, current.Ticket.CurrentSessionBindingID)
+				require.Equal(t, b.OwnerID, current.Ticket.ID)
+				bindings := ticketBindings(t, p)
+				require.Len(t, bindings, 2)
+				for _, binding := range bindings {
+					if binding.ID != fresh.ID {
+						require.Equal(t, "revoked", binding.State)
+					}
+				}
 				return
 			}
 			require.NoError(t, os.Remove(release))
@@ -1030,4 +1073,56 @@ func TestObservationMissingSessionBeforeDelivery(t *testing.T) {
 			require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
 		})
 	}
+}
+
+func TestTicketReopenDrainsLateStop(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	endpoint, _ := startEventTestMassd(t, peer)
+	f, _ := corefixture.EventFixture(t, endpoint)
+	p := f.Start()
+	issue, owner := startReminderIssue(t, f, p, peer)
+	work, old, first := startReminderWorker(t, f, p, peer, issue)
+	first.accept()
+	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+	gate := &nativeOpenGate{entered: make(chan struct{}), release: make(chan struct{})}
+	peer.interruptGate.Store(gate)
+	t.Cleanup(func() {
+		select {
+		case <-gate.release:
+		default:
+			close(gate.release)
+		}
+	})
+	done := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
+	select {
+	case <-gate.entered:
+	case <-time.After(4 * time.Second):
+		t.Fatal("old interrupt did not start")
+	}
+	issueToken := corefixture.RoleToken(t, f, owner)
+	statuses := make(chan int, 2)
+	for _, op := range []string{"again-a", "again-b"} {
+		go func() {
+			status, _ := corefixture.RequestMCPTool(t, p.Endpoint, "reopen_ticket", issueToken, corefixture.StartRequest(op, done.Ticket))
+			statuses <- status
+		}()
+	}
+	require.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, []int{<-statuses, <-statuses})
+	next := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
+	require.Len(t, ticketBindings(t, p), 2)
+	pending := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+next.CurrentSessionBindingID)
+	require.Equal(t, "pending", pending.State)
+	require.False(t, pending.PreparationStarted)
+	peer.quiet(t, 150*time.Millisecond)
+	close(gate.release)
+	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
+	fresh := corefixture.WaitBinding(t, p, "ticket", pending.ID, "ready")
+	require.Equal(t, old.SessionUID, fresh.SessionUID)
+	require.Nil(t, fresh.Stop)
+	second := peer.next(t, "turn/start")
+	require.Equal(t, old.SessionID, second.session)
+	decodeInternalBatch(t, second, fresh.StartEventID)
+	second.accept()
+	corefixture.WaitWorkEvent(t, p, fresh.StartEventID, "sent")
+	require.Equal(t, fresh.ID, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID).CurrentSessionBindingID)
 }

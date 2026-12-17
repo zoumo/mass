@@ -245,7 +245,7 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 	require.False(t, bindingMatches(binding, withoutInitialConfig, session))
 }
 
-func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
+func TestTicketSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 	previous := SessionBinding{
 		ID: "previous", Role: "ticket", SessionID: "native", SessionUID: "uid", Name: "old", Workspace: "/project", Namespace: "issue",
 		RuntimeRef: "agent", Model: "model", Effort: "medium",
@@ -323,6 +323,47 @@ func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTicketPreviousBindingWithoutClose(t *testing.T) {
+	ctx := t.Context()
+	config := testStoreConfig(t)
+	store, err := OpenStore(ctx, config, TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	ticket := Ticket{ID: "ticket", IssueID: "issue", Workspace: "/project", ExecutionProfile: config.Sessions.Issue}
+	old := SessionBinding{
+		ID: "previous", Generation: 1, State: "revoked", Role: "ticket", OwnerID: ticket.ID, TicketID: ticket.ID,
+		IssueID: ticket.IssueID, Workspace: ticket.Workspace, Namespace: issueNamespace(config, ticket.IssueID),
+		Name: "original", ExecutionProfile: ticket.ExecutionProfile, CreatedAt: now(),
+	}
+	_, err = store.insertBinding(ctx, tx, old, SessionBinding{})
+	require.NoError(t, err)
+	saved, err := previousTicketBinding(ctx, tx, ticket.ID)
+	require.NoError(t, err)
+	require.False(t, saved.PreparationStarted)
+	next := old
+	next.ID = "new"
+	spec, err := usePreviousSession(ctx, tx, &next, saved, bindingSystemPrompt(next), config)
+	require.NoError(t, err)
+	require.Nil(t, spec)
+	old.PreparationStarted = true
+	old.SessionID, old.SessionUID = "session", "uid"
+	old.Stop = &StopRequest{Status: "unknown", WorkState: "unknown"}
+	require.NoError(t, saveBinding(ctx, tx, old))
+	changed := ticket
+	changed.Workspace = "/other"
+	_, err = store.createTicketBinding(ctx, tx, changed, now(), "wrong")
+	require.Equal(t, "failed_precondition", errorCode(err))
+	current, err := store.createTicketBinding(ctx, tx, ticket, now(), "start")
+	require.NoError(t, err)
+	require.Equal(t, old.SessionUID, current.SessionUID)
+	require.Equal(t, old.SessionID, current.SessionID)
+	require.Nil(t, current.Stop)
+	require.Equal(t, 2, current.Generation)
 }
 
 func TestRoleMCPEndpointDefaultsToLoopback(t *testing.T) {

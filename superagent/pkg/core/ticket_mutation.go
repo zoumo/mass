@@ -181,11 +181,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 			if err := checkWorkspace(t.Workspace); err != nil {
 				return result, event, err
 			}
-			previous, err := previousTicketBinding(ctx, tx, t.ID)
-			if err != nil {
-				return result, event, err
-			}
-			binding, err := s.createTicketBinding(ctx, tx, t, previous, now(), id)
+			binding, err := s.createTicketBinding(ctx, tx, t, now(), id)
 			if err != nil {
 				return result, event, err
 			}

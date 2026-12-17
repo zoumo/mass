@@ -151,6 +151,16 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 	}
 	retired := b.State == "revoked"
 	if retired {
+		if b.Role == "ticket" {
+			var newer bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_bindings
+ WHERE role='ticket' AND owner_id=? AND generation>?)`, b.OwnerID, b.Generation).Scan(&newer); err != nil {
+				return r, b, spec, storageError()
+			}
+			if newer {
+				return r, b, spec, problem("stale_binding", "a newer Ticket binding owns recovery")
+			}
+		}
 		if req.Mode == "retry" || b.Role == "router" {
 			return r, b, spec, problem("failed_precondition", "retired bindings permit only Ticket Session or Issue settlement")
 		}
@@ -233,7 +243,7 @@ func (s *Server) reconcileSession(ctx context.Context, b SessionBinding, spec re
 		}
 		r.ClosedResource = closed.Metadata.ResourceVersion
 	}
-	found, err = resumeOriginalSession(ctx, c, ref, b, spec)
+	found, err = s.resumeOriginalSession(ctx, c, ref, b, spec)
 	if err != nil {
 		return err
 	}
@@ -242,9 +252,9 @@ func (s *Server) reconcileSession(ctx context.Context, b SessionBinding, spec re
 	return nil
 }
 
-func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.SessionRef, b SessionBinding, spec resource.SessionSpec) (resource.Session, error) {
+func (s *Server) resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.SessionRef, b SessionBinding, spec resource.SessionSpec) (resource.Session, error) {
 	var resumed, found resource.Session
-	if err := c.ResumeSession(ctx, ref, &resumed); err != nil || !bindingMatches(b, spec, resumed) {
+	if err := s.resumeBinding(ctx, c, ref, b, &resumed); err != nil || !bindingMatches(b, spec, resumed) {
 		return found, problem("failed_precondition", "massd could not resume the verified original Session")
 	}
 	if err := c.GetSession(ctx, ref, &found); err != nil || !bindingMatches(b, spec, found) || !ownedOnlineSession(found) {
@@ -292,7 +302,7 @@ func (s *Server) reconcileRetirement(ctx context.Context, b SessionBinding, spec
 		r.Close, r.ClosedResource = b.Close, b.Close.ResourceVersion
 		return nil
 	}
-	if !b.PreparationStarted {
+	if !b.PreparationStarted && b.SessionID == "" {
 		r.Close = &BindingClose{At: now(), Method: "preparation_never_started"}
 		return nil
 	}

@@ -619,7 +619,7 @@ func RoleToken(t *testing.T, f *Fixture, b core.SessionBinding) string {
 
 func CapabilityPath(f *Fixture, b core.SessionBinding) string {
 	id := b.ID
-	if b.CapabilityFileID != "" {
+	if b.Role != "ticket" && b.CapabilityFileID != "" {
 		id = b.CapabilityFileID
 	}
 	return filepath.Join(f.Data, "mcp-files", id+".env")

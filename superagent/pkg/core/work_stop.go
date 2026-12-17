@@ -106,6 +106,18 @@ func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (
 	return stop, err
 }
 
+// A second cancellation can retire a pending successor before the first
+// cancellation returns. Drain every earlier generation of the same Ticket.
+func (s *Store) ticketHandoffRevision(ctx context.Context, b SessionBinding) (int, error) {
+	var revision int
+	err := s.db.QueryRowContext(ctx, `SELECT json_extract(body,'$.revision') FROM tickets
+ WHERE id=? AND issue_id=? AND json_extract(body,'$.currentSessionBindingId')=?
+ AND NOT EXISTS(SELECT 1 FROM session_bindings WHERE role='ticket' AND owner_id=? AND generation<?
+ AND json_extract(body,'$.stop.status') IN ('requested','dispatching'))`,
+		b.OwnerID, b.IssueID, b.ID, b.OwnerID, b.Generation).Scan(&revision)
+	return revision, err
+}
+
 func (s *Store) claimStop(ctx context.Context, bindingID string) (StopRequest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

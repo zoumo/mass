@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/zoumo/mass/internal/httpaddress"
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
@@ -246,7 +247,11 @@ func issueNamespace(c Config, issueID string) string {
 	return c.Sessions.Namespace + "-" + strings.ReplaceAll(creationKey("issue", issueID, ""), "_", "-")
 }
 
-func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, previous SessionBinding, at, eventID string) (SessionBinding, error) {
+func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at, eventID string) (SessionBinding, error) {
+	previous, err := previousTicketBinding(ctx, tx, ticket.ID)
+	if err != nil {
+		return SessionBinding{}, err
+	}
 	generation := previous.Generation + 1
 	b := SessionBinding{
 		ID: newID("session-binding"), Role: "ticket", OwnerID: ticket.ID, IssueID: ticket.IssueID, TicketID: ticket.ID,
@@ -260,7 +265,11 @@ func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Tick
 
 func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, previous SessionBinding, expectedPrompt string, c Config) (*resource.SessionSpec, error) {
 	next.PreviousSessionBindingID = previous.ID
-	if previous.Close != nil && previous.Close.Reusable && next.Workspace == previous.Workspace &&
+	reuse := previous.Close != nil && previous.Close.Reusable
+	if next.Role == "ticket" && previous.Close == nil && previous.Role == next.Role && previous.OwnerID == next.OwnerID {
+		reuse = previous.SessionID != "" && previous.SessionUID != ""
+	}
+	if reuse && next.Workspace == previous.Workspace &&
 		next.ExecutionProfile.sameSessionProfile(previous.ExecutionProfile) && next.Namespace == previous.Namespace && previous.SessionID != "" {
 		spec, err := readBindingSpec(ctx, tx, previous.ID)
 		if err != nil {
@@ -271,6 +280,7 @@ func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, p
 		}
 		next.SessionID, next.SessionUID, next.Name = previous.SessionID, previous.SessionUID, previous.Name
 		next.CapabilityFileID = previous.capabilityFileID()
+		next.PreviousOwnerUnknown = previous.PreviousOwnerUnknown
 		return &spec, nil
 	}
 	return nil, nil
@@ -296,6 +306,9 @@ func (s *Store) insertBinding(ctx context.Context, tx *sql.Tx, b, previous Sessi
 		return SessionBinding{}, err
 	}
 	if request == nil {
+		if b.Role == "ticket" && (previous.PreparationStarted || previous.SessionID != "") && previous.Close == nil {
+			return SessionBinding{}, &Error{Code: "failed_precondition", Message: "Previous Ticket Session identity or configuration is incompatible; inspect the retired binding", Resource: previous.ID}
+		}
 		request = &fresh
 	}
 	spec, err := json.Marshal(request)
@@ -429,6 +442,35 @@ func (c Config) roleMCPEndpoint() (string, error) {
 }
 
 func (s *Server) capabilityFile(b SessionBinding, token string) error {
+	id := b.capabilityFileID()
+	if b.Role == "ticket" {
+		id = b.ID
+	}
+	return s.writeCapability(id, token)
+}
+
+// massd resolves the saved FileKeyRef to a literal header during native
+// attachment. Keep the generation credential separate and expose the old
+// reference only for this call, after detaching the previous controller.
+func (s *Server) resumeBinding(ctx context.Context, c *client.Client, ref resource.SessionRef, b SessionBinding, out *resource.Session) error {
+	if b.Role == "ticket" && b.capabilityFileID() != b.ID {
+		current, _, token, err := s.store.bindingCredentials(ctx, b.ID)
+		if err != nil {
+			return err
+		}
+		if !sameBinding(current, b) || current.State == "revoked" {
+			return problem("stale_binding", "Ticket was retired before resume")
+		}
+		if err := s.writeCapability(b.capabilityFileID(), token); err != nil {
+			return problem("unavailable", "Ticket capability unavailable")
+		}
+		path := filepath.Join(s.config.DataDir, mcpCredentialsDir, b.capabilityFileID()+".env")
+		defer func() { _ = os.Remove(path) }()
+	}
+	return c.ResumeSession(ctx, ref, out)
+}
+
+func (s *Server) writeCapability(id, token string) error {
 	dir := filepath.Join(s.config.DataDir, mcpCredentialsDir)
 	if err := s.config.prepareMCPFiles(); err != nil {
 		return err
@@ -452,7 +494,7 @@ func (s *Server) capabilityFile(b SessionBinding, token string) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(path, filepath.Join(dir, b.capabilityFileID()+".env"))
+	return os.Rename(path, filepath.Join(dir, id+".env"))
 }
 
 func bindingSessionRef(b SessionBinding) resource.SessionRef {
@@ -463,6 +505,10 @@ func bindingSessionRef(b SessionBinding) resource.SessionRef {
 }
 
 func (s *Store) updateBinding(ctx context.Context, b SessionBinding) error {
+	return s.updateBindingAtRevision(ctx, b, 0)
+}
+
+func (s *Store) updateBindingAtRevision(ctx context.Context, b SessionBinding, revision int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -474,6 +520,18 @@ func (s *Store) updateBinding(ctx context.Context, b SessionBinding) error {
 		sessionbinding.BusinessIDEQ(b.ID), sessionbinding.StateIn("ready", "pending"))
 	if err != nil {
 		return err
+	}
+	if revision != 0 {
+		if !sameBinding(saved, b) || saved.StartEventID != b.StartEventID {
+			return problem("stale_binding", "Ticket preparation changed")
+		}
+		ticket, err := ticketForBinding(ctx, tx, saved)
+		if err != nil {
+			return err
+		}
+		if err := checkRevision(ticket.ID, revision, ticket.Revision); err != nil {
+			return err
+		}
 	}
 	if saved.Role == "ticket" && (b.LastError == "session_missing" || b.LastError == "session_configuration_conflict") {
 		if err := notifyUnavailableTicket(ctx, tx, &saved); err != nil {
@@ -529,8 +587,16 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	call = trace.ContextWithSpan(call, trace.SpanFromContext(ctx))
 	outcome := "failed"
 	defer func() { finish(outcome) }()
+	var revision int
+	if b.Role == "ticket" && b.CapabilityFileID != "" {
+		var err error
+		revision, err = s.store.ticketHandoffRevision(ctx, b)
+		if err != nil {
+			return
+		}
+	}
 	record := func() {
-		if s.store.updateBinding(ctx, b) == nil {
+		if s.store.updateBindingAtRevision(ctx, b, revision) == nil {
 			outcome = b.State
 		}
 	}
@@ -604,28 +670,49 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			return
 		}
 	}
-	if marked, err := s.store.markBindingFlag(ctx, b.ID, "pending", "$.preparationStarted"); err != nil || !marked {
-		return
-	}
-	b.PreparationStarted = true
-	if b.CapabilityFileID != "" && firstPreparation && !b.PreviousOwnerUnknown &&
-		b.SessionID != "" && b.SessionUID != "" && errorCode(err) == "not_found" {
-		if s.store.previousSessionReleased(ctx, b) {
-			b.ReuseError = "session_missing"
-			outcome = operationOutcome(s.useFreshSession(ctx, b), "pending")
-			return
-		}
-	}
 	if b.CapabilityFileID != "" && err == nil && !bindingMatches(b, spec, found) {
 		b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
 		record()
 		return
 	}
-	if b.CapabilityFileID != "" && firstPreparation && err == nil && found.Status.State != "offline" {
-		b.State, b.LastError, b.NextAttemptAt = "blocked", "session_reuse_offline_precondition", ""
-		record()
+	if b.CapabilityFileID != "" && firstPreparation {
+		switch {
+		case errorCode(err) == "not_found":
+			if !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" && s.store.previousSessionReleased(ctx, b) {
+				b.ReuseError = "session_missing"
+				outcome = operationOutcome(s.useFreshSession(ctx, b), "pending")
+				return
+			}
+			b.LastError, b.NextAttemptAt = "session_missing", after(2*time.Second)
+			record()
+			return
+		case err != nil:
+			retry(err)
+			return
+		case found.Status.State != "offline" && b.Role == "ticket":
+			found, err = detachTicketSession(call, c, b, spec, found)
+			if err != nil {
+				retry(err)
+				return
+			}
+		case found.Status.State != "offline":
+			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_reuse_offline_precondition", ""
+			record()
+			return
+		}
+	}
+	if revision != 0 && b.capabilityFileID() != b.ID {
+		// Also clear a transient reference left behind by a crashed Core.
+		path := filepath.Join(s.config.DataDir, mcpCredentialsDir, b.capabilityFileID()+".env")
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			retry(problem("unavailable", "cannot retire previous Ticket capability"))
+			return
+		}
+	}
+	if marked, err := s.store.markBindingFlag(ctx, b.ID, "pending", "$.preparationStarted"); err != nil || !marked {
 		return
 	}
+	b.PreparationStarted = true
 	if err := s.capabilityFile(b, token); err != nil {
 		b.LastError = "capability_file_unavailable"
 		b.NextAttemptAt = after(2 * time.Second)
@@ -685,7 +772,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			}
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
-			err = c.ResumeSession(call, original, &found)
+			err = s.resumeBinding(call, c, original, b, &found)
 			if err != nil {
 				acceptMissing := !recheckRecoveryMissing
 				if recheckRecoveryMissing {
@@ -740,6 +827,11 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		}
 		err = &runtime.OperationError{Code: "conflict", Reason: resource.SessionReasonRecoveryMissing}
 	}
+	if err == nil && revision != 0 && b.WorkObservation == nil &&
+		(found.Status.State == "running" || found.Status.State == "requires_action") {
+		retry(problem("conflict", "waiting for previous Ticket work to settle"))
+		return
+	}
 	if err == nil && !sessionPrepared(found) {
 		phase = "readiness"
 		err = problem("unavailable", "Session preparation remains unsettled")
@@ -752,6 +844,36 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
 	readRuntime()
 	record()
+}
+
+// An online Resume keeps the previous MCP headers. Detach only the idle
+// controller we just inspected. A concurrent turn changes the resource version.
+func detachTicketSession(ctx context.Context, c *client.Client, b SessionBinding, spec resource.SessionSpec, found resource.Session) (resource.Session, error) {
+	ref := bindingSessionRef(b)
+	if ownershipUnconfirmed(found) {
+		// Re-establish observation with the retired credential before rotating it.
+		if err := c.ResumeSession(ctx, ref, &found); err != nil {
+			return found, err
+		}
+	}
+	if !bindingMatches(b, spec, found) || !ownedOnlineSession(found) || found.Status.State != "idle" {
+		return found, problem("conflict", "waiting for previous Ticket work to settle")
+	}
+	var closed resource.Session
+	if err := c.CloseSessionWithPrecondition(ctx, ref, found.Metadata.ResourceVersion, &closed); err != nil {
+		return found, err
+	}
+	if !bindingMatches(b, spec, closed) || closed.Status.State != "offline" {
+		return found, problem("conflict", "Ticket Session close was not confirmed")
+	}
+	var observed resource.Session
+	if err := c.GetSession(ctx, ref, &observed); err != nil {
+		return found, err
+	}
+	if !bindingMatches(b, spec, observed) || observed.Status.State != "offline" {
+		return found, problem("conflict", "Ticket Session changed after close")
+	}
+	return observed, nil
 }
 
 func ownershipUnconfirmed(session resource.Session) bool {
@@ -930,6 +1052,16 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		s.stopTicketWatch(b.ID)
 		s.stopBinding(ctx, call, b, spec)
 	case "pending", "blocked":
+		if b.Role == "ticket" && b.CapabilityFileID != "" {
+			if _, busy := s.bindingOperations.LoadOrStore(b.PreviousSessionBindingID, struct{}{}); busy {
+				return
+			}
+			defer s.bindingOperations.Delete(b.PreviousSessionBindingID)
+			if _, busy := s.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
+				return
+			}
+			defer s.sessionInputs.Delete(b.SessionUID)
+		}
 		if (b.State == "pending" || b.recheckableIssueOwner()) && b.NextAttemptAt <= now() && ctx.Err() == nil {
 			s.prepare(ctx, call, b, token, spec)
 		}
