@@ -2,6 +2,8 @@
 
 ## 2026-12-17
 
+- **v0.3.41** [MASS 应用协议](bindings/jsonrpc.md#初始化与版本)升至 v3，双方在提交业务请求前确认恢复与输入分开结算的合同。[massctl](modules/massctl/design.md#输出与退出) 在显式输入失败时仍输出恢复结果并以 1 退出。[RuntimeRegistry](modules/runtime/runtime-registry.tsp) 在恢复前校验显式输入，冷启动与已有 Core 使用相同的输入规则。
+
 - **v0.3.40** sendPrompt 和 inject 派发返回后允许独立输入，结果未知时保留原回执并按当前 SDK 状态重新判断[空闲回收](modules/service/session.md#session-空闲自动-close)。
 
 - **v0.3.39** [恢复后的显式输入](modules/service/session.md#恢复后的显式输入)在绑定提交后按调用独立发送。SessionResumed 增加 initialInputError，失败时保留本次输入证据。RuntimeSession.open 仅创建时接收输入。

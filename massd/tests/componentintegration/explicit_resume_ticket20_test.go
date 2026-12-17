@@ -567,13 +567,16 @@ func TestTicket20ResumeCallerAbandonRetainsStopOwnership(t *testing.T) {
 	}
 }
 
-// The optional public runtime capability may be absent even when the adapter
-// supports ordinary restoration. Embedding only Driver deliberately does not
-// grant it.
+// This provider supports ordinary restoration but rejects explicit input
+// both before startup and when the Core is already running.
 type (
 	ticket20OrdinaryDriver  struct{ runtime.Core }
 	ticket20OrdinaryFactory struct{ runtime.CoreFactory }
 )
+
+func (ticket20OrdinaryFactory) ValidateInitialInput(runtime.Input) error {
+	return runtime.Unsupported()
+}
 
 func (ticket20OrdinaryDriver) ValidateInitialInput(runtime.Input) error {
 	return runtime.Unsupported()
@@ -606,7 +609,7 @@ func TestTicket20UnsupportedCapabilityHasNoNativeSideEffects(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, wire, actual)
 			_, err = f.svc.ResumeSession(fixture.Context(t), f.ref)
-			require.NoError(t, err, "absence of opt-in capability must not prohibit ordinary restore")
+			require.NoError(t, err, "ordinary restoration must remain available")
 			f.close()
 			ticket20Released(t, f)
 		})

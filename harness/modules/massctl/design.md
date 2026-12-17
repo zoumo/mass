@@ -9,7 +9,7 @@ sources:
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-13T06:25:34+08:00"
+  at: "2026-12-17T20:56:01+08:00"
 ---
 
 # massctl 模块设计
@@ -82,7 +82,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 | `session list` | 可选 `--limit`、`--after`、`-n/--namespace`、`--runtime`、`--state`、`--archive` | 按给定条件请求一页 Session |
 | `session archive TARGET` | 无专属参数 | 设置 MASS 归档标记，返回 Session 快照 |
 | `session unarchive TARGET` | 无专属参数 | 清除 MASS 归档标记，返回 Session 快照 |
-| `session resume TARGET` | 可选互斥 `--text TEXT` 或 `--input-file FILE`，可选 `--system-prompt TEXT` | 恢复原身份，可显式提交一次新输入；失败不新建替代 |
+| `session resume TARGET` | 可选互斥 `--text TEXT` 或 `--input-file FILE`，可选 `--system-prompt TEXT` | 复用在线连接或恢复原身份，恢复成功后按本次请求提交一次显式输入 |
 | `session close TARGET` | 无业务请求体 | 请求关闭目标并输出返回的 Session |
 | `session prompt TARGET` | 必填 `--text TEXT` | 首版只发送文本，返回 InputReceipt；不支持文件或 JSON 输入（已确认） |
 | `session cancel TARGET` | 无业务请求体 | 固定接纳时工作并请求取消，返回 CancelReceipt |
@@ -97,7 +97,7 @@ Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必�
 
 Session 恢复可选互斥 --text TEXT 或 --input-file FILE，使用与创建相同的 SessionInput 读取及校验规则；省略保持零输入，显式空输入拒绝。这是新输入，不是历史或恢复配置；同一原生 ID/cwd 验证前不报告成功，receipt 不表示完成，结果未知不自动重试。
 
-`session resume --system-prompt` 仅覆盖本次附着的追加指令，显式空字符串清空本次追加值。服务端按[恢复合同](../service/session.md#恢复)处理保存的配置。
+`session resume --system-prompt` 仅在新建附着时覆盖追加指令，显式空字符串清空本次追加值。复用在线连接时沿用现有配置。服务端按[恢复合同](../service/session.md#恢复)处理保存的配置。
 
 session prompt 的首版输入范围已确认：仅提供 --text TEXT，将文本构造为 SessionInput 中的一个 text ContentBlock；不提供 --input-file、--input-json、多模态内容输入或隐式 stdin 读取。此限制属于 CLI 首版范围，不缩减 Service/JSON-RPC 的 SessionInput 合同。answer 延后讨论，首版不暴露命令，不将先前建议的参数作为已确认合同。
 
@@ -155,6 +155,8 @@ prompt 的 --text 值直接作为文本，不解释为文件路径或 JSON。缺
 `-o json` 输出完整业务结果，不增加统一成功 envelope；Session 列表保留 items/next，历史保留 events/next/syncedEventId。Runtime 删除成功没有业务结果，不制造空对象或 null 响应。
 
 stdout 只承载结果，stderr 承载错误、订阅 ready 和诊断。JSON 模式下错误以 OperationError 结构输出到 stderr，保留 code/reason/message；本地参数和文件错误也需有稳定分类，具体取值待定。错误不依赖解析 message 来分类。
+
+当 `session resume` 恢复成功而[显式输入](../service/session.md#恢复后的显式输入)失败或结果未知时，stdout 仍输出已恢复的 Session。`-o json` 保留 `initialInputError` 和已有的 `initialInputReceipt`。命令向 stderr 报告输入错误并以 1 退出。仅核对连接时省略输入。
 
 输入成功只表示回执定义的接受证据，保留 acceptance 中缺失、false、true 的区别；取消确认不表示工作已经结束。人类输出不能把这些回执显示为“任务完成”。
 

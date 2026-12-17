@@ -134,6 +134,11 @@ func (d *typedSessionDriver) Stop(context.Context) error {
 type typedSessionFactory struct{ driver *typedSessionDriver }
 
 func (typedSessionFactory) Validate(runtime.Config) error { return nil }
+
+func (f typedSessionFactory) ValidateInitialInput(input runtime.Input) error {
+	return f.driver.ValidateInitialInput(input)
+}
+
 func (f typedSessionFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -220,9 +225,9 @@ func TestClientResumeOutcomeEvidence(t *testing.T) {
 		{name: "capacity", code: "conflict", reason: runtime.ResumeReasonCapacity, failure: errors.Join(runtime.ErrResourcesReleased, runtime.ErrResumeCapacity)},
 		{name: "runtime", code: "conflict", reason: runtime.ResumeReasonRuntimeUnavailable, failure: errors.Join(runtime.ErrResourcesReleased, runtime.ErrResumeUnavailable)},
 		{
-			name: "possible-input", code: "outcome_unknown", reason: "resume_input_unverified", input: true,
+			name: "unconfirmed-restore", code: "outcome_unknown", reason: "operation_unconfirmed", input: true,
 			failure: errors.Join(runtime.ErrResourcesReleased, runtime.ErrRecoveryMaterialMissing, &runtime.OperationError{
-				Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "New input dispatch was not verified",
+				Code: "outcome_unknown", Reason: "operation_unconfirmed", Message: "Session restore was not verified",
 			}),
 		},
 	} {

@@ -88,6 +88,9 @@ func (d *defaultsDriver) Stop(context.Context) error {
 type defaultsFactory struct{ driver *defaultsDriver }
 
 func (defaultsFactory) Validate(runtime.Config) error { return nil }
+
+func (defaultsFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f defaultsFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -338,8 +341,10 @@ func TestResumeCredentialRotation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: original.Status.SessionID}
-	rotation := resource.CredentialRotation{SessionUID: original.Metadata.UID, ResourceVersion: original.Metadata.ResourceVersion,
-		PreviousPath: path, Previous: old, Next: next}
+	rotation := resource.CredentialRotation{
+		SessionUID: original.Metadata.UID, ResourceVersion: original.Metadata.ResourceVersion,
+		PreviousPath: path, Previous: old, Next: next,
+	}
 	resume := func(r resource.CredentialRotation) error {
 		_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{CredentialRotation: &r})
 		return err

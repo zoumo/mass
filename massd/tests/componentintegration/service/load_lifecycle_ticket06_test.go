@@ -189,6 +189,9 @@ func (d *ticket06FaultDriver) Stop(context.Context) error { d.pipe.End(nil); ret
 type ticket06FaultFactory struct{ d *ticket06FaultDriver }
 
 func (ticket06FaultFactory) Validate(runtime.Config) error { return nil }
+
+func (ticket06FaultFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f ticket06FaultFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }

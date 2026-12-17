@@ -616,8 +616,9 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		}
 		if b.Recovery == nil || b.Recovery.Status != "observing" {
 			id := newID("recovery")
+			request := RecoveryRequest{OperationID: id, SessionBindingID: b.ID, Mode: "automatic"}
 			b.Recovery = &Recovery{
-				RecoveryRequest: RecoveryRequest{OperationID: id, SessionBindingID: b.ID, Mode: "automatic"},
+				RecoveryRequest: request,
 				ID:              id, CreatedAt: now(), Status: "observing", SessionID: b.SessionID, SessionUID: b.SessionUID,
 				Resume: &ResumeDiagnostic{Classification: "attempting"},
 			}

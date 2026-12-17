@@ -197,7 +197,10 @@ type ackBlockingFactory struct {
 	core runtime.Core
 }
 
-func (f ackBlockingFactory) Validate(runtime.Config) error                    { return nil }
+func (f ackBlockingFactory) Validate(runtime.Config) error { return nil }
+
+func (ackBlockingFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f ackBlockingFactory) New(string, runtime.Config) (runtime.Core, error) { return f.core, nil }
 
 func newDrainService(t *testing.T, core runtime.Core, expectCleanShutdown bool) (*Service, context.Context) {

@@ -149,6 +149,8 @@ type CancelReceipt struct {
 type CoreFactory interface {
 	New(string, Config) (Core, error)
 	Validate(Config) error
+	// ValidateInitialInput checks resume input before a cold Runtime starts.
+	ValidateInitialInput(Input) error
 }
 
 // Registry manages only type factories and unstarted/current Core mappings.
@@ -173,10 +175,10 @@ func (r *Registry) ValidateInitialInput(kind, name string, input Input) error {
 	if core != nil {
 		return core.ValidateInitialInput(input)
 	}
-	if validator, ok := f.(interface{ ValidateInitialInput(Input) error }); ok {
-		return validator.ValidateInitialInput(input)
+	if f == nil {
+		return InvalidArgument("unsupported runtime type")
 	}
-	return nil
+	return f.ValidateInitialInput(input)
 }
 
 func (r *Registry) ValidateConfig(kind string, c Config) error {

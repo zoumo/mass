@@ -12,6 +12,11 @@ interface RuntimeRegistry {
     | void
     | OperationError;
 
+  /** 按当前 Core 或冷启动时的类型规则校验恢复输入。失败时不登记 Core、不启动 Agent。 */
+  validateInitialInput(type: RuntimeType, name: string, input: SessionInput):
+    | void
+    | OperationError;
+
   /** 校验配置、构造并原子登记未启动 Core；同名已登记则报错，不能覆盖原 Core。
    * name 是 Runtime 的 metadata.name，不增加额外实例键。
    * 失败不留下新登记；不启动 Agent、不访问 Store。 */

@@ -180,14 +180,18 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 				p.Stop(t, true)
 				db := issueRecoveryDB(t, f)
 				var expectedVersion, closedVersion, replacement, currentBinding string
+				var mode, classification string
 				require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
+ body->>'$.recovery.mode', body->>'$.recovery.resume.classification',
  COALESCE(body->>'$.recovery.closeExpectedVersion',''),
  COALESCE(body->>'$.recovery.closedResourceVersion',''),
  COALESCE(body->>'$.recovery.replacementSessionBindingId',''),
  COALESCE((SELECT body->>'$.sessionBindingId' FROM issues WHERE id=?),'')
  FROM session_bindings WHERE id=?`, original.OwnerID, original.ID).Scan(
-					&expectedVersion, &closedVersion, &replacement, &currentBinding,
+					&mode, &classification, &expectedVersion, &closedVersion, &replacement, &currentBinding,
 				))
+				require.Equal(t, "automatic", mode)
+				require.Equal(t, "recovery_material_missing", classification)
 				require.NotEmpty(t, expectedVersion)
 				require.Empty(t, closedVersion)
 				require.Empty(t, replacement)

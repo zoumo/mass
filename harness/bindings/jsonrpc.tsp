@@ -3,7 +3,7 @@ import "../modules/service/main.tsp";
 namespace MASS.Design.RPC;
 
 /** MASS 应用协议版本；与信封中的 JSON-RPC 2.0 分开表达。 */
-alias ProtocolVersion = "2";
+alias ProtocolVersion = "3";
 
 @minValue(0)
 @maxValue(9007199254740991)

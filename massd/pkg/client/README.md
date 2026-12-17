@@ -10,6 +10,10 @@ Use [`client.New`](client.go) with a `ws://` or `wss://` origin, mount base, or 
 
 An explicit clean `subscription.closed` notification yields `io.EOF`. An unexpected disconnect or queue overflow yields an error. Reconnect explicitly and query history if you need events from the gap. A connection failure or expired request context ends your wait. Reconcile an unknown side effect before repeating the call. The [WebSocket contract](../../../harness/bindings/websocket.md#连接与订阅隔离) defines isolation and closure behavior.
 
+## Resume a Session
+
+Use `ResumeSession` with a `*resource.Session` to reuse the current attachment or reopen the saved Session without sending input. To submit a new input after restoration, call `ResumeSessionWithOptions` with a `*resource.SessionResumed`. A nil Go error confirms restoration. Check `InitialInputError` and `InitialInputReceipt` separately before treating the input as delivered. If the response was lost, resume without input and reconcile the original request before repeating it. See the [resume contract](../../../harness/modules/service/session.md#恢复后的显式输入).
+
 ## Load retained history
 
 Call `LoadSession` to start a load and receive a `loadId` and accepted Session. Poll `GetSession` until load completion before sending input on the retained connection, read imported events via `History` with its opaque cursor, and pass `loadId` to `CancelHistoryLoad` to cancel an unfinished load. Replayed interactions carry no live answer authority. See the [load contract](../../../harness/modules/service/load.md) for completion, delivery, and cleanup fields (`historyLoad.completed`, `deliveryCompleted`, `cleanupCompleted`).

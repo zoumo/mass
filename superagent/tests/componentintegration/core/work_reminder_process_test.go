@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -499,7 +500,7 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 				require.Equal(t, b.SessionUID, opening.Metadata.UID)
 				require.Equal(t, corefixture.CapabilityPath(f, *next.SessionBinding), (*opening.Spec.MCPServers)[0].Headers[0].ValueFrom.FileKeyRef.Path)
 				require.NoError(t, newErr)
-				if readErr == nil && string(retired) == string(currentFile) {
+				if readErr == nil && bytes.Equal(retired, currentFile) {
 					t.Errorf("retired path exposed the next credential during resume (Core killed=%v)", crash)
 				} else if readErr != nil {
 					require.ErrorIs(t, readErr, os.ErrNotExist)

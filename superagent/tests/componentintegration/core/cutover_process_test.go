@@ -192,6 +192,8 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
 	check("SELECT name FROM pragma_table_info('tickets') WHERE name='report_creations'", nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "author_kind", "author_id"})
+	check("SELECT name FROM pragma_table_info('session_bindings') ORDER BY cid",
+		[]string{"seq", "id", "role", "owner_id", "generation", "created_at", "token", "spec", "state", "next_attempt_at", "body"})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "route_key", "route_result", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
 	check(`SELECT name||':'||hidden FROM pragma_table_xinfo('scheduled_tasks') ORDER BY cid`,

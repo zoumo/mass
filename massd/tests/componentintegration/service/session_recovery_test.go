@@ -106,6 +106,11 @@ func (d *recoveryDriver) Stop(context.Context) error { d.pipe.End(nil); return n
 type recoveryFactory struct{ d *recoveryDriver }
 
 func (f recoveryFactory) Validate(runtime.Config) error { return nil }
+
+func (f recoveryFactory) ValidateInitialInput(input runtime.Input) error {
+	return f.d.ValidateInitialInput(input)
+}
+
 func (f recoveryFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }
@@ -480,7 +485,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 		{name: "missing with unsettled status", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, status: true},
 		{name: "missing with unsettled cleanup", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, native: true, cleanup: true},
 		{name: "released open failed before input", code: "conflict", reason: "native_open_failed", result: missing, input: true, native: true},
-		{name: "unknown input without a handle", code: "outcome_unknown", reason: "resume_input_unverified", result: errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}, missing), input: true},
+		{name: "unknown restore without a handle", code: "outcome_unknown", reason: "operation_unconfirmed", result: errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}, missing), input: true},
 		{name: "capacity after native dispatch", code: "conflict", reason: "native_open_failed", result: runtime.ErrResumeCapacity, native: true},
 	} {
 		s.Run(tc.name, func() {

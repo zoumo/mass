@@ -228,6 +228,9 @@ func (d *closeDriver) releaseClose() {
 type closeFactory struct{ driver *closeDriver }
 
 func (f closeFactory) Validate(runtime.Config) error { return nil }
+
+func (closeFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f closeFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

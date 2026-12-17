@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Runtime 并管理实际运行资源�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-17T17:20:38+08:00"
+  at: "2026-12-17T20:47:40+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -28,6 +28,8 @@ sources:
 | [RuntimeCore 与 RuntimeSession](runtime-core.tsp) | 启停实例运行资源，操作原生 Session |
 
 类型到具体实现的映射由运行时模块内部维护，不要求 Service 注册、获取工厂或管理插件。未知类型明确失败。
+
+validateInitialInput(type, name, input) 在恢复前按已登记的 Core 校验输入。冷启动时按类型执行同样的校验，未知类型或不支持的输入直接失败。校验不构造 Core，也不启动 Agent。
 
 validateConfig(type, config) 只校验类型与配置。create(type, name, config) 校验并登记未启动的 Core，名称取自 Runtime.metadata.name。未知类型、配置错误或重复登记均失败。只有 start 才取得运行资源。
 

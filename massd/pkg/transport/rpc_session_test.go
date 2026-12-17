@@ -178,6 +178,11 @@ func (d *sessionRPCDriver) Stop(context.Context) error {
 type sessionRPCFactory struct{ driver *sessionRPCDriver }
 
 func (sessionRPCFactory) Validate(runtime.Config) error { return nil }
+
+func (f sessionRPCFactory) ValidateInitialInput(input runtime.Input) error {
+	return f.driver.ValidateInitialInput(input)
+}
+
 func (f sessionRPCFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
