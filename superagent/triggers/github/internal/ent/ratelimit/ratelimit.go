@@ -10,7 +10,7 @@ const (
 	// Label holds the string label denoting the ratelimit type in the database.
 	Label = "rate_limit"
 	// FieldID holds the string denoting the id field in the database.
-	FieldID = "id"
+	FieldID = "account_id"
 	// FieldPauseUntil holds the string denoting the pause_until field in the database.
 	FieldPauseUntil = "pause_until"
 	// Table holds the table name of the ratelimit in the database.

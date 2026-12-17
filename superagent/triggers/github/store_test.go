@@ -18,7 +18,7 @@ import (
 
 func TestGitHubSQLiteDatabaseIsolation(t *testing.T) {
 	c := githubConfig{
-		AccountID:    "account",
+		AccountID:    "1",
 		DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
 		Repositories: []githubRepository{{Repository: "demo/project"}},
 	}
@@ -48,8 +48,10 @@ func TestGitHubSQLiteDatabaseIsolation(t *testing.T) {
 	opened = false
 
 	another := c
-	another.AccountID = "different"
-	reject(another, "belongs to a different")
+	another.AccountID = "2"
+	_, closeOther, err := openGitHubStore(t.Context(), another)
+	require.NoError(t, err)
+	closeOther()
 
 	dwsPath := filepath.Join(t.TempDir(), "dws.sqlite")
 	_, closeDWS, err := triggerdb.Open(t.Context(), dwsPath, triggerdb.Identity{
@@ -67,7 +69,7 @@ func TestGitHubSQLiteDatabaseIsolation(t *testing.T) {
 func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 	repo := githubRepository{Repository: "demo/project", Prompt: "Original prompt"}
 	c := githubConfig{
-		AccountID:    "account",
+		AccountID:    "1",
 		DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{repo},
 	}
 	store, closeDB, err := openGitHubStore(t.Context(), c)
@@ -78,7 +80,7 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 	now := time.Now().UTC()
 	const scope = "notification/123"
 	if err := triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
-		return saveGitHubNotice(t.Context(), tx, repo.Repository, now, githubNotice{ID: "123", Number: 42, UpdatedAt: now})
+		return store.saveGitHubNotice(t.Context(), tx, repo.Repository, now, githubNotice{ID: "123", Number: 42, UpdatedAt: now})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +99,7 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 	// It must also roll back a snapshot written earlier in the retry.
 	retry := []githubObservation{{Key: "silent", Data: json.RawMessage(`{}`), UpdatedAt: now}, observations[0]}
 	_, err = store.commitReadback(repo, scope, stream, retry, time.Time{}, nil)
-	require.ErrorContains(t, err, "UNIQUE constraint failed: github_pending.repository, github_pending.message_id")
+	require.ErrorContains(t, err, "UNIQUE constraint failed: github_pending.account_id, github_pending.repository, github_pending.message_id")
 	items, err := store.scopeItems(repo.Repository, scope)
 	require.NoError(t, err)
 	require.NotContains(t, items, "silent")
@@ -110,7 +112,7 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 	delivery.DeliveryFailures = 1
 	delivery.NextDeliveryAt = now.Add(time.Second)
 	delivery.LastDeliveryError = "core_response_unknown"
-	if err := writeGitHubDelivery(t.Context(), store.entities, repo.Repository, delivery); err != nil {
+	if err := store.writeGitHubDelivery(t.Context(), store.entities, repo.Repository, delivery); err != nil {
 		t.Fatal(err)
 	}
 	closeDB()
@@ -145,7 +147,7 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 
 func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 	repo := githubRepository{Repository: "demo/project"}
-	c := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
+	c := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
 	store, closeDB, err := openGitHubStore(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +156,7 @@ func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 	now := time.Now().UTC()
 	const scope = "notification/123"
 	if err := triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
-		return saveGitHubNotice(t.Context(), tx, repo.Repository, now, githubNotice{ID: "123", Number: 42, UpdatedAt: now, Pull: true})
+		return store.saveGitHubNotice(t.Context(), tx, repo.Repository, now, githubNotice{ID: "123", Number: 42, UpdatedAt: now, Pull: true})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +193,7 @@ func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 }
 
 func TestGitHubSQLiteCompositeCheckpoints(t *testing.T) {
-	c := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
+	c := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
 	store, closeDB, err := openGitHubStore(t.Context(), c)
 	require.NoError(t, err)
 	defer closeDB()
@@ -203,7 +205,7 @@ func TestGitHubSQLiteCompositeCheckpoints(t *testing.T) {
 	} {
 		require.NoError(t, triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
 			notice := githubNotice{ID: item.id, Number: 42, UpdatedAt: now}
-			return saveGitHubNotice(t.Context(), tx, item.repository, now, notice)
+			return store.saveGitHubNotice(t.Context(), tx, item.repository, now, notice)
 		}))
 		scope := githubNoticePrefix + item.id
 		state, err := store.stream(item.repository, scope)
@@ -224,12 +226,12 @@ func TestGitHubSQLiteCompositeCheckpoints(t *testing.T) {
 		require.ErrorIs(t, err, sql.ErrNoRows)
 	}
 
-	_, err = store.db.ExecContext(ctx, `INSERT INTO github_streams (repository, scope, kind, active, enabled_at)
-		VALUES ('demo/first', 'notification/123', 'discussion', 1, 0)`)
-	require.ErrorContains(t, err, "UNIQUE constraint failed: github_streams.repository, github_streams.scope")
-	_, err = store.db.ExecContext(ctx, `INSERT INTO github_snapshots (repository, scope, object_key, version, updated_at, data)
-		VALUES ('demo/first', 'notification/123', 'object', 0, 0, '{}')`)
-	require.ErrorContains(t, err, "UNIQUE constraint failed: github_snapshots.repository, github_snapshots.scope, github_snapshots.object_key")
+	_, err = store.db.ExecContext(ctx, `INSERT INTO github_streams (account_id, repository, scope, kind, active, enabled_at)
+		VALUES ('1', 'demo/first', 'notification/123', 'discussion', 1, 0)`)
+	require.ErrorContains(t, err, "UNIQUE constraint failed: github_streams.account_id, github_streams.repository, github_streams.scope")
+	_, err = store.db.ExecContext(ctx, `INSERT INTO github_snapshots (account_id, repository, scope, object_key, version, updated_at, data)
+		VALUES ('1', 'demo/first', 'notification/123', 'object', 0, 0, '{}')`)
+	require.ErrorContains(t, err, "UNIQUE constraint failed: github_snapshots.account_id, github_snapshots.repository, github_snapshots.scope, github_snapshots.object_key")
 	_, err = store.db.ExecContext(ctx, `DELETE FROM github_snapshots WHERE repository = 'demo/first'
 		AND scope = 'notification/123' AND object_key = 'object'`)
 	require.NoError(t, err)

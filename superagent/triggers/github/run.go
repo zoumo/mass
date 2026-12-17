@@ -275,11 +275,24 @@ func (t *githubTrigger) finishPoll(ctx context.Context, repo, scope string, stre
 	return nil
 }
 
+func (t *githubTrigger) checkDeliveryIdentity() error {
+	if !t.core.MatchesIdentity(githubSource, t.config.AccountID) {
+		return errors.New("GitHub Core client identity mismatch")
+	}
+	return t.store.checkOwner(t.config.AccountID)
+}
+
 func (t *githubTrigger) deliver(ctx context.Context, name string, current githubDeliveryState) error {
 	for n := 0; n < min(16, current.Backlog) && ctx.Err() == nil; n++ {
 		item, err := t.store.pendingHead(name)
 		if err != nil {
 			return errors.New("cannot read GitHub pending head")
+		}
+		if err := t.checkDeliveryIdentity(); err != nil {
+			return err
+		}
+		if item.accountID != t.store.accountID {
+			return errors.New("GitHub pending owner mismatch")
 		}
 		result := t.core.SubmitPayload(ctx, item.payload)
 		if ctx.Err() != nil {
@@ -296,7 +309,7 @@ func (t *githubTrigger) deliver(ctx context.Context, name string, current github
 				base = time.Minute
 			}
 			current.NextDeliveryAt = time.Now().UTC().Add(githubBackoff(base, current.DeliveryFailures, 15*time.Minute))
-			if err := writeGitHubDelivery(ctx, t.store.entities, name, current); err != nil {
+			if err := t.store.writeGitHubDelivery(ctx, t.store.entities, name, current); err != nil {
 				return errors.New("cannot persist GitHub delivery retry")
 			}
 			trigger.WriteDiagnostic(t.log, map[string]string{"event": "github_delivery_failed", "repository": name, "error": result.Code})
@@ -382,7 +395,7 @@ func (t *githubTrigger) serveStatus(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	status, err := t.store.readStatus(r.Context(), t.config)
+	status, err := t.store.readStatus(r.Context())
 	if err != nil {
 		http.Error(w, "GitHub status unavailable", http.StatusServiceUnavailable)
 		return

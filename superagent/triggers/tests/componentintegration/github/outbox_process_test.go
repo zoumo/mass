@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
 
@@ -36,6 +38,8 @@ type githubOutboxFixture struct {
 	statusURL                       string
 	repo, kind, parentID, objectURL string
 	at                              time.Time
+	alternateAccount                string
+	alternate                       atomic.Bool
 	phase                           atomic.Int32
 	firstPages                      atomic.Int32
 	posts, reads, secondPages       atomic.Int32
@@ -51,7 +55,7 @@ type githubOutboxFixture struct {
 func newGitHubOutboxFixture(t *testing.T, repo, kind string) *githubOutboxFixture {
 	t.Helper()
 	f := &githubOutboxFixture{
-		t: t, core: triggertest.NewCoreFixture(t, true), repo: repo, kind: kind, parentID: "9007199254740995",
+		alternateAccount: "18446744073709551615", t: t, core: triggertest.NewCoreFixture(t, true), repo: repo, kind: kind, parentID: "9007199254740995",
 		at: time.Now().UTC().Truncate(time.Second).Add(10 * time.Second),
 	}
 	f.objectURL = githubObjectURL(repo, "issues", replyNumber)
@@ -69,6 +73,10 @@ func (f *githubOutboxFixture) start() {
 	if f.upstream == nil {
 		inbound := githubFixtureHandler(f.t, f.notifications, f.graph)
 		f.upstream = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if f.alternate.Load() && r.URL.Path == "/user" {
+				githubFixtureJSON(w, map[string]any{"id": json.Number(f.alternateAccount)})
+				return
+			}
 			if strings.HasPrefix(r.URL.Path, "/repos/") {
 				f.rest(w, r)
 				return
@@ -212,7 +220,11 @@ func (f *githubOutboxFixture) restComment(id int, author, body string) map[strin
 func (f *githubOutboxFixture) create(w http.ResponseWriter, body string) {
 	f.created.Store(&body)
 	w.WriteHeader(http.StatusCreated)
-	githubFixtureJSON(w, f.restComment(replyCommentID, githubFixtureAccount, body))
+	owner := githubFixtureAccount
+	if f.alternate.Load() {
+		owner = f.alternateAccount
+	}
+	githubFixtureJSON(w, f.restComment(replyCommentID, owner, body))
 }
 
 func (f *githubOutboxFixture) origin() map[string]any {
@@ -457,6 +469,70 @@ func TestGitHubOutboxLostCreateReconcilesOnlyTheSenderAcrossPages(t *testing.T) 
 	require.EqualValues(t, 1, f.posts.Load())
 }
 
+func (f *githubOutboxFixture) seedLegacyEvidence() {
+	f.t.Helper()
+	ctx := f.t.Context()
+	schema, err := os.ReadFile("../../../github/schema/v7.sql")
+	require.NoError(f.t, err)
+	previous := filepath.Join(f.config.Dir, "trigger-state", "github.sqlite")
+	f.config.Dir = f.t.TempDir()
+	path := filepath.Join(f.config.Dir, "trigger-state", "github.sqlite")
+	db, closeDB, err := triggerdb.Open(ctx, path, triggerdb.Identity{ApplicationID: 0x47485452, Version: 7, Source: "github", AccountID: githubFixtureAccount}, string(schema))
+	require.NoError(f.t, err)
+	defer closeDB()
+	_, err = db.ExecContext(ctx, "ATTACH DATABASE ? AS previous", previous)
+	require.NoError(f.t, err)
+	result, err := db.ExecContext(ctx, `INSERT INTO github_outbox_evidence SELECT outbox_id,repository,subject_type,number,subject_id,phase,started_at,comment_id,comment_url,error_code,retry_from FROM previous.github_outbox_evidence WHERE account_id=?`, githubFixtureAccount)
+	require.NoError(f.t, err)
+	count, err := result.RowsAffected()
+	require.NoError(f.t, err)
+	require.EqualValues(f.t, 1, count)
+}
+
+func (f *githubOutboxFixture) visitOtherAccount(id string) {
+	f.t.Helper()
+	beforeReads, beforePosts := f.reads.Load(), f.posts.Load()
+	original := f.config.CoreEndpoint
+	previous := f.alternate.Load()
+	phase := f.phase.Swap(0)
+	defer func() {
+		f.config.CoreEndpoint = original
+		f.alternate.Store(previous)
+		f.phase.Store(phase)
+	}()
+	f.alternate.Store(!previous)
+	account := f.alternateAccount
+	if previous {
+		account = githubFixtureAccount
+	}
+	var polls, unexpected atomic.Int32
+	deliveryList := func(r *http.Request) bool {
+		return r.Method == http.MethodGet && r.URL.Path == "/apis/core/v1/outbox-messages" &&
+			r.URL.Query().Get("view") == "delivery" && r.Header.Get("X-Superagent-Account-Id") == account
+	}
+	f.config.CoreEndpoint = f.core.Proxy(func(_ http.ResponseWriter, r *http.Request) bool {
+		if !deliveryList(r) {
+			unexpected.Add(1)
+		}
+		return false
+	}, func(response *http.Response) error {
+		req := response.Request
+		if response.StatusCode == http.StatusOK && deliveryList(req) && req.URL.Query().Get("cursor") == "" {
+			polls.Add(1)
+		}
+		return nil
+	}).URL
+	f.start()
+	triggertest.Wait(f.t, "next successful delivery poll for "+account, func() bool { return polls.Load() >= 2 })
+	require.Equal(f.t, account, f.status().AccountID)
+	require.Zero(f.t, f.status().Outbox)
+	triggertest.Terminate(f.t, f.process)
+	require.Equal(f.t, "pending", f.outbox(id).Status)
+	require.Zero(f.t, unexpected.Load())
+	require.Equal(f.t, beforeReads, f.reads.Load())
+	require.Equal(f.t, beforePosts, f.posts.Load())
+}
+
 func TestGitHubOutboxRestartWithOpenIntentExpiresWithoutResending(t *testing.T) {
 	t.Parallel()
 	f := newGitHubOutboxFixture(t, "demo/interrupted", "Issue")
@@ -474,6 +550,8 @@ func TestGitHubOutboxRestartWithOpenIntentExpiresWithoutResending(t *testing.T) 
 		t.Fatal("GitHub Trigger did not exit")
 	}
 	require.Equal(t, "pending", f.outbox(item.ID).Status)
+	f.seedLegacyEvidence()
+	f.visitOtherAccount(item.ID)
 	f.start()
 	require.True(t, f.await(item.ID, "failed", "github_comment_outcome_unknown").Receipt.Uncertain)
 	require.EqualValues(t, 1, f.posts.Load())
@@ -590,6 +668,10 @@ func TestGitHubOutboxConfirmedEvidenceSurvivesCorePatchTimeoutAndConflict(t *tes
 	require.Equal(t, "pending", f.outbox(item.ID).Status)
 	triggertest.Terminate(t, f.process)
 	f.config.Repositories[0].ReplyEnabled = new(false)
+	prior := patches.Load()
+	f.seedLegacyEvidence()
+	f.visitOtherAccount(item.ID)
+	require.Equal(t, prior, patches.Load())
 	allow.Store(true)
 	before := f.reads.Load()
 	f.start()
@@ -612,4 +694,69 @@ func dropGitHubOutboxResponse(t *testing.T, w http.ResponseWriter) {
 		return
 	}
 	_ = conn.Close()
+}
+
+func TestGitHubSameObservationAcrossAccounts(t *testing.T) {
+	for _, account := range []string{"9223372036854775807", "9223372036854775808", "18446744073709551615"} {
+		t.Run(account, func(t *testing.T) {
+			t.Parallel()
+			testAccountSwitch(t, account)
+		})
+	}
+}
+
+func testAccountSwitch(t *testing.T, account string) {
+	f := newGitHubOutboxFixture(t, "demo/accounts", "Issue")
+	f.alternateAccount = account
+	var conflict, readback atomic.Bool
+	f.config.CoreEndpoint = f.core.Proxy(func(w http.ResponseWriter, r *http.Request) bool {
+		expected := githubFixtureAccount
+		if f.alternate.Load() {
+			expected = account
+		}
+		if got := r.Header.Get("X-Superagent-Account-Id"); got != expected {
+			t.Errorf("account header for %s %s = %q, want %q", r.Method, r.URL.Path, got, expected)
+		}
+		if expected == account && strings.HasPrefix(r.URL.Path, "/apis/core/v1/outbox-messages/") {
+			if r.Method == http.MethodPatch && conflict.CompareAndSwap(false, true) {
+				w.WriteHeader(http.StatusConflict)
+				githubFixtureJSON(w, map[string]any{"error": map[string]any{"code": "conflict", "retryable": false}})
+				return true
+			}
+			if r.Method == http.MethodGet && conflict.Load() {
+				readback.Store(true)
+			}
+		}
+		return false
+	}, nil).URL
+	f.start()
+	first := f.origin()
+	triggertest.Terminate(t, f.process)
+	f.alternate.Store(true)
+	f.start()
+	var second map[string]any
+	triggertest.Wait(t, "same observation delivered for second account", func() bool {
+		for _, message := range triggertest.ReadMessages(t, f.core.Endpoint) {
+			if message["id"] != first["id"] && githubMessageMeta(message)["observation"] == "opened" {
+				second = message
+				return true
+			}
+		}
+		return false
+	})
+	require.NotEmpty(t, first["sourceMessageId"])
+	require.Equal(t, first["sourceMessageId"], second["sourceMessageId"])
+	triggertest.Terminate(t, f.process)
+	item := f.reply(f.core.RoleToken, second, "alternate-reply", "Second account")
+	f.visitOtherAccount(item.ID)
+	f.start()
+	f.await(item.ID, "sent", "")
+	require.True(t, readback.Load())
+	require.EqualValues(t, 1, f.posts.Load())
+	triggertest.Terminate(t, f.process)
+	f.alternate.Store(false)
+	f.start()
+	require.Zero(t, f.status().Outbox)
+	require.Len(t, triggertest.ReadMessages(t, f.core.Endpoint), 2)
+	require.EqualValues(t, 1, f.status().Repositories[f.repo].Accepted)
 }

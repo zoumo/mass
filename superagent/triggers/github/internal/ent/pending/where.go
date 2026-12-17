@@ -4,7 +4,6 @@ package pending
 
 import (
 	"entgo.io/ent/dialect/sql"
-	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/predicate"
 )
 
@@ -53,6 +52,11 @@ func IDLTE(id int64) predicate.Pending {
 	return predicate.Pending(sql.FieldLTE(FieldID, id))
 }
 
+// AccountID applies equality check predicate on the "account_id" field. It's identical to AccountIDEQ.
+func AccountID(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldEQ(FieldAccountID, v))
+}
+
 // Repository applies equality check predicate on the "repository" field. It's identical to RepositoryEQ.
 func Repository(v string) predicate.Pending {
 	return predicate.Pending(sql.FieldEQ(FieldRepository, v))
@@ -71,6 +75,71 @@ func Payload(v []byte) predicate.Pending {
 // RejectionCode applies equality check predicate on the "rejection_code" field. It's identical to RejectionCodeEQ.
 func RejectionCode(v string) predicate.Pending {
 	return predicate.Pending(sql.FieldEQ(FieldRejectionCode, v))
+}
+
+// AccountIDEQ applies the EQ predicate on the "account_id" field.
+func AccountIDEQ(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldEQ(FieldAccountID, v))
+}
+
+// AccountIDNEQ applies the NEQ predicate on the "account_id" field.
+func AccountIDNEQ(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldNEQ(FieldAccountID, v))
+}
+
+// AccountIDIn applies the In predicate on the "account_id" field.
+func AccountIDIn(vs ...string) predicate.Pending {
+	return predicate.Pending(sql.FieldIn(FieldAccountID, vs...))
+}
+
+// AccountIDNotIn applies the NotIn predicate on the "account_id" field.
+func AccountIDNotIn(vs ...string) predicate.Pending {
+	return predicate.Pending(sql.FieldNotIn(FieldAccountID, vs...))
+}
+
+// AccountIDGT applies the GT predicate on the "account_id" field.
+func AccountIDGT(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldGT(FieldAccountID, v))
+}
+
+// AccountIDGTE applies the GTE predicate on the "account_id" field.
+func AccountIDGTE(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldGTE(FieldAccountID, v))
+}
+
+// AccountIDLT applies the LT predicate on the "account_id" field.
+func AccountIDLT(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldLT(FieldAccountID, v))
+}
+
+// AccountIDLTE applies the LTE predicate on the "account_id" field.
+func AccountIDLTE(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldLTE(FieldAccountID, v))
+}
+
+// AccountIDContains applies the Contains predicate on the "account_id" field.
+func AccountIDContains(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldContains(FieldAccountID, v))
+}
+
+// AccountIDHasPrefix applies the HasPrefix predicate on the "account_id" field.
+func AccountIDHasPrefix(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldHasPrefix(FieldAccountID, v))
+}
+
+// AccountIDHasSuffix applies the HasSuffix predicate on the "account_id" field.
+func AccountIDHasSuffix(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldHasSuffix(FieldAccountID, v))
+}
+
+// AccountIDEqualFold applies the EqualFold predicate on the "account_id" field.
+func AccountIDEqualFold(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldEqualFold(FieldAccountID, v))
+}
+
+// AccountIDContainsFold applies the ContainsFold predicate on the "account_id" field.
+func AccountIDContainsFold(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldContainsFold(FieldAccountID, v))
 }
 
 // RepositoryEQ applies the EQ predicate on the "repository" field.
@@ -306,29 +375,6 @@ func RejectionCodeEqualFold(v string) predicate.Pending {
 // RejectionCodeContainsFold applies the ContainsFold predicate on the "rejection_code" field.
 func RejectionCodeContainsFold(v string) predicate.Pending {
 	return predicate.Pending(sql.FieldContainsFold(FieldRejectionCode, v))
-}
-
-// HasOwner applies the HasEdge predicate on the "owner" edge.
-func HasOwner() predicate.Pending {
-	return predicate.Pending(func(s *sql.Selector) {
-		step := sqlgraph.NewStep(
-			sqlgraph.From(Table, FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, OwnerTable, OwnerColumn),
-		)
-		sqlgraph.HasNeighbors(s, step)
-	})
-}
-
-// HasOwnerWith applies the HasEdge predicate on the "owner" edge with a given conditions (other predicates).
-func HasOwnerWith(preds ...predicate.Repository) predicate.Pending {
-	return predicate.Pending(func(s *sql.Selector) {
-		step := newOwnerStep()
-		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
-			for _, p := range preds {
-				p(s)
-			}
-		})
-	})
 }
 
 // And groups predicates with the AND operator between them.

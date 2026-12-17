@@ -19,6 +19,107 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
 
+func TestGitHubOutboxReceiptIdentity(t *testing.T) {
+	const sent = `{"id":"item","status":"sent"}`
+	const delivered = `{"id":"item","source":"github","accountId":"1","status":"sent"}`
+	const failed = `{"id":"item","status":"failed","receipt":{"errorCode":"denied"}}`
+	config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
+	store, closeDB, err := openGitHubStore(t.Context(), config)
+	require.NoError(t, err)
+	defer closeDB()
+	target := githubReplyTarget{Repository: "demo/project", SubjectType: "issue", Number: 42, SubjectID: "123"}
+	for _, tc := range []struct {
+		name, body          string
+		readStatus          int
+		rejected, confirmed bool
+	}{
+		{"compact sent", sent, 0, false, true},
+		{"failure receipt", failed, 0, true, true},
+		{"missing receipt", `{"id":"item","status":"failed"}`, 0, true, false},
+		{"bad patch", "{", 0, false, false},
+		{"wrong patch id", strings.Replace(sent, "item", "other", 1), 0, false, false},
+		{"conflict", delivered, 200, false, true},
+		{"conflict failure", strings.Replace(delivered, `"status":"sent"`, `"status":"failed","receipt":{"errorCode":"denied"}`, 1), 200, true, true},
+		{"wrong account", strings.Replace(delivered, "1", "2", 1), 200, false, false},
+		{"missing account", strings.Replace(delivered, `"accountId":"1",`, "", 1), 200, false, false},
+		{"wrong source", strings.Replace(delivered, "github", "other", 1), 200, false, false},
+		{"missing source", strings.Replace(delivered, `"source":"github",`, "", 1), 200, false, false},
+		{"wrong id", strings.Replace(delivered, "item", "other", 1), 200, false, false},
+		{"wrong result", strings.Replace(delivered, "sent", "pending", 1), 200, false, false},
+		{"not found", `{"error":{"code":"not_found","retryable":false}}`, 404, false, false},
+		{"read failure", "", 502, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			evidence := githubOutboxEvidence{Target: target, Phase: githubOutboxSent, CommentID: 12, URL: "https://example.org/12"}
+			if tc.rejected {
+				evidence = githubOutboxEvidence{Target: target, Phase: githubOutboxRejected, ErrorCode: "denied"}
+			}
+			require.NoError(t, store.saveOutboxEvidence("item", evidence))
+			before, err := store.outboxEvidence("item")
+			require.NoError(t, err)
+			var patches, reads, posts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					posts.Add(1)
+					return
+				}
+				if r.URL.Path != coreclient.OutboxMessagesPath+"/item" || r.Header.Get("X-Superagent-Account-Id") != "1" || r.Header.Get("X-Superagent-Source") != githubSource {
+					t.Error("unexpected Core request")
+				}
+				switch r.Method {
+				case http.MethodPatch:
+					patches.Add(1)
+					if tc.readStatus != 0 {
+						w.WriteHeader(http.StatusConflict)
+						_, _ = io.WriteString(w, `{"error":{"code":"conflict","retryable":false}}`)
+						return
+					}
+				case http.MethodGet:
+					reads.Add(1)
+					if tc.readStatus == 0 || r.URL.Query().Get("view") != "delivery" {
+						t.Error("unexpected read")
+						return
+					}
+					w.WriteHeader(tc.readStatus)
+				default:
+					t.Error("unexpected method")
+				}
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			client, err := coreclient.New(server.URL, time.Second, strings.Repeat("x", 32), githubSource, "1")
+			require.NoError(t, err)
+			var logs strings.Builder
+			adapter := githubTrigger{config: config, store: store, core: client, api: newGitHubAPI(server.URL, "fixture", time.Second), log: json.NewEncoder(&logs)}
+			item := githubOutboxItem{ID: "item", Source: githubSource, AccountID: "2", Status: "pending"}
+			require.NoError(t, adapter.deliverOutbox(t.Context(), item))
+			require.Zero(t, patches.Load())
+			require.Zero(t, posts.Load())
+			require.Empty(t, logs.String())
+			item.AccountID = "1"
+			require.NoError(t, adapter.deliverOutbox(t.Context(), item))
+			require.EqualValues(t, 1, patches.Load())
+			require.Zero(t, posts.Load())
+			if tc.readStatus != 0 {
+				require.EqualValues(t, 1, reads.Load())
+			} else {
+				require.Zero(t, reads.Load())
+			}
+			event := "github_outbox_receipt_unconfirmed"
+			if tc.confirmed {
+				event = "github_outbox_sent"
+				if tc.rejected {
+					event = "github_outbox_permanent_failure"
+				}
+			}
+			require.Contains(t, logs.String(), event)
+			after, err := store.outboxEvidence("item")
+			require.NoError(t, err)
+			require.Equal(t, before, after)
+		})
+	}
+}
+
 func TestGitHubOutboxChecksDestinationBeforePosting(t *testing.T) {
 	for _, tc := range []struct {
 		name, target, content, outcome, code string
@@ -284,11 +385,11 @@ func TestGitHubOutboxResumesOnlyUnchangedScans(t *testing.T) {
 
 func TestGitHubOutboxRestartPreservesInboundState(t *testing.T) {
 	config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
-	identity := githubDatabaseIdentity(config)
+	identity := githubDatabaseIdentity()
 	old, closeOld, err := triggerdb.Open(t.Context(), config.DatabasePath, identity, githubSchema)
 	require.NoError(t, err)
 	t.Cleanup(closeOld)
-	_, err = old.ExecContext(t.Context(), `INSERT INTO github_repositories (name, accepted) VALUES ('demo/project', 7)`)
+	_, err = old.ExecContext(t.Context(), `INSERT INTO github_repositories (account_id, name, accepted) VALUES ('1', 'demo/project', 7)`)
 	require.NoError(t, err)
 	closeOld()
 
@@ -297,8 +398,8 @@ func TestGitHubOutboxRestartPreservesInboundState(t *testing.T) {
 	t.Cleanup(closeDB)
 	var version int
 	require.NoError(t, store.db.QueryRowContext(t.Context(), `PRAGMA user_version`).Scan(&version))
-	require.Equal(t, 7, version)
-	status, err := store.readStatus(t.Context(), config)
+	require.Equal(t, 8, version)
+	status, err := store.readStatus(t.Context())
 	require.NoError(t, err)
 	require.EqualValues(t, 7, status.Repositories["demo/project"].Accepted)
 	require.Equal(t, githubOutboxStatus{}, status.Outbox)

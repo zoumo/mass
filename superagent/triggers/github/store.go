@@ -25,46 +25,50 @@ import (
 
 const (
 	githubDatabaseApplicationID = 0x47485452 // GHTR
-	githubRateLimitID           = 1
 	githubDueBatchSize          = 16
 )
 
 //go:embed schema/v7.sql
+var githubLegacySchema string
+
+//go:embed schema/v8.sql
 var githubSchema string
 
 // Streams and snapshots use composite primary keys. Keep their point queries,
 // checkpoints, and joins in SQL so SQLite can maintain the counters in the DDL.
 const githubStreamColumns = `active, enabled_at, last_success_at, next_attempt_at, last_error, failures, item_count`
 
-const githubUpsertSnapshot = `INSERT INTO github_snapshots (repository, scope, object_key, version, updated_at, data)
-	VALUES (?, ?, ?, ?, ?, ?)
-	ON CONFLICT (repository, scope, object_key) DO UPDATE SET
+const githubUpsertSnapshot = `INSERT INTO github_snapshots (account_id, repository, scope, object_key, version, updated_at, data)
+	VALUES (?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT (account_id, repository, scope, object_key) DO UPDATE SET
 		version = excluded.version, updated_at = excluded.updated_at, data = excluded.data`
 
 type githubStore struct {
-	ctx      context.Context
-	db       *sql.DB
-	entities *githubent.Client
+	accountID string
+	ctx       context.Context
+	db        *sql.DB
+	entities  *githubent.Client
 }
 
 type githubPendingItem struct {
-	sequence int64
-	payload  []byte
+	accountID string
+	sequence  int64
+	payload   []byte
 }
 
-func githubDatabaseIdentity(c githubConfig) triggerdb.Identity {
+func githubDatabaseIdentity() triggerdb.Identity {
 	return triggerdb.Identity{
-		ApplicationID: githubDatabaseApplicationID, Version: 7,
-		Source: githubSource, AccountID: c.AccountID,
+		ApplicationID: githubDatabaseApplicationID, Version: 8,
+		Source: githubSource,
 	}
 }
 
 func openGitHubStore(ctx context.Context, c githubConfig) (githubStore, func(), error) {
-	db, closeDB, err := triggerdb.Open(ctx, c.DatabasePath, githubDatabaseIdentity(c), githubSchema)
+	db, closeDB, err := openGitHubDatabase(ctx, c)
 	if err != nil {
 		return githubStore{}, nil, err
 	}
-	store := githubStore{ctx: context.WithoutCancel(ctx), db: db, entities: githubent.NewClient(githubent.Driver(entsql.OpenDB(dialect.SQLite, db)))}
+	store := githubStore{accountID: c.AccountID, ctx: context.WithoutCancel(ctx), db: db, entities: githubent.NewClient(githubent.Driver(entsql.OpenDB(dialect.SQLite, db)))}
 	if err := store.configureRepositories(c.Repositories); err != nil {
 		closeDB()
 		return githubStore{}, nil, errors.New("cannot configure GitHub database repositories")
@@ -87,31 +91,34 @@ func (d githubEntTxDriver) Tx(context.Context) (dialect.Tx, error) {
 	return dialect.NopTx(d), nil
 }
 
-func githubRepositoryNames(ctx context.Context, entities *githubent.Client, pendingOnly bool) ([]string, error) {
-	query := entities.Repository.Query().Where(entrepository.IDNEQ(githubInboxRepository))
+func (s githubStore) githubRepositoryNames(ctx context.Context, entities *githubent.Client, pendingOnly bool) ([]string, error) {
+	query := entities.Repository.Query().Where(entrepository.AccountIDEQ(s.accountID), entrepository.NameNEQ(githubInboxRepository))
 	if pendingOnly {
 		query.Where(entrepository.BacklogGT(0))
 	}
-	return query.Order(entrepository.ByID()).IDs(ctx)
+	return query.Order(entrepository.ByName()).Select(entrepository.FieldName).Strings(ctx)
 }
 
 func (s githubStore) pendingRepositories() ([]string, error) {
-	return githubRepositoryNames(s.ctx, s.entities, true)
+	return s.githubRepositoryNames(s.ctx, s.entities, true)
 }
 
 func (s githubStore) configureRepositories(repositories []githubRepository) error {
 	// GitHub API timestamps for these observations have second precision.
 	enabled := time.Now().UTC().Truncate(time.Second)
 	return triggerdb.Transaction(s.db, func(tx *sql.Tx) error {
-		if err := ensureGitHubRepository(s.ctx, tx, githubInboxRepository); err != nil {
+		if _, err := tx.ExecContext(s.ctx, "INSERT INTO github_rate_limit VALUES (?,0) ON CONFLICT DO NOTHING", s.accountID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(s.ctx, `INSERT INTO github_streams (repository, scope, kind, active, enabled_at)
-			VALUES (?, ?, 'parent', 1, ?) ON CONFLICT DO NOTHING`, githubInboxRepository, githubInboxScope, githubTimeValue(enabled)); err != nil {
+		if err := s.ensureGitHubRepository(s.ctx, tx, githubInboxRepository); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(s.ctx, `INSERT INTO github_streams (account_id, repository, scope, kind, active, enabled_at)
+			VALUES (?, ?, ?, 'parent', 1, ?) ON CONFLICT DO NOTHING`, s.accountID, githubInboxRepository, githubInboxScope, githubTimeValue(enabled)); err != nil {
 			return err
 		}
 		for _, repo := range repositories {
-			if err := ensureGitHubRepository(s.ctx, tx, repo.Repository); err != nil {
+			if err := s.ensureGitHubRepository(s.ctx, tx, repo.Repository); err != nil {
 				return err
 			}
 		}
@@ -119,10 +126,10 @@ func (s githubStore) configureRepositories(repositories []githubRepository) erro
 	})
 }
 
-func ensureGitHubRepository(ctx context.Context, tx *sql.Tx, repo string) error {
+func (s githubStore) ensureGitHubRepository(ctx context.Context, tx *sql.Tx, repo string) error {
 	// Keep SQLite's literal defaults, including the TEXT value of last_receipt
 	// before the first delivery write, and leave existing rows untouched.
-	_, err := tx.ExecContext(ctx, `INSERT INTO github_repositories (name) VALUES (?) ON CONFLICT DO NOTHING`, repo)
+	_, err := tx.ExecContext(ctx, `INSERT INTO github_repositories (account_id,name) VALUES (?,?) ON CONFLICT DO NOTHING`, s.accountID, repo)
 	return err
 }
 
@@ -134,21 +141,21 @@ func (s githubStore) acceptNotifications(c githubConfig, enabled time.Time, item
 			if _, allowed := c.repository(repo); !allowed || !validGitHubRepository(repo) || !valid || item.UpdatedAt.Before(enabled) {
 				continue
 			}
-			if err := saveGitHubNotice(s.ctx, tx, repo, enabled, notice); err != nil {
+			if err := s.saveGitHubNotice(s.ctx, tx, repo, enabled, notice); err != nil {
 				return err
 			}
 		}
-		return writeGitHubRateLimit(s.ctx, githubTransactionEntities(tx), pause)
+		return s.writeGitHubRateLimit(s.ctx, githubTransactionEntities(tx), pause)
 	})
 }
 
-func saveGitHubNotice(ctx context.Context, tx *sql.Tx, repo string, enabled time.Time, notice githubNotice) error {
-	if err := ensureGitHubRepository(ctx, tx, repo); err != nil {
+func (s githubStore) saveGitHubNotice(ctx context.Context, tx *sql.Tx, repo string, enabled time.Time, notice githubNotice) error {
+	if err := s.ensureGitHubRepository(ctx, tx, repo); err != nil {
 		return err
 	}
 	scope := githubNoticePrefix + notice.ID
-	if _, err := tx.ExecContext(ctx, `INSERT INTO github_streams (repository, scope, kind, active, enabled_at)
-		VALUES (?, ?, 'discussion', 1, ?) ON CONFLICT DO NOTHING`, repo, scope, githubTimeValue(enabled)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO github_streams (account_id, repository, scope, kind, active, enabled_at)
+		VALUES (?, ?, ?, 'discussion', 1, ?) ON CONFLICT DO NOTHING`, s.accountID, repo, scope, githubTimeValue(enabled)); err != nil {
 		return err
 	}
 	data, err := json.Marshal(notice)
@@ -156,7 +163,7 @@ func saveGitHubNotice(ctx context.Context, tx *sql.Tx, repo string, enabled time
 		return err
 	}
 	result, err := tx.ExecContext(ctx, githubUpsertSnapshot+` WHERE excluded.updated_at > github_snapshots.updated_at`,
-		repo, scope, githubNoticeKey, 0, githubTimeValue(notice.UpdatedAt), data)
+		s.accountID, repo, scope, githubNoticeKey, 0, githubTimeValue(notice.UpdatedAt), data)
 	if err != nil {
 		return err
 	}
@@ -165,7 +172,7 @@ func saveGitHubNotice(ctx context.Context, tx *sql.Tx, repo string, enabled time
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE github_streams SET active = 1,
-		next_attempt_at = CASE WHEN active = 0 THEN 0 ELSE next_attempt_at END WHERE repository = ? AND scope = ?`, repo, scope)
+		next_attempt_at = CASE WHEN active = 0 THEN 0 ELSE next_attempt_at END WHERE account_id = ? AND repository = ? AND scope = ?`, s.accountID, repo, scope)
 	return err
 }
 
@@ -184,11 +191,11 @@ func githubTimeFromValue(value int64) time.Time {
 }
 
 func (s githubStore) rateLimit() (time.Time, error) {
-	return readGitHubRateLimit(s.ctx, s.entities)
+	return s.readGitHubRateLimit(s.ctx, s.entities)
 }
 
-func readGitHubRateLimit(ctx context.Context, entities *githubent.Client) (time.Time, error) {
-	state, err := entities.RateLimit.Get(ctx, githubRateLimitID)
+func (s githubStore) readGitHubRateLimit(ctx context.Context, entities *githubent.Client) (time.Time, error) {
+	state, err := entities.RateLimit.Get(ctx, s.accountID)
 	if githubent.IsNotFound(err) {
 		return time.Time{}, sql.ErrNoRows
 	}
@@ -198,16 +205,16 @@ func readGitHubRateLimit(ctx context.Context, entities *githubent.Client) (time.
 	return githubTimeFromValue(state.PauseUntil), nil
 }
 
-func writeGitHubRateLimit(ctx context.Context, entities *githubent.Client, until time.Time) error {
+func (s githubStore) writeGitHubRateLimit(ctx context.Context, entities *githubent.Client, until time.Time) error {
 	pause := githubTimeValue(until)
 	return entities.RateLimit.Update().
-		Where(ratelimit.IDEQ(githubRateLimitID), ratelimit.PauseUntilNEQ(pause)).
+		Where(ratelimit.IDEQ(s.accountID), ratelimit.PauseUntilNEQ(pause)).
 		SetPauseUntil(pause).Exec(ctx)
 }
 
 func (s githubStore) stream(repository, scope string) (githubStreamState, error) {
 	return readGitHubStream(s.db.QueryRowContext(s.ctx, `SELECT `+githubStreamColumns+`
-		FROM github_streams WHERE repository = ? AND scope = ?`, repository, scope))
+		FROM github_streams WHERE account_id = ? AND repository = ? AND scope = ?`, s.accountID, repository, scope))
 }
 
 func readGitHubStream(row interface{ Scan(...any) error }, prefix ...any) (githubStreamState, error) {
@@ -220,11 +227,11 @@ func readGitHubStream(row interface{ Scan(...any) error }, prefix ...any) (githu
 	return stream, err
 }
 
-func writeGitHubStream(ctx context.Context, tx *sql.Tx, repository, scope string, stream githubStreamState) error {
+func (s githubStore) writeGitHubStream(ctx context.Context, tx *sql.Tx, repository, scope string, stream githubStreamState) error {
 	_, err := tx.ExecContext(ctx, `UPDATE github_streams SET active = ?, last_success_at = ?,
-		next_attempt_at = ?, last_error = ?, failures = ? WHERE repository = ? AND scope = ?`,
+		next_attempt_at = ?, last_error = ?, failures = ? WHERE account_id = ? AND repository = ? AND scope = ?`,
 		stream.Active, githubTimeValue(stream.LastSuccessAt), githubTimeValue(stream.NextAttemptAt),
-		stream.LastError, stream.Failures, repository, scope)
+		stream.LastError, stream.Failures, s.accountID, repository, scope)
 	return err
 }
 
@@ -232,7 +239,7 @@ func (s githubStore) scopeItem(repository, scope, key string) (githubRecord, err
 	var item githubRecord
 	var updated int64
 	err := s.db.QueryRowContext(s.ctx, `SELECT version, updated_at, data FROM github_snapshots
-		WHERE repository = ? AND scope = ? AND object_key = ?`, repository, scope, key).Scan(&item.Version, &updated, &item.Data)
+		WHERE account_id = ? AND repository = ? AND scope = ? AND object_key = ?`, s.accountID, repository, scope, key).Scan(&item.Version, &updated, &item.Data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return githubRecord{}, nil
 	}
@@ -242,7 +249,7 @@ func (s githubStore) scopeItem(repository, scope, key string) (githubRecord, err
 
 func (s githubStore) scopeItems(repository, scope string) (map[string]githubRecord, error) {
 	rows, err := s.db.QueryContext(s.ctx, `SELECT object_key, version, updated_at, data FROM github_snapshots
-		WHERE repository = ? AND scope = ?`, repository, scope)
+		WHERE account_id = ? AND repository = ? AND scope = ?`, s.accountID, repository, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -270,19 +277,19 @@ type githubDueScope struct {
 
 const githubDueScopesAll = `SELECT repository, scope, next_attempt_at, last_success_at
 	FROM github_streams INDEXED BY github_due_streams_by_kind
-	WHERE kind = ? AND scope GLOB ? AND active = 1 AND next_attempt_at <= ?
+	WHERE account_id = ? AND kind = ? AND scope GLOB ? AND active = 1 AND next_attempt_at <= ?
 	ORDER BY next_attempt_at, last_success_at, repository, scope LIMIT ?`
 
 const githubDueScopesByRepository = `SELECT repository, scope, next_attempt_at, last_success_at
 	FROM github_streams INDEXED BY github_due_streams_by_repository
-	WHERE repository = ? AND kind = ? AND scope GLOB ? AND active = 1 AND next_attempt_at <= ?
+	WHERE account_id = ? AND repository = ? AND kind = ? AND scope GLOB ? AND active = 1 AND next_attempt_at <= ?
 	ORDER BY next_attempt_at, last_success_at, scope LIMIT ?`
 
 func (s githubStore) dueScopes(c githubConfig, kind, prefix string, now time.Time) ([]githubDueScope, error) {
 	ctx := s.ctx
 	pattern, cutoff := prefix+"*", githubTimeValue(now)
 	if len(c.Repositories) == 0 {
-		return readGitHubDueScopes(s.db.QueryContext(ctx, githubDueScopesAll, kind, pattern, cutoff, githubDueBatchSize))
+		return readGitHubDueScopes(s.db.QueryContext(ctx, githubDueScopesAll, s.accountID, kind, pattern, cutoff, githubDueBatchSize))
 	}
 
 	// Each repository contributes at most one batch from the same read view.
@@ -294,7 +301,7 @@ func (s githubStore) dueScopes(c githubConfig, kind, prefix string, now time.Tim
 	defer func() { _ = tx.Rollback() }()
 	var due []githubDueScope
 	for _, repo := range c.Repositories {
-		batch, err := readGitHubDueScopes(tx.QueryContext(ctx, githubDueScopesByRepository,
+		batch, err := readGitHubDueScopes(tx.QueryContext(ctx, githubDueScopesByRepository, s.accountID,
 			repo.Repository, kind, pattern, cutoff, githubDueBatchSize))
 		if err != nil {
 			return nil, err
@@ -327,10 +334,10 @@ func readGitHubDueScopes(rows *sql.Rows, err error) ([]githubDueScope, error) {
 
 func (s githubStore) savePoll(repository, scope string, stream githubStreamState, pause time.Time) error {
 	return triggerdb.Transaction(s.db, func(tx *sql.Tx) error {
-		if err := writeGitHubStream(s.ctx, tx, repository, scope, stream); err != nil {
+		if err := s.writeGitHubStream(s.ctx, tx, repository, scope, stream); err != nil {
 			return err
 		}
-		return writeGitHubRateLimit(s.ctx, githubTransactionEntities(tx), pause)
+		return s.writeGitHubRateLimit(s.ctx, githubTransactionEntities(tx), pause)
 	})
 }
 
@@ -342,24 +349,24 @@ func (s githubStore) commitReadback(repo githubRepository, scope string, stream 
 	err := triggerdb.Transaction(s.db, func(tx *sql.Tx) error {
 		entities := githubTransactionEntities(tx)
 		var err error
-		queued, err = applyGitHubObservations(s.ctx, tx, entities, repo, scope, stream, observations)
+		queued, err = s.applyGitHubObservations(s.ctx, tx, entities, repo, scope, stream, observations)
 		if err != nil {
 			return err
 		}
 		if pull != nil {
-			if err := trackGitHubPull(s.ctx, tx, repo.Repository, *pull, stream.EnabledAt); err != nil {
+			if err := s.trackGitHubPull(s.ctx, tx, repo.Repository, *pull, stream.EnabledAt); err != nil {
 				return err
 			}
 		}
-		if err := writeGitHubStream(s.ctx, tx, repo.Repository, scope, stream); err != nil {
+		if err := s.writeGitHubStream(s.ctx, tx, repo.Repository, scope, stream); err != nil {
 			return err
 		}
-		return writeGitHubRateLimit(s.ctx, entities, pause)
+		return s.writeGitHubRateLimit(s.ctx, entities, pause)
 	})
 	return queued, err
 }
 
-func applyGitHubObservations(ctx context.Context, tx *sql.Tx, entities *githubent.Client, repo githubRepository, scope string,
+func (s githubStore) applyGitHubObservations(ctx context.Context, tx *sql.Tx, entities *githubent.Client, repo githubRepository, scope string,
 	stream githubStreamState, observations []githubObservation,
 ) (int, error) {
 	if len(observations) == 0 {
@@ -383,13 +390,13 @@ func applyGitHubObservations(ctx context.Context, tx *sql.Tx, entities *githuben
 			if err != nil {
 				return 0, err
 			}
-			if err := entities.Pending.Create().SetRepository(repo.Repository).
+			if err := entities.Pending.Create().SetAccountID(s.accountID).SetRepository(repo.Repository).
 				SetMessageID(submission.Message.SourceMessageID).SetPayload(payload).Exec(ctx); err != nil {
 				return 0, err
 			}
 			queued++
 		}
-		if _, err := record.ExecContext(ctx, repo.Repository, scope, item.Key, version, githubTimeValue(item.UpdatedAt), item.Data); err != nil {
+		if _, err := record.ExecContext(ctx, s.accountID, repo.Repository, scope, item.Key, version, githubTimeValue(item.UpdatedAt), item.Data); err != nil {
 			return 0, err
 		}
 	}
@@ -397,11 +404,11 @@ func applyGitHubObservations(ctx context.Context, tx *sql.Tx, entities *githuben
 }
 
 func (s githubStore) delivery(repository string) (githubDeliveryState, error) {
-	return readGitHubDelivery(s.ctx, s.entities, repository)
+	return s.readGitHubDelivery(s.ctx, s.entities, repository)
 }
 
-func readGitHubDelivery(ctx context.Context, entities *githubent.Client, name string) (githubDeliveryState, error) {
-	row, err := entities.Repository.Get(ctx, name)
+func (s githubStore) readGitHubDelivery(ctx context.Context, entities *githubent.Client, name string) (githubDeliveryState, error) {
+	row, err := entities.Repository.Query().Where(entrepository.AccountIDEQ(s.accountID), entrepository.NameEQ(name)).Only(ctx)
 	if githubent.IsNotFound(err) {
 		return githubDeliveryState{}, sql.ErrNoRows
 	}
@@ -416,8 +423,8 @@ func readGitHubDelivery(ctx context.Context, entities *githubent.Client, name st
 	return delivery, json.Unmarshal(row.LastReceipt, &delivery.LastReceipt)
 }
 
-func readGitHubRepositoryStatus(ctx context.Context, tx *sql.Tx, entities *githubent.Client, repository string) (githubRepositoryStatus, error) {
-	delivery, err := readGitHubDelivery(ctx, entities, repository)
+func (s githubStore) readGitHubRepositoryStatus(ctx context.Context, tx *sql.Tx, entities *githubent.Client, repository string) (githubRepositoryStatus, error) {
+	delivery, err := s.readGitHubDelivery(ctx, entities, repository)
 	if err != nil {
 		return githubRepositoryStatus{}, err
 	}
@@ -428,12 +435,12 @@ func readGitHubRepositoryStatus(ctx context.Context, tx *sql.Tx, entities *githu
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT s.scope, s.kind, pull.data, ci.data, `+githubStreamColumns+`
 		FROM github_streams AS s
-		LEFT JOIN github_snapshots AS pull ON s.kind = 'ci' AND pull.repository = s.repository
+		LEFT JOIN github_snapshots AS pull ON s.kind = 'ci' AND pull.account_id = s.account_id AND pull.repository = s.repository
 			AND pull.scope = s.scope AND pull.object_key = ?
-		LEFT JOIN github_snapshots AS ci ON s.kind = 'ci' AND ci.repository = s.repository
+		LEFT JOIN github_snapshots AS ci ON s.kind = 'ci' AND ci.account_id = s.account_id AND ci.repository = s.repository
 			AND ci.scope = s.scope AND ci.object_key = ?
-		WHERE s.repository = ? AND (s.scope GLOB ? OR (s.active = 1 AND s.scope GLOB ?))`,
-		githubTrackedPull, githubCISnapshotKey, repository, githubTrackedPrefix+"*", githubNoticePrefix+"*")
+		WHERE s.account_id = ? AND s.repository = ? AND (s.scope GLOB ? OR (s.active = 1 AND s.scope GLOB ?))`,
+		githubTrackedPull, githubCISnapshotKey, s.accountID, repository, githubTrackedPrefix+"*", githubNoticePrefix+"*")
 	if err != nil {
 		return githubRepositoryStatus{}, err
 	}
@@ -477,24 +484,31 @@ func githubCIStatusFor(stream githubStreamState, pullData, snapshotData []byte) 
 	return status
 }
 
+func (s githubStore) checkOwner(accountID string) error {
+	if !validAccount(accountID) || s.accountID != accountID {
+		return errors.New("GitHub store identity mismatch")
+	}
+	return nil
+}
+
 func (s githubStore) pendingHead(repository string) (githubPendingItem, error) {
-	row, err := s.entities.Pending.Query().Where(pending.RepositoryEQ(repository), pending.RejectionCodeEQ("")).Order(pending.ByID()).
-		Select(pending.FieldID, pending.FieldPayload).First(s.ctx)
+	row, err := s.entities.Pending.Query().Where(pending.AccountIDEQ(s.accountID), pending.RepositoryEQ(repository), pending.RejectionCodeEQ("")).Order(pending.ByID()).
+		Select(pending.FieldAccountID, pending.FieldID, pending.FieldPayload).First(s.ctx)
 	if githubent.IsNotFound(err) {
 		return githubPendingItem{}, sql.ErrNoRows
 	}
 	if err != nil {
 		return githubPendingItem{}, err
 	}
-	return githubPendingItem{sequence: row.ID, payload: row.Payload}, nil
+	return githubPendingItem{accountID: row.AccountID, sequence: row.ID, payload: row.Payload}, nil
 }
 
-func writeGitHubDelivery(ctx context.Context, entities *githubent.Client, name string, delivery githubDeliveryState) error {
+func (s githubStore) writeGitHubDelivery(ctx context.Context, entities *githubent.Client, name string, delivery githubDeliveryState) error {
 	receipt, err := json.Marshal(delivery.LastReceipt)
 	if err != nil {
 		return err
 	}
-	return entities.Repository.Update().Where(entrepository.IDEQ(name)).
+	return entities.Repository.Update().Where(entrepository.AccountIDEQ(s.accountID), entrepository.NameEQ(name)).
 		SetAccepted(delivery.Accepted).SetDuplicates(delivery.Duplicates).SetLastReceipt(receipt).
 		SetLastDeliveryError(delivery.LastDeliveryError).SetNextDeliveryAt(githubTimeValue(delivery.NextDeliveryAt)).
 		SetDeliveryFailures(delivery.DeliveryFailures).Exec(ctx)
@@ -503,7 +517,7 @@ func writeGitHubDelivery(ctx context.Context, entities *githubent.Client, name s
 func (s githubStore) finishDelivery(repository string, delivery githubDeliveryState, sequence int64, rejectionCode string) error {
 	return triggerdb.Transaction(s.db, func(tx *sql.Tx) error {
 		entities := githubTransactionEntities(tx)
-		match := []predicate.Pending{pending.RepositoryEQ(repository), pending.IDEQ(sequence), pending.RejectionCodeEQ("")}
+		match := []predicate.Pending{pending.AccountIDEQ(s.accountID), pending.RepositoryEQ(repository), pending.IDEQ(sequence), pending.RejectionCodeEQ("")}
 		var count int
 		var err error
 		if rejectionCode == "" {
@@ -517,40 +531,40 @@ func (s githubStore) finishDelivery(repository string, delivery githubDeliverySt
 		if count != 1 {
 			return errors.New("GitHub pending head changed")
 		}
-		return writeGitHubDelivery(s.ctx, entities, repository, delivery)
+		return s.writeGitHubDelivery(s.ctx, entities, repository, delivery)
 	})
 }
 
-func (s githubStore) readStatus(ctx context.Context, c githubConfig) (githubStatus, error) {
+func (s githubStore) readStatus(ctx context.Context) (githubStatus, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return githubStatus{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	entities := githubTransactionEntities(tx)
-	pause, err := readGitHubRateLimit(ctx, entities)
+	pause, err := s.readGitHubRateLimit(ctx, entities)
 	if err != nil {
 		return githubStatus{}, err
 	}
 	stream, err := readGitHubStream(tx.QueryRowContext(ctx, `SELECT `+githubStreamColumns+`
-		FROM github_streams WHERE repository = ? AND scope = ?`, githubInboxRepository, githubInboxScope))
+		FROM github_streams WHERE account_id = ? AND repository = ? AND scope = ?`, s.accountID, githubInboxRepository, githubInboxScope))
 	if err != nil {
 		return githubStatus{}, err
 	}
 	status := githubStatus{
-		Source: githubSource, AccountID: c.AccountID, RateLimitedUntil: pause,
+		Source: githubSource, AccountID: s.accountID, RateLimitedUntil: pause,
 		Notifications: githubStreamStatusFor(stream), Repositories: make(map[string]githubRepositoryStatus),
 	}
-	status.Outbox, err = readGitHubOutboxStatus(ctx, tx)
+	status.Outbox, err = s.readGitHubOutboxStatus(ctx, tx)
 	if err != nil {
 		return githubStatus{}, err
 	}
-	names, err := githubRepositoryNames(ctx, entities, false)
+	names, err := s.githubRepositoryNames(ctx, entities, false)
 	if err != nil {
 		return githubStatus{}, err
 	}
 	for _, name := range names {
-		out, err := readGitHubRepositoryStatus(ctx, tx, entities, name)
+		out, err := s.readGitHubRepositoryStatus(ctx, tx, entities, name)
 		if err != nil {
 			return githubStatus{}, err
 		}

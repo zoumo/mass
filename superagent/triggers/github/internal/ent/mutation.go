@@ -36,12 +36,12 @@ type PendingMutation struct {
 	op             Op
 	typ            string
 	id             *int64
+	account_id     *string
+	repository     *string
 	message_id     *string
 	payload        *[]byte
 	rejection_code *string
 	clearedFields  map[string]struct{}
-	owner          *string
-	clearedowner   bool
 	done           bool
 	oldValue       func(context.Context) (*Pending, error)
 	predicates     []predicate.Pending
@@ -151,14 +151,50 @@ func (m *PendingMutation) IDs(ctx context.Context) ([]int64, error) {
 	}
 }
 
+// SetAccountID sets the "account_id" field.
+func (m *PendingMutation) SetAccountID(s string) {
+	m.account_id = &s
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *PendingMutation) AccountID() (r string, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the Pending entity.
+// If the Pending object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PendingMutation) OldAccountID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *PendingMutation) ResetAccountID() {
+	m.account_id = nil
+}
+
 // SetRepository sets the "repository" field.
 func (m *PendingMutation) SetRepository(s string) {
-	m.owner = &s
+	m.repository = &s
 }
 
 // Repository returns the value of the "repository" field in the mutation.
 func (m *PendingMutation) Repository() (r string, exists bool) {
-	v := m.owner
+	v := m.repository
 	if v == nil {
 		return
 	}
@@ -184,7 +220,7 @@ func (m *PendingMutation) OldRepository(ctx context.Context) (v string, err erro
 
 // ResetRepository resets all changes to the "repository" field.
 func (m *PendingMutation) ResetRepository() {
-	m.owner = nil
+	m.repository = nil
 }
 
 // SetMessageID sets the "message_id" field.
@@ -295,46 +331,6 @@ func (m *PendingMutation) ResetRejectionCode() {
 	m.rejection_code = nil
 }
 
-// SetOwnerID sets the "owner" edge to the Repository entity by id.
-func (m *PendingMutation) SetOwnerID(id string) {
-	m.owner = &id
-}
-
-// ClearOwner clears the "owner" edge to the Repository entity.
-func (m *PendingMutation) ClearOwner() {
-	m.clearedowner = true
-	m.clearedFields[pending.FieldRepository] = struct{}{}
-}
-
-// OwnerCleared reports if the "owner" edge to the Repository entity was cleared.
-func (m *PendingMutation) OwnerCleared() bool {
-	return m.clearedowner
-}
-
-// OwnerID returns the "owner" edge ID in the mutation.
-func (m *PendingMutation) OwnerID() (id string, exists bool) {
-	if m.owner != nil {
-		return *m.owner, true
-	}
-	return
-}
-
-// OwnerIDs returns the "owner" edge IDs in the mutation.
-// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
-// OwnerID instead. It exists only for internal usage by the builders.
-func (m *PendingMutation) OwnerIDs() (ids []string) {
-	if id := m.owner; id != nil {
-		ids = append(ids, *id)
-	}
-	return
-}
-
-// ResetOwner resets all changes to the "owner" edge.
-func (m *PendingMutation) ResetOwner() {
-	m.owner = nil
-	m.clearedowner = false
-}
-
 // Where appends a list predicates to the PendingMutation builder.
 func (m *PendingMutation) Where(ps ...predicate.Pending) {
 	m.predicates = append(m.predicates, ps...)
@@ -369,8 +365,11 @@ func (m *PendingMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PendingMutation) Fields() []string {
-	fields := make([]string, 0, 4)
-	if m.owner != nil {
+	fields := make([]string, 0, 5)
+	if m.account_id != nil {
+		fields = append(fields, pending.FieldAccountID)
+	}
+	if m.repository != nil {
 		fields = append(fields, pending.FieldRepository)
 	}
 	if m.message_id != nil {
@@ -390,6 +389,8 @@ func (m *PendingMutation) Fields() []string {
 // schema.
 func (m *PendingMutation) Field(name string) (ent.Value, bool) {
 	switch name {
+	case pending.FieldAccountID:
+		return m.AccountID()
 	case pending.FieldRepository:
 		return m.Repository()
 	case pending.FieldMessageID:
@@ -407,6 +408,8 @@ func (m *PendingMutation) Field(name string) (ent.Value, bool) {
 // database failed.
 func (m *PendingMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
 	switch name {
+	case pending.FieldAccountID:
+		return m.OldAccountID(ctx)
 	case pending.FieldRepository:
 		return m.OldRepository(ctx)
 	case pending.FieldMessageID:
@@ -424,6 +427,13 @@ func (m *PendingMutation) OldField(ctx context.Context, name string) (ent.Value,
 // type.
 func (m *PendingMutation) SetField(name string, value ent.Value) error {
 	switch name {
+	case pending.FieldAccountID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
 	case pending.FieldRepository:
 		v, ok := value.(string)
 		if !ok {
@@ -501,6 +511,9 @@ func (m *PendingMutation) ClearField(name string) error {
 // It returns an error if the field is not defined in the schema.
 func (m *PendingMutation) ResetField(name string) error {
 	switch name {
+	case pending.FieldAccountID:
+		m.ResetAccountID()
+		return nil
 	case pending.FieldRepository:
 		m.ResetRepository()
 		return nil
@@ -519,28 +532,19 @@ func (m *PendingMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *PendingMutation) AddedEdges() []string {
-	edges := make([]string, 0, 1)
-	if m.owner != nil {
-		edges = append(edges, pending.EdgeOwner)
-	}
+	edges := make([]string, 0, 0)
 	return edges
 }
 
 // AddedIDs returns all IDs (to other nodes) that were added for the given edge
 // name in this mutation.
 func (m *PendingMutation) AddedIDs(name string) []ent.Value {
-	switch name {
-	case pending.EdgeOwner:
-		if id := m.owner; id != nil {
-			return []ent.Value{*id}
-		}
-	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *PendingMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 1)
+	edges := make([]string, 0, 0)
 	return edges
 }
 
@@ -552,42 +556,25 @@ func (m *PendingMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *PendingMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 1)
-	if m.clearedowner {
-		edges = append(edges, pending.EdgeOwner)
-	}
+	edges := make([]string, 0, 0)
 	return edges
 }
 
 // EdgeCleared returns a boolean which indicates if the edge with the given name
 // was cleared in this mutation.
 func (m *PendingMutation) EdgeCleared(name string) bool {
-	switch name {
-	case pending.EdgeOwner:
-		return m.clearedowner
-	}
 	return false
 }
 
 // ClearEdge clears the value of the edge with the given name. It returns an error
 // if that edge is not defined in the schema.
 func (m *PendingMutation) ClearEdge(name string) error {
-	switch name {
-	case pending.EdgeOwner:
-		m.ClearOwner()
-		return nil
-	}
 	return fmt.Errorf("unknown Pending unique edge %s", name)
 }
 
 // ResetEdge resets all changes to the edge with the given name in this mutation.
 // It returns an error if the edge is not defined in the schema.
 func (m *PendingMutation) ResetEdge(name string) error {
-	switch name {
-	case pending.EdgeOwner:
-		m.ResetOwner()
-		return nil
-	}
 	return fmt.Errorf("unknown Pending edge %s", name)
 }
 
@@ -596,7 +583,7 @@ type RateLimitMutation struct {
 	config
 	op             Op
 	typ            string
-	id             *int
+	id             *string
 	pause_until    *int64
 	addpause_until *int64
 	clearedFields  map[string]struct{}
@@ -625,7 +612,7 @@ func newRateLimitMutation(c config, op Op, opts ...ratelimitOption) *RateLimitMu
 }
 
 // withRateLimitID sets the ID field of the mutation.
-func withRateLimitID(id int) ratelimitOption {
+func withRateLimitID(id string) ratelimitOption {
 	return func(m *RateLimitMutation) {
 		var (
 			err   error
@@ -677,13 +664,13 @@ func (m RateLimitMutation) Tx() (*Tx, error) {
 
 // SetID sets the value of the id field. Note that this
 // operation is only accepted on creation of RateLimit entities.
-func (m *RateLimitMutation) SetID(id int) {
+func (m *RateLimitMutation) SetID(id string) {
 	m.id = &id
 }
 
 // ID returns the ID value in the mutation. Note that the ID is only available
 // if it was provided to the builder or after it was returned from the database.
-func (m *RateLimitMutation) ID() (id int, exists bool) {
+func (m *RateLimitMutation) ID() (id string, exists bool) {
 	if m.id == nil {
 		return
 	}
@@ -694,12 +681,12 @@ func (m *RateLimitMutation) ID() (id int, exists bool) {
 // That means, if the mutation is applied within a transaction with an isolation level such
 // as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
 // or updated by the mutation.
-func (m *RateLimitMutation) IDs(ctx context.Context) ([]int, error) {
+func (m *RateLimitMutation) IDs(ctx context.Context) ([]string, error) {
 	switch {
 	case m.op.Is(OpUpdateOne | OpDeleteOne):
 		id, exists := m.ID()
 		if exists {
-			return []int{id}, nil
+			return []string{id}, nil
 		}
 		fallthrough
 	case m.op.Is(OpUpdate | OpDelete):
@@ -964,7 +951,9 @@ type RepositoryMutation struct {
 	config
 	op                   Op
 	typ                  string
-	id                   *string
+	id                   *int
+	account_id           *string
+	name                 *string
 	backlog              *int
 	addbacklog           *int
 	accepted             *uint64
@@ -978,9 +967,6 @@ type RepositoryMutation struct {
 	delivery_failures    *int
 	adddelivery_failures *int
 	clearedFields        map[string]struct{}
-	pending              map[int64]struct{}
-	removedpending       map[int64]struct{}
-	clearedpending       bool
 	done                 bool
 	oldValue             func(context.Context) (*Repository, error)
 	predicates           []predicate.Repository
@@ -1006,7 +992,7 @@ func newRepositoryMutation(c config, op Op, opts ...repositoryOption) *Repositor
 }
 
 // withRepositoryID sets the ID field of the mutation.
-func withRepositoryID(id string) repositoryOption {
+func withRepositoryID(id int) repositoryOption {
 	return func(m *RepositoryMutation) {
 		var (
 			err   error
@@ -1056,15 +1042,9 @@ func (m RepositoryMutation) Tx() (*Tx, error) {
 	return tx, nil
 }
 
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of Repository entities.
-func (m *RepositoryMutation) SetID(id string) {
-	m.id = &id
-}
-
 // ID returns the ID value in the mutation. Note that the ID is only available
 // if it was provided to the builder or after it was returned from the database.
-func (m *RepositoryMutation) ID() (id string, exists bool) {
+func (m *RepositoryMutation) ID() (id int, exists bool) {
 	if m.id == nil {
 		return
 	}
@@ -1075,12 +1055,12 @@ func (m *RepositoryMutation) ID() (id string, exists bool) {
 // That means, if the mutation is applied within a transaction with an isolation level such
 // as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
 // or updated by the mutation.
-func (m *RepositoryMutation) IDs(ctx context.Context) ([]string, error) {
+func (m *RepositoryMutation) IDs(ctx context.Context) ([]int, error) {
 	switch {
 	case m.op.Is(OpUpdateOne | OpDeleteOne):
 		id, exists := m.ID()
 		if exists {
-			return []string{id}, nil
+			return []int{id}, nil
 		}
 		fallthrough
 	case m.op.Is(OpUpdate | OpDelete):
@@ -1088,6 +1068,78 @@ func (m *RepositoryMutation) IDs(ctx context.Context) ([]string, error) {
 	default:
 		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
 	}
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *RepositoryMutation) SetAccountID(s string) {
+	m.account_id = &s
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *RepositoryMutation) AccountID() (r string, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the Repository entity.
+// If the Repository object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RepositoryMutation) OldAccountID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *RepositoryMutation) ResetAccountID() {
+	m.account_id = nil
+}
+
+// SetName sets the "name" field.
+func (m *RepositoryMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *RepositoryMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the Repository entity.
+// If the Repository object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RepositoryMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *RepositoryMutation) ResetName() {
+	m.name = nil
 }
 
 // SetBacklog sets the "backlog" field.
@@ -1442,60 +1494,6 @@ func (m *RepositoryMutation) ResetDeliveryFailures() {
 	m.adddelivery_failures = nil
 }
 
-// AddPendingIDs adds the "pending" edge to the Pending entity by ids.
-func (m *RepositoryMutation) AddPendingIDs(ids ...int64) {
-	if m.pending == nil {
-		m.pending = make(map[int64]struct{})
-	}
-	for i := range ids {
-		m.pending[ids[i]] = struct{}{}
-	}
-}
-
-// ClearPending clears the "pending" edge to the Pending entity.
-func (m *RepositoryMutation) ClearPending() {
-	m.clearedpending = true
-}
-
-// PendingCleared reports if the "pending" edge to the Pending entity was cleared.
-func (m *RepositoryMutation) PendingCleared() bool {
-	return m.clearedpending
-}
-
-// RemovePendingIDs removes the "pending" edge to the Pending entity by IDs.
-func (m *RepositoryMutation) RemovePendingIDs(ids ...int64) {
-	if m.removedpending == nil {
-		m.removedpending = make(map[int64]struct{})
-	}
-	for i := range ids {
-		delete(m.pending, ids[i])
-		m.removedpending[ids[i]] = struct{}{}
-	}
-}
-
-// RemovedPending returns the removed IDs of the "pending" edge to the Pending entity.
-func (m *RepositoryMutation) RemovedPendingIDs() (ids []int64) {
-	for id := range m.removedpending {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// PendingIDs returns the "pending" edge IDs in the mutation.
-func (m *RepositoryMutation) PendingIDs() (ids []int64) {
-	for id := range m.pending {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// ResetPending resets all changes to the "pending" edge.
-func (m *RepositoryMutation) ResetPending() {
-	m.pending = nil
-	m.clearedpending = false
-	m.removedpending = nil
-}
-
 // Where appends a list predicates to the RepositoryMutation builder.
 func (m *RepositoryMutation) Where(ps ...predicate.Repository) {
 	m.predicates = append(m.predicates, ps...)
@@ -1530,7 +1528,13 @@ func (m *RepositoryMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RepositoryMutation) Fields() []string {
-	fields := make([]string, 0, 7)
+	fields := make([]string, 0, 9)
+	if m.account_id != nil {
+		fields = append(fields, repository.FieldAccountID)
+	}
+	if m.name != nil {
+		fields = append(fields, repository.FieldName)
+	}
 	if m.backlog != nil {
 		fields = append(fields, repository.FieldBacklog)
 	}
@@ -1560,6 +1564,10 @@ func (m *RepositoryMutation) Fields() []string {
 // schema.
 func (m *RepositoryMutation) Field(name string) (ent.Value, bool) {
 	switch name {
+	case repository.FieldAccountID:
+		return m.AccountID()
+	case repository.FieldName:
+		return m.Name()
 	case repository.FieldBacklog:
 		return m.Backlog()
 	case repository.FieldAccepted:
@@ -1583,6 +1591,10 @@ func (m *RepositoryMutation) Field(name string) (ent.Value, bool) {
 // database failed.
 func (m *RepositoryMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
 	switch name {
+	case repository.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case repository.FieldName:
+		return m.OldName(ctx)
 	case repository.FieldBacklog:
 		return m.OldBacklog(ctx)
 	case repository.FieldAccepted:
@@ -1606,6 +1618,20 @@ func (m *RepositoryMutation) OldField(ctx context.Context, name string) (ent.Val
 // type.
 func (m *RepositoryMutation) SetField(name string, value ent.Value) error {
 	switch name {
+	case repository.FieldAccountID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case repository.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
 	case repository.FieldBacklog:
 		v, ok := value.(int)
 		if !ok {
@@ -1767,6 +1793,12 @@ func (m *RepositoryMutation) ClearField(name string) error {
 // It returns an error if the field is not defined in the schema.
 func (m *RepositoryMutation) ResetField(name string) error {
 	switch name {
+	case repository.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case repository.FieldName:
+		m.ResetName()
+		return nil
 	case repository.FieldBacklog:
 		m.ResetBacklog()
 		return nil
@@ -1794,84 +1826,48 @@ func (m *RepositoryMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *RepositoryMutation) AddedEdges() []string {
-	edges := make([]string, 0, 1)
-	if m.pending != nil {
-		edges = append(edges, repository.EdgePending)
-	}
+	edges := make([]string, 0, 0)
 	return edges
 }
 
 // AddedIDs returns all IDs (to other nodes) that were added for the given edge
 // name in this mutation.
 func (m *RepositoryMutation) AddedIDs(name string) []ent.Value {
-	switch name {
-	case repository.EdgePending:
-		ids := make([]ent.Value, 0, len(m.pending))
-		for id := range m.pending {
-			ids = append(ids, id)
-		}
-		return ids
-	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *RepositoryMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 1)
-	if m.removedpending != nil {
-		edges = append(edges, repository.EdgePending)
-	}
+	edges := make([]string, 0, 0)
 	return edges
 }
 
 // RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
 // the given name in this mutation.
 func (m *RepositoryMutation) RemovedIDs(name string) []ent.Value {
-	switch name {
-	case repository.EdgePending:
-		ids := make([]ent.Value, 0, len(m.removedpending))
-		for id := range m.removedpending {
-			ids = append(ids, id)
-		}
-		return ids
-	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *RepositoryMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 1)
-	if m.clearedpending {
-		edges = append(edges, repository.EdgePending)
-	}
+	edges := make([]string, 0, 0)
 	return edges
 }
 
 // EdgeCleared returns a boolean which indicates if the edge with the given name
 // was cleared in this mutation.
 func (m *RepositoryMutation) EdgeCleared(name string) bool {
-	switch name {
-	case repository.EdgePending:
-		return m.clearedpending
-	}
 	return false
 }
 
 // ClearEdge clears the value of the edge with the given name. It returns an error
 // if that edge is not defined in the schema.
 func (m *RepositoryMutation) ClearEdge(name string) error {
-	switch name {
-	}
 	return fmt.Errorf("unknown Repository unique edge %s", name)
 }
 
 // ResetEdge resets all changes to the edge with the given name in this mutation.
 // It returns an error if the edge is not defined in the schema.
 func (m *RepositoryMutation) ResetEdge(name string) error {
-	switch name {
-	case repository.EdgePending:
-		m.ResetPending()
-		return nil
-	}
 	return fmt.Errorf("unknown Repository edge %s", name)
 }

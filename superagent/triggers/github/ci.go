@@ -45,11 +45,11 @@ type githubCISignal struct {
 	Event      string `json:"event,omitempty"`
 }
 
-func trackGitHubPull(ctx context.Context, tx *sql.Tx, repo string, pull githubPullRecord, enabled time.Time) error {
+func (s githubStore) trackGitHubPull(ctx context.Context, tx *sql.Tx, repo string, pull githubPullRecord, enabled time.Time) error {
 	scope := githubTrackedPrefix + strconv.Itoa(pull.Number)
 	var previous []byte
-	err := tx.QueryRowContext(ctx, `SELECT data FROM github_snapshots WHERE repository = ? AND scope = ? AND object_key = ?`,
-		repo, scope, githubTrackedPull).Scan(&previous)
+	err := tx.QueryRowContext(ctx, `SELECT data FROM github_snapshots WHERE account_id = ? AND repository = ? AND scope = ? AND object_key = ?`,
+		s.accountID, repo, scope, githubTrackedPull).Scan(&previous)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -66,19 +66,19 @@ func trackGitHubPull(ctx context.Context, tx *sql.Tx, repo string, pull githubPu
 	if pull.State != "open" && len(previous) == 0 {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO github_streams (repository, scope, kind, active, enabled_at)
-		VALUES (?, ?, 'ci', ?, ?)
-		ON CONFLICT (repository, scope) DO UPDATE SET
+	if _, err := tx.ExecContext(ctx, `INSERT INTO github_streams (account_id, repository, scope, kind, active, enabled_at)
+		VALUES (?, ?, ?, 'ci', ?, ?)
+		ON CONFLICT (account_id, repository, scope) DO UPDATE SET
 			next_attempt_at = CASE WHEN active = 0 AND excluded.active = 1 THEN 0 ELSE next_attempt_at END,
 			last_success_at = CASE WHEN active = 0 AND excluded.active = 1 THEN 0 ELSE last_success_at END,
-			active = excluded.active`, repo, scope, pull.State == "open", githubTimeValue(enabled)); err != nil {
+			active = excluded.active`, s.accountID, repo, scope, pull.State == "open", githubTimeValue(enabled)); err != nil {
 		return err
 	}
 	data, err := json.Marshal(pull)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, githubUpsertSnapshot, repo, scope, githubTrackedPull, 0, githubTimeValue(pull.UpdatedAt), data)
+	_, err = tx.ExecContext(ctx, githubUpsertSnapshot, s.accountID, repo, scope, githubTrackedPull, 0, githubTimeValue(pull.UpdatedAt), data)
 	return err
 }
 

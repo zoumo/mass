@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,58 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
+
+func TestGitHubPendingIdentity(t *testing.T) {
+	const repo = "demo/project"
+	config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{{Repository: repo}}}
+	store, closeDB, err := openGitHubStore(t.Context(), config)
+	require.NoError(t, err)
+	defer closeDB()
+	_, err = store.db.ExecContext(t.Context(), `INSERT INTO github_pending (account_id, repository, message_id, payload) VALUES ('1', ?, 'first', ?)`, repo, []byte("{}"))
+	require.NoError(t, err)
+	head, err := store.pendingHead(repo)
+	require.NoError(t, err)
+	current, err := store.delivery(repo)
+	require.NoError(t, err)
+	require.Equal(t, 1, current.Backlog)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		name, source, account, startup, bound string
+	}{
+		{"client account", githubSource, "2", "1", "1"},
+		{"client source", "other", "1", "1", "1"},
+		{"missing account", githubSource, "", "", "1"},
+		{"startup", githubSource, "1", "2", "1"},
+		{"store", githubSource, "1", "1", "2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, err := coreclient.New(server.URL, time.Second, strings.Repeat("x", 32), tc.source, tc.account)
+			require.NoError(t, err)
+			adapter := githubTrigger{config: config, store: store, core: client}
+			adapter.config.AccountID, adapter.store.accountID = tc.startup, tc.bound
+			require.Error(t, adapter.deliver(t.Context(), repo, current))
+			require.Zero(t, calls.Load())
+			remaining, err := store.pendingHead(repo)
+			require.NoError(t, err)
+			require.Equal(t, head, remaining)
+			state, err := store.delivery(repo)
+			require.NoError(t, err)
+			require.Equal(t, current, state)
+		})
+	}
+	for _, code := range []string{"", "conflict"} {
+		require.Error(t, store.finishDelivery("other/project", current, head.sequence, code))
+		require.Error(t, store.finishDelivery(repo, current, head.sequence+1, code))
+	}
+	require.NoError(t, store.finishDelivery(repo, current, head.sequence, "conflict"))
+	require.Error(t, store.finishDelivery(repo, current, head.sequence, ""))
+	require.Error(t, store.finishDelivery(repo, current, head.sequence, "invalid_argument"))
+}
 
 func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 	for _, tc := range []struct {
@@ -37,19 +90,19 @@ func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const repo = "demo/project"
-			config := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{{Repository: repo}}}
-			db, closeSeed, err := triggerdb.Open(t.Context(), config.DatabasePath, githubDatabaseIdentity(config), githubSchema)
+			config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{{Repository: repo}}}
+			db, closeSeed, err := triggerdb.Open(t.Context(), config.DatabasePath, githubDatabaseIdentity(), githubSchema)
 			require.NoError(t, err)
 			t.Cleanup(closeSeed)
-			_, err = db.ExecContext(t.Context(), `INSERT INTO github_repositories (name) VALUES (?)`, repo)
+			_, err = db.ExecContext(t.Context(), `INSERT INTO github_repositories (account_id, name) VALUES ('1', ?)`, repo)
 			require.NoError(t, err)
 			first := `{"operationId":"first","message":{"sourceMessageId":"first","threadId":"issue","routingPolicy":"router","content":[{"type":"text","text":"changed"}]}}`
 			second := `{"operationId":"second","message":{"sourceMessageId":"second","threadId":"issue","routingPolicy":"router","content":[{"type":"text","text":"next"}]}}`
-			_, err = db.ExecContext(t.Context(), `INSERT INTO github_pending (repository, message_id, payload) VALUES (?, 'first', ?), (?, 'second', ?)`, repo, []byte(first), repo, []byte(second))
+			_, err = db.ExecContext(t.Context(), `INSERT INTO github_pending (account_id, repository, message_id, payload) VALUES ('1', ?, 'first', ?), ('1', ?, 'second', ?)`, repo, []byte(first), repo, []byte(second))
 			require.NoError(t, err)
 
 			closeSeed()
-			require.NoError(t, triggerdb.CheckDestination(t.Context(), config.DatabasePath, githubDatabaseIdentity(config)))
+			require.NoError(t, triggerdb.CheckDestination(t.Context(), config.DatabasePath, githubDatabaseIdentity()))
 			store, closeDB, err := openGitHubStore(t.Context(), config)
 			require.NoError(t, err)
 			t.Cleanup(closeDB)
@@ -68,7 +121,7 @@ func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 			t.Cleanup(server.Close)
 			core, err := coreclient.New(server.URL, time.Second, strings.Repeat("x", 32), githubSource, config.AccountID)
 			require.NoError(t, err)
-			trigger := githubTrigger{core: core, store: store, log: json.NewEncoder(io.Discard)}
+			trigger := githubTrigger{config: config, core: core, store: store, log: json.NewEncoder(io.Discard)}
 			current, err := store.delivery(repo)
 			require.NoError(t, err)
 			require.NoError(t, trigger.deliver(t.Context(), repo, current))
