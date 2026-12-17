@@ -216,18 +216,14 @@ func (change issueChange) apply(ctx context.Context, tx *sql.Tx, b SessionBindin
 }
 
 func checkIssueEvidence(ctx context.Context, tx *sql.Tx, issueID string, ref EventReference) error {
-	var query string
-	switch ref.Kind {
-	case messageRefKind:
-		query = "SELECT 1 FROM issue_message_history WHERE message_id=?1 AND issue_id=?2"
-	case "internal_event":
-		query = `SELECT 1 FROM internal_events WHERE event_id=?1 AND
-  ((sender_kind='issue' AND sender_id=?2) OR (receiver_kind='issue' AND receiver_id=?2))`
-	default:
+	if ref.Kind == "internal_event" {
+		return checkInternalEventRef(ctx, tx, ref.ID)
+	}
+	if ref.Kind != messageRefKind {
 		return problem("invalid_argument", "unsupported Issue evidence kind")
 	}
 	var found int
-	err := tx.QueryRowContext(ctx, query, ref.ID, issueID).Scan(&found)
+	err := tx.QueryRowContext(ctx, "SELECT 1 FROM issue_message_history WHERE message_id=? AND issue_id=?", ref.ID, issueID).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return problem("not_found", "evidence is unavailable to this Issue")
 	}
