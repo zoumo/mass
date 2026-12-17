@@ -17,6 +17,33 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
+func TestSQLiteWriteReservesBeforeVersionRead(t *testing.T) {
+	dir := t.TempDir()
+	writer, err := OpenSQLite(dir, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, writer.Close()) })
+	ctx := t.Context()
+	other, err := sql.Open("sqlite", filepath.Join(dir, authorityFile))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, other.Close()) })
+	other.SetMaxOpenConns(1)
+
+	tx, err := writer.beginSQLWrite(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	// Readers can still observe the previous version, but another writer
+	// must not slip in between the version check and the update.
+	var format int
+	require.NoError(t, other.QueryRowContext(ctx, "SELECT format FROM authority").Scan(&format))
+	_, err = other.ExecContext(ctx, "BEGIN IMMEDIATE")
+	require.ErrorContains(t, err, "SQLITE_BUSY")
+	require.NoError(t, tx.Rollback())
+	_, err = other.ExecContext(ctx, "BEGIN IMMEDIATE")
+	require.NoError(t, err)
+	_, err = other.ExecContext(ctx, "ROLLBACK")
+	require.NoError(t, err)
+}
+
 func TestSQLiteCommitUnknownRequiresReopen(t *testing.T) {
 	dir := t.TempDir()
 	writer, err := OpenSQLite(dir, false)
