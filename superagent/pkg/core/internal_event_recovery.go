@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	goruntime "runtime"
@@ -77,6 +78,16 @@ func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req 
 		s.fail(w, problem("invalid_argument", "operationId, sessionBindingId, retry/replace/settle, reconciliation and acknowledgement of possible duplication are required"))
 		return
 	}
+	// Completed requests are reads, even while another operation owns the binding.
+	saved, err := readOperatorRecovery(r.Context(), s.store.db, req)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if saved.Status == "completed" {
+		s.write(w, http.StatusOK, saved)
+		return
+	}
 	if req.StopRuntime {
 		if !s.runtimeOperations.TryLock() {
 			s.fail(w, problem("conflict", "Core has Session operations in flight; retry after they settle"))
@@ -128,6 +139,36 @@ func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req 
 	s.write(w, http.StatusOK, recovery)
 }
 
+func recoveryPath(req RecoveryRequest) string {
+	return "$." + creationKey("recovery", req.SessionBindingID, req.OperationID)
+}
+
+type recoveryReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func readOperatorRecovery(ctx context.Context, db recoveryReader, req RecoveryRequest) (Recovery, error) {
+	var raw sql.NullString
+	err := db.QueryRowContext(ctx, "SELECT json_extract(recovery_operations,?) FROM session_bindings WHERE id=?", recoveryPath(req), req.SessionBindingID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Recovery{}, problem("not_found", "binding not found")
+	}
+	if err != nil {
+		return Recovery{}, storageError()
+	}
+	if !raw.Valid {
+		return Recovery{}, nil
+	}
+	var saved Recovery
+	if json.Unmarshal([]byte(raw.String), &saved) != nil || saved.ID != req.OperationID {
+		return Recovery{}, storageError()
+	}
+	if saved.RecoveryRequest != req {
+		return Recovery{}, problem("conflict", "operationId already has different recovery input")
+	}
+	return saved, nil
+}
+
 func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recovery, SessionBinding, resource.SessionSpec, error) {
 	var r Recovery
 	var b SessionBinding
@@ -139,19 +180,21 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 		return r, b, spec, storageError()
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Another request may have committed between the HTTP lookup and admission.
+	r, err = readOperatorRecovery(ctx, tx, req)
+	if err != nil || r.Status == "completed" {
+		return r, b, spec, err
+	}
 	b, err = readBindingByID(ctx, tx, req.SessionBindingID)
 	if err != nil {
 		return r, b, spec, err
 	}
-	known := b.Recovery != nil && b.Recovery.ID == req.OperationID
+	known := r.ID != ""
 	if known {
+		if b.Recovery == nil || b.Recovery.RecoveryRequest != req {
+			return r, b, spec, problem("stale_binding", "recovery operation no longer owns this binding")
+		}
 		r = *b.Recovery
-		if r.RecoveryRequest != req {
-			return r, b, spec, problem("conflict", "operationId already has different recovery input")
-		}
-		if r.Status == "completed" {
-			return r, b, spec, nil
-		}
 	}
 	retired := b.State == "revoked"
 	if retired {
@@ -201,6 +244,10 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 			}
 		}
 		r = Recovery{ID: req.OperationID, RecoveryRequest: req, CreatedAt: now(), Status: "reconciling", SessionID: b.SessionID, SessionUID: b.SessionUID}
+		if err := putJSON(ctx, tx, `UPDATE session_bindings
+ SET recovery_operations=json_insert(recovery_operations,?2,json(?3)) WHERE id=?1`, r, b.ID, recoveryPath(req)); err != nil {
+			return r, b, spec, err
+		}
 		b.Recovery = &r
 		if !retired {
 			b.State, b.NextAttemptAt = "recovering", ""
@@ -410,7 +457,7 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 	if current.State != b.State || current.State != "revoked" && current.State != "recovering" {
 		return r, problem("stale_binding", "binding changed during recovery")
 	}
-	if current.Recovery == nil || current.Recovery.ID != r.ID {
+	if current.Recovery == nil || current.Recovery.RecoveryRequest != r.RecoveryRequest || current.Recovery.Status == "completed" {
 		return r, problem("stale_binding", "binding has a newer recovery operation")
 	}
 	b = current
@@ -459,7 +506,8 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 		}
 	}
 	r.Status, r.LastError, r.CompletedAt = "completed", "", now()
-	if err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.recovery',json(?2)) WHERE id=?1", r, b.ID); err != nil {
+	if err := putJSON(ctx, tx, `UPDATE session_bindings SET body=json_set(body,'$.recovery',json(?3)),
+ recovery_operations=json_set(recovery_operations,?2,json(?3)) WHERE id=?1`, r, b.ID, recoveryPath(r.RecoveryRequest)); err != nil {
 		return r, err
 	}
 	if err := tx.Commit(); err != nil {
