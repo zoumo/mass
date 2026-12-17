@@ -128,7 +128,7 @@ tools complete each role's set.
 | Role | Additional tools |
 | --- | --- |
 | Router | `get_trigger_message`, `list_trigger_messages`, `list_issues`, `get_issue`, `route_trigger_messages`, `ignore_trigger_messages`, `reply_trigger_message` |
-| Issue | `get_issue`, `retitle_issue`, `update_issue_summary`, `complete_issue`, `cancel_issue`, `reopen_issue`, `get_trigger_message`, `list_trigger_messages`, `decline_trigger_message`, `reply_trigger_message`, `unsubscribe_thread`, `register_pull_requests`, `create_ticket`, `get_ticket`, `list_tickets`, `send_to_ticket`, `supplement_ticket`, `block_ticket`, `complete_ticket`, `cancel_ticket`, `reopen_ticket`, `create_scheduled_task`, `get_scheduled_task`, `update_scheduled_task`, `delete_scheduled_task` |
+| Issue | `get_issue`, `retitle_issue`, `update_issue_summary`, `update_issue_block`, `complete_issue`, `cancel_issue`, `reopen_issue`, `get_trigger_message`, `list_trigger_messages`, `decline_trigger_message`, `reply_trigger_message`, `unsubscribe_thread`, `register_pull_requests`, `create_ticket`, `get_ticket`, `list_tickets`, `send_to_ticket`, `supplement_ticket`, `block_ticket`, `complete_ticket`, `cancel_ticket`, `reopen_ticket`, `create_scheduled_task`, `get_scheduled_task`, `update_scheduled_task`, `delete_scheduled_task` |
 | Ticket | `get_ticket`, `get_trigger_message`, `reply_issue`, `register_pull_requests` |
 
 Router can read source Messages. Each Issue reads its own Message history.
@@ -181,24 +181,66 @@ Router then selects additional targets, excluding earlier recipients.
 
 ## Issue and Ticket lifecycle
 
-Issue owns sequencing and acceptance. It can answer consultations directly.
-For engineering work, inspect `get_issue` with `include: ["executionTemplates"]`,
-choose templates by description and assign independent verification to another
-Ticket. End the turn while waiting for a reply or Trigger notification.
+One Issue tracks the entire user request. Check the original Messages for the
+requested outcome and who authorized which actions. Ask promptly if the goal
+is unclear. Otherwise advance the authorized work. Answer consultations
+directly. For engineering work, inspect `get_issue` with
+`include: ["executionTemplates"]`, choose templates by description and assign
+independent verification to another Ticket.
 
 Use `retitle_issue` to change the title. `update_issue_summary` replaces the
-structured summary in full, with `null` clearing it. Supply the current
-`expectedRevision` for lifecycle changes. `complete_issue` requires terminal
-Tickets, conclusion `content` and evidence `refs`. `cancel_issue` records a
-reason and cancels unfinished Tickets. Both close associated schedules.
-Terminal Issues can receive, answer and decline Messages. `reopen_issue`
-returns to `active` and clears `statusContent` while retaining prior events.
+structured summary in full, with `null` clearing it. Use the current revision
+from `get_issue` as `expectedRevision` for lifecycle changes.
+
+### Waiting for a decision
+
+When progress requires an external decision, use `reply_trigger_message` on the
+original Thread. Explain what is complete, what needs a decision and what you
+will do next. Check `get_trigger_message` with `include: ["replies"]` for
+delivery. A pending reply is queued. On `outbox_failed`, inspect the
+[channel receipt](#trigger-outbox) before retrying.
+
+Call `update_issue_block` on the bound active or blocked Issue. A structured
+`reason` sets or replaces `statusContent` and records `issue_blocked`. Include
+the original Message ID so a later turn can recover the question.
+
+```json
+{"operationId":"ask-scope","expectedRevision":3,"reason":{"type":"markdown","data":{"text":"Review passed. Waiting for rollout scope from mass-m1."}}}
+```
+
+A blocked Issue keeps its subscriptions, Tickets and schedules. Continue
+independent authorized work. When only waiting for a Ticket reply or Trigger
+notification, end the turn without polling or marking a routine wait as blocked.
+
+On new input or binding recovery, read the current Issue and revision. Messages
+and notifications preserve the block. Leave unrelated updates alone and avoid
+repeating the question. For a partial answer, replace the reason with the
+remaining question. Once resolved, send an explicit `null` to return to
+`active`, clear the reason and record `issue_unblocked`. Reuse valid results.
+
+```json
+{"operationId":"scope-confirmed","expectedRevision":4,"reason":null}
+```
+
+### Finishing an Issue
+
+When all Tickets are terminal, check the evidence against the latest requested
+outcome. A reviewed design satisfies a design-only request. If the user wants
+the full change and implementation still needs authorization, ask and record
+the block. Once the evidence covers the request, reply and call
+`complete_issue` with conclusion `content` and evidence `refs`. An active or
+blocked Issue can finish directly. `cancel_issue` records a reason and cancels
+unfinished Tickets. Both actions close associated schedules.
+
+Terminal Issues can receive, answer and decline Messages. Use `reopen_issue`
+only to resume work on a completed or canceled Issue. It returns to `active`
+and clears `statusContent` while retaining prior events.
 
 ### Work and acceptance
 
 1. `create_ticket` takes `operationId`, `title` and `template`, with optional
    `workspace`. Omit `content` for a pending Ticket or provide it to start.
-2. `send_to_ticket` starts, continues or steers work and clears a block.
+2. `send_to_ticket` starts, continues or steers work and clears the Ticket's block.
    `supplement_ticket` supplies context independently of work and reminders.
    For example, send a request and grant access to the original Message.
 
@@ -298,10 +340,10 @@ Issue Sessions manage their own tasks through `create_scheduled_task`,
 Core derives `owner: {type:"issue",id}` from the Issue binding and scopes reads
 and mutations to that owner. Updates and deletion require `expectedRevision`.
 Pause or resume by updating `status` to `paused` or `active`; changing only
-`content` keeps the existing schedule. An active lifecycle can delete its Issue's
-task from an earlier lifecycle.
+`content` keeps the existing schedule. An active or blocked Issue can delete
+its own task from an earlier lifecycle.
 
-An active Issue receives its task's Message via `routed_message` and
+An active or blocked Issue receives its task's Message via `routed_message` and
 StartOrSteer (use `get_trigger_message` for content blocks when referenced). Closing the
 Issue settles its tasks and supersedes unconfirmed delivery events for that
 lifecycle.
