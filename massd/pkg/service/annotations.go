@@ -21,7 +21,7 @@ func (s *Service) trySetSessionTitle(ctx context.Context, session resource.Sessi
 		}
 		return err
 	}
-	defer s.settleWork(ctx, run, lane, options, nil)
+	defer s.settleWork(ctx, run, lane, options)
 	if expectedRun != nil && expectedRun != run {
 		return nil
 	}

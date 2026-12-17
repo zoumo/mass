@@ -9,8 +9,9 @@ namespace MASS.Design;
  */
 interface SessionService {
   /** Append context only to the current valid native binding; never create/resume.
-   * Shares input admission with sendPrompt: overlap and unresolved unknown reject,
-   * closing/offline reject. Does not allocate work identity or request a response.
+   * Shares admission with sendPrompt. Reject overlap until dispatch returns,
+   * even if the caller stops waiting. Reject closing/offline sessions.
+   * An unknown outcome allows subsequent independent input. Does not allocate work identity or request a response.
    * Acceptance is preserved on error; unknown is never automatically retried. */
   inject(session: SessionRef, input: SessionInput):
     | InjectReceipt
@@ -93,6 +94,7 @@ interface SessionService {
   /**
    * 仅对当前运行绑定且状态为 idle、running 或 requires_action 的 Session 派发；
    * 不隐式 resume 或启动 Runtime，其他状态在产生副作用前失败并要求先 resume。
+   * 与 inject 共享输入准入。派发返回后可提交独立输入，即使本次结果未知。
    * 返回实际接受证据；接受不等于执行完成，结果未知时不自动重发。
    */
   sendPrompt(session: SessionRef, input: SessionInput):

@@ -1037,10 +1037,6 @@ func claimInputLocked(l *lane) error {
 	if l.inputInFlight {
 		return &runtime.OperationError{Code: "conflict", Reason: "input_in_flight", Message: "Another input is in flight; input was not sent"}
 	}
-	// Resume may reuse the lane with a new source after verified close.
-	if l.source.SameRun(l.unknownInputSource) {
-		return &runtime.OperationError{Code: "conflict", Reason: "input_outcome_unknown", Message: "Previous input outcome is unknown; reconcile before sending input"}
-	}
 	l.inputInFlight = true
 	return nil
 }

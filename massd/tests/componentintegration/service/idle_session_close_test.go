@@ -658,7 +658,7 @@ func testIdleObservationAtPromptSettlement(t *testing.T, queuedBefore bool) {
 	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
 }
 
-func TestIdlePromptUnknownRequiresExplicitRelease(t *testing.T) {
+func TestIdlePromptUnknownRearmsAfterDispatch(t *testing.T) {
 	for _, work := range []string{"earlier-turn", ""} {
 		name := "tagged"
 		if work == "" {
@@ -697,18 +697,12 @@ func TestIdlePromptUnknownRequiresExplicitRelease(t *testing.T) {
 			emitIdle()
 			f.driver.releasePrompt()
 			require.ErrorIs(t, <-promptDone, f.driver.promptErr)
-			require.Zero(t, f.clock.Active(), "an unresolved Prompt must keep automatic close fenced")
+			require.Equal(t, 1, f.clock.Active())
+			f.clock.Advance(500 * time.Millisecond)
 			emitIdle()
-			require.Zero(t, f.clock.Active(), "later state without settlement proof cannot lift the fence")
-			f.clock.Advance(time.Hour)
 			require.Zero(t, f.driver.closes.Load())
-
-			_, err = f.svc.CloseSession(ctx, f.ref)
-			require.NoError(t, err)
-			f.driver.releaseResume()
-			_, err = f.svc.ResumeSession(ctx, f.ref)
-			require.NoError(t, err)
-			f.waitIdle(t)
+			f.clock.Advance(500 * time.Millisecond)
+			require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
 		})
 	}
 }

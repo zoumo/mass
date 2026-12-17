@@ -39,7 +39,7 @@ func classifyAttempt(a Attempt, acceptance runtime.Acceptance, result string, is
 	case errors.As(err, &op):
 		a.ErrorCode, a.ErrorReason = op.Code, op.Reason
 		switch {
-		case op.Code == "outcome_unknown" || op.Reason == "input_outcome_unknown":
+		case op.Code == "outcome_unknown":
 			a.Status, a.ObservationGap = "blocked_unknown", "native_input_outcome_unknown"
 		case op.Reason == "input_in_flight" || op.Reason == "session_resume_required" || op.Reason == "session_delivery_overloaded":
 			a.Status = "pending"

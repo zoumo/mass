@@ -377,6 +377,40 @@ func TestResumeInputsShareOnlyOpening(t *testing.T) {
 	require.EqualValues(t, 2, calls.Load(), "replayed resume input")
 }
 
+func TestResumeInputUnknownAllowsIndependentPrompt(t *testing.T) {
+	svc, ctx, d, original, release := plainResumeFixture(t)
+	release()
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
+	var calls atomic.Int32
+	d.submit = func(input runtime.Input) (runtime.InputReceipt, error) {
+		receipt := runtime.InputReceipt{
+			Submission: input.Content[0].Text.Text,
+			Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
+		}
+		if calls.Add(1) == 1 {
+			return receipt, &runtime.OperationError{Code: "outcome_unknown", Reason: "native_timeout"}
+		}
+		receipt.Result = agent.InputAppliedNewWork
+		return receipt, nil
+	}
+	initial := runtime.Input{Content: []events.ContentBlock{events.Text("A")}}
+	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &initial})
+	require.NoError(t, err)
+	require.Equal(t, ref.SessionID, resumed.Status.SessionID)
+	require.NotNil(t, resumed.InitialInputError)
+	require.Equal(t, "outcome_unknown", resumed.InitialInputError.Code)
+	require.NotNil(t, resumed.InitialInputReceipt)
+	require.Equal(t, runtime.Bool(true), resumed.InitialInputReceipt.Acceptance.Sent)
+	require.Nil(t, resumed.InitialInputReceipt.Acceptance.NativeAccepted)
+
+	next, err := svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("B")}})
+	require.NoError(t, err)
+	require.EqualValues(t, "B", next.Submission)
+	require.EqualValues(t, "A", resumed.InitialInputReceipt.Submission)
+	require.EqualValues(t, 2, calls.Load())
+	require.EqualValues(t, 1, d.opens.Load())
+}
+
 func TestResumeInputLateReplyAndReplacement(t *testing.T) {
 	svc, ctx, d, original, release := plainResumeFixture(t)
 	release()
