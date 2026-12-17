@@ -177,7 +177,7 @@ func (chat chatSession) requireCurrent(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if current.SessionID != chat.binding.SessionID || current.SessionUID != chat.binding.SessionUID ||
+	if !sameBinding(current, chat.binding) || current.SessionID != chat.binding.SessionID || current.SessionUID != chat.binding.SessionUID ||
 		current.Namespace != chat.binding.Namespace || current.Name != chat.binding.Name {
 		return problem("conflict", "Session binding identity changed")
 	}
@@ -346,6 +346,24 @@ func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 	s.failSessionChat(w, err)
 }
 
+// Inputs use the native Session UID. Cancel and Answer must remain available
+// during input, so handoff also reserves their independent keys.
+type sessionCancelKey string
+type sessionAnswerKey string
+
+func (chat chatSession) control(ctx context.Context, key any, call func() error) error {
+	inputs := &chat.server.sessionInputs
+	if _, busy := inputs.LoadOrStore(key, struct{}{}); busy {
+		return problem("conflict", "Session operation in progress")
+	}
+	defer inputs.Delete(key)
+	// A reopen can retain both native identifiers while changing the binding.
+	if err := chat.requireCurrent(ctx); err != nil {
+		return err
+	}
+	return call()
+}
+
 func (chat chatSession) apply(ctx context.Context, state events.SessionState, command sessionChatCommand) (any, error) {
 	switch command.Action {
 	case "prompt":
@@ -360,10 +378,9 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 			return nil, problem("conflict", "Session is not running")
 		}
 		var receipt runtime.CancelReceipt
-		if err := chat.requireCurrent(ctx); err != nil {
-			return receipt, err
-		}
-		err := chat.client.Cancel(ctx, chat.ref, &receipt)
+		err := chat.control(ctx, sessionCancelKey(chat.binding.SessionUID), func() error {
+			return chat.client.Cancel(ctx, chat.ref, &receipt)
+		})
 		return receipt, err
 	case "answer":
 		if command.Text == "" && command.Interaction != "" && len(command.Answer) != 0 {
@@ -374,10 +391,9 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 				break
 			}
 			var receipt runtime.InteractionReceipt
-			if err := chat.requireCurrent(ctx); err != nil {
-				return receipt, err
-			}
-			err := chat.client.Answer(ctx, chat.ref, command.Interaction, answer, &receipt)
+			err := chat.control(ctx, sessionAnswerKey(chat.binding.SessionUID), func() error {
+				return chat.client.Answer(ctx, chat.ref, command.Interaction, answer, &receipt)
+			})
 			return receipt, err
 		}
 	}
@@ -413,10 +429,9 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 		return receipt, err
 	}
 	if state != "offline" {
-		if err := chat.requireCurrent(ctx); err != nil {
-			return receipt, err
-		}
-		err := chat.client.SendPrompt(ctx, chat.ref, input, &receipt)
+		err := chat.control(ctx, chat.binding.SessionUID, func() error {
+			return chat.client.SendPrompt(ctx, chat.ref, input, &receipt)
+		})
 		var operation *runtime.OperationError
 		if !errors.As(err, &operation) || operation.Reason != "session_resume_required" {
 			return receipt, err
@@ -435,10 +450,10 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 		}
 	}
 	var resumed resource.SessionResumed
-	if err := chat.requireCurrent(ctx); err != nil {
-		return receipt, err
-	}
-	if err := chat.client.ResumeSessionWithOptions(ctx, chat.ref, resource.SessionResume{InitialInput: &input}, &resumed); err != nil {
+	err = chat.control(ctx, chat.binding.SessionUID, func() error {
+		return chat.client.ResumeSessionWithOptions(ctx, chat.ref, resource.SessionResume{InitialInput: &input}, &resumed)
+	})
+	if err != nil {
 		return receipt, err
 	}
 	if !previewSessionMatches(resumed.Session, chat.binding) {
