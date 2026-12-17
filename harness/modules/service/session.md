@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-17T16:58:30+08:00"
+  at: "2026-12-17T17:54:08+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -171,7 +171,7 @@ sendPrompt 不隐式 resume，也不启动 Runtime。`unknown` 的输入准入�
 
 ## 恢复
 
-普通 resumeSession 省略 initialInput。通过原有授权检查后，以解析出的 sessionId、Session uid 和所属 Runtime 核对当前运行。按名称和按 ID 的请求共享同一控制者。恢复、关闭和其他打开操作在同一 Session 内确定先后。
+普通 resumeSession 省略 initialInput 和 credentialRotation。通过原有授权检查后，以解析出的 sessionId、Session uid 和所属 Runtime 核对当前运行。按名称和按 ID 的请求共享同一控制者。恢复、关闭和其他打开操作在同一 Session 内确定先后。
 
 - 当前运行有效且状态为 `idle`、`running` 或 `requires_action` 时，直接返回当前 Session 快照。首次状态观察到达前也可复用已确认的绑定。保留原工作、待答交互、订阅和配置，零输入。明确观察到 `unknown` 或失去观察时，旧控制责任须先结算。
 - 并发普通恢复共享一次打开及其失败结果。首个实际打开者决定恢复配置。等待者可独立放弃等待，成功后重读快照并核对同一运行代次。一次调用放弃等待不取消打开。
@@ -187,6 +187,14 @@ sendPrompt 不隐式 resume，也不启动 Runtime。`unknown` 的输入准入�
 失败不新建替代会话，不将旧输入、工具动作或处理器动作重新执行，不把原生旧内容自动导入为新历史。返回不同 ID 的运行资源要按原操作所有权清理，不能替换持久身份。
 
 从 `offline` 恢复且确认本次资源已释放时保持 `offline`；副作用或清理结果无法确认时进入 `unknown`。从重启后的 `unknown` 恢复时，失败保持 `unknown`，不能因本次 SDK 调用返回失败或被清理就伪称 `offline`。显式 resume 只恢复同一原生会话与执行连接，不重放旧输入、工具调用、待处理交互或其他历史工作。
+
+### 离线凭据轮换
+
+调用者按 sessionId 提交单独的 `credentialRotation`，同时给出 Session UID、resourceVersion、原绝对路径和前后两代绑定 ID 与正整数代次。绑定 ID 必须不同，代次严格递增，允许跳过尚未接管的绑定。只有 `offline` 且身份、版本和原引用全部匹配才允许轮换。在线轮换和前置条件冲突返回 conflict，普通在线恢复保留当前配置。轮换不加入普通恢复的等待组。
+
+凭据文件名为 `g<十进制代次>-<摘要>.env`，摘要为 namespace、Session 名称和绑定 ID 的 UTF-8 字节按顺序用单个零字节分隔后计算的 SHA-256 小写十六进制。原路径的文件名须匹配原绑定。新路径由同目录和新绑定推导，目录须私有，新文件须为私有普通文件。只替换 Session 显式 HTTP MCP 配置中 Authorization 引用同一原路径且键为 AUTHORIZATION 的这组文件引用。其他头、地址、工具、Runtime 默认值和其他 Session 独立。
+
+Service 在原生打开前以给定资源版本条件写入新引用和 opening 状态，持久配置代次随之递增。写入失败则终止打开。已提交的新引用在打开失败后仍生效。调用者丢失响应时回读同一 Session，以实际引用判断是否仍需轮换，已轮换且离线时直接普通恢复。旧绑定的清理仅可删除已撤权的早期代次文件。
 
 ### 恢复失败
 

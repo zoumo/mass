@@ -174,7 +174,7 @@ func (s *Server) reconcileIssueOwner(ctx, call context.Context, c *client.Client
 		}
 		return s.store.recordIssueOwnerRecheck(ctx, b, spec, latest, &result)
 	case "resume_released":
-		if resumed, err := s.resumeOriginalSession(call, c, bindingSessionRef(b), b, spec); err == nil {
+		if resumed, err := resumeOriginalSession(call, c, bindingSessionRef(b), b, spec); err == nil {
 			return s.store.recordIssueOwnerRecheck(ctx, b, spec, &resumed, nil)
 		}
 		return "blocked"

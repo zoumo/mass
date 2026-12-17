@@ -279,18 +279,22 @@ func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, p
 			return nil, nil
 		}
 		next.SessionID, next.SessionUID, next.Name = previous.SessionID, previous.SessionUID, previous.Name
-		next.CapabilityFileID = previous.capabilityFileID()
+		next.ReusedSession = true
+		if err := c.applySessionTools(*next, &spec); err != nil {
+			return nil, err
+		}
 		next.PreviousOwnerUnknown = previous.PreviousOwnerUnknown
 		return &spec, nil
 	}
 	return nil, nil
 }
 
-func (b SessionBinding) capabilityFileID() string {
-	if b.CapabilityFileID != "" {
-		return b.CapabilityFileID
-	}
-	return b.ID
+func (b SessionBinding) credentialBinding() resource.CredentialBinding {
+	return resource.CredentialBinding{ID: b.ID, Generation: b.Generation}
+}
+
+func (c Config) credentialPath(b SessionBinding) string {
+	return filepath.Join(c.DataDir, mcpCredentialsDir, b.credentialBinding().FileName(b.Namespace, b.Name))
 }
 
 const roleTokenPrefix = "cap"
@@ -441,36 +445,50 @@ func (c Config) roleMCPEndpoint() (string, error) {
 	return endpoint, nil
 }
 
-func (s *Server) capabilityFile(b SessionBinding, token string) error {
-	id := b.capabilityFileID()
-	if b.Role == "ticket" {
-		id = b.ID
-	}
-	return s.writeCapability(id, token)
-}
-
-// massd resolves the saved FileKeyRef to a literal header during native
-// attachment. Keep the generation credential separate and expose the old
-// reference only for this call, after detaching the previous controller.
-func (s *Server) resumeBinding(ctx context.Context, c *client.Client, ref resource.SessionRef, b SessionBinding, out *resource.Session) error {
-	if b.Role == "ticket" && b.capabilityFileID() != b.ID {
-		current, _, token, err := s.store.bindingCredentials(ctx, b.ID)
+// A canceled successor may never have reached massd. Only a revoked ancestor
+// whose complete saved request matches the live snapshot can authorize rotation.
+func (s *Server) credentialOwner(ctx context.Context, b SessionBinding, found resource.Session) (SessionBinding, resource.SessionSpec, error) {
+	for b.ReusedSession {
+		old, spec, _, err := s.store.bindingCredentials(ctx, b.PreviousSessionBindingID)
 		if err != nil {
-			return err
+			return SessionBinding{}, resource.SessionSpec{}, err
 		}
-		if !sameBinding(current, b) || current.State == "revoked" {
-			return problem("stale_binding", "Ticket was retired before resume")
+		if old.State != "revoked" || old.Role != b.Role || old.OwnerID != b.OwnerID || old.Generation >= b.Generation ||
+			old.SessionUID != b.SessionUID || old.SessionID != b.SessionID || old.Name != b.Name || old.Namespace != b.Namespace {
+			break
 		}
-		if err := s.writeCapability(b.capabilityFileID(), token); err != nil {
-			return problem("unavailable", "Ticket capability unavailable")
+		if bindingMatches(old, spec, found) && s.config.matchesSessionTools(old, spec) {
+			return old, spec, nil
 		}
-		path := filepath.Join(s.config.DataDir, mcpCredentialsDir, b.capabilityFileID()+".env")
-		defer func() { _ = os.Remove(path) }()
+		b = old
 	}
-	return c.ResumeSession(ctx, ref, out)
+	return SessionBinding{}, resource.SessionSpec{}, problem("conflict", "Session credential owner mismatch")
 }
 
-func (s *Server) writeCapability(id, token string) error {
+// Delete only immutable, strictly older binding paths, including skipped
+// generations. A late retry can never remove its own or a successor's file.
+func (s *Server) removeRetiredCredentials(ctx context.Context, b SessionBinding) error {
+	rows, err := s.store.db.QueryContext(ctx, `SELECT id, generation FROM session_bindings
+ WHERE role=? AND owner_id=? AND generation<? AND state='revoked'
+ AND json_extract(body,'$.sessionUid')=? AND json_extract(body,'$.sessionId')=?`,
+		b.Role, b.OwnerID, b.Generation, b.SessionUID, b.SessionID)
+	if err != nil {
+		return storageError()
+	}
+	defer rows.Close()
+	for rows.Next() {
+		old := b
+		if err := rows.Scan(&old.ID, &old.Generation); err != nil {
+			return storageError()
+		}
+		if err := os.Remove(s.config.credentialPath(old)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return problem("unavailable", "cannot retire previous credential")
+		}
+	}
+	return rows.Err()
+}
+
+func (s *Server) capabilityFile(b SessionBinding, token string) error {
 	dir := filepath.Join(s.config.DataDir, mcpCredentialsDir)
 	if err := s.config.prepareMCPFiles(); err != nil {
 		return err
@@ -494,7 +512,7 @@ func (s *Server) writeCapability(id, token string) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(path, filepath.Join(dir, id+".env"))
+	return os.Rename(path, s.config.credentialPath(b))
 }
 
 func bindingSessionRef(b SessionBinding) resource.SessionRef {
@@ -588,7 +606,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	outcome := "failed"
 	defer func() { finish(outcome) }()
 	var revision int
-	if b.Role == "ticket" && b.CapabilityFileID != "" {
+	if b.Role == "ticket" && b.ReusedSession {
 		var err error
 		revision, err = s.store.ticketHandoffRevision(ctx, b)
 		if err != nil {
@@ -670,44 +688,45 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			return
 		}
 	}
-	if b.CapabilityFileID != "" && err == nil && !bindingMatches(b, spec, found) {
-		b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
-		record()
-		return
-	}
-	if b.CapabilityFileID != "" && firstPreparation {
-		switch {
-		case errorCode(err) == "not_found":
-			if !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" && s.store.previousSessionReleased(ctx, b) {
-				b.ReuseError = "session_missing"
-				outcome = operationOutcome(s.useFreshSession(ctx, b), "pending")
-				return
-			}
-			b.LastError, b.NextAttemptAt = "session_missing", after(2*time.Second)
+	var rotation *resource.CredentialRotation
+	if b.ReusedSession && err == nil && !bindingMatches(b, spec, found) {
+		old, oldSpec, ownerErr := s.credentialOwner(ctx, b, found)
+		if ownerErr != nil {
+			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
 			record()
 			return
-		case err != nil:
-			retry(err)
-			return
-		case found.Status.State != "offline" && b.Role == "ticket":
-			found, err = detachTicketSession(call, c, b, spec, found)
+		}
+		if found.Status.State != "offline" {
+			if b.Role != "ticket" {
+				b.State, b.LastError, b.NextAttemptAt = "blocked", "session_reuse_offline_precondition", ""
+				record()
+				return
+			}
+			found, err = detachTicketSession(call, c, b, oldSpec, found)
 			if err != nil {
 				retry(err)
 				return
 			}
-		case found.Status.State != "offline":
-			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_reuse_offline_precondition", ""
-			record()
-			return
+		}
+		if resumeRecoveryMissing(found) {
+			// The verified ancestor already lost its native material. Evaluate
+			// replacement using that snapshot without publishing a rotation.
+			spec = oldSpec
+		} else {
+			rotation = &resource.CredentialRotation{
+				SessionUID: b.SessionUID, ResourceVersion: found.Metadata.ResourceVersion,
+				PreviousPath: s.config.credentialPath(old), Previous: old.credentialBinding(), Next: b.credentialBinding(),
+			}
 		}
 	}
-	if revision != 0 && b.capabilityFileID() != b.ID {
-		// Also clear a transient reference left behind by a crashed Core.
-		path := filepath.Join(s.config.DataDir, mcpCredentialsDir, b.capabilityFileID()+".env")
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			retry(problem("unavailable", "cannot retire previous Ticket capability"))
+	if b.ReusedSession && err != nil {
+		if errorCode(err) == "not_found" && firstPreparation && !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" && s.store.previousSessionReleased(ctx, b) {
+			b.ReuseError = "session_missing"
+			outcome = operationOutcome(s.useFreshSession(ctx, b), "pending")
 			return
 		}
+		retry(err)
+		return
 	}
 	if marked, err := s.store.markBindingFlag(ctx, b.ID, "pending", "$.preparationStarted"); err != nil || !marked {
 		return
@@ -742,7 +761,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		}
 	}
 	if err == nil {
-		if !bindingMatches(b, spec, found) {
+		if rotation == nil && !bindingMatches(b, spec, found) {
 			b.State = "blocked"
 			b.LastError = "session_configuration_conflict"
 			b.NextAttemptAt = ""
@@ -772,7 +791,15 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			}
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
-			err = s.resumeBinding(call, c, original, b, &found)
+			if rotation != nil {
+				current, _, _, readErr := s.store.bindingCredentials(ctx, b.ID)
+				if readErr != nil || !sameBinding(current, b) || current.State != "pending" {
+					return
+				}
+				err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{CredentialRotation: rotation}, &found)
+			} else {
+				err = c.ResumeSession(call, original, &found)
+			}
 			if err != nil {
 				acceptMissing := !recheckRecoveryMissing
 				if recheckRecoveryMissing {
@@ -820,7 +847,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 					return
 				}
 			}
-		case b.CapabilityFileID != "" && firstPreparation && !b.PreviousOwnerUnknown:
+		case b.ReusedSession && firstPreparation && !b.PreviousOwnerUnknown:
 			b.ReuseError = resource.SessionReasonRecoveryMissing
 			outcome = operationOutcome(s.useFreshSession(ctx, b), "pending")
 			return
@@ -832,13 +859,19 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		retry(problem("conflict", "waiting for previous Ticket work to settle"))
 		return
 	}
-	if err == nil && !sessionPrepared(found) {
+	if err == nil && (!sessionPrepared(found) || b.ReusedSession && found.Status.AppliedGeneration != found.Metadata.Generation) {
 		phase = "readiness"
 		err = problem("unavailable", "Session preparation remains unsettled")
 	}
 	if err != nil {
 		retry(err)
 		return
+	}
+	if b.ReusedSession {
+		if err := s.removeRetiredCredentials(ctx, b); err != nil {
+			retry(err)
+			return
+		}
 	}
 	b.State, b.LastError, b.NextAttemptAt = "ready", "", ""
 	b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
@@ -895,7 +928,7 @@ func (s *Server) useFreshSession(ctx context.Context, b SessionBinding) error {
 	// Persist an independent name and capability file before creating.
 	b.Name = b.Role + "-" + strings.ReplaceAll(b.ID, "_", "-")
 	b.PreparationStarted = false
-	b.SessionID, b.SessionUID, b.CapabilityFileID, b.LastError, b.NextAttemptAt = "", "", "", "session_reuse_failed", ""
+	b.SessionID, b.SessionUID, b.ReusedSession, b.LastError, b.NextAttemptAt = "", "", false, "session_reuse_failed", ""
 	spec, err := makeSpec(s.config, b)
 	if err != nil {
 		return err
@@ -1052,7 +1085,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		s.stopTicketWatch(b.ID)
 		s.stopBinding(ctx, call, b, spec)
 	case "pending", "blocked":
-		if b.Role == "ticket" && b.CapabilityFileID != "" {
+		if b.Role == "ticket" && b.ReusedSession {
 			if _, busy := s.bindingOperations.LoadOrStore(b.PreviousSessionBindingID, struct{}{}); busy {
 				return
 			}

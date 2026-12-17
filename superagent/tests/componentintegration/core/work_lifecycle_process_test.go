@@ -613,7 +613,7 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	fresh := corefixture.WaitBinding(t, p, "ticket", next.SessionBinding.ID, "ready")
 	require.Equal(t, old.SessionID, fresh.SessionID)
 	require.Equal(t, old.SessionUID, fresh.SessionUID)
-	require.Equal(t, old.ID, fresh.CapabilityFileID)
+	require.True(t, fresh.ReusedSession)
 	require.Equal(t, old.Generation+1, fresh.Generation)
 	require.Contains(t, readTrace(), `"method":"full_access","params":{"resumed":false,"sessionId":"`+old.SessionID+`"}`)
 	require.Contains(t, readTrace(), `"method":"full_access","params":{"resumed":true,"sessionId":"`+old.SessionID+`"}`)
@@ -645,7 +645,7 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	reviewBinding := corefixture.WaitBinding(t, p, "ticket", review.SessionBinding.ID, "ready")
 	require.NotEqual(t, fresh.SessionID, reviewBinding.SessionID)
 	require.NotEqual(t, fresh.SessionUID, reviewBinding.SessionUID)
-	require.Empty(t, reviewBinding.CapabilityFileID)
+	require.False(t, reviewBinding.ReusedSession)
 	require.Equal(t, corefixture.ReviewModel, reviewBinding.ExecutionProfile)
 	require.Equal(t, corefixture.ReviewModel, review.Ticket.ExecutionProfile)
 	var reviewSession resource.Session

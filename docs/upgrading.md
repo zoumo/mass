@@ -65,8 +65,11 @@ locations before returning to the previous layout.
 
 ## Cut over to Issues
 
-Core schema 35, exporter state 4, GitHub queue 7 and DWS queue 6 require a fresh cutover from
+Core schema 36, exporter state 4, GitHub queue 7 and DWS queue 6 require a fresh cutover from
 earlier layouts. Use the matching binaries and role clients together.
+Core schema 36 stores the binding reuse decision and a separate MCP file
+reference per generation. Deploy massd with offline credential rotation support
+before starting this Core.
 
 1. Pause intake and stop the old Trigger, exporter and Core owners. Record
    pending inputs, Outbox receipts, scheduled tasks and unconfirmed remote
@@ -359,7 +362,7 @@ intake.
    CUA, replace `remoteComputer.cua.command` and `remoteComputer.cua.configFile`
    with the static `remoteComputer.cua` configuration in
    [Configure Core](../superagent/README.md#configure-core).
-2. For a configuration change on schema 35, restart Core with the same data directories and Session namespace. Core
+2. For a configuration change on schema 36, restart Core with the same data directories and Session namespace. Core
    updates a saved binding's MCP spec before it creates the first Session.
 3. If a binding already has a Session and the MCP URL, CUA transport, or local
    tool restriction differs, Core blocks further input with

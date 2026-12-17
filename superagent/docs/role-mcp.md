@@ -296,8 +296,12 @@ Core verifies the workspace, namespace, execution profile, prompt and managed
 tools. It waits for idle before detaching an online controller with a resource
 version precondition, verifies offline state, then resumes without input.
 Only the current binding can deliver the new work. Its credential is private to
-the generation. The saved `capabilityFileId` identifies the massd file reference
-used during attachment. massd passes resolved headers to the native client.
+the generation. The `reusedSession` flag identifies reuse of an existing
+Session. Core publishes the new credential only at its own binding path.
+massd checks the offline Session UID, resource version and previous file
+reference, then commits the new reference together with the opening state.
+After a timeout or restart, Core reads the saved reference before retrying.
+A confirmed attachment permits cleanup of revoked earlier generations only.
 Earlier tokens stay revoked and prior stop and observation records stay with
 their original bindings. Incompatible ownership or configuration requires
 settlement before a fresh Session can take over.

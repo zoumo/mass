@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -463,7 +464,46 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 					request = corefixture.StartRequest("again", pending.Ticket)
 					tool = "send_to_ticket"
 				}
+				gate := &nativeOpenGate{entered: make(chan struct{}), release: make(chan struct{})}
+				peer.resumeGates.Store(b.SessionID, gate)
 				next := mcpWork[core.WorkReceipt](t, issue, tool, request)
+				select {
+				case <-gate.entered:
+				case <-time.After(6 * time.Second):
+					close(gate.release)
+					t.Fatal("resume did not start")
+				}
+				var opening resource.Session
+				openErr := massd.GetSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, &opening)
+				crash := scenario == "reopen-with-work"
+				if crash {
+					p.Stop(t, true)
+				}
+				retired, readErr := os.ReadFile(corefixture.CapabilityPath(f, b))
+				currentFile, newErr := os.ReadFile(corefixture.CapabilityPath(f, *next.SessionBinding))
+				if crash {
+					close(gate.release)
+					p = f.Start()
+					issue = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "issue", issueBinding.OwnerID, "ready"))
+				} else {
+					func() {
+						defer close(gate.release)
+						require.Eventually(t, func() bool {
+							record := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+next.SessionBinding.ID)
+							return record.State == "pending" && strings.HasPrefix(record.LastError, "session_prepare_")
+						}, 10*time.Second, 25*time.Millisecond)
+					}()
+				}
+				require.NoError(t, openErr)
+				require.Equal(t, "opening", string(opening.Status.State))
+				require.Equal(t, b.SessionUID, opening.Metadata.UID)
+				require.Equal(t, corefixture.CapabilityPath(f, *next.SessionBinding), (*opening.Spec.MCPServers)[0].Headers[0].ValueFrom.FileKeyRef.Path)
+				require.NoError(t, newErr)
+				if readErr == nil && string(retired) == string(currentFile) {
+					t.Errorf("retired path exposed the next credential during resume (Core killed=%v)", crash)
+				} else if readErr != nil {
+					require.ErrorIs(t, readErr, os.ErrNotExist)
+				}
 				require.Equal(t, next, mcpWork[core.WorkReceipt](t, issue, tool, request))
 				request.Content = corefixture.WorkContent("Different request")
 				mcpWorkError(t, issue, tool, "conflict", request)

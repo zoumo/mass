@@ -45,7 +45,7 @@ type SessionBinding struct {
 	IssueID                  string             `json:"issueId,omitempty"`
 	TicketID                 string             `json:"ticketId,omitempty"`
 	PreparationStarted       bool               `json:"preparationStarted"`
-	CapabilityFileID         string             `json:"capabilityFileId,omitempty"`
+	ReusedSession            bool               `json:"reusedSession,omitempty"`
 	PreviousSessionBindingID string             `json:"previousSessionBindingId,omitempty"`
 	Close                    *BindingClose      `json:"close,omitempty"`
 	IssueOwnerRebuild        *issueOwnerRebuild `json:"issueOwnerRebuild,omitempty" hidden:"true"`

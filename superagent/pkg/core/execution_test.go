@@ -309,16 +309,17 @@ func TestTicketSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, previous.ID, next.PreviousSessionBindingID)
 			if tc.reuse {
+				require.NoError(t, wantedConfig.applySessionTools(next, &spec))
 				require.Equal(t, &spec, saved)
 				require.Equal(t, previous.SessionID, next.SessionID)
 				require.Equal(t, previous.SessionUID, next.SessionUID)
 				require.Equal(t, previous.Name, next.Name)
-				require.Equal(t, previous.ID, next.CapabilityFileID)
+				require.True(t, next.ReusedSession)
 			} else {
 				require.Nil(t, saved)
 				require.Empty(t, next.SessionID)
 				require.Empty(t, next.SessionUID)
-				require.Empty(t, next.CapabilityFileID)
+				require.False(t, next.ReusedSession)
 				require.Equal(t, "new", next.Name)
 			}
 		})
@@ -370,6 +371,30 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	require.Equal(t, old.SessionID, current.SessionID)
 	require.Nil(t, current.Stop)
 	require.Equal(t, 2, current.Generation)
+
+	// A pending generation can retire before it ever reaches massd.
+	current.State = "revoked"
+	require.NoError(t, saveBinding(ctx, tx, current))
+	last, err := store.createTicketBinding(ctx, tx, ticket, now(), "last")
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	server := &Server{store: store, config: config}
+	for _, b := range []SessionBinding{old, current, last} {
+		require.NoError(t, server.capabilityFile(b, b.ID))
+	}
+	_, original, _, err := store.bindingCredentials(ctx, old.ID)
+	require.NoError(t, err)
+	owner, _, err := server.credentialOwner(ctx, last, resource.Session{
+		Metadata: resource.Metadata{Namespace: old.Namespace, Name: old.Name, UID: old.SessionUID},
+		Spec:     original, Status: resource.SessionStatus{SessionID: old.SessionID},
+	})
+	require.NoError(t, err)
+	require.Equal(t, old.ID, owner.ID)
+	require.NoError(t, server.removeRetiredCredentials(ctx, last))
+	require.NoError(t, server.removeRetiredCredentials(ctx, current))
+	require.NoFileExists(t, config.credentialPath(old))
+	require.NoFileExists(t, config.credentialPath(current))
+	require.FileExists(t, config.credentialPath(last))
 }
 
 func TestRoleMCPEndpointDefaultsToLoopback(t *testing.T) {
@@ -527,7 +552,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.Equal(t, binding.Generation+1, next.Generation)
 				require.Equal(t, binding.ID, next.PreviousSessionBindingID)
 				require.Empty(t, next.SessionID)
-				require.Empty(t, next.CapabilityFileID)
+				require.False(t, next.ReusedSession)
 			}
 			var status string
 			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='uncertain-or-pending'").Scan(&status))

@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -142,7 +141,7 @@ func (c Config) managedMCPServers(b SessionBinding) ([]runtime.MCPServer, error)
 		return nil, err
 	}
 	headers := []mcp.NamedValue{{Name: "Authorization", ValueFrom: &mcp.ValueSource{
-		FileKeyRef: &mcp.FileKeyRef{Path: filepath.Join(c.DataDir, mcpCredentialsDir, b.capabilityFileID()+".env"), Key: "AUTHORIZATION"},
+		FileKeyRef: &mcp.FileKeyRef{Path: c.credentialPath(b), Key: "AUTHORIZATION"},
 	}}}
 	servers := []runtime.MCPServer{{Name: coreMCPName, Type: runtime.MCPTransportHTTP, URL: endpoint, Headers: headers}}
 	if c.RemoteComputer != nil && cuaRole(b.Role) {
