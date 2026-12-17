@@ -139,6 +139,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	plain := corefixture.TicketInput(fixture.Dir, "default-start")
 	plain.Content = corefixture.WorkContent("Check this constraint: Original input mixed")
 	plain.Refs = corefixture.MessageRefs(initial.MessageID, mixed.MessageID)
+	assertRejectedRefsAliases(t, process, issue, "create_ticket", plain, mixed.MessageID, mixed.EventID)
 	started := mcpWork[core.WorkReceipt](t, issue, "create_ticket", plain)
 	worker := corefixture.WaitBinding(t, process, "ticket", started.SessionBinding.ID, "ready")
 	checkPlain := func(method, session, id string, content *core.StructuredContent, refs []core.EventReference, quotes int) {
@@ -167,6 +168,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	update := corefixture.TicketLifecycle("Revise the plan.", started.Ticket)
 	update.Refs = corefixture.MessageRefs(initial.MessageID, mixed.MessageID)
 	update.Refs = append(update.Refs, core.EventReference{Kind: "internal_event", ID: started.NotificationEventID})
+	assertRejectedRefsAliases(t, process, issue, "send_to_ticket", update, mixed.MessageID, mixed.EventID)
 	before := corefixture.WorkEvents(t, process, "ticket_session_update")
 	for _, fields := range []string{`"inline":false,"Inline":true`, `"inline":null,"Inline":true`, `"Inline":true`} {
 		t.Logf("rejecting ref with %s", fields)
@@ -182,10 +184,15 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	updated := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", update)
 	checkPlain("turn/start", worker.SessionID, updated.NotificationEventID, update.Content, update.Refs, 0)
 	require.Equal(t, updated, mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", update))
+	require.Equal(t, updated, mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", struct {
+		core.TicketRequest
+		TriggerEventID string `json:"triggerEventId"`
+	}{update, mixed.EventID}))
 	update.Refs[1].Inline = true
 	mcpWorkError(t, issue, "send_to_ticket", "conflict", update)
 	background := corefixture.TicketLifecycle("Extra context", updated.Ticket)
 	background.Refs = corefixture.MessageRefs(mixed.MessageID)
+	assertRejectedRefsAliases(t, process, issue, "supplement_ticket", background, mixed.MessageID, mixed.EventID)
 	extra := mcpWork[core.WorkReceipt](t, issue, "supplement_ticket", background)
 	checkPlain("thread/inject_items", worker.SessionID, extra.NotificationEventID, background.Content, background.Refs, 0)
 
@@ -193,6 +200,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	msg := mcpWork[core.Message](t, ticket, "get_trigger_message", map[string]string{"messageId": mixed.MessageID})
 	require.Len(t, msg.Content, 2)
 	reply := core.ReplyIssueRequest{OperationID: "default-reply", Content: corefixture.MarkdownReply("Verified."), Refs: corefixture.MessageRefs(initial.MessageID, mixed.MessageID)}
+	assertRejectedRefsAliases(t, process, ticket, "reply_issue", reply, mixed.MessageID, started.NotificationEventID)
 	replyReceipt := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", reply)
 	checkPlain("turn/start", issueBinding.SessionID, replyReceipt.EventID, &reply.Content, reply.Refs, 0)
 	reply.Refs[1].Inline = true
@@ -218,6 +226,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("defer", pending.Ticket))
 	reopen := corefixture.TicketLifecycle("Recheck.", canceled.Ticket)
 	reopen.Refs = corefixture.MessageRefs(mixed.MessageID)
+	assertRejectedRefsAliases(t, process, issue, "reopen_ticket", reopen, mixed.MessageID, mixed.EventID)
 	plainReopen := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", reopen)
 	plainBinding := corefixture.WaitBinding(t, process, "ticket", plainReopen.SessionBinding.ID, "ready")
 	checkPlain("turn/start", plainBinding.SessionID, plainReopen.NotificationEventID, reopen.Content, reopen.Refs, 0)
@@ -255,4 +264,28 @@ func assertPublicRefs(t *testing.T, event corefixture.InternalEvent, refs []core
 	got, err := json.Marshal(event.Refs)
 	require.NoError(t, err)
 	require.JSONEq(t, string(want), string(got))
+}
+
+// Keep the keys in wire order. Trace extraction may reorder them before business decoding.
+func assertRejectedRefsAliases(t *testing.T, process *corefixture.Process, caller *roleMCPClient, tool string, request any, messageID, triggerID string) {
+	t.Helper()
+	raw, err := json.Marshal(request)
+	require.NoError(t, err)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &fields))
+	delete(fields, "refs")
+	raw, err = json.Marshal(fields)
+	require.NoError(t, err)
+	prefix := strings.TrimSuffix(string(raw), "}")
+	plain := `,"refs":[{"kind":"trigger_message","id":"` + messageID + `","inline":false}]`
+	alias := `,"rEfs":[{"kind":"trigger_message","id":"` + messageID + `","inline":true}]`
+	before := corefixture.ReadRecord[core.Page](t, process, "internal-events?limit=200")
+	for _, trace := range []string{"", `,"triggerEventId":"` + triggerID + `"`} {
+		for _, refs := range []string{plain + alias, alias + plain, alias} {
+			args := json.RawMessage(prefix + refs + trace + "}")
+			mcpWorkError(t, caller, tool, "invalid_argument", args)
+		}
+	}
+	after := corefixture.ReadRecord[core.Page](t, process, "internal-events?limit=200")
+	require.Len(t, after.Items, len(before.Items))
 }

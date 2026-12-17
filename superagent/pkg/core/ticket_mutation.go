@@ -72,7 +72,7 @@ func decodeTicketInput(raw []byte, tool string, dst any) error {
 		}
 		return nil
 	})
-	if err := jsonv2.Unmarshal(raw, dst, json.DefaultOptionsV1(), jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(decodeRef)); err != nil {
+	if err := jsonv2.Unmarshal(raw, dst, jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(decodeRef)); err != nil {
 		return problem("invalid_argument", "invalid or unknown JSON fields")
 	}
 	return nil
