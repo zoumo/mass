@@ -106,6 +106,9 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 	if request.LoadID != "" && (request.ResumeID == "" || request.InitialInput != nil || request.OverridePrompt) {
 		return info, runtime.InvalidArgument("invalid replay request")
 	}
+	if request.ResumeID != "" && request.InitialInput != nil {
+		return info, runtime.InvalidArgument("resume input requires a committed session")
+	}
 	if request.OverridePrompt && request.ResumeID == "" {
 		return info, runtime.InvalidArgument("missing resume identity")
 	}
@@ -216,9 +219,6 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 	}
 	receipt, err := session.submit(context.WithoutCancel(ctx), *request.InitialInput)
 	if err != nil {
-		if public, ok := errors.AsType[*runtime.OperationError](err); ok && request.ResumeID != "" && (public.Code == "unavailable" || public.Code == "outcome_unknown") && (receipt.Acceptance.Sent == nil || *receipt.Acceptance.Sent) {
-			err = errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "New input dispatch was not verified; do not resend"}, err)
-		}
 		return info, err
 	}
 	if receipt.Result == agent.InputNotApplied {

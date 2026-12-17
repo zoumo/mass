@@ -2,7 +2,9 @@
 
 ## 2026-12-17
 
-- **v0.3.39** sendPrompt 和 inject 派发返回后允许独立输入，结果未知时保留原回执并按当前 SDK 状态重新判断[空闲回收](modules/service/session.md#session-空闲自动-close)。
+- **v0.3.40** sendPrompt 和 inject 派发返回后允许独立输入，结果未知时保留原回执并按当前 SDK 状态重新判断[空闲回收](modules/service/session.md#session-空闲自动-close)。
+
+- **v0.3.39** [恢复后的显式输入](modules/service/session.md#恢复后的显式输入)在绑定提交后按调用独立发送。SessionResumed 增加 initialInputError，失败时保留本次输入证据。RuntimeSession.open 仅创建时接收输入。
 
 - **v0.3.38** [离线凭据轮换](modules/service/session.md#离线凭据轮换)按 Session 身份、版本和原文件引用校验，通过后将新绑定的授权文件引用与 opening 一起提交。
 

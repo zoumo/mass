@@ -38,11 +38,8 @@ func (*chatTestDriver) Cancel(context.Context, string) (runtime.CancelReceipt, e
 	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
 }
 
-func (*chatTestDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
-	return runtime.SessionInfo{
-		SessionID: id, Source: events.NewSource(),
-		InitialInputReceipt: &runtime.InputReceipt{Result: agent.InputAppliedNewWork, Submission: "resume", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}},
-	}, nil
+func (*chatTestDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
+	return runtime.InputReceipt{Result: agent.InputAppliedNewWork, Submission: "resume", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (d *chatTestDriver) PendingInteractions(id string, source events.Source) ([]events.SessionEvent, bool, error) {
@@ -179,8 +176,9 @@ func TestChatSubscriptionFencesPendingInteractions(t *testing.T) {
 	require.NoError(t, err)
 	defer offline.Close()
 	require.Empty(t, offline.TakeInitial())
-	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
+	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
 	require.NoError(t, err)
+	require.Nil(t, resumed.InputError())
 	unblock()
 	select {
 	case completed := <-queried:
@@ -403,8 +401,9 @@ func TestChatSubscriptionDropsRequestsFromRunThatBecomesUnavailable(t *testing.T
 			require.False(t, delivered)
 			_, err = svc.CloseSession(ctx, ref)
 			require.NoError(t, err)
-			_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
+			resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
 			require.NoError(t, err)
+			require.Nil(t, resumed.InputError())
 			svc.mu.Lock()
 			source := svc.runs["agent"].lanes[ref.SessionID].source
 			svc.mu.Unlock()
@@ -421,9 +420,6 @@ func TestChatSubscriptionDropsRequestsFromRunThatBecomesUnavailable(t *testing.T
 }
 
 func (d *chatTestDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
-	}
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)
 	}

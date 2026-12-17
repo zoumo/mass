@@ -172,7 +172,6 @@ var eventModes = map[eventRoute]eventMode{
 	{routeRequestKind, "issue", "router"}:          notifyRole,
 	{routedMessageKind, "router", "issue"}:         notifyRole,
 	{routedMessageKind, "core", "issue"}:           notifyRole,
-	{"ticket_session_lost", "core", "issue"}:       notifyRole,
 	{"binding_recovered", "core", "issue"}:         notifyRole,
 	{"binding_recovered", "core", "router"}:        notifyRole,
 	{outboxFailedKind, "core", "router"}:           notifyRole,

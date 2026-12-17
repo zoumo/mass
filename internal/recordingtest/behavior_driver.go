@@ -291,6 +291,7 @@ func (d *behaviorDriver) resume(ref resource.SessionRef, spec resource.SessionSp
 	require.NoError(d.t, d.api.ResumeSessionWithOptions(d.ctx, ref, options, &resumed))
 	require.Equal(d.t, ref.SessionID, resumed.Status.SessionID)
 	require.Equal(d.t, spec.SystemPrompt, resumed.Spec.SystemPrompt)
+	require.Nil(d.t, resumed.InputError())
 	require.NotNil(d.t, resumed.InitialInputReceipt)
 	d.sent(*resumed.InitialInputReceipt)
 }

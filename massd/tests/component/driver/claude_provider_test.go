@@ -102,13 +102,15 @@ func TestClaudeProviderZeroInputResumeAndExplicitInitialInput(t *testing.T) {
 			observed <- item.Event
 		}
 	}(session.Events())
-	resumed, err = session.Open(fixture.Context(t), runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec, InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
+	resumed, err = session.Open(fixture.Context(t), runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec})
 	active = resumed.SessionID
 	require.NoError(t, err)
 	require.Equal(t, opened.SessionID, active)
-	require.NotNil(t, resumed.InitialInputReceipt)
-	require.EqualValues(t, "applied_best_effort", resumed.InitialInputReceipt.Result)
-	require.NotEmpty(t, resumed.InitialInputReceipt.Submission)
+	require.Nil(t, resumed.InitialInputReceipt)
+	receipt, err := session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
+	require.NoError(t, err)
+	require.EqualValues(t, "applied_best_effort", receipt.Result)
+	require.NotEmpty(t, receipt.Submission)
 	messageSeen := false
 	for !messageSeen {
 		select {
@@ -131,7 +133,7 @@ func TestClaudeProviderZeroInputResumeAndExplicitInitialInput(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(line), &record))
 		if record["event"] == "input" {
 			inputs++
-			require.Equal(t, resumed.InitialInputReceipt.Submission, record["uuid"])
+			require.Equal(t, receipt.Submission, record["uuid"])
 			require.Equal(t, "next", record["priority"])
 			require.Equal(t, true, record["shouldQuery"])
 		}

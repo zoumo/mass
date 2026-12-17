@@ -150,7 +150,7 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 			writeDirectory(directoryValue)
 			require.NoError(t, client.StartRuntime(ctx, runtimeName, nil))
 
-			var resumed resource.SessionResumed
+			var resumed resource.Session
 			require.NoError(t, client.ResumeSession(ctx, ref, &resumed))
 			require.Equal(t, id, resumed.Status.SessionID)
 			require.Equal(t, loaded.Metadata.UID, resumed.Metadata.UID)
