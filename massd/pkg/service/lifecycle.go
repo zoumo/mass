@@ -591,6 +591,10 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
+	if options.RequireUnarchived && r.Spec.Archived {
+		span.SetAttributes(attribute.String("resume.admission_rejection", "session_archived"))
+		return resource.SessionResumed{Session: r}, resumeRejection("session_archived", "Automatic resume requires an unarchived Session")
+	}
 	spec := r.Spec.SessionSpec
 	if options.SystemPrompt != nil {
 		spec.SystemPrompt = *options.SystemPrompt

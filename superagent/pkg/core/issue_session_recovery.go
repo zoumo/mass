@@ -174,7 +174,7 @@ func (s *Server) reconcileIssueOwner(ctx, call context.Context, c *client.Client
 		}
 		return s.store.recordIssueOwnerRecheck(ctx, b, spec, latest, &result)
 	case "resume_released":
-		if resumed, err := resumeOriginalSession(call, c, bindingSessionRef(b), b, spec); err == nil {
+		if resumed, err := resumeOriginalSession(call, c, bindingSessionRef(b), b, spec, resource.SessionResume{RequireUnarchived: true}); err == nil {
 			return s.store.recordIssueOwnerRecheck(ctx, b, spec, &resumed, nil)
 		}
 		return "blocked"
@@ -430,7 +430,7 @@ func rebuildCloseMethod(rebuild issueOwnerRebuild) string {
 
 func resumeUnknownIssueOwner(ctx context.Context, c *client.Client, b SessionBinding, spec resource.SessionSpec, generation uint64) issueOwnerRetryResult {
 	var resumed resource.Session
-	if err := c.ResumeSession(ctx, bindingSessionRef(b), &resumed); err != nil {
+	if err := c.ResumeSessionWithOptions(ctx, bindingSessionRef(b), resource.SessionResume{RequireUnarchived: true}, &resumed); err != nil {
 		if operation, ok := errors.AsType[*runtime.OperationError](err); ok {
 			outcome := issueOwnerRetryFailed
 			if operation.Code == "outcome_unknown" {

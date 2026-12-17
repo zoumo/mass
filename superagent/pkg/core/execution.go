@@ -692,7 +692,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			}
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
-			err = c.ResumeSession(call, original, &found)
+			err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{RequireUnarchived: true}, &found)
 			if err != nil {
 				acceptMissing := !recheckRecoveryMissing
 				if recheckRecoveryMissing {

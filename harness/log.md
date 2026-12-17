@@ -2,6 +2,8 @@
 
 ## 2026-12-17
 
+- **v0.3.40** [恢复](modules/service/session.md#恢复) 增加可选的 `input.requireUnarchived`。自动重连时，Service 在会话操作串行区内核对归档标记，拒绝恢复已归档的会话。
+
 - **v0.3.39** [归档](modules/service/session.md#session-归档) 先关闭会话。[massctl](modules/massctl/design.md) 的 `--force` 映射 [JSON-RPC](bindings/jsonrpc.md) 的可选 `force`。Codex 支持按原 ID 归档与解档。显式恢复成功后清除 MASS 归档标记。
 
 - **v0.3.38** [Session](modules/service/models.tsp) 将归档标记迁至 `spec.archived`。创建输入须省略该字段。[MetaStore](modules/metastore/design.md) 保留旧归档值，仅变更归档标记时更新 resourceVersion 并沿用 generation。
