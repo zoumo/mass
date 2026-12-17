@@ -60,7 +60,9 @@ func main() {
 	turns := 0
 	threadCwds := map[string]any{}
 	// A replacement peer must answer thread/read before resume supplies cwd.
-	if data, err := os.ReadFile(pidPath + ".threads"); err == nil {
+	// Keep metadata outside the overload cleanup's owned-pid.* glob.
+	threadsPath := filepath.Join(filepath.Dir(pidPath), "threads-"+filepath.Base(pidPath)+".json")
+	if data, err := os.ReadFile(threadsPath); err == nil {
 		if err := json.Unmarshal(data, &threadCwds); err != nil {
 			panic(err)
 		}
@@ -129,7 +131,7 @@ func main() {
 				if err != nil {
 					panic(err)
 				}
-				if err := os.WriteFile(pidPath+".threads", data, 0o600); err != nil {
+				if err := os.WriteFile(threadsPath, data, 0o600); err != nil {
 					panic(err)
 				}
 			}
