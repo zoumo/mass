@@ -348,8 +348,10 @@ func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 
 // Inputs use the native Session UID. Cancel and Answer must remain available
 // during input, so handoff also reserves their independent keys.
-type sessionCancelKey string
-type sessionAnswerKey string
+type (
+	sessionCancelKey string
+	sessionAnswerKey string
+)
 
 func (chat chatSession) control(ctx context.Context, key any, call func() error) error {
 	inputs := &chat.server.sessionInputs
