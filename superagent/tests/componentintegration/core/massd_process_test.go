@@ -341,7 +341,7 @@ func TestEmbeddedMASSDispatchDuringShutdown(t *testing.T) {
 
 func TestEmbeddedMASSRestartAfterLostSettlement(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
-	f, config, operatorFile := embeddedProcessFixture(t, peer)
+	f, config, _ := embeddedProcessFixture(t, peer)
 	corefixture.WriteFile(t, f.Config, config)
 	gate := t.TempDir()
 	const stage = "internal_event_before_settlement"
@@ -362,20 +362,6 @@ func TestEmbeddedMASSRestartAfterLostSettlement(t *testing.T) {
 	require.Empty(t, waitInternalEvent(t, f, receipt.EventID, "dispatching").SentAt)
 
 	p = f.Start()
-	blocked := corefixture.WaitBinding(t, p, "router", "", "blocked")
-	require.Equal(t, router.ID, blocked.ID)
-	require.Equal(t, router.SessionID, blocked.SessionID)
-	require.Equal(t, router.SessionUID, blocked.SessionUID)
-	require.Equal(t, "session_native_owner_unknown", blocked.LastError)
-	requireBindingHistory(t, p, blocked.ID, original)
-	require.Empty(t, waitInternalEvent(t, f, receipt.EventID, "dispatching").SentAt)
-	peer.quiet(t, 400*time.Millisecond)
-
-	recovery := corefixture.RecoverRoleBinding(t, p, operatorFile, corefixture.RecoveryFor("retry-embedded-crash", "retry", router.ID))
-	require.Equal(t, router.SessionID, recovery.SessionID)
-	require.Equal(t, router.SessionUID, recovery.SessionUID)
-	require.NotEmpty(t, recovery.ResumedResource)
-	require.Empty(t, recovery.ClosedResource)
 	rebound := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.ID, rebound.ID)
 	require.True(t, rebound.PreviousOwnerUnknown)
@@ -396,7 +382,7 @@ func TestEmbeddedMASSRestartAfterLostSettlement(t *testing.T) {
 	require.NotEmpty(t, waitInternalEvent(t, f, receipt.EventID, "sent").SentAt)
 	requireBindingHistory(t, p, rebound.ID, original, recovered)
 	peer.quiet(t, 400*time.Millisecond)
-	t.Log("Observed two native submissions of the same event on one Session, including one operator-authorized retry after the crash")
+	t.Log("Observed two native submissions of the same event on one Session, including one same-identity delivery retry after the crash")
 }
 
 func embeddedProcessFixture(t *testing.T, peer *nativeSubmitPeer) (*corefixture.Fixture, string, string) {

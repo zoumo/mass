@@ -66,12 +66,6 @@
           "issueId": {
             "type": "string"
           },
-          "issueRebuildStatus": {
-            "type": "string"
-          },
-          "issueResumeStatus": {
-            "type": "string"
-          },
           "lastError": {
             "type": "string"
           },
@@ -122,9 +116,6 @@
             "type": "boolean"
           },
           "retiredAt": {
-            "type": "string"
-          },
-          "reuseError": {
             "type": "string"
           },
           "reusedSession": {
@@ -1336,24 +1327,6 @@
         ],
         "type": "object"
       },
-      "IssueResumeDiagnostic": {
-        "additionalProperties": false,
-        "properties": {
-          "classification": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "classification"
-        ],
-        "type": "object"
-      },
       "JSONRPCError": {
         "additionalProperties": false,
         "properties": {
@@ -1867,6 +1840,14 @@
           "close": {
             "$ref": "#/components/schemas/BindingClose"
           },
+          "closeExpectedVersion": {
+            "type": "string"
+          },
+          "closeGeneration": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "closedResourceVersion": {
             "type": "string"
           },
@@ -1909,6 +1890,9 @@
           },
           "replacementSessionBindingId": {
             "type": "string"
+          },
+          "resume": {
+            "$ref": "#/components/schemas/ResumeDiagnostic"
           },
           "resumedResourceVersion": {
             "type": "string"
@@ -2027,6 +2011,24 @@
         },
         "required": [
           "src"
+        ],
+        "type": "object"
+      },
+      "ResumeDiagnostic": {
+        "additionalProperties": false,
+        "properties": {
+          "classification": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "classification"
         ],
         "type": "object"
       },
@@ -3791,9 +3793,6 @@
           "retiredAt": {
             "type": "string"
           },
-          "reuseError": {
-            "type": "string"
-          },
           "reusedSession": {
             "type": "boolean"
           },
@@ -3856,9 +3855,6 @@
       "SessionBindingInspection": {
         "additionalProperties": false,
         "properties": {
-          "issueResume": {
-            "$ref": "#/components/schemas/IssueResumeDiagnostic"
-          },
           "observationGap": {
             "type": "string"
           },

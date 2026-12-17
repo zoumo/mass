@@ -23,7 +23,7 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-const currentCoreSchemaVersion = 36
+const currentCoreSchemaVersion = 37
 
 func TestCutoverDefaultAndSchema(t *testing.T) {
 	f := corefixture.New(t)
@@ -86,7 +86,7 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 }
 
 func TestCutoverRejectsPriorSchemasWithoutWriting(t *testing.T) {
-	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35} {
+	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			f := corefixture.New(t)
 			require.NoError(t, os.MkdirAll(f.Data, 0o700))

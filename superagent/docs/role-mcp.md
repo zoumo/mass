@@ -307,7 +307,13 @@ their original bindings. Incompatible ownership or configuration requires
 settlement before a fresh Session can take over.
 
 Core evaluates [automatic replacement](../API.md) only after verifying release
-of the original Session. A released local Claude process on macOS or Linux
+of the original Session. Router and Issue recovery retains the business role
+and preserves routing decisions and subscriptions. Core switches the current
+binding, its MCP authority and its pending event recipient in one transaction.
+Only the new generation may act after the switch. Core checks the Issue
+revision again before committing a result. A canceled binding stays revoked.
+
+For Ticket writers, a released local Claude process on macOS or Linux
 provides writer isolation. For a shared app server, Core also requires a
 continuous work-end observation for the exact binding and Session, with no
 unsettled work dispatch. Skipped generations refer back to the last worker.

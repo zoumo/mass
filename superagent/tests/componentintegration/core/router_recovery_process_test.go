@@ -3,6 +3,7 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -319,6 +320,37 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 	}
 }
 
+func TestRouterDecidedDuringUnsettledDispatchSurvivesRestart(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	f, config, _ := embeddedProcessFixture(t, peer)
+	corefixture.WriteFile(t, f.Config, config)
+	gate := t.TempDir()
+	const stage = "internal_event_before_settlement"
+	p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
+	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
+	router := corefixture.WaitBinding(t, p, "router", "", "ready")
+	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("decided-in-flight"))
+	call := peer.next(t, "turn/start")
+	decodeInternalBatch(t, call, source.EventID)
+	call.answer <- nativeSubmitAnswer{complete: true}
+	waitWorkGate(t, gate, stage)
+	corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), core.RouteRequest{
+		OperationID: "decide-in-flight", Reason: "No action required",
+		MessageIDs: []string{source.MessageID}, RequestEventIDs: map[string]string{source.MessageID: source.EventID},
+	})
+	corefixture.WaitRouteStatus(t, p, source.EventID, "dispatching")
+	p.Stop(t, true)
+	p = f.Start()
+	next := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("after-decision"))
+	call = peer.next(t, "turn/start")
+	require.Equal(t, router.SessionID, call.session)
+	decodeInternalBatch(t, call, next.EventID)
+	call.answer <- nativeSubmitAnswer{complete: true}
+	corefixture.WaitRouteStatus(t, p, next.EventID, "sent")
+	corefixture.WaitRouteStatus(t, p, source.EventID, "superseded")
+	peer.quiet(t, 300*time.Millisecond)
+}
+
 func TestRouterPreparationRetainsUnknownInput(t *testing.T) {
 	endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
 	var drop atomic.Bool
@@ -346,20 +378,21 @@ func TestRouterPreparationRetainsUnknownInput(t *testing.T) {
 	stopRouterRuntime(t, mass, original)
 	require.NoError(t, os.Remove(filepath.Join(project, original.SessionID+".jsonl")))
 	process = fixture.Start()
-	blocked := corefixture.WaitBinding(t, process, "router", "", "blocked")
-	require.Equal(t, original.ID, blocked.ID)
-	require.Equal(t, "router_input_outcome_unknown", blocked.LastError)
+	ready := corefixture.WaitBinding(t, process, "router", "", "ready")
+	require.Equal(t, original.ID, ready.PreviousSessionBindingID)
 	inspection := inspectRoleBinding(t, process, operatorFile, original.ID)
-	require.Equal(t, "router_input_outcome_unknown", inspection.SessionBinding.LastError)
+	require.Equal(t, "revoked", inspection.SessionBinding.State)
 	require.Equal(t, "offline", inspection.SessionState)
-	require.Equal(t, lost, corefixture.WaitRouteStatus(t, process, unknown.EventID, "dispatching"))
-	require.Equal(t, pending, corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending"))
+	lost.Status = "superseded"
+	require.Equal(t, lost, corefixture.WaitRouteStatus(t, process, unknown.EventID, "superseded"))
+	require.Equal(t, "pending", pending.Status)
+	corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
 	require.Equal(t, []string{original.SessionID}, routerEventSessions(t, native, unknown.EventID))
-	require.Empty(t, routerEventSessions(t, native, waiting.EventID))
-	require.Len(t, corefixture.Bindings(t, process), 1)
+	require.Equal(t, []string{ready.SessionID}, routerEventSessions(t, native, waiting.EventID))
+	require.Len(t, corefixture.Bindings(t, process), 2)
 }
 
-func TestRouterPreparationRetainsUnknownOwner(t *testing.T) {
+func TestRouterPreparationResumesUnknownOwner(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	fixture, config, operatorFile := embeddedProcessFixture(t, peer)
 	corefixture.WriteFile(t, fixture.Config, config)
@@ -367,17 +400,93 @@ func TestRouterPreparationRetainsUnknownOwner(t *testing.T) {
 	original := corefixture.WaitBinding(t, process, "router", "", "ready")
 	process.Stop(t, true)
 	process = fixture.Start()
-	blocked := corefixture.WaitBinding(t, process, "router", "", "blocked")
-	require.Equal(t, original.ID, blocked.ID)
-	require.Equal(t, original.SessionID, blocked.SessionID)
-	require.Equal(t, original.SessionUID, blocked.SessionUID)
+	ready := corefixture.WaitBinding(t, process, "router", "", "ready")
+	require.Equal(t, original.ID, ready.ID)
+	require.Equal(t, original.SessionID, ready.SessionID)
+	require.Equal(t, original.SessionUID, ready.SessionUID)
 	inspection := inspectRoleBinding(t, process, operatorFile, original.ID)
-	require.Equal(t, "session_native_owner_unknown", inspection.SessionBinding.LastError)
-	require.Equal(t, "unknown", inspection.SessionState)
+	require.Equal(t, "completed", inspection.SessionBinding.Recovery.Status)
 	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-unconfirmed-owner"))
-	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
+	call := peer.next(t, "turn/start")
+	require.Equal(t, ready.SessionID, call.session)
+	decodeInternalBatch(t, call, waiting.EventID)
+	call.answer <- nativeSubmitAnswer{complete: true}
+	corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
 	peer.quiet(t, 400*time.Millisecond)
 	require.Len(t, corefixture.Bindings(t, process), 1)
+}
+
+func TestRouterMissingIdentityAcceptsNextTask(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	f, config, _ := embeddedProcessFixture(t, peer)
+	corefixture.WriteFile(t, f.Config, config)
+	p := f.Start()
+	old := corefixture.WaitBinding(t, p, "router", "", "ready")
+	oldToken := corefixture.RoleToken(t, f, old)
+	issue, source := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, old), "router-before-loss")
+	decided := corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+source.MessageID)
+	p.Stop(t, true)
+	token := strings.Repeat("R", 48)
+	endpoint, _, factory := startRecoveryMASS(t, filepath.Join(f.Data, "massd"), token, nil)
+	factory.missing.Store(&old)
+	path := f.SeedToken("massd-router.token", token)
+	corefixture.WriteFile(t, f.Config, config+fmt.Sprintf("massd:\n  endpoint: %s\n  tokenFile: %s\n", endpoint, path))
+	p = f.Start()
+	ready := corefixture.WaitBinding(t, p, "router", "", "ready")
+	require.Equal(t, old.ID, ready.PreviousSessionBindingID)
+	require.NotEqual(t, old.SessionID, ready.SessionID)
+	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "get_trigger_message", oldToken, map[string]string{"messageId": source.MessageID})
+	errorCode(t, status, data, http.StatusConflict, "stale_binding")
+	recovery := peer.next(t, "turn/start")
+	require.Equal(t, ready.SessionID, recovery.session)
+	batch := decodeInternalBatch(t, recovery)
+	require.Len(t, batch, 1)
+	require.Equal(t, "binding_recovered", batch[0].Kind)
+	recovery.answer <- nativeSubmitAnswer{complete: true}
+	corefixture.WaitRouteStatus(t, p, batch[0].ID, "sent")
+	corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
+	routeNextIssueTask(t, f, p, peer, issue)
+	require.Equal(t, decided, corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+source.MessageID))
+}
+
+func TestRouterPersistentFailureBacksOffAcrossRestart(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	f, config, _ := embeddedProcessFixture(t, peer)
+	corefixture.WriteFile(t, f.Config, config)
+	p := f.Start()
+	old := corefixture.WaitBinding(t, p, "router", "", "ready")
+	p.Stop(t, true)
+	endpoint, _, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
+	var calls atomic.Int32
+	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
+		if method == "session.resume" {
+			calls.Add(1)
+			return "conflict", runtime.ResumeReasonCapacity, true
+		}
+		return "", "", false
+	}, nil)
+	path := f.SeedToken("massd-router.token", token)
+	corefixture.WriteFile(t, f.Config, config+fmt.Sprintf("massd:\n  endpoint: %s\n  tokenFile: %s\n", proxy, path))
+	p = f.Start()
+	var current core.SessionBinding
+	require.Eventually(t, func() bool {
+		current = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		return strings.Contains(current.LastError, "operator_review_required")
+	}, 18*time.Second, 50*time.Millisecond)
+	require.Equal(t, "pending", current.State)
+	due, err := time.Parse(time.RFC3339Nano, current.NextAttemptAt)
+	require.NoError(t, err)
+	require.Greater(t, time.Until(due), 12*time.Second)
+	count := calls.Load()
+	require.Greater(t, count, int32(1))
+	require.LessOrEqual(t, count, int32(7))
+	p.Stop(t, true)
+	p = f.Start()
+	pending := corefixture.WaitBinding(t, p, "router", "", "pending")
+	require.Equal(t, current.Recovery.ID, pending.Recovery.ID)
+	require.Equal(t, current.NextAttemptAt, pending.NextAttemptAt)
+	require.Never(t, func() bool { return calls.Load() != count }, 2300*time.Millisecond, 50*time.Millisecond)
+	require.Len(t, corefixture.Bindings(t, p), 1)
 }
 
 func routerClaudeFixture(t *testing.T, endpoint, workspace string) (*corefixture.Fixture, string) {
