@@ -241,7 +241,7 @@ func scheduledTaskDeliveryCurrent(ctx context.Context, tx *sql.Tx, d internalEve
  SELECT 1 FROM trigger_messages m JOIN scheduled_tasks t ON t.id=m.scheduled_task_id
  JOIN issues p ON p.id=t.owner_id
  WHERE m.id=? AND t.owner_type='issue' AND t.owner_id=?
- AND (p.body->>'$.status'<>'active' OR p.body->>'$.lifecycleGeneration'<>t.issue_generation))`,
+ AND (p.body->>'$.status' NOT IN ('active','blocked') OR p.body->>'$.lifecycleGeneration'<>t.issue_generation))`,
 		d.Refs[0].ID, d.Recipient.IssueID).Scan(&current)
 	if err != nil {
 		return false, storageError()

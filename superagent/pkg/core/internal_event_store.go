@@ -162,6 +162,8 @@ var eventModes = map[eventRoute]eventMode{
 	{uncertainReplyKind, "core", "issue"}:          notifyRole,
 	{replyReminderKind, "core", "ticket"}:          notifyRole,
 	{"issue_retitled", "issue", "issue"}:           recordOnly,
+	{"issue_blocked", "issue", "issue"}:            recordOnly,
+	{"issue_unblocked", "issue", "issue"}:          recordOnly,
 	{"issue_summary_updated", "issue", "issue"}:    recordOnly,
 	{"issue_completed", "issue", "issue"}:          recordOnly,
 	{"issue_canceled", "issue", "issue"}:           recordOnly,

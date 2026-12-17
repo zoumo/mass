@@ -365,7 +365,7 @@ func (t *scheduledTaskRecord) checkOwner(ctx context.Context, tx *sql.Tx) error 
 	if err != nil {
 		return err
 	}
-	if issue.Status != "active" || issue.LifecycleGeneration != t.issueGeneration {
+	if !issue.runnable() || issue.LifecycleGeneration != t.issueGeneration {
 		return problem("failed_precondition", "ScheduledTask owner is outside its active Issue lifecycle")
 	}
 	return nil
