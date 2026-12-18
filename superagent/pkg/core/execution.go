@@ -271,12 +271,12 @@ func (s *Store) newTicketBinding(ticket Ticket, at, eventID string, generation i
 
 func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, previous SessionBinding, expectedPrompt string, c Config) (*resource.SessionSpec, error) {
 	next.PreviousSessionBindingID = previous.ID
-	reuse := previous.Close != nil && previous.Close.Reusable
+	reuse := previous.Close != nil && previous.Close.Reusable && previous.SessionID != "" && previous.SessionUID != ""
 	if next.Role == "ticket" && previous.Close == nil && previous.Role == next.Role && previous.OwnerID == next.OwnerID {
 		reuse = previous.SessionID != "" && previous.SessionUID != ""
 	}
 	if reuse && next.Workspace == previous.Workspace &&
-		next.ExecutionProfile.sameSessionProfile(previous.ExecutionProfile) && next.Namespace == previous.Namespace && previous.SessionID != "" {
+		next.ExecutionProfile.sameSessionProfile(previous.ExecutionProfile) && next.Namespace == previous.Namespace {
 		spec, err := readBindingSpec(ctx, tx, previous.ID)
 		if err != nil {
 			return nil, err
