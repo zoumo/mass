@@ -109,7 +109,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
  VALUES('mass-i1',1,'a','a','{"id":"mass-i1-t1","revision":1,"currentSessionBindingId":"old"}','t','');`)
 	require.NoError(t, err)
 	b := SessionBinding{
-		ID: "old", Role: "ticket", State: "ready", Generation: 1,
+		ID: "old", Role: "ticket", RuntimeType: "codex", State: "ready", Generation: 1,
 		OwnerID: "mass-i1-t1", TicketID: "mass-i1-t1", IssueID: "mass-i1",
 		Namespace: "ns", Name: "ticket", SessionID: "native", SessionUID: "uid",
 	}

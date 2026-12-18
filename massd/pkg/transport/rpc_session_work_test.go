@@ -388,6 +388,7 @@ func TestRPCSessionWorkInvalidParamsDoNotDispatch(t *testing.T) {
 		{name: "answer unknown field", method: "session/answer", params: fmt.Sprintf(`{"session":%s,"interaction":"i","answer":null,"extra":true}`, ref)},
 		{name: "cancel missing session", method: "session/cancel", params: `{}`},
 		{name: "cancel null session", method: "session/cancel", params: `{"session":null}`},
+		{name: "cancel retired target", method: "session/cancel", params: fmt.Sprintf(`{"session":%s,"workId":"retired"}`, ref)},
 		{name: "cancel unknown field", method: "session/cancel", params: fmt.Sprintf(`{"session":%s,"wait":true}`, ref)},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -20,11 +20,6 @@ func TestSessionChatWriterRelease(t *testing.T) {
  VALUES('work','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent',
  '[{"id":"first","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`)
 			require.NoError(t, err)
-			tx, err := s.store.db.BeginTx(ctx, nil)
-			require.NoError(t, err)
-			defer func() { _ = tx.Rollback() }()
-			require.NoError(t, saveBindingBody(ctx, tx, b))
-			require.NoError(t, tx.Commit())
 			require.False(t, s.store.writerReleased(ctx, b))
 			done := make(chan int, 1)
 			go func() { done <- chatControl(t, s, b.ID, tc.body) }()
@@ -33,16 +28,15 @@ func TestSessionChatWriterRelease(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("control did not reach MASS")
 			}
-			allowed := false
 			during := s.store.writerReleased(ctx, b)
 			close(peer.resume)
 			require.Equal(t, http.StatusOK, <-done)
-			require.Equal(t, allowed, during, "before the receipt")
+			require.False(t, during, "before the receipt")
 			saved, err := s.store.readyTicketBinding(ctx, b.ID)
 			require.NoError(t, err)
-			require.Equal(t, allowed, s.store.writerReleased(ctx, saved), "after the receipt")
+			require.False(t, s.store.writerReleased(ctx, saved), "after the receipt")
 
-			// A subsequent independent request can supply a new continuous end.
+			// A later delivery receipt cannot isolate the shared Codex writer.
 			_, err = s.store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'dispatching',
  '[{"id":"fresh","bindingId":"old","sessionId":"native","sessionUid":"uid"}]')`)

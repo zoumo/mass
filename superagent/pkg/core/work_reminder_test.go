@@ -18,6 +18,10 @@ func TestTicketSubmissionReceipt(t *testing.T) {
 		attempt    string
 	}{
 		{"written", "applied", runtime.Acceptance{Sent: runtime.Bool(true)}, nil, "delivered"},
+		{"missing result", "", runtime.Acceptance{Sent: runtime.Bool(true)}, nil, "blocked"},
+		{"retired current", "applied_current_work", runtime.Acceptance{Sent: runtime.Bool(true)}, nil, "blocked"},
+		{"retired new", "applied_new_work", runtime.Acceptance{Sent: runtime.Bool(true)}, nil, "blocked"},
+		{"retired best effort", "applied_best_effort", runtime.Acceptance{Sent: runtime.Bool(true)}, nil, "blocked"},
 		{"not applied", "not_applied", runtime.Acceptance{Sent: runtime.Bool(true)}, nil, "blocked"},
 		{"native rejection", "applied", runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}, nil, "blocked"},
 		{"not sent", "applied", runtime.Acceptance{Sent: runtime.Bool(false)}, nil, "pending"},
