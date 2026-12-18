@@ -1439,10 +1439,18 @@ func RunCodexPermissionReplay(t *testing.T) {
 	require.True(t, isAllowOnce(option))
 	require.True(t, permission.Answer.Sent)
 	require.Nil(t, permission.Answer.NativeAccepted)
-	require.NotEmpty(t, permission.StateAfterAnswer)
-	require.NotEqual(t, events.RequiresAction, permission.StateAfterAnswer)
+	require.Equal(t, events.Running, permission.StateAfterAnswer)
 	require.True(t, permission.Completed)
-	require.Contains(t, index.Facts.StreamKinds, "session.interaction_requested")
+	stream := index.Facts.StreamKinds
+	request := slices.Index(stream, "session.interaction_requested")
+	require.GreaterOrEqual(t, request, 3)
+	require.GreaterOrEqual(t, len(stream), request+5)
+	require.Equal(t, []string{
+		"session.state_update", "agent.tool_call", "session.state_update",
+		"session.interaction_requested", "session.interaction_closed",
+		"session.state_update", "session.state_update", "agent.tool_result",
+	}, stream[request-3:request+5])
+	index.Facts.StreamKinds = slices.Concat(stream[:request-1], stream[request:request+2], stream[request+3:])
 	kinds := eventKinds(index.Facts.Events)
 	require.Equal(t, "user.message", kinds[0])
 	require.Contains(t, kinds, "agent.tool_call")

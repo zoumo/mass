@@ -180,6 +180,7 @@
         }
       }
     },
+    {"ordinal": 10, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "active", "activeFlags": []}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -195,7 +196,7 @@
           }
         }
       },
-      "ordinal": 10
+      "ordinal": 11
     },
     {
       "channel": "protocol",
@@ -219,7 +220,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 11
+      "ordinal": 12
     },
     {
       "channel": "protocol",
@@ -234,7 +235,7 @@
           "delta": "preview "
         }
       },
-      "ordinal": 12
+      "ordinal": 13
     },
     {
       "channel": "protocol",
@@ -249,7 +250,7 @@
           "delta": "only"
         }
       },
-      "ordinal": 13
+      "ordinal": 14
     },
     {
       "channel": "protocol",
@@ -271,7 +272,7 @@
           "startedAtMs": 1792458123000
         }
       },
-      "ordinal": 14
+      "ordinal": 15
     },
     {
       "channel": "protocol",
@@ -295,7 +296,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 15
+      "ordinal": 16
     },
     {
       "channel": "protocol",
@@ -314,8 +315,9 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 16
+      "ordinal": 17
     },
+    {"ordinal": 18, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "idle"}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -331,10 +333,10 @@
           }
         }
       },
-      "ordinal": 17
+      "ordinal": 19
     },
     {
-      "ordinal": 18,
+      "ordinal": 20,
       "channel": "protocol",
       "direction": "c2s",
       "epoch": 1,
@@ -354,7 +356,7 @@
       }
     },
     {
-      "ordinal": 19,
+      "ordinal": 21,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -369,6 +371,7 @@
         }
       }
     },
+    {"ordinal": 22, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-second", "status": {"type": "active", "activeFlags": []}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -384,7 +387,7 @@
           }
         }
       },
-      "ordinal": 20
+      "ordinal": 23
     },
     {
       "channel": "protocol",
@@ -408,7 +411,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 21
+      "ordinal": 24
     },
     {
       "channel": "protocol",
@@ -423,7 +426,7 @@
           "delta": "preview "
         }
       },
-      "ordinal": 22
+      "ordinal": 25
     },
     {
       "channel": "protocol",
@@ -438,7 +441,7 @@
           "delta": "only"
         }
       },
-      "ordinal": 23
+      "ordinal": 26
     },
     {
       "channel": "protocol",
@@ -460,7 +463,7 @@
           "startedAtMs": 1792458123000
         }
       },
-      "ordinal": 24
+      "ordinal": 27
     },
     {
       "channel": "protocol",
@@ -484,7 +487,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 25
+      "ordinal": 28
     },
     {
       "channel": "protocol",
@@ -503,8 +506,9 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 26
+      "ordinal": 29
     },
+    {"ordinal": 30, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-second", "status": {"type": "idle"}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -520,66 +524,17 @@
           }
         }
       },
-      "ordinal": 27
-    },
-    {
-      "direction": "c2s",
-      "channel": "protocol",
-      "epoch": 1,
-      "wire": {
-        "id": 190,
-        "method": "thread/unsubscribe",
-        "params": {
-          "threadId": "codex-session"
-        }
-      },
-      "ordinal": 28
-    },
-    {
-      "direction": "s2c",
-      "channel": "protocol",
-      "epoch": 1,
-      "wire": {
-        "id": 190,
-        "result": {
-          "status": "unsubscribed"
-        }
-      },
-      "ordinal": 29
-    },
-    {
-      "direction": "s2c",
-      "channel": "protocol",
-      "epoch": 1,
-      "wire": {
-        "method": "thread/closed",
-        "params": {
-          "threadId": "codex-session"
-        }
-      },
-      "ordinal": 30
-    },
-    {
-      "direction": "c2s",
-      "channel": "protocol",
-      "epoch": 1,
-      "wire": {
-        "id": 301,
-        "method": "thread/unsubscribe",
-        "params": {
-          "threadId": "codex-second"
-        }
-      },
       "ordinal": 31
     },
     {
-      "direction": "s2c",
+      "direction": "c2s",
       "channel": "protocol",
       "epoch": 1,
       "wire": {
-        "id": 301,
-        "result": {
-          "status": "unsubscribed"
+        "id": 190,
+        "method": "thread/unsubscribe",
+        "params": {
+          "threadId": "codex-session"
         }
       },
       "ordinal": 32
@@ -589,12 +544,61 @@
       "channel": "protocol",
       "epoch": 1,
       "wire": {
+        "id": 190,
+        "result": {
+          "status": "unsubscribed"
+        }
+      },
+      "ordinal": 33
+    },
+    {
+      "direction": "s2c",
+      "channel": "protocol",
+      "epoch": 1,
+      "wire": {
+        "method": "thread/closed",
+        "params": {
+          "threadId": "codex-session"
+        }
+      },
+      "ordinal": 34
+    },
+    {
+      "direction": "c2s",
+      "channel": "protocol",
+      "epoch": 1,
+      "wire": {
+        "id": 301,
+        "method": "thread/unsubscribe",
+        "params": {
+          "threadId": "codex-second"
+        }
+      },
+      "ordinal": 35
+    },
+    {
+      "direction": "s2c",
+      "channel": "protocol",
+      "epoch": 1,
+      "wire": {
+        "id": 301,
+        "result": {
+          "status": "unsubscribed"
+        }
+      },
+      "ordinal": 36
+    },
+    {
+      "direction": "s2c",
+      "channel": "protocol",
+      "epoch": 1,
+      "wire": {
         "method": "thread/closed",
         "params": {
           "threadId": "codex-second"
         }
       },
-      "ordinal": 33
+      "ordinal": 37
     }
   ]
 }

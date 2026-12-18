@@ -327,6 +327,7 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 				}
 			}
 			respond(map[string]any{})
+			notify("thread/status/changed", map[string]any{"threadId": session, "status": idle})
 			notify("turn/completed", map[string]any{"threadId": session, "turn": map[string]any{"id": req.Params.TurnID, "status": "interrupted", "items": []any{}}})
 		case "thread/inject_items", "turn/start":
 			// The SDK applies resumed instructions to the active Codex context
@@ -386,6 +387,9 @@ func (p *nativeSubmitPeer) input(req nativeSubmitRequest, respond, send func(any
 			id = ""
 		}
 		turn := map[string]any{"id": id, "status": "inProgress", "items": []any{}}
+		if !result.unknown {
+			call.active()
+		}
 		if result.endBeforeReply {
 			notify("turn/started", map[string]any{"threadId": call.session, "turn": turn})
 			call.end(id)
@@ -453,7 +457,16 @@ func (p *nativeSubmitPeer) quiet(t *testing.T, duration time.Duration) {
 
 func (call nativeSubmitCall) accept() { call.answer <- nativeSubmitAnswer{} }
 
+func (call nativeSubmitCall) active() {
+	call.notify("thread/status/changed", map[string]any{"threadId": call.session, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
+}
+
 func (call nativeSubmitCall) end(workID string) {
+	call.idle()
+	call.completeTurn(workID)
+}
+
+func (call nativeSubmitCall) completeTurn(workID string) {
 	call.notify("turn/completed", map[string]any{
 		"threadId": call.session, "turn": map[string]any{"id": workID, "status": "completed", "items": []any{}},
 	})

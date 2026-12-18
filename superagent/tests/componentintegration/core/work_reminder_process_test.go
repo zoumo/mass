@@ -129,10 +129,13 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	issue, issueBinding := startReminderIssue(t, f, p, peer)
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
 	sub := watchNative(t, massd, b)
-	// These frames share a native connection. The first turn's start bounds
-	// the check that the earlier unscoped Idle produced no state update.
 	first.idle()
+	idle := nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
+	require.Equal(t, events.Idle, idle.Payload().(events.StateUpdate).State)
+	require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
 	first.answer <- nativeSubmitAnswer{workID: "work-one"}
+	active := nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate, "turn/started")
+	require.Equal(t, events.Running, active.Payload().(events.StateUpdate).State)
 	started := nextNativeMethod(t, sub, "turn/started", agent.EventSessionStateUpdate, "thread/status/changed")
 	require.Equal(t, "work-one", started.Meta["codex"].(map[string]any)["turnId"])
 	require.Equal(t, events.Running, started.Payload().(events.StateUpdate).State)
@@ -171,7 +174,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	second.notify("thread/started", map[string]any{"thread": map[string]string{"id": "child", "parentThreadId": b.SessionID}})
 	child := second
 	child.session = "child"
-	child.end("child-work")
+	child.completeTurn("child-work")
 	ev = nextNativeMethod(t, sub, "turn/completed", agent.EventSessionNativeEvent)
 	childNative := ev.Native
 	require.NotNil(t, childNative)
@@ -180,7 +183,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	require.Contains(t, string(childNative.Raw), `"threadId":"child"`)
 	require.Contains(t, string(childNative.Raw), `"id":"child-work"`)
 	require.False(t, ev.Persistent())
-	first.end("work-one")
+	first.completeTurn("work-one")
 	ev = nextNativeMethod(t, sub, "turn/completed", agent.EventSessionError)
 	require.Equal(t, "stale_native_turn", ev.Payload().(events.SessionError).Reason)
 	require.Equal(t, "work-one", ev.Meta["codex"].(map[string]any)["turnId"])
@@ -247,6 +250,7 @@ func TestSharedTurnIdleReminderAfterLateReceipt(t *testing.T) {
 			work, binding, call := startReminderWorker(t, fixture, process, peer, issue)
 			sub := watchNative(t, massd, binding)
 			start := func(id string) {
+				call.active()
 				call.notify("turn/started", map[string]any{"threadId": binding.SessionID, "turn": map[string]any{"id": id, "status": "inProgress", "items": []any{}}})
 				nextNativeMethod(t, sub, "turn/started", agent.EventSessionStateUpdate)
 			}
@@ -254,7 +258,7 @@ func TestSharedTurnIdleReminderAfterLateReceipt(t *testing.T) {
 			call.idle()
 			nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
 			start("Y")
-			call.end("X")
+			call.completeTurn("X")
 			state := nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
 			require.Equal(t, events.Running, state.Payload().(events.StateUpdate).State)
 			call.answer <- nativeSubmitAnswer{workID: "X"}

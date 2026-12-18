@@ -262,8 +262,10 @@ func main() {
 			if !early {
 				reply(map[string]any{"turn": turn})
 			}
+			notify("thread/status/changed", map[string]any{"threadId": sessionID, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
 			notify("turn/started", map[string]any{"threadId": sessionID, "turn": turn})
 			notify("item/completed", map[string]any{"threadId": sessionID, "turnId": tid, "completedAtMs": n, "item": map[string]any{"id": fmt.Sprintf("answer-%d", n), "type": "agentMessage", "text": text}})
+			notify("thread/status/changed", map[string]any{"threadId": sessionID, "status": map[string]any{"type": "idle"}})
 			notify("turn/completed", map[string]any{"threadId": sessionID, "turn": map[string]any{"id": tid, "status": "completed", "items": []any{}}})
 			if early {
 				must(os.WriteFile(filepath.Join(dir, "receipt-gated"), nil, 0o600))
