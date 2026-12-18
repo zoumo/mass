@@ -231,6 +231,9 @@ func (w *ticketWatch) consume(ctx context.Context, b SessionBinding, store *Stor
 			o.loseContinuity("native_session_state_unknown")
 			return
 		}
+		if !o.matchesWork(event.Work) {
+			continue
+		}
 		switch state.State {
 		case events.Running, events.RequiresAction:
 			if !o.ActivityObserved {
@@ -243,13 +246,24 @@ func (w *ticketWatch) consume(ctx context.Context, b SessionBinding, store *Stor
 		case events.Idle:
 			// For a new or best-effort submission, an idle from the work
 			// that preceded it can arrive while the submission is in flight.
-			if o.ActivityObserved && (state.PreviousState == events.Running || state.PreviousState == events.RequiresAction) {
+			matchedTerminal := event.Work != nil && o.WorkID != "" && event.Work.ID == o.WorkID && event.Work.Status == agent.WorkTerminal
+			if matchedTerminal || (o.ActivityObserved && (state.PreviousState == events.Running || state.PreviousState == events.RequiresAction)) {
 				o.State, o.ObservedAt = "ended", now()
 				o.End = &WorkEnd{EventID: event.EventID, At: event.Time.Format(time.RFC3339Nano), Reason: "idle"}
 				return
 			}
 		}
 	}
+}
+
+func (o *WorkObservation) matchesWork(work *agent.WorkEvidence) bool {
+	if work == nil {
+		return true
+	}
+	if work.Child {
+		return false
+	}
+	return o.WorkID == "" || work.ID == o.WorkID
 }
 
 func inTicketDispatchWindow(at, dispatchedAt time.Time) bool {
