@@ -9,7 +9,7 @@ sources:
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
   by: "codex"
-  at: "2026-12-18T04:08:21+08:00"
+  at: "2026-12-18T12:50:59+08:00"
 ---
 
 # massctl 模块设计
@@ -85,7 +85,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 | `session resume TARGET` | 可选互斥 `--text TEXT` 或 `--input-file FILE`，可选 `--system-prompt TEXT` | 复用在线连接或恢复原身份，恢复成功后按本次请求提交一次显式输入 |
 | `session close TARGET` | 无业务请求体 | 请求关闭目标并输出返回的 Session |
 | `session prompt TARGET` | 必填 `--text TEXT` | 首版只发送文本，返回 InputReceipt；不支持文件或 JSON 输入（已确认） |
-| `session cancel TARGET` | 无业务请求体 | 固定接纳时工作并请求取消，返回 CancelReceipt |
+| `session cancel TARGET` | 无业务请求体 | 请求取消 [SDK 执行中断时选定的工作](../runtime/events.md#职责归属)，返回 CancelReceipt |
 | `session history TARGET` | 只保留分页参数 `--limit`、`--after` | 查询已提交历史及同步进度；首版不提供类型筛选（已确认） |
 | `session watch TARGET` | 无专属参数、无业务请求体 | 建立独立实时订阅，观察订阅建立后的事件；不补历史、不自动重连，Ctrl-C 只关闭观察（已确认） |
 

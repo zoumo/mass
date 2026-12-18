@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-18T12:47:50+08:00"
+  at: "2026-12-18T12:50:59+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -35,7 +35,7 @@ sessionId 的完整原始值不得等于 `.` 或 `..`。这是身份合法性规
 
 ## 对外保证
 
-创建通过统一入口按 spec.runtimeRef 指定目标实例，metadata.namespace/name 指定会话唯一键。恢复和后续操作支持 {namespace, name} 或 {sessionId} 两种互斥的 Session 引用，由 sessionManager 从持久归属解析实例，请求不能临时替换归属。Runtime 在接纳命令时固定 Session 与具体操作目标，此后的名称复用或恢复不改变已接纳命令的目标。
+创建通过统一入口按 spec.runtimeRef 指定目标实例，metadata.namespace/name 指定会话唯一键。恢复和后续操作支持 {namespace, name} 或 {sessionId} 两种互斥的 Session 引用，由 sessionManager 从持久归属解析实例，请求不能临时替换归属。Runtime 接纳命令时固定原 RuntimeSession。普通取消由 SDK [执行中断时选定当前工作](../runtime/events.md#职责归属)，其他命令在接纳时固定具体操作目标。名称复用或恢复不能改变已固定的运行对象或目标。
 
 查询身份、历史、能力和当前状态不激活 Runtime。未知的当前状态保持未知，不能填为空闲。准确字段见 [Runtime 与会话操作](design.md)。
 
@@ -237,7 +237,7 @@ Service 在原生打开前以给定资源版本条件写入新引用和 opening 
 
 ## 资源结构与版本
 
-Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；namespace/name 唯一。创建时 metadata.name 还必须通过[名称校验](#创建名称校验)。namespace 用于分组寻址，不替代权限隔离。createdAt 在首次持久创建时写入，之后不因恢复或 close 修改。查询默认跨 namespace，可显式筛选。Session 的 Runtime 归属仅使用 spec.runtimeRef 名称。接纳操作时固定原 Runtime 和具体运行/工作目标，名称复用不会改变已接纳操作的目标。
+Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；namespace/name 唯一。创建时 metadata.name 还必须通过[名称校验](#创建名称校验)。namespace 用于分组寻址，不替代权限隔离。createdAt 在首次持久创建时写入，之后不因恢复或 close 修改。查询默认跨 namespace，可显式筛选。Session 的 Runtime 归属仅使用 spec.runtimeRef 名称。运行对象和操作目标的确定时点见[对外保证](#对外保证)。
 
 `ObjectMetadata` 为 Runtime 与 Session 共用，可选 `annotations` 和 `labels` 字符串映射。annotations 不参与身份、筛选或索引；labels 采用 Kubernetes label 字符规则，但本版没有 selector 或索引。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、工具请求 tools 与显式 MCP 覆盖 mcpServers。status 保存原生 sessionId、运行状态、能力和实际生效的工具值 effectiveTools。`spec.archived` 保存 MASS 的归档标记，创建输入须省略。运行配置和会话身份比较均排除该字段。离线与归档均保留原生 sessionId。
 

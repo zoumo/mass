@@ -110,7 +110,7 @@ interface SessionService {
     answer: InteractionAnswer,
   ): InteractionReceipt | OperationError;
 
-  /** 仅对当前已有有效运行的 Session 固定接纳时的当前工作，不隐式恢复；
+  /** 仅对已有有效运行的 Session 发起取消。接纳时固定运行，SDK 执行中断时选定当前工作，不隐式恢复；
    * 无有效运行时在派发前返回当前状态并要求先 resume。控制确认不等于工作已经终止。 */
   cancel(session: SessionRef): CancelReceipt | CancelFailure;
 
