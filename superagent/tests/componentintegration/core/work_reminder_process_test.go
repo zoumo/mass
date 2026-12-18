@@ -405,7 +405,7 @@ func TestReplyReminderObservationGaps(t *testing.T) {
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
 	sub := watchNative(t, massd, b)
 	first.answer <- nativeSubmitAnswer{workID: "work-before-disconnect"}
-	corefixture.WaitWorkEvent(t, p, (work.SessionBinding).StartEventID, "sent")
+	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 	select {
 	case cut := <-sockets:
 		cut()
@@ -433,7 +433,6 @@ func TestReplyReminderObservationGaps(t *testing.T) {
 	corefixture.WaitBinding(t, p, "ticket", b.ID, "ready")
 	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_reply_missing"))
-
 }
 
 func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
@@ -453,7 +452,7 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 			work, b, first := startReminderWorker(t, f, p, peer, issue)
 			sub := watchNative(t, massd, b)
 			first.answer <- nativeSubmitAnswer{workID: "work-with-reply-race"}
-			corefixture.WaitWorkEvent(t, p, (work.SessionBinding).StartEventID, "sent")
+			corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 			req := core.ReplyIssueRequest{OperationID: "reply", Content: corefixture.MarkdownReply("Done")}
 			token := corefixture.RoleToken(t, f, b)
 			if scenario == "reply-first" || scenario == "reopen-with-work" {

@@ -36,7 +36,6 @@ type closeDriver struct {
 	promptEntered chan context.Context
 	promptRelease chan struct{}
 	promptOnce    sync.Once
-	promptWork    string
 	promptErr     error
 	resumeEntered chan struct{}
 	resumeRelease chan struct{}

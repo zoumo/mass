@@ -179,6 +179,21 @@ func main() {
 			must(f.Close())
 			send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "running"})
 			send(map[string]any{"type": "assistant", "session_id": sessionID, "user_message_uuid": v["uuid"], "message": rows[1]["message"]})
+			if resumed && fullAccess {
+				gate := filepath.Join(dir, "hold-result-"+sessionID)
+				if _, err := os.Stat(gate); err == nil {
+					deadline := time.Now().Add(30 * time.Second)
+					for {
+						if _, err := os.Stat(gate + ".released"); err == nil {
+							break
+						}
+						if time.Now().After(deadline) {
+							panic("timed out waiting for Claude result release")
+						}
+						time.Sleep(5 * time.Millisecond)
+					}
+				}
+			}
 			send(map[string]any{"type": "result", "subtype": "success", "session_id": sessionID, "uuid": fmt.Sprintf("result-%d", n), "user_message_uuid": v["uuid"]})
 			send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "idle"})
 			continue

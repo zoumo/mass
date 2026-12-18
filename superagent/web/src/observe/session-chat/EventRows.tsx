@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { MarkdownBody, MarkdownText } from '../StructuredContent'
-import { conversationRows, eventLabels, list, record, recordKey, text, workLabels, type SessionEvent } from './protocol'
+import { conversationRows, eventLabels, eventSource, list, record, recordKey, text, workLabels, type SessionEvent } from './protocol'
 
 const clock = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hourCycle: 'h23' })
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']
@@ -350,11 +350,17 @@ type Turn = { key: string; prompt?: SessionEvent; parts: TranscriptPart[] }
 
 function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, string>) {
   const turns: Turn[] = []
+  const current = new Map<string, Turn>()
   for (const group of conversationRows(events, targets)) {
     const first = group[0]
     const { type, payload } = first
+    const source = eventSource(first)
+    const key = JSON.stringify([first.sessionId, source])
     if (type === 'user.message') {
-      turns.push({ key: recordKey(first), prompt: first, parts: [] })
+      const turn = { key: recordKey(first), prompt: first, parts: [] }
+      if (source) current.delete(JSON.stringify([first.sessionId, null]))
+      current.set(key, turn)
+      turns.push(turn)
       continue
     }
     let part: TranscriptPart
@@ -365,9 +371,10 @@ function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, strin
       (payload.error || ['cancelled', 'interrupted'].includes(text(payload.stopReason))))) part = { kind: 'notice', group }
     else continue
 
-    let turn = turns.at(-1)
+    let turn = current.get(key)
     if (!turn) {
-      turn = { key: 'continuation', parts: [] }
+      turn = { key: recordKey(first), parts: [] }
+      current.set(key, turn)
       turns.push(turn)
     }
     const previous = turn.parts.at(-1)

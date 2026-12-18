@@ -37,6 +37,7 @@ import (
 // peer releases its response. No scheduling delay stands in for that ordering.
 type ticket20TerminalFactory struct {
 	runtime.CoreFactory
+	resume  <-chan struct{}
 	release string
 	seen    chan events.SessionEvent
 }
@@ -46,17 +47,26 @@ func (f ticket20TerminalFactory) New(name string, config runtime.Config) (runtim
 	if err != nil {
 		return nil, err
 	}
-	return ticket20TerminalCore{Core: d, release: f.release, seen: f.seen}, nil
+	return ticket20TerminalCore{Core: d, resume: f.resume, release: f.release, seen: f.seen}, nil
 }
 
 type ticket20TerminalCore struct {
 	runtime.Core
+	resume  <-chan struct{}
 	release string
 	seen    chan events.SessionEvent
 }
 
 func (d ticket20TerminalCore) NewSession(address runtime.Address) runtime.Session {
-	return &ticket20TerminalSession{d.Core.NewSession(address), d}
+	session := d.Core.NewSession(address)
+	if d.resume != nil {
+		select {
+		case <-d.resume:
+		default:
+			return session
+		}
+	}
+	return &ticket20TerminalSession{session, d}
 }
 
 type ticket20TerminalSession struct {
@@ -106,10 +116,11 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 			t.Cleanup(func() { assert.NoError(t, st.Close()) })
 
 			factories := map[string]runtime.CoreFactory{"claude": claude.Factory{}, "codex": codex.Factory{}}
+			resume := make(chan struct{})
 			seen := make(chan events.SessionEvent, 2)
 			if scenario.mode == "terminal-before-receipt" {
 				release := filepath.Join(native, "release-receipt")
-				factories[kind] = ticket20TerminalFactory{CoreFactory: factories[kind], release: release, seen: seen}
+				factories[kind] = ticket20TerminalFactory{CoreFactory: factories[kind], resume: resume, release: release, seen: seen}
 				// Release a gated peer even when a public assertion fails.
 				defer func() { assert.NoError(t, os.WriteFile(release, nil, 0o600)) }()
 			}
@@ -177,6 +188,10 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 				require.NoError(t, e)
 				require.Equal(t, originalWire, wire, "invalid/unsupported input must not restore a native connection")
 			}
+			if scenario.mode == "terminal-before-receipt" {
+				require.NoFileExists(t, filepath.Join(native, "release-receipt"))
+			}
+			close(resume)
 			var got resource.SessionResumed
 			require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new resume input")}}}, &got))
 			require.Equal(t, ref.SessionID, got.Status.SessionID)

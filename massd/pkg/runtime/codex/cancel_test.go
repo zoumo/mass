@@ -74,7 +74,6 @@ func (native *cancelSDKSession) Interrupt(ctx context.Context, options agent.Int
 }
 
 func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
-	const originalTurn, nextTurn = "original-turn", "next-turn"
 	originalAck := agent.InterruptReceipt{Result: agent.InterruptAcknowledged}
 	nextAck := agent.InterruptReceipt{Result: agent.InterruptAcknowledged}
 	idleAck := agent.InterruptReceipt{Result: agent.InterruptNoActiveWork, Acceptance: agent.Acceptance{Sent: runtime.Bool(false)}}

@@ -913,6 +913,35 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   expect(imageRequests).toEqual([])
 })
 
+for (const provider of ['codex', 'claude']) {
+  test(`Transcript keeps ${provider} parent, child and unattributed replies separate`, async ({ page }) => {
+    const id = `sources-${provider}`
+    const source = (name: string) => provider === 'codex'
+      ? { codex: { sourceThreadId: name } }
+      : { claude: { agentId: name } }
+    const root = source('root')
+    const child = source('child')
+    await mockIssueBinding(page, id)
+    await mockSavedHistory(page, id, [
+      { ...message(id, 1), _meta: root },
+      { ...message(id, 2), _meta: child },
+      { ...message(id, 3), type: 'agent.message', _meta: root },
+      { ...message(id, 4), type: 'agent.message' },
+      { ...message(id, 5), type: 'agent.message', _meta: child },
+    ])
+    await mockSessionStream(page)
+    await page.goto(`/console/?chat=issue&id=${id}`)
+    const turns = page.locator('.sc-turn')
+    await expect(turns).toHaveCount(3)
+    await expect(turns.nth(0).locator('.sc-prompt')).toContainText('message 1')
+    await expect(turns.nth(0).locator('.sc-response')).toHaveText([/message 3/])
+    await expect(turns.nth(1).locator('.sc-prompt')).toContainText('message 2')
+    await expect(turns.nth(1).locator('.sc-response')).toHaveText([/message 5/])
+    await expect(turns.nth(2).locator('.sc-prompt')).toHaveCount(0)
+    await expect(turns.nth(2).locator('.sc-response')).toHaveText([/message 4/])
+  })
+}
+
 test('Repeated native IDs preserve each turn, child reply and tool result', async ({ page }) => {
   const id = 'repeated-ids'
   const reply = (number: number) => ({
@@ -967,9 +996,14 @@ test('A late observe notification replaces only the matching preview after histo
   projected = true
   await sendFrame(page, { kind: 'history_changed', event: prompt })
   await expect(page.locator('.sc-prompt')).toContainText('next')
-  await expect(replies).toHaveText([/Hello/, /He/, /Other/], { timeout: 15000 })
+  const turns = page.locator('.sc-turn')
+  const prompted = turns.filter({ has: page.locator('.sc-prompt') }).locator('.sc-response')
+  const standalone = turns.filter({ hasNot: page.locator('.sc-prompt') }).locator('.sc-response')
+  await expect(standalone).toHaveText([/Hello/, /He$/], { timeout: 15000 })
+  await expect(prompted).toHaveText([/Other/])
   await sendFrame(page, { kind: 'history_changed', event: answer })
-  await expect(replies).toHaveText([/Hello/, /Other/])
+  await expect(standalone).toHaveText([/Hello/])
+  await expect(prompted).toHaveText([/Other/])
 })
 
 test('A child reply completes across a parent input in interactive chat', async ({ page }) => {
