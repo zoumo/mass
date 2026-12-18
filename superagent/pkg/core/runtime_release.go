@@ -122,27 +122,22 @@ func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
 		b = old
 	}
 	o := b.WorkObservation
-	if o == nil || !o.matches(b) || !o.Continuous || o.State != "ended" || o.End == nil || o.End.EventID == "" ||
-		o.AttemptID == "" || o.ExecutionEventID == "" {
+	if o == nil || b.SessionID == "" || b.SessionUID == "" || !o.matches(b) || !o.Continuous || o.State != "ended" ||
+		o.End == nil || o.End.EventID == "" || o.AttemptID == "" || o.ExecutionEventID == "" {
 		return false
 	}
-	// A later attempt may have reached the writer before Core lost its reply.
-	var unsettled bool
-	err := s.db.QueryRowContext(ctx, unsettledTicketExecution, b.OwnerID).Scan(&unsettled)
-	if err != nil || unsettled {
-		return false
-	}
-
-	// Retirement supersedes events, but cannot retract an admitted input.
-	// Inspect every attempt on this Session, including skipped generations.
-	// As in dispatch, the last work event in a batch owns its observation.
+	// Evaluate ticket-wide unsettled dispatch and per-attempt Session evidence
+	// in one read snapshot. Retirement supersedes events, but cannot retract an
+	// admitted input. Inspect every attempt on this Session, including skipped
+	// generations. As in dispatch, the last work event in a batch owns its observation.
 	rows, err := s.db.QueryContext(ctx, `SELECT e.event_id, a.value->>'$.bindingId', a.value->>'$.id',
  coalesce(a.value->>'$.outcome',''), coalesce(a.value->>'$.observationGap',''), coalesce(a.value->>'$.confirmedBy',''),
  coalesce(a.value->>'$.interleavedChat',0)
  FROM internal_events e, json_each(e.attempts) a
  WHERE e.receiver_kind='ticket' AND e.receiver_id=? AND e.kind<>'context_supplement'
  AND a.value->>'$.sessionId'=? AND a.value->>'$.sessionUid'=?
- ORDER BY e.seq DESC, a.key DESC`, b.OwnerID, b.SessionID, b.SessionUID)
+ AND NOT (`+unsettledTicketExecution+`)
+ ORDER BY e.seq DESC, a.key DESC`, b.OwnerID, b.SessionID, b.SessionUID, b.OwnerID)
 	if err != nil {
 		return false
 	}

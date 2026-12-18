@@ -105,3 +105,86 @@ func TestTicketWriterReleaseRequiresMatchingAttempt(t *testing.T) {
 	b.WorkObservation.Generation--
 	require.False(t, store.writerReleased(ctx, b))
 }
+
+func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing.T) {
+	t.Run("different session dispatching", func(t *testing.T) {
+		ctx := t.Context()
+		store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, store.Close()) })
+		b := SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "new", SessionUID: "uid"}
+		b.WorkObservation = &WorkObservation{
+			SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID,
+			ExecutionEventID: "update", AttemptID: "second", State: "ended", Continuous: true, End: &WorkEnd{EventID: "idle"},
+		}
+		_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
+ ('older','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'dispatching','[{"id":"first","bindingId":"old","sessionId":"old","sessionUid":"previous"}]'),
+ ('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"second","bindingId":"current","sessionId":"new","sessionUid":"uid","outcome":"delivered"}]')`)
+		require.NoError(t, err)
+		require.False(t, store.writerReleased(ctx, b), "unsettled dispatching on another Session must reject replacement")
+
+		_, err = store.db.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded' WHERE event_id='older'`)
+		require.NoError(t, err)
+		require.True(t, store.writerReleased(ctx, b), "settling the other Session's event allows release")
+	})
+
+	t.Run("older generation unsettled write on reused session", func(t *testing.T) {
+		ctx := t.Context()
+		store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, store.Close()) })
+		b := SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
+		b.WorkObservation = &WorkObservation{
+			SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID,
+			ExecutionEventID: "update", AttemptID: "second", State: "ended", Continuous: true, End: &WorkEnd{EventID: "idle"},
+		}
+		_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
+ ('older','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'superseded','[{"id":"first","bindingId":"old","sessionId":"session","sessionUid":"uid","outcome":"transport_unknown"}]'),
+ ('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
+		require.NoError(t, err)
+		require.False(t, store.writerReleased(ctx, b), "superseded older-generation unknown write on the same Session must reject replacement")
+
+		_, err = store.db.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[0].confirmedBy','history') WHERE event_id='older'`)
+		require.NoError(t, err)
+		require.True(t, store.writerReleased(ctx, b), "history confirmation of the older-generation attempt allows release")
+	})
+
+	t.Run("older generation dispatching without attempt", func(t *testing.T) {
+		ctx := t.Context()
+		store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, store.Close()) })
+		b := SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
+		b.WorkObservation = &WorkObservation{
+			SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID,
+			ExecutionEventID: "update", AttemptID: "second", State: "ended", Continuous: true, End: &WorkEnd{EventID: "idle"},
+		}
+		_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
+ ('older','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'dispatching','[]'),
+ ('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
+		require.NoError(t, err)
+		require.False(t, store.writerReleased(ctx, b), "ticket-wide dispatching event without attempts must reject replacement")
+	})
+
+	t.Run("missing session identity", func(t *testing.T) {
+		ctx := t.Context()
+		store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, store.Close()) })
+		for _, tc := range []struct {
+			name, sessionID, sessionUID string
+		}{
+			{"missing sessionId", "", "uid"},
+			{"missing sessionUid", "session", ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				b := SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", Generation: 1, SessionID: tc.sessionID, SessionUID: tc.sessionUID}
+				b.WorkObservation = &WorkObservation{
+					SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID,
+					ExecutionEventID: "work", AttemptID: "first", State: "ended", Continuous: true, End: &WorkEnd{EventID: "idle"},
+				}
+				require.False(t, store.writerReleased(ctx, b))
+			})
+		}
+	})
+}

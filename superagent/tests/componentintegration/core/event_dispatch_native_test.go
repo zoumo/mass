@@ -60,20 +60,30 @@ type nativeSubmitPeer struct {
 	rejectResume   sync.Map
 	nextStartGate  atomic.Pointer[nativeOpenGate]
 	interruptGate  atomic.Pointer[nativeOpenGate]
+	interrupts     chan string
 
 	autoCompleteInputs atomic.Bool
 }
 
 type nativeOpenGate struct {
-	entered chan struct{}
-	release chan struct{}
+	observed string
+	drop     bool
+	entered  chan struct{}
+	release  chan struct{}
 }
 
 func newNativeSubmitPeer(t *testing.T) *nativeSubmitPeer {
 	t.Helper()
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	p := &nativeSubmitPeer{listener: l, calls: make(chan nativeSubmitCall, 32), trace: make(chan string, 256), done: t.Context().Done(), released: make(chan struct{}, 16)}
+	p := &nativeSubmitPeer{
+		listener:   l,
+		calls:      make(chan nativeSubmitCall, 32),
+		trace:      make(chan string, 256),
+		interrupts: make(chan string, 32),
+		done:       t.Context().Done(),
+		released:   make(chan struct{}, 16),
+	}
 	var accepting, serving sync.WaitGroup
 	accepting.Go(func() {
 		for {
@@ -298,8 +308,18 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 			delete(pendingResumePrompts, session)
 			respond(map[string]string{"status": "unsubscribed"})
 		case "turn/interrupt":
+			target := session + "/" + req.Params.TurnID
+			select {
+			case p.interrupts <- target:
+			default:
+			}
 			if gate := p.interruptGate.Swap(nil); gate != nil {
+				gate.observed = target
 				close(gate.entered)
+				if gate.drop {
+					_ = conn.Close()
+					return
+				}
 				select {
 				case <-gate.release:
 				case <-p.done:

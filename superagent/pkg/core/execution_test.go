@@ -356,6 +356,38 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	spec, err := usePreviousSession(ctx, tx, &next, saved, bindingSystemPrompt(next), config)
 	require.NoError(t, err)
 	require.Nil(t, spec)
+	for _, partial := range []struct {
+		name, sessionID, sessionUID string
+		close                       *BindingClose
+	}{
+		{"missing uid without close", "session", "", nil},
+		{"missing id without close", "", "uid", nil},
+		{"missing uid with reusable close", "session", "", &BindingClose{Reusable: true}},
+		{"missing id with reusable close", "", "uid", &BindingClose{Reusable: true}},
+	} {
+		t.Run(partial.name, func(t *testing.T) {
+			candidate := saved
+			candidate.SessionID, candidate.SessionUID, candidate.Close = partial.sessionID, partial.sessionUID, partial.close
+			reopen := old
+			reopen.ID = "reopen-" + partial.name
+			reused, err := usePreviousSession(ctx, tx, &reopen, candidate, bindingSystemPrompt(reopen), config)
+			require.NoError(t, err)
+			require.Nil(t, reused)
+			require.Equal(t, candidate.ID, reopen.PreviousSessionBindingID)
+			require.Empty(t, reopen.SessionID)
+			require.Empty(t, reopen.SessionUID)
+			require.False(t, reopen.ReusedSession)
+		})
+	}
+	otherOwner := old
+	otherOwner.ID, otherOwner.OwnerID, otherOwner.TicketID = "other-ticket", "other", "other"
+	reusedOther, err := usePreviousSession(ctx, tx, &otherOwner, SessionBinding{
+		ID: old.ID, Role: old.Role, OwnerID: old.OwnerID, SessionID: "session", SessionUID: "uid",
+		Workspace: old.Workspace, Namespace: old.Namespace, ExecutionProfile: old.ExecutionProfile,
+	}, bindingSystemPrompt(otherOwner), config)
+	require.NoError(t, err)
+	require.Nil(t, reusedOther)
+	require.False(t, otherOwner.ReusedSession)
 	old.PreparationStarted = true
 	old.SessionID, old.SessionUID = "session", "uid"
 	old.Stop = &StopRequest{Status: "dispatching", WorkState: "unknown"}
