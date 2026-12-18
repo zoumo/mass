@@ -142,19 +142,11 @@ func (f *idleFixture) emitStatus(t *testing.T, status agent.SessionStatus) {
 	f.emit(t, events.StateUpdate{SessionStatus: status})
 }
 
-func (f *idleFixture) emit(t *testing.T, payload events.Payload) {
-	t.Helper()
-	f.emitWork(t, payload, "", false)
-}
-
 //nolint:contextcheck // testing.T owns the fixture lifetime.
-func (f *idleFixture) emitWork(t *testing.T, payload events.Payload, work string, terminal bool) {
+func (f *idleFixture) emit(t *testing.T, payload events.Payload) {
 	t.Helper()
 	f.driver.mu.Lock()
 	source := f.driver.source
-	if terminal {
-		source = source
-	}
 	f.driver.mu.Unlock()
 	var itemID string
 	switch payload.(type) {
@@ -383,10 +375,10 @@ func TestIdleBackgroundWorkMustDrainBeforeFullTimeout(t *testing.T) {
 				require.Equal(t, status, event.Payload().(events.StateUpdate).SessionStatus)
 				if len(background) != 0 {
 					if provider.name == "Codex" {
-						f.emitWork(t, events.ToolResult{
+						f.emit(t, events.ToolResult{
 							ToolCallID: "old-command", Kind: events.ToolKindExecute, ToolName: "Bash",
 							Provider: events.ToolProviderAgent, Status: "completed",
-						}, "previous-turn", false)
+						})
 						late, err := nextSubscription(subscription, t.Context())
 						require.NoError(t, err)
 						require.IsType(t, events.ToolResult{}, late.Payload())
@@ -658,52 +650,44 @@ func testIdleObservationAtPromptSettlement(t *testing.T, queuedBefore bool) {
 }
 
 func TestIdlePromptUnknownRearmsAfterDispatch(t *testing.T) {
-	for _, work := range []string{"earlier-turn", ""} {
-		name := "tagged"
-		if work == "" {
-			name = "untagged"
-		}
-		t.Run(name, func(t *testing.T) {
-			f := newIdleFixture(t, time.Second)
-			f.driver.promptErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "synthetic_native_submit"}
-			f.driver.releaseClose()
-			f.waitIdle(t)
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			subscription, err := f.svc.SubscribeEvents(f.ref)
-			require.NoError(t, err)
-			defer subscription.Close()
-			emitIdle := func() {
-				t.Helper()
-				idle := events.Idle
-				f.driver.setStatus(agent.SessionStatus{State: idle})
-				f.emitWork(t, events.StateUpdate{State: idle}, work, false)
-				event, err := nextSubscription(subscription, ctx)
-				require.NoError(t, err)
-				require.IsType(t, events.StateUpdate{}, event.Payload())
-			}
-
-			promptDone := make(chan error, 1)
-			go func() {
-				_, err := f.svc.SendPrompt(t.Context(), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("uncertain")}})
-				promptDone <- err
-			}()
-			select {
-			case <-f.driver.promptEntered:
-			case <-ctx.Done():
-				t.Fatal("Prompt did not reach the native submit gate")
-			}
-			emitIdle()
-			f.driver.releasePrompt()
-			require.ErrorIs(t, <-promptDone, f.driver.promptErr)
-			require.Equal(t, 1, f.clock.Active())
-			f.clock.Advance(500 * time.Millisecond)
-			emitIdle()
-			require.Zero(t, f.driver.closes.Load())
-			f.clock.Advance(500 * time.Millisecond)
-			require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
-		})
+	f := newIdleFixture(t, time.Second)
+	f.driver.promptErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "synthetic_native_submit"}
+	f.driver.releaseClose()
+	f.waitIdle(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	subscription, err := f.svc.SubscribeEvents(f.ref)
+	require.NoError(t, err)
+	defer subscription.Close()
+	emitIdle := func() {
+		t.Helper()
+		idle := events.Idle
+		f.driver.setStatus(agent.SessionStatus{State: idle})
+		f.emit(t, events.StateUpdate{State: idle})
+		event, err := nextSubscription(subscription, ctx)
+		require.NoError(t, err)
+		require.IsType(t, events.StateUpdate{}, event.Payload())
 	}
+
+	promptDone := make(chan error, 1)
+	go func() {
+		_, err := f.svc.SendPrompt(t.Context(), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("uncertain")}})
+		promptDone <- err
+	}()
+	select {
+	case <-f.driver.promptEntered:
+	case <-ctx.Done():
+		t.Fatal("Prompt did not reach the native submit gate")
+	}
+	emitIdle()
+	f.driver.releasePrompt()
+	require.ErrorIs(t, <-promptDone, f.driver.promptErr)
+	require.Equal(t, 1, f.clock.Active())
+	f.clock.Advance(500 * time.Millisecond)
+	emitIdle()
+	require.Zero(t, f.driver.closes.Load())
+	f.clock.Advance(500 * time.Millisecond)
+	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
 }
 
 func TestIdleCloseFailureStaysClosingWithoutRetry(t *testing.T) {

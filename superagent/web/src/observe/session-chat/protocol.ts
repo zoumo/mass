@@ -280,7 +280,7 @@ export class SessionHistory {
   }
 }
 
-function eventSource(event: SessionEvent) {
+export function eventSource(event: SessionEvent) {
   const { codex, claude } = event._meta ?? {}
   if (codex?.sourceThreadId) return ['codex', codex.sourceThreadId]
   if (claude?.agentId || claude?.parentToolUseId) return ['claude', claude.agentId, claude.parentToolUseId]

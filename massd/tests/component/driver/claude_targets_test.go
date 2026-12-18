@@ -42,8 +42,7 @@ func (core *delayedClaude) Open(ctx context.Context, options agent.OpenOptions) 
 
 type delayedSession struct {
 	agent.Session
-	gate        *delayedClaude
-	initialIdle bool
+	gate *delayedClaude
 }
 
 func (session *delayedSession) SetTitle(ctx context.Context, title string) error {
