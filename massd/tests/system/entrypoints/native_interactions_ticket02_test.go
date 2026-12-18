@@ -51,15 +51,23 @@ func (s *entrypointSuite) ticket02Question(kind string) {
 		if e.Native != nil && bytes.Contains(e.Native.Raw, []byte(`"futureCounter"`)) {
 			nativeQuestions++
 			s.Equal(kind, e.Native.AgentType)
-			s.Require().Equal("session.native_event", e.Type())
-			s.Equal("expanded", string(e.Payload().(events.NativeEventPayload).Reason))
+			if kind == "codex" {
+				s.Require().Equal("session.interaction_requested", e.Type())
+			} else {
+				s.Require().Equal("session.native_event", e.Type())
+				s.Equal("expanded", string(e.Payload().(events.NativeEventPayload).Reason))
+			}
 			s.Contains(string(e.Native.Raw), "9007199254740993")
 			s.Contains(string(e.Native.Raw), "futureQuestion")
 		}
 		if p, ok := e.Payload().(events.InteractionRequested); ok {
 			request = &p
 			s.Equal(1, nativeQuestions)
-			s.Nil(e.Native)
+			if kind == "codex" {
+				s.NotNil(e.Native)
+			} else {
+				s.Nil(e.Native)
+			}
 			s.Contains(string(scan.Bytes()), "futureQuestion")
 		}
 		if message, ok := e.Payload().(events.AgentMessage); ok && message.MessageID == waitingItem {

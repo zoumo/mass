@@ -343,7 +343,9 @@ func main() {
 			}
 			turn := map[string]any{"id": "continued", "status": "inProgress", "items": []any{}}
 			respond(map[string]any{"turn": turn})
+			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": "native-thread", "status": map[string]any{"type": "active", "activeFlags": []string{}}}})
 			send(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "native-thread", "turnId": "continued", "completedAtMs": 3, "item": map[string]any{"id": "live", "type": "agentMessage", "text": "same resumed connection"}}})
+			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": "native-thread", "status": map[string]any{"type": "idle"}}})
 			send(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "native-thread", "turn": map[string]any{"id": "continued", "status": "completed", "items": []any{}}}})
 		default:
 			panic("unexpected method " + v.Method)

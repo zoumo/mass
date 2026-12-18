@@ -32,6 +32,7 @@ func (s *entrypointSuite) TestArchiveWhileRunning() {
 	const turnID = "turn-archive"
 	turn := map[string]any{"id": turnID, "status": "inProgress", "items": []any{}}
 	call.Respond(map[string]any{"turn": turn})
+	call.Notify("thread/status/changed", map[string]any{"threadId": ref.SessionID, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
 	call.Notify("turn/started", map[string]any{"threadId": ref.SessionID, "turn": turn})
 	s.Require().NoError(awaitDaemonPrompt(t, pending).err)
 

@@ -128,7 +128,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			}
 			if restarted && (id == "active" || id == "approval") {
 				if id == "approval" {
-					status["type"], status["activeFlags"] = "active", []string{}
+					status["type"], status["activeFlags"] = "active", []string{"waitingOnApproval"}
 					approval()
 				} else {
 					turn["status"] = "completed"
@@ -138,6 +138,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 				result["initialTurnsPage"] = object{"data": []object{turn}}
 			}
 		case "turn/start":
+			notify("thread/status/changed", object{"status": object{"type": "active", "activeFlags": []string{}}})
 			if peer.nativeMarkers {
 				turn["id"] = fmt.Sprintf("turn-%d", sequence)
 				notify("turn/started", object{"turn": turn})
@@ -162,6 +163,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 				notify("turn/started", object{"turn": turn})
 			}
 			if id == "approval" || approvalFirst {
+				notify("thread/status/changed", object{"status": object{"type": "active", "activeFlags": []string{"waitingOnApproval"}}})
 				approval()
 			} else {
 				notify("item/completed", object{"turnId": turn["id"], "completedAtMs": 1234, "item": object{"type": "agentMessage", "id": "msg", "text": "original"}})
@@ -179,11 +181,10 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			peer.record("interruptTarget", frame.Params.TurnID)
 			if pendingStart != nil {
 				if peer.releaseAfterIdle != nil {
+					notify("thread/status/changed", object{"status": object{"type": "idle"}})
 					if peer.afterPrompt != nil {
 						turn["status"] = "interrupted"
 						notify("turn/completed", object{"turn": turn})
-					} else {
-						notify("thread/status/changed", object{"status": object{"type": "idle"}})
 					}
 					select {
 					case <-peer.releaseAfterIdle:
@@ -243,6 +244,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			return
 		}
 		if frame.Method == "turn/start" && peer.nativeMarkers {
+			notify("thread/status/changed", object{"status": object{"type": "idle"}})
 			notify("turn/completed", object{"turn": object{"id": turn["id"], "items": []any{}, "status": "completed"}})
 		}
 	}

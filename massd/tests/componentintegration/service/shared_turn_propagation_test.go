@@ -358,7 +358,7 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		clock.Advance(4 * time.Second)
 		require.Equal(t, 1, clock.Active())
 
-		// External client starts Y: deltas arrive before turn/started.
+		// External client starts Y: deltas arrive before the root becomes active.
 		native.emit(newSDKEvent(sessionID, agent.MessageChunk{
 			MessageID: "msg-y", Content: []agent.ContentBlock{events.Text("delta-1")},
 		}, uuid.NewString()))
@@ -375,7 +375,7 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		// Deltas alone do not invalidate the old idle deadline.
 		require.Equal(t, 1, clock.Active())
 
-		// turn/started for Y arrives -> invalidates old idle deadline D1.
+		// The native active status invalidates the old idle deadline D1.
 		native.setStatus(agent.StateRunning)
 		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{
 			PreviousState: agent.StateIdle,
@@ -395,7 +395,7 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 			return err == nil && r.Status.State == events.Running
 		}, time.Second, time.Millisecond)
 
-		// Y emits final chunk, complete message, and turn/completed -> idle.
+		// Y emits its final chunk and complete message before the root reports idle.
 		native.emit(newSDKEvent(sessionID, agent.MessageChunk{
 			MessageID: "msg-y", Content: []agent.ContentBlock{events.Text("delta-3")},
 		}, uuid.NewString()))
@@ -470,7 +470,7 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		// Advance 4s into X's idle deadline.
 		clock.Advance(4 * time.Second)
 
-		// External client starts Y: delta before turn/started, then turn/started invalidates X's idle deadline.
+		// External client starts Y: a delta precedes the active status that invalidates X's idle deadline.
 		native.emit(newSDKEvent(sessionID, agent.MessageChunk{
 			MessageID: "msg-y2", Content: []agent.ContentBlock{events.Text("y-before-start")},
 		}, uuid.NewString()))

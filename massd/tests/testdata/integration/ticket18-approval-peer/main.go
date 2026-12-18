@@ -70,6 +70,7 @@ func main() {
 		case "turn/start":
 			turn := map[string]any{"id": "approval-turn", "status": "inProgress", "items": []any{}}
 			reply(map[string]any{"turn": turn})
+			notify("thread/status/changed", map[string]any{"threadId": "approval-session", "status": map[string]any{"type": "active", "activeFlags": []string{}}})
 			notify("turn/started", map[string]any{"threadId": "approval-session", "turn": turn})
 			child := thread().(map[string]any)
 			child["id"], child["sessionId"], child["parentThreadId"] = "approval-child", "approval-child", "approval-session"
@@ -77,12 +78,14 @@ func main() {
 			request("child-request", "approval-child", "child-turn")
 			request("foreign-request", "foreign-session", "approval-turn")
 			request("wrong-work-request", "approval-session", "wrong-turn")
+			notify("thread/status/changed", map[string]any{"threadId": "approval-session", "status": map[string]any{"type": "active", "activeFlags": []string{"waitingOnApproval"}}})
 			request("approval-request", "approval-session", "approval-turn")
 		case "thread/unsubscribe":
 			reply(map[string]any{"status": "unsubscribed"})
 			notify("thread/closed", map[string]any{"threadId": "approval-session"})
 		case "turn/interrupt":
 			reply(map[string]any{})
+			notify("thread/status/changed", map[string]any{"threadId": "approval-session", "status": map[string]any{"type": "idle"}})
 			notify("turn/completed", map[string]any{"threadId": "approval-session", "turn": map[string]any{"id": "approval-turn", "status": "interrupted", "items": []any{}}})
 		case "":
 			if len(v.Error) != 0 {
@@ -134,6 +137,7 @@ func main() {
 				panic(err)
 			}
 			waitForReceipt(dir, "root-receipt")
+			notify("thread/status/changed", map[string]any{"threadId": "approval-session", "status": map[string]any{"type": "idle"}})
 			notify("turn/completed", map[string]any{"threadId": "approval-session", "turn": map[string]any{"id": "approval-turn", "status": "completed", "items": []any{}}})
 			request("retired-request", "approval-session", "approval-turn")
 		default:
