@@ -393,6 +393,25 @@ new Messages through its subscriptions; Messages wait durably until settlement
 prepares the next Issue generation with the same IDs, and the Issue stays
 canceled until explicitly reopened via `reopen_issue`.
 
+### Delayed chat cancellation
+
+An ordinary Chat `cancel` can already be authorized and in flight when the
+client disconnects or Core restarts. If the same Ticket reopens under the
+same principal and reuses the same MASS Session (ID and UID), the binding
+generation may change before the SDK [selects the current work](../../harness/adr/0008-session-uncertainty.md)
+when executing the interrupt. The best-effort interrupt can then affect the
+new turn. After selection, recovery must never replay it against another target.
+
+This risk applies only to the original in-flight cancel. Core checks current
+authority for every new request. Revoked bindings cannot issue new commands.
+The exception excludes other principals, Tickets and Sessions, prompts,
+answers, and retirement or cleanup of older generations.
+
+Chat cancellation preserves the Ticket's business state. If work stops, the
+current binding can accept a new instruction. Core retains the original acceptance and never
+implicitly resends accepted work. Unconfirmed Internal Events follow the
+[ADR 0002 retry rules](#delivery-after-recovery).
+
 ## Scheduled tasks (Issue MCP)
 
 For schedule syntax, state transitions, and the Operator HTTP API, see

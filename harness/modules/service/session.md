@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-18T04:08:21+08:00"
+  at: "2026-12-18T12:47:50+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -169,6 +169,8 @@ sendPrompt 不隐式 resume，也不启动 Runtime。`unknown` 的输入准入�
 - 绑定刚由成功的显式 createSession 或 resumeSession 建立，且 Service 尚未处理该运行的首个状态观察时，允许后续 sendPrompt。该例外只证明显式建立的原生连接可由当前 RuntimeSession 接受输入，不启动 Runtime、不重新 resume，也不把持久 `unknown` 解释为可恢复成功。首个观察一旦被处理为 `unknown`，后续输入重新要求显式 resume。
 - `offline`、`opening`、`closing` 仍严格拒绝；`idle`、`running` 和 `requires_action` 按当前有效绑定准入。
 
+sendPrompt 与 inject 共用输入准入。派发返回后，即使结果未知，也释放本次输入占用，按当前绑定与状态独立判断下一次请求。仅调用者断开时，原操作仍负责等到派发返回。保留已有接受证据，禁止自动重发原输入。
+
 上述拒绝均在产生任何派发副作用前完成。answer 和 cancel 对无有效运行的 Session 同样在派发前失败，返回当前状态并要求先显式 resume，不存在隐含恢复路径。
 
 状态只描述当前可证明的事实，不替代接受、历史提交、工作终止和 close 结果各自所需的证据。Reason 为字符串，各具体问题自行定义 reason 取值，不维护全局枚举或统一词表。运行时 state_update 携带 SDK 的前台状态与后台工作快照；Service 同步协调打开和 close 等业务生命周期；Agent 状态观察可由状态 Handler 自行异步投影，按 Session 身份、资源版本、当前运行身份及 closing 保护更新；Handler 不接收 Runtime/工作上下文，也不获得运行控制能力，失败记录诊断且不阻塞广播。查询状态允许落后，不保证最终追上；业务准入仍校验实际运行与操作证据。映射与终态保护见[事件状态投影](../runtime/events.md#状态投影)。
@@ -292,6 +294,9 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 | 指定 Runtime 筛选会话 | 从同一目录返回对应子集 |
 | 打开成功、持久化失败 | 无成功会话被公开；只清理本次资源 |
 | 打开超时后迟到返回 ID | 原操作继续结算；同名创建仍受预留约束 |
+| 输入 A 派发返回未知，当前绑定可用，随后提交独立输入 B | B 可派发。A 仅派发一次，B 的回执不结算 A |
+| 本地未提交输入或已空闲，另一客户端启动新 Turn | 订阅者收到当前来源的有效实时事件。前台活动中断空闲计时，观察者不能凭事件代答 |
+| SDK 自愈后旧交互已过期，同一 Session 出现新请求 | 原订阅继续收到新事件，旧回答不能作用于新请求 |
 | close 与 prompt/resume 并发 | 同一 Session 操作序列决定先后，不产生越过关闭栅栏的新派发或两个有效运行控制者 |
 | 已提交历史后部损坏 | 即使请求第一页，也明确失败；不先修尾或激活 |
 | 同一 Session 并发普通恢复 | 至多打开一次，复用同一事件流，原审批和配置可用，零输入。取消任一等待者不影响其他调用，旧运行退出不能关闭新运行。 |

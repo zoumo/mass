@@ -199,6 +199,8 @@ HTTP 503 with `retryable: false`.
 Commands are JSON objects with `action`: `prompt` takes `text` (an offline
 Session resumes with the prompt as initial input), `cancel` takes no other fields
 and requires a running Session, and `answer` takes `interaction` and `answer`.
+An in-flight cancel can interrupt later work on a reopened Ticket that reuses
+the Session. See [delayed chat cancellation](docs/role-mcp.md#delayed-chat-cancellation).
 Inspect the stream before resubmitting a command with an unknown outcome.
 When native events are enabled, live `event` frames may contain a top-level
 `native` with `agentType` and the original JSON object in `raw`. A standalone

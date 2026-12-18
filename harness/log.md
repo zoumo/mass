@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+- [ADR-0008](adr/0008-session-uncertainty.md) 记录独立操作继续推进与控制交接的取舍。补充[多客户端观察](modules/runtime/events.md#顺序与来源)和[输入结果未知时的验收场景](modules/service/session.md#验收场景)。
+
 - **v0.3.46** [MASS 应用协议](bindings/jsonrpc.md#初始化与版本)升至 v3，双方在提交业务请求前确认恢复与输入分开结算的合同。[massctl](modules/massctl/design.md#输出与退出) 在显式输入失败时仍输出恢复结果并以 1 退出。[RuntimeRegistry](modules/runtime/runtime-registry.tsp) 在恢复前校验显式输入，冷启动与已有 Core 使用相同的输入规则。
 
 - **v0.3.45** sendPrompt 和 inject 派发返回后允许独立输入，结果未知时保留原回执并按当前 SDK 状态重新判断[空闲回收](modules/service/session.md#session-空闲自动-close)。
