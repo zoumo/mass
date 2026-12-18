@@ -769,7 +769,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			retry(err)
 			return
 		}
-		if b.ReusedSession && firstPreparation && !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" && s.store.previousSessionReleased(ctx, b) {
+		if b.ReusedSession && firstPreparation && !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" && s.store.previousSessionReleased(ctx, b) && s.store.writerReleased(ctx, b) {
 			outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, BindingClose{At: now(), Method: "session_missing"}), "pending")
 			return
 		}
@@ -905,7 +905,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		retry(&runtime.OperationError{Code: "conflict", Reason: "session_writer_unconfirmed"})
 		return
 	}
-	if err == nil && b.ReusedSession && b.WorkObservation == nil &&
+	if err == nil && b.ReusedSession &&
 		(found.Status.State == "running" || found.Status.State == "requires_action") {
 		retry(problem("conflict", "waiting for previous work to settle"))
 		return
@@ -1159,7 +1159,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 			return
 		}
 		defer s.store.sessionInputs.Delete(b.SessionUID)
-		if !s.coordinateInternalEvents(ctx, call, b, spec) && b.Role == "ticket" && b.WorkObservation != nil {
+		if !s.coordinateInternalEvents(ctx, call, b, spec) && b.Role == "ticket" {
 			s.resumeTicketObservation(ctx, call, b, spec)
 		}
 	}

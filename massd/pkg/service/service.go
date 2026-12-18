@@ -281,7 +281,7 @@ func (s *Service) AnswerInteraction(ctx context.Context, ref resource.SessionRef
 	if err := ctx.Err(); err != nil {
 		return runtime.InteractionReceipt{}, err
 	}
-	r, resolveErr := s.GetSession(ref)
+	r, resolveErr := s.readSession(ref)
 	if resolveErr != nil {
 		return runtime.InteractionReceipt{}, resolveErr
 	}
@@ -752,6 +752,25 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 }
 
 func (s *Service) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	session, err := s.readSession(ref)
+	if err != nil {
+		return session, err
+	}
+	switch session.Status.State {
+	case events.Idle, events.Running, events.RequiresAction:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		lane := s.reusableLaneLocked(session, nil)
+		if lane == nil {
+			session.Status.State = events.Unknown
+		} else if lane.stateObserved {
+			session.Status.State = lane.observedState
+		}
+	}
+	return session, nil
+}
+
+func (s *Service) readSession(ref resource.SessionRef) (resource.Session, error) {
 	if ref.SessionID != "" {
 		if ref.Name != "" || ref.Namespace != "" {
 			return resource.Session{}, runtime.InvalidArgument("session reference forms are mutually exclusive")
@@ -777,7 +796,7 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 	if err := ctx.Err(); err != nil {
 		return notSent, err
 	}
-	r, resolveErr := s.GetSession(ref)
+	r, resolveErr := s.readSession(ref)
 	if resolveErr != nil {
 		return notSent, resolveErr
 	}
@@ -800,7 +819,7 @@ func (s *Service) sendPrompt(ctx context.Context, id string, input runtime.Input
 }
 
 func (s *Service) ListHistoryEvents(ref resource.SessionRef, q store.HistoryQuery) (store.HistoryPage, error) {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return store.HistoryPage{}, err
 	}
@@ -810,7 +829,7 @@ func (s *Service) ListHistoryEvents(ref resource.SessionRef, q store.HistoryQuer
 // EventBroadcast resolves both Session references to the same realtime object.
 // Resolving an offline Session never starts its Runtime.
 func (s *Service) EventBroadcast(ref resource.SessionRef) (*events.EventBroadcast, error) {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -833,7 +852,7 @@ func (s *Service) SubscribeEvents(ref resource.SessionRef) (*Subscription, error
 }
 
 func (s *Service) subscribeEvents(ref resource.SessionRef, chat bool) (resource.Session, *Subscription, error) {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return r, nil, err
 	}
@@ -885,7 +904,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		if l.load != nil && l.source == (events.Source{}) && l.load.source == (events.Source{}) {
 			p := e.Control
 			if p != nil && route.Source.SameRun(route.Source) && p.LoadID == l.load.id && (p.Phase == "started" || p.Phase == "failed" || p.Phase == "canceled") && route.Namespace == l.session.Metadata.Namespace && route.SessionName == l.session.Metadata.Name {
-				l.source = route.Source.WithWork("")
+				l.source = route.Source
 				l.load.source = l.source
 				s.bindContextLocked(run, l)
 				if p.Phase == "started" && p.Validate() == nil {
@@ -1267,7 +1286,7 @@ func (s *Service) Cancel(ctx context.Context, ref resource.SessionRef) (runtime.
 // ReconcileHistory is an explicit experiment-only settlement operation. It does
 // not reopen input admission. No original UUID or event content is regenerated.
 func (s *Service) ReconcileHistory(ctx context.Context, ref resource.SessionRef) error {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return err
 	}

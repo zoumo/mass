@@ -34,7 +34,7 @@ func TestResourceMetaSurvivesRestart(t *testing.T) {
 	const stamp = "2026-01-01T00:00:00.000000000Z"
 	_, err = seed.ExecContext(ctx, schema+`
 PRAGMA application_id=1398096210;
-PRAGMA user_version=39;
+PRAGMA user_version=40;
 INSERT INTO issues(seq,created_at,body,creation_key,creation_digest) VALUES
  (1,'`+stamp+`','{"id":"mass-i1","revision":7,"updatedAt":"`+stamp+`"}','t1',''),
  (2,'`+stamp+`','{"id":"mass-i2","revision":3,"updatedAt":"`+stamp+`"}','t2','');

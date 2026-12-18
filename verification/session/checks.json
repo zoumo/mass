@@ -6,7 +6,8 @@
     "TestResumeInputsShareOnlyOpening",
     "TestResumeInputLateReplyAndReplacement",
     "TestLateExitAndCloseCannotRetireResumedLane",
-    "TestResumeCredentialRotation"
+    "TestResumeCredentialRotation",
+    "TestStateObservationIsBoundToItsOriginalSource"
   ],
   "mutations": {
     "double": {
@@ -40,6 +41,14 @@
       "old": "attempt.err = resultErr\n\t\tclose(attempt.done)",
       "new": "attempt.err = resultErr",
       "message": "resume waiter never released"
+    },
+    "staleIdle": {
+      "error": "Invariant CurrentState is violated",
+      "test": "TestStateObservationIsBoundToItsOriginalSource",
+      "file": "observation.go",
+      "old": "l.source.SameRun(native.Source)",
+      "new": "true",
+      "message": "foreign state persisted"
     }
   }
 }

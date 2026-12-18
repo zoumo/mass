@@ -221,13 +221,12 @@ func (r SessionResumed) MarshalJSON() ([]byte, error) {
 	}
 	type partial struct {
 		Submission string             `json:"submission,omitempty"`
-		WorkID     string             `json:"workId,omitempty"`
 		Acceptance runtime.Acceptance `json:"acceptance"`
 	}
 	return json.Marshal(struct {
 		response
 		Receipt partial `json:"initialInputReceipt"`
-	}{response(r), partial{receipt.Submission, receipt.WorkID, receipt.Acceptance}})
+	}{response(r), partial{receipt.Submission, receipt.Acceptance}})
 }
 
 // InputError requires evidence of delivery for an explicit resume input.
@@ -239,7 +238,7 @@ func (r SessionResumed) InputError() *runtime.OperationError {
 		switch receipt.Result {
 		case agent.InputNotApplied:
 			return &runtime.OperationError{Code: "conflict", Reason: "input_not_applied", Message: "Resume input was not applied"}
-		case agent.InputAppliedCurrentWork, agent.InputAppliedNewWork, agent.InputAppliedBestEffort:
+		case agent.InputApplied:
 			if receipt.Submission != "" && (receipt.Acceptance.Sent == nil || *receipt.Acceptance.Sent) {
 				return nil
 			}

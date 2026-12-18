@@ -86,27 +86,12 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 			}
 		}
 		facts := map[string]string{"digest": digest, "sessionBindingId": current.ID}
-		// Dispatch admission starts the reminder window. Only settlement
-		// or Session history can establish delivery and replace the observation.
-		var workID, attemptID, observed string
-		if current.WorkObservation != nil {
-			observed = current.WorkObservation.ExecutionEventID
-		}
-		err = tx.QueryRowContext(ctx, `SELECT event_id, attempts->>'$[#-1].id'
- FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching'
- AND seq>coalesce((SELECT seq FROM internal_events WHERE event_id=?),0)
- AND kind IN (?,?) AND attempts->>'$[#-1].bindingId'=? AND attempts->>'$[#-1].sessionId'=?
- AND attempts->>'$[#-1].sessionUid'=? ORDER BY seq DESC LIMIT 1`,
-			t.ID, observed, ticketSessionStarted, ticketSessionUpdateKind, current.ID, current.SessionID, current.SessionUID).Scan(&workID, &attemptID)
+		var dispatchID string
+		err = tx.QueryRowContext(ctx, latestDispatch, current.OwnerID, current.ID, current.SessionID, current.SessionUID).Scan(&dispatchID)
 		if err == nil {
-			facts["workEventId"], facts["executionEventId"], facts["attemptId"] = workID, workID, attemptID
+			facts["dispatchEventId"] = dispatchID
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
-		} else if o := current.WorkObservation; o != nil {
-			facts["workEventId"] = o.WorkEventID
-			facts["attemptId"] = o.AttemptID
-			facts["executionEventId"] = o.ExecutionEventID
-			o.ReplyState, o.ReplyEventID = "received", receipt.EventID
 		}
 		info, err := json.Marshal(facts)
 		if err != nil {

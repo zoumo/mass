@@ -182,7 +182,7 @@ func (d *ticket06FaultDriver) SendPrompt(ctx context.Context, id string, _ runti
 	if err := d.state(ctx, b, events.Idle); err != nil {
 		return runtime.InputReceipt{}, err
 	}
-	return runtime.InputReceipt{Submission: "live-turn", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
+	return runtime.InputReceipt{Submission: "live-turn", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 func (d *ticket06FaultDriver) Stop(context.Context) error { d.pipe.End(nil); return nil }
 

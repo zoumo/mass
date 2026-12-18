@@ -354,6 +354,11 @@ func TestWALStartupClassifiesLegacyToolIDVsCorruptAndValid(t *testing.T) {
 		wantLegacy bool
 	}{
 		{
+			name:       "removed activity envelope",
+			body:       []byte(`{"eventId":"` + uuid.NewString() + `","namespace":"default","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"msg","work":{"id":"retired"},"type":"agent.message","payload":{"messageId":"msg","content":[{"type":"text","text":"result"}]}}`),
+			wantLegacy: true,
+		},
+		{
 			name:       "legacy tool call with id and identity",
 			body:       []byte(`{"eventId":"` + uuid.NewString() + `","namespace":"default","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"tool","type":"agent.tool_call","payload":{"id":"tool-1","kind":"execute","toolName":"Bash","provider":"agent","rawInput":{}}}`),
 			wantLegacy: true,
@@ -412,6 +417,9 @@ func TestWALStartupClassifiesLegacyToolIDVsCorruptAndValid(t *testing.T) {
 			require.ErrorIs(t, err, errWALCorrupt)
 			if tc.wantLegacy {
 				require.ErrorIs(t, err, events.ErrLegacyEventSchema)
+				preserved, readErr := os.ReadFile(segment)
+				require.NoError(t, readErr)
+				require.Equal(t, data, preserved)
 			} else {
 				require.NotErrorIs(t, err, events.ErrLegacyEventSchema)
 			}

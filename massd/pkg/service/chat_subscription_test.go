@@ -39,7 +39,7 @@ func (*chatTestDriver) Cancel(context.Context, string) (runtime.CancelReceipt, e
 }
 
 func (*chatTestDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
-	return runtime.InputReceipt{Result: agent.InputAppliedNewWork, Submission: "resume", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
+	return runtime.InputReceipt{Result: agent.InputApplied, Submission: "resume", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (d *chatTestDriver) PendingInteractions(id string, source events.Source) ([]events.SessionEvent, bool, error) {

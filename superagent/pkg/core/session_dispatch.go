@@ -68,7 +68,7 @@ func classifyAttempt(a Attempt, acceptance runtime.Acceptance, result string, is
 	case acceptance.NativeAccepted != nil && !*acceptance.NativeAccepted:
 		a.ErrorCode = "native_rejected"
 	case acceptance.Sent != nil && *acceptance.Sent &&
-		(!isPrompt || result == "applied_new_work" || result == "applied_current_work" || result == "applied_best_effort"):
+		(!isPrompt || result == "applied"):
 		a.Status = "delivered"
 	default:
 		a.ErrorCode = "input_not_confirmed"
@@ -138,13 +138,17 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 		}
 		return a, nil
 	}
+	if batch.items[0].Kind == replyReminderKind && (session.Status.State != "idle" || !ownedOnlineSession(session) || session.Status.AppliedGeneration != session.Metadata.Generation) {
+		a.Status, a.ErrorCode = "pending", "session_busy"
+		return a, nil
+	}
 	method, input := batch.method, batch.input
 	var watch *ticketWatch
 	if b.Role == "ticket" {
 		for _, item := range slices.Backward(batch.items) {
 			if item.observesTicketExecution() {
-				watch = s.prepareTicketWatch(ctx, b, a)
-				watch.evidence.ExecutionEventID = item.ID
+				watch = s.prepareTicketWatch(ctx, b, spec)
+				watch.eventID = item.ID
 				break
 			}
 		}
@@ -160,13 +164,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 		return classifyAttempt(a, receipt.Acceptance, "", false, err), nil
 	}
 	var receipt runtime.InputReceipt
-	if watch != nil {
-		watch.dispatchedAt = time.Now()
-	}
 	err = c.SendPrompt(ctx, ref, input, &receipt)
 	a = classifyAttempt(a, receipt.Acceptance, string(receipt.Result), true, err)
-	if watch != nil {
-		watch.recordReceipt(a, receipt.Result, receipt.WorkID)
-	}
 	return a, watch
 }

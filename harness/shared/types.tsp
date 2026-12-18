@@ -4,7 +4,6 @@ namespace MASS.Design;
 
 /** 不透明引用；只在原 Session 与原运行上下文内使用，不解析其内容。 */
 alias SubmissionRef = string;
-alias WorkRef = string;
 alias InteractionRef = string;
 
 /** 开放的类型名称；具体 Registry 决定已实现哪些类型。 */

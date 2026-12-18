@@ -596,6 +596,9 @@ func (s *Store) replaceSession(ctx context.Context, b SessionBinding, revision i
 	if current.PreviousOwnerUnknown || current.SessionID == "" || current.SessionUID == "" || r == nil || r.ID != b.Recovery.ID || r.Status != "observing" {
 		return problem("stale_binding", "Session recovery changed before replacement")
 	}
+	if current.Role == "ticket" && !writerReleased(ctx, tx, current) {
+		return problem("conflict", "previous Ticket writer has not been isolated")
+	}
 	current.Close = &release
 	r.Resume = b.Recovery.Resume
 	r.Status, r.CompletedAt, r.Close, r.ClosedResource = "completed", now(), &release, release.ResourceVersion
@@ -630,9 +633,6 @@ func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket
 	}
 	at := now()
 	current.State, current.RetiredAt, current.NextAttemptAt = "revoked", at, ""
-	if o := current.WorkObservation; o != nil && o.inProgress() {
-		o.loseContinuity("session_binding_retired")
-	}
 	next := s.newTicketBinding(ticket, at, start, current.Generation+1)
 	r.ReplacementSessionBindingID, r.ReplacementGeneration, r.ReplacementName = next.ID, next.Generation, next.Name
 	current.Recovery = r

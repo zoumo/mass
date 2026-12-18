@@ -81,7 +81,7 @@ func (d *metadataConfigDriver) OpenSessionWithInput(ctx context.Context, address
 	}
 	native.InitialInputReceipt = &runtime.InputReceipt{
 		Submission: "initial-input",
-		Result:     agent.InputAppliedNewWork,
+		Result:     agent.InputApplied,
 		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)},
 	}
 	return native, nil
@@ -267,7 +267,7 @@ func TestCreateSessionTitleAttemptPreservesInitialInputReceipt(t *testing.T) {
 			require.Equal(t, "initial", created.Metadata.Annotations[resource.SessionTitleAnnotation])
 			require.NotNil(t, created.InitialInputReceipt)
 			require.Equal(t, "initial-input", created.InitialInputReceipt.Submission)
-			require.Equal(t, agent.InputAppliedNewWork, created.InitialInputReceipt.Result)
+			require.Equal(t, agent.InputApplied, created.InitialInputReceipt.Result)
 			require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}, created.InitialInputReceipt.Acceptance)
 			require.Len(t, driver.titles, 1)
 		})

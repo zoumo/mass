@@ -364,9 +364,7 @@ func testCancelBeforeStartReply(t *testing.T, scenario string) {
 		for {
 			idle, err := nextSubscription(sub.Subscription, ctx)
 			require.NoError(t, err)
-			if idle.Work != nil && (idle.Work.Status == agent.WorkInactive || idle.Work.Status == agent.WorkTerminal) {
-				require.Equal(t, "turn-held", idle.Work.ID)
-				require.Equal(t, nextTurn, idle.Source().WorkTerminal())
+			if state, ok := idle.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 				break
 			}
 		}
@@ -375,7 +373,6 @@ func testCancelBeforeStartReply(t *testing.T, scenario string) {
 	result := <-canceled
 	first, err := result.receipt, result.err
 	require.NoError(t, err)
-	require.Equal(t, "turn-held", first.Target)
 	require.Equal(t, "controlAcknowledged", first.Result)
 	require.NoError(t, <-done)
 	targets := []string{"turn-held"}
@@ -387,7 +384,6 @@ func testCancelBeforeStartReply(t *testing.T, scenario string) {
 	again, err := svc.Cancel(ctx, ref)
 	require.NoError(t, err)
 	if nextTurn {
-		require.Equal(t, "turn-next", again.Target)
 		require.Equal(t, "controlAcknowledged", again.Result)
 	} else if scenario == "inactive" {
 		require.Equal(t, runtime.CancelReceipt{Result: "noActiveWork", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, again)

@@ -80,7 +80,7 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 				peer.controls.Add(1)
 				result = resource.SessionResumed{
 					Session:             session,
-					InitialInputReceipt: &runtime.InputReceipt{Submission: "submission", Result: agent.InputAppliedNewWork},
+					InitialInputReceipt: &runtime.InputReceipt{Submission: "submission", Result: agent.InputApplied},
 				}
 			case "session/prompt", "session/cancel", "session/answer":
 				peer.controls.Add(1)

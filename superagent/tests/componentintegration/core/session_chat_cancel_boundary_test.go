@@ -195,12 +195,7 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 			require.NotEqual(t, fresh.StartEventID, reminderEvents[0].ID)
 			reminder.answer <- nativeSubmitAnswer{workID: "reminder-turn", complete: true}
 			corefixture.WaitWorkEvent(t, p, reminderEvents[0].ID, "sent")
-			missing := peer.next(t, "turn/start")
-			require.Equal(t, owner.SessionID, missing.session)
-			missingEvents := decodeInternalBatch(t, missing)
-			require.Len(t, missingEvents, 1)
-			require.Equal(t, "ticket_reply_missing", missingEvents[0].Kind)
-			missing.answer <- nativeSubmitAnswer{workID: "missing-turn", complete: true}
+			require.Empty(t, corefixture.WorkEvents(t, p, "ticket_reply_missing"))
 			peer.quiet(t, 200*time.Millisecond)
 			require.Equal(t, "sent", corefixture.WaitWorkEvent(t, p, fresh.StartEventID, "sent").Status)
 

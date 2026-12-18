@@ -250,7 +250,7 @@ func newInitializedWorkClient(t *testing.T, fixture *typedWorkFixture) *client.C
 
 func TestClientCancelPreservesFailureEvidence(t *testing.T) {
 	fixture := newTypedWorkFixture(t)
-	observed := runtime.CancelReceipt{Target: "original", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}
+	observed := runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}
 	fixture.driver.mu.Lock()
 	fixture.driver.cancelReceipt = observed
 	fixture.driver.cancelErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "disconnected", Message: "Connection lost"}
@@ -318,7 +318,6 @@ func TestClientSessionWorkTypedReceiptsAndOpenAnswer(t *testing.T) {
 	var canceled runtime.CancelReceipt
 	require.NoError(t, wsClient.Cancel(t.Context(), fixture.ref, &canceled))
 	require.Equal(t, "noActiveWork", canceled.Result)
-	require.Empty(t, canceled.Target)
 	prompts, answers, cancels, _ := fixture.driver.state()
 	require.Equal(t, 1, prompts)
 	require.Equal(t, 2, answers)

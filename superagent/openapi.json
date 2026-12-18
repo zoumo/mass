@@ -173,9 +173,6 @@
               "null"
             ]
           },
-          "workObservation": {
-            "$ref": "#/components/schemas/WorkObservation"
-          },
           "workspace": {
             "type": "string"
           }
@@ -239,9 +236,6 @@
             "$ref": "#/components/schemas/Acceptance"
           },
           "result": {
-            "type": "string"
-          },
-          "target": {
             "type": "string"
           }
         },
@@ -941,9 +935,6 @@
               "agent.tool_result"
             ],
             "type": "string"
-          },
-          "work": {
-            "$ref": "#/components/schemas/WorkEvidence"
           }
         },
         "required": [
@@ -996,9 +987,6 @@
             "type": "string"
           },
           "submission": {
-            "type": "string"
-          },
-          "workId": {
             "type": "string"
           }
         },
@@ -3829,9 +3817,6 @@
           "ticketId": {
             "type": "string"
           },
-          "workObservation": {
-            "$ref": "#/components/schemas/WorkObservation"
-          },
           "workspace": {
             "type": "string"
           }
@@ -3943,9 +3928,6 @@
           "type": {
             "description": "SDK event type. session.native_event requires native and only carries a reason in payload.",
             "type": "string"
-          },
-          "work": {
-            "$ref": "#/components/schemas/WorkEvidence"
           }
         },
         "required": [
@@ -3999,12 +3981,18 @@
       "SessionPreviewEvent": {
         "additionalProperties": false,
         "properties": {
+          "_meta": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
           "at": {
             "format": "date-time",
             "type": "string"
-          },
-          "childWork": {
-            "type": "boolean"
           },
           "id": {
             "type": "string"
@@ -4028,9 +4016,6 @@
             "type": "boolean"
           },
           "type": {
-            "type": "string"
-          },
-          "workId": {
             "type": "string"
           }
         },
@@ -4230,15 +4215,11 @@
           },
           "status": {
             "type": "string"
-          },
-          "workState": {
-            "type": "string"
           }
         },
         "required": [
           "status",
-          "requestedAt",
-          "workState"
+          "requestedAt"
         ],
         "type": "object"
       },
@@ -5394,113 +5375,6 @@
         "required": [
           "enabled",
           "running"
-        ],
-        "type": "object"
-      },
-      "WorkEnd": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "type": "string"
-          },
-          "eventId": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "eventId",
-          "at",
-          "reason"
-        ],
-        "type": "object"
-      },
-      "WorkEvidence": {
-        "additionalProperties": false,
-        "properties": {
-          "child": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "WorkObservation": {
-        "additionalProperties": false,
-        "properties": {
-          "activityObserved": {
-            "type": "boolean"
-          },
-          "attemptId": {
-            "type": "string"
-          },
-          "continuous": {
-            "type": "boolean"
-          },
-          "end": {
-            "$ref": "#/components/schemas/WorkEnd"
-          },
-          "executionEventId": {
-            "type": "string"
-          },
-          "generation": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "observationGap": {
-            "type": "string"
-          },
-          "observedAt": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "replyEventId": {
-            "type": "string"
-          },
-          "replyState": {
-            "type": "string"
-          },
-          "sessionBindingId": {
-            "type": "string"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "sessionUid": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "workEventId": {
-            "type": "string"
-          },
-          "workId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "executionEventId",
-          "activityObserved",
-          "workEventId",
-          "replyState",
-          "sessionBindingId",
-          "generation",
-          "sessionId",
-          "sessionUid",
-          "attemptId",
-          "state",
-          "observedAt",
-          "continuous"
         ],
         "type": "object"
       }

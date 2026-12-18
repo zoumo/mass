@@ -88,7 +88,7 @@ func TestStateObservationIsBoundToItsOriginalSource(t *testing.T) {
 	require.NoError(t, handler.update(previous))
 	saved, err := svc.GetSession(ref)
 	require.NoError(t, err)
-	require.Equal(t, prior, saved)
+	require.Equal(t, prior, saved, "foreign state persisted")
 	require.NoError(t, handler.update(stateObservation{source: replacement, state: events.Idle}))
 	saved, err = svc.GetSession(ref)
 	require.NoError(t, err)

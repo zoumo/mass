@@ -46,7 +46,7 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 	if err := ctx.Err(); err != nil {
 		return rejected, err
 	}
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return rejected, err
 	}

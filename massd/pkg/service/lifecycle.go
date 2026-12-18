@@ -41,7 +41,7 @@ func (s *Service) sessionStatus(ref resource.SessionRef, change func(*resource.S
 
 func (s *Service) updateSession(ref resource.SessionRef, change func(*resource.Session) bool) (resource.Session, error) {
 	for {
-		r, err := s.GetSession(ref)
+		r, err := s.readSession(ref)
 		if err != nil || !change(&r) {
 			return r, err
 		}
@@ -628,7 +628,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	if err != nil {
 		return reject("session_close_accepted")
 	}
-	r, err = s.GetSession(ref)
+	r, err = s.readSession(ref)
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
@@ -716,7 +716,7 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	run.admission.RLock()
 	defer run.admission.RUnlock()
-	r, err = s.GetSession(ref)
+	r, err = s.readSession(ref)
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
@@ -1197,7 +1197,7 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 	if err := ctx.Err(); err != nil {
 		return resource.SessionResumed{}, err
 	}
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
@@ -1293,7 +1293,7 @@ func (s *Service) waitForResume(ctx context.Context, r resource.Session, current
 		return resource.SessionResumed{}, lifecycleWaitAbandoned()
 	case <-current.done:
 	}
-	latest, err := s.GetSession(resource.SessionRef{SessionID: id})
+	latest, err := s.readSession(resource.SessionRef{SessionID: id})
 	if err != nil {
 		return resource.SessionResumed{}, err
 	}

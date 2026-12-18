@@ -20,17 +20,12 @@ func TestSessionChatWriterRelease(t *testing.T) {
  VALUES('work','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent',
  '[{"id":"first","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`)
 			require.NoError(t, err)
-			b.WorkObservation = &WorkObservation{
-				SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID,
-				WorkEventID: "work", ExecutionEventID: "work", AttemptID: "first", ReplyState: "received",
-				State: "ended", Continuous: true, End: &WorkEnd{EventID: "idle"},
-			}
 			tx, err := s.store.db.BeginTx(ctx, nil)
 			require.NoError(t, err)
 			defer func() { _ = tx.Rollback() }()
 			require.NoError(t, saveBindingBody(ctx, tx, b))
 			require.NoError(t, tx.Commit())
-			require.True(t, s.store.writerReleased(ctx, b))
+			require.False(t, s.store.writerReleased(ctx, b))
 			done := make(chan int, 1)
 			go func() { done <- chatControl(t, s, b.ID, tc.body) }()
 			select {
@@ -38,7 +33,7 @@ func TestSessionChatWriterRelease(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("control did not reach MASS")
 			}
-			allowed := tc.method == "session/cancel"
+			allowed := false
 			during := s.store.writerReleased(ctx, b)
 			close(peer.resume)
 			require.Equal(t, http.StatusOK, <-done)
@@ -52,17 +47,11 @@ func TestSessionChatWriterRelease(t *testing.T) {
  VALUES('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'dispatching',
  '[{"id":"fresh","bindingId":"old","sessionId":"native","sessionUid":"uid"}]')`)
 			require.NoError(t, err)
-			watch := &ticketWatch{evidence: WorkObservation{
-				SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID,
-				ExecutionEventID: "update", AttemptID: "fresh", State: "observing", Continuous: true,
-			}}
 			batch := internalEventBatch{items: []internalEvent{{ID: "update"}}}
-			require.NoError(t, s.store.finishInternalBatch(ctx, batch, Attempt{ID: "fresh", Status: "delivered"}, watch))
-			watch.evidence.State, watch.evidence.End = "ended", &WorkEnd{EventID: "new-idle"}
-			require.NoError(t, s.store.recordTicketObservation(ctx, b, watch.evidence))
+			require.NoError(t, s.store.finishInternalBatch(ctx, batch, Attempt{ID: "fresh", Status: "delivered"}))
 			saved, err = s.store.readyTicketBinding(ctx, b.ID)
 			require.NoError(t, err)
-			require.True(t, s.store.writerReleased(ctx, saved))
+			require.False(t, s.store.writerReleased(ctx, saved))
 		})
 	}
 }
@@ -94,18 +83,11 @@ func TestTicketWriterReleaseWithConcurrentAnswer(t *testing.T) {
 			if first == "answer" {
 				require.NoError(t, s.store.admitInternalBatch(ctx, b, batch, "attempt"))
 			}
-			watch := &ticketWatch{evidence: WorkObservation{
-				SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID,
-				ExecutionEventID: "work", AttemptID: "attempt", State: "observing", Continuous: true,
-			}}
-			require.NoError(t, s.store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt", Status: "delivered"}, watch))
+			require.NoError(t, s.store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt", Status: "delivered"}))
 			close(peer.resume)
 			require.Equal(t, http.StatusOK, <-done)
-			watch.evidence.State, watch.evidence.End = "ended", &WorkEnd{EventID: "late-idle"}
-			require.NoError(t, s.store.recordTicketObservation(ctx, b, watch.evidence))
 			saved, err := s.store.readyTicketBinding(ctx, b.ID)
 			require.NoError(t, err)
-			require.Equal(t, "ended", saved.WorkObservation.State)
 			require.False(t, s.store.writerReleased(ctx, saved))
 		})
 	}

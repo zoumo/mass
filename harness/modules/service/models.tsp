@@ -191,7 +191,6 @@ model SessionResumed extends Session {
   initialInputReceipt?:
     | InputReceipt
     | (AgentSDK.FailedInputReceipt & {
-        workId?: string;
       });
 
   /** 已恢复后输入失败或结果未知。恢复本身失败走外层错误。 */

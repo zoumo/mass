@@ -146,9 +146,7 @@ function findHistoryRow(view: HTMLElement, { id, kind }: HistoryRow) {
 }
 
 const receiptLabels: Record<string, string> = {
-  applied_new_work: '已接纳为新一轮工作',
-  applied_current_work: '已接纳到当前工作',
-  applied_best_effort: '已尽力交付',
+  applied: '已提交',
   not_applied: '输入未应用',
   controlAcknowledged: '已确认取消请求，等待状态更新',
   noActiveWork: '当前没有可取消的工作',

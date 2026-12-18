@@ -25,7 +25,7 @@ type ResumedSession struct {
 }
 
 func (c LoadControl) Validate() error {
-	if c.Namespace == "" || c.SessionName == "" || c.SessionID == "" || c.LoadID == "" || c.Source.run == "" || c.Source.Work() != "" {
+	if c.Namespace == "" || c.SessionName == "" || c.SessionID == "" || c.LoadID == "" || c.Source.run == "" {
 		return errors.New("invalid history load source")
 	}
 	switch c.Phase {

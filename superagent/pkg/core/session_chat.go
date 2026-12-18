@@ -379,28 +379,6 @@ type (
 	sessionAnswerKey string
 )
 
-func (chat chatSession) admitControl(ctx context.Context, key any) error {
-	if _, cancel := key.(sessionCancelKey); cancel || chat.binding.Role != "ticket" {
-		return chat.requireCurrent(ctx)
-	}
-	tx, err := chat.server.store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return storageError()
-	}
-	defer func() { _ = tx.Rollback() }()
-	current, err := currentChatBinding(ctx, tx, chat.binding.ID)
-	if err != nil {
-		return err
-	}
-	if err := chat.checkIdentity(current); err != nil {
-		return err
-	}
-	if err := fenceTicketWriter(ctx, tx, current); err != nil {
-		return storageError()
-	}
-	return tx.Commit()
-}
-
 func (chat chatSession) control(ctx context.Context, key any, call func(context.Context) error) error {
 	inputs := &chat.server.store.sessionInputs
 	if _, busy := inputs.LoadOrStore(key, struct{}{}); busy {
@@ -408,7 +386,7 @@ func (chat chatSession) control(ctx context.Context, key any, call func(context.
 	}
 	defer inputs.Delete(key)
 	// A reopen can retain both native identifiers while changing the binding.
-	if err := chat.admitControl(ctx, key); err != nil {
+	if err := chat.requireCurrent(ctx); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {

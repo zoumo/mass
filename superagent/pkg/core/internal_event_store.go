@@ -158,7 +158,6 @@ var eventModes = map[eventRoute]eventMode{
 
 	{contextSupplement, "core", "issue"}:           injectContext,
 	{ticketReplyKind, "ticket", "issue"}:           notifyRole,
-	{missingReplyKind, "core", "issue"}:            notifyRole,
 	{uncertainReplyKind, "core", "issue"}:          notifyRole,
 	{replyReminderKind, "core", "ticket"}:          notifyRole,
 	{"issue_retitled", "issue", "issue"}:           recordOnly,
@@ -186,7 +185,7 @@ var eventModes = map[eventRoute]eventMode{
 }
 
 func (d *internalEvent) observesTicketExecution() bool {
-	return eventModes[d.route()] == requestWork || d.Kind == replyReminderKind
+	return eventModes[d.route()] == requestWork
 }
 
 func (d *internalEvent) route() eventRoute {

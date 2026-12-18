@@ -294,25 +294,19 @@ request is still queued and replays of earlier operations do not count.
 A late reply to the previous request can suppress a reminder for the new
 one. Issue decides whether the reply addresses the work.
 
-Core records the reply immediately, even while the RPC or a history check
-is in progress. Delivery still requires a MASS receipt or matching Session
-history. Once confirmed, the request starts in `received` if a reply already
-counts, or `waiting` otherwise. Dispatch failures and notifications about
-unconfirmed execution remain independent of replies.
+Core saves the dispatch event ID with the reply transaction. Delivery of
+that reply to Issue proceeds independently. Before sending a request, Core
+subscribes to Session changes. After delivery, on each live state change and
+after recovery, Core checks the current attachment. A disconnected stream,
+an input receipt or a timeout cannot establish Idle.
 
-Core retries delivery of the reply to Issue independently. Supplements and
-PR registrations leave the reply expectation intact. After execution returns
-to Idle without a reply, Core commits one
-`reply_reminder` and `reminded`. After that reminder runs and returns to Idle,
-Core records `missing` and sends one `ticket_reply_missing` to Issue. A late
-valid reply ends observation and supersedes pending reminders.
-
-On restart Core reconciles unknown attempts against Session input evidence,
-checks the current binding and resumes observation from persisted work and
-Session state. A confirmed Idle snapshot can trigger one reminder even if
-intermediate activity was missed. An unresolved execution calls for Issue
-review. After automatic Session replacement, read the Ticket's current
-binding and check the original request by event ID before sending more work.
+If the foreground is idle, Core checks the active Ticket, binding, latest
+delivered request and its replies in one transaction. It queues at most one
+`reply_reminder` per request, even across restarts. A prior Running event is
+unnecessary. Activity from other clients can delay the reminder. Before
+sending, Core checks again. A reply or replacement invalidates the reminder,
+and a busy Session defers it. An uncertain reminder is never replayed
+implicitly. Another Idle cannot trigger a second reminder or imply failure.
 
 ### Retirement and stop observation
 
@@ -336,11 +330,7 @@ configuration or identity mismatches settle `stop.status` to `blocked`. When
 otherwise `stop.status` settles to `unknown` (with `stop_response_unconfirmed`
 when the RPC response is unconfirmed). Stop control runs
 ahead of the binding's next input without waiting for the aggregation window. An
-interrupted in-flight stop remains `unknown` across restart. The stop observer
-tracks Session state separately from input observation: if Core observed the
-latest work end before the stop request and cancel returns `noActiveWork`,
-`stop.workState` is `already_ended`; other cancel acknowledgments, `idle` events,
-and EOF leave work state unknown. A verified resource release appears as `close`
+interrupted in-flight stop remains `unknown` across restart. Cancel and Idle cannot establish execution completion. A verified resource release appears as `close`
 on the retired SessionBinding with its method, time, and `massd` resource version.
 
 A bare `reopen_ticket` returns a completed or canceled Ticket to pending.
@@ -372,14 +362,10 @@ binding, its MCP authority and its pending event recipient in one transaction.
 Only the new generation may act after the switch. Core checks the Issue
 revision again before committing a result. A canceled binding stays revoked.
 
-For Ticket writers, a released local Claude process on macOS or Linux
-provides writer isolation. For a shared app server, Core also requires a
-continuous work-end observation for the exact binding and Session, with no
-unsettled work dispatch. Chat prompts (including Resume with initial input)
-and interaction answers disqualify earlier and overlapping attempts as proof
-of release, even if their end arrives late. A subsequent independent request
-can establish fresh continuous evidence. Cancel alone preserves prior evidence.
-Skipped generations refer back to the last worker.
+For Ticket writers, automatic replacement requires a released local Claude
+process on macOS or Linux and no unsettled writes across the Ticket's
+Sessions. A shared server can retain background access to the workspace
+after disconnect. Neither Idle nor a reply authorizes a new writer.
 Unconfirmed prior ownership fences replacement. Core continues checking the
 original Session and leaves the shared Runtime running.
 
@@ -495,7 +481,7 @@ Admission of new input defers earlier uncertain attempts in the same
 transaction. Core still checks history for those attempts. Only an
 [Operator retry](../API.md#operator-reconciliation) can enable their
 resubmission. Late evidence for older work preserves the newer Ticket's
-reply and observation. A binding change supersedes uncertain events.
+reply and reminder eligibility. A binding change supersedes uncertain events.
 A late receipt can update the recorded attempt while delivery remains
 `superseded`, including for scheduled Messages.
 

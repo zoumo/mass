@@ -3,16 +3,17 @@ EXTENDS Naturals, FiniteSets
 CONSTANT Fault
 
 \* One logical owner. Each credential identifies a binding generation.
-VARIABLES admitted, missing, available, isolated, requests, operation, phase,
+VARIABLES admitted, missing, available, isolated, idle, replied, requests, operation, phase,
           generation, grants, session, a, b, sendsA, restarts
 
 binding == <<generation, grants, session>>
 delivery == <<a, b, sendsA>>
-environment == <<missing, available, isolated>>
+environment == <<missing, available, isolated, idle, replied>>
 vars == <<admitted, environment, requests, operation, phase, binding, delivery, restarts>>
 
 Init ==
     /\ missing \in BOOLEAN
+    /\ idle \in BOOLEAN /\ replied \in BOOLEAN
     /\ available = FALSE /\ isolated = FALSE
     /\ admitted = {}
     /\ requests = {1, 2} /\ operation = 0
@@ -24,12 +25,12 @@ Init ==
 RecoverDependency ==
     /\ ~available
     /\ available' = TRUE
-    /\ UNCHANGED <<admitted, missing, isolated, requests, operation, phase, binding, delivery, restarts>>
+    /\ UNCHANGED <<admitted, missing, isolated, idle, replied, requests, operation, phase, binding, delivery, restarts>>
 
 FenceWriter ==
     /\ ~isolated /\ available /\ missing
     /\ isolated' = TRUE
-    /\ UNCHANGED <<admitted, missing, available, requests, operation, phase, binding, delivery, restarts>>
+    /\ UNCHANGED <<admitted, missing, available, idle, replied, requests, operation, phase, binding, delivery, restarts>>
 
 Restart ==
     /\ phase = "ready"
@@ -56,7 +57,7 @@ Resume ==
     /\ UNCHANGED <<admitted, environment, requests, operation, binding, delivery, restarts>>
 
 Replace ==
-    /\ phase = "pending" /\ operation # 0 /\ available /\ missing /\ isolated
+    /\ phase = "pending" /\ operation # 0 /\ available /\ missing /\ (isolated \/ (Fault = "idleReply" /\ idle /\ replied))
     /\ generation = 1
     /\ phase' = "candidate"
     /\ generation' = 2

@@ -82,7 +82,7 @@ func (s ticket20TerminalStream) Next(ctx context.Context) (events.StreamItem, er
 	terminal := ok && state.State == events.Idle
 	observe := e.Event.Type() == "agent.message"
 	if s.release != "" {
-		observe = e.Event.Source().Work() == "turn-2" && (terminal || observe)
+		observe = terminal && state.StopReason != "" || observe
 	}
 	if err == nil && observe {
 		s.seen <- e.Event
@@ -196,8 +196,6 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 					select {
 					case observed := <-seen:
 						require.Equal(t, typ, observed.Type())
-						require.Equal(t, "turn-2", got.InitialInputReceipt.WorkID)
-						require.Equal(t, got.InitialInputReceipt.WorkID, observed.Source().Work())
 						require.Equal(t, ref.SessionID, observed.SessionID)
 						if typ == "agent.message" {
 							runtimeMessage = observed

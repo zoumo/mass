@@ -362,7 +362,7 @@ type idlePromptDriver struct {
 }
 
 func (d *idlePromptDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
-	if d.promptErr == nil && d.promptReceipt.Result == agent.InputAppliedNewWork {
+	if d.promptErr == nil && d.promptReceipt.Result == agent.InputApplied {
 		d.state.Store(&agent.SessionStatus{State: agent.StateRunning})
 	}
 	return d.promptReceipt, d.promptErr
@@ -457,7 +457,7 @@ func TestIdleUnsentPromptPreservesEarlierUnobservedWork(t *testing.T) {
 	d := &idlePromptDriver{
 		injectWorkDriver: newInjectWorkDriver(),
 		promptReceipt: runtime.InputReceipt{
-			Submission: "first", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
+			Submission: "first", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
 		},
 	}
 	close(d.Release)

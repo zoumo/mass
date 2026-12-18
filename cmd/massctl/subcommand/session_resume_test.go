@@ -18,7 +18,7 @@ func TestResumeCLIRequiresExplicitInputEvidence(t *testing.T) {
 		{"missing", "", "resume_input_unverified"},
 		{"unknown", `,"initialInputReceipt":{"acceptance":{"sent":true},"result":"unknown"}`, "resume_input_unverified"},
 		{"rejected", `,"initialInputError":{"code":"native_rejected","reason":"rejected","message":"Rejected"}`, "rejected"},
-		{"applied", `,"initialInputReceipt":{"submission":"new","result":"applied_new_work","acceptance":{"sent":true}}`, ""},
+		{"applied", `,"initialInputReceipt":{"submission":"new","result":"applied","acceptance":{"sent":true}}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var count atomic.Int32

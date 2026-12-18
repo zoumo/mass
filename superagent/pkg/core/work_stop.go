@@ -18,7 +18,6 @@ type StopRequest struct {
 	ObservedAt     string                 `json:"observedAt,omitempty"`
 	Receipt        *runtime.CancelReceipt `json:"receipt,omitempty"`
 	ErrorCode      string                 `json:"errorCode,omitempty"`
-	WorkState      string                 `json:"workState"`
 	SessionState   string                 `json:"sessionState,omitempty"`
 	Observation    *StopObservation       `json:"observation,omitempty"`
 	ObservationGap string                 `json:"observationGap,omitempty"`
@@ -51,13 +50,10 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at stri
 		return b, err
 	}
 	if dispatched {
-		b.Stop = &StopRequest{Status: "requested", RequestedAt: at, WorkState: "unknown"}
+		b.Stop = &StopRequest{Status: "requested", RequestedAt: at}
 	}
 	b.State, b.NextAttemptAt = "revoked", ""
 	b.RetiredAt = at
-	if observation := b.WorkObservation; observation != nil && observation.inProgress() {
-		observation.loseContinuity("session_binding_retired")
-	}
 	return b, saveBinding(ctx, tx, b)
 }
 
@@ -69,7 +65,7 @@ func recoverStops(ctx context.Context, tx *sql.Tx) error {
 }
 
 func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (*StopRequest, error) {
-	stop := &StopRequest{Status: "requested", RequestedAt: at, WorkState: "unknown"}
+	stop := &StopRequest{Status: "requested", RequestedAt: at}
 	err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.stop',json(?2)) WHERE id=?1", stop, bindingID)
 	return stop, err
 }
@@ -114,7 +110,7 @@ func (s *Server) stopBinding(life, call context.Context, b SessionBinding, spec 
 	if b.PreparationStarted {
 		s.dispatchStop(call, b, spec, &stop)
 	} else {
-		stop.Status, stop.WorkState = "observed", "never_dispatched"
+		stop.Status = "observed"
 	}
 	stop.ObservedAt = now()
 	for {
@@ -193,30 +189,14 @@ func (s *Server) dispatchStop(ctx context.Context, b SessionBinding, spec resour
 		return
 	}
 	stop.Status, stop.Receipt = "observed", &receipt
-	if !settleEndedStop(b, stop) && sub != nil {
+	if sub != nil && receipt.Result != "noActiveWork" {
 		recordStopObservation(ctx, sub, b, stop)
 	}
 }
 
 func hasCancelReceipt(receipt runtime.CancelReceipt) bool {
-	return receipt.Result != "" || receipt.Target != "" ||
+	return receipt.Result != "" ||
 		receipt.Acceptance.Sent != nil || receipt.Acceptance.NativeAccepted != nil || receipt.Acceptance.NativeRecorded != nil
-}
-
-func settleEndedStop(b SessionBinding, stop *StopRequest) bool {
-	o := b.WorkObservation
-	if b.Role != "ticket" || stop == nil || stop.Status != "observed" || stop.Receipt == nil || stop.Receipt.Result != "noActiveWork" ||
-		o == nil || o.State != "ended" || !o.Continuous || o.End == nil || o.End.EventID == "" ||
-		o.SessionBindingID != b.ID || o.Generation != b.Generation || o.SessionID != b.SessionID || o.SessionUID != b.SessionUID {
-		return false
-	}
-	end, endErr := time.Parse(time.RFC3339Nano, o.End.At)
-	requested, requestErr := time.Parse(time.RFC3339Nano, stop.RequestedAt)
-	if endErr != nil || requestErr != nil || end.After(requested) {
-		return false
-	}
-	stop.WorkState, stop.ObservationGap = "already_ended", ""
-	return true
 }
 
 func recordStopObservation(ctx context.Context, sub *client.Subscription, b SessionBinding, stop *StopRequest) {
@@ -240,7 +220,7 @@ func recordStopObservation(ctx context.Context, sub *client.Subscription, b Sess
 			continue
 		}
 		stop.Observation = &StopObservation{EventID: event.EventID, At: event.Time.UTC().Format(time.RFC3339Nano), State: state.State, StopReason: state.StopReason}
-		stop.ObservationGap = "native_work_identity_not_in_live_event"
+		stop.ObservationGap = "idle_observed"
 		return
 	}
 }

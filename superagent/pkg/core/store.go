@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	schemaVersion       = 39
+	schemaVersion       = 40
 	applicationID       = 1398096210
 	storeStartupTimeout = 10 * time.Second
 	queryIndexTimeout   = 2 * time.Minute
@@ -203,9 +203,6 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		return nil, err
 	}
 	if err := recoverStops(ctx, tx); err != nil {
-		return nil, err
-	}
-	if err := recoverTicketObservations(ctx, tx); err != nil {
 		return nil, err
 	}
 	if ctx.Err() != nil {

@@ -207,12 +207,15 @@ func projection(kind string, b *SessionBinding) string {
  '$.reminder',json(` + workNotificationProjection("session_bindings", "reminderEventId") + `),
  '$.reminderEligibility',CASE
   WHEN state='revoked' THEN 'session_binding_retired'
-  WHEN body->>'$.workObservation.replyState'='received' THEN 'reply_received'
-  WHEN body->>'$.workObservation.replyState'='unconfirmed' THEN 'execution_unconfirmed'
-  WHEN body->>'$.workObservation.replyState'='missing' THEN 'reply_missing'
   WHEN json_extract(body,'$.reminderEventId') IS NOT NULL THEN 'already_scheduled'
-  WHEN body->>'$.workObservation.state'='observing' THEN 'awaiting_correlated_end'
-  ELSE 'end_unconfirmed' END) END`
+  WHEN EXISTS (SELECT 1 FROM internal_events reply WHERE reply.kind='ticket_reply'
+   AND reply.sender_kind='ticket' AND reply.sender_id=session_bindings.owner_id
+   AND reply.internal_info->>'$.sessionBindingId'=session_bindings.id
+   AND reply.internal_info->>'$.dispatchEventId'=(SELECT request.event_id FROM internal_events request
+   WHERE request.receiver_kind='ticket' AND request.receiver_id=session_bindings.owner_id
+   AND request.kind IN ('ticket_session_started','ticket_session_update') ORDER BY request.seq DESC LIMIT 1))
+   THEN 'reply_received'
+  ELSE 'awaiting_idle' END) END`
 	case "tickets":
 		return "tickets.body"
 	}

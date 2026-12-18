@@ -269,7 +269,7 @@ func (s *Service) CancelHistoryLoad(ctx context.Context, ref resource.SessionRef
 	if err := ctx.Err(); err != nil {
 		return resource.HistoryLoadStatus{}, err
 	}
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return resource.HistoryLoadStatus{}, err
 	}
@@ -389,7 +389,7 @@ func (s *Service) validateLoadEvent(l *lane, e events.SessionEvent) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if e.Replay.LoadID != h.id || e.Source().Work() != "" || h.nativeTerminal {
+	if e.Replay.LoadID != h.id || h.nativeTerminal {
 		return runtime.FailedPrecondition("replay identity or terminal order mismatch")
 	}
 	if !e.Persistent() || !h.status.NativeResumed || e.Replay.NativeRecordID == "" {

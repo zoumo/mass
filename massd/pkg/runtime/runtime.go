@@ -135,7 +135,6 @@ type InputReceipt struct {
 	Submission string            `json:"submission"`
 	Result     agent.InputResult `json:"result"`
 	Acceptance Acceptance        `json:"acceptance"`
-	WorkID     string            `json:"workId,omitempty"`
 }
 type InteractionReceipt struct {
 	Interaction string     `json:"interaction"`
@@ -143,7 +142,6 @@ type InteractionReceipt struct {
 }
 type CancelReceipt struct {
 	Acceptance Acceptance `json:"acceptance"`
-	Target     string     `json:"target,omitempty"`
 	Result     string     `json:"result,omitempty"`
 }
 type CoreFactory interface {

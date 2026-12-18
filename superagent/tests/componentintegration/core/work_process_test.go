@@ -146,7 +146,7 @@ func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
 	p = f.Start()
 	stop := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop
 	require.Equal(t, "unknown", stop.Status)
-	require.Equal(t, "unknown", stop.WorkState)
+
 	require.Equal(t, "core_stopped_before_stop_settlement", stop.ObservationGap)
 	require.Nil(t, stop.Receipt)
 	require.Equal(t, receipt, corefixture.RoleWork[core.WorkReceipt](t, p, token, "complete_ticket", complete))

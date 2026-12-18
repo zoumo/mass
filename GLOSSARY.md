@@ -127,7 +127,7 @@ _Avoid_: Observer（应用名称）
 
 **Ticket Session**：代表 Ticket 接收工作并用 `reply_issue` 回复进展、结果或求助的 MASS Session。
 
-**WorkObservation**：SessionBinding 上对最近一次已送达工作及其回复、提醒和缺回复通知的持久化记录。
+**回复提醒**：Core 确认当前 Ticket 会话空闲且尚未收到对应派发的有效回复时，向该会话发送的单次提示。
 
 **Thread**：Trigger 标识的讨论串，按路由策略交给 Router 或直达订阅者。
 

@@ -139,12 +139,14 @@ func SeedReplies(t *testing.T, db *sql.DB) {
  VALUES('mass-i1',?1,?2,?3,?4,'')`, n, ticket.CreatedAt, string(body), id)
 		require.NoError(t, err)
 		_, err = tx.ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES(?1,'ticket',?2,1,?3,?1,'{}','blocked',json_object('workObservation',
- json_object('replyState','received','replyEventId',?4)))`, binding, id, ticket.CreatedAt, event)
+ VALUES(?1,'ticket',?2,1,?3,?1,'{}','blocked','{}')`, binding, id, ticket.CreatedAt)
+		require.NoError(t, err)
+		_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,created_at,delivery_status,attempts)
+ VALUES('dispatch-'||?1,'ticket_session_started','issue','mass-i1','ticket',?1,1,?2,'sent',json_array(json_object('bindingId',?3)))`, id, ticket.CreatedAt, binding)
 		require.NoError(t, err)
 		insertReply := func(eventID string, sentAt time.Time) {
 			_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,internal_info,content,created_at,delivery_status,sent_at)
- VALUES(?1,'ticket_reply','ticket',?2,'issue',?3,1,json_object('sessionBindingId',?4),
+ VALUES(?1,'ticket_reply','ticket',?2,'issue',?3,1,json_object('sessionBindingId',?4,'dispatchEventId','dispatch-'||?2),
  '{"type":"markdown","data":{"text":"Fixture output checked."}}',?5,?6,CASE WHEN ?6='sent' THEN ?7 END)`,
 				eventID, id, recipient, binding, ticket.CreatedAt, status, sentAt.Format(time.RFC3339Nano))
 			require.NoError(t, err)

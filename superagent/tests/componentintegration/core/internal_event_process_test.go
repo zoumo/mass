@@ -238,10 +238,12 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	f, operatorFile := corefixture.EventFixture(t, proxy)
 	gate := t.TempDir()
 	p := f.Start()
-	issue, _ := startReminderIssue(t, f, p, peer)
+	issue, owner := startReminderIssue(t, f, p, peer)
 	work, binding, start := startReminderWorker(t, f, p, peer, issue)
 	start.accept()
 	waitInternalEvent(t, f, binding.StartEventID, "sent")
+	submitObservationReply(t, f, p, binding, "before-supplements")
+	deliverReminderTestReply(t, p, peer, owner)
 	p.Stop(t, false)
 	clock, advance := processClock(t, f, eventClock)
 	p = f.Start(clock, "SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
@@ -675,7 +677,8 @@ func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
 	var count int
 	var proof, execution, received string
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),
- attempts->>'$[0].confirmedBy',body->>'$.workObservation.executionEventId',body->>'$.workObservation.replyEventId'
+ attempts->>'$[0].confirmedBy',(SELECT r.internal_info->>'$.dispatchEventId' FROM internal_events r WHERE r.kind='ticket_reply' AND r.internal_info->>'$.sessionBindingId'=session_bindings.id ORDER BY r.seq DESC LIMIT 1),
+ (SELECT r.event_id FROM internal_events r WHERE r.kind='ticket_reply' AND r.internal_info->>'$.sessionBindingId'=session_bindings.id ORDER BY r.seq DESC LIMIT 1)
  FROM internal_events JOIN session_bindings ON session_bindings.id=?
  WHERE event_id=?`, b.ID, b.StartEventID).Scan(&count, &proof, &execution, &received))
 	require.Equal(t, 1, count)
@@ -727,7 +730,7 @@ func TestInternalEventEarlierAttemptHistory(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),
  attempts->>'$[0].id', attempts->>'$[0].inputHash', attempts->>'$[1].inputHash',
  attempts->>'$[0].confirmedBy', attempts->>'$[1].outcome',
- body->>'$.workObservation.attemptId', body->>'$.workObservation.executionEventId'
+ (SELECT value->>'$.id' FROM json_each(attempts) WHERE value->>'$.confirmedBy'='history'),event_id
  FROM internal_events JOIN session_bindings ON session_bindings.id=?
  WHERE event_id=?`, b.ID, b.StartEventID).Scan(&count, &firstID, &firstHash, &secondHash, &proof, &outcome, &observed, &execution))
 	require.Equal(t, 2, count)

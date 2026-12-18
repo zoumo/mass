@@ -76,7 +76,7 @@ func (s *Service) SetSessionConfig(ctx context.Context, ref resource.SessionRef,
 		if !s.originalAttachment(run, lane, id) {
 			return resource.ConfigUpdated{Receipt: notSent}, runtime.FailedPrecondition("original Session binding unavailable")
 		}
-		current, err := s.GetSession(resource.SessionRef{SessionID: id})
+		current, err := s.readSession(resource.SessionRef{SessionID: id})
 		if err != nil {
 			return resource.ConfigUpdated{Receipt: notSent}, err
 		}
@@ -199,7 +199,7 @@ func (s *Service) commitConfig(run *runBinding, lane *lane, sessionID string, id
 
 func (s *Service) persistConfig(sessionID string, identity resource.Metadata, change runtime.ConfigChange) (resource.Session, bool, error) {
 	for {
-		session, err := s.GetSession(resource.SessionRef{SessionID: sessionID})
+		session, err := s.readSession(resource.SessionRef{SessionID: sessionID})
 		if err != nil {
 			return session, false, err
 		}

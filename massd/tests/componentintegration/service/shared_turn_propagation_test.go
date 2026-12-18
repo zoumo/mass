@@ -86,13 +86,13 @@ func (c *sharedTurnSDKCore) latest() *sharedTurnSDKSession {
 }
 
 type sharedTurnSDKSession struct {
-	id         string
-	updates    chan agent.Event
-	done       chan struct{}
-	closeOnce  sync.Once
-	closes     atomic.Int32
-	sendCount  atomic.Int32
-	nextWorkID atomic.Value
+	id             string
+	updates        chan agent.Event
+	done           chan struct{}
+	closeOnce      sync.Once
+	closes         atomic.Int32
+	sendCount      atomic.Int32
+	nextSubmission atomic.Value
 
 	mu     sync.Mutex
 	status agent.SessionStatus
@@ -116,14 +116,14 @@ func (*sharedTurnSDKSession) CancelBackground(context.Context, *agent.Background
 
 func (s *sharedTurnSDKSession) StartOrSteer(context.Context, agent.Input) (agent.InputReceipt, error) {
 	s.sendCount.Add(1)
-	workID, _ := s.nextWorkID.Load().(string)
-	if workID == "" {
-		workID = "turn-x"
+	submission, _ := s.nextSubmission.Load().(string)
+	if submission == "" {
+		submission = "turn-x"
 	}
 	return agent.InputReceipt{
-		Submission: workID,
-		WorkID:     workID,
-		Result:     agent.InputAppliedNewWork,
+		Submission: submission,
+
+		Result:     agent.InputApplied,
 		Acceptance: agent.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)},
 	}, nil
 }
@@ -256,13 +256,12 @@ func (f *sharedTurnInterceptFactory) New(string, runtime.Config) (runtime.Core, 
 	return f.core, nil
 }
 
-func newSDKEvent(sessionID string, payload agent.Payload, work *agent.WorkEvidence, itemID string) agent.Event {
+func newSDKEvent(sessionID string, payload agent.Payload, itemID string) agent.Event {
 	return agent.Event{
 		EventID:   uuid.NewString(),
 		SessionID: sessionID,
 		Time:      time.Now().UTC(),
 		ItemID:    itemID,
-		Work:      work,
 		Payload:   payload,
 	}
 }
@@ -284,11 +283,19 @@ func assertNoSubEvent(t *testing.T, sub *service.Subscription, wait time.Duratio
 	select {
 	case ev, ok := <-sub.Events():
 		if ok {
-			t.Fatalf("unexpected subscription event: type=%s work=%+v", ev.Type(), ev.Work)
+			t.Fatalf("unexpected subscription event: type=%s", ev.Type())
 		}
 		t.Fatal("subscription closed unexpectedly")
 	case <-time.After(wait):
 	}
+}
+
+func waitSessionState(t *testing.T, svc *service.Service, ref resource.SessionRef, want events.SessionState) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		r, err := svc.GetSession(ref)
+		return err == nil && r.Status.State == want
+	}, time.Second, time.Millisecond)
 }
 
 func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
@@ -342,10 +349,11 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{
 			PreviousState: agent.StateUnknown,
 			State:         agent.StateIdle,
-		}, &agent.WorkEvidence{Status: agent.WorkInactive}, ""))
+		}, ""))
 		ev0 := nextSubEvent(t, sub)
 		require.Equal(t, string(agent.EventSessionStateUpdate), ev0.Type())
 		require.Eventually(t, func() bool { return clock.Active() == 1 }, time.Second, time.Millisecond)
+		waitSessionState(t, svc, ref, events.Idle)
 
 		clock.Advance(4 * time.Second)
 		require.Equal(t, 1, clock.Active())
@@ -353,19 +361,17 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		// External client starts Y: deltas arrive before turn/started.
 		native.emit(newSDKEvent(sessionID, agent.MessageChunk{
 			MessageID: "msg-y", Content: []agent.ContentBlock{events.Text("delta-1")},
-		}, &agent.WorkEvidence{ID: "turn-y"}, uuid.NewString()))
+		}, uuid.NewString()))
 		native.emit(newSDKEvent(sessionID, agent.MessageChunk{
 			MessageID: "msg-y", Content: []agent.ContentBlock{events.Text("delta-2")},
-		}, &agent.WorkEvidence{ID: "turn-y"}, uuid.NewString()))
+		}, uuid.NewString()))
 
 		ev1 := nextSubEvent(t, sub)
 		ev2 := nextSubEvent(t, sub)
 		require.Equal(t, string(agent.EventAgentMessageChunk), ev1.Type())
 		require.Equal(t, "delta-1", ev1.Payload().(events.MessageChunk).Content[0].Text.Text)
-		require.Equal(t, &agent.WorkEvidence{ID: "turn-y"}, ev1.Work)
 		require.Equal(t, string(agent.EventAgentMessageChunk), ev2.Type())
 		require.Equal(t, "delta-2", ev2.Payload().(events.MessageChunk).Content[0].Text.Text)
-		require.Equal(t, &agent.WorkEvidence{ID: "turn-y"}, ev2.Work)
 		// Deltas alone do not invalidate the old idle deadline.
 		require.Equal(t, 1, clock.Active())
 
@@ -374,12 +380,12 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{
 			PreviousState: agent.StateIdle,
 			State:         agent.StateRunning,
-		}, &agent.WorkEvidence{ID: "turn-y", Status: agent.WorkActive}, ""))
+		}, ""))
 		ev3 := nextSubEvent(t, sub)
 		require.Equal(t, string(agent.EventSessionStateUpdate), ev3.Type())
 		require.Equal(t, events.Running, ev3.Payload().(events.StateUpdate).State)
-		require.Equal(t, &agent.WorkEvidence{ID: "turn-y", Status: agent.WorkActive}, ev3.Work)
 		require.Eventually(t, func() bool { return clock.Active() == 0 }, time.Second, time.Millisecond)
+		waitSessionState(t, svc, ref, events.Running)
 
 		// Advancing well past old D1 does not close Y.
 		clock.Advance(2 * idleTimeout)
@@ -392,16 +398,16 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		// Y emits final chunk, complete message, and turn/completed -> idle.
 		native.emit(newSDKEvent(sessionID, agent.MessageChunk{
 			MessageID: "msg-y", Content: []agent.ContentBlock{events.Text("delta-3")},
-		}, &agent.WorkEvidence{ID: "turn-y"}, uuid.NewString()))
+		}, uuid.NewString()))
 		native.emit(newSDKEvent(sessionID, agent.AgentMessage{
 			MessageID: "msg-y", Content: []agent.ContentBlock{events.Text("delta-1delta-2delta-3")},
-		}, &agent.WorkEvidence{ID: "turn-y"}, uuid.NewString()))
+		}, uuid.NewString()))
 		native.setStatus(agent.StateIdle)
 		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{
 			PreviousState: agent.StateRunning,
 			State:         agent.StateIdle,
 			StopReason:    "completed",
-		}, &agent.WorkEvidence{ID: "turn-y", Status: agent.WorkTerminal}, ""))
+		}, ""))
 
 		ev4 := nextSubEvent(t, sub)
 		ev5 := nextSubEvent(t, sub)
@@ -411,10 +417,10 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		require.Equal(t, string(agent.EventAgentMessage), ev5.Type())
 		require.Equal(t, string(agent.EventSessionStateUpdate), ev6.Type())
 		require.Equal(t, events.Idle, ev6.Payload().(events.StateUpdate).State)
-		require.Equal(t, &agent.WorkEvidence{ID: "turn-y", Status: agent.WorkTerminal}, ev6.Work)
 
 		// Full idle timeout after Y completes reaps the Session without stopping Runtime.
 		require.Eventually(t, func() bool { return clock.Active() == 1 }, time.Second, time.Millisecond)
+		waitSessionState(t, svc, ref, events.Idle)
 		clock.Advance(4 * time.Second)
 		require.Zero(t, native.closes.Load())
 		clock.Advance(time.Second)
@@ -434,12 +440,12 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 	t.Run("after X idle external Y started and late X completion cannot reap Y", func(t *testing.T) {
 		sdk, clock, svc, ref, sub := setup(t)
 		native := sdk.latest()
-		native.nextWorkID.Store("turn-x")
+		native.nextSubmission.Store("turn-x")
 
 		// Local prompt X submitted once.
 		receipt, err := svc.SendPrompt(t.Context(), ref, runtime.Input{Content: []events.ContentBlock{events.Text("local X")}})
 		require.NoError(t, err)
-		require.Equal(t, "turn-x", receipt.WorkID)
+		require.Equal(t, agent.InputApplied, receipt.Result)
 		require.EqualValues(t, 1, native.sendCount.Load())
 
 		// X starts, then thread reports idle (X retired-idled, idle timer armed).
@@ -447,18 +453,19 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{
 			PreviousState: agent.StateUnknown,
 			State:         agent.StateRunning,
-		}, &agent.WorkEvidence{ID: "turn-x", Status: agent.WorkActive}, ""))
+		}, ""))
 		evXStart := nextSubEvent(t, sub)
-		require.Equal(t, &agent.WorkEvidence{ID: "turn-x", Status: agent.WorkActive}, evXStart.Work)
+		require.Equal(t, events.Running, evXStart.Payload().(events.StateUpdate).State)
 
 		native.setStatus(agent.StateIdle)
 		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{
 			PreviousState: agent.StateRunning,
 			State:         agent.StateIdle,
-		}, &agent.WorkEvidence{ID: "turn-x", Status: agent.WorkInactive}, ""))
+		}, ""))
 		evXIdle := nextSubEvent(t, sub)
-		require.Equal(t, &agent.WorkEvidence{ID: "turn-x", Status: agent.WorkInactive}, evXIdle.Work)
+		require.Equal(t, events.Idle, evXIdle.Payload().(events.StateUpdate).State)
 		require.Eventually(t, func() bool { return clock.Active() == 1 }, time.Second, time.Millisecond)
+		waitSessionState(t, svc, ref, events.Idle)
 
 		// Advance 4s into X's idle deadline.
 		clock.Advance(4 * time.Second)
@@ -466,7 +473,7 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		// External client starts Y: delta before turn/started, then turn/started invalidates X's idle deadline.
 		native.emit(newSDKEvent(sessionID, agent.MessageChunk{
 			MessageID: "msg-y2", Content: []agent.ContentBlock{events.Text("y-before-start")},
-		}, &agent.WorkEvidence{ID: "turn-y"}, uuid.NewString()))
+		}, uuid.NewString()))
 		evYDelta := nextSubEvent(t, sub)
 		require.Equal(t, string(agent.EventAgentMessageChunk), evYDelta.Type())
 		require.Equal(t, "y-before-start", evYDelta.Payload().(events.MessageChunk).Content[0].Text.Text)
@@ -476,10 +483,11 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{
 			PreviousState: agent.StateIdle,
 			State:         agent.StateRunning,
-		}, &agent.WorkEvidence{ID: "turn-y", Status: agent.WorkActive}, ""))
+		}, ""))
 		evYStart := nextSubEvent(t, sub)
-		require.Equal(t, &agent.WorkEvidence{ID: "turn-y", Status: agent.WorkActive}, evYStart.Work)
+		require.Equal(t, events.Running, evYStart.Payload().(events.StateUpdate).State)
 		require.Eventually(t, func() bool { return clock.Active() == 0 }, time.Second, time.Millisecond)
+		waitSessionState(t, svc, ref, events.Running)
 
 		// Past X's original idle deadline -> Y stays live.
 		clock.Advance(2 * time.Second)
@@ -490,10 +498,9 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 			PreviousState: agent.StateRunning,
 			State:         agent.StateRunning,
 			StopReason:    "completed",
-		}, &agent.WorkEvidence{ID: "turn-x", Status: agent.WorkTerminal}, ""))
+		}, ""))
 		evXTerminal := nextSubEvent(t, sub)
 		require.Equal(t, events.Running, evXTerminal.Payload().(events.StateUpdate).State)
-		require.Equal(t, &agent.WorkEvidence{ID: "turn-x", Status: agent.WorkTerminal}, evXTerminal.Work)
 		require.Equal(t, 0, clock.Active())
 
 		clock.Advance(2 * idleTimeout)
@@ -507,11 +514,11 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 			PreviousState: agent.StateRunning,
 			State:         agent.StateIdle,
 			StopReason:    "completed",
-		}, &agent.WorkEvidence{ID: "turn-y", Status: agent.WorkTerminal}, ""))
+		}, ""))
 		evYTerminal := nextSubEvent(t, sub)
 		require.Equal(t, events.Idle, evYTerminal.Payload().(events.StateUpdate).State)
-		require.Equal(t, &agent.WorkEvidence{ID: "turn-y", Status: agent.WorkTerminal}, evYTerminal.Work)
 		require.Eventually(t, func() bool { return clock.Active() == 1 }, time.Second, time.Millisecond)
+		waitSessionState(t, svc, ref, events.Idle)
 
 		clock.Advance(4 * time.Second)
 		require.Zero(t, native.closes.Load())
@@ -576,7 +583,7 @@ func TestSharedTurnWrongSourceAndOldAttachmentIsolation(t *testing.T) {
 	att1Native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{
 		PreviousState: agent.StateUnknown,
 		State:         agent.StateIdle,
-	}, &agent.WorkEvidence{Status: agent.WorkInactive}, ""))
+	}, ""))
 	_ = nextSubEvent(t, sub)
 	require.Eventually(t, func() bool {
 		r, getErr := svc.GetSession(ref)
@@ -587,12 +594,12 @@ func TestSharedTurnWrongSourceAndOldAttachmentIsolation(t *testing.T) {
 	wrongSource := events.NewSource()
 	wrongRunRunning, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), Namespace: "one", SessionName: "isolated", SessionID: sessionID,
-		Time: time.Now().UTC(), Work: &agent.WorkEvidence{ID: "turn-spoof", Status: agent.WorkActive},
+		Time: time.Now().UTC(),
 	}, events.StateUpdate{PreviousState: events.Idle, State: events.Running}, wrongSource)
 	require.NoError(t, err)
 	wrongSessionEvent, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), Namespace: "one", SessionName: "other", SessionID: "other-thread",
-		Time: time.Now().UTC(), Work: &agent.WorkEvidence{ID: "turn-other", Status: agent.WorkActive},
+		Time: time.Now().UTC(),
 	}, events.StateUpdate{PreviousState: events.Idle, State: events.Running}, wrongSource)
 	require.NoError(t, err)
 	require.NoError(t, att1Intercept.merged.Send(t.Context(), wrongRunRunning))
@@ -621,9 +628,9 @@ func TestSharedTurnWrongSourceAndOldAttachmentIsolation(t *testing.T) {
 	att2Native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{
 		PreviousState: agent.StateIdle,
 		State:         agent.StateRunning,
-	}, &agent.WorkEvidence{ID: "turn-y2", Status: agent.WorkActive}, ""))
+	}, ""))
 	evY2Start := nextSubEvent(t, sub)
-	require.Equal(t, &agent.WorkEvidence{ID: "turn-y2", Status: agent.WorkActive}, evY2Start.Work)
+	require.Equal(t, events.Running, evY2Start.Payload().(events.StateUpdate).State)
 	require.Eventually(t, func() bool {
 		r, getErr := svc.GetSession(ref)
 		return getErr == nil && r.Status.State == events.Running
@@ -632,12 +639,12 @@ func TestSharedTurnWrongSourceAndOldAttachmentIsolation(t *testing.T) {
 	// Late events from old Attachment 1 cannot reach subscribers, alter state, or arm idle timer.
 	staleIdle, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), Namespace: "one", SessionName: "isolated", SessionID: sessionID,
-		Time: time.Now().UTC(), Work: &agent.WorkEvidence{ID: "turn-old", Status: agent.WorkTerminal},
+		Time: time.Now().UTC(),
 	}, events.StateUpdate{PreviousState: events.Running, State: events.Idle}, wrongSource)
 	require.NoError(t, err)
 	staleDelta, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), Namespace: "one", SessionName: "isolated", SessionID: sessionID,
-		Time: time.Now().UTC(), ItemID: uuid.NewString(), Work: &agent.WorkEvidence{ID: "turn-old"},
+		Time: time.Now().UTC(), ItemID: uuid.NewString(),
 	}, events.MessageChunk{MessageID: "old-msg", Content: []events.ContentBlock{events.Text("stale")}}, wrongSource)
 	require.NoError(t, err)
 	_ = att1Intercept.merged.Send(t.Context(), staleDelta)
@@ -655,10 +662,11 @@ func TestSharedTurnWrongSourceAndOldAttachmentIsolation(t *testing.T) {
 		PreviousState: agent.StateRunning,
 		State:         agent.StateIdle,
 		StopReason:    "completed",
-	}, &agent.WorkEvidence{ID: "turn-y2", Status: agent.WorkTerminal}, ""))
+	}, ""))
 	evY2End := nextSubEvent(t, sub)
-	require.Equal(t, &agent.WorkEvidence{ID: "turn-y2", Status: agent.WorkTerminal}, evY2End.Work)
+	require.Equal(t, events.Idle, evY2End.Payload().(events.StateUpdate).State)
 	require.Eventually(t, func() bool { return clock.Active() == 1 }, time.Second, time.Millisecond)
+	waitSessionState(t, svc, ref, events.Idle)
 
 	clock.Advance(idleTimeout)
 	require.Eventually(t, func() bool {
@@ -698,7 +706,7 @@ func TestSharedTurnWrongSourceAndOldAttachmentIsolation(t *testing.T) {
 
 		sdk2.latest().emit(newSDKEvent("wrong-thread-id", agent.MessageChunk{
 			MessageID: "spoof", Content: []agent.ContentBlock{events.Text("must not forward")},
-		}, &agent.WorkEvidence{ID: "turn-spoof"}, uuid.NewString()))
+		}, uuid.NewString()))
 		assertNoSubEvent(t, sub2, 150*time.Millisecond)
 		require.Eventually(t, func() bool {
 			r, getErr := svc2.GetSession(ref2)
