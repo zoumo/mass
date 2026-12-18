@@ -27,7 +27,7 @@ func (s *Service) trySetSessionTitle(ctx context.Context, session resource.Sessi
 	}
 	lane.configMu.Lock()
 	defer lane.configMu.Unlock()
-	current, err := s.GetSession(resource.SessionRef{SessionID: session.Status.SessionID})
+	current, err := s.readSession(resource.SessionRef{SessionID: session.Status.SessionID})
 	if err != nil {
 		return err
 	}

@@ -18,17 +18,16 @@ import (
 // The attempt belongs to the actual Session, independent of the logical
 // participant. Store a digest, not another copy of the Session input.
 type eventAttempt struct {
-	ID              string `json:"id"`
-	BindingID       string `json:"bindingId"`
-	SessionID       string `json:"sessionId"`
-	SessionUID      string `json:"sessionUid"`
-	Method          string `json:"method"`
-	InputHash       string `json:"inputHash"`
-	StartedAt       string `json:"startedAt"`
-	DeferredBy      string `json:"deferredBy,omitempty"`
-	InterleavedChat bool   `json:"interleavedChat,omitempty"`
-	Outcome         string `json:"outcome,omitempty"`
-	ObservationGap  string `json:"observationGap,omitempty"`
+	ID             string `json:"id"`
+	BindingID      string `json:"bindingId"`
+	SessionID      string `json:"sessionId"`
+	SessionUID     string `json:"sessionUid"`
+	Method         string `json:"method"`
+	InputHash      string `json:"inputHash"`
+	StartedAt      string `json:"startedAt"`
+	DeferredBy     string `json:"deferredBy,omitempty"`
+	Outcome        string `json:"outcome,omitempty"`
+	ObservationGap string `json:"observationGap,omitempty"`
 }
 
 func (a eventAttempt) belongsTo(b SessionBinding) bool {
@@ -57,9 +56,8 @@ func deliveryStatus(outcome, gap string) string {
 }
 
 type unresolvedInput struct {
-	event     *internalEvent
-	index     int
-	attemptID string
+	event *internalEvent
+	index int
 }
 
 // Only a matching committed user input on the verified Session can settle
@@ -89,7 +87,7 @@ func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b Ses
 			if len(matches) > 0 && matches[len(matches)-1].event == item {
 				continue
 			}
-			pending[prev.InputHash] = append(matches, unresolvedInput{item, index, prev.ID})
+			pending[prev.InputHash] = append(matches, unresolvedInput{item, index})
 		}
 	}
 	if len(pending) == 0 {
@@ -127,27 +125,13 @@ func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, match
 	if err := checkBinding(ctx, tx, b); err != nil {
 		return err
 	}
-	var work WorkObservation
 	for _, match := range matches {
 		item := match.event
 		path := "$[" + strconv.Itoa(match.index) + "].confirmedBy"
 		// Fence receipts and retries that changed the ledger during History.
-		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,?,'history')
+		_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,?,'history')
  WHERE event_id=? AND delivery_status='dispatching' AND attempts=?`, now(), path, item.ID, item.attempts)
 		if err != nil {
-			return err
-		}
-		count, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if count == 1 && item.observesTicketExecution() {
-			work = WorkObservation{SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID, Provider: b.RuntimeType, AttemptID: match.attemptID, ExecutionEventID: item.ID}
-			work.loseContinuity("confirmed_by_history")
-		}
-	}
-	if work.ExecutionEventID != "" {
-		if err := settleTicketObservation(ctx, tx, &work); err != nil {
 			return err
 		}
 	}

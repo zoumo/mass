@@ -61,11 +61,11 @@ func TestCaptureContextUsageRejectsReplayAndForeignSource(t *testing.T) {
 	svc.captureContextUsageLocked(l, contextCaptureEvent(t, foreign, nil))
 	require.Empty(t, svc.contextProjections)
 
-	svc.captureContextUsageLocked(l, contextCaptureEvent(t, source.WithWork("work-1"), nil))
+	svc.captureContextUsageLocked(l, contextCaptureEvent(t, source, nil))
 	require.Len(t, svc.contextProjections, 1)
 	observation := <-svc.contextProjections
 	require.Equal(t, "native-1", observation.sessionID)
-	require.Equal(t, source.WithWork(""), observation.source)
+	require.Equal(t, source, observation.source)
 	require.Equal(t, uint64(1), observation.sequence)
 }
 
@@ -109,7 +109,7 @@ func newFenceService(t *testing.T) (*Service, *lane, *fenceMetaStore, contextObs
 		sessionName:  l.session.Metadata.Name,
 		sessionID:    l.session.Status.SessionID,
 		runtimeName:  l.session.Spec.RuntimeRef,
-		source:       source.WithWork(""),
+		source:       source,
 		bindingOrder: l.contextBindingOrder,
 		sequence:     1,
 		payload: agent.ContextUsagePayload{
@@ -136,7 +136,7 @@ func TestContextReattachmentWaitsForInflightCommit(t *testing.T) {
 
 	cleared := make(chan struct{})
 	go func() {
-		svc.clearContextBinding(l.session.Status.SessionID, l.session.Metadata.UID, l.session.Spec.RuntimeRef, l.source.WithWork(""), l.contextBindingOrder)
+		svc.clearContextBinding(l.session.Status.SessionID, l.session.Metadata.UID, l.session.Spec.RuntimeRef, l.source, l.contextBindingOrder)
 		close(cleared)
 	}()
 	select {
@@ -192,7 +192,7 @@ func TestContextRebindWaitsForInflightCommit(t *testing.T) {
 	require.Equal(t, l.contextBindingOrder+1, replacement.contextBindingOrder)
 	binding := svc.contextBindings[l.session.Status.SessionID]
 	require.Equal(t, replacement.contextBindingOrder, binding.order)
-	require.True(t, binding.source.SameRun(replacement.source.WithWork("")))
+	require.True(t, binding.source.SameRun(replacement.source))
 	require.Nil(t, binding.snapshot)
 	svc.projectContextUsage(observation)
 	require.Equal(t, int32(1), meta.updates.Load(), "old observation wrote after rebind")

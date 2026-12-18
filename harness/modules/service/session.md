@@ -69,7 +69,7 @@ SDK 自愈期间保留原对象、来源和订阅，不生成 recovering 状态�
 
 `SessionCreate.metadata.annotations` 随 Session 持久保存。若包含有效的 `session.title`，Service 在提交后用同一在线附着尝试设置标题。不保证标题写入先于 `initialInput`。原生标题写入失败不改变创建结果或输入回执，不触发创建补偿。
 
-SDK 打开 Session 后，原 create 所有者在提交前登记工作，并在同一 Session 上提交一次调用者的显式输入。早到事实在有界缓冲中保持原来源和顺序。未知归属的观察不能结算当前工作，有待回答的权限请求必须保留原生身份。[SDK 打开与身份确认](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#core-接口)
+SDK 打开 Session 后，原 create 所有者在同一 Session 上提交一次调用者的显式输入。早到事实在有界缓冲中保持原来源和顺序。未知来源的事件不能修改当前前台状态，有待回答的权限请求必须保留原生身份。[SDK 打开与身份确认](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#core-接口)
 
 创建成功返回 SessionCreated：既有 Session 字段和显式输入的 initialInputReceipt。MASS 原样映射 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，保留 result 和每阶段可证明的接受证据。回执不是持久资源字段。持久身份提交先于历史与实时订阅发布；资源和事件存储不是跨存储事务，创建成功不保证早到历史已全部落盘。已提交事实通过既有历史查询读取，实时订阅不补历史。
 
@@ -173,7 +173,7 @@ sendPrompt 与 inject 共用输入准入。派发返回后，即使结果未知�
 
 上述拒绝均在产生任何派发副作用前完成。answer 和 cancel 对无有效运行的 Session 同样在派发前失败，返回当前状态并要求先显式 resume，不存在隐含恢复路径。
 
-状态只描述当前可证明的事实，不替代接受、历史提交、工作终止和 close 结果各自所需的证据。Reason 为字符串，各具体问题自行定义 reason 取值，不维护全局枚举或统一词表。运行时 state_update 携带 SDK 的前台状态与后台工作快照；Service 同步协调打开和 close 等业务生命周期；Agent 状态观察可由状态 Handler 自行异步投影，按 Session 身份、资源版本、当前运行身份及 closing 保护更新；Handler 不接收 Runtime/工作上下文，也不获得运行控制能力，失败记录诊断且不阻塞广播。查询状态允许落后，不保证最终追上；业务准入仍校验实际运行与操作证据。映射与终态保护见[事件状态投影](../runtime/events.md#状态投影)。
+状态只描述当前可证明的事实，不替代接受、历史提交、工作终止和 close 结果各自所需的证据。Reason 为字符串，各具体问题自行定义 reason 取值，不维护全局枚举或统一词表。运行时 state_update 携带 SDK 的前台状态与后台工作快照；Service 同步协调打开和 close 等业务生命周期；Agent 状态观察可由状态 Handler 自行异步投影，按 Session 身份、资源版本、当前运行身份及 closing 保护更新；Handler 不接收 Runtime/工作上下文，也不获得运行控制能力，失败记录诊断且不阻塞广播。列表中的投影允许落后。单会话查询按当前附着核对在线状态，失去有效附着时不得返回旧的空闲快照；业务准入仍校验实际运行与操作证据。映射与终态保护见[事件状态投影](../runtime/events.md#状态投影)。
 
 ## 恢复
 
@@ -227,7 +227,7 @@ Service 在原生打开前以给定资源版本条件写入新引用和 opening 
 
 复用在线运行时忽略恢复配置，在线变更使用 `session/setConfig`。实际打开时可提供 `SessionResume.systemPrompt`，覆盖本次附着的追加系统指令。省略使用保存值，空字符串清空本次附着的追加值。请求值须为有效 UTF-8 字符串且不含 NUL。该选项可以与新输入一起使用，不改写 Session spec。下次恢复仍以保存的 spec 为准。
 
-成功返回 `SessionResumed`，首个在线观察可以稍后到达。省略输入时省略两个输入字段。显式输入使用 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，`initialInputReceipt` 保留本次可证明的提交身份、工作身份、结果和各阶段接受证据。工作登记先于提交，迟到回执保留早到终态与原关联。
+成功返回 `SessionResumed`，首个在线观察可以稍后到达。省略输入时省略两个输入字段。显式输入使用 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，`initialInputReceipt` 保留本次可证明的提交身份、结果和各阶段接受证据。迟到回执不能覆盖前台状态。
 
 明确拒绝、未应用和结果未知时保留已恢复的 Session，在 `initialInputError` 返回 OperationError。未派发时 `acceptance.sent=false`，结果未知时省略未知字段。调用者先检查输入错误，再检查回执。请求了输入却缺失回执或无法识别结果时按未知处理，禁止自动重发。丢失整个响应时可用普通恢复确认连接。
 

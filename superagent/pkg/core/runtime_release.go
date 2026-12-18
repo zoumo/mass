@@ -87,85 +87,29 @@ func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []RuntimeBind
 	return nil
 }
 
-// Chat can start or resume work without an internal event. Fence existing
-// attempts, including ones awaiting a receipt, before sending the RPC.
-// A late observation can still settle a reply, but cannot prove release.
-// New attempts get their own evidence, even on a reused Session.
-func fenceTicketWriter(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
-	_, err := tx.ExecContext(ctx, `UPDATE internal_events
- SET attempts=json_set(attempts,'$[#-1].interleavedChat',json('true'))
- WHERE receiver_kind='ticket' AND receiver_id=? AND kind<>'context_supplement'
- AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?
- AND attempts->>'$[#-1].interleavedChat' IS NULL`, b.OwnerID, b.SessionID, b.SessionUID)
-	return err
+func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
+	return writerReleased(ctx, s.db, b)
 }
 
-// Closing a shared app-server attachment alone cannot fence an active writer.
-// Follow skipped generations to the last worker on this exact Session.
-func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
-	if b.PreviousOwnerUnknown {
+func writerReleased(ctx context.Context, query recoveryReader, b SessionBinding) bool {
+	if b.PreviousOwnerUnknown || b.SessionID == "" || b.SessionUID == "" {
 		return false
 	}
 	if b.Role != "ticket" {
-		// Router and Issue authority is fenced by the binding transaction.
 		return true
 	}
-	if b.RuntimeType == "claude" && (goruntime.GOOS == "darwin" || goruntime.GOOS == "linux") {
-		return true
-	}
-	for b.WorkObservation == nil && b.ReusedSession {
-		old, _, _, err := s.bindingCredentials(ctx, b.PreviousSessionBindingID)
-		if err != nil || old.State != "revoked" || old.Role != "ticket" || old.OwnerID != b.OwnerID ||
-			old.SessionUID != b.SessionUID || old.SessionID != b.SessionID || old.Generation >= b.Generation || old.PreviousOwnerUnknown {
-			return false
-		}
-		b = old
-	}
-	o := b.WorkObservation
-	if o == nil || b.SessionID == "" || b.SessionUID == "" || !o.matches(b) || !o.Continuous || o.State != "ended" ||
-		o.End == nil || o.End.EventID == "" || o.AttemptID == "" || o.ExecutionEventID == "" {
+	if b.RuntimeType != "claude" || (goruntime.GOOS != "darwin" && goruntime.GOOS != "linux") {
 		return false
 	}
-	// Evaluate ticket-wide unsettled dispatch and per-attempt Session evidence
-	// in one read snapshot. Retirement supersedes events, but cannot retract an
-	// admitted input. Inspect every attempt on this Session, including skipped
-	// generations. As in dispatch, the last work event in a batch owns its observation.
-	rows, err := s.db.QueryContext(ctx, `SELECT e.event_id, a.value->>'$.bindingId', a.value->>'$.id',
- coalesce(a.value->>'$.outcome',''), coalesce(a.value->>'$.observationGap',''), coalesce(a.value->>'$.confirmedBy',''),
- coalesce(a.value->>'$.interleavedChat',0)
- FROM internal_events e, json_each(e.attempts) a
+	var blocked bool
+	err := query.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM internal_events e LEFT JOIN json_each(e.attempts) a ON true
  WHERE e.receiver_kind='ticket' AND e.receiver_id=? AND e.kind<>'context_supplement'
- AND a.value->>'$.sessionId'=? AND a.value->>'$.sessionUid'=?
- AND NOT (`+unsettledTicketExecution+`)
- ORDER BY e.seq DESC, a.key DESC`, b.OwnerID, b.SessionID, b.SessionUID, b.OwnerID)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = rows.Close() }()
-	ended := false
-	for rows.Next() {
-		var eventID, bindingID, attemptID, outcome, gap, confirmedBy string
-		var interleavedChat bool
-		if rows.Scan(&eventID, &bindingID, &attemptID, &outcome, &gap, &confirmedBy, &interleavedChat) != nil {
-			return false
-		}
-		if confirmedBy != "history" {
-			switch deliveryStatus(outcome, gap) {
-			case "pending":
-				continue
-			case "dispatching":
-				// Even an earlier lost receipt can still represent live work.
-				return false
-			}
-		}
-		if !ended {
-			if interleavedChat || bindingID != b.ID || eventID != o.ExecutionEventID || attemptID != o.AttemptID || outcome != "delivered" {
-				return false
-			}
-			ended = true
-		}
-	}
-	return rows.Err() == nil && ended
+ AND (e.delivery_status='dispatching' OR (a.value IS NOT NULL AND a.value->>'$.confirmedBy' IS NOT 'history'
+ AND (coalesce(a.value->>'$.outcome','')='' OR a.value->>'$.outcome' IN ('transport_unknown','blocked_unknown') OR
+ (a.value->>'$.outcome'='blocked' AND coalesce(a.value->>'$.observationGap','')<>''))))
+ )`, b.OwnerID).Scan(&blocked)
+	return err == nil && !blocked
 }
 
 func canReplaceAfterTimeout(b SessionBinding, session resource.Session) bool {

@@ -198,7 +198,7 @@ test('Session chat explains a pending Issue and opens the original chat after re
   await expect(page.getByText('original-session message 1')).toBeVisible({ timeout: 7000 })
   await page.getByRole('textbox', { name: '消息' }).fill('继续原会话')
   const sent = page.waitForRequest(request => request.url().endsWith('/original-binding/chat') && request.method() === 'POST')
-  await page.route('**/session-bindings/original-binding/chat', route => route.fulfill({ json: { result: 'applied_new_work' } }))
+  await page.route('**/session-bindings/original-binding/chat', route => route.fulfill({ json: { result: 'applied' } }))
   await page.getByRole('button', { name: '发送' }).click()
   expect((await sent).postDataJSON()).toEqual({ action: 'prompt', text: '继续原会话' })
 })
@@ -583,7 +583,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
       const command = route.request().postDataJSON()
       commands.push(command)
       if (command.action === 'prompt') await releaseReceipt.promise
-      await route.fulfill({ json: { result: 'applied_new_work' } })
+      await route.fulfill({ json: { result: 'applied' } })
     })
     await page.goto(`/console/sessions?id=${id}`)
     await page.getByRole('button', { name: '暂停自动刷新' }).click()
@@ -629,7 +629,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
         await expect(composer).toHaveValue('')
         await page.getByLabel('Session 详情', { exact: true }).click()
         await page.getByText('最近回执 · 发送', { exact: true }).click()
-        await expect(page.getByText('已接纳为新一轮工作', { exact: true })).toBeVisible()
+        await expect(page.getByText('已提交', { exact: true })).toBeVisible()
         expect(commands).toEqual([{ action: 'prompt', text: draft }])
       }
       expect(await streamCount(page)).toBe(1)
@@ -950,8 +950,8 @@ test('A late observe notification replaces only the matching preview after histo
   const bindings = await request.get(`${routing}/apis/core/v1/session-bindings?view=workspace`)
   const { id } = (await bindings.json()).items.find((item: { role: string }) => item.role === 'router')
   await mockSessionStream(page, { observeId: id })
-  const answer = { id: 'answer', itemId: 'item', messageId: '42', workId: 'T1', type: 'agent.message', at: '2026-12-13T10:00:00.000Z' }
-  const prompt = { id: 'prompt', itemId: 'input', workId: 'T2', childWork: true, type: 'user.message', at: answer.at }
+  const answer = { id: 'answer', itemId: 'item', messageId: '42', _meta: { codex: { sourceThreadId: 'T1' } }, type: 'agent.message', at: '2026-12-13T10:00:00.000Z' }
+  const prompt = { id: 'prompt', itemId: 'input', _meta: { codex: { sourceThreadId: 'T2' } }, type: 'user.message', at: answer.at }
   const chunk = { ...answer, id: 'delta', itemId: 'chunk', type: 'agent.message_chunk', at: '2026-12-13T10:00:00.001Z', text: 'He' }
   let projected = false
   await page.route(`**/session-bindings/${id}/history?*`, route => route.fulfill({ json: {
@@ -961,7 +961,7 @@ test('A late observe notification replaces only the matching preview after histo
   await page.goto(`${routing}/console/sessions?id=${encodeURIComponent(id)}`)
   await expect.poll(() => streamCount(page)).toBeGreaterThan(0)
   await sendFrame(page, { kind: 'preview', event: chunk })
-  await sendFrame(page, { kind: 'preview', event: { ...chunk, id: 'other', itemId: 'other', workId: 'T2', text: 'Other' } })
+  await sendFrame(page, { kind: 'preview', event: { ...chunk, id: 'other', itemId: 'other', _meta: { codex: { sourceThreadId: 'T2' } }, text: 'Other' } })
   const replies = page.locator('.sc-response')
   await expect(replies).toHaveText([/He/, /Other/])
   projected = true
@@ -980,9 +980,9 @@ test('A child reply completes across a parent input in interactive chat', async 
   const send = await mockSessionStream(page)
   await page.goto(`/console/?chat=issue&id=${id}`)
   await expectMessageIDs(page, id, 1, 1)
-  const answer = { ...message(id, 4), type: 'agent.message', work: { id: 'T2', child: true } }
-  const prompt = { ...message(id, 3), work: { id: 'T1' } }
-  await send({ ...message(id, 2), type: 'agent.message_chunk', work: answer.work,
+  const answer = { ...message(id, 4), type: 'agent.message', _meta: { codex: { sourceThreadId: 'T2' } } }
+  const prompt = { ...message(id, 3), _meta: { codex: { sourceThreadId: 'T1' } } }
+  await send({ ...message(id, 2), type: 'agent.message_chunk', _meta: answer._meta,
     payload: { ...message(id, 2).payload, messageId: answer.payload.messageId } })
   const replies = page.locator('.sc-response')
   await expect(replies).toHaveText([/message 2/])

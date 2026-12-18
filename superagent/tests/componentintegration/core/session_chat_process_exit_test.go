@@ -189,7 +189,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, string(data))
 	var receipt runtime.InputReceipt
 	require.NoError(t, json.Unmarshal(data, &receipt))
-	require.Equal(t, "applied_new_work", string(receipt.Result))
+	require.Equal(t, "applied", string(receipt.Result))
 	waitIdle(selected)
 	resumed := getSession(selected)
 	require.Equal(t, issue.SessionID, resumed.Status.SessionID)

@@ -153,7 +153,7 @@ func (d *sessionRPCDriver) SendPrompt(_ context.Context, _ string, input runtime
 	if input.Content[0].Text.Text == "reject" {
 		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, &runtime.OperationError{Code: "conflict", Reason: "input_not_sent", Message: "Input rejected"}
 	}
-	return runtime.InputReceipt{Submission: "resume-submission", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
+	return runtime.InputReceipt{Submission: "resume-submission", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (*sessionRPCDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {

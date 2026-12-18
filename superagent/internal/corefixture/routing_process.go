@@ -98,7 +98,7 @@ func (d *RouteDriver) SendPrompt(_ context.Context, id string, input runtime.Inp
 		}
 	}
 	d.Inputs[id] = append(d.Inputs[id], input)
-	return runtime.InputReceipt{Submission: "start", Result: "applied_new_work", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}, nil
+	return runtime.InputReceipt{Submission: "start", Result: "applied", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}, nil
 }
 
 func (d *RouteDriver) Inject(_ context.Context, id string, input runtime.Input) (runtime.InjectReceipt, error) {

@@ -98,7 +98,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			if len(queue) > 0 && !batch.historyOnly && (queue[0].last.ID != q.last.ID || q.last.DeferredBy != "") {
 				break
 			}
-			batch.historyOnly = q.last.DeferredBy != ""
+			batch.historyOnly = q.last.DeferredBy != "" || q.item.Kind == replyReminderKind
 		}
 		queue = append(queue, q)
 		// One history scan checks all deferred digests, including those
@@ -402,12 +402,8 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 			return err
 		}
 	}
-	// Answer can run concurrently with a prompt. If it reserved the Session
-	// first, its admission could not yet mark this attempt.
-	_, answering := s.sessionInputs.Load(sessionAnswerKey(b.SessionUID))
 	attempt, err := json.Marshal(eventAttempt{
-		InterleavedChat: b.Role == "ticket" && answering,
-		ID:              attemptID, BindingID: b.ID, SessionID: b.SessionID, SessionUID: b.SessionUID,
+		ID: attemptID, BindingID: b.ID, SessionID: b.SessionID, SessionUID: b.SessionUID,
 		Method: batch.method, InputHash: inputHash(batch.input.Content), StartedAt: now(),
 	})
 	if err != nil {
@@ -440,7 +436,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 	return tx.Commit()
 }
 
-func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatch, a Attempt, watch *ticketWatch) error {
+func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatch, a Attempt) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -470,11 +466,6 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
  WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome'=? AND delivery_status='dispatching'`, status, at, item.ID, a.ID, a.Status); err != nil {
 				return err
 			}
-		}
-	}
-	if watch != nil && a.Status == "delivered" {
-		if err := settleTicketObservation(ctx, tx, &watch.evidence); err != nil {
-			return err
 		}
 	}
 	return tx.Commit()
@@ -519,16 +510,16 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 	}
 	if admitted {
 		settled := persistInputSettlement(life, batch.items[0].ID, func(ctx context.Context) error {
-			return s.store.finishInternalBatch(trace.ContextWithSpan(ctx, trace.SpanFromContext(call)), batch, a, watch)
+			return s.store.finishInternalBatch(trace.ContextWithSpan(ctx, trace.SpanFromContext(call)), batch, a)
 		})
 		if !settled {
 			outcome = "unknown"
 		}
 		if watch != nil {
-			if settled && watch.evidence.WorkEventID != "" {
+			if settled && a.Status == "delivered" {
 				s.stopTicketWatch(b.ID)
 			}
-			s.startTicketWatch(life, b, watch, settled)
+			s.startTicketWatch(life, b, watch, settled && a.Status == "delivered")
 		}
 	}
 	if a.Status != "delivered" {

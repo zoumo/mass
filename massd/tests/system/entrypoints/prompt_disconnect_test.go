@@ -70,7 +70,7 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		r := awaitDaemonPrompt(t, response)
 		require.NoError(t, r.err)
 		require.NotEmpty(t, r.receipt.Submission)
-		require.Equal(t, agent.InputAppliedBestEffort, r.receipt.Result)
+		require.Equal(t, agent.InputApplied, r.receipt.Result)
 		require.Equal(t, runtime.Bool(true), r.receipt.Acceptance.Sent)
 		require.Nil(t, r.receipt.Acceptance.NativeAccepted)
 		t.Logf("PASS Claude public prompt returned %s with write evidence only", r.receipt.Result)
@@ -189,7 +189,7 @@ func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.Sess
 	defer func() { require.NoError(t, watch.Close()) }()
 	var receipt runtime.InputReceipt
 	require.NoError(t, c.SendPrompt(request, ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, &receipt))
-	require.Equal(t, agent.InputAppliedNewWork, receipt.Result)
+	require.Equal(t, agent.InputApplied, receipt.Result)
 	require.Equal(t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
 	var answer events.SessionEvent
 	for {

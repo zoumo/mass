@@ -390,7 +390,7 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	require.False(t, otherOwner.ReusedSession)
 	old.PreparationStarted = true
 	old.SessionID, old.SessionUID = "session", "uid"
-	old.Stop = &StopRequest{Status: "dispatching", WorkState: "unknown"}
+	old.Stop = &StopRequest{Status: "dispatching"}
 	require.NoError(t, saveBinding(ctx, tx, old))
 	require.NoError(t, recoverStops(ctx, tx))
 	recovered, err := previousTicketBinding(ctx, tx, ticket.ID)
@@ -636,8 +636,8 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	require.NoError(t, err)
 	err = store.admitInternalBatch(ctx, binding, batch, "stale-attempt")
 	require.Error(t, err)
-	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}, nil))
-	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "stale-attempt", Status: "delivered"}, nil))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "stale-attempt", Status: "delivered"}))
 	var previous, first string
 	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='previously-dispatched'").Scan(&previous))
 	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='first-attempt'").Scan(&first))

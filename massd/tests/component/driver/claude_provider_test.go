@@ -109,7 +109,7 @@ func TestClaudeProviderZeroInputResumeAndExplicitInitialInput(t *testing.T) {
 	require.Nil(t, resumed.InitialInputReceipt)
 	receipt, err := session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
 	require.NoError(t, err)
-	require.EqualValues(t, "applied_best_effort", receipt.Result)
+	require.EqualValues(t, "applied", receipt.Result)
 	require.NotEmpty(t, receipt.Submission)
 	messageSeen := false
 	for !messageSeen {

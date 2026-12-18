@@ -6,7 +6,7 @@ status: stable
 generated:
   by: "codex"
   at: "2026-12-18T04:08:21+08:00"
-interface_version: v0.3.46
+interface_version: v0.3.47
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论

@@ -111,11 +111,11 @@ func (d *typedSessionDriver) SendPrompt(_ context.Context, _ string, input runti
 	case "rejected":
 		return runtime.InputReceipt{Result: agent.InputNotApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}}, &runtime.OperationError{Code: "native_rejected", Reason: "refused", Message: "Rejected"}
 	case "timeout":
-		return runtime.InputReceipt{Submission: "uncertain", WorkID: "work", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, &runtime.OperationError{Code: "outcome_unknown", Reason: "timeout", Message: "Timed out"}
+		return runtime.InputReceipt{Submission: "uncertain", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, &runtime.OperationError{Code: "outcome_unknown", Reason: "timeout", Message: "Timed out"}
 	case "missing":
 		return runtime.InputReceipt{}, nil
 	}
-	return runtime.InputReceipt{Submission: "typed-resume", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
+	return runtime.InputReceipt{Submission: "typed-resume", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (*typedSessionDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
@@ -524,7 +524,6 @@ func TestClientResumeInputResults(t *testing.T) {
 		switch tc.text {
 		case "timeout":
 			require.Equal(t, "uncertain", result.InitialInputReceipt.Submission)
-			require.Equal(t, "work", result.InitialInputReceipt.WorkID)
 			require.Nil(t, result.InitialInputReceipt.Acceptance.NativeAccepted)
 		case "rejected":
 			require.Equal(t, runtime.Bool(false), result.InitialInputReceipt.Acceptance.NativeAccepted)

@@ -97,7 +97,7 @@ RuntimeSession.close 只作用于一个 Session。Service 可从任意 Session �
 
 Claude Runtime 采用 [SDK 本地子进程生命周期证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#本地子进程生命周期)。进程 Wait 结果归属于原 Session 绑定，可在退出后读取。Runtime 独立确认 SDK 释放、原 Session 事件消费结束和已接纳输出完成路由，随后释放绑定。流 EOF 单独出现时沿用观察丢失流程。Runtime 不额外 interrupt、等待工作终止、强杀、按 PID 清理或探测后端健康，也不自动重试。
 
-命令接纳时固定当前 RuntimeSession，除[普通取消](events.md#职责归属)外同时固定工作目标。旧操作或事件不能在恢复后改绑。返回接受证据不表示工作完成；取消确认不表示前台终止。未知副作用返回 outcome_unknown，不能自动重发。单会话失败不应停止健康共享运行。
+命令接纳时固定当前 RuntimeSession。[普通取消](events.md#职责归属)由 SDK 在执行时选定原生目标。旧操作或事件不能在恢复后改绑。返回接受证据不表示工作完成；取消确认不表示前台终止。未知副作用返回 outcome_unknown，不能自动重发。单会话失败不应停止健康共享运行。
 
 Codex Runtime 在 start 取得共享 Core 的本地进程证据，退出结果可由 Service 晚订阅读取。单个 Session 关闭只释放其绑定。确认共享进程意外退出后，Runtime 等待 SDK 释放证据，排空各 Session 已接纳的输出，并完成各自事件流的交付。Service 按[停止 Runtime 的协调职责](../service/design.md#停止-runtime-的协调职责)结算整次运行。
 

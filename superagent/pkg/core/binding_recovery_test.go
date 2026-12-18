@@ -89,7 +89,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			require.NotEmpty(t, next.items, "new input B lost")
 			require.Equal(t, "B", next.items[0].ID, "new input B lost")
 			require.NoError(t, store.admitInternalBatch(ctx, current, next, "attempt-B"))
-			require.NoError(t, store.finishInternalBatch(ctx, next, Attempt{ID: "attempt-B", Status: "delivered"}, nil))
+			require.NoError(t, store.finishInternalBatch(ctx, next, Attempt{ID: "attempt-B", Status: "delivered"}))
 			restart()
 			saved, _, token, err := store.bindingCredentials(ctx, current.ID)
 			require.NoError(t, err)
@@ -111,7 +111,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			require.NoError(t, checkCredential(token))
 			if path == "replace" {
 				require.Equal(t, "stale_binding", errorCode(checkCredential(oldToken)), "two authorized generations")
-				require.NoError(t, store.finishInternalBatch(ctx, first, Attempt{ID: "attempt-A", Status: "delivered"}, nil))
+				require.NoError(t, store.finishInternalBatch(ctx, first, Attempt{ID: "attempt-A", Status: "delivered"}))
 			}
 			remaining, err := store.selectInternalBatch(ctx, saved)
 			require.NoError(t, err)

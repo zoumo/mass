@@ -160,7 +160,7 @@ func (d *closeDriver) SendPrompt(ctx context.Context, _ string, _ runtime.Input)
 	if d.promptErr != nil {
 		return runtime.InputReceipt{}, d.promptErr
 	}
-	return runtime.InputReceipt{Submission: "close-test", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, WorkID: d.promptWork}, nil
+	return runtime.InputReceipt{Submission: "close-test", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (d *closeDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {

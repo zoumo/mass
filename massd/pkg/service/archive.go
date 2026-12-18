@@ -68,7 +68,7 @@ func (s *Service) archiveBusy(run *runBinding, r resource.Session) bool {
 }
 
 func (s *Service) UnarchiveSession(ref resource.SessionRef) (resource.Session, error) {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return r, err
 	}

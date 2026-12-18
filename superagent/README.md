@@ -53,7 +53,7 @@ concrete numeric address to reach Core.
 
 ### Restart Core
 
-Core creates schema 39 in an empty `dataDir`. For an earlier schema, follow
+Core creates schema 40 in an empty `dataDir`. For an earlier schema, follow
 [Cut over to Issues](../docs/upgrading.md#cut-over-to-issues).
 Stop the current Core before starting another owner with the same `dataDir`.
 After `/readyz` succeeds, read a previously accepted receipt by

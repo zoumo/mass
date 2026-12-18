@@ -209,7 +209,6 @@ func (s *entrypointSuite) TestClaudeResumedFirstInputUsesSDKAuthority() {
 	var canceled runtime.CancelReceipt
 	s.call("session.cancel", workflowParams{Session: ref}, &canceled)
 	s.Require().Equal("controlAcknowledged", canceled.Result, "cancel must reach the resumed active native work")
-	s.NotEmpty(canceled.Target)
 	for {
 		s.Require().True(scan.Scan())
 		var e events.SessionEvent

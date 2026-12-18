@@ -5,7 +5,7 @@ import { identity, reminderBasis, type RecordProps, type Kind } from './records'
 export default function SessionEvidence({ kind, detail, navigate }: RecordProps) {
   const isBinding = kind === 'session-bindings'
   const isTicketBinding = isBinding && detail.role === 'ticket'
-  const { close, recovery, workObservation } = detail
+  const { close, recovery } = detail
   const showRecord = (view: Kind, id: string) => navigate(view, '', undefined, id)
   return (
     <>
@@ -34,27 +34,6 @@ export default function SessionEvidence({ kind, detail, navigate }: RecordProps)
             {reminderBasis[String(detail.reminderEligibility)] || '未知'}
             {detail.reminder && ' · ' + eventStatusLabel(detail.reminder.status)}
           </dd>
-          {workObservation && <><dt>回复状态</dt><dd>{stateLabel(workObservation.replyState)} · {workObservation.workEventId}</dd></>}
-          {workObservation && (
-            <>
-              <dt>观测到的任务</dt>
-              <dd>
-                {workObservation.provider || '提供方未知'} ·{' '}
-                {workObservation.workId || '任务标识未确认'} · {stateLabel(workObservation.state)}
-              </dd>
-              <dt>观测到的 Session</dt>
-              <dd>{workObservation.sessionId} · {workObservation.sessionUid}</dd>
-              <dt>实时观测</dt>
-              <dd>{workObservation.continuous ? '连续' : '未确认'} · {workObservation.observedAt}</dd>
-              {workObservation.end && (
-                <>
-                  <dt>{workObservation.end.reason === 'idle' ? 'Session 空闲' : '原生任务结束'}</dt>
-                  <dd>{workObservation.end.reason} · {workObservation.end.at} · {workObservation.end.eventId}</dd>
-                </>
-              )}
-              {workObservation.observationGap && <><dt>任务观测中断</dt><dd>{workObservation.observationGap}</dd></>}
-            </>
-          )}
         </dl>
       )}
       {detail.stop && (
@@ -63,13 +42,11 @@ export default function SessionEvidence({ kind, detail, navigate }: RecordProps)
           <dd>
             {detail.stop.requestedAt} · {stateLabel(detail.stop.status)}
           </dd>
-          <dt>原生任务状态</dt>
-          <dd>{stateLabel(detail.stop.workState)}</dd>
           {detail.stop.receipt && (
             <>
               <dt>停止回执</dt>
               <dd>
-                {stateLabel(detail.stop.receipt.result)} {detail.stop.receipt.target}
+                {stateLabel(detail.stop.receipt.result)}
               </dd>
             </>
           )}

@@ -3,7 +3,8 @@
   "package": "./superagent/pkg/core",
   "tests": [
     "TestBindingRecoveryRestart",
-    "TestTicketPreviousBindingWithoutClose"
+    "TestTicketPreviousBindingWithoutClose",
+    "TestTicketWriterReleaseAfterIdleAndReply"
   ],
   "mutations": {
     "double": {
@@ -37,6 +38,14 @@
       "old": "func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {",
       "new": "func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {\n\tif _, err := tx.ExecContext(ctx, \"UPDATE internal_events SET delivery_status='superseded' WHERE delivery_status='pending'\"); err != nil { return err }",
       "message": "new input B lost"
+    },
+    "idleReply": {
+      "error": "Invariant SafeReplacement is violated",
+      "test": "TestTicketWriterReleaseAfterIdleAndReply",
+      "file": "runtime_release.go",
+      "old": "b.RuntimeType != \"claude\" ||",
+      "new": "false ||",
+      "message": "shared writer still has workspace access"
     }
   }
 }

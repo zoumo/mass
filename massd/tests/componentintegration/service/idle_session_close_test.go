@@ -151,9 +151,9 @@ func (f *idleFixture) emit(t *testing.T, payload events.Payload) {
 func (f *idleFixture) emitWork(t *testing.T, payload events.Payload, work string, terminal bool) {
 	t.Helper()
 	f.driver.mu.Lock()
-	source := f.driver.source.WithWork(work)
+	source := f.driver.source
 	if terminal {
-		source = source.WithTerminalWork(work)
+		source = source
 	}
 	f.driver.mu.Unlock()
 	var itemID string
@@ -230,7 +230,7 @@ func TestIdleNativeObservationKeepsDeadline(t *testing.T) {
 	f.clock.Advance(4 * time.Second)
 
 	f.driver.mu.Lock()
-	source := f.driver.source.WithWork("")
+	source := f.driver.source
 	f.driver.mu.Unlock()
 	native := &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"thread/status/changed"}`)}
 	event, err := events.NewEvent(events.EventBase{
@@ -381,7 +381,6 @@ func TestIdleBackgroundWorkMustDrainBeforeFullTimeout(t *testing.T) {
 				event, err := nextSubscription(subscription, t.Context())
 				require.NoError(t, err)
 				require.Equal(t, status, event.Payload().(events.StateUpdate).SessionStatus)
-				require.False(t, event.Source().WorkTerminal())
 				if len(background) != 0 {
 					if provider.name == "Codex" {
 						f.emitWork(t, events.ToolResult{

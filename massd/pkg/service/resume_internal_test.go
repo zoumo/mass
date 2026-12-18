@@ -332,7 +332,7 @@ func TestResumeInputsShareOnlyOpening(t *testing.T) {
 		if text == "refused" {
 			return runtime.InputReceipt{Result: agent.InputNotApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}}, nil
 		}
-		return runtime.InputReceipt{Submission: text, Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
+		return runtime.InputReceipt{Submission: text, Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 	}
 	_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{}})
 	require.Error(t, err)
@@ -399,7 +399,7 @@ func TestResumeInputUnknownAllowsIndependentPrompt(t *testing.T) {
 		if calls.Add(1) == 1 {
 			return receipt, &runtime.OperationError{Code: "outcome_unknown", Reason: "native_timeout"}
 		}
-		receipt.Result = agent.InputAppliedNewWork
+		receipt.Result = agent.InputApplied
 		return receipt, nil
 	}
 	initial := runtime.Input{Content: []events.ContentBlock{events.Text("A")}}
@@ -433,7 +433,7 @@ func TestResumeInputLateReplyAndReplacement(t *testing.T) {
 			close(started)
 			<-answer
 		}
-		return runtime.InputReceipt{Result: agent.InputAppliedNewWork, Submission: "late"}, nil
+		return runtime.InputReceipt{Result: agent.InputApplied, Submission: "late"}, nil
 	}
 	caller, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -481,7 +481,7 @@ func TestResumeInputOnConfirmedLaneWithUnknownObservation(t *testing.T) {
 	var calls atomic.Int32
 	d.submit = func(runtime.Input) (runtime.InputReceipt, error) {
 		calls.Add(1)
-		return runtime.InputReceipt{Submission: "original", Result: agent.InputAppliedNewWork}, nil
+		return runtime.InputReceipt{Submission: "original", Result: agent.InputApplied}, nil
 	}
 	result, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{})
 	require.NoError(t, err)

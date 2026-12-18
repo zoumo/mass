@@ -197,7 +197,7 @@ test('Issue notifications lead to the Ticket that received the reminder', async 
   const ticket = items.find((item:{title:string}) => item.title === '留存材料核对')
   await page.goto(origin + '/console/issue?id=' + ticket.issueId)
   const feed = page.getByRole('region',{name:'活动流',exact:true})
-  await expect(feed).toContainText('Ticket 缺少回复')
+  await expect(feed).not.toContainText('Ticket 缺少回复')
   await expect(feed).not.toContainText('提醒回复')
   const notice = feed.locator('[data-kind=ticket_execution_unconfirmed]')
   await notice.locator('summary').click()

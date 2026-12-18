@@ -107,7 +107,7 @@ func (*ticket03Driver) CancelHistoryLoad(context.Context, string, string) error 
 
 func (d *ticket03Driver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
 	d.prompts.Add(1)
-	return runtime.InputReceipt{Submission: "ticket03", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
+	return runtime.InputReceipt{Submission: "ticket03", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (d *ticket03Driver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {

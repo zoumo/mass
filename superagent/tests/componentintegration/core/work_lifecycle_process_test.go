@@ -113,141 +113,56 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	deliverReminderTestReply(t, p, peer, issueBinding)
 	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 	update.end("continued")
-	waitTicketObservation(t, p, &old, "ended")
 	require.NoError(t, massd.CloseSession(t.Context(), ref, &closed))
 	factory.missing.Store(&old)
 	request := corefixture.StartRequest("lost", continued.Ticket)
 	request.Refs = corefixture.MessageRefs(source.MessageID)
 	request.Refs[0].Inline = true
 	lost := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", request)
-	started := peer.next(t, "turn/start")
-	assertPublicRefs(t, decodeInternalBatch(t, started, lost.NotificationEventID)[0], create.Refs)
-	require.Contains(t, started.text, `"inlineRefs":[1]`)
-	require.Equal(t, 1, strings.Count(started.text, "Original input ticket-recovery"))
-	retired := corefixture.WaitBinding(t, p, "ticket", old.ID, "revoked")
-	require.NotNil(t, retired.Recovery)
-	next := retired.Recovery.ReplacementSessionBindingID
-	successor := corefixture.WaitBinding(t, p, "ticket", next, "ready")
-	require.Equal(t, old.Generation+1, successor.Generation)
-	require.Equal(t, successor.Generation, retired.Recovery.ReplacementGeneration)
-	require.Equal(t, successor.Name, retired.Recovery.ReplacementName)
-	require.Equal(t, lost.NotificationEventID, successor.StartEventID)
-	require.Equal(t, started.session, successor.SessionID)
-	require.NotEqual(t, old.SessionID, successor.SessionID)
-	require.NotEqual(t, old.SessionUID, successor.SessionUID)
-	require.Equal(t, old.Workspace, successor.Workspace)
-	assertSessionProfile(t, massd, peer, successor, corefixture.TicketModel)
-	started.accept()
-	corefixture.WaitWorkEvent(t, p, lost.NotificationEventID, "sent")
-	current := startRoleMCP(t, f, successor)
-	continuation := mcpWork[core.WorkReceipt](t, current, "get_ticket", struct{}{})
-	require.Equal(t, next, continuation.Ticket.CurrentSessionBindingID)
-	require.Equal(t, ticket.ID, continuation.Ticket.ID)
-	mcpWork[map[string]any](t, current, "get_trigger_message", map[string]string{"messageId": source.MessageID})
-	mcpWork[map[string]any](t, issue, "get_internal_event", map[string]string{"event_id": history.EventID})
-	require.Equal(t, "revoked", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).State)
-	mcpWorkError(t, ticketMCP, "get_ticket", "stale_binding", struct{}{})
-	require.Len(t, ticketBindings(t, p), 2)
-	require.EqualValues(t, 4, peer.threadIDs.Load())
-	require.NoError(t, massd.GetSession(t.Context(), ref, &closed))
-	require.Equal(t, resource.SessionReasonRecoveryMissing, closed.Status.Reason)
-	require.Equal(t, sent, corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent"))
+	require.Eventually(t, func() bool {
+		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		return current.State == "pending" && current.Recovery != nil && current.Recovery.ReplacementSessionBindingID == ""
+	}, 6*time.Second, 50*time.Millisecond)
+	corefixture.WaitWorkEvent(t, p, lost.NotificationEventID, "pending")
+	require.Eventually(t, func() bool {
+		return massd.GetSession(t.Context(), ref, &closed) == nil && closed.Status.Reason == resource.SessionReasonRecoveryMissing
+	}, 8*time.Second, 50*time.Millisecond)
+	require.Len(t, ticketBindings(t, p), 1)
+	peer.quiet(t, 300*time.Millisecond)
 }
 
-func TestTicketRecoveryRestartAtReplacement(t *testing.T) {
+func TestTicketRecoveryRestartRejectsUnisolatedReplacement(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
 	endpoint, massd, factory := startRecoveryMASS(t, t.TempDir(), "", &spec)
-	var stage atomic.Int32
-	paused := make(chan int32, 1)
-	proceed := make(chan struct{})
-	defer close(proceed)
-	pause := func(step int32) {
-		paused <- step
-		<-proceed
-	}
-	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
-		if method == "session/resume" && stage.CompareAndSwap(1, 2) {
-			pause(1)
-			return "conflict", runtime.ResumeReasonCapacity, true
-		}
-		if method == "session/create" && stage.CompareAndSwap(2, 3) {
-			pause(2)
-			return "unavailable", "interrupted", true
-		}
-		return "", "", false
-	}, nil)
-	proxy = corefixture.DropRPCResponse(t, proxy, func(method string) bool {
-		return method == "session/create" && stage.CompareAndSwap(3, 4)
-	}, func() { pause(3) })
-	f, _ := corefixture.EventFixture(t, proxy)
+	f, _ := corefixture.EventFixture(t, endpoint)
 	p := f.Start()
 	issue, owner := startReminderIssue(t, f, p, peer)
 	work, old, first := startReminderWorker(t, f, p, peer, issue)
-	prior := startRoleMCP(t, f, old)
 	first.answer <- nativeSubmitAnswer{workID: "finished"}
 	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
 	submitObservationReply(t, f, p, old, "finished")
 	deliverReminderTestReply(t, p, peer, owner)
 	first.end("finished")
-	waitTicketObservation(t, p, &old, "ended")
 	var closed resource.Session
 	require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{SessionID: old.SessionID}, &closed))
 	factory.missing.Store(&old)
-	stage.Store(1)
 	update := updateReminderWork(t, issue, work)
-	var operation, candidate, name string
-	for step := int32(1); step <= 3; step++ {
-		select {
-		case got := <-paused:
-			require.Equal(t, step, got)
-		case <-time.After(12 * time.Second):
-			t.Fatalf("did not reach recovery step %d", step)
-		}
-		b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
-		require.NotNil(t, b.Recovery)
-		if step == 1 {
-			operation = b.Recovery.ID
-			require.NotEmpty(t, operation)
-			require.Equal(t, "pending", b.State)
-			require.Len(t, ticketBindings(t, p), 1)
-		} else {
-			require.Equal(t, operation, b.Recovery.ID)
-			require.Equal(t, "revoked", b.State)
-			mcpWorkError(t, prior, "get_ticket", "stale_binding", struct{}{})
-			if step == 2 {
-				candidate, name = b.Recovery.ReplacementSessionBindingID, b.Recovery.ReplacementName
-				require.NotEmpty(t, candidate)
-				require.NotEmpty(t, name)
-			}
-			require.Equal(t, candidate, b.Recovery.ReplacementSessionBindingID)
-			current := corefixture.WaitBinding(t, p, "ticket", candidate, "pending")
-			require.Equal(t, name, current.Name)
-			require.Equal(t, old.Generation+1, current.Generation)
-			require.Len(t, ticketBindings(t, p), 2)
-			require.EqualValues(t, step+1, peer.threadIDs.Load())
-		}
-		corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "pending")
-		p.Stop(t, true)
-		proceed <- struct{}{}
-		p = f.Start()
-	}
-	call := peer.next(t, "turn/start")
-	decodeInternalBatch(t, call, update.NotificationEventID)
-	call.accept()
-	corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
+	require.Eventually(t, func() bool {
+		var state resource.Session
+		return massd.GetSession(t.Context(), resource.SessionRef{SessionID: old.SessionID}, &state) == nil && state.Status.Reason == resource.SessionReasonRecoveryMissing
+	}, 8*time.Second, 50*time.Millisecond)
+	before := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+	require.NotNil(t, before.Recovery)
 	p.Stop(t, true)
 	p = f.Start()
-	current := corefixture.WaitBinding(t, p, "ticket", candidate, "ready")
-	require.Equal(t, name, current.Name)
-	require.Equal(t, call.session, current.SessionID)
-	require.NotEqual(t, old.SessionUID, current.SessionUID)
-	require.EqualValues(t, 4, peer.threadIDs.Load())
-	require.Len(t, ticketBindings(t, p), 2)
-	mcpWorkError(t, prior, "get_ticket", "stale_binding", struct{}{})
-	mcpWork[core.WorkReceipt](t, startRoleMCP(t, f, current), "get_ticket", struct{}{})
-	require.Equal(t, owner.SessionUID, corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready").SessionUID)
-	peer.quiet(t, 250*time.Millisecond)
+	corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "pending")
+	peer.quiet(t, 1200*time.Millisecond)
+	after := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+	require.NotNil(t, after.Recovery)
+	require.Equal(t, before.Recovery.ID, after.Recovery.ID)
+	require.Empty(t, after.Recovery.ReplacementSessionBindingID)
+	require.Len(t, ticketBindings(t, p), 1)
 }
 
 func TestTicketRecoveryCapacityBeforeCredentialRotation(t *testing.T) {
@@ -268,20 +183,17 @@ func TestTicketRecoveryCapacityBeforeCredentialRotation(t *testing.T) {
 	require.NoError(t, massd.GetSession(t.Context(), ref, &original))
 	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
 	require.True(t, reopened.SessionBinding.ReusedSession)
-	failed := corefixture.WaitBinding(t, p, "ticket", reopened.SessionBinding.ID, "revoked")
-	require.NotNil(t, failed.Recovery)
-	current := corefixture.WaitBinding(t, p, "ticket", failed.Recovery.ReplacementSessionBindingID, "ready")
-	require.Equal(t, old.Generation+2, current.Generation)
-	require.NotEqual(t, old.SessionID, current.SessionID)
+	require.Eventually(t, func() bool {
+		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
+		return current.State == "pending" && strings.Contains(current.LastError, "operator_review_required")
+	}, 20*time.Second, 100*time.Millisecond)
+	require.Len(t, ticketBindings(t, p), 2)
 	var observed resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), ref, &observed))
 	require.Equal(t, original.Spec, observed.Spec)
 	require.Equal(t, resource.SessionReasonOwnerReleased, observed.Status.Reason)
-	call := peer.next(t, "turn/start")
-	require.Equal(t, current.SessionID, call.session)
-	decodeInternalBatch(t, call, reopened.NotificationEventID)
-	call.accept()
-	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "sent")
+	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
+	peer.quiet(t, 250*time.Millisecond)
 }
 
 func TestTicketRecoveryDeadline(t *testing.T) {
@@ -318,7 +230,6 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 			deliverReminderTestReply(t, p, peer, owner)
 			if scenario != "writer_unconfirmed" {
 				first.end("original")
-				waitTicketObservation(t, p, &old, "ended")
 			} else {
 				factory.missing.Store(&old)
 			}
@@ -349,7 +260,7 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 			update := updateReminderWork(t, issue, work)
 			require.Eventually(t, func() bool { return calls.Load() >= 1 }, 6*time.Second, 25*time.Millisecond)
 			require.Len(t, ticketBindings(t, p), 1)
-			if scenario == "writer_unconfirmed" || scenario == "chat_after_end" || scenario == "forbidden" {
+			if scenario != "temporary" {
 				require.Eventually(t, func() bool {
 					current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
 					return current.State == "pending" && strings.Contains(current.LastError, "operator_review_required") && current.NextAttemptAt != ""
@@ -361,20 +272,10 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 				peer.quiet(t, 250*time.Millisecond)
 				return
 			}
-			if scenario == "persistent" {
-				retired := corefixture.WaitBinding(t, p, "ticket", old.ID, "revoked")
-				require.NotNil(t, retired.Recovery)
-				require.NotEmpty(t, retired.Recovery.ReplacementName)
-			}
 			call := peer.next(t, "turn/start")
 			decodeInternalBatch(t, call, update.NotificationEventID)
-			if scenario == "temporary" {
-				require.Equal(t, old.SessionID, call.session)
-				require.Len(t, ticketBindings(t, p), 1)
-			} else {
-				require.NotEqual(t, old.SessionID, call.session)
-				require.Len(t, ticketBindings(t, p), 2)
-			}
+			require.Equal(t, old.SessionID, call.session)
+			require.Len(t, ticketBindings(t, p), 1)
 			call.accept()
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
 		})
@@ -431,11 +332,11 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	stop := corefixture.WaitObservedStop(t, p, "session-bindings", x.ID)
 	require.Equal(t, "controlAcknowledged", stop.Receipt.Result)
 	require.Equal(t, "idle", stop.Observation.State)
-	require.Equal(t, "unknown", stop.WorkState)
+
 	examination := inspectRoleBinding(t, p, operatorFile, ticketBinding.ID)
 	require.Equal(t, ticketBinding.SessionID, examination.SessionBinding.SessionID)
 	require.Equal(t, "revoked", examination.SessionBinding.State)
-	require.Equal(t, "unknown", examination.SessionBinding.Stop.WorkState)
+	require.Equal(t, stop.Status, examination.SessionBinding.Stop.Status)
 	require.Nil(t, examination.SessionBinding.Close)
 
 	opToken, err := os.ReadFile(operatorFile)
@@ -517,9 +418,9 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	}
 	mcpWorkError(t, ticketMCP, "reply_issue", "stale_binding", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("late")})
 	require.Equal(t, next.SessionBinding.ID, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID).CurrentSessionBindingID)
-	waitTicketObservation(t, p, next.SessionBinding, "observing")
+	corefixture.WaitWorkEvent(t, p, next.SessionBinding.StartEventID, "sent")
 	nextInput.end("turn-" + nextInput.session)
-	ended := waitTicketObservation(t, p, next.SessionBinding, "ended")
+	ended := waitReminder(t, p, next.SessionBinding)
 	reminder := checkReminderCall(t, peer, nextBinding, ended)
 	reminder.answer <- nativeSubmitAnswer{workID: "replacement-binding-reminder"}
 	corefixture.WaitWorkEvent(t, p, ended.ReminderEventID, "sent")
@@ -543,8 +444,8 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	require.Equal(t, "canceled", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+dependent.ID).Status)
 	require.Equal(t, completed, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+completed.ID))
 	mcpWorkError(t, issue, "reopen_issue", "stale_binding", corefixture.ReopenIssue("use-old-issue", oldIssue.Revision))
-	require.Equal(t, "unknown", corefixture.WaitObservedStop(t, p, "session-bindings", issueBinding.ID).WorkState)
-	require.Equal(t, "unknown", corefixture.WaitObservedStop(t, p, "session-bindings", next.SessionBinding.ID).WorkState)
+	require.Equal(t, "observed", corefixture.WaitObservedStop(t, p, "session-bindings", issueBinding.ID).Status)
+	require.Equal(t, "observed", corefixture.WaitObservedStop(t, p, "session-bindings", next.SessionBinding.ID).Status)
 	follow := corefixture.TriggerInput("after-issue-cancel")
 	follow.Message.ThreadID, follow.ReplyTarget = corefixture.FixtureThreadID("lifecycle-issue"), nil
 	queued := corefixture.SubmitTriggerInput(t, p, f, follow)
@@ -732,10 +633,7 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	oldProcess := startRoleMCP(t, f, old)
 	oldCredential := corefixture.RoleToken(t, f, old)
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-	observed := waitTicketObservation(t, p, work.SessionBinding, "ended")
-	require.Equal(t, "claude", observed.WorkObservation.Provider)
-	require.Equal(t, "idle", observed.WorkObservation.End.Reason)
-	require.True(t, observed.WorkObservation.Continuous)
+	observed := waitReminder(t, p, work.SessionBinding)
 	require.Equal(t, "already_scheduled", observed.ReminderEligibility)
 	require.True(t, observed.ReminderScheduled)
 	reminder := corefixture.WaitWorkEvent(t, p, observed.ReminderEventID, "sent")
@@ -765,23 +663,7 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	}
 	checkStart := func(binding core.SessionBinding, observed bindingObservation) (int, string) {
 		t.Helper()
-		observation := observed.WorkObservation
-		require.Equal(t, binding.ID, observation.SessionBindingID)
-		require.Equal(t, binding.Generation, observation.Generation)
-		require.Equal(t, binding.SessionID, observation.SessionID)
-		require.Equal(t, binding.SessionUID, observation.SessionUID)
-		require.Equal(t, binding.StartEventID, observation.WorkEventID)
 		pid, submission := nativeInput(binding.SessionID, binding.StartEventID)
-		// A reminder can become the latest execution for the same work event.
-		execution := submission
-		if observation.ExecutionEventID != binding.StartEventID {
-			require.Equal(t, observed.ReminderEventID, observation.ExecutionEventID)
-			_, execution = nativeInput(binding.SessionID, observation.ExecutionEventID)
-		}
-		// Claude can observe idle before the write settles, clearing the interrupt target.
-		if observation.WorkID != "" {
-			require.Equal(t, execution, observation.WorkID)
-		}
 		return pid, submission
 	}
 	nativePID, firstSubmission := checkStart(old, observed)
@@ -875,7 +757,7 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	reply := mcpWork[core.ReplyReceipt](t, current, "reply_issue", replyReq)
 	require.Equal(t, reply, mcpWork[core.ReplyReceipt](t, current, "reply_issue", replyReq))
 	corefixture.WaitWorkEvent(t, p, next.SessionBinding.StartEventID, "sent")
-	resumed := waitTicketObservation(t, p, next.SessionBinding, "ended")
+	resumed := waitReminder(t, p, next.SessionBinding)
 	require.NotEqual(t, old.ID, fresh.ID)
 	require.NotEqual(t, old.StartEventID, fresh.StartEventID)
 	_, resumedSubmission := checkStart(fresh, resumed)

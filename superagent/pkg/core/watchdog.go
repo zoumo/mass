@@ -165,7 +165,7 @@ func (s *Server) judgeWithWatchdogSession(ctx context.Context, prompt string) (_
 		return watchdogAssessment{}, err, false
 	}
 	if receipt.Acceptance.Sent == nil || !*receipt.Acceptance.Sent ||
-		(receipt.Result != agent.InputAppliedBestEffort && receipt.Result != agent.InputAppliedNewWork) {
+		receipt.Result != agent.InputApplied {
 		return watchdogAssessment{}, errors.New("watchdog prompt was not accepted for new work"), false
 	}
 	select {

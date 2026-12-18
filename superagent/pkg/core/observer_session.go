@@ -17,17 +17,16 @@ import (
 )
 
 type sessionPreviewEvent struct {
-	ID         string    `json:"id"`
-	Type       string    `json:"type"`
-	At         time.Time `json:"at"`
-	Text       string    `json:"text,omitempty"`
-	Truncated  bool      `json:"truncated,omitempty"`
-	Replayed   bool      `json:"replayed,omitempty"`
-	ItemID     string    `json:"itemId,omitempty"`
-	MessageID  string    `json:"messageId,omitempty"`
-	ToolCallID string    `json:"toolCallId,omitempty"`
-	WorkID     string    `json:"workId,omitempty"`
-	ChildWork  bool      `json:"childWork,omitempty"`
+	Meta       map[string]map[string]string `json:"_meta,omitempty"`
+	ID         string                       `json:"id"`
+	Type       string                       `json:"type"`
+	At         time.Time                    `json:"at"`
+	Text       string                       `json:"text,omitempty"`
+	Truncated  bool                         `json:"truncated,omitempty"`
+	Replayed   bool                         `json:"replayed,omitempty"`
+	ItemID     string                       `json:"itemId,omitempty"`
+	MessageID  string                       `json:"messageId,omitempty"`
+	ToolCallID string                       `json:"toolCallId,omitempty"`
 }
 
 type sessionPreviewFrame struct {
@@ -265,8 +264,19 @@ func previewFrame(event events.SessionEvent) sessionPreviewFrame {
 
 func previewIdentity(e events.SessionEvent) sessionPreviewEvent {
 	record := sessionPreviewEvent{ID: e.EventID, Type: e.Type(), At: e.Time, Replayed: e.Replay != nil, ItemID: e.ItemID}
-	if e.Work != nil {
-		record.WorkID, record.ChildWork = e.Work.ID, e.Work.Child
+	for provider, keys := range map[string][]string{"codex": {"sourceThreadId", "parentThreadId"}, "claude": {"agentId", "parentToolUseId"}} {
+		meta, _ := e.Meta[provider].(map[string]any)
+		for _, key := range keys {
+			if value, ok := meta[key].(string); ok && value != "" {
+				if record.Meta == nil {
+					record.Meta = make(map[string]map[string]string)
+				}
+				if record.Meta[provider] == nil {
+					record.Meta[provider] = make(map[string]string)
+				}
+				record.Meta[provider][key] = value
+			}
+		}
 	}
 	switch payload := e.Payload().(type) {
 	case events.UserMessage:
