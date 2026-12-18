@@ -373,6 +373,9 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 			reused, err := usePreviousSession(ctx, tx, &reopen, candidate, bindingSystemPrompt(reopen), config)
 			require.NoError(t, err)
 			require.Nil(t, reused)
+			require.Equal(t, candidate.ID, reopen.PreviousSessionBindingID)
+			require.Empty(t, reopen.SessionID)
+			require.Empty(t, reopen.SessionUID)
 			require.False(t, reopen.ReusedSession)
 		})
 	}

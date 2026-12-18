@@ -18,7 +18,7 @@
       "error": "Temporal properties were violated",
       "test": "TestTicketPreviousBindingWithoutClose",
       "file": "execution.go",
-      "old": "reuse = previous.SessionID != \"\" && previous.SessionUID != \"\"",
+      "old": "reuse = true",
       "new": "reuse = false",
       "message": "Previous Ticket Session identity or configuration is incompatible"
     },
