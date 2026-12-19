@@ -136,10 +136,18 @@ func TestRouterPreparationRetriesUnavailableResume(t *testing.T) {
 
 func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 	endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
-	var holdResume atomic.Bool
+	var holdResume, holdDispatch atomic.Bool
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
 		return "conflict", runtime.ResumeReasonRuntimeUnavailable, method == "session/resume" && holdResume.Load()
-	}, nil)
+	}, func(method string) {
+		if method == "session/get" && holdDispatch.Swap(false) {
+			close(entered)
+			<-release
+		}
+	})
 	fixture, _ := routerClaudeFixture(t, proxy, workspace)
 	process := fixture.Start()
 	original := corefixture.WaitBinding(t, process, "router", "", "ready")
@@ -150,11 +158,15 @@ func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 		_, err := os.Stat(transcript)
 		return err == nil
 	}, 5*time.Second, 25*time.Millisecond)
-	holdResume.Store(true)
-	stopRouterRuntime(t, mass, original)
-	require.NoError(t, os.Remove(transcript))
-
+	// Pause dispatch before admission so the original Router can decide
+	// from source history while it still owns the Session.
+	holdDispatch.Store(true)
 	decided := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-decided-before-delivery"))
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Router dispatch did not reach Session verification")
+	}
 	corefixture.WaitRouteStatus(t, process, decided.EventID, "pending")
 	token := corefixture.RoleToken(t, fixture, original)
 	page := corefixture.RoleWork[core.Page](t, process, token, "list_trigger_messages", map[string]string{"threadId": decided.ThreadID})
@@ -168,6 +180,11 @@ func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 	require.NotEmpty(t, decision.ID)
 	decidedRecord := corefixture.ReadRecord[map[string]any](t, process, "trigger-messages/"+decided.MessageID)
 	require.Equal(t, "ignored", decidedRecord["routing"].(map[string]any)["state"])
+
+	unblock()
+	holdResume.Store(true)
+	stopRouterRuntime(t, mass, original)
+	require.NoError(t, os.Remove(transcript))
 
 	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-unseen-before-replacement"))
 	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")

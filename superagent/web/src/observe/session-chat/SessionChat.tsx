@@ -613,7 +613,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
         </div>}
         {showReceipt &&
           <p className={receipt.failed || result === 'not_applied' ? 'sc-error' : 'sc-subtle'} role="status">{receiptText}</p>}
-        {readOnly ? <p className="sc-subtle sc-readonly"><LockKeyhole size={14}/>{access === 'history' ? '已归档 Session，仅查看历史' : 'Router Session，仅查看'}</p> : <><form className="sc-composer" onSubmit={submit}>
+        {readOnly ? <p className="sc-subtle sc-readonly"><LockKeyhole size={14}/>{access === 'history' ? '仅查看 Session 历史' : 'Router Session，仅查看'}</p> : <><form className="sc-composer" onSubmit={submit}>
           <textarea rows={2} aria-label="消息" placeholder={`发给 ${targetLabel(binding.role)}…`} value={draft} onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

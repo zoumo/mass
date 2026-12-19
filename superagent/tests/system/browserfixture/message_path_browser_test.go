@@ -22,12 +22,17 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	t.Helper()
 	boundary := corefixture.NewRouteBoundary(t)
 	var holdRead atomic.Bool
-	boundary.URL = corefixture.ControlRPC(t, boundary.URL, func(method string) (string, string, bool) {
-		return "unavailable", "fixture_read_interrupted", method == "session/get" && holdRead.Load()
-	}, nil)
+	// Hold only Router delivery. The Issue must still verify its own Session
+	// before declining the message through MCP.
+	var routerID string
+	boundary.URL = corefixture.FailSessionRead(t, boundary.URL, "unavailable", "fixture_read_interrupted", func(id string) bool {
+		return holdRead.Load() && id == routerID
+	})
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
-	router := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
+	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
+	routerID = routerBinding.SessionID
+	router := corefixture.RoleToken(t, f, routerBinding)
 	setup := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-path-setup"))
 	route := corefixture.NewRoute("path-setup", f.Dir, setup)
 	route.Targets[0].Create.Title = "发布准备"

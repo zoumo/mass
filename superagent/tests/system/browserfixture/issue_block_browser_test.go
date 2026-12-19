@@ -21,6 +21,11 @@ func seedIssueBlockObserver(t *testing.T, mux *http.ServeMux) {
 	binding := corefixture.WaitBinding(t, p, "issue", id, "ready")
 	corefixture.WaitDelivered(t, p, message.MessageID, "issue", id)
 	token := corefixture.RoleToken(t, f, binding)
+	// Keep the Issue Session available for the post-completion MCP replay
+	// while its channel reply awaits delivery.
+	corefixture.RoleWork[core.OutboxItem](t, p, token, "reply_trigger_message", core.ReplyRequest{
+		OperationID: "acknowledge", MessageID: message.MessageID, Content: corefixture.MarkdownReply("Review started"),
+	})
 
 	block := func(op string, revision int, reason any) map[string]any {
 		return map[string]any{"operationId": op, "expectedRevision": revision, "reason": reason}

@@ -96,13 +96,8 @@ func TestSystemIssueMixedDelegation(t *testing.T) {
 	reason := fmt.Sprintf("Published %s (%s)", note, digest)
 	require.Equal(t, corefixture.MarkdownReply(reason), *result.issue.StatusContent)
 	require.Equal(t, corefixture.MarkdownReply(reason), result.reply.Content)
-	var binding core.SessionBinding
-	for _, b := range corefixture.Bindings(t, sys.p) {
-		if b.TicketID == ticket.ID {
-			binding = b
-		}
-	}
-	require.Equal(t, "revoked", binding.State)
+	binding := corefixture.WaitBinding(t, sys.p, "ticket", ticket.CurrentSessionBindingID, "dormant")
+	sys.assertDormantTicket(t, ticket, corefixture.RoleToken(t, sys.f, binding))
 	require.NotEqual(t, result.binding.SessionID, binding.SessionID)
 	require.Len(t, corefixture.Bindings(t, sys.p), 3)
 	issuePID := assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, result.binding, result.event, "publish_and_delegate")
