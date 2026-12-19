@@ -52,7 +52,7 @@ func (a *artifact) executable(t *testing.T, name, pkg string, flags ...string) s
 		a.path = filepath.Join(buildDir, filepath.Base(name))
 		args := []string{"build"}
 		if a == &coreGatesBuild {
-			args = []string{"run", module + "superagent/core/internal/corefixture/testdata/corebuild"}
+			args = []string{"run", module + "superagent/integration/testsupport/corefixture/testdata/corebuild"}
 		}
 		args = append(args, "-o", a.path)
 		args = append(args, flags...)

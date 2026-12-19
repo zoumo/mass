@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/internal/corefixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/core/pkg"
 )
 

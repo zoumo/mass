@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zoumo/mass/superagent/core/internal/corefixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 func TestObserverBrowserFixture(t *testing.T) {

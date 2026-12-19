@@ -14,8 +14,8 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 	"go.opentelemetry.io/otel/attribute"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/massdtest"
-	"github.com/zoumo/mass/superagent/integration/testsupport/massdtest/runtimefixture"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"

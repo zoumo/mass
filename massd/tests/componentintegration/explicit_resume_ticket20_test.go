@@ -18,8 +18,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/massdtest"
-	"github.com/zoumo/mass/superagent/integration/testsupport/massdtest/fixture"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"

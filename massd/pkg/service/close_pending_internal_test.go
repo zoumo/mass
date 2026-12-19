@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/massdtest"
-	"github.com/zoumo/mass/superagent/integration/testsupport/massdtest/runtimefixture"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/internal/closetrace"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"

@@ -17,7 +17,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/replay"
 	"golang.org/x/sys/unix"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/recordingtest/mcpfixture"
+	"github.com/zoumo/mass/massd/tests/testsupport/recordingtest/mcpfixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/rawjson"
 )
 

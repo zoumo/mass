@@ -24,7 +24,7 @@ import (
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 	"github.com/zoumo/agent-sdk-go/replay"
 
-	historyfixture "github.com/zoumo/mass/superagent/integration/testsupport/massdtest/fixture"
+	historyfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -151,7 +151,7 @@ func newHarness(t *testing.T) *harness {
 		peer: filepath.Join(dir, "mass-replay-peer"), daemon: filepath.Join(dir, "massd"),
 	}
 	t.Cleanup(cancel)
-	h.buildFixture(h.peer, "mass-replay-peer", "../superagent/integration/testsupport/recordingtest/cmd/replaypeer")
+	h.buildFixture(h.peer, "mass-replay-peer", "../massd/tests/testsupport/recordingtest/cmd/replaypeer")
 	h.requirePinnedSDK(h.peer)
 	h.buildFixture(h.daemon, "mass-integration/massd", "../cmd/massd")
 	h.requirePinnedSDK(h.daemon)
@@ -881,7 +881,7 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 		c.project, err = filepath.EvalSymlinks(prepared.Workspace)
 		require.NoError(h.t, err)
 		adapter := filepath.Join(session, "claude-replay")
-		h.buildFixture(adapter, "claude-replay", "../superagent/integration/testsupport/recordingtest/cmd/claudereplay")
+		h.buildFixture(adapter, "claude-replay", "../massd/tests/testsupport/recordingtest/cmd/claudereplay")
 		launcher := quote(adapter)
 		if c.legacyPermissions {
 			launcher += " --legacy-permissions"
@@ -901,7 +901,7 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 	} else if c.legacyPermissions {
 		executable = filepath.Join(session, "codex-mock-launcher")
 		adapter := filepath.Join(session, "codex-replay")
-		h.buildFixture(adapter, "codex-replay", "../superagent/integration/testsupport/recordingtest/cmd/codexreplay")
+		h.buildFixture(adapter, "codex-replay", "../massd/tests/testsupport/recordingtest/cmd/codexreplay")
 		launcher := quote(adapter) + " " + quote(filepath.Join(session, codexReplayReceipt)) + " " + quote(peer)
 		require.NoError(h.t, os.WriteFile(executable, []byte("#!/bin/sh\nexec "+launcher+" \"$@\"\n"), 0o700))
 	}

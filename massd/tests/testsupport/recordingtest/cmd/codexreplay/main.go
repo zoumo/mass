@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/recordingtest/replaybridge"
+	"github.com/zoumo/mass/massd/tests/testsupport/recordingtest/replaybridge"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/rawjson"
 )
 

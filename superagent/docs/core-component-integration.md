@@ -10,7 +10,7 @@ actions a fake Agent process makes through its injected role MCP.
 ## Runtime configurations
 
 Each case launches a race-built Core process with an isolated SQLite data directory.
-The [fixture builder](../core/internal/corefixture/testdata/corebuild/main.go) uses a
+The [fixture builder](../integration/testsupport/corefixture/testdata/corebuild/main.go) uses a
 temporary Go build overlay for crash boundaries, controlled clocks and the
 loopback GitHub server. A Core restart reuses the same data directory.
 Listeners use loopback addresses. Each case's test controller submits Messages
@@ -73,7 +73,7 @@ Verbose test output records the cleanup checks.
 
 ## Shared test fixtures
 
-Import [corefixture](../core/internal/corefixture) from another Superagent test
+Import [corefixture](../integration/testsupport/corefixture) from another Superagent test
 package. Call `corefixture.Run(m)` from `TestMain` to give fallback builds a
 temporary directory. Go tests can run from their own package directory.
 

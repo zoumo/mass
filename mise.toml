@@ -32,7 +32,7 @@ run = "go test -race -count=1 -v -timeout=600s ./massd/tests/system/replay"
 [tasks."massd:test:replay"]
 description = "Run the strict fixed replays and the recording audits offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -race -count=1 -v -timeout=600s ./massd/tests/system/replay ./superagent/integration/testsupport/recordingtest/audit"
+run = "go test -race -count=1 -v -timeout=600s ./massd/tests/system/replay ./massd/tests/testsupport/recordingtest/audit"
 
 [tasks."massd:test"]
 description = "Run the offline massd package, integration, and strict replay suites"
@@ -171,7 +171,7 @@ run = [
 
 [tasks."superagent:lint"]
 description = "Lint Superagent packages and the fixture builder"
-run = "golangci-lint run ./superagent/... ./cmd/superagent/... ./superagent/core/internal/corefixture/testdata/corebuild/..."
+run = "golangci-lint run ./superagent/... ./cmd/superagent/... ./superagent/integration/testsupport/corefixture/testdata/corebuild/..."
 
 [tasks."superagent:test"]
 description = "Run offline Superagent race tests with isolated Core binaries"
@@ -180,7 +180,7 @@ run = "bash scripts/test-superagent-go.sh \"\" -v -timeout=600s ./superagent/...
 [tasks."superagent:vet"]
 description = "Vet Superagent packages and the fixture builder offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
-run = "go vet ./superagent/... ./cmd/superagent/... ./superagent/core/internal/corefixture/testdata/corebuild/..."
+run = "go vet ./superagent/... ./cmd/superagent/... ./superagent/integration/testsupport/corefixture/testdata/corebuild/..."
 
 [tasks."superagent:web:build"]
 description = "Install locked Web dependencies from cache and build Web assets"

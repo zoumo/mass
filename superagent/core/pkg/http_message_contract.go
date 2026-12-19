@@ -8,7 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/core/internal/triggeridentity"
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
 // The SDK flattens the selected branch when encoding a ContentBlock.

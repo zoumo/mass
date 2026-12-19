@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/recordingtest/replaybridge"
+	"github.com/zoumo/mass/massd/tests/testsupport/recordingtest/replaybridge"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/rawjson"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/replay"

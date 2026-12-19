@@ -11,7 +11,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/zoumo/mass/superagent/core/internal/triggeridentity"
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
 

@@ -1,6 +1,6 @@
 # Record or replay Agent sessions
 
-Run the commands from the repository root. `mise run massd:test:replay` replays the selected exports through MASS and runs the artifact and receipt checks. Use the [simulation registry](../../superagent/integration/testsupport/recordingtest/registry.go) to find the inputs.
+Run the commands from the repository root. `mise run massd:test:replay` replays the selected exports through MASS and runs the artifact and receipt checks. Use the [simulation registry](../../massd/tests/testsupport/recordingtest/registry.go) to find the inputs.
 
 Check the Replay library version with `GOWORK=off mise exec -- go list -m github.com/zoumo/agent-sdk-go`. The tests verify that the daemon and the MASS stdio peer use the pinned SDK version. The peer calls the Replay library to capture and replay the native protocol.
 

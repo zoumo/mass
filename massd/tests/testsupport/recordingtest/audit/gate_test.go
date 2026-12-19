@@ -3,7 +3,7 @@ package audit_test
 import (
 	"testing"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/recordingtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/recordingtest"
 )
 
 func TestRecordingGate(t *testing.T) {

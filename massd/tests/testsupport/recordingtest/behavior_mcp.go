@@ -16,7 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/recordingtest/mcpfixture"
+	"github.com/zoumo/mass/massd/tests/testsupport/recordingtest/mcpfixture"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 

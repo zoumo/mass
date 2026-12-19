@@ -12,7 +12,7 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/replay"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/recordingtest/replaybridge"
+	"github.com/zoumo/mass/massd/tests/testsupport/recordingtest/replaybridge"
 )
 
 func recordClaude(ctx context.Context, fixture *replay.Fixture, options replay.RecordAgentOptions, observeEffort bool) error {

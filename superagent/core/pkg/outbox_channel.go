@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zoumo/mass/superagent/core/internal/triggeridentity"
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 	"github.com/zoumo/mass/superagent/core/internal/ent/outbox"
 )
 

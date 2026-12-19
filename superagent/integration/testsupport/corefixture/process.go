@@ -21,7 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/core/internal/triggeridentity"
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 	"github.com/zoumo/mass/superagent/core/pkg"
 )
 

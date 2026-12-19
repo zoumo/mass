@@ -12,7 +12,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/zoumo/mass/superagent/core/internal/triggeridentity"
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
 const (

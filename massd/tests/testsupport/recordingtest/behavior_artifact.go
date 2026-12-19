@@ -491,7 +491,7 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		if legacyCodexOpen && phase == "open" {
 			session := sessions[phase]
 			adapter := filepath.Join(session, "codex-replay")
-			h.buildFixture(adapter, "codex-replay", "../superagent/integration/testsupport/recordingtest/cmd/codexreplay")
+			h.buildFixture(adapter, "codex-replay", "../massd/tests/testsupport/recordingtest/cmd/codexreplay")
 			launcher := filepath.Join(session, "codex-adapter")
 			require.NotEmpty(t, index.Facts.SessionID)
 			script := "#!/bin/sh\nexec " + quote(adapter) + " --behavior " + quote(index.Facts.SessionID) + " " +
@@ -549,7 +549,7 @@ func (h *harness) claudeEffortLauncher(session, next string) string {
 	h.t.Helper()
 	adapter := filepath.Join(session, "claude-replay")
 	if _, err := os.Stat(adapter); errors.Is(err, os.ErrNotExist) {
-		h.buildFixture(adapter, "claude-replay", "../superagent/integration/testsupport/recordingtest/cmd/claudereplay")
+		h.buildFixture(adapter, "claude-replay", "../massd/tests/testsupport/recordingtest/cmd/claudereplay")
 	}
 	launcher := filepath.Join(session, "observe-effort")
 	script := "#!/bin/sh\nexec " + quote(adapter) + " --observe-effort " +
@@ -576,7 +576,7 @@ func (h *harness) behaviorMockLauncher(plan behaviorPlan, project, material, ses
 	})
 	adapter := filepath.Join(session, "claude-replay")
 	if _, err := os.Stat(adapter); errors.Is(err, os.ErrNotExist) {
-		h.buildFixture(adapter, "claude-replay", "../superagent/integration/testsupport/recordingtest/cmd/claudereplay")
+		h.buildFixture(adapter, "claude-replay", "../massd/tests/testsupport/recordingtest/cmd/claudereplay")
 	}
 	program := filepath.Join(session, "claude-adapter")
 	args := []string{
