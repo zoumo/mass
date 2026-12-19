@@ -1,6 +1,6 @@
 # Superagent Role MCP and Orchestration
 
-This reference covers Core's Session preparation, Role MCP (`/apis/mcp/core_tools`),
+This reference covers Core's Session preparation, [Role MCP](#role-mcp-and-source-scope),
 CUA MCP (`/apis/mcp/cua`) integration boundaries, routing and Ticket orchestration,
 Internal Event dispatch, Trigger Outbox delivery, and DWS outbound echoes.
 
@@ -68,11 +68,23 @@ title. Core does not retry an unconfirmed native title write.
 
 ## Role MCP and source scope
 
-The `superagent` MCP accepts Streamable HTTP at `/apis/mcp/core_tools`. Router,
-Issue, and Ticket bindings send JSON-RPC 2.0 messages via `POST` with
-`Authorization: Bearer TOKEN`. Core authenticates each request against its
-binding: `tools/list` advertises that binding's tools and `tools/call` enforces
-its permissions. Revocation ends tool discovery and execution. Core can acknowledge
+Each role has a stateless Streamable HTTP endpoint with a fixed tool catalog.
+
+| Binding role | Server name | POST path |
+| --- | --- | --- |
+| Router | `superagent-router` | `/apis/mcp/router` |
+| Issue | `superagent-issue` | `/apis/mcp/issue` |
+| Ticket | `superagent-ticket` | `/apis/mcp/ticket` |
+
+Send JSON-RPC 2.0 messages with `Authorization: Bearer TOKEN`. Core authenticates
+each request and returns HTTP 403 for a valid binding on another role's path
+before reading the body. The path determines the tools available to both
+`tools/list` and `tools/call`. The binding determines resource access.
+For example, Issue supplies `ticketId` to `get_ticket`, while Ticket reads
+its own Ticket without arguments. Each complete result, including a tool
+business failure, identifies the server in `_meta["io.modelcontextprotocol/serverInfo"]`.
+
+Revocation ends tool discovery and execution. Core can acknowledge
 a repeated `cancel_issue` from the retired Issue binding using the saved
 operation. Channel tokens cannot authenticate as role bindings.
 
@@ -106,11 +118,15 @@ Issue and Ticket Agents use `get_issue` and `get_ticket` for scoped
 business state. External Message text, metadata, tool arguments, and
 native-subagent suggestions cannot select permissions.
 
-MASS-managed role Sessions connect to the applicable MCP endpoints. `externalURL`
-optionally sets the Core origin for native Session clients (MASS requires HTTPS
-for endpoints on another host). If a reverse proxy terminates TLS, forward both
-MCP paths to Core and set the upstream `Host` to the local address receiving the
-request. Core writes a private file containing the scoped bearer under
+Core injects exactly one role server from the table into each Session.
+Clients may cache the static catalog by server name or URL. Use the current
+Session's credentials for every request and keep discovery identity scoped to
+the binding, including when multiple Sessions share an app server.
+
+`externalURL` optionally sets the Core origin for native Session clients (MASS requires HTTPS
+for endpoints on another host). If a reverse proxy terminates TLS, forward all three
+role paths and, when enabled, the CUA path to Core. Set the upstream `Host`
+to the local address receiving the request. Core writes a private file containing the scoped bearer under
 `dataDir/mcp-files` and passes its absolute path in
 `headers[].valueFrom.fileKeyRef`. Run Core and `massd` on the same host under
 the same OS account; for separate processes, set `massd.endpoint` to the

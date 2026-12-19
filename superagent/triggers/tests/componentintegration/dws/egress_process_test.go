@@ -101,7 +101,7 @@ func (f *egressFixture) message(nativeID string) map[string]any {
 func (f *egressFixture) reply(nativeID, text string) string {
 	f.t.Helper()
 	m := f.message(nativeID)
-	reply := triggertest.CallRoleTool[core.OutboxItem](f.t, f.Endpoint, f.RoleToken, "reply_trigger_message", map[string]any{
+	reply := triggertest.CallRoleTool[core.OutboxItem](f.t, f.Endpoint+"/apis/mcp/router", f.RoleToken, "reply_trigger_message", map[string]any{
 		"operationId": "reply-" + nativeID,
 		"messageId":   m["id"],
 		"content": map[string]any{

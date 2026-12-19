@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -232,7 +233,11 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 
 	call := func(token, method string, id, params any) (int, []byte) {
 		t.Helper()
-		req, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, token, method, id, params)
+		role := "issue"
+		if token == ticketToken {
+			role = "ticket"
+		}
+		req, err := corefixture.NewMCPRequestAt(t.Context(), p.Endpoint+"/apis/mcp/"+role, token, method, id, params)
 		require.NoError(t, err)
 		return corefixture.SendMCPRequest(t, req)
 	}
@@ -314,7 +319,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	status, body = call(issueToken, "ping", json.RawMessage(`1.5`), nil)
 	require.Equal(t, http.StatusBadRequest, status)
 	require.Contains(t, string(body), "Invalid Request")
-	status, _ = corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/mcp/core_tools", issueToken, nil)
+	status, _ = corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/mcp/issue", issueToken, nil)
 	require.Equal(t, http.StatusMethodNotAllowed, status)
 	status, _ = corefixture.Request(t, http.MethodPost, p.Endpoint, "/v1/role/issue_query", issueToken, struct{}{})
 	require.Equal(t, http.StatusNotFound, status)
@@ -433,7 +438,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		spans := map[[3]string]uint64{}
 		for _, span := range recorder.Ended() {
-			if span.Name() != "POST /apis/mcp/core_tools" {
+			if !strings.HasPrefix(span.Name(), "POST /apis/mcp/") {
 				continue
 			}
 			attrs := attribute.NewSet(span.Attributes()...)
@@ -441,6 +446,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 			if labels[1] == "" {
 				continue
 			}
+			assert.Equal(c, "POST /apis/mcp/"+labels[0], span.Name())
 			assert.NotContains(c, attrs.Encoded(attribute.DefaultEncoder()), unknown)
 			gotID, ok := attrs.Value("superagent.issue.id")
 			if labels[0] == "router" {
@@ -554,7 +560,7 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		recorded := map[[3]string]uint64{}
 		for _, span := range recorder.Ended() {
-			if span.Name() != "POST /apis/mcp/core_tools" {
+			if !strings.HasPrefix(span.Name(), "POST /apis/mcp/") {
 				continue
 			}
 			attrs := attribute.NewSet(span.Attributes()...)
@@ -563,6 +569,7 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 			if !tracked(tool) {
 				continue
 			}
+			assert.Equal(c, "POST /apis/mcp/"+role, span.Name())
 			recorded[key]++
 			want := map[attribute.Key]string{}
 			switch role {

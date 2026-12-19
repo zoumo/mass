@@ -125,7 +125,9 @@ VALUES('fixture-old','ticket','fixture-old','revoked','{}',1,'2026-01-01',?,'{}'
 		require.JSONEq(t, `{"text":"`+expected+`"}`, recorder.Body.String())
 	})
 	t.Run("MCP text and structured content", func(t *testing.T) {
-		result, err := makeMCPToolResult(value, nil)
+		endpoint, ok := roleMCPFor("issue")
+		require.True(t, ok)
+		result, err := endpoint.makeMCPToolResult(value, nil)
 		require.NoError(t, err)
 		recorder := httptest.NewRecorder()
 		server.write(recorder, http.StatusOK, mcpHTTPResponse{Result: result})

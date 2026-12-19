@@ -176,7 +176,7 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	if portNumber == 0 && c.ExternalURL == "" {
 		return c, problem("invalid_argument", "sessions require a fixed listen port for role MCP across Core restarts")
 	}
-	if _, err := c.roleMCPEndpoint(); err != nil {
+	if _, err := c.mcpOrigin(); err != nil {
 		return c, err
 	}
 	return c, nil

@@ -215,7 +215,7 @@ func (s *Store) initializeRouter(ctx context.Context, tx *sql.Tx) error {
 		if err != nil {
 			return err
 		}
-		// Session preparation reconciles managed MCP and remote computer policy changes.
+		// Session preparation checks the persisted MCP list against the current configuration.
 		if err := c.applySessionTools(b, &spec); err != nil {
 			return err
 		}
@@ -423,7 +423,7 @@ func sameBinding(a, b SessionBinding) bool {
 		a.IssueID == b.IssueID && a.TicketID == b.TicketID
 }
 
-func (c Config) roleMCPEndpoint() (string, error) {
+func (c Config) mcpOrigin() (string, error) {
 	var u *url.URL
 	if c.ExternalURL != "" {
 		var err error
@@ -445,13 +445,15 @@ func (c Config) roleMCPEndpoint() (string, error) {
 		}
 		u = &url.URL{Scheme: "http", Host: net.JoinHostPort(host, port)}
 	}
-	u.Path = mcpPath
-	endpoint := u.String()
-	servers := []runtime.MCPServer{{Name: "superagent", Type: runtime.MCPTransportHTTP, URL: endpoint}}
+	origin := u.String()
+	var servers []runtime.MCPServer
+	for _, endpoint := range roleMCPs {
+		servers = append(servers, runtime.MCPServer{Name: endpoint.name, Type: runtime.MCPTransportHTTP, URL: origin + endpoint.path})
+	}
 	if err := runtime.ValidateMCPServers(servers); err != nil {
 		return "", problem("invalid_argument", "set an HTTPS externalURL for role MCP when listen is not loopback or wildcard")
 	}
-	return endpoint, nil
+	return origin, nil
 }
 
 // A canceled successor may never have reached massd. Only a revoked ancestor
@@ -689,8 +691,6 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	if !s.config.matchesSessionTools(b, spec) {
 		switch {
 		case errorCode(err) == "not_found" && firstPreparation && b.SessionID == "" && b.SessionUID == "":
-			// A create has never been attempted for this binding. Fix the
-			// saved request before publishing capability or creating a Session.
 			if err := s.config.applySessionTools(b, &spec); err != nil {
 				return
 			}

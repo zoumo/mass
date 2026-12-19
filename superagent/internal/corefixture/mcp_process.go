@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -48,7 +50,18 @@ func DecodeMCPToolError(t *testing.T, result MCPTestToolResult) core.Error {
 	return failure.Error
 }
 
+// RoleToken records the binding role so callers can use shared tools on each role's URL.
+var roleByToken sync.Map
+
 func NewMCPRequest(ctx context.Context, endpoint, token, method string, id, params any) (*http.Request, error) {
+	role, ok := roleByToken.Load(token)
+	if !ok {
+		return nil, errors.New("missing fixture binding role")
+	}
+	return NewMCPRequestAt(ctx, endpoint+"/apis/mcp/"+role.(string), token, method, id, params)
+}
+
+func NewMCPRequestAt(ctx context.Context, endpoint, token, method string, id, params any) (*http.Request, error) {
 	wireParams, name, err := modernMCPParams(method, params)
 	if err != nil {
 		return nil, err
@@ -62,7 +75,7 @@ func NewMCPRequest(ctx context.Context, endpoint, token, method string, id, para
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/apis/mcp/core_tools", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

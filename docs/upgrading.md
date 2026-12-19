@@ -364,7 +364,6 @@ Session history available for rollback.
    | `/superagent/` and `/superagent/<page>` | `/console/` and `/console/<page>` |
    | `/superagent/assets/*` | `/console/assets/*` |
    | `/v1/core/*` | `/apis/core/v1/*` |
-   | `/v1/mcp` and `/apis/core/v1/mcp` | `/apis/mcp/core_tools` |
    | CUA stdio server | `/apis/mcp/cua`, when enabled |
    | `/v1/telemetry/{traces,metrics,performance}` | `/apis/core/v1/telemetry/{traces,metrics,performance}` |
    | Embedded `/massd/{jsonrpc,livez,readyz}` | `/apis/massd/{jsonrpc,livez,readyz}` |
@@ -389,18 +388,33 @@ intake.
 
 ### Migrate CUA and existing SessionBindings
 
-1. Forward the Core MCP paths through the Core proxy. If the existing Core uses
-   CUA, replace `remoteComputer.cua.command` and `remoteComputer.cua.configFile`
-   with the static `remoteComputer.cua` configuration in
-   [Configure Core](../superagent/README.md#configure-core).
-2. For a configuration change on schema 40, restart Core with the same data directories and Session namespace. Core
-   updates a saved binding's MCP spec before it creates the first Session.
-3. If a binding already has a Session and the MCP URL, CUA transport, or local
-   tool restriction differs, Core blocks further input with
-   `remote_computer_configuration_changed`. Inspect each affected Router, Issue,
-   and Ticket binding. Reconcile uncertain input and verify release of the prior
-   Session through the `replace` workflow. See
+1. Pause intake and reconcile in-flight deliveries. Forward the three
+   [role paths](../superagent/docs/role-mcp.md#role-mcp-and-source-scope) and,
+   when enabled, `/apis/mcp/cua` through the proxy. Replace
+   `remoteComputer.cua.command` and `remoteComputer.cua.configFile` with the static
+   [CUA configuration](../superagent/README.md#configure-core).
+2. Remove prior Core services and conflicting entries from Runtime defaults
+   and native client configuration. MASS merges servers by name, so a differently
+   named default survives a Session override. For schemas through 39, follow the
+   [fresh cutover](#cut-over-to-issues). Only for configuration changes within
+   schema 40, restart Core with the same data directories and Session namespace.
+   Core refreshes a never-attempted creation
+   request when MASS confirms the Session is absent.
+3. A changed role server, CUA transport or local tool policy blocks existing
+   Sessions and uncertain creation attempts with
+   `remote_computer_configuration_changed`. Use `inspect-session-binding` to
+   verify the UID, native identity and pending input. If an interrupted
+   `recover-input --mode retry` is still `reconciling`, repeat the exact request
+   with its original operation ID. On a configuration mismatch, Core rejects
+   the retry and records the operation as `blocked` without replaying input.
+   Confirm that status, reconcile uncertain input and verify owner release.
+   Use a new operation ID for `recover-input --mode replace` under
    [Operator reconciliation](../superagent/API.md#operator-reconciliation).
+   Replacement may lose native context. Router and Issue get new generations.
+   Issue must resend the complete work request for a retired Ticket Session.
+4. Verify each effective Session has only its own role server, check discovery
+   against its binding and confirm retired credentials are revoked before
+   resuming intake.
 
 The standalone executable `bin/cua-mcp` and the retired `make build-cua-mcp`
 target have been removed; `cua-mcp` remains the name of the HTTP MCP in

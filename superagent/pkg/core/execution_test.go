@@ -284,8 +284,11 @@ func TestTicketSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 		{name: "namespace", modify: func(b *SessionBinding) { b.Namespace = "other" }},
 		{name: "matching remote computer", savedRemote: remote, wantedRemote: remote, reuse: true},
 		{name: "disables remote computer", savedRemote: remote},
+		{name: "additional saved service", legacy: func(spec *resource.SessionSpec) {
+			*spec.MCPServers = append(*spec.MCPServers, runtime.MCPServer{Name: "search", Type: runtime.MCPTransportHTTP, URL: "https://search.example.com"})
+		}},
 		{name: "old business URL", legacy: func(spec *resource.SessionSpec) {
-			(*spec.MCPServers)[0].URL = "http://127.0.0.1:24370/apis/core/v1/mcp"
+			(*spec.MCPServers)[0].URL = "https://other.example.com/apis/mcp/ticket"
 		}},
 		{name: "old CUA transport", savedRemote: remote, wantedRemote: remote, legacy: func(spec *resource.SessionSpec) {
 			(*spec.MCPServers)[1] = runtime.MCPServer{Name: cuaMCPName, Type: runtime.MCPTransportStdio, Command: "/cua-mcp"}
@@ -434,11 +437,38 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	require.FileExists(t, config.credentialPath(last))
 }
 
-func TestRoleMCPEndpointDefaultsToLoopback(t *testing.T) {
+func TestRoleSessionMCPServers(t *testing.T) {
+	config := testStoreConfig(t)
+	config.ExternalURL = "https://core.example.com/"
+	thirdParty := runtime.MCPServer{Name: "search", Type: runtime.MCPTransportHTTP, URL: "https://search.example.com"}
+	for _, role := range []string{"router", "issue", "ticket"} {
+		t.Run(role, func(t *testing.T) {
+			binding := SessionBinding{ID: role + "-binding", Role: role, Namespace: "test", Name: role, Generation: 1}
+			var spec resource.SessionSpec
+			spec.MCPServers = &[]runtime.MCPServer{thirdParty, {Name: "superagent-ticket"}, {Name: "superagent-router"}, {Name: "superagent-issue"}, {Name: "cua-mcp"}}
+			require.NoError(t, config.applySessionTools(binding, &spec))
+			require.True(t, config.matchesSessionTools(binding, spec))
+			require.Len(t, *spec.MCPServers, 1)
+			server := (*spec.MCPServers)[0]
+			require.Equal(t, "superagent-"+role, server.Name)
+			require.Equal(t, "https://core.example.com/apis/mcp/"+role, server.URL)
+			require.Equal(t, config.credentialPath(binding), server.Headers[0].ValueFrom.FileKeyRef.Path)
+			defaults := runtime.SessionDefaults{MCPServers: &[]runtime.MCPServer{{Name: server.Name, Type: runtime.MCPTransportHTTP, URL: "https://other.example.com"}, thirdParty}}
+			effective := defaults.ResolveSessionSpec(spec.SessionSpec)
+			require.Equal(t, []runtime.MCPServer{server, thirdParty}, *effective.MCPServers)
+			binding.Generation++
+			require.False(t, config.matchesSessionTools(binding, spec))
+		})
+	}
+	_, err := makeSpec(config, SessionBinding{Role: "unknown"})
+	require.Error(t, err)
+}
+
+func TestMCPOriginDefaultsToLoopback(t *testing.T) {
 	config := Config{Listen: "0.0.0.0:24370"}
-	endpoint, err := config.roleMCPEndpoint()
+	endpoint, err := config.mcpOrigin()
 	require.NoError(t, err)
-	require.Equal(t, "http://127.0.0.1:24370/apis/mcp/core_tools", endpoint)
+	require.Equal(t, "http://127.0.0.1:24370", endpoint)
 }
 
 func TestMarkdownPromptRouterRestart(t *testing.T) {
@@ -463,7 +493,7 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 	require.NoError(t, readJSON(t.Context(), tx, "SELECT spec FROM session_bindings WHERE id=?", &spec, binding.ID))
 	require.Len(t, *spec.MCPServers, 1)
 	require.Equal(t, runtime.MCPTransportHTTP, (*spec.MCPServers)[0].Type)
-	require.Equal(t, "https://core.example.com/apis/mcp/core_tools", (*spec.MCPServers)[0].URL)
+	require.Equal(t, "https://core.example.com/apis/mcp/router", (*spec.MCPServers)[0].URL)
 	require.Equal(t, agent.PermissionPresetFullAccess, spec.Config.PermissionPreset)
 	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false)}, spec.Tools)
 	require.Contains(t, spec.SystemPrompt, "deduplicate by event_id")
