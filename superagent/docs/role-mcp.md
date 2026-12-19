@@ -56,8 +56,8 @@ without business input. On restart, Core reconciles existing bindings before
 resuming dispatch.
 
 Core sets the `session.title` annotation when it creates the Session. Router
-Sessions use `[Router]`. Issue Sessions use `[Issue <id>] <title>`
-and Ticket Sessions use `[Ticket <id>] <title>` with each work item’s own ID
+Sessions use `[R]`. Issue Sessions use `[I <id>] <title>`
+and Ticket Sessions use `[T <id>] <title>` with each work item’s own ID
 and title.
 Core reconciles the annotation during normal preparation or recovery and after
 a title change commits for a ready binding. Renaming an Issue does not rename
