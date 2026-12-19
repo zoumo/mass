@@ -173,7 +173,7 @@ type lane struct {
 	resumeInput         sync.Mutex // serialize explicit inputs sharing this restored connection
 	binding             *sessionBinding
 	inputInFlight       bool // protected by Service.mu
-	blockingRequests    map[agent.InteractionRef]struct{}
+	pendingRequests     map[agent.InteractionRef]struct{}
 	configMu            sync.Mutex
 	load                *historyLoad
 	admission           sync.RWMutex
@@ -759,16 +759,31 @@ func (s *Service) GetSession(ref resource.SessionRef) (resource.Session, error) 
 	}
 	switch session.Status.State {
 	case events.Idle, events.Running, events.RequiresAction:
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		lane := s.reusableLaneLocked(session, nil)
-		if lane == nil {
-			session.Status.State = events.Unknown
-		} else if lane.stateObserved {
-			session.Status.State = lane.observedState
-		}
+		session.Status.State = s.currentSessionState(session)
 	}
 	return session, nil
+}
+
+func (s *Service) currentSessionState(session resource.Session) events.SessionState {
+	s.mu.Lock()
+	l := s.reusableLaneLocked(session, nil)
+	s.mu.Unlock()
+	if l == nil {
+		return events.Unknown
+	}
+	// A reconnect can keep the stream open without publishing a transition
+	// on loss or recovery. Use the SDK snapshot only to veto stale state,
+	// leaving the ordered observations intact for same-state recovery.
+	current := l.binding.Status().State
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reusableLaneLocked(session, nil) != l || !l.stateObserved || current == events.Unknown {
+		return events.Unknown
+	}
+	if l.observedState == events.Idle && current != events.Idle {
+		return events.Unknown
+	}
+	return l.observedState
 }
 
 func (s *Service) readSession(ref resource.SessionRef) (resource.Session, error) {

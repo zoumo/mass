@@ -72,11 +72,13 @@ func TestStopRuntimeRetriesSharedExitAfterResumeBindingWriteFails(t *testing.T) 
 
 type failResumeBindingStore struct {
 	metastore.MetaStore
-	err error
+	sessionID string
+	err       error
 }
 
 func (s failResumeBindingStore) UpdateSession(r resource.Session) (resource.Session, error) {
-	if r.Status.State == events.Unknown && r.Status.AppliedGeneration != 0 {
+	// An opening can already have a foreground snapshot when the binding is saved.
+	if r.Status.SessionID == s.sessionID && r.Status.AppliedGeneration != 0 {
 		return resource.Session{}, s.err
 	}
 	return s.MetaStore.UpdateSession(r)
@@ -107,7 +109,7 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 		}}
 	}, func(meta metastore.MetaStore) metastore.MetaStore {
 		if bindingWriteFails {
-			return failResumeBindingStore{MetaStore: meta, err: bindingErr}
+			return failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
 		}
 		return meta
 	})

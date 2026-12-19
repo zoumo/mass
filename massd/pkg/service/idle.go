@@ -62,15 +62,14 @@ func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery 
 		s.captureContextUsageLocked(l, e)
 		switch payload := e.Payload().(type) {
 		case events.InteractionRequested:
-			if payload.Blocking {
-				if l.blockingRequests == nil {
-					l.blockingRequests = make(map[agent.InteractionRef]struct{})
-				}
-				l.blockingRequests[payload.Interaction] = struct{}{}
-				stopIdleTimerLocked(l)
+			// Nonblocking requests still need the attachment to accept answers.
+			if l.pendingRequests == nil {
+				l.pendingRequests = make(map[agent.InteractionRef]struct{})
 			}
+			l.pendingRequests[payload.Interaction] = struct{}{}
+			stopIdleTimerLocked(l)
 		case events.InteractionClosed:
-			delete(l.blockingRequests, payload.Interaction)
+			delete(l.pendingRequests, payload.Interaction)
 		}
 	}
 	business := item.Control != nil || e.Type() != string(agent.EventSessionNativeEvent)
@@ -124,7 +123,7 @@ func (s *Service) expireIdle(ctx context.Context, run *runBinding, l *lane, vers
 	// The optional SDK snapshot can see a child request before its notification
 	// reaches the lane. Query outside Service.mu and fence later events by version.
 	pending, _, pendingErr := l.binding.PendingInteractions()
-	if pendingErr == nil && !hasBlockingRequest(pending) {
+	if pendingErr == nil && len(pending) == 0 {
 		// Keep the timer's generation armed while close competes for ownership.
 		// The guard runs under Service.mu at close admission and before claiming release.
 		ctx = trace.ContextWithSpanContext(ctx, trace.SpanContext{})
@@ -145,15 +144,6 @@ func (s *Service) expireIdle(ctx context.Context, run *runBinding, l *lane, vers
 	}
 }
 
-func hasBlockingRequest(pending []events.SessionEvent) bool {
-	for _, event := range pending {
-		if request, ok := event.Payload().(events.InteractionRequested); ok && request.Blocking {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *Service) idleCurrentLocked(run *runBinding, l *lane) bool {
 	if s.idleTimeout <= 0 || s.closing || run == nil || l == nil {
 		return false
@@ -165,7 +155,7 @@ func (s *Service) idleCurrentLocked(run *runBinding, l *lane) bool {
 	}
 	if run.stopping || run.admissionError() != nil || !run.started ||
 		l.closing || l.releasing || l.overloaded || l.err != nil ||
-		l.inputInFlight || len(l.blockingRequests) > 0 || (l.load != nil && !l.load.complete.Load()) {
+		l.inputInFlight || len(l.pendingRequests) > 0 || (l.load != nil && !l.load.complete.Load()) {
 		return false
 	}
 	if !l.admission.TryLock() {

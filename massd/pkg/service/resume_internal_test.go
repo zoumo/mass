@@ -89,12 +89,11 @@ func (d resumeFaultDriver) NewSession(address runtime.Address) runtime.Session {
 }
 
 func (d resumeFaultSession) Open(context.Context, runtime.OpenRequest) (runtime.SessionInfo, error) {
-	d.Events().(*events.EventPipe).End(nil)
 	return runtime.SessionInfo{}, d.resume()
 }
 
 func TestResumeDeliveryFaultKeepsPendingProtection(t *testing.T) {
-	svc, _, ref := newResumeFixture(t)
+	svc, driver, ref := newResumeFixture(t)
 	_, archiveErr := svc.ArchiveSession(ref)
 	require.NoError(t, archiveErr)
 	recorder := recordResumeSpans(t, svc)
@@ -103,6 +102,7 @@ func TestResumeDeliveryFaultKeepsPendingProtection(t *testing.T) {
 	nativeResumes := 0
 	svc.mu.Lock()
 	run.core = resumeFaultDriver{Core: run.core, resume: func() error {
+		driver.pipe.Session(address.Namespace, address.SessionName).End(nil)
 		nativeResumes++
 		svc.mu.Lock()
 		run.err = errors.New("synthetic unresolved stream delivery")
