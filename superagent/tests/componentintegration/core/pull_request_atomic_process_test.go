@@ -85,6 +85,8 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 
 	p.Stop(t, false)
 	p = f.Start()
+	corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
+	corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
 	corefixture.RoleWork[json.RawMessage](t, p, ticketToken, "register_pull_requests", registration)
 	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
 	updated := corefixture.RoleWork[core.Issue](t, p, issueToken, "get_issue", map[string][]string{"include": {"pullRequests"}})
@@ -105,7 +107,7 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 		request := corefixture.PRRegistration(operation, corefixture.FirstPRAlias, corefixture.FirstPR, corefixture.SecondPR)
 		return corefixture.RoleWork[map[string]string](t, p, token, "register_pull_requests", request)
 	}
-	var ticketToken string
+	var ticketToken, ticketBindingID string
 	var receipt map[string]string
 	for _, name := range []string{"implementation", "acceptance"} {
 		create := corefixture.TicketInput(f.Dir, name)
@@ -113,6 +115,7 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 		work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 		binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 		corefixture.WaitWorkEvent(t, p, binding.StartEventID, "sent")
+		ticketBindingID = binding.ID
 		ticketToken = corefixture.RoleToken(t, f, binding)
 		before := corefixture.WorkEvents(t, p, "ticket_reply")
 		receipt = register(ticketToken, "follow")
@@ -138,6 +141,8 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	p.Stop(t, true)
 	p = f.Start()
+	corefixture.WaitBinding(t, p, "ticket", ticketBindingID, "ready")
+	corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
 	require.Equal(t, receipt, register(ticketToken, "follow"))
 	require.Empty(t, readThread(t, p, corefixture.FirstPR).Subscriptions)
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 1)
@@ -171,6 +176,8 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	require.Empty(t, detached[0].SubscriptionID)
 	p.Stop(t, false)
 	p = f.Start()
+	corefixture.WaitBinding(t, p, "router", "", "ready")
+	corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
 	require.Equal(t, decision, corefixture.Decide(t, p, router, route))
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	require.Equal(t, subs, readThread(t, p, corefixture.FirstPR).Subscriptions)

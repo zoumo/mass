@@ -536,7 +536,11 @@ func TestArchivedIssueChatAfterRestart(t *testing.T) {
 func TestArchivedCompletedIssueFollowUp(t *testing.T) {
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
-	f, _ := corefixture.EventFixture(t, boundary.URL)
+	var archives, dropped atomic.Int32
+	proxy := corefixture.DropRPCResponse(t, boundary.URL, func(method string) bool {
+		return method == "session/archive" && archives.Add(1) == 1
+	}, func() { dropped.Add(1) })
+	f, _ := corefixture.EventFixture(t, proxy)
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	input := corefixture.TriggerInput("consultation")
@@ -548,9 +552,9 @@ func TestArchivedCompletedIssueFollowUp(t *testing.T) {
 	issue := startRoleMCP(t, f, binding)
 	done := mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("done", 1, source.MessageID))
 	ref := resource.SessionRef{SessionID: binding.SessionID}
-	archived, err := boundary.Svc.ArchiveSessionWithForce(t.Context(), ref, false)
-	require.NoError(t, err)
-	require.True(t, archived.Spec.Archived)
+	waitIssueArchive(t, boundary, p, binding)
+	require.EqualValues(t, 1, dropped.Load())
+	require.EqualValues(t, 1, archives.Load())
 	follow := corefixture.TriggerInput("follow-up")
 	follow.Message.ThreadID = input.Message.ThreadID
 	received := corefixture.SubmitTriggerInput(t, p, f, follow)
@@ -560,6 +564,8 @@ func TestArchivedCompletedIssueFollowUp(t *testing.T) {
 	require.False(t, current.Spec.Archived)
 	require.Equal(t, binding.SessionUID, current.Metadata.UID)
 	require.Equal(t, done, mcpWork[core.Issue](t, issue, "get_issue", struct{}{}))
+	waitIssueArchive(t, boundary, p, binding)
+	require.EqualValues(t, 2, archives.Load())
 	boundary.Driver.Mu.Lock()
 	defer boundary.Driver.Mu.Unlock()
 	require.Len(t, boundary.Driver.Inputs[binding.SessionID], 2)

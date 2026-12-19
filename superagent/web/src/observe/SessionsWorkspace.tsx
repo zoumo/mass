@@ -10,7 +10,12 @@ import './sessions-workspace.css'
 const roleLabels = { router: 'Router', issue: 'Issue', ticket: 'Ticket' }
 type Role = keyof typeof roleLabels
 const titleOf = (binding: SessionWorkspaceEntry) => binding.ownerTitle || binding.name || binding.id
-const archiveLabel = (binding: SessionWorkspaceEntry) => binding.current ? '当前' : '已归档'
+function archiveLabel(binding: SessionWorkspaceEntry) {
+  const owner = binding.current ? '当前' : '历史'
+  if (binding.lastError === 'session_archived') return owner + ' · 已归档'
+  if (binding.lastError === 'archive_pending') return owner + ' · 待归档'
+  return owner
+}
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 const keepBindingOnError = (status?: number) => status === undefined || status === 408 || status === 429 || status >= 500
 

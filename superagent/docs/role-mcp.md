@@ -227,13 +227,22 @@ remaining question. Once resolved, send an explicit `null` to return to
 
 ### Finishing an Issue
 
-When all Tickets are terminal, check the evidence against the latest requested
+Check the evidence against the latest requested
 outcome. A reviewed design satisfies a design-only request. If the user wants
 the full change and implementation still needs authorization, ask and record
 the block. Once the evidence covers the request, reply and call
 `complete_issue` with conclusion `content` and evidence `refs`. An active or
 blocked Issue can finish directly. `cancel_issue` records a reason and cancels
-unfinished Tickets. Both actions close associated schedules.
+unfinished Tickets. Schedules retain their own lifecycle.
+
+Completion records the conclusion and evidence on each unfinished Ticket in
+the same transaction, preserving prior terminal decisions. Core stops admitted
+Ticket work and archives each current and historical Issue and Ticket Session
+independently. The shared Router stays available. Core waits for pending
+replies, input settlement and idle Sessions. Inspect the binding's `archive`
+operation for the expected revision, next attempt and latest diagnostic.
+A follow-up or scheduled message takes priority on the current binding and
+Core archives it again after the turn if the Issue is still completed.
 
 Terminal Issues can receive, answer and decline Messages. Use `reopen_issue`
 only to resume work on a completed or canceled Issue. It returns to `active`

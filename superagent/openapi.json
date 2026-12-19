@@ -16,6 +16,30 @@
         },
         "type": "object"
       },
+      "BindingArchive": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "nextAttemptAt": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationId",
+          "expectedRevision",
+          "nextAttemptAt"
+        ],
+        "type": "object"
+      },
       "BindingClose": {
         "additionalProperties": false,
         "properties": {
@@ -43,6 +67,9 @@
       "BindingReadProjection": {
         "additionalProperties": true,
         "properties": {
+          "archive": {
+            "$ref": "#/components/schemas/BindingArchive"
+          },
           "close": {
             "$ref": "#/components/schemas/BindingClose"
           },
@@ -3720,6 +3747,9 @@
       "SessionBinding": {
         "additionalProperties": false,
         "properties": {
+          "archive": {
+            "$ref": "#/components/schemas/BindingArchive"
+          },
           "close": {
             "$ref": "#/components/schemas/BindingClose"
           },

@@ -168,6 +168,10 @@ with `GET /apis/core/v1/session-bindings?view=workspace`. The list orders Core
 activity newest first and accepts `role`, `search`, `limit`, and `cursor`.
 `GET /apis/core/v1/session-bindings/{bindingId}?view=workspace` returns the
 selected binding and its owner independently of the list filters.
+The workspace distinguishes current and historical bindings from archive
+visibility. Its `lastError` field reports `archive_pending` during completion
+and `session_archived` after Core observes the archive. Read the full binding
+for the pending `archive` operation and retry diagnostics.
 
 For read-only history, use `/history?view=workspace` under the binding and
 include its `sessionId` and `sessionUid`. Core returns a text projection of

@@ -1,3 +1,4 @@
+CREATE INDEX IF NOT EXISTS session_bindings_archive ON session_bindings(json_extract(body,'$.archive.nextAttemptAt')) WHERE json_extract(body,'$.archive.nextAttemptAt') IS NOT NULL;
 CREATE INDEX IF NOT EXISTS session_bindings_pending ON session_bindings(next_attempt_at,id) WHERE state='pending';
 CREATE INDEX IF NOT EXISTS session_bindings_ready_owner ON session_bindings(role,owner_id,id) WHERE state='ready';
 CREATE INDEX IF NOT EXISTS issues_created_at ON issues(created_at,id);

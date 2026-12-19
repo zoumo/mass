@@ -431,9 +431,13 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 			require.Equal(t, binding.SessionUID, current.Metadata.UID)
 			require.Equal(t, recurring, read(recurring))
 
-			archived, err = boundary.Svc.ArchiveSessionWithForce(t.Context(), ref, false)
-			require.NoError(t, err)
-			require.True(t, archived.Spec.Archived)
+			if action == "complete" {
+				waitIssueArchive(t, boundary, p, binding)
+			} else {
+				archived, err = boundary.Svc.ArchiveSessionWithForce(t.Context(), ref, false)
+				require.NoError(t, err)
+				require.True(t, archived.Spec.Archived)
+			}
 			advanceClock(time.Minute)
 			once := waitScheduledTaskHistory(t, p, operatorFile, future.ID, 1)[0]
 			require.Equal(t, once.EventID, corefixture.WaitDelivered(t, p, once.ID, "issue", binding.OwnerID))
@@ -464,6 +468,7 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 			errorCode(t, status, data, http.StatusNotFound, "not_found")
 			reopened := corefixture.RoleWork[core.Issue](t, p, token, "reopen_issue", corefixture.ReopenIssue("reopen-issue", terminal.Revision))
 			require.Equal(t, "active", reopened.Status)
+			require.Nil(t, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+binding.ID).Archive)
 			require.Equal(t, resumed, read(resumed))
 			require.Equal(t, paused, read(paused))
 			require.Equal(t, []core.Message{message}, scheduledTaskHistory(t, p, operatorFile, past.ID))

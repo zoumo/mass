@@ -18,6 +18,7 @@ import (
 const inlineMessageBytes = 2 * 1024
 
 type internalEventBatch struct {
+	bindingID           string
 	historyOnly         bool
 	boundTicketRevision int
 	input               runtime.Input
@@ -83,7 +84,7 @@ func (s *Store) hasPendingInput(ctx context.Context, b SessionBinding) (bool, er
 }
 
 func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (internalEventBatch, error) {
-	var batch internalEventBatch
+	batch := internalEventBatch{bindingID: b.ID}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return batch, err
@@ -476,21 +477,33 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 	if status == "sent" {
 		at = now()
 	}
+	var delivered string
 	for _, item := range batch.items {
 		if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[#-1].outcome',?,'$[#-1].errorCode',?,'$[#-1].observationGap',?,
  '$[#-1].acceptance',json(?),'$[#-1].errorReason',?)
  WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome' IS NULL`, a.Status, a.ErrorCode, a.ObservationGap, string(acceptance), a.ErrorReason, item.ID, a.ID); err != nil {
 			return err
 		}
-		if status != "dispatching" {
-			if status == "pending" && item.deliveryStatus == "dispatching" {
-				continue
-			}
-			// A late receipt belongs to the attempt even after retirement.
-			if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status=?,sent_at=?
- WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome'=? AND delivery_status='dispatching'`, status, at, item.ID, a.ID, a.Status); err != nil {
-				return err
-			}
+		if status == "dispatching" || status == "pending" && item.deliveryStatus == "dispatching" {
+			continue
+		}
+		// A late receipt belongs to the attempt even after retirement.
+		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status=?,sent_at=?
+ WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome'=? AND delivery_status='dispatching'`, status, at, item.ID, a.ID, a.Status)
+		if err != nil {
+			return err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed == 1 && status == "sent" && item.Recipient.Kind == "issue" {
+			delivered = item.ID
+		}
+	}
+	if delivered != "" {
+		if err := scheduleFollowupArchive(ctx, tx, batch.bindingID, delivered); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()

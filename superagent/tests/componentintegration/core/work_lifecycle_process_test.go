@@ -873,7 +873,7 @@ func testIssueCancelRollback(t *testing.T, status string) {
 	dependent := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-dependent")).Ticket
 	dependent = block(t, issue, dependent, "block-on-active", "Waiting for input")
 	pending := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-pending")).Ticket
-	mcpWorkError(t, issue, "complete_issue", "failed_precondition", corefixture.CompleteIssue("unfinished", original.Revision, "notes.txt"))
+	mcpWorkError(t, issue, "complete_issue", "not_found", corefixture.CompleteIssue("unfinished", original.Revision, "notes.txt"))
 
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)

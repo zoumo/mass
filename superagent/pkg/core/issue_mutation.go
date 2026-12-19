@@ -182,7 +182,16 @@ func (s *Store) mutateIssue(ctx context.Context, b SessionBinding, tool string, 
 		if err := enqueueInternalEvent(ctx, tx, event); err != nil {
 			return nil, err
 		}
-		if tool == "retitle_issue" {
+		switch tool {
+		case "complete_issue":
+			if err := scheduleIssueArchives(ctx, tx, issue, event.ID); err != nil {
+				return nil, err
+			}
+		case "reopen_issue":
+			if err := cancelArchive(ctx, tx, b.ID); err != nil {
+				return nil, err
+			}
+		case "retitle_issue":
 			titleBindingID = b.ID
 		}
 		return issue, nil
@@ -200,17 +209,13 @@ func (change issueChange) apply(ctx context.Context, tx *sql.Tx, b SessionBindin
 	case "issue_unblocked", "issue_reopened":
 		issue.Status, issue.StatusContent = "active", nil
 	case "issue_completed":
-		var unfinished bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 "+unfinishedTicketsInIssue+")", issue.ID).Scan(&unfinished); err != nil {
-			return storageError()
-		}
-		if unfinished {
-			return problem("failed_precondition", "every Ticket must be terminal before Issue completion")
-		}
 		for _, ref := range change.refs {
 			if err := checkIssueEvidence(ctx, tx, issue.ID, ref); err != nil {
 				return err
 			}
+		}
+		if err := finishIssueTickets(ctx, tx, issue.ID, "completed", change.content, change.refs); err != nil {
+			return err
 		}
 		issue.Status, issue.StatusContent = "completed", change.content
 	case "issue_canceled":

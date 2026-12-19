@@ -135,6 +135,7 @@ func TestEventCandidates(t *testing.T) {
 	require.NotContains(t, details, "\nSCAN internal_events")
 	for _, access := range []string{
 		"session_bindings_pending (next_attempt_at<?)",
+		"session_bindings_archive",
 		"internal_events_pending (receiver_kind=? AND receiver_id=?)",
 		"internal_events_pending (receiver_kind=?)",
 		"session_bindings_ready_owner (role=? AND owner_id=?)",
@@ -525,4 +526,33 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='first-attempt'").Scan(&first))
 	require.Equal(t, "dispatching", previous)
 	require.Equal(t, "pending", first)
+}
+
+func TestIssueArchiveIgnoresLateInputReceipts(t *testing.T) {
+	ctx := t.Context()
+	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	_, err = store.db.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
+ VALUES('now','{"status":"completed","revision":2}','key','digest');
+ INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
+ VALUES('current','issue','mass-i1',2,'now','unused','{}','pending','{}');
+ INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+ VALUES('A','routed_message','core','','issue','mass-i1','now',1,'dispatching','[{"id":"old"}]'),
+ ('B','routed_message','core','','issue','mass-i1','now',1,'dispatching','[{"id":"new"}]')`)
+	require.NoError(t, err)
+	settle := func(binding, event, attempt, want string) {
+		t.Helper()
+		batch := internalEventBatch{bindingID: binding, items: []internalEvent{{ID: event, Recipient: eventIdentity{Kind: "issue", IssueID: "mass-i1"}}}}
+		require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: attempt, Status: "delivered"}))
+		var operation string
+		require.NoError(t, store.db.QueryRowContext(ctx, `SELECT coalesce(body->>'$.archive.operationId','') FROM session_bindings WHERE id='current'`).Scan(&operation))
+		require.Equal(t, want, operation)
+	}
+	settle("retired", "A", "old", "")
+	settle("current", "B", "stale", "")
+	settle("current", "B", "new", "B:current")
+	_, err = store.db.ExecContext(ctx, `UPDATE session_bindings SET body='{}' WHERE id='current'`)
+	require.NoError(t, err)
+	settle("current", "B", "new", "")
 }

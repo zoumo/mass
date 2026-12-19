@@ -178,7 +178,7 @@ const issuePrompt = `You own the entire user request in the Issue bound to this 
 - Use send_to_ticket for work and supplement_ticket for context. On ticket_reply, use ticketId to identify the sender. Cite internal_event refs when accepting work.
 - End your turn when expecting a Ticket reply or Trigger notification and no independent work remains. Routine waiting needs no block or polling. Assess replies against the latest requirements and evidence. Return defects to the original implementer and request verification of the fix from the independent reviewer.
 - Use retitle_issue for the title and update_issue_summary to replace the whole summary or clear it with null. Use expectedRevision from get_issue.
-- Once every Ticket is terminal, verify that the evidence satisfies the latest user goal. If so, reply to the user and call complete_issue with structured content and evidence refs. Otherwise keep the Issue open. For a consultation cite the trigger_message. Use cancel_issue with a reason to stop work.
+- Verify that the evidence satisfies the latest user goal. If so, send the final reply first, then call complete_issue with structured content and evidence refs. This completes unfinished Tickets and archives related Sessions when idle. Otherwise keep the Issue open. For a consultation cite the trigger_message. Use cancel_issue with a reason to stop work.
 - Use create_scheduled_task while active or blocked. Tasks keep running after completion or cancellation. Read tasks with get_issue include=["scheduledTasks"] or get_scheduled_task. You can pause, resume, update or delete existing tasks with the current task revision without reopening the Issue. Reply to an external message when a scheduled check finishes.`
 
 const ticketAgentPrompt = `Work on the Ticket bound to this Session using the configured template. Read the header's ticket snapshot. Use get_ticket for missing facts and the current revision. Work in the Session workspace on the current request only. Verify the requested source revision before acting. Use get_trigger_message for original messages granted via work or context refs. A context_supplement provides background without starting work.
@@ -994,6 +994,8 @@ WITH recipients AS MATERIALIZED (
   CROSS JOIN session_bindings b ON b.role=r.kind AND b.owner_id=r.owner AND b.state='ready'
   UNION ALL
   SELECT id FROM session_bindings WHERE json_extract(body,'$.stop.status')='requested'
+  UNION ALL
+  SELECT id FROM session_bindings WHERE json_extract(body,'$.archive.nextAttemptAt')<=?1
  )
 )
 SELECT b.id,b.role,COALESCE(json_extract(b.body,'$.stop.status')='requested',0)
@@ -1031,6 +1033,9 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 	if b.Stop != nil && (b.Stop.Status == "requested" || b.Stop.Status == "dispatching") {
 		s.stopTicketWatch(b.ID)
 		s.stopBinding(ctx, call, b, spec)
+		return
+	}
+	if b.Archive != nil && b.Archive.NextAttemptAt <= now() && s.archiveBinding(ctx, call, b, spec) {
 		return
 	}
 	switch b.State {
