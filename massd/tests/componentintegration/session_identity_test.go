@@ -7,13 +7,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/internal/massdtest"
-	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 func TestIllegalNativeIdentityNeverBecomesPersistentSession(t *testing.T) {

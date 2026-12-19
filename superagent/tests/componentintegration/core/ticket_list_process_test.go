@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/internal/corefixture"
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 const dropTicketQueryIndexes = `DROP INDEX tickets_issue_status;

@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 func (s *entrypointSuite) TestArchiveWhileRunning() {

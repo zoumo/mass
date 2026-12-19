@@ -1,6 +1,6 @@
 # Run the MASS daemon
 
-`massd` serves Runtime and Session operations over WebSocket JSON-RPC. Run it as a standalone daemon or embed it with [`massd.Start`](instance.go). See the [Quick start](../docs/quick-start.md) for a local demonstration and the [Superagent guide](../superagent/README.md) for embedded setup.
+`massd` serves Runtime and Session operations over WebSocket JSON-RPC. Run it as a standalone daemon or embed it with [`massd.Start`](pkg/massd/instance.go). See the [Quick start](../docs/quick-start.md) for a local demonstration and the [Superagent guide](../superagent/README.md) for embedded setup.
 
 ## Configure a standalone instance
 

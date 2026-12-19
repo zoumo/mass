@@ -21,8 +21,8 @@ import (
 	ct "github.com/zoumo/agent-sdk-go/client/codex/types"
 	"github.com/zoumo/agent-sdk-go/processenv"
 
-	"github.com/zoumo/mass/internal/massdtest"
-	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 type ProbeSuite struct{ suite.Suite }

@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/core/pkg"
 )
 
 func newScheduledTasks() *cobra.Command {

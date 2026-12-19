@@ -3,7 +3,7 @@ package replay_test
 import (
 	"testing"
 
-	"github.com/zoumo/mass/internal/recordingtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/recordingtest"
 )
 
 func TestClaudeBasicReplay(t *testing.T) {

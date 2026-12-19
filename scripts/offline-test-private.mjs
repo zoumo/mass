@@ -68,14 +68,14 @@ const privateGoTests = [
       moveWhen: 'A public fixture can supply the same Core changes, existing card, and retry timing while the CLI peer injects receipt loss.',
     },
   ].map(entry => ({
-    package: 'superagent/exporter',
+    package: 'superagent/exporter/pkg',
     level: 'Component Integration Testing',
     configuration: 'go-race',
     module: 'Superagent Exporter',
     ...entry,
   })),
   {
-    package: 'superagent/pkg/core',
+    package: 'superagent/core/pkg',
     test: 'TestCUAHTTPPTYShutdownCancelsAdmittedStart',
     level: 'Component Integration Testing',
     configuration: 'go-race',
@@ -84,7 +84,7 @@ const privateGoTests = [
     moveWhen: 'A public fixture can issue the binding and shut down Core while the Relay peer verifies cancellation and process exit.',
   },
   {
-    package: 'superagent/pkg/core',
+    package: 'superagent/core/pkg',
     test: 'TestCUAHTTPNativeProcesses',
     level: 'Component Integration Testing',
     configuration: 'go-race',
@@ -93,7 +93,7 @@ const privateGoTests = [
     moveWhen: 'A public flow issues and revokes the role while the Relay peer observes process exit.',
   },
   {
-    package: 'superagent/pkg/core',
+    package: 'superagent/core/pkg',
     test: 'TestCUAHTTPNativePTYIdleCleanup',
     level: 'Component Integration Testing',
     configuration: 'go-race',
@@ -102,7 +102,7 @@ const privateGoTests = [
     moveWhen: 'A public fixture can control idle expiry and verify that a new PTY starts only after the prior one exits.',
   },
   {
-    package: 'superagent/pkg/core',
+    package: 'superagent/core/pkg',
     test: 'TestCUAHTTPStaticDesktopTools',
     level: 'Component Integration Testing',
     configuration: 'go-race',

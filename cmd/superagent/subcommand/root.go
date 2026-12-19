@@ -19,9 +19,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/zoumo/mass/internal/httpaddress"
-	"github.com/zoumo/mass/massd"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/massd/pkg/massd"
+	"github.com/zoumo/mass/superagent/core/pkg"
 )
 
 const coreShutdownTimeout = 10 * time.Second

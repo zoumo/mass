@@ -13,9 +13,6 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/internal/massdtest"
-	"github.com/zoumo/mass/internal/massdtest/fixture"
-	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -24,6 +21,9 @@ import (
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {

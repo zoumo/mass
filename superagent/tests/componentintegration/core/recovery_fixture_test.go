@@ -21,7 +21,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/core/pkg"
 )
 
 type recoveryFactory struct {

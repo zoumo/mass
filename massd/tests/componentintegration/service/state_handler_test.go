@@ -13,8 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/internal/massdtest/fixture"
-	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -22,6 +20,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
 
 type gatedStateMeta struct {

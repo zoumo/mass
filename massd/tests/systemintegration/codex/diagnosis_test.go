@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/zoumo/mass/internal/recordingtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/recordingtest"
 )
 
 func TestRecordingDiagnosticCodexMassSmoke(t *testing.T) {

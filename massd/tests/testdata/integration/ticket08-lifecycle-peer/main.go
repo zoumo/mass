@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 func main() {

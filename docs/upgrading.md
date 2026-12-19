@@ -408,7 +408,7 @@ intake.
    the retry and records the operation as `blocked` without replaying input.
    Confirm that status, reconcile uncertain input and verify owner release.
    Use a new operation ID for `recover-input --mode replace` under
-   [Operator reconciliation](../superagent/API.md#operator-reconciliation).
+   [Operator reconciliation](../superagent/core/docs/API.md#operator-reconciliation).
    Replacement may lose native context. Router and Issue get new generations.
    Issue must resend the complete work request for a retired Ticket Session.
 4. Verify each effective Session has only its own role server, check discovery
@@ -466,7 +466,7 @@ traceQuery:
    one query. Query configuration is independent of OTLP export.
 2. Start the new binary with the new YAML and an isolated data directory. Read a
    known Trace ID and a Metrics window with samples through the
-   [Core telemetry API](../superagent/API.md#telemetry-and-resource-associations).
+   [Core telemetry API](../superagent/core/docs/API.md#telemetry-and-resource-associations).
    A valid request to an omitted query returns `409`.
 3. Deploy the new binary and YAML together. Read both configured queries again.
    If validation fails, restore the old binary and old YAML together.
@@ -511,11 +511,11 @@ triggers:
 ```
 
 See
-[Follow GitHub account notifications](../superagent/triggers/README.md#follow-github-account-notifications).
+[Follow GitHub account notifications](../superagent/triggers/docs/README.md#follow-github-account-notifications).
 
 ### Upgrade DWS Trigger state to SQLite schema v6
 
 Use a fresh DWS state directory (`trigger-state/dws.sqlite` beside the
 configuration file for standalone Triggers) for SQLite schema v6. Keep the
 previous state directory if you need its history. See
-[DWS discussion threading and state](../superagent/triggers/README.md#dws-discussion-threading-and-state).
+[DWS discussion threading and state](../superagent/triggers/docs/README.md#dws-discussion-threading-and-state).

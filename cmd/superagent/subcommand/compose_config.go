@@ -10,8 +10,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/zoumo/mass/superagent/exporter"
-	"github.com/zoumo/mass/superagent/triggers"
+	"github.com/zoumo/mass/superagent/exporter/pkg"
+	"github.com/zoumo/mass/superagent/triggers/pkg"
 )
 
 type composeConfig struct {

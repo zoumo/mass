@@ -13,8 +13,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/internal/massdtest/fixture"
-	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -24,6 +22,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
 
 // Verify the public boundary with a real SQLite error and a synthetic Driver.

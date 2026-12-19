@@ -19,12 +19,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
-	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/internal/corefixture"
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 func inspectRoleBinding(t *testing.T, p *corefixture.Process, operatorFile, id string) core.SessionBindingInspection {

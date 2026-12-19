@@ -15,10 +15,10 @@ import (
 	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 	"github.com/zoumo/agent-sdk-go/processenv"
 
-	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 type delayedClaude struct {

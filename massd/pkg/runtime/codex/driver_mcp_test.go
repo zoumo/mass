@@ -26,10 +26,10 @@ import (
 	ct "github.com/zoumo/agent-sdk-go/client/codex/types"
 	"github.com/zoumo/agent-sdk-go/mcp"
 
-	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
-	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 // TestCodexDriverTestPeer is a synthetic app-server peer. It is inert unless

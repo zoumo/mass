@@ -14,8 +14,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/zoumo/agent-sdk-go/agent"
 
-	"github.com/zoumo/mass/internal/testpeer/replay"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/replay"
 )
 
 func main() {

@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/core/pkg"
 )
 
 const exporterTestTarget = "multica: {workspace: fixture-workspace, project: Sample Project}"

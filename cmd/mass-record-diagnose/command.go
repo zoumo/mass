@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zoumo/mass/internal/recordingtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/recordingtest"
 )
 
 func newCommand() *cobra.Command {

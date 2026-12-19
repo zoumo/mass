@@ -3,9 +3,9 @@ package entrypoints_test
 import (
 	"os/exec"
 
-	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 func (s *entrypointSuite) TestTicket02CodexCloseByNameThroughCLI() {

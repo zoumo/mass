@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 var sessionID = "14141414-1414-4141-8141-141414141414"

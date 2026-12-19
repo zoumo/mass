@@ -230,7 +230,6 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run test:performance` | Run the scheduled offline EventStore, `massd`, and Superagent performance suite |
 | `mise run test:system-integration` | Run an on-demand system integration scenario (`--help` lists scenarios) |
 | `mise run test:acceptance` | Run an on-demand release acceptance scenario (`--help` lists scenarios) |
-| `mise run massd:fmt` | Format `massd`, its commands, and CUA Go packages |
 | `mise run massd:lint` | Lint `massd`, its commands, and CUA Go packages |
 | `mise run massd:build` | Build `bin/massctl` and `bin/massd` |
 | `mise run massd:build:massctl` | Build `bin/massctl` only |
@@ -243,7 +242,6 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run massd:test:perf` | Run `massd` steady or stress performance workloads against a release binary |
 | `mise run massd:record` | Explicitly capture real Agent recordings with operator-provided settings |
 | `mise run massd:check` | Run `massd` lint, offline tests, builds, and formatting check |
-| `mise run superagent:fmt` | Format Superagent Go code |
 | `mise run superagent:lint` | Lint Superagent packages and the fixture builder |
 | `mise run superagent:vet` | Vet Superagent packages and the fixture builder offline |
 | `mise run superagent:test` | Run offline Superagent Go race tests with isolated Core binaries |
@@ -252,5 +250,5 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run superagent:build` | Build `bin/superagent` with embedded Web assets |
 | `mise run superagent:web:check` | Build Web assets and run the Playwright browser suite |
 | `mise run superagent:openapi` | Print the generated Superagent OpenAPI specification to stdout |
-| `mise run superagent:openapi:check` | Diff generated OpenAPI against `superagent/openapi.json` |
+| `mise run superagent:openapi:check` | Diff generated OpenAPI against `superagent/core/docs/openapi.json` |
 | `mise run superagent:check` | Run Superagent lint, Go tests, vet, Web build/Playwright, OpenAPI check, and formatting check |

@@ -17,7 +17,7 @@
   "versions": {
     "codex": "codex-cli 0.166.0",
     "mass": "12e5cf2cb77a740cf8251d77fe64d66ca76ee664",
-    "massWorktree": "M mass-go/internal/recordingtest/codex.go\n?? mass-go/internal/recordingtest/codex_capture.go",
+    "massWorktree": "M mass-go/superagent/integration/testsupport/recordingtest/codex.go\n?? mass-go/superagent/integration/testsupport/recordingtest/codex_capture.go",
     "sdk": "v0.0.0-20261111031457-4959190bc518",
     "testify": "v0.1.3-0.20261111025559-1f8db14a50e1"
   },

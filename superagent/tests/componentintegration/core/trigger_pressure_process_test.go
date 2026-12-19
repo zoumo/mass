@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zoumo/mass/superagent/internal/corefixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 func TestTriggerDispatchPressure(t *testing.T) {

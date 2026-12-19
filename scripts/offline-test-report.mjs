@@ -20,7 +20,7 @@ const requiredGo = {
   'massd/tests/componentintegration': ['TestTicket08ContinuousInputWithApproval'],
   [smoke]: ['TestControlledCandidateSmoke'],
   'massd/examples/sdkprobe': ['TestProbeSuite'],
-  'internal/recordingtest/audit': ['TestRecordingGate'],
+  'massd/tests/testsupport/recordingtest/audit': ['TestRecordingGate'],
   [replay]: ['TestCodexBasicReplay', 'TestCodexPermissionReplay',
     'TestClaudeBasicReplay', 'TestClaudePermissionReplay', 'TestClaudeCapturedUUIDReplay'],
 }

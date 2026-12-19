@@ -61,10 +61,10 @@ After `/readyz` succeeds, read a previously accepted receipt by
 installations share `massd`, give them distinct `sessions.namespace` values.
 
 To mirror Issues and Tickets to Multica, see the
-[Superagent exporter](exporter/README.md).
+[Superagent exporter](exporter/docs/README.md).
 
 For a fresh Trigger database or a restart, follow the
-[Trigger data path instructions](triggers/README.md#replace-deployed-triggers).
+[Trigger data path instructions](triggers/docs/README.md#replace-deployed-triggers).
 
 `storageMaxPages` limits the main SQLite database. Leave room for WAL and
 other filesystem overhead. When the budget runs out, ingestion returns
@@ -190,7 +190,7 @@ tasks and triggering from a local script or CLI, use the Core admin token
 and connect directly to Core. Independent schedules produce Router events.
 Events remain pending while the Router is unavailable.
 
-See the [scheduled task API](API.md#scheduled-tasks) for schedule modes,
+See the [scheduled task API](core/docs/API.md#scheduled-tasks) for schedule modes,
 Operator commands and history queries.
 
 Core parses five-field cron expressions with [robfig/cron v3](https://github.com/robfig/cron).
@@ -247,7 +247,7 @@ When moving the MASS data between owners, stop Core and MASS before the
 handoff. Keep the same MASS metadata and recovery material. After restarting
 Core, compare the Session IDs, resource UIDs, and specs against the saved
 bindings. Reconcile any uncertain input before manually resubmitting it.
-See [operator reconciliation](API.md#operator-reconciliation).
+See [operator reconciliation](core/docs/API.md#operator-reconciliation).
 
 ### Accessing embedded MASS with massctl
 
@@ -313,7 +313,7 @@ with an empty snapshot after a restart.
    Keep `core` and the Trigger sections you want to run. Each DWS subscription
    needs a match rule.
 2. For GitHub, set one token source under `triggers.github.auth`. For DWS, put
-   `dws` on `PATH` and log in. See the [Trigger guide](triggers/README.md).
+   `dws` on `PATH` and log in. See the [Trigger guide](triggers/docs/README.md).
    Compose waits for Core readiness and reads
    `<core.dataDir>/credentials/triggers.token` for each Trigger subprocess.
 3. Start Compose from the repository root.
@@ -371,7 +371,7 @@ To enable continuous sync, uncomment the `exporter` section in the
 [Compose example](compose.example.yaml) and replace the workspace. Set a
 project only if you want to place new cards in it.
 Sign in to the intended server with the Multica CLI as the Compose user.
-See the [exporter guide](exporter/README.md) for target selection, filters, and
+See the [exporter guide](exporter/docs/README.md) for target selection, filters, and
 the requirements for enabling reply notes.
 
 Compose supplies the ready Core endpoint and its private admin token file.
@@ -455,13 +455,13 @@ bin/superagent observe tickets mass-i1-t1
 bin/superagent observe internal-events --ticket-id mass-i1-t1
 ```
 
-See [the Core API](API.md) for the HTTP resource contract and
+See [the Core API](core/docs/API.md) for the HTTP resource contract and
 [Role MCP and orchestration](docs/role-mcp.md) for Role/CUA MCP, routing,
 Ticket lifecycle and replies, Internal Events, and Trigger Outbox rules.
 
 - Use `inspect-session-binding` before `recover-input` to reconcile an uncertain
   dispatch, settle a retired binding, or replace a Session.
-  See [operator reconciliation](API.md#operator-reconciliation).
+  See [operator reconciliation](core/docs/API.md#operator-reconciliation).
 - To trace a record across Core and MASS, see [local telemetry](telemetry/README.md).
 
 ## Checks

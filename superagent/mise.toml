@@ -1,0 +1,13 @@
+min_version = "2026.5.3"
+
+[tasks.build]
+description = "Build Superagent with embedded Web assets"
+run = "mise run superagent:build"
+
+[tasks.test]
+description = "Run the offline Superagent Go and Web test suites"
+run = ["mise run superagent:test", "mise run superagent:web:test"]
+
+[tasks.acceptance]
+description = "Run the Superagent acceptance checks"
+run = "mise run superagent:check"

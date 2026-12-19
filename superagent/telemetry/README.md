@@ -103,7 +103,7 @@ Set the section at the top level for [`serve`](../config.example.yaml) and under
 Core rejects a base URL at startup; always supply the full `/api/v1/query_range` URL.
 For `/apis/core/v1/telemetry/performance` query parameters, dimensions, response
 units, and `409` behavior when `metricsQuery` is omitted, see the
-[Core telemetry API](../API.md#telemetry-and-resource-associations).
+[Core telemetry API](../core/docs/API.md#telemetry-and-resource-associations).
 
 Metrics are sampled with `OTEL_METRICS_EXPORTER=otlp` even when the service is
 idle. Embedded MASS shares the `superagent-core` process and its process
@@ -159,7 +159,7 @@ export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://127.0.0.1:9090/api/v1/otlp/v1/
 
 Core queries these Prometheus metric names (keep histograms in classic `_count`
 and `_bucket` form and export cumulative data; see
-[Core telemetry API](../API.md#telemetry-and-resource-associations) for HTTP
+[Core telemetry API](../core/docs/API.md#telemetry-and-resource-associations) for HTTP
 chart units and query options):
 
 | Chart | Prometheus metric |
@@ -186,7 +186,7 @@ The legacy `openobserve` section was replaced by `metricsQuery` and `traceQuery`
 
 Build Superagent with `mise run superagent:build`. The browser discovers enabled
 signals and posts OTLP telemetry to Core at the same origin (see
-[Core telemetry API](../API.md#telemetry-and-resource-associations)); Core
+[Core telemetry API](../core/docs/API.md#telemetry-and-resource-associations)); Core
 filters browser data, tags it with `service.name=superagent-web`, and forwards
 each signal using its configured OTLP exporter.
 
@@ -235,7 +235,7 @@ See the [Tempo v2 query API](https://grafana.com/docs/tempo/latest/api_docs/#que
 Open a Message, Internal Event, Scheduled Task, SessionBinding, or Outbox record
 in Superagent Web Diagnostics and select its Trace ID to open the waterfall when
 `traceQuery` is configured (see
-[Core telemetry API](../API.md#telemetry-and-resource-associations) for HTTP
+[Core telemetry API](../core/docs/API.md#telemetry-and-resource-associations) for HTTP
 trace query behavior). Core saves trace associations when tracing is enabled and
 continues reading them if export is later disabled. Singleton dispatches continue
 their source trace while batches link source traces; role tools can continue a
