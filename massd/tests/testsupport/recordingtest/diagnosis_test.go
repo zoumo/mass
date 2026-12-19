@@ -95,7 +95,7 @@ func TestRecordingDiagnosticRejectsExistingOutput(t *testing.T) {
 }
 
 func TestRecordingDiagnosticCLIExitCodes(t *testing.T) {
-	root, err := filepath.Abs("../..")
+	root, err := filepath.Abs("../../../..")
 	require.NoError(t, err)
 	binary := filepath.Join(t.TempDir(), "mass-record-diagnose")
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "./cmd/mass-record-diagnose")
