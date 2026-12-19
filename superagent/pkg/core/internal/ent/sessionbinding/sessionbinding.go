@@ -19,6 +19,14 @@ const (
 	FieldOwnerID = "owner_id"
 	// FieldGeneration holds the string denoting the generation field in the database.
 	FieldGeneration = "generation"
+	// FieldSessionID holds the string denoting the session_id field in the database.
+	FieldSessionID = "session_id"
+	// FieldSessionUID holds the string denoting the session_uid field in the database.
+	FieldSessionUID = "session_uid"
+	// FieldRetiredAt holds the string denoting the retired_at field in the database.
+	FieldRetiredAt = "retired_at"
+	// FieldRetiredReason holds the string denoting the retired_reason field in the database.
+	FieldRetiredReason = "retired_reason"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldToken holds the string denoting the token field in the database.
@@ -42,6 +50,10 @@ var Columns = []string{
 	FieldRole,
 	FieldOwnerID,
 	FieldGeneration,
+	FieldSessionID,
+	FieldSessionUID,
+	FieldRetiredAt,
+	FieldRetiredReason,
 	FieldCreatedAt,
 	FieldToken,
 	FieldSpec,
@@ -91,6 +103,26 @@ func ByOwnerID(opts ...sql.OrderTermOption) OrderOption {
 // ByGeneration orders the results by the generation field.
 func ByGeneration(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldGeneration, opts...).ToFunc()
+}
+
+// BySessionID orders the results by the session_id field.
+func BySessionID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSessionID, opts...).ToFunc()
+}
+
+// BySessionUID orders the results by the session_uid field.
+func BySessionUID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSessionUID, opts...).ToFunc()
+}
+
+// ByRetiredAt orders the results by the retired_at field.
+func ByRetiredAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRetiredAt, opts...).ToFunc()
+}
+
+// ByRetiredReason orders the results by the retired_reason field.
+func ByRetiredReason(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRetiredReason, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

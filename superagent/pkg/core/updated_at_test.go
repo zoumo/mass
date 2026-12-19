@@ -54,6 +54,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	server, httpServer := startCoreResourceFixture(t)
 	store, ctx := server.store, t.Context()
 	store.config = testStoreConfig(t)
+	server.config.Massd = &MassdConfig{Endpoint: "invalid"}
 	_, err := store.db.ExecContext(ctx, queryIndexSchema)
 	require.NoError(t, err)
 
@@ -68,6 +69,8 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	require.Equal(t, issue.CreatedAt, issue.UpdatedAt)
 	binding, err := readBindingByID(ctx, tx, issue.SessionBindingID)
 	require.NoError(t, err)
+	binding.State, binding.SessionID, binding.SessionUID = "ready", "issue", "issue"
+	require.NoError(t, saveBinding(ctx, tx, binding))
 	require.NoError(t, tx.Commit())
 
 	readTimestamp := func(collection, id string) string {
@@ -104,6 +107,9 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	require.Equal(t, createdAt.Add(2*time.Nanosecond).Format(utcTimestamp), ticketReceipt.Ticket.UpdatedAt)
 	require.Equal(t, ticketReceipt.Ticket.UpdatedAt, readTimestamp("tickets", ticketID))
 
+	worker := ticketReceipt.SessionBinding
+	worker.State, worker.SessionID, worker.SessionUID = "ready", "ticket", "ticket"
+	require.NoError(t, store.updateBinding(ctx, *worker))
 	replyInput := []byte(`{"operationId":"reply","content":{"type":"markdown","data":{"text":"private reply"}}}`)
 	reply, err := store.replyIssue(ctx, *ticketReceipt.SessionBinding, replyInput)
 	require.NoError(t, err)

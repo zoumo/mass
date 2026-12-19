@@ -306,7 +306,10 @@ func revokeCUATestBinding(t *testing.T, server *Server, role string) {
 	tx, err := server.store.db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	require.NoError(t, revokeBinding(t.Context(), tx, role))
+	binding, err := readBindingByID(t.Context(), tx, role)
+	require.NoError(t, err)
+	binding.retire(now())
+	require.NoError(t, saveBinding(t.Context(), tx, binding))
 	require.NoError(t, tx.Commit())
 }
 

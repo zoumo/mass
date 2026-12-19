@@ -87,7 +87,7 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 		}
 		facts := map[string]string{"digest": digest, "sessionBindingId": current.ID}
 		var dispatchID string
-		err = tx.QueryRowContext(ctx, latestDispatch, current.OwnerID, current.ID, current.SessionID, current.SessionUID).Scan(&dispatchID)
+		err = tx.QueryRowContext(ctx, latestDispatch, current.OwnerID, current.ID, current.SessionID, current.SessionUID, current.StartEventID).Scan(&dispatchID)
 		if err == nil {
 			facts["dispatchEventId"] = dispatchID
 		} else if !errors.Is(err, sql.ErrNoRows) {

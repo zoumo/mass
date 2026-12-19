@@ -39,7 +39,7 @@ func (g *archiveAfterClose) CloseSessionWithPrecondition(ctx context.Context, re
 	return closed, err
 }
 
-func TestTicketArchiveAfterRotationClose(t *testing.T) {
+func TestTicketArchiveAfterHandoffClose(t *testing.T) {
 	for _, scenario := range []string{"unarchive", "uid-conflict"} {
 		t.Run(scenario, func(t *testing.T) {
 			testTicketArchiveAfterRotationClose(t, scenario == "uid-conflict")
@@ -48,7 +48,7 @@ func TestTicketArchiveAfterRotationClose(t *testing.T) {
 }
 
 func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
-	boundary := corefixture.NewRouteBoundary(t)
+	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "claude")
 	boundary.Driver.AllowResume = true
 	identity := &ticketIdentityConflict{API: boundary.Svc}
 	gate := &archiveAfterClose{ticketIdentityConflict: identity, closed: make(chan resource.Session, 1), conflict: conflict}
@@ -83,13 +83,13 @@ func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
 		return err == nil && original.Status.State == events.Idle
 	}, time.Second, 10*time.Millisecond)
 	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
-	require.True(t, reopened.SessionBinding.ReusedSession)
+	require.True(t, reopened.SessionBinding.HandoffPending)
 	select {
 	case closed := <-gate.closed:
 		require.Equal(t, old.SessionUID, closed.Metadata.UID)
 		require.EqualValues(t, "offline", closed.Status.State)
 	case <-time.After(8 * time.Second):
-		t.Fatal("missing conditional close for credential rotation")
+		t.Fatal("missing conditional close for writer handoff")
 	}
 	archived, err := boundary.Svc.GetSession(ref)
 	require.NoError(t, err)
@@ -124,7 +124,7 @@ func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
 	require.Equal(t, old.SessionUID, ready.SessionUID)
 	require.Equal(t, reopened.NotificationEventID, ready.StartEventID)
 	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "sent")
-	require.Len(t, ticketBindings(t, p), 2)
+	require.Len(t, ticketBindings(t, p), 1)
 	boundary.Driver.Mu.Lock()
 	defer boundary.Driver.Mu.Unlock()
 	require.Len(t, boundary.Driver.Inputs[old.SessionID], 2)

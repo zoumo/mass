@@ -23,7 +23,8 @@ export type Binding = {
   state: string
   lastError?: string
   recovery?: { status: string; resume?: { classification: string }; closeExpectedVersion?: string }
-  reusedSession?: boolean
+  handoffPending?: boolean
+  retiredReason?: string
   previousSessionBindingId?: string
 }
 

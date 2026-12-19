@@ -447,7 +447,7 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 		session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: original.SessionID})
 		return err == nil && session.Status.State == events.Idle
 	}, 5*time.Second, 25*time.Millisecond)
-	const stored = "Session history recorded before the binding changed"
+	const stored = "Session history recorded before Ticket reopen"
 	storeObserverMessage(t, p, boundary.Driver, original, stored)
 	oldReply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, original), "reply_issue", core.ReplyIssueRequest{
 		OperationID: "before-reuse", Content: corefixture.MarkdownReply("Reply before Session reuse"),
@@ -458,11 +458,11 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	require.True(t, settled.Close.Reusable)
 	started := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "reopen_ticket", corefixture.StartRequest("start-reuse", canceled.Ticket))
 	current := corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready")
-	require.NotEqual(t, original.ID, current.ID)
+	require.Equal(t, original.ID, current.ID)
 	require.Equal(t, original.SessionID, current.SessionID)
 	require.Equal(t, original.SessionUID, current.SessionUID)
 	corefixture.WaitWorkEvent(t, p, current.StartEventID, "sent")
-	const continued = "Session history recorded only after the binding changed"
+	const continued = "Session history recorded only after Ticket reopen"
 	storeObserverMessage(t, p, boundary.Driver, current, continued)
 	newReply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, current), "reply_issue", core.ReplyIssueRequest{
 		OperationID: "after-reuse", Content: corefixture.MarkdownReply("Reply after Session reuse"),

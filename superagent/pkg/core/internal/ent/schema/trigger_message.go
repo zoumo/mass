@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// TriggerMessage maps trigger_messages in core/schema/0040.sql.
+// TriggerMessage maps trigger_messages in core/schema/0041.sql.
 type TriggerMessage struct{ ent.Schema }
 
 func (TriggerMessage) Fields() []ent.Field {

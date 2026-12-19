@@ -41,9 +41,10 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at stri
 	var dispatched bool
 	if b.Close == nil {
 		err = tx.QueryRowContext(ctx, `SELECT ? OR EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=?
+ AND seq>=coalesce((SELECT seq FROM internal_events WHERE event_id=?),0)
  AND delivery_status IN ('dispatching','sent') AND attempts->>'$[#-1].bindingId'=?
  AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?)`,
-			cancel, ticket.ID, b.ID, b.SessionID, b.SessionUID).Scan(&dispatched)
+			cancel, ticket.ID, b.StartEventID, b.ID, b.SessionID, b.SessionUID).Scan(&dispatched)
 		if err != nil {
 			return b, storageError()
 		}
@@ -51,11 +52,12 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at stri
 	if err := supersedeTicketBindingEvents(ctx, tx, ticket.ID); err != nil {
 		return b, err
 	}
-	if dispatched {
+	if dispatched && (b.Stop == nil || b.Stop.Status != "dispatching" && b.Stop.Status != "requested") {
 		b.Stop = &StopRequest{Status: "requested", RequestedAt: at}
 	}
-	b.State, b.NextAttemptAt = "revoked", ""
-	b.RetiredAt = at
+	b.State, b.NextAttemptAt, b.ReminderEventID = "dormant", "", ""
+	b.HandoffPending = b.PreparationStarted || b.SessionUID != ""
+	b.Recovery = nil
 	return b, saveBinding(ctx, tx, b)
 }
 
@@ -72,15 +74,13 @@ func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (
 	return stop, err
 }
 
-// A second cancellation can retire a pending successor before the first
-// cancellation returns. Drain every earlier generation of the same Ticket.
 func (s *Store) ticketHandoffRevision(ctx context.Context, b SessionBinding) (int, error) {
 	var revision int
 	err := s.db.QueryRowContext(ctx, `SELECT json_extract(body,'$.revision') FROM tickets
- WHERE id=? AND issue_id=? AND json_extract(body,'$.currentSessionBindingId')=?
- AND NOT EXISTS(SELECT 1 FROM session_bindings WHERE role='ticket' AND owner_id=? AND generation<?
+ WHERE id=? AND issue_id=? AND `+ticketBindingID+`=?
+ AND NOT EXISTS(SELECT 1 FROM session_bindings WHERE role='ticket' AND owner_id=?
  AND json_extract(body,'$.stop.status') IN ('requested','dispatching'))`,
-		b.OwnerID, b.IssueID, b.ID, b.OwnerID, b.Generation).Scan(&revision)
+		b.OwnerID, b.IssueID, b.ID, b.OwnerID).Scan(&revision)
 	return revision, err
 }
 
@@ -138,7 +138,9 @@ func (s *Store) finishStop(ctx context.Context, bindingID string, stop StopReque
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.ExecContext(ctx, "UPDATE session_bindings SET body=json_set(body,'$.stop',json(?)) WHERE id=? AND json_extract(body,'$.stop.status')='dispatching'", raw, bindingID)
+	_, err = s.db.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.stop',json(?))
+ WHERE id=? AND body->>'$.stop.status'='dispatching'
+ AND body->>'$.stop.requestedAt'=? AND body->>'$.stop.dispatchedAt'=?`, raw, bindingID, stop.RequestedAt, stop.DispatchedAt)
 	return err
 }
 

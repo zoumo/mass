@@ -215,8 +215,8 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 	require.Equal(t, runtime.ConfigPersistenceCommitted, updated.Receipt.Persistence)
 	current := work.Ticket
 	retired := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "cancel_ticket", corefixture.TicketLifecycle("cancel", current))
-	require.Empty(t, retired.Ticket.CurrentSessionBindingID)
-	require.Equal(t, "revoked", retired.SessionBinding.State)
+	require.Equal(t, ticket.ID, retired.Ticket.CurrentSessionBindingID)
+	require.Equal(t, "dormant", retired.SessionBinding.State)
 
 	if goruntime.GOOS != "darwin" && goruntime.GOOS != "linux" {
 		return
@@ -246,7 +246,7 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 		OperationID: "start-replacement", TicketID: current.ID, ExpectedRevision: reopened.Ticket.Revision,
 	})
 	replacement := corefixture.WaitBinding(t, f.process, "ticket", started.SessionBinding.ID, "ready")
-	require.NotEqual(t, ticket.ID, replacement.ID)
+	require.Equal(t, ticket.ID, replacement.ID)
 	require.Equal(t, ticket.SessionID, replacement.SessionID)
 	require.Equal(t, ticket.SessionUID, replacement.SessionUID)
 	require.Equal(t, ticket.ExecutionProfile, replacement.ExecutionProfile)

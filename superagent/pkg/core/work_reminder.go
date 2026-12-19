@@ -17,6 +17,7 @@ const latestDispatch = `SELECT event_id FROM internal_events
  WHERE receiver_kind='ticket' AND receiver_id=? AND kind IN ('ticket_session_started','ticket_session_update')
  AND delivery_status IN ('sent','dispatching') AND attempts->>'$[#-1].bindingId'=?
  AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?
+ AND seq>=coalesce((SELECT seq FROM internal_events WHERE event_id=?),0)
  ORDER BY seq DESC LIMIT 1`
 
 func awaitingDispatch(ctx context.Context, tx *sql.Tx, b SessionBinding) (string, error) {
@@ -29,7 +30,7 @@ func awaitingDispatch(ctx context.Context, tx *sql.Tx, b SessionBinding) (string
  AND NOT EXISTS (SELECT 1 FROM internal_events reply WHERE reply.sender_kind='ticket'
  AND reply.sender_id=d.receiver_id AND reply.kind='ticket_reply' AND reply.seq>d.seq
  AND reply.internal_info->>'$.sessionBindingId'=? AND reply.internal_info->>'$.dispatchEventId'=d.event_id))`,
-		b.OwnerID, b.ID, b.SessionID, b.SessionUID, b.ID).Scan(&id)
+		b.OwnerID, b.ID, b.SessionID, b.SessionUID, b.StartEventID, b.ID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -126,7 +127,10 @@ func (s *Store) queueIdleReminder(ctx context.Context, b SessionBinding, eventID
 	}
 	defer func() { _ = tx.Rollback() }()
 	ticket, x, err := currentBoundTicket(ctx, tx, b)
-	if err != nil || ticket.Status != "active" || x.State != "ready" || !sameBinding(x, b) || x.SessionUID != b.SessionUID || x.SessionID != b.SessionID {
+	if errorCode(err) == "stale_binding" {
+		return nil
+	}
+	if err != nil || ticket.Status != "active" || x.State != "ready" {
 		return err
 	}
 	id, err := awaitingDispatch(ctx, tx, x)
@@ -217,7 +221,7 @@ func enqueueTicketNotice(ctx context.Context, tx *sql.Tx, t Ticket, dispatchID, 
 // A queued reminder resumes through the ordinary event queue.
 func (s *Server) ticketObservationCandidates(ctx context.Context) []eventCandidate {
 	rows, err := s.store.db.QueryContext(ctx, `SELECT b.id FROM session_bindings b
- JOIN tickets t ON t.id=b.owner_id AND t.body->>'$.currentSessionBindingId'=b.id
+ JOIN tickets t ON t.id=b.owner_id AND b.retired_at IS NULL
  WHERE b.role='ticket' AND b.state='ready' AND t.body->>'$.status'='active'
  AND b.body->>'$.reminderEventId' IS NULL
  AND EXISTS (SELECT 1 FROM internal_events d WHERE d.seq=(SELECT max(request.seq) FROM internal_events request

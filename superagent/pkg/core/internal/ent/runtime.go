@@ -36,7 +36,7 @@ func init() {
 	sessionbindingFields := schema.SessionBinding{}.Fields()
 	_ = sessionbindingFields
 	// sessionbindingDescNextAttemptAt is the schema descriptor for next_attempt_at field.
-	sessionbindingDescNextAttemptAt := sessionbindingFields[9].Descriptor()
+	sessionbindingDescNextAttemptAt := sessionbindingFields[13].Descriptor()
 	// sessionbinding.DefaultNextAttemptAt holds the default value on creation for the next_attempt_at field.
 	sessionbinding.DefaultNextAttemptAt = sessionbindingDescNextAttemptAt.Default.(string)
 	ticketFields := schema.Ticket{}.Fields()

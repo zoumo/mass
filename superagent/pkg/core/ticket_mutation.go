@@ -173,7 +173,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 			if err != nil {
 				return result, event, err
 			}
-			if binding.State != "pending" && binding.State != "ready" {
+			if binding.State != "pending" && binding.State != "ready" && binding.State != "dormant" {
 				reason := "Ticket Session binding is " + binding.State
 				if binding.LastError != "" {
 					reason += ": " + binding.LastError
@@ -220,7 +220,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 		event = ticketEvent(t, id, ticketSessionUpdateKind, r.Content, r.Refs)
 	}
 	if event.Kind == ticketSessionUpdateKind {
-		if t.CurrentSessionBindingID == "" {
+		if t.CurrentSessionBindingID == "" || t.Status == "pending" {
 			if err := checkWorkspace(t.Workspace); err != nil {
 				return result, event, err
 			}
@@ -258,7 +258,7 @@ func finishTicket(ctx context.Context, tx *sql.Tx, t *Ticket, status string, con
 	} else if err := supersedeTicketBindingEvents(ctx, tx, t.ID); err != nil {
 		return nil, err
 	}
-	t.Status, t.StatusContent, t.CurrentSessionBindingID = status, content, ""
+	t.Status, t.StatusContent = status, content
 	t.Revision++
 	if err := saveTicket(ctx, tx, t); err != nil {
 		return nil, err

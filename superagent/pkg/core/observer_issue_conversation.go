@@ -72,8 +72,8 @@ const activityPage = `WITH events AS NOT MATERIALIZED (
  'returnedEventId',CASE WHEN d.kind='route_request' THEN d.refs->>'$[1].id' END,
  'sessionBindingId',CASE WHEN d.kind='ticket_reply' THEN d.internal_info->>'$.sessionBindingId'
  WHEN d.receiver_kind='ticket' THEN coalesce(d.attempts->>'$[#-1].bindingId',
- CASE WHEN d.kind='ticket_session_started' THEN (SELECT id FROM session_bindings
- WHERE role='ticket' AND owner_id=d.receiver_id AND body->>'$.startEventId'=d.event_id) END) END,
+ CASE WHEN d.kind='ticket_session_started' THEN coalesce(d.internal_info->>'$.result.sessionBinding.id',(SELECT id FROM session_bindings
+ WHERE role='ticket' AND owner_id=d.receiver_id AND body->>'$.startEventId'=d.event_id)) END) END,
  'traceAssociations',`
 
 const activityFrom = `)) FROM page d

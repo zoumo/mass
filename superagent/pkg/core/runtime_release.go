@@ -24,7 +24,7 @@ type runtimeReleaseCandidate struct {
 }
 
 func (s *Store) runtimeReleaseCandidates(ctx context.Context, targetID, runtimeUID, runtimeVersion string) []runtimeReleaseCandidate {
-	rows, err := s.db.QueryContext(ctx, `SELECT body,spec FROM session_bindings WHERE state='revoked' AND id<>?
+	rows, err := s.db.QueryContext(ctx, `SELECT body,spec FROM session_bindings WHERE state='dormant' AND id<>?
  AND json_extract(body,'$.runtimeUid')=? AND json_extract(body,'$.runtimeResourceVersion')=?
  AND json_type(body,'$.close') IS NULL AND NOT COALESCE(json_extract(body,'$.previousOwnerUnknown'),0)`,
 		targetID, runtimeUID, runtimeVersion)
@@ -77,7 +77,7 @@ func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []RuntimeBind
 			return storageError()
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.close',json(?))
- WHERE id=? AND state='revoked' AND json_type(body,'$.close') IS NULL
+ WHERE id=? AND state='dormant' AND json_type(body,'$.close') IS NULL
  AND json_extract(body,'$.sessionId')=? AND json_extract(body,'$.sessionUid')=?`,
 			raw, release.SessionBindingID, release.SessionID, release.SessionUID)
 		if err != nil {
@@ -98,7 +98,18 @@ func writerReleased(ctx context.Context, query recoveryReader, b SessionBinding)
 	if b.Role != "ticket" {
 		return true
 	}
+	// A confirmed Runtime stop also isolates a shared writer. In both cases
+	// every prior write must have a settled outcome.
 	if b.RuntimeType != "claude" || (goruntime.GOOS != "darwin" && goruntime.GOOS != "linux") {
+		if b.Close == nil || b.Close.Method != "runtime_stopped" || b.Close.ResourceVersion == "" {
+			return false
+		}
+	}
+	return ticketWritesSettled(ctx, query, b.OwnerID)
+}
+
+func ticketWritesSettled(ctx context.Context, query recoveryReader, ticketID string) bool {
+	if ticketID == "" {
 		return false
 	}
 	var blocked bool
@@ -108,7 +119,7 @@ func writerReleased(ctx context.Context, query recoveryReader, b SessionBinding)
  AND (e.delivery_status='dispatching' OR (a.value IS NOT NULL AND a.value->>'$.confirmedBy' IS NOT 'history'
  AND (coalesce(a.value->>'$.outcome','')='' OR a.value->>'$.outcome' IN ('transport_unknown','blocked_unknown') OR
  (a.value->>'$.outcome'='blocked' AND coalesce(a.value->>'$.observationGap','')<>''))))
- )`, b.OwnerID).Scan(&blocked)
+ )`, ticketID).Scan(&blocked)
 	return err == nil && !blocked
 }
 

@@ -16,7 +16,7 @@ func (s *Store) preparationRevision(ctx context.Context, b SessionBinding) (int,
 	case "issue":
 		var revision int
 		err := s.db.QueryRowContext(ctx, `SELECT body->>'$.revision' FROM issues
- WHERE id=? AND body->>'$.sessionBindingId'=?`, b.OwnerID, b.ID).Scan(&revision)
+ WHERE id=? AND `+issueBindingID+`=?`, b.OwnerID, b.ID).Scan(&revision)
 		return revision, err
 	case "ticket":
 		return s.ticketHandoffRevision(ctx, b)

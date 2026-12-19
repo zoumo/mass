@@ -97,7 +97,7 @@ func TestBindingRedactionOutputsAfterReopen(t *testing.T) {
 	const historicalToken = "historical:binding-fixture"
 	_, err := store.db.ExecContext(ctx, `
 INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token,spec)
-VALUES('fixture-old','ticket','fixture-old','revoked','{}',1,'2026-01-01',?,'{}')`, historicalToken)
+VALUES('fixture-old','ticket','fixture-old','revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,'2026-01-01',?,'{}')`, historicalToken)
 	require.NoError(t, err)
 	tx, err := store.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
@@ -397,7 +397,7 @@ func BenchmarkBindingRedaction(b *testing.B) {
 				_, err := store.db.ExecContext(ctx, `
 WITH RECURSIVE seed(value) AS (SELECT 0 UNION ALL SELECT value+1 FROM seed WHERE value<?)
 INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token,spec)
-SELECT 'fixture-'||value,'ticket','fixture-'||value,'revoked','{}',1,
+SELECT 'fixture-'||value,'ticket','fixture-'||value,'revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,
        '2026-01-01',printf('cap_%032xkey_%032x',value,value),'{}'
 FROM seed WHERE value>0`, history)
 				require.NoError(b, err)

@@ -38,7 +38,7 @@ func newRecoverInput() *cobra.Command {
 		},
 	}
 	operator.addFlags(cmd.Flags())
-	cmd.Flags().StringVar(&req.Mode, "mode", "", "retry (same authority), settle (retired binding), or replace")
+	cmd.Flags().StringVar(&req.Mode, "mode", "", "retry (same Session), settle (release dormant writer), or replace (new binding and token)")
 	cmd.Flags().BoolVar(&req.StopRuntime, "stop-runtime", false, "Settle the shared local Runtime, interrupting its other Sessions")
 	cmd.Flags().StringVar(&req.OperationID, "operation-id", "", "Stable ID for this recovery")
 	cmd.Flags().StringVar(&req.Reconciliation, "reconciliation", "", "Facts checked and reason for recovery")

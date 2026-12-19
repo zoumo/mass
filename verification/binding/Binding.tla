@@ -2,11 +2,11 @@
 EXTENDS Naturals, FiniteSets
 CONSTANT Fault
 
-\* One logical owner. Each credential identifies a binding generation.
+\* One logical owner. Each credential identifies a stable binding ID.
 VARIABLES admitted, missing, available, isolated, idle, replied, requests, operation, phase,
-          generation, grants, session, a, b, sendsA, restarts
+          bindingId, grants, session, a, b, sendsA, restarts
 
-binding == <<generation, grants, session>>
+binding == <<bindingId, grants, session>>
 delivery == <<a, b, sendsA>>
 environment == <<missing, available, isolated, idle, replied>>
 vars == <<admitted, environment, requests, operation, phase, binding, delivery, restarts>>
@@ -18,7 +18,7 @@ Init ==
     /\ admitted = {}
     /\ requests = {1, 2} /\ operation = 0
     /\ phase = "ready"
-    /\ generation = 1 /\ grants = {1} /\ session = "S1"
+    /\ bindingId = 1 /\ grants = {1} /\ session = "S1"
     /\ a = "dispatching" /\ b = "pending" /\ sendsA = 1
     /\ restarts = 0
 
@@ -51,16 +51,16 @@ Claim(i) ==
 \* The forced fault requires a historical Close that will never arrive.
 Resume ==
     /\ phase = "pending" /\ operation # 0 /\ available
-    /\ (~missing \/ generation = 2)
-    /\ ~(Fault = "close" /\ generation = 1)
+    /\ (~missing \/ bindingId = 2)
+    /\ ~(Fault = "close" /\ bindingId = 1)
     /\ phase' = "ready"
     /\ UNCHANGED <<admitted, environment, requests, operation, binding, delivery, restarts>>
 
 Replace ==
     /\ phase = "pending" /\ operation # 0 /\ available /\ missing /\ (isolated \/ (Fault = "idleReply" /\ idle /\ replied))
-    /\ generation = 1
+    /\ bindingId = 1
     /\ phase' = "candidate"
-    /\ generation' = 2
+    /\ bindingId' = 2
     /\ grants' = IF Fault = "double" THEN grants \cup {2} ELSE {2}
     /\ session' = "unassigned"
     /\ a' = "superseded"
@@ -69,7 +69,7 @@ Replace ==
 PrepareCandidate ==
     /\ phase = "candidate" /\ available
     /\ phase' = "ready" /\ session' = "S2"
-    /\ UNCHANGED <<admitted, environment, requests, operation, generation, grants, delivery, restarts>>
+    /\ UNCHANGED <<admitted, environment, requests, operation, bindingId, grants, delivery, restarts>>
 
 AdmitB ==
     /\ restarts = 1 /\ phase = "ready" /\ b = "pending"
@@ -100,8 +100,8 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Progress)
         /\ WF_vars(RecoverDependency) /\ WF_vars(FenceWriter)
 
 SingleRecovery == admitted = {} \/ admitted = {operation}
-UniqueAuthority == Cardinality(grants) = 1 /\ generation \in grants
-SafeReplacement == generation = 2 => isolated /\ a = "superseded" /\ session # "S1"
+UniqueAuthority == Cardinality(grants) = 1 /\ bindingId \in grants
+SafeReplacement == bindingId = 2 => isolated /\ a = "superseded" /\ session # "S1"
 NoReplay == sendsA = 1
 Usable == <>(restarts = 2 /\ phase = "ready" /\ b = "sent" /\ requests = {})
 =============================================================================

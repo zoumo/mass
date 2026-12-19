@@ -199,7 +199,7 @@ func projection(kind string, b *SessionBinding) string {
 		if b != nil && b.Role == "router" {
 			return "json_object('id',id,'title',json_extract(body,'$.title'),'summary',json_extract(body,'$.summary'),'statusContent',json_extract(body,'$.statusContent'),'workspace',json_extract(body,'$.workspace'),'status',json_extract(body,'$.status'),'revision',json_extract(body,'$.revision'),'createdAt',created_at,'updatedAt',json_extract(body,'$.updatedAt'))"
 		}
-		return "issues.body"
+		return issueProjection
 	case "session-bindings":
 		return `CASE WHEN role<>'ticket' THEN json_remove(body,'$.recovery.resume.code','$.recovery.resume.reason') ELSE json_set(body,
  '$.startup',json(` + workNotificationProjection("session_bindings", "startEventId") + `),
@@ -217,7 +217,7 @@ func projection(kind string, b *SessionBinding) string {
    THEN 'reply_received'
   ELSE 'awaiting_idle' END) END`
 	case "tickets":
-		return "tickets.body"
+		return ticketProjection
 	}
 	return "body"
 }

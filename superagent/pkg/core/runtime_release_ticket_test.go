@@ -60,7 +60,7 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 			require.Equal(t, "superseded", status)
 			next := SessionBinding{
 				ID: "next", RuntimeType: b.RuntimeType, Role: b.Role, OwnerID: b.OwnerID, Generation: 2,
-				SessionID: b.SessionID, SessionUID: b.SessionUID, PreviousSessionBindingID: retired.ID, ReusedSession: true,
+				SessionID: b.SessionID, SessionUID: b.SessionUID, PreviousSessionBindingID: retired.ID, HandoffPending: true,
 			}
 			require.False(t, store.writerReleased(ctx, next), "retirement cannot settle an unknown update")
 			batch := internalEventBatch{items: []internalEvent{{ID: "update", deliveryStatus: "dispatching"}}}

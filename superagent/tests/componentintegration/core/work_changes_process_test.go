@@ -151,7 +151,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 		result := mcpWork[core.WorkReceipt](t, issue, "complete_ticket", acceptance("accept-"+item.ID, item, passed))
 		require.Equal(t, "completed", result.Ticket.Status)
 		require.Equal(t, corefixture.WorkContent("Reviewed the checks"), result.Ticket.StatusContent)
-		require.Empty(t, result.Ticket.CurrentSessionBindingID)
+		require.Equal(t, item.CurrentSessionBindingID, result.Ticket.CurrentSessionBindingID)
 		history := mcpWork[struct {
 			Events []struct {
 				Kind string

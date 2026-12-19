@@ -73,15 +73,14 @@ locations before returning to the previous layout.
 
 ## Cut over to Issues
 
-Core schema 40, exporter state 4, GitHub queue 7 and DWS queue 6 require a fresh cutover from
+Core schema 41, exporter state 4, GitHub queue 7 and DWS queue 6 require a fresh cutover from
 earlier layouts. Use the matching binaries and role clients together.
-Core schema 40 correlates replies with dispatch events, removes stored activity observations and stores a shared recovery operation on each Session binding,
-including any conditional close and replacement candidate. Each binding also
-retains Operator requests and completed receipts by operation ID across
-automatic recovery and replacement. Each generation has its own MCP file
-reference. Core records which newer input deferred an uncertain attempt and
-rejects directories through schema 39.
-Deploy massd with offline credential rotation support before starting this Core.
+Core schema 41 reserves one current binding per role and owner. Each Session UID
+has a unique binding and credential across restarts and reopenings. Replacement
+preserves the old binding and its recovery receipts. Core rejects schemas through
+40. Stop the old writer and retain its directory, including SQLite WAL files.
+Start the new binary with an empty directory. To roll back, stop the new writer
+and pair the original binary with its original directory.
 Upgrade massctl and RPC clients together with massd. Both peers require MASS application protocol v3 at initialization. Clients that submit input with `session/resume`
 must check `initialInputError` and `initialInputReceipt` even when restoration succeeds.
 Use the [typed Go client](../massd/pkg/client/README.md#resume-a-session) for this result.
@@ -393,7 +392,7 @@ intake.
    CUA, replace `remoteComputer.cua.command` and `remoteComputer.cua.configFile`
    with the static `remoteComputer.cua` configuration in
    [Configure Core](../superagent/README.md#configure-core).
-2. For a configuration change on schema 40, restart Core with the same data directories and Session namespace. Core
+2. For a configuration change on schema 41, restart Core with the same data directories and Session namespace. Core
    updates a saved binding's MCP spec before it creates the first Session.
 3. If a binding already has a Session and the MCP URL, CUA transport, or local
    tool restriction differs, Core blocks further input with

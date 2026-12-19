@@ -129,24 +129,17 @@ func (s *Store) mutateIssue(ctx context.Context, b SessionBinding, tool string, 
 		return nil, err
 	}
 	var titleBindingID string
-	return s.commitWorkMutation(ctx, b, tool, change.OperationID, tool != "cancel_issue", func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
+	return s.commitWorkMutation(ctx, b, tool, change.OperationID, true, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		owner := eventIdentity{Kind: "issue", IssueID: b.OwnerID}
 		event := internalEvent{ID: creationKey("evt", b.ID, change.OperationID), Sender: owner, Recipient: owner, Kind: change.kind, Content: change.content, Refs: change.refs}
 		digest := creationDigest(struct {
 			Event    internalEvent
 			Revision int
 		}{event, change.ExpectedRevision})
-		// Cancellation revokes its own binding. Only the identical committed request
-		// can read its receipt after revocation, including after a restart.
 		var prior issueDecision
 		err := readJSON(ctx, tx, "SELECT internal_info FROM internal_events WHERE event_id=?", &prior, event.ID)
 		if err == nil && prior.Digest == digest {
 			return prior.Result, nil
-		}
-		if tool == "cancel_issue" {
-			if err := checkBinding(ctx, tx, b); err != nil {
-				return nil, err
-			}
 		}
 		if err == nil {
 			return nil, problem("conflict", "operationId already used for another Issue decision")

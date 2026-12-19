@@ -139,7 +139,7 @@ func SeedReplies(t *testing.T, db *sql.DB) {
  VALUES('mass-i1',?1,?2,?3,?4,'')`, n, ticket.CreatedAt, string(body), id)
 		require.NoError(t, err)
 		_, err = tx.ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES(?1,'ticket',?2,1,?3,?1,'{}','blocked','{}')`, binding, id, ticket.CreatedAt)
+ VALUES(?1,'ticket',?2,1,?3,?1,'{}','blocked','{}')`, ticket.CurrentSessionBindingID, id, ticket.CreatedAt)
 		require.NoError(t, err)
 		_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,created_at,delivery_status,attempts)
  VALUES('dispatch-'||?1,'ticket_session_started','issue','mass-i1','ticket',?1,1,?2,'sent',json_array(json_object('bindingId',?3)))`, id, ticket.CreatedAt, binding)

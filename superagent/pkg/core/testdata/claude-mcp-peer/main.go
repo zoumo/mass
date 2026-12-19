@@ -45,6 +45,7 @@ type mcpServer struct {
 }
 
 type roleBinding struct {
+	State    string `json:"state"`
 	ID       string `json:"id"`
 	Role     string `json:"role"`
 	IssueID  string `json:"issueId"`
@@ -228,7 +229,6 @@ func main() {
 	if tool == "" {
 		check(errors.New("native HTTP MCP discovery returned an unexpected role"))
 	}
-	toolResult[json.RawMessage](mcp, tool, map[string]any{})
 	record, err := os.OpenFile(filepath.Join(os.Getenv("PEER_DIR"), "mcp.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	check(err)
 	stdin, err := native.StdinPipe()
@@ -238,6 +238,13 @@ func main() {
 		defer stdin.Close()
 		_, _ = io.Copy(stdin, input)
 	}()
+	// Complete the native handshake before invoking a role tool.
+	deadline := time.Now().Add(10 * time.Second)
+	for mcp.binding.State != "ready" && time.Now().Before(deadline) {
+		time.Sleep(25 * time.Millisecond)
+		binding = mcp.discover()
+	}
+	toolResult[json.RawMessage](mcp, tool, map[string]any{})
 	log := json.NewEncoder(record)
 	check(log.Encode(map[string]any{
 		"method": "opened", "nativePid": native.Process.Pid, "binding": binding,

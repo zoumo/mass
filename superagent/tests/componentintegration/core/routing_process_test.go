@@ -214,8 +214,8 @@ func runRoleMCP(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, ro
 	mcpWorkError(t, s, "binding_get", "forbidden", struct{}{})
 	for _, binding := range []core.SessionBinding{router, issue} {
 		identity := discoverMCP(t, p.Endpoint, corefixture.RoleToken(t, f, binding))
-		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":%q,"ownerId":%q,"generation":%d}`,
-			binding.ID, binding.Role, binding.OwnerID, binding.Generation), string(identity))
+		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":%q,"ownerId":%q,"state":%q}`,
+			binding.ID, binding.Role, binding.OwnerID, binding.State), string(identity))
 	}
 	got := r.call("tools/call", map[string]any{"name": "list_issues", "arguments": map[string]string{"query": issueID}})
 	require.Empty(t, got["error"])
@@ -432,7 +432,7 @@ func TestRoutingOperationAndCapabilityFences(t *testing.T) {
 	status, body = corefixture.RequestMCPTool(t, p.Endpoint, "list_trigger_messages", token, map[string]any{"limit": 1, "cursor": got.NextCursor})
 	require.Equal(t, http.StatusBadRequest, status, string(body))
 	identity := discoverMCP(t, p.Endpoint, issueToken)
-	require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":"issue","ownerId":%q,"generation":%d}`, issue.ID, issue.OwnerID, issue.Generation), string(identity))
+	require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":"issue","ownerId":%q,"state":%q}`, issue.ID, issue.OwnerID, issue.State), string(identity))
 	status, body = corefixture.RequestMCPTool(t, p.Endpoint, "route_trigger_messages", issueToken, r)
 	errorCode(t, status, body, http.StatusForbidden, "forbidden")
 }

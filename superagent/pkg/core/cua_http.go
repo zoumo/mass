@@ -58,7 +58,7 @@ func (s *Server) serveCUA(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, problem("forbidden", "CUA requires an Issue or Ticket binding"))
 		return
 	}
-	if binding.State == "revoked" {
+	if binding.State != "ready" && binding.State != "pending" {
 		s.cua.revoke(r.Context(), binding.ID)
 		s.fail(w, problem("stale_binding", "binding was revoked"))
 		return
@@ -87,10 +87,14 @@ func (s *Server) serveCUA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r = r.Clone(context.WithValue(r.Context(), cuaBindingKey{}, binding.ID))
+	r = r.Clone(context.WithValue(r.Context(), cuaBindingKey{}, binding))
 	r.Header.Del("Mcp-Session-Id")
 	r.Header.Del("Last-Event-ID")
 	if request.Method == "tools/call" {
+		if binding.State != "ready" {
+			s.fail(w, problem("stale_binding", "binding is not ready"))
+			return
+		}
 		r.Header.Set(mcpNameHeader, mcpToolName(request.Params))
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))

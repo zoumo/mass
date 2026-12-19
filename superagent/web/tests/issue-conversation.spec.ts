@@ -153,7 +153,7 @@ test('opens Router, Issue and Ticket workspace chats and returns to the conversa
   await expect(group.getByRole('link', { name: /^Review blocked build/ })).toBeVisible()
 })
 
-test('the historical reply and current Ticket open different bindings even with the same MASS Session', async ({ page, request }) => {
+test('the historical reply and current Ticket open the same stable Session binding', async ({ page, request }) => {
   const fixture = await (await request.get(`${audit}/session-reuse-fixture`)).json()
   const { endpoint, ticketId, originalSessionBindingId, currentSessionBindingId, continuedHistory } = fixture
   const issueId = ticketId.replace(/-t\d+$/, '')
@@ -165,8 +165,8 @@ test('the historical reply and current Ticket open different bindings even with 
   await expect(current).toHaveAttribute('href', sessionHref(currentSessionBindingId))
   await sender.click()
   await expect(page).toHaveURL(endpoint + sessionHref(originalSessionBindingId))
-  await expect(page.getByRole('alert')).toContainText('不可查看')
-  await expect(page.getByText(continuedHistory)).toHaveCount(0)
+  expect(originalSessionBindingId).toBe(currentSessionBindingId)
+  await expect(page.getByText(continuedHistory)).toBeVisible()
 })
 
 test('renders Markdown and previews a structured choice directly in the conversation', async ({ page }) => {

@@ -23,7 +23,7 @@ type PullRequest struct {
 
 // PR registrations outlive subscriptions. Resolve the current relationship
 // in the same snapshot as the Issue, including subscriptions created by routing.
-const issueWithSubscriptions = `json_replace(issues.body,'$.pullRequests',(
+const issueWithSubscriptions = `json_replace(` + issueProjection + `,'$.pullRequests',(
  SELECT json_group_array(json_patch(pr.value,json_object('subscriptionId',sub.id)) ORDER BY pr.key)
  FROM json_each(issues.body,'$.pullRequests') pr
  LEFT JOIN thread_subscriptions sub ON sub.issue_id=issues.id AND sub.thread_id=pr.value->>'$.threadId'

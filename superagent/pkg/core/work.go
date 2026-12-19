@@ -247,7 +247,9 @@ func saveTicket(ctx context.Context, tx *sql.Tx, ticket *Ticket) error {
 		return err
 	}
 	ticket.UpdatedAt = at
-	body, err := json.Marshal(ticket)
+	stored := *ticket
+	stored.CurrentSessionBindingID = ""
+	body, err := json.Marshal(stored)
 	if err != nil {
 		return storageError()
 	}

@@ -324,7 +324,7 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
   history read). A `history_changed` frame carries the durable event's identity
   without its text. Previews and notifications retain the delivery `id`, optional
   `itemId`, provider thread or agent source when available, and applicable
-  `messageId` or `toolCallId` for grouping. Stored history spans binding generations, omits raw tool values,
+  `messageId` or `toolCallId` for grouping. Stored history follows the stable binding ID, omits raw tool values,
   Runtime config, and event metadata, and flags text previews longer than
   16 KiB. `HEAD` checks the SessionBinding without opening a `massd` connection.
 
@@ -366,7 +366,7 @@ restart continues from that precondition. Replacement requires an offline
 readback with a new version and matching identity, generation and configuration.
 A reopened Session, a different UID, or a prior unconfirmed owner fences the
 switch. Core rechecks Issue revision and binding ownership before commit.
-Cancellation revokes the binding and takes precedence over a late result.
+Cancellation suspends the binding and takes precedence over a late result.
 
 The binding's `recovery.resume.classification` can be `attempting`,
 `waiting_online`, `temporarily_unavailable`, `owner_conflict`,
@@ -390,15 +390,11 @@ Operator recovery modes:
   that binding for history reconciliation and possible retry. Inspect the
   affected event IDs and external effects first. This action applies to the
   binding as a whole. Reuse the same operation ID for a lost response. Seeing `idle` alone is insufficient.
-- `settle`: Releases a retired Ticket or Issue binding so the next explicit Ticket
-  start or Issue generation can proceed. On macOS/Linux, Core prefers reusing an
-  identity-checked local Claude Session after verified offline close. Ticket
-  [reopening and credential rotation](docs/role-mcp.md) can also resume the same
-  Session without an Operator settlement. A newer binding fences further
-  settlement of the retired generation.
-- `replace` switches a current binding after verified release. For a retired
-  Ticket it records release for a later explicit start. Router and Issue
-  receive a recovery notification. Sent events retain their IDs and timestamps.
+- `settle` verifies release for a dormant binding or queued handoff. The same
+  Session resumes with its existing credential when work continues.
+- `replace` atomically retires the original binding and reserves a new binding
+  and credential after verified release. The original exposes `retiredAt` and
+  `retiredReason`. Router and Issue receive a recovery notification.
 
 When preparing a known Session, Core records an automatic recovery with `mode: automatic`,
 `status: observing` and a stable operation ID. Core retries the original
@@ -406,10 +402,7 @@ Session at two-second intervals against a shared 12-second deadline that
 survives restart. A settled `offline/session_recovery_missing` qualifies for
 immediate evaluation. After the deadline, capacity or temporary Runtime
 admission failures qualify only with a matching
-`offline/session_owner_released` readback. When admission fails before credential
-rotation, Core verifies the prior credential reference and the exact resource
-version before counting that release. A missing metadata record requires
-a verified prior release before the first reuse attempt. In every case Core
+`offline/session_owner_released` readback. In every case Core
 requires [writer isolation](docs/role-mcp.md#retirement-and-stop-observation).
 Unresolved recovery backs off to 15 seconds. Use `nextAttemptAt` and
 `lastError` on the binding to inspect the next retry and
@@ -424,12 +417,11 @@ creation. The business identity, workspace, grants, history and pending requests
 survive the switch. Core supersedes unresolved dispatches on the old binding.
 
 For Codex Sessions, closing releases only the SDK attachment to the shared app
-server. Continuing the same Ticket on that Session can rotate its MCP credential
-after the idle attachment closes. Operator settlement for replacement requires
-stopping the shared local
+server. Core keeps work queued with `handoffPending` until writer release
+is verified. Operator settlement requires stopping the shared local
 Runtime (`stopRuntime: true` / `--stop-runtime`), which interrupts its other
 Sessions and requires verified Runtime stop and offline readback (covering other
-matching retired bindings with per-binding release evidence). When saved role MCP
+matching dormant bindings with per-binding release evidence). When saved role MCP
 URLs, CUA transport, or local tool restrictions differ from current policy,
 bindings block with `remote_computer_configuration_changed` until inspected and
 replaced.

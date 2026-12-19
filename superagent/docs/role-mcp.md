@@ -72,9 +72,10 @@ The `superagent` MCP accepts Streamable HTTP at `/apis/mcp/core_tools`. Router,
 Issue, and Ticket bindings send JSON-RPC 2.0 messages via `POST` with
 `Authorization: Bearer TOKEN`. Core authenticates each request against its
 binding: `tools/list` advertises that binding's tools and `tools/call` enforces
-its permissions. Revocation ends tool discovery and execution. Core can acknowledge
-a repeated `cancel_issue` from the retired Issue binding using the saved
-operation. Channel tokens cannot authenticate as role bindings.
+its permissions. During native startup a pending binding supports discovery and tool listing.
+Tool calls require a ready binding. Core looks up the Bearer token and checks the
+stored role, owner, Session and current dispatch again at write time.
+Channel tokens cannot authenticate as role bindings.
 
 Clients send `Content-Type: application/json` and
 `Accept: application/json, text/event-stream`. The request body limit is 1 MiB.
@@ -99,7 +100,7 @@ cover malformed requests and capability violations. Unauthenticated requests
 return HTTP 401.
 
 `server/discover` returns binding metadata under `_meta["mass.dev/session-binding"]`
-with `id`, `role`, `ownerId`, `generation`, and the applicable `issueId` and
+with `id`, `role`, `ownerId`, `state`, and the applicable `issueId` and
 `ticketId`. Discovery and tool lists have a private cache scope and a TTL
 of zero. Core also sends `Cache-Control: no-store`.
 Issue and Ticket Agents use `get_issue` and `get_ticket` for scoped
@@ -139,7 +140,7 @@ Ticket to read the original. A reply cannot grant additional access.
 
 When CUA is enabled, `/apis/mcp/cua` accepts the same stateless MCP `2026-07-28`
 requests as [Role MCP](#role-mcp-and-source-scope). Each `POST` needs the bearer for an Issue or
-Ticket binding that has not been revoked. Core rejects `GET`, `DELETE`, and
+Ticket binding that is ready for tool calls. Core rejects `GET`, `DELETE`, and
 `initialize`. It ignores `Mcp-Session-Id` and `Last-Event-ID`.
 
 A PTY handle belongs to the binding that started it. The same binding can use
@@ -311,13 +312,10 @@ implicitly. Another Idle cannot trigger a second reminder or imply failure.
 ### Retirement and stop observation
 
 Ticket completion and cancellation supersede pending Ticket Session input and
-revoke the current SessionBinding in the business transaction. Cancellation also
-persists a stop request on the retired binding; completion requests a stop when
-admitted input is found. A late acceptance leaves an already-superseded internal
-delivery in that state. Issue cancellation applies these changes to each
-unfinished Ticket, retires the Issue binding, and requests a stop for it.
-Acceptance evidence, replies, workspaces, and Session history remain accessible;
-cancellation does not undo external effects.
+set the current SessionBinding to `dormant`. Cancellation requests a stop.
+Completion requests one when Core finds admitted work. A late receipt stays
+attached to its original attempt. Canceling an Issue suspends its binding,
+requests a stop and cancels its unfinished Tickets.
 
 Core serializes stop with the binding's current dispatch, verifies the original
 MASS Session identity, and invokes `session/cancel`. SessionBinding details show
@@ -331,53 +329,28 @@ otherwise `stop.status` settles to `unknown` (with `stop_response_unconfirmed`
 when the RPC response is unconfirmed). Stop control runs
 ahead of the binding's next input without waiting for the aggregation window. An
 interrupted in-flight stop remains `unknown` across restart. Cancel and Idle cannot establish execution completion. A verified resource release appears as `close`
-on the retired SessionBinding with its method, time, and `massd` resource version.
+on the binding with its method, time, and massd resource version.
 
-A bare `reopen_ticket` returns a completed or canceled Ticket to pending.
-Supplying work on reopen or calling `send_to_ticket` afterward starts one new
-binding generation. Repeating an operation with identical input returns its
-original receipt. A different request using that operation ID or a competing
-decision with a stale revision returns `conflict`.
+A bare `reopen_ticket` returns the Ticket to pending. Supplying work on reopen or
+calling `send_to_ticket` starts a new dispatch. The binding ID, token, Session ID
+and UID stay fixed. Replies and reminders refer to the current dispatch event.
+The same operation ID and arguments return the saved receipt. Conflicting
+arguments or a stale revision produce a conflict.
 
-Core waits for queued and in-flight stops on older generations. A settled
-unknown stop or missing `close` permits recovery of the same Session ID and UID.
-Core verifies the workspace, namespace, execution profile, prompt and managed
-tools. It waits for idle before detaching an online controller with a resource
-version precondition, verifies offline state, then resumes without input.
-Only the current binding can deliver the new work. Its credential is private to
-the generation. The `reusedSession` flag identifies reuse of an existing
-Session. Core publishes the new credential only at its own binding path.
-massd checks the offline Session UID, resource version and previous file
-reference, then commits the new reference together with the opening state.
-After a timeout or restart, Core reads the saved reference before retrying.
-A confirmed attachment permits cleanup of revoked earlier generations only.
-Earlier tokens stay revoked and prior stop and observation records stay with
-their original bindings. Incompatible ownership or configuration requires
-settlement before a fresh Session can take over.
+Core drains stops and checks the saved Session identity and configuration.
+During handoff it keeps the new input queued until the previous writer has been
+isolated. For local Claude on macOS and Linux it checks for unsettled writes
+across the Ticket's history, closes the idle controller with a version
+precondition, verifies release and resumes without input. For shared Codex,
+Idle, a reply and attachment disconnect leave the writer unverified. An
+Operator can stop a verified local Runtime and confirm the Session offline.
+A holder of the same Session token can use it again once the binding is ready.
 
-Core evaluates [automatic replacement](../API.md) only after verifying release
-of the original Session. Router and Issue recovery retains the business role
-and preserves routing decisions and subscriptions. Core switches the current
-binding, its MCP authority and its pending event recipient in one transaction.
-Only the new generation may act after the switch. Core checks the Issue
-revision again before committing a result. A canceled binding stays revoked.
-
-For Ticket writers, automatic replacement requires a released local Claude
-process on macOS or Linux and no unsettled writes across the Ticket's
-Sessions. A shared server can retain background access to the workspace
-after disconnect. Neither Idle nor a reply authorizes a new writer.
-Unconfirmed prior ownership fences replacement. Core continues checking the
-original Session and leaves the shared Runtime running.
-
-Core commits the new generation, its credential, the Ticket revision and
-revocation of the old binding together. Only pending events can follow the
-Ticket to the new Session. Historical receipts and observations stay on the
-original generation. Completion or cancellation fences late recovery results.
-
-A canceled Issue still accepts
-new Messages through its subscriptions; Messages wait durably until settlement
-prepares the next Issue generation with the same IDs, and the Issue stays
-canceled until explicitly reopened via `reopen_issue`.
+Replacement retires the old binding and reserves a new name, ID and token in
+one transaction after verified release. A retry checks the reserved name before
+creation. Only the current binding can act. Historical credentials stay disabled.
+Core supersedes uncertain dispatches and preserves their receipts for inspection.
+A canceled Issue keeps its subscriptions and remains canceled until `reopen_issue`.
 
 ### Delayed chat cancellation
 
@@ -391,7 +364,7 @@ new turn. After selection, recovery must never replay it against another target.
 This risk applies only to the original in-flight cancel. Core checks current
 authority for every new request. Revoked bindings cannot issue new commands.
 The exception excludes other principals, Tickets and Sessions, prompts,
-answers, and retirement or cleanup of older generations.
+answers, and Session handoff.
 
 Chat cancellation preserves the Ticket's business state. If work stops, the
 current binding can accept a new instruction. Core retains the original acceptance and never

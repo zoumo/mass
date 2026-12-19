@@ -186,7 +186,7 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
  COALESCE(body->>'$.recovery.closeExpectedVersion',''),
  COALESCE(body->>'$.recovery.closedResourceVersion',''),
  COALESCE(body->>'$.recovery.replacementSessionBindingId',''),
- COALESCE((SELECT body->>'$.sessionBindingId' FROM issues WHERE id=?),'')
+ COALESCE((SELECT id FROM session_bindings WHERE role='issue' AND owner_id=? AND retired_at IS NULL),'')
  FROM session_bindings WHERE id=?`, original.OwnerID, original.ID).Scan(
 					&mode, &classification, &expectedVersion, &closedVersion, &replacement, &currentBinding,
 				))
@@ -429,7 +429,7 @@ func TestIssueSessionOwnerRetry(t *testing.T) {
 	}
 }
 
-func TestIssueSessionOwnerRecoveryDoesNotReviveRetiredBinding(t *testing.T) {
+func TestIssueSessionOwnerRecoveryRejectsPendingCredential(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	f, config, _ := embeddedProcessFixture(t, peer)
 	corefixture.WriteFile(t, f.Config, config)
@@ -448,20 +448,14 @@ func TestIssueSessionOwnerRecoveryDoesNotReviveRetiredBinding(t *testing.T) {
 		t.Fatal("Core did not resume the original Session")
 	}
 	issue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.OwnerID)
-	role := startRoleMCP(t, f, b)
-	canceled := mcpWork[core.Issue](t, role, "cancel_issue", corefixture.CancelIssue("cancel-during-recovery", issue.Revision))
-	require.Equal(t, "canceled", canceled.Status)
+	token := corefixture.RoleToken(t, f, b)
+	status, _ := corefixture.RequestMCPTool(t, p.Endpoint, "cancel_issue", token, corefixture.CancelIssue("cancel-during-recovery", issue.Revision))
+	require.Equal(t, 409, status)
 	finishResume()
-	_ = corefixture.WaitObservedStop(t, p, "session-bindings", b.ID)
-	retired := corefixture.WaitBinding(t, p, "issue", b.OwnerID, "revoked")
-	require.Equal(t, b.ID, retired.ID)
-	require.Equal(t, b.SessionUID, retired.SessionUID)
-	p.Stop(t, true)
-	p = f.Start()
-	corefixture.WaitBinding(t, p, "router", "", "ready")
-	require.Equal(t, "revoked", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).State)
-	require.Len(t, corefixture.Bindings(t, p), 2)
-	peer.quiet(t, 300*time.Millisecond)
+	ready := corefixture.WaitBinding(t, p, "issue", b.OwnerID, "ready")
+	require.Equal(t, b.ID, ready.ID)
+	require.Equal(t, b.SessionUID, ready.SessionUID)
+	require.Equal(t, issue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.OwnerID))
 }
 
 func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
