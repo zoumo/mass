@@ -16,7 +16,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/zoumo/mass/internal/httpaddress"
-	"github.com/zoumo/mass/massd"
+	"github.com/zoumo/mass/massd/pkg/massd"
 )
 
 // Source identifies a Trigger account.

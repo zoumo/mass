@@ -25,11 +25,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/cmd/superagent/subcommand"
-	"github.com/zoumo/mass/massd"
+	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	"github.com/zoumo/mass/superagent/triggers"
+	"github.com/zoumo/mass/superagent/triggers/pkg"
 )
 
 const (

@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zoumo/mass/superagent/exporter"
+	"github.com/zoumo/mass/superagent/exporter/pkg"
 )
 
 func main() {

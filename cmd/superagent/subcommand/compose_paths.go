@@ -12,7 +12,7 @@ import (
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/sys/unix"
 
-	"github.com/zoumo/mass/superagent/triggers"
+	"github.com/zoumo/mass/superagent/triggers/pkg"
 )
 
 const (

@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/extensions/cua"
-	"github.com/zoumo/mass/massd"
+	"github.com/zoumo/mass/massd/pkg/massd"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
 )

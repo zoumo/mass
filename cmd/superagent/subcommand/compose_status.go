@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
-	"github.com/zoumo/mass/superagent/triggers"
+	"github.com/zoumo/mass/superagent/triggers/pkg"
 )
 
 const (
