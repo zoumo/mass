@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -19,6 +17,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 type IntegrationSuite struct{ suite.Suite }

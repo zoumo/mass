@@ -8,10 +8,10 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 )
 
 type RuntimeConfigSuite struct {

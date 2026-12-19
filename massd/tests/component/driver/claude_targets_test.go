@@ -12,13 +12,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
-	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 	"github.com/zoumo/agent-sdk-go/processenv"
+	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 type delayedClaude struct {

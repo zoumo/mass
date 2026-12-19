@@ -9,9 +9,9 @@ import (
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 var errInvalidRPCParams = errors.New("invalid JSON-RPC params")

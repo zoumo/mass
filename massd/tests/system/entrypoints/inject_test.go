@@ -12,12 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
-	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 // The real daemon, CLI, Service, Drivers and pinned SDK use an owned native

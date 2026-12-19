@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
+	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 )
 
 func TestHistorySurvivesKillBeforePublication(t *testing.T) {

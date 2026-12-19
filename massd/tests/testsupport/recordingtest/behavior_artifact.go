@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 	"github.com/zoumo/agent-sdk-go/replay"
+	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 )
 
 type behaviorExport struct {

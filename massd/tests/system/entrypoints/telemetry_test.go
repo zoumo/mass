@@ -17,15 +17,15 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	metricsvc "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
-	tracesvc "go.opentelemetry.io/proto/otlp/collector/trace/v1"
-	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
-	metricpb "go.opentelemetry.io/proto/otlp/metrics/v1"
-	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	metricpb "go.opentelemetry.io/proto/otlp/metrics/v1"
+	metricsvc "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+	tracesvc "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/replay"
 )

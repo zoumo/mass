@@ -3,10 +3,10 @@ package codex
 
 import (
 	"github.com/zoumo/agent-sdk-go/agent"
-	agentcodex "github.com/zoumo/agent-sdk-go/agent/codex"
 	"github.com/zoumo/agent-sdk-go/processenv"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
+	agentcodex "github.com/zoumo/agent-sdk-go/agent/codex"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"

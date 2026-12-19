@@ -6,9 +6,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 func TestClaudeRetainedToolsRejectReuseAfterCompletion(t *testing.T) {

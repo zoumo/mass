@@ -7,11 +7,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
+	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 )
 
 func TestSQLiteAuthorityCannotBeRebuiltAfterLoss(t *testing.T) {

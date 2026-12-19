@@ -3,10 +3,10 @@ package entrypoints_test
 import (
 	"encoding/json"
 
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 )
 
 func (s *entrypointSuite) TestCodexCloseDrainsFinalFact() { s.ticket04Drain("codex", false) }

@@ -13,18 +13,18 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	nativecodex "github.com/zoumo/agent-sdk-go/client/codex"
 	"github.com/zoumo/agent-sdk-go/mcp"
+	nativecodex "github.com/zoumo/agent-sdk-go/client/codex"
 
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
-	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 func ticket06Service(t *testing.T, mode string, extraEnv ...map[string]string) (*service.Service, string) {

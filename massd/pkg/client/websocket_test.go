@@ -14,8 +14,8 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/zoumo/mass/massd/pkg/client"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 func newRPCTransport(t *testing.T) *httptest.Server {

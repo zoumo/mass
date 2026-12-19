@@ -17,9 +17,9 @@ import (
 	"github.com/stretchr/testify/require"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 type ConfigNativeCall struct {

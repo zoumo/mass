@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 func TestRPCSessionMetadataRoundTrip(t *testing.T) {

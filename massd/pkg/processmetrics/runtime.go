@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/sdk/instrumentation"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
 var runtimeStart = time.Now()

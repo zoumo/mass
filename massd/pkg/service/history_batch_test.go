@@ -14,9 +14,9 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
+	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 )
 
 func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {

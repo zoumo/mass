@@ -8,8 +8,8 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 func TestInitialSessionConfigurationRPCRejectsInvalidBeforeEffects(t *testing.T) {
