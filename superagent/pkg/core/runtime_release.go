@@ -96,7 +96,7 @@ func writerReleased(ctx context.Context, query recoveryReader, b SessionBinding)
 		return false
 	}
 	if b.Role == "issue" && b.HandoffPending && b.Close == nil {
-		if b.Stop == nil || b.Stop.Status != "observed" || !localClaudeWriter(b) {
+		if b.Stop == nil || b.Stop.Status != "observed" || requiresRuntimeStop(b) {
 			return false
 		}
 		unsettled, err := hasUnsettledBindingInput(ctx, query, b)
@@ -107,7 +107,7 @@ func writerReleased(ctx context.Context, query recoveryReader, b SessionBinding)
 	}
 	// A confirmed Runtime stop also isolates a shared writer. In both cases
 	// every prior write must have a settled outcome.
-	if !localClaudeWriter(b) {
+	if requiresRuntimeStop(b) {
 		if b.Close == nil || b.Close.Method != "runtime_stopped" || b.Close.ResourceVersion == "" {
 			return false
 		}
@@ -115,8 +115,8 @@ func writerReleased(ctx context.Context, query recoveryReader, b SessionBinding)
 	return ticketWritesSettled(ctx, query, b.OwnerID)
 }
 
-func localClaudeWriter(b SessionBinding) bool {
-	return b.RuntimeType == "claude" && (goruntime.GOOS == "darwin" || goruntime.GOOS == "linux")
+func requiresRuntimeStop(b SessionBinding) bool {
+	return b.RuntimeType != "claude" || (goruntime.GOOS != "darwin" && goruntime.GOOS != "linux")
 }
 
 func ticketWritesSettled(ctx context.Context, query recoveryReader, ticketID string) bool {
