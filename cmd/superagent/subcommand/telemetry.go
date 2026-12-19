@@ -8,7 +8,7 @@ import (
 	"go.opentelemetry.io/otel"
 
 	"github.com/zoumo/mass/internal/otlpexport"
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/core/pkg"
 )
 
 type telemetryRuntime struct {

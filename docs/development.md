@@ -252,5 +252,5 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run superagent:build` | Build `bin/superagent` with embedded Web assets |
 | `mise run superagent:web:check` | Build Web assets and run the Playwright browser suite |
 | `mise run superagent:openapi` | Print the generated Superagent OpenAPI specification to stdout |
-| `mise run superagent:openapi:check` | Diff generated OpenAPI against `superagent/openapi.json` |
+| `mise run superagent:openapi:check` | Diff generated OpenAPI against `superagent/core/docs/openapi.json` |
 | `mise run superagent:check` | Run Superagent lint, Go tests, vet, Web build/Playwright, OpenAPI check, and formatting check |

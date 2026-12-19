@@ -30,7 +30,7 @@ mise exec -- go test -race -count=1 -v ./massd/tests/system/entrypoints ./massd/
   -run '^(TestClaudeProcessExitSettlesOnlyOriginalSession|TestOverloadIsolatesPeerBeforeStorageRelease)$'
 mise exec -- go test -race -count=1 -v ./massd/pkg/service ./massd/pkg/eventstore/file \
   -run '^(TestCoreWaitWithoutSessions|TestSessionWaitRetainsUnreleasedOwnerAndDrainsTail|TestSessionLateWaitCannotReleaseReplacement|TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs|TestHistoryRevisionsPreservePositionAndWAL|TestSlowFlushDoesNotBlockHealthyHistory)$'
-mise exec -- go test -race -count=1 -v ./superagent/tests/componentintegration/core \
+mise exec -- go test -race -count=1 -v ./superagent/core/tests/componentintegration \
   -run '^(TestCurrentSessionChatBoundary|TestCurrentSessionChatReissuesOriginalPendingInteraction|TestSessionHistoryOrderThroughMASS|TestIssueSessionOwnerUnknownRetry|TestOutboxDurableResultAndRetry|TestScheduledTaskIssueMCPAndNativeDelivery)$'
 ```
 

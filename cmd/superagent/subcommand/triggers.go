@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/zoumo/mass/superagent/triggers"
-	"github.com/zoumo/mass/superagent/triggers/dws"
+	"github.com/zoumo/mass/superagent/triggers/pkg/dws"
 )
 
 func newTriggers() *cobra.Command {

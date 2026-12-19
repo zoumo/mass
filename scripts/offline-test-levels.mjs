@@ -5,7 +5,7 @@ const external = 'System Integration Testing'
 const acceptance = 'Acceptance Testing'
 const levels = [component, integration, system, external, acceptance]
 const root = 'github.com/zoumo/mass/'
-const core = 'superagent/pkg/core'
+const core = 'superagent/core/pkg'
 const superagentSystem = 'superagent/tests/system'
 const browserFixturePackage = superagentSystem + '/browserfixture'
 const replay = 'massd/tests/system/replay'
@@ -44,7 +44,7 @@ const guardedOfflineTests = {
       reason: 'set SUPERAGENT_WATCHDOG_REAL_CLAUDE to the real Claude Code executable',
     },
   },
-  'superagent/tests/componentintegration/core': {
+  'superagent/core/tests/componentintegration': {
     TestOperatorAndEmbeddedMASSViaDeploymentAddress: { reason: 'no non-loopback IPv4 interface available', optional: true },
   },
 }

@@ -1,0 +1,215 @@
+package core_test
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/superagent/core/internal/corefixture"
+	"github.com/zoumo/mass/superagent/core/pkg"
+)
+
+func drainInterrupts(ch <-chan string) []string {
+	var seen []string
+	for {
+		select {
+		case target := <-ch:
+			seen = append(seen, target)
+		default:
+			return seen
+		}
+	}
+}
+
+func assertNoInterrupt(t *testing.T, ch <-chan string, wait time.Duration) {
+	t.Helper()
+	select {
+	case target := <-ch:
+		t.Fatalf("unexpected native turn/interrupt for %s", target)
+	case <-time.After(wait):
+	}
+}
+
+func startTicketWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, issue *roleMCPClient, op, workID string) (core.WorkReceipt, core.SessionBinding, nativeSubmitCall) {
+	t.Helper()
+	req := corefixture.TicketInput(f.Dir, op)
+	req.Content = corefixture.WorkContent("Run the checks for " + op + ".")
+	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", req)
+	b := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	call := peer.next(t, "turn/start")
+	require.Equal(t, b.SessionID, call.session)
+	decodeInternalBatch(t, call, work.SessionBinding.StartEventID)
+	call.answer <- nativeSubmitAnswer{workID: workID}
+	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+	return work, b, call
+}
+
+func TestSessionChatDelayedCancelBoundary(t *testing.T) {
+	for _, mode := range []string{"onlyHTTP", "onlyDisconnect", "onlyRestart", "both"} {
+		t.Run(mode, func(t *testing.T) {
+			peer := newNativeSubmitPeer(t)
+			endpoint, mass := startEventTestMassd(t, peer)
+			var armed atomic.Bool
+			var forwarded atomic.Int32
+			hit, release := make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			proxy := corefixture.ProxyRPC(t, endpoint, func(method string, drop func()) bool {
+				if method == "session/cancel" && armed.CompareAndSwap(true, false) {
+					if mode == "onlyDisconnect" || mode == "both" {
+						drop()
+					}
+					close(hit)
+					<-release
+					forwarded.Add(1)
+				}
+				return false
+			}, func() {})
+
+			f, _ := corefixture.EventFixture(t, proxy)
+			p := f.Start()
+			issue, owner := startReminderIssue(t, f, p, peer)
+			work, old, _ := startTicketWorker(t, f, p, peer, issue, "primary", "old-turn")
+			_, sibling, _ := startTicketWorker(t, f, p, peer, issue, "sibling", "sibling-turn")
+			require.NotEqual(t, old.SessionID, sibling.SessionID)
+			require.NotEqual(t, old.SessionUID, sibling.SessionUID)
+
+			var before, after resource.Session
+			ref := resource.SessionRef{SessionID: old.SessionID}
+			require.NoError(t, mass.GetSession(t.Context(), ref, &before))
+
+			path := "/apis/core/v1/session-bindings/" + old.ID + "/chat"
+			armed.Store(true)
+			done := make(chan int, 1)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.Endpoint+path, strings.NewReader(`{"action":"cancel"}`))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			go func() {
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					done <- 0
+					return
+				}
+				defer resp.Body.Close()
+				done <- resp.StatusCode
+			}()
+			select {
+			case <-hit:
+			case status := <-done:
+				t.Fatalf("cancel not intercepted; HTTP %d", status)
+			case <-time.After(6 * time.Second):
+				t.Fatal("cancel not intercepted")
+			}
+
+			switch mode {
+			case "onlyHTTP":
+				cancel()
+			case "onlyRestart":
+				p.Stop(t, true)
+			}
+			oldHTTPStatus := <-done
+			if mode == "onlyDisconnect" || mode == "both" {
+				require.Equal(t, http.StatusServiceUnavailable, oldHTTPStatus)
+			}
+			if mode == "both" {
+				p.Stop(t, true)
+			}
+			if mode == "both" || mode == "onlyRestart" {
+				p = f.Start()
+				issue = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready"))
+			}
+
+			canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
+			corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
+			for _, target := range drainInterrupts(peer.interrupts) {
+				require.Equal(t, old.SessionID+"/old-turn", target)
+			}
+
+			reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("again", canceled.Ticket))
+			if mode == "onlyHTTP" {
+				// Normal handoff mutex must hold while Core's in-flight cancel RPC stays open.
+				time.Sleep(400 * time.Millisecond)
+				pending := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
+				require.Equal(t, "pending", pending.State)
+				unblock()
+			}
+
+			unblock()
+			require.Eventually(t, func() bool { return forwarded.Load() == 1 }, 4*time.Second, 20*time.Millisecond)
+			requireBlockedCodexHandoff(t, p, old, reopened)
+			require.NoError(t, mass.GetSession(t.Context(), ref, &after))
+			require.Equal(t, before.Metadata.UID, after.Metadata.UID)
+			peer.quiet(t, 250*time.Millisecond)
+			// Sibling Ticket remains active and untouched on its own Session.
+			var siblingSession resource.Session
+			require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: sibling.SessionID}, &siblingSession))
+			require.Equal(t, sibling.SessionUID, siblingSession.Metadata.UID)
+		})
+	}
+}
+
+func TestSessionChatCancelAfterTargetSelectionRecovery(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	endpoint, mass := startEventTestMassd(t, peer)
+	f, _ := corefixture.EventFixture(t, endpoint)
+	p := f.Start()
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, old, _ := startTicketWorker(t, f, p, peer, issue, "selected-target", "old-turn")
+
+	// Drop the native Codex connection right after SDK selects old-turn and writes turn/interrupt.
+	gate := &nativeOpenGate{entered: make(chan struct{}), drop: true}
+	peer.interruptGate.Store(gate)
+	path := "/apis/core/v1/session-bindings/" + old.ID + "/chat"
+	done := make(chan int, 1)
+	go func() {
+		status, _ := corefixture.Request(t, http.MethodPost, p.Endpoint, path, "", map[string]string{"action": "cancel"})
+		done <- status
+	}()
+	select {
+	case <-gate.entered:
+		require.Equal(t, old.SessionID+"/old-turn", gate.observed)
+	case status := <-done:
+		t.Fatalf("cancel finished with HTTP %d before reaching native peer", status)
+	case <-time.After(6 * time.Second):
+		t.Fatal("native turn/interrupt did not reach peer")
+	}
+	require.Equal(t, http.StatusServiceUnavailable, <-done)
+
+	// Wait for massd to settle the dropped native Codex connection offline.
+	ref := resource.SessionRef{SessionID: old.SessionID}
+	require.Eventually(t, func() bool {
+		var current resource.Session
+		return mass.GetSession(t.Context(), ref, &current) == nil && current.Status.State == "offline"
+	}, 6*time.Second, 20*time.Millisecond)
+	drainInterrupts(peer.interrupts)
+
+	canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-after-select", work.Ticket))
+	require.Eventually(t, func() bool {
+		b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		return b.Stop != nil && b.Stop.Status != "requested" && b.Stop.Status != "dispatching"
+	}, 6*time.Second, 20*time.Millisecond)
+
+	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("reopen-after-select", canceled.Ticket))
+	requireBlockedCodexHandoff(t, p, old, reopened)
+	assertNoInterrupt(t, peer.interrupts, 400*time.Millisecond)
+	peer.quiet(t, 200*time.Millisecond)
+}
+
+func requireBlockedCodexHandoff(t *testing.T, p *corefixture.Process, old core.SessionBinding, reopened core.WorkReceipt) {
+	t.Helper()
+	require.Equal(t, old.ID, reopened.SessionBinding.ID)
+	require.Eventually(t, func() bool {
+		b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		return b.State == "pending" && b.HandoffPending && b.SessionUID == old.SessionUID && b.LastError != ""
+	}, 6*time.Second, 25*time.Millisecond)
+	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
+}

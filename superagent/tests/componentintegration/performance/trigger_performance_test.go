@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/testpeer/daemon"
-	"github.com/zoumo/mass/superagent/internal/corefixture"
+	"github.com/zoumo/mass/superagent/core/internal/corefixture"
 )
 
 type dispatchPerfConfig struct {

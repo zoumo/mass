@@ -5,7 +5,7 @@ CUA MCP (`/apis/mcp/cua`) integration boundaries, routing and Ticket orchestrati
 Internal Event dispatch, Trigger Outbox delivery, and DWS outbound echoes.
 
 - HTTP intake, trusted resource reads, telemetry queries, Operator reconciliation,
-  and scheduled task HTTP endpoints: [Core v1 API](../API.md) and [OpenAPI](../openapi.json)
+  and scheduled task HTTP endpoints: [Core v1 API](../core/docs/API.md) and [OpenAPI](../openapi.json)
 - Startup, default role runtimes, CUA Relay/target deployment, and CLI commands:
   [Superagent deployment guide](../README.md)
 - CUA MCP tool parameters and desktop/PTY workflows: [CUA tool reference](../../extensions/cua/README.md)
@@ -143,8 +143,8 @@ listen port (a wildcard listener maps to `127.0.0.1` or `::1`). Keep persisted
 MCP URLs and credential paths stable across restarts.
 
 Call `tools/list` with the same bearer used to call tools. The server advertises
-role-specific input schemas from [`roleTools`](../pkg/core/mcp_tools.go). Core
-assembles role instructions from [`bindingSystemPrompt`](../pkg/core/execution.go).
+role-specific input schemas from [`roleTools`](../core/pkg/mcp_tools.go). Core
+assembles role instructions from [`bindingSystemPrompt`](../core/pkg/execution.go).
 
 All roles have `get_internal_event` and `list_internal_events`. The following
 tools complete each role's set.
@@ -410,7 +410,7 @@ implicitly resends accepted work. Unconfirmed Internal Events follow the
 ## Scheduled tasks (Issue MCP)
 
 For schedule syntax, state transitions, and the Operator HTTP API, see
-[Scheduled tasks](../API.md#scheduled-tasks).
+[Scheduled tasks](../core/docs/API.md#scheduled-tasks).
 
 Issue Sessions manage their own tasks through `create_scheduled_task`,
 `get_scheduled_task`, `update_scheduled_task`, and `delete_scheduled_task` (call
@@ -489,7 +489,7 @@ before acting, since the native operation may already have taken effect.
 
 Admission of new input defers earlier uncertain attempts in the same
 transaction. Core still checks history for those attempts. Only an
-[Operator retry](../API.md#operator-reconciliation) can enable their
+[Operator retry](../core/docs/API.md#operator-reconciliation) can enable their
 resubmission. Late evidence for older work preserves the newer Ticket's
 reply and reminder eligibility. A binding change supersedes uncertain events.
 A late receipt can update the recorded attempt while delivery remains
@@ -498,7 +498,7 @@ A late receipt can update the recorded attempt while delivery remains
 ## Trigger Outbox
 
 For reply creation (`reply_trigger_message`) and quoted answer semantics, see
-[Message replies](../API.md#message-replies).
+[Message replies](../core/docs/API.md#message-replies).
 
 Core resolves the Source, Account ID, and reply target from the original Message
 and queues the reply. Run one active sender per Source and Account pair, and stop
@@ -548,5 +548,5 @@ Router and Issue can read their own replies for one Message via
 
 The DWS adapter records native send evidence and matches native echoes and quotes
 before admission. Inspect and reconcile that evidence with the
-[DWS Trigger commands](../triggers/README.md#recover-dws-intake-and-replies).
+[DWS Trigger commands](../triggers/docs/README.md#recover-dws-intake-and-replies).
 Core records the adapter's `inReplyToOutboxId` for an admitted quoted answer.
