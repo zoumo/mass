@@ -19,15 +19,35 @@ import (
 
 const mcpMaxRequestBytes = 1 << 20
 
+type roleMCP struct {
+	role, name, path, operationID string
+	tools                         []mcp.Tool
+}
+
+var roleMCPs = [...]roleMCP{
+	{role: "router", name: "superagent-router", path: "/apis/mcp/router", operationID: "callRouterMcp", tools: roleTools("router")},
+	{role: "issue", name: "superagent-issue", path: "/apis/mcp/issue", operationID: "callIssueMcp", tools: roleTools("issue")},
+	{role: "ticket", name: "superagent-ticket", path: "/apis/mcp/ticket", operationID: "callTicketMcp", tools: roleTools("ticket")},
+}
+
+func roleMCPFor(role string) (roleMCP, bool) {
+	for _, endpoint := range roleMCPs {
+		if endpoint.role == role {
+			return endpoint, true
+		}
+	}
+	return roleMCP{}, false
+}
+
 // The Core MCP endpoint uses stateless Streamable HTTP with JSON responses.
 // Each request authenticates independently using the capability bearer token.
-func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, endpoint roleMCP) {
 	// This stateless endpoint closes connections to avoid clients stalling tools/call on a reused idle connection.
 	w.Header().Set("Connection", "close")
 	w.Header().Set("Cache-Control", "no-store")
 
 	start := time.Now()
-	lifecycle := newMCPRequestLogger(s, r)
+	lifecycle := newMCPRequestLogger(s, r, endpoint.name)
 	responseWriter := &mcpResponseStatusWriter{ResponseWriter: w}
 	w = responseWriter
 	defer func() { lifecycle.finished(responseWriter.statusCode()) }()
@@ -77,6 +97,12 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lifecycle.authenticated(binding)
+	if endpoint.role == "" || binding.Role != endpoint.role {
+		lifecycle.rejected("forbidden", "role_mismatch")
+		observe()
+		fail(problem("forbidden", "binding role does not match MCP endpoint"))
+		return
+	}
 	bodyStart := time.Now()
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaType != "application/json" {
@@ -119,7 +145,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	var result any
 	if request.Method == "tools/call" {
 		toolStart := time.Now()
-		call, protocolErr := prepareMCPTool(request.Params, binding)
+		call, protocolErr := endpoint.prepareMCPTool(request.Params, binding)
 		usage := newMCPCallTelemetry(binding)
 		var toolErr error
 		if protocolErr == nil && traceRoleTool(call.name) {
@@ -132,14 +158,14 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 			if toolErr == nil {
 				value, toolErr = s.callRoleTool(context.WithValue(r.Context(), mcpCallTelemetryContextKey{}, usage), binding, call.name, call.arguments)
 			}
-			result, err = makeMCPToolResult(value, toolErr)
+			result, err = endpoint.makeMCPToolResult(value, toolErr)
 		}
 		toolResultErr := errors.Join(toolErr, err)
 		lifecycle.toolFinished(toolStart, toolResultErr)
 		s.store.recordMCPTool(r.Context(), start, usage, call.metricName, toolResultErr)
 	} else {
 		observe()
-		result, err = s.mcpRequest(request, binding)
+		result, err = endpoint.mcpRequest(request, binding)
 	}
 	response := mcpHTTPResponse{JSONRPC: "2.0", ID: request.ID}
 	status := http.StatusOK
@@ -212,7 +238,7 @@ type mcpHTTPResponse struct {
 	Error   *rpc2.Error     `json:"error,omitempty"`
 }
 
-func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, error) {
+func (endpoint roleMCP) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, error) {
 	// Native clients discover their MCP server while Create or Resume is still opening.
 	if b.State != "ready" && b.State != "pending" {
 		return nil, problem("stale_binding", "binding is inactive")
@@ -222,7 +248,7 @@ func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, erro
 		if decodeStrict(*request.Params, &mcp.DiscoverParams{}) != nil {
 			return nil, mcpInvalidParams()
 		}
-		return mcpPrivateResult(map[string]any{
+		return endpoint.mcpPrivateResult(map[string]any{
 			"supportedVersions": []string{mcpModernProtocolVersion},
 			"capabilities":      mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 		}, map[string]any{mcpBindingMeta: mcpBindingIdentity(b)}), nil
@@ -231,39 +257,32 @@ func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, erro
 		if decodeStrict(*request.Params, &p) != nil || p.Cursor != "" {
 			return nil, mcpInvalidParams()
 		}
-		tools := mcpToolsByRole[b.Role]
-		return mcpPrivateResult(map[string]any{"tools": tools}, nil), nil
+		return endpoint.mcpPrivateResult(map[string]any{"tools": endpoint.tools}, nil), nil
 	default:
 		return nil, &rpc2.Error{Code: rpc2.CodeMethodNotFound, Message: "Method not found"}
 	}
 }
 
-func mcpPrivateResult(fields, meta map[string]any) map[string]any {
+func (endpoint roleMCP) mcpPrivateResult(fields, meta map[string]any) map[string]any {
 	fields["ttlMs"] = 0
 	fields["cacheScope"] = "private"
-	return mcpCompleteResult(fields, meta)
+	return endpoint.mcpCompleteResult(fields, meta)
 }
 
-func mcpCompleteResult(fields, meta map[string]any) map[string]any {
+func (endpoint roleMCP) mcpCompleteResult(fields, meta map[string]any) map[string]any {
 	if meta == nil {
 		meta = map[string]any{}
 	}
-	meta[mcp.MetaKeyServerInfo] = mcp.Implementation{Name: "superagent", Version: "v1"}
+	meta[mcp.MetaKeyServerInfo] = mcp.Implementation{Name: endpoint.name, Version: "v1"}
 	fields["resultType"] = "complete"
 	fields["_meta"] = meta
 	return fields
 }
 
-var mcpToolsByRole = map[string][]mcp.Tool{
-	"router": roleTools("router"),
-	"issue":  roleTools("issue"),
-	"ticket": roleTools("ticket"),
-}
-
 var knownMCPTools = func() map[string]bool {
 	names := map[string]bool{}
-	for _, tools := range mcpToolsByRole {
-		for _, tool := range tools {
+	for _, endpoint := range roleMCPs {
+		for _, tool := range endpoint.tools {
 			names[tool.Name] = true
 		}
 	}
@@ -276,7 +295,7 @@ type mcpToolCall struct {
 	metricName string
 }
 
-func prepareMCPTool(params *json.RawMessage, b SessionBinding) (mcpToolCall, error) {
+func (endpoint roleMCP) prepareMCPTool(params *json.RawMessage, b SessionBinding) (mcpToolCall, error) {
 	var p struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -290,7 +309,7 @@ func prepareMCPTool(params *json.RawMessage, b SessionBinding) (mcpToolCall, err
 	if knownMCPTools[p.Name] {
 		call.metricName = p.Name
 	}
-	if !slices.ContainsFunc(mcpToolsByRole[b.Role], func(tool mcp.Tool) bool { return tool.Name == p.Name }) {
+	if !slices.ContainsFunc(endpoint.tools, func(tool mcp.Tool) bool { return tool.Name == p.Name }) {
 		return call, problem("forbidden", "tool is outside current role capability")
 	}
 	if b.State != "ready" {
@@ -305,7 +324,7 @@ func prepareMCPTool(params *json.RawMessage, b SessionBinding) (mcpToolCall, err
 	return call, nil
 }
 
-func makeMCPToolResult(value any, toolErr error) (any, error) {
+func (endpoint roleMCP) makeMCPToolResult(value any, toolErr error) (any, error) {
 	if toolErr != nil {
 		var e *Error
 		if !errors.As(toolErr, &e) {
@@ -317,7 +336,7 @@ func makeMCPToolResult(value any, toolErr error) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return mcpCompleteResult(map[string]any{
+	return endpoint.mcpCompleteResult(map[string]any{
 		"content":           []*mcp.TextContent{{Text: string(raw)}},
 		"structuredContent": json.RawMessage(raw),
 		"isError":           toolErr != nil,

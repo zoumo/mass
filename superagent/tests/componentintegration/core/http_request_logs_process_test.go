@@ -117,7 +117,7 @@ func TestMCPRequestLifecycleLogs(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, string(responseBody))
 
 	unauthorizedToken := strings.Repeat("x", 48)
-	unauthorized, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, unauthorizedToken, "tools/call", unauthorizedID, map[string]any{
+	unauthorized, err := corefixture.NewMCPRequestAt(t.Context(), p.Endpoint+"/apis/mcp/router", unauthorizedToken, "tools/call", unauthorizedID, map[string]any{
 		"name":      "list_issues",
 		"arguments": map[string]any{"query": unauthorizedID},
 	})
@@ -166,7 +166,7 @@ func TestMCPRequestLifecycleLogs(t *testing.T) {
 	httpReceived := requireSingleLog(t, logs, "Core HTTP request", func(entry map[string]any) bool {
 		return entry["requestId"] == requestID && entry["phase"] == "received"
 	})
-	require.Equal(t, "/apis/mcp/core_tools", logString(httpReceived, "path"))
+	require.Equal(t, "/apis/mcp/router", logString(httpReceived, "path"))
 	require.Equal(t, traceID, logString(httpReceived, "traceId"))
 	httpFinished := requireSingleLog(t, logs, "Core HTTP request", func(entry map[string]any) bool {
 		return entry["requestId"] == requestID && entry["phase"] == "finished"
@@ -175,7 +175,7 @@ func TestMCPRequestLifecycleLogs(t *testing.T) {
 	require.Greater(t, logNumber(httpFinished, "responseBytes"), float64(0))
 
 	unauthorizedHTTP := requireSingleLog(t, logs, "Core HTTP request", func(entry map[string]any) bool {
-		return entry["phase"] == "finished" && entry["path"] == "/apis/mcp/core_tools" && logNumber(entry, "status") == http.StatusUnauthorized
+		return entry["phase"] == "finished" && entry["path"] == "/apis/mcp/router" && logNumber(entry, "status") == http.StatusUnauthorized
 	})
 	unauthorizedRequestID := logString(unauthorizedHTTP, "requestId")
 	require.Regexp(t, requestIDPattern, unauthorizedRequestID)

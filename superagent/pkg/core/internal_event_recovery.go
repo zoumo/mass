@@ -226,11 +226,11 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 	if req.Mode == "retry" && b.HandoffPending {
 		return r, b, spec, problem("failed_precondition", "writer release required")
 	}
-	if req.Mode == "retry" && !s.config.matchesSessionTools(b, spec) {
-		return r, b, spec, problem("failed_precondition", "role MCP or remote computer configuration changed; use replace")
-	}
 	if !known {
 		if req.Mode == "retry" {
+			if err := s.config.validateRetryTools(b, spec); err != nil {
+				return r, b, spec, err
+			}
 			blocked, err := hasUnsettledBindingInput(ctx, tx, b)
 			if err != nil {
 				return r, b, spec, storageError()
@@ -255,7 +255,19 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 	return r, b, spec, tx.Commit()
 }
 
+func (c Config) validateRetryTools(b SessionBinding, spec resource.SessionSpec) error {
+	if !c.matchesSessionTools(b, spec) {
+		return problem("failed_precondition", "role MCP or remote computer configuration changed; use replace")
+	}
+	return nil
+}
+
 func (s *Server) reconcileSession(ctx context.Context, b SessionBinding, spec resource.SessionSpec, r *Recovery) error {
+	// An interrupted retry may predate a configuration change. Fail it through
+	// the normal recovery path so the Operator can start a new replacement.
+	if err := s.config.validateRetryTools(b, spec); err != nil {
+		return err
+	}
 	c, err := s.massClient()
 	if err != nil {
 		return problem("unavailable", "cannot connect to massd")

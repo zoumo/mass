@@ -240,8 +240,8 @@ func TestTraceAssociationsSingleEventParent(t *testing.T) {
 	}
 	require.NotNil(t, ticket)
 	for _, name := range []string{
-		"POST /apis/mcp/core_tools", "superagent.internal_event.dispatch", "superagent.routing.decide",
-		"POST /apis/mcp/core_tools", "superagent.internal_event.dispatch", "superagent.message.admit",
+		"POST /apis/mcp/issue", "superagent.internal_event.dispatch", "superagent.routing.decide",
+		"POST /apis/mcp/router", "superagent.internal_event.dispatch", "superagent.message.admit",
 		"POST /apis/core/v1/trigger-messages",
 	} {
 		parent := byID[hex.EncodeToString(ticket.GetParentSpanId())]

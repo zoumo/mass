@@ -82,7 +82,7 @@ func TestSessionChatOpenAPISchemas(t *testing.T) {
 
 func TestMCPHTTPRouteContract(t *testing.T) {
 	api := new(Server).newHTTPAPI()
-	operation := api.huma.OpenAPI().Paths[mcpPath].Post
+	operation := api.huma.OpenAPI().Paths["/apis/mcp/router"].Post
 	require.NotNil(t, operation)
 	require.Equal(t, bearerSecurity(roleBearer), operation.Security)
 	require.NotContains(t, operation.Responses, "202")
@@ -95,10 +95,10 @@ func TestMCPHTTPRouteContract(t *testing.T) {
 		}
 	}
 	require.ElementsMatch(t, []string{mcpProtocolVersionHeader, mcpMethodHeader}, requiredHeaders)
-	require.True(t, api.router.Match(chi.NewRouteContext(), http.MethodPost, mcpPath))
+	require.True(t, api.router.Match(chi.NewRouteContext(), http.MethodPost, "/apis/mcp/router"))
 
 	response := httptest.NewRecorder()
-	api.router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, mcpPath, http.NoBody))
+	api.router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/apis/mcp/router", http.NoBody))
 	require.Equal(t, http.StatusMethodNotAllowed, response.Code)
 	require.Equal(t, http.MethodPost, response.Header().Get("Allow"))
 
@@ -136,7 +136,7 @@ func TestMCPHTTPDiscoverClosesConnection(t *testing.T) {
 	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
 
 	const payload = `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{` + mcpTestMeta + `}}`
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+mcpPath, strings.NewReader(payload))
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/apis/mcp/router", strings.NewReader(payload))
 	require.NoError(t, err)
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
@@ -177,7 +177,7 @@ func TestMCPHTTPDiscoverClosesConnection(t *testing.T) {
 	require.Contains(t, reply.Result.Capabilities, "tools")
 	require.Zero(t, reply.Result.TTLMs)
 	require.Equal(t, "private", reply.Result.CacheScope)
-	require.JSONEq(t, `{"name":"superagent","version":"v1"}`, string(reply.Result.Meta[mcp.MetaKeyServerInfo]))
+	require.JSONEq(t, `{"name":"superagent-router","version":"v1"}`, string(reply.Result.Meta[mcp.MetaKeyServerInfo]))
 	require.Contains(t, reply.Result.Meta, mcpBindingMeta)
 	require.NotContains(t, string(body), token)
 

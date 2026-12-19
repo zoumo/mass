@@ -107,7 +107,7 @@ func (f *CoreFixture) WaitRoleToken(role, ownerID string) string {
 					} `json:"_meta"`
 				}
 			}
-			status := requestMCP(f.t, f.Endpoint, candidate, "server/discover", map[string]any{}, &response)
+			status := requestMCP(f.t, f.Endpoint+"/apis/mcp/"+role, candidate, "server/discover", map[string]any{}, &response)
 			binding := response.Result.Meta.Binding
 			if status == http.StatusOK && binding.Role == role && binding.OwnerID == ownerID && binding.State == "ready" {
 				token = candidate
@@ -207,7 +207,7 @@ func requestMCP(t *testing.T, endpoint, token, method string, params map[string]
 	if err := json.NewEncoder(&body).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params}); err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+"/apis/mcp/core_tools", &body)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint, &body)
 	if err != nil {
 		t.Fatal(err)
 	}

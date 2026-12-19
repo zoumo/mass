@@ -102,9 +102,8 @@ func (api *httpAPI) coreError(description string) *huma.Response {
 
 func (s *Server) registerMCP(api *httpAPI) {
 	wireResponse := api.schema(reflect.TypeFor[mcpHTTPResponse]())
-	api.registerRaw(huma.Operation{
-		Method: http.MethodPost, Path: mcpPath, OperationID: "callRoleMcp", Tags: []string{"MCP"},
-		Summary:  "Exchange stateless role MCP 2026-07-28 JSON-RPC messages",
+	operation := huma.Operation{
+		Method: http.MethodPost, Tags: []string{"MCP"},
 		Security: bearerSecurity(roleBearer),
 		Parameters: []*huma.Param{
 			{Name: mcpProtocolVersionHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString, Enum: []any{mcpModernProtocolVersion}}},
@@ -124,7 +123,14 @@ func (s *Server) registerMCP(api *httpAPI) {
 			"415": {Description: "Content-Type must be application/json"},
 			"503": api.coreError("Core unavailable"),
 		},
-	}, s.serveMCP)
+	}
+	for _, endpoint := range roleMCPs {
+		operation.Path, operation.OperationID = endpoint.path, endpoint.operationID
+		operation.Summary = "Exchange stateless MCP 2026-07-28 JSON-RPC messages with " + endpoint.name
+		api.registerRaw(operation, func(w http.ResponseWriter, r *http.Request) {
+			s.serveMCP(w, r, endpoint)
+		})
+	}
 }
 
 func (s *Server) registerCUA(api *httpAPI) {

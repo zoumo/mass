@@ -213,7 +213,15 @@ func main() {
 		}
 	}
 	servers := initialize.Request.Servers
-	server := servers["superagent"]
+	var server mcpServer
+	for _, role := range []string{"router", "issue", "ticket"} {
+		if candidate, ok := servers["superagent-"+role]; ok {
+			if server.URL != "" || !strings.HasSuffix(candidate.URL, "/apis/mcp/"+role) {
+				check(errors.New("unexpected role MCP configuration"))
+			}
+			server = candidate
+		}
+	}
 	if server.Type != "http" || server.Headers["Authorization"] == "" {
 		check(errors.New("native HTTP MCP configuration missing"))
 	}

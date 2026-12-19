@@ -75,9 +75,9 @@ func TestMCPModernAdmission(t *testing.T) {
 		StatusCode int
 		Header     http.Header
 	}
-	callToken := func(token, method, body string, headers map[string]string) (responseMeta, []byte) {
+	callToken := func(role, token, method, body string, headers map[string]string) (responseMeta, []byte) {
 		t.Helper()
-		request, err := http.NewRequestWithContext(t.Context(), method, server.URL+mcpPath, bytes.NewBufferString(body))
+		request, err := http.NewRequestWithContext(t.Context(), method, server.URL+"/apis/mcp/"+role, bytes.NewBufferString(body))
 		require.NoError(t, err)
 		if token != "" {
 			request.Header.Set("Authorization", "Bearer "+token)
@@ -102,7 +102,7 @@ func TestMCPModernAdmission(t *testing.T) {
 	}
 	call := func(method, body string, headers map[string]string) (responseMeta, []byte) {
 		t.Helper()
-		return callToken(token, method, body, headers)
+		return callToken("router", token, method, body, headers)
 	}
 	discover := `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{` + mcpTestMeta + `}}`
 	toolsList := `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{` + mcpTestMeta + `}}`
@@ -247,10 +247,10 @@ func TestMCPModernAdmission(t *testing.T) {
 	})
 
 	t.Run("revoked Ticket cannot discover or call tools", func(t *testing.T) {
-		response, body := callToken("revoked-ticket-token", http.MethodPost, discover, nil)
+		response, body := callToken("ticket", "revoked-ticket-token", http.MethodPost, discover, nil)
 		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
 		require.Contains(t, string(body), `"code":"stale_binding"`)
-		response, body = callToken("revoked-ticket-token", http.MethodPost, toolsCall("get_ticket"), map[string]string{
+		response, body = callToken("ticket", "revoked-ticket-token", http.MethodPost, toolsCall("get_ticket"), map[string]string{
 			mcpMethodHeader: "tools/call", mcpNameHeader: "get_ticket",
 		})
 		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
@@ -259,10 +259,10 @@ func TestMCPModernAdmission(t *testing.T) {
 
 	t.Run("missing or invalid bearer cannot discover or list", func(t *testing.T) {
 		for _, token := range []string{"", "invalid-role-token"} {
-			response, body := callToken(token, http.MethodPost, discover, nil)
+			response, body := callToken("router", token, http.MethodPost, discover, nil)
 			require.Equal(t, http.StatusUnauthorized, response.StatusCode, string(body))
 			require.NotContains(t, string(body), mcpBindingMeta)
-			response, body = callToken(token, http.MethodPost, toolsList, map[string]string{mcpMethodHeader: "tools/list"})
+			response, body = callToken("router", token, http.MethodPost, toolsList, map[string]string{mcpMethodHeader: "tools/list"})
 			require.Equal(t, http.StatusUnauthorized, response.StatusCode, string(body))
 			require.NotContains(t, string(body), `"tools"`)
 		}
