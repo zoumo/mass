@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
@@ -91,6 +92,8 @@ func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 	ref, _ := s.openClaudeContinuity()
 	_, scan := s.observer(ref)
 	var lastPersistedID string
+	var beforeCancel []events.SessionState
+	canceled := false
 	for _, text := range []string{"first", "second", "hold", "fourth"} {
 		var receipt runtime.InputReceipt
 		s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
@@ -108,16 +111,30 @@ func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 				s.NotContains(meta, "submission")
 			}
 			if text == "hold" && e.ItemID == "message-3:0" {
+				s.Require().Equal([]events.SessionState{events.Running, events.RequiresAction}, beforeCancel)
+				// The subscription can lead the metadata projection. Verify both
+				// before canceling the live request.
+				client := fixture.NewRPCClient(s.T(), s.url, "")
+				ctx := fixture.Context(s.T())
+				s.Require().Eventually(func() bool {
+					var projected resource.Session
+					return client.GetSession(ctx, ref, &projected) == nil && projected.Status.State == events.RequiresAction
+				}, 2*time.Second, 10*time.Millisecond, "live request must reach the session projection")
 				var current resource.Session
 				s.call("session.get", workflowParams{Session: ref}, &current)
-				s.NotEqual(events.Idle, current.Status.State, "old/child results cannot settle current input")
+				s.Require().Equal(events.RequiresAction, current.Status.State, "old/child results cannot settle current input")
 
 				var cancel runtime.CancelReceipt
 				s.call("session.cancel", workflowParams{Session: ref}, &cancel)
-				s.Equal("controlAcknowledged", cancel.Result)
+				s.Require().Equal("controlAcknowledged", cancel.Result)
+				canceled = true
 			}
 			if state, ok := e.Payload().(events.StateUpdate); ok {
-				s.Require().NotNil(state.State, "known old result must not make current work unknown")
+				s.Require().NotEqual(events.Unknown, state.State, "known old result must not make current work unknown")
+				if text == "hold" && !canceled {
+					s.Require().NotEqual(events.Idle, state.State, "hold must stay active until cancel")
+					beforeCancel = append(beforeCancel, state.State)
+				}
 				if state.State == events.Idle {
 					break
 				}
@@ -192,7 +209,6 @@ func (s *entrypointSuite) TestClaudeResumedFirstInputUsesSDKAuthority() {
 	var canceled runtime.CancelReceipt
 	s.call("session.cancel", workflowParams{Session: ref}, &canceled)
 	s.Require().Equal("controlAcknowledged", canceled.Result, "cancel must reach the resumed active native work")
-	s.NotEmpty(canceled.Target)
 	for {
 		s.Require().True(scan.Scan())
 		var e events.SessionEvent

@@ -123,7 +123,9 @@ func main() {
 			turn := fmt.Sprintf("live-%d", n)
 			record("input", map[string]any{"turn": turn})
 			respond(map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress", "items": []any{}}})
+			notify("thread/status/changed", map[string]any{"status": map[string]any{"type": "active", "activeFlags": []string{}}})
 			notify("turn/started", map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress", "items": []any{}}})
+			notify("thread/status/changed", map[string]any{"status": map[string]any{"type": "active", "activeFlags": []string{"waitingOnApproval"}}})
 			send(map[string]any{"id": "approval-" + turn, "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "native-thread", "turnId": turn, "itemId": "tool-" + turn, "startedAtMs": 3}})
 		case "":
 			turn := fmt.Sprintf("live-%d", n)
@@ -131,7 +133,9 @@ func main() {
 				panic("wrong live answer")
 			}
 			record("answer", map[string]any{"turn": turn, "decision": v.Result["decision"]})
+			notify("thread/status/changed", map[string]any{"status": map[string]any{"type": "active", "activeFlags": []string{}}})
 			notify("item/completed", map[string]any{"turnId": turn, "completedAtMs": 3, "item": map[string]any{"id": turn, "type": "agentMessage", "text": "same retained connection"}})
+			notify("thread/status/changed", map[string]any{"status": map[string]any{"type": "idle"}})
 			notify("turn/completed", map[string]any{"turn": map[string]any{"id": turn, "status": "completed", "items": []any{}}})
 		case "thread/unsubscribe":
 			record("unsubscribed", map[string]any{})

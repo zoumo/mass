@@ -152,9 +152,9 @@ test('Session chat retries a pending Ticket Session until it becomes ready', asy
   expect(bindingReads).toBeGreaterThanOrEqual(2)
 })
 
-test('Session chat explains a blocked Issue and opens the original chat after recovery', async ({ page }) => {
+test('Session chat explains a pending Issue and opens the original chat after recovery', async ({ page }) => {
   let ready = false
-  let issueResumeStatus = ''
+  let classification = 'attempting'
   const privateValue = 'synthetic-private-binding-value'
   await page.route('**/apis/core/v1/issues/blocked-issue', route => route.fulfill({
     json: { title: 'Blocked Issue', sessionBindingId: 'original-binding' },
@@ -162,9 +162,8 @@ test('Session chat explains a blocked Issue and opens the original chat after re
   await page.route('**/apis/core/v1/session-bindings/original-binding', route => route.fulfill({
     json: {
       id: 'original-binding', name: 'original-session', namespace: 'fixture',
-      role: 'issue', ownerId: 'blocked-issue', state: ready ? 'ready' : 'blocked',
-      lastError: ready ? '' : 'session_native_owner_unknown',
-      issueResumeStatus,
+      role: 'issue', ownerId: 'blocked-issue', state: ready ? 'ready' : 'pending',
+      recovery: { status: ready ? 'completed' : 'observing', resume: { classification } },
       sessionId: 'original-session', sessionUid: 'original-uid', token: privateValue,
     },
   }))
@@ -185,13 +184,13 @@ test('Session chat explains a blocked Issue and opens the original chat after re
 
   await page.goto('/console/?chat=issue&id=blocked-issue')
   const status = page.getByRole('status')
-  await expect(status).toContainText('无法确认原 Session 的归属')
+  await expect(status).toContainText('正在恢复原 Session')
   await expect(status).toContainText('original-binding')
   await expect(page.getByText(privateValue)).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: '消息' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /发送|取消工作|回答/ })).toHaveCount(0)
 
-  issueResumeStatus = 'waiting_online'
+  classification = 'waiting_online'
   await expect(status).toContainText('正在等待连接上线')
   await expect(page.getByRole('textbox', { name: '消息' })).toHaveCount(0)
 
@@ -199,13 +198,13 @@ test('Session chat explains a blocked Issue and opens the original chat after re
   await expect(page.getByText('original-session message 1')).toBeVisible({ timeout: 7000 })
   await page.getByRole('textbox', { name: '消息' }).fill('继续原会话')
   const sent = page.waitForRequest(request => request.url().endsWith('/original-binding/chat') && request.method() === 'POST')
-  await page.route('**/session-bindings/original-binding/chat', route => route.fulfill({ json: { result: 'applied_new_work' } }))
+  await page.route('**/session-bindings/original-binding/chat', route => route.fulfill({ json: { result: 'applied' } }))
   await page.getByRole('button', { name: '发送' }).click()
   expect((await sent).postDataJSON()).toEqual({ action: 'prompt', text: '继续原会话' })
 })
 
 test('Session chat shows only the public Issue resume classification', async ({ page }) => {
-  let issueResumeStatus = ''
+  let resumeClassification = ''
   const privateReason = '/private/provider/material.json'
   await page.route('**/apis/core/v1/issues/blocked-issue', route => route.fulfill({
     json: { title: 'Blocked Issue', sessionBindingId: 'original-binding' },
@@ -213,8 +212,8 @@ test('Session chat shows only the public Issue resume classification', async ({ 
   await page.route('**/apis/core/v1/session-bindings/original-binding', route => route.fulfill({
     json: {
       id: 'original-binding', name: 'original-session', namespace: 'fixture',
-      role: 'issue', ownerId: 'blocked-issue', state: 'blocked',
-      lastError: 'session_resume_failed', issueResumeStatus, errorReason: privateReason,
+      role: 'issue', ownerId: 'blocked-issue', state: 'pending',
+      recovery: { status: 'observing', resume: { classification: resumeClassification } }, errorReason: privateReason,
     },
   }))
   const classifications = {
@@ -225,7 +224,7 @@ test('Session chat shows only the public Issue resume classification', async ({ 
     failed: '原 Session 恢复失败，原因未分类',
   }
   for (const [classification, hint] of Object.entries(classifications)) {
-    issueResumeStatus = classification
+    resumeClassification = classification
     await page.goto('/console/?chat=issue&id=blocked-issue')
     await expect(page.getByRole('status')).toContainText(hint)
     await expect(page.getByText(privateReason)).toHaveCount(0)
@@ -241,8 +240,8 @@ test('Session chat shows Issue Session rebuild progress and links the retired co
   await page.route('**/apis/core/v1/session-bindings/original-binding', route => route.fulfill({
     json: {
       id: 'original-binding', name: 'original-session', namespace: 'fixture',
-      role: 'issue', ownerId: 'rebuilt-issue', state: 'blocked',
-      lastError: 'session_native_owner_unknown', issueRebuildStatus: 'rebuilding',
+      role: 'issue', ownerId: 'rebuilt-issue', state: 'pending',
+      recovery: { status: 'observing', closeExpectedVersion: 'version' },
       sessionId: 'original-session', sessionUid: 'original-uid',
     },
   }))
@@ -251,7 +250,7 @@ test('Session chat shows Issue Session rebuild progress and links the retired co
       id: 'rebuilt-binding', name: 'rebuilt-session', namespace: 'fixture',
       role: 'issue', ownerId: 'rebuilt-issue', state: 'ready',
       sessionId: 'rebuilt-session', sessionUid: 'rebuilt-uid',
-      issueRebuildStatus: 'rebuilt', previousSessionBindingId: 'original-binding',
+      previousSessionBindingId: 'original-binding',
     },
   }))
   await page.addInitScript(() => {
@@ -584,7 +583,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
       const command = route.request().postDataJSON()
       commands.push(command)
       if (command.action === 'prompt') await releaseReceipt.promise
-      await route.fulfill({ json: { result: 'applied_new_work' } })
+      await route.fulfill({ json: { result: 'applied' } })
     })
     await page.goto(`/console/sessions?id=${id}`)
     await page.getByRole('button', { name: '暂停自动刷新' }).click()
@@ -630,7 +629,7 @@ for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
         await expect(composer).toHaveValue('')
         await page.getByLabel('Session 详情', { exact: true }).click()
         await page.getByText('最近回执 · 发送', { exact: true }).click()
-        await expect(page.getByText('已接纳为新一轮工作', { exact: true })).toBeVisible()
+        await expect(page.getByText('已提交', { exact: true })).toBeVisible()
         expect(commands).toEqual([{ action: 'prompt', text: draft }])
       }
       expect(await streamCount(page)).toBe(1)
@@ -914,6 +913,42 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   expect(imageRequests).toEqual([])
 })
 
+for (const provider of ['codex', 'claude']) {
+  test(`Transcript keeps ${provider} parent, child and unattributed replies separate`, async ({ page }) => {
+    const id = `sources-${provider}`
+    const source = (name: string) => provider === 'codex'
+      ? { codex: { sourceThreadId: name } }
+      : { claude: { agentId: name } }
+    const root = source('root')
+    const child = provider === 'codex'
+      ? { codex: { sourceThreadId: 'child', parentThreadId: 'root' } }
+      : source('child')
+    await mockIssueBinding(page, id)
+    await mockSavedHistory(page, id, [
+      { ...message(id, 1), _meta: root },
+      { ...message(id, 2), _meta: source('child') },
+      { ...message(id, 3), type: 'agent.message', _meta: root },
+      { ...message(id, 4), type: 'agent.message', _meta: provider === 'codex' ? { codex: { parentThreadId: 'root' } } : undefined },
+      { ...message(id, 5), type: 'agent.message', _meta: child },
+    ])
+    await mockSessionStream(page)
+    await page.goto(`/console/?chat=issue&id=${id}`)
+    const turns = page.locator('.sc-turn')
+    await expect(turns).toHaveCount(3)
+    await expect(turns.nth(0).locator('.sc-prompt')).toContainText('message 1')
+    await expect(turns.nth(0).locator('.sc-response')).toHaveText([/message 3/])
+    await expect(turns.nth(1).locator('.sc-prompt')).toContainText('message 2')
+    await expect(turns.nth(1).locator('.sc-response')).toHaveText([/message 5/])
+    await expect(turns.nth(2).locator('.sc-prompt')).toHaveCount(0)
+    await expect(turns.nth(2).locator('.sc-response')).toHaveText([/message 4/])
+    await expect(turns.nth(0).locator('.sc-thread')).toHaveCount(0)
+    await expect(turns.nth(2).locator('.sc-thread')).toHaveCount(0)
+    if (provider === 'codex') {
+      await expect(turns.nth(1).locator('.sc-thread')).toHaveText('子线程 root → child')
+    }
+  })
+}
+
 test('Repeated native IDs preserve each turn, child reply and tool result', async ({ page }) => {
   const id = 'repeated-ids'
   const reply = (number: number) => ({
@@ -951,8 +986,8 @@ test('A late observe notification replaces only the matching preview after histo
   const bindings = await request.get(`${routing}/apis/core/v1/session-bindings?view=workspace`)
   const { id } = (await bindings.json()).items.find((item: { role: string }) => item.role === 'router')
   await mockSessionStream(page, { observeId: id })
-  const answer = { id: 'answer', itemId: 'item', messageId: '42', workId: 'T1', type: 'agent.message', at: '2026-12-13T10:00:00.000Z' }
-  const prompt = { id: 'prompt', itemId: 'input', workId: 'T2', childWork: true, type: 'user.message', at: answer.at }
+  const answer = { id: 'answer', itemId: 'item', messageId: '42', _meta: { codex: { sourceThreadId: 'T1' } }, type: 'agent.message', at: '2026-12-13T10:00:00.000Z' }
+  const prompt = { id: 'prompt', itemId: 'input', _meta: { codex: { sourceThreadId: 'T2' } }, type: 'user.message', at: answer.at }
   const chunk = { ...answer, id: 'delta', itemId: 'chunk', type: 'agent.message_chunk', at: '2026-12-13T10:00:00.001Z', text: 'He' }
   let projected = false
   await page.route(`**/session-bindings/${id}/history?*`, route => route.fulfill({ json: {
@@ -962,15 +997,20 @@ test('A late observe notification replaces only the matching preview after histo
   await page.goto(`${routing}/console/sessions?id=${encodeURIComponent(id)}`)
   await expect.poll(() => streamCount(page)).toBeGreaterThan(0)
   await sendFrame(page, { kind: 'preview', event: chunk })
-  await sendFrame(page, { kind: 'preview', event: { ...chunk, id: 'other', itemId: 'other', workId: 'T2', text: 'Other' } })
+  await sendFrame(page, { kind: 'preview', event: { ...chunk, id: 'other', itemId: 'other', _meta: { codex: { sourceThreadId: 'T2' } }, text: 'Other' } })
   const replies = page.locator('.sc-response')
   await expect(replies).toHaveText([/He/, /Other/])
   projected = true
   await sendFrame(page, { kind: 'history_changed', event: prompt })
   await expect(page.locator('.sc-prompt')).toContainText('next')
-  await expect(replies).toHaveText([/Hello/, /He/, /Other/], { timeout: 15000 })
+  const turns = page.locator('.sc-turn')
+  const prompted = turns.filter({ has: page.locator('.sc-prompt') }).locator('.sc-response')
+  const standalone = turns.filter({ hasNot: page.locator('.sc-prompt') }).locator('.sc-response')
+  await expect(standalone).toHaveText([/Hello/, /He$/], { timeout: 15000 })
+  await expect(prompted).toHaveText([/Other/])
   await sendFrame(page, { kind: 'history_changed', event: answer })
-  await expect(replies).toHaveText([/Hello/, /Other/])
+  await expect(standalone).toHaveText([/Hello/])
+  await expect(prompted).toHaveText([/Other/])
 })
 
 test('A child reply completes across a parent input in interactive chat', async ({ page }) => {
@@ -981,17 +1021,19 @@ test('A child reply completes across a parent input in interactive chat', async 
   const send = await mockSessionStream(page)
   await page.goto(`/console/?chat=issue&id=${id}`)
   await expectMessageIDs(page, id, 1, 1)
-  const answer = { ...message(id, 4), type: 'agent.message', work: { id: 'T2', child: true } }
-  const prompt = { ...message(id, 3), work: { id: 'T1' } }
-  await send({ ...message(id, 2), type: 'agent.message_chunk', work: answer.work,
+  const answer = { ...message(id, 4), type: 'agent.message', _meta: { codex: { sourceThreadId: 'T2', parentThreadId: 'T1' } } }
+  const prompt = { ...message(id, 3), _meta: { codex: { sourceThreadId: 'T1' } } }
+  await send({ ...message(id, 2), type: 'agent.message_chunk', _meta: answer._meta,
     payload: { ...message(id, 2).payload, messageId: answer.payload.messageId } })
   const replies = page.locator('.sc-response')
   await expect(replies).toHaveText([/message 2/])
+  await expect(page.locator('.sc-thread')).toHaveText('子线程 T1 → T2')
   saved.push(prompt, answer)
   await send(prompt)
   await expect(replies).toHaveText([/message 4/, /message 2/])
   await send(answer)
   await expect(replies).toHaveText([/message 4/])
+  await expect(page.locator('.sc-thread')).toHaveText('子线程 T1 → T2')
 })
 
 test('Reused message ID shows progress before projection and follows the revised answer', async ({ page }) => {

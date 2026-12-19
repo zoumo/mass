@@ -131,8 +131,9 @@
         }
       }
     },
+    {"ordinal": 8, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "active", "activeFlags": []}}}},
     {
-      "ordinal": 8,
+      "ordinal": 9,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -149,7 +150,7 @@
       }
     },
     {
-      "ordinal": 9,
+      "ordinal": 10,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -167,8 +168,9 @@
         }
       }
     },
+    {"ordinal": 11, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "idle"}}}},
     {
-      "ordinal": 10,
+      "ordinal": 12,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -185,7 +187,7 @@
       }
     },
     {
-      "ordinal": 11,
+      "ordinal": 13,
       "channel": "protocol",
       "direction": "c2s",
       "epoch": 1,
@@ -198,7 +200,7 @@
       }
     },
     {
-      "ordinal": 12,
+      "ordinal": 14,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -210,7 +212,7 @@
       }
     },
     {
-      "ordinal": 13,
+      "ordinal": 15,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,

@@ -52,7 +52,7 @@ func (h *stateHandler) Handle(e events.SessionEvent) error {
 	if !ok || e.Replay != nil || !source.SameRun(source) {
 		return nil
 	}
-	observation := stateObservation{source: source.WithWork(""), state: update.State}
+	observation := stateObservation{source: source, state: update.State}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {

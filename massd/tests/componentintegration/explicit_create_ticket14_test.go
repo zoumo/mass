@@ -22,6 +22,7 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -288,7 +289,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 	require.Len(t, first.Events, 1)
 	require.NotEmpty(t, got.InitialInputReceipt.Submission)
-	require.Equal(t, "applied_best_effort", string(got.InitialInputReceipt.Result))
+	require.Equal(t, "applied", string(got.InitialInputReceipt.Result))
 	require.Equal(t, runtime.Bool(true), got.InitialInputReceipt.Acceptance.Sent)
 	claudeMeta, ok := first.Events[0].Meta["claude"].(map[string]any)
 	require.True(t, ok)
@@ -299,7 +300,12 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	defer h.Shutdown()
 	server := httptest.NewServer(h)
 	defer server.Close()
-	c := fixture.NewRPCClient(t, server.URL, "")
+	// The observer drains the close, resume and input events together after the RPC returns.
+	c, err := client.New(fixture.RPCEndpoint(server.URL), "", client.Options{
+		WriteTimeout: time.Second, SubscriptionQueueCapacity: 64,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, c.Close()) })
 	observer, err := c.Subscribe(fixture.Context(t), ref)
 	require.NoError(t, err)
 	defer observer.Close()
@@ -339,8 +345,10 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(transcriptDir, ref.SessionID+".jsonl"), append(row, '\n'), 0o600))
 	var resumed resource.SessionResumed
-	require.NoError(t, c.ResumeSessionWithInput(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}, &resumed))
+	require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("resume")}}}, &resumed))
+	require.Nil(t, resumed.InputError())
 	require.NotNil(t, resumed.InitialInputReceipt)
+	require.Equal(t, runtime.Bool(true), resumed.InitialInputReceipt.Acceptance.Sent)
 	var resumedMessage bool
 	for {
 		e, err := observer.Next(fixture.Context(t))
@@ -398,7 +406,7 @@ func TestTicket14UnrelatedResultsKeepCurrentWorkOpen(t *testing.T) {
 			}, 5*time.Second, 10*time.Millisecond, "foreign and child results must retain the observed running state")
 			receipt, err := svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("follow-up")}})
 			require.NoError(t, err)
-			require.Equal(t, "applied_best_effort", string(receipt.Result))
+			require.Equal(t, "applied", string(receipt.Result))
 			require.Eventually(t, func() bool {
 				raw, e := os.ReadFile(evidence)
 				return e == nil && strings.Count(string(raw), "\n") == 2 && strings.Contains(string(raw), "follow-up")

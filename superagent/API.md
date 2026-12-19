@@ -199,6 +199,8 @@ HTTP 503 with `retryable: false`.
 Commands are JSON objects with `action`: `prompt` takes `text` (an offline
 Session resumes with the prompt as initial input), `cancel` takes no other fields
 and requires a running Session, and `answer` takes `interaction` and `answer`.
+An in-flight cancel can interrupt later work on a reopened Ticket that reuses
+the Session. See [delayed chat cancellation](docs/role-mcp.md#delayed-chat-cancellation).
 Inspect the stream before resubmitting a command with an unknown outcome.
 When native events are enabled, live `event` frames may contain a top-level
 `native` with `agentType` and the original JSON object in `raw`. A standalone
@@ -321,7 +323,7 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
   (`connected`, `heartbeat`, `preview`, and `history_changed` prompting a fresh
   history read). A `history_changed` frame carries the durable event's identity
   without its text. Previews and notifications retain the delivery `id`, optional
-  `itemId`, work scope (`workId`, `childWork`) when available, and applicable
+  `itemId`, provider thread or agent source when available, and applicable
   `messageId` or `toolCallId` for grouping. Stored history spans binding generations, omits raw tool values,
   Runtime config, and event metadata, and flags text previews longer than
   16 KiB. `HEAD` checks the SessionBinding without opening a `massd` connection.
@@ -335,9 +337,8 @@ token from `<dataDir>/credentials/admin.token`:
 
 - `GET /apis/core/v1/session-bindings/{bindingId}/runtime-evidence` returns the
   saved binding, stop evidence, and a live identity-checked `massd` snapshot.
-  If Core attempted to resume an Issue Session from `unknown`, the optional
-  `issueResume` field reports the classification and any diagnostic `code`
-  and `reason`. It omits error text and internal attempt metadata.
+  For automatic recovery, `sessionBinding.recovery.resume` reports the
+  classification and sanitized diagnostic `code` and `reason` when available.
 - `POST /apis/core/v1/session-bindings/{bindingId}/recoveries` submits recovery
   for that binding with required fields `operationId`, `mode`, `reconciliation`
   note, and `acceptPossibleDuplicate: true` (required for `retry`, `settle`, and
@@ -349,57 +350,83 @@ token from `<dataDir>/credentials/admin.token`:
   [Inspect delivery and recover input](README.md#inspect-delivery-and-recover-input)
   for CLI usage (`inspect-session-binding`, `recover-input`).
 
-Core periodically rechecks current Issue bindings blocked with
-`session_native_owner_unknown`. Core checks the Session identity and configuration
-and requires that no prior owner or `dispatching` input remains unconfirmed.
-When MASS reports `offline` with `session_owner_released`, Core can resume the
-original Session. When MASS reports `unknown`, Core attempts to resume the
-original Session once without input. After MASS accepts the attempt, the binding
-stays blocked until MASS reports the same Session online with its configuration
-generation applied. Resuming an `unknown` Session does not confirm that the
-previous owner released it. A failed or unconfirmed attempt leaves the binding
-blocked with a diagnostic. The automatic recheck does not replay input or
-replace the binding. Ordinary Issue binding reads expose only the optional
-`issueResumeStatus` classification while blocked. Possible values are
-`attempting`, `waiting_online`, `temporarily_unavailable`, `owner_conflict`,
-`recovery_material_missing`, `outcome_unknown`, and `failed`. The operator
-diagnostic also reports `recovered` after Core observes the original Session
-online. Missing material does not confirm release. Neither a temporary failure
-nor a lost reply resets the attempt budget.
+Router, Issue and Ticket use the same automatic recovery operation. A restart
+returns a ready binding to `pending`. Core verifies the current binding, Session
+ID and UID, workspace and tools. It reuses an attached Session with the correct
+applied generation or resumes the original Session without input. An applied
+attachment may still be waiting for its first state event. A detached
+`unknown` Session needs a successful attachment. Readiness and input delivery
+are separate decisions.
 
-Only a settled `conflict/session_recovery_missing` result admits a replacement.
-Core durably records the close intent, conditionally closes the same Session
-with its inspected `resourceVersion`, and requires the matching identity to
-read back `offline` before one transactional replacement creates a new binding
-and Session. The retired binding keeps its history, receives no further input,
-and never replays old input. A version or identity conflict, unsettled close,
-pending `dispatching` input, or any other resume result leaves the binding
-blocked. Ordinary Issue binding reads expose `issueRebuildStatus` as
-`rebuilding` while the replacement is pending and `rebuilt` on the new ready
-binding.
+For a Router or Issue with missing native material, Core rechecks a saved
+missing-material observation by resuming the original Session. If MASS reports
+a missing-material conflict on a detached `unknown` Session, Core records
+`closeExpectedVersion` and `closeGeneration` before conditional close. A
+restart continues from that precondition. Replacement requires an offline
+readback with a new version and matching identity, generation and configuration.
+A reopened Session, a different UID, or a prior unconfirmed owner fences the
+switch. Core rechecks Issue revision and binding ownership before commit.
+Cancellation revokes the binding and takes precedence over a late result.
+
+The binding's `recovery.resume.classification` can be `attempting`,
+`waiting_online`, `temporarily_unavailable`, `owner_conflict`,
+`recovery_material_missing`, `outcome_unknown`, `failed` or `recovered`.
+The new binding points to its predecessor via `previousSessionBindingId`.
+Router decisions, Issue subscriptions and business history survive replacement.
+Pending work follows the current role. An uncertain dispatch stays on the old
+generation as `superseded`. A retry follows the [delivery rules](docs/role-mcp.md#delivery-after-recovery)
+and retains the original binding, Session identity and event ID. Before each Router
+submission, Core verifies that the message still needs that routing request.
+A committed decision supersedes the request even if its receipt was lost.
 
 Operator recovery modes:
 
-- `retry`: Targets a current blocked Router, Issue, or Ticket binding after the
+- `retry`: Targets a current Router, Issue, or Ticket binding with unresolved input or blocked recovery after the
   operator records checked facts and accepts possible duplication. Core verifies
   Session identity/spec through `massd`, closes an applied online owner and
   verifies offline readback before resuming (or resumes an already offline/unknown
   Session on the same authority without recording a close; unconfirmed prior
-  ownership fences future replacement), and reschedules unknown input under
-  normal `massd` admission. Seeing `idle` alone is insufficient.
+  ownership fences future replacement), and releases deferred attempts on
+  that binding for history reconciliation and possible retry. Inspect the
+  affected event IDs and external effects first. This action applies to the
+  binding as a whole. Reuse the same operation ID for a lost response. Seeing `idle` alone is insufficient.
 - `settle`: Releases a retired Ticket or Issue binding so the next explicit Ticket
   start or Issue generation can proceed. On macOS/Linux, Core prefers reusing an
-  identity-checked local Claude Session after verified offline close, atomically
-  publishing the next-generation credential at the same path before resuming.
-  During normal Ticket dispatch, if `massd` reports `session_recovery_missing`
-  after verified release, Core retires the binding and sends `ticket_session_lost`
-  to Issue. Issue sends the complete request to the Ticket for a new Session.
-- `replace` requests replacement after verified release. A lost Ticket Session
-  requires a new request from Issue. Router and Issue receive a recovery
-  notification. Sent events retain their original IDs and timestamps.
+  identity-checked local Claude Session after verified offline close. Ticket
+  [reopening and credential rotation](docs/role-mcp.md) can also resume the same
+  Session without an Operator settlement. A newer binding fences further
+  settlement of the retired generation.
+- `replace` switches a current binding after verified release. For a retired
+  Ticket it records release for a later explicit start. Router and Issue
+  receive a recovery notification. Sent events retain their IDs and timestamps.
+
+When preparing a known Session, Core records an automatic recovery with `mode: automatic`,
+`status: observing` and a stable operation ID. Core retries the original
+Session at two-second intervals against a shared 12-second deadline that
+survives restart. A settled `offline/session_recovery_missing` qualifies for
+immediate evaluation. After the deadline, capacity or temporary Runtime
+admission failures qualify only with a matching
+`offline/session_owner_released` readback. When admission fails before credential
+rotation, Core verifies the prior credential reference and the exact resource
+version before counting that release. A missing metadata record requires
+a verified prior release before the first reuse attempt. In every case Core
+requires [writer isolation](docs/role-mcp.md#retirement-and-stop-observation).
+Unresolved recovery backs off to 15 seconds. Use `nextAttemptAt` and
+`lastError` on the binding to inspect the next retry and
+`operator_review_required` diagnostic.
+
+The retired binding's completed recovery identifies the committed candidate
+by `replacementSessionBindingId`, `replacementGeneration` and `replacementName`.
+The current Router, the Issue's `sessionBindingId` or the Ticket's
+`currentSessionBindingId` identifies the successor. Check the new binding's
+`state` for readiness. A restart looks up that same name before attempting
+creation. The business identity, workspace, grants, history and pending requests
+survive the switch. Core supersedes unresolved dispatches on the old binding.
 
 For Codex Sessions, closing releases only the SDK attachment to the shared app
-server; settling or replacing authority requires stopping the shared local
+server. Continuing the same Ticket on that Session can rotate its MCP credential
+after the idle attachment closes. Operator settlement for replacement requires
+stopping the shared local
 Runtime (`stopRuntime: true` / `--stop-runtime`), which interrupts its other
 Sessions and requires verified Runtime stop and offline readback (covering other
 matching retired bindings with per-binding release evidence). When saved role MCP
@@ -407,9 +434,12 @@ URLs, CUA transport, or local tool restrictions differ from current policy,
 bindings block with `remote_computer_configuration_changed` until inspected and
 replaced.
 
-Core persists recovery operations before issuing lifecycle calls, holding the
-current binding in `recovering`; replaying the latest completed recovery returns
-its saved result.
+Core persists Operator recovery operations before issuing lifecycle calls and
+holds the current binding in `recovering`. Each binding retains the request and
+completed receipt for each Operator `operationId`. Identical retries return the
+original receipt across restarts, automatic recovery and replacement. Reusing
+the ID with different valid parameters returns HTTP 409. To authorize another
+recovery for a later uncertain input, review it and supply a new ID.
 
 ## Scheduled tasks
 

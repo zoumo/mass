@@ -46,7 +46,7 @@ func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, pre
 	ctx, span := s.telemetry.start(ctx, "mass.session.close")
 	span.SetAttributes(attribute.String("trigger", "explicit"))
 	defer func() { finishOperation(span, resultErr, "") }()
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return r, err
 	}
@@ -70,7 +70,7 @@ func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, pre
 }
 
 func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, guard func(resource.Session, bool) bool) (resource.Session, error) {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return r, err
 	}
@@ -110,7 +110,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		}()
 	}
 
-	r, err = s.GetSession(ref)
+	r, err = s.readSession(ref)
 	if err != nil {
 		if drainRetry != nil {
 			keepCloseFence = false
@@ -173,7 +173,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	}()
 	finish(nil)
 
-	r, err = s.GetSession(ref)
+	r, err = s.readSession(ref)
 	if err != nil {
 		return r, s.failClose(ctx, ref, err)
 	}
@@ -237,7 +237,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 			finish(ctx.Err())
 			return r, s.failClose(ctx, ref, ctx.Err())
 		}
-		r, err = s.GetSession(ref)
+		r, err = s.readSession(ref)
 		if err != nil {
 			return r, s.failClose(ctx, ref, err)
 		}
@@ -415,7 +415,7 @@ func (s *Service) awaitStoppedSession(ctx context.Context, run *runBinding, atte
 	}
 	if retryErr == nil && attempt.err == nil {
 		// Stop can settle an opening before collecting the active lanes.
-		closed, err := s.GetSession(resource.SessionRef{SessionID: id})
+		closed, err := s.readSession(resource.SessionRef{SessionID: id})
 		if err == nil && closed.Metadata.UID == r.Metadata.UID && closed.Status.State == "offline" {
 			return closed, nil
 		}
@@ -481,7 +481,7 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 	}
 	l := &lane{session: r, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 	l.binding = pending.binding
-	l.source = native.Source.WithWork("")
+	l.source = native.Source
 	l.closing = true
 	l.releasing = true
 	l.processExited = pending.processExited

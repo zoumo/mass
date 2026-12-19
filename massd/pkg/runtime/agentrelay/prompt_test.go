@@ -73,43 +73,28 @@ func TestPromptFailurePreservesDispatchEvidence(t *testing.T) {
 	}
 }
 
-func TestPromptReturnsAssociationForIdentifiedTurn(t *testing.T) {
-	for _, tc := range []struct {
-		result agent.InputResult
-		work   string
-	}{
-		{result: agent.InputAppliedNewWork, work: "turn-id"},
-		{result: agent.InputAppliedCurrentWork, work: "turn-id"},
-		{result: agent.InputAppliedBestEffort},
-	} {
-		t.Run(string(tc.result), func(t *testing.T) {
-			native := &promptSDKSession{promptReceipt: agent.InputReceipt{
-				Submission: "submission-id",
-				WorkID:     tc.work,
-				Result:     tc.result,
-				Acceptance: agent.Acceptance{Sent: runtime.Bool(true)},
-			}}
-			relay, err := Start(t.Context(), Config{
-				Session: native,
-				Address: runtime.Address{Namespace: "one", SessionName: "prompt"},
-				Sink:    func(context.Context, events.SessionEvent) error { return nil },
-			})
-			require.NoError(t, err)
-			t.Cleanup(func() { relay.Close(); <-relay.Done() })
-			session := &Session{native: native, relay: relay}
-			receipt, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}})
-			require.NoError(t, err)
-			require.Equal(t, tc.work, receipt.WorkID)
-			wire, err := json.Marshal(receipt)
-			require.NoError(t, err)
-			var fields map[string]any
-			require.NoError(t, json.Unmarshal(wire, &fields))
-			require.Equal(t, "submission-id", fields["submission"])
-			if tc.work == "" {
-				require.NotContains(t, fields, "workId")
-			} else {
-				require.Equal(t, tc.work, fields["workId"])
-			}
-		})
-	}
+func TestPromptReturnsSubmission(t *testing.T) {
+	native := &promptSDKSession{promptReceipt: agent.InputReceipt{
+		Submission: "submission-id",
+
+		Result:     agent.InputApplied,
+		Acceptance: agent.Acceptance{Sent: runtime.Bool(true)},
+	}}
+	relay, err := Start(t.Context(), Config{
+		Session: native,
+		Address: runtime.Address{Namespace: "one", SessionName: "prompt"},
+		Sink:    func(context.Context, events.SessionEvent) error { return nil },
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { relay.Close(); <-relay.Done() })
+	session := &Session{native: native, relay: relay}
+	receipt, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}})
+	require.NoError(t, err)
+	wire, err := json.Marshal(receipt)
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(wire, &fields))
+	require.Equal(t, "submission-id", fields["submission"])
+	require.Equal(t, "applied", fields["result"])
+	require.Len(t, fields, 3)
 }

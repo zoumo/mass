@@ -2,6 +2,20 @@
 
 ## 2026-12-18
 
+- **v0.3.47** [ADR-0008](adr/0008-session-uncertainty.md) 将原生前台跟踪与中断选址留在 SDK。删除跨层工作关联和取消目标，保留消息来源、交互与后台控制。Core schema 40 按业务派发与回复决定提醒。
+
+- [ADR-0008](adr/0008-session-uncertainty.md) 记录独立操作继续推进与控制交接的取舍。明确[取消时运行对象和工作目标的确定时点](modules/service/session.md#对外保证)，补充[多客户端观察](modules/runtime/events.md#顺序与来源)和[输入结果未知时的验收场景](modules/service/session.md#验收场景)。
+
+- **v0.3.46** [MASS 应用协议](bindings/jsonrpc.md#初始化与版本)升至 v3，双方在提交业务请求前确认恢复与输入分开结算的合同。[massctl](modules/massctl/design.md#输出与退出) 在显式输入失败时仍输出恢复结果并以 1 退出。[RuntimeRegistry](modules/runtime/runtime-registry.tsp) 在恢复前校验显式输入，冷启动与已有 Core 使用相同的输入规则。
+
+- **v0.3.45** sendPrompt 和 inject 派发返回后允许独立输入，结果未知时保留原回执并按当前 SDK 状态重新判断[空闲回收](modules/service/session.md#session-空闲自动-close)。
+
+- **v0.3.44** [恢复后的显式输入](modules/service/session.md#恢复后的显式输入)在绑定提交后按调用独立发送。SessionResumed 增加 initialInputError，失败时保留本次输入证据。RuntimeSession.open 仅创建时接收输入。
+
+- **v0.3.43** [离线凭据轮换](modules/service/session.md#离线凭据轮换)按 Session 身份、版本和原文件引用校验，通过后将新绑定的授权文件引用与 opening 一起提交。
+
+- **v0.3.42** [普通 Session 恢复](modules/service/session.md#恢复)复用当前有效运行，并发调用共享一次打开，保留待答交互、工作和配置。关闭与退出清理按运行代次生效。
+
 - **v0.3.41** [恢复](modules/service/session.md#恢复)将 `requireUnarchived` 经 [Runtime](modules/runtime/runtime-core.tsp) 传给 SDK。仅 Codex 原生归档时，自动重连返回 `conflict/session_archived`。
 
 ## 2026-12-17

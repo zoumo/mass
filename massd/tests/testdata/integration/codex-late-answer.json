@@ -131,6 +131,7 @@
         }
       }
     },
+    {"ordinal": 8, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "active", "activeFlags": []}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -146,10 +147,11 @@
           }
         }
       },
-      "ordinal": 8
+      "ordinal": 9
     },
+    {"ordinal": 10, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "active", "activeFlags": ["waitingOnUserInput"]}}}},
     {
-      "ordinal": 9,
+      "ordinal": 11,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -191,7 +193,7 @@
           "requestId": "question-1"
         }
       },
-      "ordinal": 10
+      "ordinal": 12
     },
     {
       "channel": "protocol",
@@ -215,7 +217,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 11
+      "ordinal": 13
     },
     {
       "channel": "protocol",
@@ -230,7 +232,7 @@
           "delta": "preview "
         }
       },
-      "ordinal": 12
+      "ordinal": 14
     },
     {
       "channel": "protocol",
@@ -245,7 +247,7 @@
           "delta": "only"
         }
       },
-      "ordinal": 13
+      "ordinal": 15
     },
     {
       "channel": "protocol",
@@ -267,7 +269,7 @@
           "startedAtMs": 1792458123000
         }
       },
-      "ordinal": 14
+      "ordinal": 16
     },
     {
       "channel": "protocol",
@@ -291,7 +293,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 15
+      "ordinal": 17
     },
     {
       "channel": "protocol",
@@ -310,8 +312,9 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 16
+      "ordinal": 18
     },
+    {"ordinal": 19, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "idle"}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -327,7 +330,7 @@
           }
         }
       },
-      "ordinal": 17
+      "ordinal": 20
     },
     {
       "direction": "c2s",
@@ -340,7 +343,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 18
+      "ordinal": 21
     },
     {
       "direction": "s2c",
@@ -352,7 +355,7 @@
           "status": "unsubscribed"
         }
       },
-      "ordinal": 19
+      "ordinal": 22
     },
     {
       "direction": "s2c",
@@ -364,11 +367,11 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 20,
+      "ordinal": 23,
       "delayMs": 250
     },
     {
-      "ordinal": 21,
+      "ordinal": 24,
       "channel": "protocol",
       "direction": "c2s",
       "epoch": 1,
@@ -382,7 +385,7 @@
       }
     },
     {
-      "ordinal": 22,
+      "ordinal": 25,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -410,7 +413,7 @@
       }
     },
     {
-      "ordinal": 23,
+      "ordinal": 26,
       "channel": "protocol",
       "direction": "c2s",
       "epoch": 1,
@@ -424,7 +427,7 @@
       }
     },
     {
-      "ordinal": 24,
+      "ordinal": 27,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -466,7 +469,7 @@
       }
     },
     {
-      "ordinal": 25,
+      "ordinal": 28,
       "channel": "protocol",
       "direction": "c2s",
       "epoch": 1,
@@ -486,7 +489,7 @@
       }
     },
     {
-      "ordinal": 26,
+      "ordinal": 29,
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -501,6 +504,7 @@
         }
       }
     },
+    {"ordinal": 30, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "active", "activeFlags": []}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -516,7 +520,7 @@
           }
         }
       },
-      "ordinal": 27
+      "ordinal": 31
     },
     {
       "channel": "protocol",
@@ -533,7 +537,7 @@
           }
         }
       },
-      "ordinal": 28
+      "ordinal": 32
     },
     {
       "channel": "protocol",
@@ -550,7 +554,7 @@
           }
         }
       },
-      "ordinal": 29
+      "ordinal": 33
     },
     {
       "channel": "protocol",
@@ -574,7 +578,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 30
+      "ordinal": 34
     },
     {
       "channel": "protocol",
@@ -589,7 +593,7 @@
           "delta": "preview "
         }
       },
-      "ordinal": 31
+      "ordinal": 35
     },
     {
       "channel": "protocol",
@@ -604,7 +608,7 @@
           "delta": "only"
         }
       },
-      "ordinal": 32
+      "ordinal": 36
     },
     {
       "channel": "protocol",
@@ -626,7 +630,7 @@
           "startedAtMs": 1792458123000
         }
       },
-      "ordinal": 33
+      "ordinal": 37
     },
     {
       "channel": "protocol",
@@ -650,7 +654,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 34
+      "ordinal": 38
     },
     {
       "channel": "protocol",
@@ -669,8 +673,9 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 35
+      "ordinal": 39
     },
+    {"ordinal": 40, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "idle"}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -686,7 +691,7 @@
           }
         }
       },
-      "ordinal": 36
+      "ordinal": 41
     },
     {
       "direction": "c2s",
@@ -699,7 +704,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 37
+      "ordinal": 42
     },
     {
       "direction": "s2c",
@@ -711,7 +716,7 @@
           "status": "unsubscribed"
         }
       },
-      "ordinal": 38
+      "ordinal": 43
     },
     {
       "direction": "s2c",
@@ -723,7 +728,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 39
+      "ordinal": 44
     }
   ]
 }

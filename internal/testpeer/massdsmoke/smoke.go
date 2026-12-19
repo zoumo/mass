@@ -233,7 +233,7 @@ func inputAccepted(receipt runtime.InputReceipt, provider string) bool {
 		return false
 	}
 	switch receipt.Result {
-	case agent.InputAppliedNewWork, agent.InputAppliedCurrentWork, agent.InputAppliedBestEffort:
+	case agent.InputApplied:
 		return provider != "codex" || receipt.Acceptance.NativeAccepted != nil && *receipt.Acceptance.NativeAccepted
 	default:
 		return false

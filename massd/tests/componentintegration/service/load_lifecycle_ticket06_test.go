@@ -182,13 +182,16 @@ func (d *ticket06FaultDriver) SendPrompt(ctx context.Context, id string, _ runti
 	if err := d.state(ctx, b, events.Idle); err != nil {
 		return runtime.InputReceipt{}, err
 	}
-	return runtime.InputReceipt{Submission: "live-turn", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
+	return runtime.InputReceipt{Submission: "live-turn", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 func (d *ticket06FaultDriver) Stop(context.Context) error { d.pipe.End(nil); return nil }
 
 type ticket06FaultFactory struct{ d *ticket06FaultDriver }
 
 func (ticket06FaultFactory) Validate(runtime.Config) error { return nil }
+
+func (ticket06FaultFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f ticket06FaultFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }

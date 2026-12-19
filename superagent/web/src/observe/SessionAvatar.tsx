@@ -10,14 +10,14 @@ const labels = {
   offline: '离线',
   unknown: '状态未知',
 }
-type WorkState = keyof typeof labels
-type AvatarStatus = { ref: string; bindingId: string; state: WorkState }
+type SessionState = keyof typeof labels
+type AvatarStatus = { ref: string; bindingId: string; state: SessionState }
 type Snapshot = { scope: string; statuses: Map<string, AvatarStatus>; expires: number }
 const freshnessMs = 10000
 
 export const SessionAvatars = createContext(new Map<string, AvatarStatus>())
 export const bindingAvatarRef = (id: string) => id ? 'binding/' + id : ''
-export const sessionStateLabel = (state: WorkState = 'unknown') => labels[state]
+export const sessionStateLabel = (state: SessionState = 'unknown') => labels[state]
 
 export function useSessionAvatars(refs: string[]) {
   const scope = JSON.stringify([...new Set(refs.filter(Boolean))].sort())
@@ -68,7 +68,7 @@ export function useSessionAvatars(refs: string[]) {
     [ref, { ...status, state: 'unknown' }]))
 }
 
-export function SessionAvatar({ className, state = 'unknown' }: { className: string; state?: WorkState }) {
+export function SessionAvatar({ className, state = 'unknown' }: { className: string; state?: SessionState }) {
   return <span className={className + ' session-work-avatar'} data-work-state={state} title={sessionStateLabel(state)}>
     <Bot size={17} aria-hidden="true"/>
   </span>

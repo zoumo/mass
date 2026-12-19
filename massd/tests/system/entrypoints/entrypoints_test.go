@@ -479,7 +479,6 @@ func (s *entrypointSuite) cancel(kind string) {
 	var ack runtime.CancelReceipt
 	s.call("session.cancel", workflowParams{Session: ref}, &ack)
 	s.Equal("controlAcknowledged", ack.Result)
-	s.NotEmpty(ack.Target)
 	s.Eventually(func() bool {
 		s.call("session.get", workflowParams{Session: ref}, &state)
 		return state.Status.State == events.Idle
@@ -619,7 +618,6 @@ func (s *entrypointSuite) unsupportedMedia(kind string) {
 	var canceled runtime.CancelReceipt
 	s.call("session.cancel", workflowParams{Session: ref}, &canceled)
 	s.Equal("noActiveWork", canceled.Result)
-	s.Empty(canceled.Target)
 	s.call("session.close", workflowParams{Session: ref}, nil)
 	err = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.get", workflowParams{Session: ref}, nil)
 	s.Require().NoError(err)

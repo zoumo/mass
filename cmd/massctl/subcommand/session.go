@@ -80,7 +80,7 @@ func (o *options) sessionCommands() *cobra.Command {
 			cmd.MarkFlagsOneRequired("text", "input-file")
 		}
 		if action == "resume" {
-			cmd.Long += " Optional --text or --input-file supplies one new input. --system-prompt replaces the saved additional instructions for this attachment. Success requires observed original identity."
+			cmd.Long += " Optional --text or --input-file submits once after resume. Input failure prints the restored Session and exits nonzero. Inspect initialInputError and initialInputReceipt with -o json. Omit input to check the connection. --system-prompt applies only when opening a new attachment."
 			cmd.Flags().StringVar(&systemPrompt, "system-prompt", "", "Additional instructions for this attachment (empty clears them)")
 		}
 
@@ -258,17 +258,28 @@ func (o *options) sessionCommands() *cobra.Command {
 			case "close":
 				call = func(ctx context.Context, out any) error { return o.client.CloseSession(ctx, ref, out) }
 			case "resume":
-				if initial != nil || cmd.Flags().Changed("system-prompt") {
-					options := resource.SessionResume{InitialInput: initial}
-					if cmd.Flags().Changed("system-prompt") {
-						options.SystemPrompt = &systemPrompt
-					}
-					call = func(ctx context.Context, out any) error {
-						return o.client.ResumeSessionWithOptions(ctx, ref, options, out)
-					}
-				} else {
-					call = func(ctx context.Context, out any) error { return o.client.ResumeSession(ctx, ref, out) }
+				options := resource.SessionResume{InitialInput: initial}
+				if cmd.Flags().Changed("system-prompt") {
+					options.SystemPrompt = &systemPrompt
 				}
+				var result resource.SessionResumed
+				call = func(ctx context.Context, _ any) error {
+					return o.client.ResumeSessionWithOptions(ctx, ref, options, &result)
+				}
+				if err := o.request(cmd, "session.resume", call, nil); err != nil {
+					return err
+				}
+				raw, err := json.Marshal(result)
+				if err != nil {
+					return requestError(err, "session.resume")
+				}
+				if err := o.print(cmd.OutOrStdout(), raw, false); err != nil {
+					return err
+				}
+				if result.InitialInputError != nil {
+					return requestError(result.InitialInputError, "session.resume")
+				}
+				return nil
 			case "cancel":
 				call = func(ctx context.Context, out any) error { return o.client.Cancel(ctx, ref, out) }
 			case "watch":

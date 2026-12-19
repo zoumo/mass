@@ -77,7 +77,7 @@ func TestStateObservationIsBoundToItsOriginalSource(t *testing.T) {
 	handler := svc.newStateHandler(lane.session, 1, time.Second)
 	t.Cleanup(func() { require.NoError(t, handler.Close()) })
 	ref := resource.SessionRef{SessionID: native.SessionID}
-	prior, err := svc.GetSession(ref)
+	prior, err := svc.meta.GetSession(ref)
 	require.NoError(t, err)
 	previous := stateObservation{source: native.Source, state: events.Idle}
 	replacement := events.NewSource()
@@ -86,11 +86,11 @@ func TestStateObservationIsBoundToItsOriginalSource(t *testing.T) {
 	svc.mu.Unlock()
 
 	require.NoError(t, handler.update(previous))
-	saved, err := svc.GetSession(ref)
+	saved, err := svc.meta.GetSession(ref)
 	require.NoError(t, err)
-	require.Equal(t, prior, saved)
+	require.Equal(t, prior, saved, "foreign state persisted")
 	require.NoError(t, handler.update(stateObservation{source: replacement, state: events.Idle}))
-	saved, err = svc.GetSession(ref)
+	saved, err = svc.meta.GetSession(ref)
 	require.NoError(t, err)
 	require.Equal(t, events.Idle, saved.Status.State)
 }

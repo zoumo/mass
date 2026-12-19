@@ -131,6 +131,7 @@
         }
       }
     },
+    {"ordinal": 8, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "active", "activeFlags": []}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -146,7 +147,7 @@
           }
         }
       },
-      "ordinal": 8
+      "ordinal": 9
     },
     {
       "channel": "protocol",
@@ -165,7 +166,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 9
+      "ordinal": 10
     },
     {
       "channel": "protocol",
@@ -184,7 +185,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 10
+      "ordinal": 11
     },
     {
       "channel": "protocol",
@@ -203,7 +204,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 11
+      "ordinal": 12
     },
     {
       "channel": "protocol",
@@ -222,7 +223,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 12
+      "ordinal": 13
     },
     {
       "channel": "protocol",
@@ -241,7 +242,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 13
+      "ordinal": 14
     },
     {
       "channel": "protocol",
@@ -260,7 +261,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 14
+      "ordinal": 15
     },
     {
       "channel": "protocol",
@@ -279,7 +280,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 15
+      "ordinal": 16
     },
     {
       "channel": "protocol",
@@ -298,7 +299,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 16
+      "ordinal": 17
     },
     {
       "channel": "protocol",
@@ -317,7 +318,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 17
+      "ordinal": 18
     },
     {
       "channel": "protocol",
@@ -336,7 +337,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 18
+      "ordinal": 19
     },
     {
       "channel": "protocol",
@@ -355,7 +356,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 19
+      "ordinal": 20
     },
     {
       "channel": "protocol",
@@ -374,7 +375,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 20
+      "ordinal": 21
     },
     {
       "channel": "protocol",
@@ -393,7 +394,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 21
+      "ordinal": 22
     },
     {
       "channel": "protocol",
@@ -412,7 +413,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 22
+      "ordinal": 23
     },
     {
       "channel": "protocol",
@@ -431,7 +432,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 23
+      "ordinal": 24
     },
     {
       "channel": "protocol",
@@ -450,7 +451,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 24
+      "ordinal": 25
     },
     {
       "channel": "protocol",
@@ -469,7 +470,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 25
+      "ordinal": 26
     },
     {
       "channel": "protocol",
@@ -488,7 +489,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 26
+      "ordinal": 27
     },
     {
       "channel": "protocol",
@@ -507,7 +508,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 27
+      "ordinal": 28
     },
     {
       "channel": "protocol",
@@ -526,7 +527,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 28
+      "ordinal": 29
     },
     {
       "channel": "protocol",
@@ -545,7 +546,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 29
+      "ordinal": 30
     },
     {
       "channel": "protocol",
@@ -564,7 +565,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 30
+      "ordinal": 31
     },
     {
       "channel": "protocol",
@@ -583,7 +584,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 31
+      "ordinal": 32
     },
     {
       "channel": "protocol",
@@ -602,7 +603,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 32
+      "ordinal": 33
     },
     {
       "channel": "protocol",
@@ -621,7 +622,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 33
+      "ordinal": 34
     },
     {
       "channel": "protocol",
@@ -640,7 +641,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 34
+      "ordinal": 35
     },
     {
       "channel": "protocol",
@@ -659,7 +660,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 35
+      "ordinal": 36
     },
     {
       "channel": "protocol",
@@ -678,7 +679,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 36
+      "ordinal": 37
     },
     {
       "channel": "protocol",
@@ -697,7 +698,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 37
+      "ordinal": 38
     },
     {
       "channel": "protocol",
@@ -716,7 +717,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 38
+      "ordinal": 39
     },
     {
       "channel": "protocol",
@@ -735,7 +736,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 39
+      "ordinal": 40
     },
     {
       "channel": "protocol",
@@ -754,7 +755,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 40
+      "ordinal": 41
     },
     {
       "channel": "protocol",
@@ -773,7 +774,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 41
+      "ordinal": 42
     },
     {
       "channel": "protocol",
@@ -792,7 +793,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 42
+      "ordinal": 43
     },
     {
       "channel": "protocol",
@@ -811,7 +812,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 43
+      "ordinal": 44
     },
     {
       "channel": "protocol",
@@ -830,7 +831,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 44
+      "ordinal": 45
     },
     {
       "channel": "protocol",
@@ -849,7 +850,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 45
+      "ordinal": 46
     },
     {
       "channel": "protocol",
@@ -868,7 +869,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 46
+      "ordinal": 47
     },
     {
       "channel": "protocol",
@@ -887,7 +888,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 47
+      "ordinal": 48
     },
     {
       "channel": "protocol",
@@ -906,7 +907,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 48
+      "ordinal": 49
     },
     {
       "channel": "protocol",
@@ -925,7 +926,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 49
+      "ordinal": 50
     },
     {
       "channel": "protocol",
@@ -944,7 +945,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 50
+      "ordinal": 51
     },
     {
       "channel": "protocol",
@@ -963,7 +964,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 51
+      "ordinal": 52
     },
     {
       "channel": "protocol",
@@ -982,7 +983,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 52
+      "ordinal": 53
     },
     {
       "channel": "protocol",
@@ -1001,7 +1002,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 53
+      "ordinal": 54
     },
     {
       "channel": "protocol",
@@ -1020,7 +1021,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 54
+      "ordinal": 55
     },
     {
       "channel": "protocol",
@@ -1039,7 +1040,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 55
+      "ordinal": 56
     },
     {
       "channel": "protocol",
@@ -1058,7 +1059,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 56
+      "ordinal": 57
     },
     {
       "channel": "protocol",
@@ -1077,7 +1078,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 57
+      "ordinal": 58
     },
     {
       "channel": "protocol",
@@ -1096,7 +1097,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 58
+      "ordinal": 59
     },
     {
       "channel": "protocol",
@@ -1115,7 +1116,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 59
+      "ordinal": 60
     },
     {
       "channel": "protocol",
@@ -1134,7 +1135,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 60
+      "ordinal": 61
     },
     {
       "channel": "protocol",
@@ -1153,7 +1154,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 61
+      "ordinal": 62
     },
     {
       "channel": "protocol",
@@ -1172,7 +1173,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 62
+      "ordinal": 63
     },
     {
       "channel": "protocol",
@@ -1191,7 +1192,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 63
+      "ordinal": 64
     },
     {
       "channel": "protocol",
@@ -1210,7 +1211,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 64
+      "ordinal": 65
     },
     {
       "channel": "protocol",
@@ -1229,7 +1230,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 65
+      "ordinal": 66
     },
     {
       "channel": "protocol",
@@ -1248,7 +1249,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 66
+      "ordinal": 67
     },
     {
       "channel": "protocol",
@@ -1267,7 +1268,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 67
+      "ordinal": 68
     },
     {
       "channel": "protocol",
@@ -1286,7 +1287,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 68
+      "ordinal": 69
     },
     {
       "channel": "protocol",
@@ -1305,7 +1306,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 69
+      "ordinal": 70
     },
     {
       "channel": "protocol",
@@ -1324,7 +1325,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 70
+      "ordinal": 71
     },
     {
       "channel": "protocol",
@@ -1343,7 +1344,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 71
+      "ordinal": 72
     },
     {
       "channel": "protocol",
@@ -1362,7 +1363,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 72
+      "ordinal": 73
     },
     {
       "channel": "protocol",
@@ -1381,7 +1382,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 73
+      "ordinal": 74
     },
     {
       "channel": "protocol",
@@ -1400,7 +1401,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 74
+      "ordinal": 75
     },
     {
       "channel": "protocol",
@@ -1419,7 +1420,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 75
+      "ordinal": 76
     },
     {
       "channel": "protocol",
@@ -1438,7 +1439,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 76
+      "ordinal": 77
     },
     {
       "channel": "protocol",
@@ -1457,7 +1458,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 77
+      "ordinal": 78
     },
     {
       "channel": "protocol",
@@ -1476,7 +1477,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 78
+      "ordinal": 79
     },
     {
       "channel": "protocol",
@@ -1495,7 +1496,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 79
+      "ordinal": 80
     },
     {
       "channel": "protocol",
@@ -1514,7 +1515,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 80
+      "ordinal": 81
     },
     {
       "channel": "protocol",
@@ -1533,7 +1534,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 81
+      "ordinal": 82
     },
     {
       "channel": "protocol",
@@ -1552,7 +1553,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 82
+      "ordinal": 83
     },
     {
       "channel": "protocol",
@@ -1571,7 +1572,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 83
+      "ordinal": 84
     },
     {
       "channel": "protocol",
@@ -1590,7 +1591,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 84
+      "ordinal": 85
     },
     {
       "channel": "protocol",
@@ -1609,7 +1610,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 85
+      "ordinal": 86
     },
     {
       "channel": "protocol",
@@ -1628,7 +1629,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 86
+      "ordinal": 87
     },
     {
       "channel": "protocol",
@@ -1647,7 +1648,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 87
+      "ordinal": 88
     },
     {
       "channel": "protocol",
@@ -1666,7 +1667,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 88
+      "ordinal": 89
     },
     {
       "channel": "protocol",
@@ -1685,7 +1686,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 89
+      "ordinal": 90
     },
     {
       "channel": "protocol",
@@ -1704,7 +1705,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 90
+      "ordinal": 91
     },
     {
       "channel": "protocol",
@@ -1723,7 +1724,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 91
+      "ordinal": 92
     },
     {
       "channel": "protocol",
@@ -1742,7 +1743,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 92
+      "ordinal": 93
     },
     {
       "channel": "protocol",
@@ -1761,7 +1762,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 93
+      "ordinal": 94
     },
     {
       "channel": "protocol",
@@ -1780,7 +1781,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 94
+      "ordinal": 95
     },
     {
       "channel": "protocol",
@@ -1799,7 +1800,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 95
+      "ordinal": 96
     },
     {
       "channel": "protocol",
@@ -1818,7 +1819,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 96
+      "ordinal": 97
     },
     {
       "channel": "protocol",
@@ -1837,7 +1838,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 97
+      "ordinal": 98
     },
     {
       "channel": "protocol",
@@ -1856,7 +1857,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 98
+      "ordinal": 99
     },
     {
       "channel": "protocol",
@@ -1875,7 +1876,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 99
+      "ordinal": 100
     },
     {
       "channel": "protocol",
@@ -1894,7 +1895,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 100
+      "ordinal": 101
     },
     {
       "channel": "protocol",
@@ -1913,7 +1914,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 101
+      "ordinal": 102
     },
     {
       "channel": "protocol",
@@ -1932,7 +1933,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 102
+      "ordinal": 103
     },
     {
       "channel": "protocol",
@@ -1951,7 +1952,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 103
+      "ordinal": 104
     },
     {
       "channel": "protocol",
@@ -1970,7 +1971,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 104
+      "ordinal": 105
     },
     {
       "channel": "protocol",
@@ -1989,7 +1990,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 105
+      "ordinal": 106
     },
     {
       "channel": "protocol",
@@ -2008,7 +2009,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 106
+      "ordinal": 107
     },
     {
       "channel": "protocol",
@@ -2027,7 +2028,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 107
+      "ordinal": 108
     },
     {
       "channel": "protocol",
@@ -2046,7 +2047,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 108
+      "ordinal": 109
     },
     {
       "channel": "protocol",
@@ -2065,7 +2066,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 109
+      "ordinal": 110
     },
     {
       "channel": "protocol",
@@ -2084,7 +2085,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 110
+      "ordinal": 111
     },
     {
       "channel": "protocol",
@@ -2103,7 +2104,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 111
+      "ordinal": 112
     },
     {
       "channel": "protocol",
@@ -2122,7 +2123,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 112
+      "ordinal": 113
     },
     {
       "channel": "protocol",
@@ -2141,7 +2142,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 113
+      "ordinal": 114
     },
     {
       "channel": "protocol",
@@ -2160,7 +2161,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 114
+      "ordinal": 115
     },
     {
       "channel": "protocol",
@@ -2179,7 +2180,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 115
+      "ordinal": 116
     },
     {
       "channel": "protocol",
@@ -2198,7 +2199,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 116
+      "ordinal": 117
     },
     {
       "channel": "protocol",
@@ -2217,7 +2218,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 117
+      "ordinal": 118
     },
     {
       "channel": "protocol",
@@ -2236,7 +2237,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 118
+      "ordinal": 119
     },
     {
       "channel": "protocol",
@@ -2255,7 +2256,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 119
+      "ordinal": 120
     },
     {
       "channel": "protocol",
@@ -2274,7 +2275,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 120
+      "ordinal": 121
     },
     {
       "channel": "protocol",
@@ -2293,7 +2294,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 121
+      "ordinal": 122
     },
     {
       "channel": "protocol",
@@ -2312,7 +2313,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 122
+      "ordinal": 123
     },
     {
       "channel": "protocol",
@@ -2331,7 +2332,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 123
+      "ordinal": 124
     },
     {
       "channel": "protocol",
@@ -2350,7 +2351,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 124
+      "ordinal": 125
     },
     {
       "channel": "protocol",
@@ -2369,7 +2370,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 125
+      "ordinal": 126
     },
     {
       "channel": "protocol",
@@ -2388,7 +2389,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 126
+      "ordinal": 127
     },
     {
       "channel": "protocol",
@@ -2407,7 +2408,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 127
+      "ordinal": 128
     },
     {
       "channel": "protocol",
@@ -2426,7 +2427,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 128
+      "ordinal": 129
     },
     {
       "channel": "protocol",
@@ -2445,7 +2446,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 129
+      "ordinal": 130
     },
     {
       "channel": "protocol",
@@ -2464,7 +2465,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 130
+      "ordinal": 131
     },
     {
       "channel": "protocol",
@@ -2483,7 +2484,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 131
+      "ordinal": 132
     },
     {
       "channel": "protocol",
@@ -2502,7 +2503,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 132
+      "ordinal": 133
     },
     {
       "channel": "protocol",
@@ -2521,7 +2522,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 133
+      "ordinal": 134
     },
     {
       "channel": "protocol",
@@ -2540,7 +2541,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 134
+      "ordinal": 135
     },
     {
       "channel": "protocol",
@@ -2559,7 +2560,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 135
+      "ordinal": 136
     },
     {
       "channel": "protocol",
@@ -2578,7 +2579,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 136
+      "ordinal": 137
     },
     {
       "channel": "protocol",
@@ -2597,7 +2598,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 137
+      "ordinal": 138
     },
     {
       "channel": "protocol",
@@ -2616,7 +2617,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 138
+      "ordinal": 139
     },
     {
       "channel": "protocol",
@@ -2635,7 +2636,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 139
+      "ordinal": 140
     },
     {
       "channel": "protocol",
@@ -2654,7 +2655,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 140
+      "ordinal": 141
     },
     {
       "channel": "protocol",
@@ -2673,7 +2674,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 141
+      "ordinal": 142
     },
     {
       "channel": "protocol",
@@ -2692,7 +2693,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 142
+      "ordinal": 143
     },
     {
       "channel": "protocol",
@@ -2711,7 +2712,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 143
+      "ordinal": 144
     },
     {
       "channel": "protocol",
@@ -2730,7 +2731,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 144
+      "ordinal": 145
     },
     {
       "channel": "protocol",
@@ -2749,7 +2750,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 145
+      "ordinal": 146
     },
     {
       "channel": "protocol",
@@ -2768,7 +2769,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 146
+      "ordinal": 147
     },
     {
       "channel": "protocol",
@@ -2787,7 +2788,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 147
+      "ordinal": 148
     },
     {
       "channel": "protocol",
@@ -2806,7 +2807,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 148
+      "ordinal": 149
     },
     {
       "channel": "protocol",
@@ -2825,7 +2826,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 149
+      "ordinal": 150
     },
     {
       "channel": "protocol",
@@ -2844,7 +2845,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 150
+      "ordinal": 151
     },
     {
       "channel": "protocol",
@@ -2863,7 +2864,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 151
+      "ordinal": 152
     },
     {
       "channel": "protocol",
@@ -2882,7 +2883,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 152
+      "ordinal": 153
     },
     {
       "channel": "protocol",
@@ -2901,7 +2902,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 153
+      "ordinal": 154
     },
     {
       "channel": "protocol",
@@ -2920,7 +2921,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 154
+      "ordinal": 155
     },
     {
       "channel": "protocol",
@@ -2939,7 +2940,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 155
+      "ordinal": 156
     },
     {
       "channel": "protocol",
@@ -2958,7 +2959,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 156
+      "ordinal": 157
     },
     {
       "channel": "protocol",
@@ -2977,7 +2978,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 157
+      "ordinal": 158
     },
     {
       "channel": "protocol",
@@ -2996,7 +2997,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 158
+      "ordinal": 159
     },
     {
       "channel": "protocol",
@@ -3015,7 +3016,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 159
+      "ordinal": 160
     },
     {
       "channel": "protocol",
@@ -3034,7 +3035,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 160
+      "ordinal": 161
     },
     {
       "channel": "protocol",
@@ -3053,7 +3054,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 161
+      "ordinal": 162
     },
     {
       "channel": "protocol",
@@ -3072,7 +3073,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 162
+      "ordinal": 163
     },
     {
       "channel": "protocol",
@@ -3091,7 +3092,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 163
+      "ordinal": 164
     },
     {
       "channel": "protocol",
@@ -3110,7 +3111,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 164
+      "ordinal": 165
     },
     {
       "channel": "protocol",
@@ -3129,7 +3130,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 165
+      "ordinal": 166
     },
     {
       "channel": "protocol",
@@ -3148,7 +3149,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 166
+      "ordinal": 167
     },
     {
       "channel": "protocol",
@@ -3167,7 +3168,7 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 167
+      "ordinal": 168
     },
     {
       "channel": "protocol",
@@ -3186,8 +3187,9 @@
           "completedAtMs": 1792458123000
         }
       },
-      "ordinal": 168
+      "ordinal": 169
     },
+    {"ordinal": 170, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "idle"}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -3203,7 +3205,7 @@
           }
         }
       },
-      "ordinal": 169
+      "ordinal": 171
     },
     {
       "direction": "c2s",
@@ -3216,7 +3218,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 170
+      "ordinal": 172
     },
     {
       "direction": "s2c",
@@ -3228,7 +3230,7 @@
           "status": "unsubscribed"
         }
       },
-      "ordinal": 171
+      "ordinal": 173
     },
     {
       "direction": "s2c",
@@ -3240,7 +3242,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 172
+      "ordinal": 174
     }
   ]
 }

@@ -22,7 +22,10 @@ model OpenRequest {
   /** 自动恢复时透传给 SDK，发现原生归档时拒绝附着。 */
   requireUnarchived?: boolean;
   loadId?: string;
+
+  /** 仅创建可用，与 resumeId 互斥。 */
   initialInput?: SessionInput;
+
   overridePrompt?: boolean;
 }
 

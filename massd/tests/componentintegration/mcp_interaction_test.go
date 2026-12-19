@@ -123,16 +123,21 @@ func TestCodexMCPURLClosesWhenNativeRequestResolves(t *testing.T) {
 	frames := scenario["frames"].([]any)
 	open := frames[3].(map[string]any)["wire"].(map[string]any)["params"].(map[string]any)
 	open["config"] = map[string]any{"tools.experimental_request_user_input.enabled": false}
-	frames[8].(map[string]any)["wire"] = map[string]any{
+	question := slices.IndexFunc(frames, func(frame any) bool {
+		return frame.(map[string]any)["wire"].(map[string]any)["method"] == "item/tool/requestUserInput"
+	})
+	require.GreaterOrEqual(t, question, 0)
+	require.Equal(t, "question-1", frames[question+1].(map[string]any)["wire"].(map[string]any)["id"])
+	frames[question].(map[string]any)["wire"] = map[string]any{
 		"id": "question-1", "method": "mcpServer/elicitation/request", "params": map[string]any{
 			"threadId": "codex-session", "turnId": "turn-1", "serverName": "fixture", "message": "Authorize",
 			"mode": "url", "elicitationId": "flow", "url": "https://example.test/authorize",
 		},
 	}
-	frames[9].(map[string]any)["wire"] = map[string]any{
+	frames[question+1].(map[string]any)["wire"] = map[string]any{
 		"id": "question-1", "result": map[string]any{"action": "accept", "content": nil, "_meta": nil},
 	}
-	frames = slices.Insert(frames, 10, any(fixture.ScenarioFrame(11, "server", map[string]any{
+	frames = slices.Insert(frames, question+2, any(fixture.ScenarioFrame(question+3, "server", map[string]any{
 		"method": "serverRequest/resolved", "params": map[string]any{"threadId": "codex-session", "requestId": "question-1"},
 	})))
 	for i, frame := range frames {

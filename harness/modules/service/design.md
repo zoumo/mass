@@ -5,7 +5,7 @@ description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-17T19:20:23+08:00"
+  at: "2026-12-18T12:50:59+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -172,7 +172,7 @@ Codex 共享 app-server 意外退出时，Service 核对通知所属的 Core 和
 
 OperationError 共享 code、reason、message 三个字段。code=outcome_unknown 表示无法确定副作用结果，不能视为未执行或自动重试。接受输入、历史提交、工作结束和资源释放分别需要证据；取消确认不证明工作已结束。
 
-旧命令和交互固定接纳时的运行及目标，恢复不能重新定向。reason 为字符串，由各具体问题自行定义；具体操作关联的公开查询机制与跨重启幂等规则仍待设计。
+恢复不能重新定向旧命令和交互。运行和目标的确定时点见 [Session 对外保证](session.md#对外保证)。reason 为字符串，由各具体问题自行定义；具体操作关联的公开查询机制与跨重启幂等规则仍待设计。
 
 ## 验收场景
 

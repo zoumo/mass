@@ -250,7 +250,7 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 	require.False(t, bindingMatches(binding, withoutInitialConfig, session))
 }
 
-func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
+func TestTicketSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 	previous := SessionBinding{
 		ID: "previous", Role: "ticket", SessionID: "native", SessionUID: "uid", Name: "old", Workspace: "/project", Namespace: "issue",
 		RuntimeRef: "agent", Model: "model", Effort: "medium",
@@ -314,20 +314,124 @@ func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, previous.ID, next.PreviousSessionBindingID)
 			if tc.reuse {
+				require.NoError(t, wantedConfig.applySessionTools(next, &spec))
 				require.Equal(t, &spec, saved)
 				require.Equal(t, previous.SessionID, next.SessionID)
 				require.Equal(t, previous.SessionUID, next.SessionUID)
 				require.Equal(t, previous.Name, next.Name)
-				require.Equal(t, previous.ID, next.CapabilityFileID)
+				require.True(t, next.ReusedSession)
 			} else {
 				require.Nil(t, saved)
 				require.Empty(t, next.SessionID)
 				require.Empty(t, next.SessionUID)
-				require.Empty(t, next.CapabilityFileID)
+				require.False(t, next.ReusedSession)
 				require.Equal(t, "new", next.Name)
 			}
 		})
 	}
+}
+
+func TestTicketPreviousBindingWithoutClose(t *testing.T) {
+	ctx := t.Context()
+	config := testStoreConfig(t)
+	store, err := OpenStore(ctx, config, TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	ticket := Ticket{ID: "ticket", IssueID: "issue", Workspace: "/project", ExecutionProfile: config.Sessions.Issue}
+	old := SessionBinding{
+		ID: "previous", Generation: 1, State: "revoked", Role: "ticket", OwnerID: ticket.ID, TicketID: ticket.ID,
+		IssueID: ticket.IssueID, Workspace: ticket.Workspace, Namespace: issueNamespace(config, ticket.IssueID),
+		Name: "original", ExecutionProfile: ticket.ExecutionProfile, CreatedAt: now(),
+	}
+	_, err = store.insertBinding(ctx, tx, old, SessionBinding{})
+	require.NoError(t, err)
+	saved, err := previousTicketBinding(ctx, tx, ticket.ID)
+	require.NoError(t, err)
+	require.False(t, saved.PreparationStarted)
+	next := old
+	next.ID = "new"
+	spec, err := usePreviousSession(ctx, tx, &next, saved, bindingSystemPrompt(next), config)
+	require.NoError(t, err)
+	require.Nil(t, spec)
+	for _, partial := range []struct {
+		name, sessionID, sessionUID string
+		close                       *BindingClose
+	}{
+		{"missing uid without close", "session", "", nil},
+		{"missing id without close", "", "uid", nil},
+		{"missing uid with reusable close", "session", "", &BindingClose{Reusable: true}},
+		{"missing id with reusable close", "", "uid", &BindingClose{Reusable: true}},
+	} {
+		t.Run(partial.name, func(t *testing.T) {
+			candidate := saved
+			candidate.SessionID, candidate.SessionUID, candidate.Close = partial.sessionID, partial.sessionUID, partial.close
+			reopen := old
+			reopen.ID = "reopen-" + partial.name
+			reused, err := usePreviousSession(ctx, tx, &reopen, candidate, bindingSystemPrompt(reopen), config)
+			require.NoError(t, err)
+			require.Nil(t, reused)
+			require.Equal(t, candidate.ID, reopen.PreviousSessionBindingID)
+			require.Empty(t, reopen.SessionID)
+			require.Empty(t, reopen.SessionUID)
+			require.False(t, reopen.ReusedSession)
+		})
+	}
+	otherOwner := old
+	otherOwner.ID, otherOwner.OwnerID, otherOwner.TicketID = "other-ticket", "other", "other"
+	reusedOther, err := usePreviousSession(ctx, tx, &otherOwner, SessionBinding{
+		ID: old.ID, Role: old.Role, OwnerID: old.OwnerID, SessionID: "session", SessionUID: "uid",
+		Workspace: old.Workspace, Namespace: old.Namespace, ExecutionProfile: old.ExecutionProfile,
+	}, bindingSystemPrompt(otherOwner), config)
+	require.NoError(t, err)
+	require.Nil(t, reusedOther)
+	require.False(t, otherOwner.ReusedSession)
+	old.PreparationStarted = true
+	old.SessionID, old.SessionUID = "session", "uid"
+	old.Stop = &StopRequest{Status: "dispatching"}
+	require.NoError(t, saveBinding(ctx, tx, old))
+	require.NoError(t, recoverStops(ctx, tx))
+	recovered, err := previousTicketBinding(ctx, tx, ticket.ID)
+	require.NoError(t, err)
+	require.Equal(t, "unknown", recovered.Stop.Status)
+	require.Equal(t, "stop_response_unconfirmed", recovered.Stop.ErrorCode)
+	require.Nil(t, recovered.Close)
+	changed := ticket
+	changed.Workspace = "/other"
+	_, err = store.createTicketBinding(ctx, tx, changed, now(), "wrong")
+	require.Equal(t, "failed_precondition", errorCode(err))
+	current, err := store.createTicketBinding(ctx, tx, ticket, now(), "start")
+	require.NoError(t, err)
+	require.Equal(t, old.SessionUID, current.SessionUID)
+	require.Equal(t, old.SessionID, current.SessionID)
+	require.Nil(t, current.Stop)
+	require.Equal(t, 2, current.Generation)
+
+	// A pending generation can retire before it ever reaches massd.
+	current.State = "revoked"
+	require.NoError(t, saveBinding(ctx, tx, current))
+	last, err := store.createTicketBinding(ctx, tx, ticket, now(), "last")
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	server := &Server{store: store, config: config}
+	for _, b := range []SessionBinding{old, current, last} {
+		require.NoError(t, server.capabilityFile(b, b.ID))
+	}
+	_, original, _, err := store.bindingCredentials(ctx, old.ID)
+	require.NoError(t, err)
+	owner, _, err := server.credentialOwner(ctx, last, resource.Session{
+		Metadata: resource.Metadata{Namespace: old.Namespace, Name: old.Name, UID: old.SessionUID},
+		Spec:     original, Status: resource.SessionStatus{SessionID: old.SessionID},
+	})
+	require.NoError(t, err)
+	require.Equal(t, old.ID, owner.ID)
+	require.NoError(t, server.removeRetiredCredentials(ctx, last))
+	require.NoError(t, server.removeRetiredCredentials(ctx, current))
+	require.NoFileExists(t, config.credentialPath(old))
+	require.NoFileExists(t, config.credentialPath(current))
+	require.FileExists(t, config.credentialPath(last))
 }
 
 func TestRoleMCPEndpointDefaultsToLoopback(t *testing.T) {
@@ -403,21 +507,21 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		name, pendingState, wantError string
 		changeBinding                 func(*SessionBinding)
-		changeSession                 func(*resource.Session)
+		changeAttempt                 func(*SessionBinding)
 	}{
 		{name: "one successor under concurrent retries", pendingState: "pending"},
-		{name: "unconfirmed input stays with original authority", pendingState: "dispatching", wantError: "router_input_outcome_unknown"},
+		{name: "unconfirmed input stays with original authority", pendingState: "dispatching"},
 		{
 			name: "unconfirmed previous owner", pendingState: "pending", wantError: "stale_binding",
 			changeBinding: func(b *SessionBinding) { b.PreviousOwnerUnknown = true },
 		},
 		{
-			name: "unconfirmed current owner", pendingState: "pending", wantError: "stale_binding",
-			changeSession: func(s *resource.Session) { s.Status.State = "unknown" },
+			name: "different recovery operation", pendingState: "pending", wantError: "stale_binding",
+			changeAttempt: func(b *SessionBinding) { b.Recovery.ID = "different" },
 		},
 		{
 			name: "different native identity", pendingState: "pending", wantError: "stale_binding",
-			changeSession: func(s *resource.Session) { s.Metadata.UID = "different-uid" },
+			changeAttempt: func(b *SessionBinding) { b.SessionUID = "different-uid" },
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -432,6 +536,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 			var binding SessionBinding
 			require.NoError(t, readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE role='router'", &binding))
 			binding.SessionID, binding.SessionUID, binding.RuntimeType = "native", "uid", "claude"
+			binding.Recovery = &Recovery{ID: "pending", Status: "observing", SessionID: binding.SessionID, SessionUID: binding.SessionUID}
 			if tc.changeBinding != nil {
 				tc.changeBinding(&binding)
 			}
@@ -443,31 +548,26 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 					Refs: []EventReference{{Kind: messageRefKind, ID: "mass-m1"}},
 				}))
 			}
-			_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status=? WHERE event_id='uncertain-or-pending'", tc.pendingState)
+			_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status=?, attempts=json_array(json_object('bindingId',?)) WHERE event_id='uncertain-or-pending'", tc.pendingState, binding.ID)
 			require.NoError(t, err)
 			_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status='sent' WHERE event_id='already-sent'")
 			require.NoError(t, err)
 			require.NoError(t, tx.Commit())
 
-			session := resource.Session{
-				Metadata: resource.Metadata{UID: binding.SessionUID, ResourceVersion: "released"},
-				Status: resource.SessionStatus{
-					SessionID: binding.SessionID, State: "offline", Reason: resource.SessionReasonRecoveryMissing,
-				},
+			if tc.changeAttempt != nil {
+				tc.changeAttempt(&binding)
 			}
-			if tc.changeSession != nil {
-				tc.changeSession(&session)
-			}
+			release := BindingClose{At: now(), ResourceVersion: "released", Method: resource.SessionReasonRecoveryMissing}
 			if tc.wantError != "" {
-				require.Equal(t, tc.wantError, errorCode(store.replaceUnrecoverableBinding(ctx, binding, session)))
+				require.Equal(t, tc.wantError, errorCode(store.replaceSession(ctx, binding, binding.Generation, release)))
 			} else {
 				results := make(chan string, 2)
 				var workers sync.WaitGroup
 				for range 2 {
-					workers.Go(func() { results <- errorCode(store.replaceUnrecoverableBinding(ctx, binding, session)) })
+					workers.Go(func() { results <- errorCode(store.replaceSession(ctx, binding, binding.Generation, release)) })
 				}
 				workers.Wait()
-				require.ElementsMatch(t, []string{"", "not_found"}, []string{<-results, <-results})
+				require.ElementsMatch(t, []string{"", "stale_binding"}, []string{<-results, <-results})
 			}
 
 			var count int
@@ -485,11 +585,15 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.Equal(t, binding.Generation+1, next.Generation)
 				require.Equal(t, binding.ID, next.PreviousSessionBindingID)
 				require.Empty(t, next.SessionID)
-				require.Empty(t, next.CapabilityFileID)
+				require.False(t, next.ReusedSession)
 			}
 			var status string
 			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='uncertain-or-pending'").Scan(&status))
-			require.Equal(t, tc.pendingState, status)
+			if tc.pendingState == "dispatching" {
+				require.Equal(t, "superseded", status)
+			} else {
+				require.Equal(t, tc.pendingState, status)
+			}
 			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='already-sent'").Scan(&status))
 			require.Equal(t, "sent", status)
 		})
@@ -516,7 +620,9 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 			InternalInfo: json.RawMessage(`{}`),
 		}))
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status='dispatching' WHERE event_id='previously-dispatched'")
+	_, err = tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='dispatching',
+ attempts=json_array(json_object('id','old','bindingId',?,'sessionId',?,'sessionUid',?,'inputHash','digest'))
+ WHERE event_id='previously-dispatched'`, binding.ID, binding.SessionID, binding.SessionUID)
 	require.NoError(t, err)
 	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET created_at=?", after(-time.Minute))
 	require.NoError(t, err)
@@ -524,13 +630,14 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 
 	batch, err := store.selectInternalBatch(ctx, binding)
 	require.NoError(t, err)
-	require.Len(t, batch.items, 2)
+	require.Len(t, batch.items, 1)
+	require.Equal(t, "first-attempt", batch.items[0].ID)
 	err = store.admitInternalBatch(ctx, binding, batch, "attempt-1")
 	require.NoError(t, err)
 	err = store.admitInternalBatch(ctx, binding, batch, "stale-attempt")
 	require.Error(t, err)
-	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}, nil))
-	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "stale-attempt", Status: "delivered"}, nil))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "stale-attempt", Status: "delivered"}))
 	var previous, first string
 	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='previously-dispatched'").Scan(&previous))
 	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='first-attempt'").Scan(&first))

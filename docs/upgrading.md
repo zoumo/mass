@@ -9,7 +9,7 @@ directories before performing any in-place upgrade.
 Upgrade clients and servers together. Use a slash between the resource and
 action for all [business requests and notifications](../harness/bindings/jsonrpc.md),
 including `session/setConfig`, `session/event` and `subscription/closed`.
-Keep `initialize` and protocol version `2`. After initialization, dotted
+Use `initialize` with protocol version `3`. After initialization, dotted
 request names return `-32601` (Method not found).
 
 ## Upgrade GitHub state from v7 to v8
@@ -73,8 +73,25 @@ locations before returning to the previous layout.
 
 ## Cut over to Issues
 
-Core schema 35, exporter state 4, GitHub queue 7 and DWS queue 6 require a fresh cutover from
+Core schema 40, exporter state 4, GitHub queue 7 and DWS queue 6 require a fresh cutover from
 earlier layouts. Use the matching binaries and role clients together.
+Core schema 40 correlates replies with dispatch events, removes stored activity observations and stores a shared recovery operation on each Session binding,
+including any conditional close and replacement candidate. Each binding also
+retains Operator requests and completed receipts by operation ID across
+automatic recovery and replacement. Each generation has its own MCP file
+reference. Core records which newer input deferred an uncertain attempt and
+rejects directories through schema 39.
+Deploy massd with offline credential rotation support before starting this Core.
+Upgrade massctl and RPC clients together with massd. Both peers require MASS application protocol v3 at initialization. Clients that submit input with `session/resume`
+must check `initialInputError` and `initialInputReceipt` even when restoration succeeds.
+Use the [typed Go client](../massd/pkg/client/README.md#resume-a-session) for this result.
+Custom Runtime factories must implement `ValidateInitialInput` before startup.
+
+Update Issue and Ticket clients that rely on automatic Message expansion.
+Ticket work, supplements and replies now send IDs by default. Set `inline: true`
+on each `trigger_message` ref whose original content the recipient needs
+immediately. Check the delivered blocks and retrieve missing content with
+`get_trigger_message`. See [Selecting original Messages](../superagent/docs/role-mcp.md#selecting-original-messages).
 
 1. Pause intake and stop the old Trigger, exporter and Core owners. Record
    pending inputs, Outbox receipts, scheduled tasks and unconfirmed remote
@@ -191,7 +208,7 @@ Runtime configurations use `{}` (local CLI defaults), a `launch` object, or
   4. Verify the updated configuration with `massctl -o json runtime get NAME`
      before starting the affected Runtime.
 
-#### Handle incompatible tool-event WAL records (`legacy_event_schema`)
+#### Handle incompatible event WAL records (`legacy_event_schema`)
 
 Live tool events (`agent.tool_call`, `agent.tool_call_chunk`, and
 `agent.tool_result`) now use `payload.toolCallId` instead of `payload.id`.
@@ -199,6 +216,7 @@ On persisted EventStore WAL segments, startup decodes each record against the
 current event schema and separates incompatible legacy schemas from corrupt
 data:
 
+- Records containing the retired top-level `work` field trigger `legacy_event_schema`. Keep the old binary and its matching directory together for rollback.
 - Persisted legacy `agent.tool_call` and `agent.tool_result` records that use
   `payload.id` without `toolCallId` (as well as records missing `provider` or
   `toolName`, or removed `agent.plan` records) trigger `legacy_event_schema` on
@@ -375,7 +393,7 @@ intake.
    CUA, replace `remoteComputer.cua.command` and `remoteComputer.cua.configFile`
    with the static `remoteComputer.cua` configuration in
    [Configure Core](../superagent/README.md#configure-core).
-2. For a configuration change on schema 35, restart Core with the same data directories and Session namespace. Core
+2. For a configuration change on schema 40, restart Core with the same data directories and Session namespace. Core
    updates a saved binding's MCP spec before it creates the first Session.
 3. If a binding already has a Session and the MCP URL, CUA transport, or local
    tool restriction differs, Core blocks further input with

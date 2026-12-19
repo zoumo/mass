@@ -85,25 +85,6 @@ func (d *typedSessionDriver) ResumeSession(_ context.Context, id string, _ runti
 	return session, nil
 }
 
-func (d *typedSessionDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
-	copied, err := runtime.CopyInput(input)
-	if err != nil {
-		return runtime.SessionInfo{}, err
-	}
-	d.mu.Lock()
-	d.resumeInputs = append(d.resumeInputs, copied)
-	d.resumePrompts = append(d.resumePrompts, spec.SystemPrompt)
-	dispatchErr := d.resumeErr
-	d.mu.Unlock()
-	session := d.nativeSession(spec)
-	session.SessionID = id
-	session.InitialInputReceipt = &runtime.InputReceipt{
-		Submission: "typed-resume",
-		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
-	}
-	return session, dispatchErr
-}
-
 func (d *typedSessionDriver) nativeSession(spec runtime.SessionSpec) runtime.SessionInfo {
 	d.mu.Lock()
 	d.next++
@@ -121,8 +102,20 @@ func (*typedSessionDriver) Replay(context.Context, string, runtime.Address, runt
 	return nil
 }
 func (*typedSessionDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
-func (*typedSessionDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
-	return runtime.InputReceipt{}, errors.New("unexpected prompt")
+func (d *typedSessionDriver) SendPrompt(_ context.Context, _ string, input runtime.Input) (runtime.InputReceipt, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.resumeInputs = append(d.resumeInputs, input)
+	switch input.Content[0].Text.Text {
+	case "rejected":
+		return runtime.InputReceipt{Result: agent.InputNotApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}}, &runtime.OperationError{Code: "native_rejected", Reason: "refused", Message: "Rejected"}
+	case "timeout":
+		return runtime.InputReceipt{Submission: "uncertain", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, &runtime.OperationError{Code: "outcome_unknown", Reason: "timeout", Message: "Timed out"}
+	case "missing":
+		return runtime.InputReceipt{}, nil
+	}
+	return runtime.InputReceipt{Submission: "typed-resume", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (*typedSessionDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
@@ -141,6 +134,11 @@ func (d *typedSessionDriver) Stop(context.Context) error {
 type typedSessionFactory struct{ driver *typedSessionDriver }
 
 func (typedSessionFactory) Validate(runtime.Config) error { return nil }
+
+func (f typedSessionFactory) ValidateInitialInput(input runtime.Input) error {
+	return f.driver.ValidateInitialInput(input)
+}
+
 func (f typedSessionFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -227,9 +225,9 @@ func TestClientResumeOutcomeEvidence(t *testing.T) {
 		{name: "capacity", code: "conflict", reason: runtime.ResumeReasonCapacity, failure: errors.Join(runtime.ErrResourcesReleased, runtime.ErrResumeCapacity)},
 		{name: "runtime", code: "conflict", reason: runtime.ResumeReasonRuntimeUnavailable, failure: errors.Join(runtime.ErrResourcesReleased, runtime.ErrResumeUnavailable)},
 		{
-			name: "possible-input", code: "outcome_unknown", reason: "resume_input_unverified", input: true,
+			name: "unconfirmed-restore", code: "outcome_unknown", reason: "operation_unconfirmed", input: true,
 			failure: errors.Join(runtime.ErrResourcesReleased, runtime.ErrRecoveryMaterialMissing, &runtime.OperationError{
-				Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "New input dispatch was not verified",
+				Code: "outcome_unknown", Reason: "operation_unconfirmed", Message: "Session restore was not verified",
 			}),
 		},
 	} {
@@ -247,7 +245,7 @@ func TestClientResumeOutcomeEvidence(t *testing.T) {
 			var result resource.SessionResumed
 			if tc.input {
 				input := runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
-				err = ws.ResumeSessionWithInput(t.Context(), ref, input, &result)
+				err = ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: &input}, &result)
 			} else {
 				err = ws.ResumeSession(t.Context(), ref, &result.Session)
 			}
@@ -339,7 +337,7 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 
 	resumeInput := runtime.Input{Content: []events.ContentBlock{events.Text("resume input")}}
 	var resumed resource.SessionResumed
-	require.NoError(t, wsClient.ResumeSessionWithInput(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, resumeInput, &resumed))
+	require.NoError(t, wsClient.ResumeSessionWithOptions(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, resource.SessionResume{InitialInput: &resumeInput}, &resumed))
 	require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
 	require.NotNil(t, resumed.InitialInputReceipt)
 	require.Equal(t, "typed-resume", resumed.InitialInputReceipt.Submission)
@@ -409,12 +407,12 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.NoError(t, wsClient.CancelHistoryLoad(t.Context(), resource.SessionRef{SessionID: accepted.Session.Status.SessionID}, accepted.LoadID, &canceled))
 	require.Equal(t, "canceled", canceled.Phase)
 
-	var plainResumed resource.SessionResumed
+	var plainResumed resource.Session
 	require.NoError(t, wsClient.CloseSession(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, &closed))
 	require.NoError(t, wsClient.ResumeSession(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, &plainResumed))
-	require.Nil(t, plainResumed.InitialInputReceipt)
+	require.Equal(t, created.Status.SessionID, plainResumed.Status.SessionID)
 	driver.mu.Lock()
-	require.Equal(t, 1, driver.plainResumes)
+	require.Equal(t, 2, driver.plainResumes)
 	driver.mu.Unlock()
 }
 
@@ -489,10 +487,53 @@ func (d *typedSessionDriver) Open(ctx context.Context, address runtime.Address, 
 		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
 	}
 	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+		return runtime.SessionInfo{}, errors.New("resume dispatched input before commit")
 	}
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)
 	}
 	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+}
+
+func TestClientResumeInputResults(t *testing.T) {
+	server, driver, st := newTypedSessionServer(t)
+	ws := newTestClient(t, websocketURL(server), "test-token")
+	t.Cleanup(func() { _ = ws.Close() })
+	ref := resource.SessionRef{SessionID: "resume-results"}
+	_, err := st.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "results"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+		Status:   resource.SessionStatus{State: "offline", SessionID: ref.SessionID},
+	})
+	require.NoError(t, err)
+	var result resource.SessionResumed
+	mixed := resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("invalid")}}, CredentialRotation: &resource.CredentialRotation{}}
+	require.Error(t, ws.ResumeSessionWithOptions(t.Context(), ref, mixed, &result))
+	require.Error(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: mixed.InitialInput}, nil))
+	for _, tc := range []struct{ text, reason string }{{"rejected", "refused"}, {"success", ""}, {"missing", "resume_input_unverified"}, {"timeout", "timeout"}} {
+		input := runtime.Input{Content: []events.ContentBlock{events.Text(tc.text)}}
+		require.NoError(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{InitialInput: &input}, &result))
+		require.Equal(t, ref.SessionID, result.Status.SessionID)
+		if tc.reason == "" {
+			require.Nil(t, result.InitialInputError)
+			require.Equal(t, "typed-resume", result.InitialInputReceipt.Submission)
+		} else {
+			require.NotNil(t, result.InitialInputError)
+			require.Equal(t, tc.reason, result.InitialInputError.Reason)
+		}
+		switch tc.text {
+		case "timeout":
+			require.Equal(t, "uncertain", result.InitialInputReceipt.Submission)
+			require.Nil(t, result.InitialInputReceipt.Acceptance.NativeAccepted)
+		case "rejected":
+			require.Equal(t, runtime.Bool(false), result.InitialInputReceipt.Acceptance.NativeAccepted)
+		}
+		require.NoError(t, ws.ResumeSessionWithOptions(t.Context(), ref, resource.SessionResume{}, &result))
+		require.Nil(t, result.InitialInputReceipt)
+		require.Nil(t, result.InitialInputError)
+	}
+	driver.mu.Lock()
+	defer driver.mu.Unlock()
+	require.Equal(t, 1, driver.plainResumes)
+	require.Len(t, driver.resumeInputs, 4)
 }

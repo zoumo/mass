@@ -15,7 +15,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-type loadExitDriver struct{ *failedInputResumeDriver }
+type loadExitDriver struct{ *failedResumeDriver }
 
 type waitForLoadExitPublication struct {
 	err    error
@@ -64,7 +64,7 @@ func startLoadWithPausedExitWatcher(t *testing.T, ctx context.Context, svc *Serv
 func TestStopRuntimeRetainsLoadExitPublicationFailure(t *testing.T) {
 	const id = "thread-original"
 	releaseErr := errors.New("load process release incomplete")
-	driver := &loadExitDriver{&failedInputResumeDriver{
+	driver := &loadExitDriver{&failedResumeDriver{
 		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 		native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		exit:               make(chan struct{}),
@@ -114,7 +114,7 @@ func TestStopRuntimeRetainsLoadExitPublicationFailure(t *testing.T) {
 
 func TestHistoryLoadExitRecordedByCleanupStillAllowsWatcherSettlement(t *testing.T) {
 	const id = "thread-original"
-	driver := &loadExitDriver{&failedInputResumeDriver{
+	driver := &loadExitDriver{&failedResumeDriver{
 		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 		native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		exit:               make(chan struct{}),
@@ -175,7 +175,7 @@ func TestHistoryLoadCleanupSettlesExitWithoutWatcher(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			const id = "thread-original"
 			driver := &lateLoadExitDriver{
-				loadExitDriver: &loadExitDriver{&failedInputResumeDriver{
+				loadExitDriver: &loadExitDriver{&failedResumeDriver{
 					pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 					native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 					exit:               make(chan struct{}),

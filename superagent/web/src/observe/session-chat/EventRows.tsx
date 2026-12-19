@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { MarkdownBody, MarkdownText } from '../StructuredContent'
-import { conversationRows, eventLabels, list, record, recordKey, text, workLabels, type SessionEvent } from './protocol'
+import { conversationRows, eventLabels, eventSource, list, record, recordKey, text, workLabels, type SessionEvent } from './protocol'
 
 const clock = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hourCycle: 'h23' })
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']
@@ -346,15 +346,30 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
 type TranscriptPart =
   | { kind: 'activity'; groups: SessionEvent[][] }
   | { kind: 'message' | 'interaction' | 'notice'; group: SessionEvent[] }
-type Turn = { key: string; prompt?: SessionEvent; parts: TranscriptPart[] }
+type Turn = { key: string; prompt?: SessionEvent; parts: TranscriptPart[]; threadPath?: string }
+
+function threadPath(group: SessionEvent[]) {
+  for (const event of group) {
+    const codex = event._meta?.codex
+    const parent = text(codex?.parentThreadId).trim()
+    const child = text(codex?.sourceThreadId).trim()
+    if (parent && child && parent !== child) return `${parent} → ${child}`
+  }
+}
 
 function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, string>) {
   const turns: Turn[] = []
+  const current = new Map<string, Turn>()
   for (const group of conversationRows(events, targets)) {
     const first = group[0]
     const { type, payload } = first
+    const source = eventSource(first)
+    const key = JSON.stringify([first.sessionId, source])
     if (type === 'user.message') {
-      turns.push({ key: recordKey(first), prompt: first, parts: [] })
+      const turn = { key: recordKey(first), prompt: first, parts: [], threadPath: threadPath(group) }
+      if (source) current.delete(JSON.stringify([first.sessionId, null]))
+      current.set(key, turn)
+      turns.push(turn)
       continue
     }
     let part: TranscriptPart
@@ -365,11 +380,13 @@ function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, strin
       (payload.error || ['cancelled', 'interrupted'].includes(text(payload.stopReason))))) part = { kind: 'notice', group }
     else continue
 
-    let turn = turns.at(-1)
+    let turn = current.get(key)
     if (!turn) {
-      turn = { key: 'continuation', parts: [] }
+      turn = { key: recordKey(first), parts: [] }
+      current.set(key, turn)
       turns.push(turn)
     }
+    turn.threadPath ??= threadPath(group)
     const previous = turn.parts.at(-1)
     if (part.kind === 'activity' && previous?.kind === 'activity') previous.groups.push(group)
     else turn.parts.push(part)
@@ -424,6 +441,7 @@ export function Conversation({ events, targets, running, ...reply }: ReplyProps 
   return <>
     <ol className="sc-transcript">
       {turns.map(turn => <li className="sc-turn" key={turn.key}>
+        {turn.threadPath && <small className="sc-thread">子线程 {turn.threadPath}</small>}
         {turn.prompt && <div className="sc-prompt" data-event-id={turn.prompt.eventId}>
           <span className="sr-only">用户</span>
           <Content value={turn.prompt.payload.content} textMode="message"/>

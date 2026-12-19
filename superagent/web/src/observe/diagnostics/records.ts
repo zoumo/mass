@@ -12,19 +12,6 @@ export type DiagnosticRow = WorkbenchRow & {
   authorId?: string
   internal_info?: unknown
   refs?: {kind: string; id: string}[]
-  workObservation?: {
-    replyState: string
-    workEventId: string
-    state: string
-    observedAt: string
-    sessionId: string
-    sessionUid: string
-    workId?: string
-    provider?: string
-    continuous: boolean
-    observationGap?: string
-    end?: { eventId: string; at: string; reason: string }
-  }
   reminder?: DiagnosticRow
   messageId?: string
   connection?: string
@@ -42,12 +29,11 @@ export type DiagnosticRow = WorkbenchRow & {
   quotedReply?: {outboxId: string}
   stop?: {
     status: string
-    workState: string
     requestedAt: string
     observedAt?: string
     errorCode?: string
     observationGap?: string
-    receipt?: { result: string; target?: string }
+    receipt?: { result: string }
     observation?: { eventId: string; state: string; at: string; stopReason?: string }
   }
   revision?: number
@@ -94,10 +80,9 @@ const collectionLabels: Record<Kind, string> = {
 export const viewLabel = (view: Kind) => collectionLabels[view]
 export const reminderBasis: Record<string, string> = {
   session_binding_retired: '会话绑定已停用',
-  reply_received: '已收到回复', reply_missing: '缺少回复', execution_unconfirmed: '执行未确认',
   already_scheduled: '已安排一次提醒',
-  awaiting_correlated_end: '等待 Session 空闲',
-  end_unconfirmed: 'Session 空闲状态未确认',
+  reply_received: '已收到回复',
+  awaiting_idle: '等待 Session 空闲',
 }
 
 export const replyLabel = (status?: string) =>

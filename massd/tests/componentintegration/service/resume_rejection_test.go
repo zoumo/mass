@@ -212,7 +212,7 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 					require.Equal(t, "resume_native_rejected", public.Reason)
 				}
 				require.Equal(t, offline.Status, afterRejection.Status)
-				require.NoError(t, client.ResumeSession(ctx, ref, &second))
+				require.NoError(t, client.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{}, &second))
 				require.Equal(t, offline.Status.SessionID, second.Session.Status.SessionID)
 				require.Equal(t, offline.Metadata.UID, second.Session.Metadata.UID)
 				require.Equal(t, offline.Spec, second.Session.Spec)
@@ -225,7 +225,7 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 				case "status-commit-fault":
 					require.EqualValues(t, "opening", afterRejection.Status.State)
 				}
-				err := client.ResumeSession(ctx, ref, &second)
+				err := client.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{}, &second)
 				require.ErrorAs(t, err, &public)
 				require.Equal(t, runtime.ResumeReasonOwnerConflict, public.Reason)
 			}

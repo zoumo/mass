@@ -10,6 +10,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
@@ -32,6 +33,27 @@ func (s *Service) bindOpening(ctx context.Context, run *runBinding, op *opening)
 	s.mu.Unlock()
 	go s.consume(context.WithoutCancel(ctx), run, binding, binding.Events())
 	return binding
+}
+
+// Read the opening snapshot before releasing buffered notifications. A provider
+// may never emit a state change for the initial foreground state.
+func (binding *sessionBinding) openingState(source events.Source) events.SessionState {
+	if source == (events.Source{}) {
+		return events.Unknown
+	}
+	switch state := binding.Status().State; state {
+	case events.Idle, events.Running, events.RequiresAction:
+		return state
+	}
+	return events.Unknown
+}
+
+func (binding *sessionBinding) openedLane(session resource.Session, source events.Source) *lane {
+	return &lane{
+		binding: binding, session: session, source: source,
+		observedState: session.Status.State, stateObserved: session.Status.State != events.Unknown,
+		queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{}),
+	}
 }
 
 func (binding *sessionBinding) exited(ctx context.Context) bool {

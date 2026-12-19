@@ -106,14 +106,17 @@ func runCodex(send func(any)) {
 			id := v.Params["threadId"].(string)
 			turn := map[string]any{"id": "turn-" + id, "status": "inProgress", "items": []any{}}
 			reply(map[string]any{"turn": turn})
+			notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
 			notify("turn/started", map[string]any{"threadId": id, "turn": turn})
 			if id == "active" {
+				notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "active", "activeFlags": []string{"waitingOnApproval"}}})
 				request(id, "current")
 				fact(id, "before-close")
 				request(id, "queued")
 				fact(id, "queued-last")
 			} else {
 				fact(id, "healthy-fact")
+				notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}})
 				notify("turn/completed", map[string]any{"threadId": id, "turn": map[string]any{"id": "turn-" + id, "status": "completed", "items": []any{}}})
 			}
 		case "turn/interrupt":
@@ -123,6 +126,7 @@ func runCodex(send func(any)) {
 			}
 			reply(map[string]any{})
 			fact(id, "cancel-final")
+			notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}})
 			notify("turn/completed", map[string]any{"threadId": id, "turn": map[string]any{"id": "turn-" + id, "status": "interrupted", "items": []any{}}})
 		case "thread/unsubscribe":
 			reply(map[string]any{"status": "unsubscribed"})

@@ -94,12 +94,11 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 						continue
 					}
 					if observation != nil {
-						work, observed := observation.work.Load(e.EventID)
+						_, observed := observation.states.Load(e.EventID)
 						require.True(t, observed, "public idle must match an observed Driver event UUID")
-						if work == "" {
+						if state.StopReason == "" {
 							continue
 						}
-						require.Equal(t, receipt.WorkID, work, "terminal must belong to the accepted native turn")
 						require.Equal(t, "completed", state.StopReason)
 					} else if !claudeRunning {
 						// Wait for prompt execution before accepting Claude idle.

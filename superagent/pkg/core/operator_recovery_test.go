@@ -1,0 +1,111 @@
+package core
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestOperatorRecoveryAdmission(t *testing.T) {
+	ctx := t.Context()
+	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	var id string
+	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT id FROM session_bindings WHERE role='router'").Scan(&id))
+	request := RecoveryRequest{
+		SessionBindingID: id, OperationID: "first", Mode: "replace",
+		Reconciliation: "reviewed", AcceptPossibleDuplicate: true,
+	}
+	first, _, _, err := store.beginRecovery(ctx, request)
+	require.NoError(t, err)
+	first.Status = "blocked"
+	require.NoError(t, store.saveRecoveryFailure(ctx, first))
+	resumed, _, _, err := store.beginRecovery(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, first, resumed)
+
+	next := request
+	next.OperationID = "second"
+	operation, binding, _, err := store.beginRecovery(ctx, next)
+	require.NoError(t, err)
+	_, _, _, err = store.beginRecovery(ctx, request)
+	require.Equal(t, "stale_binding", errorCode(err))
+	request.StopRuntime = true
+	_, _, _, err = store.beginRecovery(ctx, request)
+	require.Equal(t, "conflict", errorCode(err))
+
+	// A concurrent request already passed its HTTP lookup before completion.
+	operation.Close = &BindingClose{At: now(), Method: "preparation_never_started"}
+	completed, err := store.completeRecovery(ctx, binding, operation)
+	require.NoError(t, err)
+	require.NotEmpty(t, completed.ReplacementSessionBindingID)
+	replayed, _, _, err := store.beginRecovery(ctx, next)
+	require.NoError(t, err)
+	require.Equal(t, completed, replayed)
+}
+
+func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
+	ctx := t.Context()
+	s, _ := newChatHandoff(t, "", false)
+	store := s.store
+	at := now()
+	_, err := store.db.ExecContext(ctx, "UPDATE issues SET created_at=?,updated_at=?", at, at)
+	require.NoError(t, err)
+	_, err = store.db.ExecContext(ctx, `UPDATE tickets SET created_at=?,updated_at=?,body=json_set(body,'$.createdAt',?,'$.updatedAt',?,'$.issueId','mass-i1','$.status','active','$.workspace',?);
+ INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+ VALUES('before-replace','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"x","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`, at, at, at, at, t.TempDir())
+	require.NoError(t, err)
+	request := RecoveryRequest{SessionBindingID: "old", OperationID: "replace", Mode: "replace", Reconciliation: "reviewed", AcceptPossibleDuplicate: true}
+	op, b, _, err := store.beginRecovery(ctx, request)
+	require.NoError(t, err)
+	op.Close = &BindingClose{At: now(), Method: "conditional_close", ResourceVersion: "2"}
+	completed, err := store.completeRecovery(ctx, b, op)
+	require.NoError(t, err)
+	current, _, _, err := store.bindingCredentials(ctx, completed.ReplacementSessionBindingID)
+	require.NoError(t, err)
+	require.Empty(t, current.StartEventID)
+
+	// An older binding's successful input alone cannot justify a stop on this replacement.
+	previous, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = previous.Rollback() }()
+	retired, err := retireTicketBinding(ctx, previous, Ticket{ID: current.OwnerID, IssueID: current.IssueID, CurrentSessionBindingID: current.ID}, now(), false)
+	require.NoError(t, err)
+	require.Nil(t, retired.Stop)
+	require.NoError(t, previous.Rollback())
+
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	current.State = "ready"
+	current.SessionID, current.SessionUID = "second", "uid2"
+	current.PreparationStarted = true
+	require.NoError(t, saveBinding(ctx, tx, current))
+	issue := SessionBinding{OwnerID: "mass-i1", Role: "issue"}
+	req := TicketRequest{TicketID: "mass-i1-t1", ExpectedRevision: 2, Content: markdownText("send")}
+	_, ev, err := store.applyTicketCommand(ctx, tx, issue, Issue{ID: "mass-i1"}, "update", "send_to_ticket", CreateTicketRequest{}, req)
+	require.NoError(t, err)
+	require.NoError(t, enqueueInternalEvent(ctx, tx, ev))
+	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET created_at=? WHERE event_id='update'", after(-time.Minute))
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	batch, err := store.selectInternalBatch(ctx, current)
+	require.NoError(t, err)
+	require.Len(t, batch.items, 1)
+	require.NoError(t, store.admitInternalBatch(ctx, current, batch, "second-attempt"))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "second-attempt", Status: "delivered"}))
+	_, err = store.replyIssue(ctx, current, []byte(`{"operationId":"reply","content":{"type":"markdown","data":{"text":"done"}}}`))
+	require.NoError(t, err)
+	finish, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = finish.Rollback() }()
+	req.ExpectedRevision++
+	result, _, err := store.applyTicketCommand(ctx, finish, issue, Issue{ID: "mass-i1"}, "done", "complete_ticket", CreateTicketRequest{}, req)
+	require.NoError(t, err)
+	require.NoError(t, finish.Commit())
+	require.Equal(t, "revoked", result.SessionBinding.State)
+	require.NotNil(t, result.SessionBinding.Stop)
+	require.Equal(t, "requested", result.SessionBinding.Stop.Status)
+}

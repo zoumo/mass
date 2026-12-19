@@ -53,7 +53,7 @@ concrete numeric address to reach Core.
 
 ### Restart Core
 
-Core creates schema 35 in an empty `dataDir`. For an earlier schema, follow
+Core creates schema 40 in an empty `dataDir`. For an earlier schema, follow
 [Cut over to Issues](../docs/upgrading.md#cut-over-to-issues).
 Stop the current Core before starting another owner with the same `dataDir`.
 After `/readyz` succeeds, read a previously accepted receipt by
@@ -483,4 +483,4 @@ an offline Core candidate under steady load, pressure, and recovery.
 ## Architecture decisions
 
 - [ADR 0001: Use one MASS RPC boundary in both deployment modes](docs/adr/0001-use-one-mass-rpc-boundary.md) — The in-process unified MASS RPC boundary decision remains active; embedded MASS is now mounted by default using the generated `admin.token` (see [Running MASS inside Core](#running-mass-inside-core) and [Accessing embedded MASS with massctl](#accessing-embedded-mass-with-massctl)).
-- [ADR 0002: Settle Session input with acceptance evidence](docs/adr/0002-settle-session-input-with-evidence.md) — Why Core marks Internal Event delivery `sent` only after acceptance evidence and requires operator reconciliation for uncertain dispatches or Session replacement.
+- [ADR 0002: Settle Session input with acceptance evidence](docs/adr/0002-settle-session-input-with-evidence.md) — Core marks delivery `sent` only with acceptance evidence. See [delivery after recovery](docs/role-mcp.md#delivery-after-recovery) for same-binding retries and Operator reconciliation.

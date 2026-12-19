@@ -37,6 +37,7 @@ import (
 // peer releases its response. No scheduling delay stands in for that ordering.
 type ticket20TerminalFactory struct {
 	runtime.CoreFactory
+	resume  <-chan struct{}
 	release string
 	seen    chan events.SessionEvent
 }
@@ -46,17 +47,26 @@ func (f ticket20TerminalFactory) New(name string, config runtime.Config) (runtim
 	if err != nil {
 		return nil, err
 	}
-	return ticket20TerminalCore{Core: d, release: f.release, seen: f.seen}, nil
+	return ticket20TerminalCore{Core: d, resume: f.resume, release: f.release, seen: f.seen}, nil
 }
 
 type ticket20TerminalCore struct {
 	runtime.Core
+	resume  <-chan struct{}
 	release string
 	seen    chan events.SessionEvent
 }
 
 func (d ticket20TerminalCore) NewSession(address runtime.Address) runtime.Session {
-	return &ticket20TerminalSession{d.Core.NewSession(address), d}
+	session := d.Core.NewSession(address)
+	if d.resume != nil {
+		select {
+		case <-d.resume:
+		default:
+			return session
+		}
+	}
+	return &ticket20TerminalSession{session, d}
 }
 
 type ticket20TerminalSession struct {
@@ -82,7 +92,7 @@ func (s ticket20TerminalStream) Next(ctx context.Context) (events.StreamItem, er
 	terminal := ok && state.State == events.Idle
 	observe := e.Event.Type() == "agent.message"
 	if s.release != "" {
-		observe = e.Event.Source().Work() == "turn-2" && (terminal || observe)
+		observe = terminal && state.StopReason != "" || observe
 	}
 	if err == nil && observe {
 		s.seen <- e.Event
@@ -106,10 +116,11 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 			t.Cleanup(func() { assert.NoError(t, st.Close()) })
 
 			factories := map[string]runtime.CoreFactory{"claude": claude.Factory{}, "codex": codex.Factory{}}
+			resume := make(chan struct{})
 			seen := make(chan events.SessionEvent, 2)
 			if scenario.mode == "terminal-before-receipt" {
 				release := filepath.Join(native, "release-receipt")
-				factories[kind] = ticket20TerminalFactory{CoreFactory: factories[kind], release: release, seen: seen}
+				factories[kind] = ticket20TerminalFactory{CoreFactory: factories[kind], resume: resume, release: release, seen: seen}
 				// Release a gated peer even when a public assertion fails.
 				defer func() { assert.NoError(t, os.WriteFile(release, nil, 0o600)) }()
 			}
@@ -177,8 +188,12 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 				require.NoError(t, e)
 				require.Equal(t, originalWire, wire, "invalid/unsupported input must not restore a native connection")
 			}
+			if scenario.mode == "terminal-before-receipt" {
+				require.NoFileExists(t, filepath.Join(native, "release-receipt"))
+			}
+			close(resume)
 			var got resource.SessionResumed
-			require.NoError(t, c.ResumeSessionWithInput(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("new resume input")}}, &got))
+			require.NoError(t, c.ResumeSessionWithOptions(fixture.Context(t), ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new resume input")}}}, &got))
 			require.Equal(t, ref.SessionID, got.Status.SessionID)
 			require.NotNil(t, got.InitialInputReceipt)
 			require.NotEmpty(t, got.InitialInputReceipt.Submission)
@@ -196,8 +211,6 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 					select {
 					case observed := <-seen:
 						require.Equal(t, typ, observed.Type())
-						require.Equal(t, "turn-2", got.InitialInputReceipt.WorkID)
-						require.Equal(t, got.InitialInputReceipt.WorkID, observed.Source().Work())
 						require.Equal(t, ref.SessionID, observed.SessionID)
 						if typ == "agent.message" {
 							runtimeMessage = observed
@@ -376,7 +389,7 @@ func TestTicket20ResumeIdentityMismatchFailsBeforeInput(t *testing.T) {
 			subscription, err := f.svc.SubscribeEvents(f.ref)
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, subscription.Close()) })
-			got, err := f.svc.ResumeSessionWithInput(fixture.Context(t), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("already sent")}})
+			got, err := f.svc.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("already sent")}}})
 			require.Error(t, err)
 			var op *runtime.OperationError
 			require.ErrorAs(t, err, &op)
@@ -471,7 +484,7 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			// The generated client carries explicit input by ID as well as CLI's name route.
 			c := fixture.NewRPCClient(t, server2.URL, "")
 			var result resource.SessionResumed
-			err = c.ResumeSessionWithInput(fixture.Context(t), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("second opt-in")}}, &result)
+			err = c.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("second opt-in")}}}, &result)
 			require.NoError(t, err)
 			require.NotNil(t, result.InitialInputReceipt)
 			ticket20Wait(t, f, 4)
@@ -525,7 +538,7 @@ func TestTicket20ResumeCallerAbandonRetainsStopOwnership(t *testing.T) {
 			t.Cleanup(cancel)
 			result := make(chan error, 1)
 			go func() {
-				_, e := f.svc.ResumeSessionWithInput(caller, f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("new pending input")}})
+				_, e := f.svc.ResumeSessionWithOptions(caller, f.ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new pending input")}}})
 				result <- e
 			}()
 			require.Eventually(t, func() bool {
@@ -567,13 +580,16 @@ func TestTicket20ResumeCallerAbandonRetainsStopOwnership(t *testing.T) {
 	}
 }
 
-// The optional public runtime capability may be absent even when the adapter
-// supports ordinary restoration. Embedding only Driver deliberately does not
-// grant it.
+// This provider supports ordinary restoration but rejects explicit input
+// both before startup and when the Core is already running.
 type (
 	ticket20OrdinaryDriver  struct{ runtime.Core }
 	ticket20OrdinaryFactory struct{ runtime.CoreFactory }
 )
+
+func (ticket20OrdinaryFactory) ValidateInitialInput(runtime.Input) error {
+	return runtime.Unsupported()
+}
 
 func (ticket20OrdinaryDriver) ValidateInitialInput(runtime.Input) error {
 	return runtime.Unsupported()
@@ -595,7 +611,7 @@ func TestTicket20UnsupportedCapabilityHasNoNativeSideEffects(t *testing.T) {
 			require.NoError(t, err)
 			wire, err := os.ReadFile(filepath.Join(f.native, "wire.jsonl"))
 			require.NoError(t, err)
-			_, err = f.svc.ResumeSessionWithInput(fixture.Context(t), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}})
+			_, err = f.svc.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("must not dispatch")}}})
 			var op *runtime.OperationError
 			require.ErrorAs(t, err, &op)
 			require.Equal(t, "unsupported", op.Code)
@@ -606,7 +622,7 @@ func TestTicket20UnsupportedCapabilityHasNoNativeSideEffects(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, wire, actual)
 			_, err = f.svc.ResumeSession(fixture.Context(t), f.ref)
-			require.NoError(t, err, "absence of opt-in capability must not prohibit ordinary restore")
+			require.NoError(t, err, "ordinary restoration must remain available")
 			f.close()
 			ticket20Released(t, f)
 		})
@@ -698,7 +714,7 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 				}
 				done := make(chan outcome, 1)
 				go func() {
-					value, e := f.svc.ResumeSessionWithInput(fixture.Context(t), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("before commit")}})
+					value, e := f.svc.ResumeSessionWithOptions(fixture.Context(t), f.ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("before commit")}}})
 					done <- outcome{value, e}
 				}()
 				select {
@@ -707,12 +723,9 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 					t.Fatal("resume never reached binding commit")
 				}
 				select {
-				case observed := <-seen:
-					require.Equal(t, "agent.message", observed.Type())
-					require.Equal(t, f.ref.SessionID, observed.SessionID)
-					require.Equal(t, events.Text("before commit"), observed.Payload().(events.AgentMessage).Content[0])
-				case <-fixture.Context(t).Done():
-					t.Fatal("native resume answer did not reach the public runtime stream before commit")
+				case <-seen:
+					t.Fatal("input reached the native stream before commit")
+				default:
 				}
 				page, err := f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{})
 				require.NoError(t, err)
@@ -760,14 +773,17 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 					require.NoError(t, got.err)
 					require.NotNil(t, got.value.InitialInputReceipt)
 				}
-				// SDK input precedes the metadata commit; reconciliation preserves
-				// its original facts even when that commit reports failure.
 				wantMessages := 2
+				if fail {
+					wantMessages = 1
+				}
 				require.Eventually(t, func() bool {
 					page, err = f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{Types: []string{"agent.message"}})
 					return err == nil && len(page.Events) == wantMessages
 				}, 5*time.Second, 10*time.Millisecond)
-				require.Equal(t, events.Text("before commit"), page.Events[1].Payload().(events.AgentMessage).Content[0])
+				if !fail {
+					require.Equal(t, events.Text("before commit"), page.Events[1].Payload().(events.AgentMessage).Content[0])
+				}
 				f.close()
 				ticket20Released(t, f)
 			})

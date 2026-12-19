@@ -54,24 +54,36 @@ type nativeSubmitPeer struct {
 	resumeConfigs  sync.Map
 	resumePrompts  sync.Map
 	nativeConfigs  sync.Map
+	nativeAuth     sync.Map
 	resumeGates    sync.Map
 	resumeIdle     sync.Map
 	rejectResume   sync.Map
 	nextStartGate  atomic.Pointer[nativeOpenGate]
+	interruptGate  atomic.Pointer[nativeOpenGate]
+	interrupts     chan string
 
 	autoCompleteInputs atomic.Bool
 }
 
 type nativeOpenGate struct {
-	entered chan struct{}
-	release chan struct{}
+	observed string
+	drop     bool
+	entered  chan struct{}
+	release  chan struct{}
 }
 
 func newNativeSubmitPeer(t *testing.T) *nativeSubmitPeer {
 	t.Helper()
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	p := &nativeSubmitPeer{listener: l, calls: make(chan nativeSubmitCall, 32), trace: make(chan string, 256), done: t.Context().Done(), released: make(chan struct{}, 16)}
+	p := &nativeSubmitPeer{
+		listener:   l,
+		calls:      make(chan nativeSubmitCall, 32),
+		trace:      make(chan string, 256),
+		interrupts: make(chan string, 32),
+		done:       t.Context().Done(),
+		released:   make(chan struct{}, 16),
+	}
 	var accepting, serving sync.WaitGroup
 	accepting.Go(func() {
 		for {
@@ -239,6 +251,18 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 					pendingResumePrompts[session] = req.Params.DeveloperInstructions
 				}
 			}
+			var wire struct {
+				Params struct {
+					Config struct {
+						Server struct {
+							Headers map[string]string `json:"http_headers"`
+						} `json:"mcp_servers.superagent"`
+					} `json:"config"`
+				} `json:"params"`
+			}
+			if json.Unmarshal(scanner.Bytes(), &wire) == nil {
+				p.nativeAuth.Store(session, wire.Params.Config.Server.Headers["Authorization"])
+			}
 			p.nativeConfigs.Store(session, req.Params.Config)
 			opened := func() {
 				respond(map[string]any{
@@ -284,7 +308,26 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 			delete(pendingResumePrompts, session)
 			respond(map[string]string{"status": "unsubscribed"})
 		case "turn/interrupt":
+			target := session + "/" + req.Params.TurnID
+			select {
+			case p.interrupts <- target:
+			default:
+			}
+			if gate := p.interruptGate.Swap(nil); gate != nil {
+				gate.observed = target
+				close(gate.entered)
+				if gate.drop {
+					_ = conn.Close()
+					return
+				}
+				select {
+				case <-gate.release:
+				case <-p.done:
+					return
+				}
+			}
 			respond(map[string]any{})
+			notify("thread/status/changed", map[string]any{"threadId": session, "status": idle})
 			notify("turn/completed", map[string]any{"threadId": session, "turn": map[string]any{"id": req.Params.TurnID, "status": "interrupted", "items": []any{}}})
 		case "thread/inject_items", "turn/start":
 			// The SDK applies resumed instructions to the active Codex context
@@ -344,6 +387,9 @@ func (p *nativeSubmitPeer) input(req nativeSubmitRequest, respond, send func(any
 			id = ""
 		}
 		turn := map[string]any{"id": id, "status": "inProgress", "items": []any{}}
+		if !result.unknown {
+			call.active()
+		}
 		if result.endBeforeReply {
 			notify("turn/started", map[string]any{"threadId": call.session, "turn": turn})
 			call.end(id)
@@ -411,7 +457,16 @@ func (p *nativeSubmitPeer) quiet(t *testing.T, duration time.Duration) {
 
 func (call nativeSubmitCall) accept() { call.answer <- nativeSubmitAnswer{} }
 
+func (call nativeSubmitCall) active() {
+	call.notify("thread/status/changed", map[string]any{"threadId": call.session, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
+}
+
 func (call nativeSubmitCall) end(workID string) {
+	call.idle()
+	call.completeTurn(workID)
+}
+
+func (call nativeSubmitCall) completeTurn(workID string) {
 	call.notify("turn/completed", map[string]any{
 		"threadId": call.session, "turn": map[string]any{"id": workID, "status": "completed", "items": []any{}},
 	})

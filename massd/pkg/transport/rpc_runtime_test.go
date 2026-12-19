@@ -71,6 +71,9 @@ func (d *rpcRuntimeDriver) Stop(context.Context) error {
 type rpcRuntimeFactory struct{ driver *rpcRuntimeDriver }
 
 func (rpcRuntimeFactory) Validate(runtime.Config) error { return nil }
+
+func (rpcRuntimeFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f rpcRuntimeFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

@@ -32,14 +32,19 @@ type watchdogEvidence struct {
 const watchdogCurrentReply = ` FROM session_bindings b
  JOIN tickets t ON t.id=b.owner_id AND t.body->>'$.currentSessionBindingId'=b.id
  JOIN issues i ON i.id=t.issue_id
- JOIN internal_events e ON e.event_id=b.body->>'$.workObservation.replyEventId'
- WHERE b.role='ticket' AND b.state<>'revoked' AND b.body->>'$.workObservation.replyState'='received'
+ JOIN internal_events e ON e.seq=(SELECT max(reply.seq) FROM internal_events reply WHERE reply.kind='ticket_reply'
+ AND reply.sender_kind='ticket' AND reply.sender_id=t.id AND reply.internal_info->>'$.sessionBindingId'=b.id)
+ JOIN internal_events request ON request.event_id=e.internal_info->>'$.dispatchEventId'
+ AND request.receiver_kind='ticket' AND request.receiver_id=t.id AND request.seq<e.seq
+ AND request.kind IN ('ticket_session_started','ticket_session_update')
+ AND request.attempts->>'$[#-1].bindingId'=b.id AND request.delivery_status IN ('sent','dispatching')
+ WHERE b.role='ticket' AND b.state<>'revoked'
  AND e.kind='ticket_reply' AND e.sender_kind='ticket' AND e.sender_id=t.id
  AND e.receiver_kind='issue' AND e.receiver_id=i.id AND e.internal_info->>'$.sessionBindingId'=b.id
  AND e.delivery_status='sent' AND t.body->>'$.status'='active' AND i.body->>'$.status' IN ('active','blocked')
  AND NOT EXISTS (SELECT 1 FROM internal_events work WHERE work.receiver_kind='ticket'
  AND work.receiver_id=t.id AND work.kind IN ('ticket_session_started','ticket_session_update')
- AND work.delivery_status IN ('pending','dispatching'))`
+ AND work.seq>request.seq AND work.delivery_status IN ('pending','dispatching','sent'))`
 
 func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]WatchdogDelivery, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.event_id,e.receiver_id,e.sender_id,e.sent_at`+watchdogCurrentReply+

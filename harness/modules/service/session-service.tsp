@@ -9,8 +9,9 @@ namespace MASS.Design;
  */
 interface SessionService {
   /** Append context only to the current valid native binding; never create/resume.
-   * Shares input admission with sendPrompt: overlap and unresolved unknown reject,
-   * closing/offline reject. Does not allocate work identity or request a response.
+   * Shares admission with sendPrompt. Reject overlap until dispatch returns,
+   * even if the caller stops waiting. Reject closing/offline sessions.
+   * An unknown outcome allows subsequent independent input. Does not allocate work identity or request a response.
    * Acceptance is preserved on error; unknown is never automatically retried. */
   inject(session: SessionRef, input: SessionInput):
     | InjectReceipt
@@ -57,7 +58,12 @@ interface SessionService {
   /** 将 MASS 归档标记设为 false，返回 Session 快照。任意运行状态均可重复调用。 */
   unarchiveSession(session: SessionRef): Session | OperationError;
 
-  /** 从 offline 或重启后的 unknown 接纳；校验后按需启动所属 Runtime，读取当前 Session 默认值
+  /** 普通恢复通过授权后复用同一 Session uid 的有效运行，返回当前快照，保留工作、
+   * 待答交互、订阅和配置。普通恢复和显式输入共享一次打开，等待者可独立取消等待。
+   * 离线凭据轮换独占打开，与显式输入和系统指令互斥。
+   * 显式输入在打开前校验，绑定提交后按调用独立提交一次，切代后返回未发送。
+   * 关闭或停止期间拒绝冲突恢复。旧运行退出只清理原代次。
+   * 从 offline 或无控制者且责任已结算的 unknown 打开时，校验后按需启动所属 Runtime，读取当前 Session 默认值
    * 并与持久 Session 显式值合并，再恢复原会话，
    * 延续身份与历史且不恢复其他 Session。unknown 失败仍为 unknown，不重放旧输入、
    * 工具或交互。未结算旧责任阻止冲突激活；失败不以新建替代。服务重启不自动调用本操作。
@@ -89,6 +95,7 @@ interface SessionService {
   /**
    * 仅对当前运行绑定且状态为 idle、running 或 requires_action 的 Session 派发；
    * 不隐式 resume 或启动 Runtime，其他状态在产生副作用前失败并要求先 resume。
+   * 与 inject 共享输入准入。派发返回后可提交独立输入，即使本次结果未知。
    * 返回实际接受证据；接受不等于执行完成，结果未知时不自动重发。
    */
   sendPrompt(session: SessionRef, input: SessionInput):
@@ -103,7 +110,7 @@ interface SessionService {
     answer: InteractionAnswer,
   ): InteractionReceipt | OperationError;
 
-  /** 仅对当前已有有效运行的 Session 固定接纳时的当前工作，不隐式恢复；
+  /** 仅对已有有效运行的 Session 发起取消。接纳时固定运行，SDK 执行中断时选定当前工作，不隐式恢复；
    * 无有效运行时在派发前返回当前状态并要求先 resume。控制确认不等于工作已经终止。 */
   cancel(session: SessionRef): CancelReceipt | CancelFailure;
 
