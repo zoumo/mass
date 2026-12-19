@@ -43,6 +43,62 @@ func (_c *SessionBindingCreate) SetGeneration(v int) *SessionBindingCreate {
 	return _c
 }
 
+// SetSessionID sets the "session_id" field.
+func (_c *SessionBindingCreate) SetSessionID(v string) *SessionBindingCreate {
+	_c.mutation.SetSessionID(v)
+	return _c
+}
+
+// SetNillableSessionID sets the "session_id" field if the given value is not nil.
+func (_c *SessionBindingCreate) SetNillableSessionID(v *string) *SessionBindingCreate {
+	if v != nil {
+		_c.SetSessionID(*v)
+	}
+	return _c
+}
+
+// SetSessionUID sets the "session_uid" field.
+func (_c *SessionBindingCreate) SetSessionUID(v string) *SessionBindingCreate {
+	_c.mutation.SetSessionUID(v)
+	return _c
+}
+
+// SetNillableSessionUID sets the "session_uid" field if the given value is not nil.
+func (_c *SessionBindingCreate) SetNillableSessionUID(v *string) *SessionBindingCreate {
+	if v != nil {
+		_c.SetSessionUID(*v)
+	}
+	return _c
+}
+
+// SetRetiredAt sets the "retired_at" field.
+func (_c *SessionBindingCreate) SetRetiredAt(v string) *SessionBindingCreate {
+	_c.mutation.SetRetiredAt(v)
+	return _c
+}
+
+// SetNillableRetiredAt sets the "retired_at" field if the given value is not nil.
+func (_c *SessionBindingCreate) SetNillableRetiredAt(v *string) *SessionBindingCreate {
+	if v != nil {
+		_c.SetRetiredAt(*v)
+	}
+	return _c
+}
+
+// SetRetiredReason sets the "retired_reason" field.
+func (_c *SessionBindingCreate) SetRetiredReason(v string) *SessionBindingCreate {
+	_c.mutation.SetRetiredReason(v)
+	return _c
+}
+
+// SetNillableRetiredReason sets the "retired_reason" field if the given value is not nil.
+func (_c *SessionBindingCreate) SetNillableRetiredReason(v *string) *SessionBindingCreate {
+	if v != nil {
+		_c.SetRetiredReason(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *SessionBindingCreate) SetCreatedAt(v string) *SessionBindingCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -213,6 +269,22 @@ func (_c *SessionBindingCreate) createSpec() (*SessionBinding, *sqlgraph.CreateS
 	if value, ok := _c.mutation.Generation(); ok {
 		_spec.SetField(sessionbinding.FieldGeneration, field.TypeInt, value)
 		_node.Generation = value
+	}
+	if value, ok := _c.mutation.SessionID(); ok {
+		_spec.SetField(sessionbinding.FieldSessionID, field.TypeString, value)
+		_node.SessionID = value
+	}
+	if value, ok := _c.mutation.SessionUID(); ok {
+		_spec.SetField(sessionbinding.FieldSessionUID, field.TypeString, value)
+		_node.SessionUID = value
+	}
+	if value, ok := _c.mutation.RetiredAt(); ok {
+		_spec.SetField(sessionbinding.FieldRetiredAt, field.TypeString, value)
+		_node.RetiredAt = value
+	}
+	if value, ok := _c.mutation.RetiredReason(); ok {
+		_spec.SetField(sessionbinding.FieldRetiredReason, field.TypeString, value)
+		_node.RetiredReason = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(sessionbinding.FieldCreatedAt, field.TypeString, value)

@@ -148,7 +148,7 @@ func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (SessionBind
 		}
 		current = ticket.CurrentSessionBindingID
 	}
-	if current == "" || current != b.ID || b.RetiredAt != "" {
+	if current == "" || current != b.ID || b.RetiredAt != "" || b.State == "dormant" {
 		return b, problem("not_found", "Current Issue or Ticket Session binding not found")
 	}
 	if b.State != "ready" || b.SessionID == "" || b.SessionUID == "" {
@@ -185,7 +185,7 @@ func (chat chatSession) requireCurrent(ctx context.Context) error {
 }
 
 func (chat chatSession) checkIdentity(current SessionBinding) error {
-	if !sameBinding(current, chat.binding) || current.SessionID != chat.binding.SessionID || current.SessionUID != chat.binding.SessionUID ||
+	if !sameBinding(current, chat.binding) || current.StartEventID != chat.binding.StartEventID ||
 		current.Namespace != chat.binding.Namespace || current.Name != chat.binding.Name {
 		return problem("conflict", "Session binding identity changed")
 	}
@@ -385,7 +385,7 @@ func (chat chatSession) control(ctx context.Context, key any, call func(context.
 		return problem("conflict", "Session operation in progress")
 	}
 	defer inputs.Delete(key)
-	// A reopen can retain both native identifiers while changing the binding.
+	// A reopen keeps the Session identity but changes the current dispatch.
 	if err := chat.requireCurrent(ctx); err != nil {
 		return err
 	}

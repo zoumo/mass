@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -219,20 +220,15 @@ func TestExecutionTemplateClaudeRoleTools(t *testing.T) {
 	request.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, corefixture.RoleToken(t, f, issue), "create_ticket", request)
 	corefixture.WaitWorkEvent(t, p, ticket.SessionBinding.StartEventID, "sent")
-	raw, err := os.ReadFile(filepath.Join(native, "mcp.jsonl"))
-	require.NoError(t, err)
+	// The native MCP client calls its first tool after Core publishes readiness.
+	// The work receipt can arrive before the client records that call.
 	observed := map[string][]string{}
-	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
-		var row struct {
-			Method     string
-			Binding    struct{ Role string }
-			Disallowed []string
-		}
-		require.NoError(t, json.Unmarshal([]byte(line), &row))
-		if row.Method == "opened" {
+	require.Eventually(t, func() bool {
+		for _, row := range readClaudeOpens(native) {
 			observed[row.Binding.Role] = row.Disallowed
 		}
-	}
+		return len(observed) == 3
+	}, 5*time.Second, 25*time.Millisecond)
 	for _, role := range []string{"router", "issue", "ticket"} {
 		require.Contains(t, observed, role)
 		for _, tool := range []string{"Agent", "Task", "Workflow"} {
@@ -243,4 +239,29 @@ func TestExecutionTemplateClaudeRoleTools(t *testing.T) {
 			}
 		}
 	}
+}
+
+type claudeOpen struct {
+	Method           string
+	NativePID        int
+	Binding          struct{ ID, Role string }
+	Tool             string
+	Resumed          bool
+	Disallowed       []string
+	CredentialSHA256 string
+}
+
+func readClaudeOpens(dir string) []claudeOpen {
+	raw, err := os.ReadFile(filepath.Join(dir, "mcp.jsonl"))
+	if err != nil {
+		return nil
+	}
+	var opened []claudeOpen
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		var row claudeOpen
+		if json.Unmarshal([]byte(line), &row) == nil && row.Method == "opened" {
+			opened = append(opened, row)
+		}
+	}
+	return opened
 }

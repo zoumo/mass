@@ -23,7 +23,7 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-const currentCoreSchemaVersion = 40
+const currentCoreSchemaVersion = 41
 
 func TestCutoverDefaultAndSchema(t *testing.T) {
 	f := corefixture.New(t)
@@ -86,7 +86,7 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 }
 
 func TestCutoverRejectsPriorSchemasWithoutWriting(t *testing.T) {
-	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39} {
+	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			f := corefixture.New(t)
 			require.NoError(t, os.MkdirAll(f.Data, 0o700))
@@ -145,14 +145,39 @@ INSERT INTO issues VALUES ('mass-t1-i1','mass-t1','{"id":"mass-t1-i1"}','2026-12
 	require.Equal(t, "core.sqlite", entries[0].Name())
 }
 
-func TestCutoverRejectsUnsupportedWALVersion(t *testing.T) {
+func TestCutoverSchema40PreservesWAL(t *testing.T) {
+	f := corefixture.New(t)
+	require.NoError(t, os.MkdirAll(f.Data, 0700))
+	path := filepath.Join(f.Data, "core.sqlite")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	_, err = db.ExecContext(t.Context(), `PRAGMA application_id=1398096210; PRAGMA user_version=40;
+ PRAGMA journal_mode=WAL; CREATE TABLE session_bindings(id TEXT); INSERT INTO session_bindings VALUES('old');`)
+	require.NoError(t, err)
+	snapshot := func() map[string][]byte {
+		files := map[string][]byte{}
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			raw, err := os.ReadFile(path + suffix)
+			require.NoError(t, err)
+			require.NotEmpty(t, raw)
+			files[suffix] = raw
+		}
+		return files
+	}
+	before := snapshot()
+	f.Fails("unsupported")
+	require.Equal(t, before, snapshot())
+}
+
+func TestCutoverSchemaRejectsUnsupportedWALVersion(t *testing.T) {
 	f := corefixture.New(t)
 	p := f.Start()
 	p.Stop(t, false)
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	_, err = db.ExecContext(t.Context(), "PRAGMA user_version=999")
+	_, err = db.ExecContext(t.Context(), "PRAGMA user_version=40")
 	require.NoError(t, err)
 	header, err := os.ReadFile(filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
@@ -160,7 +185,7 @@ func TestCutoverRejectsUnsupportedWALVersion(t *testing.T) {
 	f.Fails("unsupported")
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 999, version)
+	require.Equal(t, 40, version)
 }
 
 func assertCutoverSchema(t *testing.T, path string) {
@@ -192,8 +217,8 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
 	check("SELECT name FROM pragma_table_info('tickets') WHERE name='report_creations'", nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "author_kind", "author_id"})
-	check("SELECT name FROM pragma_table_info('session_bindings') ORDER BY cid",
-		[]string{"seq", "id", "role", "owner_id", "generation", "created_at", "token", "spec", "state", "next_attempt_at", "body", "recovery_operations"})
+	check("SELECT name FROM pragma_table_xinfo('session_bindings') ORDER BY cid",
+		[]string{"seq", "id", "role", "owner_id", "generation", "created_at", "token", "spec", "state", "next_attempt_at", "body", "recovery_operations", "session_id", "session_uid", "retired_at", "retired_reason"})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "route_key", "route_result", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
 	check(`SELECT name||':'||hidden FROM pragma_table_xinfo('scheduled_tasks') ORDER BY cid`,

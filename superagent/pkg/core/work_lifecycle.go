@@ -4,11 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-
-	entsql "entgo.io/ent/dialect/sql"
-
-	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 )
 
 // Both lifecycle reads must seek the partial index built at startup. SQLite
@@ -30,15 +25,16 @@ func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, issueGen
 		return err
 	}
 	// Fence lifecycle commands immediately. Undelivered source and reply facts
-	// remain available for the next Issue binding.
-	if err := revokeBinding(ctx, tx, b.ID); err != nil {
+	// remain available when the Issue resumes.
+	b.State, b.NextAttemptAt, b.HandoffPending = "dormant", "", true
+	if err := saveBinding(ctx, tx, b); err != nil {
 		return err
 	}
 	if _, err := requestBindingStop(ctx, tx, b.ID, at); err != nil {
 		return err
 	}
 	var items []Ticket
-	rows, err := tx.QueryContext(ctx, "SELECT body "+unfinishedTicketsInIssue+" ORDER BY seq", b.OwnerID)
+	rows, err := tx.QueryContext(ctx, "SELECT "+ticketProjection+" "+unfinishedTicketsInIssue+" ORDER BY seq", b.OwnerID)
 	if err != nil {
 		return storageError()
 	}
@@ -65,31 +61,6 @@ func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, issueGen
 	return nil
 }
 
-func revokeBinding(ctx context.Context, tx *sql.Tx, id string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET state='revoked',next_attempt_at='',
- body=json_set(body,'$.state','revoked','$.nextAttemptAt','') WHERE id=?`, id)
-	if err != nil {
-		return storageError()
-	}
-	return nil
-}
-
-func previousTicketBinding(ctx context.Context, tx *sql.Tx, ticketID string) (SessionBinding, error) {
-	var b SessionBinding
-	row, err := entClientForTx(tx).SessionBinding.Query().Where(sessionbinding.RoleEQ("ticket"), sessionbinding.OwnerIDEQ(ticketID)).
-		Order(sessionbinding.ByGeneration(entsql.OrderDesc())).Select(sessionbinding.FieldBody).First(ctx)
-	if err != nil {
-		if coreent.IsNotFound(err) {
-			return b, nil
-		}
-		return b, storageError()
-	}
-	b, err = decodeEntityJSON[SessionBinding](row.Body, nil)
-	if err != nil {
-		return b, err
-	}
-	if b.State != "revoked" || b.Recovery != nil && b.Recovery.Status == "reconciling" {
-		return b, &Error{Code: "failed_precondition", Message: "Previous Ticket Session still has an active owner or recovery", Resource: b.ID}
-	}
-	return b, nil
+func (b *SessionBinding) retire(at string) {
+	b.State, b.NextAttemptAt, b.RetiredAt, b.RetiredReason = "revoked", "", at, "replaced"
 }

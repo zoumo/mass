@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// SessionBinding maps session_bindings in core/schema/0040.sql.
+// SessionBinding maps session_bindings in core/schema/0041.sql.
 type SessionBinding struct{ ent.Schema }
 
 func (SessionBinding) Fields() []ent.Field {
@@ -18,6 +18,10 @@ func (SessionBinding) Fields() []ent.Field {
 		field.String("role").Immutable(),
 		field.String("owner_id").Immutable(),
 		field.Int("generation").Immutable(),
+		field.String("session_id").Optional().Immutable(),
+		field.String("session_uid").Optional().Immutable().Unique(),
+		field.String("retired_at").Optional().Immutable(),
+		field.String("retired_reason").Optional().Immutable(),
 		field.String("created_at").Immutable(),
 		field.String("token").Unique().Immutable().Sensitive(),
 		field.Bytes("spec"),
@@ -38,10 +42,8 @@ func (SessionBinding) Annotations() []schema.Annotation {
 func (SessionBinding) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("role", "owner_id", "generation").Unique(),
-		index.Fields("role").Unique().StorageKey("sole_router").
-			Annotations(entsql.IndexWhere("role='router' AND state<>'revoked'")),
-		index.Fields("owner_id").Unique().StorageKey("current_ticket_session_binding").
-			Annotations(entsql.IndexWhere("role='ticket' AND state<>'revoked'")),
+		index.Fields("role", "owner_id").Unique().StorageKey("current_session_per_owner").
+			Annotations(entsql.IndexWhere("retired_at IS NULL")),
 		index.Fields("business_id").StorageKey("session_bindings_stop").
 			Annotations(entsql.IndexWhere("json_extract(body,'$.stop.status')='requested'")),
 		index.Fields("next_attempt_at", "business_id").StorageKey("session_bindings_pending").

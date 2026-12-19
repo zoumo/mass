@@ -27,6 +27,7 @@ type cuaHTTP struct {
 }
 
 type cuaPTYBinding struct {
+	dispatchID string
 	state      *cua.PTYState
 	operations map[*cuaPTYOperation]struct{}
 	idleFrom   time.Time
@@ -41,29 +42,33 @@ type cuaPTYOperation struct {
 // The binding check and lease occur under the same lock as cleanup and shutdown
 // admission. No Relay request holds that lock.
 func (c *cuaHTTP) acquirePTY(ctx context.Context, handle *string, create bool) (context.Context, *cua.PTYState, func(bool), error) {
-	id, _ := ctx.Value(cuaBindingKey{}).(string)
+	binding, _ := ctx.Value(cuaBindingKey{}).(SessionBinding)
+	id := binding.ID
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return ctx, nil, nil, problem("unavailable", "Core is shutting down")
 	}
 	scope := c.bindings[id]
-	active, err := c.bindingActive(ctx, id)
+	current, err := readBinding(ctx, c.store.entities.SessionBinding, sessionbinding.BusinessIDEQ(id))
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx, nil, nil, ctx.Err()
 		}
 		return ctx, nil, nil, storageError()
 	}
-	if !active {
+	if current.State != "ready" {
 		c.closeBinding(ctx, id, scope)
 		return ctx, nil, nil, problem("stale_binding", "binding was revoked")
+	}
+	if !sameBinding(current, binding) || current.StartEventID != binding.StartEventID {
+		return ctx, nil, nil, problem("stale_binding", "Session dispatch changed")
 	}
 	if err := ctx.Err(); err != nil {
 		return ctx, nil, nil, err
 	}
 	now := time.Now()
-	if scope != nil && scope.expired(now, c.idle) {
+	if scope != nil && (scope.dispatchID != binding.StartEventID || scope.expired(now, c.idle)) {
 		c.closeBinding(ctx, id, scope)
 	}
 	if handle != nil {
@@ -75,7 +80,8 @@ func (c *cuaHTTP) acquirePTY(ctx context.Context, handle *string, create bool) (
 			return ctx, nil, nil, nil
 		}
 		scope = &cuaPTYBinding{
-			state: c.relay.NewPTYState(), operations: make(map[*cuaPTYOperation]struct{}), idleFrom: now,
+			dispatchID: binding.StartEventID,
+			state:      c.relay.NewPTYState(), operations: make(map[*cuaPTYOperation]struct{}), idleFrom: now,
 		}
 		c.bindings[id] = scope
 	} else if scope.done != nil {
@@ -111,7 +117,7 @@ func (c *cuaHTTP) bindingActive(ctx context.Context, id string) (bool, error) {
 		return false, nil
 	}
 	return c.store.entities.SessionBinding.Query().Where(
-		sessionbinding.BusinessIDEQ(id), sessionbinding.StateNEQ("revoked"),
+		sessionbinding.BusinessIDEQ(id), sessionbinding.StateEQ("ready"),
 	).Exist(ctx)
 }
 

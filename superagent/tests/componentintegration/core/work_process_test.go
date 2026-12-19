@@ -113,7 +113,7 @@ func TestTicketCompleteFencesUnclaimedStart(t *testing.T) {
 	complete := acceptance("complete", updated.Ticket, work.NotificationEventID)
 	done := corefixture.RoleWork[core.WorkReceipt](t, p, token, "complete_ticket", complete)
 	require.Nil(t, done.SessionBinding.Stop)
-	require.Equal(t, "revoked", done.SessionBinding.State)
+	require.Equal(t, "dormant", done.SessionBinding.State)
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "superseded").SentAt)
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, updated.NotificationEventID, "superseded").SentAt)
@@ -121,7 +121,7 @@ func TestTicketCompleteFencesUnclaimedStart(t *testing.T) {
 	p = f.Start()
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "superseded").SentAt)
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, updated.NotificationEventID, "superseded").SentAt)
-	require.Equal(t, done.SessionBinding.ID, corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "revoked").ID)
+	require.Equal(t, done.SessionBinding.ID, corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "dormant").ID)
 	t.Log("prepared but unclaimed startup and requirements update remained superseded on restart, with no native input attempt or stop request")
 }
 

@@ -4,7 +4,7 @@ import _ "embed"
 
 // schema initializes a fresh Core store with the current physical format.
 //
-//go:embed schema/0040.sql
+//go:embed schema/0041.sql
 var schema string
 
 const (

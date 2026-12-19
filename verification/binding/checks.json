@@ -11,17 +11,17 @@
       "error": "Invariant UniqueAuthority is violated",
       "test": "TestBindingRecoveryRestart",
       "file": "execution.go",
-      "old": "if !sameBinding(current, b) || current.State == \"revoked\" {",
-      "new": "if !sameBinding(current, b) {",
+      "old": "if !sameBinding(current, b) || current.State != \"ready\" || current.StartEventID != b.StartEventID {",
+      "new": "if !sameBinding(current, b) || current.StartEventID != b.StartEventID {",
       "message": "two authorized generations"
     },
     "close": {
       "error": "Temporal properties were violated",
       "test": "TestTicketPreviousBindingWithoutClose",
       "file": "execution.go",
-      "old": "reuse = true",
-      "new": "reuse = false",
-      "message": "Previous Ticket Session identity or configuration is incompatible"
+      "old": "b.StartEventID, b.State, b.LastError, b.NextAttemptAt = eventID, \"pending\", \"\", \"\"",
+      "new": "if b.Close == nil { return b, problem(\"failed_precondition\",\"historical close required\") }",
+      "message": "historical close required"
     },
     "replay": {
       "error": "Invariant NoReplay is violated",

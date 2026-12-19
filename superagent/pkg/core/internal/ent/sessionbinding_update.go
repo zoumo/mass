@@ -108,6 +108,18 @@ func (_u *SessionBindingUpdate) sqlSave(ctx context.Context) (_node int, err err
 			}
 		}
 	}
+	if _u.mutation.SessionIDCleared() {
+		_spec.ClearField(sessionbinding.FieldSessionID, field.TypeString)
+	}
+	if _u.mutation.SessionUIDCleared() {
+		_spec.ClearField(sessionbinding.FieldSessionUID, field.TypeString)
+	}
+	if _u.mutation.RetiredAtCleared() {
+		_spec.ClearField(sessionbinding.FieldRetiredAt, field.TypeString)
+	}
+	if _u.mutation.RetiredReasonCleared() {
+		_spec.ClearField(sessionbinding.FieldRetiredReason, field.TypeString)
+	}
 	if value, ok := _u.mutation.Spec(); ok {
 		_spec.SetField(sessionbinding.FieldSpec, field.TypeBytes, value)
 	}
@@ -250,6 +262,18 @@ func (_u *SessionBindingUpdateOne) sqlSave(ctx context.Context) (_node *SessionB
 				ps[i](selector)
 			}
 		}
+	}
+	if _u.mutation.SessionIDCleared() {
+		_spec.ClearField(sessionbinding.FieldSessionID, field.TypeString)
+	}
+	if _u.mutation.SessionUIDCleared() {
+		_spec.ClearField(sessionbinding.FieldSessionUID, field.TypeString)
+	}
+	if _u.mutation.RetiredAtCleared() {
+		_spec.ClearField(sessionbinding.FieldRetiredAt, field.TypeString)
+	}
+	if _u.mutation.RetiredReasonCleared() {
+		_spec.ClearField(sessionbinding.FieldRetiredReason, field.TypeString)
 	}
 	if value, ok := _u.mutation.Spec(); ok {
 		_spec.SetField(sessionbinding.FieldSpec, field.TypeBytes, value)

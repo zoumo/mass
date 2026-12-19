@@ -60,6 +60,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "handoffPending": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -118,8 +121,8 @@
           "retiredAt": {
             "type": "string"
           },
-          "reusedSession": {
-            "type": "boolean"
+          "retiredReason": {
+            "type": "string"
           },
           "role": {
             "type": "string"
@@ -1172,7 +1175,6 @@
           "workspace",
           "status",
           "revision",
-          "sessionBindingId",
           "createdAt",
           "updatedAt"
         ],
@@ -3739,6 +3741,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "handoffPending": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -3781,8 +3786,8 @@
           "retiredAt": {
             "type": "string"
           },
-          "reusedSession": {
-            "type": "boolean"
+          "retiredReason": {
+            "type": "string"
           },
           "role": {
             "type": "string"
@@ -5858,7 +5863,6 @@
                               "workspace",
                               "status",
                               "revision",
-                              "sessionBindingId",
                               "createdAt",
                               "updatedAt"
                             ],
@@ -9085,7 +9089,7 @@
             }
           },
           {
-            "description": "Use workspace to require history attributable to this binding generation",
+            "description": "Use workspace to require history attributable to this binding and Session UID",
             "in": "query",
             "name": "view",
             "schema": {
@@ -9198,7 +9202,7 @@
             }
           },
           {
-            "description": "Use workspace to require history attributable to this binding generation",
+            "description": "Use workspace to require history attributable to this binding and Session UID",
             "in": "query",
             "name": "view",
             "schema": {

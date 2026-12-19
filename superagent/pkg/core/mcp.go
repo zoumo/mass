@@ -22,7 +22,7 @@ const (
 
 func mcpBindingIdentity(b SessionBinding) map[string]any {
 	identity := map[string]any{
-		"id": b.ID, "role": b.Role, "ownerId": b.OwnerID, "generation": b.Generation,
+		"id": b.ID, "role": b.Role, "ownerId": b.OwnerID, "state": b.State,
 	}
 	if b.IssueID != "" {
 		identity["issueId"] = b.IssueID

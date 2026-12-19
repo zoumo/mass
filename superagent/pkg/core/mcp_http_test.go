@@ -22,7 +22,9 @@ func TestMCPModernAdmission(t *testing.T) {
 	var token string
 	require.NoError(t, store.db.QueryRowContext(t.Context(),
 		"SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
-	revoked := SessionBinding{
+	_, err = store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
+	require.NoError(t, err)
+	revoked := SessionBinding{RetiredAt: now(), RetiredReason: "replaced",
 		ID: "revoked-ticket", Role: "ticket", OwnerID: "ticket-1", Generation: 1,
 		IssueID: "issue-1", TicketID: "ticket-1", State: "revoked", CreatedAt: now(),
 	}

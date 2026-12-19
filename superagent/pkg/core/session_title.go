@@ -20,9 +20,9 @@ func (s *Store) bindingTitle(ctx context.Context, binding SessionBinding) string
 	var query string
 	switch binding.Role {
 	case "issue":
-		query = `SELECT json_extract(body,'$.title') FROM issues WHERE id=? AND json_extract(body,'$.sessionBindingId')=?`
+		query = `SELECT json_extract(body,'$.title') FROM issues WHERE id=? AND ` + issueBindingID + `=?`
 	case "ticket":
-		query = `SELECT json_extract(body,'$.title') FROM tickets WHERE id=? AND json_extract(body,'$.currentSessionBindingId')=?`
+		query = `SELECT json_extract(body,'$.title') FROM tickets WHERE id=? AND ` + ticketBindingID + `=?`
 	default:
 		return ""
 	}

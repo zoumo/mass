@@ -234,9 +234,19 @@ func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.C
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
 	defer db.Close()
-	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET spec=?,body=json_set(body,
-		'$.name',?,'$.sessionId',?,'$.sessionUid',?) WHERE id=?`,
-		body, legacy.Metadata.Name, legacy.Status.SessionID, legacy.Metadata.UID, binding.ID)
+	// Rebuild the synthetic row offline, as an installation originally created with this spec.
+	tx, err := db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	var token string
+	require.NoError(t, tx.QueryRowContext(t.Context(), "DELETE FROM session_bindings WHERE id=? RETURNING token", binding.ID).Scan(&token))
+	binding.Name, binding.SessionID, binding.SessionUID = legacy.Metadata.Name, legacy.Status.SessionID, legacy.Metadata.UID
+	raw, err := json.Marshal(binding)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
+ VALUES(?,?,?,?,?,?,?,?,?)`, binding.ID, binding.Role, binding.OwnerID, binding.Generation, binding.CreatedAt, token, body, binding.State, raw)
+	require.NoError(t, err)
+	err = tx.Commit()
 	require.NoError(t, err)
 	return legacy
 }

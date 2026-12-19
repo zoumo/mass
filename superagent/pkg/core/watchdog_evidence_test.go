@@ -23,7 +23,7 @@ func TestWatchdogDeliveryAgeAndOrder(t *testing.T) {
  VALUES('mass-i1',?1,?2,json_object('status','active','currentSessionBindingId',?3),?3,'')`, i+1, row.at, row.id)
 		require.NoError(t, err)
 		_, err = s.store.db.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES(?1,'ticket','mass-i1-t'||?2,1,'now',?1,'{}','ready','{}')`, row.id, i+1)
+ VALUES(?1,'ticket','mass-i1-t'||?2,1,'now',?1,'{}','ready',json_object('sessionId',?1,'sessionUid',?1))`, row.id, i+1)
 		require.NoError(t, err)
 		_, err = s.store.db.ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,created_at,delivery_status,attempts)
  VALUES('dispatch-'||?1,'ticket_session_started','issue','mass-i1','ticket','mass-i1-t'||?2,1,'now','sent',json_array(json_object('bindingId',?1)))`, row.id, i+1)

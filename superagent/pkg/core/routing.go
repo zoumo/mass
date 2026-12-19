@@ -17,7 +17,7 @@ type Issue struct {
 	Workspace           string             `json:"workspace"`
 	Status              string             `json:"status"`
 	Revision            int                `json:"revision"`
-	SessionBindingID    string             `json:"sessionBindingId"`
+	SessionBindingID    string             `json:"sessionBindingId,omitempty"`
 	CreatedAt           string             `json:"createdAt"`
 	UpdatedAt           string             `json:"updatedAt"`
 	StatusContent       *StructuredContent `json:"statusContent,omitempty"`
@@ -45,7 +45,8 @@ type SessionBinding struct {
 	IssueID                  string        `json:"issueId,omitempty"`
 	TicketID                 string        `json:"ticketId,omitempty"`
 	PreparationStarted       bool          `json:"preparationStarted"`
-	ReusedSession            bool          `json:"reusedSession,omitempty"`
+	HandoffPending           bool          `json:"handoffPending,omitempty"`
+	RetiredReason            string        `json:"retiredReason,omitempty"`
 	PreviousSessionBindingID string        `json:"previousSessionBindingId,omitempty"`
 	Close                    *BindingClose `json:"close,omitempty"`
 	Stop                     *StopRequest  `json:"stop,omitempty"`

@@ -89,6 +89,11 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
     unavailable = '无法读取 Session 绑定，正在重试。'
   } else if ((ownerID && owner.loading && !owner.data) || (bindingID && binding.loading && !target)) {
     unavailable = '正在读取 Session 绑定…'
+  } else if (target?.state === 'dormant') {
+    unavailable = '会话已暂停，可查看历史记录。'
+  } else if (target?.handoffPending) {
+    unavailable = '正在等待确认原执行进程已释放。'
+    blockedID = target.id
   } else if (target?.state === 'blocked' || (target?.state === 'pending' && target.recovery?.status === 'observing')) {
     unavailable = recoveryHint(target)
     blockedID = target.id
@@ -108,7 +113,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
     </header>
     <main className="shell sc-main">
       {target && ready ? <>
-          {role === 'issue' && target.previousSessionBindingId && !target.reusedSession && (
+          {role === 'issue' && target.previousSessionBindingId && (
             <p className="panel sc-rebuilt" role="status">
               已在新的 Session 上恢复，可继续对话。
               {' '}原会话记录仍可查：

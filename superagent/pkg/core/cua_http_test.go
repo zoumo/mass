@@ -18,14 +18,8 @@ import (
 
 func seedCUABindings(t *testing.T, store *Store) {
 	t.Helper()
-	result, err := store.db.ExecContext(t.Context(), "UPDATE session_bindings SET token=? WHERE role=?",
-		"router-fixture-token", "router")
-	require.NoError(t, err)
-	count, err := result.RowsAffected()
-	require.NoError(t, err)
-	require.EqualValues(t, 1, count)
 	for _, role := range []string{"issue", "ticket"} {
-		binding := SessionBinding{ID: role, Role: role, State: "ready"}
+		binding := SessionBinding{ID: role, Role: role, State: "ready", OwnerID: role, SessionID: role, SessionUID: role}
 		body, err := json.Marshal(binding)
 		require.NoError(t, err)
 		require.NoError(t, store.entities.SessionBinding.Create().SetBusinessID(role).
@@ -82,7 +76,13 @@ func TestCUAHTTPModernAdmission(t *testing.T) {
 		role string
 		code int
 	}{{"", http.StatusUnauthorized}, {"absent", http.StatusUnauthorized}, {"router", http.StatusForbidden}} {
-		status, _, _ := sendCUA(t, request(tc.role, "server/discover", "", discover))
+		req := request(tc.role, "server/discover", "", discover)
+		if tc.role == "router" {
+			var token string
+			require.NoError(t, server.store.db.QueryRowContext(t.Context(), "SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		status, _, _ := sendCUA(t, req)
 		require.Equal(t, tc.code, status)
 	}
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
@@ -182,7 +182,7 @@ func (body *delayedCUABody) Read(buf []byte) (int, error) {
 }
 
 func TestCUAHTTPPTYDelayedAdmission(t *testing.T) {
-	for _, reason := range []string{"binding was revoked", "Core is shutting down"} {
+	for _, reason := range []string{"binding was revoked", "Session dispatch changed", "Core is shutting down"} {
 		t.Run(reason, func(t *testing.T) {
 			fixture := startCUAProcessRelay(t)
 			server, closeCore := startCUACoreWithRelay(t, fixture.server.URL+"/relay-prefix", 0)
@@ -197,7 +197,7 @@ func TestCUAHTTPPTYDelayedAdmission(t *testing.T) {
 					close(body.resume)
 				}
 			}()
-			req := newCUARequest(t, t.Context(), server.Endpoint(), http.MethodPost, "issue", "tools/call", "pty_start", body)
+			req := newCUARequest(t, t.Context(), server.Endpoint(), http.MethodPost, "ticket", "tools/call", "pty_start", body)
 			finished := make(chan *httptest.ResponseRecorder, 1)
 			go func() {
 				recorder := httptest.NewRecorder()
@@ -209,9 +209,13 @@ func TestCUAHTTPPTYDelayedAdmission(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("request did not pass authentication and reach body decoding")
 			}
-			if reason == "binding was revoked" {
-				revokeCUATestBinding(t, server, "issue")
-			} else {
+			switch reason {
+			case "binding was revoked":
+				revokeCUATestBinding(t, server, "ticket")
+			case "Session dispatch changed":
+				_, err := server.store.db.ExecContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.startEventId','next') WHERE id='ticket'`)
+				require.NoError(t, err)
+			default:
 				require.NoError(t, closeCore())
 			}
 			close(body.resume)

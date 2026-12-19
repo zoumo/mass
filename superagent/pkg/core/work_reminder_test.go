@@ -45,7 +45,7 @@ func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
  INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
  VALUES('mass-i1',1,'now','{"id":"mass-i1-t1","issueId":"mass-i1","status":"active","currentSessionBindingId":"current"}','ticket','')`)
 	require.NoError(t, err)
-	b := SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", IssueID: "mass-i1", TicketID: "mass-i1-t1", State: "ready", SessionID: "session", SessionUID: "uid", Generation: 2}
+	b := SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", IssueID: "mass-i1", TicketID: "mass-i1-t1", State: "ready", SessionID: "session", SessionUID: "uid", StartEventID: "B", Generation: 2}
 	body, err := json.Marshal(b)
 	require.NoError(t, err)
 	_, err = store.db.ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
@@ -56,6 +56,9 @@ func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
  '[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
 	require.NoError(t, err)
 	old := b
+	old.StartEventID = "A"
+	require.NoError(t, store.queueIdleReminder(ctx, old, "B"))
+	old = b
 	old.SessionUID = "old"
 	require.NoError(t, store.queueIdleReminder(ctx, old, "B"))
 	require.NoError(t, store.queueIdleReminder(ctx, b, "A"))

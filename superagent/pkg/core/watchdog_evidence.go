@@ -30,7 +30,7 @@ type watchdogEvidence struct {
 // A new request or a later reply supersedes this candidate, even if still
 // queued. Neither a supplement nor a PR registration settles the exchange.
 const watchdogCurrentReply = ` FROM session_bindings b
- JOIN tickets t ON t.id=b.owner_id AND t.body->>'$.currentSessionBindingId'=b.id
+ JOIN tickets t ON t.id=b.owner_id AND b.retired_at IS NULL
  JOIN issues i ON i.id=t.issue_id
  JOIN internal_events e ON e.seq=(SELECT max(reply.seq) FROM internal_events reply WHERE reply.kind='ticket_reply'
  AND reply.sender_kind='ticket' AND reply.sender_id=t.id AND reply.internal_info->>'$.sessionBindingId'=b.id)

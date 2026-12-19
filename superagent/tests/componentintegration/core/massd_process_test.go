@@ -159,7 +159,7 @@ func TestEmbeddedMASSProcessAndStandaloneHandoff(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	_, err = db.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
  SELECT 'stale-binding',role,owner_id,generation+10,created_at,'fixture-stale-binding-token',spec,'revoked',
- json_set(body,'$.id','stale-binding','$.state','revoked','$.sessionUid','different-session-uid')
+ json_set(body,'$.id','stale-binding','$.state','revoked','$.sessionUid','different-session-uid','$.retiredAt','then','$.retiredReason','replaced')
  FROM session_bindings WHERE id=?`, router.ID)
 	require.NoError(t, err)
 	for _, view := range []string{"history", "live"} {
