@@ -403,7 +403,8 @@ Operator recovery modes:
 When preparing a known Session, Core records an automatic recovery with `mode: automatic`,
 `status: observing` and a stable operation ID. Core retries the original
 Session at two-second intervals against a shared 12-second deadline that
-survives restart. A settled `offline/session_recovery_missing` qualifies for
+survives restart. For an archived Session the deadline starts when input wakes
+Core for recovery. A settled `offline/session_recovery_missing` qualifies for
 immediate evaluation. After the deadline, capacity or temporary Runtime
 admission failures qualify only with a matching
 `offline/session_owner_released` readback. In every case Core
@@ -468,9 +469,11 @@ on the original Thread. Completing, canceling or reopening the Issue preserves
 task status, revision, next run and accepted Messages. A scheduled or manual
 trigger can resume an archived Session without reopening the Issue. Session
 replacement preserves the task and its Thread. After cancellation, messages
-queue until the current binding is ready. For a dormant binding, use
-[Operator reconciliation](#operator-reconciliation) to verify writer release
-and settle or replace the binding.
+queue until the current binding is ready. For local Claude on macOS and Linux,
+Core automatically resumes queued work after confirming the stop, settling
+in-flight input and verifying writer release. For shared Codex or uncertain
+ownership, use [Operator reconciliation](#operator-reconciliation) to verify
+release and settle or replace the binding.
 
 ### Operator HTTP API
 

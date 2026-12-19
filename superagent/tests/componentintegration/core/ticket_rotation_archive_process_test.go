@@ -40,14 +40,15 @@ func (g *archiveAfterClose) CloseSessionWithPrecondition(ctx context.Context, re
 }
 
 func TestTicketArchiveAfterHandoffClose(t *testing.T) {
-	for _, scenario := range []string{"resume", "uid-conflict"} {
+	for _, scenario := range []string{"resume", "uid-conflict", "blocked-after-reopen"} {
 		t.Run(scenario, func(t *testing.T) {
-			testTicketArchiveAfterRotationClose(t, scenario == "uid-conflict")
+			testTicketArchiveAfterRotationClose(t, scenario)
 		})
 	}
 }
 
-func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
+func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
+	conflict := scenario == "uid-conflict"
 	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "claude")
 	boundary.Driver.AllowResume = true
 	identity := &ticketIdentityConflict{API: boundary.Svc}
@@ -70,7 +71,17 @@ func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
 	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
 	ref := resource.SessionRef{SessionID: old.SessionID}
 	observeFixtureIdle(t, boundary, old)
-	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
+	var reopened core.WorkReceipt
+	if scenario == "blocked-after-reopen" {
+		request := corefixture.StartRequest("reopen", done.Ticket)
+		request.Content = nil
+		pending := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", request)
+		blocked := mcpWork[core.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("block", pending.Ticket))
+		reopened = mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("dispatch", blocked.Ticket))
+	} else {
+		reopened = mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
+	}
+	require.NotNil(t, reopened.SessionBinding)
 	require.True(t, reopened.SessionBinding.HandoffPending)
 	select {
 	case closed := <-gate.closed:

@@ -346,7 +346,8 @@ interrupted in-flight stop remains `unknown` across restart. Cancel and Idle can
 on the binding with its method, time, and massd resource version.
 
 A bare `reopen_ticket` returns the Ticket to pending. Supplying work on reopen or
-calling `send_to_ticket` starts a new dispatch. The binding ID, token, Session ID
+calling `send_to_ticket` starts a new dispatch, even if the reopened Ticket was
+blocked before receiving work. The binding ID, token, Session ID
 and UID stay fixed. Replies and reminders refer to the current dispatch event.
 The same operation ID and arguments return the saved receipt. Conflicting
 arguments or a stale revision produce a conflict.
@@ -365,6 +366,9 @@ one transaction after verified release. A retry checks the reserved name before
 creation. Only the current binding can act. Historical credentials stay disabled.
 Core supersedes uncertain dispatches and preserves their receipts for inspection.
 A canceled Issue keeps its subscriptions and remains canceled until `reopen_issue`.
+Queued and new messages can resume its local Claude Session after Core observes
+the stop, verifies input settlement and confirms release through the same
+version-checked handoff. Shared Codex requires Operator reconciliation.
 
 ### Delayed chat cancellation
 

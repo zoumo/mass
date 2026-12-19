@@ -566,6 +566,10 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				ID:              id, CreatedAt: now(), Status: "observing", SessionID: b.SessionID, SessionUID: b.SessionUID,
 				Resume: &ResumeDiagnostic{Classification: "attempting"},
 			}
+		} else if b.LastError == "session_archived" {
+			// Idle archive observations consume none of the recovery budget,
+			// including when the first read after input fails.
+			b.Recovery.CreatedAt = now()
 		}
 		return s.store.updateBindingAtRevision(ctx, b, revision)
 	}
@@ -763,11 +767,9 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			settle(found)
 			return
 		}
-		// A saved missing-material result can be stale after a restart.
-		// Avoid a new attachment when the previous writer is already isolated.
-		settled := resumeRecoveryMissing(found) && b.Role == "ticket" && s.store.writerReleased(ctx, b)
-		if !settled && (found.Status.State == "offline" || ownershipUnconfirmed(found)) {
-			wake := chatPrompt
+		offline := found.Status.State == "offline" || ownershipUnconfirmed(found)
+		wake := chatPrompt
+		if offline {
 			if !wake {
 				wake, err = s.store.hasPendingInput(ctx, b)
 				if err != nil {
@@ -780,6 +782,18 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				record()
 				return
 			}
+			// Leave the parked state before Resume so a restart preserves
+			// the same deadline even if the response is lost.
+			if wake && b.LastError == "session_archived" {
+				b.LastError, b.NextAttemptAt = "", ""
+				if s.store.updateBindingAtRevision(ctx, b, revision) != nil {
+					return
+				}
+			}
+		}
+		// Avoid a new attachment if the Ticket writer is already isolated.
+		settled := resumeRecoveryMissing(found) && b.Role == "ticket" && s.store.writerReleased(ctx, b)
+		if offline && !settled {
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
 			unknown := ownershipUnconfirmed(found)
@@ -993,6 +1007,11 @@ WITH recipients AS MATERIALIZED (
   SELECT b.id FROM recipients r
   CROSS JOIN session_bindings b ON b.role=r.kind AND b.owner_id=r.owner AND b.state='ready'
   UNION ALL
+  SELECT b.id FROM recipients r
+  CROSS JOIN session_bindings b ON b.role=r.kind AND b.owner_id=r.owner AND b.state='dormant'
+  WHERE r.kind='issue' AND b.body->>'$.handoffPending' AND b.body->>'$.stop.status'='observed'
+  AND b.body->>'$.runtimeType'='claude' AND b.retired_at IS NULL
+  UNION ALL
   SELECT id FROM session_bindings WHERE json_extract(body,'$.stop.status')='requested'
   UNION ALL
   SELECT id FROM session_bindings WHERE json_extract(body,'$.archive.nextAttemptAt')<=?1
@@ -1039,6 +1058,19 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		return
 	}
 	switch b.State {
+	case "dormant":
+		// Stop settlement and input admission can commit in either order.
+		// Re-enter normal preparation for a conditional close and readback.
+		if b.Role != "issue" || !b.HandoffPending || b.Stop == nil || b.Stop.Status != "observed" ||
+			b.Recovery != nil && b.Recovery.Status == "reconciling" || !s.store.writerReleased(ctx, b) {
+			return
+		}
+		if wake, err := s.store.hasPendingInput(ctx, b); err == nil && wake {
+			_, _ = s.store.db.ExecContext(ctx, `UPDATE session_bindings SET state='pending',next_attempt_at='',
+ body=json_set(body,'$.state','pending','$.nextAttemptAt','')
+ WHERE id=? AND state='dormant' AND retired_at IS NULL AND body->>'$.handoffPending'
+ AND body->>'$.stop.status'='observed' AND body->>'$.stop.requestedAt'=? AND body->>'$.recovery.status' IS NOT 'reconciling'`, b.ID, b.Stop.RequestedAt)
+		}
 	case "pending":
 		if b.SessionUID != "" {
 			if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
