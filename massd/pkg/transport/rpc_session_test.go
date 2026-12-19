@@ -555,9 +555,11 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	require.Nil(t, legacy.Error)
 	require.JSONEq(t, `{"events":[],"syncedEventId":null}`, string(legacy.Result))
 
+	pageID := 0
 	readPage := func(request string) store.HistoryPage {
 		t.Helper()
-		sendCall(t, conn, "history", "session/history", `{"session":{"sessionId":"history"},"query":`+request+`}`)
+		pageID++
+		sendCall(t, conn, fmt.Sprintf("history-%d", pageID), "session/history", `{"session":{"sessionId":"history"},"query":`+request+`}`)
 		response := readRPC(t, conn)
 		require.Nil(t, response.Error)
 		var page store.HistoryPage
@@ -959,10 +961,12 @@ func TestRPCConcurrentPlainResume(t *testing.T) {
 			}
 			const byID = `{"session":{"sessionId":"shared-id"},"input":{"systemPrompt":"first"}}`
 			const byName = `{"session":{"namespace":"demo","name":"shared"},"input":{"systemPrompt":"ignored"}}`
+			requestID := 0
 			batch := func() {
 				t.Helper()
-				for i := range 5 {
-					sendCall(t, conn, strconv.Itoa(i), "session/resume", byName)
+				for range 5 {
+					requestID++
+					sendCall(t, conn, strconv.Itoa(requestID), "session/resume", byName)
 				}
 			}
 			check := func(count int, state events.SessionState) {

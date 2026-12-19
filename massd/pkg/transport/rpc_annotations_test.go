@@ -100,7 +100,7 @@ func TestRPCSessionMetadataRejectsMalformedRequests(t *testing.T) {
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
 	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
-	for _, metadata := range []string{
+	for i, metadata := range []string{
 		`{"namespace":"demo","name":"one","annotations":null}`,
 		`{"namespace":"demo","name":"one","annotations":[]}`,
 		`{"namespace":"demo","name":"one","annotations":{"note":false}}`,
@@ -113,7 +113,7 @@ func TestRPCSessionMetadataRejectsMalformedRequests(t *testing.T) {
 		`{"namespace":"demo","name":"one","labels":{"app":"demo"},"title":"unknown"}`,
 		`{"namespace":"demo","name":"one","generation":1}`,
 	} {
-		sendCall(t, conn, "bad-metadata", "session/create", `{"input":{"metadata":`+metadata+`,"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
+		sendCall(t, conn, fmt.Sprintf("bad-metadata-%d", i), "session/create", `{"input":{"metadata":`+metadata+`,"spec":{"runtimeRef":"agent","cwd":"/work"}}}`)
 		require.Equal(t, int64(-32602), readRPC(t, conn).Error.Code, metadata)
 	}
 }
