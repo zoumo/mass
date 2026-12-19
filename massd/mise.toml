@@ -1,0 +1,17 @@
+min_version = "2026.5.3"
+
+[tasks.build]
+description = "Build massd and massctl"
+run = "mise run massd:build"
+
+[tasks.test]
+description = "Run the offline massd test suites"
+run = "mise run massd:test"
+
+[tasks.record]
+description = "Record real Agent massd flows when explicitly requested"
+run = "mise run massd:record"
+
+[tasks.acceptance]
+description = "Run the massd entrypoint acceptance suite"
+run = "mise run massd:test:entrypoints"
