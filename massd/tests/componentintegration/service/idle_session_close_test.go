@@ -142,19 +142,11 @@ func (f *idleFixture) emitStatus(t *testing.T, status agent.SessionStatus) {
 	f.emit(t, events.StateUpdate{SessionStatus: status})
 }
 
+//nolint:contextcheck // testing.T owns the fixture lifetime.
 func (f *idleFixture) emit(t *testing.T, payload events.Payload) {
 	t.Helper()
-	f.emitWork(t, payload, "", false)
-}
-
-//nolint:contextcheck // testing.T owns the fixture lifetime.
-func (f *idleFixture) emitWork(t *testing.T, payload events.Payload, work string, terminal bool) {
-	t.Helper()
 	f.driver.mu.Lock()
-	source := f.driver.source.WithWork(work)
-	if terminal {
-		source = source.WithTerminalWork(work)
-	}
+	source := f.driver.source
 	f.driver.mu.Unlock()
 	var itemID string
 	switch payload.(type) {
@@ -230,7 +222,7 @@ func TestIdleNativeObservationKeepsDeadline(t *testing.T) {
 	f.clock.Advance(4 * time.Second)
 
 	f.driver.mu.Lock()
-	source := f.driver.source.WithWork("")
+	source := f.driver.source
 	f.driver.mu.Unlock()
 	native := &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"thread/status/changed"}`)}
 	event, err := events.NewEvent(events.EventBase{
@@ -381,13 +373,12 @@ func TestIdleBackgroundWorkMustDrainBeforeFullTimeout(t *testing.T) {
 				event, err := nextSubscription(subscription, t.Context())
 				require.NoError(t, err)
 				require.Equal(t, status, event.Payload().(events.StateUpdate).SessionStatus)
-				require.False(t, event.Source().WorkTerminal())
 				if len(background) != 0 {
 					if provider.name == "Codex" {
-						f.emitWork(t, events.ToolResult{
+						f.emit(t, events.ToolResult{
 							ToolCallID: "old-command", Kind: events.ToolKindExecute, ToolName: "Bash",
 							Provider: events.ToolProviderAgent, Status: "completed",
-						}, "previous-turn", false)
+						})
 						late, err := nextSubscription(subscription, t.Context())
 						require.NoError(t, err)
 						require.IsType(t, events.ToolResult{}, late.Payload())
@@ -658,59 +649,45 @@ func testIdleObservationAtPromptSettlement(t *testing.T, queuedBefore bool) {
 	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
 }
 
-func TestIdlePromptUnknownRequiresExplicitRelease(t *testing.T) {
-	for _, work := range []string{"earlier-turn", ""} {
-		name := "tagged"
-		if work == "" {
-			name = "untagged"
-		}
-		t.Run(name, func(t *testing.T) {
-			f := newIdleFixture(t, time.Second)
-			f.driver.promptErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "synthetic_native_submit"}
-			f.driver.releaseClose()
-			f.waitIdle(t)
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			subscription, err := f.svc.SubscribeEvents(f.ref)
-			require.NoError(t, err)
-			defer subscription.Close()
-			emitIdle := func() {
-				t.Helper()
-				idle := events.Idle
-				f.driver.setStatus(agent.SessionStatus{State: idle})
-				f.emitWork(t, events.StateUpdate{State: idle}, work, false)
-				event, err := nextSubscription(subscription, ctx)
-				require.NoError(t, err)
-				require.IsType(t, events.StateUpdate{}, event.Payload())
-			}
-
-			promptDone := make(chan error, 1)
-			go func() {
-				_, err := f.svc.SendPrompt(t.Context(), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("uncertain")}})
-				promptDone <- err
-			}()
-			select {
-			case <-f.driver.promptEntered:
-			case <-ctx.Done():
-				t.Fatal("Prompt did not reach the native submit gate")
-			}
-			emitIdle()
-			f.driver.releasePrompt()
-			require.ErrorIs(t, <-promptDone, f.driver.promptErr)
-			require.Zero(t, f.clock.Active(), "an unresolved Prompt must keep automatic close fenced")
-			emitIdle()
-			require.Zero(t, f.clock.Active(), "later state without settlement proof cannot lift the fence")
-			f.clock.Advance(time.Hour)
-			require.Zero(t, f.driver.closes.Load())
-
-			_, err = f.svc.CloseSession(ctx, f.ref)
-			require.NoError(t, err)
-			f.driver.releaseResume()
-			_, err = f.svc.ResumeSession(ctx, f.ref)
-			require.NoError(t, err)
-			f.waitIdle(t)
-		})
+func TestIdlePromptUnknownRearmsAfterDispatch(t *testing.T) {
+	f := newIdleFixture(t, time.Second)
+	f.driver.promptErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "synthetic_native_submit"}
+	f.driver.releaseClose()
+	f.waitIdle(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	subscription, err := f.svc.SubscribeEvents(f.ref)
+	require.NoError(t, err)
+	defer subscription.Close()
+	emitIdle := func() {
+		t.Helper()
+		idle := events.Idle
+		f.driver.setStatus(agent.SessionStatus{State: idle})
+		f.emit(t, events.StateUpdate{State: idle})
+		event, err := nextSubscription(subscription, ctx)
+		require.NoError(t, err)
+		require.IsType(t, events.StateUpdate{}, event.Payload())
 	}
+
+	promptDone := make(chan error, 1)
+	go func() {
+		_, err := f.svc.SendPrompt(t.Context(), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("uncertain")}})
+		promptDone <- err
+	}()
+	select {
+	case <-f.driver.promptEntered:
+	case <-ctx.Done():
+		t.Fatal("Prompt did not reach the native submit gate")
+	}
+	emitIdle()
+	f.driver.releasePrompt()
+	require.ErrorIs(t, <-promptDone, f.driver.promptErr)
+	require.Equal(t, 1, f.clock.Active())
+	f.clock.Advance(500 * time.Millisecond)
+	emitIdle()
+	require.Zero(t, f.driver.closes.Load())
+	f.clock.Advance(500 * time.Millisecond)
+	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
 }
 
 func TestIdleCloseFailureStaysClosingWithoutRetry(t *testing.T) {
@@ -864,6 +841,9 @@ func (d *idleReplayDriver) Stop(context.Context) error {
 type idleReplayFactory struct{ driver *idleReplayDriver }
 
 func (idleReplayFactory) Validate(runtime.Config) error { return nil }
+
+func (idleReplayFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f idleReplayFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

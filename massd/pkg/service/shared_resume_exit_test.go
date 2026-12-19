@@ -27,7 +27,7 @@ type sharedFailedResumeDriver struct {
 
 func (*sharedFailedResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
 
-func (d *sharedFailedResumeDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
+func (d *sharedFailedResumeDriver) openRestore(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if err := d.pipe.Send(ctx, d.fact); err != nil {
 		return d.native, err
 	}
@@ -37,7 +37,7 @@ func (d *sharedFailedResumeDriver) ResumeSessionWithInput(ctx context.Context, _
 	if d.resumeSucceeds {
 		return d.native, nil
 	}
-	return d.native, &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}
+	return d.native, &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}
 }
 
 func (d *sharedFailedResumeDriver) CloseSession(ctx context.Context, id string) error {
@@ -72,11 +72,13 @@ func TestStopRuntimeRetriesSharedExitAfterResumeBindingWriteFails(t *testing.T) 
 
 type failResumeBindingStore struct {
 	metastore.MetaStore
-	err error
+	sessionID string
+	err       error
 }
 
 func (s failResumeBindingStore) UpdateSession(r resource.Session) (resource.Session, error) {
-	if r.Status.State == events.Unknown && r.Status.AppliedGeneration != 0 {
+	// An opening can already have a foreground snapshot when the binding is saved.
+	if r.Status.SessionID == s.sessionID && r.Status.AppliedGeneration != 0 {
 		return resource.Session{}, s.err
 	}
 	return s.MetaStore.UpdateSession(r)
@@ -107,7 +109,7 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 		}}
 	}, func(meta metastore.MetaStore) metastore.MetaStore {
 		if bindingWriteFails {
-			return failResumeBindingStore{MetaStore: meta, err: bindingErr}
+			return failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
 		}
 		return meta
 	})
@@ -124,7 +126,7 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 		defer cancel()
 		_ = svc.ReconcileHistory(cleanup, ref)
 	})
-	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	if bindingWriteFails {
 		require.ErrorIs(t, err, bindingErr)
@@ -150,8 +152,34 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 }
 
 func (d *sharedFailedResumeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	if request.ResumeID != "" {
+		return d.openRestore(ctx, request.ResumeID, address, request.Spec)
 	}
 	return d.sharedProcessDriver.Open(ctx, address, request)
+}
+
+func TestLateExitAndCloseCannotRetireResumedLane(t *testing.T) {
+	svc, ctx, d, original, release := plainResumeFixture(t)
+	release()
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
+	first, err := svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	svc.mu.Lock()
+	run := svc.runs["agent"]
+	old := run.lanes[ref.SessionID]
+	svc.mu.Unlock()
+	_, err = svc.CloseSession(ctx, ref)
+	require.NoError(t, err)
+	second, err := svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	require.Equal(t, first.Metadata.UID, second.Metadata.UID)
+	svc.releaseExitedSession(ctx, run, old, ref.SessionID, old.source)
+	svc.observationLost(run, old, runtime.SessionInfo{SessionID: ref.SessionID, Source: old.source})
+	_, err = svc.closeOverloadedSession(ctx, ref, run, old.source)
+	require.ErrorIs(t, err, errSessionOperationGuardRejected, "late close admitted")
+	current, err := svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	require.Equal(t, second, current)
+	require.EqualValues(t, 2, d.opens.Load())
+	require.EqualValues(t, 1, d.closes.Load())
 }

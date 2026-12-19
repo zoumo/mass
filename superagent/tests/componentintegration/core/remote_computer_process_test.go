@@ -221,10 +221,17 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.Client, binding core.SessionBinding, original resource.Session, edit func(*resource.SessionSpec)) resource.Session {
 	t.Helper()
 	spec := original.Spec
+	oldPath := corefixture.CapabilityPath(f, binding)
+	binding.Name += "-legacy"
+	path := corefixture.CapabilityPath(f, binding)
+	require.NoError(t, os.Rename(oldPath, path))
+	for _, server := range *spec.MCPServers {
+		server.Headers[0].ValueFrom.FileKeyRef.Path = path
+	}
 	edit(&spec)
 	var legacy resource.Session
 	require.NoError(t, massd.CreateSession(t.Context(), resource.Session{
-		Metadata: resource.Metadata{Namespace: binding.Namespace, Name: binding.Name + "-legacy"},
+		Metadata: resource.Metadata{Namespace: binding.Namespace, Name: binding.Name},
 		Spec:     spec,
 	}, &legacy))
 	body, err := json.Marshal(spec)
@@ -250,8 +257,9 @@ func TestChangedMCPRouterReplacement(t *testing.T) {
 	p.Stop(t, false)
 
 	legacy := seedLegacyRoleSession(t, f, massd, router, original, func(spec *resource.SessionSpec) {
-		(*spec.MCPServers)[0].Name = "other-service"
-		(*spec.MCPServers)[0].URL = "https://other.example.com/mcp"
+		*spec.MCPServers = append(*spec.MCPServers, runtime.MCPServer{
+			Name: "other-service", Type: runtime.MCPTransportHTTP, URL: "https://other.example.com/mcp",
+		})
 	})
 	p = f.Start()
 	blocked := corefixture.WaitBinding(t, p, "router", "", "blocked")
@@ -274,8 +282,11 @@ func TestChangedMCPRouterReplacement(t *testing.T) {
 	require.NoError(t, err)
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
+	key := sha256.Sum256([]byte(blocked.ID + "\x00" + recovery.OperationID))
 	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET state='recovering',
-		body=json_set(body,'$.state','recovering','$.recovery',json(?)) WHERE id=?`, string(pending), blocked.ID)
+		recovery_operations=json_insert(recovery_operations,?1,json(?2)),
+		body=json_set(body,'$.state','recovering','$.recovery',json(?2)) WHERE id=?3`,
+		"$.recovery_"+hex.EncodeToString(key[:16]), string(pending), blocked.ID)
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 	p = f.Start()

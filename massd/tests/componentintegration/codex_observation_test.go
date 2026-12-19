@@ -11,7 +11,7 @@ import (
 // Observe the public Driver stream before Broadcast removes execution-only
 // Source. UUID correlation leaves both the events and the sole consumer intact.
 type codexTurnObservation struct {
-	work          sync.Map
+	states        sync.Map
 	release       chan struct{}
 	releaseEvents sync.Once
 }
@@ -66,7 +66,7 @@ func (s observedCodexStream) Next(ctx context.Context) (events.StreamItem, error
 		return e, err
 	}
 	if _, ok := e.Event.Payload().(events.StateUpdate); ok {
-		s.observation.work.Store(e.Event.EventID, e.Event.Source().Work())
+		s.observation.states.Store(e.Event.EventID, true)
 	}
 	select {
 	case <-s.observation.release:

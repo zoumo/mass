@@ -394,7 +394,7 @@ func TestScheduledTaskIssueLifecycleFence(t *testing.T) {
 	}
 }
 
-func TestScheduledTaskNativeReceiptSurvivesIssueCompletion(t *testing.T) {
+func TestInternalEventScheduledTaskLateReceiptAfterIssueCompletion(t *testing.T) {
 	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	f, operatorFile := corefixture.EventFixture(t, boundary.URL)
@@ -414,5 +414,12 @@ func TestScheduledTaskNativeReceiptSurvivesIssueCompletion(t *testing.T) {
 	corefixture.RoleWork[core.Issue](t, p, token, "complete_issue", corefixture.CompleteIssue("complete-issue", 1, message.ID))
 	corefixture.WaitWorkEvent(t, p, message.EventID, "superseded")
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
-	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, message.EventID, "sent").SentAt)
+	db := issueRecoveryDB(t, f)
+	require.Eventually(t, func() bool {
+		var accepted bool
+		err := db.QueryRowContext(t.Context(), `SELECT attempts->>'$[#-1].outcome'='delivered'
+ AND attempts->>'$[#-1].acceptance.sent'=1 FROM internal_events WHERE event_id=?`, message.EventID).Scan(&accepted)
+		return err == nil && accepted
+	}, 5*time.Second, 25*time.Millisecond)
+	require.Empty(t, corefixture.WaitWorkEvent(t, p, message.EventID, "superseded").SentAt)
 }

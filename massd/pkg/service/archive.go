@@ -43,8 +43,8 @@ func (s *Service) archiveBusy(run *runBinding, r resource.Session) bool {
 	s.mu.Lock()
 	l := run.lanes[r.Status.SessionID]
 	if l == nil {
-		// Close adopts this opening by address. Until release, its initial
-		// input may still be running even without a published lane.
+		// Close adopts this opening by address. Until release, its owner
+		// may still be running even without a published lane.
 		key := addressKey(runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name})
 		opening := run.pending[key]
 		busy := opening != nil && !opening.released
@@ -52,7 +52,7 @@ func (s *Service) archiveBusy(run *runBinding, r resource.Session) bool {
 		return busy
 	}
 	binding := l.binding
-	busy := l.inputInFlight || l.source.SameRun(l.unknownInputSource) ||
+	busy := l.inputInFlight ||
 		(l.stateObserved && (l.observedState == events.Running || l.observedState == events.RequiresAction))
 	s.mu.Unlock()
 	if busy || !l.admission.TryLock() {
@@ -68,7 +68,7 @@ func (s *Service) archiveBusy(run *runBinding, r resource.Session) bool {
 }
 
 func (s *Service) UnarchiveSession(ref resource.SessionRef) (resource.Session, error) {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return r, err
 	}

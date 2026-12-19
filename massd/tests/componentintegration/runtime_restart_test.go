@@ -128,7 +128,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			}
 			if restarted && (id == "active" || id == "approval") {
 				if id == "approval" {
-					status["type"], status["activeFlags"] = "active", []string{}
+					status["type"], status["activeFlags"] = "active", []string{"waitingOnApproval"}
 					approval()
 				} else {
 					turn["status"] = "completed"
@@ -138,6 +138,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 				result["initialTurnsPage"] = object{"data": []object{turn}}
 			}
 		case "turn/start":
+			notify("thread/status/changed", object{"status": object{"type": "active", "activeFlags": []string{}}})
 			if peer.nativeMarkers {
 				turn["id"] = fmt.Sprintf("turn-%d", sequence)
 				notify("turn/started", object{"turn": turn})
@@ -162,6 +163,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 				notify("turn/started", object{"turn": turn})
 			}
 			if id == "approval" || approvalFirst {
+				notify("thread/status/changed", object{"status": object{"type": "active", "activeFlags": []string{"waitingOnApproval"}}})
 				approval()
 			} else {
 				notify("item/completed", object{"turnId": turn["id"], "completedAtMs": 1234, "item": object{"type": "agentMessage", "id": "msg", "text": "original"}})
@@ -179,11 +181,10 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			peer.record("interruptTarget", frame.Params.TurnID)
 			if pendingStart != nil {
 				if peer.releaseAfterIdle != nil {
+					notify("thread/status/changed", object{"status": object{"type": "idle"}})
 					if peer.afterPrompt != nil {
 						turn["status"] = "interrupted"
 						notify("turn/completed", object{"turn": turn})
-					} else {
-						notify("thread/status/changed", object{"status": object{"type": "idle"}})
 					}
 					select {
 					case <-peer.releaseAfterIdle:
@@ -243,6 +244,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			return
 		}
 		if frame.Method == "turn/start" && peer.nativeMarkers {
+			notify("thread/status/changed", object{"status": object{"type": "idle"}})
 			notify("turn/completed", object{"turn": object{"id": turn["id"], "items": []any{}, "status": "completed"}})
 		}
 	}
@@ -288,9 +290,12 @@ func TestPromptFrameLimitBeforeWrite(t *testing.T) {
 	require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(false)}, receipt.Acceptance)
 	_, err = svc.CloseSession(ctx, ref)
 	require.NoError(t, err)
-	_, err = svc.ResumeSessionWithInput(ctx, ref, input)
-	require.ErrorAs(t, err, &problem)
-	require.Equal(t, "unavailable", problem.Code)
+	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
+	require.NoError(t, err)
+	require.Equal(t, ref.SessionID, resumed.Status.SessionID)
+	require.NotNil(t, resumed.InitialInputError)
+	require.Equal(t, "unavailable", resumed.InitialInputError.Code)
+	require.Equal(t, &receipt, resumed.InitialInputReceipt)
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
 	require.Equal(t, []string{"held"}, peer.requests["thread/resume"])
@@ -361,9 +366,7 @@ func testCancelBeforeStartReply(t *testing.T, scenario string) {
 		for {
 			idle, err := nextSubscription(sub.Subscription, ctx)
 			require.NoError(t, err)
-			if idle.Work != nil && (idle.Work.Status == agent.WorkInactive || idle.Work.Status == agent.WorkTerminal) {
-				require.Equal(t, "turn-held", idle.Work.ID)
-				require.Equal(t, nextTurn, idle.Source().WorkTerminal())
+			if state, ok := idle.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 				break
 			}
 		}
@@ -372,7 +375,6 @@ func testCancelBeforeStartReply(t *testing.T, scenario string) {
 	result := <-canceled
 	first, err := result.receipt, result.err
 	require.NoError(t, err)
-	require.Equal(t, "turn-held", first.Target)
 	require.Equal(t, "controlAcknowledged", first.Result)
 	require.NoError(t, <-done)
 	targets := []string{"turn-held"}
@@ -384,7 +386,6 @@ func testCancelBeforeStartReply(t *testing.T, scenario string) {
 	again, err := svc.Cancel(ctx, ref)
 	require.NoError(t, err)
 	if nextTurn {
-		require.Equal(t, "turn-next", again.Target)
 		require.Equal(t, "controlAcknowledged", again.Result)
 	} else if scenario == "inactive" {
 		require.Equal(t, runtime.CancelReceipt{Result: "noActiveWork", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, again)

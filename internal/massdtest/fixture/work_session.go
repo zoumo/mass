@@ -54,12 +54,15 @@ func (d *WorkDriver) SendPrompt(ctx context.Context, id string, in runtime.Input
 		}
 	}
 	no := false
-	return runtime.InputReceipt{Submission: "work-1", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: &no}}, nil
+	return runtime.InputReceipt{Submission: "work-1", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: &no}}, nil
 }
 
 type WorkFactory struct{ Driver *WorkDriver }
 
 func (f WorkFactory) Validate(runtime.Config) error { return nil }
+
+func (WorkFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f WorkFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.Driver), nil
 }
@@ -74,7 +77,7 @@ func (d *WorkDriver) Cancel(ctx context.Context, id string) (runtime.CancelRecei
 		return runtime.CancelReceipt{Result: "noActiveWork"}, nil
 	}
 	_, err := d.SendPrompt(ctx, id, runtime.Input{})
-	return runtime.CancelReceipt{Target: "work-1", Result: "controlAcknowledged"}, err
+	return runtime.CancelReceipt{Result: "controlAcknowledged"}, err
 }
 
 func OpenWorkSession(t *testing.T, options service.Options) (*service.Service, *WorkDriver, resource.SessionRef) {

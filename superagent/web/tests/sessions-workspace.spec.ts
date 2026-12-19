@@ -210,7 +210,7 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
     const sent = await receipt
     expect(sent.ok()).toBeTruthy()
     expect(sent.request().postDataJSON()).toEqual({ action: 'prompt', text: `Offline workspace prompt for ${binding.role}` })
-    expect((await sent.json()).result).toBe('applied_new_work')
+    expect((await sent.json()).result).toBe('applied')
     await expect(composer).toHaveValue('')
   }
 })

@@ -119,6 +119,9 @@ type stopFactory struct {
 }
 
 func (f *stopFactory) Validate(runtime.Config) error { return nil }
+
+func (*stopFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f *stopFactory) New(_ string, config runtime.Config) (runtime.Core, error) {
 	d := &stopDriver{Pipe: runtimefixture.NewOutputs(32), Entered: make(chan context.Context, 16), Release: make(chan struct{})}
 	d.config = config

@@ -34,7 +34,7 @@ type resumeOpeningBurstDriver struct {
 
 func (*resumeOpeningBurstDriver) ValidateInitialInput(runtime.Input) error { return nil }
 
-func (d *resumeOpeningBurstDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
+func (d *resumeOpeningBurstDriver) openRestore(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	for _, e := range d.initial {
 		if err := d.pipe.Send(ctx, e); err != nil {
 			return d.native, err
@@ -86,7 +86,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 	for _, test := range []struct {
 		name          string
 		bindingFails  bool
-		inputFails    bool
+		restoreFails  bool
 		pauseOnClose  bool
 		faultsHistory bool
 		closeFirst    bool
@@ -94,10 +94,10 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 	}{
 		{name: "successful resume", events: queueCapacity + 1},
 		{name: "paused binding write failure and temporary history fault", bindingFails: true, faultsHistory: true, events: queueCapacity + 4},
-		{name: "paused input failure resolved by Close", inputFails: true, closeFirst: true, events: queueCapacity + 1},
+		{name: "paused restore failure resolved by Close", restoreFails: true, closeFirst: true, events: queueCapacity + 1},
 		{name: "pause during cleanup after binding write failure", bindingFails: true, pauseOnClose: true, events: queueCapacity + 1},
-		{name: "pause during cleanup after input failure", inputFails: true, pauseOnClose: true, events: queueCapacity + 1},
-		{name: "released binding still has undelivered facts", inputFails: true, events: queueCapacity},
+		{name: "pause during cleanup after restore failure", restoreFails: true, pauseOnClose: true, events: queueCapacity + 1},
+		{name: "released binding still has undelivered facts", restoreFails: true, events: queueCapacity},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			const id = "thread-original"
@@ -110,8 +110,8 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				sent:   make(chan struct{}), returnNative: make(chan struct{}),
 				closeEntered: make(chan struct{}), continueClose: make(chan struct{}),
 			}
-			if test.inputFails {
-				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}
+			if test.restoreFails {
+				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}
 			}
 			first := acceptedExitFact(t, id, "original", d.native.Source)
 			last := acceptedExitFact(t, id, "original", d.native.Source)
@@ -140,7 +140,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				}}
 			}, func(meta metastore.MetaStore) metastore.MetaStore {
 				if test.bindingFails {
-					meta = failResumeBindingStore{MetaStore: meta, err: bindingErr}
+					meta = failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
 				}
 				if test.faultsHistory {
 					meta = resumeOpeningBurstMeta{MetaStore: meta, allowClosing: allowClosing}
@@ -169,7 +169,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			require.NoError(t, broadcast.AddHandler(delivered))
 			result := make(chan error, 1)
 			go func() {
-				_, err := svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 				result <- err
 			}()
 			select {
@@ -200,7 +200,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("resume never relinquished ownership of the buffered opening")
 			}
-			if test.inputFails || test.bindingFails {
+			if test.restoreFails || test.bindingFails {
 				require.ErrorContains(t, err, "outcome_unknown")
 				if test.bindingFails {
 					require.ErrorIs(t, err, bindingErr)
@@ -217,7 +217,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
-			if test.closeFirst || !test.inputFails && !test.bindingFails {
+			if test.closeFirst || !test.restoreFails && !test.bindingFails {
 				closed, err := svc.CloseSession(ctx, ref)
 				require.NoError(t, err)
 				require.Equal(t, events.SessionState("offline"), closed.Status.State)
@@ -302,9 +302,9 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 		pauseOnClose  bool
 		faultsHistory bool
 	}{
-		{name: "input failure after peer pause"},
+		{name: "restore failure after peer pause"},
 		{name: "binding write failure after peer pause", bindingFails: true, faultsHistory: true},
-		{name: "peer pauses during input failure cleanup", pauseOnClose: true},
+		{name: "peer pauses during restore failure cleanup", pauseOnClose: true},
 		{name: "peer pauses during binding write failure cleanup", bindingFails: true, pauseOnClose: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -323,7 +323,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				peer: runtime.SessionInfo{SessionID: peer, Source: events.NewSource()},
 			}
 			if !test.bindingFails {
-				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}
+				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}
 			}
 			resumeFirst := acceptedExitFact(t, id, "original", d.native.Source)
 			resumeLast := acceptedExitFact(t, id, "original", d.native.Source)
@@ -354,7 +354,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				}}
 			}, func(meta metastore.MetaStore) metastore.MetaStore {
 				if test.bindingFails {
-					return failResumeBindingStore{MetaStore: meta, err: bindingErr}
+					return failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
 				}
 				return meta
 			})
@@ -388,7 +388,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			ref := resource.SessionRef{SessionID: id}
 			resumed := make(chan error, 1)
 			go func() {
-				_, err := svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
 				resumed <- err
 			}()
 			awaitPeerResumeStep(t, ctx, d.sent, "native resume did not start")
@@ -396,7 +396,8 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				allowNative()
 				awaitPeerResumeStep(t, ctx, d.closeEntered, "resume cleanup did not enter Driver Close")
 			}
-			// Force a separate append for peerSecond, the injected failure target.
+			// Keep peerSecond out of the first append batch. It must reach the
+			// injected failure only after the handler releases peerFirst.
 			require.NoError(t, d.pipe.Send(ctx, peerFirst))
 			awaitPeerResumeStep(t, ctx, entered, "peer delivery did not reach its handler")
 			for _, event := range burst {
@@ -411,7 +412,14 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			}, time.Second, time.Millisecond)
 			require.Eventually(t, func() bool {
 				current, err := svc.GetSession(peerRef)
-				return err == nil && current.Status.Reason == sessionCloseFailed
+				if err != nil || current.Status.Reason != sessionCloseFailed {
+					return false
+				}
+				// Close publishes its failure before releasing runtime admission.
+				// Wait for the peer operation to finish so Stop retries that release.
+				svc.mu.Lock()
+				defer svc.mu.Unlock()
+				return svc.sessionOps[peer] == nil
 			}, time.Second, time.Millisecond)
 			allowNative()
 			select {
@@ -427,8 +435,8 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			require.EqualValues(t, 1, d.closes.Load(), "another Session must not block native cleanup")
 			releasePeer()
 			if test.faultsHistory {
-				// Releasing the handler only schedules the next append. Stop must
-				// observe the injected fault before it attempts native release.
+				// Releasing the handler only permits the next append. Wait for
+				// the injected fault before asking Stop to retry that append.
 				require.Eventually(t, func() bool {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
@@ -476,8 +484,8 @@ func awaitPeerResumeStep(t *testing.T, ctx context.Context, ready <-chan struct{
 }
 
 func (d *resumeOpeningBurstDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	if request.ResumeID != "" {
+		return d.openRestore(ctx, request.ResumeID, address, request.Spec)
 	}
 	return d.sharedProcessDriver.Open(ctx, address, request)
 }
@@ -527,10 +535,10 @@ func TestArchivedResumeInputBlockedAfterPublicationFailure(t *testing.T) {
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}
 	result := make(chan error, 1)
 	go func() {
-		_, err := svc.ResumeSessionWithInput(ctx, ref, input)
+		_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
 		result <- err
 	}()
-	awaitPeerResumeStep(t, ctx, d.sent, "native resume did not submit the input")
+	awaitPeerResumeStep(t, ctx, d.sent, "native resume did not start")
 	require.NoError(t, d.pipe.Session("one", "original").Flush(ctx))
 	allowNative()
 	select {
@@ -547,7 +555,7 @@ func TestArchivedResumeInputBlockedAfterPublicationFailure(t *testing.T) {
 	require.NotZero(t, current.Status.AppliedGeneration)
 	awaitServiceHistory(t, svc, ref, fact)
 
-	_, err = svc.ResumeSessionWithInput(ctx, ref, input)
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
 	var rejection *runtime.OperationError
 	require.ErrorAs(t, err, &rejection)
 	require.Equal(t, runtime.ResumeReasonOwnerConflict, rejection.Reason)

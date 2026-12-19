@@ -85,10 +85,6 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	decodeInternalBatch(t, contextCall, extraInput.NotificationEventID)
 	contextCall.accept()
 	corefixture.WaitWorkEvent(t, p, extraInput.NotificationEventID, "sent")
-	observation := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+worker.ID).WorkObservation
-	require.NotNil(t, observation)
-	require.Equal(t, impl.NotificationEventID, observation.WorkEventID)
-	require.Equal(t, "waiting", observation.ReplyState)
 	impl.Ticket = extraInput.Ticket
 	mcpWorkError(t, implementer, "complete_ticket", "forbidden", acceptance("self", impl.Ticket, impl.NotificationEventID))
 	mcpWorkError(t, implementer, "reply_issue", "not_found", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("self grant"), Refs: corefixture.MessageRefs(foreign.MessageID)})
@@ -260,24 +256,16 @@ func TestTicketContextBlockAndRestart(t *testing.T) {
 	b := corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, extra.NotificationEventID, "sent")
 	corefixture.WaitWorkEvent(t, p, started.NotificationEventID, "sent")
-	observe := func() *core.WorkObservation {
-		return corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).WorkObservation
-	}
-	require.NotNil(t, observe())
-	require.Equal(t, started.NotificationEventID, observe().WorkEventID)
 	receipt := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("Need access")})
 	require.NotEmpty(t, receipt.EventID)
-	require.Equal(t, "received", observe().ReplyState)
 	reason := corefixture.TicketLifecycle("external access", started.Ticket)
 	blocked := command("block_ticket", reason)
 	require.Equal(t, "blocked", blocked.Ticket.Status)
 	require.Equal(t, reason.Content, blocked.Ticket.StatusContent)
-	require.Nil(t, observe())
 	resumed := command("send_to_ticket", corefixture.TicketLifecycle("granted", blocked.Ticket))
 	require.Nil(t, resumed.Ticket.StatusContent)
 	require.Equal(t, b.ID, resumed.Ticket.CurrentSessionBindingID)
 	corefixture.WaitWorkEvent(t, p, resumed.NotificationEventID, "sent")
-	require.Equal(t, "waiting", observe().ReplyState)
 	second := command("create_ticket", corefixture.TicketInput(f.Dir, "second"))
 	canceled := command("cancel_ticket", corefixture.TicketLifecycle("cancel", second.Ticket))
 	reopened := command("reopen_ticket", corefixture.TicketLifecycle("restart", canceled.Ticket))

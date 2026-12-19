@@ -394,6 +394,10 @@ type processTestFactory struct {
 	driver runtimefixture.Scenario
 }
 
+func (f processTestFactory) ValidateInitialInput(input runtime.Input) error {
+	return runtimefixture.ValidateInitialInput(f.driver, input)
+}
+
 func (f processTestFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -576,28 +580,28 @@ func TestExitedRuntimeRetriesHistoryThroughPublicStop(t *testing.T) {
 	awaitOnlyProjectedFact(t, svc, ref, fact.EventID)
 }
 
-type failedInputResumeDriver struct {
+type failedResumeDriver struct {
 	*pendingCloseDriver
-	native           runtime.SessionInfo
-	fact             events.SessionEvent
-	exit             chan struct{}
-	watcherEntered   chan struct{}
-	watcherReady     chan struct{}
-	releaseErr       error
-	duringClose      func()
-	inputs, releases atomic.Int32
-	released         atomic.Bool
-	suppressProbe    atomic.Bool
+	native             runtime.SessionInfo
+	fact               events.SessionEvent
+	exit               chan struct{}
+	watcherEntered     chan struct{}
+	watcherReady       chan struct{}
+	releaseErr         error
+	duringClose        func()
+	restores, releases atomic.Int32
+	released           atomic.Bool
+	suppressProbe      atomic.Bool
 }
 
-func (d *failedInputResumeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+func (d *failedResumeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
 	return d.native, nil
 }
 
-func (*failedInputResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
+func (*failedResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
 
-func (d *failedInputResumeDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
-	d.inputs.Add(1)
+func (d *failedResumeDriver) openRestore(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
+	d.restores.Add(1)
 	if d.fact.EventID != "" {
 		if err := d.pipe.Send(ctx, d.fact); err != nil {
 			return d.native, err
@@ -606,24 +610,24 @@ func (d *failedInputResumeDriver) ResumeSessionWithInput(ctx context.Context, _ 
 			return d.native, err
 		}
 	}
-	return d.native, &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "input result unknown"}
+	return d.native, &runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed", Message: "restore result unknown"}
 }
 
-func (d *failedInputResumeDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
+func (d *failedResumeDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if !d.released.Load() {
 		return runtime.SessionInfo{}, errors.New("old process owner remains")
 	}
 	return runtime.SessionInfo{SessionID: id, Source: events.NewSource()}, nil
 }
 
-func (d *failedInputResumeDriver) SessionProcess(source events.Source) agent.LocalProcess {
+func (d *failedResumeDriver) SessionProcess(source events.Source) agent.LocalProcess {
 	if !d.native.Source.SameRun(source) {
 		return nil
 	}
 	return d
 }
 
-func (d *failedInputResumeDriver) WaitExit(ctx context.Context) (agent.ProcessExit, error) {
+func (d *failedResumeDriver) WaitExit(ctx context.Context) (agent.ProcessExit, error) {
 	select {
 	case <-d.exit:
 		return agent.ProcessExit{}, nil
@@ -637,14 +641,14 @@ func (d *failedInputResumeDriver) WaitExit(ctx context.Context) (agent.ProcessEx
 	}
 }
 
-func (d *failedInputResumeDriver) WaitRelease(ctx context.Context) error {
+func (d *failedResumeDriver) WaitRelease(ctx context.Context) error {
 	if d.released.Load() {
 		return nil
 	}
 	return errors.New("process not released")
 }
 
-func (d *failedInputResumeDriver) Await(ctx context.Context, id string, source events.Source) (bool, error) {
+func (d *failedResumeDriver) Await(ctx context.Context, id string, source events.Source) (bool, error) {
 	if id != d.native.SessionID || !source.SameRun(d.native.Source) {
 		return false, nil
 	}
@@ -672,7 +676,7 @@ func (d *failedInputResumeDriver) Await(ctx context.Context, id string, source e
 	}
 }
 
-func (d *failedInputResumeDriver) Release(ctx context.Context, id string, source events.Source) (bool, error) {
+func (d *failedResumeDriver) Release(ctx context.Context, id string, source events.Source) (bool, error) {
 	if d.released.Load() || id != d.native.SessionID || !source.SameRun(d.native.Source) {
 		return false, nil
 	}
@@ -688,19 +692,19 @@ func (d *failedInputResumeDriver) Release(ctx context.Context, id string, source
 	}
 }
 
-func TestStopRuntimeSettlesExitedFailedInputResume(t *testing.T) {
+func TestStopRuntimeSettlesExitedFailedResume(t *testing.T) {
 	t.Run("stop probes while watcher is paused", func(t *testing.T) {
-		testStopRuntimeSettlesExitedFailedInputResume(t, false)
+		testStopRuntimeSettlesExitedFailedResume(t, false)
 	})
 	t.Run("watcher records exit after failed stop", func(t *testing.T) {
-		testStopRuntimeSettlesExitedFailedInputResume(t, true)
+		testStopRuntimeSettlesExitedFailedResume(t, true)
 	})
 }
 
-func testStopRuntimeSettlesExitedFailedInputResume(t *testing.T, watcherOnly bool) {
+func testStopRuntimeSettlesExitedFailedResume(t *testing.T, watcherOnly bool) {
 	t.Helper()
 	const id = "thread-original"
-	driver := &failedInputResumeDriver{
+	driver := &failedResumeDriver{
 		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 		native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		exit:               make(chan struct{}),
@@ -728,7 +732,7 @@ func testStopRuntimeSettlesExitedFailedInputResume(t *testing.T, watcherOnly boo
 	subscription, err := svc.SubscribeEvents(ref)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, subscription.Close()) })
-	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	select {
 	case <-driver.watcherEntered:
@@ -762,7 +766,7 @@ func testStopRuntimeSettlesExitedFailedInputResume(t *testing.T, watcherOnly boo
 	require.Equal(t, events.SessionState("offline"), current.Status.State)
 	require.Equal(t, resource.SessionReasonOwnerReleased, current.Status.Reason)
 	require.EqualValues(t, 1, driver.releases.Load())
-	require.EqualValues(t, 1, driver.inputs.Load())
+	require.EqualValues(t, 1, driver.restores.Load())
 	awaitOnlyProjectedFact(t, svc, ref, driver.fact.EventID)
 	require.Len(t, subscription.Events(), 1)
 	require.Equal(t, driver.fact.EventID, (<-subscription.Events()).EventID)
@@ -780,7 +784,7 @@ func TestStopRuntimeRetainsConfirmedSessionExitPublicationFailure(t *testing.T) 
 func testStopRuntimeRetainsConfirmedSessionExitPublicationFailure(t *testing.T, exitDuringClose bool) {
 	t.Helper()
 	releaseErr := errors.New("native release incomplete")
-	driver := &failedInputResumeDriver{
+	driver := &failedResumeDriver{
 		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 		native:             runtime.SessionInfo{SessionID: "thread-original", Source: events.NewSource()},
 		exit:               make(chan struct{}),
@@ -845,7 +849,7 @@ func testStopRuntimeRetainsConfirmedSessionExitPublicationFailure(t *testing.T, 
 	awaitOnlyProjectedFact(t, svc, ref, fact.EventID)
 }
 
-func (d *failedInputResumeDriver) CloseSession(context.Context, string) error {
+func (d *failedResumeDriver) CloseSession(context.Context, string) error {
 	if !d.released.Load() {
 		if d.duringClose != nil {
 			d.duringClose()
@@ -855,13 +859,13 @@ func (d *failedInputResumeDriver) CloseSession(context.Context, string) error {
 	return nil
 }
 
-func (*failedInputResumeDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
+func (*failedResumeDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
 	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
 }
 
 func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 	const id = "thread-original"
-	driver := &failedInputResumeDriver{
+	driver := &failedResumeDriver{
 		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 		native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		exit:               make(chan struct{}),
@@ -884,7 +888,7 @@ func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 		Status:   resource.SessionStatus{SessionID: id, State: "offline"},
 	})
 	require.NoError(t, err)
-	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	svc.mu.Lock()
 	run := svc.runs["agent"]
@@ -931,7 +935,7 @@ func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 	awaitOnlyProjectedFact(t, svc, ref, fact.EventID)
 }
 
-func TestFailedInputResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
+func TestFailedResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 	for _, late := range []bool{false, true} {
 		name := "exit already known with accepted fact"
 		if late {
@@ -939,7 +943,7 @@ func TestFailedInputResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			const id = "thread-original"
-			driver := &failedInputResumeDriver{
+			driver := &failedResumeDriver{
 				pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 				native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 				exit:               make(chan struct{}),
@@ -965,7 +969,7 @@ func TestFailedInputResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 			if !late {
 				exit()
 			}
-			resumed, err := svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one new input")}})
+			resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one new input")}}})
 			var public *runtime.OperationError
 			require.ErrorAs(t, err, &public)
 			require.Equal(t, "outcome_unknown", public.Code)
@@ -989,7 +993,7 @@ func TestFailedInputResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 			restored, err := svc.ResumeSession(ctx, ref)
 			require.NoError(t, err)
 			require.Equal(t, id, restored.Status.SessionID)
-			require.EqualValues(t, 1, driver.inputs.Load())
+			require.EqualValues(t, 1, driver.restores.Load())
 			require.EqualValues(t, 1, driver.releases.Load())
 		})
 	}
@@ -1002,15 +1006,15 @@ func (d *sharedProcessDriver) Open(ctx context.Context, address runtime.Address,
 	return d.pendingCloseDriver.Open(ctx, address, request)
 }
 
-func (d *failedInputResumeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
-	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
-	}
+func (d *failedResumeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)
 	}
-	if request.ResumeID != "" {
-		return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+	if request.InitialInput != nil {
+		return runtime.SessionInfo{}, errors.New("unexpected input before resume commit")
 	}
-	return d.pendingCloseDriver.Open(ctx, address, request)
+	if !d.released.Load() {
+		return d.openRestore(ctx, request.ResumeID, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

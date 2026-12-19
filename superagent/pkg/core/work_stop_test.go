@@ -69,10 +69,10 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 		},
 		{
 			name:        "sent true failure stays unknown and retains receipt",
-			cancelReply: serviceError("outcome_unknown", "native_reply_lost", &runtime.CancelReceipt{Target: "work-1", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}),
+			cancelReply: serviceError("outcome_unknown", "native_reply_lost", &runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}),
 			wantStatus:  "unknown",
 			wantError:   "outcome_unknown",
-			wantReceipt: &runtime.CancelReceipt{Target: "work-1", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}},
+			wantReceipt: &runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}},
 		},
 		{
 			name:        "partial receipt without sent stays unknown and retains receipt",
@@ -143,7 +143,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 			defer srv.Close()
 
 			s := &Server{config: Config{Massd: &MassdConfig{Endpoint: "ws" + strings.TrimPrefix(srv.URL, "http") + "/jsonrpc"}}}
-			stop := &StopRequest{Status: "dispatching", RequestedAt: now(), WorkState: "unknown"}
+			stop := &StopRequest{Status: "dispatching", RequestedAt: now()}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			s.dispatchStop(ctx, binding, spec, stop)

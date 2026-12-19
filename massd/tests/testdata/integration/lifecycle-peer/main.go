@@ -165,6 +165,7 @@ func main() {
 			}
 			turn := map[string]any{"id": turnID, "status": "inProgress", "items": []any{}}
 			respond(map[string]any{"turn": turn})
+			notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
 			notify("turn/started", map[string]any{"threadId": id, "turn": turn})
 			if audit != nil {
 				latestTurns[id] = turn
@@ -184,6 +185,7 @@ func main() {
 				for i := range n {
 					notify("item/completed", map[string]any{"threadId": id, "turnId": turnID, "item": map[string]any{"id": fmt.Sprintf("final-%d", i), "type": "agentMessage", "text": "complete synthetic fact"}, "completedAtMs": 1})
 				}
+				notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}})
 				notify("turn/completed", map[string]any{"threadId": id, "turn": map[string]any{"id": turnID, "status": "completed", "items": []any{}}})
 				continue
 			}
@@ -191,6 +193,7 @@ func main() {
 				for i := range 160 {
 					notify("item/completed", map[string]any{"threadId": id, "turnId": turnID, "item": map[string]any{"id": fmt.Sprintf("final-%d", i), "type": "agentMessage", "text": "accepted before close"}, "completedAtMs": 1})
 				}
+				notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}})
 				notify("turn/completed", map[string]any{"threadId": id, "turn": map[string]any{"id": turnID, "status": "completed", "items": []any{}}})
 				send(map[string]any{"id": "queued-question", "method": "item/tool/requestUserInput", "params": map[string]any{"threadId": id, "turnId": turnID, "itemId": "late-question", "questions": []any{map[string]any{"id": "format", "header": "Format", "question": "Which format?", "isOther": false, "isSecret": false, "options": []any{map[string]any{"label": "json", "description": "JSON"}}}}}})
 				// Malformed supported notification: the original protocol failure
@@ -232,6 +235,7 @@ func externalResumeTurn(send func(any), notify, record func(string, any), id str
 			"threadId": id, "turnId": turnID, "completedAtMs": 1,
 			"item": map[string]any{"id": "old-tool", "type": "commandExecution", "command": "synthetic tool", "cwd": cwd, "status": "completed", "aggregatedOutput": "fixture effect", "exitCode": 0, "commandActions": []any{}},
 		})
+		notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "active", "activeFlags": []string{"waitingOnApproval"}}})
 		send(map[string]any{
 			"id": "old-approval", "method": "item/commandExecution/requestApproval",
 			"params": map[string]any{"threadId": id, "turnId": turnID, "itemId": "pending-tool", "startedAtMs": 2},
@@ -243,6 +247,7 @@ func externalResumeTurn(send func(any), notify, record func(string, any), id str
 		"item": map[string]any{"id": turnID + "-reply", "type": "agentMessage", "text": "reply: " + text},
 	})
 	turn["status"] = "completed"
+	notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}})
 	notify("turn/completed", map[string]any{"threadId": id, "turn": turn})
 }
 

@@ -74,8 +74,7 @@ type SessionService interface {
 	UnarchiveSession(resource.SessionRef) (resource.Session, error)
 	CloseSession(context.Context, resource.SessionRef) (resource.Session, error)
 	CloseSessionWithPrecondition(context.Context, resource.SessionRef, *resource.SessionClosePrecondition) (resource.Session, error)
-	ResumeSession(context.Context, resource.SessionRef) (resource.Session, error)
-	ResumeSessionWithInput(context.Context, resource.SessionRef, runtime.Input) (resource.SessionResumed, error)
+	ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionResumed, error)
 	LoadSession(context.Context, resource.SessionLoad) (resource.SessionLoadAccepted, error)
 	CancelHistoryLoad(context.Context, resource.SessionRef, string) (resource.HistoryLoadStatus, error)
 	SendPrompt(context.Context, resource.SessionRef, runtime.Input) (runtime.InputReceipt, error)
@@ -171,9 +170,10 @@ func (failure *historyCommitFailure) Error() string {
 func (failure *historyCommitFailure) Unwrap() error { return failure.cause }
 
 type lane struct {
+	resumeInput         sync.Mutex // serialize explicit inputs sharing this restored connection
 	binding             *sessionBinding
-	inputInFlight       bool          // protected by Service.mu
-	unknownInputSource  events.Source // protected by Service.mu; fences this native run
+	inputInFlight       bool // protected by Service.mu
+	pendingRequests     map[agent.InteractionRef]struct{}
 	configMu            sync.Mutex
 	load                *historyLoad
 	admission           sync.RWMutex
@@ -199,7 +199,6 @@ type lane struct {
 	publicationErr      error
 	idleTimer           Timer
 	idleVersion         uint64
-	unresolvedPrompt    bool   // an uncertain Prompt requires explicit lifecycle settlement
 	contextBindingOrder uint64 // protected by Service.mu
 	contextSequence     uint64 // protected by Service.mu
 }
@@ -226,6 +225,7 @@ type Service struct {
 	nextBroadcastSweep int
 	sessionOps         map[string]*sessionOperation
 	closing            bool
+	resumes            map[string]*resumeAttempt
 	resumeSlots        chan struct{}
 	idleTimeout        time.Duration
 	clock              Clock
@@ -262,6 +262,7 @@ func NewWithOptions(meta metastore.MetaStore, history EventStore, registry *runt
 		broadcasts:    map[string]*sessionBroadcast{},
 		observerSlots: make(chan struct{}, observerLimit),
 		sessionOps:    map[string]*sessionOperation{},
+		resumes:       make(map[string]*resumeAttempt),
 		resumeSlots:   make(chan struct{}, queueCapacity),
 		idleTimeout:   options.SessionIdleTimeout,
 		clock:         clock,
@@ -281,7 +282,7 @@ func (s *Service) AnswerInteraction(ctx context.Context, ref resource.SessionRef
 	if err := ctx.Err(); err != nil {
 		return runtime.InteractionReceipt{}, err
 	}
-	r, resolveErr := s.GetSession(ref)
+	r, resolveErr := s.readSession(ref)
 	if resolveErr != nil {
 		return runtime.InteractionReceipt{}, resolveErr
 	}
@@ -655,7 +656,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				}
 				return resource.Session{}, errors.Join(unknownOutcome("create_outcome_unconfirmed", "Session creation outcome remains unconfirmed; inspect state before further action"), cleanup)
 			}
-			r.Status = resource.SessionStatus{SessionID: native.SessionID, State: events.Unknown, AppliedGeneration: 1, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools)}
+			r.Status = resource.SessionStatus{SessionID: native.SessionID, State: binding.openingState(native.Source), AppliedGeneration: 1, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools)}
 			unlock, err := s.sessionOperation(native.SessionID)
 			if err != nil {
 				cleanup := s.releaseOpening(owner, op)
@@ -678,7 +679,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				// Metadata may already be committed: retain reservation until explicit readback.
 				return resource.Session{}, errors.Join(err, cleanup)
 			}
-			l := &lane{binding: binding, session: r, source: native.Source, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
+			l := binding.openedLane(r, native.Source)
 			s.mu.Lock()
 			l.err = op.err
 			run.lanes[native.SessionID] = l
@@ -752,6 +753,40 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 }
 
 func (s *Service) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	session, err := s.readSession(ref)
+	if err != nil {
+		return session, err
+	}
+	switch session.Status.State {
+	case events.Idle, events.Running, events.RequiresAction:
+		session.Status.State = s.currentSessionState(session)
+	}
+	return session, nil
+}
+
+func (s *Service) currentSessionState(session resource.Session) events.SessionState {
+	s.mu.Lock()
+	l := s.reusableLaneLocked(session, nil)
+	s.mu.Unlock()
+	if l == nil {
+		return events.Unknown
+	}
+	// A reconnect can keep the stream open without publishing a transition
+	// on loss or recovery. Use the SDK snapshot only to veto stale state,
+	// leaving the ordered observations intact for same-state recovery.
+	current := l.binding.Status().State
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reusableLaneLocked(session, nil) != l || !l.stateObserved || current == events.Unknown {
+		return events.Unknown
+	}
+	if l.observedState == events.Idle && current != events.Idle {
+		return events.Unknown
+	}
+	return l.observedState
+}
+
+func (s *Service) readSession(ref resource.SessionRef) (resource.Session, error) {
 	if ref.SessionID != "" {
 		if ref.Name != "" || ref.Namespace != "" {
 			return resource.Session{}, runtime.InvalidArgument("session reference forms are mutually exclusive")
@@ -777,7 +812,7 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 	if err := ctx.Err(); err != nil {
 		return notSent, err
 	}
-	r, resolveErr := s.GetSession(ref)
+	r, resolveErr := s.readSession(ref)
 	if resolveErr != nil {
 		return notSent, resolveErr
 	}
@@ -785,13 +820,22 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 	if err != nil {
 		return notSent, err
 	}
-	return sessionWork(ctx, s, resource.SessionRef{SessionID: r.Status.SessionID}, sessionWorkOptions{operation: "mass.session.prompt", input: true, prompt: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
+	return s.sendPrompt(ctx, r.Status.SessionID, input, nil)
+}
+
+func (s *Service) sendPrompt(ctx context.Context, id string, input runtime.Input, expected *lane) (runtime.InputReceipt, error) {
+	notSent := runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
+	opts := sessionWorkOptions{
+		operation: "mass.session.prompt", input: true,
+		expected: expected, allowObservedUnknown: expected != nil,
+	}
+	return sessionWork(ctx, s, resource.SessionRef{SessionID: id}, opts, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
 		return lane.binding.SendPrompt(owner, input)
 	})
 }
 
 func (s *Service) ListHistoryEvents(ref resource.SessionRef, q store.HistoryQuery) (store.HistoryPage, error) {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return store.HistoryPage{}, err
 	}
@@ -801,7 +845,7 @@ func (s *Service) ListHistoryEvents(ref resource.SessionRef, q store.HistoryQuer
 // EventBroadcast resolves both Session references to the same realtime object.
 // Resolving an offline Session never starts its Runtime.
 func (s *Service) EventBroadcast(ref resource.SessionRef) (*events.EventBroadcast, error) {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -824,7 +868,7 @@ func (s *Service) SubscribeEvents(ref resource.SessionRef) (*Subscription, error
 }
 
 func (s *Service) subscribeEvents(ref resource.SessionRef, chat bool) (resource.Session, *Subscription, error) {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return r, nil, err
 	}
@@ -876,7 +920,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		if l.load != nil && l.source == (events.Source{}) && l.load.source == (events.Source{}) {
 			p := e.Control
 			if p != nil && route.Source.SameRun(route.Source) && p.LoadID == l.load.id && (p.Phase == "started" || p.Phase == "failed" || p.Phase == "canceled") && route.Namespace == l.session.Metadata.Namespace && route.SessionName == l.session.Metadata.Name {
-				l.source = route.Source.WithWork("")
+				l.source = route.Source
 				l.load.source = l.source
 				s.bindContextLocked(run, l)
 				if p.Phase == "started" && p.Validate() == nil {
@@ -898,6 +942,8 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 				// if the SDK has already returned to idle.
 				stopIdleTimerLocked(l)
 			}
+		} else if _, ok := e.Event.Payload().(events.InteractionClosed); ok && e.Control == nil && e.Event.Replay == nil {
+			s.scheduleIdleLocked(ctx, run, l)
 		}
 		// Normal delivery has 128 queued slots. The same channel reserves a
 		// further 128 for the original closing source, never a forwarding queue.
@@ -1258,7 +1304,7 @@ func (s *Service) Cancel(ctx context.Context, ref resource.SessionRef) (runtime.
 // ReconcileHistory is an explicit experiment-only settlement operation. It does
 // not reopen input admission. No original UUID or event content is regenerated.
 func (s *Service) ReconcileHistory(ctx context.Context, ref resource.SessionRef) error {
-	r, err := s.GetSession(ref)
+	r, err := s.readSession(ref)
 	if err != nil {
 		return err
 	}

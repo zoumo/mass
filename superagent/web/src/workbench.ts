@@ -43,7 +43,7 @@ export function formatTime(at?: string) {
 }
 
 const statusLabels: Record<string, string> = {
- reminded: '已提醒', missing: '缺少回复', unconfirmed: '执行未确认', active: '进行中', completed: '已完成', blocked: '受阻', canceled: '已取消', reopened: '已重开',
+ unconfirmed: '执行未确认', active: '进行中', completed: '已完成', blocked: '受阻', canceled: '已取消', reopened: '已重开',
  ready: '已就绪', pending: '待处理', sent: '已送达', failed: '失败', unknown: '未知',
  accepted: '已接收', ignored: '已忽略', routed: '已路由', received: '已收到', returned: '已退回',
  route: '路由', ignore: '忽略', route_request: '路由请求', routed_message: 'Issue 消息', progress: '进展',
@@ -53,7 +53,7 @@ const statusLabels: Record<string, string> = {
  unavailable: '不可用', waiting: '等待接收', buffer_full: '缓冲区已满', admission_failed: '接收失败',
  scheduled: '已安排', revoked: '已撤销', open: '待执行',
  running: '运行中', busy: '忙碌', idle: '空闲', stopped: '已停止', preparing: '准备中',
- noActiveWork: '无活跃任务', already_ended: '停止请求前已结束', never_dispatched: '从未投递', requested: '已请求', observed: '已观测',
+ noActiveWork: '无活跃任务', requested: '已请求', observed: '已观测',
  router: 'Router Session', issue: 'Issue Session', ticket: 'Ticket Session',
  send: '发送', query: '查询', started: '已开始', task: '已登记渠道任务', skipped: '已跳过',
  ambiguous: '结果不明', permanent_failure: '永久失败',

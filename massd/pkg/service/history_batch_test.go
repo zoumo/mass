@@ -30,7 +30,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			history, err := eventfile.Open(path, false)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, history.Close()) })
-			src := events.NewSource().WithWork("work")
+			src := events.NewSource()
 			build := func(item string, p events.Payload) events.SessionEvent {
 				e, err := events.NewEvent(events.EventBase{SessionID: "native", Namespace: "default", SessionName: "demo", EventID: uuid.NewString(), ItemID: item, Time: time.Now()}, p, src)
 				require.NoError(t, err)
@@ -50,7 +50,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 				EventID: uuid.NewString(), Time: a.Time,
 			}
 			standaloneBase.Native = &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"standalone":null}`)}
-			standalone, err := events.NewEvent(standaloneBase, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, src.WithWork(""))
+			standalone, err := events.NewEvent(standaloneBase, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, src)
 			require.NoError(t, err)
 			calls := make(chan []events.SessionEvent, 4)
 			unblock := make(chan struct{})

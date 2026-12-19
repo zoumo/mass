@@ -131,6 +131,7 @@
         }
       }
     },
+    {"ordinal": 8, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "active", "activeFlags": []}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -146,7 +147,7 @@
           }
         }
       },
-      "ordinal": 8
+      "ordinal": 9
     },
     {
       "direction": "c2s",
@@ -160,7 +161,7 @@
           "turnId": "turn-1"
         }
       },
-      "ordinal": 9
+      "ordinal": 10
     },
     {
       "direction": "s2c",
@@ -170,8 +171,9 @@
         "id": 200,
         "result": {}
       },
-      "ordinal": 10
+      "ordinal": 11
     },
+    {"ordinal": 12, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "idle"}}}, "delayMs": 400},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -187,8 +189,7 @@
           }
         }
       },
-      "ordinal": 11,
-      "delayMs": 400
+      "ordinal": 13
     },
     {
       "direction": "c2s",
@@ -201,7 +202,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 12
+      "ordinal": 14
     },
     {
       "direction": "s2c",
@@ -213,7 +214,7 @@
           "status": "unsubscribed"
         }
       },
-      "ordinal": 13
+      "ordinal": 15
     },
     {
       "direction": "s2c",
@@ -225,7 +226,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 14
+      "ordinal": 16
     }
   ]
 }

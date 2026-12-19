@@ -7,62 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
-	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/internal/testpeer"
-	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
 )
-
-func TestCodexWorkEvidence(t *testing.T) {
-	state := agent.StateIdle
-	for _, tc := range []struct {
-		name     string
-		evidence *agent.WorkEvidence
-		work     string
-		terminal bool
-	}{
-		{"terminal", &agent.WorkEvidence{ID: "root", Status: agent.WorkTerminal}, "root", true},
-		{"inactive", &agent.WorkEvidence{ID: "root", Status: agent.WorkInactive}, "root", false},
-		{"anonymous inactive", &agent.WorkEvidence{Status: agent.WorkInactive}, "", false},
-		{"child sharing ID", &agent.WorkEvidence{ID: "root", Child: true}, "", false},
-		{"metadata alone", nil, "", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			original := events.NewSource()
-			native := agent.Event{
-				EventID: "01234567-89ab-4cde-8fab-0123456789ab", SessionID: "native",
-				Time: time.Now(), Work: tc.evidence, Payload: agent.StateUpdatePayload{SessionStatus: agent.SessionStatus{State: state}},
-				Meta: map[string]any{"codex": map[string]any{"method": "turn/completed", "turnId": "legacy"}},
-			}
-			event, err := agentrelay.MapEvent(runtime.Address{Namespace: "one", SessionName: "prompt"}, original, native)
-			require.NoError(t, err)
-			source := event.Source()
-			require.True(t, source.SameRun(original))
-			require.Equal(t, tc.work, source.Work())
-			require.Equal(t, tc.terminal, source.WorkTerminal())
-			wire, err := json.Marshal(event)
-			require.NoError(t, err)
-			var decoded events.SessionEvent
-			require.NoError(t, json.Unmarshal(wire, &decoded))
-			require.Equal(t, native.Work, decoded.Work)
-			var fields map[string]json.RawMessage
-			require.NoError(t, json.Unmarshal(wire, &fields))
-			delete(fields, "namespace")
-			delete(fields, "sessionName")
-			plain, err := json.Marshal(fields)
-			require.NoError(t, err)
-			expected, err := json.Marshal(native)
-			require.NoError(t, err)
-			require.JSONEq(t, string(expected), string(plain))
-		})
-	}
-}
 
 func TestAdditionalSystemPromptOpenResumeAndLoad(t *testing.T) {
 	executable, err := os.Executable()

@@ -43,4 +43,4 @@ sources:
 |---|---|---|
 | `massd` | [0001: Give SQLite metadata authority its own layout](../massd/docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) | 现行有效：SQLite 元数据权威库使用独立的 `metadata-authority.sqlite` 与 `.metadata-sqlite.json`，与旧 `metadata.sqlite` 投影隔离。 |
 | `superagent` | [0001: Use one MASS RPC boundary in both deployment modes](../superagent/docs/adr/0001-use-one-mass-rpc-boundary.md) | 进程内统一 RPC 边界结论仍有效；默认挂载与使用 `admin.token` 认证的当前行为以 [Superagent 部署指南](../superagent/README.md#running-mass-inside-core) 为准。 |
-| `superagent` | [0002: Settle Session input with acceptance evidence](../superagent/docs/adr/0002-settle-session-input-with-evidence.md) | 现行有效：仅在获得接受证据后将 Internal Event 标记为 `sent`，不确定派发与 Session 替换须经运维核验。 |
+| `superagent` | [0002: Settle Session input with acceptance evidence](../superagent/docs/adr/0002-settle-session-input-with-evidence.md) | 接受证据与同身份去重原则有效。新输入获准后，旧尝试仅核对历史，重投须经 Operator 确认。跨代隔离见[恢复后的投递规则](../superagent/docs/role-mcp.md#delivery-after-recovery)。 |

@@ -76,7 +76,7 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
       emit(event('user.message', { messageId, content: [{ type: 'text', text: value }] }, messageId))
       emit(event('session.state_update', { previousState: 'idle', state: 'running' }))
       timer = setTimeout(reply, 280)
-      return { submission: item, result: 'applied_new_work', acceptance: { sent: true, nativeAccepted: true } }
+      return { submission: item, result: 'applied', acceptance: { sent: true, nativeAccepted: true } }
     },
     async cancel() {
       if (!active) return { result: 'noActiveWork' }

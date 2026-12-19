@@ -344,7 +344,7 @@ func pendingNativeRestore(t *testing.T, mode string) {
 	defer abandon()
 	resumed := make(chan error, 1)
 	go func() {
-		_, e := svc.ResumeSessionWithInput(caller, ref, runtime.Input{Content: []events.ContentBlock{events.Text("explicit resume input")}})
+		_, e := svc.ResumeSessionWithOptions(caller, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("explicit resume input")}}})
 		resumed <- e
 	}()
 	require.Eventually(t, func() bool {
@@ -568,6 +568,9 @@ func (d *pendingRestoreDriver) SendPrompt(context.Context, string, runtime.Input
 type pendingRestoreFactory struct{ d *pendingRestoreDriver }
 
 func (f pendingRestoreFactory) Validate(runtime.Config) error { return nil }
+
+func (pendingRestoreFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f pendingRestoreFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }

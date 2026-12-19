@@ -20,7 +20,7 @@ generated:
 |---|---|
 | RuntimeType | 字符串；Registry 决定支持的类型，不设置全局枚举 |
 | RuntimeConfig | 封闭联合体：`{ launch?: RuntimeLaunch } \| { connect: { url } }`（空对象等价于 `{"launch":{}}`）；具体类型决定支持项并校验字段，秘密仅保存引用 |
-| SubmissionRef / WorkRef / InteractionRef | 不透明字符串，不规定 UUID、前缀或可解析结构；有效范围由原 Session 与原运行绑定校验 |
+| SubmissionRef / InteractionRef | 不透明字符串，不规定 UUID、前缀或可解析结构；有效范围由原 Session 与原运行绑定校验 |
 | InteractionAnswer | 任意动态值，可为标量、数组、对象或 null；对应交互负责解释与校验 |
 | AcceptanceEvidence / InteractionEvidence | 只报告真实观察的 sent、nativeAccepted、nativeRecorded，各字段可缺省 |
 | InputReceipt / InputResult | [输入与回执](models.tsp)直接采用 [SDK 回执合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，保留提交引用、结果和各阶段证据。 |

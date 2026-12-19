@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	goruntime "runtime"
+	"time"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -83,4 +85,39 @@ func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []RuntimeBind
 		}
 	}
 	return nil
+}
+
+func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
+	return writerReleased(ctx, s.db, b)
+}
+
+func writerReleased(ctx context.Context, query recoveryReader, b SessionBinding) bool {
+	if b.PreviousOwnerUnknown || b.SessionID == "" || b.SessionUID == "" {
+		return false
+	}
+	if b.Role != "ticket" {
+		return true
+	}
+	if b.RuntimeType != "claude" || (goruntime.GOOS != "darwin" && goruntime.GOOS != "linux") {
+		return false
+	}
+	var blocked bool
+	err := query.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM internal_events e LEFT JOIN json_each(e.attempts) a ON true
+ WHERE e.receiver_kind='ticket' AND e.receiver_id=? AND e.kind<>'context_supplement'
+ AND (e.delivery_status='dispatching' OR (a.value IS NOT NULL AND a.value->>'$.confirmedBy' IS NOT 'history'
+ AND (coalesce(a.value->>'$.outcome','')='' OR a.value->>'$.outcome' IN ('transport_unknown','blocked_unknown') OR
+ (a.value->>'$.outcome'='blocked' AND coalesce(a.value->>'$.observationGap','')<>''))))
+ )`, b.OwnerID).Scan(&blocked)
+	return err == nil && !blocked
+}
+
+func canReplaceAfterTimeout(b SessionBinding, session resource.Session) bool {
+	return session.Status.State == "offline" && session.Status.Reason == resource.SessionReasonOwnerReleased &&
+		session.Metadata.ResourceVersion != "" && b.Recovery.Resume.Classification == "temporarily_unavailable" &&
+		recoveryExpired(b.Recovery)
+}
+
+func recoveryExpired(r *Recovery) bool {
+	return r.CreatedAt <= after(-12*time.Second)
 }

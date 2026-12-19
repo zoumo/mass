@@ -56,9 +56,10 @@ type sessionResumeRPCParams struct {
 	Input   json.RawMessage `json:"input"`
 }
 type sessionResumeRPCInput struct {
-	RequireUnarchived json.RawMessage `json:"requireUnarchived"`
-	SystemPrompt      json.RawMessage `json:"systemPrompt"`
-	InitialInput      json.RawMessage `json:"initialInput"`
+	CredentialRotation json.RawMessage `json:"credentialRotation"`
+	SystemPrompt       json.RawMessage `json:"systemPrompt"`
+	InitialInput       json.RawMessage `json:"initialInput"`
+	RequireUnarchived  json.RawMessage `json:"requireUnarchived"`
 }
 type sessionListRPCParams struct {
 	Query json.RawMessage `json:"query"`
@@ -172,23 +173,8 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		if err != nil {
 			return nil, true, err
 		}
-		if input != nil && (input.SystemPrompt != nil || input.RequireUnarchived) {
-			api, ok := c.api.(interface {
-				ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionResumed, error)
-			})
-			if !ok {
-				return func(context.Context) (any, error) { return nil, runtime.Unsupported() }, true, nil
-			}
-			return func(ctx context.Context) (any, error) { return api.ResumeSessionWithOptions(ctx, ref, *input) }, true, nil
-		}
-		if input == nil || input.InitialInput == nil {
-			return func(ctx context.Context) (any, error) {
-				session, err := c.api.ResumeSession(ctx, ref)
-				return resource.SessionResumed{Session: session}, err
-			}, true, nil
-		}
 		return func(ctx context.Context) (any, error) {
-			return c.api.ResumeSessionWithInput(ctx, ref, *input.InitialInput)
+			return c.api.ResumeSessionWithOptions(ctx, ref, input)
 		}, true, nil
 
 	case "session/close":
@@ -558,35 +544,43 @@ func decodeSessionRef(raw json.RawMessage) (resource.SessionRef, error) {
 	return resource.SessionRef{Namespace: namespace, Name: name}, nil
 }
 
-func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, *resource.SessionResume, error) {
+func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, resource.SessionResume, error) {
 	var params sessionResumeRPCParams
 	if decodeFixedObject(raw, &params) != nil || len(params.Session) == 0 {
-		return resource.SessionRef{}, nil, errInvalidRPCParams
+		return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
 	}
 	ref, err := decodeSessionRef(params.Session)
 	if err != nil {
-		return resource.SessionRef{}, nil, err
+		return resource.SessionRef{}, resource.SessionResume{}, err
 	}
 	if len(params.Input) == 0 {
-		return ref, nil, nil
+		return ref, resource.SessionResume{}, nil
 	}
 	var wire sessionResumeRPCInput
 	if decodeFixedObject(&params.Input, &wire) != nil {
-		return resource.SessionRef{}, nil, errInvalidRPCParams
+		return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
 	}
 	initial, err := decodeOptionalSessionInput(wire.InitialInput)
 	if err != nil {
-		return resource.SessionRef{}, nil, err
+		return resource.SessionRef{}, resource.SessionResume{}, err
+	}
+	input := resource.SessionResume{InitialInput: initial}
+	if len(wire.CredentialRotation) != 0 {
+		var rotation resource.CredentialRotation
+		if decodeFixedObject(&wire.CredentialRotation, &rotation) != nil || initial != nil || len(wire.SystemPrompt) != 0 {
+			return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
+		}
+		input.CredentialRotation = &rotation
 	}
 	requireUnarchived, err := decodeOptionalValue[bool](wire.RequireUnarchived)
 	if err != nil {
-		return resource.SessionRef{}, nil, err
+		return resource.SessionRef{}, resource.SessionResume{}, err
 	}
-	input := &resource.SessionResume{InitialInput: initial, RequireUnarchived: requireUnarchived != nil && *requireUnarchived}
+	input.RequireUnarchived = requireUnarchived != nil && *requireUnarchived
 	if len(wire.SystemPrompt) != 0 {
 		prompt, err := decodeJSONString(wire.SystemPrompt)
 		if err != nil || !utf8.Valid(wire.SystemPrompt) || !runtime.ValidConfigStringJSON(bytes.TrimSpace(wire.SystemPrompt)) {
-			return resource.SessionRef{}, nil, errInvalidRPCParams
+			return resource.SessionRef{}, resource.SessionResume{}, errInvalidRPCParams
 		}
 		input.SystemPrompt = &prompt
 	}

@@ -39,12 +39,7 @@ func (a *blockingMutationAPI) CreateSessionWithInput(context.Context, resource.S
 	return resource.SessionCreated{}, nil
 }
 
-func (a *blockingMutationAPI) ResumeSession(context.Context, resource.SessionRef) (resource.Session, error) {
-	a.wait("session/resume")
-	return resource.Session{}, nil
-}
-
-func (a *blockingMutationAPI) ResumeSessionWithInput(context.Context, resource.SessionRef, runtime.Input) (resource.SessionResumed, error) {
+func (a *blockingMutationAPI) ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionResumed, error) {
 	a.wait("session/resume")
 	return resource.SessionResumed{}, nil
 }
@@ -142,7 +137,7 @@ func TestClientMutatingCallWithUnconfirmedReplyIsOutcomeUnknown(t *testing.T) {
 			return c.ResumeSession(ctx, ref, nil)
 		}},
 		{name: "resume session with input", method: "session/resume", call: func(ctx context.Context, c *client.Client) error {
-			return c.ResumeSessionWithInput(ctx, ref, input, nil)
+			return c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input}, &resource.SessionResumed{})
 		}},
 		{name: "close session", method: "session/close", call: func(ctx context.Context, c *client.Client) error {
 			return c.CloseSession(ctx, ref, nil)

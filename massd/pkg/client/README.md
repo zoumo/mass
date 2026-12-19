@@ -14,6 +14,10 @@ An explicit clean `subscription/closed` notification yields `io.EOF`. An unexpec
 
 Use `ArchiveSession(ctx, ref, &session)` to close an inactive Session and hide it from the default list. To interrupt active work before closing, use `ArchiveSessionWithForce(ctx, ref, true, &session)`. Inspect `session.Spec.Archived` and read committed events with `History`. Use `UnarchiveSession` to restore visibility or `ResumeSession` to reconnect and restore visibility in one call. A successful MASS archive can outlive a failed native update. Repeat the explicit archive or unarchive to retry the Codex operation.
 
+## Resume a Session
+
+Use `ResumeSession` with a `*resource.Session` to reuse the current attachment or reopen the saved Session without sending input. To submit a new input after restoration, call `ResumeSessionWithOptions` with a `*resource.SessionResumed`. A nil Go error confirms restoration. Check `InitialInputError` and `InitialInputReceipt` separately before treating the input as delivered. If the response was lost, resume without input and reconcile the original request before repeating it. See the [resume contract](../../../harness/modules/service/session.md#恢复后的显式输入).
+
 ## Load retained history
 
 Call `LoadSession` to start a load and receive a `loadId` and accepted Session. Poll `GetSession` until load completion before sending input on the retained connection, read imported events via `History` with its opaque cursor, and pass `loadId` to `CancelHistoryLoad` to cancel an unfinished load. Replayed interactions carry no live answer authority. See the [load contract](../../../harness/modules/service/load.md) for completion, delivery, and cleanup fields (`historyLoad.completed`, `deliveryCompleted`, `cleanupCompleted`).

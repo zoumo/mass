@@ -58,6 +58,10 @@ func (session *waitSession) Cancel(context.Context) (runtime.CancelReceipt, erro
 	return runtime.CancelReceipt{}, nil
 }
 
+func (*waitSession) Status() agent.SessionStatus {
+	return agent.SessionStatus{State: agent.StateUnknown}
+}
+
 func (session *waitSession) Events() events.Stream { return session.pipe }
 func (session *waitSession) Open(ctx context.Context, _ runtime.OpenRequest) (runtime.SessionInfo, error) {
 	if err := session.pipe.Send(ctx, session.first); err != nil {

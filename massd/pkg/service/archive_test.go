@@ -14,7 +14,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-type pendingArchiveDriver struct{ *failedInputResumeDriver }
+type pendingArchiveDriver struct{ *failedResumeDriver }
 
 func (*pendingArchiveDriver) SessionStatus(string, events.Source) agent.SessionStatus {
 	return agent.SessionStatus{State: agent.StateRunning}
@@ -30,7 +30,7 @@ func (d *pendingArchiveDriver) CloseSession(context.Context, string) error {
 
 func TestArchiveProtectsUnreleasedResumeInput(t *testing.T) {
 	const id = "thread-original"
-	driver := &pendingArchiveDriver{&failedInputResumeDriver{
+	driver := &pendingArchiveDriver{&failedResumeDriver{
 		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 		native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		exit:               make(chan struct{}),
@@ -40,7 +40,8 @@ func TestArchiveProtectsUnreleasedResumeInput(t *testing.T) {
 	ref := resource.SessionRef{SessionID: id}
 	_, err := svc.meta.CreateSession(failedResumeSession(t, id))
 	require.NoError(t, err)
-	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+	result, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("one input")}}})
+	require.Nil(t, result.InitialInputReceipt)
 	require.ErrorContains(t, err, "outcome_unknown")
 	require.EqualValues(t, 1, driver.closes.Load())
 	_, err = svc.ArchiveSession(ref)
@@ -53,7 +54,7 @@ func TestArchiveProtectsUnreleasedResumeInput(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, archived.Spec.Archived)
 	require.EqualValues(t, 2, driver.closes.Load())
-	require.EqualValues(t, 1, driver.inputs.Load())
+	require.EqualValues(t, 1, driver.restores.Load())
 }
 
 func TestArchiveDistinguishesFailedAndUnsupportedInteractionQuery(t *testing.T) {

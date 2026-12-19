@@ -256,7 +256,7 @@ func TestTicket04CodexCloseAndStopAfterUnsupportedItem(t *testing.T) {
 				default:
 				}
 			}
-			if event.Event.Source().WorkTerminal() {
+			if state, ok := event.Event.Payload().(events.StateUpdate); ok && state.State == events.Idle && state.StopReason != "" {
 				select {
 				case completed <- struct{}{}:
 				default:
@@ -383,15 +383,12 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 					require.Error(t, err)
 				} else {
 					require.NoError(t, err, "the SDK decides whether a new input may join current work")
-					expected := agent.InputAppliedCurrentWork
+					expected := agent.InputApplied
 					if kind == "claude" {
-						expected = agent.InputAppliedBestEffort
+						expected = agent.InputApplied
 					}
 					require.Equal(t, expected, receipt.Result)
 					if kind == "claude" {
-						require.NotEmpty(t, submitted.WorkID)
-						require.Equal(t, submitted.WorkID, receipt.WorkID)
-						require.Equal(t, submitted.WorkID, first.receipt.Target)
 						again, retryErr := session.Cancel(fixture.Context(t))
 						require.Equal(t, first.receipt, again)
 						require.Equal(t, first.err, retryErr)

@@ -40,7 +40,7 @@ func (s *Service) bindContextLocked(run *runBinding, l *lane) {
 	if run == nil || l == nil {
 		return
 	}
-	source := l.source.WithWork("")
+	source := l.source
 	if !source.SameRun(source) {
 		return
 	}
@@ -69,7 +69,7 @@ func (s *Service) clearContextBindingLocked(l *lane) {
 	if l == nil {
 		return
 	}
-	s.clearContextBinding(l.session.Status.SessionID, l.session.Metadata.UID, l.session.Spec.RuntimeRef, l.source.WithWork(""), l.contextBindingOrder)
+	s.clearContextBinding(l.session.Status.SessionID, l.session.Metadata.UID, l.session.Spec.RuntimeRef, l.source, l.contextBindingOrder)
 }
 
 func (s *Service) clearContextBinding(sessionID, uid, runtimeName string, source events.Source, order uint64) {
@@ -90,7 +90,7 @@ func (s *Service) captureContextUsageLocked(l *lane, e events.SessionEvent) {
 	if !ok || usage.Context == nil || e.Replay != nil || e.Validate() != nil {
 		return
 	}
-	source := l.source.WithWork("")
+	source := l.source
 	if !source.SameRun(e.Source()) {
 		return
 	}

@@ -499,7 +499,7 @@ func TestRoutingPreviousSchemaRefused(t *testing.T) {
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()
-	_, err = db.ExecContext(t.Context(), "PRAGMA application_id=1398096210; PRAGMA user_version=31;")
+	_, err = db.ExecContext(t.Context(), "PRAGMA application_id=1398096210; PRAGMA user_version=36;")
 	require.NoError(t, err)
 	_, err = db.ExecContext(t.Context(), "PRAGMA journal_mode=WAL; CREATE TABLE topics (id TEXT PRIMARY KEY);")
 	require.NoError(t, err)

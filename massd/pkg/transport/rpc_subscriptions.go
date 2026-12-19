@@ -314,7 +314,7 @@ func (s *rpcSubscription) forwardEvent(ctx context.Context, event events.Session
 			// settled or was sent in the pending snapshot.
 			base := event.EventBase
 			base.EventID = uuid.NewString()
-			base.ItemID, base.Work = "", nil
+			base.ItemID = ""
 			event, err = events.NewEvent(base, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, event.Source())
 			if err != nil {
 				s.sendClosed(ctx, err)

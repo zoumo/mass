@@ -65,7 +65,7 @@ func TestMapEventPreservesSDKIdentityAndMeta(t *testing.T) {
 		MessageID: "message-1",
 		Content:   []agent.ContentBlock{{Text: &agent.ContentBlockText{Text: "answer"}}},
 	}
-	source := events.NewSource().WithWork("work-1")
+	source := events.NewSource()
 	mapped, err := MapEvent(
 		runtime.Address{Namespace: "one", SessionName: "demo"},
 		source,
@@ -97,7 +97,6 @@ func TestMapEventPreservesSDKIdentityAndMeta(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), "9007199254740993")
 	require.True(t, source.SameRun(mapped.Source()))
-	require.Equal(t, "work-1", mapped.Source().Work())
 }
 
 func TestMapEventNormalizesRawJSONWithoutLosingValues(t *testing.T) {
@@ -544,10 +543,10 @@ func TestReceiptAndErrorMapping(t *testing.T) {
 	yes := true
 	receipt := MapInputReceipt(agent.InputReceipt{
 		Submission: "submission-1",
-		Result:     agent.InputAppliedCurrentWork,
+		Result:     agent.InputApplied,
 		Acceptance: agent.Acceptance{Sent: &yes},
 	})
-	require.Equal(t, agent.InputAppliedCurrentWork, receipt.Result)
+	require.Equal(t, agent.InputApplied, receipt.Result)
 	require.NotSame(t, &yes, receipt.Acceptance.Sent)
 	require.True(t, *receipt.Acceptance.Sent)
 

@@ -63,8 +63,10 @@ func main() {
 				}
 			}
 			// Facts deliberately precede the acceptance response on the same connection.
+			notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
 			notify("turn/started", map[string]any{"threadId": id, "turn": map[string]any{"id": "turn-" + id, "status": "inProgress", "items": []any{}}})
 			notify("item/completed", map[string]any{"threadId": id, "turnId": "turn-" + id, "completedAtMs": 1, "item": map[string]any{"id": "answer-" + id, "type": "agentMessage", "text": "owned late answer"}})
+			notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}})
 			notify("turn/completed", map[string]any{"threadId": id, "turn": map[string]any{"id": "turn-" + id, "status": "completed", "items": []any{}}})
 			reply(map[string]any{"turn": map[string]any{"id": "turn-" + id, "status": "completed", "items": []any{}}})
 		case "thread/unsubscribe":

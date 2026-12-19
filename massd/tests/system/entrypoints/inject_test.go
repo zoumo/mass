@@ -135,7 +135,6 @@ func TestInjectNativeDaemonSuccess(t *testing.T) {
 			var canceled runtime.CancelReceipt
 			require.NoError(t, c.Cancel(fixture.Context(t), ref, &canceled))
 			require.Equal(t, "noActiveWork", canceled.Result)
-			require.Empty(t, canceled.Target)
 			var current resource.Session
 			require.NoError(t, c.GetSession(fixture.Context(t), ref, &current))
 			require.Equal(t, events.Idle, current.Status.State)

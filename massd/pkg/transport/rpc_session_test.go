@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -34,6 +35,12 @@ type sessionRPCDriver struct {
 	resumeInputs    []*runtime.Input
 	plainOpens      int
 	plainResumes    int
+	subscriptions   int
+	prompts         int
+	resumePrompt    string
+	source          events.Source
+	resumeGate      chan struct{}
+	closeGate       chan struct{}
 	closes          int
 	resumeErr       error
 	loadEntry       chan struct{}
@@ -47,6 +54,13 @@ func newSessionRPCDriver() *sessionRPCDriver {
 		loadEntry:   make(chan struct{}, 1),
 		loadRelease: make(chan struct{}),
 	}
+}
+
+func (d *sessionRPCDriver) Observe(pipe *events.EventPipe) events.Stream {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.subscriptions++
+	return pipe
 }
 
 func (d *sessionRPCDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
@@ -85,30 +99,21 @@ func (d *sessionRPCDriver) OpenSessionWithInput(_ context.Context, _ runtime.Add
 func (d *sessionRPCDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.plainResumes++
+	d.resumePrompt = spec.SystemPrompt
+	gate := d.resumeGate
 	err := d.resumeErr
 	d.mu.Unlock()
 	if err != nil {
 		return runtime.SessionInfo{}, err
 	}
-	session := d.nativeSession(spec)
-	session.SessionID = id
-	return session, nil
-}
-
-func (d *sessionRPCDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
-	copied, err := runtime.CopyInput(input)
-	if err != nil {
-		return runtime.SessionInfo{}, err
+	if gate != nil {
+		<-gate
 	}
+	session := d.nativeSession(spec)
 	d.mu.Lock()
-	d.resumeInputs = append(d.resumeInputs, &copied)
+	d.source = session.Source
 	d.mu.Unlock()
-	session := d.nativeSession(spec)
 	session.SessionID = id
-	session.InitialInputReceipt = &runtime.InputReceipt{
-		Submission: "resume-submission",
-		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
-	}
 	return session, nil
 }
 
@@ -140,8 +145,15 @@ func (d *sessionRPCDriver) Replay(ctx context.Context, _ string, _ runtime.Addre
 }
 
 func (*sessionRPCDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
-func (*sessionRPCDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
-	return runtime.InputReceipt{}, errors.New("unexpected prompt")
+func (d *sessionRPCDriver) SendPrompt(_ context.Context, _ string, input runtime.Input) (runtime.InputReceipt, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.prompts++
+	d.resumeInputs = append(d.resumeInputs, &input)
+	if input.Content[0].Text.Text == "reject" {
+		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, &runtime.OperationError{Code: "conflict", Reason: "input_not_sent", Message: "Input rejected"}
+	}
+	return runtime.InputReceipt{Submission: "resume-submission", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (*sessionRPCDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
@@ -153,6 +165,9 @@ func (*sessionRPCDriver) AnswerInteraction(context.Context, string, string, any)
 }
 
 func (d *sessionRPCDriver) CloseSession(context.Context, string) error {
+	if d.closeGate != nil {
+		<-d.closeGate
+	}
 	d.mu.Lock()
 	d.closes++
 	d.mu.Unlock()
@@ -167,6 +182,11 @@ func (d *sessionRPCDriver) Stop(context.Context) error {
 type sessionRPCFactory struct{ driver *sessionRPCDriver }
 
 func (sessionRPCFactory) Validate(runtime.Config) error { return nil }
+
+func (f sessionRPCFactory) ValidateInitialInput(input runtime.Input) error {
+	return f.driver.ValidateInitialInput(input)
+}
+
 func (f sessionRPCFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -514,7 +534,7 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	sendCall(t, conn, "resume-plain", "session/resume", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
 	require.Nil(t, readRPC(t, conn).Error)
 	fixture.driver.mu.Lock()
-	require.Equal(t, 1, fixture.driver.plainResumes)
+	require.Equal(t, 2, fixture.driver.plainResumes)
 	fixture.driver.mu.Unlock()
 }
 
@@ -725,6 +745,7 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "history empty order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":""}}`},
 		{name: "history numeric order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":1}}`},
 		{name: "history null order", method: "session/history", params: `{"session":{"sessionId":"native"},"query":{"order":null}}`},
+		{name: "rotation with explicit input", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"credentialRotation":{},"initialInput":{"content":[{"type":"text","text":"once"}]}}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			id := "invalid-" + test.name
@@ -902,10 +923,157 @@ func (d *sessionRPCDriver) Open(ctx context.Context, address runtime.Address, re
 		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
 	}
 	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+		return runtime.SessionInfo{}, errors.New("resume dispatched input before commit")
 	}
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)
 	}
 	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+}
+
+func TestRPCConcurrentPlainResume(t *testing.T) {
+	for _, initial := range []events.SessionState{"offline", events.Unknown} {
+		t.Run(string(initial), func(t *testing.T) {
+			f := newSessionRPCFixture(t, false)
+			d := f.driver
+			d.resumeGate = make(chan struct{})
+			d.closeGate = make(chan struct{})
+			defer closeSignal(d.resumeGate)
+			defer closeSignal(d.closeGate)
+			original, err := f.store.Meta.CreateSession(resource.Session{
+				Metadata: resource.Metadata{Namespace: "demo", Name: "shared"},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir(), SystemPrompt: "saved"}},
+				Status:   resource.SessionStatus{SessionID: "shared-id", State: initial},
+			})
+			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: original.Status.SessionID}
+			conn := dialRPC(t, f.server, rpcHeaders("test-token"))
+			sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+			require.Nil(t, readRPC(t, conn).Error)
+			waitState := func(state events.SessionState) {
+				t.Helper()
+				require.Eventually(t, func() bool {
+					r, err := f.svc.GetSession(ref)
+					return err == nil && r.Status.State == state
+				}, 3*time.Second, time.Millisecond)
+			}
+			const byID = `{"session":{"sessionId":"shared-id"},"input":{"systemPrompt":"first"}}`
+			const byName = `{"session":{"namespace":"demo","name":"shared"},"input":{"systemPrompt":"ignored"}}`
+			batch := func() {
+				t.Helper()
+				for i := range 5 {
+					sendCall(t, conn, strconv.Itoa(i), "session/resume", byName)
+				}
+			}
+			check := func(count int, state events.SessionState) {
+				t.Helper()
+				for range count {
+					response := readRPC(t, conn)
+					require.Nil(t, response.Error)
+					var result resource.SessionResumed
+					require.NoError(t, json.Unmarshal(response.Result, &result))
+					require.Equal(t, original.Metadata.UID, result.Metadata.UID)
+					require.Equal(t, ref.SessionID, result.Status.SessionID)
+					require.Equal(t, state, result.Status.State)
+					require.Equal(t, original.Spec, result.Spec)
+					require.Nil(t, result.InitialInputReceipt)
+				}
+			}
+			sendCall(t, conn, "owner", "session/resume", byID)
+			waitState("opening")
+			batch()
+			close(d.resumeGate)
+			check(6, events.Unknown)
+			d.mu.Lock()
+			source := d.source
+			d.mu.Unlock()
+			for _, state := range []events.SessionState{events.Idle, events.Running, events.RequiresAction} {
+				event, err := events.NewEvent(events.EventBase{
+					EventID: uuid.NewString(), Namespace: "demo", SessionName: "shared", SessionID: ref.SessionID, Time: time.Now().UTC(),
+				}, events.StateUpdate{State: state}, source)
+				require.NoError(t, err)
+				require.NoError(t, d.pipe.Send(t.Context(), event))
+				waitState(state)
+				batch()
+				check(5, state)
+			}
+			done := make(chan error, 1)
+			go func() {
+				if initial == events.Unknown {
+					_, err := f.svc.StopRuntime(t.Context(), "agent")
+					done <- err
+				} else {
+					_, err := f.svc.CloseSession(t.Context(), ref)
+					done <- err
+				}
+			}()
+			waitState("closing")
+			batch()
+			reason := runtime.ResumeReasonOwnerConflict
+			if initial == events.Unknown {
+				reason = runtime.ResumeReasonRuntimeUnavailable
+			}
+			for range 5 {
+				requireServiceRPCError(t, readRPC(t, conn), "conflict", reason)
+			}
+			close(d.closeGate)
+			require.NoError(t, <-done)
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			require.Equal(t, 1, d.plainResumes)
+			require.Equal(t, 1, d.subscriptions)
+			require.Equal(t, "first", d.resumePrompt)
+			require.Zero(t, d.prompts)
+			require.Empty(t, d.resumeInputs)
+		})
+	}
+}
+
+func TestRPCConcurrentResumeInput(t *testing.T) {
+	f := newSessionRPCFixture(t, false)
+	d := f.driver
+	d.resumeGate = make(chan struct{})
+	defer closeSignal(d.resumeGate)
+	original, err := f.store.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "shared"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+		Status:   resource.SessionStatus{SessionID: "shared-id", State: "offline"},
+	})
+	require.NoError(t, err)
+	conn := dialRPC(t, f.server, rpcHeaders("test-token"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+	require.Nil(t, readRPC(t, conn).Error)
+	sendCall(t, conn, "reject", "session/resume", `{"session":{"sessionId":"shared-id"},"input":{"initialInput":{"content":[{"type":"text","text":"reject"}]}}}`)
+	require.Eventually(t, func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return d.plainResumes == 1
+	}, 3*time.Second, time.Millisecond)
+	sendCall(t, conn, "accept", "session/resume", `{"session":{"namespace":"demo","name":"shared"},"input":{"initialInput":{"content":[{"type":"text","text":"accept"}]}}}`)
+	close(d.resumeGate)
+	var ids []string
+	for range 2 {
+		response := readRPC(t, conn)
+		require.Nil(t, response.Error)
+		var result resource.SessionResumed
+		require.NoError(t, json.Unmarshal(response.Result, &result))
+		require.Equal(t, original.Metadata.UID, result.Metadata.UID)
+		require.NotNil(t, result.InitialInputReceipt)
+		ids = append(ids, string(response.ID))
+		if string(response.ID) == `"reject"` {
+			require.NotNil(t, result.InitialInputError)
+			require.Equal(t, "input_not_sent", result.InitialInputError.Reason)
+			require.Equal(t, runtime.Bool(false), result.InitialInputReceipt.Acceptance.Sent)
+			require.NotContains(t, string(response.Result), `"result":""`)
+			require.NotContains(t, string(response.Result), `"submission":""`)
+		} else {
+			require.Nil(t, result.InitialInputError)
+			require.Equal(t, "resume-submission", result.InitialInputReceipt.Submission)
+		}
+	}
+	require.ElementsMatch(t, []string{`"reject"`, `"accept"`}, ids)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	require.Equal(t, 1, d.plainResumes)
+	require.Equal(t, 2, d.prompts)
 }

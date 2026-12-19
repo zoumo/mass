@@ -91,8 +91,9 @@ func ticket08Loaded(t *testing.T, kind, mode string) (*entrypointSuite, resource
 	s.Require().True(loaded.Status.HistoryLoad.NativeResumed)
 	s.Require().True(loaded.Status.HistoryLoad.NativeCompleted)
 	s.Require().False(loaded.Status.HistoryLoad.CleanupCompleted)
-	s.NotEqual(events.RequiresAction, loaded.Status.State)
-	if kind == "claude" {
+	if kind == "codex" {
+		s.Equal(events.Idle, loaded.Status.State)
+	} else {
 		s.Contains([]events.SessionState{events.Unknown, events.Idle}, loaded.Status.State, "only a native observation can establish idle after load")
 	}
 	page := s.historyAt(ref, loaded.Status.HistoryLoad.LastCommittedEventID)
@@ -117,7 +118,7 @@ func ticket08ApprovalContinuation(t *testing.T, kind string) {
 			s.Nil(receipt.Acceptance.NativeAccepted)
 		}
 		receipts = append(receipts, receipt)
-		answered, received := false, false
+		answered, received, idle := false, false, false
 		for {
 			s.Require().True(scan.Scan())
 			var e events.SessionEvent
@@ -148,6 +149,18 @@ func ticket08ApprovalContinuation(t *testing.T, kind string) {
 				answered = true
 			}
 			if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
+				if kind == "codex" {
+					meta, _ := e.Meta["codex"].(map[string]any)
+					if !idle {
+						s.Require().Equal("thread/status/changed", meta["method"])
+						s.Require().True(answered && received)
+						idle = true
+						continue
+					}
+					s.Require().Equal("turn/completed", meta["method"])
+					s.Equal(receipt.Submission, meta["turnId"])
+					s.Equal("completed", state.StopReason)
+				}
 				if kind == "claude" {
 					meta, _ := e.Meta["claude"].(map[string]any)
 					s.Equal("idle", meta["nativeState"])

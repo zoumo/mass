@@ -95,6 +95,9 @@ func (d *contextUsageDriver) currentSource() events.Source {
 type contextUsageFactory struct{ driver *contextUsageDriver }
 
 func (f contextUsageFactory) Validate(runtime.Config) error { return nil }
+
+func (contextUsageFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f contextUsageFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }

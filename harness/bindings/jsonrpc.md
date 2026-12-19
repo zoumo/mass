@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex"
-  at: "2026-12-18T01:08:20+08:00"
+  at: "2026-12-18T04:08:21+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -29,7 +29,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 
 ## 基础规则
 
-采用 JSON-RPC **2.0** 的请求、响应和通知信封，所有消息带 `"jsonrpc":"2.0"`。MASS 应用协议版本为 `"2"`。消息遵循以下应用规则。
+采用 JSON-RPC **2.0** 的请求、响应和通知信封，所有消息带 `"jsonrpc":"2.0"`。MASS 应用协议版本为 `"3"`。消息遵循以下应用规则。
 
 - 每条传输消息只承载一个 JSON 对象，不支持 batch；数组整体返回 Invalid Request，不执行其中任何元素。
 - 客户端业务调用必须带 `id`；接受字符串或 0 至 9007199254740991 的整数，拒绝 null、负数和小数。SDK 生成不重复的非空字符串 ID。同一连接内调用者不复用 ID；服务端发现同一在途 ID 被重复提交时关闭该连接，避免关联歧义。ID 不是幂等键。
@@ -55,7 +55,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
   "id": "1",
   "method": "initialize",
   "params": {
-    "protocolVersion": "2",
+    "protocolVersion": "3",
     "clientInfo": {"name": "massctl", "version": "example"}
   }
 }
@@ -66,18 +66,18 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
   "jsonrpc": "2.0",
   "id": "1",
   "result": {
-    "protocolVersion": "2",
+    "protocolVersion": "3",
     "serverInfo": {"name": "mass", "version": "example"}
   }
 }
 ```
 
 - `protocolVersion` 必填；clientInfo 可选，提供时 name/version 必填。serverInfo 必填。
-- 两端只接受精确版本 `"2"`。服务端收到其他版本时返回 `-32001`，附带 `unsupported_protocol_version`，随后关闭连接。客户端收到其他版本的成功响应时拒绝初始化并关闭连接。客户端不得静默换协议重发业务请求。
+- 两端只接受精确版本 `"3"`。服务端收到其他版本时返回 `-32001`，附带 `unsupported_protocol_version`，随后关闭连接。客户端收到其他版本的成功响应时拒绝初始化并关闭连接。客户端不得静默换协议重发业务请求。
 - 未初始化的业务请求返回协议错误，不调用 Service。重复 initialize 返回协议错误，不重置连接或已有订阅。
 - 初始化成功响应必须先完成本地发送排序，连接才允许业务派发。客户端必须等到成功响应后再发业务请求，不流水发送初始化和业务。
 - initialize 不创建 Session、不启动 Runtime、不补历史。成功只证明协议入口已就绪。
-- v2 方法集固定且必须完整实现。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
+- v3 方法集固定且必须完整实现。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
 - Runtime spec 的 `tools` 提供默认工具选项。Session spec 和 `session/load` 的 `tools` 提供显式覆盖。Session 在附着成功后提供 `effectiveTools`，同时返回 `elicitation` 和 `restrictLocal` 两个布尔字段。
 - 破坏性协议变更升级 protocolVersion；软件版本、业务合同版本与原生 Agent 版本不能替代它。
 
@@ -109,7 +109,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 | `session/prompt` | `{session: SessionRef, input: SessionInput}` | InputReceipt |
 | `session/answer` | `{session: SessionRef, interaction: InteractionRef, answer: InteractionAnswer}` | InteractionReceipt |
 | `session/setConfig` | `{session: SessionRef, change: ConfigChange}` | ConfigUpdated |
-| `session/cancel` | `{session: SessionRef}` | 成功返回 CancelReceipt，业务失败在 `error.data.receipt` 保留控制目标和 `acceptance`。仅 `sent: false` 证明未发送，缺失的证据表示未知。控制确认不代表工作结束。 |
+| `session/cancel` | `{session: SessionRef}` | 成功返回 CancelReceipt，业务失败在 `error.data.receipt` 保留 `acceptance`。仅 `sent: false` 证明未发送，缺失的证据表示未知。控制确认不代表工作结束。 |
 | `session/history` | `{session: SessionRef, query?: HistoryQuery}` | HistoryPage |
 | `session/load` | `{input: SessionLoad}` | SessionLoadAccepted |
 | `session/cancelLoad` | `{session: SessionRef, loadId: string}` | HistoryLoadStatus |
@@ -133,9 +133,20 @@ runtime/update 仍完整替换 spec；create/resume/load 仍使用 Runtime Sessi
 
 `session/create` 的 `input.spec.disableNativeEvents` 和 `session/load` 的 `input.disableNativeEvents` 均可省略。提供时须使用该字段名和布尔值。其他大小写写法（包括与正名同时出现）和 `null` 返回 `-32602`。重复 JSON 键按[基础规则](#基础规则)返回 `-32600`。
 
+`session/resume` 的 `input.credentialRotation` 仅适用于按 sessionId 发起的[离线凭据轮换](../modules/service/session.md#离线凭据轮换)，与 systemPrompt 和 initialInput 互斥。
+
 `session/archive` 和 `session/resume` 的请求参数及其嵌套固定字段区分大小写。字段名大小写有误时返回 `-32602`，即使同时提供了正确字段名。服务端在关闭会话、解档或派发输入之前拒绝请求。`session/archive` 的 `force` 可省略，默认值为 `false`，传入 `null` 或其他非布尔值返回 `-32602`。
 
 `session/resume` 的 `input.requireUnarchived` 为可选布尔值。自动重连传 `true`，MASS 或 Codex 原生会话已归档时返回 `conflict/session_archived`。显式恢复可省略或传 `false`。传入 `null` 或其他类型返回 `-32602`。
+
+显式输入的结果随已恢复的 Session 返回。例如原生已发送但响应超时时，`result` 除 Session 字段外包含以下字段。Go 客户端通过 `ResumeSessionWithOptions` 接收 `SessionResume`，要求提供 `*SessionResumed` 输出。调用者检查 `initialInputError` 和回执，缺少可确认的结果时按未知处理。仅核对连接时省略 `initialInput`。
+
+```json
+{
+  "initialInputReceipt": {"submission": "request-1", "acceptance": {"sent": true}},
+  "initialInputError": {"code": "outcome_unknown", "reason": "timeout", "message": "Input result unconfirmed"}
+}
+```
 
 `session/resume` 保留 `SessionResumed`，成功可以先于首次在线观察。[恢复失败](../modules/service/session.md#恢复失败)的 `code` 和 `reason` 经 `-32000` 的 `error.data` 返回，不增加新的 JSON-RPC 错误码。请求可能已发出却没有可靠响应时，调用者按结果未确认处理，不将断线或超时视为未派发。
 
