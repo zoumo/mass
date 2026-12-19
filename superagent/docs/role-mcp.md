@@ -5,7 +5,7 @@ CUA MCP (`/apis/mcp/cua`) integration boundaries, routing and Ticket orchestrati
 Internal Event dispatch, Trigger Outbox delivery, and DWS outbound echoes.
 
 - HTTP intake, trusted resource reads, telemetry queries, Operator reconciliation,
-  and scheduled task HTTP endpoints: [Core v1 API](../core/docs/API.md) and [OpenAPI](../openapi.json)
+  and scheduled task HTTP endpoints: [Core v1 API](../core/docs/API.md) and [OpenAPI](../core/docs/openapi.json)
 - Startup, default role runtimes, CUA Relay/target deployment, and CLI commands:
   [Superagent deployment guide](../README.md)
 - CUA MCP tool parameters and desktop/PTY workflows: [CUA tool reference](../../extensions/cua/README.md)

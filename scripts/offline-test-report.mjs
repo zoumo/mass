@@ -12,7 +12,7 @@ const stageOnly = mode === 'build' || mode === 'static'
 const job = Object.hasOwn(testJobs, mode) ? mode : undefined
 const aggregate = mode === 'offline' && existsSync(join(directory, 'test-plan.json'))
 const scale = 'massd/pkg/eventstore/file'
-const coreIntegration = 'superagent/core/tests/componentintegration'
+const coreIntegration = 'superagent/tests/componentintegration/core'
 const requiredGo = {
   [superagentSystem]: ['TestSystemTicketQuotedReply', 'TestSystemIssueDirectCompletion', 'TestSystemIssueMixedDelegation'],
   [coreIntegration]: ['TestCutoverTriggerTicketAcrossRestart', 'TestTriggerDispatchPressure'],

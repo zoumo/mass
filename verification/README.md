@@ -38,7 +38,7 @@ Go 回放按反例的关键顺序安排屏障，允许额外观察步骤和调�
 ## Core binding recovery
 
 Run `python3 verification/check.py binding` with the same tools and environment as the Session check.
-Run `GOWORK=off GOPROXY=off GOMAXPROCS=2 go test -race -count=1 ./superagent/core/tests/componentintegration -run 'Recovery|Restart|Lifecycle'`
+Run `GOWORK=off GOPROXY=off GOMAXPROCS=2 go test -race -count=1 ./superagent/tests/componentintegration/core -run 'Recovery|Restart|Lifecycle'`
 for the process scenarios. The three-process cutover test requires the local Core and testdws fixtures from
 [the offline Go script](../scripts/test-superagent-go.sh).
 
@@ -60,10 +60,10 @@ native send of A with an unknown result and a separate pending B. Operator retry
 and synthetic Router events. It closes and reopens the store after admitting A and queuing B,
 then again after settling B. It checks actual attempt IDs, binding ID, Session ID and UID,
 credential access, rejection of a second operation and a stale replacement, and late settlement.
-The test supplies massd results. [TestInternalEventRestartAfterLostReceipt](../superagent/core/tests/componentintegration/internal_event_process_test.go)
+The test supplies massd results. [TestInternalEventRestartAfterLostReceipt](../superagent/tests/componentintegration/core/internal_event_process_test.go)
 drops the actual Inject response for a two-event batch A. The first restart sends B alone.
 The second keeps the native call count at two until explicit Operator retry.
-[TestTicketRecoveryRestartAtReplacement](../superagent/core/tests/componentintegration/work_lifecycle_process_test.go)
+[TestTicketRecoveryRestartAtReplacement](../superagent/tests/componentintegration/core/work_lifecycle_process_test.go)
 checks the persisted candidate across interrupted Create and response loss.
 
 ### Counterexamples
