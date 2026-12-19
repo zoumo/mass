@@ -278,7 +278,7 @@ func githubCreateIssue(t *testing.T, f *triggertest.CoreFixture, message map[str
 		"targets": []map[string]any{{"create": map[string]string{"title": "Fixture Issue", "workspace": f.Dir}, "messageIds": ids}},
 	}
 	type decision struct{ Targets []struct{ IssueID string } }
-	reply := triggertest.CallRoleTool[decision](t, f.Endpoint, f.RoleToken, "route_trigger_messages", body)
+	reply := triggertest.CallRoleTool[decision](t, f.Endpoint+"/apis/mcp/router", f.RoleToken, "route_trigger_messages", body)
 	require.Len(t, reply.Targets, 1)
 	require.NotEmpty(t, reply.Targets[0].IssueID)
 	return reply.Targets[0].IssueID
@@ -292,10 +292,10 @@ func githubRegisterFixturePR(t *testing.T, f *triggertest.CoreFixture, issueID, 
 		Revision     int
 		PullRequests []struct{ CanonicalURL, ThreadID, IssueID string }
 	}
-	before := triggertest.CallRoleTool[issueView](t, f.Endpoint, token, "get_issue", struct{}{})
+	before := triggertest.CallRoleTool[issueView](t, f.Endpoint+"/apis/mcp/issue", token, "get_issue", struct{}{})
 	body := corefixture.PRRegistration("register-"+prURL, prURL)
-	triggertest.CallRoleTool[json.RawMessage](t, f.Endpoint, token, "register_pull_requests", body)
-	issue := triggertest.CallRoleTool[issueView](t, f.Endpoint, token, "get_issue", map[string][]string{"include": {"pullRequests"}})
+	triggertest.CallRoleTool[json.RawMessage](t, f.Endpoint+"/apis/mcp/issue", token, "register_pull_requests", body)
+	issue := triggertest.CallRoleTool[issueView](t, f.Endpoint+"/apis/mcp/issue", token, "get_issue", map[string][]string{"include": {"pullRequests"}})
 	require.Equal(t, issueID, issue.ID)
 	require.Equal(t, before.Revision+1, issue.Revision)
 	require.Contains(t, issue.PullRequests, struct{ CanonicalURL, ThreadID, IssueID string }{prURL, prURL, issueID})

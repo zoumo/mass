@@ -224,11 +224,11 @@ func checkRoleCatalog(t *testing.T, role, names string, reply roleReply) {
 	for _, entry := range reply.Result.Tools {
 		got = append(got, entry.Name)
 		if entry.Name == "get_ticket" {
-			schema := `{"type":"object","properties":{},"additionalProperties":false,"required":[]}`
+			expectedSchema := `{"type":"object","properties":{},"additionalProperties":false,"required":[]}`
 			if role == "issue" {
-				schema = `{"type":"object","properties":{"ticketId":{"type":"string","minLength":1}},"additionalProperties":false,"required":["ticketId"]}`
+				expectedSchema = `{"type":"object","properties":{"ticketId":{"type":"string","minLength":1}},"additionalProperties":false,"required":["ticketId"]}`
 			}
-			require.JSONEq(t, schema, string(entry.InputSchema))
+			require.JSONEq(t, expectedSchema, string(entry.InputSchema))
 		}
 	}
 	require.ElementsMatch(t, strings.Fields(names), got)

@@ -124,7 +124,7 @@ func (s *Server) registerMCP(api *httpAPI) {
 			"503": api.coreError("Core unavailable"),
 		},
 	}
-	for _, endpoint := range append(roleMCPs[:], roleMCP{name: "superagent", path: mcpPath, operationID: "callRoleMcp"}) {
+	for _, endpoint := range roleMCPs {
 		operation.Path, operation.OperationID = endpoint.path, endpoint.operationID
 		operation.Summary = "Exchange stateless MCP 2026-07-28 JSON-RPC messages with " + endpoint.name
 		api.registerRaw(operation, func(w http.ResponseWriter, r *http.Request) {

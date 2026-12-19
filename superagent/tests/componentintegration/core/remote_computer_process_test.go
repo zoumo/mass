@@ -56,7 +56,7 @@ func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeS
 		FileKeyRef: &mcp.FileKeyRef{Path: corefixture.CapabilityPath(f, binding), Key: "AUTHORIZATION"},
 	}}}
 	require.Equal(t, runtime.MCPServer{
-		Name: "superagent", Type: runtime.MCPTransportHTTP, URL: endpoint + "/apis/mcp/core_tools", Headers: headers,
+		Name: "superagent-" + binding.Role, Type: runtime.MCPTransportHTTP, URL: endpoint + "/apis/mcp/" + binding.Role, Headers: headers,
 	}, servers[0])
 	if binding.Role == "router" {
 		require.Len(t, servers, 1)
@@ -86,8 +86,8 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	require.NoError(t, store.Close())
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET spec=json_set(spec,'$.mcpServers[0].url',
-		replace(json_extract(spec,'$.mcpServers[0].url'),'/apis/mcp/core_tools',?)) WHERE role='router'`, corefixture.LegacyRoleMCPPath)
+	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET spec=json_set(spec,
+		'$.mcpServers[0].name','other-service','$.mcpServers[0].url','https://other.example.com/mcp') WHERE role='router'`)
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 	config := string(file) + fmt.Sprintf(corefixture.RemoteComputerFixture, "http://127.0.0.1:1")
@@ -95,8 +95,6 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	p := f.Start()
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, 1, routerBinding.Generation)
-	status, _ := corefixture.Request(t, http.MethodPost, p.Endpoint, corefixture.LegacyRoleMCPPath, corefixture.RoleToken(t, f, routerBinding), nil)
-	require.Equal(t, http.StatusNotFound, status)
 	readRemoteComputerSession(t, massd, peer, routerBinding, f, p.Endpoint)
 	router := startRoleMCP(t, f, routerBinding)
 	issueBinding, _ := nativeWorkIssue(t, f, p, peer, router, "remote-computer")
@@ -241,7 +239,7 @@ func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.C
 	return legacy
 }
 
-func TestLegacyBusinessMCPRouterReplacement(t *testing.T) {
+func TestChangedMCPRouterReplacement(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, operator := corefixture.EventFixture(t, endpoint)
@@ -252,7 +250,8 @@ func TestLegacyBusinessMCPRouterReplacement(t *testing.T) {
 	p.Stop(t, false)
 
 	legacy := seedLegacyRoleSession(t, f, massd, router, original, func(spec *resource.SessionSpec) {
-		(*spec.MCPServers)[0].URL = p.Endpoint + corefixture.LegacyRoleMCPPath
+		(*spec.MCPServers)[0].Name = "other-service"
+		(*spec.MCPServers)[0].URL = "https://other.example.com/mcp"
 	})
 	p = f.Start()
 	blocked := corefixture.WaitBinding(t, p, "router", "", "blocked")
@@ -263,8 +262,23 @@ func TestLegacyBusinessMCPRouterReplacement(t *testing.T) {
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("router-awaiting-mcp-replacement"))
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, source.EventID, "pending").SentAt)
 	peer.quiet(t, 100*time.Millisecond)
-	recovery := corefixture.RecoveryFor("replace-legacy-router", "replace", blocked.ID)
+	recovery := corefixture.RecoveryFor("replace-router", "replace", blocked.ID)
 	recovery.StopRuntime = true
+
+	// Simulate a restart after persisting the operation and before releasing the owner.
+	p.Stop(t, false)
+	pending, err := json.Marshal(core.Recovery{
+		RecoveryRequest: recovery, ID: recovery.OperationID, Status: "reconciling",
+		SessionID: blocked.SessionID, SessionUID: blocked.SessionUID, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	})
+	require.NoError(t, err)
+	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET state='recovering',
+		body=json_set(body,'$.state','recovering','$.recovery',json(?)) WHERE id=?`, string(pending), blocked.ID)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+	p = f.Start()
 	replaced := corefixture.RecoverRoleBinding(t, p, operator, recovery)
 	fresh := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, replaced.ReplacementSessionBindingID, fresh.ID)
@@ -273,7 +287,8 @@ func TestLegacyBusinessMCPRouterReplacement(t *testing.T) {
 	var current resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: fresh.SessionID}, &current))
 	require.Len(t, *current.Spec.MCPServers, 1)
-	require.Equal(t, p.Endpoint+"/apis/mcp/core_tools", (*current.Spec.MCPServers)[0].URL)
+	require.Equal(t, "superagent-router", (*current.Spec.MCPServers)[0].Name)
+	require.Equal(t, p.Endpoint+"/apis/mcp/router", (*current.Spec.MCPServers)[0].URL)
 	next := peer.next(t, "turn/start")
 	require.Equal(t, fresh.SessionID, next.session)
 	events := decodeInternalBatch(t, next, source.EventID)
@@ -288,6 +303,8 @@ func TestLegacyBusinessMCPRouterReplacement(t *testing.T) {
 		note.answer <- nativeSubmitAnswer{complete: true}
 	}
 	corefixture.WaitWorkEvent(t, p, recoveries[0].ID, "sent")
+	require.Equal(t, replaced, corefixture.RecoverRoleBinding(t, p, operator, recovery))
+	require.Len(t, corefixture.WorkEvents(t, p, "binding_recovered"), 1)
 	var old resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: legacy.Status.SessionID}, &old))
 	require.Equal(t, "offline", string(old.Status.State))
@@ -346,9 +363,8 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	cuaToken := corefixture.RoleToken(t, f, issue)
 	requestCUA := func(method string, params any) []byte {
 		t.Helper()
-		req, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, cuaToken, method, 1, params)
+		req, err := corefixture.NewMCPRequestAt(t.Context(), p.Endpoint+"/apis/mcp/cua", cuaToken, method, 1, params)
 		require.NoError(t, err)
-		req.URL.Path = "/apis/mcp/cua"
 		response, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer response.Body.Close()

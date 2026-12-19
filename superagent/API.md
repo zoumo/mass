@@ -4,7 +4,7 @@ This reference covers the Core v1 HTTP behavioral contracts and invariants for
 Triggers, trusted readers, Superagent Web, and Operators under `/apis/core/v1/`.
 
 - Wire methods, JSON schemas, and credential requirements: [OpenAPI](openapi.json)
-- Session preparation, Role MCP (`/apis/mcp/core_tools`), CUA MCP (`/apis/mcp/cua`),
+- Session preparation, Role MCP (`/apis/mcp/router`, `/apis/mcp/issue`, `/apis/mcp/ticket`), CUA MCP (`/apis/mcp/cua`),
   routing and Ticket orchestration, Internal Event dispatch, and Trigger Outbox:
   [Role MCP and orchestration](docs/role-mcp.md)
 - Startup, default role runtimes, health setup, and CLI commands (`observe`,
@@ -403,7 +403,7 @@ server; settling or replacing authority requires stopping the shared local
 Runtime (`stopRuntime: true` / `--stop-runtime`), which interrupts its other
 Sessions and requires verified Runtime stop and offline readback (covering other
 matching retired bindings with per-binding release evidence). When saved role MCP
-URLs, CUA transport, or local tool restrictions differ from current policy,
+names or URLs, CUA transport, or local tool restrictions differ from current policy,
 bindings block with `remote_computer_configuration_changed` until inspected and
 replaced.
 

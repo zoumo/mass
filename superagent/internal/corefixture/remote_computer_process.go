@@ -18,7 +18,6 @@ const (
 `
 	RelayAdminFixture  = "fixture-relay-administrator"
 	RelayAccessFixture = "fixture-relay-machine-access"
-	LegacyRoleMCPPath  = "/apis/core/v1/mcp"
 )
 
 func RemoteComputerFixtureFiles(t *testing.T, f *Fixture) {
