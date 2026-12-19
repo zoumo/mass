@@ -403,8 +403,12 @@ intake.
 3. A changed role server, CUA transport or local tool policy blocks existing
    Sessions and uncertain creation attempts with
    `remote_computer_configuration_changed`. Use `inspect-session-binding` to
-   verify the UID, native identity and pending input. Reconcile uncertain input
-   and verify owner release before using `recover-input --mode replace` under
+   verify the UID, native identity and pending input. If an interrupted
+   `recover-input --mode retry` is still `reconciling`, repeat the exact request
+   with its original operation ID. On a configuration mismatch, Core rejects
+   the retry and records the operation as `blocked` without replaying input.
+   Confirm that status, reconcile uncertain input and verify owner release.
+   Use a new operation ID for `recover-input --mode replace` under
    [Operator reconciliation](../superagent/API.md#operator-reconciliation).
    Replacement may lose native context. Router and Issue get new generations.
    Issue must resend the complete work request for a retired Ticket Session.
