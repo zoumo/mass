@@ -100,7 +100,7 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 	register(huma.Operation{
 		Method: http.MethodPost, Path: path, OperationID: "controlSessionChat",
 		Summary:     "Send, cancel or answer in an Issue or Ticket chat",
-		Description: "A prompt resumes a verified offline Session with the submitted input.",
+		Description: "A prompt resumes a verified offline Session before sending the input.",
 		Tags:        []string{"Core"}, Parameters: []*huma.Param{bindingParam},
 		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[sessionChatCommand]()))},
 		Responses: responses(jsonResponse("MASS operation receipt", &huma.Schema{AnyOf: []*huma.Schema{
@@ -128,6 +128,10 @@ func (s *Store) sessionChatBinding(ctx context.Context, id string) (SessionBindi
 	return currentChatBinding(ctx, tx, id)
 }
 
+func (b SessionBinding) awaitingArchivedInput() bool {
+	return b.State == "pending" && b.LastError == "session_archived" && !b.HandoffPending
+}
+
 func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (SessionBinding, error) {
 	b, err := readBindingByID(ctx, tx, id)
 	if err != nil {
@@ -148,10 +152,10 @@ func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (SessionBind
 		}
 		current = ticket.CurrentSessionBindingID
 	}
-	if current == "" || current != b.ID || b.RetiredAt != "" {
+	if current == "" || current != b.ID || b.RetiredAt != "" || b.State == "dormant" {
 		return b, problem("not_found", "Current Issue or Ticket Session binding not found")
 	}
-	if b.State != "ready" || b.SessionID == "" || b.SessionUID == "" {
+	if (!b.awaitingArchivedInput() && b.State != "ready") || b.SessionID == "" || b.SessionUID == "" {
 		return b, problem("conflict", "Session binding is not ready")
 	}
 	return b, nil
@@ -185,7 +189,7 @@ func (chat chatSession) requireCurrent(ctx context.Context) error {
 }
 
 func (chat chatSession) checkIdentity(current SessionBinding) error {
-	if !sameBinding(current, chat.binding) || current.SessionID != chat.binding.SessionID || current.SessionUID != chat.binding.SessionUID ||
+	if !sameBinding(current, chat.binding) || current.StartEventID != chat.binding.StartEventID ||
 		current.Namespace != chat.binding.Namespace || current.Name != chat.binding.Name {
 		return problem("conflict", "Session binding identity changed")
 	}
@@ -385,7 +389,7 @@ func (chat chatSession) control(ctx context.Context, key any, call func(context.
 		return problem("conflict", "Session operation in progress")
 	}
 	defer inputs.Delete(key)
-	// A reopen can retain both native identifiers while changing the binding.
+	// A reopen keeps the Session identity but changes the current dispatch.
 	if err := chat.requireCurrent(ctx); err != nil {
 		return err
 	}
@@ -465,44 +469,86 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 	if err != nil {
 		return receipt, err
 	}
-	if state != "offline" {
-		err := chat.control(ctx, chat.binding.SessionUID, func(ctx context.Context) error {
-			return chat.client.SendPrompt(ctx, chat.ref, input, &receipt)
-		})
-		var operation *runtime.OperationError
-		if !errors.As(err, &operation) || operation.Reason != "session_resume_required" {
-			return receipt, err
+	err = chat.control(ctx, chat.binding.SessionUID, func(owner context.Context) error {
+		// Hold the UID across Resume and prompt. Only a pre-dispatch
+		// rejection permits retry if Archive wins after our state read.
+		for attempt := 0; ; attempt++ {
+			if state == "offline" || chat.binding.State == "pending" {
+				if err := chat.resume(owner); err != nil {
+					return err
+				}
+			}
+			if err := chat.requireCurrent(owner); err != nil {
+				return err
+			}
+			if chat.binding.Role == "issue" {
+				if err := scheduleFollowupArchive(owner, chat.server.store.db, chat.binding.ID, newID("chat")); err != nil {
+					return err
+				}
+			}
+			err := chat.client.SendPrompt(owner, chat.ref, input, &receipt)
+			op, ok := errors.AsType[*runtime.OperationError](err)
+			if !ok || op.Code != "conflict" || op.Reason != "session_resume_required" || attempt != 0 {
+				return err
+			}
+			state, err = chat.state(owner)
+			if err != nil {
+				return err
+			}
+			state, err = chat.awaitClose(owner, state)
+			if err != nil {
+				return err
+			}
+			if state != "offline" {
+				return op
+			}
 		}
-		// MASS rejected the input before dispatch. Check whether idle close won.
-		state, readErr := chat.state(ctx)
-		if readErr != nil {
-			return receipt, readErr
-		}
-		state, readErr = chat.awaitClose(ctx, state)
-		if readErr != nil {
-			return receipt, readErr
-		}
-		if state != "offline" {
-			return receipt, err
-		}
-	}
-	var resumed resource.SessionResumed
-	err = chat.control(ctx, chat.binding.SessionUID, func(ctx context.Context) error {
-		return chat.client.ResumeSessionWithOptions(ctx, chat.ref, resource.SessionResume{InitialInput: &input}, &resumed)
 	})
+	return receipt, err
+}
+
+func (chat chatSession) resume(ctx context.Context) error {
+	s := chat.server
+	b, spec, token, err := s.store.bindingCredentials(ctx, chat.binding.ID)
 	if err != nil {
-		return receipt, err
+		return err
 	}
-	if !previewSessionMatches(resumed.Session, chat.binding) {
-		return receipt, problem("outcome_unknown", "Resume input result unconfirmed; inspect the event stream before sending again")
+	if err := chat.checkIdentity(b); err != nil {
+		return err
 	}
-	if resumed.InitialInputReceipt != nil {
-		receipt = *resumed.InitialInputReceipt
+	if !s.runtimeOperations.TryRLock() {
+		return problem("conflict", "Runtime operation in progress")
 	}
-	if resumed.InitialInputError != nil {
-		return receipt, resumed.InitialInputError
+	defer s.runtimeOperations.RUnlock()
+	if b.awaitingArchivedInput() {
+		s.prepare(ctx, ctx, b, token, spec, true)
+		current, err := s.store.sessionChatBinding(ctx, b.ID)
+		if err != nil {
+			return err
+		}
+		if current.State != "ready" {
+			return problem("conflict", "Session is not ready")
+		}
+		return chat.checkIdentity(current)
 	}
-	return receipt, nil
+	if b.State != "ready" {
+		return problem("conflict", "Session is not ready")
+	}
+	var session resource.Session
+	if err := chat.client.GetSession(ctx, chat.ref, &session); err != nil {
+		return err
+	}
+	if !bindingMatches(b, spec, session) || !s.config.matchesSessionTools(b, spec) {
+		return problem("conflict", "Session configuration changed")
+	}
+	var resumed resource.Session
+	if err := chat.client.ResumeSession(ctx, chat.ref, &resumed); err != nil {
+		return err
+	}
+	if !bindingMatches(b, spec, resumed) || !sessionPrepared(resumed) || resumed.Status.AppliedGeneration != resumed.Metadata.Generation {
+		return problem("conflict", "Resumed Session does not match the ready binding")
+	}
+	return nil
 }
 
 func (s *Server) failSessionChat(w http.ResponseWriter, err error) {

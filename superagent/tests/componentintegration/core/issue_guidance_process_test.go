@@ -116,9 +116,8 @@ func TestIssueGuidance(t *testing.T) {
 				active := mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("clear-"+id, current.Revision, nil))
 				require.Equal(t, "active", active.Status)
 				require.Nil(t, active.StatusContent)
-				require.Equal(t, initial.LifecycleGeneration, active.LifecycleGeneration)
 				require.Equal(t, initial.SessionBindingID, active.SessionBindingID)
-				t.Logf("update_issue_block %s r%d active generation %d", owner.OwnerID, active.Revision, active.LifecycleGeneration)
+				t.Logf("update_issue_block %s r%d active", owner.OwnerID, active.Revision)
 				return next
 			}
 			second := decide(first, "B v2 passed. Approve seven tables so we can implement?", "m2", "Reject seven tables. Redesign with a separate database.")

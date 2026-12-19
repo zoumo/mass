@@ -72,6 +72,26 @@ func Generation(v int) predicate.SessionBinding {
 	return predicate.SessionBinding(sql.FieldEQ(FieldGeneration, v))
 }
 
+// SessionID applies equality check predicate on the "session_id" field. It's identical to SessionIDEQ.
+func SessionID(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEQ(FieldSessionID, v))
+}
+
+// SessionUID applies equality check predicate on the "session_uid" field. It's identical to SessionUIDEQ.
+func SessionUID(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEQ(FieldSessionUID, v))
+}
+
+// RetiredAt applies equality check predicate on the "retired_at" field. It's identical to RetiredAtEQ.
+func RetiredAt(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEQ(FieldRetiredAt, v))
+}
+
+// RetiredReason applies equality check predicate on the "retired_reason" field. It's identical to RetiredReasonEQ.
+func RetiredReason(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEQ(FieldRetiredReason, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v string) predicate.SessionBinding {
 	return predicate.SessionBinding(sql.FieldEQ(FieldCreatedAt, v))
@@ -335,6 +355,306 @@ func GenerationLT(v int) predicate.SessionBinding {
 // GenerationLTE applies the LTE predicate on the "generation" field.
 func GenerationLTE(v int) predicate.SessionBinding {
 	return predicate.SessionBinding(sql.FieldLTE(FieldGeneration, v))
+}
+
+// SessionIDEQ applies the EQ predicate on the "session_id" field.
+func SessionIDEQ(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEQ(FieldSessionID, v))
+}
+
+// SessionIDNEQ applies the NEQ predicate on the "session_id" field.
+func SessionIDNEQ(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNEQ(FieldSessionID, v))
+}
+
+// SessionIDIn applies the In predicate on the "session_id" field.
+func SessionIDIn(vs ...string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldIn(FieldSessionID, vs...))
+}
+
+// SessionIDNotIn applies the NotIn predicate on the "session_id" field.
+func SessionIDNotIn(vs ...string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNotIn(FieldSessionID, vs...))
+}
+
+// SessionIDGT applies the GT predicate on the "session_id" field.
+func SessionIDGT(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldGT(FieldSessionID, v))
+}
+
+// SessionIDGTE applies the GTE predicate on the "session_id" field.
+func SessionIDGTE(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldGTE(FieldSessionID, v))
+}
+
+// SessionIDLT applies the LT predicate on the "session_id" field.
+func SessionIDLT(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldLT(FieldSessionID, v))
+}
+
+// SessionIDLTE applies the LTE predicate on the "session_id" field.
+func SessionIDLTE(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldLTE(FieldSessionID, v))
+}
+
+// SessionIDContains applies the Contains predicate on the "session_id" field.
+func SessionIDContains(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldContains(FieldSessionID, v))
+}
+
+// SessionIDHasPrefix applies the HasPrefix predicate on the "session_id" field.
+func SessionIDHasPrefix(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldHasPrefix(FieldSessionID, v))
+}
+
+// SessionIDHasSuffix applies the HasSuffix predicate on the "session_id" field.
+func SessionIDHasSuffix(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldHasSuffix(FieldSessionID, v))
+}
+
+// SessionIDIsNil applies the IsNil predicate on the "session_id" field.
+func SessionIDIsNil() predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldIsNull(FieldSessionID))
+}
+
+// SessionIDNotNil applies the NotNil predicate on the "session_id" field.
+func SessionIDNotNil() predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNotNull(FieldSessionID))
+}
+
+// SessionIDEqualFold applies the EqualFold predicate on the "session_id" field.
+func SessionIDEqualFold(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEqualFold(FieldSessionID, v))
+}
+
+// SessionIDContainsFold applies the ContainsFold predicate on the "session_id" field.
+func SessionIDContainsFold(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldContainsFold(FieldSessionID, v))
+}
+
+// SessionUIDEQ applies the EQ predicate on the "session_uid" field.
+func SessionUIDEQ(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEQ(FieldSessionUID, v))
+}
+
+// SessionUIDNEQ applies the NEQ predicate on the "session_uid" field.
+func SessionUIDNEQ(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNEQ(FieldSessionUID, v))
+}
+
+// SessionUIDIn applies the In predicate on the "session_uid" field.
+func SessionUIDIn(vs ...string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldIn(FieldSessionUID, vs...))
+}
+
+// SessionUIDNotIn applies the NotIn predicate on the "session_uid" field.
+func SessionUIDNotIn(vs ...string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNotIn(FieldSessionUID, vs...))
+}
+
+// SessionUIDGT applies the GT predicate on the "session_uid" field.
+func SessionUIDGT(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldGT(FieldSessionUID, v))
+}
+
+// SessionUIDGTE applies the GTE predicate on the "session_uid" field.
+func SessionUIDGTE(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldGTE(FieldSessionUID, v))
+}
+
+// SessionUIDLT applies the LT predicate on the "session_uid" field.
+func SessionUIDLT(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldLT(FieldSessionUID, v))
+}
+
+// SessionUIDLTE applies the LTE predicate on the "session_uid" field.
+func SessionUIDLTE(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldLTE(FieldSessionUID, v))
+}
+
+// SessionUIDContains applies the Contains predicate on the "session_uid" field.
+func SessionUIDContains(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldContains(FieldSessionUID, v))
+}
+
+// SessionUIDHasPrefix applies the HasPrefix predicate on the "session_uid" field.
+func SessionUIDHasPrefix(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldHasPrefix(FieldSessionUID, v))
+}
+
+// SessionUIDHasSuffix applies the HasSuffix predicate on the "session_uid" field.
+func SessionUIDHasSuffix(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldHasSuffix(FieldSessionUID, v))
+}
+
+// SessionUIDIsNil applies the IsNil predicate on the "session_uid" field.
+func SessionUIDIsNil() predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldIsNull(FieldSessionUID))
+}
+
+// SessionUIDNotNil applies the NotNil predicate on the "session_uid" field.
+func SessionUIDNotNil() predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNotNull(FieldSessionUID))
+}
+
+// SessionUIDEqualFold applies the EqualFold predicate on the "session_uid" field.
+func SessionUIDEqualFold(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEqualFold(FieldSessionUID, v))
+}
+
+// SessionUIDContainsFold applies the ContainsFold predicate on the "session_uid" field.
+func SessionUIDContainsFold(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldContainsFold(FieldSessionUID, v))
+}
+
+// RetiredAtEQ applies the EQ predicate on the "retired_at" field.
+func RetiredAtEQ(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEQ(FieldRetiredAt, v))
+}
+
+// RetiredAtNEQ applies the NEQ predicate on the "retired_at" field.
+func RetiredAtNEQ(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNEQ(FieldRetiredAt, v))
+}
+
+// RetiredAtIn applies the In predicate on the "retired_at" field.
+func RetiredAtIn(vs ...string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldIn(FieldRetiredAt, vs...))
+}
+
+// RetiredAtNotIn applies the NotIn predicate on the "retired_at" field.
+func RetiredAtNotIn(vs ...string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNotIn(FieldRetiredAt, vs...))
+}
+
+// RetiredAtGT applies the GT predicate on the "retired_at" field.
+func RetiredAtGT(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldGT(FieldRetiredAt, v))
+}
+
+// RetiredAtGTE applies the GTE predicate on the "retired_at" field.
+func RetiredAtGTE(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldGTE(FieldRetiredAt, v))
+}
+
+// RetiredAtLT applies the LT predicate on the "retired_at" field.
+func RetiredAtLT(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldLT(FieldRetiredAt, v))
+}
+
+// RetiredAtLTE applies the LTE predicate on the "retired_at" field.
+func RetiredAtLTE(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldLTE(FieldRetiredAt, v))
+}
+
+// RetiredAtContains applies the Contains predicate on the "retired_at" field.
+func RetiredAtContains(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldContains(FieldRetiredAt, v))
+}
+
+// RetiredAtHasPrefix applies the HasPrefix predicate on the "retired_at" field.
+func RetiredAtHasPrefix(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldHasPrefix(FieldRetiredAt, v))
+}
+
+// RetiredAtHasSuffix applies the HasSuffix predicate on the "retired_at" field.
+func RetiredAtHasSuffix(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldHasSuffix(FieldRetiredAt, v))
+}
+
+// RetiredAtIsNil applies the IsNil predicate on the "retired_at" field.
+func RetiredAtIsNil() predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldIsNull(FieldRetiredAt))
+}
+
+// RetiredAtNotNil applies the NotNil predicate on the "retired_at" field.
+func RetiredAtNotNil() predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNotNull(FieldRetiredAt))
+}
+
+// RetiredAtEqualFold applies the EqualFold predicate on the "retired_at" field.
+func RetiredAtEqualFold(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEqualFold(FieldRetiredAt, v))
+}
+
+// RetiredAtContainsFold applies the ContainsFold predicate on the "retired_at" field.
+func RetiredAtContainsFold(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldContainsFold(FieldRetiredAt, v))
+}
+
+// RetiredReasonEQ applies the EQ predicate on the "retired_reason" field.
+func RetiredReasonEQ(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEQ(FieldRetiredReason, v))
+}
+
+// RetiredReasonNEQ applies the NEQ predicate on the "retired_reason" field.
+func RetiredReasonNEQ(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNEQ(FieldRetiredReason, v))
+}
+
+// RetiredReasonIn applies the In predicate on the "retired_reason" field.
+func RetiredReasonIn(vs ...string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldIn(FieldRetiredReason, vs...))
+}
+
+// RetiredReasonNotIn applies the NotIn predicate on the "retired_reason" field.
+func RetiredReasonNotIn(vs ...string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNotIn(FieldRetiredReason, vs...))
+}
+
+// RetiredReasonGT applies the GT predicate on the "retired_reason" field.
+func RetiredReasonGT(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldGT(FieldRetiredReason, v))
+}
+
+// RetiredReasonGTE applies the GTE predicate on the "retired_reason" field.
+func RetiredReasonGTE(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldGTE(FieldRetiredReason, v))
+}
+
+// RetiredReasonLT applies the LT predicate on the "retired_reason" field.
+func RetiredReasonLT(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldLT(FieldRetiredReason, v))
+}
+
+// RetiredReasonLTE applies the LTE predicate on the "retired_reason" field.
+func RetiredReasonLTE(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldLTE(FieldRetiredReason, v))
+}
+
+// RetiredReasonContains applies the Contains predicate on the "retired_reason" field.
+func RetiredReasonContains(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldContains(FieldRetiredReason, v))
+}
+
+// RetiredReasonHasPrefix applies the HasPrefix predicate on the "retired_reason" field.
+func RetiredReasonHasPrefix(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldHasPrefix(FieldRetiredReason, v))
+}
+
+// RetiredReasonHasSuffix applies the HasSuffix predicate on the "retired_reason" field.
+func RetiredReasonHasSuffix(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldHasSuffix(FieldRetiredReason, v))
+}
+
+// RetiredReasonIsNil applies the IsNil predicate on the "retired_reason" field.
+func RetiredReasonIsNil() predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldIsNull(FieldRetiredReason))
+}
+
+// RetiredReasonNotNil applies the NotNil predicate on the "retired_reason" field.
+func RetiredReasonNotNil() predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNotNull(FieldRetiredReason))
+}
+
+// RetiredReasonEqualFold applies the EqualFold predicate on the "retired_reason" field.
+func RetiredReasonEqualFold(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEqualFold(FieldRetiredReason, v))
+}
+
+// RetiredReasonContainsFold applies the ContainsFold predicate on the "retired_reason" field.
+func RetiredReasonContainsFold(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldContainsFold(FieldRetiredReason, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

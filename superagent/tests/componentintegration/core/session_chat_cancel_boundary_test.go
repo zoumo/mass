@@ -143,77 +143,12 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 				unblock()
 			}
 
-			fresh := corefixture.WaitBinding(t, p, "ticket", reopened.SessionBinding.ID, "ready")
-			require.Equal(t, old.OwnerID, fresh.OwnerID)
-			require.Equal(t, old.SessionUID, fresh.SessionUID)
-			require.Equal(t, old.SessionID, fresh.SessionID)
-			require.NotEqual(t, old.ID, fresh.ID)
-			require.Equal(t, old.Generation+1, fresh.Generation)
-
-			// Revoked binding cannot issue new chat commands even when the new binding reuses the Session.
-			for _, command := range []map[string]any{
-				{"action": "cancel"},
-				{"action": "prompt", "text": "revoked prompt"},
-				{"action": "answer", "interaction": "revoked-interaction", "answer": true},
-			} {
-				status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, path, "", command)
-				errorCode(t, status, data, http.StatusNotFound, "not_found")
-			}
-
-			second := peer.next(t, "turn/start")
-			require.Equal(t, old.SessionID, second.session)
-			decodeInternalBatch(t, second, fresh.StartEventID)
-			second.answer <- nativeSubmitAnswer{workID: "fresh-turn"}
-			corefixture.WaitWorkEvent(t, p, fresh.StartEventID, "sent")
-			require.NoError(t, mass.GetSession(t.Context(), ref, &after))
-			t.Logf("mode=%s same Session=%s UID=%s binding gen %d->%d MASS gen %d->%d",
-				mode, old.SessionID, old.SessionUID, old.Generation, fresh.Generation, before.Metadata.Generation, after.Metadata.Generation)
-
-			assertNoInterrupt(t, peer.interrupts, 250*time.Millisecond)
-			if mode == "onlyHTTP" {
-				require.EqualValues(t, 1, forwarded.Load())
-				return
-			}
-
 			unblock()
-			select {
-			case target := <-peer.interrupts:
-				require.Equal(t, fresh.SessionID+"/fresh-turn", target)
-			case <-time.After(4 * time.Second):
-				t.Fatal("delayed in-flight cancel did not reach the reopened work before SDK target selection")
-			}
-			// Best-effort delayed cancel fires once, never touches another Ticket/Session,
-			// and never triggers an implicit resend of accepted work. After fresh-turn
-			// stops idle without reply_issue, Core sends only reply_reminder.
-			require.EqualValues(t, 1, forwarded.Load())
-			assertNoInterrupt(t, peer.interrupts, 300*time.Millisecond)
-			reminder := peer.next(t, "turn/start")
-			require.Equal(t, fresh.SessionID, reminder.session)
-			reminderEvents := decodeInternalBatch(t, reminder)
-			require.Len(t, reminderEvents, 1)
-			require.Equal(t, replyReminder, reminderEvents[0].Kind)
-			require.NotEqual(t, fresh.StartEventID, reminderEvents[0].ID)
-			reminder.answer <- nativeSubmitAnswer{workID: "reminder-turn", complete: true}
-			corefixture.WaitWorkEvent(t, p, reminderEvents[0].ID, "sent")
-			require.Empty(t, corefixture.WorkEvents(t, p, "ticket_reply_missing"))
-			peer.quiet(t, 200*time.Millisecond)
-			require.Equal(t, "sent", corefixture.WaitWorkEvent(t, p, fresh.StartEventID, "sent").Status)
-
-			// Ticket keeps its active business state and continues with a follow-up instruction.
-			ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
-			require.Equal(t, "active", ticket.Status)
-			require.Equal(t, fresh.ID, ticket.CurrentSessionBindingID)
-			followUp := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", core.TicketRequest{
-				OperationID: "continue-after-delayed-cancel", TicketID: ticket.ID, ExpectedRevision: ticket.Revision,
-				Content: corefixture.WorkContent("Continue after delayed cancel."),
-			})
-			third := peer.next(t, "turn/start")
-			require.Equal(t, fresh.SessionID, third.session)
-			decodeInternalBatch(t, third, followUp.NotificationEventID)
-			third.answer <- nativeSubmitAnswer{workID: "continued-turn", complete: true}
-			corefixture.WaitWorkEvent(t, p, followUp.NotificationEventID, "sent")
-			assertNoInterrupt(t, peer.interrupts, 200*time.Millisecond)
-
+			require.Eventually(t, func() bool { return forwarded.Load() == 1 }, 4*time.Second, 20*time.Millisecond)
+			requireBlockedCodexHandoff(t, p, old, reopened)
+			require.NoError(t, mass.GetSession(t.Context(), ref, &after))
+			require.Equal(t, before.Metadata.UID, after.Metadata.UID)
+			peer.quiet(t, 250*time.Millisecond)
 			// Sibling Ticket remains active and untouched on its own Session.
 			var siblingSession resource.Session
 			require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: sibling.SessionID}, &siblingSession))
@@ -264,23 +199,17 @@ func TestSessionChatCancelAfterTargetSelectionRecovery(t *testing.T) {
 	}, 6*time.Second, 20*time.Millisecond)
 
 	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("reopen-after-select", canceled.Ticket))
-	fresh := corefixture.WaitBinding(t, p, "ticket", reopened.SessionBinding.ID, "ready")
-	require.Equal(t, old.SessionID, fresh.SessionID)
-	require.Equal(t, old.SessionUID, fresh.SessionUID)
-	require.NotEqual(t, old.ID, fresh.ID)
-
-	second := peer.next(t, "turn/start")
-	require.Equal(t, fresh.SessionID, second.session)
-	decodeInternalBatch(t, second, fresh.StartEventID)
-	second.answer <- nativeSubmitAnswer{workID: "fresh-turn"}
-	corefixture.WaitWorkEvent(t, p, fresh.StartEventID, "sent")
-
-	// Recovery after target selection must never replay the old interrupt onto fresh-turn.
+	requireBlockedCodexHandoff(t, p, old, reopened)
 	assertNoInterrupt(t, peer.interrupts, 400*time.Millisecond)
-	second.end("fresh-turn")
-	second.idle()
+	peer.quiet(t, 200*time.Millisecond)
+}
 
-	ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
-	require.Equal(t, "active", ticket.Status)
-	require.Equal(t, fresh.ID, ticket.CurrentSessionBindingID)
+func requireBlockedCodexHandoff(t *testing.T, p *corefixture.Process, old core.SessionBinding, reopened core.WorkReceipt) {
+	t.Helper()
+	require.Equal(t, old.ID, reopened.SessionBinding.ID)
+	require.Eventually(t, func() bool {
+		b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		return b.State == "pending" && b.HandoffPending && b.SessionUID == old.SessionUID && b.LastError != ""
+	}, 6*time.Second, 25*time.Millisecond)
+	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
 }

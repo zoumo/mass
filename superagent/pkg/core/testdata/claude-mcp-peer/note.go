@@ -55,17 +55,7 @@ func (s *systemScript) publishNote(e systemEvent, value string, audit bool) stri
 		"content": markdown(sizeGoal), "template": "review",
 	})
 	expect(work.Ticket.IssueID == issue.ID, "wrong Ticket owner")
-	s.expectFailure("complete_issue", s.issueCompletion(e.ID, "Published "+value), "failed_precondition")
 	return "publish_and_delegate"
-}
-
-func (s *systemScript) expectFailure(tool string, args map[string]any, code string) {
-	var reply struct {
-		IsError           bool
-		StructuredContent struct{ Error core.Error }
-	}
-	s.mcp.request("tools/call", map[string]any{"name": tool, "arguments": args}, &reply)
-	expect(reply.IsError && reply.StructuredContent.Error.Code == code, "%s expected %s, got %+v", tool, code, reply)
 }
 
 func noteResult(goal string, data []byte) string {

@@ -128,7 +128,11 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
 	require.Equal(t, currentCoreSchemaVersion, version)
 
-	f.Start()
+	p = f.Start()
+	for _, original := range []core.SessionBinding{binding, foreignBinding, routerBinding} {
+		ready := corefixture.WaitBinding(t, p, original.Role, original.OwnerID, "ready")
+		require.Equal(t, original.ID, ready.ID)
+	}
 	assertTicketQueryIndexes(t, db, 2)
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
 	require.Equal(t, currentCoreSchemaVersion, version)

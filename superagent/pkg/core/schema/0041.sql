@@ -29,8 +29,24 @@ CREATE TABLE issues (
  ticket_number INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, spec BLOB NOT NULL, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL,
- recovery_operations TEXT NOT NULL DEFAULT '{}', UNIQUE(role,owner_id,generation));
-CREATE UNIQUE INDEX sole_router ON session_bindings(role) WHERE role='router' AND state<>'revoked';
+ recovery_operations TEXT NOT NULL DEFAULT '{}',
+ session_id TEXT GENERATED ALWAYS AS (nullif(body->>'$.sessionId','')) STORED,
+ session_uid TEXT GENERATED ALWAYS AS (nullif(body->>'$.sessionUid','')) STORED UNIQUE,
+ retired_at TEXT GENERATED ALWAYS AS (nullif(body->>'$.retiredAt','')) STORED,
+ retired_reason TEXT GENERATED ALWAYS AS (nullif(body->>'$.retiredReason','')) STORED,
+ CHECK(role IN ('router','issue','ticket')),
+ CHECK(role <> 'router' OR owner_id=''),
+ CHECK((session_id IS NULL) = (session_uid IS NULL)),
+ CHECK(state <> 'ready' OR session_uid IS NOT NULL),
+ CHECK((retired_at IS NULL) = (retired_reason IS NULL)),
+ CHECK((state='revoked') = (retired_at IS NOT NULL)),
+ UNIQUE(role,owner_id,generation));
+CREATE UNIQUE INDEX current_session_per_owner ON session_bindings(role,owner_id) WHERE retired_at IS NULL;
+CREATE TRIGGER immutable_binding BEFORE UPDATE ON session_bindings
+ WHEN OLD.id<>NEW.id OR OLD.role<>NEW.role OR OLD.owner_id<>NEW.owner_id OR OLD.token<>NEW.token
+ OR (OLD.session_uid IS NOT NULL AND (NEW.body->>'$.sessionUid' IS NOT OLD.session_uid OR NEW.body->>'$.sessionId' IS NOT OLD.session_id))
+ OR (OLD.retired_at IS NOT NULL AND NEW.body->>'$.retiredAt' IS NOT OLD.retired_at)
+ BEGIN SELECT RAISE(ABORT,'binding identity is immutable'); END;
 CREATE TABLE tickets (
  updated_at TEXT NOT NULL DEFAULT '', meta TEXT NOT NULL DEFAULT '{}',
  seq INTEGER PRIMARY KEY AUTOINCREMENT, issue_id TEXT NOT NULL REFERENCES issues(id),
@@ -41,13 +57,11 @@ CREATE TABLE tickets (
  UNIQUE(issue_id,number)
 );
 CREATE INDEX tickets_issue ON tickets(issue_id,created_at,id);
-CREATE UNIQUE INDEX current_ticket_session_binding ON session_bindings(owner_id) WHERE role='ticket' AND state<>'revoked';
 CREATE INDEX session_bindings_stop ON session_bindings(id) WHERE json_extract(body,'$.stop.status')='requested';
 CREATE TABLE scheduled_tasks (
  seq INTEGER PRIMARY KEY AUTOINCREMENT,
  id TEXT GENERATED ALWAYS AS ('mass-st' || seq) STORED NOT NULL UNIQUE,
  owner_type TEXT CHECK(owner_type='issue'), owner_id TEXT REFERENCES issues(id),
- issue_generation INTEGER NOT NULL DEFAULT 0,
  created_at TEXT NOT NULL, schedule_anchor TEXT NOT NULL, deleted_at TEXT, body BLOB NOT NULL,
  status TEXT GENERATED ALWAYS AS (body->>'$.status') STORED NOT NULL CHECK(status IN ('active','paused','completed')),
  next_run_at TEXT GENERATED ALWAYS AS (body->>'$.nextRunAt') STORED,

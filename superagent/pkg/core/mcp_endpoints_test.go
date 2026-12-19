@@ -34,7 +34,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	api := (&Server{store: store}).newHTTPAPI()
+	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: roleSessionEndpoint(t)}}}).newHTTPAPI()
 	tx, err := store.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
@@ -47,6 +47,18 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	owner, err := readBindingByID(ctx, tx, issue.SessionBindingID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
+	ready := func(b *SessionBinding) {
+		t.Helper()
+		b.State, b.SessionID, b.SessionUID = "ready", b.ID, b.ID
+		b.Name, b.Namespace = "", ""
+		tx, err := store.db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+		require.NoError(t, saveBinding(ctx, tx, *b))
+		require.NoError(t, tx.Commit())
+	}
+	ready(&router)
+	ready(&owner)
 	create := func(op string) SessionBinding {
 		t.Helper()
 		raw, err := json.Marshal(CreateTicketRequest{OperationID: op, Title: op, Content: markdownText("Start"), Template: store.config.Sessions.Ticket.Templates[0].Name})
@@ -56,6 +68,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 		var receipt WorkReceipt
 		require.NoError(t, json.Unmarshal(result, &receipt))
 		require.NotNil(t, receipt.SessionBinding)
+		ready(receipt.SessionBinding)
 		return *receipt.SessionBinding
 	}
 	first, second := create("first"), create("second")
@@ -139,7 +152,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 					require.Zero(t, reply.Error.Code)
 					switch method {
 					case "server/discover":
-						identity := map[string]any{"id": b.ID, "role": b.Role, "ownerId": b.OwnerID, "generation": b.Generation}
+						identity := map[string]any{"id": b.ID, "role": b.Role, "ownerId": b.OwnerID, "state": b.State}
 						if role == "ticket" {
 							identity["issueId"] = id
 							identity["ticketId"] = b.OwnerID
@@ -169,14 +182,11 @@ func TestMCPRoleEndpoints(t *testing.T) {
 
 	_, ok := roleMCPFor("unknown")
 	require.False(t, ok)
-	tokens["unknown"] = "unknown-role-token"
-	require.NoError(t, store.entities.SessionBinding.Create().
+	err = store.entities.SessionBinding.Create().
 		SetBusinessID("unknown").SetRole("unknown").SetOwnerID("unknown").
-		SetGeneration(1).SetCreatedAt(now()).SetToken(tokens["unknown"]).
-		SetBody([]byte(`{"role":"unknown","id":"unknown"}`)).SetSpec([]byte("{}")).SetState("ready").Exec(ctx))
-	for role := range catalogs {
-		post(t, role, "unknown", "tools/list", "", "", 403)
-	}
+		SetGeneration(1).SetCreatedAt(now()).SetToken("unknown-role-token").
+		SetBody([]byte(`{"role":"unknown","id":"unknown"}`)).SetSpec([]byte("{}")).SetState("pending").Exec(ctx)
+	require.ErrorContains(t, err, "CHECK constraint failed")
 
 	for _, b := range []SessionBinding{router, owner, first} {
 		forbidden := map[string]string{"router": "create_ticket", "issue": "reply_issue", "ticket": "create_ticket"}[b.Role]
@@ -210,12 +220,11 @@ func TestMCPRoleEndpoints(t *testing.T) {
 		require.Equal(t, -32000, revoked.Error.Code)
 		require.Equal(t, "stale_binding", revoked.Error.Data.Code)
 	}
-	retry := post(t, "issue", owner.ID, "tools/call", "cancel_issue", cancel, 200)
-	require.Zero(t, retry.Error.Code)
-	require.JSONEq(t, string(canceled.Result.StructuredContent), string(retry.Result.StructuredContent))
-	stale := post(t, "issue", owner.ID, "tools/call", "cancel_issue", strings.Replace(cancel, "stop", "another", 1), 200)
-	require.True(t, stale.Result.IsError)
-	require.Contains(t, string(stale.Result.StructuredContent), `"code":"stale_binding"`)
+	for _, input := range []string{cancel, strings.Replace(cancel, "stop", "another", 1)} {
+		stale := post(t, "issue", owner.ID, "tools/call", "cancel_issue", input, 200)
+		require.Equal(t, -32000, stale.Error.Code)
+		require.Equal(t, "stale_binding", stale.Error.Data.Code)
+	}
 }
 
 func checkRoleCatalog(t *testing.T, role, names string, reply roleReply) {

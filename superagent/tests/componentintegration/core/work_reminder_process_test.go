@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -486,81 +484,27 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 				if scenario == "reply-first" {
 					pending := mcpWork[core.WorkReceipt](t, issue, tool, reopenRequest("pure", done.Ticket))
 					require.Equal(t, "pending", pending.Ticket.Status)
-					require.Empty(t, pending.Ticket.CurrentSessionBindingID)
+					require.Equal(t, b.ID, pending.Ticket.CurrentSessionBindingID)
 					request = corefixture.StartRequest("again", pending.Ticket)
 					tool = "send_to_ticket"
 				}
-				gate := &nativeOpenGate{entered: make(chan struct{}), release: make(chan struct{})}
-				peer.resumeGates.Store(b.SessionID, gate)
 				next := mcpWork[core.WorkReceipt](t, issue, tool, request)
-				select {
-				case <-gate.entered:
-				case <-time.After(6 * time.Second):
-					close(gate.release)
-					t.Fatal("resume did not start")
-				}
-				var opening resource.Session
-				openErr := massd.GetSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, &opening)
-				crash := scenario == "reopen-with-work"
-				if crash {
+				requireBlockedCodexHandoff(t, p, b, next)
+				if scenario == "reopen-with-work" {
 					p.Stop(t, true)
-				}
-				retired, readErr := os.ReadFile(corefixture.CapabilityPath(f, b))
-				currentFile, newErr := os.ReadFile(corefixture.CapabilityPath(f, *next.SessionBinding))
-				if crash {
-					close(gate.release)
 					p = f.Start()
 					issue = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "issue", issueBinding.OwnerID, "ready"))
-				} else {
-					func() {
-						defer close(gate.release)
-						require.Eventually(t, func() bool {
-							record := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+next.SessionBinding.ID)
-							return record.State == "pending" && strings.HasPrefix(record.LastError, "session_prepare_")
-						}, 10*time.Second, 25*time.Millisecond)
-					}()
-				}
-				require.NoError(t, openErr)
-				require.Equal(t, "opening", string(opening.Status.State))
-				require.Equal(t, b.SessionUID, opening.Metadata.UID)
-				require.Equal(t, corefixture.CapabilityPath(f, *next.SessionBinding), (*opening.Spec.MCPServers)[0].Headers[0].ValueFrom.FileKeyRef.Path)
-				require.NoError(t, newErr)
-				if readErr == nil && bytes.Equal(retired, currentFile) {
-					t.Errorf("retired path exposed the next credential during resume (Core killed=%v)", crash)
-				} else if readErr != nil {
-					require.ErrorIs(t, readErr, os.ErrNotExist)
+					requireBlockedCodexHandoff(t, p, b, next)
 				}
 				require.Equal(t, next, mcpWork[core.WorkReceipt](t, issue, tool, request))
 				request.Content = corefixture.WorkContent("Different request")
 				mcpWorkError(t, issue, tool, "conflict", request)
-				fresh := corefixture.WaitBinding(t, p, "ticket", next.SessionBinding.ID, "ready")
-				require.Equal(t, b.SessionID, fresh.SessionID)
-				require.Equal(t, b.SessionUID, fresh.SessionUID)
-				require.Equal(t, b.Generation+1, fresh.Generation)
-				require.Equal(t, b.ID, fresh.PreviousSessionBindingID)
-				require.Nil(t, fresh.Stop)
-				require.Nil(t, fresh.Close)
-				second := peer.next(t, "turn/start")
-				require.Equal(t, b.SessionID, second.session)
-				decodeInternalBatch(t, second, next.NotificationEventID)
-				second.accept()
-				corefixture.WaitWorkEvent(t, p, next.NotificationEventID, "sent")
-				newToken := corefixture.RoleToken(t, f, fresh)
-				newAuth, ok := peer.nativeAuth.Load(b.SessionID)
-				require.True(t, ok && newAuth == "Bearer "+newToken && newAuth != oldAuth)
-				require.NoFileExists(t, corefixture.CapabilityPath(f, b))
+				require.Equal(t, corefixture.CapabilityPath(f, b), corefixture.CapabilityPath(f, *next.SessionBinding))
+				require.Equal(t, token, corefixture.RoleToken(t, f, b))
 				statusCode, data := corefixture.RequestMCPTool(t, p.Endpoint, "get_ticket", token, struct{}{})
 				errorCode(t, statusCode, data, http.StatusConflict, "stale_binding")
-				current := corefixture.RoleWork[core.WorkReceipt](t, p, newToken, "get_ticket", struct{}{})
-				require.Equal(t, fresh.ID, current.Ticket.CurrentSessionBindingID)
-				require.Equal(t, b.OwnerID, current.Ticket.ID)
-				bindings := ticketBindings(t, p)
-				require.Len(t, bindings, 2)
-				for _, binding := range bindings {
-					if binding.ID != fresh.ID {
-						require.Equal(t, "revoked", binding.State)
-					}
-				}
+				require.Len(t, ticketBindings(t, p), 1)
+				peer.quiet(t, 300*time.Millisecond)
 				return
 			}
 			require.NoError(t, os.Remove(release))
@@ -576,17 +520,16 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 			} else {
 				canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-reminder", work.Ticket))
 				require.Equal(t, "canceled", canceled.Ticket.Status)
-				require.Equal(t, "revoked", canceled.SessionBinding.State)
+				require.Equal(t, "dormant", canceled.SessionBinding.State)
 			}
 			corefixture.WriteFile(t, release, "")
 			require.Empty(t, corefixture.WaitWorkEvent(t, p, ended.ReminderEventID, "superseded").SentAt)
 			if scenario == "reminder-first" {
 				deliverReminderTestReply(t, p, peer, issueBinding)
-				ended.ReminderEventID = ""
 			}
 			peer.quiet(t, 300*time.Millisecond)
 			require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
-			require.Equal(t, ended.ReminderEventID, corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+b.ID).ReminderEventID)
+			require.Empty(t, corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+b.ID).ReminderEventID)
 		})
 	}
 }
@@ -958,6 +901,7 @@ func TestObservationRecoveryRunningThenBlock(t *testing.T) {
 	gate = t.TempDir()
 	p = f.Start("SUPERAGENT_TEST_GATE_STAGE=ticket_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
 	waitWorkGate(t, gate, "ticket_before_rpc")
+	corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
 	issue = startRoleMCP(t, f, owner)
 	blocked := mcpWork[core.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("blocked", work.Ticket))
 	require.Equal(t, "blocked", blocked.Ticket.Status)
@@ -1102,20 +1046,13 @@ func TestTicketReopenDrainsLateStop(t *testing.T) {
 	}
 	require.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, []int{<-statuses, <-statuses})
 	next := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
-	require.Len(t, ticketBindings(t, p), 2)
+	require.Len(t, ticketBindings(t, p), 1)
 	pending := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+next.CurrentSessionBindingID)
 	require.Equal(t, "pending", pending.State)
-	require.False(t, pending.PreparationStarted)
+	require.True(t, pending.HandoffPending)
 	peer.quiet(t, 150*time.Millisecond)
 	close(gate.release)
 	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
-	fresh := corefixture.WaitBinding(t, p, "ticket", pending.ID, "ready")
-	require.Equal(t, old.SessionUID, fresh.SessionUID)
-	require.Nil(t, fresh.Stop)
-	second := peer.next(t, "turn/start")
-	require.Equal(t, old.SessionID, second.session)
-	decodeInternalBatch(t, second, fresh.StartEventID)
-	second.accept()
-	corefixture.WaitWorkEvent(t, p, fresh.StartEventID, "sent")
-	require.Equal(t, fresh.ID, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID).CurrentSessionBindingID)
+	requireBlockedCodexHandoff(t, p, old, core.WorkReceipt{SessionBinding: &pending, NotificationEventID: pending.StartEventID})
+	peer.quiet(t, 250*time.Millisecond)
 }

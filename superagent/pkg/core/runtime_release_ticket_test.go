@@ -60,7 +60,7 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 			require.Equal(t, "superseded", status)
 			next := SessionBinding{
 				ID: "next", RuntimeType: b.RuntimeType, Role: b.Role, OwnerID: b.OwnerID, Generation: 2,
-				SessionID: b.SessionID, SessionUID: b.SessionUID, PreviousSessionBindingID: retired.ID, ReusedSession: true,
+				SessionID: b.SessionID, SessionUID: b.SessionUID, PreviousSessionBindingID: retired.ID, HandoffPending: true,
 			}
 			require.False(t, store.writerReleased(ctx, next), "retirement cannot settle an unknown update")
 			batch := internalEventBatch{items: []internalEvent{{ID: "update", deliveryStatus: "dispatching"}}}
@@ -84,6 +84,20 @@ func TestTicketWriterReleaseAfterIdleAndReply(t *testing.T) {
  VALUES('reply','ticket_reply','ticket',?,'issue','mass-i1','now',1,'sent')`, previous.OwnerID)
 	require.NoError(t, err)
 	require.False(t, store.writerReleased(t.Context(), previous), "shared writer still has workspace access")
+}
+
+func TestIssueWriterReleaseAfterObservedStop(t *testing.T) {
+	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	binding := SessionBinding{
+		Role: "issue", OwnerID: "mass-i1", SessionID: "original", SessionUID: "uid",
+		HandoffPending: true, Stop: &StopRequest{Status: "observed"},
+	}
+	for _, runtimeType := range []string{"codex", ""} {
+		binding.RuntimeType = runtimeType
+		require.False(t, store.writerReleased(t.Context(), binding), "observed stop alone cannot isolate runtime %q", runtimeType)
+	}
 }
 
 func TestTicketWriterReleaseRequiresMatchingAttempt(t *testing.T) {

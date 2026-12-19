@@ -18,6 +18,7 @@ import (
 const inlineMessageBytes = 2 * 1024
 
 type internalEventBatch struct {
+	bindingID           string
 	historyOnly         bool
 	boundTicketRevision int
 	input               runtime.Input
@@ -44,17 +45,50 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 	if d.Recipient.Kind == "ticket" {
 		return workEventCurrent(ctx, tx, b, *d)
 	}
-	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind {
+	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind || d.Kind == routedMessageKind {
 		return true, nil
-	}
-	if d.Kind == routedMessageKind {
-		return scheduledTaskDeliveryCurrent(ctx, tx, *d)
 	}
 	issue, err := readIssue(ctx, tx, d.Recipient.IssueID)
 	if err != nil {
 		return false, err
 	}
 	return !terminal(issue.Status), nil
+}
+
+func (s *Store) hasOutstandingInput(ctx context.Context, b SessionBinding) bool {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM internal_events
+ WHERE receiver_kind=? AND receiver_id=? AND delivery_status IN ('pending','dispatching'))`,
+		b.Role, b.eventRecipientID()).Scan(&found)
+	return err != nil || found
+}
+
+// A restart also prepares idle bindings. Only current, unsent work can
+// restore archive visibility. A missing receipt is not a new input.
+func (s *Store) hasPendingInput(ctx context.Context, b SessionBinding) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+` FROM internal_events
+ WHERE receiver_kind=? AND receiver_id=? AND delivery_status='pending' AND kind<>?`,
+		b.Role, b.eventRecipientID(), replyReminderKind)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var item internalEvent
+		var at string
+		if err := scanInternalEvent(rows, &item, &at); err != nil {
+			return false, err
+		}
+		if current, err := prepareEvent(ctx, tx, b, &item); err != nil || current {
+			return current, err
+		}
+	}
+	return false, rows.Err()
 }
 
 func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (internalEventBatch, error) {
@@ -67,6 +101,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	if err := checkBinding(ctx, tx, b); err != nil {
 		return batch, err
 	}
+	batch.bindingID = b.ID
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+`
  FROM internal_events WHERE receiver_kind=? AND receiver_id=?
  AND delivery_status IN ('pending','dispatching')
@@ -451,21 +486,33 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 	if status == "sent" {
 		at = now()
 	}
+	var delivered string
 	for _, item := range batch.items {
 		if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[#-1].outcome',?,'$[#-1].errorCode',?,'$[#-1].observationGap',?,
  '$[#-1].acceptance',json(?),'$[#-1].errorReason',?)
  WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome' IS NULL`, a.Status, a.ErrorCode, a.ObservationGap, string(acceptance), a.ErrorReason, item.ID, a.ID); err != nil {
 			return err
 		}
-		if status != "dispatching" {
-			if status == "pending" && item.deliveryStatus == "dispatching" {
-				continue
-			}
-			// A late receipt belongs to the attempt even after retirement.
-			if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status=?,sent_at=?
- WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome'=? AND delivery_status='dispatching'`, status, at, item.ID, a.ID, a.Status); err != nil {
-				return err
-			}
+		if status == "dispatching" || status == "pending" && item.deliveryStatus == "dispatching" {
+			continue
+		}
+		// A late receipt belongs to the attempt even after retirement.
+		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status=?,sent_at=?
+ WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome'=? AND delivery_status='dispatching'`, status, at, item.ID, a.ID, a.Status)
+		if err != nil {
+			return err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed == 1 && status == "sent" && item.Recipient.Kind == "issue" {
+			delivered = item.ID
+		}
+	}
+	if delivered != "" {
+		if err := scheduleFollowupArchive(ctx, tx, batch.bindingID, delivered); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()

@@ -19,6 +19,8 @@ func TestInternalEventMixed200k(t *testing.T) {
 	require.NoError(t, err)
 	defer tx.Rollback()
 	require.NoError(t, readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE role='router'", &b))
+	b.State, b.SessionID, b.SessionUID = "ready", "r", "r"
+	require.NoError(t, saveBinding(ctx, tx, b))
 	// Same timestamp throughout. Every 1000th row exercises the participant,
 	// including overlap on both sides. Most records belong to unrelated owners.
 	_, err = tx.ExecContext(ctx, `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<200000)

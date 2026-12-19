@@ -239,9 +239,19 @@ func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.C
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
 	defer db.Close()
-	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET spec=?,body=json_set(body,
-		'$.name',?,'$.sessionId',?,'$.sessionUid',?) WHERE id=?`,
-		body, legacy.Metadata.Name, legacy.Status.SessionID, legacy.Metadata.UID, binding.ID)
+	// Rebuild the synthetic row offline, as an installation originally created with this spec.
+	tx, err := db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	var token string
+	require.NoError(t, tx.QueryRowContext(t.Context(), "DELETE FROM session_bindings WHERE id=? RETURNING token", binding.ID).Scan(&token))
+	binding.Name, binding.SessionID, binding.SessionUID = legacy.Metadata.Name, legacy.Status.SessionID, legacy.Metadata.UID
+	raw, err := json.Marshal(binding)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
+ VALUES(?,?,?,?,?,?,?,?,?)`, binding.ID, binding.Role, binding.OwnerID, binding.Generation, binding.CreatedAt, token, body, binding.State, raw)
+	require.NoError(t, err)
+	err = tx.Commit()
 	require.NoError(t, err)
 	return legacy
 }
@@ -383,7 +393,7 @@ func TestChangedMCPRouterReplacement(t *testing.T) {
 
 func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
-	endpoint, _ := startEventTestMassd(t, peer)
+	endpoint, massd := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
 	corefixture.RemoteComputerFixtureFiles(t, f)
 	var upstream atomic.Int32
@@ -431,7 +441,7 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	issue, _ := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, router), "cua-directory")
 	cuaToken := corefixture.RoleToken(t, f, issue)
-	requestCUA := func(method string, params any) []byte {
+	doCUA := func(method string, params any) (int, []byte) {
 		t.Helper()
 		req, err := corefixture.NewMCPRequestAt(t.Context(), p.Endpoint+"/apis/mcp/cua", cuaToken, method, 1, params)
 		require.NoError(t, err)
@@ -440,8 +450,13 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 		defer response.Body.Close()
 		body, err := io.ReadAll(response.Body)
 		require.NoError(t, err)
-		require.Equal(t, http.StatusOK, response.StatusCode, "%s", body)
 		require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+		return response.StatusCode, body
+	}
+	requestCUA := func(method string, params any) []byte {
+		t.Helper()
+		status, body := doCUA(method, params)
+		require.Equal(t, http.StatusOK, status, "%s", body)
 		return body
 	}
 	discover := requestCUA("server/discover", nil)
@@ -482,6 +497,12 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	}
 	rejected := requestCUA("tools/call", map[string]any{"name": "list_computers", "arguments": map[string]any{"relayURL": "https://ignored.test"}})
 	require.Contains(t, string(rejected), "unexpected additional properties")
+
+	var archived resource.Session
+	require.NoError(t, massd.ArchiveSession(t.Context(), resource.SessionRef{SessionID: issue.SessionID}, &archived))
+	require.True(t, archived.Spec.Archived)
+	status, body := doCUA("tools/call", map[string]any{"name": "list_computers", "arguments": map[string]any{}})
+	errorCode(t, status, body, http.StatusConflict, "stale_binding")
 	p.Stop(t, false)
 }
 

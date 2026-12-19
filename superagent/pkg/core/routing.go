@@ -10,18 +10,17 @@ import (
 )
 
 type Issue struct {
-	ID                  string             `json:"id"`
-	Title               string             `json:"title"`
-	Summary             *StructuredContent `json:"summary,omitempty"`
-	PullRequests        []PullRequest      `json:"pullRequests,omitempty"`
-	Workspace           string             `json:"workspace"`
-	Status              string             `json:"status"`
-	Revision            int                `json:"revision"`
-	SessionBindingID    string             `json:"sessionBindingId"`
-	CreatedAt           string             `json:"createdAt"`
-	UpdatedAt           string             `json:"updatedAt"`
-	StatusContent       *StructuredContent `json:"statusContent,omitempty"`
-	LifecycleGeneration int                `json:"lifecycleGeneration,omitempty"`
+	ID               string             `json:"id"`
+	Title            string             `json:"title"`
+	Summary          *StructuredContent `json:"summary,omitempty"`
+	PullRequests     []PullRequest      `json:"pullRequests,omitempty"`
+	Workspace        string             `json:"workspace"`
+	Status           string             `json:"status"`
+	Revision         int                `json:"revision"`
+	SessionBindingID string             `json:"sessionBindingId,omitempty"`
+	CreatedAt        string             `json:"createdAt"`
+	UpdatedAt        string             `json:"updatedAt"`
+	StatusContent    *StructuredContent `json:"statusContent,omitempty"`
 }
 type SessionBinding struct {
 	ID         string `json:"id"`
@@ -32,25 +31,27 @@ type SessionBinding struct {
 	Namespace  string `json:"namespace"`
 	Name       string `json:"name"`
 	ExecutionProfile
-	RuntimeType              string        `json:"runtimeType,omitempty"`
-	RuntimeUID               string        `json:"runtimeUid,omitempty"`
-	RuntimeVersion           string        `json:"runtimeResourceVersion,omitempty"`
-	PreviousOwnerUnknown     bool          `json:"previousOwnerUnknown,omitempty"`
-	State                    string        `json:"state"`
-	CreatedAt                string        `json:"createdAt"`
-	SessionID                string        `json:"sessionId,omitempty"`
-	SessionUID               string        `json:"sessionUid,omitempty"`
-	LastError                string        `json:"lastError,omitempty"`
-	NextAttemptAt            string        `json:"nextAttemptAt,omitempty"`
-	IssueID                  string        `json:"issueId,omitempty"`
-	TicketID                 string        `json:"ticketId,omitempty"`
-	PreparationStarted       bool          `json:"preparationStarted"`
-	ReusedSession            bool          `json:"reusedSession,omitempty"`
-	PreviousSessionBindingID string        `json:"previousSessionBindingId,omitempty"`
-	Close                    *BindingClose `json:"close,omitempty"`
-	Stop                     *StopRequest  `json:"stop,omitempty"`
-	Recovery                 *Recovery     `json:"recovery,omitempty"`
-	StartEventID             string        `json:"startEventId,omitempty"`
+	RuntimeType              string          `json:"runtimeType,omitempty"`
+	RuntimeUID               string          `json:"runtimeUid,omitempty"`
+	RuntimeVersion           string          `json:"runtimeResourceVersion,omitempty"`
+	PreviousOwnerUnknown     bool            `json:"previousOwnerUnknown,omitempty"`
+	State                    string          `json:"state"`
+	CreatedAt                string          `json:"createdAt"`
+	SessionID                string          `json:"sessionId,omitempty"`
+	SessionUID               string          `json:"sessionUid,omitempty"`
+	LastError                string          `json:"lastError,omitempty"`
+	NextAttemptAt            string          `json:"nextAttemptAt,omitempty"`
+	IssueID                  string          `json:"issueId,omitempty"`
+	TicketID                 string          `json:"ticketId,omitempty"`
+	PreparationStarted       bool            `json:"preparationStarted"`
+	HandoffPending           bool            `json:"handoffPending,omitempty"`
+	RetiredReason            string          `json:"retiredReason,omitempty"`
+	PreviousSessionBindingID string          `json:"previousSessionBindingId,omitempty"`
+	Close                    *BindingClose   `json:"close,omitempty"`
+	Stop                     *StopRequest    `json:"stop,omitempty"`
+	Recovery                 *Recovery       `json:"recovery,omitempty"`
+	Archive                  *BindingArchive `json:"archive,omitempty"`
+	StartEventID             string          `json:"startEventId,omitempty"`
 
 	RetiredAt       string `json:"retiredAt,omitempty"`
 	ReminderEventID string `json:"reminderEventId,omitempty"`

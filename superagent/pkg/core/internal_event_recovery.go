@@ -35,6 +35,7 @@ type bindingRecoveryInput struct {
 
 type Recovery struct {
 	RecoveryRequest
+	ResumeStartedAt             string                  `json:"resumeStartedAt,omitempty"`
 	Resume                      *ResumeDiagnostic       `json:"resume,omitempty"`
 	CloseExpectedVersion        string                  `json:"closeExpectedVersion,omitempty"`
 	CloseGeneration             uint64                  `json:"closeGeneration,omitempty"`
@@ -196,20 +197,13 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 		}
 		r = *b.Recovery
 	}
-	retired := b.State == "revoked"
-	if retired {
-		if b.Role == "ticket" {
-			var newer bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_bindings
- WHERE role='ticket' AND owner_id=? AND generation>?)`, b.OwnerID, b.Generation).Scan(&newer); err != nil {
-				return r, b, spec, storageError()
-			}
-			if newer {
-				return r, b, spec, problem("stale_binding", "a newer Ticket binding owns recovery")
-			}
-		}
+	if b.RetiredAt != "" {
+		return r, b, spec, problem("stale_binding", "binding was replaced")
+	}
+	suspended := b.State == "dormant" || b.HandoffPending && req.Mode == "settle"
+	if suspended {
 		if req.Mode == "retry" || b.Role == "router" {
-			return r, b, spec, problem("failed_precondition", "retired bindings permit only Ticket Session or Issue settlement")
+			return r, b, spec, problem("failed_precondition", "dormant bindings require settlement or replacement")
 		}
 		stopping := b.Stop != nil && (b.Stop.Status == "requested" || b.Stop.Status == "dispatching")
 		if stopping {
@@ -217,7 +211,7 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 		}
 	} else {
 		if req.Mode == "settle" {
-			return r, b, spec, problem("failed_precondition", "settle requires a retired binding")
+			return r, b, spec, problem("failed_precondition", "settle requires a dormant binding or pending handoff")
 		}
 		if known && b.State != "recovering" {
 			return r, b, spec, problem("stale_binding", "recovery operation no longer owns this binding")
@@ -229,6 +223,9 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 	spec, err = readBindingSpec(ctx, tx, b.ID)
 	if err != nil {
 		return r, b, spec, err
+	}
+	if req.Mode == "retry" && b.HandoffPending {
+		return r, b, spec, problem("failed_precondition", "writer release required")
 	}
 	if !known {
 		if req.Mode == "retry" {
@@ -249,7 +246,7 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 			return r, b, spec, err
 		}
 		b.Recovery = &r
-		if !retired {
+		if !suspended {
 			b.State, b.NextAttemptAt = "recovering", ""
 		}
 		if err := saveBinding(ctx, tx, b); err != nil {
@@ -288,7 +285,7 @@ func (s *Server) reconcileSession(ctx context.Context, b SessionBinding, spec re
 		// The same authority may use the public resume path. Neither state
 		// certifies old work stopped or allows a replacement binding.
 		if ownershipUnconfirmed(found) {
-			marked, err := s.store.markBindingFlag(ctx, b.ID, "recovering", "$.previousOwnerUnknown")
+			marked, err := s.store.markBindingFlag(ctx, b, "recovering", "$.previousOwnerUnknown")
 			if err != nil {
 				return storageError()
 			}
@@ -326,7 +323,7 @@ func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.S
 	return found, nil
 }
 
-func hasUnsettledBindingInput(ctx context.Context, tx *sql.Tx, b SessionBinding) (bool, error) {
+func hasUnsettledBindingInput(ctx context.Context, tx recoveryReader, b SessionBinding) (bool, error) {
 	var found bool
 	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching')", b.Role, b.eventRecipientID()).Scan(&found)
 	return found, err
@@ -466,7 +463,8 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 	if err != nil {
 		return r, err
 	}
-	if current.State != b.State || current.State != "revoked" && current.State != "recovering" {
+	settling := current.HandoffPending && r.Mode == "settle"
+	if current.State != b.State || current.State != "dormant" && current.State != "recovering" && !settling {
 		return r, problem("stale_binding", "binding changed during recovery")
 	}
 	if current.Recovery == nil || current.Recovery.RecoveryRequest != r.RecoveryRequest || current.Recovery.Status == "completed" {
@@ -477,6 +475,9 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 		b.Close = r.Close
 		if r.SessionID != "" {
 			b.SessionID, b.SessionUID = r.SessionID, r.SessionUID
+		}
+		if b.Role == "ticket" && !ticketWritesSettled(ctx, tx, b.OwnerID) {
+			return r, problem("failed_precondition", "previous Ticket input is unsettled")
 		}
 		if r.Mode == "replace" {
 			release := *b.Close
@@ -489,15 +490,20 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 		if err := saveRelatedReleases(ctx, tx, r.RelatedReleases); err != nil {
 			return r, err
 		}
-		if b.Role == "ticket" {
-			if b.State != "revoked" {
-				ticket, err := ticketForBinding(ctx, tx, b)
-				if err != nil {
+		if r.Mode == "settle" {
+			if b.Role == "issue" {
+				b.State = "pending"
+				if err := saveBinding(ctx, tx, b); err != nil {
 					return r, err
 				}
-				if err := s.installTicketReplacement(ctx, tx, ticket, b, &r); err != nil {
-					return r, err
-				}
+			}
+		} else if b.Role == "ticket" {
+			ticket, err := boundTicket(ctx, tx, b)
+			if err != nil {
+				return r, err
+			}
+			if err := s.installTicketReplacement(ctx, tx, ticket, b, &r); err != nil {
+				return r, err
 			}
 		} else if err := s.replaceBinding(ctx, tx, b, &r); err != nil {
 			return r, err
@@ -548,20 +554,16 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
  AND attempts->>'$[#-1].bindingId'=?`, b.Role, b.eventRecipientID(), b.ID); err != nil {
 		return storageError()
 	}
-	if err := revokeBinding(ctx, tx, b.ID); err != nil {
+	at := now()
+	retireBinding(&b, at)
+	if err := saveBinding(ctx, tx, b); err != nil {
 		return err
 	}
-	at := now()
 	next, err := s.createRoleBinding(ctx, tx, b.Role, b.OwnerID, b.Workspace, at, b.Generation+1, b)
 	if err != nil {
 		return err
 	}
 	r.ReplacementSessionBindingID, r.ReplacementGeneration, r.ReplacementName = next.ID, next.Generation, next.Name
-	if b.Role == "issue" {
-		if _, err := tx.ExecContext(ctx, "UPDATE issues SET body=json_set(body,'$.sessionBindingId',?) WHERE id=?", next.ID, b.OwnerID); err != nil {
-			return storageError()
-		}
-	}
 	recipient := eventIdentity{Kind: b.Role, IssueID: b.OwnerID}
 	kind := "binding_recovered"
 	var content *StructuredContent
@@ -622,8 +624,7 @@ func (s *Store) replaceSession(ctx context.Context, b SessionBinding, revision i
 		if err := s.replaceBinding(ctx, tx, current, r); err != nil {
 			return err
 		}
-		current.State, current.RetiredAt, current.NextAttemptAt = "revoked", now(), ""
-		if err := saveBinding(ctx, tx, current); err != nil {
+		if err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.recovery',json(?2)) WHERE id=?1", r, current.ID); err != nil {
 			return err
 		}
 	}
@@ -644,8 +645,11 @@ func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket
 		return storageError()
 	}
 	at := now()
-	current.State, current.RetiredAt, current.NextAttemptAt = "revoked", at, ""
+	retireBinding(&current, at)
 	next := s.newTicketBinding(ticket, at, start, current.Generation+1)
+	if terminal(ticket.Status) || ticket.Status == "pending" {
+		next.State = "dormant"
+	}
 	r.ReplacementSessionBindingID, r.ReplacementGeneration, r.ReplacementName = next.ID, next.Generation, next.Name
 	current.Recovery = r
 	if err := saveBinding(ctx, tx, current); err != nil {

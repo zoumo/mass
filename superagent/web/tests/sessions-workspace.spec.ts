@@ -4,7 +4,7 @@ import { audit, routing } from './endpoints.mjs'
 test.use({ baseURL: routing })
 
 type Entry = { id: string; role: string; name: string; ownerTitle: string; issueId: string; issueTitle: string;
-  sessionId: string; sessionUid: string; current: boolean; activityAt: string }
+  sessionId: string; sessionUid: string; state: string; current: boolean; activityAt: string }
 const collection = '/apis/core/v1/session-bindings'
 const bindingPath = (id: string) => `${collection}/${encodeURIComponent(id)}`
 const sessionHref = (id: string) => `/console/sessions?${new URLSearchParams({ id })}`
@@ -194,7 +194,7 @@ test('Router receives verified history and live updates without control or wakeu
 test('Current Issue and Ticket keep the chat controls on exact binding links', async ({ page, request }) => {
   const bindings = await entries(request)
   const issue = bindings.find(entry => entry.current && entry.ownerTitle === 'Observer routing Issue')!
-  const ticket = bindings.find(entry => entry.current && entry.role === 'ticket' && entry.issueId === issue.issueId)!
+  const ticket = bindings.find(entry => entry.current && entry.state === 'ready' && entry.role === 'ticket' && entry.issueId === issue.issueId)!
   const detail = page.getByRole('region', { name: '所选 Session' })
   for (const binding of [issue, ticket]) {
     const check = page.waitForResponse(response => new URL(response.url()).pathname === bindingPath(binding.id) + '/chat/history')
@@ -215,9 +215,9 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
   }
 })
 
-test('An archived binding retains its verified transcript without subscribing or sending', async ({ page, request }) => {
+test('A dormant binding retains its verified transcript without subscribing or sending', async ({ page, request }) => {
   const archived = (await entries(request)).find(entry => entry.ownerTitle === 'Canceled sample validation')!
-  expect(archived.current).toBeFalsy()
+  expect(archived).toMatchObject({ current: true, state: 'dormant' })
   const before = await rpcCounts(request)
   const browserCalls: string[] = []
   const historyOrders: (string | null)[] = []
@@ -234,7 +234,7 @@ test('An archived binding retains its verified transcript without subscribing or
   await page.getByRole('button', { name: '暂停自动刷新' }).click()
   const detail = page.getByRole('region', { name: '所选 Session' })
   await expect(detail.getByText('Stored before the Ticket was archived')).toBeVisible()
-  await expect(detail.getByText('已归档 Session，仅查看历史')).toBeVisible()
+  await expect(detail.getByText('仅查看 Session 历史')).toBeVisible()
   await expect(detail.getByRole('textbox', { name: '消息' })).toHaveCount(0)
   expect((await request.post(bindingPath(archived.id) + '/chat', { data: { action: 'prompt', text: 'blocked' } })).status()).toBe(404)
   expect((await request.get(`${bindingPath(archived.id)}/live?${readOnlyQuery(archived)}`)).status()).toBe(503)
@@ -258,7 +258,7 @@ test('An archived binding retains its verified transcript without subscribing or
   }
 })
 
-test('Archive recovery clears the transcript when Core rejects its ownership', async ({ page, request }) => {
+test('Dormant Session recovery clears the transcript when Core rejects its ownership', async ({ page, request }) => {
   const archived = (await entries(request)).find(entry => entry.ownerTitle === 'Canceled sample validation')!
   let unavailable = false
   let identityLost = false
@@ -284,28 +284,16 @@ test('Archive recovery clears the transcript when Core rejects its ownership', a
   await expect(transcript).toHaveCount(0)
 })
 
-test('Reused MASS history does not appear on the old binding after refresh, back or forward', async ({ page, request }) => {
+test('Reopening keeps a single Session and its history after refresh', async ({ page, request }) => {
   const fixture = await (await request.get(`${audit}/session-reuse-fixture`)).json()
-  const { endpoint, originalSessionBindingId: oldID, currentSessionBindingId: currentID, continuedHistory } = fixture
+  const { endpoint, originalSessionBindingId, currentSessionBindingId, retainedHistory, continuedHistory } = fixture
+  expect(originalSessionBindingId).toBe(currentSessionBindingId)
+  await page.goto(endpoint + sessionHref(originalSessionBindingId))
   const detail = page.getByRole('region', { name: '所选 Session' })
-  const oldURL = endpoint + sessionHref(oldID)
-  const newURL = endpoint + sessionHref(currentID)
-  await page.goto(oldURL)
-  await expect(detail.getByRole('alert')).toContainText('不可查看')
-  await expect(detail).toContainText(oldID)
-  await expect(detail.getByText(continuedHistory)).toHaveCount(0)
-  await page.reload()
-  await expect(detail.getByRole('alert')).toContainText('不可查看')
-  const sidebar = page.getByRole('complementary', { name: 'Session 列表' })
-  await sidebar.getByRole('link', { name: /Ticket · 当前/ }).click()
-  await expect(page).toHaveURL(newURL)
   await expect(detail.getByText(continuedHistory)).toBeVisible()
-  await page.goBack()
-  await expect(page).toHaveURL(oldURL)
-  await expect(detail.getByRole('alert')).toContainText('不可查看')
-  await expect(detail.getByText(continuedHistory)).toHaveCount(0)
-  await expect(detail.getByRole('textbox', { name: '消息' })).toHaveCount(0)
-  await page.goForward()
-  await expect(page).toHaveURL(newURL)
+  await page.reload()
+  const sidebar = page.getByRole('complementary', { name: 'Session 列表' })
+  await expect(sidebar.getByRole('link', { name: /Ticket · 当前/ })).toHaveCount(1)
+  await expect(detail.getByText(retainedHistory)).toBeVisible()
   await expect(detail.getByText(continuedHistory)).toBeVisible()
 })

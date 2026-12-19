@@ -39,16 +39,17 @@ func (g *archiveAfterClose) CloseSessionWithPrecondition(ctx context.Context, re
 	return closed, err
 }
 
-func TestTicketArchiveAfterRotationClose(t *testing.T) {
-	for _, scenario := range []string{"unarchive", "uid-conflict"} {
+func TestTicketArchiveAfterHandoffClose(t *testing.T) {
+	for _, scenario := range []string{"resume", "uid-conflict", "blocked-after-reopen"} {
 		t.Run(scenario, func(t *testing.T) {
-			testTicketArchiveAfterRotationClose(t, scenario == "uid-conflict")
+			testTicketArchiveAfterRotationClose(t, scenario)
 		})
 	}
 }
 
-func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
-	boundary := corefixture.NewRouteBoundary(t)
+func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
+	conflict := scenario == "uid-conflict"
+	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "claude")
 	boundary.Driver.AllowResume = true
 	identity := &ticketIdentityConflict{API: boundary.Svc}
 	gate := &archiveAfterClose{ticketIdentityConflict: identity, closed: make(chan resource.Session, 1), conflict: conflict}
@@ -69,31 +70,26 @@ func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
 	done := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
 	ref := resource.SessionRef{SessionID: old.SessionID}
-	boundary.Driver.Mu.Lock()
-	source := boundary.Driver.Sources[old.SessionID]
-	boundary.Driver.Mu.Unlock()
-	idle, err := events.NewEvent(events.EventBase{
-		EventID: uuid.NewString(), Time: time.Now().UTC(),
-		Namespace: old.Namespace, SessionName: old.Name, SessionID: old.SessionID,
-	}, events.StateUpdate{State: events.Idle}, source)
-	require.NoError(t, err)
-	require.NoError(t, boundary.Driver.Pipe.Send(t.Context(), idle))
-	require.Eventually(t, func() bool {
-		original, err := boundary.Svc.GetSession(ref)
-		return err == nil && original.Status.State == events.Idle
-	}, time.Second, 10*time.Millisecond)
-	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
-	require.True(t, reopened.SessionBinding.ReusedSession)
+	observeFixtureIdle(t, boundary, old)
+	var reopened core.WorkReceipt
+	if scenario == "blocked-after-reopen" {
+		request := corefixture.StartRequest("reopen", done.Ticket)
+		request.Content = nil
+		pending := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", request)
+		blocked := mcpWork[core.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("block", pending.Ticket))
+		reopened = mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("dispatch", blocked.Ticket))
+	} else {
+		reopened = mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
+	}
+	require.NotNil(t, reopened.SessionBinding)
+	require.True(t, reopened.SessionBinding.HandoffPending)
 	select {
 	case closed := <-gate.closed:
 		require.Equal(t, old.SessionUID, closed.Metadata.UID)
 		require.EqualValues(t, "offline", closed.Status.State)
 	case <-time.After(8 * time.Second):
-		t.Fatal("missing conditional close for credential rotation")
+		t.Fatal("missing conditional close for writer handoff")
 	}
-	archived, err := boundary.Svc.GetSession(ref)
-	require.NoError(t, err)
-	require.True(t, archived.Spec.Archived)
 	if conflict {
 		blocked := corefixture.WaitBinding(t, p, "ticket", reopened.SessionBinding.ID, "blocked")
 		require.Equal(t, "session_configuration_conflict", blocked.LastError)
@@ -101,32 +97,41 @@ func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
 		corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
 		return
 	}
-	var waiting core.SessionBinding
-	require.Eventually(t, func() bool {
-		waiting = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
-		return waiting.LastError != ""
-	}, 5*time.Second, 25*time.Millisecond)
-	require.Equal(t, "pending", waiting.State, waiting.LastError)
-	require.Equal(t, "session_archived", waiting.LastError)
-	require.NotEmpty(t, waiting.NextAttemptAt)
-	require.Equal(t, old.SessionID, waiting.SessionID)
-	require.Equal(t, old.SessionUID, waiting.SessionUID)
-	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_execution_unconfirmed"))
-	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
+	ready := corefixture.WaitBinding(t, p, "ticket", reopened.SessionBinding.ID, "ready")
 	current, err := boundary.Svc.GetSession(ref)
 	require.NoError(t, err)
-	require.Equal(t, archived.Metadata.ResourceVersion, current.Metadata.ResourceVersion)
-
-	_, err = boundary.Svc.UnarchiveSession(ref)
-	require.NoError(t, err)
-	ready := corefixture.WaitBinding(t, p, "ticket", waiting.ID, "ready")
+	require.False(t, current.Spec.Archived)
+	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_execution_unconfirmed"))
 	require.Equal(t, old.SessionID, ready.SessionID)
 	require.Equal(t, old.SessionUID, ready.SessionUID)
 	require.Equal(t, reopened.NotificationEventID, ready.StartEventID)
 	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "sent")
-	require.Len(t, ticketBindings(t, p), 2)
+	require.Len(t, ticketBindings(t, p), 1)
 	boundary.Driver.Mu.Lock()
 	defer boundary.Driver.Mu.Unlock()
 	require.Len(t, boundary.Driver.Inputs[old.SessionID], 2)
 	require.Contains(t, boundary.Driver.Inputs[old.SessionID][1].Content[0].Text.Text, reopened.NotificationEventID)
+}
+
+func observeFixtureIdle(t *testing.T, boundary *corefixture.RouteBoundary, old core.SessionBinding) {
+	t.Helper()
+	observeFixtureState(t, boundary, old, events.Idle)
+}
+
+func observeFixtureState(t *testing.T, boundary *corefixture.RouteBoundary, old core.SessionBinding, state events.SessionState) {
+	t.Helper()
+	ref := resource.SessionRef{SessionID: old.SessionID}
+	boundary.Driver.Mu.Lock()
+	source := boundary.Driver.Sources[old.SessionID]
+	boundary.Driver.Mu.Unlock()
+	event, err := events.NewEvent(events.EventBase{
+		EventID: uuid.NewString(), Time: time.Now().UTC(),
+		Namespace: old.Namespace, SessionName: old.Name, SessionID: old.SessionID,
+	}, events.StateUpdate{State: state}, source)
+	require.NoError(t, err)
+	require.NoError(t, boundary.Driver.Pipe.Send(t.Context(), event))
+	require.Eventually(t, func() bool {
+		original, err := boundary.Svc.GetSession(ref)
+		return err == nil && original.Status.State == state
+	}, time.Second, 10*time.Millisecond)
 }

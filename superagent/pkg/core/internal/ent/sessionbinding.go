@@ -24,6 +24,14 @@ type SessionBinding struct {
 	OwnerID string `json:"owner_id,omitempty"`
 	// Generation holds the value of the "generation" field.
 	Generation int `json:"generation,omitempty"`
+	// SessionID holds the value of the "session_id" field.
+	SessionID string `json:"session_id,omitempty"`
+	// SessionUID holds the value of the "session_uid" field.
+	SessionUID string `json:"session_uid,omitempty"`
+	// RetiredAt holds the value of the "retired_at" field.
+	RetiredAt string `json:"retired_at,omitempty"`
+	// RetiredReason holds the value of the "retired_reason" field.
+	RetiredReason string `json:"retired_reason,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt string `json:"created_at,omitempty"`
 	// Token holds the value of the "token" field.
@@ -48,7 +56,7 @@ func (*SessionBinding) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case sessionbinding.FieldID, sessionbinding.FieldGeneration:
 			values[i] = new(sql.NullInt64)
-		case sessionbinding.FieldBusinessID, sessionbinding.FieldRole, sessionbinding.FieldOwnerID, sessionbinding.FieldCreatedAt, sessionbinding.FieldToken, sessionbinding.FieldState, sessionbinding.FieldNextAttemptAt:
+		case sessionbinding.FieldBusinessID, sessionbinding.FieldRole, sessionbinding.FieldOwnerID, sessionbinding.FieldSessionID, sessionbinding.FieldSessionUID, sessionbinding.FieldRetiredAt, sessionbinding.FieldRetiredReason, sessionbinding.FieldCreatedAt, sessionbinding.FieldToken, sessionbinding.FieldState, sessionbinding.FieldNextAttemptAt:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -94,6 +102,30 @@ func (_m *SessionBinding) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field generation", values[i])
 			} else if value.Valid {
 				_m.Generation = int(value.Int64)
+			}
+		case sessionbinding.FieldSessionID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field session_id", values[i])
+			} else if value.Valid {
+				_m.SessionID = value.String
+			}
+		case sessionbinding.FieldSessionUID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field session_uid", values[i])
+			} else if value.Valid {
+				_m.SessionUID = value.String
+			}
+		case sessionbinding.FieldRetiredAt:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field retired_at", values[i])
+			} else if value.Valid {
+				_m.RetiredAt = value.String
+			}
+		case sessionbinding.FieldRetiredReason:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field retired_reason", values[i])
+			} else if value.Valid {
+				_m.RetiredReason = value.String
 			}
 		case sessionbinding.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -178,6 +210,18 @@ func (_m *SessionBinding) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("generation=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Generation))
+	builder.WriteString(", ")
+	builder.WriteString("session_id=")
+	builder.WriteString(_m.SessionID)
+	builder.WriteString(", ")
+	builder.WriteString("session_uid=")
+	builder.WriteString(_m.SessionUID)
+	builder.WriteString(", ")
+	builder.WriteString("retired_at=")
+	builder.WriteString(_m.RetiredAt)
+	builder.WriteString(", ")
+	builder.WriteString("retired_reason=")
+	builder.WriteString(_m.RetiredReason)
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt)

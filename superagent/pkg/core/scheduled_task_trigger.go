@@ -120,9 +120,6 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTas
 		task.NextRunAt != candidate.runAt || task.NextRunAt > at.Format(utcTimestamp) {
 		return nil
 	}
-	if err := task.checkOwner(ctx, tx); err != nil {
-		return err
-	}
 	ctx, finish := s.startScheduledTaskTrigger(ctx, tx, task, "scheduled_task.fire")
 	defer func() { finish(operationOutcome(retErr, "fired")) }()
 	sourceMessageID := task.ID + "/scheduled/" + strconv.Itoa(task.Revision) + "/" + task.NextRunAt
@@ -197,9 +194,6 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 	if task.Status != scheduledTaskActive {
 		return Receipt{}, problem("failed_precondition", "only an active ScheduledTask may be triggered")
 	}
-	if err := task.checkOwner(ctx, tx); err != nil {
-		return Receipt{}, err
-	}
 	ctx, finish := s.startScheduledTaskTrigger(ctx, tx, task, "scheduled_task.trigger")
 	defer func() { finish(operationOutcome(retErr, "triggered")) }()
 	receipt, err := admitScheduledTaskMessage(ctx, tx, task, sourceMessageID, "manual", "")
@@ -230,21 +224,4 @@ func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledTa
 		message.scheduled.issueID = task.Owner.ID
 	}
 	return admitTriggerMessage(ctx, tx, source, message, canonical)
-}
-
-func scheduledTaskDeliveryCurrent(ctx context.Context, tx *sql.Tx, d internalEvent) (bool, error) {
-	if len(d.Refs) == 0 {
-		return true, nil
-	}
-	var current bool
-	err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (
- SELECT 1 FROM trigger_messages m JOIN scheduled_tasks t ON t.id=m.scheduled_task_id
- JOIN issues p ON p.id=t.owner_id
- WHERE m.id=? AND t.owner_type='issue' AND t.owner_id=?
- AND (p.body->>'$.status' NOT IN ('active','blocked') OR p.body->>'$.lifecycleGeneration'<>t.issue_generation))`,
-		d.Refs[0].ID, d.Recipient.IssueID).Scan(&current)
-	if err != nil {
-		return false, storageError()
-	}
-	return current, nil
 }

@@ -50,12 +50,23 @@ func decodeEntityJSON[T any](body []byte, err error) (T, error) {
 	return value, nil
 }
 
+const (
+	issueBindingID   = `(SELECT id FROM session_bindings WHERE role='issue' AND owner_id=issues.id AND retired_at IS NULL)`
+	ticketBindingID  = `(SELECT id FROM session_bindings WHERE role='ticket' AND owner_id=tickets.id AND retired_at IS NULL)`
+	issueProjection  = `json_patch(issues.body,json_object('sessionBindingId',` + issueBindingID + `))`
+	ticketProjection = `json_patch(tickets.body,json_object('currentSessionBindingId',` + ticketBindingID + `))`
+)
+
 func readIssue(ctx context.Context, tx *sql.Tx, id string) (Issue, error) {
 	row, err := entClientForTx(tx).Issue.Query().Where(issue.BusinessIDEQ(id)).Select(issue.FieldBody).Only(ctx)
 	if err != nil {
 		return decodeEntityJSON[Issue](nil, err)
 	}
-	return decodeEntityJSON[Issue](row.Body, nil)
+	value, err := decodeEntityJSON[Issue](row.Body, nil)
+	if err == nil {
+		err = tx.QueryRowContext(ctx, `SELECT coalesce(`+issueBindingID+`,'') FROM issues WHERE id=?`, id).Scan(&value.SessionBindingID)
+	}
+	return value, err
 }
 
 func saveIssue(ctx context.Context, tx *sql.Tx, value *Issue) error {
@@ -64,7 +75,9 @@ func saveIssue(ctx context.Context, tx *sql.Tx, value *Issue) error {
 		return err
 	}
 	value.UpdatedAt = at
-	body, err := json.Marshal(value)
+	stored := *value
+	stored.SessionBindingID = ""
+	body, err := json.Marshal(stored)
 	if err != nil {
 		return storageError()
 	}
@@ -79,15 +92,24 @@ func readTicket(ctx context.Context, tx *sql.Tx, id string, filters ...predicate
 	if err != nil {
 		return decodeEntityJSON[Ticket](nil, err)
 	}
-	return decodeEntityJSON[Ticket](row.Body, nil)
+	value, err := decodeEntityJSON[Ticket](row.Body, nil)
+	if err == nil {
+		err = tx.QueryRowContext(ctx, `SELECT coalesce(`+ticketBindingID+`,'') FROM tickets WHERE id=?`, id).Scan(&value.CurrentSessionBindingID)
+	}
+	return value, err
 }
 
 func readBinding(ctx context.Context, bindings *coreent.SessionBindingClient, filters ...predicate.SessionBinding) (SessionBinding, error) {
-	row, err := bindings.Query().Where(filters...).Select(sessionbinding.FieldBody).Only(ctx)
+	row, err := bindings.Query().Where(filters...).Select(sessionbinding.FieldBody, sessionbinding.FieldBusinessID,
+		sessionbinding.FieldRole, sessionbinding.FieldOwnerID, sessionbinding.FieldState).Only(ctx)
 	if err != nil {
 		return decodeEntityJSON[SessionBinding](nil, err)
 	}
-	return decodeEntityJSON[SessionBinding](row.Body, nil)
+	b, err := decodeEntityJSON[SessionBinding](row.Body, nil)
+	if err == nil && (b.ID != row.BusinessID || b.Role != row.Role || b.OwnerID != row.OwnerID || b.State != row.State) {
+		return SessionBinding{}, problem("stale_binding", "SessionBinding identity or state is inconsistent")
+	}
+	return b, err
 }
 
 func readBindingByID(ctx context.Context, tx *sql.Tx, id string) (SessionBinding, error) {

@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button'
 import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { Conversation, EventRows, json } from './EventRows'
-import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, recordKey, SessionHistory, SessionIdentityError, streamEvents, text, workLabels, type Binding, type SessionEvent } from './protocol'
+import { canOpenChat, eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, recordKey, SessionHistory, SessionIdentityError, streamEvents, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
 const targetLabel = (role: string) => role === 'router' ? 'Router Session' : role === 'issue' ? 'Issue Session' : 'Ticket Session'
@@ -80,7 +80,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
   const title = demo ? demoIndex === 0 ? '发布评审' : '检查 README' : owner.data?.title || target?.name
   const readFailed = Boolean(owner.error || binding.error)
   const current = demo || (target?.id === bindingID && target?.ownerId === ownerID && target.role === role)
-  const ready = !readFailed && current && target?.state === 'ready' && target.sessionId && target.sessionUid
+  const ready = !readFailed && current && target && canOpenChat(target) && target.sessionId && target.sessionUid
   useEffect(() => { onAvailable(Boolean(ready)) }, [onAvailable, ready])
 
   let unavailable = '当前没有 Session 绑定'
@@ -89,6 +89,11 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
     unavailable = '无法读取 Session 绑定，正在重试。'
   } else if ((ownerID && owner.loading && !owner.data) || (bindingID && binding.loading && !target)) {
     unavailable = '正在读取 Session 绑定…'
+  } else if (target?.state === 'dormant') {
+    unavailable = '会话已暂停，可查看历史记录。'
+  } else if (target?.handoffPending) {
+    unavailable = '正在等待确认原执行进程已释放。'
+    blockedID = target.id
   } else if (target?.state === 'blocked' || (target?.state === 'pending' && target.recovery?.status === 'observing')) {
     unavailable = recoveryHint(target)
     blockedID = target.id
@@ -108,7 +113,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
     </header>
     <main className="shell sc-main">
       {target && ready ? <>
-          {role === 'issue' && target.previousSessionBindingId && !target.reusedSession && (
+          {role === 'issue' && target.previousSessionBindingId && (
             <p className="panel sc-rebuilt" role="status">
               已在新的 Session 上恢复，可继续对话。
               {' '}原会话记录仍可查：
@@ -608,7 +613,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
         </div>}
         {showReceipt &&
           <p className={receipt.failed || result === 'not_applied' ? 'sc-error' : 'sc-subtle'} role="status">{receiptText}</p>}
-        {readOnly ? <p className="sc-subtle sc-readonly"><LockKeyhole size={14}/>{access === 'history' ? '已归档 Session，仅查看历史' : 'Router Session，仅查看'}</p> : <><form className="sc-composer" onSubmit={submit}>
+        {readOnly ? <p className="sc-subtle sc-readonly"><LockKeyhole size={14}/>{access === 'history' ? '仅查看 Session 历史' : 'Router Session，仅查看'}</p> : <><form className="sc-composer" onSubmit={submit}>
           <textarea rows={2} aria-label="消息" placeholder={`发给 ${targetLabel(binding.role)}…`} value={draft} onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

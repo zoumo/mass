@@ -70,7 +70,7 @@ test('Ticket requirements, replies, input evidence and business acceptance are r
  await dialog.getByRole('button', { name: '查看 SessionBinding', exact: true }).click()
  await expect(page).toHaveURL(/view=session-bindings&id=/)
  await expect(dialog.getByRole('link', { name: '此会话绑定的工具调用' })).toHaveCount(0)
- await expect(dialog.getByText('回复提醒', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('会话绑定已停用')
+ await expect(dialog.getByText('回复提醒', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('已收到回复')
  await expect(dialog.getByText('Session 已受理', { exact: true })).toBeVisible()
  await expect(dialog.getByText('停止请求', { exact: true })).toBeVisible()
  await expect(dialog.getByText('无活跃任务', { exact: true })).toBeVisible()
@@ -120,7 +120,7 @@ test('Cancellation and native stop evidence remain separate and read only', asyn
  await expect(dialog.getByTestId('structured-content')).toContainText('The sample build was withdrawn')
  await dialog.getByRole('button', { name: '会话绑定历史' }).click()
  await expect(page).toHaveURL(/view=session-bindings&ticketId=/)
- await page.getByRole('row').filter({ hasText: '已撤销' }).getByRole('button').click()
+ await page.getByRole('row').filter({ hasText: '已休眠' }).getByRole('button').click()
  const evidence = dialog.getByTestId('stop-evidence')
  await expect(evidence).toContainText('停止请求')
  await expect(evidence).toContainText('已观测')
@@ -136,7 +136,7 @@ test('Cancellation and native stop evidence remain separate and read only', asyn
 })
 
 
-test('A reopened Ticket links each reply to its own binding and retains shared MASS history', async ({ page, request }) => {
+test('A reopened Ticket links both replies to one binding and retains shared MASS history', async ({ page, request }) => {
  const seed = await request.get(`${audit}/session-reuse-fixture`)
  expect(seed.ok()).toBeTruthy()
  const fixture = await seed.json()
@@ -146,7 +146,7 @@ test('A reopened Ticket links each reply to its own binding and retains shared M
   request.get(`${endpoint}/apis/core/v1/session-bindings/${currentSessionBindingId}`),
   request.get(`${endpoint}/apis/core/v1/tickets/${ticketId}?trace=true`),
  ].map(async response => (await response).json()))
- expect(original).toMatchObject({ id: originalSessionBindingId, state: 'revoked' })
+ expect(originalSessionBindingId).toBe(currentSessionBindingId)
  expect(current).toMatchObject({ id: currentSessionBindingId, state: 'ready', sessionId: original.sessionId, sessionUid: original.sessionUid })
  expect(savedTicket.currentSessionBindingId).toBe(currentSessionBindingId)
  await page.goto(`${endpoint}/console/ticket?id=${ticketId}`)
@@ -160,13 +160,11 @@ test('A reopened Ticket links each reply to its own binding and retains shared M
  await ticket.getByRole('link',{name:'查看关联会话'}).click()
  await expect(page).toHaveURL(new RegExp(`view=session-bindings&id=${originalSessionBindingId}(?:&|$)`))
  const dialog = page.getByRole('dialog')
- await expect(dialog.getByTestId('recovery-evidence')).toContainText('已完成 · settle')
- await expect(dialog.getByTestId('release-evidence')).toContainText('native_session_closed')
+ await expect(dialog.getByRole('button', { name: '查看上一个会话绑定' })).toHaveCount(0)
  const history = dialog.getByRole('region', { name: 'Session 历史' })
  await expect(history.getByText(retainedHistory, { exact: true })).toBeVisible()
  await page.goBack()
  await currentSession.click()
  await expect(history.getByText(retainedHistory, { exact: true })).toBeVisible()
- await dialog.getByRole('button', { name: '查看上一个会话绑定' }).click()
  await expect(page).toHaveURL(new RegExp(`view=session-bindings&id=${originalSessionBindingId}(?:&|$)`))
 })

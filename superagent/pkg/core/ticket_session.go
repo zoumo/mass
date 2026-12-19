@@ -38,7 +38,7 @@ func currentBoundTicket(ctx context.Context, tx *sql.Tx, b SessionBinding) (Tick
 	if err != nil {
 		return Ticket{}, stored, err
 	}
-	if !sameBinding(stored, b) {
+	if !sameBinding(stored, b) || stored.StartEventID != b.StartEventID {
 		return Ticket{}, stored, problem("stale_binding", "Ticket Session scope changed")
 	}
 	ticket, err := ticketForBinding(ctx, tx, stored)

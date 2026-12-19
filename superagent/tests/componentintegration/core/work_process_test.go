@@ -113,7 +113,7 @@ func TestTicketCompleteFencesUnclaimedStart(t *testing.T) {
 	complete := acceptance("complete", updated.Ticket, work.NotificationEventID)
 	done := corefixture.RoleWork[core.WorkReceipt](t, p, token, "complete_ticket", complete)
 	require.Nil(t, done.SessionBinding.Stop)
-	require.Equal(t, "revoked", done.SessionBinding.State)
+	require.Equal(t, "dormant", done.SessionBinding.State)
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "superseded").SentAt)
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, updated.NotificationEventID, "superseded").SentAt)
@@ -121,7 +121,7 @@ func TestTicketCompleteFencesUnclaimedStart(t *testing.T) {
 	p = f.Start()
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "superseded").SentAt)
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, updated.NotificationEventID, "superseded").SentAt)
-	require.Equal(t, done.SessionBinding.ID, corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "revoked").ID)
+	require.Equal(t, done.SessionBinding.ID, corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "dormant").ID)
 	t.Log("prepared but unclaimed startup and requirements update remained superseded on restart, with no native input attempt or stop request")
 }
 
@@ -132,7 +132,7 @@ func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
 	gate := t.TempDir()
 	p := f.Start("SUPERAGENT_TEST_GATE_STAGE=stop_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
 	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
-	_, token := workBoundaryIssue(t, f, p)
+	owner, token := workBoundaryIssue(t, f, p)
 	create := corefixture.TicketInput(f.Dir, "create-stop")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
@@ -149,6 +149,7 @@ func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
 
 	require.Equal(t, "core_stopped_before_stop_settlement", stop.ObservationGap)
 	require.Nil(t, stop.Receipt)
+	corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
 	require.Equal(t, receipt, corefixture.RoleWork[core.WorkReceipt](t, p, token, "complete_ticket", complete))
 	require.Equal(t, receipt.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+receipt.Ticket.ID))
 	require.Equal(t, stop, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop)

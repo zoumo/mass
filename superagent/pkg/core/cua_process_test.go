@@ -306,7 +306,10 @@ func revokeCUATestBinding(t *testing.T, server *Server, role string) {
 	tx, err := server.store.db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	require.NoError(t, revokeBinding(t.Context(), tx, role))
+	binding, err := readBindingByID(t.Context(), tx, role)
+	require.NoError(t, err)
+	retireBinding(&binding, now())
+	require.NoError(t, saveBinding(t.Context(), tx, binding))
 	require.NoError(t, tx.Commit())
 }
 
@@ -394,7 +397,7 @@ func startCUACoreForTest(t *testing.T, relayURL string, idle time.Duration, expe
 	config := testStoreConfig(t)
 	config.Listen = "127.0.0.1:0"
 	config.ExternalURL = "http://127.0.0.1:24370"
-	config.Massd = &MassdConfig{Endpoint: "ws://127.0.0.1:1/apis/massd/jsonrpc", TokenFile: token}
+	config.Massd = &MassdConfig{Endpoint: roleSessionEndpoint(t), TokenFile: token}
 	config.RemoteComputer = &RemoteComputerConfig{CUA: CUAConfig{
 		RelayURL: relayURL,
 		Auth:     CUAAuthConfig{Mode: "static", AdminTokenFile: admin, AccessTokenFile: access},

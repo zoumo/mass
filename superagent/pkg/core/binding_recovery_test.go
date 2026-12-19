@@ -1,6 +1,7 @@
 package core
 
 import (
+	"database/sql"
 	"encoding/json"
 	"testing"
 	"time"
@@ -147,4 +148,62 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBindingIdentityAndLateCreate(t *testing.T) {
+	ctx := t.Context()
+	cfg := testStoreConfig(t)
+	store, err := OpenStore(ctx, cfg, TelemetryOptions{})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, store.Close()) }()
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	ticket := Ticket{ID: "t", IssueID: "i", Workspace: t.TempDir(), ExecutionProfile: cfg.Sessions.Issue}
+	b, err := store.createTicketBinding(ctx, tx, ticket, now(), "dispatch-A")
+	require.NoError(t, err)
+	b.PreparationStarted = true
+	require.NoError(t, saveBinding(ctx, tx, b))
+	require.NoError(t, tx.Commit())
+	_, err = store.db.ExecContext(ctx, "UPDATE session_bindings SET state='ready' WHERE id=?", b.ID)
+	require.Error(t, err)
+	_, err = store.db.ExecContext(ctx, "UPDATE session_bindings SET token='another' WHERE id=?", b.ID)
+	require.Error(t, err)
+	ticket.CurrentSessionBindingID = b.ID
+	tx, err = store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = retireTicketBinding(ctx, tx, ticket, now(), true)
+	require.NoError(t, err)
+	_, err = store.createTicketBinding(ctx, tx, ticket, now(), "dispatch-B")
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	b.State, b.SessionID, b.SessionUID = "ready", "session", "uid"
+	require.Equal(t, "stale_binding", errorCode(store.updateBinding(ctx, b)))
+	saved, _, token, err := store.bindingCredentials(ctx, b.ID)
+	require.NoError(t, err)
+	require.Equal(t, "uid", saved.SessionUID)
+	require.Equal(t, "pending", saved.State)
+	require.Equal(t, "dispatch-B", saved.StartEventID)
+	require.True(t, saved.HandoffPending)
+	_, err = store.db.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','other') WHERE id=?`, b.ID)
+	require.Error(t, err)
+	_, err = store.db.ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
+ SELECT 'duplicate',role,'other',1,created_at,'duplicate',spec,state,body FROM session_bindings WHERE id=?`, b.ID)
+	require.Error(t, err)
+	_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+ VALUES('dispatch-A','ticket_session_started','issue','i','ticket','t','now',1,'sent',json_array(json_object('bindingId',?,'sessionId','session','sessionUid','uid'))),
+ ('dispatch-B','ticket_session_started','issue','i','ticket','t','now',1,'pending','[]')`, b.ID)
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	store, err = OpenStore(ctx, cfg, TelemetryOptions{})
+	require.NoError(t, err)
+	current, _, currentToken, err := store.bindingCredentials(ctx, b.ID)
+	require.NoError(t, err)
+	require.Equal(t, token, currentToken)
+	require.True(t, current.HandoffPending)
+	require.Equal(t, "pending", current.State)
+	var dispatch string
+	err = store.db.QueryRowContext(ctx, latestDispatch, current.OwnerID, current.ID, current.SessionID, current.SessionUID, current.StartEventID).Scan(&dispatch)
+	require.ErrorIs(t, err, sql.ErrNoRows)
 }

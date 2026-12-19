@@ -239,8 +239,9 @@ type mcpHTTPResponse struct {
 }
 
 func (endpoint roleMCP) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, error) {
-	if b.State == "revoked" {
-		return nil, problem("stale_binding", "binding was revoked")
+	// Native clients discover their MCP server while Create or Resume is still opening.
+	if b.State != "ready" && b.State != "pending" {
+		return nil, problem("stale_binding", "binding is inactive")
 	}
 	switch request.Method {
 	case "server/discover":
@@ -311,8 +312,8 @@ func (endpoint roleMCP) prepareMCPTool(params *json.RawMessage, b SessionBinding
 	if !slices.ContainsFunc(endpoint.tools, func(tool mcp.Tool) bool { return tool.Name == p.Name }) {
 		return call, problem("forbidden", "tool is outside current role capability")
 	}
-	if b.State == "revoked" && (b.Role != "issue" || p.Name != "cancel_issue") {
-		return call, problem("stale_binding", "binding was revoked")
+	if b.State != "ready" {
+		return call, problem("stale_binding", "binding is not ready")
 	}
 	call.arguments = bytes.TrimSpace(p.Arguments)
 	if len(call.arguments) == 0 {

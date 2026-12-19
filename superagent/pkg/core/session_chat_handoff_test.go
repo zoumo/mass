@@ -12,11 +12,9 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
-	"github.com/zoumo/agent-sdk-go/agent"
 
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 const (
@@ -38,11 +36,18 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 	t.Helper()
 	peer := &chatPeer{paused: make(chan struct{}), resume: make(chan struct{})}
 	ctx := t.Context()
+	config := testStoreConfig(t)
+	b := SessionBinding{
+		ID: "old", Role: "ticket", RuntimeType: "codex", State: "ready", Generation: 1,
+		OwnerID: "mass-i1-t1", TicketID: "mass-i1-t1", IssueID: "mass-i1",
+		Namespace: "ns", Name: "ticket", SessionID: "native", SessionUID: "uid",
+	}
 	var paused atomic.Bool
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "ns", Name: "ticket", UID: "uid"},
 		Status:   resource.SessionStatus{SessionID: "native", State: "running"},
 	}
+	require.NoError(t, config.applySessionTools(b, &session.Spec))
 	if offline {
 		session.Status.State = "offline"
 	}
@@ -78,10 +83,11 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 				result = session
 			case "session/resume":
 				peer.controls.Add(1)
-				result = resource.SessionResumed{
-					Session:             session,
-					InitialInputReceipt: &runtime.InputReceipt{Submission: "submission", Result: agent.InputApplied},
-				}
+				resumed := session
+				resumed.Status.State = "idle"
+				resumed.Metadata.Generation = 1
+				resumed.Status.AppliedGeneration = 1
+				result = resource.SessionResumed{Session: resumed}
 			case "session/prompt", "session/cancel", "session/answer":
 				peer.controls.Add(1)
 				result = struct{}{}
@@ -97,7 +103,6 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 		}
 	}))
 	t.Cleanup(endpoint.Close)
-	config := testStoreConfig(t)
 	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
@@ -106,18 +111,15 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest)
  VALUES(1,'a','a','{"id":"mass-i1"}','i','');
 INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,'a','a','{"id":"mass-i1-t1","revision":1,"currentSessionBindingId":"old"}','t','');`)
+ VALUES('mass-i1',1,'a','a','{"id":"mass-i1-t1","revision":1}','t','');`)
 	require.NoError(t, err)
-	b := SessionBinding{
-		ID: "old", Role: "ticket", RuntimeType: "codex", State: "ready", Generation: 1,
-		OwnerID: "mass-i1-t1", TicketID: "mass-i1-t1", IssueID: "mass-i1",
-		Namespace: "ns", Name: "ticket", SessionID: "native", SessionUID: "uid",
-	}
+	spec, err := json.Marshal(session.Spec)
+	require.NoError(t, err)
 	body, err := json.Marshal(b)
 	require.NoError(t, err)
 	_, err = store.db.ExecContext(t.Context(), `INSERT INTO session_bindings
- (id,role,owner_id,state,body,generation,created_at,token,spec) VALUES(?,?,?,?,?,?,?,?,'{}')`,
-		b.ID, b.Role, b.OwnerID, b.State, body, b.Generation, now(), b.ID)
+ (id,role,owner_id,state,body,generation,created_at,token,spec) VALUES(?,?,?,?,?,?,?,?,?)`,
+		b.ID, b.Role, b.OwnerID, b.State, body, b.Generation, now(), b.ID, spec)
 	require.NoError(t, err)
 	return &Server{config: config, store: store, observerLife: ctx}, peer
 }
@@ -137,11 +139,8 @@ func chatControlWithContext(ctx context.Context, s *Server, id, body string) *ht
 
 func reopenChatTicket(t *testing.T, s *Server) {
 	t.Helper()
-	_, err := s.store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='revoked', body=json_set(body,'$.state','revoked') WHERE id='old';
-INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token,spec)
- SELECT 'next',role,owner_id,'pending',json_set(body,'$.id','next','$.generation',2,'$.state','pending',
- '$.reusedSession',json('true'),'$.previousSessionBindingId','old'),2,created_at,'next',spec FROM session_bindings WHERE id='old';
-UPDATE tickets SET body=json_set(body,'$.currentSessionBindingId','next','$.revision',2)`)
+	_, err := s.store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='pending',body=json_set(body,'$.state','pending','$.handoffPending',json('true'),'$.startEventId','new') WHERE id='old';
+UPDATE tickets SET body=json_set(body,'$.revision',2)`)
 	require.NoError(t, err)
 }
 
@@ -181,25 +180,33 @@ func TestSessionChatHandoff(t *testing.T) {
 				}
 				reopenChatTicket(t, s)
 				before := peer.reads.Load()
-				s.coordinateBinding(t.Context(), "next")
+				s.coordinateBinding(t.Context(), "old")
 				if first == "control" {
 					// A failed handoff must leave the in-flight control's reservation intact.
-					s.coordinateBinding(t.Context(), "next")
+					s.coordinateBinding(t.Context(), "old")
 					require.Equal(t, before, peer.reads.Load(), "handoff reached MASS while old control was paused")
 					close(peer.resume)
-					require.Equal(t, http.StatusOK, <-done)
-					s.coordinateBinding(t.Context(), "next")
+					if tc.method == "session/resume" {
+						require.Equal(t, http.StatusConflict, <-done)
+					} else {
+						require.Equal(t, http.StatusOK, <-done)
+					}
+					s.coordinateBinding(t.Context(), "old")
 					require.Greater(t, peer.reads.Load(), before)
 				} else {
 					require.Greater(t, peer.reads.Load(), before)
 					// Publish the new ready binding with the same native ID and UID.
-					_, err := s.store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready') WHERE id='next'`)
+					_, err := s.store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready') WHERE id='old'`)
 					require.NoError(t, err)
 					close(peer.resume)
-					require.Equal(t, http.StatusNotFound, <-done)
+					require.Equal(t, http.StatusConflict, <-done)
 					require.Zero(t, peer.controls.Load())
-					require.Equal(t, http.StatusOK, chatControl(t, s, "next", tc.body))
-					require.EqualValues(t, 1, peer.controls.Load())
+					require.Equal(t, http.StatusOK, chatControl(t, s, "old", tc.body))
+					if tc.method == "session/resume" {
+						require.EqualValues(t, 2, peer.controls.Load())
+					} else {
+						require.EqualValues(t, 1, peer.controls.Load())
+					}
 				}
 			})
 		}
@@ -236,11 +243,11 @@ func TestSessionChatHandoffAfterDisconnect(t *testing.T) {
 			disconnectChatControl(t, s, peer, tc.body)
 			reopenChatTicket(t, s)
 			before := peer.reads.Load()
-			s.coordinateBinding(t.Context(), "next")
+			s.coordinateBinding(t.Context(), "old")
 			require.Equal(t, before, peer.reads.Load(), "handoff overtook disconnected control before execution")
 			close(peer.resume)
 			require.Eventually(t, func() bool {
-				s.coordinateBinding(t.Context(), "next")
+				s.coordinateBinding(t.Context(), "old")
 				return peer.reads.Load() > before
 			}, 3*time.Second, 10*time.Millisecond)
 			require.EqualValues(t, 1, peer.controls.Load())

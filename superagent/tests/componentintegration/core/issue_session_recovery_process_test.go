@@ -186,7 +186,7 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
  COALESCE(body->>'$.recovery.closeExpectedVersion',''),
  COALESCE(body->>'$.recovery.closedResourceVersion',''),
  COALESCE(body->>'$.recovery.replacementSessionBindingId',''),
- COALESCE((SELECT body->>'$.sessionBindingId' FROM issues WHERE id=?),'')
+ COALESCE((SELECT id FROM session_bindings WHERE role='issue' AND owner_id=? AND retired_at IS NULL),'')
  FROM session_bindings WHERE id=?`, original.OwnerID, original.ID).Scan(
 					&mode, &classification, &expectedVersion, &closedVersion, &replacement, &currentBinding,
 				))
@@ -429,7 +429,7 @@ func TestIssueSessionOwnerRetry(t *testing.T) {
 	}
 }
 
-func TestIssueSessionOwnerRecoveryDoesNotReviveRetiredBinding(t *testing.T) {
+func TestIssueSessionOwnerRecoveryRejectsPendingCredential(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	f, config, _ := embeddedProcessFixture(t, peer)
 	corefixture.WriteFile(t, f.Config, config)
@@ -448,20 +448,14 @@ func TestIssueSessionOwnerRecoveryDoesNotReviveRetiredBinding(t *testing.T) {
 		t.Fatal("Core did not resume the original Session")
 	}
 	issue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.OwnerID)
-	role := startRoleMCP(t, f, b)
-	canceled := mcpWork[core.Issue](t, role, "cancel_issue", corefixture.CancelIssue("cancel-during-recovery", issue.Revision))
-	require.Equal(t, "canceled", canceled.Status)
+	token := corefixture.RoleToken(t, f, b)
+	status, _ := corefixture.RequestMCPTool(t, p.Endpoint, "cancel_issue", token, corefixture.CancelIssue("cancel-during-recovery", issue.Revision))
+	require.Equal(t, 409, status)
 	finishResume()
-	_ = corefixture.WaitObservedStop(t, p, "session-bindings", b.ID)
-	retired := corefixture.WaitBinding(t, p, "issue", b.OwnerID, "revoked")
-	require.Equal(t, b.ID, retired.ID)
-	require.Equal(t, b.SessionUID, retired.SessionUID)
-	p.Stop(t, true)
-	p = f.Start()
-	corefixture.WaitBinding(t, p, "router", "", "ready")
-	require.Equal(t, "revoked", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).State)
-	require.Len(t, corefixture.Bindings(t, p), 2)
-	peer.quiet(t, 300*time.Millisecond)
+	ready := corefixture.WaitBinding(t, p, "issue", b.OwnerID, "ready")
+	require.Equal(t, b.ID, ready.ID)
+	require.Equal(t, b.SessionUID, ready.SessionUID)
+	require.Equal(t, issue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.OwnerID))
 }
 
 func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
@@ -498,11 +492,30 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 	require.EqualValues(t, 1, calls.Load())
 }
 
-func TestArchivedIssueWaitsForExplicitResume(t *testing.T) {
+func TestArchivedIssueChatAfterRestart(t *testing.T) {
+	for _, scenario := range []string{"immediate", "capacity-retry", "unconfirmed"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			testArchivedIssueChat(t, scenario)
+		})
+	}
+}
+
+func testArchivedIssueChat(t *testing.T, scenario string) {
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	f := corefixture.New(t)
-	f.ConfigureExecution(boundary.URL)
+	var unavailable atomic.Bool
+	var attempts atomic.Int32
+	f.ConfigureExecution(corefixture.ControlRPC(t, boundary.URL, func(method string) (string, string, bool) {
+		if method == "session/resume" {
+			if attempts.Add(1) == 1 && scenario == "unconfirmed" {
+				return "outcome_unknown", "operation_unconfirmed", true
+			}
+			return "conflict", runtime.ResumeReasonCapacity, unavailable.Load()
+		}
+		return "", "", false
+	}, nil))
 	p := f.Start()
 	original, _ := workBoundaryIssue(t, f, p)
 	p.Stop(t, false)
@@ -515,15 +528,158 @@ func TestArchivedIssueWaitsForExplicitResume(t *testing.T) {
 		b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
 		return b.State == "pending" && b.LastError == "session_archived"
 	}, 8*time.Second, 25*time.Millisecond)
+	workspace := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID+"?view=workspace")
+	require.Equal(t, "session_archived", workspace.LastError)
+	require.Equal(t, original.SessionUID, workspace.SessionUID)
 	stored, err := boundary.Svc.GetSession(ref)
 	require.NoError(t, err)
 	require.True(t, stored.Spec.Archived)
 	require.Equal(t, original.SessionUID, stored.Metadata.UID)
 
-	_, err = boundary.Svc.ResumeSession(t.Context(), ref)
+	prompt := func(text string) (int, []byte) {
+		return corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/session-bindings/"+original.ID+"/chat", "", map[string]string{"action": "prompt", "text": text})
+	}
+	var unresolvedStart string
+	if scenario == "unconfirmed" {
+		status, body := prompt("unconfirmed resume")
+		require.Equal(t, http.StatusConflict, status, string(body))
+		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
+		require.NotNil(t, current.Recovery)
+		unresolvedStart = current.Recovery.ResumeStartedAt
+		require.NotEmpty(t, unresolvedStart)
+		require.Eventually(t, func() bool {
+			b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
+			return b.LastError == "session_archived"
+		}, 5*time.Second, 25*time.Millisecond)
+	}
+	if scenario == "capacity-retry" {
+		unavailable.Store(true)
+		status, body := prompt("first rejected prompt")
+		require.Equal(t, http.StatusConflict, status, string(body))
+		require.EqualValues(t, 1, attempts.Load())
+		time.Sleep(14 * time.Second)
+		require.EqualValues(t, 1, attempts.Load())
+		status, body = prompt("second rejected prompt")
+		require.Equal(t, http.StatusConflict, status, string(body))
+		require.EqualValues(t, 2, attempts.Load())
+		require.Eventually(t, func() bool {
+			b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
+			return b.LastError == "session_archived" && b.SessionUID == original.SessionUID
+		}, 5*time.Second, 25*time.Millisecond)
+		unavailable.Store(false)
+	}
+	status, body := prompt("continue")
+	require.Equal(t, http.StatusOK, status, string(body))
+	stored, err = boundary.Svc.GetSession(ref)
 	require.NoError(t, err)
+	require.False(t, stored.Spec.Archived)
+	boundary.Driver.Mu.Lock()
+	inputs := boundary.Driver.Inputs[original.SessionID]
+	boundary.Driver.Mu.Unlock()
+	require.Len(t, inputs, 2)
+	require.Equal(t, "continue", inputs[1].Content[0].Text.Text)
 	ready := corefixture.WaitBinding(t, p, "issue", original.OwnerID, "ready")
+	if scenario == "unconfirmed" {
+		require.Equal(t, unresolvedStart, ready.Recovery.ResumeStartedAt)
+	}
 	require.Equal(t, original.ID, ready.ID)
 	require.Equal(t, original.SessionID, ready.SessionID)
 	require.Equal(t, original.SessionUID, ready.SessionUID)
+}
+
+func TestArchivedCompletedIssueFollowUp(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.AllowResume = true
+	var archives, dropped atomic.Int32
+	proxy := corefixture.DropRPCResponse(t, boundary.URL, func(method string) bool {
+		return method == "session/archive" && archives.Add(1) == 1
+	}, func() { dropped.Add(1) })
+	f, _ := corefixture.EventFixture(t, proxy)
+	p := f.Start()
+	router := corefixture.WaitBinding(t, p, "router", "", "ready")
+	input := corefixture.TriggerInput("consultation")
+	source := corefixture.SubmitTriggerInput(t, p, f, input)
+	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("consultation", f.Dir, source))
+	id := decision.Targets[0].IssueID
+	binding := corefixture.WaitBinding(t, p, "issue", id, "ready")
+	corefixture.WaitDelivered(t, p, source.MessageID, "issue", id)
+	issue := startRoleMCP(t, f, binding)
+	done := mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("done", 1, source.MessageID))
+	ref := resource.SessionRef{SessionID: binding.SessionID}
+	waitIssueArchive(t, boundary, p, binding)
+	require.EqualValues(t, 1, dropped.Load())
+	require.EqualValues(t, 1, archives.Load())
+	follow := corefixture.TriggerInput("follow-up")
+	follow.Message.ThreadID = input.Message.ThreadID
+	received := corefixture.SubmitTriggerInput(t, p, f, follow)
+	eventID := corefixture.WaitDelivered(t, p, received.MessageID, "issue", id)
+	current, err := boundary.Svc.GetSession(ref)
+	require.NoError(t, err)
+	require.False(t, current.Spec.Archived)
+	require.Equal(t, binding.SessionUID, current.Metadata.UID)
+	require.Equal(t, done, mcpWork[core.Issue](t, issue, "get_issue", struct{}{}))
+	waitIssueArchive(t, boundary, p, binding)
+	require.EqualValues(t, 2, archives.Load())
+	boundary.Driver.Mu.Lock()
+	defer boundary.Driver.Mu.Unlock()
+	require.Len(t, boundary.Driver.Inputs[binding.SessionID], 2)
+	require.Contains(t, boundary.Driver.Inputs[binding.SessionID][1].Content[0].Text.Text, eventID)
+}
+
+func TestSessionChatArchiveBeforePrompt(t *testing.T) {
+	for _, lost := range []bool{false, true} {
+		t.Run(fmt.Sprintf("lostReceipt=%t", lost), func(t *testing.T) {
+			boundary := corefixture.NewRouteBoundary(t)
+			boundary.Driver.AllowResume = true
+			var armed atomic.Bool
+			var prompts atomic.Int32
+			arrived, release := make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			proxy := corefixture.DropRPCResponse(t, boundary.URL, func(method string) bool {
+				if method != "session/prompt" || !armed.Load() {
+					return false
+				}
+				if prompts.Add(1) == 1 {
+					close(arrived)
+					<-release
+					return false
+				}
+				return lost
+			}, func() {})
+			f, _ := corefixture.EventFixture(t, proxy)
+			p := f.Start()
+			b, _ := workBoundaryIssue(t, f, p)
+			armed.Store(true)
+			done := make(chan int, 1)
+			go func() {
+				status, _ := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/session-bindings/"+b.ID+"/chat", "", map[string]string{"action": "prompt", "text": "late archive"})
+				done <- status
+			}()
+			select {
+			case <-arrived:
+			case <-time.After(6 * time.Second):
+				t.Fatal("missing prompt")
+			}
+			ref := resource.SessionRef{SessionID: b.SessionID}
+			_, err := boundary.Svc.ArchiveSession(ref)
+			require.NoError(t, err)
+			unblock()
+			status := <-done
+			if lost {
+				require.Equal(t, http.StatusServiceUnavailable, status)
+			} else {
+				require.Equal(t, http.StatusOK, status)
+			}
+			require.EqualValues(t, 2, prompts.Load())
+			current, err := boundary.Svc.GetSession(ref)
+			require.NoError(t, err)
+			require.False(t, current.Spec.Archived)
+			require.Equal(t, b.SessionUID, current.Metadata.UID)
+			boundary.Driver.Mu.Lock()
+			defer boundary.Driver.Mu.Unlock()
+			require.Len(t, boundary.Driver.Inputs[b.SessionID], 2)
+			require.Equal(t, "late archive", boundary.Driver.Inputs[b.SessionID][1].Content[0].Text.Text)
+		})
+	}
 }

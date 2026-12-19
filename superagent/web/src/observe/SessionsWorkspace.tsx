@@ -3,14 +3,19 @@ import { MessagesSquare, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { Chat } from './session-chat/SessionChat'
-import type { SessionWorkspaceEntry } from './session-chat/protocol'
+import { canOpenChat, type SessionWorkspaceEntry } from './session-chat/protocol'
 import { bindingAvatarRef, SessionAvatar, sessionStateLabel, useSessionAvatars } from './SessionAvatar'
 import './sessions-workspace.css'
 
 const roleLabels = { router: 'Router', issue: 'Issue', ticket: 'Ticket' }
 type Role = keyof typeof roleLabels
 const titleOf = (binding: SessionWorkspaceEntry) => binding.ownerTitle || binding.name || binding.id
-const archiveLabel = (binding: SessionWorkspaceEntry) => binding.current ? '当前' : '已归档'
+function archiveLabel(binding: SessionWorkspaceEntry) {
+  const owner = binding.current ? '当前' : '历史'
+  if (binding.lastError === 'session_archived') return owner + ' · 已归档'
+  if (binding.lastError === 'archive_pending') return owner + ' · 待归档'
+  return owner
+}
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 const keepBindingOnError = (status?: number) => status === undefined || status === 408 || status === 429 || status >= 500
 
@@ -102,14 +107,14 @@ function SelectedSession({ id }: { id: string }) {
     return <p className="sc-unavailable" role="status">不可查看 · 无法确认 Session 绑定 <code>{id}</code>。</p>
   }
   if (!binding) return <p className="sc-unavailable" role="status">正在读取 Session 绑定…</p>
-  const access = !binding.current ? 'history' : binding.role === 'router' ? 'observe' : 'control'
+  const access = !binding.current || binding.state === 'dormant' ? 'history' : binding.role === 'router' ? 'observe' : 'control'
   const identifiable = binding.sessionId && binding.sessionUid && binding.namespace && binding.name
   return <>
     <div className="sessions-detail-context">
       <span><code>{binding.id}</code> · {roleLabels[binding.role]} · {archiveLabel(binding)}</span>
       {binding.issueId && <a href={viewHref('issue-conversation', binding.issueId)}>Issue 会话 · {binding.issueTitle || binding.issueId}</a>}
     </div>
-    {identifiable && (access !== 'control' || binding.state === 'ready')
+    {identifiable && (access !== 'control' || canOpenChat(binding))
       ? <Chat key={JSON.stringify([binding.id, binding.sessionId, binding.sessionUid, binding.namespace, binding.name, access])}
         binding={binding} title={titleOf(binding)} access={access} verified={!entry.error} embedded/>
       : <p className="sc-unavailable" role="status">

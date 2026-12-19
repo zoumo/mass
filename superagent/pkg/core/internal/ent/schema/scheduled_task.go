@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// ScheduledTask maps the SQLite columns in core/schema/0040.sql.
+// ScheduledTask maps the SQLite columns in core/schema/0041.sql.
 // SQLite owns the generated business ID and JSON-derived columns.
 type ScheduledTask struct{ ent.Schema }
 
@@ -18,7 +18,6 @@ func (ScheduledTask) Fields() []ent.Field {
 		field.String("business_id").StorageKey("id").Unique().Optional().Immutable(),
 		field.Enum("owner_type").Values("issue").Optional().Immutable(),
 		field.String("owner_id").Optional().Immutable(),
-		field.Int("issue_generation").Default(0).Immutable(),
 		field.String("created_at").Immutable(),
 		field.String("schedule_anchor"),
 		field.String("deleted_at").Optional(),

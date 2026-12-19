@@ -23,8 +23,13 @@ export type Binding = {
   state: string
   lastError?: string
   recovery?: { status: string; resume?: { classification: string }; closeExpectedVersion?: string }
-  reusedSession?: boolean
+  handoffPending?: boolean
+  retiredReason?: string
   previousSessionBindingId?: string
+}
+
+export function canOpenChat(binding: Binding) {
+  return binding.state === 'ready' || (binding.state === 'pending' && binding.lastError === 'session_archived')
 }
 
 export type SessionWorkspaceEntry = Binding & {

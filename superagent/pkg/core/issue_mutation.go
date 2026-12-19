@@ -129,24 +129,17 @@ func (s *Store) mutateIssue(ctx context.Context, b SessionBinding, tool string, 
 		return nil, err
 	}
 	var titleBindingID string
-	return s.commitWorkMutation(ctx, b, tool, change.OperationID, tool != "cancel_issue", func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
+	return s.commitWorkMutation(ctx, b, tool, change.OperationID, true, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		owner := eventIdentity{Kind: "issue", IssueID: b.OwnerID}
 		event := internalEvent{ID: creationKey("evt", b.ID, change.OperationID), Sender: owner, Recipient: owner, Kind: change.kind, Content: change.content, Refs: change.refs}
 		digest := creationDigest(struct {
 			Event    internalEvent
 			Revision int
 		}{event, change.ExpectedRevision})
-		// Cancellation revokes its own binding. Only the identical committed request
-		// can read its receipt after revocation, including after a restart.
 		var prior issueDecision
 		err := readJSON(ctx, tx, "SELECT internal_info FROM internal_events WHERE event_id=?", &prior, event.ID)
 		if err == nil && prior.Digest == digest {
 			return prior.Result, nil
-		}
-		if tool == "cancel_issue" {
-			if err := checkBinding(ctx, tx, b); err != nil {
-				return nil, err
-			}
 		}
 		if err == nil {
 			return nil, problem("conflict", "operationId already used for another Issue decision")
@@ -189,7 +182,16 @@ func (s *Store) mutateIssue(ctx context.Context, b SessionBinding, tool string, 
 		if err := enqueueInternalEvent(ctx, tx, event); err != nil {
 			return nil, err
 		}
-		if tool == "retitle_issue" {
+		switch tool {
+		case "complete_issue":
+			if err := scheduleIssueArchives(ctx, tx, issue, event.ID); err != nil {
+				return nil, err
+			}
+		case "reopen_issue":
+			if err := cancelArchive(ctx, tx, b.ID); err != nil {
+				return nil, err
+			}
+		case "retitle_issue":
 			titleBindingID = b.ID
 		}
 		return issue, nil
@@ -204,35 +206,23 @@ func (change issueChange) apply(ctx context.Context, tx *sql.Tx, b SessionBindin
 		issue.Summary = change.content
 	case "issue_blocked":
 		issue.Status, issue.StatusContent = "blocked", change.content
-	case "issue_unblocked":
+	case "issue_unblocked", "issue_reopened":
 		issue.Status, issue.StatusContent = "active", nil
-	case "issue_reopened":
-		issue.Status, issue.StatusContent = "active", nil
-		issue.LifecycleGeneration++
 	case "issue_completed":
-		var unfinished bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 "+unfinishedTicketsInIssue+")", issue.ID).Scan(&unfinished); err != nil {
-			return storageError()
-		}
-		if unfinished {
-			return problem("failed_precondition", "every Ticket must be terminal before Issue completion")
-		}
 		for _, ref := range change.refs {
 			if err := checkIssueEvidence(ctx, tx, issue.ID, ref); err != nil {
 				return err
 			}
 		}
-		if err := closeIssueScheduledTasks(ctx, tx, issue.ID, issue.LifecycleGeneration, now()); err != nil {
+		if err := finishIssueTickets(ctx, tx, issue.ID, "completed", change.content, change.refs); err != nil {
 			return err
 		}
 		issue.Status, issue.StatusContent = "completed", change.content
-		issue.LifecycleGeneration++
 	case "issue_canceled":
-		if err := cancelIssueWork(ctx, tx, b, issue.LifecycleGeneration, change.content); err != nil {
+		if err := cancelIssueWork(ctx, tx, b, change.content); err != nil {
 			return err
 		}
 		issue.Status, issue.StatusContent = "canceled", change.content
-		issue.LifecycleGeneration++
 	}
 	return nil
 }

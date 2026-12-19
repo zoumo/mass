@@ -125,10 +125,9 @@ func decodeScheduledTaskUpdate(data []byte, request any, changes *scheduledTaskC
 
 type scheduledTaskRecord struct {
 	ScheduledTask
-	seq             int64
-	anchor          time.Time
-	issueGeneration int
-	deletedAt       *string
+	seq       int64
+	anchor    time.Time
+	deletedAt *string
 }
 
 func queryScheduledTask(ctx context.Context, query *coreent.ScheduledTaskSelect) (*coreent.ScheduledTask, error) {
@@ -145,7 +144,7 @@ func queryScheduledTask(ctx context.Context, query *coreent.ScheduledTaskSelect)
 func readScheduledTask(ctx context.Context, tasks *coreent.ScheduledTaskClient, filters ...predicate.ScheduledTask) (scheduledTaskRecord, error) {
 	var task scheduledTaskRecord
 	row, err := queryScheduledTask(ctx, tasks.Query().Where(filters...).
-		Select(scheduledtask.FieldBody, scheduledtask.FieldScheduleAnchor, scheduledtask.FieldIssueGeneration))
+		Select(scheduledtask.FieldBody, scheduledtask.FieldScheduleAnchor))
 	if err != nil {
 		return task, err
 	}
@@ -156,7 +155,7 @@ func readScheduledTask(ctx context.Context, tasks *coreent.ScheduledTaskClient, 
 	if err != nil {
 		return task, storageError()
 	}
-	task.seq, task.issueGeneration = row.ID, row.IssueGeneration
+	task.seq = row.ID
 	return task, nil
 }
 
@@ -231,13 +230,12 @@ func createScheduledTask(r CreateScheduledTaskRequest) workMutation {
 				return nil, err
 			}
 			task.Owner = &ScheduledTaskOwner{Type: "issue", ID: issue.ID}
-			task.issueGeneration = issue.LifecycleGeneration
 		}
 		body, err := json.Marshal(task.ScheduledTask)
 		if err != nil {
 			return nil, storageError()
 		}
-		create := tasks.Create().SetIssueGeneration(task.issueGeneration).SetCreatedAt(task.CreatedAt).
+		create := tasks.Create().SetCreatedAt(task.CreatedAt).
 			SetScheduleAnchor(task.CreatedAt).SetBody(body).SetCreationKey(key).SetCreationDigest(digest)
 		if task.Owner != nil {
 			create.SetOwnerType(scheduledtask.OwnerTypeIssue).SetOwnerID(task.Owner.ID)
@@ -283,9 +281,6 @@ func updateScheduledTask(r UpdateScheduledTaskRequest) workMutation {
 		}
 		if task.Status == scheduledTaskCompleted {
 			return nil, problem("failed_precondition", "completed ScheduledTask cannot be updated")
-		}
-		if err := task.checkOwner(ctx, tx); err != nil {
-			return nil, err
 		}
 		if err := task.apply(r.ScheduledTaskChanges, time.Now().UTC()); err != nil {
 			return nil, err
@@ -341,11 +336,6 @@ func deleteScheduledTask(r ScheduledTaskRevision) workMutation {
 		if err != nil {
 			return nil, err
 		}
-		if b.Role == "issue" {
-			if _, err := currentIssue(ctx, tx, b); err != nil {
-				return nil, err
-			}
-		}
 		task.end(time.Now().UTC())
 		task.Revision++
 		task.deletedAt = &task.UpdatedAt
@@ -357,43 +347,10 @@ func (t *scheduledTaskRecord) end(at time.Time) {
 	t.Status, t.NextRunAt, t.UpdatedAt = scheduledTaskCompleted, "", at.UTC().Format(utcTimestamp)
 }
 
-func (t *scheduledTaskRecord) checkOwner(ctx context.Context, tx *sql.Tx) error {
-	if t.Owner == nil {
-		return nil
-	}
-	issue, err := readIssue(ctx, tx, t.Owner.ID)
-	if err != nil {
-		return err
-	}
-	if !issue.runnable() || issue.LifecycleGeneration != t.issueGeneration {
-		return problem("failed_precondition", "ScheduledTask owner is outside its active Issue lifecycle")
-	}
-	return nil
-}
-
 func (s *Store) scheduledTaskExists(ctx context.Context, id string) (bool, error) {
 	exists, err := s.entities.ScheduledTask.Query().Where(scheduledtask.BusinessIDEQ(id)).Exist(ctx)
 	if err != nil {
 		return false, storageError()
 	}
 	return exists, nil
-}
-
-func closeIssueScheduledTasks(ctx context.Context, tx *sql.Tx, issueID string, generation int, at string) error {
-	// Let SQLite patch each matching body and recompute the generated columns
-	// in one statement while keeping other JSON members intact.
-	if _, err := tx.ExecContext(ctx, `UPDATE scheduled_tasks SET body=json_remove(
- json_set(body,'$.status','completed','$.updatedAt',?), '$.nextRunAt')
- WHERE owner_type='issue' AND owner_id=? AND issue_generation=? AND deleted_at IS NULL AND status IN ('active','paused')`,
-		at, issueID, generation); err != nil {
-		return storageError()
-	}
-	// A task can be deleted or have finished scheduling while its Message is still in flight.
-	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
- WHERE delivery_status IN ('pending','dispatching') AND event_id IN (
- SELECT m.body->>'$.eventId' FROM scheduled_tasks t JOIN trigger_messages m ON m.scheduled_task_id=t.id
- WHERE t.owner_type='issue' AND t.owner_id=? AND t.issue_generation=?)`, issueID, generation); err != nil {
-		return storageError()
-	}
-	return nil
 }

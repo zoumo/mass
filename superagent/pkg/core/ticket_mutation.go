@@ -160,11 +160,15 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 		return result, event, problem("failed_precondition", "only terminal Tickets may be reopened; reopen before sending work")
 	}
 	event = ticketEvent(t, id, "", r.Content, r.Refs)
+	startSession := t.CurrentSessionBindingID == "" || tool == "reopen_ticket"
 
 	switch tool {
 	case "create_ticket":
 		event.Kind, event.Content, event.Refs = "ticket_created", markdownText(t.Title), nil
 	case "reopen_ticket":
+		if err := cancelArchive(ctx, tx, t.CurrentSessionBindingID); err != nil {
+			return result, event, err
+		}
 		t.Status, t.StatusContent = "pending", nil
 		event.Kind, event.Content, event.Refs = "ticket_reopened", nil, nil
 	case "send_to_ticket":
@@ -173,13 +177,14 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 			if err != nil {
 				return result, event, err
 			}
-			if binding.State != "pending" && binding.State != "ready" {
+			if binding.State != "pending" && binding.State != "ready" && binding.State != "dormant" {
 				reason := "Ticket Session binding is " + binding.State
 				if binding.LastError != "" {
 					reason += ": " + binding.LastError
 				}
 				return result, event, problem("failed_precondition", reason)
 			}
+			startSession = binding.State == "dormant"
 			if binding.ReminderEventID != "" {
 				if err := supersedeInternalEvent(ctx, tx, binding.ReminderEventID); err != nil {
 					return result, event, err
@@ -220,7 +225,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 		event = ticketEvent(t, id, ticketSessionUpdateKind, r.Content, r.Refs)
 	}
 	if event.Kind == ticketSessionUpdateKind {
-		if t.CurrentSessionBindingID == "" {
+		if startSession {
 			if err := checkWorkspace(t.Workspace); err != nil {
 				return result, event, err
 			}
@@ -258,7 +263,7 @@ func finishTicket(ctx context.Context, tx *sql.Tx, t *Ticket, status string, con
 	} else if err := supersedeTicketBindingEvents(ctx, tx, t.ID); err != nil {
 		return nil, err
 	}
-	t.Status, t.StatusContent, t.CurrentSessionBindingID = status, content, ""
+	t.Status, t.StatusContent = status, content
 	t.Revision++
 	if err := saveTicket(ctx, tx, t); err != nil {
 		return nil, err

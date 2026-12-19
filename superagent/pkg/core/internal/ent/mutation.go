@@ -2332,26 +2332,24 @@ func (m *OutboxMutation) ResetEdge(name string) error {
 // ScheduledTaskMutation represents an operation that mutates the ScheduledTask nodes in the graph.
 type ScheduledTaskMutation struct {
 	config
-	op                  Op
-	typ                 string
-	id                  *int64
-	business_id         *string
-	owner_type          *scheduledtask.OwnerType
-	owner_id            *string
-	issue_generation    *int
-	addissue_generation *int
-	created_at          *string
-	schedule_anchor     *string
-	deleted_at          *string
-	body                *[]byte
-	status              *scheduledtask.Status
-	next_run_at         *string
-	creation_key        *string
-	creation_digest     *string
-	clearedFields       map[string]struct{}
-	done                bool
-	oldValue            func(context.Context) (*ScheduledTask, error)
-	predicates          []predicate.ScheduledTask
+	op              Op
+	typ             string
+	id              *int64
+	business_id     *string
+	owner_type      *scheduledtask.OwnerType
+	owner_id        *string
+	created_at      *string
+	schedule_anchor *string
+	deleted_at      *string
+	body            *[]byte
+	status          *scheduledtask.Status
+	next_run_at     *string
+	creation_key    *string
+	creation_digest *string
+	clearedFields   map[string]struct{}
+	done            bool
+	oldValue        func(context.Context) (*ScheduledTask, error)
+	predicates      []predicate.ScheduledTask
 }
 
 var _ ent.Mutation = (*ScheduledTaskMutation)(nil)
@@ -2603,62 +2601,6 @@ func (m *ScheduledTaskMutation) OwnerIDCleared() bool {
 func (m *ScheduledTaskMutation) ResetOwnerID() {
 	m.owner_id = nil
 	delete(m.clearedFields, scheduledtask.FieldOwnerID)
-}
-
-// SetIssueGeneration sets the "issue_generation" field.
-func (m *ScheduledTaskMutation) SetIssueGeneration(i int) {
-	m.issue_generation = &i
-	m.addissue_generation = nil
-}
-
-// IssueGeneration returns the value of the "issue_generation" field in the mutation.
-func (m *ScheduledTaskMutation) IssueGeneration() (r int, exists bool) {
-	v := m.issue_generation
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldIssueGeneration returns the old "issue_generation" field's value of the ScheduledTask entity.
-// If the ScheduledTask object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ScheduledTaskMutation) OldIssueGeneration(ctx context.Context) (v int, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldIssueGeneration is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldIssueGeneration requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldIssueGeneration: %w", err)
-	}
-	return oldValue.IssueGeneration, nil
-}
-
-// AddIssueGeneration adds i to the "issue_generation" field.
-func (m *ScheduledTaskMutation) AddIssueGeneration(i int) {
-	if m.addissue_generation != nil {
-		*m.addissue_generation += i
-	} else {
-		m.addissue_generation = &i
-	}
-}
-
-// AddedIssueGeneration returns the value that was added to the "issue_generation" field in this mutation.
-func (m *ScheduledTaskMutation) AddedIssueGeneration() (r int, exists bool) {
-	v := m.addissue_generation
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetIssueGeneration resets all changes to the "issue_generation" field.
-func (m *ScheduledTaskMutation) ResetIssueGeneration() {
-	m.issue_generation = nil
-	m.addissue_generation = nil
 }
 
 // SetCreatedAt sets the "created_at" field.
@@ -3022,7 +2964,7 @@ func (m *ScheduledTaskMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ScheduledTaskMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 11)
 	if m.business_id != nil {
 		fields = append(fields, scheduledtask.FieldBusinessID)
 	}
@@ -3031,9 +2973,6 @@ func (m *ScheduledTaskMutation) Fields() []string {
 	}
 	if m.owner_id != nil {
 		fields = append(fields, scheduledtask.FieldOwnerID)
-	}
-	if m.issue_generation != nil {
-		fields = append(fields, scheduledtask.FieldIssueGeneration)
 	}
 	if m.created_at != nil {
 		fields = append(fields, scheduledtask.FieldCreatedAt)
@@ -3073,8 +3012,6 @@ func (m *ScheduledTaskMutation) Field(name string) (ent.Value, bool) {
 		return m.OwnerType()
 	case scheduledtask.FieldOwnerID:
 		return m.OwnerID()
-	case scheduledtask.FieldIssueGeneration:
-		return m.IssueGeneration()
 	case scheduledtask.FieldCreatedAt:
 		return m.CreatedAt()
 	case scheduledtask.FieldScheduleAnchor:
@@ -3106,8 +3043,6 @@ func (m *ScheduledTaskMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldOwnerType(ctx)
 	case scheduledtask.FieldOwnerID:
 		return m.OldOwnerID(ctx)
-	case scheduledtask.FieldIssueGeneration:
-		return m.OldIssueGeneration(ctx)
 	case scheduledtask.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case scheduledtask.FieldScheduleAnchor:
@@ -3153,13 +3088,6 @@ func (m *ScheduledTaskMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetOwnerID(v)
-		return nil
-	case scheduledtask.FieldIssueGeneration:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetIssueGeneration(v)
 		return nil
 	case scheduledtask.FieldCreatedAt:
 		v, ok := value.(string)
@@ -3224,21 +3152,13 @@ func (m *ScheduledTaskMutation) SetField(name string, value ent.Value) error {
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *ScheduledTaskMutation) AddedFields() []string {
-	var fields []string
-	if m.addissue_generation != nil {
-		fields = append(fields, scheduledtask.FieldIssueGeneration)
-	}
-	return fields
+	return nil
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *ScheduledTaskMutation) AddedField(name string) (ent.Value, bool) {
-	switch name {
-	case scheduledtask.FieldIssueGeneration:
-		return m.AddedIssueGeneration()
-	}
 	return nil, false
 }
 
@@ -3247,13 +3167,6 @@ func (m *ScheduledTaskMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *ScheduledTaskMutation) AddField(name string, value ent.Value) error {
 	switch name {
-	case scheduledtask.FieldIssueGeneration:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddIssueGeneration(v)
-		return nil
 	}
 	return fmt.Errorf("unknown ScheduledTask numeric field %s", name)
 }
@@ -3328,9 +3241,6 @@ func (m *ScheduledTaskMutation) ResetField(name string) error {
 		return nil
 	case scheduledtask.FieldOwnerID:
 		m.ResetOwnerID()
-		return nil
-	case scheduledtask.FieldIssueGeneration:
-		m.ResetIssueGeneration()
 		return nil
 	case scheduledtask.FieldCreatedAt:
 		m.ResetCreatedAt()
@@ -3419,6 +3329,10 @@ type SessionBindingMutation struct {
 	owner_id        *string
 	generation      *int
 	addgeneration   *int
+	session_id      *string
+	session_uid     *string
+	retired_at      *string
+	retired_reason  *string
 	created_at      *string
 	token           *string
 	spec            *[]byte
@@ -3699,6 +3613,202 @@ func (m *SessionBindingMutation) ResetGeneration() {
 	m.addgeneration = nil
 }
 
+// SetSessionID sets the "session_id" field.
+func (m *SessionBindingMutation) SetSessionID(s string) {
+	m.session_id = &s
+}
+
+// SessionID returns the value of the "session_id" field in the mutation.
+func (m *SessionBindingMutation) SessionID() (r string, exists bool) {
+	v := m.session_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSessionID returns the old "session_id" field's value of the SessionBinding entity.
+// If the SessionBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SessionBindingMutation) OldSessionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSessionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSessionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSessionID: %w", err)
+	}
+	return oldValue.SessionID, nil
+}
+
+// ClearSessionID clears the value of the "session_id" field.
+func (m *SessionBindingMutation) ClearSessionID() {
+	m.session_id = nil
+	m.clearedFields[sessionbinding.FieldSessionID] = struct{}{}
+}
+
+// SessionIDCleared returns if the "session_id" field was cleared in this mutation.
+func (m *SessionBindingMutation) SessionIDCleared() bool {
+	_, ok := m.clearedFields[sessionbinding.FieldSessionID]
+	return ok
+}
+
+// ResetSessionID resets all changes to the "session_id" field.
+func (m *SessionBindingMutation) ResetSessionID() {
+	m.session_id = nil
+	delete(m.clearedFields, sessionbinding.FieldSessionID)
+}
+
+// SetSessionUID sets the "session_uid" field.
+func (m *SessionBindingMutation) SetSessionUID(s string) {
+	m.session_uid = &s
+}
+
+// SessionUID returns the value of the "session_uid" field in the mutation.
+func (m *SessionBindingMutation) SessionUID() (r string, exists bool) {
+	v := m.session_uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSessionUID returns the old "session_uid" field's value of the SessionBinding entity.
+// If the SessionBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SessionBindingMutation) OldSessionUID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSessionUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSessionUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSessionUID: %w", err)
+	}
+	return oldValue.SessionUID, nil
+}
+
+// ClearSessionUID clears the value of the "session_uid" field.
+func (m *SessionBindingMutation) ClearSessionUID() {
+	m.session_uid = nil
+	m.clearedFields[sessionbinding.FieldSessionUID] = struct{}{}
+}
+
+// SessionUIDCleared returns if the "session_uid" field was cleared in this mutation.
+func (m *SessionBindingMutation) SessionUIDCleared() bool {
+	_, ok := m.clearedFields[sessionbinding.FieldSessionUID]
+	return ok
+}
+
+// ResetSessionUID resets all changes to the "session_uid" field.
+func (m *SessionBindingMutation) ResetSessionUID() {
+	m.session_uid = nil
+	delete(m.clearedFields, sessionbinding.FieldSessionUID)
+}
+
+// SetRetiredAt sets the "retired_at" field.
+func (m *SessionBindingMutation) SetRetiredAt(s string) {
+	m.retired_at = &s
+}
+
+// RetiredAt returns the value of the "retired_at" field in the mutation.
+func (m *SessionBindingMutation) RetiredAt() (r string, exists bool) {
+	v := m.retired_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRetiredAt returns the old "retired_at" field's value of the SessionBinding entity.
+// If the SessionBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SessionBindingMutation) OldRetiredAt(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRetiredAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRetiredAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRetiredAt: %w", err)
+	}
+	return oldValue.RetiredAt, nil
+}
+
+// ClearRetiredAt clears the value of the "retired_at" field.
+func (m *SessionBindingMutation) ClearRetiredAt() {
+	m.retired_at = nil
+	m.clearedFields[sessionbinding.FieldRetiredAt] = struct{}{}
+}
+
+// RetiredAtCleared returns if the "retired_at" field was cleared in this mutation.
+func (m *SessionBindingMutation) RetiredAtCleared() bool {
+	_, ok := m.clearedFields[sessionbinding.FieldRetiredAt]
+	return ok
+}
+
+// ResetRetiredAt resets all changes to the "retired_at" field.
+func (m *SessionBindingMutation) ResetRetiredAt() {
+	m.retired_at = nil
+	delete(m.clearedFields, sessionbinding.FieldRetiredAt)
+}
+
+// SetRetiredReason sets the "retired_reason" field.
+func (m *SessionBindingMutation) SetRetiredReason(s string) {
+	m.retired_reason = &s
+}
+
+// RetiredReason returns the value of the "retired_reason" field in the mutation.
+func (m *SessionBindingMutation) RetiredReason() (r string, exists bool) {
+	v := m.retired_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRetiredReason returns the old "retired_reason" field's value of the SessionBinding entity.
+// If the SessionBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SessionBindingMutation) OldRetiredReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRetiredReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRetiredReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRetiredReason: %w", err)
+	}
+	return oldValue.RetiredReason, nil
+}
+
+// ClearRetiredReason clears the value of the "retired_reason" field.
+func (m *SessionBindingMutation) ClearRetiredReason() {
+	m.retired_reason = nil
+	m.clearedFields[sessionbinding.FieldRetiredReason] = struct{}{}
+}
+
+// RetiredReasonCleared returns if the "retired_reason" field was cleared in this mutation.
+func (m *SessionBindingMutation) RetiredReasonCleared() bool {
+	_, ok := m.clearedFields[sessionbinding.FieldRetiredReason]
+	return ok
+}
+
+// ResetRetiredReason resets all changes to the "retired_reason" field.
+func (m *SessionBindingMutation) ResetRetiredReason() {
+	m.retired_reason = nil
+	delete(m.clearedFields, sessionbinding.FieldRetiredReason)
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *SessionBindingMutation) SetCreatedAt(s string) {
 	m.created_at = &s
@@ -3949,7 +4059,7 @@ func (m *SessionBindingMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SessionBindingMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 14)
 	if m.business_id != nil {
 		fields = append(fields, sessionbinding.FieldBusinessID)
 	}
@@ -3961,6 +4071,18 @@ func (m *SessionBindingMutation) Fields() []string {
 	}
 	if m.generation != nil {
 		fields = append(fields, sessionbinding.FieldGeneration)
+	}
+	if m.session_id != nil {
+		fields = append(fields, sessionbinding.FieldSessionID)
+	}
+	if m.session_uid != nil {
+		fields = append(fields, sessionbinding.FieldSessionUID)
+	}
+	if m.retired_at != nil {
+		fields = append(fields, sessionbinding.FieldRetiredAt)
+	}
+	if m.retired_reason != nil {
+		fields = append(fields, sessionbinding.FieldRetiredReason)
 	}
 	if m.created_at != nil {
 		fields = append(fields, sessionbinding.FieldCreatedAt)
@@ -3996,6 +4118,14 @@ func (m *SessionBindingMutation) Field(name string) (ent.Value, bool) {
 		return m.OwnerID()
 	case sessionbinding.FieldGeneration:
 		return m.Generation()
+	case sessionbinding.FieldSessionID:
+		return m.SessionID()
+	case sessionbinding.FieldSessionUID:
+		return m.SessionUID()
+	case sessionbinding.FieldRetiredAt:
+		return m.RetiredAt()
+	case sessionbinding.FieldRetiredReason:
+		return m.RetiredReason()
 	case sessionbinding.FieldCreatedAt:
 		return m.CreatedAt()
 	case sessionbinding.FieldToken:
@@ -4025,6 +4155,14 @@ func (m *SessionBindingMutation) OldField(ctx context.Context, name string) (ent
 		return m.OldOwnerID(ctx)
 	case sessionbinding.FieldGeneration:
 		return m.OldGeneration(ctx)
+	case sessionbinding.FieldSessionID:
+		return m.OldSessionID(ctx)
+	case sessionbinding.FieldSessionUID:
+		return m.OldSessionUID(ctx)
+	case sessionbinding.FieldRetiredAt:
+		return m.OldRetiredAt(ctx)
+	case sessionbinding.FieldRetiredReason:
+		return m.OldRetiredReason(ctx)
 	case sessionbinding.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case sessionbinding.FieldToken:
@@ -4073,6 +4211,34 @@ func (m *SessionBindingMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetGeneration(v)
+		return nil
+	case sessionbinding.FieldSessionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSessionID(v)
+		return nil
+	case sessionbinding.FieldSessionUID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSessionUID(v)
+		return nil
+	case sessionbinding.FieldRetiredAt:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRetiredAt(v)
+		return nil
+	case sessionbinding.FieldRetiredReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRetiredReason(v)
 		return nil
 	case sessionbinding.FieldCreatedAt:
 		v, ok := value.(string)
@@ -4160,7 +4326,20 @@ func (m *SessionBindingMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *SessionBindingMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(sessionbinding.FieldSessionID) {
+		fields = append(fields, sessionbinding.FieldSessionID)
+	}
+	if m.FieldCleared(sessionbinding.FieldSessionUID) {
+		fields = append(fields, sessionbinding.FieldSessionUID)
+	}
+	if m.FieldCleared(sessionbinding.FieldRetiredAt) {
+		fields = append(fields, sessionbinding.FieldRetiredAt)
+	}
+	if m.FieldCleared(sessionbinding.FieldRetiredReason) {
+		fields = append(fields, sessionbinding.FieldRetiredReason)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -4173,6 +4352,20 @@ func (m *SessionBindingMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *SessionBindingMutation) ClearField(name string) error {
+	switch name {
+	case sessionbinding.FieldSessionID:
+		m.ClearSessionID()
+		return nil
+	case sessionbinding.FieldSessionUID:
+		m.ClearSessionUID()
+		return nil
+	case sessionbinding.FieldRetiredAt:
+		m.ClearRetiredAt()
+		return nil
+	case sessionbinding.FieldRetiredReason:
+		m.ClearRetiredReason()
+		return nil
+	}
 	return fmt.Errorf("unknown SessionBinding nullable field %s", name)
 }
 
@@ -4191,6 +4384,18 @@ func (m *SessionBindingMutation) ResetField(name string) error {
 		return nil
 	case sessionbinding.FieldGeneration:
 		m.ResetGeneration()
+		return nil
+	case sessionbinding.FieldSessionID:
+		m.ResetSessionID()
+		return nil
+	case sessionbinding.FieldSessionUID:
+		m.ResetSessionUID()
+		return nil
+	case sessionbinding.FieldRetiredAt:
+		m.ResetRetiredAt()
+		return nil
+	case sessionbinding.FieldRetiredReason:
+		m.ResetRetiredReason()
 		return nil
 	case sessionbinding.FieldCreatedAt:
 		m.ResetCreatedAt()

@@ -16,6 +16,30 @@
         },
         "type": "object"
       },
+      "BindingArchive": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "nextAttemptAt": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationId",
+          "expectedRevision",
+          "nextAttemptAt"
+        ],
+        "type": "object"
+      },
       "BindingClose": {
         "additionalProperties": false,
         "properties": {
@@ -43,6 +67,9 @@
       "BindingReadProjection": {
         "additionalProperties": true,
         "properties": {
+          "archive": {
+            "$ref": "#/components/schemas/BindingArchive"
+          },
           "close": {
             "$ref": "#/components/schemas/BindingClose"
           },
@@ -59,6 +86,9 @@
           "generation": {
             "format": "int64",
             "type": "integer"
+          },
+          "handoffPending": {
+            "type": "boolean"
           },
           "id": {
             "type": "string"
@@ -118,8 +148,8 @@
           "retiredAt": {
             "type": "string"
           },
-          "reusedSession": {
-            "type": "boolean"
+          "retiredReason": {
+            "type": "string"
           },
           "role": {
             "type": "string"
@@ -1127,10 +1157,6 @@
           "id": {
             "type": "string"
           },
-          "lifecycleGeneration": {
-            "format": "int64",
-            "type": "integer"
-          },
           "pullRequests": {
             "items": {
               "$ref": "#/components/schemas/PullRequest"
@@ -1172,7 +1198,6 @@
           "workspace",
           "status",
           "revision",
-          "sessionBindingId",
           "createdAt",
           "updatedAt"
         ],
@@ -1881,6 +1906,9 @@
           },
           "resume": {
             "$ref": "#/components/schemas/ResumeDiagnostic"
+          },
+          "resumeStartedAt": {
+            "type": "string"
           },
           "resumedResourceVersion": {
             "type": "string"
@@ -3722,6 +3750,9 @@
       "SessionBinding": {
         "additionalProperties": false,
         "properties": {
+          "archive": {
+            "$ref": "#/components/schemas/BindingArchive"
+          },
           "close": {
             "$ref": "#/components/schemas/BindingClose"
           },
@@ -3738,6 +3769,9 @@
           "generation": {
             "format": "int64",
             "type": "integer"
+          },
+          "handoffPending": {
+            "type": "boolean"
           },
           "id": {
             "type": "string"
@@ -3781,8 +3815,8 @@
           "retiredAt": {
             "type": "string"
           },
-          "reusedSession": {
-            "type": "boolean"
+          "retiredReason": {
+            "type": "string"
           },
           "role": {
             "type": "string"
@@ -4093,6 +4127,9 @@
             "type": "string"
           },
           "issueTitle": {
+            "type": "string"
+          },
+          "lastError": {
             "type": "string"
           },
           "name": {
@@ -5822,10 +5859,6 @@
                               "id": {
                                 "type": "string"
                               },
-                              "lifecycleGeneration": {
-                                "format": "int64",
-                                "type": "integer"
-                              },
                               "revision": {
                                 "format": "int64",
                                 "type": "integer"
@@ -5858,7 +5891,6 @@
                               "workspace",
                               "status",
                               "revision",
-                              "sessionBindingId",
                               "createdAt",
                               "updatedAt"
                             ],
@@ -8779,7 +8811,7 @@
     },
     "/apis/core/v1/session-bindings/{bindingId}/chat": {
       "post": {
-        "description": "A prompt resumes a verified offline Session with the submitted input.",
+        "description": "A prompt resumes a verified offline Session before sending the input.",
         "operationId": "controlSessionChat",
         "parameters": [
           {
@@ -9085,7 +9117,7 @@
             }
           },
           {
-            "description": "Use workspace to require history attributable to this binding generation",
+            "description": "Use workspace to require history attributable to this binding and Session UID",
             "in": "query",
             "name": "view",
             "schema": {
@@ -9198,7 +9230,7 @@
             }
           },
           {
-            "description": "Use workspace to require history attributable to this binding generation",
+            "description": "Use workspace to require history attributable to this binding and Session UID",
             "in": "query",
             "name": "view",
             "schema": {

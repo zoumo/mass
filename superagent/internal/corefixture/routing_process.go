@@ -119,22 +119,24 @@ func (d *RouteDriver) PendingInteractions(id string, source events.Source) ([]ev
 	var pending []events.SessionEvent
 	for _, event := range d.pending[id] {
 		if source.SameRun(event.Source()) {
-			detached, err := event.Clone()
-			if err != nil {
-				return nil, true, err
-			}
-			pending = append(pending, detached)
+			pending = append(pending, event)
 		}
 	}
 	return pending, d.pending != nil, nil
 }
 
 func (d *RouteDriver) RequestInteraction(ctx context.Context, event events.SessionEvent) error {
+	// Chat rechecks the pending set before each delivery. Detach the immutable
+	// payload once instead of round-tripping the entire set for every event.
+	detached, err := event.Clone()
+	if err != nil {
+		return err
+	}
 	d.Mu.Lock()
 	if d.pending == nil {
 		d.pending = make(map[string][]events.SessionEvent)
 	}
-	d.pending[event.SessionID] = append(d.pending[event.SessionID], event)
+	d.pending[event.SessionID] = append(d.pending[event.SessionID], detached)
 	d.Mu.Unlock()
 	return d.Pipe.Send(ctx, event)
 }
@@ -403,9 +405,14 @@ func ControlRPC(t *testing.T, upstream string, fail func(string) (string, string
 
 func MissingSessionRPC(t *testing.T, upstream string, missing func(string) bool) string {
 	t.Helper()
+	return FailSessionRead(t, upstream, "not_found", "session_missing", missing)
+}
+
+func FailSessionRead(t *testing.T, upstream, code, reason string, fail func(string) bool) string {
+	t.Helper()
 	return controlRPC(t, upstream, func(method string, params json.RawMessage) (string, string, bool) {
 		var request struct{ Session resource.SessionRef }
-		return "not_found", "session_missing", method == "session/get" && json.Unmarshal(params, &request) == nil && missing(request.Session.SessionID)
+		return code, reason, method == "session/get" && json.Unmarshal(params, &request) == nil && fail(request.Session.SessionID)
 	}, nil, nil)
 }
 

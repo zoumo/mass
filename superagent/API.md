@@ -168,6 +168,10 @@ with `GET /apis/core/v1/session-bindings?view=workspace`. The list orders Core
 activity newest first and accepts `role`, `search`, `limit`, and `cursor`.
 `GET /apis/core/v1/session-bindings/{bindingId}?view=workspace` returns the
 selected binding and its owner independently of the list filters.
+The workspace distinguishes current and historical bindings from archive
+visibility. Its `lastError` field reports `archive_pending` during completion
+and `session_archived` after Core observes the archive. Read the full binding
+for the pending `archive` operation and retry diagnostics.
 
 For read-only history, use `/history?view=workspace` under the binding and
 include its `sessionId` and `sessionUid`. Core returns a text projection of
@@ -197,7 +201,7 @@ that history does not belong to the requested identity, it returns
 HTTP 503 with `retryable: false`.
 
 Commands are JSON objects with `action`: `prompt` takes `text` (an offline
-Session resumes with the prompt as initial input), `cancel` takes no other fields
+or archived Session resumes without input before Core sends the prompt), `cancel` takes no other fields
 and requires a running Session, and `answer` takes `interaction` and `answer`.
 An in-flight cancel can interrupt later work on a reopened Ticket that reuses
 the Session. See [delayed chat cancellation](docs/role-mcp.md#delayed-chat-cancellation).
@@ -324,7 +328,7 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
   history read). A `history_changed` frame carries the durable event's identity
   without its text. Previews and notifications retain the delivery `id`, optional
   `itemId`, provider thread or agent source when available, and applicable
-  `messageId` or `toolCallId` for grouping. Stored history spans binding generations, omits raw tool values,
+  `messageId` or `toolCallId` for grouping. Stored history follows the stable binding ID, omits raw tool values,
   Runtime config, and event metadata, and flags text previews longer than
   16 KiB. `HEAD` checks the SessionBinding without opening a `massd` connection.
 
@@ -366,7 +370,7 @@ restart continues from that precondition. Replacement requires an offline
 readback with a new version and matching identity, generation and configuration.
 A reopened Session, a different UID, or a prior unconfirmed owner fences the
 switch. Core rechecks Issue revision and binding ownership before commit.
-Cancellation revokes the binding and takes precedence over a late result.
+Cancellation suspends the binding and takes precedence over a late result.
 
 The binding's `recovery.resume.classification` can be `attempting`,
 `waiting_online`, `temporarily_unavailable`, `owner_conflict`,
@@ -390,30 +394,32 @@ Operator recovery modes:
   that binding for history reconciliation and possible retry. Inspect the
   affected event IDs and external effects first. This action applies to the
   binding as a whole. Reuse the same operation ID for a lost response. Seeing `idle` alone is insufficient.
-- `settle`: Releases a retired Ticket or Issue binding so the next explicit Ticket
-  start or Issue generation can proceed. On macOS/Linux, Core prefers reusing an
-  identity-checked local Claude Session after verified offline close. Ticket
-  [reopening and credential rotation](docs/role-mcp.md) can also resume the same
-  Session without an Operator settlement. A newer binding fences further
-  settlement of the retired generation.
-- `replace` switches a current binding after verified release. For a retired
-  Ticket it records release for a later explicit start. Router and Issue
-  receive a recovery notification. Sent events retain their IDs and timestamps.
+- `settle` verifies release for a dormant binding or queued handoff. The same
+  Session resumes with its existing credential when work continues.
+- `replace` atomically retires the original binding and reserves a new binding
+  and credential after verified release. The original exposes `retiredAt` and
+  `retiredReason`. Router and Issue receive a recovery notification.
 
 When preparing a known Session, Core records an automatic recovery with `mode: automatic`,
-`status: observing` and a stable operation ID. Core retries the original
-Session at two-second intervals against a shared 12-second deadline that
-survives restart. A settled `offline/session_recovery_missing` qualifies for
+`status: observing` and a stable operation ID. Immediately before the first
+Resume call, Core persists `resumeStartedAt`. This starts the 12-second
+replacement deadline shared by retries and restarts. Observations, idle
+archives and read failures before Resume consume none of that time.
+Core retries at two-second intervals. A settled `offline/session_recovery_missing` qualifies for
 immediate evaluation. After the deadline, capacity or temporary Runtime
 admission failures qualify only with a matching
-`offline/session_owner_released` readback. When admission fails before credential
-rotation, Core verifies the prior credential reference and the exact resource
-version before counting that release. A missing metadata record requires
-a verified prior release before the first reuse attempt. In every case Core
+`offline/session_owner_released` readback. In every case Core
 requires [writer isolation](docs/role-mcp.md#retirement-and-stop-observation).
-Unresolved recovery backs off to 15 seconds. Use `nextAttemptAt` and
-`lastError` on the binding to inspect the next retry and
-`operator_review_required` diagnostic.
+An idle archived Session waits for input. When MASS rejects an archived
+Chat's first Resume for capacity or Runtime availability and there is no
+queued or in-flight input, Core discards that attempt's deadline. A later
+prompt starts a fresh attempt. An unconfirmed response retains the deadline.
+
+After 12 seconds of unresolved failures Core reports `operator_review_required`
+and backs off to 15 seconds. Before Resume, this review interval starts at
+the recovery's `createdAt`, including time spent waiting for writer isolation.
+Once Resume starts, the interval uses `resumeStartedAt`. Review alone grants
+no replacement authority. Inspect `nextAttemptAt` and `lastError` on the binding.
 
 The retired binding's completed recovery identifies the committed candidate
 by `replacementSessionBindingId`, `replacementGeneration` and `replacementName`.
@@ -424,12 +430,11 @@ creation. The business identity, workspace, grants, history and pending requests
 survive the switch. Core supersedes unresolved dispatches on the old binding.
 
 For Codex Sessions, closing releases only the SDK attachment to the shared app
-server. Continuing the same Ticket on that Session can rotate its MCP credential
-after the idle attachment closes. Operator settlement for replacement requires
-stopping the shared local
+server. Core keeps work queued with `handoffPending` until writer release
+is verified. Operator settlement requires stopping the shared local
 Runtime (`stopRuntime: true` / `--stop-runtime`), which interrupts its other
 Sessions and requires verified Runtime stop and offline readback (covering other
-matching retired bindings with per-binding release evidence). When saved role MCP
+matching dormant bindings with per-binding release evidence). When saved role MCP
 names or URLs, CUA transport, or local tool restrictions differ from current policy,
 bindings block with `remote_computer_configuration_changed` until inspected and
 replaced.
@@ -465,8 +470,18 @@ IANA time zones; Core skips missing DST wall-clock times and uses the first
 occurrence of repeated times. A valid past `once.runAt` is eligible on the next
 scan when created online. `active` tasks carry `nextRunAt`; pausing clears it,
 and restart/resume skips elapsed times. One-time tasks become `completed` when
-accepted, skipped, or when their Issue closes (`completed` reflects scheduling;
-follow the Internal Event for delivery).
+accepted or skipped. Follow the Internal Event for delivery.
+
+Issue-owned tasks deliver directly to the current Session of the owning Issue
+on the original Thread. Completing, canceling or reopening the Issue preserves
+task status, revision, next run and accepted Messages. A scheduled or manual
+trigger can resume an archived Session without reopening the Issue. Session
+replacement preserves the task and its Thread. After cancellation, messages
+queue until the current binding is ready. For local Claude on macOS and Linux,
+Core automatically resumes queued work after confirming the stop, settling
+in-flight input and verifying writer release. For shared Codex or uncertain
+ownership, use [Operator reconciliation](#operator-reconciliation) to verify
+release and settle or replace the binding.
 
 ### Operator HTTP API
 

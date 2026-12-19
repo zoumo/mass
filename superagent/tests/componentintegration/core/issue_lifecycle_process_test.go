@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -51,7 +52,6 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 	require.Equal(t, reason, *blocked.StatusContent)
 	require.Equal(t, original.Revision+1, blocked.Revision)
 	require.Greater(t, blocked.UpdatedAt, original.UpdatedAt)
-	require.Equal(t, original.LifecycleGeneration, blocked.LifecycleGeneration)
 	require.Equal(t, original.SessionBindingID, blocked.SessionBindingID)
 	mcpWorkError(t, issue, tool, "conflict", issueBlockArgs("wait", original.Revision, nil))
 	mcpWorkError(t, issue, tool, "conflict", issueBlockArgs("stale", original.Revision, nil))
@@ -78,7 +78,6 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 		require.Equal(t, "active", cleared.Status)
 		require.Nil(t, cleared.StatusContent)
 		require.Equal(t, current.Revision+1, cleared.Revision)
-		require.Equal(t, original.LifecycleGeneration, cleared.LifecycleGeneration)
 		require.Equal(t, original.Summary, cleared.Summary)
 		current = cleared
 	}
@@ -95,7 +94,7 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 		require.NoError(t, json.Unmarshal(history[i].Content, &content))
 		require.Equal(t, want, content)
 	}
-	t.Logf("%s generation %d: blocked r%d, restored revised reason r%d, active r%d", binding.OwnerID, current.LifecycleGeneration, blocked.Revision, revised.Revision, current.Revision)
+	t.Logf("%s blocked r%d, restored revised reason r%d, active r%d", binding.OwnerID, blocked.Revision, revised.Revision, current.Revision)
 }
 
 func TestIssueBlockConcurrentDecisions(t *testing.T) {
@@ -120,7 +119,9 @@ func TestIssueBlockConcurrentDecisions(t *testing.T) {
 
 func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	t.Parallel()
-	f, _ := corefixture.EventFixture(t, corefixture.NewRouteBoundary(t).URL)
+	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.AllowResume = true
+	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
 	router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 	input := corefixture.TriggerInput("consultation")
@@ -163,16 +164,11 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	mcpWorkError(t, issue, "complete_issue", "invalid_argument", invalid)
 	done := mcpWork[core.Issue](t, issue, "complete_issue", complete)
 	require.Equal(t, "completed", done.Status)
-	require.Equal(t, done, read())
-	for _, reason := range []any{nil, replacement} {
-		mcpWorkError(t, issue, "update_issue_block", "failed_precondition", issueBlockArgs("late-block", done.Revision, reason))
-	}
 	require.Equal(t, complete["content"], *done.StatusContent)
+	waitIssueArchive(t, boundary, p, binding)
 	p.Stop(t, false)
 	p = f.Start()
-	issue = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "issue", id, "ready"))
-	require.Equal(t, done, mcpWork[core.Issue](t, issue, "complete_issue", complete))
-	mcpWorkError(t, issue, "retitle_issue", "failed_precondition", map[string]any{"operationId": "late", "expectedRevision": done.Revision, "title": "Late"})
+	mcpWorkError(t, issue, "complete_issue", "stale_binding", complete)
 	follow := corefixture.TriggerInput("follow-up")
 	follow.Message.ThreadID = input.Message.ThreadID
 	received := corefixture.SubmitTriggerInput(t, p, f, follow)
@@ -180,10 +176,15 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{OperationID: "answer", MessageID: received.MessageID, Content: corefixture.MarkdownReply("Answered")})
 	require.Equal(t, received.MessageID, reply.MessageID)
 	require.Equal(t, done, read())
+	for _, reason := range []any{nil, replacement} {
+		mcpWorkError(t, issue, "update_issue_block", "failed_precondition", issueBlockArgs("late-block", done.Revision, reason))
+	}
+	require.Equal(t, done, mcpWork[core.Issue](t, issue, "complete_issue", complete))
+	mcpWorkError(t, issue, "retitle_issue", "failed_precondition", map[string]any{"operationId": "late", "expectedRevision": done.Revision, "title": "Late"})
 	opened := mcpWork[core.Issue](t, issue, "reopen_issue", corefixture.ReopenIssue("resume", done.Revision))
 	require.Nil(t, opened.StatusContent)
 	require.Equal(t, "active", opened.Status)
-	require.Greater(t, opened.LifecycleGeneration, done.LifecycleGeneration)
+	require.Greater(t, opened.Revision, done.Revision)
 	require.Equal(t, done, mcpWork[core.Issue](t, issue, "complete_issue", complete))
 	require.Equal(t, opened, read())
 	history := mcpWork[struct {
@@ -219,20 +220,15 @@ func TestExecutionTemplateClaudeRoleTools(t *testing.T) {
 	request.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, corefixture.RoleToken(t, f, issue), "create_ticket", request)
 	corefixture.WaitWorkEvent(t, p, ticket.SessionBinding.StartEventID, "sent")
-	raw, err := os.ReadFile(filepath.Join(native, "mcp.jsonl"))
-	require.NoError(t, err)
+	// The native MCP client calls its first tool after Core publishes readiness.
+	// The work receipt can arrive before the client records that call.
 	observed := map[string][]string{}
-	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
-		var row struct {
-			Method     string
-			Binding    struct{ Role string }
-			Disallowed []string
-		}
-		require.NoError(t, json.Unmarshal([]byte(line), &row))
-		if row.Method == "opened" {
+	require.Eventually(t, func() bool {
+		for _, row := range readClaudeOpens(native) {
 			observed[row.Binding.Role] = row.Disallowed
 		}
-	}
+		return len(observed) == 3
+	}, 5*time.Second, 25*time.Millisecond)
 	for _, role := range []string{"router", "issue", "ticket"} {
 		require.Contains(t, observed, role)
 		for _, tool := range []string{"Agent", "Task", "Workflow"} {
@@ -243,4 +239,29 @@ func TestExecutionTemplateClaudeRoleTools(t *testing.T) {
 			}
 		}
 	}
+}
+
+type claudeOpen struct {
+	Method           string
+	NativePID        int
+	Binding          struct{ ID, Role string }
+	Tool             string
+	Resumed          bool
+	Disallowed       []string
+	CredentialSHA256 string
+}
+
+func readClaudeOpens(dir string) []claudeOpen {
+	raw, err := os.ReadFile(filepath.Join(dir, "mcp.jsonl"))
+	if err != nil {
+		return nil
+	}
+	var opened []claudeOpen
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		var row claudeOpen
+		if json.Unmarshal([]byte(line), &row) == nil && row.Method == "opened" {
+			opened = append(opened, row)
+		}
+	}
+	return opened
 }

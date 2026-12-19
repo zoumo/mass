@@ -105,7 +105,8 @@ const internalEventProjection = `json_patch(json_object(
  'recipient',json_patch(json_object('kind',receiver_kind),json_object('issue_id',CASE WHEN receiver_kind='issue' THEN receiver_id END,'ticket_id',CASE WHEN receiver_kind='ticket' THEN receiver_id END)),'refs',` + publicEventRefs + `),
  json_object('content',json(content),'sessionBindingId',CASE
  WHEN kind='ticket_reply' THEN internal_info->>'$.sessionBindingId'
- WHEN receiver_kind='ticket' THEN attempts->>'$[#-1].bindingId' END))`
+ WHEN receiver_kind='ticket' THEN coalesce(attempts->>'$[#-1].bindingId',
+ CASE WHEN kind='ticket_session_started' THEN internal_info->>'$.result.sessionBinding.id' END) END))`
 
 func workNotificationProjection(table, field string) string {
 	return "(SELECT " + internalEventProjection + " FROM internal_events WHERE event_id=json_extract(" + table + ".body,'$." + field + "'))"
@@ -115,7 +116,7 @@ func (s *Store) ticketSummary(ctx context.Context, id string) (json.RawMessage, 
 	var body []byte
 	err := s.db.QueryRowContext(ctx, `SELECT json_patch(json_object(
  'id',id,'issueId',issue_id,'title',substr(coalesce(body->>'$.title',''),1,1500),
- 'currentSessionBindingId',coalesce(body->>'$.currentSessionBindingId',''),
+ 'currentSessionBindingId',coalesce(`+ticketBindingID+`,''),
  'status',coalesce(body->>'$.status',''),'updatedAt',coalesce(body->>'$.updatedAt',''),
  'blocked',json(CASE WHEN body->>'$.status'='blocked' THEN 'true' ELSE 'false' END),
  'completed',json(CASE WHEN body->>'$.status'='completed' THEN 'true' ELSE 'false' END)),json_object('statusContent',json(body->'$.statusContent')))

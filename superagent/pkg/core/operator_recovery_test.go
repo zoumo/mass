@@ -105,7 +105,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	result, _, err := store.applyTicketCommand(ctx, finish, issue, Issue{ID: "mass-i1"}, "done", "complete_ticket", CreateTicketRequest{}, req)
 	require.NoError(t, err)
 	require.NoError(t, finish.Commit())
-	require.Equal(t, "revoked", result.SessionBinding.State)
+	require.Equal(t, "dormant", result.SessionBinding.State)
 	require.NotNil(t, result.SessionBinding.Stop)
 	require.Equal(t, "requested", result.SessionBinding.Stop.Status)
 }
