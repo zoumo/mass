@@ -17,13 +17,15 @@ type sessionTitleTarget struct {
 }
 
 func (s *Store) bindingTitle(ctx context.Context, binding SessionBinding) string {
-	var query string
+	var query, role string
 	switch binding.Role {
 	case "router":
-		return "[SA Router]"
+		return "[Router]"
 	case "issue":
+		role = "Issue"
 		query = `SELECT json_extract(body,'$.title') FROM issues WHERE id=? AND json_extract(body,'$.sessionBindingId')=?`
 	case "ticket":
+		role = "Ticket"
 		query = `SELECT json_extract(body,'$.title') FROM tickets WHERE id=? AND json_extract(body,'$.currentSessionBindingId')=?`
 	default:
 		return ""
@@ -33,7 +35,7 @@ func (s *Store) bindingTitle(ctx context.Context, binding SessionBinding) string
 		resource.ValidateSessionTitle(title) != nil {
 		return ""
 	}
-	return "[SA " + binding.OwnerID + "] " + title
+	return "[" + role + " " + binding.OwnerID + "] " + title
 }
 
 func (s *Store) queueEditedSessionTitle(ctx context.Context, bindingID string) {
