@@ -2,6 +2,7 @@ package system
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -58,6 +59,30 @@ func startPeerSystem(t *testing.T) peerSystem {
 	return peerSystem{f: f, p: p, mass: mass, runtime: agent, traceDir: traceDir}
 }
 
+func (sys peerSystem) assertDormantTicket(t *testing.T, ticket core.Ticket, token string) core.SessionBinding {
+	t.Helper()
+	require.NotEmpty(t, ticket.CurrentSessionBindingID)
+	b := corefixture.ReadRecord[core.SessionBinding](t, sys.p, "session-bindings/"+ticket.CurrentSessionBindingID)
+	require.Equal(t, ticket.CurrentSessionBindingID, b.ID)
+	require.Equal(t, ticket.ID, b.TicketID)
+	require.Equal(t, ticket.IssueID, b.IssueID)
+	require.Equal(t, "dormant", b.State)
+	require.Empty(t, b.RetiredAt)
+	require.NotEmpty(t, b.SessionID)
+	require.NotEmpty(t, b.SessionUID)
+
+	before := corefixture.WorkEvents(t, sys.p, "ticket_reply")
+	status, body := corefixture.RequestMCPTool(t, sys.p.Endpoint, "reply_issue", token, core.ReplyIssueRequest{
+		OperationID: "late-reply", Content: corefixture.MarkdownReply("Late reply"),
+	})
+	require.Equal(t, http.StatusConflict, status, "%s", body)
+	var rejection struct{ Error core.Error }
+	require.NoError(t, json.Unmarshal(body, &rejection))
+	require.Equal(t, "stale_binding", rejection.Error.Code)
+	require.Equal(t, before, corefixture.WorkEvents(t, sys.p, "ticket_reply"))
+	return b
+}
+
 func TestSystemTicketQuotedReply(t *testing.T) {
 	sys := startPeerSystem(t)
 	f, p, mass, agent, traceDir := sys.f, sys.p, sys.mass, sys.runtime, sys.traceDir
@@ -83,6 +108,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.Equal(t, corefixture.WorkContent("Which region should I check?"), blocked.StatusContent)
 	issue := corefixture.WaitBinding(t, p, "issue", blocked.IssueID, "ready")
 	ticket := corefixture.WaitBinding(t, p, "ticket", blocked.CurrentSessionBindingID, "ready")
+	token := corefixture.RoleToken(t, f, ticket)
 	require.Equal(t, blocked.ID, ticket.TicketID)
 	require.Equal(t, blocked.IssueID, ticket.IssueID)
 	replies := corefixture.WorkEvents(t, p, "ticket_reply")
@@ -120,7 +146,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		completed = corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+blocked.ID)
 		return completed.Status == "completed"
 	}, 15*time.Second, 50*time.Millisecond)
-	require.Empty(t, completed.CurrentSessionBindingID)
+	require.Equal(t, ticket.ID, completed.CurrentSessionBindingID)
 	replies = corefixture.WorkEvents(t, p, "ticket_reply")
 	require.Len(t, replies, 2)
 	ready := replies[1]
@@ -132,7 +158,9 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.Equal(t, blocked.ID, update.Recipient.TicketID)
 	corefixture.WaitWorkEvent(t, p, ready.ID, "sent")
 	require.Len(t, corefixture.Page(t, p, "session-bindings?ticketId="+blocked.ID).Items, 1)
-	corefixture.WaitBinding(t, p, "ticket", ticket.ID, "revoked")
+	dormant := sys.assertDormantTicket(t, completed, token)
+	require.Equal(t, ticket.SessionID, dormant.SessionID)
+	require.Equal(t, ticket.SessionUID, dormant.SessionUID)
 
 	var final core.OutboxItem
 	require.EventuallyWithT(t, func(c *assert.CollectT) {

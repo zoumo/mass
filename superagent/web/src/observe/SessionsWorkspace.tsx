@@ -107,7 +107,7 @@ function SelectedSession({ id }: { id: string }) {
     return <p className="sc-unavailable" role="status">不可查看 · 无法确认 Session 绑定 <code>{id}</code>。</p>
   }
   if (!binding) return <p className="sc-unavailable" role="status">正在读取 Session 绑定…</p>
-  const access = !binding.current ? 'history' : binding.role === 'router' ? 'observe' : 'control'
+  const access = !binding.current || binding.state === 'dormant' ? 'history' : binding.role === 'router' ? 'observe' : 'control'
   const identifiable = binding.sessionId && binding.sessionUid && binding.namespace && binding.name
   return <>
     <div className="sessions-detail-context">
