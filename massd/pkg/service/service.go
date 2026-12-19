@@ -759,17 +759,18 @@ func (s *Service) GetSession(ref resource.SessionRef) (resource.Session, error) 
 	}
 	switch session.Status.State {
 	case events.Idle, events.Running, events.RequiresAction:
-		session.Status.State = s.currentSessionState(session)
+		s.mu.Lock()
+		l := s.reusableLaneLocked(session, nil)
+		s.mu.Unlock()
+		session.Status.State, _ = s.currentSessionState(session, l)
 	}
 	return session, nil
 }
 
-func (s *Service) currentSessionState(session resource.Session) events.SessionState {
-	s.mu.Lock()
-	l := s.reusableLaneLocked(session, nil)
-	s.mu.Unlock()
+// The boolean reports whether the same lane is still reusable after Status.
+func (s *Service) currentSessionState(session resource.Session, l *lane) (events.SessionState, bool) {
 	if l == nil {
-		return events.Unknown
+		return events.Unknown, false
 	}
 	// A reconnect can keep the stream open without publishing a transition
 	// on loss or recovery. Use the SDK snapshot only to veto stale state,
@@ -777,13 +778,13 @@ func (s *Service) currentSessionState(session resource.Session) events.SessionSt
 	current := l.binding.Status().State
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.reusableLaneLocked(session, nil) != l || !l.stateObserved || current == events.Unknown {
-		return events.Unknown
+	if s.reusableLaneLocked(session, nil) != l {
+		return events.Unknown, false
 	}
-	if l.observedState == events.Idle && current != events.Idle {
-		return events.Unknown
+	if !l.stateObserved || current == events.Unknown || l.observedState == events.Idle && current != events.Idle {
+		return events.Unknown, true
 	}
-	return l.observedState
+	return l.observedState, true
 }
 
 func (s *Service) readSession(ref resource.SessionRef) (resource.Session, error) {
@@ -1519,6 +1520,7 @@ func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane)
 }
 
 func (s *Service) publish(r resource.Session, e events.SessionEvent) error {
+	_, stateUpdate := e.Payload().(events.StateUpdate)
 	s.mu.Lock()
 	owned, err := s.sessionBroadcastLocked(r)
 	if err != nil {
@@ -1531,8 +1533,14 @@ func (s *Service) publish(r resource.Session, e events.SessionEvent) error {
 		return errors.New("broadcast session mismatch")
 	}
 	owned.publishers++
+	// Serialize replacement of the pending state with reattachment. The
+	// worker releases its own lock before checking the source or doing I/O.
+	if stateUpdate && e.Replay == nil &&
+		owned.projection.uid == r.Metadata.UID && s.currentStateSourceLocked(r, e.Source()) {
+		err = owned.projection.Handle(e)
+	}
 	s.mu.Unlock()
-	if err := owned.projection.Handle(e); err != nil {
+	if err != nil {
 		slog.Warn("state observation rejected", "error", err, "session_id", e.SessionID)
 	}
 	err = owned.broadcast.Publish(e)
@@ -1551,7 +1559,7 @@ func (s *Service) sessionBroadcastLocked(r resource.Session) (*sessionBroadcast,
 	if len(s.broadcasts) >= s.nextBroadcastSweep {
 		s.sweepBroadcastsLocked()
 	}
-	h := s.newStateHandler(r, queueCapacity, stateHandlerCloseTimeout)
+	h := s.newStateHandler(r, stateHandlerCloseTimeout)
 	b, err := events.NewBroadcastWithObservers(r.Metadata.Namespace, r.Metadata.Name, r.Status.SessionID, queueCapacity, h, s.observerSlots)
 	if err != nil {
 		return nil, errors.Join(err, h.Close())

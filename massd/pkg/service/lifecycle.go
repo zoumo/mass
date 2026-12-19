@@ -650,6 +650,13 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		if options.CredentialRotation != nil {
 			return reject("credential_rotation_online")
 		}
+		if options.InitialInput == nil {
+			state, valid := s.currentSessionState(r, attempt.lane)
+			if !valid {
+				return reject("session_owner_changed")
+			}
+			r.Status.State = state
+		}
 		recordSettlement("reused")
 		return resource.SessionResumed{Session: r}, nil
 	}
@@ -1312,6 +1319,9 @@ func (s *Service) waitForResume(ctx context.Context, r resource.Session, current
 	}
 	valid := current.lane != nil && s.reusableLaneLocked(latest, confirmed) == current.lane
 	s.mu.Unlock()
+	if valid && !explicit {
+		latest.Status.State, valid = s.currentSessionState(latest, current.lane)
+	}
 	if !valid {
 		return resource.SessionResumed{}, resumeOwnerConflict()
 	}

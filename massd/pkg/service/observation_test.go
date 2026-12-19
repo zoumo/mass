@@ -56,7 +56,7 @@ func TestUnexpectedRelayEOFIsolatesOriginalSession(t *testing.T) {
 		current, readErr := s.GetSession(resource.SessionRef{SessionID: "failed"})
 		return readErr == nil && current.Status.State == events.Unknown && current.Status.Reason == sessionObservationLost
 	}, time.Second, time.Millisecond)
-	handler := s.newStateHandler(saved, 8, time.Second)
+	handler := s.newStateHandler(saved, time.Second)
 	defer func() { require.NoError(t, handler.Close()) }()
 	require.NoError(t, handler.update(stateObservation{source: source, state: events.Idle}))
 	current, err := s.GetSession(resource.SessionRef{SessionID: "failed"})
@@ -74,7 +74,7 @@ func TestUnexpectedRelayEOFIsolatesOriginalSession(t *testing.T) {
 
 func TestStateObservationIsBoundToItsOriginalSource(t *testing.T) {
 	svc, _, lane, native := exitFixture(t, &exitFixtureDriver{})
-	handler := svc.newStateHandler(lane.session, 1, time.Second)
+	handler := svc.newStateHandler(lane.session, time.Second)
 	t.Cleanup(func() { require.NoError(t, handler.Close()) })
 	ref := resource.SessionRef{SessionID: native.SessionID}
 	prior, err := svc.meta.GetSession(ref)

@@ -1,8 +1,11 @@
 package service
 
 import (
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -69,4 +72,59 @@ func TestStateObservationConflictRechecksSourceBeforeRetry(t *testing.T) {
 	require.Len(t, writes, 1)
 	require.Equal(t, "first", writes[0].Metadata.ResourceVersion)
 	require.Equal(t, events.Running, writes[0].Status.State)
+}
+
+func TestStateProjectionLateSourceCannotDisplacePendingIdle(t *testing.T) {
+	svc, _, lane, original := exitFixture(t, &exitFixtureDriver{})
+	ref := resource.SessionRef{SessionID: original.SessionID}
+	_, err := svc.EventBroadcast(ref)
+	require.NoError(t, err)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	blockFirstRead := sync.OnceFunc(func() {
+		close(entered)
+		<-release
+	})
+	projection := svc.broadcasts[ref.SessionID].projection
+	projection.meta = &stateConflictStore{
+		read: func(ref resource.SessionRef) (resource.Session, error) {
+			blockFirstRead()
+			return svc.meta.GetSession(ref)
+		},
+		update: func(session resource.Session) (resource.Session, error) {
+			if session.Status.State != events.Idle {
+				t.Errorf("obsolete state reached metadata write: %s", session.Status.State)
+			}
+			return svc.meta.UpdateSession(session)
+		},
+	}
+	publish := func(source events.Source, state events.SessionState) {
+		t.Helper()
+		event, err := events.NewEvent(events.EventBase{
+			EventID: uuid.NewString(), Namespace: lane.session.Metadata.Namespace, SessionName: lane.session.Metadata.Name,
+			SessionID: ref.SessionID, Time: time.Now(),
+		}, events.StateUpdate{State: state}, source)
+		require.NoError(t, err)
+		require.NoError(t, svc.publish(lane.session, event))
+	}
+	publish(original.Source, events.Running)
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("projection did not start")
+	}
+	replacement := events.NewSource()
+	svc.mu.Lock()
+	lane.source = replacement
+	svc.mu.Unlock()
+	publish(replacement, events.Running)
+	publish(replacement, events.Idle)
+	publish(original.Source, events.Running)
+	unblock()
+	require.Eventually(t, projection.idle, time.Second, time.Millisecond)
+	saved, err := svc.meta.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, events.Idle, saved.Status.State)
 }
