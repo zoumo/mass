@@ -4,9 +4,9 @@ package massdtest
 import (
 	"errors"
 
+	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
-	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 )
 
 type FileStores struct {

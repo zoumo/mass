@@ -6,16 +6,16 @@ import (
 	"log/slog"
 	"math"
 	"runtime"
+	runtimemetrics "runtime/metrics"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-	runtimemetrics "runtime/metrics"
 
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"golang.org/x/sys/unix"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
 func TestCurrentProcessMetrics(t *testing.T) {

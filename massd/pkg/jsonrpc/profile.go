@@ -3,12 +3,12 @@ package jsonrpc
 import (
 	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"strconv"
 	"strings"
 	"unicode/utf8"
-	jsonv2 "encoding/json/v2"
 )
 
 const maxSafeInteger = 9007199254740991

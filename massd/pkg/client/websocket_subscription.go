@@ -9,13 +9,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zoumo/agent-sdk-go/agent"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 type subscribeResult struct {

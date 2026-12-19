@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	goruntime "runtime"
 	"strings"
 	"time"
-	goruntime "runtime"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 

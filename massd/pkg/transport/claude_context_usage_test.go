@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -23,7 +24,6 @@ import (
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {

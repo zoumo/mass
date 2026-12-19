@@ -14,8 +14,8 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/zoumo/mass/massd/pkg/service"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
+	"github.com/zoumo/mass/massd/pkg/service"
 )
 
 type API interface {

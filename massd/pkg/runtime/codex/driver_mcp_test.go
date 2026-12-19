@@ -19,12 +19,12 @@ import (
 	"testing"
 	"time"
 
+	protocolmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
-	"github.com/zoumo/agent-sdk-go/mcp"
 	agentcodex "github.com/zoumo/agent-sdk-go/agent/codex"
 	ct "github.com/zoumo/agent-sdk-go/client/codex/types"
-	protocolmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zoumo/agent-sdk-go/mcp"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"

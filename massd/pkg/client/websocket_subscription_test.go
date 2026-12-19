@@ -14,17 +14,17 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
-	rpc2 "github.com/sourcegraph/jsonrpc2"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 type clientSubscriptionAPI struct {

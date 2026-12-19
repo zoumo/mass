@@ -12,12 +12,12 @@ import (
 
 	"github.com/shirou/gopsutil/v4/common"
 	"github.com/shirou/gopsutil/v4/process"
+	otelruntime "go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/semconv/v1.43.0/goconv"
 	"go.opentelemetry.io/otel/semconv/v1.43.0/processconv"
 	"golang.org/x/sys/unix"
-	otelruntime "go.opentelemetry.io/contrib/instrumentation/runtime"
 )
 
 const scopeName = "github.com/zoumo/mass/massd/pkg/processmetrics"

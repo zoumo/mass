@@ -12,9 +12,9 @@ import (
 	"github.com/gorilla/websocket"
 	"golang.org/x/sys/unix"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 const smallReceiveBuffer = 1024

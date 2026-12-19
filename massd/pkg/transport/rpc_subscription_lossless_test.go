@@ -11,12 +11,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"github.com/stretchr/testify/require"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
+	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/runtime"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 type discardRPCHandler struct{}

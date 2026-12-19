@@ -5,9 +5,9 @@ import (
 	"context"
 
 	"github.com/zoumo/agent-sdk-go/agent"
+	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
-	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 
 	"github.com/zoumo/mass/massd/internal/configerr"
 	"github.com/zoumo/mass/massd/pkg/runtime"

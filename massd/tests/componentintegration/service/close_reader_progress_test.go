@@ -15,8 +15,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 	massfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 )
 
 type readerProgressDriver struct {

@@ -6,14 +6,14 @@ import (
 	"strconv"
 	"time"
 
+	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
-	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/trace"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
-	rpc2 "github.com/sourcegraph/jsonrpc2"
+	"go.opentelemetry.io/otel/propagation"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
+	"go.opentelemetry.io/otel/trace"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"

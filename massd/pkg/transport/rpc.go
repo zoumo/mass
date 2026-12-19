@@ -14,8 +14,8 @@ import (
 	"github.com/gorilla/websocket"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 
-	"github.com/zoumo/mass/massd/pkg/runtime"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 const rpcHandshakeTimeout = 5 * time.Second

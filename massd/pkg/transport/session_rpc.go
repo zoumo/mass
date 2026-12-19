@@ -11,10 +11,10 @@ import (
 
 	"github.com/zoumo/mass/internal/promptwire"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 type sessionRefRPCParams struct {

@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
-	goruntime "runtime"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"

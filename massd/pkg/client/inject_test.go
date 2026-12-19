@@ -13,9 +13,9 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 func TestInjectClientInvalidInputIsKnownLocalRejection(t *testing.T) {

@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"go.opentelemetry.io/otel/propagation"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
+	"go.opentelemetry.io/otel/propagation"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 const rpcHandshakeTimeout = 5 * time.Second

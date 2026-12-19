@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
+	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/massd/pkg/runtime"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 func TestRPCConnectionDuplicateInflightID(t *testing.T) {

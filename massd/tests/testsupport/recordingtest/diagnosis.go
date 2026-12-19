@@ -11,10 +11,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"strings"
 	"syscall"
 	"time"
-	goruntime "runtime"
 
 	"github.com/zoumo/agent-sdk-go/client/claude"
 
