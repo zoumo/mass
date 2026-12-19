@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/mcp"
 
-	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
-	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/superagent/integration/testsupport/massdtest/runtimefixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 

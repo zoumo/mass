@@ -27,7 +27,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/zoumo/mass/internal/testpeer/replay"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/replay"
 )
 
 func withPromptTraceScenario(t *testing.T, path, provider string) string {

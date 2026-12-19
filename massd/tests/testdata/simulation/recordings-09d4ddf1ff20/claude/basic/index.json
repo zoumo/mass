@@ -18,7 +18,7 @@
     "claude": "2.1.293 (Claude Code)",
     "claudeModel": "auto/deepseek-v4.1-flash-1017",
     "mass": "d7197757166efe8f3c93b25cec9831ae1f2dbcde",
-    "massWorktree": "M mass-go/go.mod\n M mass-go/go.sum\n M mass-go/internal/recordingtest/claude.go\n M mass-go/internal/recordingtest/codex.go\n M mass-go/internal/recordingtest/gate.go\n M mass-go/internal/recordingtest/registry.go\n M mass-go/internal/recordingtest/versions.go\n M mass-go/internal/testpeer/build.go\n?? mass-go/internal/recordingtest/claude_capture.go",
+    "massWorktree": "M mass-go/go.mod\n M mass-go/go.sum\n M mass-go/superagent/integration/testsupport/recordingtest/claude.go\n M mass-go/superagent/integration/testsupport/recordingtest/codex.go\n M mass-go/superagent/integration/testsupport/recordingtest/gate.go\n M mass-go/superagent/integration/testsupport/recordingtest/registry.go\n M mass-go/superagent/integration/testsupport/recordingtest/versions.go\n M mass-go/superagent/integration/testsupport/testpeer/build.go\n?? mass-go/superagent/integration/testsupport/recordingtest/claude_capture.go",
     "sdk": "v0.0.0-20261113030733-09d4ddf1ff20",
     "testify": "v0.2.1"
   },

@@ -9,7 +9,7 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/client/claude"
 
-	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 // VersionNumber is the stable native version these peers advertise.

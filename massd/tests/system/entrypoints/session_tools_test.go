@@ -6,8 +6,8 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
-	"github.com/zoumo/mass/internal/massdtest/fixture"
-	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/superagent/integration/testsupport/massdtest/fixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )

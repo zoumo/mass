@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zoumo/mass/internal/testpeer/massdsmoke"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/massdsmoke"
 )
 
 func main() {

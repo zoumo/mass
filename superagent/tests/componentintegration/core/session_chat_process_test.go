@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
-	historyfixture "github.com/zoumo/mass/internal/massdtest/fixture"
+	historyfixture "github.com/zoumo/mass/superagent/integration/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"

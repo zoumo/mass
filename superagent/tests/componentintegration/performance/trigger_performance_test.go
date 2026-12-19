@@ -16,7 +16,7 @@ import (
 	osprocess "github.com/shirou/gopsutil/v4/process"
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/internal/testpeer/daemon"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/daemon"
 	"github.com/zoumo/mass/superagent/core/internal/corefixture"
 )
 
