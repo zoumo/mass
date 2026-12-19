@@ -324,8 +324,8 @@ MASS Session identity, and invokes `session/cancel`. SessionBinding details show
 `stop.status` (`requested`, `dispatching`, `observed`, `blocked`, or `unknown`),
 timestamps, receipt/error, Session observation, and any gap. Pre-cancel
 configuration or identity mismatches settle `stop.status` to `blocked`. When
-`session/cancel` fails, Core retains any decoded `receipt` (when `result`,
-`target`, or any `acceptance` field is present) and sets `stop.errorCode`: if
+`session/cancel` fails, Core sets `stop.errorCode` and retains the decoded
+`receipt` when it contains `result` or any `acceptance` field. If
 `receipt.acceptance.sent` is `false`, `stop.status` settles to `blocked`;
 otherwise `stop.status` settles to `unknown` (with `stop_response_unconfirmed`
 when the RPC response is unconfirmed). Stop control runs
