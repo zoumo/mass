@@ -224,6 +224,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)
 	p.Stop(t, false)
 	p = f.Start()
+	corefixture.WaitBinding(t, p, "issue", first.OwnerID, "ready")
 	require.NotContains(t, corefixture.ReadRecord[map[string]any](t, p, "tickets/"+current.Ticket.ID), "pullRequests")
 	mcpWorkError(t, primary, "register_pull_requests", "conflict", corefixture.PRRegistration("first-register", corefixture.SecondPR))
 	savedLink := readThread(t, p, antcodePR)

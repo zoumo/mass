@@ -36,7 +36,8 @@ func TestObserverBatchIgnoreReason(t *testing.T) {
 	f := corefixture.New(t)
 	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
 	p := f.Start()
-	router := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
+	before := corefixture.WaitBinding(t, p, "router", "", "ready")
+	router := corefixture.RoleToken(t, f, before)
 	first := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("ignore-first"))
 	second := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("ignore-second"))
 	batch := corefixture.NewRoute("ignore-batch", f.Dir, first, second)
@@ -51,6 +52,10 @@ func TestObserverBatchIgnoreReason(t *testing.T) {
 
 	p.Stop(t, false)
 	p = f.Start()
+	after := corefixture.WaitBinding(t, p, "router", "", "ready")
+	require.NotEmpty(t, before.SessionUID)
+	require.Equal(t, before.SessionUID, after.SessionUID)
+	require.Equal(t, before.SessionID, after.SessionID)
 	require.Equal(t, decision, corefixture.Decide(t, p, router, batch))
 	for id, reason := range map[string]string{first.MessageID: batch.Reason, second.MessageID: batch.Reason, other.MessageID: separate.Reason} {
 		record := corefixture.ReadRecord[struct{ Routing map[string]string }](t, p, "trigger-messages/"+id)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
 
@@ -41,10 +42,8 @@ func NewCoreFixture(t *testing.T, clock bool) *CoreFixture {
 		}
 		f.Advance(0)
 	}
-	// Core provisions the Router MCP credential. No Agent is launched
-	// and no massd outcome is needed to enqueue a role-authored reply.
-	unavailable := httptest.NewServer(http.NotFoundHandler())
-	t.Cleanup(unavailable.Close)
+	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "fixture", "test-runtime")
+	boundary.Driver.AllowResume = true
 	dataDir := filepath.Join(f.Dir, "data")
 	massdTokenFile := filepath.Join(f.Dir, "test-massd")
 	SeedCoreTriggerToken(t, dataDir)
@@ -72,9 +71,8 @@ sessions:
         model: test-model
         description: Fixture Ticket template
 `, dataDir, FreeAddress(t),
-		"ws"+strings.TrimPrefix(unavailable.URL, "http")+"/jsonrpc", massdTokenFile, f.Dir))
+		boundary.URL, massdTokenFile, f.Dir))
 	f.StartCore(clock)
-	f.RoleToken = f.WaitRoleToken("router", "")
 	return f
 }
 
@@ -90,7 +88,7 @@ func SeedCoreTriggerToken(t *testing.T, dataDir string) {
 func (f *CoreFixture) WaitRoleToken(role, ownerID string) string {
 	f.t.Helper()
 	var token string
-	Wait(f.t, role+" HTTP MCP credential", func() bool {
+	Wait(f.t, role+" ready HTTP MCP binding", func() bool {
 		paths, _ := filepath.Glob(filepath.Join(f.mcpFiles, "*.env"))
 		for _, path := range paths {
 			data, err := os.ReadFile(path)
@@ -105,13 +103,13 @@ func (f *CoreFixture) WaitRoleToken(role, ownerID string) string {
 			var response struct {
 				Result struct {
 					Meta struct {
-						Binding struct{ Role, OwnerID string } `json:"mass.dev/session-binding"`
+						Binding struct{ Role, OwnerID, State string } `json:"mass.dev/session-binding"`
 					} `json:"_meta"`
 				}
 			}
 			status := requestMCP(f.t, f.Endpoint, candidate, "server/discover", map[string]any{}, &response)
 			binding := response.Result.Meta.Binding
-			if status == http.StatusOK && binding.Role == role && binding.OwnerID == ownerID {
+			if status == http.StatusOK && binding.Role == role && binding.OwnerID == ownerID && binding.State == "ready" {
 				token = candidate
 				return true
 			}
@@ -129,6 +127,7 @@ func (f *CoreFixture) StartCore(clock bool) {
 	p := Start(f.t, f.Binary, []string{"serve", "--config", f.config}, env)
 	f.Endpoint = p.Endpoint(f.t, "endpoint")
 	f.Core = p
+	f.RoleToken = f.WaitRoleToken("router", "")
 }
 
 func (f *CoreFixture) Advance(seconds int) {
@@ -277,8 +276,12 @@ func ReadMessages(t *testing.T, endpoint string) []map[string]any {
 	var page struct {
 		Items []map[string]any `json:"items"`
 	}
-	if code := Request(t, http.MethodGet, endpoint, "/apis/core/v1/trigger-messages?limit=200", "", nil, &page); code != http.StatusOK {
+	code, raw := corefixture.Request(t, http.MethodGet, endpoint, "/apis/core/v1/trigger-messages?limit=200", "", nil)
+	if code != http.StatusOK {
 		t.Fatalf("Core Messages: HTTP %d", code)
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		t.Fatal(err)
 	}
 	return page.Items
 }

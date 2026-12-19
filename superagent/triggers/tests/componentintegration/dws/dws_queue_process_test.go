@@ -85,6 +85,7 @@ func TestDWSQueueRestartWaitsForCapacityWhileReconcilingReceipts(t *testing.T) {
 			f.settle(task, fixtureSelfConversation, echo)
 			triggertest.Wait(t, "original task settled", func() bool { return f.outbox(id).Status == "sent" })
 			f.assertLocalEcho(echo, "outbound_echo")
+			waitForAccepted(t, pending, func() int { return snapshot(t, statusURL).Accepted })
 			triggertest.Wait(t, "capacity recovered and new input accepted", func() bool {
 				s := snapshot(t, statusURL)
 				return s.ConsumerReady && s.Accepted == pending && s.Backlog == 0
@@ -343,7 +344,13 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	emptyFeed := t.TempDir()
 	interrupted := f.triggerFeed(lost.URL, emptyFeed, configure)
 	interruptedStatus := interrupted.Endpoint(t, "statusEndpoint")
-	original := f.message("long-wait")
+	// Capture the full message after the live Router has received the request.
+	var original map[string]any
+	triggertest.Wait(t, "original route request sent before replay", func() bool {
+		original = f.message("long-wait")
+		routing, _ := original["routing"].(map[string]any)
+		return routing["requestStatus"] == "sent"
+	})
 	f.feedbackPhase(egressConversation, "long-wait", feedbackThinking)
 	if local := snapshot(t, interruptedStatus); local.Backlog != 2 || local.ConsumerReady {
 		t.Fatalf("admission advanced despite lost receipt: %+v", local)
