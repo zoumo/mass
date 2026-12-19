@@ -87,12 +87,13 @@ func (s *Server) serveCUA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r = r.Clone(context.WithValue(r.Context(), cuaBindingKey{}, binding))
+	ctx := r.Context()
+	r = r.Clone(context.WithValue(ctx, cuaBindingKey{}, binding))
 	r.Header.Del("Mcp-Session-Id")
 	r.Header.Del("Last-Event-ID")
 	if request.Method == "tools/call" {
-		if binding.State != "ready" {
-			s.fail(w, problem("stale_binding", "binding is not ready"))
+		if err := s.checkRoleSession(ctx, binding); err != nil {
+			s.fail(w, err)
 			return
 		}
 		r.Header.Set(mcpNameHeader, mcpToolName(request.Params))

@@ -200,7 +200,7 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	require.NoError(t, err)
 	current, _, currentToken, err := store.bindingCredentials(ctx, b.ID)
 	require.NoError(t, err)
-	require.True(t, token == currentToken)
+	require.Equal(t, token, currentToken)
 	require.True(t, current.HandoffPending)
 	require.Equal(t, "pending", current.State)
 	var dispatch string

@@ -69,6 +69,6 @@ func finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, status string,
 	return nil
 }
 
-func (b *SessionBinding) retire(at string) {
+func retireBinding(b *SessionBinding, at string) {
 	b.State, b.NextAttemptAt, b.RetiredAt, b.RetiredReason = "revoked", "", at, "replaced"
 }

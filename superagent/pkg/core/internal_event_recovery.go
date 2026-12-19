@@ -450,7 +450,8 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 	if err != nil {
 		return r, err
 	}
-	if current.State != b.State || current.State != "dormant" && current.State != "recovering" && !(current.HandoffPending && r.Mode == "settle") {
+	settling := current.HandoffPending && r.Mode == "settle"
+	if current.State != b.State || current.State != "dormant" && current.State != "recovering" && !settling {
 		return r, problem("stale_binding", "binding changed during recovery")
 	}
 	if current.Recovery == nil || current.Recovery.RecoveryRequest != r.RecoveryRequest || current.Recovery.Status == "completed" {
@@ -541,7 +542,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 		return storageError()
 	}
 	at := now()
-	b.retire(at)
+	retireBinding(&b, at)
 	if err := saveBinding(ctx, tx, b); err != nil {
 		return err
 	}
@@ -631,7 +632,7 @@ func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket
 		return storageError()
 	}
 	at := now()
-	current.retire(at)
+	retireBinding(&current, at)
 	next := s.newTicketBinding(ticket, at, start, current.Generation+1)
 	if terminal(ticket.Status) || ticket.Status == "pending" {
 		next.State = "dormant"

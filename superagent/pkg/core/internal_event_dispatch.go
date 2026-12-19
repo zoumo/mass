@@ -84,7 +84,7 @@ func (s *Store) hasPendingInput(ctx context.Context, b SessionBinding) (bool, er
 }
 
 func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (internalEventBatch, error) {
-	batch := internalEventBatch{bindingID: b.ID}
+	var batch internalEventBatch
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return batch, err
@@ -93,6 +93,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	if err := checkBinding(ctx, tx, b); err != nil {
 		return batch, err
 	}
+	batch.bindingID = b.ID
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+`
  FROM internal_events WHERE receiver_kind=? AND receiver_id=?
  AND delivery_status IN ('pending','dispatching')
