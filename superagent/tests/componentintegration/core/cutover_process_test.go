@@ -147,7 +147,7 @@ INSERT INTO issues VALUES ('mass-t1-i1','mass-t1','{"id":"mass-t1-i1"}','2026-12
 
 func TestCutoverSchema40PreservesWAL(t *testing.T) {
 	f := corefixture.New(t)
-	require.NoError(t, os.MkdirAll(f.Data, 0700))
+	require.NoError(t, os.MkdirAll(f.Data, 0o700))
 	path := filepath.Join(f.Data, "core.sqlite")
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)

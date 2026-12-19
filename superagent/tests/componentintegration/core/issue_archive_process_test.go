@@ -24,6 +24,57 @@ func waitIssueArchive(t *testing.T, boundary *corefixture.RouteBoundary, p *core
 	}, 10*time.Second, 30*time.Millisecond, "binding %s", b.ID)
 }
 
+func TestManualArchiveFencesRoleToolsUntilInput(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.AllowResume = true
+	f, _ := corefixture.EventFixture(t, boundary.URL)
+	p := f.Start()
+	denyArchived := func(b core.SessionBinding, token, tool string, args any) {
+		t.Helper()
+		ref := resource.SessionRef{SessionID: b.SessionID}
+		archived, err := boundary.Svc.ArchiveSessionWithForce(t.Context(), ref, false)
+		require.NoError(t, err)
+		require.True(t, archived.Spec.Archived)
+		status, body := corefixture.RequestMCPTool(t, p.Endpoint, tool, token, args)
+		errorCode(t, status, body, http.StatusConflict, "stale_binding")
+		current, err := boundary.Svc.GetSession(ref)
+		require.NoError(t, err)
+		require.True(t, current.Spec.Archived)
+		require.Equal(t, b.SessionUID, current.Metadata.UID)
+	}
+
+	router := corefixture.WaitBinding(t, p, "router", "", "ready")
+	routerToken := corefixture.RoleToken(t, f, router)
+	first := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("first"))
+	corefixture.WaitRouteStatus(t, p, first.EventID, "sent")
+	route := corefixture.NewRoute("route", f.Dir, first)
+	denyArchived(router, routerToken, "route_trigger_messages", route)
+	require.Empty(t, internalRows(t, f, "kind='routed_message'"))
+	second := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("second"))
+	corefixture.WaitRouteStatus(t, p, second.EventID, "sent")
+	decision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("both", f.Dir, first, second))
+	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
+	corefixture.WaitDelivered(t, p, second.MessageID, "issue", issue.OwnerID)
+	issueToken := corefixture.RoleToken(t, f, issue)
+	create := corefixture.TicketInput(f.Dir, "during-archive")
+	create.Content = corefixture.WorkContent("Start")
+	denyArchived(issue, issueToken, "create_ticket", create)
+	require.Empty(t, internalRows(t, f, "kind='ticket_created'"))
+	follow := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("follow"))
+	corefixture.WaitDelivered(t, p, follow.MessageID, "issue", issue.OwnerID)
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
+	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	ticketToken := corefixture.RoleToken(t, f, ticket)
+	reply := core.ReplyIssueRequest{OperationID: "reply", Content: corefixture.MarkdownReply("Done")}
+	denyArchived(ticket, ticketToken, "reply_issue", reply)
+	require.Empty(t, internalRows(t, f, "kind='ticket_reply'"))
+	next := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "send_to_ticket", corefixture.StartRequest("continue", work.Ticket))
+	corefixture.WaitWorkEvent(t, p, next.NotificationEventID, "sent")
+	corefixture.RoleWork[core.ReplyReceipt](t, p, ticketToken, "reply_issue", reply)
+	require.Len(t, internalRows(t, f, "kind='ticket_reply'"), 1)
+}
+
 func TestIssueArchiveCompletionTransaction(t *testing.T) {
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true

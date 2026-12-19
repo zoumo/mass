@@ -50,10 +50,12 @@ func decodeEntityJSON[T any](body []byte, err error) (T, error) {
 	return value, nil
 }
 
-const issueBindingID = `(SELECT id FROM session_bindings WHERE role='issue' AND owner_id=issues.id AND retired_at IS NULL)`
-const ticketBindingID = `(SELECT id FROM session_bindings WHERE role='ticket' AND owner_id=tickets.id AND retired_at IS NULL)`
-const issueProjection = `json_patch(issues.body,json_object('sessionBindingId',` + issueBindingID + `))`
-const ticketProjection = `json_patch(tickets.body,json_object('currentSessionBindingId',` + ticketBindingID + `))`
+const (
+	issueBindingID   = `(SELECT id FROM session_bindings WHERE role='issue' AND owner_id=issues.id AND retired_at IS NULL)`
+	ticketBindingID  = `(SELECT id FROM session_bindings WHERE role='ticket' AND owner_id=tickets.id AND retired_at IS NULL)`
+	issueProjection  = `json_patch(issues.body,json_object('sessionBindingId',` + issueBindingID + `))`
+	ticketProjection = `json_patch(tickets.body,json_object('currentSessionBindingId',` + ticketBindingID + `))`
+)
 
 func readIssue(ctx context.Context, tx *sql.Tx, id string) (Issue, error) {
 	row, err := entClientForTx(tx).Issue.Query().Where(issue.BusinessIDEQ(id)).Select(issue.FieldBody).Only(ctx)

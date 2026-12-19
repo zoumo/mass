@@ -306,7 +306,7 @@ func TestLegacyBusinessMCPRouterReplacement(t *testing.T) {
 
 func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
-	endpoint, _ := startEventTestMassd(t, peer)
+	endpoint, massd := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
 	corefixture.RemoteComputerFixtureFiles(t, f)
 	var upstream atomic.Int32
@@ -354,7 +354,7 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	issue, _ := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, router), "cua-directory")
 	cuaToken := corefixture.RoleToken(t, f, issue)
-	requestCUA := func(method string, params any) []byte {
+	doCUA := func(method string, params any) (int, []byte) {
 		t.Helper()
 		req, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, cuaToken, method, 1, params)
 		require.NoError(t, err)
@@ -364,8 +364,13 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 		defer response.Body.Close()
 		body, err := io.ReadAll(response.Body)
 		require.NoError(t, err)
-		require.Equal(t, http.StatusOK, response.StatusCode, "%s", body)
 		require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+		return response.StatusCode, body
+	}
+	requestCUA := func(method string, params any) []byte {
+		t.Helper()
+		status, body := doCUA(method, params)
+		require.Equal(t, http.StatusOK, status, "%s", body)
 		return body
 	}
 	discover := requestCUA("server/discover", nil)
@@ -406,6 +411,12 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	}
 	rejected := requestCUA("tools/call", map[string]any{"name": "list_computers", "arguments": map[string]any{"relayURL": "https://ignored.test"}})
 	require.Contains(t, string(rejected), "unexpected additional properties")
+
+	var archived resource.Session
+	require.NoError(t, massd.ArchiveSession(t.Context(), resource.SessionRef{SessionID: issue.SessionID}, &archived))
+	require.True(t, archived.Spec.Archived)
+	status, body := doCUA("tools/call", map[string]any{"name": "list_computers", "arguments": map[string]any{}})
+	errorCode(t, status, body, http.StatusConflict, "stale_binding")
 	p.Stop(t, false)
 }
 

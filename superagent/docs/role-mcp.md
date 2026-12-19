@@ -77,6 +77,9 @@ binding: `tools/list` advertises that binding's tools and `tools/call` enforces
 its permissions. During native startup a pending binding supports discovery and tool listing.
 Tool calls require a ready binding. Core looks up the Bearer token and checks the
 stored role, owner, Session and current dispatch again at write time.
+Before each role or CUA tool call, Core verifies the bound Session identity and
+archive state with MASS. A manual archive blocks calls until a valid message
+restores the same Session. The original binding token then works again.
 Channel tokens cannot authenticate as role bindings.
 
 Clients send `Content-Type: application/json` and

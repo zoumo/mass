@@ -8,12 +8,42 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/transport"
 )
 
 const mcpTestMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}`
+
+type roleSessionAPI struct {
+	transport.API
+}
+
+func (roleSessionAPI) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	if ref.SessionID == "" {
+		return resource.Session{}, transport.Invalid()
+	}
+	return resource.Session{
+		Metadata: resource.Metadata{UID: ref.SessionID},
+		Status:   resource.SessionStatus{SessionID: ref.SessionID},
+	}, nil
+}
+
+func roleSessionEndpoint(t *testing.T) string {
+	t.Helper()
+	rpc, err := transport.New(roleSessionAPI{}, transport.Options{WriteTimeout: time.Second, ServerVersion: "role-session"})
+	require.NoError(t, err)
+	server := httptest.NewServer(rpc)
+	t.Cleanup(func() {
+		rpc.Shutdown()
+		server.Close()
+	})
+	return "ws" + strings.TrimPrefix(server.URL, "http") + "/jsonrpc"
+}
 
 func TestMCPModernAdmission(t *testing.T) {
 	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
@@ -22,9 +52,10 @@ func TestMCPModernAdmission(t *testing.T) {
 	var token string
 	require.NoError(t, store.db.QueryRowContext(t.Context(),
 		"SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
-	_, err = store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
+	_, err = store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.name','','$.namespace','','$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
 	require.NoError(t, err)
-	revoked := SessionBinding{RetiredAt: now(), RetiredReason: "replaced",
+	revoked := SessionBinding{
+		RetiredAt: now(), RetiredReason: "replaced",
 		ID: "revoked-ticket", Role: "ticket", OwnerID: "ticket-1", Generation: 1,
 		IssueID: "issue-1", TicketID: "ticket-1", State: "revoked", CreatedAt: now(),
 	}
@@ -36,7 +67,7 @@ func TestMCPModernAdmission(t *testing.T) {
 		SetToken("revoked-ticket-token").SetBody(body).SetSpec([]byte("{}")).
 		SetState(revoked.State).Exec(t.Context()))
 
-	api := (&Server{store: store}).newHTTPAPI()
+	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: roleSessionEndpoint(t)}}}).newHTTPAPI()
 	server := httptest.NewServer(api.router)
 	t.Cleanup(server.Close)
 
