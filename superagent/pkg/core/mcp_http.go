@@ -19,6 +19,26 @@ import (
 
 const mcpMaxRequestBytes = 1 << 20
 
+type roleMCP struct {
+	role, name, path, operationID string
+	tools                         []mcp.Tool
+}
+
+var roleMCPs = [...]roleMCP{
+	{role: "router", name: "superagent-router", path: "/apis/mcp/router", operationID: "callRouterMcp", tools: roleTools("router")},
+	{role: "issue", name: "superagent-issue", path: "/apis/mcp/issue", operationID: "callIssueMcp", tools: roleTools("issue")},
+	{role: "ticket", name: "superagent-ticket", path: "/apis/mcp/ticket", operationID: "callTicketMcp", tools: roleTools("ticket")},
+}
+
+func roleMCPFor(role string) (roleMCP, bool) {
+	for _, endpoint := range roleMCPs {
+		if endpoint.role == role {
+			return endpoint, true
+		}
+	}
+	return roleMCP{}, false
+}
+
 // The Core MCP endpoint uses stateless Streamable HTTP with JSON responses.
 // Each request authenticates independently using the capability bearer token.
 func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, endpoint roleMCP) {
@@ -77,12 +97,6 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, endpoint roleM
 		return
 	}
 	lifecycle.authenticated(binding)
-	if endpoint.path == mcpPath {
-		// Remove with the shared route when Session injection switches to role URLs.
-		if service, ok := roleMCPFor(binding.Role); ok {
-			endpoint.role, endpoint.tools = service.role, service.tools
-		}
-	}
 	if endpoint.role == "" || binding.Role != endpoint.role {
 		lifecycle.rejected("forbidden", "role_mismatch")
 		observe()
@@ -262,26 +276,6 @@ func (endpoint roleMCP) mcpCompleteResult(fields, meta map[string]any) map[strin
 	fields["resultType"] = "complete"
 	fields["_meta"] = meta
 	return fields
-}
-
-type roleMCP struct {
-	role, name, path, operationID string
-	tools                         []mcp.Tool
-}
-
-var roleMCPs = [...]roleMCP{
-	{role: "router", name: "superagent-router", path: "/apis/mcp/router", operationID: "callRouterMcp", tools: roleTools("router")},
-	{role: "issue", name: "superagent-issue", path: "/apis/mcp/issue", operationID: "callIssueMcp", tools: roleTools("issue")},
-	{role: "ticket", name: "superagent-ticket", path: "/apis/mcp/ticket", operationID: "callTicketMcp", tools: roleTools("ticket")},
-}
-
-func roleMCPFor(role string) (roleMCP, bool) {
-	for _, endpoint := range roleMCPs {
-		if endpoint.role == role {
-			return endpoint, true
-		}
-	}
-	return roleMCP{}, false
 }
 
 var knownMCPTools = func() map[string]bool {

@@ -128,8 +128,7 @@ func (c *RemoteComputerConfig) openRelay() (*cua.StaticRelay, error) {
 }
 
 const (
-	coreMCPName = "superagent"
-	cuaMCPName  = "cua-mcp"
+	cuaMCPName = "cua-mcp"
 
 	remoteComputerConfigurationChanged = "remote_computer_configuration_changed"
 )
@@ -137,23 +136,29 @@ const (
 func cuaRole(role string) bool { return role == "issue" || role == "ticket" }
 
 func (c Config) managedMCPServers(b SessionBinding) ([]runtime.MCPServer, error) {
-	endpoint, err := c.roleMCPEndpoint()
+	endpoint, ok := roleMCPFor(b.Role)
+	if !ok {
+		return nil, problem("invalid_argument", "unknown SessionBinding role")
+	}
+	origin, err := c.mcpOrigin()
 	if err != nil {
 		return nil, err
 	}
 	headers := []mcp.NamedValue{{Name: "Authorization", ValueFrom: &mcp.ValueSource{
 		FileKeyRef: &mcp.FileKeyRef{Path: filepath.Join(c.DataDir, mcpCredentialsDir, b.capabilityFileID()+".env"), Key: "AUTHORIZATION"},
 	}}}
-	servers := []runtime.MCPServer{{Name: coreMCPName, Type: runtime.MCPTransportHTTP, URL: endpoint, Headers: headers}}
+	servers := []runtime.MCPServer{{Name: endpoint.name, Type: runtime.MCPTransportHTTP, URL: origin + endpoint.path, Headers: headers}}
 	if c.RemoteComputer != nil && cuaRole(b.Role) {
-		cuaEndpoint := strings.TrimSuffix(endpoint, mcpPath) + cuaMCPPath
+		cuaEndpoint := origin + cuaMCPPath
 		servers = append(servers, runtime.MCPServer{Name: cuaMCPName, Type: runtime.MCPTransportHTTP, URL: cuaEndpoint, Headers: headers})
 	}
 	return servers, nil
 }
 
 func isManagedMCPServer(server runtime.MCPServer) bool {
-	return server.Name == coreMCPName || server.Name == cuaMCPName
+	return server.Name == cuaMCPName || slices.ContainsFunc(roleMCPs[:], func(endpoint roleMCP) bool {
+		return server.Name == endpoint.name
+	})
 }
 
 func (c Config) applySessionTools(b SessionBinding, spec *resource.SessionSpec) error {

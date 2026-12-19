@@ -118,11 +118,15 @@ Issue and Ticket Agents use `get_issue` and `get_ticket` for scoped
 business state. External Message text, metadata, tool arguments, and
 native-subagent suggestions cannot select permissions.
 
-MASS-managed role Sessions connect to the applicable MCP endpoints. `externalURL`
-optionally sets the Core origin for native Session clients (MASS requires HTTPS
-for endpoints on another host). If a reverse proxy terminates TLS, forward both
-MCP paths to Core and set the upstream `Host` to the local address receiving the
-request. Core writes a private file containing the scoped bearer under
+Core injects exactly one role server from the table into each Session.
+Clients may cache the static catalog by server name or URL. Use the current
+Session's credentials for every request and keep discovery identity scoped to
+the binding, including when multiple Sessions share an app server.
+
+`externalURL` optionally sets the Core origin for native Session clients (MASS requires HTTPS
+for endpoints on another host). If a reverse proxy terminates TLS, forward all three
+role paths and, when enabled, the CUA path to Core. Set the upstream `Host`
+to the local address receiving the request. Core writes a private file containing the scoped bearer under
 `dataDir/mcp-files` and passes its absolute path in
 `headers[].valueFrom.fileKeyRef`. Run Core and `massd` on the same host under
 the same OS account; for separate processes, set `massd.endpoint` to the

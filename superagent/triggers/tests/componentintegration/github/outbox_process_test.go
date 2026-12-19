@@ -238,9 +238,9 @@ func (f *githubOutboxFixture) origin() map[string]any {
 	return message
 }
 
-func (f *githubOutboxFixture) reply(token string, message map[string]any, op, text string) core.OutboxItem {
+func (f *githubOutboxFixture) reply(role, token string, message map[string]any, op, text string) core.OutboxItem {
 	f.t.Helper()
-	return triggertest.CallRoleTool[core.OutboxItem](f.t, f.core.Endpoint, token, "reply_trigger_message", core.ReplyRequest{
+	return triggertest.CallRoleTool[core.OutboxItem](f.t, f.core.Endpoint+"/apis/mcp/"+role, token, "reply_trigger_message", core.ReplyRequest{
 		OperationID: op, MessageID: message["id"].(string), Content: corefixture.MarkdownReply(text),
 	})
 }
@@ -309,9 +309,9 @@ func TestGitHubThreadDiscussionReplyRoundTrip(t *testing.T) {
 			if kind == "Issue" {
 				assertTicketReplyDoesNotSend(t, f, token)
 			}
-			item := f.reply(token, message, "discussion-reply", "**Public reply**")
+			item := f.reply("issue", token, message, "discussion-reply", "**Public reply**")
 			require.Equal(t, "pending", item.Status)
-			require.Equal(t, item.ID, f.reply(token, message, "discussion-reply", "**Public reply**").ID)
+			require.Equal(t, item.ID, f.reply("issue", token, message, "discussion-reply", "**Public reply**").ID)
 			f.await(item.ID, "sent", "")
 			require.EqualValues(t, 1, f.posts.Load())
 			require.Equal(t, fmt.Sprintf("**Public reply**\n\n<!-- mass-superagent:outbox:v1:%x -->", sha256.Sum256([]byte(item.ID))), *f.created.Load())
@@ -326,7 +326,7 @@ func TestGitHubThreadDiscussionReplyRoundTrip(t *testing.T) {
 			f.waitForEchoPhase(2, 1)
 			triggertest.Terminate(t, f.process)
 			f.config.Repositories[0].ReplyEnabled = new(false)
-			disabled := f.reply(token, message, "disabled-reply", "Do not send")
+			disabled := f.reply("issue", token, message, "disabled-reply", "Do not send")
 			f.start()
 			f.await(disabled.ID, "failed", "github_reply_disabled")
 			f.waitForEchoPhase(3, 2)
@@ -365,7 +365,7 @@ func TestGitHubOutboxDefiniteNonDeliveryRestoresFallbackWhenDisabled(t *testing.
 				w.WriteHeader(scenario.status)
 			}
 			f.start()
-			item := f.reply(f.core.RoleToken, f.origin(), "definite-non-delivery", "GitHub rejects this reply")
+			item := f.reply("router", f.core.RoleToken, f.origin(), "definite-non-delivery", "GitHub rejects this reply")
 			require.False(t, f.await(item.ID, "failed", scenario.code).Receipt.Uncertain)
 			triggertest.Terminate(t, f.process)
 
@@ -382,9 +382,9 @@ func assertTicketReplyDoesNotSend(t *testing.T, f *githubOutboxFixture, token st
 	t.Helper()
 	create := corefixture.TicketInput(f.core.Dir, "ticket-reply-only")
 	create.Content = corefixture.WorkContent("Review")
-	ticket := triggertest.CallRoleTool[core.WorkReceipt](t, f.core.Endpoint, token, "create_ticket", create).Ticket
+	ticket := triggertest.CallRoleTool[core.WorkReceipt](t, f.core.Endpoint+"/apis/mcp/issue", token, "create_ticket", create).Ticket
 	author := f.core.WaitRoleToken("ticket", ticket.ID)
-	reply := triggertest.CallRoleTool[core.ReplyReceipt](t, f.core.Endpoint, author, "reply_issue", core.ReplyIssueRequest{OperationID: "private", Content: corefixture.MarkdownReply("Internal detail")})
+	reply := triggertest.CallRoleTool[core.ReplyReceipt](t, f.core.Endpoint+"/apis/mcp/ticket", author, "reply_issue", core.ReplyIssueRequest{OperationID: "private", Content: corefixture.MarkdownReply("Internal detail")})
 	require.NotEmpty(t, reply.EventID)
 	var result struct{ Items []core.OutboxItem }
 	require.Equal(t, http.StatusOK, triggertest.Request(t, http.MethodGet, f.core.Endpoint, "/apis/core/v1/outbox-messages", "", nil, &result))
@@ -410,8 +410,8 @@ func TestGitHubOutboxYieldsBetweenPagesAndRechecksParentBeforePost(t *testing.T)
 	f.start()
 	origin := f.origin()
 	triggertest.Terminate(t, f.process)
-	first := f.reply(f.core.RoleToken, origin, "earlier-reply", "Earlier reply")
-	second := f.reply(f.core.RoleToken, origin, "later-reply", "Later reply")
+	first := f.reply("router", f.core.RoleToken, origin, "earlier-reply", "Earlier reply")
+	second := f.reply("router", f.core.RoleToken, origin, "later-reply", "Later reply")
 	f.start()
 
 	f.await(first.ID, "failed", "github_reply_target_changed")
@@ -434,7 +434,7 @@ func TestGitHubOutboxLostCreateReconcilesOnlyTheSenderAcrossPages(t *testing.T) 
 		dropGitHubOutboxResponse(t, w)
 	}
 	f.start()
-	item := f.reply(f.core.RoleToken, f.origin(), "lost-create", "Public result")
+	item := f.reply("router", f.core.RoleToken, f.origin(), "lost-create", "Public result")
 	unknown := f.await(item.ID, "failed", "github_comment_outcome_unknown")
 	require.True(t, unknown.Receipt.Uncertain)
 	before := f.secondPages.Load()
@@ -539,7 +539,7 @@ func TestGitHubOutboxRestartWithOpenIntentExpiresWithoutResending(t *testing.T) 
 	f.post = func(_ http.ResponseWriter, r *http.Request, _ string, _ int32) { <-r.Context().Done() }
 	f.start()
 	message := f.origin()
-	item := f.reply(f.core.RoleToken, message, "unsettled-intent", "Could have been sent")
+	item := f.reply("router", f.core.RoleToken, message, "unsettled-intent", "Could have been sent")
 	triggertest.Wait(t, "POST arrived but was not settled", func() bool { return f.posts.Load() == 1 })
 	require.NoError(t, f.process.Kill())
 	select {
@@ -599,7 +599,7 @@ func TestGitHubOutboxRetryWaitsForCoreAndGitHubRateLimit(t *testing.T) {
 		f.create(w, body)
 	}
 	f.start()
-	item := f.reply(f.core.RoleToken, f.origin(), "rate-limited", "Try again when both providers are ready")
+	item := f.reply("router", f.core.RoleToken, f.origin(), "rate-limited", "Try again when both providers are ready")
 	failed := f.await(item.ID, "failed", "github_rate_limited")
 	require.False(t, failed.Receipt.Uncertain)
 	require.NotEmpty(t, failed.Receipt.RetryAt)
@@ -660,7 +660,7 @@ func TestGitHubOutboxConfirmedEvidenceSurvivesCorePatchTimeoutAndConflict(t *tes
 		return false
 	}, nil).URL
 	f.start()
-	item := f.reply(f.core.RoleToken, f.origin(), "core-patch-timeout", "Send once")
+	item := f.reply("router", f.core.RoleToken, f.origin(), "core-patch-timeout", "Send once")
 	triggertest.Wait(t, "Core timeout observed", func() bool {
 		return strings.Contains(f.process.Text(), `"event":"github_outbox_receipt_unconfirmed"`)
 	})
@@ -747,7 +747,7 @@ func testAccountSwitch(t *testing.T, account string) {
 	require.NotEmpty(t, first["sourceMessageId"])
 	require.Equal(t, first["sourceMessageId"], second["sourceMessageId"])
 	triggertest.Terminate(t, f.process)
-	item := f.reply(f.core.RoleToken, second, "alternate-reply", "Second account")
+	item := f.reply("router", f.core.RoleToken, second, "alternate-reply", "Second account")
 	f.visitOtherAccount(item.ID)
 	f.start()
 	f.await(item.ID, "sent", "")

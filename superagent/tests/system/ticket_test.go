@@ -235,7 +235,7 @@ func assertSystemAgentStep(t *testing.T, dir, endpoint string, b core.SessionBin
 			assert.Equal(c, b.ID, row.BindingID)
 			assert.Equal(c, b.SessionID, row.SessionID)
 			assert.Equal(c, b.Role, row.Role)
-			assert.Equal(c, endpoint+"/apis/mcp/core_tools", row.MCPURL)
+			assert.Equal(c, endpoint+"/apis/mcp/"+b.Role, row.MCPURL)
 			assert.Positive(c, row.PID)
 			pid = row.PID
 		}

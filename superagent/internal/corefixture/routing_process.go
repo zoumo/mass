@@ -614,6 +614,8 @@ func RoleToken(t *testing.T, f *Fixture, b core.SessionBinding) string {
 	token, ok = strings.CutSuffix(token, "'")
 	require.True(t, ok)
 	require.NotEmpty(t, token)
+	roleByToken.Store(token, b.Role)
+	t.Cleanup(func() { roleByToken.Delete(token) })
 	return token
 }
 
