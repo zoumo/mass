@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
-	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/massdsmoke"
+	"github.com/zoumo/mass/massd/tests/testsupport/massdsmoke"
 )
 
 func TestControlledCandidateSmoke(t *testing.T) {
