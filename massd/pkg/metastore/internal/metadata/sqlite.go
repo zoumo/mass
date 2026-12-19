@@ -187,6 +187,9 @@ func (d *database) connect(ctx context.Context, path string, readOnly bool) erro
 		q.Set("mode", "ro")
 	} else {
 		q.Set("mode", "rw")
+		// Wait for the writer lock before reading versions. Upgrading a
+		// deferred read can return SQLITE_BUSY without honoring busy_timeout.
+		q.Set("_txlock", "immediate")
 	}
 	u.RawQuery = q.Encode()
 	var err error

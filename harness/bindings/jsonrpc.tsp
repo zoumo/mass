@@ -3,7 +3,7 @@ import "../modules/service/main.tsp";
 namespace MASS.Design.RPC;
 
 /** MASS 应用协议版本；与信封中的 JSON-RPC 2.0 分开表达。 */
-alias ProtocolVersion = "2";
+alias ProtocolVersion = "3";
 
 @minValue(0)
 @maxValue(9007199254740991)
@@ -90,6 +90,7 @@ interface Methods {
   `session/archive`(session: SessionRef, force?: boolean): Session;
   `session/unarchive`(session: SessionRef): Session;
   /** SessionResumed 可先于首个在线观察。Service 错误仍用 -32000，error.data 为 OperationError。
+   * 恢复后的输入失败在 result.initialInputError 返回，保留 initialInputReceipt 中的证据。
    * 透传 SessionService 的 code 和 reason，不把材料缺失解释为旧控制释放。
    * 请求可能发出但没有可靠响应时，调用方按结果未知处理。 */
   `session/resume`(session: SessionRef, input?: SessionResume): SessionResumed;

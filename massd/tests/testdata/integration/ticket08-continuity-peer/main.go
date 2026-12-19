@@ -51,6 +51,7 @@ func main() {
 			send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": id, "state": "idle"})
 		} else {
 			notify("item/completed", map[string]any{"threadId": id, "turnId": fmt.Sprintf("turn-%d", n), "item": map[string]any{"id": fmt.Sprintf("message-%d", n), "type": "agentMessage", "text": fmt.Sprintf("complete-%d", n)}, "completedAtMs": 1})
+			notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}})
 			notify("turn/completed", map[string]any{"threadId": id, "turn": map[string]any{"id": fmt.Sprintf("turn-%d", n), "status": "completed", "items": []any{}}})
 		}
 	}
@@ -122,6 +123,7 @@ func main() {
 				n++
 				turn := map[string]any{"id": fmt.Sprintf("turn-%d", n), "status": "inProgress", "items": []any{}}
 				respond(map[string]any{"turn": turn})
+				notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "active", "activeFlags": []string{}}})
 				notify("turn/started", map[string]any{"threadId": id, "turn": turn})
 			default:
 				panic("unexpected Codex input")
@@ -134,6 +136,7 @@ func main() {
 			if claude {
 				send(map[string]any{"type": "control_request", "request_id": "permission-2", "user_message_uuid": link, "request": map[string]any{"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "tool-2", "input": map[string]any{"command": "echo synthetic"}}})
 			} else {
+				notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "active", "activeFlags": []string{"waitingOnApproval"}}})
 				send(map[string]any{"id": "permission-2", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": id, "turnId": "turn-2", "itemId": "tool-2", "startedAtMs": 3}})
 			}
 		} else {

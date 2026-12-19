@@ -204,7 +204,7 @@ func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding,
 	s.mu.Lock()
 	op.processExited = true
 	s.mu.Unlock()
-	current, err := s.GetSession(resource.SessionRef{SessionID: native.SessionID})
+	current, err := s.readSession(resource.SessionRef{SessionID: native.SessionID})
 	if err != nil {
 		return false, err
 	}

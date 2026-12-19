@@ -3,12 +3,17 @@ package service
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -84,12 +89,11 @@ func (d resumeFaultDriver) NewSession(address runtime.Address) runtime.Session {
 }
 
 func (d resumeFaultSession) Open(context.Context, runtime.OpenRequest) (runtime.SessionInfo, error) {
-	d.Events().(*events.EventPipe).End(nil)
 	return runtime.SessionInfo{}, d.resume()
 }
 
 func TestResumeDeliveryFaultKeepsPendingProtection(t *testing.T) {
-	svc, _, ref := newResumeFixture(t)
+	svc, driver, ref := newResumeFixture(t)
 	_, archiveErr := svc.ArchiveSession(ref)
 	require.NoError(t, archiveErr)
 	recorder := recordResumeSpans(t, svc)
@@ -98,6 +102,7 @@ func TestResumeDeliveryFaultKeepsPendingProtection(t *testing.T) {
 	nativeResumes := 0
 	svc.mu.Lock()
 	run.core = resumeFaultDriver{Core: run.core, resume: func() error {
+		driver.pipe.Session(address.Namespace, address.SessionName).End(nil)
 		nativeResumes++
 		svc.mu.Lock()
 		run.err = errors.New("synthetic unresolved stream delivery")
@@ -169,4 +174,329 @@ func assertResumeTraceAttribute(t *testing.T, recorder *tracetest.SpanRecorder, 
 		}
 	}
 	t.Fatalf("span is missing %s", name)
+}
+
+type plainResumeDriver struct {
+	submit func(runtime.Input) (runtime.InputReceipt, error)
+	*pendingCloseDriver
+	opens   atomic.Int32
+	entered chan runtime.OpenRequest
+	release chan struct{}
+	failure error
+}
+
+func (d *plainResumeDriver) Open(ctx context.Context, _ runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	d.opens.Add(1)
+	select {
+	case d.entered <- request:
+	default:
+	}
+	select {
+	case <-ctx.Done():
+		return runtime.SessionInfo{}, errors.Join(ctx.Err(), runtime.ErrResourcesReleased)
+	case <-d.release:
+	}
+	if d.failure != nil {
+		return runtime.SessionInfo{}, d.failure
+	}
+	return runtime.SessionInfo{SessionID: request.ResumeID, Source: events.NewSource()}, nil
+}
+
+func plainResumeFixture(t *testing.T) (*Service, context.Context, *plainResumeDriver, resource.Session, func()) {
+	t.Helper()
+	d := &plainResumeDriver{
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+		entered:            make(chan runtime.OpenRequest, 1), release: make(chan struct{}),
+	}
+	svc, ctx := newProcessService(t, d, nil)
+	release := sync.OnceFunc(func() { close(d.release) })
+	t.Cleanup(release)
+	session := stopCloseSession(t, "original")
+	session.Status = resource.SessionStatus{SessionID: "thread-original", State: "offline"}
+	original, err := svc.meta.CreateSession(session)
+	require.NoError(t, err)
+	return svc, ctx, d, original, release
+}
+
+// The waiter's Done channel is consulted when it joins the in-flight attempt.
+type resumeWaitContext struct {
+	context.Context
+	joined chan struct{}
+	once   sync.Once
+}
+
+func withResumeWait(ctx context.Context, joined chan struct{}) context.Context {
+	return &resumeWaitContext{Context: ctx, joined: joined}
+}
+
+func (c *resumeWaitContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.joined) })
+	return c.Context.Done()
+}
+
+func TestPlainResumeSharesOpeningAndCancellation(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		name := "success"
+		if fail {
+			name = "released failure"
+		}
+		t.Run(name, func(t *testing.T) {
+			svc, ctx, d, original, release := plainResumeFixture(t)
+			if fail {
+				d.failure = errors.Join(errors.New("native refused"), runtime.ErrResourcesReleased)
+			}
+			ref := resource.SessionRef{SessionID: original.Status.SessionID}
+			first := make(chan error, 1)
+			go func() {
+				_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{SystemPrompt: new("first")})
+				first <- err
+			}()
+			select {
+			case req := <-d.entered:
+				require.Equal(t, "first", req.Spec.SystemPrompt)
+				require.Nil(t, req.InitialInput)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			current, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.EqualValues(t, "opening", current.Status.State)
+			_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{RequireUnarchived: true})
+			var rejection *runtime.OperationError
+			require.ErrorAs(t, err, &rejection)
+			require.Equal(t, runtime.ResumeReasonOwnerConflict, rejection.Reason)
+			join := func(wait context.Context) <-chan error {
+				joined := make(chan struct{})
+				result := make(chan error, 1)
+				go func(ctx context.Context) {
+					_, err := svc.ResumeSession(ctx, resource.SessionRef{Namespace: "one", Name: "original"})
+					result <- err
+				}(withResumeWait(wait, joined))
+				select {
+				case <-joined:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				return result
+			}
+			waiting := join(ctx)
+			abandoned, cancel := context.WithCancel(ctx)
+			canceled := join(abandoned)
+			cancel()
+			select {
+			case err := <-canceled:
+				require.ErrorContains(t, err, "lifecycle_wait_abandoned")
+			case <-time.After(time.Second):
+				t.Fatal("canceled waiter blocked")
+			}
+			release()
+			for _, result := range []<-chan error{first, waiting} {
+				select {
+				case err := <-result:
+					if fail {
+						require.ErrorContains(t, err, "native refused")
+					} else {
+						require.NoError(t, err)
+					}
+				case <-time.After(time.Second):
+					t.Fatal("resume waiter never released")
+				}
+			}
+			require.EqualValues(t, 1, d.opens.Load(), "duplicate native open")
+			current, err = svc.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, original.Metadata.UID, current.Metadata.UID)
+			require.Equal(t, original.Spec, current.Spec)
+			if fail {
+				require.EqualValues(t, "offline", current.Status.State)
+			}
+		})
+	}
+}
+
+func (*plainResumeDriver) ValidateInitialInput(input runtime.Input) error {
+	return runtime.ValidateTextInput(input)
+}
+
+func (d *plainResumeDriver) SendPrompt(_ context.Context, _ string, input runtime.Input) (runtime.InputReceipt, error) {
+	return d.submit(input)
+}
+
+func TestResumeInputsShareOnlyOpening(t *testing.T) {
+	svc, ctx, d, original, release := plainResumeFixture(t)
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
+	var calls atomic.Int32
+	d.submit = func(input runtime.Input) (runtime.InputReceipt, error) {
+		calls.Add(1)
+		text := input.Content[0].Text.Text
+		if text == "refused" {
+			return runtime.InputReceipt{Result: agent.InputNotApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}}, nil
+		}
+		return runtime.InputReceipt{Submission: text, Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
+	}
+	_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{}})
+	require.Error(t, err)
+	require.Zero(t, d.opens.Load())
+	type outcome struct {
+		value resource.SessionResumed
+		err   error
+	}
+	start := func(ctx context.Context, text string) <-chan outcome {
+		done := make(chan outcome, 1)
+		go func() {
+			value, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text(text)}}})
+			done <- outcome{value, err}
+		}()
+		return done
+	}
+	first := start(ctx, "refused")
+	select {
+	case req := <-d.entered:
+		require.Nil(t, req.InitialInput)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{CredentialRotation: &resource.CredentialRotation{}})
+	var conflict *runtime.OperationError
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, runtime.ResumeReasonOwnerConflict, conflict.Reason)
+	joined := make(chan struct{})
+	second := start(withResumeWait(ctx, joined), "accepted")
+	select {
+	case <-joined:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	release()
+	a, b := <-first, <-second
+	require.NoError(t, a.err)
+	require.NoError(t, b.err)
+	require.Equal(t, original.Metadata.UID, a.value.Metadata.UID)
+	require.Equal(t, original.Metadata.UID, b.value.Metadata.UID)
+	require.NotNil(t, a.value.InitialInputError)
+	require.Equal(t, "input_not_applied", a.value.InitialInputError.Reason)
+	require.Equal(t, runtime.Bool(false), a.value.InitialInputReceipt.Acceptance.NativeAccepted)
+	require.Nil(t, b.value.InitialInputError)
+	require.Equal(t, "accepted", b.value.InitialInputReceipt.Submission)
+	plain, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{})
+	require.NoError(t, err)
+	require.Nil(t, plain.InitialInputReceipt)
+	require.Nil(t, plain.InitialInputError)
+	require.EqualValues(t, 1, d.opens.Load())
+	require.EqualValues(t, 2, calls.Load(), "replayed resume input")
+}
+
+func TestResumeInputUnknownAllowsIndependentPrompt(t *testing.T) {
+	svc, ctx, d, original, release := plainResumeFixture(t)
+	release()
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
+	var calls atomic.Int32
+	d.submit = func(input runtime.Input) (runtime.InputReceipt, error) {
+		receipt := runtime.InputReceipt{
+			Submission: input.Content[0].Text.Text,
+			Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
+		}
+		if calls.Add(1) == 1 {
+			return receipt, &runtime.OperationError{Code: "outcome_unknown", Reason: "native_timeout"}
+		}
+		receipt.Result = agent.InputApplied
+		return receipt, nil
+	}
+	initial := runtime.Input{Content: []events.ContentBlock{events.Text("A")}}
+	resumed, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &initial})
+	require.NoError(t, err)
+	require.Equal(t, ref.SessionID, resumed.Status.SessionID)
+	require.NotNil(t, resumed.InitialInputError)
+	require.Equal(t, "outcome_unknown", resumed.InitialInputError.Code)
+	require.NotNil(t, resumed.InitialInputReceipt)
+	require.Equal(t, runtime.Bool(true), resumed.InitialInputReceipt.Acceptance.Sent)
+	require.Nil(t, resumed.InitialInputReceipt.Acceptance.NativeAccepted)
+
+	next, err := svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("B")}})
+	require.NoError(t, err)
+	require.Equal(t, "B", next.Submission)
+	require.Equal(t, "A", resumed.InitialInputReceipt.Submission)
+	require.EqualValues(t, 2, calls.Load())
+	require.EqualValues(t, 1, d.opens.Load())
+}
+
+func TestResumeInputLateReplyAndReplacement(t *testing.T) {
+	svc, ctx, d, original, release := plainResumeFixture(t)
+	release()
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
+	started, answer := make(chan struct{}), make(chan struct{})
+	finish := sync.OnceFunc(func() { close(answer) })
+	t.Cleanup(finish)
+	var calls atomic.Int32
+	d.submit = func(input runtime.Input) (runtime.InputReceipt, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-answer
+		}
+		return runtime.InputReceipt{Result: agent.InputApplied, Submission: "late"}, nil
+	}
+	caller, cancel := context.WithCancel(ctx)
+	defer cancel()
+	input := runtime.Input{Content: []events.ContentBlock{events.Text("once")}}
+	done := make(chan resource.SessionResumed, 1)
+	go func() {
+		result, err := svc.ResumeSessionWithOptions(caller, ref, resource.SessionResume{InitialInput: &input})
+		if err != nil {
+			t.Errorf("resume: %v", err)
+		}
+		done <- result
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	cancel()
+	result := <-done
+	require.Equal(t, ref.SessionID, result.Status.SessionID)
+	require.Nil(t, result.InitialInputReceipt)
+	require.NotNil(t, result.InitialInputError)
+	require.Equal(t, "outcome_unknown", result.InitialInputError.Code)
+	svc.mu.Lock()
+	old := svc.runs[original.Spec.RuntimeRef].lanes[ref.SessionID]
+	svc.mu.Unlock()
+	_, err := svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	finish()
+	_, err = svc.CloseSession(ctx, ref)
+	require.NoError(t, err)
+	_, err = svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	stale := svc.submitResumeInput(ctx, resource.SessionResumed{Session: result.Session}, old, input)
+	require.NotNil(t, stale.InitialInputError)
+	require.Equal(t, runtime.Bool(false), stale.InitialInputReceipt.Acceptance.Sent)
+	require.EqualValues(t, 1, calls.Load())
+	require.Nil(t, result.InitialInputReceipt)
+}
+
+func TestResumeInputOnConfirmedLaneWithUnknownObservation(t *testing.T) {
+	svc, ctx, d, original, release := plainResumeFixture(t)
+	release()
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
+	var calls atomic.Int32
+	d.submit = func(runtime.Input) (runtime.InputReceipt, error) {
+		calls.Add(1)
+		return runtime.InputReceipt{Submission: "original", Result: agent.InputApplied}, nil
+	}
+	result, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{})
+	require.NoError(t, err)
+	// Reproduce the first state observation racing the post-commit dispatch.
+	svc.mu.Lock()
+	confirmed := svc.runs[original.Spec.RuntimeRef].lanes[ref.SessionID]
+	confirmed.stateObserved = true
+	confirmed.observedState = events.Unknown
+	svc.mu.Unlock()
+	input := runtime.Input{Content: []events.ContentBlock{events.Text("once")}}
+	result = svc.submitResumeInput(ctx, result, confirmed, input)
+	require.Nil(t, result.InputError())
+	_, err = svc.SendPrompt(ctx, ref, input)
+	require.ErrorContains(t, err, "explicitly resume")
+	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
+	require.Error(t, err)
+	require.EqualValues(t, 1, calls.Load())
 }

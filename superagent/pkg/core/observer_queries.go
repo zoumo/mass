@@ -29,7 +29,7 @@ func (s *Store) observerHealth(ctx context.Context) (CoreStatus, error) {
 	defer func() { _ = tx.Rollback() }()
 	err = tx.QueryRowContext(ctx, `SELECT
  COALESCE((SELECT state FROM session_bindings WHERE role='router' AND state<>'revoked'),'not_started'),
- (SELECT count(*) FROM session_bindings WHERE json_extract(body,'$.stop.workState')='unknown')`).
+ (SELECT count(*) FROM session_bindings WHERE json_extract(body,'$.stop.status')='unknown')`).
 		Scan(&health.Router, &health.UnknownStops)
 	if err != nil {
 		return health, storageError()

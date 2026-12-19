@@ -131,6 +131,7 @@
         }
       }
     },
+    {"ordinal": 8, "channel": "protocol", "direction": "s2c", "epoch": 1, "wire": {"method": "thread/status/changed", "params": {"threadId": "codex-session", "status": {"type": "active", "activeFlags": []}}}},
     {
       "channel": "protocol",
       "direction": "s2c",
@@ -146,7 +147,7 @@
           }
         }
       },
-      "ordinal": 8
+      "ordinal": 9
     },
     {
       "direction": "s2c",
@@ -154,7 +155,7 @@
       "channel": "protocol",
       "disconnect": true,
       "delayMs": 100,
-      "ordinal": 9
+      "ordinal": 10
     }
   ]
 }

@@ -3,7 +3,9 @@ package resource
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"time"
 	"unicode/utf8"
 
@@ -173,7 +175,28 @@ type ConfigUpdated struct {
 	Receipt runtime.ConfigReceipt `json:"receipt"`
 }
 
+type CredentialBinding struct {
+	ID         string `json:"id"`
+	Generation int    `json:"generation"`
+}
+
+// FileName scopes the credential to one Session address and authority generation.
+// Binding identifiers never become path components.
+func (b CredentialBinding) FileName(namespace, name string) string {
+	digest := sha256.Sum256([]byte(namespace + "\x00" + name + "\x00" + b.ID))
+	return fmt.Sprintf("g%d-%x.env", b.Generation, digest)
+}
+
+type CredentialRotation struct {
+	SessionUID      string            `json:"sessionUid"`
+	ResourceVersion string            `json:"resourceVersion"`
+	PreviousPath    string            `json:"previousPath"`
+	Previous        CredentialBinding `json:"previous"`
+	Next            CredentialBinding `json:"next"`
+}
+
 type SessionResume struct {
+	CredentialRotation *CredentialRotation `json:"credentialRotation,omitempty"`
 	// RequireUnarchived prevents automatic reconnect from restoring visibility.
 	RequireUnarchived bool `json:"requireUnarchived,omitempty"`
 	// SystemPrompt overrides the saved additional instructions for this attachment.
@@ -184,7 +207,44 @@ type SessionResume struct {
 // SessionResumed is an operation result, not a durable Session resource.
 type SessionResumed struct {
 	Session
-	InitialInputReceipt *runtime.InputReceipt `json:"initialInputReceipt,omitempty"`
+	InitialInputError   *runtime.OperationError `json:"initialInputError,omitempty"`
+	InitialInputReceipt *runtime.InputReceipt   `json:"initialInputReceipt,omitempty"`
+}
+
+// MarshalJSON omits unknown fields on partial receipts. A definite
+// not_applied receipt retains the SDK's required empty submission.
+func (r SessionResumed) MarshalJSON() ([]byte, error) {
+	type response SessionResumed
+	receipt := r.InitialInputReceipt
+	if receipt == nil || receipt.Result != "" {
+		return json.Marshal(response(r))
+	}
+	type partial struct {
+		Submission string             `json:"submission,omitempty"`
+		Acceptance runtime.Acceptance `json:"acceptance"`
+	}
+	return json.Marshal(struct {
+		response
+		Receipt partial `json:"initialInputReceipt"`
+	}{response(r), partial{receipt.Submission, receipt.Acceptance}})
+}
+
+// InputError requires evidence of delivery for an explicit resume input.
+func (r SessionResumed) InputError() *runtime.OperationError {
+	if r.InitialInputError != nil {
+		return r.InitialInputError
+	}
+	if receipt := r.InitialInputReceipt; receipt != nil {
+		switch receipt.Result {
+		case agent.InputNotApplied:
+			return &runtime.OperationError{Code: "conflict", Reason: "input_not_applied", Message: "Resume input was not applied"}
+		case agent.InputApplied:
+			if receipt.Submission != "" && (receipt.Acceptance.Sent == nil || *receipt.Acceptance.Sent) {
+				return nil
+			}
+		}
+	}
+	return &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "Resume input result unconfirmed; inspect the event stream before sending again"}
 }
 
 type SessionRef struct {

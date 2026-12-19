@@ -114,16 +114,9 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 		binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 		corefixture.WaitWorkEvent(t, p, binding.StartEventID, "sent")
 		ticketToken = corefixture.RoleToken(t, f, binding)
-		observation := func() *core.WorkObservation {
-			return corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+binding.ID).WorkObservation
-		}
-		before := observation()
-		require.NotNil(t, before)
+		before := corefixture.WorkEvents(t, p, "ticket_reply")
 		receipt = register(ticketToken, "follow")
-		after := observation()
-		require.NotNil(t, after)
-		require.Equal(t, before.WorkEventID, after.WorkEventID)
-		require.Equal(t, before.ReplyState, after.ReplyState)
+		require.Equal(t, before, corefixture.WorkEvents(t, p, "ticket_reply"))
 		event := corefixture.RoleWork[map[string]any](t, p, issueToken, "get_internal_event", receipt)
 		require.Equal(t, "pull_request_registered", event["kind"])
 		require.Equal(t, "ticket", event["sender_kind"])

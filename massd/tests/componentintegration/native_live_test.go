@@ -164,7 +164,7 @@ func readNativePrompt(t *testing.T, ctx context.Context, sub *client.Subscriptio
 			require.Equal(t, []events.ContentBlock{events.Text(want[len(ids)])}, message.Content)
 			ids = append(ids, e.EventID)
 		}
-		if e.Work != nil && e.Work.Status == agent.WorkTerminal {
+		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle && state.StopReason != "" {
 			break
 		}
 	}

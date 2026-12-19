@@ -154,21 +154,47 @@ model SessionCreated extends Session {
   initialInputReceipt?: InputReceipt;
 }
 
-/** 仅本次恢复使用的选项。 */
+model CredentialBinding {
+  @minLength(1)
+  id: string;
+
+  @minValue(1)
+  generation: integer;
+}
+
+/** 新绑定代次必须递增，目标文件由会话地址和绑定推导。 */
+model CredentialRotation {
+  sessionUid: string;
+  resourceVersion: string;
+  previousPath: string;
+  previous: CredentialBinding;
+  next: CredentialBinding;
+}
+
 model SessionResume {
+  /** 仅离线且按 sessionId 调用。与 systemPrompt、initialInput 互斥，可同时指定 requireUnarchived，原子持久化授权文件引用。 */
+  credentialRotation?: CredentialRotation;
+
   /** 自动重连时传 true。MASS 或 Codex 原生会话已归档时返回 conflict/session_archived。省略或 false 允许显式恢复解档。 */
   requireUnarchived?: boolean;
 
   /** 省略为零输入，不持久或重放。 */
   initialInput?: SessionInput;
 
-  /** 覆盖本次恢复的追加系统指令。省略使用保存值，空字符串清空本次恢复的追加值。 */
+  /** 仅实际打开者覆盖本次追加系统指令，复用在线运行时忽略。省略使用保存值，空字符串清空本次恢复的追加值。 */
   systemPrompt?: string;
 }
 
 /** 实际原生 ID/cwd 验证及绑定提交之后才公开；回执不是持久字段。 */
 model SessionResumed extends Session {
-  initialInputReceipt?: InputReceipt;
+  /** 显式输入的本次证据。未知字段省略，失败时也保留已知关联。 */
+  initialInputReceipt?:
+    | InputReceipt
+    | (AgentSDK.FailedInputReceipt & {
+      });
+
+  /** 已恢复后输入失败或结果未知。恢复本身失败走外层错误。 */
+  initialInputError?: OperationError;
 }
 
 /** 恢复已知原生会话并加载历史到新空目标；不发送业务输入。 */

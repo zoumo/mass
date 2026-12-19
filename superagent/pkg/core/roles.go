@@ -201,41 +201,21 @@ func projection(kind string, b *SessionBinding) string {
 		}
 		return "issues.body"
 	case "session-bindings":
-		return `CASE WHEN role='issue' THEN json_patch(json_remove(body,'$.issueOwnerResume','$.issueOwnerUnknownRetry','$.issueOwnerRebuild'),
- json_object(
- 'issueRebuildStatus',CASE
-  WHEN state='blocked'
-   AND body->>'$.lastError'='session_native_owner_unknown'
-   AND body->>'$.issueOwnerRebuild.sessionId'=body->>'$.sessionId'
-   AND body->>'$.issueOwnerRebuild.sessionUid'=body->>'$.sessionUid'
-   AND COALESCE(body->>'$.issueOwnerRebuild.replacementSessionBindingId','')=''
-  THEN 'rebuilding'
-  WHEN state='ready' AND COALESCE(body->>'$.previousSessionBindingId','')<>''
-  THEN 'rebuilt' END,
- 'issueResumeStatus',CASE WHEN state='blocked'
-  AND body->>'$.lastError' IN ('session_native_owner_unknown','session_resume_failed','session_resume_outcome_unknown')
-  AND body->>'$.issueOwnerUnknownRetry.sessionId'=body->>'$.sessionId'
-  AND body->>'$.issueOwnerUnknownRetry.sessionUid'=body->>'$.sessionUid'
- THEN COALESCE(CASE body->>'$.issueOwnerUnknownRetry.classification'
-  WHEN 'attempting' THEN 'attempting' WHEN 'waiting_online' THEN 'waiting_online'
-  WHEN 'temporarily_unavailable' THEN 'temporarily_unavailable' WHEN 'owner_conflict' THEN 'owner_conflict'
-  WHEN 'recovery_material_missing' THEN 'recovery_material_missing' WHEN 'outcome_unknown' THEN 'outcome_unknown'
-  WHEN 'failed' THEN 'failed' END,
-  CASE body->>'$.issueOwnerUnknownRetry.outcome'
-   WHEN 'attempted' THEN 'attempting' WHEN 'accepted' THEN 'waiting_online'
-   WHEN 'failed' THEN 'failed' WHEN 'outcome_unknown' THEN 'outcome_unknown' END) END))
- WHEN role<>'ticket' THEN body ELSE json_set(body,
+		return `CASE WHEN role<>'ticket' THEN json_remove(body,'$.recovery.resume.code','$.recovery.resume.reason') ELSE json_set(body,
  '$.startup',json(` + workNotificationProjection("session_bindings", "startEventId") + `),
  '$.reminderScheduled',json(CASE WHEN json_extract(body,'$.reminderEventId') IS NULL THEN 'false' ELSE 'true' END),
  '$.reminder',json(` + workNotificationProjection("session_bindings", "reminderEventId") + `),
  '$.reminderEligibility',CASE
   WHEN state='revoked' THEN 'session_binding_retired'
-  WHEN body->>'$.workObservation.replyState'='received' THEN 'reply_received'
-  WHEN body->>'$.workObservation.replyState'='unconfirmed' THEN 'execution_unconfirmed'
-  WHEN body->>'$.workObservation.replyState'='missing' THEN 'reply_missing'
   WHEN json_extract(body,'$.reminderEventId') IS NOT NULL THEN 'already_scheduled'
-  WHEN body->>'$.workObservation.state'='observing' THEN 'awaiting_correlated_end'
-  ELSE 'end_unconfirmed' END) END`
+  WHEN EXISTS (SELECT 1 FROM internal_events reply WHERE reply.kind='ticket_reply'
+   AND reply.sender_kind='ticket' AND reply.sender_id=session_bindings.owner_id
+   AND reply.internal_info->>'$.sessionBindingId'=session_bindings.id
+   AND reply.internal_info->>'$.dispatchEventId'=(SELECT request.event_id FROM internal_events request
+   WHERE request.receiver_kind='ticket' AND request.receiver_id=session_bindings.owner_id
+   AND request.kind IN ('ticket_session_started','ticket_session_update') ORDER BY request.seq DESC LIMIT 1))
+   THEN 'reply_received'
+  ELSE 'awaiting_idle' END) END`
 	case "tickets":
 		return "tickets.body"
 	}

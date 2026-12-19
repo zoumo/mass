@@ -310,25 +310,19 @@ request is still queued and replays of earlier operations do not count.
 A late reply to the previous request can suppress a reminder for the new
 one. Issue decides whether the reply addresses the work.
 
-Core records the reply immediately, even while the RPC or a history check
-is in progress. Delivery still requires a MASS receipt or matching Session
-history. Once confirmed, the request starts in `received` if a reply already
-counts, or `waiting` otherwise. Dispatch failures and notifications about
-unconfirmed execution remain independent of replies.
+Core saves the dispatch event ID with the reply transaction. Delivery of
+that reply to Issue proceeds independently. Before sending a request, Core
+subscribes to Session changes. After delivery, on each live state change and
+after recovery, Core checks the current attachment. A disconnected stream,
+an input receipt or a timeout cannot establish Idle.
 
-Core retries delivery of the reply to Issue independently. Supplements and
-PR registrations leave the reply expectation intact. After execution returns
-to Idle without a reply, Core commits one
-`reply_reminder` and `reminded`. After that reminder runs and returns to Idle,
-Core records `missing` and sends one `ticket_reply_missing` to Issue. A late
-valid reply ends observation and supersedes pending reminders.
-
-On restart Core reconciles unknown attempts against Session input evidence,
-checks the current binding and resumes observation from persisted work and
-Session state. A confirmed Idle snapshot can trigger one reminder even if
-intermediate activity was missed. An unresolved execution calls for Issue
-review. After `ticket_session_lost`, send the full request to the same Ticket
-to start a new binding.
+If the foreground is idle, Core checks the active Ticket, binding, latest
+delivered request and its replies in one transaction. It queues at most one
+`reply_reminder` per request, even across restarts. A prior Running event is
+unnecessary. Activity from other clients can delay the reminder. Before
+sending, Core checks again. A reply or replacement invalidates the reminder,
+and a busy Session defers it. An uncertain reminder is never replayed
+implicitly. Another Idle cannot trigger a second reminder or imply failure.
 
 ### Retirement and stop observation
 
@@ -346,26 +340,79 @@ MASS Session identity, and invokes `session/cancel`. SessionBinding details show
 `stop.status` (`requested`, `dispatching`, `observed`, `blocked`, or `unknown`),
 timestamps, receipt/error, Session observation, and any gap. Pre-cancel
 configuration or identity mismatches settle `stop.status` to `blocked`. When
-`session/cancel` fails, Core retains any decoded `receipt` (when `result`,
-`target`, or any `acceptance` field is present) and sets `stop.errorCode`: if
+`session/cancel` fails, Core sets `stop.errorCode` and retains the decoded
+`receipt` when it contains `result` or any `acceptance` field. If
 `receipt.acceptance.sent` is `false`, `stop.status` settles to `blocked`;
 otherwise `stop.status` settles to `unknown` (with `stop_response_unconfirmed`
 when the RPC response is unconfirmed). Stop control runs
 ahead of the binding's next input without waiting for the aggregation window. An
-interrupted in-flight stop remains `unknown` across restart. The stop observer
-tracks Session state separately from input observation: if Core observed the
-latest work end before the stop request and cancel returns `noActiveWork`,
-`stop.workState` is `already_ended`; other cancel acknowledgments, `idle` events,
-and EOF leave work state unknown. A verified resource release appears as `close`
+interrupted in-flight stop remains `unknown` across restart. Cancel and Idle cannot establish execution completion. A verified resource release appears as `close`
 on the retired SessionBinding with its method, time, and `massd` resource version.
 
-Reopening returns a Ticket to pending. Starting work creates a fresh SessionBinding and credential after Core verifies that prior
-preparation never began or the original native owner was released. When a
-previous Session was verified reusable, Core reuses it only with the same
-workspace, Runtime, model, effort, and namespace. A canceled Issue still accepts
+A bare `reopen_ticket` returns a completed or canceled Ticket to pending.
+Supplying work on reopen or calling `send_to_ticket` afterward starts one new
+binding generation. Repeating an operation with identical input returns its
+original receipt. A different request using that operation ID or a competing
+decision with a stale revision returns `conflict`.
+
+Core waits for queued and in-flight stops on older generations. A settled
+unknown stop or missing `close` permits recovery of the same Session ID and UID.
+Core verifies the workspace, namespace, execution profile, prompt and managed
+tools. It waits for idle before detaching an online controller with a resource
+version precondition, verifies offline state, then resumes without input.
+Only the current binding can deliver the new work. Its credential is private to
+the generation. The `reusedSession` flag identifies reuse of an existing
+Session. Core publishes the new credential only at its own binding path.
+massd checks the offline Session UID, resource version and previous file
+reference, then commits the new reference together with the opening state.
+After a timeout or restart, Core reads the saved reference before retrying.
+A confirmed attachment permits cleanup of revoked earlier generations only.
+Earlier tokens stay revoked and prior stop and observation records stay with
+their original bindings. Incompatible ownership or configuration requires
+settlement before a fresh Session can take over.
+
+Core evaluates [automatic replacement](../API.md) only after verifying release
+of the original Session. Router and Issue recovery retains the business role
+and preserves routing decisions and subscriptions. Core switches the current
+binding, its MCP authority and its pending event recipient in one transaction.
+Only the new generation may act after the switch. Core checks the Issue
+revision again before committing a result. A canceled binding stays revoked.
+
+For Ticket writers, automatic replacement requires a released local Claude
+process on macOS or Linux and no unsettled writes across the Ticket's
+Sessions. A shared server can retain background access to the workspace
+after disconnect. Neither Idle nor a reply authorizes a new writer.
+Unconfirmed prior ownership fences replacement. Core continues checking the
+original Session and leaves the shared Runtime running.
+
+Core commits the new generation, its credential, the Ticket revision and
+revocation of the old binding together. Only pending events can follow the
+Ticket to the new Session. Historical receipts and observations stay on the
+original generation. Completion or cancellation fences late recovery results.
+
+A canceled Issue still accepts
 new Messages through its subscriptions; Messages wait durably until settlement
 prepares the next Issue generation with the same IDs, and the Issue stays
 canceled until explicitly reopened via `reopen_issue`.
+
+### Delayed chat cancellation
+
+An ordinary Chat `cancel` can already be authorized and in flight when the
+client disconnects or Core restarts. If the same Ticket reopens under the
+same principal and reuses the same MASS Session (ID and UID), the binding
+generation may change before the SDK [selects the current work](../../harness/adr/0008-session-uncertainty.md)
+when executing the interrupt. The best-effort interrupt can then affect the
+new turn. After selection, recovery must never replay it against another target.
+
+This risk applies only to the original in-flight cancel. Core checks current
+authority for every new request. Revoked bindings cannot issue new commands.
+The exception excludes other principals, Tickets and Sessions, prompts,
+answers, and retirement or cleanup of older generations.
+
+Chat cancellation preserves the Ticket's business state. If work stops, the
+current binding can accept a new instruction. Core retains the original acceptance and never
+implicitly resends accepted work. Unconfirmed Internal Events follow the
+[ADR 0002 retry rules](#delivery-after-recovery).
 
 ## Scheduled tasks (Issue MCP)
 
@@ -422,9 +469,37 @@ media can leave gaps. If a truncated event omits refs, recover them with
 `get_trigger_message({"messageId":"mass-m2"})`. If essential material remains
 unavailable, tell the sender which ID and content you need.
 
-Record-only events have no delivery status. Core persists attempts for pending,
-dispatching, sent and superseded deliveries. See the
-[Session input evidence contract](adr/0002-settle-session-input-with-evidence.md).
+On replacement, Router checks the current request and prior targets with
+`get_trigger_message` including `routing`. Issue gets its bound ID and refreshes
+the goal, status and revision with `get_issue`. Ticket gets its Issue and Ticket
+IDs, the Session working directory, the current request and its references.
+Read missing revision or status information with `get_ticket`. Respect blind
+review instructions when looking up evidence. A failed read calls for reporting
+the missing fact and retrying the query before dependent work. Reading history
+grants no extra write authority or access to original Trigger Messages.
+
+### Delivery after recovery
+
+Record-only events have no delivery status. Session preparation sends no input.
+Core selects `pending` events ahead of uncertain attempts, even inside one
+batch window. A confirmed unsent input can return to the pending queue.
+An unknown result stays `dispatching` with its event ID and attempt evidence.
+
+Before retrying a current batch, Core verifies the original binding, Session
+ID, UID and configuration and checks committed user messages against the
+input digests. A match settles the corresponding events as `sent`. A failed
+history read leaves delivery unresolved. After a successful read with no
+match, [ADR 0002](adr/0002-settle-session-input-with-evidence.md) allows a
+delivery retry with the same event IDs on that binding. Deduplicate by ID
+before acting, since the native operation may already have taken effect.
+
+Admission of new input defers earlier uncertain attempts in the same
+transaction. Core still checks history for those attempts. Only an
+[Operator retry](../API.md#operator-reconciliation) can enable their
+resubmission. Late evidence for older work preserves the newer Ticket's
+reply and reminder eligibility. A binding change supersedes uncertain events.
+A late receipt can update the recorded attempt while delivery remains
+`superseded`, including for scheduled Messages.
 
 ## Trigger Outbox
 

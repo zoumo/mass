@@ -98,7 +98,7 @@ func (d *RouteDriver) SendPrompt(_ context.Context, id string, input runtime.Inp
 		}
 	}
 	d.Inputs[id] = append(d.Inputs[id], input)
-	return runtime.InputReceipt{Submission: "start", Result: "applied_new_work", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}, nil
+	return runtime.InputReceipt{Submission: "start", Result: "applied", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}, nil
 }
 
 func (d *RouteDriver) Inject(_ context.Context, id string, input runtime.Input) (runtime.InjectReceipt, error) {
@@ -215,6 +215,8 @@ func (d routeTitleDriver) SetSessionConfig(_ context.Context, _ string, change r
 type routeFactory map[string]runtimefixture.Scenario
 
 func (routeFactory) Validate(runtime.Config) error { return nil }
+
+func (routeFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
 
 func (f routeFactory) New(name string, _ runtime.Config) (runtime.Core, error) {
 	driver, found := f[name]
@@ -620,11 +622,8 @@ func RoleToken(t *testing.T, f *Fixture, b core.SessionBinding) string {
 }
 
 func CapabilityPath(f *Fixture, b core.SessionBinding) string {
-	id := b.ID
-	if b.CapabilityFileID != "" {
-		id = b.CapabilityFileID
-	}
-	return filepath.Join(f.Data, "mcp-files", id+".env")
+	binding := resource.CredentialBinding{ID: b.ID, Generation: b.Generation}
+	return filepath.Join(f.Data, "mcp-files", binding.FileName(b.Namespace, b.Name))
 }
 
 func RoleCall(t *testing.T, p *Process, token, tool string, args any) json.RawMessage {

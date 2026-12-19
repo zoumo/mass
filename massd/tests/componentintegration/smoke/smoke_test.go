@@ -185,6 +185,8 @@ func smokeTurn(status string) map[string]any {
 }
 
 func sendSmokeTurn(enc *json.Encoder) error {
+	active := map[string]any{"threadId": "smoke-session", "status": map[string]any{"type": "active", "activeFlags": []string{}}}
+	idle := map[string]any{"threadId": "smoke-session", "status": map[string]string{"type": "idle"}}
 	started := map[string]any{"threadId": "smoke-session", "turn": smokeTurn("inProgress")}
 	item := map[string]any{
 		"threadId": "smoke-session", "turnId": "smoke-turn", "completedAtMs": time.Now().UnixMilli(),
@@ -194,7 +196,13 @@ func sendSmokeTurn(enc *json.Encoder) error {
 	for _, event := range []struct {
 		method string
 		params map[string]any
-	}{{"turn/started", started}, {"item/completed", item}, {"turn/completed", completed}} {
+	}{
+		{"thread/status/changed", active},
+		{"turn/started", started},
+		{"item/completed", item},
+		{"thread/status/changed", idle},
+		{"turn/completed", completed},
+	} {
 		if err := enc.Encode(map[string]any{"method": event.method, "params": event.params}); err != nil {
 			return err
 		}

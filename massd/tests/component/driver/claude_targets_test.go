@@ -73,7 +73,7 @@ func (session *delayedSession) StartOrSteer(ctx context.Context, input agent.Inp
 	}
 	session.gate.inputs++
 	if session.gate.inputs == 4 {
-		session.gate.target <- receipt.WorkID
+		session.gate.target <- receipt.Submission
 		select {
 		case <-session.gate.resume:
 		case <-ctx.Done():
@@ -93,13 +93,18 @@ func (session *delayedSession) Events() (agent.EventStream, error) {
 
 type delayedEvents struct {
 	agent.EventStream
-	gate *delayedClaude
+	gate        *delayedClaude
+	initialIdle bool
 }
 
 func (stream *delayedEvents) Next(ctx context.Context) (agent.Event, error) {
 	event, err := stream.EventStream.Next(ctx)
-	if work := event.Work; stream.gate != nil && work != nil && work.Status == agent.WorkInactive && work.ID != "" {
-		stream.gate.idle <- work.ID
+	if state, ok := event.Payload.(agent.StateUpdatePayload); stream.gate != nil && ok && state.State == agent.StateIdle {
+		if !stream.initialIdle {
+			stream.initialIdle = true
+			return event, err
+		}
+		stream.gate.idle <- "idle"
 		select {
 		case <-stream.gate.release:
 			stream.gate = nil
@@ -163,13 +168,12 @@ func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 	}()
 	release := sync.OnceFunc(func() { close(provider.release) })
 	defer release()
-	waitIdle := func(id string) {
+	waitIdle := func() {
 		t.Helper()
 		for {
 			item, err := stream.Next(ctx)
 			require.NoError(t, err)
-			if work := item.Event.Work; work != nil && work.Status == agent.WorkInactive {
-				require.Equal(t, id, work.ID)
+			if state, ok := item.Event.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 				return
 			}
 		}
@@ -178,20 +182,18 @@ func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 		t.Helper()
 		got, err := session.SendPrompt(ctx, runtime.Input{Content: []events.ContentBlock{events.Text(text)}})
 		require.NoError(t, err)
-		require.Equal(t, agent.InputAppliedBestEffort, got.Result)
+		require.Equal(t, agent.InputApplied, got.Result)
 		return got
 	}
-	waitIdle("")
+	waitIdle()
 	first := submit("A")
-	require.NotEmpty(t, first.WorkID)
 	if cached {
 		control, err := session.Cancel(ctx)
 		require.NoError(t, err)
-		require.Equal(t, first.WorkID, control.Target)
+		require.Equal(t, "controlAcknowledged", control.Result)
 	}
 	appendReceipt := submit("append")
 	require.NotEqual(t, first.Submission, appendReceipt.Submission)
-	require.Equal(t, first.WorkID, appendReceipt.WorkID)
 	if order == "rejected-append" {
 		rejected, err := session.SendPrompt(ctx, runtime.Input{Content: []events.ContentBlock{events.Text(strings.Repeat("<", 1<<20))}})
 		require.Error(t, err)
@@ -201,13 +203,11 @@ func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 	if cached {
 		repeated, err := session.Cancel(ctx)
 		require.NoError(t, err)
-		require.Equal(t, first.WorkID, repeated.Target)
 		require.Equal(t, "controlAcknowledged", repeated.Result)
 	}
 	submit("finish A")
 	select {
-	case id := <-provider.idle:
-		require.Equal(t, first.WorkID, id)
+	case <-provider.idle:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
@@ -229,16 +229,14 @@ func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 		t.Fatal(ctx.Err())
 	}
 	require.NotEmpty(t, target)
-	require.NotEqual(t, first.WorkID, target)
 	finishInput := sync.OnceFunc(func() {
 		resume()
 		second := <-done
 		require.NoError(t, second.err)
-		require.Equal(t, target, second.receipt.WorkID)
 	})
 	deliverIdle := sync.OnceFunc(func() {
 		release()
-		waitIdle(first.WorkID)
+		waitIdle()
 	})
 	if order == "after-input" || order == "after-idle" {
 		finishInput()
@@ -250,7 +248,6 @@ func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 		provider.cancelBeforeWrite = true
 		unsent, err := session.Cancel(ctx)
 		require.ErrorContains(t, err, "not_sent")
-		require.Equal(t, target, unsent.Target)
 		require.Equal(t, new(false), unsent.Acceptance.Sent)
 	}
 	type outcome struct {
@@ -279,7 +276,6 @@ func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 		stop()
 	}
 	control := <-results
-	require.Equal(t, target, control.receipt.Target)
 	require.Equal(t, runtime.Bool(true), control.receipt.Acceptance.Sent)
 	if unknown {
 		require.ErrorContains(t, control.err, "outcome_unknown")
@@ -299,7 +295,7 @@ func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 	deliverIdle()
 	repeat()
 	submit("finish B")
-	waitIdle(target)
+	waitIdle()
 	idle, err := session.Cancel(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "noActiveWork", idle.Result)

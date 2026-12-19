@@ -1,0 +1,51 @@
+{
+  "model": "Binding.tla",
+  "package": "./superagent/pkg/core",
+  "tests": [
+    "TestBindingRecoveryRestart",
+    "TestTicketPreviousBindingWithoutClose",
+    "TestTicketWriterReleaseAfterIdleAndReply"
+  ],
+  "mutations": {
+    "double": {
+      "error": "Invariant UniqueAuthority is violated",
+      "test": "TestBindingRecoveryRestart",
+      "file": "execution.go",
+      "old": "if !sameBinding(current, b) || current.State == \"revoked\" {",
+      "new": "if !sameBinding(current, b) {",
+      "message": "two authorized generations"
+    },
+    "close": {
+      "error": "Temporal properties were violated",
+      "test": "TestTicketPreviousBindingWithoutClose",
+      "file": "execution.go",
+      "old": "reuse = true",
+      "new": "reuse = false",
+      "message": "Previous Ticket Session identity or configuration is incompatible"
+    },
+    "replay": {
+      "error": "Invariant NoReplay is violated",
+      "test": "TestBindingRecoveryRestart",
+      "file": "internal_event_dispatch.go",
+      "old": "AND attempts->>'$[#-1].deferredBy' IS NULL",
+      "new": "AND FALSE",
+      "message": "A eligible for implicit replay"
+    },
+    "drop": {
+      "error": "Temporal properties were violated",
+      "test": "TestBindingRecoveryRestart",
+      "file": "internal_event_store.go",
+      "old": "func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {",
+      "new": "func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {\n\tif _, err := tx.ExecContext(ctx, \"UPDATE internal_events SET delivery_status='superseded' WHERE delivery_status='pending'\"); err != nil { return err }",
+      "message": "new input B lost"
+    },
+    "idleReply": {
+      "error": "Invariant SafeReplacement is violated",
+      "test": "TestTicketWriterReleaseAfterIdleAndReply",
+      "file": "runtime_release.go",
+      "old": "b.RuntimeType != \"claude\" ||",
+      "new": "false ||",
+      "message": "shared writer still has workspace access"
+    }
+  }
+}

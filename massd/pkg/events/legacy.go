@@ -35,15 +35,12 @@ func DecodeSessionEvent(data []byte, event *SessionEvent) error {
 	return json.Unmarshal(data, event)
 }
 
-// CheckLegacyEventSchema recognizes the removed plan event and tool records
-// from older schemas (missing toolName/provider identity or using payload.id
-// without toolCallId).
 func CheckLegacyEventSchema(data []byte) error {
 	envelope, ok := legacyEnvelopeOf(data)
 	if !ok {
 		return nil
 	}
-	if envelope.Type == "agent.plan" {
+	if envelope.Type == "agent.plan" || len(envelope.RemovedActivity) != 0 {
 		return &LegacyEventSchemaError{EventType: envelope.Type}
 	}
 	if envelope.Type != "agent.tool_call" && envelope.Type != "agent.tool_result" {
@@ -65,12 +62,11 @@ func CheckLegacyEventSchema(data []byte) error {
 }
 
 type legacyEnvelope struct {
-	Type    string          `json:"type"`
-	Payload json.RawMessage `json:"payload"`
+	RemovedActivity json.RawMessage `json:"work"`
+	Type            string          `json:"type"`
+	Payload         json.RawMessage `json:"payload"`
 }
 
-// Malformed shapes are left to the strict union decoder so this classifier
-// only reports the two known, lossy legacy schemas.
 func legacyEnvelopeOf(data []byte) (legacyEnvelope, bool) {
 	var envelope legacyEnvelope
 	return envelope, json.Unmarshal(data, &envelope) == nil

@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -145,7 +144,7 @@ func (c Config) managedMCPServers(b SessionBinding) ([]runtime.MCPServer, error)
 		return nil, err
 	}
 	headers := []mcp.NamedValue{{Name: "Authorization", ValueFrom: &mcp.ValueSource{
-		FileKeyRef: &mcp.FileKeyRef{Path: filepath.Join(c.DataDir, mcpCredentialsDir, b.capabilityFileID()+".env"), Key: "AUTHORIZATION"},
+		FileKeyRef: &mcp.FileKeyRef{Path: c.credentialPath(b), Key: "AUTHORIZATION"},
 	}}}
 	servers := []runtime.MCPServer{{Name: endpoint.name, Type: runtime.MCPTransportHTTP, URL: origin + endpoint.path, Headers: headers}}
 	if c.RemoteComputer != nil && cuaRole(b.Role) {
@@ -155,20 +154,12 @@ func (c Config) managedMCPServers(b SessionBinding) ([]runtime.MCPServer, error)
 	return servers, nil
 }
 
-func isManagedMCPServer(server runtime.MCPServer) bool {
-	return server.Name == cuaMCPName || slices.ContainsFunc(roleMCPs[:], func(endpoint roleMCP) bool {
-		return server.Name == endpoint.name
-	})
-}
-
 func (c Config) applySessionTools(b SessionBinding, spec *resource.SessionSpec) error {
 	managed, err := c.managedMCPServers(b)
 	if err != nil {
 		return err
 	}
-	if spec.MCPServers != nil {
-		managed = append(slices.DeleteFunc(slices.Clone(*spec.MCPServers), isManagedMCPServer), managed...)
-	}
+	// Core owns the creation request. MASS merges Runtime defaults separately.
 	spec.MCPServers = &managed
 	if spec.Tools != nil || c.RemoteComputer != nil {
 		tools := runtime.CloneToolOptions(spec.Tools)
@@ -190,13 +181,5 @@ func (c Config) matchesSessionTools(b SessionBinding, spec resource.SessionSpec)
 		return false
 	}
 	expected, err := c.managedMCPServers(b)
-	if err != nil {
-		return false
-	}
-	actual := slices.DeleteFunc(slices.Clone(*spec.MCPServers), func(server runtime.MCPServer) bool {
-		return !isManagedMCPServer(server)
-	})
-	return slices.EqualFunc(actual, expected, func(a, b runtime.MCPServer) bool {
-		return reflect.DeepEqual(a, b)
-	})
+	return err == nil && reflect.DeepEqual(*spec.MCPServers, expected)
 }

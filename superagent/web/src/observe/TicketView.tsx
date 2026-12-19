@@ -26,7 +26,7 @@ type InternalEvent = EventContent & {
 }
 type Ticket = WorkbenchRow & { id: string; title: string; issueId: string; createdAt: string }
 type SessionBinding = WorkbenchRow & {
-  id: string; state: string; workObservation?: { replyState: string; workEventId: string }
+  id: string; state: string
 }
 
 function recordLink(view: string, id: string) {
@@ -70,7 +70,6 @@ function TicketDetail({ id, scope }: { id: string; scope: string }) {
   if (!ticket) return <p className="panel empty" role={record.error ? 'alert' : 'status'}>{record.error || '正在读取 Ticket…'}</p>
   const events = internalEvents.data || []
   const latest = events[0]
-  const observation = sessionBindings.data?.find(b => b.id === ticket.currentSessionBindingId)?.workObservation
   return <article aria-label="当前 Ticket" className="ticket-detail">
     {record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>}
     <section className="panel ticket-overview">
@@ -80,7 +79,6 @@ function TicketDetail({ id, scope }: { id: string; scope: string }) {
       <div className="observable-actions"><CopyLink href={viewHref('ticket',id,{issueId:scope})}/></div>
       <h2>{ticket.title}</h2>
       {ticket.statusContent && <StructuredContent content={ticket.statusContent}/>}
-      {observation && <p>回复状态 · {stateLabel(observation.replyState)} · <a href={recordLink('internal-events', observation.workEventId)}>当前工作</a></p>}
       {ticket.currentSessionBindingId && <div className="ticket-links">
         <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>查看当前会话 →</a>
         {ticket.ticketSession && <span>{stateLabel(ticket.ticketSession.state)}</span>}

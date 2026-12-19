@@ -28,7 +28,8 @@ CREATE TABLE issues (
  unsubscribe_operations TEXT NOT NULL DEFAULT '{}',
  ticket_number INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, spec BLOB NOT NULL, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL, UNIQUE(role,owner_id,generation));
+CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, spec BLOB NOT NULL, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL,
+ recovery_operations TEXT NOT NULL DEFAULT '{}', UNIQUE(role,owner_id,generation));
 CREATE UNIQUE INDEX sole_router ON session_bindings(role) WHERE role='router' AND state<>'revoked';
 CREATE TABLE tickets (
  updated_at TEXT NOT NULL DEFAULT '', meta TEXT NOT NULL DEFAULT '{}',

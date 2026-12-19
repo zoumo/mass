@@ -39,7 +39,7 @@ const sessionWorkspaceFacts = `
  coalesce(b.body->>'$.namespace','') AS namespace,coalesce(b.body->>'$.name','') AS name,
  b.body->>'$.sessionId' AS session_id,b.body->>'$.sessionUid' AS session_uid,b.state,
  ` + currentSessionBinding + ` AS is_current,
- max(b.created_at,coalesce(b.body->>'$.workObservation.observedAt',''),coalesce(b.body->>'$.stop.observedAt',''),
+ max(b.created_at,coalesce(b.body->>'$.stop.observedAt',''),
   coalesce(b.body->>'$.close.at',''),coalesce(b.body->>'$.retiredAt',''),coalesce(b.body->>'$.recovery.completedAt',''),
   coalesce(d.sent_at,d.created_at,''),
   coalesce(CASE b.role

@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 )
@@ -14,7 +13,7 @@ import (
 func TestPreviewFrameIdentifiesAnswerWithoutStreamingText(t *testing.T) {
 	base := events.EventBase{
 		EventID: uuid.NewString(), Namespace: "test", SessionName: "chat", SessionID: "session",
-		Time: time.Now(), ItemID: "answer", Work: &agent.WorkEvidence{ID: "turn", Child: true},
+		Time: time.Now(), ItemID: "answer",
 	}
 	message := events.AgentMessage{MessageID: "42", Content: []events.ContentBlock{events.Text("Hello")}}
 	answer, err := events.NewEvent(base, message, events.NewSource())
@@ -23,7 +22,7 @@ func TestPreviewFrameIdentifiesAnswerWithoutStreamingText(t *testing.T) {
 	require.Equal(t, "history_changed", frame.Kind)
 	require.Equal(t, &sessionPreviewEvent{
 		ID: base.EventID, At: base.Time, Type: "agent.message", ItemID: "answer",
-		MessageID: "42", WorkID: "turn", ChildWork: true,
+		MessageID: "42",
 	}, frame.Event)
 	row := projectPreviewEvent(answer)
 	require.Equal(t, "Hello", row.Text)
@@ -37,7 +36,7 @@ func TestPreviewFrameIdentifiesAnswerWithoutStreamingText(t *testing.T) {
 	require.Equal(t, "preview", live.Kind)
 	require.Equal(t, &sessionPreviewEvent{
 		ID: base.EventID, At: base.Time, Type: "agent.message_chunk", ItemID: "delta",
-		MessageID: "42", WorkID: "turn", ChildWork: true, Text: "He",
+		MessageID: "42", Text: "He",
 	}, live.Event)
 
 	base.EventID, base.ItemID = uuid.NewString(), "prompt-item"
@@ -49,7 +48,7 @@ func TestPreviewFrameIdentifiesAnswerWithoutStreamingText(t *testing.T) {
 	require.Equal(t, "history_changed", promptFrame.Kind)
 	require.Equal(t, &sessionPreviewEvent{
 		ID: base.EventID, At: base.Time, Type: "user.message", ItemID: "prompt-item",
-		MessageID: "user-msg-7", WorkID: "turn", ChildWork: true,
+		MessageID: "user-msg-7",
 	}, promptFrame.Event)
 	promptRow := projectPreviewEvent(prompt)
 	require.Equal(t, "Prompt text", promptRow.Text)

@@ -21,13 +21,13 @@ func (s *Service) trySetSessionTitle(ctx context.Context, session resource.Sessi
 		}
 		return err
 	}
-	defer s.settleWork(ctx, run, lane, options, nil)
+	defer s.settleWork(ctx, run, lane, options)
 	if expectedRun != nil && expectedRun != run {
 		return nil
 	}
 	lane.configMu.Lock()
 	defer lane.configMu.Unlock()
-	current, err := s.GetSession(resource.SessionRef{SessionID: session.Status.SessionID})
+	current, err := s.readSession(resource.SessionRef{SessionID: session.Status.SessionID})
 	if err != nil {
 		return err
 	}

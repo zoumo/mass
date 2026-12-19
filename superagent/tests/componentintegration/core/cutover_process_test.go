@@ -23,7 +23,7 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-const currentCoreSchemaVersion = 35
+const currentCoreSchemaVersion = 40
 
 func TestCutoverDefaultAndSchema(t *testing.T) {
 	f := corefixture.New(t)
@@ -86,7 +86,7 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 }
 
 func TestCutoverRejectsPriorSchemasWithoutWriting(t *testing.T) {
-	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34} {
+	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			f := corefixture.New(t)
 			require.NoError(t, os.MkdirAll(f.Data, 0o700))
@@ -192,6 +192,8 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
 	check("SELECT name FROM pragma_table_info('tickets') WHERE name='report_creations'", nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "author_kind", "author_id"})
+	check("SELECT name FROM pragma_table_info('session_bindings') ORDER BY cid",
+		[]string{"seq", "id", "role", "owner_id", "generation", "created_at", "token", "spec", "state", "next_attempt_at", "body", "recovery_operations"})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "route_key", "route_result", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
 	check(`SELECT name||':'||hidden FROM pragma_table_xinfo('scheduled_tasks') ORDER BY cid`,

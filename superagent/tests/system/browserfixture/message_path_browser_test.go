@@ -129,7 +129,6 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	_, err = db.ExecContext(t.Context(), `INSERT INTO internal_events
  (event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,delivery_status,refs)
  VALUES ('saved-reminder','reply_reminder',?1,'core','core','ticket',?2,1,'sent','[]'),
- ('saved-missing','ticket_reply_missing',?1,'core','core','issue',?3,1,'sent',json_array(json_object('kind','ticket','id',?2))),
  ('saved-unconfirmed','ticket_execution_unconfirmed',?1,'core','core','issue',?3,1,'sent',json_array(json_object('kind','ticket','id',?2)))`,
 		gapWork.Ticket.UpdatedAt, gapWork.Ticket.ID, second)
 	require.NoError(t, err)

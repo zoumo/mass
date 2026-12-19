@@ -418,11 +418,11 @@ func TestRPCCloseExternalAdmission(t *testing.T) {
 	require.Equal(t, `"internal"`, string(response.ID))
 }
 
-func TestRPCV1InitializeClosesConnection(t *testing.T) {
+func TestRPCV2InitializeClosesConnection(t *testing.T) {
 	_, httpServer := newRPCServer(t, transport.Options{Token: "test-token"})
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
 
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, "2"))
 	requireRPCError(t, readRPC(t, conn), rpcwire.CodeProtocolState, `"init"`, "unsupported_protocol_version")
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(3*time.Second)))
 	_, _, err := conn.ReadMessage()

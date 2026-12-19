@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Runtime 并管理实际运行资源�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-18T01:11:20+08:00"
+  at: "2026-12-18T12:50:59+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -28,6 +28,8 @@ sources:
 | [RuntimeCore 与 RuntimeSession](runtime-core.tsp) | 启停实例运行资源，操作原生 Session |
 
 类型到具体实现的映射由运行时模块内部维护，不要求 Service 注册、获取工厂或管理插件。未知类型明确失败。
+
+validateInitialInput(type, name, input) 在恢复前按已登记的 Core 校验输入。冷启动时按类型执行同样的校验，未知类型或不支持的输入直接失败。校验不构造 Core，也不启动 Agent。
 
 validateConfig(type, config) 只校验类型与配置。create(type, name, config) 校验并登记未启动的 Core，名称取自 Runtime.metadata.name。未知类型、配置错误或重复登记均失败。只有 start 才取得运行资源。
 
@@ -69,7 +71,7 @@ Runtime spec 的 Session 默认值独立于类型专属 `config` 及其运行快
 
 RuntimeSessionSpec 描述 cwd、systemPrompt、additionalDirs、config、tools 和 mcpServers。Service 模块 SessionSpec 复用同一组字段并增加 runtimeRef。工具的默认值、合并和生效规则见 [Runtime Session 默认配置](session-defaults.md#tools)。mcpServers 已由 Service 合并。非 nil 时是本次 Session 声明的有效列表，nil 时保留未声明状态。adapter 校验本类型支持的 transport、字段与名称约束，并按 [MCP 合并与隔离规则](session-defaults.md#mcpservers)配置原生会话。SDK 决定本次工具选项的生效值和错误。
 
-创建和恢复不隐式发送输入。RuntimeCore.newSession 接收 SessionAddress（namespace、sessionName）；Service 在副作用前传入名称，adapter 固定在原运行绑定中。地址不是 Session spec，不参与配置版本。RuntimeSession.open 接收独立于 spec 的显式 SessionInput，校验先于副作用，同一打开或恢复所有者登记工作后提交；不支持的内容拒绝，不丢字段或转换为隐藏 prompt。普通恢复、load 和重启不重放旧输入。SessionInfo 返回 sessionId、实际能力、实际功能值与仅本次显式输入的 initialInputReceipt，配置 generation 由 Service 模块的运行绑定记录。显式恢复的提交、真实身份门、早到事实与不可回滚失败语义见 [Service 恢复合同](../service/session.md#恢复)。原生身份由 [SDK 创建和恢复合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md)确认。
+创建和恢复不隐式发送输入。RuntimeCore.newSession 接收 SessionAddress（namespace、sessionName）；Service 在副作用前传入名称，adapter 固定在原运行绑定中。地址不是 Session spec，不参与配置版本。RuntimeSession.open 仅在创建时接收独立于 spec 的显式 SessionInput 并返回 initialInputReceipt。提供 resumeId 时禁止同时传入输入。Service 在恢复提交后向同一附着发送各调用的显式输入。普通恢复、load 和重启不重放旧输入。SessionInfo 返回 sessionId、实际能力和实际功能值，配置 generation 由 Service 模块的运行绑定记录。详见 [Service 恢复合同](../service/session.md#恢复)。原生身份由 [SDK 创建和恢复合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md)确认。
 
 ## 远端安全要求
 
@@ -95,7 +97,7 @@ RuntimeSession.close 只作用于一个 Session。Service 可从任意 Session �
 
 Claude Runtime 采用 [SDK 本地子进程生命周期证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#本地子进程生命周期)。进程 Wait 结果归属于原 Session 绑定，可在退出后读取。Runtime 独立确认 SDK 释放、原 Session 事件消费结束和已接纳输出完成路由，随后释放绑定。流 EOF 单独出现时沿用观察丢失流程。Runtime 不额外 interrupt、等待工作终止、强杀、按 PID 清理或探测后端健康，也不自动重试。
 
-命令接纳时固定当前会话运行及工作；旧操作或事件不能在恢复后改绑。返回接受证据不表示工作完成；取消确认不表示前台终止。未知副作用返回 outcome_unknown，不能自动重发。单会话失败不应停止健康共享运行。
+命令接纳时固定当前 RuntimeSession。[普通取消](events.md#职责归属)由 SDK 在执行时选定原生目标。旧操作或事件不能在恢复后改绑。返回接受证据不表示工作完成；取消确认不表示前台终止。未知副作用返回 outcome_unknown，不能自动重发。单会话失败不应停止健康共享运行。
 
 Codex Runtime 在 start 取得共享 Core 的本地进程证据，退出结果可由 Service 晚订阅读取。单个 Session 关闭只释放其绑定。确认共享进程意外退出后，Runtime 等待 SDK 释放证据，排空各 Session 已接纳的输出，并完成各自事件流的交付。Service 按[停止 Runtime 的协调职责](../service/design.md#停止-runtime-的协调职责)结算整次运行。
 

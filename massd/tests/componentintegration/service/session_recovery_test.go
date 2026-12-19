@@ -80,10 +80,6 @@ func (d *recoveryDriver) OpenSessionWithInput(context.Context, runtime.Address, 
 	return runtime.SessionInfo{}, errors.New("unexpected initial input on create")
 }
 
-func (d *recoveryDriver) ResumeSessionWithInput(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
-	return d.ResumeSession(ctx, id, address, spec)
-}
-
 func (d *recoveryDriver) CloseSession(ctx context.Context, id string) error {
 	if id == "fast" {
 		d.fastCloses.Add(1)
@@ -110,6 +106,11 @@ func (d *recoveryDriver) Stop(context.Context) error { d.pipe.End(nil); return n
 type recoveryFactory struct{ d *recoveryDriver }
 
 func (f recoveryFactory) Validate(runtime.Config) error { return nil }
+
+func (f recoveryFactory) ValidateInitialInput(input runtime.Input) error {
+	return f.d.ValidateInitialInput(input)
+}
+
 func (f recoveryFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.d), nil
 }
@@ -483,8 +484,8 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 		{name: "reserved provider reason without evidence", code: "conflict", reason: "native_open_failed", result: errors.Join(&runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonRecoveryMaterialMissing}, runtime.ErrResourcesReleased)},
 		{name: "missing with unsettled status", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, status: true},
 		{name: "missing with unsettled cleanup", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, native: true, cleanup: true},
-		{name: "possible input even after cleanup", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, input: true, native: true},
-		{name: "unknown input without a handle", code: "outcome_unknown", reason: "resume_input_unverified", result: errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}, missing), input: true},
+		{name: "released open failed before input", code: "conflict", reason: "native_open_failed", result: missing, input: true, native: true},
+		{name: "unknown restore without a handle", code: "outcome_unknown", reason: "operation_unconfirmed", result: errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}, missing), input: true},
 		{name: "capacity after native dispatch", code: "conflict", reason: "native_open_failed", result: runtime.ErrResumeCapacity, native: true},
 	} {
 		s.Run(tc.name, func() {
@@ -517,6 +518,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			s.Equal(tc.code, public.Code)
 			s.Equal(tc.reason, public.Reason)
 			s.Nil(result.InitialInputReceipt)
+			s.Nil(result.InitialInputError)
 			current, err := s.svc.GetSession(ref)
 			s.Require().NoError(err)
 			s.Equal(original.Metadata.UID, current.Metadata.UID)
@@ -648,13 +650,13 @@ func (s *RecoverySuite) TestSameSessionCloseAndResumeHaveOneController() {
 	go func() { _, err := s.svc.ResumeSession(context.Background(), ref); restored <- err }()
 	select {
 	case err := <-restored:
-		s.Fail("restore escaped original close", "%v", err)
-		return
-	case <-time.After(50 * time.Millisecond):
+		s.Require().ErrorIs(err, runtime.ErrFailedPrecondition)
+		s.Equal(runtime.ResumeReasonOwnerConflict, transport.PublicError(err).Reason)
+	case <-time.After(time.Second):
+		s.FailNow("resume did not report the accepted close")
 	}
 	s.release()
 	s.Require().NoError(<-closed)
-	s.Require().ErrorIs(<-restored, runtime.ErrFailedPrecondition)
 	_, err := s.svc.ResumeSession(context.Background(), ref)
 	s.Require().NoError(err)
 	r, err := s.svc.GetSession(ref)
@@ -824,7 +826,7 @@ func (d *recoveryDriver) Open(ctx context.Context, address runtime.Address, requ
 		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
 	}
 	if request.ResumeID != "" && request.InitialInput != nil {
-		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+		return runtime.SessionInfo{}, errors.New("unexpected input before resume commit")
 	}
 	if request.ResumeID == "" {
 		return d.OpenSession(ctx, address, request.Spec)

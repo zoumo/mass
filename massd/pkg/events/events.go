@@ -14,16 +14,15 @@ import (
 )
 
 type EventBase struct {
-	Native      *agent.NativeEvent  `json:"native,omitempty"`
-	Replay      *ReplaySource       `json:"replay,omitempty"`
-	EventID     string              `json:"eventId"`
-	Namespace   string              `json:"namespace"`
-	SessionName string              `json:"sessionName"`
-	SessionID   string              `json:"sessionId"`
-	Time        time.Time           `json:"time"`
-	ItemID      string              `json:"itemId,omitempty"`
-	Work        *agent.WorkEvidence `json:"work,omitempty"`
-	Meta        map[string]any      `json:"_meta,omitempty"`
+	Native      *agent.NativeEvent `json:"native,omitempty"`
+	Replay      *ReplaySource      `json:"replay,omitempty"`
+	EventID     string             `json:"eventId"`
+	Namespace   string             `json:"namespace"`
+	SessionName string             `json:"sessionName"`
+	SessionID   string             `json:"sessionId"`
+	Time        time.Time          `json:"time"`
+	ItemID      string             `json:"itemId,omitempty"`
+	Meta        map[string]any     `json:"_meta,omitempty"`
 }
 
 type ReplaySource struct {
@@ -84,9 +83,6 @@ func (e SessionEvent) Validate() error {
 	if e.Replay != nil && e.Replay.LoadID == "" {
 		return errors.New("missing replay loadId")
 	}
-	if e.Replay != nil && e.Work != nil {
-		return errors.New("replay cannot carry live work evidence")
-	}
 	if e.Replay != nil && e.Native != nil {
 		return errors.New("replay cannot carry live native evidence")
 	}
@@ -99,7 +95,6 @@ func (e SessionEvent) sdkEvent() agent.Event {
 		SessionID: e.SessionID,
 		Time:      e.Time,
 		ItemID:    e.ItemID,
-		Work:      e.Work,
 		Payload:   e.payload,
 		Meta:      e.Meta,
 		Native:    e.Native,

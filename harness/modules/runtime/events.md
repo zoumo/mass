@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-17T19:18:53+08:00"
+  at: "2026-12-18T12:47:50+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -22,11 +22,11 @@ SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目
 
 ## 职责归属
 
-Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`work`、`type`、`payload`、`native` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。`RuntimeSession.events()` 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
+Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`type`、`payload`、`native` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。`RuntimeSession.events()` 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
 
-Runtime 透传 [SDK 工作证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)与[输入回执](../../shared/models.tsp)的 `workId`。`submission` 仅标识提交。只有匹配的 `terminal` 才确认工作完成。子线程、缺少状态的事件和显式回放均不改变根工作。
+Runtime 透传 [SDK 会话事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)与[输入回执](../../shared/models.tsp)。`submission` 仅标识提交。SDK 维护前台状态，子线程、历史回放和迟到的旧活动结束事件不能将当前前台置为空闲。
 
-取消由当前绑定的 Codex 或 Claude Session 使用 [SDK 按目标复用中断](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#中断回执)（`oncePerTarget=true`）。Runtime 不从事件与回执的到达顺序推断当前目标。输入等待回复期间允许取消。SDK 已选定新目标时，即使旧目标的 `inactive` 和新输入回执均未送达，也立即控制新目标。旧回执不能覆盖后续工作。
+取消由当前绑定的 Codex 或 Claude Session 使用 [SDK 按目标复用中断](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#中断回执)（`oncePerTarget=true`）。SDK 执行中断时选定当前工作，选定后禁止把旧控制重放给其他目标。Runtime 不从事件与回执的到达顺序推断当前目标。输入等待回复期间允许取消。SDK 已选定新目标时，即使旧事件或输入回执尚未送达，也按选定目标执行。旧回执不能覆盖后续工作。
 
 同轮追加、未接纳的输入、迟到的初始空闲和迟到的旧工作失活不能导致重复控制。明确未发送允许重试。已发送或结果未知时，同一目标复用已有证据，包括写失败导致 SDK 关闭的情况。Runtime 开始关闭后拒绝新操作。控制确认不证明工作已停止。
 
@@ -41,6 +41,8 @@ URL 接受回执送达后，交互保持待决。SDK 将原生完成观察关联
 ### 顺序与来源
 
 同一对象按接纳顺序交付事实、加载控制与实时观察。不同对象间没有业务顺序。原生身份确定前由适配器有界暂存，完整事件由 Service 按[原绑定核验](../service/session.md#事件路由)。SDK 自愈期间保留对象和来源，不能重放已提交的命令。
+
+多个客户端共享同一原生 Session 时，即使本地从未提交输入或已观察到 `idle`，当前来源交付的其他客户端新 Turn 仍按序转发。收到有效的前台活动通知时，按[状态投影](#状态投影)处理并撤销旧空闲期限。该观察不能补作本地[输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，也不授予[交互回答权](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#交互与回答权限)。
 
 ### 背压与公平性
 
@@ -94,7 +96,7 @@ Runtime 转发 [SDK 状态更新](https://github.com/zoumo/agent-sdk-go/blob/mai
 | 原运行失联或原生状态未知 | unknown；不推断为 idle/offline，不解除原操作责任 |
 | Session close 接纳或 Runtime 停止进入关闭 | closing；运行通知不得越过关闭栅栏重开准入，SDK close 成功后为 offline，失败保持 closing |
 
-Service 在交付前完成上游来源与业务路由校验。实时 Broadcast 和 Handler 都只接收 SessionEvent，私有 Source 不进入 JSON。状态 Handler 可以按 Session 身份自行异步更新 MetaStore，依据当前资源版本、当前运行身份和 closing 保护写入。失败诊断并继续，通知可早于查询状态，不保证最终追上。工作证据不证明运行释放或授予控制权限。closing 不能由运行通知重开准入，offline 只有显式 resume 接纳才能进入 opening，业务生命周期写入仍由 Service 同步协调。
+Service 在交付前完成上游来源与业务路由校验。实时 Broadcast 和 Handler 都只接收 SessionEvent，私有 Source 不进入 JSON。状态 Handler 可以按 Session 身份自行异步更新 MetaStore，依据当前资源版本、当前运行身份和 closing 保护写入。失败诊断并继续，通知可早于持久投影。单会话查询从当前附着读取已观察状态。空闲不能证明运行释放或授予控制权限。closing 不能由运行通知重开准入，offline 只有显式 resume 接纳才能进入 opening，业务生命周期写入仍由 Service 同步协调。
 
 ## 配置与交互
 

@@ -12,7 +12,6 @@ const (
 	ticketSessionUpdateKind = "ticket_session_update"
 	ticketReplyKind         = "ticket_reply"
 	replyReminderKind       = "reply_reminder"
-	missingReplyKind        = "ticket_reply_missing"
 	uncertainReplyKind      = "ticket_execution_unconfirmed"
 )
 
@@ -181,6 +180,15 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 				}
 				return result, event, problem("failed_precondition", reason)
 			}
+			if binding.ReminderEventID != "" {
+				if err := supersedeInternalEvent(ctx, tx, binding.ReminderEventID); err != nil {
+					return result, event, err
+				}
+				binding.ReminderEventID = ""
+				if err := saveBindingBody(ctx, tx, binding); err != nil {
+					return result, event, err
+				}
+			}
 		}
 		event.Kind = ticketSessionUpdateKind
 	case "supplement_ticket":
@@ -216,11 +224,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 			if err := checkWorkspace(t.Workspace); err != nil {
 				return result, event, err
 			}
-			previous, err := previousTicketBinding(ctx, tx, t.ID)
-			if err != nil {
-				return result, event, err
-			}
-			binding, err := s.createTicketBinding(ctx, tx, t, previous, now(), id)
+			binding, err := s.createTicketBinding(ctx, tx, t, now(), id)
 			if err != nil {
 				return result, event, err
 			}
@@ -274,7 +278,7 @@ func blockTicket(ctx context.Context, tx *sql.Tx, t Ticket) error {
  WHERE receiver_kind='ticket' AND receiver_id=? AND kind<>? AND delivery_status IN ('pending','dispatching')`, t.ID, contextSupplement); err != nil {
 		return storageError()
 	}
-	b.WorkObservation, b.ReminderEventID = nil, ""
+	b.ReminderEventID = ""
 	return saveBindingBody(ctx, tx, b)
 }
 
@@ -287,7 +291,8 @@ func workEventCurrent(ctx context.Context, tx *sql.Tx, b SessionBinding, d inter
 		return false, err
 	}
 	if d.Kind == replyReminderKind {
-		return t.Status == "active" && d.ID == current.ReminderEventID && current.WorkObservation != nil && current.WorkObservation.ReplyState == "reminded", nil
+		id, err := awaitingDispatch(ctx, tx, current)
+		return t.Status == "active" && id != "" && d.ID == current.ReminderEventID && d.ID == creationKey("evt", replyReminderKind, id), err
 	}
 	return d.Kind == contextSupplement || t.Status == "active", nil
 }

@@ -36,7 +36,6 @@ type closeDriver struct {
 	promptEntered chan context.Context
 	promptRelease chan struct{}
 	promptOnce    sync.Once
-	promptWork    string
 	promptErr     error
 	resumeEntered chan struct{}
 	resumeRelease chan struct{}
@@ -160,7 +159,7 @@ func (d *closeDriver) SendPrompt(ctx context.Context, _ string, _ runtime.Input)
 	if d.promptErr != nil {
 		return runtime.InputReceipt{}, d.promptErr
 	}
-	return runtime.InputReceipt{Submission: "close-test", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, WorkID: d.promptWork}, nil
+	return runtime.InputReceipt{Submission: "close-test", Result: agent.InputApplied, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}, nil
 }
 
 func (d *closeDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
@@ -228,6 +227,9 @@ func (d *closeDriver) releaseClose() {
 type closeFactory struct{ driver *closeDriver }
 
 func (f closeFactory) Validate(runtime.Config) error { return nil }
+
+func (closeFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f closeFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -296,10 +298,19 @@ func newCloseFixtureWithShutdown(t *testing.T, wrap func(metastore.MetaStore) me
 
 type gatedMeta struct {
 	metastore.MetaStore
-	calls   atomic.Int32
-	blockAt atomic.Int32
-	entered chan struct{}
-	release chan struct{}
+	idleProjected atomic.Bool
+	calls         atomic.Int32
+	blockAt       atomic.Int32
+	entered       chan struct{}
+	release       chan struct{}
+}
+
+func (m *gatedMeta) UpdateSession(r resource.Session) (resource.Session, error) {
+	saved, err := m.MetaStore.UpdateSession(r)
+	if err == nil && saved.Status.State == events.Idle {
+		m.idleProjected.Store(true)
+	}
+	return saved, err
 }
 
 func (m *gatedMeta) GetSession(ref resource.SessionRef) (resource.Session, error) {
@@ -412,6 +423,9 @@ func TestCloseAcceptanceRejectsWorkBeforeLaneIsMarked(t *testing.T) {
 	t.Cleanup(releaseMeta)
 	f.driver.releaseClose()
 	f.driver.releasePrompt()
+	// CreateSession can expose Idle before the opening event's projection reads
+	// metadata. Wait for its write so only Close counts toward the second read.
+	require.Eventually(t, gate.idleProjected.Load, time.Second, time.Millisecond, "opening Idle event was not projected")
 	gate.calls.Store(0)
 	gate.blockAt.Store(2)
 

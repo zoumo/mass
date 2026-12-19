@@ -202,12 +202,10 @@ func TestObserverIssueActivityReminderOwnership(t *testing.T) {
  INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES ('mass-i1',1,'2026-01-01','{}','worker','');
  INSERT INTO internal_events(event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,delivery_status,refs)
  VALUES ('remind','reply_reminder','2026-01-03','core','core','ticket','mass-i1-t1',1,'sent','[]'),
- ('missing','ticket_reply_missing','2026-01-02','core','core','issue','mass-i1',1,'sent','[{"kind":"ticket","id":"mass-i1-t1"}]'),
  ('uncertain','ticket_execution_unconfirmed','2026-01-01','core','core','issue','mass-i1',1,'sent','[{"kind":"ticket","id":"mass-i1-t1"}]');`)
 	rows, _ := issueEvents(t, p, "issueId=mass-i1&filter=ticket")
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 1)
 	require.Equal(t, "ticket_execution_unconfirmed", rows[0].Kind)
-	require.Equal(t, "ticket_reply_missing", rows[1].Kind)
 	for _, row := range rows {
 		require.Equal(t, "mass-i1-t1", row.TicketID)
 	}

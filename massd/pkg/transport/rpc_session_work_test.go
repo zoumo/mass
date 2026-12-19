@@ -184,6 +184,9 @@ func (d *sessionWorkRPCDriver) promptChannels() (<-chan struct{}, chan struct{},
 type sessionWorkRPCFactory struct{ driver *sessionWorkRPCDriver }
 
 func (sessionWorkRPCFactory) Validate(runtime.Config) error { return nil }
+
+func (sessionWorkRPCFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f sessionWorkRPCFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -284,7 +287,6 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 	}, nil)
 	fixture.driver.setAnswerResult(runtime.Acceptance{NativeRecorded: runtime.Bool(true)}, nil)
 	fixture.driver.setCancelResult(runtime.CancelReceipt{
-		Target:     "work-1",
 		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, Result: "controlAcknowledged",
 	}, nil)
 	conn := sessionWorkRPCConn(t, fixture)
@@ -342,7 +344,7 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 	sendCall(t, conn, "cancel", "session/cancel", fmt.Sprintf(`{"session":%s}`, nameRef))
 	canceled := readRPC(t, conn)
 	require.Nil(t, canceled.Error)
-	require.JSONEq(t, `{"target":"work-1","result":"controlAcknowledged","acceptance":{"sent":true}}`, string(canceled.Result))
+	require.JSONEq(t, `{"result":"controlAcknowledged","acceptance":{"sent":true}}`, string(canceled.Result))
 
 	fixture.driver.setCancelResult(runtime.CancelReceipt{Result: "noActiveWork", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, nil)
 	sendCall(t, conn, "cancel-empty", "session/cancel", fmt.Sprintf(`{"session":%s}`, sessionWorkRefJSON(t, fixture.ref)))
@@ -386,6 +388,7 @@ func TestRPCSessionWorkInvalidParamsDoNotDispatch(t *testing.T) {
 		{name: "answer unknown field", method: "session/answer", params: fmt.Sprintf(`{"session":%s,"interaction":"i","answer":null,"extra":true}`, ref)},
 		{name: "cancel missing session", method: "session/cancel", params: `{}`},
 		{name: "cancel null session", method: "session/cancel", params: `{"session":null}`},
+		{name: "cancel retired target", method: "session/cancel", params: fmt.Sprintf(`{"session":%s,"workId":"retired"}`, ref)},
 		{name: "cancel unknown field", method: "session/cancel", params: fmt.Sprintf(`{"session":%s,"wait":true}`, ref)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -432,7 +435,7 @@ func TestRPCSessionWorkLongPromptAllowsConcurrentCancelAndAnswer(t *testing.T) {
 	fixture.driver.setPromptBlock()
 	fixture.driver.setPromptResult(runtime.InputReceipt{Submission: "late-input"}, nil)
 	fixture.driver.setAnswerResult(runtime.Acceptance{Sent: runtime.Bool(true)}, nil)
-	fixture.driver.setCancelResult(runtime.CancelReceipt{Target: "work-1", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, Result: "controlAcknowledged"}, nil)
+	fixture.driver.setCancelResult(runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, Result: "controlAcknowledged"}, nil)
 	conn := sessionWorkRPCConn(t, fixture)
 	entered, release, finished := fixture.driver.promptChannels()
 	ref := sessionWorkRefJSON(t, fixture.ref)
@@ -459,7 +462,7 @@ func TestRPCSessionWorkLongPromptAllowsConcurrentCancelAndAnswer(t *testing.T) {
 		responses[string(response.ID)] = response
 	}
 	require.Nil(t, responses[`"cancel"`].Error)
-	require.JSONEq(t, `{"target":"work-1","result":"controlAcknowledged","acceptance":{"sent":true}}`, string(responses[`"cancel"`].Result))
+	require.JSONEq(t, `{"result":"controlAcknowledged","acceptance":{"sent":true}}`, string(responses[`"cancel"`].Result))
 	require.Nil(t, responses[`"answer"`].Error)
 	require.JSONEq(t, `{"interaction":"interaction-1","evidence":{"sent":true}}`, string(responses[`"answer"`].Result))
 

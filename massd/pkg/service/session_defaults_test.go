@@ -3,6 +3,8 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -22,11 +24,13 @@ import (
 type defaultsDriver struct {
 	pipe *runtimefixture.Outputs
 
-	mu      sync.Mutex
-	starts  int
-	opens   []runtime.SessionSpec
-	resumes []runtime.SessionSpec
-	next    int
+	mu          sync.Mutex
+	starts      int
+	opens       []runtime.SessionSpec
+	resumes     []runtime.SessionSpec
+	resumeError error
+	resumeGate  func()
+	next        int
 }
 
 func (d *defaultsDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
@@ -55,7 +59,14 @@ func (d *defaultsDriver) OpenSession(_ context.Context, a runtime.Address, spec 
 func (d *defaultsDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.resumes = append(d.resumes, spec)
+	err, gate := d.resumeError, d.resumeGate
 	d.mu.Unlock()
+	if gate != nil {
+		gate()
+	}
+	if err != nil {
+		return runtime.SessionInfo{}, err
+	}
 	return runtime.SessionInfo{
 		SessionID:      id,
 		Capabilities:   agent.Capabilities{},
@@ -77,6 +88,9 @@ func (d *defaultsDriver) Stop(context.Context) error {
 type defaultsFactory struct{ driver *defaultsDriver }
 
 func (defaultsFactory) Validate(runtime.Config) error { return nil }
+
+func (defaultsFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+
 func (f defaultsFactory) New(string, runtime.Config) (runtime.Core, error) {
 	return runtimefixture.New(f.driver), nil
 }
@@ -301,4 +315,122 @@ func (d *defaultsDriver) Open(ctx context.Context, address runtime.Address, requ
 		return d.OpenSession(ctx, address, request.Spec)
 	}
 	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+}
+
+func TestResumeCredentialRotation(t *testing.T) {
+	svc, driver, st := newDefaultsFixture(t)
+	ctx := t.Context()
+	dir := t.TempDir()
+	require.NoError(t, os.Chmod(dir, 0o700))
+	old := resource.CredentialBinding{ID: "first", Generation: 1}
+	next := resource.CredentialBinding{ID: "second", Generation: 3}
+	path := filepath.Join(dir, old.FileName("one", "resume"))
+	target := filepath.Join(dir, next.FileName("one", "resume"))
+	server := func(name, path string) runtime.MCPServer {
+		return runtime.MCPServer{Name: name, Type: "http", URL: "https://example.org/" + name, Headers: []mcp.NamedValue{{
+			Name: "Authorization", ValueFrom: &mcp.ValueSource{FileKeyRef: &mcp.FileKeyRef{Key: "AUTHORIZATION", Path: path}},
+		}}}
+	}
+	other := server("other", filepath.Join(dir, "other.env"))
+	original, err := st.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "resume"},
+		Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work", MCPServers: &[]runtime.MCPServer{
+			server("core", path), server("relay", path), other,
+		}}},
+		Status: resource.SessionStatus{SessionID: "native-resume", State: "offline"},
+	})
+	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
+	rotation := resource.CredentialRotation{
+		SessionUID: original.Metadata.UID, ResourceVersion: original.Metadata.ResourceVersion,
+		PreviousPath: path, Previous: old, Next: next,
+	}
+	resume := func(r resource.CredentialRotation) error {
+		_, err := svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{CredentialRotation: &r})
+		return err
+	}
+	require.NoError(t, os.Symlink(path, target))
+	require.Error(t, resume(rotation))
+	require.NoError(t, os.Remove(target))
+	require.NoError(t, os.WriteFile(target, []byte("AUTHORIZATION=example"), 0o600))
+	for _, mutate := range []func(*resource.CredentialRotation){
+		func(r *resource.CredentialRotation) { r.SessionUID = "another" },
+		func(r *resource.CredentialRotation) { r.ResourceVersion = "stale" },
+		func(r *resource.CredentialRotation) { r.Previous.ID = "another" },
+		func(r *resource.CredentialRotation) { r.PreviousPath = filepath.Join(dir, "other.env") },
+		func(r *resource.CredentialRotation) { r.Next.Generation = 1 },
+		func(r *resource.CredentialRotation) { r.Next.ID = old.ID },
+		func(r *resource.CredentialRotation) { r.Next.ID = "../other" },
+	} {
+		bad := rotation
+		mutate(&bad)
+		require.Error(t, resume(bad))
+	}
+	before, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, original, before)
+	raceResume := func(owner, contender resource.SessionResume, openErr error) error {
+		t.Helper()
+		entered, release := make(chan struct{}), make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		driver.mu.Lock()
+		driver.resumeError = openErr
+		driver.resumeGate = sync.OnceFunc(func() {
+			close(entered)
+			<-release
+		})
+		driver.mu.Unlock()
+		done := make(chan error, 1)
+		go func() {
+			_, err := svc.ResumeSessionWithOptions(ctx, ref, owner)
+			done <- err
+		}()
+		select {
+		case <-entered:
+		case err := <-done:
+			t.Fatalf("owner ended before open: %v", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("owner did not reach open")
+		}
+		wait, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		_, err := svc.ResumeSessionWithOptions(wait, ref, contender)
+		var conflict *runtime.OperationError
+		require.ErrorAs(t, err, &conflict)
+		require.Equal(t, runtime.ResumeReasonOwnerConflict, conflict.Reason)
+		unblock()
+		return <-done
+	}
+	plain := resource.SessionResume{}
+	rotate := resource.SessionResume{CredentialRotation: &rotation}
+	require.Error(t, raceResume(rotate, plain, runtime.ErrResourcesReleased))
+	failed, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, "offline", string(failed.Status.State))
+	require.Equal(t, target, (*failed.Spec.MCPServers)[0].Headers[0].ValueFrom.FileKeyRef.Path)
+	require.Error(t, resume(rotation))
+	require.NoError(t, raceResume(plain, rotate, nil))
+	current, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, original.Metadata.Generation+1, current.Metadata.Generation)
+	require.Equal(t, current.Metadata.Generation, current.Status.AppliedGeneration)
+	expected := []runtime.MCPServer{server("core", target), server("relay", target), other}
+	require.Equal(t, expected, *current.Spec.MCPServers)
+	rotation.ResourceVersion = current.Metadata.ResourceVersion
+	rotation.Previous, rotation.PreviousPath = next, target
+	rotation.Next = resource.CredentialBinding{ID: "third", Generation: 4}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, rotation.Next.FileName("one", "resume")), nil, 0o600))
+	require.Error(t, resume(rotation))
+	reused, err := svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	require.Equal(t, current.Spec, reused.Spec)
+	driver.mu.Lock()
+	defer driver.mu.Unlock()
+	require.Len(t, driver.resumes, 2)
+	require.Equal(t, driver.resumes[0], driver.resumes[1])
+	resolved := *driver.resumes[0].MCPServers
+	require.Len(t, resolved, len(expected)+1)
+	require.Equal(t, "runtime", resolved[0].Name)
+	require.Equal(t, expected, resolved[1:])
 }

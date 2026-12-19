@@ -447,7 +447,7 @@ func (f *fixture) turn(ctx context.Context, s session, job workload, turn string
 		return fmt.Errorf("session/prompt: %w", err)
 	}
 	metrics.trackInput(time.Since(start))
-	if receipt.Result != agent.InputAppliedNewWork || receipt.Submission != turn ||
+	if receipt.Result != agent.InputApplied || receipt.Submission != turn ||
 		receipt.Acceptance.NativeAccepted == nil || !*receipt.Acceptance.NativeAccepted {
 		return fmt.Errorf("invalid receipt for new work %s: %+v", turn, receipt)
 	}
