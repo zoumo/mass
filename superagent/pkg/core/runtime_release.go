@@ -136,10 +136,9 @@ func ticketWritesSettled(ctx context.Context, query recoveryReader, ticketID str
 
 func canReplaceAfterTimeout(b SessionBinding, session resource.Session) bool {
 	return session.Status.State == "offline" && session.Status.Reason == resource.SessionReasonOwnerReleased &&
-		session.Metadata.ResourceVersion != "" && b.Recovery.Resume.Classification == "temporarily_unavailable" &&
-		recoveryExpired(b.Recovery)
+		session.Metadata.ResourceVersion != "" && recoveryExpired(b.Recovery.ResumeStartedAt)
 }
 
-func recoveryExpired(r *Recovery) bool {
-	return r.ResumeStartedAt != "" && r.ResumeStartedAt <= after(-12*time.Second)
+func recoveryExpired(startedAt string) bool {
+	return startedAt != "" && startedAt <= after(-12*time.Second)
 }

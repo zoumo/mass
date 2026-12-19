@@ -410,9 +410,16 @@ immediate evaluation. After the deadline, capacity or temporary Runtime
 admission failures qualify only with a matching
 `offline/session_owner_released` readback. In every case Core
 requires [writer isolation](docs/role-mcp.md#retirement-and-stop-observation).
-Unresolved recovery backs off to 15 seconds. Use `nextAttemptAt` and
-`lastError` on the binding to inspect the next retry and
-`operator_review_required` diagnostic.
+An idle archived Session waits for input. When MASS rejects an archived
+Chat's first Resume for capacity or Runtime availability and there is no
+queued or in-flight input, Core discards that attempt's deadline. A later
+prompt starts a fresh attempt. An unconfirmed response retains the deadline.
+
+After 12 seconds of unresolved failures Core reports `operator_review_required`
+and backs off to 15 seconds. Before Resume, this review interval starts at
+the recovery's `createdAt`, including time spent waiting for writer isolation.
+Once Resume starts, the interval uses `resumeStartedAt`. Review alone grants
+no replacement authority. Inspect `nextAttemptAt` and `lastError` on the binding.
 
 The retired binding's completed recovery identifies the committed candidate
 by `replacementSessionBindingId`, `replacementGeneration` and `replacementName`.

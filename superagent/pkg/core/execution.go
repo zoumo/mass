@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -574,17 +575,25 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		return
 	}
 	record := func() {
-		if revision != 0 && b.State == "pending" && b.NextAttemptAt != "" && recoveryExpired(b.Recovery) {
-			b.NextAttemptAt = after(15 * time.Second)
-			b.LastError += ":operator_review_required"
-		}
 		if s.store.updateBindingAtRevision(ctx, b, revision) == nil {
 			outcome = b.State
 		}
 	}
+	waitForInput := func() {
+		b.LastError, b.NextAttemptAt = "session_archived", after(2*time.Second)
+		record()
+	}
+	failure := func(reason string) {
+		b.State, b.LastError, b.NextAttemptAt = "pending", reason, after(2*time.Second)
+		// A stalled handoff needs attention even if no Resume was allowed.
+		if revision != 0 && recoveryExpired(cmp.Or(b.Recovery.ResumeStartedAt, b.Recovery.CreatedAt)) {
+			b.NextAttemptAt = after(15 * time.Second)
+			b.LastError += ":operator_review_required"
+		}
+		record()
+	}
 	phase := "read"
 	retry := func(err error) {
-		b.State = "pending"
 		prefix := "session_prepare_"
 		if b.Role == "router" {
 			prefix += phase + "_"
@@ -593,13 +602,12 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		if !diagnosticToken.MatchString(code) {
 			code = "unavailable"
 		}
-		b.LastError = prefix + code
+		reason := prefix + code
 		var op *runtime.OperationError
 		if b.Role != "issue" && errors.As(err, &op) && diagnosticToken.MatchString(op.Reason) {
-			b.LastError += ":" + op.Reason
+			reason += ":" + op.Reason
 		}
-		b.NextAttemptAt = after(2 * time.Second)
-		record()
+		failure(reason)
 	}
 	firstPreparation := !b.PreparationStarted
 	c, err := s.massClient()
@@ -703,8 +711,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			retry(err)
 			return
 		}
-		b.LastError, b.NextAttemptAt = "session_missing", after(2*time.Second)
-		record()
+		failure("session_missing")
 		return
 	}
 	if marked, err := s.store.markBindingFlag(ctx, b, "pending", "$.preparationStarted"); err != nil || !marked {
@@ -712,9 +719,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	}
 	b.PreparationStarted = true
 	if err := s.capabilityFile(b, token); err != nil {
-		b.LastError = "capability_file_unavailable"
-		b.NextAttemptAt = after(2 * time.Second)
-		record()
+		failure("capability_file_unavailable")
 		return
 	}
 	validateSnapshot := func(session resource.Session) bool {
@@ -773,8 +778,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				}
 			}
 			if found.Spec.Archived && !wake {
-				b.LastError, b.NextAttemptAt = "session_archived", after(2*time.Second)
-				record()
+				waitForInput()
 				return
 			}
 		}
@@ -786,7 +790,8 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			unknown := ownershipUnconfirmed(found)
 			generation := found.Metadata.Generation
 			// Persist the first attempt before the RPC, including a lost response.
-			if b.Recovery.ResumeStartedAt == "" {
+			firstResume := b.Recovery.ResumeStartedAt == ""
+			if firstResume {
 				b.Recovery.ResumeStartedAt = now()
 				b.Recovery.Resume = &ResumeDiagnostic{Classification: "attempting"}
 				if s.store.updateBindingAtRevision(ctx, b, revision) != nil {
@@ -802,6 +807,13 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			}
 			if err != nil {
 				b.Recovery.Resume = resumeDiagnostic(err)
+				// A rejected Chat leaves no prompt to retry. Preserve the first
+				// attempt for durable input and unresolved earlier calls.
+				if chatPrompt && firstResume && found.Spec.Archived && temporaryResumeRejection(err) && !s.store.hasOutstandingInput(ctx, b) {
+					b.Recovery.ResumeStartedAt = ""
+					waitForInput()
+					return
+				}
 				if unknown && b.Recovery.Resume.Classification == "outcome_unknown" {
 					b.PreviousOwnerUnknown = true
 				}
@@ -816,7 +828,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 						return
 					case applied && (sessionPrepared(observed) || missing && resumeRecoveryMissing(observed)):
 						found, err = observed, nil
-					case applied && canReplaceAfterTimeout(b, observed) && s.store.writerReleased(ctx, b):
+					case applied && temporaryResumeRejection(err) && canReplaceAfterTimeout(b, observed) && s.store.writerReleased(ctx, b):
 						release := BindingClose{At: now(), Method: resource.SessionReasonOwnerReleased, ResourceVersion: observed.Metadata.ResourceVersion}
 						outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, release), "pending")
 						return

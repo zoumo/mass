@@ -61,6 +61,11 @@ type ResumeDiagnostic struct {
 
 var diagnosticToken = regexp.MustCompile(`^[a-z][a-z0-9_]{0,79}$`)
 
+func temporaryResumeRejection(err error) bool {
+	op, ok := errors.AsType[*runtime.OperationError](err)
+	return ok && op.Code == "conflict" && (op.Reason == runtime.ResumeReasonCapacity || op.Reason == runtime.ResumeReasonRuntimeUnavailable)
+}
+
 func resumeDiagnostic(err error) *ResumeDiagnostic {
 	d := &ResumeDiagnostic{Classification: "failed"}
 	op, ok := errors.AsType[*runtime.OperationError](err)
@@ -78,12 +83,12 @@ func resumeDiagnostic(err error) *ResumeDiagnostic {
 	case "outcome_unknown":
 		d.Classification = "outcome_unknown"
 	case "conflict":
-		switch d.Reason {
-		case runtime.ResumeReasonCapacity, runtime.ResumeReasonRuntimeUnavailable:
+		switch {
+		case temporaryResumeRejection(err):
 			d.Classification = "temporarily_unavailable"
-		case runtime.ResumeReasonOwnerConflict:
+		case d.Reason == runtime.ResumeReasonOwnerConflict:
 			d.Classification = "owner_conflict"
-		case runtime.ResumeReasonRecoveryMaterialMissing, resource.SessionReasonRecoveryMissing:
+		case d.Reason == runtime.ResumeReasonRecoveryMaterialMissing || d.Reason == resource.SessionReasonRecoveryMissing:
 			d.Classification = "recovery_material_missing"
 		}
 	}
