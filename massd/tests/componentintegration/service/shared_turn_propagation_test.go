@@ -368,6 +368,10 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 			require.Equal(t, state, resumed.Status.State)
 			require.Equal(t, state, mustSession(t, svc, ref).Status.State)
 			require.Zero(t, clock.Active())
+			sdk.latest().setStatus(agent.StateUnknown)
+			require.Equal(t, events.Unknown, mustSession(t, svc, ref).Status.State)
+			sdk.latest().setStatus(state)
+			require.Equal(t, state, mustSession(t, svc, ref).Status.State)
 		}
 		sub, err := svc.SubscribeEvents(ref)
 		require.NoError(t, err)
@@ -381,13 +385,44 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		}
 	})
 
+	t.Run("idle requires a current snapshot during silent reconnect", func(t *testing.T) {
+		sdk, _, svc, ref, sub := setup(t, agent.StateIdle)
+		_, err := svc.CloseSession(t.Context(), ref)
+		require.NoError(t, err)
+		resumed, err := svc.ResumeSession(t.Context(), ref)
+		require.NoError(t, err)
+		require.Equal(t, events.Idle, resumed.Status.State)
+		native := sdk.latest()
+
+		// The SDK keeps its stream open during recovery. Returning to the
+		// same state may produce no notification at all.
+		native.setStatus(agent.StateUnknown)
+		require.Equal(t, events.Unknown, mustSession(t, svc, ref).Status.State)
+		native.setStatus(agent.StateIdle)
+		require.Equal(t, events.Idle, mustSession(t, svc, ref).Status.State)
+
+		// Suppress stale idle without publishing a snapshot ahead of the
+		// corresponding event or using it to override a committed busy state.
+		native.setStatus(agent.StateRunning)
+		require.Equal(t, events.Unknown, mustSession(t, svc, ref).Status.State)
+		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{State: agent.StateRunning}, ""))
+		nextSubEvent(t, sub)
+		native.setStatus(agent.StateIdle)
+		require.Equal(t, events.Running, mustSession(t, svc, ref).Status.State)
+		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{State: agent.StateIdle}, ""))
+		nextSubEvent(t, sub)
+		waitSessionState(t, svc, ref, events.Idle)
+		native.setStatus(agent.StateUnknown)
+		require.Equal(t, events.Unknown, mustSession(t, svc, ref).Status.State)
+	})
+
 	t.Run("idle expiry rechecks requests before their notification arrives", func(t *testing.T) {
 		sdk, clock, svc, ref, sub := setup(t, agent.StateIdle)
 		native := sdk.latest()
 		checked := make(chan struct{})
 		native.mu.Lock()
 		native.pending = []agent.Event{newSDKEvent(sessionID, agent.InteractionRequestedPayload{
-			Interaction: "pending", Blocking: true,
+			Interaction: "pending", Blocking: false,
 			Request: agent.InteractionRequest{Kind: agent.InteractionForm, Message: "Question", RequestedSchema: map[string]any{"type": "object"}},
 		}, "")}
 		native.checked = checked
@@ -409,7 +444,7 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		waitSessionState(t, svc, ref, "offline")
 	})
 
-	t.Run("blocking child requests interrupt an idle root deadline", func(t *testing.T) {
+	t.Run("all pending child requests interrupt an idle root deadline", func(t *testing.T) {
 		sdk, clock, svc, ref, sub := setup(t, agent.StateUnknown)
 		native := sdk.latest()
 		native.setStatus(agent.StateIdle)
@@ -419,7 +454,7 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		clock.Advance(idleTimeout - time.Second)
 		for _, ref := range []agent.InteractionRef{"one", "two"} {
 			request := newSDKEvent(sessionID, agent.InteractionRequestedPayload{
-				Interaction: ref, Blocking: true,
+				Interaction: ref, Blocking: ref == "one",
 				Request: agent.InteractionRequest{Kind: agent.InteractionForm, Message: "Question", RequestedSchema: map[string]any{"type": "object"}},
 			}, "")
 			request.Meta = map[string]any{"sourceThreadId": "child", "parentThreadId": sessionID}

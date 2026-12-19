@@ -140,7 +140,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				}}
 			}, func(meta metastore.MetaStore) metastore.MetaStore {
 				if test.bindingFails {
-					meta = failResumeBindingStore{MetaStore: meta, err: bindingErr}
+					meta = failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
 				}
 				if test.faultsHistory {
 					meta = resumeOpeningBurstMeta{MetaStore: meta, allowClosing: allowClosing}
@@ -354,7 +354,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				}}
 			}, func(meta metastore.MetaStore) metastore.MetaStore {
 				if test.bindingFails {
-					return failResumeBindingStore{MetaStore: meta, err: bindingErr}
+					return failResumeBindingStore{MetaStore: meta, sessionID: id, err: bindingErr}
 				}
 				return meta
 			})

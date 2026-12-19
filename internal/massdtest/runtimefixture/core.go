@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -142,20 +143,34 @@ type Session struct {
 	once     sync.Once
 	id, load string
 	source   events.Source
+	latest   atomic.Pointer[events.SessionEvent]
 }
 
-// Status returns the fixture peer's independently controlled live snapshot.
+// Event-only fixtures mirror their live state. Scenarios can independently
+// control the snapshot to exercise missing or delayed notifications.
 func (session *Session) Status() agent.SessionStatus {
 	if peer, ok := session.scenario.(interface {
 		SessionStatus(string, events.Source) agent.SessionStatus
 	}); ok {
 		return peer.SessionStatus(session.id, session.source)
 	}
+	if e := session.latest.Load(); e != nil && e.SessionID == session.id &&
+		(session.source.SameRun(e.Source()) || session.load != "") {
+		return e.Payload().(events.StateUpdate).SessionStatus.Clone()
+	}
 	return (agent.SessionStatus{}).Clone()
 }
 
 func (session *Session) Events() events.Stream {
-	return session.stream
+	return session
+}
+
+func (session *Session) Next(ctx context.Context) (events.StreamItem, error) {
+	item, err := session.stream.Next(ctx)
+	if _, ok := item.Event.Payload().(events.StateUpdate); ok && item.Event.Replay == nil {
+		session.latest.Store(&item.Event)
+	}
+	return item, err
 }
 
 func (session *Session) finish(err error) error {
