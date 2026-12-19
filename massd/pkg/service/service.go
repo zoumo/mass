@@ -1519,6 +1519,7 @@ func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane)
 }
 
 func (s *Service) publish(r resource.Session, e events.SessionEvent) error {
+	_, stateUpdate := e.Payload().(events.StateUpdate)
 	s.mu.Lock()
 	owned, err := s.sessionBroadcastLocked(r)
 	if err != nil {
@@ -1531,8 +1532,14 @@ func (s *Service) publish(r resource.Session, e events.SessionEvent) error {
 		return errors.New("broadcast session mismatch")
 	}
 	owned.publishers++
+	// Serialize replacement of the pending state with reattachment. The
+	// worker releases its own lock before checking the source or doing I/O.
+	if stateUpdate && e.Replay == nil &&
+		owned.projection.uid == r.Metadata.UID && s.currentStateSourceLocked(r, e.Source()) {
+		err = owned.projection.Handle(e)
+	}
 	s.mu.Unlock()
-	if err := owned.projection.Handle(e); err != nil {
+	if err != nil {
 		slog.Warn("state observation rejected", "error", err, "session_id", e.SessionID)
 	}
 	err = owned.broadcast.Publish(e)
@@ -1551,7 +1558,7 @@ func (s *Service) sessionBroadcastLocked(r resource.Session) (*sessionBroadcast,
 	if len(s.broadcasts) >= s.nextBroadcastSweep {
 		s.sweepBroadcastsLocked()
 	}
-	h := s.newStateHandler(r, queueCapacity, stateHandlerCloseTimeout)
+	h := s.newStateHandler(r, stateHandlerCloseTimeout)
 	b, err := events.NewBroadcastWithObservers(r.Metadata.Namespace, r.Metadata.Name, r.Status.SessionID, queueCapacity, h, s.observerSlots)
 	if err != nil {
 		return nil, errors.Join(err, h.Close())

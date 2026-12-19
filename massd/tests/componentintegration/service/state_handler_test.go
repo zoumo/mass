@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
@@ -117,8 +120,7 @@ func TestStateWritesDoNotBlockRealtimeOrOverwriteLifecycle(t *testing.T) {
 			require.NoError(t, err)
 			slow, err := b.Subscribe()
 			require.NoError(t, err)
-			// Saturating both independent bounded queues cannot block a healthy
-			// observer. State overflow is diagnostic, not a delivery barrier.
+			// A slow subscriber and a blocked projection must not delay a healthy observer.
 			for range 140 {
 				require.NoError(t, driver.Pipe.Send(ctx, e))
 				_, err := nextSubscription(sub, ctx)
@@ -288,5 +290,85 @@ func TestActiveStateConflictRechecksLatestIdentityVersionAndTerminalState(t *tes
 				require.Equal(t, r, current)
 			})
 		}
+	}
+}
+
+func TestStateProjectionBurstPreservesRealtimeAndHistory(t *testing.T) {
+	for _, kind := range []string{"sqlite", "file"} {
+		t.Run(kind, func(t *testing.T) {
+			meta, err := backend.Open(t.TempDir(), metastore.Config{Backend: kind}, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, meta.Close()) })
+			history, err := eventfile.Open(t.TempDir(), false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, history.Close()) })
+			gate := &gatedStateMeta{MetaStore: meta, entered: make(chan struct{}), release: make(chan struct{})}
+			svc, driver, session := openStateSession(t, gate, history)
+			ref := resource.SessionRef{SessionID: session.Status.SessionID}
+			sub, err := svc.SubscribeEvents(ref)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, sub.Close()) })
+			release := sync.OnceFunc(func() { close(gate.release) })
+			defer release()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			var messages []events.SessionEvent
+			send := func(item string, payload events.Payload) {
+				t.Helper()
+				event, err := events.NewEvent(events.EventBase{
+					EventID: uuid.NewString(), Namespace: session.Metadata.Namespace, SessionName: session.Metadata.Name,
+					SessionID: ref.SessionID, Time: time.Now(), ItemID: item,
+				}, payload, driver.Source)
+				require.NoError(t, err)
+				require.NoError(t, driver.Pipe.Send(ctx, event))
+				got, err := nextSubscription(sub, ctx)
+				require.NoError(t, err)
+				require.Equal(t, event.EventID, got.EventID)
+				if state, ok := payload.(events.StateUpdate); ok {
+					require.Equal(t, state.State, got.Payload().(events.StateUpdate).State)
+					return
+				}
+				require.Equal(t, payload, got.Payload())
+				messages = append(messages, event)
+			}
+
+			gate.armed.Store(true)
+			send("", events.StateUpdate{State: events.Running})
+			select {
+			case <-gate.entered:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			// Exceed the former 128 pending observations while draining every notification.
+			for i := range 4 {
+				for range 35 {
+					send("", events.StateUpdate{State: events.Running})
+				}
+				id := fmt.Sprintf("message-%d", i)
+				send(id, events.AgentMessage{MessageID: id, Content: []events.ContentBlock{events.Text(id)}})
+			}
+			send("", events.StateUpdate{State: events.Idle})
+			page := awaitOverloadHistory(t, svc, ref, len(messages))
+			for i, message := range messages {
+				require.Equal(t, message.EventID, page.Events[i].EventID)
+				require.Equal(t, message.Payload(), page.Events[i].Payload())
+			}
+
+			release()
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				idle, err := svc.ListSessions(resource.SessionQuery{State: events.Idle, Limit: 1})
+				require.NoError(c, err)
+				require.Len(c, idle.Items, 1)
+				require.Equal(c, session.Metadata.UID, idle.Items[0].Metadata.UID)
+				require.Equal(c, events.Idle, idle.Items[0].Status.State)
+			}, time.Second, time.Millisecond)
+			current, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, events.Idle, current.Status.State)
+			running, err := svc.ListSessions(resource.SessionQuery{State: events.Running, Limit: 1})
+			require.NoError(t, err)
+			require.Empty(t, running.Items)
+		})
 	}
 }
