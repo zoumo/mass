@@ -55,8 +55,9 @@ before reuse. Conflicts block the existing binding. Offline matches resume
 without business input. On restart, Core reconciles existing bindings before
 resuming dispatch.
 
-An Issue Session uses the Issue title. A Ticket Session uses its own Ticket
-title. Core sets the `session.title` annotation when it creates the Session.
+Core sets the `session.title` annotation when it creates the Session. Router
+Sessions use `[SA Router]`. Issue and Ticket Sessions use `[SA <id>] <title>`
+with the work item’s own ID and title.
 Core reconciles the annotation during normal preparation or recovery and after
 a title change commits for a ready binding. Renaming an Issue does not rename
 its Ticket Sessions. A rename does not start an unstarted Ticket, wake an offline
