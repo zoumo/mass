@@ -901,8 +901,9 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		return resource.SessionResumed{Session: r}, identityErr
 	}
 	priorContextUsage := contextUsageStale(r.Status.ContextUsage)
+	openingState := binding.openingState(native.Source)
 	r, err = s.sessionStatus(ref, func(r *resource.Session) {
-		r.Status = resource.SessionStatus{SessionID: r.Status.SessionID, State: events.Unknown, AppliedGeneration: r.Metadata.Generation, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools), ContextUsage: priorContextUsage}
+		r.Status = resource.SessionStatus{SessionID: r.Status.SessionID, State: openingState, AppliedGeneration: r.Metadata.Generation, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools), ContextUsage: priorContextUsage}
 	})
 	if err != nil {
 		cleanupCtx := context.WithoutCancel(ctx)
@@ -919,7 +920,8 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(err, cleanup))
 	}
 	s.mu.Lock()
-	l := &lane{binding: binding, source: native.Source, session: r, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{}), err: op.err}
+	l := binding.openedLane(r, native.Source)
+	l.err = op.err
 	run.lanes[r.Status.SessionID] = l
 	s.bindContextLocked(run, l)
 	s.mu.Unlock()

@@ -24,6 +24,7 @@ type sharedTurnSDKCore struct {
 	mu       sync.Mutex
 	sessions []*sharedTurnSDKSession
 	nextID   string
+	initial  agent.SessionState
 	stopped  chan struct{}
 	stopOnce sync.Once
 	opens    atomic.Int32
@@ -71,7 +72,7 @@ func (c *sharedTurnSDKCore) newSessionWithID(id string) *sharedTurnSDKSession {
 		id:      id,
 		updates: make(chan agent.Event, 32),
 		done:    make(chan struct{}),
-		status:  agent.SessionStatus{State: agent.StateUnknown},
+		status:  agent.SessionStatus{State: c.initial},
 	}
 	c.mu.Lock()
 	c.sessions = append(c.sessions, s)
@@ -94,8 +95,10 @@ type sharedTurnSDKSession struct {
 	sendCount      atomic.Int32
 	nextSubmission atomic.Value
 
-	mu     sync.Mutex
-	status agent.SessionStatus
+	mu      sync.Mutex
+	status  agent.SessionStatus
+	pending []agent.Event
+	checked chan struct{}
 }
 
 func (s *sharedTurnSDKSession) ID() string                         { return s.id }
@@ -132,6 +135,16 @@ func (s *sharedTurnSDKSession) Status() agent.SessionStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.status.Clone()
+}
+
+func (s *sharedTurnSDKSession) PendingInteractions() ([]agent.Event, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.checked != nil {
+		close(s.checked)
+		s.checked = nil
+	}
+	return s.pending, nil
 }
 
 func (s *sharedTurnSDKSession) setStatus(state agent.SessionState) {
@@ -303,13 +316,14 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		sessionID   = "shared-thread-1"
 		idleTimeout = 5 * time.Second
 	)
-	setup := func(t *testing.T) (*sharedTurnSDKCore, *manualClock, *service.Service, resource.SessionRef, *service.Subscription) {
+	setup := func(t *testing.T, initial agent.SessionState) (*sharedTurnSDKCore, *manualClock, *service.Service, resource.SessionRef, *service.Subscription) {
 		t.Helper()
 		st, err := massdtest.OpenFileStores(t.TempDir(), false)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, st.Close()) })
 		clock := newManualClock()
 		sdk := newSharedTurnSDKCore(sessionID)
+		sdk.initial = initial
 		svc := service.NewWithOptions(
 			st.Meta,
 			st.Events,
@@ -333,6 +347,7 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 			Spec:     resource.SessionSpec{RuntimeRef: "codex", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
 		})
 		require.NoError(t, err)
+		require.Equal(t, initial, created.Status.State)
 		ref := resource.SessionRef{SessionID: created.Status.SessionID}
 		sub, err := svc.SubscribeEvents(ref)
 		require.NoError(t, err)
@@ -340,8 +355,96 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 		return sdk, clock, svc, ref, sub
 	}
 
+	t.Run("open and resume without state notifications", func(t *testing.T) {
+		sdk, clock, svc, ref, _ := setup(t, agent.StateIdle)
+		require.Equal(t, events.Idle, mustSession(t, svc, ref).Status.State)
+		require.Equal(t, 1, clock.Active())
+		for _, state := range []agent.SessionState{agent.StateRunning, agent.StateRequiresAction} {
+			_, err := svc.CloseSession(t.Context(), ref)
+			require.NoError(t, err)
+			sdk.initial = state
+			resumed, err := svc.ResumeSession(t.Context(), ref)
+			require.NoError(t, err)
+			require.Equal(t, state, resumed.Status.State)
+			require.Equal(t, state, mustSession(t, svc, ref).Status.State)
+			require.Zero(t, clock.Active())
+		}
+		sub, err := svc.SubscribeEvents(ref)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, sub.Close()) })
+		native := sdk.latest()
+		for _, state := range []agent.SessionState{agent.StateIdle, agent.StateUnknown, agent.StateRunning} {
+			native.setStatus(state)
+			native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{State: state}, ""))
+			require.Equal(t, state, nextSubEvent(t, sub).Payload().(events.StateUpdate).State)
+			waitSessionState(t, svc, ref, state)
+		}
+	})
+
+	t.Run("idle expiry rechecks requests before their notification arrives", func(t *testing.T) {
+		sdk, clock, svc, ref, sub := setup(t, agent.StateIdle)
+		native := sdk.latest()
+		checked := make(chan struct{})
+		native.mu.Lock()
+		native.pending = []agent.Event{newSDKEvent(sessionID, agent.InteractionRequestedPayload{
+			Interaction: "pending", Blocking: true,
+			Request: agent.InteractionRequest{Kind: agent.InteractionForm, Message: "Question", RequestedSchema: map[string]any{"type": "object"}},
+		}, "")}
+		native.checked = checked
+		native.mu.Unlock()
+		clock.Advance(idleTimeout)
+		select {
+		case <-checked:
+		case <-time.After(time.Second):
+			t.Fatal("idle expiry skipped the pending request snapshot")
+		}
+		native.mu.Lock()
+		native.pending = nil
+		native.mu.Unlock()
+		native.emit(newSDKEvent(sessionID, agent.InteractionClosedPayload{Interaction: "pending", Outcome: agent.InteractionAnswered}, ""))
+		nextSubEvent(t, sub)
+		require.Zero(t, native.closes.Load())
+		require.Eventually(t, func() bool { return clock.Active() == 1 }, time.Second, time.Millisecond)
+		clock.Advance(idleTimeout)
+		waitSessionState(t, svc, ref, "offline")
+	})
+
+	t.Run("blocking child requests interrupt an idle root deadline", func(t *testing.T) {
+		sdk, clock, svc, ref, sub := setup(t, agent.StateUnknown)
+		native := sdk.latest()
+		native.setStatus(agent.StateIdle)
+		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{State: agent.StateIdle}, ""))
+		nextSubEvent(t, sub)
+		require.Equal(t, 1, clock.Active())
+		clock.Advance(idleTimeout - time.Second)
+		for _, ref := range []agent.InteractionRef{"one", "two"} {
+			request := newSDKEvent(sessionID, agent.InteractionRequestedPayload{
+				Interaction: ref, Blocking: true,
+				Request: agent.InteractionRequest{Kind: agent.InteractionForm, Message: "Question", RequestedSchema: map[string]any{"type": "object"}},
+			}, "")
+			request.Meta = map[string]any{"sourceThreadId": "child", "parentThreadId": sessionID}
+			native.emit(request)
+			require.Equal(t, string(agent.EventInteractionRequested), nextSubEvent(t, sub).Type())
+		}
+		native.emit(newSDKEvent(sessionID, agent.StateUpdatePayload{State: agent.StateIdle}, ""))
+		nextSubEvent(t, sub)
+		native.emit(newSDKEvent(sessionID, agent.InteractionClosedPayload{Interaction: "one", Outcome: agent.InteractionAnswered}, ""))
+		nextSubEvent(t, sub)
+		require.Zero(t, clock.Active())
+		clock.Advance(2 * idleTimeout)
+		require.Zero(t, native.closes.Load())
+		require.Equal(t, events.Idle, mustSession(t, svc, ref).Status.State)
+		native.emit(newSDKEvent(sessionID, agent.InteractionClosedPayload{Interaction: "two", Outcome: agent.InteractionAnswered}, ""))
+		nextSubEvent(t, sub)
+		require.Equal(t, 1, clock.Active())
+		clock.Advance(idleTimeout - time.Second)
+		require.Zero(t, native.closes.Load())
+		clock.Advance(time.Second)
+		waitSessionState(t, svc, ref, "offline")
+	})
+
 	t.Run("never submitted external turn Y", func(t *testing.T) {
-		sdk, clock, svc, ref, sub := setup(t)
+		sdk, clock, svc, ref, sub := setup(t, agent.StateUnknown)
 		native := sdk.latest()
 
 		// Initial idle arms idle timer (deadline D1 = 5s).
@@ -438,7 +541,7 @@ func TestSharedTurnPropagationThroughAgentRelayAndService(t *testing.T) {
 	})
 
 	t.Run("after X idle external Y started and late X completion cannot reap Y", func(t *testing.T) {
-		sdk, clock, svc, ref, sub := setup(t)
+		sdk, clock, svc, ref, sub := setup(t, agent.StateUnknown)
 		native := sdk.latest()
 		native.nextSubmission.Store("turn-x")
 

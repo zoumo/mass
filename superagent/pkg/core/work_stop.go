@@ -41,7 +41,9 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at stri
 	var dispatched bool
 	if b.Close == nil {
 		err = tx.QueryRowContext(ctx, `SELECT ? OR EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=?
- AND seq >= (SELECT seq FROM internal_events WHERE event_id=?) AND delivery_status IN ('dispatching','sent'))`, cancel, ticket.ID, b.StartEventID).Scan(&dispatched)
+ AND delivery_status IN ('dispatching','sent') AND attempts->>'$[#-1].bindingId'=?
+ AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?)`,
+			cancel, ticket.ID, b.ID, b.SessionID, b.SessionUID).Scan(&dispatched)
 		if err != nil {
 			return b, storageError()
 		}

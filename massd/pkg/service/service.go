@@ -173,6 +173,7 @@ type lane struct {
 	resumeInput         sync.Mutex // serialize explicit inputs sharing this restored connection
 	binding             *sessionBinding
 	inputInFlight       bool // protected by Service.mu
+	blockingRequests    map[agent.InteractionRef]struct{}
 	configMu            sync.Mutex
 	load                *historyLoad
 	admission           sync.RWMutex
@@ -655,7 +656,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				}
 				return resource.Session{}, errors.Join(unknownOutcome("create_outcome_unconfirmed", "Session creation outcome remains unconfirmed; inspect state before further action"), cleanup)
 			}
-			r.Status = resource.SessionStatus{SessionID: native.SessionID, State: events.Unknown, AppliedGeneration: 1, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools)}
+			r.Status = resource.SessionStatus{SessionID: native.SessionID, State: binding.openingState(native.Source), AppliedGeneration: 1, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools)}
 			unlock, err := s.sessionOperation(native.SessionID)
 			if err != nil {
 				cleanup := s.releaseOpening(owner, op)
@@ -678,7 +679,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				// Metadata may already be committed: retain reservation until explicit readback.
 				return resource.Session{}, errors.Join(err, cleanup)
 			}
-			l := &lane{binding: binding, session: r, source: native.Source, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
+			l := binding.openedLane(r, native.Source)
 			s.mu.Lock()
 			l.err = op.err
 			run.lanes[native.SessionID] = l
@@ -926,6 +927,8 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 				// if the SDK has already returned to idle.
 				stopIdleTimerLocked(l)
 			}
+		} else if _, ok := e.Event.Payload().(events.InteractionClosed); ok && e.Control == nil && e.Event.Replay == nil {
+			s.scheduleIdleLocked(ctx, run, l)
 		}
 		// Normal delivery has 128 queued slots. The same channel reserves a
 		// further 128 for the original closing source, never a forwarding queue.

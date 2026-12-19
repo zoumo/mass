@@ -920,13 +920,15 @@ for (const provider of ['codex', 'claude']) {
       ? { codex: { sourceThreadId: name } }
       : { claude: { agentId: name } }
     const root = source('root')
-    const child = source('child')
+    const child = provider === 'codex'
+      ? { codex: { sourceThreadId: 'child', parentThreadId: 'root' } }
+      : source('child')
     await mockIssueBinding(page, id)
     await mockSavedHistory(page, id, [
       { ...message(id, 1), _meta: root },
-      { ...message(id, 2), _meta: child },
+      { ...message(id, 2), _meta: source('child') },
       { ...message(id, 3), type: 'agent.message', _meta: root },
-      { ...message(id, 4), type: 'agent.message' },
+      { ...message(id, 4), type: 'agent.message', _meta: provider === 'codex' ? { codex: { parentThreadId: 'root' } } : undefined },
       { ...message(id, 5), type: 'agent.message', _meta: child },
     ])
     await mockSessionStream(page)
@@ -939,6 +941,11 @@ for (const provider of ['codex', 'claude']) {
     await expect(turns.nth(1).locator('.sc-response')).toHaveText([/message 5/])
     await expect(turns.nth(2).locator('.sc-prompt')).toHaveCount(0)
     await expect(turns.nth(2).locator('.sc-response')).toHaveText([/message 4/])
+    await expect(turns.nth(0).locator('.sc-thread')).toHaveCount(0)
+    await expect(turns.nth(2).locator('.sc-thread')).toHaveCount(0)
+    if (provider === 'codex') {
+      await expect(turns.nth(1).locator('.sc-thread')).toHaveText('子线程 root → child')
+    }
   })
 }
 
@@ -1014,17 +1021,19 @@ test('A child reply completes across a parent input in interactive chat', async 
   const send = await mockSessionStream(page)
   await page.goto(`/console/?chat=issue&id=${id}`)
   await expectMessageIDs(page, id, 1, 1)
-  const answer = { ...message(id, 4), type: 'agent.message', _meta: { codex: { sourceThreadId: 'T2' } } }
+  const answer = { ...message(id, 4), type: 'agent.message', _meta: { codex: { sourceThreadId: 'T2', parentThreadId: 'T1' } } }
   const prompt = { ...message(id, 3), _meta: { codex: { sourceThreadId: 'T1' } } }
   await send({ ...message(id, 2), type: 'agent.message_chunk', _meta: answer._meta,
     payload: { ...message(id, 2).payload, messageId: answer.payload.messageId } })
   const replies = page.locator('.sc-response')
   await expect(replies).toHaveText([/message 2/])
+  await expect(page.locator('.sc-thread')).toHaveText('子线程 T1 → T2')
   saved.push(prompt, answer)
   await send(prompt)
   await expect(replies).toHaveText([/message 4/, /message 2/])
   await send(answer)
   await expect(replies).toHaveText([/message 4/])
+  await expect(page.locator('.sc-thread')).toHaveText('子线程 T1 → T2')
 })
 
 test('Reused message ID shows progress before projection and follows the revised answer', async ({ page }) => {
