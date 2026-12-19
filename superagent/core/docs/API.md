@@ -6,17 +6,17 @@ Triggers, trusted readers, Superagent Web, and Operators under `/apis/core/v1/`.
 - Wire methods, JSON schemas, and credential requirements: [OpenAPI](openapi.json)
 - Session preparation, Role MCP (`/apis/mcp/router`, `/apis/mcp/issue`, `/apis/mcp/ticket`), CUA MCP (`/apis/mcp/cua`),
   routing and Ticket orchestration, Internal Event dispatch, and Trigger Outbox:
-  [Role MCP and orchestration](docs/role-mcp.md)
+  [Role MCP and orchestration](../../docs/role-mcp.md)
 - Startup, default role runtimes, health setup, and CLI commands (`observe`,
-  `watchdog`, `recover-input`, `scheduled-tasks`): [Superagent deployment guide](README.md)
-- MASS Runtime and Session RPC operations: [MASS JSON-RPC contract](../harness/bindings/jsonrpc.md)
+  `watchdog`, `recover-input`, `scheduled-tasks`): [Superagent deployment guide](../../README.md)
+- MASS Runtime and Session RPC operations: [MASS JSON-RPC contract](../../../harness/bindings/jsonrpc.md)
 
 ## Start and ownership
 
 One Core process owns `dataDir` at a time. A successful start prints
 `status: ready` and `endpoint` (and `massdEndpoint` in embedded mode). Accepted
 records survive process exit; after a lost intake response, look up or retry
-using the Message's original identity. See [Restart Core](README.md#restart-core).
+using the Message's original identity. See [Restart Core](../../README.md#restart-core).
 
 ## Submit Message
 
@@ -130,7 +130,7 @@ completed scheduled check. `POST /apis/core/v1/watchdog/check` runs one check
 through embedded MASS using the Core operator credential; optional `timeout`
 accepts a positive Go duration (default `2m`) and returns the check result
 (including `status: incomplete` if unfinished). See
-[Run one Watchdog check](README.md#run-one-watchdog-check) for CLI and periodic
+[Run one Watchdog check](../../README.md#run-one-watchdog-check) for CLI and periodic
 scheduling setup.
 
 Core redirects `/` to `/console/` and serves Superagent Web assets under
@@ -204,7 +204,7 @@ Commands are JSON objects with `action`: `prompt` takes `text` (an offline
 or archived Session resumes without input before Core sends the prompt), `cancel` takes no other fields
 and requires a running Session, and `answer` takes `interaction` and `answer`.
 An in-flight cancel can interrupt later work on a reopened Ticket that reuses
-the Session. See [delayed chat cancellation](docs/role-mcp.md#delayed-chat-cancellation).
+the Session. See [delayed chat cancellation](../../docs/role-mcp.md#delayed-chat-cancellation).
 Inspect the stream before resubmitting a command with an unknown outcome.
 When native events are enabled, live `event` frames may contain a top-level
 `native` with `agentType` and the original JSON object in `raw`. A standalone
@@ -246,7 +246,7 @@ creation Trace link when saved.
 - `POST /apis/core/v1/telemetry/traces` and `POST /apis/core/v1/telemetry/metrics`
   accept uncompressed OTLP Protobuf for enabled signals (HTTP 404 when disabled)
   and forward filtered browser data using Core's exporter settings. See
-  [Enable Superagent Web telemetry](telemetry/README.md#enable-superagent-web-telemetry).
+  [Enable Superagent Web telemetry](../../telemetry/README.md#enable-superagent-web-telemetry).
 
 ### Issue activity and conversation
 
@@ -286,7 +286,7 @@ ready.
 In embedded MASS mode, `GET /apis/massd/livez` and `GET /apis/massd/readyz`
 check MASS, and `GET /apis/massd/jsonrpc` upgrades to WebSocket with the Core
 admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
-[Superagent deployment guide](README.md#start-core) for probe setup.
+[Superagent deployment guide](../../README.md#start-core) for probe setup.
 
 ## Read projections and pagination
 
@@ -332,7 +332,7 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
   Runtime config, and event metadata, and flags text previews longer than
   16 KiB. `HEAD` checks the SessionBinding without opening a `massd` connection.
 
-For CLI read commands, see [Inspect delivery and recover input](README.md#inspect-delivery-and-recover-input).
+For CLI read commands, see [Inspect delivery and recover input](../../README.md#inspect-delivery-and-recover-input).
 
 ## Operator reconciliation
 
@@ -351,7 +351,7 @@ token from `<dataDir>/credentials/admin.token`:
   `--accept-possible-duplicate` in the `recover-input` CLI), the operator must
   first verify whether the previous input already took effect. See
   [OpenAPI](openapi.json) for request/response schemas and
-  [Inspect delivery and recover input](README.md#inspect-delivery-and-recover-input)
+  [Inspect delivery and recover input](../../README.md#inspect-delivery-and-recover-input)
   for CLI usage (`inspect-session-binding`, `recover-input`).
 
 Router, Issue and Ticket use the same automatic recovery operation. A restart
@@ -378,7 +378,7 @@ The binding's `recovery.resume.classification` can be `attempting`,
 The new binding points to its predecessor via `previousSessionBindingId`.
 Router decisions, Issue subscriptions and business history survive replacement.
 Pending work follows the current role. An uncertain dispatch stays on the old
-generation as `superseded`. A retry follows the [delivery rules](docs/role-mcp.md#delivery-after-recovery)
+generation as `superseded`. A retry follows the [delivery rules](../../docs/role-mcp.md#delivery-after-recovery)
 and retains the original binding, Session identity and event ID. Before each Router
 submission, Core verifies that the message still needs that routing request.
 A committed decision supersedes the request even if its receipt was lost.
@@ -409,7 +409,7 @@ Core retries at two-second intervals. A settled `offline/session_recovery_missin
 immediate evaluation. After the deadline, capacity or temporary Runtime
 admission failures qualify only with a matching
 `offline/session_owner_released` readback. In every case Core
-requires [writer isolation](docs/role-mcp.md#retirement-and-stop-observation).
+requires [writer isolation](../../docs/role-mcp.md#retirement-and-stop-observation).
 An idle archived Session waits for input. When MASS rejects an archived
 Chat's first Resume for capacity or Runtime availability and there is no
 queued or in-flight input, Core discards that attempt's deadline. A later
@@ -501,9 +501,9 @@ tasks immediately:
 | `GET`/`HEAD /apis/core/v1/scheduled-tasks/{scheduledTaskId}/trigger-messages` | List task messages (including for deleted tasks; unknown ID returns 404). |
 | `GET`/`HEAD /apis/core/v1/trigger-messages?scheduledTaskId=…` | Filter Trigger Messages by task (combinable with `source=core:scheduled-task`). |
 
-For Issue MCP task tools, see [Scheduled tasks (Issue MCP)](docs/role-mcp.md#scheduled-tasks-issue-mcp).
+For Issue MCP task tools, see [Scheduled tasks (Issue MCP)](../../docs/role-mcp.md#scheduled-tasks-issue-mcp).
 For CLI usage, run `bin/superagent scheduled-tasks --help` or see
-[Scheduled tasks](README.md#scheduled-tasks).
+[Scheduled tasks](../../README.md#scheduled-tasks).
 
 ## Pull request registration and subscriptions
 
@@ -533,7 +533,7 @@ Each item has an `id`, `messageId`, `content`, `status` (`pending`, `sent` or
 `failed`) and optional `receipt`. The history view of
 `GET /apis/core/v1/outbox-messages` supports filters by `messageId`,
 authoring `issueId` or `threadId`. For delivery pulls and result writes, see
-[Trigger Outbox](docs/role-mcp.md#trigger-outbox).
+[Trigger Outbox](../../docs/role-mcp.md#trigger-outbox).
 
 ### Quoted answers
 

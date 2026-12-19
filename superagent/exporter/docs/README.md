@@ -9,10 +9,10 @@ subscriptions.
 ## Configure and run
 
 For continuous sync with the Core in the same stack, see
-[Export from Compose](../README.md#export-from-compose). Compose defaults to
+[Export from Compose](../../README.md#export-from-compose). Compose defaults to
 `<rootDir>/exporter-state/state.sqlite`. To keep an existing Compose queue,
 follow the
-[Compose upgrade steps](../../docs/upgrading.md#preserve-compose-state-when-upgrading).
+[Compose upgrade steps](../../../docs/upgrading.md#preserve-compose-state-when-upgrading).
 The standalone exporter still uses the path in its JSON configuration.
 
 ### Run standalone
@@ -106,5 +106,5 @@ does not create a replacement. Other objects that do not depend on the
 unavailable card continue to sync. Restore access or restore the original
 card to resume sync.
 
-See the [upgrade guide](../../docs/upgrading.md#upgrade-the-superagent-exporter)
+See the [upgrade guide](../../../docs/upgrading.md#upgrade-the-superagent-exporter)
 for fresh state and restart requirements.

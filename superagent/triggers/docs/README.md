@@ -3,7 +3,7 @@
 DWS collects DingTalk Messages and sends replies through the Core Outbox.
 GitHub collects Issue and PR changes from GitHub.com notifications. Build both
 with `mise run superagent:build` from the repository root. Use
-[`superagent compose`](../README.md#run-the-stack-with-compose) to manage Core
+[`superagent compose`](../../README.md#run-the-stack-with-compose) to manage Core
 and the Triggers together.
 
 ## Bind a Trigger to Core
@@ -12,7 +12,7 @@ Standalone Triggers and Compose DWS store state under `trigger-state/` next to
 the YAML file. Compose GitHub defaults to `<rootDir>/trigger-state/github.sqlite`.
 Use `triggers.github.stateFile` to select a different file. To keep an existing
 database, follow the
-[Compose upgrade steps](../../docs/upgrading.md#preserve-compose-state-when-upgrading).
+[Compose upgrade steps](../../../docs/upgrading.md#preserve-compose-state-when-upgrading).
 Keep Trigger databases and their sidecars on persistent storage, separate from
 the Core data directory. For standalone Triggers, set `SUPERAGENT_CORE_ENDPOINT`
 to the Core origin and `SUPERAGENT_TRIGGER_TOKEN` to the shared Core Trigger token. Compose
@@ -42,7 +42,7 @@ the published `statusEndpoint` before running the status command.
 
 ## Configure the DWS Trigger
 
-1. Copy [the DWS example](config.example.yaml) to your run directory. Put
+1. Copy [the DWS example](../pkg/config.example.yaml) to your run directory. Put
    `dws` on `PATH` and log in. Set `profile` to an existing `corpId:userId`
    to override the current profile. The Trigger resolves the account and
    its native openDingTalk ID at startup.
@@ -129,7 +129,7 @@ consumer exit, check that consumer through DWS before restarting.
 
 ## Follow GitHub account notifications
 
-1. Copy [the GitHub example](github.config.example.yaml) to your run directory.
+1. Copy [the GitHub example](../github.config.example.yaml) to your run directory.
    Use `repos` to limit the repositories. Each entry uses `repo` for its
    `owner/name` and can add a `prompt` for newly queued Messages. Omit `repos`
    or set it to `[]` to accept all accessible repositories.
@@ -145,7 +145,7 @@ consumer exit, check that consumer through DWS before restarting.
    Use a token with `notifications` or `repo` scope. Private repositories and
    their Actions readback require `repo` access and any organization
    authorization. (Upgrading from `SUPERAGENT_GITHUB_TOKEN`? See
-   [Upgrading MASS](../../docs/upgrading.md#migrate-superagent_github_token).)
+   [Upgrading MASS](../../../docs/upgrading.md#migrate-superagent_github_token).)
 
    Startup reads the token once. Compose uses the same token for preflight and
    serving. Restart after rotating a token or refreshing the GitHub CLI login.
@@ -155,7 +155,7 @@ consumer exit, check that consumer through DWS before restarting.
    The numeric `/user` ID selects the queue, polling history, rate limits,
    retry state and reply evidence. Switching back resumes that account.
    Token rotation for the same ID resumes the same state. Before upgrading,
-   review [GitHub state migration](../../docs/upgrading.md#upgrade-github-state-from-v7-to-v8).
+   review [GitHub state migration](../../../docs/upgrading.md#upgrade-github-state-from-v7-to-v8).
 
 3. Run `check` and `serve`. The Trigger identifies the token owner through
    `GET /user`. `check` also reads the Notifications API. Query the local
@@ -245,7 +245,7 @@ A qualifying notification for
 an open PR starts Actions tracking. The first Actions read establishes a
 baseline without a Message. Completion or a changed conclusion can yield a
 Message. Tracking stops on merge or close. A reopened PR needs a qualifying
-notification to resume tracking. See the [PR routing contract](../core/docs/API.md#pull-request-registration-and-subscriptions).
+notification to resume tracking. See the [PR routing contract](../../core/docs/API.md#pull-request-registration-and-subscriptions).
 
 ## Replace deployed Triggers
 

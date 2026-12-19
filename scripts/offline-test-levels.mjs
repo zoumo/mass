@@ -44,7 +44,7 @@ const guardedOfflineTests = {
       reason: 'set SUPERAGENT_WATCHDOG_REAL_CLAUDE to the real Claude Code executable',
     },
   },
-  'superagent/core/tests/componentintegration': {
+  'superagent/tests/componentintegration/core': {
     TestOperatorAndEmbeddedMASSViaDeploymentAddress: { reason: 'no non-loopback IPv4 interface available', optional: true },
   },
 }

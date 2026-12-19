@@ -190,7 +190,7 @@ tasks and triggering from a local script or CLI, use the Core admin token
 and connect directly to Core. Independent schedules produce Router events.
 Events remain pending while the Router is unavailable.
 
-See the [scheduled task API](API.md#scheduled-tasks) for schedule modes,
+See the [scheduled task API](core/docs/API.md#scheduled-tasks) for schedule modes,
 Operator commands and history queries.
 
 Core parses five-field cron expressions with [robfig/cron v3](https://github.com/robfig/cron).
@@ -247,7 +247,7 @@ When moving the MASS data between owners, stop Core and MASS before the
 handoff. Keep the same MASS metadata and recovery material. After restarting
 Core, compare the Session IDs, resource UIDs, and specs against the saved
 bindings. Reconcile any uncertain input before manually resubmitting it.
-See [operator reconciliation](API.md#operator-reconciliation).
+See [operator reconciliation](core/docs/API.md#operator-reconciliation).
 
 ### Accessing embedded MASS with massctl
 
@@ -455,13 +455,13 @@ bin/superagent observe tickets mass-i1-t1
 bin/superagent observe internal-events --ticket-id mass-i1-t1
 ```
 
-See [the Core API](API.md) for the HTTP resource contract and
+See [the Core API](core/docs/API.md) for the HTTP resource contract and
 [Role MCP and orchestration](docs/role-mcp.md) for Role/CUA MCP, routing,
 Ticket lifecycle and replies, Internal Events, and Trigger Outbox rules.
 
 - Use `inspect-session-binding` before `recover-input` to reconcile an uncertain
   dispatch, settle a retired binding, or replace a Session.
-  See [operator reconciliation](API.md#operator-reconciliation).
+  See [operator reconciliation](core/docs/API.md#operator-reconciliation).
 - To trace a record across Core and MASS, see [local telemetry](telemetry/README.md).
 
 ## Checks

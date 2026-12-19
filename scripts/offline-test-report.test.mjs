@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { root, smoke } from './offline-test-levels.mjs'
 
 const reportScript = fileURLToPath(new URL('./offline-test-report.mjs', import.meta.url))
-const coreIntegration = 'superagent/core/tests/componentintegration'
+const coreIntegration = 'superagent/tests/componentintegration/core'
 const deploymentTest = 'TestOperatorAndEmbeddedMASSViaDeploymentAddress'
 const interfaceReason = 'no non-loopback IPv4 interface available'
 const required = {
