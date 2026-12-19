@@ -9,10 +9,6 @@ node = "24.21.0"
 GOFLAGS = "{{ env.GOFLAGS | default(value=\"\") | trim }} -mod=readonly"
 GOLANGCI_LINT_CACHE = "{{ env.GOLANGCI_LINT_CACHE | default(value=config_root ~ \"/.cache/golangci-lint\") }}"
 
-[tasks."massd:fmt"]
-description = "Format massd, its commands, and CUA Go packages"
-run = "golangci-lint fmt ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/..."
-
 [tasks."massd:lint"]
 description = "Lint massd, its commands, and CUA Go packages"
 run = "golangci-lint run ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/..."
@@ -76,12 +72,11 @@ run = [
   { task = "massd:lint" },
   { task = "massd:test" },
   { task = "massd:build" },
-  "golangci-lint fmt --diff ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/...",
 ]
 
 [tasks.fmt]
-description = "Format massd and Superagent Go code"
-run = [{ task = "massd:fmt" }, { task = "superagent:fmt" }]
+description = "Format all MASS Go code"
+run = "golangci-lint fmt ./..."
 
 [tasks.lint]
 description = "Lint massd and Superagent Go code"
@@ -162,7 +157,7 @@ run = [
   { task = "lint" },
   { task = "superagent:vet" },
   { task = "build:checked" },
-  "golangci-lint fmt --diff ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/... ./superagent/... ./cmd/superagent/...",
+  "golangci-lint fmt --diff ./...",
 ]
 
 [tasks."build:checked"]
@@ -173,10 +168,6 @@ run = [
   { task = "superagent:build:embedded" },
   "bash -o pipefail -c 'bin/superagent openapi | diff -u superagent/openapi.json -'",
 ]
-
-[tasks."superagent:fmt"]
-description = "Format Superagent Go code"
-run = "golangci-lint fmt ./superagent/... ./cmd/superagent/... ./superagent/internal/corefixture/testdata/corebuild/..."
 
 [tasks."superagent:lint"]
 description = "Lint Superagent packages and the fixture builder"
@@ -243,5 +234,4 @@ run = [
   { task = "superagent:build:embedded" },
   { task = "superagent:web:test" },
   { task = "superagent:openapi:check" },
-  "golangci-lint fmt --diff ./superagent/... ./cmd/superagent/...",
 ]
