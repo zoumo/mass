@@ -5,7 +5,6 @@ package ent
 import (
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/internalevent"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/scheduledtask"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/schema"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
@@ -27,12 +26,6 @@ func init() {
 	issueDescTicketNumber := issueFields[6].Descriptor()
 	// issue.DefaultTicketNumber holds the default value on creation for the ticket_number field.
 	issue.DefaultTicketNumber = issueDescTicketNumber.Default.(int64)
-	scheduledtaskFields := schema.ScheduledTask{}.Fields()
-	_ = scheduledtaskFields
-	// scheduledtaskDescIssueGeneration is the schema descriptor for issue_generation field.
-	scheduledtaskDescIssueGeneration := scheduledtaskFields[4].Descriptor()
-	// scheduledtask.DefaultIssueGeneration holds the default value on creation for the issue_generation field.
-	scheduledtask.DefaultIssueGeneration = scheduledtaskDescIssueGeneration.Default.(int)
 	sessionbindingFields := schema.SessionBinding{}.Fields()
 	_ = sessionbindingFields
 	// sessionbindingDescNextAttemptAt is the schema descriptor for next_attempt_at field.

@@ -457,8 +457,16 @@ IANA time zones; Core skips missing DST wall-clock times and uses the first
 occurrence of repeated times. A valid past `once.runAt` is eligible on the next
 scan when created online. `active` tasks carry `nextRunAt`; pausing clears it,
 and restart/resume skips elapsed times. One-time tasks become `completed` when
-accepted, skipped, or when their Issue closes (`completed` reflects scheduling;
-follow the Internal Event for delivery).
+accepted or skipped. Follow the Internal Event for delivery.
+
+Issue-owned tasks deliver directly to the current Session of the owning Issue
+on the original Thread. Completing, canceling or reopening the Issue preserves
+task status, revision, next run and accepted Messages. A scheduled or manual
+trigger can resume an archived Session without reopening the Issue. Session
+replacement preserves the task and its Thread. After cancellation, messages
+queue until the current binding is ready. For a dormant binding, use
+[Operator reconciliation](#operator-reconciliation) to verify writer release
+and settle or replace the binding.
 
 ### Operator HTTP API
 

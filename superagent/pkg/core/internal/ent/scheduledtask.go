@@ -22,8 +22,6 @@ type ScheduledTask struct {
 	OwnerType scheduledtask.OwnerType `json:"owner_type,omitempty"`
 	// OwnerID holds the value of the "owner_id" field.
 	OwnerID string `json:"owner_id,omitempty"`
-	// IssueGeneration holds the value of the "issue_generation" field.
-	IssueGeneration int `json:"issue_generation,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt string `json:"created_at,omitempty"`
 	// ScheduleAnchor holds the value of the "schedule_anchor" field.
@@ -50,7 +48,7 @@ func (*ScheduledTask) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case scheduledtask.FieldBody:
 			values[i] = new([]byte)
-		case scheduledtask.FieldID, scheduledtask.FieldIssueGeneration:
+		case scheduledtask.FieldID:
 			values[i] = new(sql.NullInt64)
 		case scheduledtask.FieldBusinessID, scheduledtask.FieldOwnerType, scheduledtask.FieldOwnerID, scheduledtask.FieldCreatedAt, scheduledtask.FieldScheduleAnchor, scheduledtask.FieldDeletedAt, scheduledtask.FieldStatus, scheduledtask.FieldNextRunAt, scheduledtask.FieldCreationKey, scheduledtask.FieldCreationDigest:
 			values[i] = new(sql.NullString)
@@ -92,12 +90,6 @@ func (_m *ScheduledTask) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field owner_id", values[i])
 			} else if value.Valid {
 				_m.OwnerID = value.String
-			}
-		case scheduledtask.FieldIssueGeneration:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field issue_generation", values[i])
-			} else if value.Valid {
-				_m.IssueGeneration = int(value.Int64)
 			}
 		case scheduledtask.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -191,9 +183,6 @@ func (_m *ScheduledTask) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("owner_id=")
 	builder.WriteString(_m.OwnerID)
-	builder.WriteString(", ")
-	builder.WriteString("issue_generation=")
-	builder.WriteString(fmt.Sprintf("%v", _m.IssueGeneration))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt)

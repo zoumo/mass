@@ -62,11 +62,6 @@ func OwnerID(v string) predicate.ScheduledTask {
 	return predicate.ScheduledTask(sql.FieldEQ(FieldOwnerID, v))
 }
 
-// IssueGeneration applies equality check predicate on the "issue_generation" field. It's identical to IssueGenerationEQ.
-func IssueGeneration(v int) predicate.ScheduledTask {
-	return predicate.ScheduledTask(sql.FieldEQ(FieldIssueGeneration, v))
-}
-
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v string) predicate.ScheduledTask {
 	return predicate.ScheduledTask(sql.FieldEQ(FieldCreatedAt, v))
@@ -280,46 +275,6 @@ func OwnerIDEqualFold(v string) predicate.ScheduledTask {
 // OwnerIDContainsFold applies the ContainsFold predicate on the "owner_id" field.
 func OwnerIDContainsFold(v string) predicate.ScheduledTask {
 	return predicate.ScheduledTask(sql.FieldContainsFold(FieldOwnerID, v))
-}
-
-// IssueGenerationEQ applies the EQ predicate on the "issue_generation" field.
-func IssueGenerationEQ(v int) predicate.ScheduledTask {
-	return predicate.ScheduledTask(sql.FieldEQ(FieldIssueGeneration, v))
-}
-
-// IssueGenerationNEQ applies the NEQ predicate on the "issue_generation" field.
-func IssueGenerationNEQ(v int) predicate.ScheduledTask {
-	return predicate.ScheduledTask(sql.FieldNEQ(FieldIssueGeneration, v))
-}
-
-// IssueGenerationIn applies the In predicate on the "issue_generation" field.
-func IssueGenerationIn(vs ...int) predicate.ScheduledTask {
-	return predicate.ScheduledTask(sql.FieldIn(FieldIssueGeneration, vs...))
-}
-
-// IssueGenerationNotIn applies the NotIn predicate on the "issue_generation" field.
-func IssueGenerationNotIn(vs ...int) predicate.ScheduledTask {
-	return predicate.ScheduledTask(sql.FieldNotIn(FieldIssueGeneration, vs...))
-}
-
-// IssueGenerationGT applies the GT predicate on the "issue_generation" field.
-func IssueGenerationGT(v int) predicate.ScheduledTask {
-	return predicate.ScheduledTask(sql.FieldGT(FieldIssueGeneration, v))
-}
-
-// IssueGenerationGTE applies the GTE predicate on the "issue_generation" field.
-func IssueGenerationGTE(v int) predicate.ScheduledTask {
-	return predicate.ScheduledTask(sql.FieldGTE(FieldIssueGeneration, v))
-}
-
-// IssueGenerationLT applies the LT predicate on the "issue_generation" field.
-func IssueGenerationLT(v int) predicate.ScheduledTask {
-	return predicate.ScheduledTask(sql.FieldLT(FieldIssueGeneration, v))
-}
-
-// IssueGenerationLTE applies the LTE predicate on the "issue_generation" field.
-func IssueGenerationLTE(v int) predicate.ScheduledTask {
-	return predicate.ScheduledTask(sql.FieldLTE(FieldIssueGeneration, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

@@ -19,11 +19,8 @@ type BindingClose struct {
 	Reusable        bool   `json:"reusable"`
 }
 
-func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, issueGeneration int, content *StructuredContent) error {
+func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content *StructuredContent) error {
 	at := now()
-	if err := closeIssueScheduledTasks(ctx, tx, b.OwnerID, issueGeneration, at); err != nil {
-		return err
-	}
 	// Fence lifecycle commands immediately. Undelivered source and reply facts
 	// remain available when the Issue resumes.
 	b.State, b.NextAttemptAt, b.HandoffPending = "dormant", "", true

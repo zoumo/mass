@@ -69,19 +69,7 @@ func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
 	done := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
 	ref := resource.SessionRef{SessionID: old.SessionID}
-	boundary.Driver.Mu.Lock()
-	source := boundary.Driver.Sources[old.SessionID]
-	boundary.Driver.Mu.Unlock()
-	idle, err := events.NewEvent(events.EventBase{
-		EventID: uuid.NewString(), Time: time.Now().UTC(),
-		Namespace: old.Namespace, SessionName: old.Name, SessionID: old.SessionID,
-	}, events.StateUpdate{State: events.Idle}, source)
-	require.NoError(t, err)
-	require.NoError(t, boundary.Driver.Pipe.Send(t.Context(), idle))
-	require.Eventually(t, func() bool {
-		original, err := boundary.Svc.GetSession(ref)
-		return err == nil && original.Status.State == events.Idle
-	}, time.Second, 10*time.Millisecond)
+	observeFixtureIdle(t, boundary, old)
 	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
 	require.True(t, reopened.SessionBinding.HandoffPending)
 	select {
@@ -112,4 +100,22 @@ func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
 	defer boundary.Driver.Mu.Unlock()
 	require.Len(t, boundary.Driver.Inputs[old.SessionID], 2)
 	require.Contains(t, boundary.Driver.Inputs[old.SessionID][1].Content[0].Text.Text, reopened.NotificationEventID)
+}
+
+func observeFixtureIdle(t *testing.T, boundary *corefixture.RouteBoundary, old core.SessionBinding) {
+	t.Helper()
+	ref := resource.SessionRef{SessionID: old.SessionID}
+	boundary.Driver.Mu.Lock()
+	source := boundary.Driver.Sources[old.SessionID]
+	boundary.Driver.Mu.Unlock()
+	idle, err := events.NewEvent(events.EventBase{
+		EventID: uuid.NewString(), Time: time.Now().UTC(),
+		Namespace: old.Namespace, SessionName: old.Name, SessionID: old.SessionID,
+	}, events.StateUpdate{State: events.Idle}, source)
+	require.NoError(t, err)
+	require.NoError(t, boundary.Driver.Pipe.Send(t.Context(), idle))
+	require.Eventually(t, func() bool {
+		original, err := boundary.Svc.GetSession(ref)
+		return err == nil && original.Status.State == events.Idle
+	}, time.Second, 10*time.Millisecond)
 }
