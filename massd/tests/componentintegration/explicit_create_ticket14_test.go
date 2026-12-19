@@ -404,12 +404,13 @@ func TestTicket14UnrelatedResultsKeepCurrentWorkOpen(t *testing.T) {
 				state, e := svc.GetSession(ref)
 				return e == nil && state.Status.State == events.Running
 			}, 5*time.Second, 10*time.Millisecond, "foreign and child results must retain the observed running state")
-			receipt, err := svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("follow-up")}})
+			const followUp = "generating" // Keep the peer active until Cancel.
+			receipt, err := svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text(followUp)}})
 			require.NoError(t, err)
 			require.Equal(t, "applied", string(receipt.Result))
 			require.Eventually(t, func() bool {
 				raw, e := os.ReadFile(evidence)
-				return e == nil && strings.Count(string(raw), "\n") == 2 && strings.Contains(string(raw), "follow-up")
+				return e == nil && strings.Count(string(raw), "\n") == 2 && strings.Contains(string(raw), followUp)
 			}, 5*time.Second, 10*time.Millisecond, "SDK must receive the follow-up without a MASS idle wait")
 			_, err = svc.Cancel(fixture.Context(t), ref)
 			require.NoError(t, err)
