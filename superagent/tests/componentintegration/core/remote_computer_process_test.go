@@ -246,6 +246,78 @@ func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.C
 	return legacy
 }
 
+func seedInterruptedRecovery(t *testing.T, f *corefixture.Fixture, binding core.SessionBinding, recovery core.RecoveryRequest) {
+	t.Helper()
+	pending, err := json.Marshal(core.Recovery{
+		RecoveryRequest: recovery, ID: recovery.OperationID, Status: "reconciling",
+		SessionID: binding.SessionID, SessionUID: binding.SessionUID, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	})
+	require.NoError(t, err)
+	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
+	require.NoError(t, err)
+	key := sha256.Sum256([]byte(binding.ID + "\x00" + recovery.OperationID))
+	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET state='recovering',
+		recovery_operations=json_insert(recovery_operations,?1,json(?2)),
+		body=json_set(body,'$.state','recovering','$.recovery',json(?2)) WHERE id=?3`,
+		"$.recovery_"+hex.EncodeToString(key[:16]), string(pending), binding.ID)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+}
+
+func TestInterruptedRetryAfterMCPChange(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	endpoint, _ := startEventTestMassd(t, peer)
+	f, operator := corefixture.EventFixture(t, endpoint)
+	p := f.Start()
+	router := corefixture.WaitBinding(t, p, "router", "", "ready")
+	p.Stop(t, false)
+	retry := corefixture.RecoveryFor("retry-router", "retry", router.ID)
+	seedInterruptedRecovery(t, f, router, retry)
+	config, err := os.ReadFile(f.Config)
+	require.NoError(t, err)
+	corefixture.WriteFile(t, f.Config, string(config)+"externalURL: https://core.example.com\n")
+	p = f.Start()
+	token, err := os.ReadFile(operator)
+	require.NoError(t, err)
+	reject := func(id, mode, message string) {
+		t.Helper()
+		status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/session-bindings/"+router.ID+"/recoveries",
+			strings.TrimSpace(string(token)), map[string]any{
+				"operationId": id, "mode": mode, "reconciliation": retry.Reconciliation, "acceptPossibleDuplicate": true,
+			})
+		require.Equal(t, http.StatusConflict, status, "%s", data)
+		require.Contains(t, string(data), message)
+	}
+	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("pending-during-retry"))
+	reject("premature", "replace", "original operationId")
+	reject(retry.OperationID, "replace", "different recovery input")
+	reject(retry.OperationID, "retry", "configuration changed")
+	p.Stop(t, true)
+	p = f.Start()
+	current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+router.ID)
+	require.NotNil(t, current.Recovery)
+	require.Equal(t, retry, current.Recovery.RecoveryRequest)
+	require.Equal(t, "blocked", current.Recovery.Status)
+	require.Contains(t, current.Recovery.LastError, "configuration changed")
+	reject("new-retry", "retry", "configuration changed")
+	corefixture.WaitRouteStatus(t, p, source.EventID, "pending")
+	peer.quiet(t, 100*time.Millisecond)
+
+	replace := corefixture.RecoveryFor("replace-router", "replace", router.ID)
+	replace.StopRuntime = true
+	receipt := corefixture.RecoverRoleBinding(t, p, operator, replace)
+	fresh := corefixture.WaitBinding(t, p, "router", "", "ready")
+	require.Equal(t, receipt.ReplacementSessionBindingID, fresh.ID)
+	require.Equal(t, router.Generation+1, fresh.Generation)
+	call := peer.next(t, "turn/start")
+	require.Equal(t, fresh.SessionID, call.session)
+	decodeInternalBatch(t, call, source.EventID)
+	call.answer <- nativeSubmitAnswer{complete: true}
+	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
+	require.Equal(t, receipt, corefixture.RecoverRoleBinding(t, p, operator, replace))
+	require.Len(t, corefixture.WorkEvents(t, p, "binding_recovered"), 1)
+}
+
 func TestChangedMCPRouterReplacement(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
@@ -275,20 +347,7 @@ func TestChangedMCPRouterReplacement(t *testing.T) {
 
 	// Simulate a restart after persisting the operation and before releasing the owner.
 	p.Stop(t, false)
-	pending, err := json.Marshal(core.Recovery{
-		RecoveryRequest: recovery, ID: recovery.OperationID, Status: "reconciling",
-		SessionID: blocked.SessionID, SessionUID: blocked.SessionUID, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
-	})
-	require.NoError(t, err)
-	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
-	require.NoError(t, err)
-	key := sha256.Sum256([]byte(blocked.ID + "\x00" + recovery.OperationID))
-	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET state='recovering',
-		recovery_operations=json_insert(recovery_operations,?1,json(?2)),
-		body=json_set(body,'$.state','recovering','$.recovery',json(?2)) WHERE id=?3`,
-		"$.recovery_"+hex.EncodeToString(key[:16]), string(pending), blocked.ID)
-	require.NoError(t, err)
-	require.NoError(t, db.Close())
+	seedInterruptedRecovery(t, f, blocked, recovery)
 	p = f.Start()
 	replaced := corefixture.RecoverRoleBinding(t, p, operator, recovery)
 	fresh := corefixture.WaitBinding(t, p, "router", "", "ready")
