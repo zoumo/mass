@@ -31,7 +31,7 @@ func BuildSuperagent(t *testing.T) string {
 	_, source, _, ok := runtime.Caller(0)
 	require.True(t, ok)
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "./cmd/superagent")
-	cmd.Dir = filepath.Join(filepath.Dir(source), "..", "..", "..")
+	cmd.Dir = filepath.Join(filepath.Dir(source), "..", "..", "..", "..")
 	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off", "GOWORK=off")
 	data, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", data)
