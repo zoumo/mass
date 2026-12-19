@@ -86,6 +86,20 @@ func TestTicketWriterReleaseAfterIdleAndReply(t *testing.T) {
 	require.False(t, store.writerReleased(t.Context(), previous), "shared writer still has workspace access")
 }
 
+func TestIssueWriterReleaseAfterObservedStop(t *testing.T) {
+	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	binding := SessionBinding{
+		Role: "issue", OwnerID: "mass-i1", SessionID: "original", SessionUID: "uid",
+		HandoffPending: true, Stop: &StopRequest{Status: "observed"},
+	}
+	for _, runtimeType := range []string{"codex", ""} {
+		binding.RuntimeType = runtimeType
+		require.False(t, store.writerReleased(t.Context(), binding), "observed stop alone cannot isolate runtime %q", runtimeType)
+	}
+}
+
 func TestTicketWriterReleaseRequiresMatchingAttempt(t *testing.T) {
 	ctx := t.Context()
 	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
