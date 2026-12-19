@@ -4100,6 +4100,9 @@
           "issueTitle": {
             "type": "string"
           },
+          "lastError": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -8783,7 +8786,7 @@
     },
     "/apis/core/v1/session-bindings/{bindingId}/chat": {
       "post": {
-        "description": "A prompt resumes a verified offline Session with the submitted input.",
+        "description": "A prompt resumes a verified offline Session before sending the input.",
         "operationId": "controlSessionChat",
         "parameters": [
           {

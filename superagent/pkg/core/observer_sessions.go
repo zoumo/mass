@@ -20,6 +20,7 @@ type sessionWorkspaceEntry struct {
 	SessionID  string `json:"sessionId,omitempty"`
 	SessionUID string `json:"sessionUid,omitempty"`
 	State      string `json:"state"`
+	LastError  string `json:"lastError,omitempty"`
 	Current    bool   `json:"current"`
 	ActivityAt string `json:"activityAt"`
 }
@@ -33,6 +34,7 @@ const sessionWorkspaceFacts = `
  coalesce(i.body->>'$.title','') AS issue_title,
  coalesce(b.body->>'$.namespace','') AS namespace,coalesce(b.body->>'$.name','') AS name,
  b.body->>'$.sessionId' AS session_id,b.body->>'$.sessionUid' AS session_uid,b.state,
+ CASE WHEN b.state='pending' AND b.body->>'$.lastError'='session_archived' THEN 'session_archived' ELSE '' END AS archive_error,
  ` + currentSessionBinding + ` AS is_current,
  max(b.created_at,coalesce(b.body->>'$.stop.observedAt',''),
   coalesce(b.body->>'$.close.at',''),coalesce(b.body->>'$.retiredAt',''),coalesce(b.body->>'$.recovery.completedAt',''),
@@ -50,7 +52,7 @@ const sessionWorkspaceFacts = `
  LEFT JOIN internal_events d ON d.event_id=b.body->>'$.startEventId'`
 
 const sessionWorkspaceProjection = `json_object('id',id,'role',role,'ownerId',owner_id,'ownerTitle',owner_title,
- 'issueId',issue_id,'issueTitle',issue_title,'namespace',namespace,'name',name,'state',state,
+ 'issueId',issue_id,'issueTitle',issue_title,'namespace',namespace,'name',name,'state',state,'lastError',archive_error,
  'sessionId',coalesce(session_id,''),'sessionUid',coalesce(session_uid,''),
  'current',json(CASE WHEN is_current THEN 'true' ELSE 'false' END),'activityAt',activity_at)`
 

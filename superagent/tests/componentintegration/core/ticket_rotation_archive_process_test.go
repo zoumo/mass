@@ -40,7 +40,7 @@ func (g *archiveAfterClose) CloseSessionWithPrecondition(ctx context.Context, re
 }
 
 func TestTicketArchiveAfterHandoffClose(t *testing.T) {
-	for _, scenario := range []string{"unarchive", "uid-conflict"} {
+	for _, scenario := range []string{"resume", "uid-conflict"} {
 		t.Run(scenario, func(t *testing.T) {
 			testTicketArchiveAfterRotationClose(t, scenario == "uid-conflict")
 		})
@@ -91,9 +91,6 @@ func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("missing conditional close for writer handoff")
 	}
-	archived, err := boundary.Svc.GetSession(ref)
-	require.NoError(t, err)
-	require.True(t, archived.Spec.Archived)
 	if conflict {
 		blocked := corefixture.WaitBinding(t, p, "ticket", reopened.SessionBinding.ID, "blocked")
 		require.Equal(t, "session_configuration_conflict", blocked.LastError)
@@ -101,25 +98,11 @@ func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
 		corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
 		return
 	}
-	var waiting core.SessionBinding
-	require.Eventually(t, func() bool {
-		waiting = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
-		return waiting.LastError != ""
-	}, 5*time.Second, 25*time.Millisecond)
-	require.Equal(t, "pending", waiting.State, waiting.LastError)
-	require.Equal(t, "session_archived", waiting.LastError)
-	require.NotEmpty(t, waiting.NextAttemptAt)
-	require.Equal(t, old.SessionID, waiting.SessionID)
-	require.Equal(t, old.SessionUID, waiting.SessionUID)
-	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_execution_unconfirmed"))
-	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")
+	ready := corefixture.WaitBinding(t, p, "ticket", reopened.SessionBinding.ID, "ready")
 	current, err := boundary.Svc.GetSession(ref)
 	require.NoError(t, err)
-	require.Equal(t, archived.Metadata.ResourceVersion, current.Metadata.ResourceVersion)
-
-	_, err = boundary.Svc.UnarchiveSession(ref)
-	require.NoError(t, err)
-	ready := corefixture.WaitBinding(t, p, "ticket", waiting.ID, "ready")
+	require.False(t, current.Spec.Archived)
+	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_execution_unconfirmed"))
 	require.Equal(t, old.SessionID, ready.SessionID)
 	require.Equal(t, old.SessionUID, ready.SessionUID)
 	require.Equal(t, reopened.NotificationEventID, ready.StartEventID)

@@ -132,7 +132,7 @@ func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
 	gate := t.TempDir()
 	p := f.Start("SUPERAGENT_TEST_GATE_STAGE=stop_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
 	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
-	_, token := workBoundaryIssue(t, f, p)
+	owner, token := workBoundaryIssue(t, f, p)
 	create := corefixture.TicketInput(f.Dir, "create-stop")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
@@ -149,6 +149,7 @@ func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
 
 	require.Equal(t, "core_stopped_before_stop_settlement", stop.ObservationGap)
 	require.Nil(t, stop.Receipt)
+	corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
 	require.Equal(t, receipt, corefixture.RoleWork[core.WorkReceipt](t, p, token, "complete_ticket", complete))
 	require.Equal(t, receipt.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+receipt.Ticket.ID))
 	require.Equal(t, stop, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop)
