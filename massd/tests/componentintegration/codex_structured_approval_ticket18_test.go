@@ -20,6 +20,7 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
+	rpcclient "github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -181,7 +182,13 @@ func ticket18RoundtripCase(t *testing.T, bin, choices, decision, name string, ki
 	t.Cleanup(handler.Shutdown)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := fixture.NewRPCClient(t, server.URL, "synthetic")
+	// The peer can publish state changes and all four approval requests before
+	// SendPrompt returns and the observer starts draining the subscription.
+	client, err := rpcclient.New(fixture.RPCEndpoint(server.URL), "synthetic", rpcclient.Options{
+		WriteTimeout: time.Second, SubscriptionQueueCapacity: 32,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 	watch, err := client.Subscribe(fixture.Context(t), ref)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = watch.Close() })
