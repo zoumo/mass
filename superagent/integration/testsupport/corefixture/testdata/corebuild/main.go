@@ -36,9 +36,9 @@ func build() error {
 	defer os.RemoveAll(dir)
 	files := make(map[string]string)
 	for _, name := range []string{"store", "routing_event", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduled_task_trigger", "scheduled_task", "outbox_channel", "component"} {
-		path := filepath.Join(superagent, "pkg", "core", name+".go")
+		path := filepath.Join(superagent, "core", "pkg", name+".go")
 		if name == "component" {
-			path = filepath.Join(superagent, "triggers", "github", "component.go")
+			path = filepath.Join(superagent, "triggers", "pkg", "github", "component.go")
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
