@@ -493,10 +493,29 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 }
 
 func TestArchivedIssueChatAfterRestart(t *testing.T) {
+	for _, scenario := range []string{"immediate", "capacity-retry", "unconfirmed"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			testArchivedIssueChat(t, scenario)
+		})
+	}
+}
+
+func testArchivedIssueChat(t *testing.T, scenario string) {
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	f := corefixture.New(t)
-	f.ConfigureExecution(boundary.URL)
+	var unavailable atomic.Bool
+	var attempts atomic.Int32
+	f.ConfigureExecution(corefixture.ControlRPC(t, boundary.URL, func(method string) (string, string, bool) {
+		if method == "session/resume" {
+			if attempts.Add(1) == 1 && scenario == "unconfirmed" {
+				return "outcome_unknown", "operation_unconfirmed", true
+			}
+			return "conflict", runtime.ResumeReasonCapacity, unavailable.Load()
+		}
+		return "", "", false
+	}, nil))
 	p := f.Start()
 	original, _ := workBoundaryIssue(t, f, p)
 	p.Stop(t, false)
@@ -517,7 +536,39 @@ func TestArchivedIssueChatAfterRestart(t *testing.T) {
 	require.True(t, stored.Spec.Archived)
 	require.Equal(t, original.SessionUID, stored.Metadata.UID)
 
-	status, body := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/session-bindings/"+original.ID+"/chat", "", map[string]string{"action": "prompt", "text": "continue"})
+	prompt := func(text string) (int, []byte) {
+		return corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/session-bindings/"+original.ID+"/chat", "", map[string]string{"action": "prompt", "text": text})
+	}
+	var unresolvedStart string
+	if scenario == "unconfirmed" {
+		status, body := prompt("unconfirmed resume")
+		require.Equal(t, http.StatusConflict, status, string(body))
+		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
+		require.NotNil(t, current.Recovery)
+		unresolvedStart = current.Recovery.ResumeStartedAt
+		require.NotEmpty(t, unresolvedStart)
+		require.Eventually(t, func() bool {
+			b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
+			return b.LastError == "session_archived"
+		}, 5*time.Second, 25*time.Millisecond)
+	}
+	if scenario == "capacity-retry" {
+		unavailable.Store(true)
+		status, body := prompt("first rejected prompt")
+		require.Equal(t, http.StatusConflict, status, string(body))
+		require.EqualValues(t, 1, attempts.Load())
+		time.Sleep(14 * time.Second)
+		require.EqualValues(t, 1, attempts.Load())
+		status, body = prompt("second rejected prompt")
+		require.Equal(t, http.StatusConflict, status, string(body))
+		require.EqualValues(t, 2, attempts.Load())
+		require.Eventually(t, func() bool {
+			b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
+			return b.LastError == "session_archived" && b.SessionUID == original.SessionUID
+		}, 5*time.Second, 25*time.Millisecond)
+		unavailable.Store(false)
+	}
+	status, body := prompt("continue")
 	require.Equal(t, http.StatusOK, status, string(body))
 	stored, err = boundary.Svc.GetSession(ref)
 	require.NoError(t, err)
@@ -528,6 +579,9 @@ func TestArchivedIssueChatAfterRestart(t *testing.T) {
 	require.Len(t, inputs, 2)
 	require.Equal(t, "continue", inputs[1].Content[0].Text.Text)
 	ready := corefixture.WaitBinding(t, p, "issue", original.OwnerID, "ready")
+	if scenario == "unconfirmed" {
+		require.Equal(t, unresolvedStart, ready.Recovery.ResumeStartedAt)
+	}
 	require.Equal(t, original.ID, ready.ID)
 	require.Equal(t, original.SessionID, ready.SessionID)
 	require.Equal(t, original.SessionUID, ready.SessionUID)

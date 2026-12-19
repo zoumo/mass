@@ -184,10 +184,15 @@ func TestTicketRecoveryBlocksCodexHandoffAfterReply(t *testing.T) {
 	require.NoError(t, massd.GetSession(t.Context(), ref, &original))
 	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
 	require.True(t, reopened.SessionBinding.HandoffPending)
+	var current core.SessionBinding
 	require.Eventually(t, func() bool {
-		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
+		current = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
 		return current.State == "pending" && strings.Contains(current.LastError, "operator_review_required")
 	}, 20*time.Second, 100*time.Millisecond)
+	require.True(t, current.HandoffPending)
+	require.Contains(t, current.LastError, "session_writer_unconfirmed")
+	require.NotNil(t, current.Recovery)
+	require.Empty(t, current.Recovery.ResumeStartedAt)
 	require.Equal(t, old.ID, reopened.SessionBinding.ID)
 	require.Len(t, ticketBindings(t, p), 1)
 	var observed resource.Session

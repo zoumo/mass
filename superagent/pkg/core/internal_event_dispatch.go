@@ -55,6 +55,14 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 	return !terminal(issue.Status), nil
 }
 
+func (s *Store) hasOutstandingInput(ctx context.Context, b SessionBinding) bool {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM internal_events
+ WHERE receiver_kind=? AND receiver_id=? AND delivery_status IN ('pending','dispatching'))`,
+		b.Role, b.eventRecipientID()).Scan(&found)
+	return err != nil || found
+}
+
 // A restart also prepares idle bindings. Only current, unsent work can
 // restore archive visibility. A missing receipt is not a new input.
 func (s *Store) hasPendingInput(ctx context.Context, b SessionBinding) (bool, error) {

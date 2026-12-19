@@ -263,7 +263,7 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE session_bindings SET next_attempt_at='',body=json_remove(json_set(body,'$.nextAttemptAt',''),'$.archive')
  WHERE role=? AND owner_id=? AND retired_at IS NULL AND (body->>'$.archive' IS NOT NULL
- OR (state='pending' AND body->>'$.lastError'='session_archived'))`, d.Recipient.Kind, owner); err != nil {
+ OR (state='pending' AND body->>'$.recovery.status'='observing' AND body->>'$.recovery.resumeStartedAt' IS NULL))`, d.Recipient.Kind, owner); err != nil {
 			return storageError()
 		}
 	}
