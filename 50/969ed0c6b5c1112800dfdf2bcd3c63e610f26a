@@ -1,0 +1,183 @@
+superagent/triggers/github/ci.go
+  s_5b09643c5ece46::t_5e11e736d7c652 48,51-52,69-71,74,81
+superagent/triggers/github/internal/ent/schema/rate_limit.go
+  s_5b09643c5ece46::t_e0562e123b1953 16,22
+superagent/triggers/github/store_test.go
+  s_5b09643c5ece46::t_88b65404bce7fe 21,51-54,72,83,102,115,150,159,196,208,229-234
+superagent/triggers/github/store.go
+  s_5b09643c5ece46::t_8cb00d010d4fbc 55-56,59,110-113,132,158,166,175,217,234,242,252,292,304,399,411,443,495-496,511,520,550
+  s_5b09643c5ece46::t_f783f9f57f57fc 32-34,41-43,54,61-62,67,94-95,99,103,116-117,121,129,144,148,152-153,157,194,197-198,208,211,230,232,280,285,337,340,352,357,361,364,369,393,407,410,426-427,438,440,442,488,503,506,534,545,555,558,562,567
+superagent/triggers/github/component.go
+  s_5b09643c5ece46::t_2a3af3694a8376 59
+superagent/triggers/README.md
+  s_5b09643c5ece46::t_8ee736241ecff4 153-159,210,212,216,226
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_5b09643c5ece46::t_0b2e19f8efb1a1 490,670,679,682-684,686-688,698-718,720-726,728
+  s_5b09643c5ece46::t_46c7b624e09f43 22,41-42,58,77,225,472-489,525,644,669,671-678,680-681,685,689-697,719
+  s_5b09643c5ece46::t_d74fff7b24312b 76,78-79,493-504,642,645
+  s_5b09643c5ece46::t_8fc8d8160011bc 11,223-224,226-227,524,643
+  s_5b09643c5ece46::t_122565e300a142 492,505-506
+  s_5b09643c5ece46::t_310d5039b7f62e 491,727,729-730
+superagent/triggers/github/outbox_test.go
+  s_5b09643c5ece46::t_91c388f1ec58c5 392,401
+  s_5b09643c5ece46::t_60bb8980e04046 388
+superagent/triggers/github/discussion.go
+  s_5b09643c5ece46::t_2327326afb171a 23,208,221,224,244,287
+superagent/triggers/tests/componentintegration/github/standalone_process_test.go
+  s_5b09643c5ece46::t_721ad090c3b50f 114-124
+  s_5b09643c5ece46::t_9f025ecea96181 125
+superagent/triggers/github/outbox_store.go
+  s_5b09643c5ece46::t_9e82c2086c6cec 34,48-50,52,67-68,78,82
+superagent/triggers/github/discussion_test.go
+  s_5b09643c5ece46::t_69d4f733b85810 463
+superagent/triggers/github/outbox.go
+  s_5b09643c5ece46::t_dbc92b33b8f173 368
+docs/upgrading.md
+  s_5b09643c5ece46::t_c9973a6e57de33 7-34
+superagent/triggers/github/run.go
+  s_5b09643c5ece46::t_d2f17e4deae8cb 294-295
+  s_5b09643c5ece46::t_6afe68da695650 296,312
+superagent/triggers/github/state.go
+  s_5b09643c5ece46::t_220de9dc6c0645 70
+superagent/triggers/github/schedule_test.go
+  s_5b09643c5ece46::t_9a7804cee41aca 23,31-33,91,98-99,101,122,124
+  s_5b09643c5ece46::t_17fda39ce04467 95
+  s_5b09643c5ece46::t_17ae1df33c952b 123,125
+superagent/triggers/github/schema/v8.sql
+  s_5b09643c5ece46::t_5f7b1817727fd3 1-99
+superagent/triggers/github/database_test.go
+  s_5b09643c5ece46::t_6350988cc9042e 1-3,13,17-18,25-29,32-33,133-134,148-149,230,241-242,258,319-320,333
+  s_5b09643c5ece46::t_9cea5c6082db43 4,15,34-95,98-132,271-318,326
+  s_5b09643c5ece46::t_701a4c01ae7f33 5-12,14,16,19-24,30-31,96-97,135-147,150-229,231-240,243-257,259-270,321-325,327-332
+  s_5b09643c5ece46::t_8300914c0e5112 334-339
+superagent/triggers/github/discussion_scan.go
+  s_5b09643c5ece46::t_cea4bcf39a0fa2 38,104,116
+superagent/triggers/github/internal/ent/schema/pending.go
+  s_5b09643c5ece46::t_cc750e70e378b4 7,19,28-29
+superagent/triggers/internal/triggerdb/database.go
+  s_5b09643c5ece46::t_078812586ff607 86-90,97,181-184,199-200,221
+  s_5b09643c5ece46::t_be2f745dcc0c3c 24,51,78,91-96,115,196-198,208
+  s_5b09643c5ece46::t_d4a8cef1f85278 192,209-220,222,254
+superagent/triggers/github/delivery_test.go
+  s_5b09643c5ece46::t_c080c3ff84b896 94,105
+  s_5b09643c5ece46::t_cd8e9679554093 27,41,43-47,93,97,101
+superagent/triggers/github/internal/ent/schema/repository.go
+  s_5b09643c5ece46::t_3af7708c5b312d 17
+  s_5b09643c5ece46::t_f7742ca8e975a0 8,28-29
+superagent/triggers/github/database.go
+  s_5b09643c5ece46::t_eac3c305bd63d9 64-71,91-93,222-225,257-260,265
+  s_5b09643c5ece46::t_52cb018a3cffc5 1-3,19-21,25-27,30-32,314-318,372
+  s_5b09643c5ece46::t_59cc389ebddf0b 18,217,228,262-264,267-268,271,274,277-279,312-313,367-371
+  s_5b09643c5ece46::t_877f5c6631ddc8 4-17,22-24,28-29,33-63,72-90,94-216,218-221,226-227,229-256,261,266,269-270,272-273,275-276,280-311,319-366
+superagent/triggers/github/internal/ent/client.go
+  s_5b09643c5ece46::t_2ef784755c1406 408,425,442,447,541,558,575,580
+superagent/triggers/github/internal/ent/mutation.go
+  s_5b09643c5ece46::t_de04fdb698738f 39-40,154-189,192,197,223,368-372,392-393,411-412,430-436,514-516,535,547,559,586,615,667,673,684,689,954-956,995,1047,1058,1063,1073-1144,1531-1537,1567-1570,1594-1597,1621-1634,1796-1801,1829,1841,1853
+superagent/triggers/github/internal/ent/pending.go
+  s_5b09643c5ece46::t_7758f12e0ac06c 19-20,29,41,64-69,130-132
+superagent/triggers/github/internal/ent/pending/pending.go
+  s_5b09643c5ece46::t_1539681db882ec 14-15,31,61-65
+superagent/triggers/github/internal/ent/pending/where.go
+  s_5b09643c5ece46::t_34bc5481bb59a2 55-59,80-144
+superagent/triggers/github/internal/ent/pending_create.go
+  s_5b09643c5ece46::t_1dc7341171c4fe 22-27,109-111,156-163
+superagent/triggers/github/internal/ent/pending_query.go
+  s_5b09643c5ece46::t_83b06f533d3f92 265,270,288,292,335-336
+superagent/triggers/github/internal/ent/pending_update.go
+  s_5b09643c5ece46::t_d093a1058d9121 30-43,133-138,168-181,301-306
+superagent/triggers/github/internal/ent/ratelimit.go
+  s_5b09643c5ece46::t_bf0a03cba70ce5 18,29,31-32,49-52
+superagent/triggers/github/internal/ent/ratelimit/ratelimit.go
+  s_5b09643c5ece46::t_a118c09344a866 13
+superagent/triggers/github/internal/ent/ratelimit/where.go
+  s_5b09643c5ece46::t_31dbc57e7005b7 11,16,21,26,31,36,41,46,51,55-64
+superagent/triggers/github/internal/ent/ratelimit_create.go
+  s_5b09643c5ece46::t_edfe70641776f8 29,85-90,100
+superagent/triggers/github/internal/ent/ratelimit_delete.go
+  s_5b09643c5ece46::t_5893bc823580a4 43
+superagent/triggers/github/internal/ent/ratelimit_query.go
+  s_5b09643c5ece46::t_ddb73d4cf6fd27 85-86,98,136-137,153,181,193,368
+superagent/triggers/github/internal/ent/ratelimit_update.go
+  s_5b09643c5ece46::t_e9e7f8bf964dfa 84,185
+superagent/triggers/github/internal/ent/repository.go
+  s_5b09643c5ece46::t_e8b33235c69c1f 18-22,37,47,49,67-72,74,76-82,162-167
+superagent/triggers/github/internal/ent/repository/repository.go
+  s_5b09643c5ece46::t_49d6f41b5c0ed2 13-17,39-40,85-94
+superagent/triggers/github/internal/ent/repository/where.go
+  s_5b09643c5ece46::t_9fbd7bfc986abe 11,16,21,26,31,36,41,46,51,55-57,60-62,100-229
+superagent/triggers/github/internal/ent/repository_create.go
+  s_5b09643c5ece46::t_3c30a0c61de0f4 22-33,191-196,232-233,242,244-250,328-331
+superagent/triggers/github/internal/ent/repository_delete.go
+  s_5b09643c5ece46::t_fdf483d7eba6c7 43
+superagent/triggers/github/internal/ent/repository_query.go
+  s_5b09643c5ece46::t_26eef549bf6317 21-24,85-86,98,136-137,153,181,193,248-252,265,270,288,292,335-336,368
+superagent/triggers/github/internal/ent/repository_update.go
+  s_5b09643c5ece46::t_96701501650476 30-57,216,224-229,286-313,485,510-515
+superagent/triggers/github/internal/ent/runtime.go
+  s_5b09643c5ece46::t_2c98c9fe000d7d 18,24,28,32,36,40,44,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "50969ed0c6b5c1112800dfdf2bcd3c63e610f26a",
+  "prompts": {},
+  "sessions": {
+    "s_5b09643c5ece46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f9b-eddb-7162-873b-37a5aae032ea",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_078812586ff607": 1,
+    "t_0b2e19f8efb1a1": 1,
+    "t_122565e300a142": 1,
+    "t_17ae1df33c952b": 1,
+    "t_17fda39ce04467": 1,
+    "t_1e79f7fd1ada98": 1,
+    "t_220de9dc6c0645": 1,
+    "t_2327326afb171a": 1,
+    "t_2a3af3694a8376": 1,
+    "t_384f9ef3c9351d": 1,
+    "t_3af7708c5b312d": 1,
+    "t_46c7b624e09f43": 1,
+    "t_52cb018a3cffc5": 1,
+    "t_59cc389ebddf0b": 1,
+    "t_5e11e736d7c652": 1,
+    "t_5f7b1817727fd3": 1,
+    "t_60bb8980e04046": 1,
+    "t_6350988cc9042e": 1,
+    "t_69d4f733b85810": 1,
+    "t_701a4c01ae7f33": 1,
+    "t_721ad090c3b50f": 1,
+    "t_7a196871f3b51f": 1,
+    "t_877f5c6631ddc8": 1,
+    "t_88b65404bce7fe": 1,
+    "t_8cb00d010d4fbc": 1,
+    "t_8ee736241ecff4": 1,
+    "t_8fc8d8160011bc": 1,
+    "t_91c388f1ec58c5": 1,
+    "t_9a7804cee41aca": 1,
+    "t_9c3841f4cb9cc7": 1,
+    "t_9cea5c6082db43": 1,
+    "t_9e82c2086c6cec": 1,
+    "t_a3c021aabd031f": 1,
+    "t_be2f745dcc0c3c": 1,
+    "t_c080c3ff84b896": 1,
+    "t_c9973a6e57de33": 1,
+    "t_cc750e70e378b4": 1,
+    "t_cd8e9679554093": 1,
+    "t_cea4bcf39a0fa2": 1,
+    "t_d2f17e4deae8cb": 1,
+    "t_d74fff7b24312b": 1,
+    "t_dbc92b33b8f173": 1,
+    "t_e053fd7948cc20": 1,
+    "t_e0562e123b1953": 1,
+    "t_e1736d9dcc2150": 1,
+    "t_eac3c305bd63d9": 1,
+    "t_f783f9f57f57fc": 1
+  }
+}

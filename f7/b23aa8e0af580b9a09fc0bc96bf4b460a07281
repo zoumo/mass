@@ -1,0 +1,19 @@
+massd/tests/componentintegration/codex_structured_approval_ticket18_test.go
+  s_522d9619add694::t_c29c19f8db10fc 23,185-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f7b23aa8e0af580b9a09fc0bc96bf4b460a07281",
+  "prompts": {},
+  "sessions": {
+    "s_522d9619add694": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28c9b-fffa-7fe3-a7d5-e48ad2221deb",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

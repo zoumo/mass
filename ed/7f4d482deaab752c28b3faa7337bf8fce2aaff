@@ -1,0 +1,112 @@
+superagent/pkg/core/internal/ent/schema/session_binding.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 11
+superagent/pkg/core/store.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 32
+superagent/pkg/core/schema/0036.sql
+  s_a6d1f1927771cb::t_b21aa1da697c1e 1-118
+massd/pkg/transport/session_rpc.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 59-61,158-159,554-560
+massd/pkg/service/credential_rotation.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 1-57
+superagent/API.md
+  s_a6d1f1927771cb::t_b21aa1da697c1e 384-387,396-398
+superagent/docs/role-mcp.md
+  s_a6d1f1927771cb::t_b21aa1da697c1e 287-309
+superagent/pkg/core/internal/ent/schema/outbox.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 11
+superagent/pkg/core/schema.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 7
+superagent/pkg/core/internal/ent/schema/ticket.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 11
+superagent/pkg/core/routing.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 48
+harness/modules/service/session.md
+  s_a6d1f1927771cb::t_b21aa1da697c1e 8,174,191-197
+  s_a6d1f1927771cb::t_5a560294c30771 198
+superagent/pkg/core/work_lifecycle.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 91-92
+harness/log.md
+  s_a6d1f1927771cb::t_b21aa1da697c1e 5-6
+superagent/pkg/core/execution.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 25,250-254,268-272,282-286,292-297,313-315,448-490,515,526-529,542-553,608-615,617,691-720,722-723,728,731,734,764,794-802,850,857-862,870-875,882-911,931,1088-1097
+superagent/pkg/core/http_resource_meta_test.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 37
+superagent/pkg/core/internal_event_recovery.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 154-163,305
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 11,415,417,435,456-537,1117-1167
+  s_a6d1f1927771cb::t_c67f0f09cb6ca8 1168
+superagent/pkg/core/internal/ent/schema/scheduled_task.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 11
+superagent/pkg/core/work_stop.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 68,77-86
+  s_a6d1f1927771cb::t_fe051a4b7c75e1 87-88
+superagent/README.md
+  s_a6d1f1927771cb::t_b21aa1da697c1e 56
+massd/pkg/service/lifecycle.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 657-662,735-741,761-777,1169-1175,1201,1222
+superagent/pkg/core/internal/ent/schema/internal_event.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 10
+massd/pkg/resource/models.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 6,8,178-197,199
+superagent/internal/corefixture/routing_process.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 621-622
+superagent/pkg/core/ticket_mutation.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 184
+harness/typespec/README.md
+  s_a6d1f1927771cb::t_b21aa1da697c1e 8-9
+harness/bindings/jsonrpc.md
+  s_a6d1f1927771cb::t_b21aa1da697c1e 15,134
+  s_a6d1f1927771cb::t_948fcdd636fcc1 135
+harness/modules/service/models.tsp
+  s_a6d1f1927771cb::t_b21aa1da697c1e 153-169,171-173
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 56,61,238-249,292-299
+superagent/pkg/core/internal/ent/schema/trigger_message.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 11
+massd/pkg/service/session_defaults_test.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 6-7,27-32,61,63-65,312-398
+  s_a6d1f1927771cb::t_c21bec966fab35 399
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 18,241-243
+superagent/pkg/core/remote_computer.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 144
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 26,89
+massd/pkg/client/websocket_session.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 182-183
+massd/pkg/service/service.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 77
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 616,648
+superagent/pkg/core/internal/ent/schema/issue.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 11
+superagent/pkg/core/internal/ent/schema/thread.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 11
+superagent/pkg/core/execution_test.go
+  s_a6d1f1927771cb::t_b21aa1da697c1e 248,312,317,322,329-399,555
+docs/upgrading.md
+  s_a6d1f1927771cb::t_b21aa1da697c1e 68,70-72,365
+superagent/openapi.json
+  s_a6d1f1927771cb::t_b21aa1da697c1e 130-132,3790-3791
+  s_a6d1f1927771cb::t_fd1bf55f413f83 3792
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ed7f4d482deaab752c28b3faa7337bf8fce2aaff",
+  "prompts": {},
+  "sessions": {
+    "s_a6d1f1927771cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28331-e103-71a3-8ff7-ecb8395672ef",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b21aa1da697c1e": 3
+  }
+}

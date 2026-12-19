@@ -1,0 +1,166 @@
+cmd/massctl/subcommand/session.go
+  s_306e5ce602df9f::t_40f29ffac5ea83 32-35,253-255
+massd/pkg/transport/session_rpc.go
+  s_306e5ce602df9f::t_40f29ffac5ea83 143-154,158-160,162,164-165
+  s_306e5ce602df9f::t_445f7b57f27eea 142,161
+  s_306e5ce602df9f::t_40d86cff364645 163
+harness/modules/runtime/runtime-core.tsp
+  s_306e5ce602df9f::t_6fa105fcf38e5d 36-45
+massd/pkg/service/service.go
+  s_306e5ce602df9f::t_c0b7b786682978 73
+massd/pkg/service/resume_internal_test.go
+  s_306e5ce602df9f::t_905774dd3c0c15 93-94,119-121
+harness/bindings/jsonrpc.tsp
+  s_306e5ce602df9f::t_6fa105fcf38e5d 90
+harness/modules/massctl/design.md
+  s_306e5ce602df9f::t_6fa105fcf38e5d 12,83,94
+massd/pkg/runtime/agentrelay/core.go
+  s_306e5ce602df9f::t_c0b7b786682978 53,64-65
+  s_306e5ce602df9f::t_40f29ffac5ea83 54-63
+massd/tests/componentintegration/service/resume_rejection_test.go
+  s_306e5ce602df9f::t_f57cf5913729bd 264,268,270
+harness/log.md
+  s_306e5ce602df9f::t_6fa105fcf38e5d 5-6
+massd/pkg/client/README.md
+  s_306e5ce602df9f::t_6fa105fcf38e5d 13-16
+internal/massdtest/fixture/config_peer.go
+  s_306e5ce602df9f::t_905774dd3c0c15 40,243-246
+  s_306e5ce602df9f::t_40f29ffac5ea83 13,38-39,130-134,229-241
+massd/pkg/service/resume_opening_delivery_test.go
+  s_306e5ce602df9f::t_253f2193a26ddf 334
+  s_306e5ce602df9f::t_9a62001cf1b459 399-401,430-431,437-438
+massd/pkg/service/archive.go
+  s_306e5ce602df9f::t_40f29ffac5ea83 4-5,7-9,12-13,16-24,26,37-42,57-59,61,64-74,77-85,88-89,105-120
+  s_306e5ce602df9f::t_1c411310309066 29-32,49-50
+  s_306e5ce602df9f::t_f0efd22f43f230 33-34
+  s_306e5ce602df9f::t_99fa31971eb12a 25,35-36
+  s_306e5ce602df9f::t_445f7b57f27eea 1-3,6,10-11,14-15,27-28,62-63,75-76,86-87,121
+  s_306e5ce602df9f::t_306392c5d38d90 56,60
+  s_306e5ce602df9f::t_cf4f12ddcbe2fe 43-48,51-55,90-104
+superagent/tests/componentintegration/core/session_chat_process_exit_test.go
+  s_306e5ce602df9f::t_cf4f12ddcbe2fe 224,226-232
+massd/tests/testdata/integration/lifecycle-peer/main.go
+  s_306e5ce602df9f::t_cf4f12ddcbe2fe 62-69,127-135,140
+massd/tests/system/entrypoints/workflow_client_test.go
+  s_306e5ce602df9f::t_40f29ffac5ea83 15
+massd/pkg/runtime/agentrelay/session_test.go
+  s_306e5ce602df9f::t_cf4f12ddcbe2fe 39-44
+  s_306e5ce602df9f::t_99fa31971eb12a 38,45-46
+harness/modules/service/session.md
+  s_306e5ce602df9f::t_6fa105fcf38e5d 8,115,117-121,262-263
+  s_306e5ce602df9f::t_b8cad45b472593 264
+massd/pkg/runtime/core.go
+  s_306e5ce602df9f::t_c0b7b786682978 19-20,22-24,26-27
+  s_306e5ce602df9f::t_40f29ffac5ea83 21,25
+harness/bindings/jsonrpc.md
+  s_306e5ce602df9f::t_6fa105fcf38e5d 15,104
+harness/modules/service/models.tsp
+  s_306e5ce602df9f::t_6fa105fcf38e5d 135
+massd/tests/componentintegration/service/close_session_test.go
+  s_306e5ce602df9f::t_40f29ffac5ea83 545-547,799-830
+  s_306e5ce602df9f::t_dc0a9ea06681af 797-798
+  s_306e5ce602df9f::t_f4c37dcb37ebe5 831
+massd/README.md
+  s_306e5ce602df9f::t_6fa105fcf38e5d 44-45
+massd/tests/system/entrypoints/session_archive_test.go
+  s_306e5ce602df9f::t_9a62001cf1b459 5,7,172-179
+  s_306e5ce602df9f::t_dc0a9ea06681af 48-52,54-62,64,92,95,102,133-134,163-165
+  s_306e5ce602df9f::t_40f29ffac5ea83 4,43-47,53,63,66,68-80,135-162,167-170,180
+  s_306e5ce602df9f::t_3a55e0d3869acb 181-183,199
+  s_306e5ce602df9f::t_253f2193a26ddf 166,171
+  s_306e5ce602df9f::t_905774dd3c0c15 184-198
+  s_306e5ce602df9f::t_1c411310309066 119,122-127
+massd/pkg/runtime/agentrelay/operations.go
+  s_306e5ce602df9f::t_1c411310309066 75-84
+  s_306e5ce602df9f::t_c0b7b786682978 73-74,85-86
+massd/pkg/service/close.go
+  s_306e5ce602df9f::t_cf4f12ddcbe2fe 61,66,69,77,107,140-143,148,150
+  s_306e5ce602df9f::t_99fa31971eb12a 41,45,88,139
+  s_306e5ce602df9f::t_c0b7b786682978 80,82,86-87,348
+  s_306e5ce602df9f::t_1c411310309066 64-65,251,265-266,349
+  s_306e5ce602df9f::t_306392c5d38d90 264
+  s_306e5ce602df9f::t_40f29ffac5ea83 81,83-85,104-106,108-111,144-146,350
+internal/recordingtest/cmd/codexreplay/main_test.go
+  s_306e5ce602df9f::t_cf4f12ddcbe2fe 60,70-77,79
+  s_306e5ce602df9f::t_5ef6ff8ef57707 68-69
+  s_306e5ce602df9f::t_93fb408ef5cb96 78
+  s_306e5ce602df9f::t_b3c0ead175f067 80
+massd/pkg/client/websocket_session.go
+  s_306e5ce602df9f::t_445f7b57f27eea 158,161-163
+  s_306e5ce602df9f::t_40f29ffac5ea83 160,164,168-172
+massd/pkg/client/websocket_session_test.go
+  s_306e5ce602df9f::t_f57cf5913729bd 325
+massd/pkg/service/close_drain_test.go
+  s_306e5ce602df9f::t_99fa31971eb12a 336
+massd/tests/system/entrypoints/entrypoints_test.go
+  s_306e5ce602df9f::t_dc0a9ea06681af 122
+  s_306e5ce602df9f::t_40f29ffac5ea83 123-125
+harness/typespec/README.md
+  s_306e5ce602df9f::t_6fa105fcf38e5d 8-9
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_306e5ce602df9f::t_99fa31971eb12a 165,180
+internal/recordingtest/cmd/codexreplay/main.go
+  s_306e5ce602df9f::t_5ef6ff8ef57707 57,130
+  s_306e5ce602df9f::t_cf4f12ddcbe2fe 20,42-43,51,58-73
+massd/tests/testdata/integration/codex-close-resume.json
+  s_306e5ce602df9f::t_f57cf5913729bd 330-371,382,424,444,474,498,513,528,550,574,593,610,623,635,647
+massd/tests/testdata/integration/codex-late-answer.json
+  s_306e5ce602df9f::t_f57cf5913729bd 375-416,427,469,489,519,536,553,577,592,607,629,653,672,689,702,714,726
+massd/tests/testdata/integration/codex-lifecycle-resume.json
+  s_306e5ce602df9f::t_f57cf5913729bd 54-95,106,148,168,198,222,237,252,274,298,317,334,347,359,371
+harness/modules/service/session-service.tsp
+  s_306e5ce602df9f::t_6fa105fcf38e5d 54-55
+massd/tests/system/entrypoints/metastore_migration_test.go
+  s_306e5ce602df9f::t_9a62001cf1b459 164
+massd/pkg/service/lifecycle.go
+  s_306e5ce602df9f::t_306392c5d38d90 870
+  s_306e5ce602df9f::t_1c411310309066 846-864,871-875
+massd/tests/componentintegration/runtime_restart_test.go
+  s_306e5ce602df9f::t_cf4f12ddcbe2fe 109,125-128
+  s_306e5ce602df9f::t_f57cf5913729bd 108
+massd/pkg/transport/rpc_session_test.go
+  s_306e5ce602df9f::t_40f29ffac5ea83 394,598-599
+harness/modules/runtime/design.md
+  s_306e5ce602df9f::t_6fa105fcf38e5d 7-8,38,92
+  s_306e5ce602df9f::t_5d3195b96697ba 93
+go.mod
+  s_306e5ce602df9f::t_f225144c69a739 25
+go.sum
+  s_306e5ce602df9f::t_4880732d4558ee 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "63ecc78f924501b755e189eb9287e92258be5360",
+  "prompts": {},
+  "sessions": {
+    "s_306e5ce602df9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283cc-f80d-74d1-954c-d94c11bb4b4b",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1c411310309066": 1,
+    "t_253f2193a26ddf": 1,
+    "t_306392c5d38d90": 1,
+    "t_3a55e0d3869acb": 1,
+    "t_40f29ffac5ea83": 1,
+    "t_445f7b57f27eea": 1,
+    "t_5ef6ff8ef57707": 1,
+    "t_6fa105fcf38e5d": 1,
+    "t_905774dd3c0c15": 1,
+    "t_93fb408ef5cb96": 1,
+    "t_99fa31971eb12a": 1,
+    "t_9a62001cf1b459": 1,
+    "t_c0b7b786682978": 1,
+    "t_cf4f12ddcbe2fe": 1,
+    "t_dc0a9ea06681af": 1,
+    "t_e837598a37c281": 1,
+    "t_f0efd22f43f230": 1,
+    "t_f57cf5913729bd": 1
+  }
+}

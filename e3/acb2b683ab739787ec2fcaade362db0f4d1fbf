@@ -1,0 +1,42 @@
+internal/recordingtest/behavior_artifact.go
+  s_0f60998ea716a6::t_bb87a0d246255b 523-525
+superagent/pkg/core/session_dispatch.go
+  s_0f60998ea716a6::t_bb87a0d246255b 122
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_0f60998ea716a6::t_bb87a0d246255b 1004,1043-1045,1068
+superagent/pkg/core/execution.go
+  s_0f60998ea716a6::t_bb87a0d246255b 674-680,773
+superagent/pkg/core/issue_session_recovery.go
+  s_0f60998ea716a6::t_bb87a0d246255b 204,280,492-496
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_0f60998ea716a6::t_bb87a0d246255b 165-166
+go.mod
+  s_0f60998ea716a6::t_bb87a0d246255b 25
+massd/pkg/service/resume_opening_delivery_test.go
+  s_0f60998ea716a6::t_bb87a0d246255b 491-557
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_0f60998ea716a6::t_bb87a0d246255b 424-477
+superagent/pkg/core/session_binding_evidence.go
+  s_0f60998ea716a6::t_bb87a0d246255b 44
+go.sum
+  s_0f60998ea716a6::t_8d3f8aa2313734 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e3acb2b683ab739787ec2fcaade362db0f4d1fbf",
+  "prompts": {},
+  "sessions": {
+    "s_0f60998ea716a6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833c-ecd6-7682-bd33-de9873759ac6",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_bb87a0d246255b": 9
+  }
+}

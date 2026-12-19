@@ -1,0 +1,24 @@
+massd/pkg/transport/rpc_annotations_test.go
+  s_69c5bdc31a7a67::t_6e98a7bed02bdc 103,116
+massd/pkg/transport/rpc_session_test.go
+  s_69c5bdc31a7a67::t_6e98a7bed02bdc 558,561-562,964,967-969
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "34af7fb62db391ed95929866f88c88ee11dc599f",
+  "prompts": {},
+  "sessions": {
+    "s_69c5bdc31a7a67": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f04-560a-7b23-9b10-c50e3a44086e",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6e98a7bed02bdc": 1
+  }
+}

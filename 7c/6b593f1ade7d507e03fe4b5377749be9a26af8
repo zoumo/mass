@@ -1,0 +1,127 @@
+superagent/pkg/core/issue_session_recovery_test.go
+  s_b36ab984bde978::t_f462f8a88502d8 11,14-15,18-19,22-23,26-27,30-31,34-35,38-39,43
+superagent/pkg/core/http_resource_meta_test.go
+  s_b36ab984bde978::t_f234bbb979036f 37
+superagent/pkg/core/operator_binding.go
+  s_b36ab984bde978::t_f234bbb979036f 42
+  s_b36ab984bde978::t_766b1ee26728d2 14-19
+superagent/pkg/core/store.go
+  s_b36ab984bde978::t_f234bbb979036f 32
+superagent/pkg/core/internal_event_recovery.go
+  s_b36ab984bde978::t_e91bb9bfd32dd1 491,523,531,535-536,540-541,546-557
+  s_b36ab984bde978::t_05466efd696466 37-39
+  s_b36ab984bde978::t_d7f18b988b5ed6 544
+superagent/pkg/core/runtime_release.go
+  s_b36ab984bde978::t_e91bb9bfd32dd1 92,96-98
+  s_b36ab984bde978::t_9cc42d0e7fad7f 121-124
+  s_b36ab984bde978::t_c4430a0022c3d3 99
+superagent/web/src/observe/session-chat/protocol.ts
+  s_b36ab984bde978::t_6def1bf7e3a864 25-26
+superagent/openapi.json
+  s_b36ab984bde978::t_1848eed44777f4 1843-1850,1894-1896,2017-2031
+  s_b36ab984bde978::t_cb86c4563f8a55 2032-2034
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_b36ab984bde978::t_021dafea001db4 89
+  s_b36ab984bde978::t_f234bbb979036f 26
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_b36ab984bde978::t_0837d899a52f86 344,385
+superagent/pkg/core/roles.go
+  s_b36ab984bde978::t_6def1bf7e3a864 204
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_b36ab984bde978::t_f234bbb979036f 502
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_b36ab984bde978::t_6def1bf7e3a864 14-17,23,33,92-93,111,114-115
+superagent/pkg/core/execution_test.go
+  s_b36ab984bde978::t_05466efd696466 473,502,523,556
+  s_b36ab984bde978::t_f462f8a88502d8 476,482-483,487,514,520-521,525,530,533,555,557-559
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_b36ab984bde978::t_6def1bf7e3a864 219,410
+  s_b36ab984bde978::t_17714669369f6d 65-81,99,110,169,221-223,286,291,371,373-377,382,385-388,390-394,400-401,405-409,414-423,430,440,444,455-459
+  s_b36ab984bde978::t_d7f18b988b5ed6 378
+  s_b36ab984bde978::t_1664eefb73df1a 63-64,100,170-171,184-186,220,353,369,403
+  s_b36ab984bde978::t_021dafea001db4 182,189,191,301,462-490
+  s_b36ab984bde978::t_766b1ee26728d2 102,228-229,411-413
+  s_b36ab984bde978::t_b11c313a84c476 491
+superagent/README.md
+  s_b36ab984bde978::t_f234bbb979036f 56
+superagent/pkg/core/ent_store.go
+  s_b36ab984bde978::t_f234bbb979036f 197,201,204
+docs/upgrading.md
+  s_b36ab984bde978::t_f234bbb979036f 68,366
+  s_b36ab984bde978::t_b9e11df1ffd10d 72-73
+  s_b36ab984bde978::t_95bd746e69bd7f 70-71
+superagent/pkg/core/execution.go
+  s_b36ab984bde978::t_05466efd696466 620-621,854
+  s_b36ab984bde978::t_9cc42d0e7fad7f 725,844,873,875,900,909,916,923,1091
+  s_b36ab984bde978::t_1f0be7a2c22f77 545,552,610,612,614,616-619,622,624-627,743,749,781,788,790-792,794-798,801,803-806,813-814,829,832,840-841,846,853,860,866-867,981,990-991,1090,1101
+  s_b36ab984bde978::t_d7f18b988b5ed6 645-649,651,731,830,842,851,870
+  s_b36ab984bde978::t_021dafea001db4 700,706,807-810,838-839
+  s_b36ab984bde978::t_fd378158cbbb79 878
+  s_b36ab984bde978::t_77a2c2b9514a93 852,855-856
+superagent/pkg/core/session_recovery.go
+  s_b36ab984bde978::t_3dd13998da5126 1-6,8-54,63-64,66-123,125
+  s_b36ab984bde978::t_05466efd696466 65,124
+  s_b36ab984bde978::t_021dafea001db4 7,55-62
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_b36ab984bde978::t_5fdde852e9ceb5 419-420,431,450-452,460,463,465,471,490-491
+  s_b36ab984bde978::t_d7f18b988b5ed6 438-439
+  s_b36ab984bde978::t_766b1ee26728d2 6
+  s_b36ab984bde978::t_05466efd696466 410,413
+  s_b36ab984bde978::t_7519b818c2f7b2 421-430,432-437,440-449,453-459,461-462,464,466-470,472-489
+  s_b36ab984bde978::t_0837d899a52f86 381-382,384,386-389,391-392,395,403-406,408,411-412,414
+  s_b36ab984bde978::t_180eab004039c3 323-347,349-353
+  s_b36ab984bde978::t_f3710d57fce10c 348
+superagent/web/tests/session-chat.spec.ts
+  s_b36ab984bde978::t_6def1bf7e3a864 155,157,165-166,187,193,215-216,243-244,253
+superagent/API.md
+  s_b36ab984bde978::t_95bd746e69bd7f 330-331,343-367,391,411
+  s_b36ab984bde978::t_b9e11df1ffd10d 368-370,408-409
+superagent/docs/role-mcp.md
+  s_b36ab984bde978::t_95bd746e69bd7f 310-316
+superagent/pkg/core/internal_event_dispatch.go
+  s_b36ab984bde978::t_9cc42d0e7fad7f 32-34
+superagent/pkg/core/routing.go
+  s_b36ab984bde978::t_05466efd696466 35-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7c6b593f1ade7d507e03fe4b5377749be9a26af8",
+  "prompts": {},
+  "sessions": {
+    "s_b36ab984bde978": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2838e-864d-7b10-b588-af40cf945e87",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_021dafea001db4": 1,
+    "t_05466efd696466": 1,
+    "t_0837d899a52f86": 1,
+    "t_1664eefb73df1a": 1,
+    "t_17714669369f6d": 1,
+    "t_180eab004039c3": 1,
+    "t_1848eed44777f4": 1,
+    "t_1f0be7a2c22f77": 1,
+    "t_3dd13998da5126": 1,
+    "t_5fdde852e9ceb5": 1,
+    "t_6def1bf7e3a864": 1,
+    "t_7519b818c2f7b2": 1,
+    "t_766b1ee26728d2": 1,
+    "t_77a2c2b9514a93": 1,
+    "t_95bd746e69bd7f": 1,
+    "t_9cc42d0e7fad7f": 1,
+    "t_b9e11df1ffd10d": 1,
+    "t_d7f18b988b5ed6": 1,
+    "t_e91bb9bfd32dd1": 1,
+    "t_f234bbb979036f": 1,
+    "t_f3710d57fce10c": 1,
+    "t_f462f8a88502d8": 1,
+    "t_fd378158cbbb79": 1,
+    "t_ffbf266de08158": 1
+  }
+}

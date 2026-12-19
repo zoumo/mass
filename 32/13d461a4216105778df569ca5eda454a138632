@@ -1,0 +1,29 @@
+massd/pkg/service/service.go
+  s_9114981c6686a8::t_d282ab4aa5c48a 1522,1535-1540,1542,1561
+massd/tests/componentintegration/service/state_handler_test.go
+  s_9114981c6686a8::t_d282ab4aa5c48a 7,12-13,123,295-372
+  s_9114981c6686a8::t_bccaa8797fc611 373-374
+massd/pkg/service/state_handler.go
+  s_9114981c6686a8::t_d282ab4aa5c48a 24,36,64,74-75,81-82,120-123,129
+massd/pkg/service/observation_test.go
+  s_9114981c6686a8::t_d282ab4aa5c48a 59,77
+massd/pkg/service/state_handler_test.go
+  s_9114981c6686a8::t_d282ab4aa5c48a 4,6-8,77-130
+  s_9114981c6686a8::t_f47a3cc4321b39 131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3213d461a4216105778df569ca5eda454a138632",
+  "prompts": {},
+  "sessions": {
+    "s_9114981c6686a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d87-a41f-7fd2-b4a1-80a489ac0e0a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

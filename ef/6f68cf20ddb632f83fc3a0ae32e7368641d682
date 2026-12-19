@@ -1,0 +1,570 @@
+superagent/pkg/core/session_recovery.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-125
+harness/modules/service/session.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 8,38,72,158,172-173,176,180-185,197-204,214,217,222-224,226,228,230,232,240,297-299,302,324-328
+massd/tests/system/entrypoints/claude_process_exit_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 153,171-172
+massd/pkg/service/annotations_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 84,146-150,270
+massd/pkg/client/websocket_session.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 183-186,189-192,195-200,204-206,217-229
+massd/tests/componentintegration/service/inject_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 51-53,166-201,365,460
+massd/pkg/transport/sdk_notifications_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 268-272
+docs/AGENTS.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 46
+internal/recordingtest/codex.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1442,1444-1453
+massd/pkg/service/close.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 49,73,113,176,240,418,484
+massd/tests/testdata/integration/codex-close-resume.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,174,189,204,226,250,269,271,287,300,312,324,328,342,370,384,426,446,461,477,501,516,531,553,577,596,598,614,627,639,651
+massd/tests/testdata/integration/codex-stop-permission.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,152,154,196,206,219,221,237,250,262,274
+massd/tests/componentintegration/lifecycle_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 283-286,343,345
+massd/pkg/service/load.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 272,392
+massd/tests/componentintegration/claude_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 97,99
+massd/pkg/service/history_batch_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 33,53
+docs/upgrading.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 12,76,78-94,211,219
+  s_8367b3666c9589::t_3894e14088da4f 398-401
+go.mod
+  s_8367b3666c9589::t_bc2fcbb4e6b941 25
+massd/tests/componentintegration/service/restart_lazy_ticket03_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 110,161-162,466-477
+superagent/pkg/core/execution.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 25,156,159,173,178,184,254-263,274-282,291-295,301-306,322-324,350,352,459-501,526,537-540,553-563,618-638,640-644,655-659,661,670,708,712-721,724-752,755-765,767-776,780,783,790-792,794,796-802,817,820,822-824,826-830,833,835-836,839-849,853-859,861-863,865,867-887,890-893,897,900-902,905-906,908-913,921-926,933-964,1018,1027-1028,1127-1148,1158,1161-1162
+superagent/web/src/observe/diagnostics/records.ts
+  s_8367b3666c9589::t_bc2fcbb4e6b941 36,84-85
+massd/tests/componentintegration/service/load_defaults_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 53-55
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 6-7,238,241,245-246,269,274,284-325,332,341,501-558,647-689,712-713,733,737
+massd/pkg/service/close_drain_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 200-203
+massd/pkg/transport/rpc_session_work_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 187-189,347,391,438,465
+massd/tests/performance/run.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 450
+massd/tests/testdata/integration/codex-explicit-create.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 154,170,194,209,224,246,270,289,291,307,320,332,344
+superagent/pkg/core/work_reminder_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 20-30,39,48,54-56,58-69,71-72
+massd/pkg/runtime/codex/cancel_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 77-78,80-81,124,132,134,136,139,161,164-165,168,185-186
+massd/tests/testdata/integration/codex-ticket02-permission-restricted.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,152,154,173,185,201,234,249,264,286,310,329,331,347,360,372,384
+superagent/pkg/core/observer_issue_conversation.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 52
+massd/tests/componentintegration/service/session_identity_settlement_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 55-57
+massd/tests/system/entrypoints/claude_continuity_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 9,95-96,114-122,125,129-130,133-137
+massd/tests/testdata/integration/codex-native-unknown.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 135,151,194,237,240,259,273,275,298,310,322,325
+massd/tests/componentintegration/service/overload_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 347,427-429
+cmd/massctl/subcommand/session.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 83,261-280,282
+massd/pkg/runtime/agentrelay/prompt_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 76-99
+superagent/pkg/core/ticket_reply.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 89-90,92
+massd/tests/testdata/integration/codex-cancel.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,164,174,176,192,205,217,229
+massd/tests/componentintegration/service/runtime_stop_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 122-124
+massd/pkg/runtime/agentrelay/session_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 51,63
+massd/pkg/service/process_exit_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 397-400,583,585-597,601,603-604,613,616,623,630,644,651,679,695,697,700,704,707,735,769,787,852,862,868,891,938,946,972,996,1009,1013-1014,1016-1019
+superagent/pkg/core/observer_sessions.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 42
+superagent/pkg/core/internal/ent/schema/scheduled_task.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 11
+superagent/internal/watchdogfixture/watchdog.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 142-145,149
+massd/tests/componentintegration/service/session_work_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 90,239
+.agents/skills/verify-session/SKILL.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-10
+superagent/pkg/core/internal/ent/schema/trigger_message.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 11
+superagent/tests/componentintegration/core/session_chat_cancel_boundary_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-286
+superagent/web/tests/sessions-workspace.spec.ts
+  s_8367b3666c9589::t_bc2fcbb4e6b941 213
+verification/binding/Binding.tla
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-107
+superagent/web/src/observe/EventFacts.tsx
+  s_8367b3666c9589::t_bc2fcbb4e6b941 13-14
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 57,62-63,69-72,79-86,254-265,311-328,330,390-392,460-463,465-469
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_8367b3666c9589::t_bc2fcbb4e6b941 14-17,23,33,92-93,111,114-115,149
+massd/tests/testdata/integration/history-load-peer/main.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 346,348
+superagent/pkg/core/session_chat_handoff_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-262
+superagent/pkg/core/observer_session_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 16,25,39,51
+superagent/web/src/workbench.ts
+  s_8367b3666c9589::t_bc2fcbb4e6b941 46,56
+massd/pkg/service/annotations.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 24,30
+superagent/pkg/core/internal/ent/schema/ticket.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 11
+massd/pkg/client/websocket_runtime_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 46-48
+superagent/docs/role-mcp.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 313-325,343-344,349,352-393,398-416,472-502
+massd/pkg/transport/session_rpc.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 59-62,177,547,550,554,557,561,565-573,577,579,583
+massd/tests/componentintegration/service/load_ticket06_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 63-65
+massd/tests/componentintegration/integration_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 143
+massd/pkg/client/websocket_mutation_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 42,140
+massd/tests/testdata/integration/codex-late-answer.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,152,154,196,220,235,250,272,296,315,317,333,346,358,370,374,388,416,430,472,492,507,523,540,557,581,596,611,633,657,676,678,694,707,719,731
+superagent/pkg/core/ent_store.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 197,201,204
+superagent/web/src/observe/SessionAvatar.tsx
+  s_8367b3666c9589::t_bc2fcbb4e6b941 13-14,20,71
+massd/pkg/service/resume_opening_delivery_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 37,89,97,99-100,113-114,143,172,203,220,305,307,326,357,391,399-400,415-422,438-439,487-488,538,541,558
+superagent/pkg/core/observer_session.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 20-29,267-279
+massd/pkg/client/websocket_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 66,169,180,191
+massd/pkg/runtime/codex/factory.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 25-28
+massd/tests/testdata/integration/ticket14-recovery-peer/main.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 182-196,265,268
+massd/tests/componentintegration/service/pending_native_restore_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 347,571-573
+superagent/pkg/core/internal/ent/schema/internal_event.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 10
+massd/tests/testdata/integration/codex-native-image.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 135,151,192,233,236,250,252,275,287,299,302
+superagent/web/src/observe/diagnostics/SessionEvidence.tsx
+  s_8367b3666c9589::t_bc2fcbb4e6b941 8,49
+harness/typespec/README.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 8-9
+massd/tests/componentintegration/explicit_resume_ticket20_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 40,50,55,61-69,95,119,123,191-194,196,392,487,541,583-584,590-593,614,625,717,726-728,777-779,784-786
+massd/pkg/events/events.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 17-25
+massd/pkg/events/legacy.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 43,65-67
+massd/pkg/service/archive_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 17,33,43-44,57
+harness/modules/service/models.tsp
+  s_8367b3666c9589::t_bc2fcbb4e6b941 157-173,175-177,184,190-197
+massd/tests/system/entrypoints/session_archive_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 35
+massd/tests/testdata/integration/codex-lifecycle-resume.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 183,199,223,238,253,275,299,318,320,336,349,361,373
+superagent/web/tests/work.spec.ts
+  s_8367b3666c9589::t_bc2fcbb4e6b941 75,126,131
+massd/tests/testdata/integration/codex-ticket02-question.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,152,154,205,208,248,263,278,300,324,343,345,361,374,386,398
+superagent/web/src/observe/TicketView.tsx
+  s_8367b3666c9589::t_bc2fcbb4e6b941 29
+superagent/pkg/core/operator_recovery_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-111
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_8367b3666c9589::t_bc2fcbb4e6b941 8,349-358,362,366-367,369-372,383,385-386,389,444
+internal/massdtest/fixture/work_session.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 57,63-65,80
+internal/massdtest/runtimefixture/core.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 7,111-116,146,149-150,157-160,165-173
+massd/tests/testdata/integration/codex-disconnect.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,158
+harness/log.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 5-18
+massd/pkg/service/credential_rotation.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-57
+massd/pkg/service/runtime_config_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 35-37
+harness/bindings/jsonrpc.tsp
+  s_8367b3666c9589::t_bc2fcbb4e6b941 6,93
+massd/tests/testdata/integration/codex-slow-isolation.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 183,199,223,238,253,275,299,318,320,336,339,359,374,390,414,429,444,466,490,509,511,527,540,552,564,577,589,601
+massd/tests/testdata/integration/codex-ticket04-close-drain.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,136,153,171,173,190,203,215
+massd/tests/testdata/integration/ticket08-continuity-peer/main.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 54,126,139
+massd/tests/componentintegration/explicit_create_recovery_ticket14_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 106-109
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 4,12,37,42-43,133-135,137-138,144,177,186,220,227,241-321,328,347,352,356,369,374-375,391,408,412,426,434,439,442,444,459,462,467,474,482-563,569,665,673,676,682,812-813,914,927,954,1027-1028,1070-1121
+massd/tests/testdata/integration/lifecycle-peer/main.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 168,188,196,238,250
+massd/pkg/transport/rpc_runtime_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 74-76
+massd/pkg/eventstore/file/wal_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 357-360,420-422
+  s_8367b3666c9589::t_b9ba8c25d20f8c 356
+superagent/pkg/core/operator_binding.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 14-19,42
+harness/bindings/jsonrpc.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 15,32,58,69,76,80,112,136-137,142-149
+  s_8367b3666c9589::t_4d6e8031ce8c9d 150
+massd/pkg/runtime/agentrelay/relay_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 68,546,549
+massd/pkg/runtime/agentrelay/session.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 109-111
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 13,56-57,101-102,112-115,118-129,131-156,159-189,191-282,335,339,421,423,447-448,636,645,647,654-655,658,661-662,664,726-729,742,751-759,767-777,789,823-825,828
+verification/binding/checks.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-51
+internal/recordingtest/behavior_driver.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 294
+superagent/pkg/core/binding_recovery_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-150
+verification/session/Session.tla
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-120
+massd/pkg/service/lifecycle.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 44,570-605,611,616-627,631,635-637,642-655,657-662,719,723-725,735-741,747,761-777,818,853-854,904,906,923-924,964,968,1003,1171,1175,1177-1183,1202-1292,1294-1296,1298-1318
+superagent/web/tests/issue-activity.spec.ts
+  s_8367b3666c9589::t_bc2fcbb4e6b941 200
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 63-81,99-100,102,110,169-171,182-183,185-188,191,193-195,223-227,232-233,290,295,305,357,373,375,377-382,386,389-392,394-398,404-405,407,409-427,434,444,448,459-463,466-529
+superagent/pkg/core/runtime_release.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 7-8,89-123
+massd/pkg/resource/models.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 6,8,178-197,199,210-247
+massd/pkg/transport/rpc_session_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 9,38-43,59-65,102-103,109-110,112,114,148-156,168-170,185-189,537,748,926,933-1079
+harness/bindings/go-jsonrpc.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 27
+massd/tests/componentintegration/runtime_restart_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 131,141,166,184,247,293-298,369
+massd/tests/system/entrypoints/codex_process_exit_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 58-66
+superagent/pkg/core/issue_session_recovery_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 11,14-15,18-19,22-23,26-27,30-31,34-35,38-39,43
+massd/tests/componentintegration/service/idle_session_close_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 146,149,225,378,381,652-670,672-680,682-690,844-846
+superagent/pkg/core/watchdog_evidence_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 26-29,32,56-59
+  s_8367b3666c9589::t_f518b2a8236edd 60-61
+harness/shared/types.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 23
+massd/pkg/runtime/agentrelay/lifecycle_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 393,426-429
+massd/pkg/client/README.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 17-20
+superagent/internal/corefixture/routing_process.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 101,219-220,625-626
+massd/tests/componentintegration/mcp_interaction_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 126-131,137,140
+massd/tests/componentintegration/explicit_create_ticket14_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 25,292,303-308,348-349,351,409
+superagent/pkg/core/routing.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 35-53,55-56
+superagent/pkg/core/internal/ent/schema/session_binding.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 11
+superagent/pkg/core/work_stop.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 44-46,55,66,70,75-86,115,194,200,225
+massd/tests/testdata/integration/codex-native-content.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,172,209,246,265,267,283,296,308,320
+massd/tests/testdata/integration/ticket18-approval-peer/main.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 73,81,88,140
+massd/pkg/transport/rpc_subscriptions_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 9,393-402
+massd/pkg/client/websocket_session_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 105-118,137-141,228,230,248,340,410,413,415,490,497-539
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 259,386,388
+massd/pkg/eventstore/file/contract_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 33
+massd/pkg/events/source.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 6,8-9
+massd/pkg/jsonrpc/types.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 18
+superagent/pkg/core/session_chat_writer_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-88
+superagent/openapi.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 121-122,1831-1838,1872-1878,1882-1884,2005-2022,3784-3785,3984-3992,4222
+superagent/pkg/core/ticket_mutation.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 183-191,227,281,294-295
+superagent/tests/componentintegration/core/operator_recovery_idempotency_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-138
+verification/session/checks.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-54
+superagent/pkg/core/session_dispatch.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 29,34,44-46,51,64-65,71,134,141-144,150-151
+superagent/pkg/core/session_chat.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 128-132,184-188,345-366,369-393,395-401,418-420,431-433,469-471,490-493,496,499-505
+massd/tests/componentintegration/native_live_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 167
+massd/tests/component/driver/claude_targets_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 76,96-97,102-107,171,176,185,188,193,210,239,298
+massd/pkg/service/resume_internal_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 6-7,9,12,16,96,105,178-502
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 153
+massd/tests/testdata/integration/codex-basic.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,152,154,170,182,198,231,246,261,283,307,326,328,344,357,369,381
+harness/modules/massctl/design.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 12,85,88,100,159
+  s_8367b3666c9589::t_8c4abb21660e93 160
+massd/tests/testdata/integration/ticket08-load-peer/main.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 126,128,136,138
+superagent/pkg/core/internal_event_dispatch.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 21,33-35,73,80,89-102,104-108,137-146,176,226-229,382-404,439,446-449,455-457,464-466,487-489,513,522,530
+superagent/pkg/core/watchdog.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 168
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 397,417-424
+massd/pkg/service/close_pending_internal_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 71-73
+superagent/pkg/core/internal/ent/schema/outbox.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 11
+superagent/pkg/core/roles.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 204,211-218
+massd/tests/testdata/integration/codex-overload.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,169,188,207,226,245,264,283,302,321,340,359,378,397,416,435,454,473,492,511,530,549,568,587,606,625,644,663,682,701,720,739,758,777,796,815,834,853,872,891,910,929,948,967,986,1005,1024,1043,1062,1081,1100,1119,1138,1157,1176,1195,1214,1233,1252,1271,1290,1309,1328,1347,1366,1385,1404,1423,1442,1461,1480,1499,1518,1537,1556,1575,1594,1613,1632,1651,1670,1689,1708,1727,1746,1765,1784,1803,1822,1841,1860,1879,1898,1917,1936,1955,1974,1993,2012,2031,2050,2069,2088,2107,2126,2145,2164,2183,2202,2221,2240,2259,2278,2297,2316,2335,2354,2373,2392,2411,2430,2449,2468,2487,2506,2525,2544,2563,2582,2601,2620,2639,2658,2677,2696,2715,2734,2753,2772,2791,2810,2829,2848,2867,2886,2905,2924,2943,2962,2981,3000,3019,3038,3057,3076,3095,3114,3133,3152,3171,3190,3192,3208,3221,3233,3245
+superagent/pkg/core/observer_queries.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 32
+massd/tests/testdata/integration/ticket08-lifecycle-peer/main.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 109,112,119,129
+superagent/pkg/core/work_lifecycle.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 91-92
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 502
+massd/tests/system/entrypoints/native_interactions_ticket02_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 54-59,66-70
+massd/pkg/service/session_defaults_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 6-7,27-33,62,64-69,91-93,319-435
+  s_8367b3666c9589::t_11b5cc30b69e23 436
+massd/tests/componentintegration/service/live_config_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 71-73
+massd/tests/testdata/integration/codex-old-work.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,174,189,204,226,250,269,271,287,290,310,325,341,358,375,390,400,402,418,431,443,455
+massd/pkg/service/state_handler.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 55
+massd/tests/componentintegration/codex_observation_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 14,69
+superagent/pkg/core/internal_event_evidence.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 28,33-36,59-60,81,87,90,132
+superagent/pkg/core/http_resource_meta_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 37
+superagent/tests/componentintegration/core/work_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 149
+superagent/web/tests/session-chat.spec.ts
+  s_8367b3666c9589::t_bc2fcbb4e6b941 155,157,165-166,187,193,201,207,215-216,227,243-244,253,586,632,916-951,989-990,1000,1006-1010,1012-1013,1024-1026,1030,1036
+massd/pkg/service/shared_resume_exit_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 30,40,75-76,80-81,112,129,155-156,160-184
+  s_8367b3666c9589::t_d3afb6ca242efa 185
+massd/tests/testdata/integration/codex-question-before-ack.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 118,120,151,181,184,223,238,253,275,299,318,320,336,349,361,373
+verification/session/Session.cfg
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-4
+superagent/pkg/core/work_stop_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 72,75,146
+massd/pkg/service/context_usage.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 43,72,93
+massd/tests/componentintegration/service/session_recovery_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 109-113,487-488,521,653-656,829
+massd/tests/testdata/integration/codex-ticket04-drain.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,169,182,194,206
+superagent/pkg/core/runtime_release_ticket_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-171
+harness/index.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 44
+massd/pkg/service/load_exit_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 18,67,117,178
+massd/pkg/service/context_usage_internal_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 64,68,112,139,195
+massd/pkg/transport/rpc_subscriptions.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 317
+massd/pkg/service/session_work.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 36,49,58,70,88
+massd/tests/testdata/integration/codex-slow-subscriber.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,169,188,207,226,245,264,283,302,321,340,359,378,397,416,435,454,473,492,511,530,549,568,587,606,625,644,663,682,701,720,739,758,777,796,815,834,853,872,891,910,929,948,967,986,1005,1024,1043,1062,1081,1100,1119,1138,1157,1176,1195,1214,1233,1252,1271,1290,1309,1328,1347,1366,1385,1404,1423,1442,1461,1480,1482,1498,1501,1521,1536,1552,1571,1590,1609,1628,1647,1666,1685,1704,1723,1742,1761,1780,1799,1818,1837,1856,1875,1894,1913,1932,1951,1970,1989,2008,2027,2046,2065,2084,2103,2122,2141,2160,2179,2198,2217,2236,2255,2274,2293,2312,2331,2350,2369,2388,2407,2426,2445,2464,2483,2502,2521,2540,2559,2578,2597,2616,2635,2654,2673,2692,2711,2730,2749,2768,2787,2806,2825,2844,2863,2882,2884,2900,2913,2925,2937
+massd/pkg/service/idle.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 63-73,123-137,158
+massd/tests/testdata/integration/codex-lifecycle-create.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,174,189,204,226,250,269,271,287,290,303,349,361,373,386,398,410
+massd/pkg/events/stream.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 28
+superagent/pkg/core/store.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 32,45
+superagent/pkg/core/remote_computer.go
+  s_8367b3666c9589::t_54e039a709c8ab 162,184
+  s_8367b3666c9589::t_bc2fcbb4e6b941 147
+massd/pkg/transport/rpc_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 421,425
+massd/pkg/runtime/runtime.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 150-151,167-179
+  s_8367b3666c9589::t_e1312b95e949cd 180-181
+superagent/docs/adr/0002-settle-session-input-with-evidence.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 24-25
+harness/adr/0008-session-uncertainty.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-27
+massd/pkg/runtime/claude/factory.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 38-39
+massd/pkg/service/service.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 77,173,175-176,228,265,285,659,682,756-789,815,823-832,838,848,871,923,945-946,1307
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 344,385
+massd/pkg/service/session_config.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 79,202
+superagent/tests/componentintegration/core/pull_request_atomic_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 117,119
+superagent/web/src/observe/session-chat/session-chat.css
+  s_8367b3666c9589::t_bc2fcbb4e6b941 41-42
+superagent/web/tests/session-chat.test.mjs
+  s_8367b3666c9589::t_bc2fcbb4e6b941 15,17,29-30,32,36,48-50,55-56,58,61,65,79,87-88,91,109,111,123,141,149-150,153,176,181-183,342-347
+  s_8367b3666c9589::t_24dcf86a7f9681 348
+superagent/pkg/core/internal_event_store.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 188
+massd/pkg/service/opening.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 207
+superagent/pkg/core/watchdog_evidence.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 35-41,47
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 26,89,195-196
+massd/pkg/service/context_usage_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 98-100
+superagent/pkg/core/schema/0040.sql
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-119
+superagent/web/src/observe/session-chat/protocol.ts
+  s_8367b3666c9589::t_bc2fcbb4e6b941 9,25-26,69,126-127,174-175,192,213,229,233,237,283-288,293,302-303,312-313,335,447
+massd/pkg/service/failed_resume_delivery_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 23,33,36,39,48,67,117,146,156,183,201,212,215,227,274,313,346,356,392,426,494-495,497,504
+superagent/tests/componentintegration/core/session_chat_process_exit_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 192
+harness/modules/runtime/events.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 8,25,27,29,45-46,99
+superagent/pkg/core/internal/ent/schema/thread.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 11
+verification/binding/Binding.cfg
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-4
+massd/pkg/service/binding.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 13,38-57
+  s_8367b3666c9589::t_62cd3a3b688516 58
+superagent/pkg/core/schema.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 7
+massd/tests/componentintegration/smoke/smoke_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 188-189,199-205
+GLOSSARY.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 130
+massd/tests/componentintegration/service/close_session_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 162,230-232,301-313,426-428
+superagent/API.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 202-203,326,340-341,353-380,384,389-392,395-424,427-429,437-442
+massd/tests/componentintegration/service/load_lifecycle_ticket06_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 185,192-194
+massd/pkg/metastore/internal/metadata/sqlite_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 20-46
+massd/tests/componentintegration/codex_structured_approval_ticket18_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 23,185-191
+massd/tests/testdata/integration/codex.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 149,165,189,204,219,241,265,284,286,302,315,327,339
+massd/tests/testdata/integration/codex-question.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,152,154,185,224,239,254,276,300,319,321,337,350,362,374
+superagent/pkg/core/execution_test.go
+  s_8367b3666c9589::t_3894e14088da4f 287-289,438-439,446,451-452,455-456,459
+  s_8367b3666c9589::t_bc2fcbb4e6b941 253,320,325,330,337-437,540,543,549-550,554,569,581,587-588,590,592,597,600,618,622-626,653-655,663-664,669-670
+verification/check.py
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-94
+superagent/tests/componentintegration/core/ticket_rotation_archive_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-132
+verification/README.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-80
+massd/tests/componentintegration/claude_message_linkage_ticket17_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 198,201-202
+massd/tests/testdata/integration/codex-ticket02-permission-deny.json
+  s_8367b3666c9589::t_bc2fcbb4e6b941 134,150,152,154,170,182,198,231,246,261,283,307,326,328,344,357,369,381
+massd/tests/componentintegration/service/resume_rejection_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 215,228
+massd/tests/system/entrypoints/integrated_load_ticket08_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 94-96,121,152-163
+internal/testpeer/massdsmoke/smoke.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 236
+harness/modules/service/design.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 8,175
+superagent/tests/componentintegration/core/observer_issue_activity_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 207
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 6,323-353,381-382,384,386-389,391-392,395,403-406,408,410-414,419-490
+  s_8367b3666c9589::t_9df21f45f0bf6a 491
+massd/pkg/client/websocket_session_work_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 169-171,253
+harness/modules/runtime/design.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 8,32-33,74,100
+superagent/README.md
+  s_8367b3666c9589::t_bc2fcbb4e6b941 56,488
+harness/modules/service/session-service.tsp
+  s_8367b3666c9589::t_bc2fcbb4e6b941 12-14,61-66,98,113
+superagent/pkg/core/internal/ent/schema/issue.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 11
+massd/pkg/service/observation_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 80,89,91,93
+harness/modules/runtime/runtime-core.tsp
+  s_8367b3666c9589::t_bc2fcbb4e6b941 25-26,28
+massd/pkg/metastore/internal/metadata/sqlite.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 190-192
+massd/tests/componentintegration/service/shared_turn_propagation_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-859
+massd/pkg/jsonrpc/profile_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 211
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_8367b3666c9589::t_44084f96f67b7f 224-230,234,260-262,285,287-289
+harness/modules/runtime/runtime-registry.tsp
+  s_8367b3666c9589::t_bc2fcbb4e6b941 15-19
+massd/tests/testdata/integration/ticket14-codex-peer/main.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 66,69
+massd/pkg/service/archive.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 46-47,55,71
+superagent/pkg/core/work_reminder.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 6,16-20,22-36,40-42,45-46,49-50,71,79-80,83,86-88,91-93,96,99-113,115-119,122,129,132-139,141-142,145-154,174-179,198-199,203-204,212,222-229,252,256-258,261-263
+superagent/web/src/observe/session-chat/demo.ts
+  s_8367b3666c9589::t_bc2fcbb4e6b941 79
+massd/tests/component/driver/claude_provider_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 105,109-113,136
+massd/pkg/service/chat_subscription_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 41-42,179,181,404,406
+cmd/massctl/subcommand/session_resume_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 1-44
+superagent/pkg/core/internal_event_recovery.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 7,38-40,51-52,81-90,142-171,183-187,192,194-195,197,201-210,247-250,297,306,308,356,460,482-486,496-503,509-510,547,576-579,587,591-592,595-597,599-616,621-632,635-639,642,645-647
+massd/pkg/service/core_wait_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 61-64
+massd/tests/system/entrypoints/prompt_disconnect_test.go
+  s_8367b3666c9589::t_bc2fcbb4e6b941 73,192
+go.sum
+  s_8367b3666c9589::t_81d6190fcb5bdc 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ef6f68cf20ddb632f83fc3a0ae32e7368641d682",
+  "prompts": {},
+  "sessions": {
+    "s_8367b3666c9589": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d65-9387-7ff2-9647-949267600a6e",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3894e14088da4f": 2,
+    "t_44084f96f67b7f": 2,
+    "t_54e039a709c8ab": 2,
+    "t_bc2fcbb4e6b941": 2
+  }
+}

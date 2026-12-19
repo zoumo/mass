@@ -1,0 +1,96 @@
+docs/upgrading.md
+  s_0f60998ea716a6::t_6b24b61090e608 233-240
+harness/modules/metastore/design.md
+  s_0f60998ea716a6::t_6b24b61090e608 7-8,38,50,56
+massd/pkg/metastore/internal/metadata/sqlite_runtime_index_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 23
+harness/bindings/storage.md
+  s_0f60998ea716a6::t_6b24b61090e608 11-12,19,31
+harness/log.md
+  s_0f60998ea716a6::t_6b24b61090e608 5-6
+massd/pkg/client/websocket_session_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 316,329
+massd/pkg/transport/rpc_session_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 390-393,582
+harness/modules/metastore/meta-store.tsp
+  s_0f60998ea716a6::t_6b24b61090e608 23
+massd/pkg/metastore/internal/metadata/sqlite_directory.go
+  s_0f60998ea716a6::t_6b24b61090e608 23,109
+harness/modules/service/models.tsp
+  s_0f60998ea716a6::t_6b24b61090e608 14,133,135-138
+harness/typespec/README.md
+  s_0f60998ea716a6::t_6b24b61090e608 8-9
+massd/pkg/metastore/authority_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 186
+massd/pkg/service/service.go
+  s_0f60998ea716a6::t_6b24b61090e608 510
+superagent/pkg/core/execution_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 179-183
+superagent/pkg/core/session_binding_evidence.go
+  s_0f60998ea716a6::t_6b24b61090e608 25-26
+massd/pkg/metastore/internal/metadata/directory.go
+  s_0f60998ea716a6::t_6b24b61090e608 146
+harness/bindings/jsonrpc.md
+  s_0f60998ea716a6::t_6b24b61090e608 15,128
+massd/pkg/metastore/internal/metadata/sqlite_session.go
+  s_0f60998ea716a6::t_6b24b61090e608 34,72
+massd/pkg/resource/models.go
+  s_0f60998ea716a6::t_6b24b61090e608 58
+cmd/massctl/subcommand/session_archive_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 17
+massd/pkg/metastore/internal/metadata/sqlite_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 176,179
+massd/tests/system/entrypoints/metastore_migration_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 38
+harness/modules/service/design.md
+  s_0f60998ea716a6::t_6b24b61090e608 7-8,66
+massd/pkg/transport/session_rpc.go
+  s_0f60998ea716a6::t_6b24b61090e608 407-411
+cmd/massctl/subcommand/live_config_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 27,35
+harness/modules/service/session.md
+  s_0f60998ea716a6::t_6b24b61090e608 8,115,220,224
+massd/pkg/client/websocket_session.go
+  s_0f60998ea716a6::t_6b24b61090e608 20-24,27,107-109,129
+massd/pkg/metastore/contract_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 438,447,450,543,569,578-615,620-624
+massd/pkg/metastore/internal/metadata/store.go
+  s_0f60998ea716a6::t_6b24b61090e608 420-421
+massd/pkg/service/lifecycle.go
+  s_0f60998ea716a6::t_6b24b61090e608 66,69
+superagent/pkg/core/issue_session_recovery.go
+  s_0f60998ea716a6::t_6b24b61090e608 443,492
+cmd/massctl/subcommand/output.go
+  s_0f60998ea716a6::t_6b24b61090e608 109
+massd/pkg/metastore/internal/metadata/sqlite_records.go
+  s_0f60998ea716a6::t_6b24b61090e608 87-93,121,125
+superagent/pkg/core/session_title.go
+  s_0f60998ea716a6::t_6b24b61090e608 84
+massd/tests/system/entrypoints/session_archive_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 22,42,77,93,107
+massd/pkg/metastore/internal/metadata/layout.go
+  s_0f60998ea716a6::t_6b24b61090e608 18-55,208,218
+massd/pkg/metastore/internal/metadata/sqlite_migrate_test.go
+  s_0f60998ea716a6::t_6b24b61090e608 33-34,118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d049772fae762c291b9d3290a81a424ea82392a0",
+  "prompts": {},
+  "sessions": {
+    "s_0f60998ea716a6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833c-ecd6-7682-bd33-de9873759ac6",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_52b5988e7ff8f1": 9,
+    "t_6b24b61090e608": 9,
+    "t_c6feb8565e2aac": 9
+  }
+}

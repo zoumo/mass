@@ -1,0 +1,55 @@
+superagent/pkg/core/internal_event_query.go
+  s_561ae7c5426288::t_743e8de6589c79 12-15,19
+superagent/tests/componentintegration/core/ticket_markdown_process_test.go
+  s_561ae7c5426288::t_8f3533d6c6ad76 168-169,208-211,213-216,234-236
+  s_561ae7c5426288::t_b485a3d84536f9 118
+  s_561ae7c5426288::t_0418264dcf3ff4 8,52-54,119-121,138-167,170-178,180-203,205-207,217-233,239-245
+  s_561ae7c5426288::t_60c13b929d6a61 212
+  s_561ae7c5426288::t_9f703c844ee9d6 137,179,204,237-238
+superagent/pkg/core/internal_event_dispatch.go
+  s_561ae7c5426288::t_743e8de6589c79 141,156,260,264,272-276
+  s_561ae7c5426288::t_0418264dcf3ff4 142,164-169,182
+superagent/docs/role-mcp.md
+  s_561ae7c5426288::t_4b030f7716351f 203-204,207,215,224-239,336-352
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_561ae7c5426288::t_0418264dcf3ff4 37-38
+superagent/pkg/core/execution.go
+  s_561ae7c5426288::t_b485a3d84536f9 154,172,181
+superagent/pkg/core/observer_queries.go
+  s_561ae7c5426288::t_743e8de6589c79 105
+superagent/pkg/core/internal_event_store.go
+  s_561ae7c5426288::t_0418264dcf3ff4 39-41,81-84
+  s_561ae7c5426288::t_743e8de6589c79 80
+superagent/pkg/core/mcp_tools.go
+  s_561ae7c5426288::t_b485a3d84536f9 102
+  s_561ae7c5426288::t_0418264dcf3ff4 36-41,44-48
+superagent/pkg/core/ticket_mutation.go
+  s_561ae7c5426288::t_0418264dcf3ff4 7,48-52,57-78
+  s_561ae7c5426288::t_743e8de6589c79 47,53-56,79-80,85,89
+superagent/pkg/core/ticket_refs_test.go
+  s_561ae7c5426288::t_60c13b929d6a61 75-77,122-128
+  s_561ae7c5426288::t_0418264dcf3ff4 4,6,8,12-20,22-42,46-74
+  s_561ae7c5426288::t_bafca6de54d98e 21
+  s_561ae7c5426288::t_6f7f53775f94d4 1-3,7,9-11,43-45,130
+  s_561ae7c5426288::t_8f3533d6c6ad76 5,78-121,129
+superagent/pkg/core/observer_issue_conversation.go
+  s_561ae7c5426288::t_743e8de6589c79 66
+superagent/pkg/core/ticket_reply.go
+  s_561ae7c5426288::t_743e8de6589c79 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "adf3747df3d37d2f58595aeb5f7e8a0f0da7090e",
+  "prompts": {},
+  "sessions": {
+    "s_561ae7c5426288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281ec-ab9b-7e51-a5ad-c35327c7b301",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

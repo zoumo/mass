@@ -1,0 +1,22 @@
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_981861c6fd4d88::t_c652b24c7b158b 402-407
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "72123dae2d7f990f3ffa6a668f9c416716051f24",
+  "prompts": {},
+  "sessions": {
+    "s_981861c6fd4d88": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2825b-b32a-76a1-8bcd-284bf9ff0804",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c652b24c7b158b": 3
+  }
+}

@@ -1,0 +1,37 @@
+massd/pkg/service/resume_opening_delivery_test.go
+  s_522d9619add694::t_6d5339311e4494 143,357
+internal/massdtest/runtimefixture/core.go
+  s_522d9619add694::t_7e764efe0f4508 7,146,149-150,157-160,165-173
+massd/pkg/service/shared_resume_exit_test.go
+  s_522d9619add694::t_6d5339311e4494 75-76,81,112
+  s_522d9619add694::t_7b37a8e98da384 80
+massd/tests/componentintegration/service/shared_turn_propagation_test.go
+  s_522d9619add694::t_825e2d65366042 388-418,425,447,457
+  s_522d9619add694::t_7a6361e33de4a9 371-374
+massd/pkg/service/service.go
+  s_522d9619add694::t_6c726ef0865aea 762,767-786
+  s_522d9619add694::t_cb4b7053c2c0c9 176
+  s_522d9619add694::t_ce95f78431121a 787-788
+massd/pkg/service/observation_test.go
+  s_522d9619add694::t_7e764efe0f4508 80,89,93
+massd/pkg/service/resume_internal_test.go
+  s_522d9619add694::t_609cef798bcc7e 96,105
+massd/pkg/service/idle.go
+  s_522d9619add694::t_cb4b7053c2c0c9 65-67,69-70,72,126,158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "276c3155a9e69a7bcddc0fab57b1fb9aa0a6967b",
+  "prompts": {},
+  "sessions": {
+    "s_522d9619add694": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28c9b-fffa-7fe3-a7d5-e48ad2221deb",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+massd/pkg/service/lifecycle.go
+  s_9114981c6686a8::t_902cc3506c2083 653-659,1322-1324
+massd/pkg/service/resume_internal_test.go
+  s_9114981c6686a8::t_fd57a6b7b1b08c 11,504-621
+massd/pkg/service/service.go
+  s_9114981c6686a8::t_bcf0306d2408ff 762-765,770-771,773,781-782,784-785,787
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "6a271d811ac575c556ecc77d353b1db00444a3cd",
+  "prompts": {},
+  "sessions": {
+    "s_9114981c6686a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d87-a41f-7fd2-b4a1-80a489ac0e0a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

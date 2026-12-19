@@ -1,0 +1,126 @@
+massd/tests/testdata/integration/codex-native-content.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,172,209,246,265,267
+  s_2f61b8b675f0fb::t_660e9d43d09919 283,296,308,320
+massd/tests/system/entrypoints/native_interactions_ticket02_test.go
+  s_2f61b8b675f0fb::t_8e7dfd833363dd 54-59,66-70
+massd/tests/testdata/integration/ticket18-approval-peer/main.go
+  s_2f61b8b675f0fb::t_8e7dfd833363dd 73,81,88,140
+massd/tests/testdata/integration/ticket14-recovery-peer/main.go
+  s_2f61b8b675f0fb::t_8e7dfd833363dd 265,268
+massd/tests/testdata/integration/codex-explicit-create.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 154,170,194,209,224,246,270,289,291,307,320,332,344
+massd/tests/testdata/integration/codex-native-unknown.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 135,151,194,237,240,259,273
+  s_2f61b8b675f0fb::t_c29bc1eae8cb8d 275,298,310,322,325
+massd/tests/testdata/integration/codex-close-resume.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,174,189,204,226,250,269,271,287,300,312,324,328,342,370,384,426,446,461,477,501,516,531,553,577,596,598
+  s_2f61b8b675f0fb::t_8ecdc0e12aae18 614,627,639,651
+massd/tests/testdata/integration/codex-cancel.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,164,174,176
+  s_2f61b8b675f0fb::t_e33892860cf119 192,205,217,229
+massd/tests/testdata/integration/ticket08-lifecycle-peer/main.go
+  s_2f61b8b675f0fb::t_8e7dfd833363dd 109,112,119,129
+massd/tests/testdata/integration/codex-overload.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,169,188,207,226,245,264,283,302,321,340,359,378,397,416,435,454,473,492,511,530,549,568,587,606,625,644,663,682,701,720,739,758,777,796,815,834,853,872,891,910,929,948,967,986,1005,1024,1043,1062,1081,1100,1119,1138,1157,1176,1195,1214,1233,1252,1271,1290,1309,1328,1347,1366,1385,1404,1423,1442,1461,1480,1499,1518,1537,1556,1575,1594,1613,1632,1651,1670,1689,1708,1727,1746,1765,1784,1803,1822,1841,1860,1879,1898,1917,1936,1955,1974,1993,2012,2031,2050,2069,2088,2107,2126,2145,2164,2183,2202,2221,2240,2259,2278,2297,2316,2335,2354,2373,2392,2411,2430,2449,2468,2487,2506,2525,2544,2563,2582,2601,2620,2639,2658,2677,2696,2715,2734,2753,2772,2791,2810,2829,2848,2867,2886,2905,2924,2943,2962,2981,3000,3019,3038,3057,3076,3095,3114,3133,3152,3171,3190,3192
+  s_2f61b8b675f0fb::t_6e88f400d67cad 3208,3221,3233,3245
+massd/tests/testdata/integration/codex-ticket02-question.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,152,154,205,208,248,263,278,300,324,343,345,361,374,386,398
+massd/tests/testdata/integration/codex-question-before-ack.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 118,120,151,181,184,223,238,253,275,299,318,320,336,349,361,373
+massd/tests/testdata/integration/codex-slow-isolation.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 183,199,223,238,253,275,299,318,320,336,339,359,374,390,414,429,444,466,490,509,511
+  s_2f61b8b675f0fb::t_0e351ba635fcd8 527,540,552,564,577,589,601
+massd/tests/testdata/integration/codex-disconnect.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134
+  s_2f61b8b675f0fb::t_1020a8108e4a25 150,158
+massd/tests/system/entrypoints/session_archive_test.go
+  s_2f61b8b675f0fb::t_8e7dfd833363dd 35
+massd/tests/testdata/integration/codex-old-work.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,174,189,204,226,250,269,271,287,290,310,325,341,358,375,390,400,402
+  s_2f61b8b675f0fb::t_b3b8a98e2020b8 418,431,443,455
+massd/tests/testdata/integration/codex-lifecycle-create.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,174,189,204,226,250,269,271
+  s_2f61b8b675f0fb::t_7d1a348addc8f3 287,290,303,349,361,373,386,398,410
+massd/tests/testdata/integration/lifecycle-peer/main.go
+  s_2f61b8b675f0fb::t_8e7dfd833363dd 168,188,196,238,250
+massd/tests/testdata/integration/codex-ticket02-permission-deny.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,152,154,170,182,198,231,246,261,283,307,326,328,344,357,369,381
+massd/tests/testdata/integration/codex-stop-permission.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,152,154,196,206,219,221
+  s_2f61b8b675f0fb::t_876f072b5d313f 237,250,262,274
+massd/tests/testdata/integration/codex-slow-subscriber.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,169,188,207,226,245,264,283,302,321,340,359,378,397,416,435,454,473,492,511,530,549,568,587,606,625,644,663,682,701,720,739,758,777,796,815,834,853,872,891,910,929,948,967,986,1005,1024,1043,1062,1081,1100,1119,1138,1157,1176,1195,1214,1233,1252,1271,1290,1309,1328,1347,1366,1385,1404,1423,1442,1461,1480,1482,1498,1501,1521,1536,1552,1571,1590,1609,1628,1647,1666,1685,1704,1723,1742,1761,1780,1799,1818,1837,1856,1875,1894,1913,1932,1951,1970,1989,2008,2027,2046,2065,2084,2103,2122,2141,2160,2179,2198,2217,2236,2255,2274,2293,2312,2331,2350,2369,2388,2407,2426,2445,2464,2483,2502,2521,2540,2559,2578,2597,2616,2635,2654,2673,2692,2711,2730,2749,2768,2787,2806,2825,2844,2863,2882,2884
+  s_2f61b8b675f0fb::t_ed0c6d8b9c2e3f 2900,2913,2925,2937
+massd/tests/testdata/integration/ticket14-codex-peer/main.go
+  s_2f61b8b675f0fb::t_8e7dfd833363dd 66,69
+massd/tests/componentintegration/runtime_restart_test.go
+  s_2f61b8b675f0fb::t_8e7dfd833363dd 131,141,166,184,247
+massd/tests/testdata/integration/codex-lifecycle-resume.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 183,199,223,238,253,275,299,318,320
+  s_2f61b8b675f0fb::t_b636e66d649a7e 336,349,361,373
+massd/tests/testdata/integration/codex-native-image.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 135,151,192,233,236,250
+  s_2f61b8b675f0fb::t_55ef12a5193ac1 252,275,287,299,302
+massd/tests/testdata/integration/codex-ticket02-permission-restricted.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,152,154,173,185,201,234,249,264,286,310,329,331,347,360,372,384
+massd/tests/componentintegration/service/shared_turn_propagation_test.go
+  s_2f61b8b675f0fb::t_2d7e50801927ea 361,378,398,473
+massd/tests/testdata/integration/codex-basic.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,152,154,170,182,198,231,246,261,283,307,326,328,344,357,369,381
+massd/tests/testdata/integration/codex.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 149,165,189,204,219,241,265,284,286
+  s_2f61b8b675f0fb::t_a7466489d72d3f 302,315,327,339
+massd/tests/testdata/integration/codex-question.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,152,154,185,224,239,254,276,300,319,321,337,350,362,374
+massd/tests/testdata/integration/codex-ticket04-drain.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134
+  s_2f61b8b675f0fb::t_4451de5b116ed8 150,169,182,194,206
+massd/tests/testdata/integration/ticket08-continuity-peer/main.go
+  s_2f61b8b675f0fb::t_8e7dfd833363dd 54,126,139
+massd/tests/testdata/integration/codex-ticket04-close-drain.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,136,153,171
+  s_2f61b8b675f0fb::t_4a276546a57bc6 173,190,203,215
+massd/tests/testdata/integration/codex-late-answer.json
+  s_2f61b8b675f0fb::t_2d7e50801927ea 134,150,152,154,196,220,235,250,272,296,315,317,333,346,358,370,374,388,416,430,472,492,507,523,540,557,581,596,611,633,657,676,678
+  s_2f61b8b675f0fb::t_7713f0a8af5d60 694,707,719,731
+go.mod
+  s_2f61b8b675f0fb::t_ef905f5a83acf2 25
+go.sum
+  s_2f61b8b675f0fb::t_428e7452ddc5b2 164-165
+internal/recordingtest/codex.go
+  s_2f61b8b675f0fb::t_77e5451a3addfb 1442,1444-1453
+massd/tests/componentintegration/mcp_interaction_test.go
+  s_2f61b8b675f0fb::t_b060991adf6c59 126-131,137,140
+massd/tests/componentintegration/smoke/smoke_test.go
+  s_2f61b8b675f0fb::t_a850d6ad36b49b 188-189,199-205
+massd/tests/system/entrypoints/integrated_load_ticket08_test.go
+  s_2f61b8b675f0fb::t_297c14a5401d47 94-96,121,152-163
+massd/tests/testdata/integration/history-load-peer/main.go
+  s_2f61b8b675f0fb::t_a9ca4794c6c34c 346,348
+massd/tests/testdata/integration/ticket08-load-peer/main.go
+  s_2f61b8b675f0fb::t_96043e17610a9c 126,128,136,138
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_2f61b8b675f0fb::t_c2f9f5db4d0015 330,390-392,460-463,465-469
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_2f61b8b675f0fb::t_5a26c1483ee42f 133-135,137-138,177,186,253,261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0c3232262eebec738fc451c682b380fb9f4fb789",
+  "prompts": {},
+  "sessions": {
+    "s_2f61b8b675f0fb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28849-102d-7233-8693-c4316f815727",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2d7e50801927ea": 6,
+    "t_8e7dfd833363dd": 6
+  }
+}

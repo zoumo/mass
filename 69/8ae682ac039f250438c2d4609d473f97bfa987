@@ -1,0 +1,34 @@
+superagent/pkg/core/redaction_test.go
+  s_63480166e3c8c4::t_cfeb20eea74f5a 128-130
+superagent/pkg/core/mcp_http_logs.go
+  s_63480166e3c8c4::t_cfeb20eea74f5a 25,27
+superagent/pkg/core/mcp_endpoints_test.go
+  s_63480166e3c8c4::t_cfeb20eea74f5a 1-235
+superagent/openapi.json
+  s_63480166e3c8c4::t_cfeb20eea74f5a 12309,12463-12885
+superagent/docs/role-mcp.md
+  s_63480166e3c8c4::t_cfeb20eea74f5a 3,71-87
+superagent/pkg/core/http_api.go
+  s_63480166e3c8c4::t_cfeb20eea74f5a 105-106,126-133
+superagent/pkg/core/mcp_http.go
+  s_63480166e3c8c4::t_cfeb20eea74f5a 24,30,80-91,134,147,154,227,236,245,251,254,257,261,267-284,289-290,303,317,332,344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "698ae682ac039f250438c2d4609d473f97bfa987",
+  "prompts": {},
+  "sessions": {
+    "s_63480166e3c8c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d5d-4c76-75f0-8d3e-c2868bf3e899",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cfeb20eea74f5a": 2
+  }
+}

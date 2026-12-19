@@ -1,0 +1,30 @@
+superagent/pkg/core/work_stop.go
+  s_9fc8b5f822d48f::t_d903a9cc3fe17a 68
+superagent/pkg/core/execution_test.go
+  s_9fc8b5f822d48f::t_6f9593f50a2c8b 355,357-362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e1cf0a974690b1243556ae750ee53c5b08812d3e",
+  "prompts": {},
+  "sessions": {
+    "s_9fc8b5f822d48f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28344-8750-72a3-a1c6-f4f47939f1d1",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5573aff95319ed": 2,
+    "t_6f9593f50a2c8b": 2,
+    "t_7d1aab35ddc16c": 2,
+    "t_9ab739de4d5726": 2,
+    "t_9baff1e8e3a22d": 2,
+    "t_d903a9cc3fe17a": 2,
+    "t_f26162c707e92b": 2
+  }
+}

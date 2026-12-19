@@ -1,0 +1,45 @@
+massd/pkg/transport/rpc_subscriptions_test.go
+  s_a6d1f1927771cb::t_f3bd10b93224b3 9,393-402
+massd/pkg/service/resume_internal_test.go
+  s_a6d1f1927771cb::t_f3bd10b93224b3 6-7,9,15,172-299
+massd/pkg/service/service.go
+  s_a6d1f1927771cb::t_f3bd10b93224b3 228,265
+harness/typespec/README.md
+  s_a6d1f1927771cb::t_f3bd10b93224b3 8-9
+massd/pkg/service/lifecycle.go
+  s_a6d1f1927771cb::t_f3bd10b93224b3 578-608,614,619-632,640-655,717-719,734,917-919,1161-1182,1186,1189-1193,1196,1200-1224
+  s_a6d1f1927771cb::t_f432e53a32f810 1225
+massd/pkg/service/shared_resume_exit_test.go
+  s_a6d1f1927771cb::t_f3bd10b93224b3 158-183
+massd/tests/componentintegration/service/session_recovery_test.go
+  s_a6d1f1927771cb::t_f3bd10b93224b3 651-654
+harness/modules/service/session.md
+  s_a6d1f1927771cb::t_f3bd10b93224b3 8,174-179,199,211,278
+harness/modules/service/session-service.tsp
+  s_a6d1f1927771cb::t_f3bd10b93224b3 60-63
+harness/log.md
+  s_a6d1f1927771cb::t_f3bd10b93224b3 3-6
+massd/pkg/transport/rpc_session_test.go
+  s_a6d1f1927771cb::t_f3bd10b93224b3 9,38-43,58-64,101-102,108-110,112-114,164-167,178-185,839-936
+harness/modules/service/models.tsp
+  s_a6d1f1927771cb::t_f3bd10b93224b3 158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c828795bb0e20477bf2f29addf4eb161915288ae",
+  "prompts": {},
+  "sessions": {
+    "s_a6d1f1927771cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28331-e103-71a3-8ff7-ecb8395672ef",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f3bd10b93224b3": 2
+  }
+}

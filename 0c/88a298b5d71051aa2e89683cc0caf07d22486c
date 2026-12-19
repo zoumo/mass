@@ -1,0 +1,53 @@
+massd/pkg/transport/session_rpc.go
+  s_0f60998ea716a6::t_27568ca9de3b55 59-61,175,581-585
+superagent/pkg/core/internal_event_recovery.go
+  s_0f60998ea716a6::t_27568ca9de3b55 236,245,247
+harness/modules/service/models.tsp
+  s_0f60998ea716a6::t_27568ca9de3b55 159-161
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_0f60998ea716a6::t_27568ca9de3b55 478-528
+harness/typespec/README.md
+  s_0f60998ea716a6::t_27568ca9de3b55 8-9
+harness/modules/service/session.md
+  s_0f60998ea716a6::t_27568ca9de3b55 8,180,196
+superagent/pkg/core/execution.go
+  s_0f60998ea716a6::t_27568ca9de3b55 695
+harness/modules/service/session-service.tsp
+  s_0f60998ea716a6::t_27568ca9de3b55 64
+go.mod
+  s_0f60998ea716a6::t_27568ca9de3b55 25
+superagent/pkg/core/issue_session_recovery.go
+  s_0f60998ea716a6::t_27568ca9de3b55 177,433
+harness/bindings/jsonrpc.md
+  s_0f60998ea716a6::t_27568ca9de3b55 15,136
+  s_0f60998ea716a6::t_a83cd50e0bb7ec 137
+harness/log.md
+  s_0f60998ea716a6::t_27568ca9de3b55 5-6
+massd/pkg/service/lifecycle.go
+  s_0f60998ea716a6::t_27568ca9de3b55 594-597
+massd/pkg/resource/models.go
+  s_0f60998ea716a6::t_27568ca9de3b55 177-178
+massd/pkg/transport/rpc_session_test.go
+  s_0f60998ea716a6::t_27568ca9de3b55 360-371,616-617
+go.sum
+  s_0f60998ea716a6::t_94f97619238571 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0c88a298b5d71051aa2e89683cc0caf07d22486c",
+  "prompts": {},
+  "sessions": {
+    "s_0f60998ea716a6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833c-ecd6-7682-bd33-de9873759ac6",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_27568ca9de3b55": 9
+  }
+}

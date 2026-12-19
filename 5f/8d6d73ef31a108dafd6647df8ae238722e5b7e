@@ -1,0 +1,31 @@
+superagent/pkg/core/internal_event_recovery.go
+  s_6c4d2f88db3061::t_b5d13309311789 38
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_6c4d2f88db3061::t_b5d13309311789 706,709,714,739,744-747,753-759,772-774,779,781-799,804
+superagent/openapi.json
+  s_6c4d2f88db3061::t_b5d13309311789 1910-1912
+superagent/pkg/core/session_recovery.go
+  s_6c4d2f88db3061::t_b5d13309311789 35
+superagent/pkg/core/execution.go
+  s_6c4d2f88db3061::t_b5d13309311789 563,577,788-795
+superagent/API.md
+  s_6c4d2f88db3061::t_b5d13309311789 404-408
+superagent/pkg/core/runtime_release.go
+  s_6c4d2f88db3061::t_b5d13309311789 144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5f8d6d73ef31a108dafd6647df8ae238722e5b7e",
+  "prompts": {},
+  "sessions": {
+    "s_6c4d2f88db3061": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a285a9-0d46-72f2-98c1-2c865213e640",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

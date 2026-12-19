@@ -1,0 +1,82 @@
+superagent/tests/componentintegration/core/issue_lifecycle_process_test.go
+  s_da3e3d1dd5281d::t_0c77f81a31dcff 97,185
+superagent/tests/componentintegration/core/ticket_rotation_archive_process_test.go
+  s_da3e3d1dd5281d::t_31d66d78c4eab2 72,104-120
+  s_da3e3d1dd5281d::t_10c41dd0bcaa51 121
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_da3e3d1dd5281d::t_3f5d965b47eb90 250,289,332,379,391,487
+  s_da3e3d1dd5281d::t_31d66d78c4eab2 406
+  s_da3e3d1dd5281d::t_4831508fd15618 405,407-411
+  s_da3e3d1dd5281d::t_3c855b38a7ce60 433-436,446-449,493-495
+  s_da3e3d1dd5281d::t_3e05e2f0e93cb8 15,350-357,374-378,380-386,412-419,421-424,426-432,437-444,450-468,470
+  s_da3e3d1dd5281d::t_554ed9de152fc4 341,349,358-360,366,373,496,505
+  s_da3e3d1dd5281d::t_6e0105f4c1f43e 239,279,322,480
+  s_da3e3d1dd5281d::t_cc6c02ad7a1304 365,404
+superagent/pkg/core/routing.go
+  s_da3e3d1dd5281d::t_3e05e2f0e93cb8 13-23
+superagent/tests/componentintegration/core/issue_guidance_process_test.go
+  s_da3e3d1dd5281d::t_0c77f81a31dcff 120
+superagent/docs/role-mcp.md
+  s_da3e3d1dd5281d::t_e769940e9e63d0 389-396
+superagent/tests/componentintegration/core/outbox_process_test.go
+  s_da3e3d1dd5281d::t_3f5d965b47eb90 425-428
+superagent/pkg/core/internal_event_dispatch.go
+  s_da3e3d1dd5281d::t_0c77f81a31dcff 47
+superagent/pkg/core/work_lifecycle.go
+  s_da3e3d1dd5281d::t_0c77f81a31dcff 22
+superagent/API.md
+  s_da3e3d1dd5281d::t_51c0ad2f73c55f 466-469
+  s_da3e3d1dd5281d::t_e769940e9e63d0 460-465
+superagent/pkg/core/execution.go
+  s_da3e3d1dd5281d::t_0c77f81a31dcff 182
+superagent/pkg/core/mcp_tools.go
+  s_da3e3d1dd5281d::t_0c77f81a31dcff 115
+superagent/pkg/core/scheduled_task.go
+  s_da3e3d1dd5281d::t_0c77f81a31dcff 147,158,238
+  s_da3e3d1dd5281d::t_3e05e2f0e93cb8 128-130
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_da3e3d1dd5281d::t_0c77f81a31dcff 226,261,264-265
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_da3e3d1dd5281d::t_98ba2f05bd5a34 469,474,487
+  s_da3e3d1dd5281d::t_3e05e2f0e93cb8 505
+  s_da3e3d1dd5281d::t_0c77f81a31dcff 504
+  s_da3e3d1dd5281d::t_3f5d965b47eb90 454-455,476-477,491,494
+  s_da3e3d1dd5281d::t_5f92392760e0e0 475
+superagent/pkg/core/issue_mutation.go
+  s_da3e3d1dd5281d::t_0c77f81a31dcff 200,217
+superagent/pkg/core/internal/ent/mutation.go
+  s_da3e3d1dd5281d::t_bc28c4b8357a8c 2335-2352,2967,3155
+superagent/pkg/core/internal/ent/scheduledtask.go
+  s_da3e3d1dd5281d::t_e3d0ade8129c99 51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2f7cd6c236dfc31b9c82aa8d6ca45ffdca25e909",
+  "prompts": {},
+  "sessions": {
+    "s_da3e3d1dd5281d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28dec-8f9d-7253-9c1b-148925777613",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c77f81a31dcff": 1,
+    "t_31d66d78c4eab2": 1,
+    "t_3c855b38a7ce60": 1,
+    "t_3e05e2f0e93cb8": 1,
+    "t_3f5d965b47eb90": 1,
+    "t_4831508fd15618": 1,
+    "t_51c0ad2f73c55f": 1,
+    "t_554ed9de152fc4": 1,
+    "t_6e0105f4c1f43e": 1,
+    "t_98ba2f05bd5a34": 1,
+    "t_cc6c02ad7a1304": 1,
+    "t_cd52957bf0bdf8": 1,
+    "t_e769940e9e63d0": 1
+  }
+}

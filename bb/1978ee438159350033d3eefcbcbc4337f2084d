@@ -1,0 +1,19 @@
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_e1bd6caec426c0::t_920571a255a030 63,69-72,79-86,311-315,317,319-322
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bb1978ee438159350033d3eefcbcbc4337f2084d",
+  "prompts": {},
+  "sessions": {
+    "s_e1bd6caec426c0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2873a-faff-79b0-931a-c6b69bdce0af",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

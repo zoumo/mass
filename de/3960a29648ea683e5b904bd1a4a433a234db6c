@@ -1,0 +1,22 @@
+massd/pkg/service/resume_opening_delivery_test.go
+  s_27896bf073cb02::t_465d035e9e5a83 415-422
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "de3960a29648ea683e5b904bd1a4a433a234db6c",
+  "prompts": {},
+  "sessions": {
+    "s_27896bf073cb02": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28344-8261-7bc2-9e27-19b947a8bf19",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_465d035e9e5a83": 5
+  }
+}

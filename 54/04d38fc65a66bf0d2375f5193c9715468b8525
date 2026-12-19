@@ -1,0 +1,32 @@
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_83cd471a24fcd7::t_5e006deef1a003 93,95,123-132,140-150
+superagent/docs/role-mcp.md
+  s_83cd471a24fcd7::t_5e006deef1a003 218-228
+superagent/pkg/core/internal_event_store.go
+  s_83cd471a24fcd7::t_5e006deef1a003 43-53
+superagent/pkg/core/mcp_tools.go
+  s_83cd471a24fcd7::t_5e006deef1a003 90,99
+superagent/pkg/core/issue_mutation.go
+  s_83cd471a24fcd7::t_5e006deef1a003 219-222,226
+superagent/pkg/core/ticket_reply.go
+  s_83cd471a24fcd7::t_5e006deef1a003 43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5404d38fc65a66bf0d2375f5193c9715468b8525",
+  "prompts": {},
+  "sessions": {
+    "s_83cd471a24fcd7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2825a-97d9-7982-916c-501536993922",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5e006deef1a003": 2
+  }
+}

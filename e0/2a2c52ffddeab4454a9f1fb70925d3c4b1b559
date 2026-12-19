@@ -1,0 +1,38 @@
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_83cd471a24fcd7::t_1319986a6f3616 113-116
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_83cd471a24fcd7::t_1319986a6f3616 299,304
+superagent/docs/role-mcp.md
+  s_83cd471a24fcd7::t_1319986a6f3616 311-322,329
+superagent/pkg/core/internal_event_query_test.go
+  s_83cd471a24fcd7::t_1319986a6f3616 65
+superagent/pkg/core/internal_event_query.go
+  s_83cd471a24fcd7::t_1319986a6f3616 10,38-57,69,71,81-98
+superagent/pkg/core/mcp_tools.go
+  s_83cd471a24fcd7::t_1319986a6f3616 41-43,45-46
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_83cd471a24fcd7::t_1319986a6f3616 289-292
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_83cd471a24fcd7::t_1319986a6f3616 390-410,438-441,443-448,451
+superagent/pkg/core/roles.go
+  s_83cd471a24fcd7::t_1319986a6f3616 91,94,96,99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e02a2c52ffddeab4454a9f1fb70925d3c4b1b559",
+  "prompts": {},
+  "sessions": {
+    "s_83cd471a24fcd7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2825a-97d9-7982-916c-501536993922",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1319986a6f3616": 2
+  }
+}

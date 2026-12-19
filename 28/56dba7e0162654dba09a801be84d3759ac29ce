@@ -1,0 +1,25 @@
+superagent/pkg/core/work_stop.go
+  s_522d9619add694::t_47faa1a5410e83 44-46
+superagent/docs/role-mcp.md
+  s_522d9619add694::t_47faa1a5410e83 327-328
+superagent/pkg/core/operator_recovery_test.go
+  s_522d9619add694::t_9ab51e0bd13b40 69-78,81,103
+  s_522d9619add694::t_9f8ae5884ee96e 5,48-68,79-80,82-102,104-110
+  s_522d9619add694::t_533129161cf6d0 111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2856dba7e0162654dba09a801be84d3759ac29ce",
+  "prompts": {},
+  "sessions": {
+    "s_522d9619add694": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28c9b-fffa-7fe3-a7d5-e48ad2221deb",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

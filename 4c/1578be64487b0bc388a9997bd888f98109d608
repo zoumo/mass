@@ -1,0 +1,45 @@
+superagent/triggers/github/database_test.go
+  s_5b09643c5ece46::t_5cff9341d28bc0 48,59-84,86-90,97-99,102-103,105-109,205,347,393
+  s_5b09643c5ece46::t_20df9cf0aefdda 34-47,50-57,85,91-96,100-101,104,159-169,248-250,252,254-267,269-293,295-297,299-304,306
+  s_5b09643c5ece46::t_c9c41ae533c4c4 49,58,110-111
+superagent/triggers/tests/componentintegration/github/standalone_process_test.go
+  s_5b09643c5ece46::t_a5432786497e8e 13,66-70,85-86,100-108,111-112,118,123-125,136-138,142-143,146
+  s_5b09643c5ece46::t_8d1f344a29fe27 5,65,71-84,87-99,109-110,113-117,119-122,126-135,139-141,144-145
+  s_5b09643c5ece46::t_9bd8a630632321 4
+  s_5b09643c5ece46::t_e701e4c0b73b62 147-149
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_5b09643c5ece46::t_a935fb9b5befe8 495-511,513-524,526-527,530-531,749,751-752
+  s_5b09643c5ece46::t_ed83ec8aee340f 492,512,554,673
+superagent/triggers/github/database.go
+  s_5b09643c5ece46::t_aff747773aafe1 17,49-54,124,160-166,169,238-251
+  s_5b09643c5ece46::t_9fbbbca0203c32 252-255,275-280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4c1578be64487b0bc388a9997bd888f98109d608",
+  "prompts": {},
+  "sessions": {
+    "s_5b09643c5ece46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f9b-eddb-7162-873b-37a5aae032ea",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_20df9cf0aefdda": 4,
+    "t_44632cb08b811c": 4,
+    "t_5cff9341d28bc0": 3,
+    "t_8d1f344a29fe27": 3,
+    "t_9bd8a630632321": 3,
+    "t_a5432786497e8e": 4,
+    "t_a935fb9b5befe8": 4,
+    "t_aff747773aafe1": 3,
+    "t_c9c41ae533c4c4": 3,
+    "t_cece8ad3115aec": 3,
+    "t_ed83ec8aee340f": 3
+  }
+}

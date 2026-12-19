@@ -1,0 +1,14 @@
+massd/pkg/service/core_wait_test.go
+  h_23989114018fcb 96-100,107-111,254-258,272-281,283-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e423407d325418a6159f4d45bf6d5dcb9e85aa16",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

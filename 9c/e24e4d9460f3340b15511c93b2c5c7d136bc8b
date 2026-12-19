@@ -1,0 +1,18 @@
+superagent/pkg/core/execution.go
+  h_23989114018fcb 274-277,279
+superagent/pkg/core/execution_test.go
+  h_23989114018fcb 376-378
+verification/binding/checks.json
+  h_23989114018fcb 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9ce24e4d9460f3340b15511c93b2c5c7d136bc8b",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

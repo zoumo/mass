@@ -1,0 +1,42 @@
+superagent/API.md
+  s_aa9e9b161a1563::t_be53a857add218 413-422
+superagent/pkg/core/execution.go
+  s_aa9e9b161a1563::t_813ab18c4e2b1b 810-816
+  s_aa9e9b161a1563::t_06bd136cd229da 4,582-594,605,608,610,714,722,781,793-794,831
+superagent/pkg/core/runtime_release.go
+  s_aa9e9b161a1563::t_06bd136cd229da 139,142-143
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_aa9e9b161a1563::t_813ab18c4e2b1b 496,499,504,512-514,542-555,582-584
+  s_aa9e9b161a1563::t_150f8c7cb04871 497-498,500-503,508-511,515-518,539-541,556-571
+superagent/pkg/core/internal_event_dispatch.go
+  s_aa9e9b161a1563::t_06bd136cd229da 58-65
+superagent/pkg/core/session_recovery.go
+  s_aa9e9b161a1563::t_813ab18c4e2b1b 86-87,89,91
+  s_aa9e9b161a1563::t_06bd136cd229da 64-68
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_aa9e9b161a1563::t_150f8c7cb04871 187,189,192-195
+superagent/pkg/core/internal_event_store.go
+  s_aa9e9b161a1563::t_813ab18c4e2b1b 266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bb76544f688c464687d6ada24a9875e49590a1fd",
+  "prompts": {},
+  "sessions": {
+    "s_aa9e9b161a1563": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da5-2fe3-7850-bc4b-3f8714952bd3",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06bd136cd229da": 7,
+    "t_150f8c7cb04871": 7,
+    "t_813ab18c4e2b1b": 7,
+    "t_be53a857add218": 7
+  }
+}

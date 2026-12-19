@@ -1,0 +1,26 @@
+massd/pkg/metastore/internal/metadata/sqlite.go
+  s_a6d1f1927771cb::t_d1f75a9be2e028 190-192
+massd/tests/system/entrypoints/claude_continuity_test.go
+  s_a6d1f1927771cb::t_d1f75a9be2e028 9,95-96,114-122,125,129-130,133-137
+massd/pkg/metastore/internal/metadata/sqlite_test.go
+  s_a6d1f1927771cb::t_d1f75a9be2e028 20-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3a307de2b5922aba56da2604d3d1b22f6da16182",
+  "prompts": {},
+  "sessions": {
+    "s_a6d1f1927771cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28331-e103-71a3-8ff7-ecb8395672ef",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d1f75a9be2e028": 30
+  }
+}

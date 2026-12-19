@@ -1,0 +1,43 @@
+superagent/docs/role-mcp.md
+  s_6c4d2f88db3061::t_610c6b8af76b87 80-82
+superagent/pkg/core/internal_event_dispatch.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 87,96
+superagent/pkg/core/binding_recovery_test.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 203
+superagent/pkg/core/cua_http.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 90-91,95-96
+superagent/pkg/core/ent_store.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 53-58
+superagent/pkg/core/roles.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 9,11,41-63,65-67
+superagent/pkg/core/internal_event_recovery.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 453-454,545,635
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 150
+superagent/pkg/core/work_lifecycle.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 72
+superagent/tests/componentintegration/core/issue_archive_process_test.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 27-77
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 309,357,368-373,414-419
+superagent/pkg/core/cua_process_test.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 311,400
+superagent/pkg/core/mcp_http_test.go
+  s_6c4d2f88db3061::t_610c6b8af76b87 11,15-17,22-47,55,57-58,70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "67ab5fe7015364284251c33bd63615f2e3e4cea5",
+  "prompts": {},
+  "sessions": {
+    "s_6c4d2f88db3061": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a285a9-0d46-72f2-98c1-2c865213e640",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

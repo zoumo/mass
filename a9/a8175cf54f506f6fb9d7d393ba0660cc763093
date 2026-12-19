@@ -1,0 +1,108 @@
+harness/typespec/README.md
+  s_a5b94c405de1c0::t_415e3367707ec2 8-9
+harness/modules/metastore/design.md
+  s_a5b94c405de1c0::t_415e3367707ec2 7-8,38,50,56
+massd/pkg/metastore/internal/metadata/store.go
+  s_a5b94c405de1c0::t_ff231ff298e696 420-421
+cmd/massctl/subcommand/output.go
+  s_a5b94c405de1c0::t_ff231ff298e696 109
+massd/pkg/service/service.go
+  s_a5b94c405de1c0::t_ff231ff298e696 510
+massd/pkg/metastore/internal/metadata/directory.go
+  s_a5b94c405de1c0::t_ff231ff298e696 146
+massd/pkg/metastore/internal/metadata/sqlite_migrate_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 118
+  s_a5b94c405de1c0::t_54897eda29aa39 33-34
+massd/pkg/transport/rpc_session_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 390-393,582
+massd/tests/system/entrypoints/metastore_migration_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 38
+massd/pkg/metastore/internal/metadata/sqlite_directory.go
+  s_a5b94c405de1c0::t_5b931825fdb162 23,109
+harness/modules/service/models.tsp
+  s_a5b94c405de1c0::t_415e3367707ec2 14,133,135-138
+massd/pkg/metastore/internal/metadata/sqlite_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 176,179
+harness/modules/service/session.md
+  s_a5b94c405de1c0::t_415e3367707ec2 8,115,220,224
+massd/pkg/metastore/internal/metadata/sqlite_runtime_index_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 23
+massd/pkg/metastore/internal/metadata/layout.go
+  s_a5b94c405de1c0::t_54897eda29aa39 39,41
+  s_a5b94c405de1c0::t_5b931825fdb162 18-38,40,42-55,208,218
+massd/tests/system/entrypoints/session_archive_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 22,42,77,93,107
+superagent/pkg/core/issue_session_recovery.go
+  s_a5b94c405de1c0::t_ff231ff298e696 443,492
+superagent/pkg/core/session_binding_evidence.go
+  s_a5b94c405de1c0::t_ff231ff298e696 25-26
+harness/modules/metastore/meta-store.tsp
+  s_a5b94c405de1c0::t_415e3367707ec2 23
+superagent/pkg/core/session_title.go
+  s_a5b94c405de1c0::t_ff231ff298e696 84
+massd/pkg/client/websocket_session.go
+  s_a5b94c405de1c0::t_ff231ff298e696 20-24,107-109,129
+  s_a5b94c405de1c0::t_54897eda29aa39 27
+harness/bindings/storage.md
+  s_a5b94c405de1c0::t_415e3367707ec2 11-12,19,31
+massd/pkg/metastore/internal/metadata/sqlite_records.go
+  s_a5b94c405de1c0::t_5b931825fdb162 87-93,121
+  s_a5b94c405de1c0::t_ff231ff298e696 125
+massd/pkg/metastore/authority_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 186
+massd/pkg/service/lifecycle.go
+  s_a5b94c405de1c0::t_ff231ff298e696 66,69
+massd/pkg/metastore/internal/metadata/sqlite_session.go
+  s_a5b94c405de1c0::t_ff231ff298e696 34,72
+massd/pkg/transport/session_rpc.go
+  s_a5b94c405de1c0::t_ff231ff298e696 407-411
+massd/pkg/client/websocket_session_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 316,329
+harness/bindings/jsonrpc.md
+  s_a5b94c405de1c0::t_415e3367707ec2 15,126
+cmd/massctl/subcommand/live_config_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 27,35
+docs/upgrading.md
+  s_a5b94c405de1c0::t_415e3367707ec2 225-232
+massd/pkg/metastore/contract_test.go
+  s_a5b94c405de1c0::t_95c5a39bdad723 590-591
+  s_a5b94c405de1c0::t_ff231ff298e696 438,447,450,543,569
+  s_a5b94c405de1c0::t_7a03f48e211566 593
+  s_a5b94c405de1c0::t_1d76a90b96c694 588-589,592
+  s_a5b94c405de1c0::t_5b931825fdb162 578-587,594-615,620-624
+cmd/massctl/subcommand/session_archive_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 17
+superagent/pkg/core/execution_test.go
+  s_a5b94c405de1c0::t_ff231ff298e696 179-183
+massd/pkg/resource/models.go
+  s_a5b94c405de1c0::t_54897eda29aa39 58
+harness/modules/service/design.md
+  s_a5b94c405de1c0::t_415e3367707ec2 7-8,66
+harness/log.md
+  s_a5b94c405de1c0::t_415e3367707ec2 3-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a9a8175cf54f506f6fb9d7d393ba0660cc763093",
+  "prompts": {},
+  "sessions": {
+    "s_a5b94c405de1c0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283b7-2e31-7b13-b073-d5ba5e2fe2b8",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1d76a90b96c694": 1,
+    "t_415e3367707ec2": 1,
+    "t_54897eda29aa39": 1,
+    "t_5b931825fdb162": 1,
+    "t_7a03f48e211566": 1,
+    "t_95c5a39bdad723": 1,
+    "t_ff231ff298e696": 1
+  }
+}

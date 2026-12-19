@@ -1,0 +1,24 @@
+harness/adr/0005-superagent-test-layers.md
+  s_73ea5efa0e0ab8::t_34fa92b71d18c0 1-18,20-36,38-44,46-50,52-64,66-79
+  s_73ea5efa0e0ab8::t_505a39618c35a0 19,37,45,51,65
+harness/log.md
+  s_73ea5efa0e0ab8::t_34fa92b71d18c0 5-6
+harness/index.md
+  s_73ea5efa0e0ab8::t_34fa92b71d18c0 59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7288d302436ffa05906c463f0b93b4409073d461",
+  "prompts": {},
+  "sessions": {
+    "s_73ea5efa0e0ab8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22293-826d-75e2-b047-53bda9ffb57e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

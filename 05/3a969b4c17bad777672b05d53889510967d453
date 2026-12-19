@@ -1,0 +1,25 @@
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_6c4d2f88db3061::t_872d43c8b83cd2 706-714,718-719,722-725,744-749,751-753,755,757,764-766
+superagent/pkg/core/session_recovery.go
+  s_6c4d2f88db3061::t_872d43c8b83cd2 28-31,39
+superagent/API.md
+  s_6c4d2f88db3061::t_872d43c8b83cd2 406-409
+superagent/pkg/core/execution.go
+  s_6c4d2f88db3061::t_872d43c8b83cd2 563,578,777-778,783-786
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "053a969b4c17bad777672b05d53889510967d453",
+  "prompts": {},
+  "sessions": {
+    "s_6c4d2f88db3061": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a285a9-0d46-72f2-98c1-2c865213e640",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

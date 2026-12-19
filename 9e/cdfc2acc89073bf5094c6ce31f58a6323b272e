@@ -1,0 +1,19 @@
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_0f60998ea716a6::t_116fd21315d9f2 18,240-243,245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9ecdfc2acc89073bf5094c6ce31f58a6323b272e",
+  "prompts": {},
+  "sessions": {
+    "s_0f60998ea716a6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833c-ecd6-7682-bd33-de9873759ac6",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

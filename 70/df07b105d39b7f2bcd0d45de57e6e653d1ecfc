@@ -1,0 +1,30 @@
+superagent/pkg/core/binding_recovery_test.go
+  s_a6d1f1927771cb::t_ba3718af53a606 1-150
+verification/binding/Binding.cfg
+  s_a6d1f1927771cb::t_ba3718af53a606 1-4
+verification/binding/Binding.tla
+  s_a6d1f1927771cb::t_ba3718af53a606 1-106
+verification/README.md
+  s_a6d1f1927771cb::t_ba3718af53a606 37-80
+verification/binding/checks.json
+  s_a6d1f1927771cb::t_ba3718af53a606 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "70df07b105d39b7f2bcd0d45de57e6e653d1ecfc",
+  "prompts": {},
+  "sessions": {
+    "s_a6d1f1927771cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28331-e103-71a3-8ff7-ecb8395672ef",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ba3718af53a606": 13
+  }
+}

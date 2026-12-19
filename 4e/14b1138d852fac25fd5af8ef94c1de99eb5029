@@ -1,0 +1,117 @@
+harness/modules/service/session-service.tsp
+  s_0f60998ea716a6::t_06e48b2addacaa 54-55
+massd/pkg/client/README.md
+  s_0f60998ea716a6::t_06e48b2addacaa 13-16
+massd/pkg/transport/session_rpc.go
+  s_0f60998ea716a6::t_06e48b2addacaa 142-154,158-165
+superagent/tests/componentintegration/core/session_chat_process_exit_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 224,226-232
+massd/pkg/service/resume_opening_delivery_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 334,399-401,430-431,437-438
+harness/modules/massctl/design.md
+  s_0f60998ea716a6::t_06e48b2addacaa 12,83,94
+massd/tests/system/entrypoints/workflow_client_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 15
+go.mod
+  s_0f60998ea716a6::t_06e48b2addacaa 25
+cmd/massctl/subcommand/session.go
+  s_0f60998ea716a6::t_06e48b2addacaa 32-35,253-255
+massd/pkg/runtime/agentrelay/operations.go
+  s_0f60998ea716a6::t_06e48b2addacaa 73-86
+massd/pkg/transport/rpc_session_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 394,598-599
+massd/pkg/runtime/core.go
+  s_0f60998ea716a6::t_06e48b2addacaa 19-27
+massd/pkg/service/close.go
+  s_0f60998ea716a6::t_06e48b2addacaa 41,45,61,64-66,69,77,80-88,104-111,139-146,148,150,251,264-266,348-350
+massd/pkg/service/resume_internal_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 93-94,119-121
+massd/tests/componentintegration/runtime_restart_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 108-109,125-127
+  s_0f60998ea716a6::t_b4d950460ea5be 128
+massd/tests/componentintegration/service/resume_rejection_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 264,268,270
+massd/tests/system/entrypoints/entrypoints_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 122-125
+internal/recordingtest/cmd/codexreplay/main_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 60,68-79
+  s_0f60998ea716a6::t_f0c305575ccc6c 80
+harness/typespec/README.md
+  s_0f60998ea716a6::t_06e48b2addacaa 8-9
+internal/massdtest/fixture/config_peer.go
+  s_0f60998ea716a6::t_06e48b2addacaa 13,38-40,130-134,229-241,243-246
+massd/tests/componentintegration/service/close_session_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 545-547,797-830
+  s_0f60998ea716a6::t_a7d1cc7866cca9 831
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 165,180
+massd/tests/testdata/integration/lifecycle-peer/main.go
+  s_0f60998ea716a6::t_06e48b2addacaa 62-69,127-135,140
+harness/log.md
+  s_0f60998ea716a6::t_06e48b2addacaa 5-6
+harness/modules/runtime/design.md
+  s_0f60998ea716a6::t_06e48b2addacaa 7-8,38,92
+  s_0f60998ea716a6::t_85ce6b3c97a706 93
+harness/modules/runtime/runtime-core.tsp
+  s_0f60998ea716a6::t_06e48b2addacaa 36-45
+massd/README.md
+  s_0f60998ea716a6::t_06e48b2addacaa 44-45
+massd/tests/system/entrypoints/metastore_migration_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 164
+harness/bindings/jsonrpc.tsp
+  s_0f60998ea716a6::t_06e48b2addacaa 90
+massd/pkg/service/service.go
+  s_0f60998ea716a6::t_06e48b2addacaa 73
+harness/modules/service/session.md
+  s_0f60998ea716a6::t_06e48b2addacaa 8,115,117-121,262-263
+  s_0f60998ea716a6::t_c6aef33ebf959a 264
+massd/tests/system/entrypoints/session_archive_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 4-5,7,43-64,66,68-80,92,95,102,119,122-127,133-199
+massd/tests/testdata/integration/codex-close-resume.json
+  s_0f60998ea716a6::t_06e48b2addacaa 330-371,382,424,444,474,498,513,528,550,574,593,610,623,635,647
+massd/pkg/service/archive.go
+  s_0f60998ea716a6::t_06e48b2addacaa 1-121
+harness/bindings/jsonrpc.md
+  s_0f60998ea716a6::t_06e48b2addacaa 15,104
+massd/tests/testdata/integration/codex-late-answer.json
+  s_0f60998ea716a6::t_06e48b2addacaa 375-416,427,469,489,519,536,553,577,592,607,629,653,672,689,702,714,726
+massd/pkg/client/websocket_session.go
+  s_0f60998ea716a6::t_06e48b2addacaa 158,160-164,168-172
+massd/pkg/client/websocket_session_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 325
+massd/pkg/runtime/agentrelay/core.go
+  s_0f60998ea716a6::t_06e48b2addacaa 53-65
+massd/tests/testdata/integration/codex-lifecycle-resume.json
+  s_0f60998ea716a6::t_06e48b2addacaa 54-95,106,148,168,198,222,237,252,274,298,317,334,347,359,371
+harness/modules/service/models.tsp
+  s_0f60998ea716a6::t_06e48b2addacaa 135
+massd/pkg/service/close_drain_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 336
+massd/pkg/runtime/agentrelay/session_test.go
+  s_0f60998ea716a6::t_06e48b2addacaa 38-46
+internal/recordingtest/cmd/codexreplay/main.go
+  s_0f60998ea716a6::t_06e48b2addacaa 20,42-43,51,57-73,130
+massd/pkg/service/lifecycle.go
+  s_0f60998ea716a6::t_06e48b2addacaa 846-864,870-875
+go.sum
+  s_0f60998ea716a6::t_159100d8bdf4a7 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4e14b1138d852fac25fd5af8ef94c1de99eb5029",
+  "prompts": {},
+  "sessions": {
+    "s_0f60998ea716a6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833c-ecd6-7682-bd33-de9873759ac6",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06e48b2addacaa": 9
+  }
+}

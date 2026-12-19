@@ -1,0 +1,42 @@
+massd/tests/testdata/integration/ticket14-recovery-peer/main.go
+  s_2768b3251ae0bc::t_7f93350acb10da 182-196
+superagent/web/src/observe/session-chat/protocol.ts
+  s_2768b3251ae0bc::t_7f93350acb10da 283
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_2768b3251ae0bc::t_7f93350acb10da 8,353,357-358,360-363,374,376-377
+superagent/web/tests/session-chat.spec.ts
+  s_2768b3251ae0bc::t_7f93350acb10da 916-944,999-1003,1005-1006
+massd/tests/componentintegration/service/idle_session_close_test.go
+  s_2768b3251ae0bc::t_7f93350acb10da 146,378,381,653-670,672-680,682-690
+massd/tests/componentintegration/explicit_resume_ticket20_test.go
+  s_2768b3251ae0bc::t_7f93350acb10da 40,50,55,61-69,119,123,191-194
+massd/tests/component/driver/claude_targets_test.go
+  s_2768b3251ae0bc::t_7f93350acb10da 45
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_2768b3251ae0bc::t_7f93350acb10da 664,726-729,751-759,767-773,776
+go.mod
+  s_2768b3251ae0bc::t_7f93350acb10da 25
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_2768b3251ae0bc::t_7f93350acb10da 408,455
+go.sum
+  s_2768b3251ae0bc::t_1d86afefeb7eef 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f774469835593e1736d04f5a193de6b8115d20c0",
+  "prompts": {},
+  "sessions": {
+    "s_2768b3251ae0bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28847-db43-7480-975f-57a712ee8f77",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7f93350acb10da": 5
+  }
+}

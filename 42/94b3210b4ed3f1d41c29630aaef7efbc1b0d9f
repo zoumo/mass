@@ -1,0 +1,22 @@
+massd/tests/componentintegration/explicit_create_ticket14_test.go
+  s_a96b27bc37c2b6::t_e4ad1ef6de51e5 407-408,413
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "4294b3210b4ed3f1d41c29630aaef7efbc1b0d9f",
+  "prompts": {},
+  "sessions": {
+    "s_a96b27bc37c2b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f04-63d7-7193-80a7-17dadb81f41c",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e4ad1ef6de51e5": 1
+  }
+}

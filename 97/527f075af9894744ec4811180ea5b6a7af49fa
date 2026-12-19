@@ -1,0 +1,36 @@
+superagent/triggers/github/internal/ent/schema/repository.go
+  s_0322e93a9db44d::t_b73ea0d42da318 31
+superagent/triggers/github/store.go
+  s_0322e93a9db44d::t_b73ea0d42da318 538
+superagent/triggers/tests/componentintegration/github/standalone_process_test.go
+  s_0322e93a9db44d::t_b73ea0d42da318 73,81
+superagent/triggers/github/database_test.go
+  s_0322e93a9db44d::t_b73ea0d42da318 4,8,21,23,26,36,38,40,45-54,58,61,70,95,103,108,122,153,156,159,165,198,206,210,239,244,253-254,256-259,261,315,352,356,367,399-400,402,405,415-457,459-480
+superagent/triggers/github/outbox_test.go
+  s_0322e93a9db44d::t_b73ea0d42da318 94,402
+superagent/triggers/github/run.go
+  s_0322e93a9db44d::t_b73ea0d42da318 398
+superagent/triggers/github/database.go
+  s_0322e93a9db44d::t_b73ea0d42da318 10,39-42,265,269,291-292,341-344,367-377,381-382
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "97527f075af9894744ec4811180ea5b6a7af49fa",
+  "prompts": {},
+  "sessions": {
+    "s_0322e93a9db44d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f92-823f-75f3-95bc-74c1f7c125be",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_04d73ac5d0706f": 5,
+    "t_b73ea0d42da318": 7,
+    "t_d95b591f13498f": 5
+  }
+}

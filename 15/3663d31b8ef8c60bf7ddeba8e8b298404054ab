@@ -1,0 +1,54 @@
+superagent/pkg/core/execution.go
+  s_6c4d2f88db3061::t_c0043347e73428 543,576,770-782,789,1038,1055
+superagent/tests/componentintegration/core/work_process_test.go
+  s_6c4d2f88db3061::t_c0043347e73428 135,152
+superagent/pkg/core/observer_sessions.go
+  s_6c4d2f88db3061::t_c0043347e73428 23,37,55
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_6c4d2f88db3061::t_c0043347e73428 7,83
+superagent/openapi.json
+  s_6c4d2f88db3061::t_c0043347e73428 4103-4105,8789
+superagent/web/src/observe/session-chat/protocol.ts
+  s_6c4d2f88db3061::t_c0043347e73428 31-34
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_6c4d2f88db3061::t_c0043347e73428 495,512-514,520-522,524-529,535-625
+superagent/pkg/core/session_chat.go
+  s_6c4d2f88db3061::t_c0043347e73428 103,131-134,158,472-499,501-522,524-525,527,529-530,532-534,536-537,539-544,546
+superagent/pkg/core/internal_event_dispatch.go
+  s_6c4d2f88db3061::t_c0043347e73428 60-87
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_6c4d2f88db3061::t_c0043347e73428 534,564,573,598,611,628,642-685
+  s_6c4d2f88db3061::t_868bbc07d210bc 686
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_6c4d2f88db3061::t_c0043347e73428 537-538
+superagent/API.md
+  s_6c4d2f88db3061::t_c0043347e73428 200
+superagent/pkg/core/session_chat_handoff_test.go
+  s_6c4d2f88db3061::t_c0043347e73428 39-44,50,86-90,116-117,121-122,189-193,205-209
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_6c4d2f88db3061::t_c0043347e73428 6,112
+superagent/tests/componentintegration/core/ticket_rotation_archive_process_test.go
+  s_6c4d2f88db3061::t_c0043347e73428 43,101,104-105
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_6c4d2f88db3061::t_c0043347e73428 252
+superagent/pkg/core/internal_event_store.go
+  s_6c4d2f88db3061::t_c0043347e73428 258-268
+superagent/docs/role-mcp.md
+  s_6c4d2f88db3061::t_c0043347e73428 55-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "153663d31b8ef8c60bf7ddeba8e8b298404054ab",
+  "prompts": {},
+  "sessions": {
+    "s_6c4d2f88db3061": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a285a9-0d46-72f2-98c1-2c865213e640",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

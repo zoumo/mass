@@ -1,0 +1,39 @@
+superagent/pkg/core/runtime_release.go
+  s_a6d1f1927771cb::t_2ca03ac5184f57 7-9,13,91-138
+superagent/pkg/core/internal_event_recovery.go
+  s_a6d1f1927771cb::t_2ca03ac5184f57 48-49,433-437,530,536-544,550-551,557-568,572-601,603-610,613,616-618
+superagent/API.md
+  s_a6d1f1927771cb::t_2ca03ac5184f57 388-412,425-427
+superagent/openapi.json
+  s_a6d1f1927771cb::t_2ca03ac5184f57 1903-1909
+superagent/docs/role-mcp.md
+  s_a6d1f1927771cb::t_2ca03ac5184f57 255-256,309-320
+  s_a6d1f1927771cb::t_0e0b5ef7d931eb 321
+superagent/pkg/core/execution.go
+  s_a6d1f1927771cb::t_2ca03ac5184f57 174,255-259,555-562,619,626-635,637-640,663,716-726,728,748,753,760-762,765-775,790,825,851-863,880-887,890,902-904,913
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_a6d1f1927771cb::t_2ca03ac5184f57 13,100-101,111-115,120-123,125-128,135,151-355,877-879,882
+superagent/pkg/core/observer_issue_conversation.go
+  s_a6d1f1927771cb::t_2ca03ac5184f57 52
+superagent/web/src/observe/EventFacts.tsx
+  s_a6d1f1927771cb::t_2ca03ac5184f57 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "eb54a3e463ad06bdffb67e2f0736e2bd8e0db10d",
+  "prompts": {},
+  "sessions": {
+    "s_a6d1f1927771cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28331-e103-71a3-8ff7-ecb8395672ef",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2ca03ac5184f57": 6
+  }
+}

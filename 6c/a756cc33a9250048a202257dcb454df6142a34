@@ -1,0 +1,38 @@
+massd/pkg/service/shared_resume_exit_test.go
+  s_a6d1f1927771cb::t_ef0b7069e3788d 177
+.agents/skills/verify-session/SKILL.md
+  s_a6d1f1927771cb::t_ef0b7069e3788d 1-10
+massd/pkg/service/resume_internal_test.go
+  s_a6d1f1927771cb::t_ef0b7069e3788d 285-293,296,377
+massd/pkg/service/session_defaults_test.go
+  s_a6d1f1927771cb::t_ef0b7069e3788d 32,62,64-66,367-402,408
+verification/README.md
+  s_a6d1f1927771cb::t_ef0b7069e3788d 1-36
+verification/session/checks.json
+  s_a6d1f1927771cb::t_ef0b7069e3788d 1-45
+verification/session/Session.cfg
+  s_a6d1f1927771cb::t_ef0b7069e3788d 1-4
+verification/check.py
+  s_a6d1f1927771cb::t_ef0b7069e3788d 1-94
+verification/session/Session.tla
+  s_a6d1f1927771cb::t_ef0b7069e3788d 1-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6ca756cc33a9250048a202257dcb454df6142a34",
+  "prompts": {},
+  "sessions": {
+    "s_a6d1f1927771cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28331-e103-71a3-8ff7-ecb8395672ef",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ef0b7069e3788d": 7
+  }
+}

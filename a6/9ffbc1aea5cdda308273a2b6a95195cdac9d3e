@@ -1,0 +1,53 @@
+harness/modules/service/session-service.tsp
+  s_0f60998ea716a6::t_2f6fa9bb82db58 64
+harness/log.md
+  s_0f60998ea716a6::t_2f6fa9bb82db58 3-6
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_0f60998ea716a6::t_2f6fa9bb82db58 50,186-189,191-192,278-280
+harness/modules/service/session.md
+  s_0f60998ea716a6::t_2f6fa9bb82db58 8,183,196,264
+massd/pkg/runtime/agentrelay/session.go
+  s_0f60998ea716a6::t_2f6fa9bb82db58 137-141
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_0f60998ea716a6::t_2f6fa9bb82db58 529-579
+harness/modules/runtime/design.md
+  s_0f60998ea716a6::t_2f6fa9bb82db58 8,92
+go.mod
+  s_0f60998ea716a6::t_235c9098c4638a 25
+harness/modules/service/models.tsp
+  s_0f60998ea716a6::t_2f6fa9bb82db58 159
+harness/typespec/README.md
+  s_0f60998ea716a6::t_2f6fa9bb82db58 8-9
+massd/pkg/service/lifecycle.go
+  s_0f60998ea716a6::t_2f6fa9bb82db58 724-730
+harness/bindings/jsonrpc.md
+  s_0f60998ea716a6::t_2f6fa9bb82db58 138
+harness/modules/runtime/runtime-core.tsp
+  s_0f60998ea716a6::t_2f6fa9bb82db58 22-23
+massd/pkg/runtime/core.go
+  s_0f60998ea716a6::t_2f6fa9bb82db58 29-34
+go.sum
+  s_0f60998ea716a6::t_f5c769b760f968 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a69ffbc1aea5cdda308273a2b6a95195cdac9d3e",
+  "prompts": {},
+  "sessions": {
+    "s_0f60998ea716a6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833c-ecd6-7682-bd33-de9873759ac6",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_195c7d17354cd0": 11,
+    "t_235c9098c4638a": 11,
+    "t_2f6fa9bb82db58": 11,
+    "t_3fcd6c878991c6": 11
+  }
+}

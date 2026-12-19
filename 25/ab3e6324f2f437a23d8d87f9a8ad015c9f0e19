@@ -1,0 +1,24 @@
+go.mod
+  s_0613d4067b09d7::t_3b26194e2d6280 25
+go.sum
+  s_0613d4067b09d7::t_3bfcf8a13b06b0 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "25ab3e6324f2f437a23d8d87f9a8ad015c9f0e19",
+  "prompts": {},
+  "sessions": {
+    "s_0613d4067b09d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2837d-c00e-7d11-8011-2c18aa912281",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3b26194e2d6280": 4
+  }
+}

@@ -1,0 +1,62 @@
+superagent/pkg/core/work_reminder_test.go
+  s_a6d1f1927771cb::t_6b157c205985ff 25
+superagent/pkg/core/execution_test.go
+  s_a6d1f1927771cb::t_6b157c205985ff 586-588,596-597
+superagent/docs/role-mcp.md
+  s_a6d1f1927771cb::t_6b157c205985ff 375-406
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_a6d1f1927771cb::t_6b157c205985ff 26,89
+superagent/pkg/core/execution.go
+  s_a6d1f1927771cb::t_6b157c205985ff 156,159,173,181,344,346
+superagent/pkg/core/http_resource_meta_test.go
+  s_a6d1f1927771cb::t_6b157c205985ff 37
+superagent/pkg/core/session_dispatch.go
+  s_a6d1f1927771cb::t_6b157c205985ff 29,34,44-45,51,64-65,134
+superagent/pkg/core/store.go
+  s_a6d1f1927771cb::t_6b157c205985ff 32
+superagent/README.md
+  s_a6d1f1927771cb::t_6b157c205985ff 56,486
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_a6d1f1927771cb::t_6b157c205985ff 364,384-391
+superagent/pkg/core/internal_event_recovery.go
+  s_a6d1f1927771cb::t_6b157c205985ff 449-456
+superagent/API.md
+  s_a6d1f1927771cb::t_6b157c205985ff 367-368,374,379-382
+superagent/docs/adr/0002-settle-session-input-with-evidence.md
+  s_a6d1f1927771cb::t_6b157c205985ff 24-25
+docs/AGENTS.md
+  s_a6d1f1927771cb::t_6b157c205985ff 46
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_a6d1f1927771cb::t_6b157c205985ff 6-7,238,267,272,282-323,330,339,499-556,645-686,709-710,734
+superagent/pkg/core/internal_event_dispatch.go
+  s_a6d1f1927771cb::t_6b157c205985ff 21,73,80,89-102,104-108,137-146,175,222-225,381-403,445-448,454-456,463-465,491-493,523,534
+docs/upgrading.md
+  s_a6d1f1927771cb::t_6b157c205985ff 68,70,72,366
+superagent/pkg/core/ticket_reply.go
+  s_a6d1f1927771cb::t_6b157c205985ff 91-94,97,100
+superagent/pkg/core/work_reminder.go
+  s_a6d1f1927771cb::t_6b157c205985ff 67-72,267-272,299,449
+superagent/pkg/core/internal_event_evidence.go
+  s_a6d1f1927771cb::t_6b157c205985ff 28,33-36,82,88
+superagent/pkg/core/watchdog_evidence.go
+  s_a6d1f1927771cb::t_6b157c205985ff 42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1595d3bddd6eb08f3b2806ca944cb727716722b8",
+  "prompts": {},
+  "sessions": {
+    "s_a6d1f1927771cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28331-e103-71a3-8ff7-ecb8395672ef",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6b157c205985ff": 11
+  }
+}

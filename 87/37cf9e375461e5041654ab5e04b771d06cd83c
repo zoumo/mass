@@ -1,0 +1,117 @@
+superagent/triggers/github/internal/ent/pending/pending.go
+  s_0322e93a9db44d::t_0b75f5c7328666 14-15,31,61-65
+docs/upgrading.md
+  s_0322e93a9db44d::t_0b75f5c7328666 7-34
+superagent/triggers/README.md
+  s_0322e93a9db44d::t_0b75f5c7328666 153-159,210,212,216,226
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_0322e93a9db44d::t_0b75f5c7328666 11,22,41-42,58,76-79,223-227,472-506,524-525,642-645,669-730
+superagent/triggers/github/internal/ent/ratelimit_delete.go
+  s_0322e93a9db44d::t_0b75f5c7328666 43
+superagent/triggers/github/internal/ent/repository/where.go
+  s_0322e93a9db44d::t_0b75f5c7328666 11,16,21,26,31,36,41,46,51,55-57,60-62,100-229
+superagent/triggers/github/internal/ent/pending_create.go
+  s_0322e93a9db44d::t_0b75f5c7328666 22-27,109-111,156-163
+superagent/triggers/github/internal/ent/schema/repository.go
+  s_0322e93a9db44d::t_0b75f5c7328666 8,17,28-29
+superagent/triggers/github/internal/ent/client.go
+  s_0322e93a9db44d::t_0b75f5c7328666 408,425,442,447,541,558,575,580
+superagent/triggers/github/discussion_scan.go
+  s_0322e93a9db44d::t_0b75f5c7328666 38,104,116
+superagent/triggers/tests/componentintegration/github/standalone_process_test.go
+  s_0322e93a9db44d::t_0b75f5c7328666 114-125
+superagent/triggers/github/internal/ent/repository/repository.go
+  s_0322e93a9db44d::t_0b75f5c7328666 13-17,39-40,85-94
+superagent/triggers/github/internal/ent/repository_delete.go
+  s_0322e93a9db44d::t_0b75f5c7328666 43
+superagent/triggers/github/internal/ent/runtime.go
+  s_0322e93a9db44d::t_0b75f5c7328666 18,24,28,32,36,40,44,48
+superagent/triggers/github/internal/ent/ratelimit/ratelimit.go
+  s_0322e93a9db44d::t_0b75f5c7328666 13
+superagent/triggers/github/internal/ent/repository.go
+  s_0322e93a9db44d::t_0b75f5c7328666 18-22,37,47,49,67-72,74,76-82,162-167
+superagent/triggers/github/internal/ent/pending.go
+  s_0322e93a9db44d::t_0b75f5c7328666 19-20,29,41,64-69,130-132
+superagent/triggers/github/outbox_store.go
+  s_0322e93a9db44d::t_0b75f5c7328666 34,48-50,52,67-68,78,82
+superagent/triggers/github/outbox.go
+  s_0322e93a9db44d::t_0b75f5c7328666 368
+superagent/triggers/github/run.go
+  s_0322e93a9db44d::t_0b75f5c7328666 294-296,312
+superagent/triggers/github/internal/ent/ratelimit_query.go
+  s_0322e93a9db44d::t_0b75f5c7328666 85-86,98,136-137,153,181,193,368
+superagent/triggers/github/schema/v8.sql
+  s_0322e93a9db44d::t_0b75f5c7328666 1-99
+superagent/triggers/internal/triggerdb/database.go
+  s_0322e93a9db44d::t_0b75f5c7328666 24,51,78,86-97,115,181-184,192,196-200,208-222,254
+superagent/triggers/github/component.go
+  s_0322e93a9db44d::t_0b75f5c7328666 59
+superagent/triggers/github/delivery_test.go
+  s_0322e93a9db44d::t_0b75f5c7328666 27,41,43-47,93-94,97,101,105
+superagent/triggers/github/discussion_test.go
+  s_0322e93a9db44d::t_0b75f5c7328666 463
+superagent/triggers/github/outbox_test.go
+  s_0322e93a9db44d::t_0b75f5c7328666 388,392,401
+superagent/triggers/github/internal/ent/pending_query.go
+  s_0322e93a9db44d::t_0b75f5c7328666 265,270,288,292,335-336
+superagent/triggers/github/schedule_test.go
+  s_0322e93a9db44d::t_0b75f5c7328666 23,31-33,91,95,98-99,101,122-125
+superagent/triggers/github/store.go
+  s_0322e93a9db44d::t_0b75f5c7328666 32-34,41-43,54-56,59,61-62,67,94-95,99,103,110-113,116-117,121,129,132,144,148,152-153,157-158,166,175,194,197-198,208,211,217,230,232,234,242,252,280,285,292,304,337,340,352,357,361,364,369,393,399,407,410-411,426-427,438,440,442-443,488,495-496,503,506,511,520,534,545,550,555,558,562,567
+superagent/triggers/github/internal/ent/pending_update.go
+  s_0322e93a9db44d::t_0b75f5c7328666 30-43,133-138,168-181,301-306
+superagent/triggers/github/discussion.go
+  s_0322e93a9db44d::t_0b75f5c7328666 23,208,221,224,244,287
+superagent/triggers/github/internal/ent/ratelimit_create.go
+  s_0322e93a9db44d::t_0b75f5c7328666 29,85-90,100
+superagent/triggers/github/internal/ent/ratelimit_update.go
+  s_0322e93a9db44d::t_0b75f5c7328666 84,185
+superagent/triggers/github/ci.go
+  s_0322e93a9db44d::t_0b75f5c7328666 48,51-52,69-71,74,81
+superagent/triggers/github/internal/ent/mutation.go
+  s_0322e93a9db44d::t_0b75f5c7328666 39-40,154-189,192,197,223,368-372,392-393,411-412,430-436,514-516,535,547,559,586,615,667,673,684,689,954-956,995,1047,1058,1063,1073-1144,1531-1537,1567-1570,1594-1597,1621-1634,1796-1801,1829,1841,1853
+superagent/triggers/github/database.go
+  s_0322e93a9db44d::t_0b75f5c7328666 1-372
+superagent/triggers/github/database_test.go
+  s_0322e93a9db44d::t_0b75f5c7328666 1-339
+superagent/triggers/github/internal/ent/ratelimit.go
+  s_0322e93a9db44d::t_0b75f5c7328666 18,29,31-32,49-52
+superagent/triggers/github/internal/ent/repository_create.go
+  s_0322e93a9db44d::t_0b75f5c7328666 22-33,191-196,232-233,242,244-250,328-331
+superagent/triggers/github/internal/ent/repository_query.go
+  s_0322e93a9db44d::t_0b75f5c7328666 21-24,85-86,98,136-137,153,181,193,248-252,265,270,288,292,335-336,368
+superagent/triggers/github/internal/ent/schema/pending.go
+  s_0322e93a9db44d::t_0b75f5c7328666 7,19,28-29
+superagent/triggers/github/internal/ent/schema/rate_limit.go
+  s_0322e93a9db44d::t_0b75f5c7328666 16,22
+superagent/triggers/github/state.go
+  s_0322e93a9db44d::t_0b75f5c7328666 70
+superagent/triggers/github/store_test.go
+  s_0322e93a9db44d::t_0b75f5c7328666 21,51-54,72,83,102,115,150,159,196,208,229-234
+superagent/triggers/github/internal/ent/repository_update.go
+  s_0322e93a9db44d::t_0b75f5c7328666 30-57,216,224-229,286-313,485,510-515
+superagent/triggers/github/internal/ent/ratelimit/where.go
+  s_0322e93a9db44d::t_0b75f5c7328666 11,16,21,26,31,36,41,46,51,55-63
+  s_0322e93a9db44d::t_aed54e1181f8b9 64
+superagent/triggers/github/internal/ent/pending/where.go
+  s_0322e93a9db44d::t_0b75f5c7328666 55-59,80-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8737cf9e375461e5041654ab5e04b771d06cd83c",
+  "prompts": {},
+  "sessions": {
+    "s_0322e93a9db44d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f92-823f-75f3-95bc-74c1f7c125be",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0b75f5c7328666": 3
+  }
+}

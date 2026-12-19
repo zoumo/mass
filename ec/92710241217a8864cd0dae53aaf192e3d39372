@@ -1,0 +1,29 @@
+superagent/tests/componentintegration/core/issue_guidance_process_test.go
+  s_93bdb11be5304c::t_69bdde0842343a 55,67,106
+  s_93bdb11be5304c::t_f4f615042ad6a7 1-52,54,56-66,68-105,107-136
+  s_93bdb11be5304c::t_5075fa5f59c397 53
+superagent/docs/role-mcp.md
+  s_93bdb11be5304c::t_529081fd72850c 201
+  s_93bdb11be5304c::t_2fda8c99f142a4 243,343-344,346
+  s_93bdb11be5304c::t_fc22e836af4e64 131,184-189,192-200,202-237
+superagent/pkg/core/execution.go
+  s_93bdb11be5304c::t_fc22e836af4e64 169,171-174,177,179
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_93bdb11be5304c::t_529081fd72850c 610-612
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ec92710241217a8864cd0dae53aaf192e3d39372",
+  "prompts": {},
+  "sessions": {
+    "s_93bdb11be5304c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28200-853b-7a92-939f-97ad17129bc9",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

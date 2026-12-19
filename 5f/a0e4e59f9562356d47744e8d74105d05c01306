@@ -1,0 +1,18 @@
+massd/tests/componentintegration/service/shared_turn_propagation_test.go
+  h_23989114018fcb 1-713
+superagent/pkg/core/work_reminder.go
+  h_23989114018fcb 234-236,249-250,259-268
+superagent/pkg/core/work_reminder_test.go
+  h_23989114018fcb 4,6-8,10,12-13,17-18,108-290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5fa0e4e59f9562356d47744e8d74105d05c01306",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

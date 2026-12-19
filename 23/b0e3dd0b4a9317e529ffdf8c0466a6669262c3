@@ -1,0 +1,75 @@
+superagent/pkg/core/internal/ent/schema/scheduled_task.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 11
+superagent/README.md
+  s_b36ab984bde978::t_707e39ffe1e8a0 56
+superagent/pkg/core/internal/ent/schema/trigger_message.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 11
+superagent/pkg/core/store.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 32
+superagent/pkg/core/operator_recovery_test.go
+  s_b36ab984bde978::t_ec9b86605947b3 1-46
+docs/upgrading.md
+  s_b36ab984bde978::t_707e39ffe1e8a0 68,70-72,373
+  s_b36ab984bde978::t_ece4152b9621aa 73-75
+superagent/pkg/core/schema.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 7
+superagent/pkg/core/schema/0039.sql
+  s_b36ab984bde978::t_707e39ffe1e8a0 1-119
+superagent/tests/componentintegration/core/operator_recovery_idempotency_process_test.go
+  s_b36ab984bde978::t_e8d02e1eda0db3 4-10,12,14-15,19-35,37,39-43,50-52,55-74,77-87,89-91,96-106,124,127-129,135-137
+  s_b36ab984bde978::t_77f782d53d92fc 75-76,88,92-95,120-122,125-126
+  s_b36ab984bde978::t_b6c92a2ec36c30 36,46-47,53,107
+  s_b36ab984bde978::t_11a0ef66883762 119,130-134
+  s_b36ab984bde978::t_67ff11765f1d32 38,44-45,48-49,54,108-118,123
+  s_b36ab984bde978::t_0086016dafbed9 1-3,11,13,16-18,138
+superagent/pkg/core/internal/ent/schema/issue.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 11
+superagent/pkg/core/internal/ent/schema/outbox.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 11
+superagent/pkg/core/internal/ent/schema/session_binding.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 11
+superagent/pkg/core/internal/ent/schema/ticket.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 11
+superagent/pkg/core/http_resource_meta_test.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 37
+superagent/API.md
+  s_b36ab984bde978::t_707e39ffe1e8a0 428-432
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 26,89,196
+superagent/pkg/core/internal/ent/schema/thread.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 11
+superagent/pkg/core/internal_event_recovery.go
+  s_b36ab984bde978::t_77f782d53d92fc 146,148-150,247-248,510
+  s_b36ab984bde978::t_583600af27965c 81-90,142-145,147,151-152,154-171,183-187,192,194-195,197,249-250,460,509
+  s_b36ab984bde978::t_ece4152b9621aa 7,153
+superagent/pkg/core/internal/ent/schema/internal_event.go
+  s_b36ab984bde978::t_707e39ffe1e8a0 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "23b0e3dd0b4a9317e529ffdf8c0466a6669262c3",
+  "prompts": {},
+  "sessions": {
+    "s_b36ab984bde978": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2838e-864d-7b10-b588-af40cf945e87",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0086016dafbed9": 2,
+    "t_11a0ef66883762": 2,
+    "t_583600af27965c": 2,
+    "t_67ff11765f1d32": 2,
+    "t_707e39ffe1e8a0": 2,
+    "t_77f782d53d92fc": 2,
+    "t_b6c92a2ec36c30": 2,
+    "t_e8d02e1eda0db3": 2,
+    "t_ec9b86605947b3": 2,
+    "t_ece4152b9621aa": 2
+  }
+}

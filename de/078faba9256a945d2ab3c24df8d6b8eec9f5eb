@@ -1,0 +1,54 @@
+superagent/pkg/core/runtime_release.go
+  s_57f3d5f7a61411::t_3396e1845bf442 90-94,96-98,101-102,140-141,153,167
+  s_57f3d5f7a61411::t_4ba59ffbe52f77 95,99-100,154
+superagent/docs/role-mcp.md
+  s_57f3d5f7a61411::t_46e12b031041e4 378-382
+superagent/pkg/core/internal_event_dispatch.go
+  s_57f3d5f7a61411::t_4ba59ffbe52f77 406-407,409-410
+  s_57f3d5f7a61411::t_46e12b031041e4 405
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_57f3d5f7a61411::t_8f7e1e91df54d3 288,303,325,327,334,346,352
+  s_57f3d5f7a61411::t_0bacc40435df60 326,328-333,335-345
+superagent/pkg/core/session_chat_writer_test.go
+  s_57f3d5f7a61411::t_f3314d397aadb9 1-3,7,9-11,19-21,49,52-53,68
+  s_57f3d5f7a61411::t_4ba59ffbe52f77 4-6,8,12-18,22-48,50-51,54-67,71-77,80-111
+  s_57f3d5f7a61411::t_3fd129701c640e 69-70,78-79,112
+superagent/pkg/core/session_chat.go
+  s_57f3d5f7a61411::t_3396e1845bf442 128-131,184-187,382,402
+  s_57f3d5f7a61411::t_4ba59ffbe52f77 132,383-401,411
+  s_57f3d5f7a61411::t_46e12b031041e4 405
+  s_57f3d5f7a61411::t_64b2f4e3895798 403
+superagent/pkg/core/internal_event_evidence.go
+  s_57f3d5f7a61411::t_4ba59ffbe52f77 21-31
+superagent/pkg/core/execution.go
+  s_57f3d5f7a61411::t_46e12b031041e4 1111,1114,1116,1119,1121,1124,1136,1139
+superagent/pkg/core/store.go
+  s_57f3d5f7a61411::t_4ba59ffbe52f77 45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "de078faba9256a945d2ab3c24df8d6b8eec9f5eb",
+  "prompts": {},
+  "sessions": {
+    "s_57f3d5f7a61411": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28376-286e-7493-befc-d92a75e924c9",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0bacc40435df60": 3,
+    "t_3396e1845bf442": 3,
+    "t_3fd129701c640e": 3,
+    "t_46e12b031041e4": 3,
+    "t_49f0eb5520bf52": 3,
+    "t_4ba59ffbe52f77": 3,
+    "t_8f7e1e91df54d3": 3,
+    "t_99753a2f7b6083": 3,
+    "t_f3314d397aadb9": 3
+  }
+}

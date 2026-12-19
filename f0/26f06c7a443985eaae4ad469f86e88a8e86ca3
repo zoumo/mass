@@ -1,0 +1,22 @@
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_9fc8b5f822d48f::t_0130828c15573d 715,717,724-725,728,731-753,755,847-850
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f026f06c7a443985eaae4ad469f86e88a8e86ca3",
+  "prompts": {},
+  "sessions": {
+    "s_9fc8b5f822d48f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28344-8750-72a3-a1c6-f4f47939f1d1",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0130828c15573d": 4
+  }
+}

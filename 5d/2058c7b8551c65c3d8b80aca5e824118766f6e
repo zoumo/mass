@@ -1,0 +1,44 @@
+superagent/tests/componentintegration/core/issue_lifecycle_process_test.go
+  s_4b4b8e2a2cd48c::t_73a6f801f31a74 122-124,168,171,179-183
+superagent/tests/componentintegration/core/pull_request_process_test.go
+  s_4b4b8e2a2cd48c::t_7a601f5ff287c5 227
+superagent/triggers/tests/componentintegration/dws/dws_queue_process_test.go
+  s_4b4b8e2a2cd48c::t_1d821588317f57 88,347-353
+superagent/tests/componentintegration/core/observer_router_test.go
+  s_4b4b8e2a2cd48c::t_1d821588317f57 39-40,55-58
+superagent/triggers/tests/componentintegration/dws/process_test.go
+  s_4b4b8e2a2cd48c::t_1d821588317f57 304-318,350
+superagent/triggers/internal/triggertest/core.go
+  s_4b4b8e2a2cd48c::t_47c819ad5e884a 19,45-46,74,91,106,112,130
+  s_4b4b8e2a2cd48c::t_6dd4b365e9fb95 279-280,283-284
+  s_4b4b8e2a2cd48c::t_19fa39ea97daab 285
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_4b4b8e2a2cd48c::t_7a601f5ff287c5 904
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_4b4b8e2a2cd48c::t_7a601f5ff287c5 394,472-473
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5d2058c7b8551c65c3d8b80aca5e824118766f6e",
+  "prompts": {},
+  "sessions": {
+    "s_4b4b8e2a2cd48c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d72-1023-7891-a266-41ecc8502e2d",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1813109b3ee1a9": 3,
+    "t_1d821588317f57": 3,
+    "t_47c819ad5e884a": 3,
+    "t_6dd4b365e9fb95": 3,
+    "t_73a6f801f31a74": 3,
+    "t_7a601f5ff287c5": 3,
+    "t_b922673001e7bd": 3
+  }
+}

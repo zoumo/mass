@@ -1,0 +1,47 @@
+superagent/pkg/core/work_stop.go
+  s_522d9619add694::t_cf6860b7b1b07d 44-46
+massd/pkg/service/binding.go
+  s_522d9619add694::t_cf6860b7b1b07d 13,38-57
+  s_522d9619add694::t_4c69a084e815fb 58
+massd/pkg/service/idle.go
+  s_522d9619add694::t_cf6860b7b1b07d 63-74,124-138,148-156,168
+massd/pkg/service/lifecycle.go
+  s_522d9619add694::t_cf6860b7b1b07d 904,906,923-924
+superagent/docs/role-mcp.md
+  s_522d9619add694::t_cf6860b7b1b07d 327-328
+superagent/pkg/core/operator_recovery_test.go
+  s_522d9619add694::t_cf6860b7b1b07d 5,48-110
+  s_522d9619add694::t_e3ea73ba273f3a 111
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_522d9619add694::t_cf6860b7b1b07d 349-358,369,389,444
+superagent/web/src/observe/session-chat/session-chat.css
+  s_522d9619add694::t_cf6860b7b1b07d 41-42
+massd/pkg/service/service.go
+  s_522d9619add694::t_cf6860b7b1b07d 176,659,682,930-931
+go.mod
+  s_522d9619add694::t_cf6860b7b1b07d 25
+massd/tests/componentintegration/service/shared_turn_propagation_test.go
+  s_522d9619add694::t_cf6860b7b1b07d 27,75,98-101,140-149,319,326,350,358-445,447,544
+superagent/web/tests/session-chat.spec.ts
+  s_522d9619add694::t_cf6860b7b1b07d 923-925,929,931,944-948,1024,1030,1036
+massd/pkg/service/core_wait_test.go
+  s_522d9619add694::t_cf6860b7b1b07d 61-64
+go.sum
+  s_522d9619add694::t_fdb4288e11ee2c 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2180e22f784c62627886a8c305d3dce9aac8c2e3",
+  "prompts": {},
+  "sessions": {
+    "s_522d9619add694": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28c9b-fffa-7fe3-a7d5-e48ad2221deb",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

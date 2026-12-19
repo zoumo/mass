@@ -1,0 +1,22 @@
+superagent/pkg/core/ticket_mutation.go
+  s_561ae7c5426288::t_dc70c0de177ca8 75
+superagent/tests/componentintegration/core/ticket_markdown_process_test.go
+  s_561ae7c5426288::t_dc70c0de177ca8 142,171,187-190,195,203,229,268-290
+  s_561ae7c5426288::t_f3110634e067cf 291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c43c85cc54150de611aac52084e0133e61987bea",
+  "prompts": {},
+  "sessions": {
+    "s_561ae7c5426288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281ec-ab9b-7e51-a5ad-c35327c7b301",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

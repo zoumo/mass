@@ -1,0 +1,29 @@
+harness/modules/massctl/design.md
+  s_e1bd6caec426c0::t_6470431f6def75 12,88
+harness/modules/service/session-service.tsp
+  s_e1bd6caec426c0::t_6470431f6def75 113
+harness/log.md
+  s_e1bd6caec426c0::t_6470431f6def75 5
+harness/modules/service/design.md
+  s_e1bd6caec426c0::t_6470431f6def75 8,175
+harness/modules/runtime/design.md
+  s_e1bd6caec426c0::t_6470431f6def75 8,100
+harness/modules/service/session.md
+  s_e1bd6caec426c0::t_6470431f6def75 8,38,240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "169d45dd3bca269974165a426f3b065a4adacfdd",
+  "prompts": {},
+  "sessions": {
+    "s_e1bd6caec426c0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2873a-faff-79b0-931a-c6b69bdce0af",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

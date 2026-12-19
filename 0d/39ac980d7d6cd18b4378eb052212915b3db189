@@ -1,0 +1,22 @@
+massd/pkg/metastore/internal/metadata/layout.go
+  s_0f60998ea716a6::t_13dc422744c029 37,46,48,50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0d39ac980d7d6cd18b4378eb052212915b3db189",
+  "prompts": {},
+  "sessions": {
+    "s_0f60998ea716a6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833c-ecd6-7682-bd33-de9873759ac6",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_13dc422744c029": 9
+  }
+}

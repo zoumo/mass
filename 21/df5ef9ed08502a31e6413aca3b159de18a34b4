@@ -1,0 +1,33 @@
+superagent/triggers/github/database.go
+  s_5b09643c5ece46::t_6b8466dae90d73 10,341-344,375,377
+superagent/triggers/github/database_test.go
+  s_5b09643c5ece46::t_6b8466dae90d73 8,415-454
+  s_0322e93a9db44d::t_fabc34e12b2e3a 455-457
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "21df5ef9ed08502a31e6413aca3b159de18a34b4",
+  "prompts": {},
+  "sessions": {
+    "s_0322e93a9db44d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f92-823f-75f3-95bc-74c1f7c125be",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_5b09643c5ece46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f9b-eddb-7162-873b-37a5aae032ea",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6b8466dae90d73": 8
+  }
+}

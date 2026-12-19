@@ -1,0 +1,23 @@
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_0f60998ea716a6::t_e149321900c112 165-166
+go.mod
+  s_0f60998ea716a6::t_e37197e39a6f7e 25
+go.sum
+  s_0f60998ea716a6::t_4f2f634782f659 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7789fc7d462e5be157191e5f0c9b13abcf2343db",
+  "prompts": {},
+  "sessions": {
+    "s_0f60998ea716a6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2833c-ecd6-7682-bd33-de9873759ac6",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

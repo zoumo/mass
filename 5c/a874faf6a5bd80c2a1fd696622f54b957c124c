@@ -1,0 +1,29 @@
+superagent/API.md
+  s_93bdb11be5304c::t_0daacca9523ddb 112-119
+superagent/exporter/mirror/render_test.go
+  s_93bdb11be5304c::t_0daacca9523ddb 41-60
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_93bdb11be5304c::t_0daacca9523ddb 131
+superagent/web/src/observe/EventFacts.tsx
+  s_93bdb11be5304c::t_0daacca9523ddb 11
+superagent/web/tests/issue-block.spec.ts
+  s_93bdb11be5304c::t_0daacca9523ddb 1-66
+superagent/tests/system/browserfixture/issue_block_browser_test.go
+  s_93bdb11be5304c::t_0daacca9523ddb 1-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5ca874faf6a5bd80c2a1fd696622f54b957c124c",
+  "prompts": {},
+  "sessions": {
+    "s_93bdb11be5304c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28200-853b-7a92-939f-97ad17129bc9",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

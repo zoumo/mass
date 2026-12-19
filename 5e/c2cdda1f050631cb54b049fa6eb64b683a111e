@@ -1,0 +1,34 @@
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_2d973d78059022::t_628d0f83a1c551 34-38,56,74-75,114-118,140,158-167,317-325,327,329-330,441,452,455-458,546,613,673,696,708,724,732,746,758,792,817-820,823,829,861,871,892,904,921,934
+  s_2d973d78059022::t_e79e94183ed72b 463-524
+  s_2d973d78059022::t_87dfdf2a8a8573 752,756
+  s_2d973d78059022::t_dc996c56349d52 822
+superagent/README.md
+  s_2d973d78059022::t_00e46f8cf7b7c0 288-292
+cmd/superagent/subcommand/compose_triggers.go
+  s_2d973d78059022::t_dc996c56349d52 72,115,122,133
+superagent/compose.example.yaml
+  s_2d973d78059022::t_00e46f8cf7b7c0 1,56-60,62,66-73
+superagent/triggers/internal/triggerdb/database.go
+  s_2d973d78059022::t_dc996c56349d52 139,153
+superagent/triggers/README.md
+  s_2d973d78059022::t_00e46f8cf7b7c0 11-16,20,30,36-37,41-48,58,95-97,106-108,110,112-113,120,146-147
+superagent/tests/componentintegration/compose/compose_status_process_test.go
+  s_2d973d78059022::t_628d0f83a1c551 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ec2cdda1f050631cb54b049fa6eb64b683a111e",
+  "prompts": {},
+  "sessions": {
+    "s_2d973d78059022": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226b0-9097-75b3-a405-2b6bd3809f73",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}
