@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -499,4 +500,122 @@ func TestResumeInputOnConfirmedLaneWithUnknownObservation(t *testing.T) {
 	_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
 	require.Error(t, err)
 	require.EqualValues(t, 1, calls.Load())
+}
+
+func TestPlainResumeWhileProjectionBlocked(t *testing.T) {
+	svc, ctx, d, original, release := plainResumeFixture(t)
+	release()
+	var inputs atomic.Int32
+	d.submit = func(runtime.Input) (runtime.InputReceipt, error) {
+		inputs.Add(1)
+		return runtime.InputReceipt{}, nil
+	}
+	id := resource.SessionRef{SessionID: original.Status.SessionID}
+	name := resource.SessionRef{Namespace: original.Metadata.Namespace, Name: original.Metadata.Name}
+	for _, ref := range []resource.SessionRef{id, name} {
+		current, err := svc.ResumeSession(ctx, ref)
+		require.NoError(t, err)
+		require.Equal(t, events.Unknown, current.Status.State)
+	}
+
+	sub, err := svc.SubscribeEvents(id)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, sub.Close()) }()
+	blocked, releaseWrite := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(releaseWrite) })
+	defer unblock()
+	svc.mu.Lock()
+	old := svc.runs[original.Spec.RuntimeRef].lanes[id.SessionID]
+	svc.broadcasts[id.SessionID].projection.meta = &stateConflictStore{
+		read: svc.meta.GetSession,
+		update: func(session resource.Session) (resource.Session, error) {
+			select {
+			case blocked <- struct{}{}:
+				<-releaseWrite
+			case <-releaseWrite:
+			}
+			return svc.meta.UpdateSession(session)
+		},
+	}
+	svc.mu.Unlock()
+
+	type result struct {
+		session resource.Session
+		err     error
+	}
+	resume := func(ref resource.SessionRef) <-chan result {
+		t.Helper()
+		joined := make(chan struct{})
+		done := make(chan result, 1)
+		go func() {
+			session, err := svc.ResumeSession(withResumeWait(ctx, joined), ref)
+			done <- result{session, err}
+		}()
+		select {
+		case <-joined:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		return done
+	}
+	var attempt *resumeAttempt
+	previous := events.Unknown
+	for _, state := range []events.SessionState{events.Running, events.RequiresAction, events.Idle} {
+		event, err := events.NewEvent(events.EventBase{
+			EventID: uuid.NewString(), SessionID: id.SessionID, Namespace: name.Namespace,
+			SessionName: name.Name, Time: time.Now(),
+		}, events.StateUpdate{State: state}, old.source)
+		require.NoError(t, err)
+		require.NoError(t, d.pipe.Send(ctx, event))
+		select {
+		case update := <-sub.Events():
+			require.Equal(t, state, update.Payload().(events.StateUpdate).State)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		select {
+		case <-blocked:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		// Hold the owner until the name-based caller joins the same attempt.
+		unlock, err := svc.sessionOperation(id.SessionID)
+		require.NoError(t, err)
+		releaseOwner := sync.OnceFunc(unlock)
+		t.Cleanup(releaseOwner)
+		owner, waiter := resume(id), resume(name)
+		svc.mu.Lock()
+		attempt = svc.resumes[id.SessionID]
+		svc.mu.Unlock()
+		releaseOwner()
+		for _, done := range []<-chan result{owner, waiter} {
+			select {
+			case got := <-done:
+				require.NoError(t, got.err)
+				require.Equal(t, original.Metadata.UID, got.session.Metadata.UID)
+				require.Equal(t, state, got.session.Status.State)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+		stored, err := svc.meta.GetSession(id)
+		require.NoError(t, err)
+		require.Equal(t, previous, stored.Status.State)
+		previous = state
+		releaseWrite <- struct{}{}
+	}
+	require.EqualValues(t, 1, d.opens.Load())
+	require.Zero(t, inputs.Load())
+	unblock()
+	_, err = svc.CloseSession(ctx, id)
+	require.NoError(t, err)
+	_, err = svc.waitForResume(ctx, original, attempt, false)
+	require.ErrorContains(t, err, runtime.ResumeReasonOwnerConflict)
+	next, err := svc.ResumeSession(ctx, name)
+	require.NoError(t, err)
+	require.Equal(t, events.Unknown, next.Status.State)
+	_, err = svc.waitForResume(ctx, original, attempt, false)
+	require.ErrorContains(t, err, runtime.ResumeReasonOwnerConflict)
+	require.EqualValues(t, 2, d.opens.Load())
+	require.Zero(t, inputs.Load())
 }

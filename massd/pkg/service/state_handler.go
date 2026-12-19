@@ -20,9 +20,8 @@ type stateHandler struct {
 	current      func(resource.Session, events.Source) bool
 	uid          string
 	ref          resource.SessionRef
-	capacity     int
 	mu           sync.Mutex
-	queue        []stateObservation
+	pending      *stateObservation
 	stop         chan struct{}
 	done         chan struct{}
 	closed       bool
@@ -34,13 +33,12 @@ type stateObservation struct {
 	state  events.SessionState
 }
 
-func (s *Service) newStateHandler(session resource.Session, capacity int, closeTimeout time.Duration) *stateHandler {
+func (s *Service) newStateHandler(session resource.Session, closeTimeout time.Duration) *stateHandler {
 	return &stateHandler{
 		meta:         s.meta,
 		current:      s.currentStateSource,
 		uid:          session.Metadata.UID,
 		ref:          resource.SessionRef{SessionID: session.Status.SessionID, Namespace: session.Metadata.Namespace, Name: session.Metadata.Name},
-		capacity:     capacity,
 		stop:         make(chan struct{}),
 		closeTimeout: closeTimeout,
 	}
@@ -63,10 +61,7 @@ func (h *stateHandler) Handle(e events.SessionEvent) error {
 		go h.run(observation)
 		return nil
 	}
-	if len(h.queue) >= h.capacity {
-		return errors.New("state observation queue full")
-	}
-	h.queue = append(h.queue, observation)
+	h.pending = &observation
 	return nil
 }
 
@@ -76,16 +71,15 @@ func (h *stateHandler) run(observation stateObservation) {
 			slog.Warn("state observation failed", "error", err, "session_id", h.ref.SessionID)
 		}
 		h.mu.Lock()
-		if h.closed || len(h.queue) == 0 {
-			h.queue = nil
+		if h.closed || h.pending == nil {
+			h.pending = nil
 			close(h.done)
 			h.done = nil
 			h.mu.Unlock()
 			return
 		}
-		observation = h.queue[0]
-		h.queue[0] = stateObservation{}
-		h.queue = h.queue[1:]
+		observation = *h.pending
+		h.pending = nil
 		h.mu.Unlock()
 	}
 }
@@ -123,12 +117,16 @@ func (h *stateHandler) update(observation stateObservation) error {
 func (s *Service) currentStateSource(session resource.Session, source events.Source) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.currentStateSourceLocked(session, source)
+}
+
+func (s *Service) currentStateSourceLocked(session resource.Session, source events.Source) bool {
 	run := s.runs[session.Spec.RuntimeRef]
 	if run == nil {
 		return false
 	}
 	lane := run.lanes[session.Status.SessionID]
-	return lane != nil && lane.session.Metadata.UID == session.Metadata.UID &&
+	return lane != nil && sameSessionIdentity(session.Metadata, lane.session) &&
 		s.observationCurrentLocked(run, lane, runtime.SessionInfo{SessionID: session.Status.SessionID, Source: source})
 }
 
