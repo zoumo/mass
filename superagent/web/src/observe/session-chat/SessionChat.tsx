@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button'
 import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { Conversation, EventRows, json } from './EventRows'
-import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, recordKey, SessionHistory, SessionIdentityError, streamEvents, text, workLabels, type Binding, type SessionEvent } from './protocol'
+import { canOpenChat, eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, recordKey, SessionHistory, SessionIdentityError, streamEvents, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
 const targetLabel = (role: string) => role === 'router' ? 'Router Session' : role === 'issue' ? 'Issue Session' : 'Ticket Session'
@@ -80,7 +80,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
   const title = demo ? demoIndex === 0 ? '发布评审' : '检查 README' : owner.data?.title || target?.name
   const readFailed = Boolean(owner.error || binding.error)
   const current = demo || (target?.id === bindingID && target?.ownerId === ownerID && target.role === role)
-  const ready = !readFailed && current && target?.state === 'ready' && target.sessionId && target.sessionUid
+  const ready = !readFailed && current && target && canOpenChat(target) && target.sessionId && target.sessionUid
   useEffect(() => { onAvailable(Boolean(ready)) }, [onAvailable, ready])
 
   let unavailable = '当前没有 Session 绑定'

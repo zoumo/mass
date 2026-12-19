@@ -57,6 +57,34 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 	return !terminal(issue.Status), nil
 }
 
+// A restart also prepares idle bindings. Only current, unsent work can
+// restore archive visibility. A missing receipt is not a new input.
+func (s *Store) hasPendingInput(ctx context.Context, b SessionBinding) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+` FROM internal_events
+ WHERE receiver_kind=? AND receiver_id=? AND delivery_status='pending' AND kind<>?`,
+		b.Role, b.eventRecipientID(), replyReminderKind)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var item internalEvent
+		var at string
+		if err := scanInternalEvent(rows, &item, &at); err != nil {
+			return false, err
+		}
+		if current, err := prepareEvent(ctx, tx, b, &item); err != nil || current {
+			return current, err
+		}
+	}
+	return false, rows.Err()
+}
+
 func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (internalEventBatch, error) {
 	var batch internalEventBatch
 	tx, err := s.db.BeginTx(ctx, nil)

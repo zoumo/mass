@@ -52,7 +52,9 @@ fixed namespace and name, creates the Session without initial business input if
 needed, and resolves the same name again if a create response is lost. Core
 compares the saved Session spec, resource UID, and native Session identity
 before reuse. Conflicts block the existing binding. Offline matches resume
-without business input. On restart, Core reconciles existing bindings before
+without business input. An archived Session stays archived during idle checks.
+A pending message, Ticket dispatch or Chat prompt restores the same Session
+before delivery. A follow-up alone preserves the Issue status. On restart, Core reconciles existing bindings before
 resuming dispatch.
 
 An Issue Session uses the Issue title. A Ticket Session uses its own Ticket

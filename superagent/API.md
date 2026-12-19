@@ -197,7 +197,7 @@ that history does not belong to the requested identity, it returns
 HTTP 503 with `retryable: false`.
 
 Commands are JSON objects with `action`: `prompt` takes `text` (an offline
-Session resumes with the prompt as initial input), `cancel` takes no other fields
+or archived Session resumes without input before Core sends the prompt), `cancel` takes no other fields
 and requires a running Session, and `answer` takes `interaction` and `answer`.
 An in-flight cancel can interrupt later work on a reopened Ticket that reuses
 the Session. See [delayed chat cancellation](docs/role-mcp.md#delayed-chat-cancellation).

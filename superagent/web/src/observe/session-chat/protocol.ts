@@ -28,6 +28,10 @@ export type Binding = {
   previousSessionBindingId?: string
 }
 
+export function canOpenChat(binding: Binding) {
+  return binding.state === 'ready' || (binding.state === 'pending' && binding.lastError === 'session_archived')
+}
+
 export type SessionWorkspaceEntry = Binding & {
   role: 'router' | 'issue' | 'ticket'
   ownerTitle: string

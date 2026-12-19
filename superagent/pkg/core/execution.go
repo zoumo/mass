@@ -540,7 +540,7 @@ func (s *Store) markBindingFlag(ctx context.Context, b SessionBinding, state, pa
 	return err == nil && count == 1, nil
 }
 
-func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token string, spec resource.SessionSpec) {
+func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token string, spec resource.SessionSpec, chatPrompt bool) {
 	if s.store.telemetry.tracesEnabled {
 		parent := s.store.bindingCreationContext(ctx, b.ID)
 		if parent.IsValid() {
@@ -573,7 +573,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		return
 	}
 	record := func() {
-		if revision != 0 && b.State == "pending" && b.NextAttemptAt != "" && recoveryExpired(b.Recovery) {
+		if revision != 0 && b.State == "pending" && b.NextAttemptAt != "" && b.LastError != "session_archived" && recoveryExpired(b.Recovery) {
 			b.NextAttemptAt = after(15 * time.Second)
 			b.LastError += ":operator_review_required"
 		}
@@ -647,17 +647,6 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			return
 		}
 	}
-	// Archive visibility can change between any two lifecycle calls. Wait
-	// for explicit unarchive only after checking the Session identity.
-	waitForUnarchive := func(session resource.Session) {
-		b.SessionID, b.SessionUID = session.Status.SessionID, session.Metadata.UID
-		b.State, b.LastError, b.NextAttemptAt = "pending", "session_archived", after(2*time.Second)
-		record()
-	}
-	if err == nil && found.Spec.Archived && bindingMatches(b, spec, found) {
-		waitForUnarchive(found)
-		return
-	}
 	// Remember uncertain ownership before any attempt to resume.
 	uncertain := ownershipUnconfirmed(found) || found.Status.State == "offline" && found.Status.Reason != resource.SessionReasonOwnerReleased && !resumeRecoveryMissing(found)
 	if b.Role == "ticket" && revision != 0 && err == nil && uncertain && !b.PreviousOwnerUnknown && matchesSessionIdentity(found, b.SessionID, b.SessionUID) {
@@ -708,10 +697,6 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			if s.store.updateBindingAtRevision(ctx, b, revision) != nil {
 				return
 			}
-			if found.Spec.Archived {
-				waitForUnarchive(found)
-				return
-			}
 		}
 	}
 	if err != nil && revision != 0 {
@@ -737,10 +722,6 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		if !bindingMatches(b, spec, session) {
 			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
 			record()
-			return false
-		}
-		if session.Spec.Archived {
-			waitForUnarchive(session)
 			return false
 		}
 		return true
@@ -786,13 +767,26 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		// Avoid a new attachment when the previous writer is already isolated.
 		settled := resumeRecoveryMissing(found) && b.Role == "ticket" && s.store.writerReleased(ctx, b)
 		if !settled && (found.Status.State == "offline" || ownershipUnconfirmed(found)) {
+			wake := chatPrompt
+			if !wake {
+				wake, err = s.store.hasPendingInput(ctx, b)
+				if err != nil {
+					retry(err)
+					return
+				}
+			}
+			if found.Spec.Archived && !wake {
+				b.LastError, b.NextAttemptAt = "session_archived", after(2*time.Second)
+				record()
+				return
+			}
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
 			unknown := ownershipUnconfirmed(found)
 			generation := found.Metadata.Generation
 			var resumed resource.SessionResumed
 			err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{
-				RequireUnarchived: true,
+				RequireUnarchived: !wake,
 			}, &resumed)
 			if err == nil {
 				found = resumed.Session
@@ -805,10 +799,6 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				missing := b.Recovery.Resume.Classification == "recovery_material_missing"
 				var observed resource.Session
 				if readBack(original, &observed) == nil && matchesSessionIdentity(observed, original.SessionID, uid) {
-					if observed.Spec.Archived {
-						waitForUnarchive(observed)
-						return
-					}
 					applied := bindingMatches(b, spec, observed)
 					switch {
 					case applied && missing && unknown && ownershipUnconfirmed(observed) &&
@@ -1045,7 +1035,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 	}
 	switch b.State {
 	case "pending":
-		if b.HandoffPending && b.SessionUID != "" {
+		if b.SessionUID != "" {
 			if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
 				return
 			}
@@ -1062,7 +1052,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 			defer s.store.sessionInputs.Delete(answerKey)
 		}
 		if b.NextAttemptAt <= now() && ctx.Err() == nil && (b.Recovery == nil || b.Recovery.Status != "reconciling") {
-			s.prepare(ctx, call, b, token, spec)
+			s.prepare(ctx, call, b, token, spec, false)
 		}
 	case "ready":
 		if !s.config.matchesSessionTools(b, spec) {

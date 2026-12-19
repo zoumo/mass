@@ -249,6 +249,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	p = f.Start(clock, "SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
 	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
 	corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
+	corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
 	first := supplementTicket(t, issue, &work.Ticket, "lost-first", "First")
 	second := supplementTicket(t, issue, &work.Ticket, "lost-second", "Second")
 	advance(eventBatchWindow)

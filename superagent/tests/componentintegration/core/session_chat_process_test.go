@@ -534,6 +534,8 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	message := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.ConversationInput("chat-startup", "chat-startup"))
 	route := corefixture.Decide(t, process, corefixture.RoleToken(t, fixture, router), corefixture.NewRoute("chat-startup", fixture.Dir, message))
 	binding := corefixture.WaitBinding(t, process, "issue", route.Targets[0].IssueID, "ready")
+	// Finish the initial dispatch before arming the GetSession gate for Chat.
+	corefixture.WaitDelivered(t, process, message.MessageID, "issue", binding.OwnerID)
 	gate.target.Store(&binding.SessionID)
 
 	boundary.Driver.Mu.Lock()

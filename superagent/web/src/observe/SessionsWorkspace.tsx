@@ -3,7 +3,7 @@ import { MessagesSquare, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { Chat } from './session-chat/SessionChat'
-import type { SessionWorkspaceEntry } from './session-chat/protocol'
+import { canOpenChat, type SessionWorkspaceEntry } from './session-chat/protocol'
 import { bindingAvatarRef, SessionAvatar, sessionStateLabel, useSessionAvatars } from './SessionAvatar'
 import './sessions-workspace.css'
 
@@ -109,7 +109,7 @@ function SelectedSession({ id }: { id: string }) {
       <span><code>{binding.id}</code> · {roleLabels[binding.role]} · {archiveLabel(binding)}</span>
       {binding.issueId && <a href={viewHref('issue-conversation', binding.issueId)}>Issue 会话 · {binding.issueTitle || binding.issueId}</a>}
     </div>
-    {identifiable && (access !== 'control' || binding.state === 'ready')
+    {identifiable && (access !== 'control' || canOpenChat(binding))
       ? <Chat key={JSON.stringify([binding.id, binding.sessionId, binding.sessionUid, binding.namespace, binding.name, access])}
         binding={binding} title={titleOf(binding)} access={access} verified={!entry.error} embedded/>
       : <p className="sc-unavailable" role="status">

@@ -255,6 +255,17 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 	if mode == recordOnly {
 		return nil
 	}
+	// Wake a parked binding in the same commit as its new input.
+	if d.Kind != replyReminderKind {
+		owner := d.Recipient.id()
+		if d.Recipient.Kind == "router" {
+			owner = ""
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE session_bindings SET next_attempt_at='',body=json_set(body,'$.nextAttemptAt','')
+ WHERE role=? AND owner_id=? AND state='pending' AND body->>'$.lastError'='session_archived'`, d.Recipient.Kind, owner); err != nil {
+			return storageError()
+		}
+	}
 	return internalEnqueue.save(ctx, tx, d.ID, 0)
 }
 
