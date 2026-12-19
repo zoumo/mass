@@ -38,6 +38,8 @@
 .sc-history-more { display: flex; justify-content: center; margin-block-end: 14px }
 .sc-transcript, .sc-turn { display: grid; gap: 22px; min-width: 0 }
 .sc-transcript { gap: 36px }
+.sc-thread { color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
+.sc-turn:has(.sc-thread) { padding-inline-start: 14px; border-inline-start: 2px solid #2a3b51 }
 .sc-prompt { justify-self: end; width: fit-content; max-width: 85%; padding: 11px 16px; border-radius: 17px 17px 5px 17px; background: #1e3543; color: #f1f9fd; font-size: 15px }
 .sc-reply { display: grid; gap: 12px; min-width: 0 }
 .sc-speaker { display: flex; align-items: center; gap: 8px; color: #c0cedd; font-size: 12px; font-weight: 630 }

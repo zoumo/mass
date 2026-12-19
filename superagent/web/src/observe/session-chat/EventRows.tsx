@@ -346,7 +346,16 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
 type TranscriptPart =
   | { kind: 'activity'; groups: SessionEvent[][] }
   | { kind: 'message' | 'interaction' | 'notice'; group: SessionEvent[] }
-type Turn = { key: string; prompt?: SessionEvent; parts: TranscriptPart[] }
+type Turn = { key: string; prompt?: SessionEvent; parts: TranscriptPart[]; threadPath?: string }
+
+function threadPath(group: SessionEvent[]) {
+  for (const event of group) {
+    const codex = event._meta?.codex
+    const parent = text(codex?.parentThreadId).trim()
+    const child = text(codex?.sourceThreadId).trim()
+    if (parent && child && parent !== child) return `${parent} → ${child}`
+  }
+}
 
 function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, string>) {
   const turns: Turn[] = []
@@ -357,7 +366,7 @@ function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, strin
     const source = eventSource(first)
     const key = JSON.stringify([first.sessionId, source])
     if (type === 'user.message') {
-      const turn = { key: recordKey(first), prompt: first, parts: [] }
+      const turn = { key: recordKey(first), prompt: first, parts: [], threadPath: threadPath(group) }
       if (source) current.delete(JSON.stringify([first.sessionId, null]))
       current.set(key, turn)
       turns.push(turn)
@@ -377,6 +386,7 @@ function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, strin
       current.set(key, turn)
       turns.push(turn)
     }
+    turn.threadPath ??= threadPath(group)
     const previous = turn.parts.at(-1)
     if (part.kind === 'activity' && previous?.kind === 'activity') previous.groups.push(group)
     else turn.parts.push(part)
@@ -431,6 +441,7 @@ export function Conversation({ events, targets, running, ...reply }: ReplyProps 
   return <>
     <ol className="sc-transcript">
       {turns.map(turn => <li className="sc-turn" key={turn.key}>
+        {turn.threadPath && <small className="sc-thread">子线程 {turn.threadPath}</small>}
         {turn.prompt && <div className="sc-prompt" data-event-id={turn.prompt.eventId}>
           <span className="sr-only">用户</span>
           <Content value={turn.prompt.payload.content} textMode="message"/>
