@@ -22,9 +22,9 @@ type mcpRequestLogger struct {
 	reason          string
 }
 
-func newMCPRequestLogger(s *Server, r *http.Request) *mcpRequestLogger {
+func newMCPRequestLogger(s *Server, r *http.Request, serverName string) *mcpRequestLogger {
 	return &mcpRequestLogger{
-		logger:          s.httpLog(),
+		logger:          s.httpLog().With("mcpServer", serverName),
 		requestID:       requestIDFromContext(r.Context()),
 		remoteAddr:      r.RemoteAddr,
 		protocolVersion: boundedLogString(r.Header.Get(mcpProtocolVersionHeader), maxMCPLogIdentifier),

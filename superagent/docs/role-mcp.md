@@ -1,6 +1,6 @@
 # Superagent Role MCP and Orchestration
 
-This reference covers Core's Session preparation, Role MCP (`/apis/mcp/core_tools`),
+This reference covers Core's Session preparation, [Role MCP](#role-mcp-and-source-scope),
 CUA MCP (`/apis/mcp/cua`) integration boundaries, routing and Ticket orchestration,
 Internal Event dispatch, Trigger Outbox delivery, and DWS outbound echoes.
 
@@ -68,11 +68,23 @@ title. Core does not retry an unconfirmed native title write.
 
 ## Role MCP and source scope
 
-The `superagent` MCP accepts Streamable HTTP at `/apis/mcp/core_tools`. Router,
-Issue, and Ticket bindings send JSON-RPC 2.0 messages via `POST` with
-`Authorization: Bearer TOKEN`. Core authenticates each request against its
-binding: `tools/list` advertises that binding's tools and `tools/call` enforces
-its permissions. Revocation ends tool discovery and execution. Core can acknowledge
+Each role has a stateless Streamable HTTP endpoint with a fixed tool catalog.
+
+| Binding role | Server name | POST path |
+| --- | --- | --- |
+| Router | `superagent-router` | `/apis/mcp/router` |
+| Issue | `superagent-issue` | `/apis/mcp/issue` |
+| Ticket | `superagent-ticket` | `/apis/mcp/ticket` |
+
+Send JSON-RPC 2.0 messages with `Authorization: Bearer TOKEN`. Core authenticates
+each request and returns HTTP 403 for a valid binding on another role's path
+before reading the body. The path determines the tools available to both
+`tools/list` and `tools/call`. The binding determines resource access.
+For example, Issue supplies `ticketId` to `get_ticket`, while Ticket reads
+its own Ticket without arguments. Each complete result, including a tool
+business failure, identifies the server in `_meta["io.modelcontextprotocol/serverInfo"]`.
+
+Revocation ends tool discovery and execution. Core can acknowledge
 a repeated `cancel_issue` from the retired Issue binding using the saved
 operation. Channel tokens cannot authenticate as role bindings.
 
