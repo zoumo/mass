@@ -94,12 +94,21 @@ func (session *waitSession) Close(ctx context.Context) error {
 
 func newWaitService(t *testing.T) (*Service, *waitCore) {
 	t.Helper()
+	return newWaitServiceWithMeta(t, nil)
+}
+
+func newWaitServiceWithMeta(t *testing.T, wrapMeta func(metastore.MetaStore) metastore.MetaStore) (*Service, *waitCore) {
+	t.Helper()
 	stores, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, stores.Close()) })
 	core := &waitCore{done: make(chan struct{}), sessions: make(chan *waitSession, 1)}
 	core.finish = sync.OnceFunc(func() { close(core.done) })
-	svc := NewWithOptions(stores.Meta, stores.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": core}), Options{})
+	var meta metastore.MetaStore = stores.Meta
+	if wrapMeta != nil {
+		meta = wrapMeta(meta)
+	}
+	svc := NewWithOptions(meta, stores.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": core}), Options{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -242,7 +251,11 @@ func (m *closeFailCommitStore) UpdateSession(r resource.Session) (resource.Sessi
 }
 
 func TestCloseRetryAfterCommittedCloseFailureDoesNotJoinDyingAttempt(t *testing.T) {
-	svc, core := newWaitService(t)
+	store := &closeFailCommitStore{}
+	svc, core := newWaitServiceWithMeta(t, func(meta metastore.MetaStore) metastore.MetaStore {
+		store.MetaStore = meta
+		return store
+	})
 	first := openWaitSession(t, svc, core, "first")
 	ref := resource.SessionRef{SessionID: "first"}
 	first.fail.Store(true)
@@ -256,25 +269,22 @@ func TestCloseRetryAfterCommittedCloseFailureDoesNotJoinDyingAttempt(t *testing.
 	}
 	attemptCleared := make(chan bool, 1)
 	retryResult := make(chan closeResult, 1)
-	svc.meta = &closeFailCommitStore{
-		MetaStore: svc.meta,
-		onCommit: func() {
-			svc.mu.Lock()
-			run := svc.runs["agent"]
-			var l *lane
-			if run != nil {
-				l = run.lanes["first"]
-			}
-			cleared := l != nil && l.closeAttempt == nil
-			svc.mu.Unlock()
-			attemptCleared <- cleared
+	store.onCommit = func() {
+		svc.mu.Lock()
+		run := svc.runs["agent"]
+		var l *lane
+		if run != nil {
+			l = run.lanes["first"]
+		}
+		cleared := l != nil && l.closeAttempt == nil
+		svc.mu.Unlock()
+		attemptCleared <- cleared
 
-			first.fail.Store(false)
-			go func() {
-				closed, err := svc.CloseSession(ctx, ref)
-				retryResult <- closeResult{closed: closed, err: err}
-			}()
-		},
+		first.fail.Store(false)
+		go func() {
+			closed, err := svc.CloseSession(ctx, ref)
+			retryResult <- closeResult{closed: closed, err: err}
+		}()
 	}
 
 	first.finish()
