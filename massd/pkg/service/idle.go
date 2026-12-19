@@ -60,6 +60,18 @@ func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery 
 	e := item.Event
 	if item.Control == nil && e.Replay == nil && l.source.SameRun(e.Source()) {
 		s.captureContextUsageLocked(l, e)
+		switch payload := e.Payload().(type) {
+		case events.InteractionRequested:
+			if payload.Blocking {
+				if l.blockingRequests == nil {
+					l.blockingRequests = make(map[agent.InteractionRef]struct{})
+				}
+				l.blockingRequests[payload.Interaction] = struct{}{}
+				stopIdleTimerLocked(l)
+			}
+		case events.InteractionClosed:
+			delete(l.blockingRequests, payload.Interaction)
+		}
 	}
 	business := item.Control != nil || e.Type() != string(agent.EventSessionNativeEvent)
 	if business {
@@ -109,16 +121,21 @@ func (s *Service) expireIdle(ctx context.Context, run *runBinding, l *lane, vers
 	ref := resource.SessionRef{SessionID: l.session.Status.SessionID}
 	s.mu.Unlock()
 
-	// Keep the timer's generation armed while close competes for ownership.
-	// The guard runs under Service.mu at close admission and before claiming release.
-	ctx = trace.ContextWithSpanContext(ctx, trace.SpanContext{})
-	ctx, span := s.telemetry.start(ctx, "mass.session.idle_close")
-	span.SetAttributes(providerAttribute(run.provider))
-	_, err := s.closeSessionWithGuard(ctx, ref, func(current resource.Session, queued bool) bool {
-		return !queued && current.Metadata.UID == l.session.Metadata.UID &&
-			l.idleVersion == version && l.source.SameRun(source) && s.idleCurrentLocked(run, l)
-	})
-	finishOperation(span, err, "")
+	// The optional SDK snapshot can see a child request before its notification
+	// reaches the lane. Query outside Service.mu and fence later events by version.
+	pending, _, pendingErr := l.binding.PendingInteractions()
+	if pendingErr == nil && !hasBlockingRequest(pending) {
+		// Keep the timer's generation armed while close competes for ownership.
+		// The guard runs under Service.mu at close admission and before claiming release.
+		ctx = trace.ContextWithSpanContext(ctx, trace.SpanContext{})
+		closeCtx, span := s.telemetry.start(ctx, "mass.session.idle_close")
+		span.SetAttributes(providerAttribute(run.provider))
+		_, err := s.closeSessionWithGuard(closeCtx, ref, func(current resource.Session, queued bool) bool {
+			return !queued && current.Metadata.UID == l.session.Metadata.UID &&
+				l.idleVersion == version && l.source.SameRun(source) && s.idleCurrentLocked(run, l)
+		})
+		finishOperation(span, err, "")
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,6 +143,15 @@ func (s *Service) expireIdle(ctx context.Context, run *runBinding, l *lane, vers
 		stopIdleTimerLocked(l)
 		s.scheduleIdleLocked(ctx, run, l)
 	}
+}
+
+func hasBlockingRequest(pending []events.SessionEvent) bool {
+	for _, event := range pending {
+		if request, ok := event.Payload().(events.InteractionRequested); ok && request.Blocking {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) idleCurrentLocked(run *runBinding, l *lane) bool {
@@ -139,7 +165,7 @@ func (s *Service) idleCurrentLocked(run *runBinding, l *lane) bool {
 	}
 	if run.stopping || run.admissionError() != nil || !run.started ||
 		l.closing || l.releasing || l.overloaded || l.err != nil ||
-		l.inputInFlight || (l.load != nil && !l.load.complete.Load()) {
+		l.inputInFlight || len(l.blockingRequests) > 0 || (l.load != nil && !l.load.complete.Load()) {
 		return false
 	}
 	if !l.admission.TryLock() {
