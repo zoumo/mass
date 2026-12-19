@@ -401,12 +401,11 @@ Operator recovery modes:
   `retiredReason`. Router and Issue receive a recovery notification.
 
 When preparing a known Session, Core records an automatic recovery with `mode: automatic`,
-`status: observing` and a stable operation ID. Core retries the original
-Session at two-second intervals against a shared 12-second deadline that
-survives restart. An idle archived Session enters `waiting_input` even across
-temporary read failures. When Core confirms input and starts recovery, it
-persists `observing` and the new deadline start before Resume.
-A settled `offline/session_recovery_missing` qualifies for
+`status: observing` and a stable operation ID. Immediately before the first
+Resume call, Core persists `resumeStartedAt`. This starts the 12-second
+replacement deadline shared by retries and restarts. Observations, idle
+archives and read failures before Resume consume none of that time.
+Core retries at two-second intervals. A settled `offline/session_recovery_missing` qualifies for
 immediate evaluation. After the deadline, capacity or temporary Runtime
 admission failures qualify only with a matching
 `offline/session_owner_released` readback. In every case Core

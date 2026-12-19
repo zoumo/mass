@@ -1907,6 +1907,9 @@
           "resume": {
             "$ref": "#/components/schemas/ResumeDiagnostic"
           },
+          "resumeStartedAt": {
+            "type": "string"
+          },
           "resumedResourceVersion": {
             "type": "string"
           },

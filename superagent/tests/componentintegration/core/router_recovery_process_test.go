@@ -703,15 +703,15 @@ func TestArchivedRouterRestartAfterResumeBeforeDispatch(t *testing.T) {
 }
 
 func TestArchivedRouterRecoveryDeadlineStartsOnInput(t *testing.T) {
-	for _, scenario := range []string{"idle", "read-outage"} {
+	for _, scenario := range []string{"idle", "read-outage", "first-read-outage", "capacity-timeout"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
-			testArchivedRouterRecoveryDeadline(t, scenario == "read-outage")
+			testArchivedRouterRecoveryDeadline(t, scenario)
 		})
 	}
 }
 
-func testArchivedRouterRecoveryDeadline(t *testing.T, readOutage bool) {
+func testArchivedRouterRecoveryDeadline(t *testing.T, scenario string) {
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	var attempts atomic.Int32
@@ -736,19 +736,27 @@ func testArchivedRouterRecoveryDeadline(t *testing.T, readOutage bool) {
 	archived, err := boundary.Svc.ArchiveSession(resource.SessionRef{SessionID: b.SessionID})
 	require.NoError(t, err)
 	require.Equal(t, resource.SessionReasonOwnerReleased, archived.Status.Reason)
+	failReads.Store(scenario == "first-read-outage")
 	p = f.Start()
 	read := func() core.SessionBinding {
 		return corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID)
 	}
-	require.Eventually(t, func() bool { return read().LastError == "session_archived" }, 5*time.Second, 50*time.Millisecond)
-	if readOutage {
+	if !failReads.Load() {
+		require.Eventually(t, func() bool { return read().LastError == "session_archived" }, 5*time.Second, 50*time.Millisecond)
+	}
+	if scenario == "read-outage" || scenario == "first-read-outage" {
 		failReads.Store(true)
 		require.Eventually(t, func() bool {
 			return read().LastError == "session_prepare_read_unavailable"
 		}, 5*time.Second, 50*time.Millisecond)
 	}
-	time.Sleep(13 * time.Second)
-	if readOutage {
+	if scenario != "capacity-timeout" {
+		time.Sleep(13 * time.Second)
+	}
+	before := read()
+	require.NotNil(t, before.Recovery)
+	require.Empty(t, before.Recovery.ResumeStartedAt)
+	if failReads.Load() {
 		require.Greater(t, failures.Load(), int32(1))
 	}
 	require.Zero(t, attempts.Load())
@@ -761,17 +769,38 @@ func testArchivedRouterRecoveryDeadline(t *testing.T, readOutage bool) {
 		return pending.State == "revoked" || pending.Recovery != nil && pending.Recovery.Resume != nil && pending.Recovery.Resume.Classification == "temporarily_unavailable"
 	}, 6*time.Second, 25*time.Millisecond)
 	require.Equal(t, "pending", pending.State)
-	started, err := time.Parse(time.RFC3339Nano, pending.Recovery.CreatedAt)
+	require.Equal(t, b.SessionUID, pending.SessionUID)
+	require.Equal(t, before.Recovery.CreatedAt, pending.Recovery.CreatedAt)
+	started, err := time.Parse(time.RFC3339Nano, pending.Recovery.ResumeStartedAt)
 	require.NoError(t, err)
 	require.False(t, started.Before(submitted))
 	require.NotContains(t, pending.LastError, "operator_review_required")
 	p.Stop(t, false)
-	unavailable.Store(false)
+	unavailable.Store(scenario == "capacity-timeout")
 	p = f.Start()
+	if scenario == "capacity-timeout" {
+		var retired core.SessionBinding
+		require.Eventually(t, func() bool {
+			retired = read()
+			return retired.State == "revoked"
+		}, 20*time.Second, 50*time.Millisecond)
+		require.Equal(t, pending.Recovery.ResumeStartedAt, retired.Recovery.ResumeStartedAt)
+		require.Equal(t, pending.Recovery.ID, retired.Recovery.ID)
+		closed, err := time.Parse(time.RFC3339Nano, retired.Close.At)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, closed.Sub(started), 12*time.Second)
+		require.Equal(t, resource.SessionReasonOwnerReleased, retired.Close.Method)
+		require.Greater(t, attempts.Load(), int32(1))
+		corefixture.WaitRouteStatus(t, p, input.EventID, "sent")
+		ready := corefixture.WaitBinding(t, p, "router", "", "ready")
+		require.Equal(t, retired.Recovery.ReplacementSessionBindingID, ready.ID)
+		require.NotEqual(t, b.SessionUID, ready.SessionUID)
+		return
+	}
 	corefixture.WaitRouteStatus(t, p, input.EventID, "sent")
 	ready := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, b.SessionUID, ready.SessionUID)
 	require.Equal(t, pending.Recovery.ID, ready.Recovery.ID)
-	require.Equal(t, pending.Recovery.CreatedAt, ready.Recovery.CreatedAt)
+	require.Equal(t, pending.Recovery.ResumeStartedAt, ready.Recovery.ResumeStartedAt)
 	require.EqualValues(t, 2, attempts.Load())
 }

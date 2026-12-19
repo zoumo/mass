@@ -141,5 +141,5 @@ func canReplaceAfterTimeout(b SessionBinding, session resource.Session) bool {
 }
 
 func recoveryExpired(r *Recovery) bool {
-	return r.CreatedAt <= after(-12*time.Second)
+	return r.ResumeStartedAt != "" && r.ResumeStartedAt <= after(-12*time.Second)
 }
