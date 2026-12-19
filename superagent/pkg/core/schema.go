@@ -30,6 +30,7 @@ var queryIndexSchema = baseQueryIndexes + outboxDeliveryIndexes + exporterQueryI
 
 // TestStartupQueryIndexNamesMatchSchema checks this list against queryIndexSchema.
 var queryIndexNames = []string{
+	"session_bindings_archive",
 	"session_bindings_pending",
 	"session_bindings_ready_owner",
 	"issues_created_at",

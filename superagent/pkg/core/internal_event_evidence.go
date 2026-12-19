@@ -125,13 +125,26 @@ func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, match
 	if err := checkBinding(ctx, tx, b); err != nil {
 		return err
 	}
+	var delivered string
 	for _, match := range matches {
 		item := match.event
 		path := "$[" + strconv.Itoa(match.index) + "].confirmedBy"
 		// Fence receipts and retries that changed the ledger during History.
-		_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,?,'history')
+		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,?,'history')
  WHERE event_id=? AND delivery_status='dispatching' AND attempts=?`, now(), path, item.ID, item.attempts)
 		if err != nil {
+			return err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed == 1 {
+			delivered = item.ID
+		}
+	}
+	if delivered != "" && b.Role == "issue" {
+		if err := scheduleFollowupArchive(ctx, tx, b.ID, delivered); err != nil {
 			return err
 		}
 	}

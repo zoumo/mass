@@ -261,8 +261,9 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 		if d.Recipient.Kind == "router" {
 			owner = ""
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE session_bindings SET next_attempt_at='',body=json_set(body,'$.nextAttemptAt','')
- WHERE role=? AND owner_id=? AND state='pending' AND body->>'$.lastError'='session_archived'`, d.Recipient.Kind, owner); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE session_bindings SET next_attempt_at='',body=json_remove(json_set(body,'$.nextAttemptAt',''),'$.archive')
+ WHERE role=? AND owner_id=? AND retired_at IS NULL AND (body->>'$.archive' IS NOT NULL
+ OR (state='pending' AND body->>'$.lastError'='session_archived'))`, d.Recipient.Kind, owner); err != nil {
 			return storageError()
 		}
 	}

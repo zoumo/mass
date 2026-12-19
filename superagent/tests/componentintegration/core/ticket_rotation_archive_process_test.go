@@ -104,18 +104,23 @@ func testTicketArchiveAfterRotationClose(t *testing.T, conflict bool) {
 
 func observeFixtureIdle(t *testing.T, boundary *corefixture.RouteBoundary, old core.SessionBinding) {
 	t.Helper()
+	observeFixtureState(t, boundary, old, events.Idle)
+}
+
+func observeFixtureState(t *testing.T, boundary *corefixture.RouteBoundary, old core.SessionBinding, state events.SessionState) {
+	t.Helper()
 	ref := resource.SessionRef{SessionID: old.SessionID}
 	boundary.Driver.Mu.Lock()
 	source := boundary.Driver.Sources[old.SessionID]
 	boundary.Driver.Mu.Unlock()
-	idle, err := events.NewEvent(events.EventBase{
+	event, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), Time: time.Now().UTC(),
 		Namespace: old.Namespace, SessionName: old.Name, SessionID: old.SessionID,
-	}, events.StateUpdate{State: events.Idle}, source)
+	}, events.StateUpdate{State: state}, source)
 	require.NoError(t, err)
-	require.NoError(t, boundary.Driver.Pipe.Send(t.Context(), idle))
+	require.NoError(t, boundary.Driver.Pipe.Send(t.Context(), event))
 	require.Eventually(t, func() bool {
 		original, err := boundary.Svc.GetSession(ref)
-		return err == nil && original.Status.State == events.Idle
+		return err == nil && original.Status.State == state
 	}, time.Second, 10*time.Millisecond)
 }

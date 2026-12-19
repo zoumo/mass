@@ -6,8 +6,7 @@ import (
 	"encoding/json"
 )
 
-// Both lifecycle reads must seek the partial index built at startup. SQLite
-// can otherwise prefer scanning the Issue's full status index for EXISTS.
+// Seek the partial index for both completion and cancellation.
 const unfinishedTicketsInIssue = "FROM tickets INDEXED BY tickets_unfinished WHERE issue_id=? AND " + unfinishedTicket
 
 // BindingClose records verified resource release separately from observation of
@@ -30,8 +29,12 @@ func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content 
 	if _, err := requestBindingStop(ctx, tx, b.ID, at); err != nil {
 		return err
 	}
+	return finishIssueTickets(ctx, tx, b.OwnerID, "canceled", content, nil)
+}
+
+func finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, status string, content *StructuredContent, refs []EventReference) error {
 	var items []Ticket
-	rows, err := tx.QueryContext(ctx, "SELECT "+ticketProjection+" "+unfinishedTicketsInIssue+" ORDER BY seq", b.OwnerID)
+	rows, err := tx.QueryContext(ctx, "SELECT "+ticketProjection+" "+unfinishedTicketsInIssue+" ORDER BY seq", issueID)
 	if err != nil {
 		return storageError()
 	}
@@ -48,10 +51,18 @@ func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content 
 		return storageError()
 	}
 	for _, ticket := range items {
-		if _, err := finishTicket(ctx, tx, &ticket, "canceled", content); err != nil {
+		previous := ticket.Status
+		if _, err := finishTicket(ctx, tx, &ticket, status, content); err != nil {
 			return err
 		}
-		if err := enqueueInternalEvent(ctx, tx, ticketEvent(ticket, newID("evt"), "ticket_canceled", content, nil)); err != nil {
+		event := ticketEvent(ticket, newID("evt"), "ticket_"+status, content, refs)
+		if status == "completed" {
+			event.InternalInfo, err = json.Marshal(map[string]string{"completedByIssue": issueID, "previousStatus": previous})
+			if err != nil {
+				return err
+			}
+		}
+		if err := enqueueInternalEvent(ctx, tx, event); err != nil {
 			return err
 		}
 	}

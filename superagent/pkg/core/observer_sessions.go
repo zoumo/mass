@@ -34,7 +34,8 @@ const sessionWorkspaceFacts = `
  coalesce(i.body->>'$.title','') AS issue_title,
  coalesce(b.body->>'$.namespace','') AS namespace,coalesce(b.body->>'$.name','') AS name,
  b.body->>'$.sessionId' AS session_id,b.body->>'$.sessionUid' AS session_uid,b.state,
- CASE WHEN b.state='pending' AND b.body->>'$.lastError'='session_archived' THEN 'session_archived' ELSE '' END AS archive_error,
+ CASE WHEN b.body->>'$.archive' IS NOT NULL THEN 'archive_pending'
+ WHEN b.body->>'$.lastError'='session_archived' THEN 'session_archived' ELSE '' END AS archive_error,
  ` + currentSessionBinding + ` AS is_current,
  max(b.created_at,coalesce(b.body->>'$.stop.observedAt',''),
   coalesce(b.body->>'$.close.at',''),coalesce(b.body->>'$.retiredAt',''),coalesce(b.body->>'$.recovery.completedAt',''),

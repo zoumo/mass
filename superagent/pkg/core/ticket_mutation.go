@@ -165,6 +165,9 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 	case "create_ticket":
 		event.Kind, event.Content, event.Refs = "ticket_created", markdownText(t.Title), nil
 	case "reopen_ticket":
+		if err := cancelArchive(ctx, tx, t.CurrentSessionBindingID); err != nil {
+			return result, event, err
+		}
 		t.Status, t.StatusContent = "pending", nil
 		event.Kind, event.Content, event.Refs = "ticket_reopened", nil, nil
 	case "send_to_ticket":

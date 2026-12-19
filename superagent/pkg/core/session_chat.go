@@ -481,6 +481,11 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 			if err := chat.requireCurrent(owner); err != nil {
 				return err
 			}
+			if chat.binding.Role == "issue" {
+				if err := scheduleFollowupArchive(owner, chat.server.store.db, chat.binding.ID, newID("chat")); err != nil {
+					return err
+				}
+			}
 			err := chat.client.SendPrompt(owner, chat.ref, input, &receipt)
 			op, ok := errors.AsType[*runtime.OperationError](err)
 			if !ok || op.Code != "conflict" || op.Reason != "session_resume_required" || attempt != 0 {
