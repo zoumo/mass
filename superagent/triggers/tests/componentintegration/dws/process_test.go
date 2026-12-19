@@ -301,6 +301,21 @@ func expectProcessFailure(t *testing.T, p *triggertest.Process, reason string) {
 	}
 }
 
+// Bound each wait for progress while Core commits and dispatches the backlog.
+func waitForAccepted(t *testing.T, total int, accepted func() int) {
+	t.Helper()
+	for count := 0; count < total; {
+		before := count
+		triggertest.Wait(t, fmt.Sprintf("Core acceptance after %d/%d messages", before, total), func() bool {
+			count = accepted()
+			return count > before
+		})
+		if count > total {
+			t.Fatalf("Core accepted %d messages, expected %d", count, total)
+		}
+	}
+}
+
 func TestProcessFullBufferThenRealCoreRecovery(t *testing.T) {
 	triggertest.CorePath(t)
 	addr := triggertest.FreeAddress(t)
@@ -332,7 +347,7 @@ func TestProcessFullBufferThenRealCoreRecovery(t *testing.T) {
 		t.Fatalf("unaccepted/ready misreported %+v", s)
 	}
 	coreStart(t, dir, addr)
-	triggertest.Wait(t, "buffer drained and failed consumer exit", func() bool { return strings.Count(p.Text(), `"event":"core_accepted"`) == capacity })
+	waitForAccepted(t, capacity, func() int { return strings.Count(p.Text(), `"event":"core_accepted"`) })
 	rows := triggertest.ReadMessages(t, endpoint)
 	if len(rows) != capacity {
 		t.Fatalf("rows %d", len(rows))

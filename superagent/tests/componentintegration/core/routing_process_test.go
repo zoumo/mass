@@ -391,6 +391,7 @@ func TestRoutingCrashAtomicRoute(t *testing.T) {
 			require.Len(t, readThread(t, p, m.ThreadID).Subscriptions, expected)
 			require.Len(t, messageRelations(t, p, m.MessageID), expected)
 			require.Len(t, corefixture.Bindings(t, p), expected+1)
+			corefixture.WaitBinding(t, p, "router", "", "ready")
 			replay := corefixture.Decide(t, p, token, r)
 			require.Equal(t, "mass-i1", replay.Targets[0].IssueID)
 			issue := corefixture.WaitBinding(t, p, "issue", replay.Targets[0].IssueID, "ready")
@@ -468,6 +469,8 @@ func TestRoutingCrashAtomicReturn(t *testing.T) {
 			p.Stop(t, true)
 			<-done
 			p = f.Start()
+			corefixture.WaitBinding(t, p, "router", "", "ready")
+			corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
 			expectedRelations := 1
 			if stage == "return_after_commit" {
 				expectedRelations = 2

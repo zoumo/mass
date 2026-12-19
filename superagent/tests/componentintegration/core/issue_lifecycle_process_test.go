@@ -119,7 +119,9 @@ func TestIssueBlockConcurrentDecisions(t *testing.T) {
 
 func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	t.Parallel()
-	f, _ := corefixture.EventFixture(t, corefixture.NewRouteBoundary(t).URL)
+	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.AllowResume = true
+	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
 	router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 	input := corefixture.TriggerInput("consultation")
@@ -162,16 +164,11 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	mcpWorkError(t, issue, "complete_issue", "invalid_argument", invalid)
 	done := mcpWork[core.Issue](t, issue, "complete_issue", complete)
 	require.Equal(t, "completed", done.Status)
-	require.Equal(t, done, read())
-	for _, reason := range []any{nil, replacement} {
-		mcpWorkError(t, issue, "update_issue_block", "failed_precondition", issueBlockArgs("late-block", done.Revision, reason))
-	}
 	require.Equal(t, complete["content"], *done.StatusContent)
+	waitIssueArchive(t, boundary, p, binding)
 	p.Stop(t, false)
 	p = f.Start()
-	issue = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "issue", id, "ready"))
-	require.Equal(t, done, mcpWork[core.Issue](t, issue, "complete_issue", complete))
-	mcpWorkError(t, issue, "retitle_issue", "failed_precondition", map[string]any{"operationId": "late", "expectedRevision": done.Revision, "title": "Late"})
+	mcpWorkError(t, issue, "complete_issue", "stale_binding", complete)
 	follow := corefixture.TriggerInput("follow-up")
 	follow.Message.ThreadID = input.Message.ThreadID
 	received := corefixture.SubmitTriggerInput(t, p, f, follow)
@@ -179,6 +176,11 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{OperationID: "answer", MessageID: received.MessageID, Content: corefixture.MarkdownReply("Answered")})
 	require.Equal(t, received.MessageID, reply.MessageID)
 	require.Equal(t, done, read())
+	for _, reason := range []any{nil, replacement} {
+		mcpWorkError(t, issue, "update_issue_block", "failed_precondition", issueBlockArgs("late-block", done.Revision, reason))
+	}
+	require.Equal(t, done, mcpWork[core.Issue](t, issue, "complete_issue", complete))
+	mcpWorkError(t, issue, "retitle_issue", "failed_precondition", map[string]any{"operationId": "late", "expectedRevision": done.Revision, "title": "Late"})
 	opened := mcpWork[core.Issue](t, issue, "reopen_issue", corefixture.ReopenIssue("resume", done.Revision))
 	require.Nil(t, opened.StatusContent)
 	require.Equal(t, "active", opened.Status)

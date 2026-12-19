@@ -901,6 +901,7 @@ func TestObservationRecoveryRunningThenBlock(t *testing.T) {
 	gate = t.TempDir()
 	p = f.Start("SUPERAGENT_TEST_GATE_STAGE=ticket_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
 	waitWorkGate(t, gate, "ticket_before_rpc")
+	corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
 	issue = startRoleMCP(t, f, owner)
 	blocked := mcpWork[core.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("blocked", work.Ticket))
 	require.Equal(t, "blocked", blocked.Ticket.Status)
