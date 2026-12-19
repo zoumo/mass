@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/triggers"
 )
 

@@ -38,7 +38,7 @@ Go 回放按反例的关键顺序安排屏障，允许额外观察步骤和调�
 ## Core binding recovery
 
 Run `python3 verification/check.py binding` with the same tools and environment as the Session check.
-Run `GOWORK=off GOPROXY=off GOMAXPROCS=2 go test -race -count=1 ./superagent/tests/componentintegration/core -run 'Recovery|Restart|Lifecycle'`
+Run `GOWORK=off GOPROXY=off GOMAXPROCS=2 go test -race -count=1 ./superagent/core/tests/componentintegration -run 'Recovery|Restart|Lifecycle'`
 for the process scenarios. The three-process cutover test requires the local Core and testdws fixtures from
 [the offline Go script](../scripts/test-superagent-go.sh).
 
@@ -51,19 +51,19 @@ native send of A with an unknown result and a separate pending B. Operator retry
 
 | Transition and property | Implementation and observations |
 |---|---|
-| Restart, Claim, SingleRecovery | [resetReadyBindings and updateBindingAtRevision](../superagent/pkg/core/execution.go) reset readiness and publish recovery. [checkPreparation](../superagent/pkg/core/session_recovery.go) checks the snapshot and observing operation ID. The model remembers the winner of the first race. Subsequent automatic preparation IDs are abstracted. |
-| Resume, FenceWriter, Replace, PrepareCandidate | One massd instance owns each Session as assumed by the [Session model](session/Session.tla). Resume carries no input. Missing material requires [writer release](../superagent/pkg/core/runtime_release.go) before [replaceSession](../superagent/pkg/core/internal_event_recovery.go) commits revocation, candidate identity and supersession together. The candidate has a fresh credential before Create assigns S2. UniqueAuthority checks the current binding ID and SafeReplacement checks isolation. [checkBinding](../superagent/pkg/core/execution.go) enforces access after token lookup. |
-| AdmitB, SettleB, LateEvidence, RetryA | [selectInternalBatch, admitInternalBatch and finishInternalBatch](../superagent/pkg/core/internal_event_dispatch.go) prioritize B, persist its ID in A's last attempt as deferredBy, then settle B. Deferred A remains dispatching for history checks. Matching evidence may settle it. Replacement makes A superseded. NoReplay counts native A sends. |
+| Restart, Claim, SingleRecovery | [resetReadyBindings and updateBindingAtRevision](../superagent/core/pkg/execution.go) reset readiness and publish recovery. [checkPreparation](../superagent/core/pkg/session_recovery.go) checks the snapshot and observing operation ID. The model remembers the winner of the first race. Subsequent automatic preparation IDs are abstracted. |
+| Resume, FenceWriter, Replace, PrepareCandidate | One massd instance owns each Session as assumed by the [Session model](session/Session.tla). Resume carries no input. Missing material requires [writer release](../superagent/core/pkg/runtime_release.go) before [replaceSession](../superagent/core/pkg/internal_event_recovery.go) commits revocation, candidate identity and supersession together. The candidate has a fresh credential before Create assigns S2. UniqueAuthority checks the current binding ID and SafeReplacement checks isolation. [checkBinding](../superagent/core/pkg/execution.go) enforces access after token lookup. |
+| AdmitB, SettleB, LateEvidence, RetryA | [selectInternalBatch, admitInternalBatch and finishInternalBatch](../superagent/core/pkg/internal_event_dispatch.go) prioritize B, persist its ID in A's last attempt as deferredBy, then settle B. Deferred A remains dispatching for history checks. Matching evidence may settle it. Replacement makes A superseded. NoReplay counts native A sends. |
 | Usable | Under weak fairness of dependency recovery, writer isolation when needed and finite Core progress, both requests resolve, B reaches sent and the current binding becomes ready again after restart two. Permanent outages, inaccessible writers, unlimited arrivals, cancellation and arbitrary crash points are outside this bound. |
 
-[Go store replay](../superagent/pkg/core/binding_recovery_test.go) uses a temporary SQLite database
+[Go store replay](../superagent/core/pkg/binding_recovery_test.go) uses a temporary SQLite database
 and synthetic Router events. It closes and reopens the store after admitting A and queuing B,
 then again after settling B. It checks actual attempt IDs, binding ID, Session ID and UID,
 credential access, rejection of a second operation and a stale replacement, and late settlement.
-The test supplies massd results. [TestInternalEventRestartAfterLostReceipt](../superagent/tests/componentintegration/core/internal_event_process_test.go)
+The test supplies massd results. [TestInternalEventRestartAfterLostReceipt](../superagent/core/tests/componentintegration/internal_event_process_test.go)
 drops the actual Inject response for a two-event batch A. The first restart sends B alone.
 The second keeps the native call count at two until explicit Operator retry.
-[TestTicketRecoveryRestartAtReplacement](../superagent/tests/componentintegration/core/work_lifecycle_process_test.go)
+[TestTicketRecoveryRestartAtReplacement](../superagent/core/tests/componentintegration/work_lifecycle_process_test.go)
 checks the persisted candidate across interrupted Create and response loss.
 
 ### Counterexamples
@@ -75,6 +75,6 @@ Go assertion using a temporary overlay. The evidence directory contains the full
 | Fault | Witness and regression |
 |---|---|
 | double | Restart → claim → dependency recovery → fence → replace leaves both grants active. UniqueAuthority fails. The old Router credential passes checkBinding alongside the new one. |
-| close | Dependency recovery → restart → both claims → permanent stutter on S1. Usable fails. [TestTicketPreviousBindingWithoutClose](../superagent/pkg/core/execution_test.go) checks ten successive reopens of one binding, retaining the credential while writer release remains required. |
+| close | Dependency recovery → restart → both claims → permanent stutter on S1. Usable fails. [TestTicketPreviousBindingWithoutClose](../superagent/core/pkg/execution_test.go) checks ten successive reopens of one binding, retaining the credential while writer release remains required. |
 | replay | Restart → claim → dependency recovery → resume → admit B without deferring A → settle B → retry A. NoReplay fails. The Go replay also restarts after B and attempts admission of A. |
 | drop | Restart loses pending B → both claims and dependency recovery → resume → permanent stutter. Usable fails. The Go overlay supersedes pending records during startup and the next batch loses B. |

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/zoumo/mass/superagent/internal/corefixture"
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/core/internal/corefixture"
+	"github.com/zoumo/mass/superagent/core/pkg"
 )
 
 func seedIssueBlockObserver(t *testing.T, mux *http.ServeMux) {

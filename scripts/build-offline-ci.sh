@@ -32,17 +32,17 @@ build() {
 build_core_fixture() {
   local name=$1
   shift
-  local builder=./superagent/internal/corefixture/testdata/corebuild
+  local builder=./superagent/core/internal/corefixture/testdata/corebuild
   go run "$builder" -o "$fixtures/$name" "$@"
   printf 'fixtures/%s\tgo run %s %s\n' "$name" "$builder" "$*" >> "$manifest"
 }
 
 build superagent -race -trimpath ./cmd/superagent
 build_core_fixture superagent-instrumented -trimpath ./cmd/superagent
-build testdws -race ./superagent/triggers/dws/testdata/dws-fixture
+build testdws -race ./superagent/triggers/pkg/dws/testdata/dws-fixture
 build massd-race -race ./cmd/massd
 build live-config-peer-race -race ./massd/tests/testdata/integration/live-config-peer
-build claude-mcp-peer ./superagent/pkg/core/testdata/claude-mcp-peer
+build claude-mcp-peer ./superagent/core/pkg/testdata/claude-mcp-peer
 build mass-replay-peer ./internal/recordingtest/cmd/replaypeer
 build claude-replay ./internal/recordingtest/cmd/claudereplay
 build codex-replay ./internal/recordingtest/cmd/codexreplay

@@ -15,8 +15,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/internal/watchdogfixture"
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/core/internal/watchdogfixture"
+	"github.com/zoumo/mass/superagent/core/pkg"
 )
 
 func TestWatchdogCompose(t *testing.T) {

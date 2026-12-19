@@ -61,10 +61,10 @@ After `/readyz` succeeds, read a previously accepted receipt by
 installations share `massd`, give them distinct `sessions.namespace` values.
 
 To mirror Issues and Tickets to Multica, see the
-[Superagent exporter](exporter/README.md).
+[Superagent exporter](exporter/docs/README.md).
 
 For a fresh Trigger database or a restart, follow the
-[Trigger data path instructions](triggers/README.md#replace-deployed-triggers).
+[Trigger data path instructions](triggers/docs/README.md#replace-deployed-triggers).
 
 `storageMaxPages` limits the main SQLite database. Leave room for WAL and
 other filesystem overhead. When the budget runs out, ingestion returns
@@ -313,7 +313,7 @@ with an empty snapshot after a restart.
    Keep `core` and the Trigger sections you want to run. Each DWS subscription
    needs a match rule.
 2. For GitHub, set one token source under `triggers.github.auth`. For DWS, put
-   `dws` on `PATH` and log in. See the [Trigger guide](triggers/README.md).
+   `dws` on `PATH` and log in. See the [Trigger guide](triggers/docs/README.md).
    Compose waits for Core readiness and reads
    `<core.dataDir>/credentials/triggers.token` for each Trigger subprocess.
 3. Start Compose from the repository root.
@@ -371,7 +371,7 @@ To enable continuous sync, uncomment the `exporter` section in the
 [Compose example](compose.example.yaml) and replace the workspace. Set a
 project only if you want to place new cards in it.
 Sign in to the intended server with the Multica CLI as the Compose user.
-See the [exporter guide](exporter/README.md) for target selection, filters, and
+See the [exporter guide](exporter/docs/README.md) for target selection, filters, and
 the requirements for enabling reply notes.
 
 Compose supplies the ready Core endpoint and its private admin token file.

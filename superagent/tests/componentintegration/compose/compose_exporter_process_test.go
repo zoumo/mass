@@ -18,8 +18,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/exporter/mirror"
-	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/exporter/pkg/mirror"
+	"github.com/zoumo/mass/superagent/core/pkg"
 )
 
 const (
