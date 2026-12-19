@@ -1130,10 +1130,6 @@
           "id": {
             "type": "string"
           },
-          "lifecycleGeneration": {
-            "format": "int64",
-            "type": "integer"
-          },
           "pullRequests": {
             "items": {
               "$ref": "#/components/schemas/PullRequest"
@@ -5829,10 +5825,6 @@
                               },
                               "id": {
                                 "type": "string"
-                              },
-                              "lifecycleGeneration": {
-                                "format": "int64",
-                                "type": "integer"
                               },
                               "revision": {
                                 "format": "int64",

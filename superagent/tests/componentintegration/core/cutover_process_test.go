@@ -223,7 +223,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "route_key", "route_result", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
 	check(`SELECT name||':'||hidden FROM pragma_table_xinfo('scheduled_tasks') ORDER BY cid`,
 		[]string{
-			"seq:0", "id:3", "owner_type:0", "owner_id:0", "issue_generation:0", "created_at:0", "schedule_anchor:0",
+			"seq:0", "id:3", "owner_type:0", "owner_id:0", "created_at:0", "schedule_anchor:0",
 			"deleted_at:0", "body:0", "status:3", "next_run_at:3", "creation_key:0", "creation_digest:0",
 		})
 	check(`SELECT name||':'||partial FROM pragma_index_list('scheduled_tasks') WHERE origin='c' ORDER BY name`,
@@ -258,14 +258,13 @@ func assertScheduledTaskConstraints(t *testing.T, tx *sql.Tx) {
  VALUES(?1,?2,?3,?3,?4,?5,'digest')`
 	const at = "2026-11-25T09:00:00.000000000Z"
 	active := []byte(`{"status":"active","nextRunAt":"` + at + `"}`)
-	var seq, generation int
+	var seq int
 	var id, status, nextRunAt, bodyType string
 	err := tx.QueryRowContext(t.Context(),
-		insert+` RETURNING seq,id,issue_generation,status,next_run_at,typeof(body)`, nil, nil, at, active, "key").
-		Scan(&seq, &id, &generation, &status, &nextRunAt, &bodyType)
+		insert+` RETURNING seq,id,status,next_run_at,typeof(body)`, nil, nil, at, active, "key").
+		Scan(&seq, &id, &status, &nextRunAt, &bodyType)
 	require.NoError(t, err)
 	require.Equal(t, "mass-st"+strconv.Itoa(seq), id)
-	require.Zero(t, generation)
 	require.Equal(t, "active", status)
 	require.Equal(t, at, nextRunAt)
 	require.Equal(t, "blob", bodyType)

@@ -451,7 +451,8 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	follow := corefixture.TriggerInput("after-issue-cancel")
 	follow.Message.ThreadID, follow.ReplyTarget = corefixture.FixtureThreadID("lifecycle-issue"), nil
 	queued := corefixture.SubmitTriggerInput(t, p, f, follow)
-	require.Equal(t, "pending", corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+queued.EventID).Status)
+	scheduled := triggerOwnedTask(t, p, operatorFile, sleepingTask.ID)
+	require.Equal(t, "pending", corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+scheduled.EventID).Status)
 	require.Equal(t, "pending", corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+queued.EventID).Status)
 	peer.quiet(t, 250*time.Millisecond)
 	issueRecovery := corefixture.RecoveryFor("restore-issue", "replace", issueBinding.ID)
@@ -465,11 +466,15 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	require.Equal(t, restored.ReplacementSessionBindingID, newIssue.ID)
 	require.Equal(t, issueBinding.Generation+1, newIssue.Generation)
 	require.NotEqual(t, issueBinding.SessionID, newIssue.SessionID)
-	var foundFollowup, foundRecovery bool
+	var foundFollowup, foundRecovery, foundScheduled bool
 	for range 4 {
 		call := peer.next(t, "")
 		require.Equal(t, newIssue.SessionID, call.session)
 		for _, internalEvent := range decodeInternalBatch(t, call) {
+			if internalEvent.ID == scheduled.EventID {
+				require.Equal(t, "routed_message", internalEvent.Kind)
+				foundScheduled = true
+			}
 			if internalEvent.ID == queued.EventID {
 				require.Equal(t, "routed_message", internalEvent.Kind)
 				foundFollowup = true
@@ -479,12 +484,14 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 		require.NotContains(t, call.text, "internal_info")
 		foundRecovery = foundRecovery || strings.Contains(call.text, "binding_recovered")
 		call.answer <- nativeSubmitAnswer{complete: true}
-		if foundFollowup && foundRecovery {
+		if foundFollowup && foundRecovery && foundScheduled {
 			break
 		}
 	}
+	require.True(t, foundScheduled)
 	require.True(t, foundFollowup)
 	require.True(t, foundRecovery)
+	corefixture.WaitRouteStatus(t, p, scheduled.EventID, "sent")
 	corefixture.WaitRouteStatus(t, p, queued.EventID, "sent")
 	require.Equal(t, "canceled", corefixture.ReadRecord[core.Issue](t, p, "issues/"+oldIssue.ID).Status)
 	newOwner := startRoleMCP(t, f, newIssue)
@@ -494,13 +501,8 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	}
 	reopenedIssue := mcpWork[core.Issue](t, newOwner, "reopen_issue", corefixture.ReopenIssue("reopen-issue", oldIssue.Revision))
 	require.Equal(t, "active", reopenedIssue.Status)
-	require.Equal(t, oldIssue.LifecycleGeneration+1, reopenedIssue.LifecycleGeneration)
-	tasks := listIssueScheduledTasks(t, newOwner)
-	require.Len(t, tasks, 1)
-	taskAfterReopen := tasks[0]
-	require.Equal(t, sleepingTask.ID, taskAfterReopen.ID)
-	require.Equal(t, "completed", taskAfterReopen.Status)
-	require.Empty(t, taskAfterReopen.NextRunAt)
+	require.Equal(t, oldIssue.Revision+1, reopenedIssue.Revision)
+	require.Equal(t, []core.ScheduledTask{sleepingTask}, listIssueScheduledTasks(t, newOwner))
 	require.Equal(t, "canceled", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID).Status)
 	require.Len(t, ticketBindings(t, p), 2)
 	mcpWorkError(t, issue, "create_ticket", "stale_binding", corefixture.TicketInput(f.Dir, "old-delayed-command"))

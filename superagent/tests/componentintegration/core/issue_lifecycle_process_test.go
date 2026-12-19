@@ -52,7 +52,6 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 	require.Equal(t, reason, *blocked.StatusContent)
 	require.Equal(t, original.Revision+1, blocked.Revision)
 	require.Greater(t, blocked.UpdatedAt, original.UpdatedAt)
-	require.Equal(t, original.LifecycleGeneration, blocked.LifecycleGeneration)
 	require.Equal(t, original.SessionBindingID, blocked.SessionBindingID)
 	mcpWorkError(t, issue, tool, "conflict", issueBlockArgs("wait", original.Revision, nil))
 	mcpWorkError(t, issue, tool, "conflict", issueBlockArgs("stale", original.Revision, nil))
@@ -79,7 +78,6 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 		require.Equal(t, "active", cleared.Status)
 		require.Nil(t, cleared.StatusContent)
 		require.Equal(t, current.Revision+1, cleared.Revision)
-		require.Equal(t, original.LifecycleGeneration, cleared.LifecycleGeneration)
 		require.Equal(t, original.Summary, cleared.Summary)
 		current = cleared
 	}
@@ -96,7 +94,7 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 		require.NoError(t, json.Unmarshal(history[i].Content, &content))
 		require.Equal(t, want, content)
 	}
-	t.Logf("%s generation %d: blocked r%d, restored revised reason r%d, active r%d", binding.OwnerID, current.LifecycleGeneration, blocked.Revision, revised.Revision, current.Revision)
+	t.Logf("%s blocked r%d, restored revised reason r%d, active r%d", binding.OwnerID, blocked.Revision, revised.Revision, current.Revision)
 }
 
 func TestIssueBlockConcurrentDecisions(t *testing.T) {
@@ -184,7 +182,7 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	opened := mcpWork[core.Issue](t, issue, "reopen_issue", corefixture.ReopenIssue("resume", done.Revision))
 	require.Nil(t, opened.StatusContent)
 	require.Equal(t, "active", opened.Status)
-	require.Greater(t, opened.LifecycleGeneration, done.LifecycleGeneration)
+	require.Greater(t, opened.Revision, done.Revision)
 	require.Equal(t, done, mcpWork[core.Issue](t, issue, "complete_issue", complete))
 	require.Equal(t, opened, read())
 	history := mcpWork[struct {

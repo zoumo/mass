@@ -197,11 +197,8 @@ func (change issueChange) apply(ctx context.Context, tx *sql.Tx, b SessionBindin
 		issue.Summary = change.content
 	case "issue_blocked":
 		issue.Status, issue.StatusContent = "blocked", change.content
-	case "issue_unblocked":
+	case "issue_unblocked", "issue_reopened":
 		issue.Status, issue.StatusContent = "active", nil
-	case "issue_reopened":
-		issue.Status, issue.StatusContent = "active", nil
-		issue.LifecycleGeneration++
 	case "issue_completed":
 		var unfinished bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 "+unfinishedTicketsInIssue+")", issue.ID).Scan(&unfinished); err != nil {
@@ -215,17 +212,12 @@ func (change issueChange) apply(ctx context.Context, tx *sql.Tx, b SessionBindin
 				return err
 			}
 		}
-		if err := closeIssueScheduledTasks(ctx, tx, issue.ID, issue.LifecycleGeneration, now()); err != nil {
-			return err
-		}
 		issue.Status, issue.StatusContent = "completed", change.content
-		issue.LifecycleGeneration++
 	case "issue_canceled":
-		if err := cancelIssueWork(ctx, tx, b, issue.LifecycleGeneration, change.content); err != nil {
+		if err := cancelIssueWork(ctx, tx, b, change.content); err != nil {
 			return err
 		}
 		issue.Status, issue.StatusContent = "canceled", change.content
-		issue.LifecycleGeneration++
 	}
 	return nil
 }

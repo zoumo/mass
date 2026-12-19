@@ -62,7 +62,6 @@ CREATE TABLE scheduled_tasks (
  seq INTEGER PRIMARY KEY AUTOINCREMENT,
  id TEXT GENERATED ALWAYS AS ('mass-st' || seq) STORED NOT NULL UNIQUE,
  owner_type TEXT CHECK(owner_type='issue'), owner_id TEXT REFERENCES issues(id),
- issue_generation INTEGER NOT NULL DEFAULT 0,
  created_at TEXT NOT NULL, schedule_anchor TEXT NOT NULL, deleted_at TEXT, body BLOB NOT NULL,
  status TEXT GENERATED ALWAYS AS (body->>'$.status') STORED NOT NULL CHECK(status IN ('active','paused','completed')),
  next_run_at TEXT GENERATED ALWAYS AS (body->>'$.nextRunAt') STORED,

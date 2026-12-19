@@ -61,20 +61,6 @@ func (_c *ScheduledTaskCreate) SetNillableOwnerID(v *string) *ScheduledTaskCreat
 	return _c
 }
 
-// SetIssueGeneration sets the "issue_generation" field.
-func (_c *ScheduledTaskCreate) SetIssueGeneration(v int) *ScheduledTaskCreate {
-	_c.mutation.SetIssueGeneration(v)
-	return _c
-}
-
-// SetNillableIssueGeneration sets the "issue_generation" field if the given value is not nil.
-func (_c *ScheduledTaskCreate) SetNillableIssueGeneration(v *int) *ScheduledTaskCreate {
-	if v != nil {
-		_c.SetIssueGeneration(*v)
-	}
-	return _c
-}
-
 // SetCreatedAt sets the "created_at" field.
 func (_c *ScheduledTaskCreate) SetCreatedAt(v string) *ScheduledTaskCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -160,7 +146,6 @@ func (_c *ScheduledTaskCreate) Mutation() *ScheduledTaskMutation {
 
 // Save creates the ScheduledTask in the database.
 func (_c *ScheduledTaskCreate) Save(ctx context.Context) (*ScheduledTask, error) {
-	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -186,23 +171,12 @@ func (_c *ScheduledTaskCreate) ExecX(ctx context.Context) {
 	}
 }
 
-// defaults sets the default values of the builder before save.
-func (_c *ScheduledTaskCreate) defaults() {
-	if _, ok := _c.mutation.IssueGeneration(); !ok {
-		v := scheduledtask.DefaultIssueGeneration
-		_c.mutation.SetIssueGeneration(v)
-	}
-}
-
 // check runs all checks and user-defined validators on the builder.
 func (_c *ScheduledTaskCreate) check() error {
 	if v, ok := _c.mutation.OwnerType(); ok {
 		if err := scheduledtask.OwnerTypeValidator(v); err != nil {
 			return &ValidationError{Name: "owner_type", err: fmt.Errorf(`ent: validator failed for field "ScheduledTask.owner_type": %w`, err)}
 		}
-	}
-	if _, ok := _c.mutation.IssueGeneration(); !ok {
-		return &ValidationError{Name: "issue_generation", err: errors.New(`ent: missing required field "ScheduledTask.issue_generation"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "ScheduledTask.created_at"`)}
@@ -268,10 +242,6 @@ func (_c *ScheduledTaskCreate) createSpec() (*ScheduledTask, *sqlgraph.CreateSpe
 		_spec.SetField(scheduledtask.FieldOwnerID, field.TypeString, value)
 		_node.OwnerID = value
 	}
-	if value, ok := _c.mutation.IssueGeneration(); ok {
-		_spec.SetField(scheduledtask.FieldIssueGeneration, field.TypeInt, value)
-		_node.IssueGeneration = value
-	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(scheduledtask.FieldCreatedAt, field.TypeString, value)
 		_node.CreatedAt = value
@@ -325,7 +295,6 @@ func (_c *ScheduledTaskCreateBulk) Save(ctx context.Context) ([]*ScheduledTask, 
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
-			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*ScheduledTaskMutation)
 				if !ok {

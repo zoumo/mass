@@ -422,8 +422,10 @@ func TestOutboxPermanentFailureAfterIssueStatusChange(t *testing.T) {
 				recovery := corefixture.RecoveryFor("restore-issue", "settle", binding.ID)
 				recovery.StopRuntime = true
 				restored := corefixture.RecoverRoleBinding(t, p, operator, recovery)
-				binding = corefixture.WaitBinding(t, p, "issue", decisionState.ID, "ready")
-				require.Equal(t, restored.ReplacementSessionBindingID, binding.ID)
+				require.Empty(t, restored.ReplacementSessionBindingID)
+				ready := corefixture.WaitBinding(t, p, "issue", decisionState.ID, "ready")
+				require.Equal(t, binding.ID, ready.ID)
+				require.Equal(t, binding.SessionUID, ready.SessionUID)
 				issue = startRoleMCP(t, f, binding)
 			}
 			corefixture.WaitWorkEvent(t, p, notice.ID, "sent")
@@ -440,7 +442,6 @@ func TestOutboxPermanentFailureAfterIssueStatusChange(t *testing.T) {
 			current := mcpWork[core.Issue](t, issue, "get_issue", struct{}{})
 			require.Equal(t, decisionState.Status, current.Status)
 			require.Equal(t, decisionState.StatusContent, current.StatusContent)
-			require.Equal(t, decisionState.LifecycleGeneration, current.LifecycleGeneration)
 			require.Equal(t, decisionState.Revision, current.Revision)
 		})
 	}

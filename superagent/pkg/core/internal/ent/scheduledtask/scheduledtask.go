@@ -19,8 +19,6 @@ const (
 	FieldOwnerType = "owner_type"
 	// FieldOwnerID holds the string denoting the owner_id field in the database.
 	FieldOwnerID = "owner_id"
-	// FieldIssueGeneration holds the string denoting the issue_generation field in the database.
-	FieldIssueGeneration = "issue_generation"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldScheduleAnchor holds the string denoting the schedule_anchor field in the database.
@@ -47,7 +45,6 @@ var Columns = []string{
 	FieldBusinessID,
 	FieldOwnerType,
 	FieldOwnerID,
-	FieldIssueGeneration,
 	FieldCreatedAt,
 	FieldScheduleAnchor,
 	FieldDeletedAt,
@@ -67,11 +64,6 @@ func ValidColumn(column string) bool {
 	}
 	return false
 }
-
-var (
-	// DefaultIssueGeneration holds the default value on creation for the "issue_generation" field.
-	DefaultIssueGeneration int
-)
 
 // OwnerType defines the type for the "owner_type" enum field.
 type OwnerType string
@@ -140,11 +132,6 @@ func ByOwnerType(opts ...sql.OrderTermOption) OrderOption {
 // ByOwnerID orders the results by the owner_id field.
 func ByOwnerID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldOwnerID, opts...).ToFunc()
-}
-
-// ByIssueGeneration orders the results by the issue_generation field.
-func ByIssueGeneration(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldIssueGeneration, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

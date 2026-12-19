@@ -44,11 +44,8 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 	if d.Recipient.Kind == "ticket" {
 		return workEventCurrent(ctx, tx, b, *d)
 	}
-	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind {
+	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind || d.Kind == routedMessageKind {
 		return true, nil
-	}
-	if d.Kind == routedMessageKind {
-		return scheduledTaskDeliveryCurrent(ctx, tx, *d)
 	}
 	issue, err := readIssue(ctx, tx, d.Recipient.IssueID)
 	if err != nil {

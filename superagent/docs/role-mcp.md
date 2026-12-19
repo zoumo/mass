@@ -386,13 +386,14 @@ Issue Sessions manage their own tasks through `create_scheduled_task`,
 Core derives `owner: {type:"issue",id}` from the Issue binding and scopes reads
 and mutations to that owner. Updates and deletion require `expectedRevision`.
 Pause or resume by updating `status` to `paused` or `active`; changing only
-`content` keeps the existing schedule. An active or blocked Issue can delete
-its own task from an earlier lifecycle.
+`content` keeps the existing schedule. Creation requires an active or blocked Issue.
+A completed or canceled Issue can still manage existing tasks at their current
+task revision. Pause or delete tasks explicitly to stop future runs.
 
-An active or blocked Issue receives its task's Message via `routed_message` and
-StartOrSteer (use `get_trigger_message` for content blocks when referenced). Closing the
-Issue settles its tasks and supersedes unconfirmed delivery events for that
-lifecycle.
+Core delivers each activation as a `routed_message` to the owning Issue's
+current Session via StartOrSteer. Use `get_trigger_message` to read referenced
+content. The Issue keeps its status until you explicitly call `reopen_issue`
+to resume business work.
 
 ## Internal event dispatch
 

@@ -2332,26 +2332,24 @@ func (m *OutboxMutation) ResetEdge(name string) error {
 // ScheduledTaskMutation represents an operation that mutates the ScheduledTask nodes in the graph.
 type ScheduledTaskMutation struct {
 	config
-	op                  Op
-	typ                 string
-	id                  *int64
-	business_id         *string
-	owner_type          *scheduledtask.OwnerType
-	owner_id            *string
-	issue_generation    *int
-	addissue_generation *int
-	created_at          *string
-	schedule_anchor     *string
-	deleted_at          *string
-	body                *[]byte
-	status              *scheduledtask.Status
-	next_run_at         *string
-	creation_key        *string
-	creation_digest     *string
-	clearedFields       map[string]struct{}
-	done                bool
-	oldValue            func(context.Context) (*ScheduledTask, error)
-	predicates          []predicate.ScheduledTask
+	op              Op
+	typ             string
+	id              *int64
+	business_id     *string
+	owner_type      *scheduledtask.OwnerType
+	owner_id        *string
+	created_at      *string
+	schedule_anchor *string
+	deleted_at      *string
+	body            *[]byte
+	status          *scheduledtask.Status
+	next_run_at     *string
+	creation_key    *string
+	creation_digest *string
+	clearedFields   map[string]struct{}
+	done            bool
+	oldValue        func(context.Context) (*ScheduledTask, error)
+	predicates      []predicate.ScheduledTask
 }
 
 var _ ent.Mutation = (*ScheduledTaskMutation)(nil)
@@ -2603,62 +2601,6 @@ func (m *ScheduledTaskMutation) OwnerIDCleared() bool {
 func (m *ScheduledTaskMutation) ResetOwnerID() {
 	m.owner_id = nil
 	delete(m.clearedFields, scheduledtask.FieldOwnerID)
-}
-
-// SetIssueGeneration sets the "issue_generation" field.
-func (m *ScheduledTaskMutation) SetIssueGeneration(i int) {
-	m.issue_generation = &i
-	m.addissue_generation = nil
-}
-
-// IssueGeneration returns the value of the "issue_generation" field in the mutation.
-func (m *ScheduledTaskMutation) IssueGeneration() (r int, exists bool) {
-	v := m.issue_generation
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldIssueGeneration returns the old "issue_generation" field's value of the ScheduledTask entity.
-// If the ScheduledTask object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ScheduledTaskMutation) OldIssueGeneration(ctx context.Context) (v int, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldIssueGeneration is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldIssueGeneration requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldIssueGeneration: %w", err)
-	}
-	return oldValue.IssueGeneration, nil
-}
-
-// AddIssueGeneration adds i to the "issue_generation" field.
-func (m *ScheduledTaskMutation) AddIssueGeneration(i int) {
-	if m.addissue_generation != nil {
-		*m.addissue_generation += i
-	} else {
-		m.addissue_generation = &i
-	}
-}
-
-// AddedIssueGeneration returns the value that was added to the "issue_generation" field in this mutation.
-func (m *ScheduledTaskMutation) AddedIssueGeneration() (r int, exists bool) {
-	v := m.addissue_generation
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetIssueGeneration resets all changes to the "issue_generation" field.
-func (m *ScheduledTaskMutation) ResetIssueGeneration() {
-	m.issue_generation = nil
-	m.addissue_generation = nil
 }
 
 // SetCreatedAt sets the "created_at" field.
@@ -3022,7 +2964,7 @@ func (m *ScheduledTaskMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ScheduledTaskMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 11)
 	if m.business_id != nil {
 		fields = append(fields, scheduledtask.FieldBusinessID)
 	}
@@ -3031,9 +2973,6 @@ func (m *ScheduledTaskMutation) Fields() []string {
 	}
 	if m.owner_id != nil {
 		fields = append(fields, scheduledtask.FieldOwnerID)
-	}
-	if m.issue_generation != nil {
-		fields = append(fields, scheduledtask.FieldIssueGeneration)
 	}
 	if m.created_at != nil {
 		fields = append(fields, scheduledtask.FieldCreatedAt)
@@ -3073,8 +3012,6 @@ func (m *ScheduledTaskMutation) Field(name string) (ent.Value, bool) {
 		return m.OwnerType()
 	case scheduledtask.FieldOwnerID:
 		return m.OwnerID()
-	case scheduledtask.FieldIssueGeneration:
-		return m.IssueGeneration()
 	case scheduledtask.FieldCreatedAt:
 		return m.CreatedAt()
 	case scheduledtask.FieldScheduleAnchor:
@@ -3106,8 +3043,6 @@ func (m *ScheduledTaskMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldOwnerType(ctx)
 	case scheduledtask.FieldOwnerID:
 		return m.OldOwnerID(ctx)
-	case scheduledtask.FieldIssueGeneration:
-		return m.OldIssueGeneration(ctx)
 	case scheduledtask.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case scheduledtask.FieldScheduleAnchor:
@@ -3153,13 +3088,6 @@ func (m *ScheduledTaskMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetOwnerID(v)
-		return nil
-	case scheduledtask.FieldIssueGeneration:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetIssueGeneration(v)
 		return nil
 	case scheduledtask.FieldCreatedAt:
 		v, ok := value.(string)
@@ -3224,21 +3152,13 @@ func (m *ScheduledTaskMutation) SetField(name string, value ent.Value) error {
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *ScheduledTaskMutation) AddedFields() []string {
-	var fields []string
-	if m.addissue_generation != nil {
-		fields = append(fields, scheduledtask.FieldIssueGeneration)
-	}
-	return fields
+	return nil
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *ScheduledTaskMutation) AddedField(name string) (ent.Value, bool) {
-	switch name {
-	case scheduledtask.FieldIssueGeneration:
-		return m.AddedIssueGeneration()
-	}
 	return nil, false
 }
 
@@ -3247,13 +3167,6 @@ func (m *ScheduledTaskMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *ScheduledTaskMutation) AddField(name string, value ent.Value) error {
 	switch name {
-	case scheduledtask.FieldIssueGeneration:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddIssueGeneration(v)
-		return nil
 	}
 	return fmt.Errorf("unknown ScheduledTask numeric field %s", name)
 }
@@ -3328,9 +3241,6 @@ func (m *ScheduledTaskMutation) ResetField(name string) error {
 		return nil
 	case scheduledtask.FieldOwnerID:
 		m.ResetOwnerID()
-		return nil
-	case scheduledtask.FieldIssueGeneration:
-		m.ResetIssueGeneration()
 		return nil
 	case scheduledtask.FieldCreatedAt:
 		m.ResetCreatedAt()
