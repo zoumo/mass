@@ -20,8 +20,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 func ticketBindings(t *testing.T, p *corefixture.Process) []core.SessionBinding {

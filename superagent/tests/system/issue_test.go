@@ -11,8 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 const note = "Release candidate 42 is ready"

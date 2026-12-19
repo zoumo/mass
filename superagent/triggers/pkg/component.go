@@ -6,9 +6,9 @@ import (
 	"io"
 	"path/filepath"
 
+	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 	"github.com/zoumo/mass/superagent/triggers/pkg/dws"
 	"github.com/zoumo/mass/superagent/triggers/pkg/github"
-	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
 
 const (

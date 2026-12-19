@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 	"github.com/zoumo/mass/superagent/core/internal/ent/outbox"
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
 func decodeOutboxResult(w http.ResponseWriter, r *http.Request, request any) error {

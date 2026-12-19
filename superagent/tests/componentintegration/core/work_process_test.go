@@ -9,8 +9,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 func mcpWork[T any](t *testing.T, c *roleMCPClient, name string, request any) T {

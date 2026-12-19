@@ -25,8 +25,8 @@ import (
 	"github.com/zoumo/mass/internal/httpaddress"
 	"github.com/zoumo/mass/internal/otlpexport"
 	"github.com/zoumo/mass/massd/pkg/massd"
-	"github.com/zoumo/mass/superagent/exporter/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/exporter/pkg"
 )
 
 const (

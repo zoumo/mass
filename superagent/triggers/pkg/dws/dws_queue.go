@@ -14,9 +14,9 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 
+	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 	"github.com/zoumo/mass/superagent/triggers/pkg/dws/internal/queueent"
 	"github.com/zoumo/mass/superagent/triggers/pkg/dws/internal/queueent/submission"
-	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
 
 const dwsDatabaseApplicationID = 0x44575354 // DWST

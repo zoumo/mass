@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/zoumo/mass/superagent/exporter/pkg/mirror"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/exporter/pkg/mirror"
 )
 
 var errCoreContract = errors.New("configured Core endpoint does not serve Issue/Ticket change lists; use the Issue/Ticket Core with exporter support")

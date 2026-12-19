@@ -16,8 +16,8 @@ import (
 	osprocess "github.com/shirou/gopsutil/v4/process"
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/daemon"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/daemon"
 )
 
 type dispatchPerfConfig struct {

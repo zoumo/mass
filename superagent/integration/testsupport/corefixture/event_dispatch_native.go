@@ -12,8 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	massdserver "github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/client"
+	massdserver "github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 

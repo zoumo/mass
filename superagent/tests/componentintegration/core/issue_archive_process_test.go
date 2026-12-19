@@ -11,8 +11,8 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 func waitIssueArchive(t *testing.T, boundary *corefixture.RouteBoundary, p *corefixture.Process, b core.SessionBinding) {

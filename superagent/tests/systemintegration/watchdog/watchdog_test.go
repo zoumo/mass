@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/internal/watchdogfixture"
+	"github.com/zoumo/mass/superagent/integration/testsupport/watchdogfixture"
 )
 
 // Opt in to a real model turn using the caller's existing Claude authentication.

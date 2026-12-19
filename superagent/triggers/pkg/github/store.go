@@ -15,12 +15,12 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 
+	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 	githubent "github.com/zoumo/mass/superagent/triggers/pkg/github/internal/ent"
 	"github.com/zoumo/mass/superagent/triggers/pkg/github/internal/ent/pending"
 	"github.com/zoumo/mass/superagent/triggers/pkg/github/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/triggers/pkg/github/internal/ent/ratelimit"
 	entrepository "github.com/zoumo/mass/superagent/triggers/pkg/github/internal/ent/repository"
-	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
 
 const (
