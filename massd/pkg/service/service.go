@@ -759,17 +759,18 @@ func (s *Service) GetSession(ref resource.SessionRef) (resource.Session, error) 
 	}
 	switch session.Status.State {
 	case events.Idle, events.Running, events.RequiresAction:
-		session.Status.State = s.currentSessionState(session)
+		s.mu.Lock()
+		l := s.reusableLaneLocked(session, nil)
+		s.mu.Unlock()
+		session.Status.State, _ = s.currentSessionState(session, l)
 	}
 	return session, nil
 }
 
-func (s *Service) currentSessionState(session resource.Session) events.SessionState {
-	s.mu.Lock()
-	l := s.reusableLaneLocked(session, nil)
-	s.mu.Unlock()
+// The boolean reports whether the same lane is still reusable after Status.
+func (s *Service) currentSessionState(session resource.Session, l *lane) (events.SessionState, bool) {
 	if l == nil {
-		return events.Unknown
+		return events.Unknown, false
 	}
 	// A reconnect can keep the stream open without publishing a transition
 	// on loss or recovery. Use the SDK snapshot only to veto stale state,
@@ -777,13 +778,13 @@ func (s *Service) currentSessionState(session resource.Session) events.SessionSt
 	current := l.binding.Status().State
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.reusableLaneLocked(session, nil) != l || !l.stateObserved || current == events.Unknown {
-		return events.Unknown
+	if s.reusableLaneLocked(session, nil) != l {
+		return events.Unknown, false
 	}
-	if l.observedState == events.Idle && current != events.Idle {
-		return events.Unknown
+	if !l.stateObserved || current == events.Unknown || l.observedState == events.Idle && current != events.Idle {
+		return events.Unknown, true
 	}
-	return l.observedState
+	return l.observedState, true
 }
 
 func (s *Service) readSession(ref resource.SessionRef) (resource.Session, error) {
