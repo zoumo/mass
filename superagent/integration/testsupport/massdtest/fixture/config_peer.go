@@ -1,0 +1,298 @@
+package fixture
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
+
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
+)
+
+type ConfigNativeCall struct {
+	Method        string
+	Params        map[string]any
+	Respond       func(any)
+	Emit          func(any)
+	Notify        func(method string, params any)
+	Reject        func()
+	RejectCode    func(int)
+	RejectMessage func(string)
+	Disconnect    func()
+}
+
+type ConfigNativePeer struct {
+	Archived      atomic.Bool
+	RejectArchive atomic.Bool
+	RejectClose   atomic.Bool
+	Session       runtime.Session
+	Kind, CWD, ID string
+	Executable    string
+	version       string
+	contextUsage  bool
+	Listener      net.Listener
+	Calls         chan ConfigNativeCall
+	Opened        chan []string
+	done          chan struct{}
+	mu            sync.Mutex
+	conns         map[net.Conn]bool
+	wg            sync.WaitGroup
+	acceptWG      sync.WaitGroup
+	trace         []string
+}
+
+func NewConfigNativePeer(t *testing.T, bin, kind string, version ...string) *ConfigNativePeer {
+	t.Helper()
+	return newConfigNativePeer(t, bin, kind, false, version...)
+}
+
+func NewContextUsageNativePeer(t *testing.T, bin string) *ConfigNativePeer {
+	t.Helper()
+	return newConfigNativePeer(t, bin, "claude", true)
+}
+
+func newConfigNativePeer(t *testing.T, bin, kind string, contextUsage bool, version ...string) *ConfigNativePeer {
+	t.Helper()
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	var listenConfig net.ListenConfig
+	listener, err := listenConfig.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	p := &ConfigNativePeer{Kind: kind, CWD: cwd, ID: "native-thread", Executable: bin, Listener: listener, Calls: make(chan ConfigNativeCall, 64), Opened: make(chan []string, 8), done: make(chan struct{}), conns: map[net.Conn]bool{}, contextUsage: contextUsage}
+	p.version = nativeclaude.MinimumCLIVersion
+	if len(version) > 0 {
+		p.version = version[0]
+	}
+	if kind == "claude" {
+		p.ID = "33333333-3333-4333-8333-333333333333"
+	}
+	p.acceptWG.Go(func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			p.mu.Lock()
+			p.conns[conn] = true
+			p.mu.Unlock()
+			p.wg.Go(func() { p.serve(conn) })
+		}
+	})
+	t.Cleanup(func() {
+		close(p.done)
+		_ = listener.Close()
+		p.acceptWG.Wait()
+		p.mu.Lock()
+		for c := range p.conns {
+			_ = c.Close()
+		}
+		p.mu.Unlock()
+		p.wg.Wait()
+		readback, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		var dialer net.Dialer
+		conn, err := dialer.DialContext(readback, "tcp", listener.Addr().String())
+		if conn != nil {
+			_ = conn.Close()
+		}
+		require.Error(t, err, "owned peer listener must be released")
+	})
+	return p
+}
+
+func (p *ConfigNativePeer) serve(conn net.Conn) {
+	defer conn.Close()
+	defer func() { p.mu.Lock(); delete(p.conns, conn); p.mu.Unlock() }()
+	var writeMu sync.Mutex
+	send := func(v any) {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		if err := json.NewEncoder(conn).Encode(v); err != nil {
+			p.mu.Lock()
+			p.trace = append(p.trace, "write error: "+err.Error())
+			p.mu.Unlock()
+		}
+	}
+	thread := func() map[string]any {
+		dir := "sessions"
+		if p.Archived.Load() {
+			dir = "archived_sessions"
+		}
+		return map[string]any{"path": "/synthetic/" + dir + "/main.jsonl", "id": p.ID, "sessionId": "native-session", "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": p.CWD, "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}}
+	}
+	scan := bufio.NewScanner(conn)
+	startupSettings := p.Kind == "claude"
+	for scan.Scan() {
+		raw := append([]byte(nil), scan.Bytes()...)
+		p.mu.Lock()
+		p.trace = append(p.trace, string(raw))
+		p.mu.Unlock()
+		var v map[string]any
+		if json.Unmarshal(raw, &v) != nil {
+			return
+		}
+		if v["peerOpen"] == true {
+			var args []string
+			for _, a := range v["args"].([]any) {
+				args = append(args, a.(string))
+			}
+			if p.Kind == "claude" {
+				for _, arg := range args {
+					if id, ok := strings.CutPrefix(arg, "--session-id="); ok {
+						p.ID = id
+					}
+					if id, ok := strings.CutPrefix(arg, "--resume="); ok {
+						p.ID = id
+					}
+				}
+			}
+			select {
+			case p.Opened <- args:
+			case <-p.done:
+				return
+			}
+			continue
+		}
+		method, _ := v["method"].(string)
+		params, _ := v["params"].(map[string]any)
+		disconnect := func() { _ = conn.Close() }
+		respond := func(result any) { send(map[string]any{"id": v["id"], "result": result}) }
+		reject := func() {
+			send(map[string]any{"id": v["id"], "error": map[string]any{"code": -32602, "message": "SECRET native rejection"}})
+		}
+		if p.Kind == "claude" {
+			if reply, ok := clipeer.StatusReply(v, p.ID, p.CWD); ok {
+				send(reply)
+				continue
+			}
+			if v["type"] == "user" {
+				select {
+				case p.Calls <- ConfigNativeCall{Method: "user", Params: v, Emit: send, Disconnect: disconnect}:
+				case <-p.done:
+					return
+				}
+				continue
+			}
+			if v["type"] != "control_request" {
+				continue
+			}
+			params = v["request"].(map[string]any)
+			method = params["subtype"].(string)
+			requestID := v["request_id"]
+			respond = func(result any) {
+				response := map[string]any{"subtype": "success", "request_id": requestID}
+				if result != nil {
+					response["response"] = result
+				}
+				send(map[string]any{"type": "control_response", "response": response})
+			}
+			reject = func() {
+				send(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": requestID, "error": "SECRET native rejection"}})
+			}
+		}
+		switch method {
+		case "initialize":
+			if p.Kind == "codex" {
+				respond(map[string]any{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
+			} else {
+				respond(map[string]any{"current_permission_mode": testpeer.ClaudeFullAccessMode})
+				send(map[string]any{"type": "system", "subtype": "init", "session_id": p.ID, "cwd": p.CWD, "claude_code_version": p.version})
+				send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": p.ID, "state": "idle"})
+			}
+		case "claim_session":
+			cwd, _ := params["cwd"].(string)
+			if cwd == "" {
+				cwd = p.CWD
+			}
+			respond(map[string]any{"status": "ok", "session_id": p.ID, "cwd": cwd})
+		case "initialized":
+		case "config/read":
+			respond(testpeer.CodexConfigReadResult())
+		case "thread/start", "thread/resume":
+			respond(map[string]any{"thread": thread(), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": p.CWD, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
+			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": p.ID, "status": map[string]any{"type": "idle"}}})
+		case "thread/read":
+			respond(map[string]any{"thread": thread()})
+		case "thread/archive", "thread/unarchive":
+			if p.RejectArchive.Load() || params["threadId"] != p.ID {
+				reject()
+				continue
+			}
+			p.Archived.Store(method == "thread/archive")
+			if method == "thread/unarchive" {
+				respond(map[string]any{"thread": thread()})
+			} else {
+				respond(map[string]any{})
+			}
+		case "turn/interrupt":
+			respond(map[string]any{})
+		case "thread/unsubscribe":
+			if p.RejectClose.Load() {
+				reject()
+				continue
+			}
+			respond(map[string]any{"status": "unsubscribed"})
+		case "get_context_usage":
+			if !p.contextUsage {
+				reject()
+				continue
+			}
+			select {
+			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Emit: send, Reject: reject}:
+			case <-p.done:
+				return
+			}
+		case "thread/inject_items", "turn/start", "turn/steer", "thread/settings/update", "thread/name/set", "rename_session", "set_model", "get_settings", "apply_flag_settings":
+			if method == "get_settings" && startupSettings {
+				respond(testpeer.ClaudeSettings(testpeer.ClaudeFullAccessSandbox))
+				startupSettings = false
+				continue
+			}
+			select {
+			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Notify: func(method string, params any) {
+				send(map[string]any{"method": method, "params": params})
+			}, Reject: reject, RejectCode: func(code int) {
+				send(map[string]any{"id": v["id"], "error": map[string]any{"code": code, "message": "SECRET native rejection"}})
+			}, RejectMessage: func(message string) {
+				send(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": v["request_id"], "error": message}})
+			}, Disconnect: disconnect}:
+			case <-p.done:
+				return
+			}
+		case "interrupt":
+			respond(map[string]any{})
+		default:
+			panic(fmt.Sprintf("unexpected %s method %s", p.Kind, method))
+		}
+	}
+}
+
+func (p *ConfigNativePeer) Next(t *testing.T) ConfigNativeCall {
+	t.Helper()
+	select {
+	case call := <-p.Calls:
+		return call
+	case <-Context(t).Done():
+		t.Fatal("native config request missing")
+		return ConfigNativeCall{}
+	}
+}
+
+func (p *ConfigNativePeer) Trace() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.trace)
+}

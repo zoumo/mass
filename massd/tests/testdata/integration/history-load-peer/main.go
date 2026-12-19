@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
 func main() {

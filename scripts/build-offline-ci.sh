@@ -43,12 +43,12 @@ build testdws -race ./superagent/triggers/pkg/dws/testdata/dws-fixture
 build massd-race -race ./cmd/massd
 build live-config-peer-race -race ./massd/tests/testdata/integration/live-config-peer
 build claude-mcp-peer ./superagent/core/pkg/testdata/claude-mcp-peer
-build mass-replay-peer ./internal/recordingtest/cmd/replaypeer
-build claude-replay ./internal/recordingtest/cmd/claudereplay
-build codex-replay ./internal/recordingtest/cmd/codexreplay
+build mass-replay-peer ./superagent/integration/testsupport/recordingtest/cmd/replaypeer
+build claude-replay ./superagent/integration/testsupport/recordingtest/cmd/claudereplay
+build codex-replay ./superagent/integration/testsupport/recordingtest/cmd/codexreplay
 build mass-integration/massd ./cmd/massd
 build mass-integration/massctl ./cmd/massctl
-build mass-integration/mass-testpeer-codex ./internal/testpeer/cmd/testpeer
+build mass-integration/mass-testpeer-codex ./superagent/integration/testsupport/testpeer/cmd/testpeer
 for peer in claude-continuity claude-linked-replay claude-load-peer history-load-peer lifecycle-peer \
   live-config-peer ticket08-continuity-peer ticket08-lifecycle-peer ticket08-load-peer \
   ticket14-codex-peer ticket14-recovery-peer ticket18-approval-peer; do

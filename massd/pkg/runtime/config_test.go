@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/processenv"
 
-	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"

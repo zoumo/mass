@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/zoumo/mass/internal/testpeer/daemon"
+	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer/daemon"
 )
 
 const (

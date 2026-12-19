@@ -32,7 +32,7 @@ run = "go test -race -count=1 -v -timeout=600s ./massd/tests/system/replay"
 [tasks."massd:test:replay"]
 description = "Run the strict fixed replays and the recording audits offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -race -count=1 -v -timeout=600s ./massd/tests/system/replay ./internal/recordingtest/audit"
+run = "go test -race -count=1 -v -timeout=600s ./massd/tests/system/replay ./superagent/integration/testsupport/recordingtest/audit"
 
 [tasks."massd:test"]
 description = "Run the offline massd package, integration, and strict replay suites"
