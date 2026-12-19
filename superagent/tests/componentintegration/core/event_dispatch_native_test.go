@@ -256,7 +256,7 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 					Config struct {
 						Server struct {
 							Headers map[string]string `json:"http_headers"`
-						} `json:"mcp_servers.superagent"`
+						} `json:"mcp_servers.superagent-ticket"`
 					} `json:"config"`
 				} `json:"params"`
 			}
