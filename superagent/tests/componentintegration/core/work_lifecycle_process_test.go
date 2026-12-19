@@ -3,6 +3,7 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -555,6 +556,14 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 }
 
 func TestClaudeRouterReplacesMissingProjectAfterOwnerRelease(t *testing.T) {
+	for _, archived := range []bool{false, true} {
+		t.Run(fmt.Sprintf("archived=%t", archived), func(t *testing.T) {
+			testClaudeRouterMissingProject(t, archived)
+		})
+	}
+}
+
+func testClaudeRouterMissingProject(t *testing.T, archived bool) {
 	endpoint, c, native, _, workspace, project := startClaudeBindingPeer(t)
 	f, _ := routerClaudeFixture(t, endpoint, workspace)
 	p := f.Start()
@@ -575,8 +584,11 @@ func TestClaudeRouterReplacesMissingProjectAfterOwnerRelease(t *testing.T) {
 		return err == nil
 	}, 5*time.Second, 25*time.Millisecond)
 	stopRouterRuntime(t, c, original)
-	require.NoError(t, os.Remove(originalTranscript))
 	ref := resource.SessionRef{SessionID: original.SessionID}
+	if archived {
+		require.NoError(t, c.ArchiveSession(t.Context(), ref, nil))
+	}
+	require.NoError(t, os.Remove(originalTranscript))
 
 	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-router-recovery"))
 	require.Eventually(t, func() bool {
@@ -591,6 +603,7 @@ func TestClaudeRouterReplacesMissingProjectAfterOwnerRelease(t *testing.T) {
 	require.NoError(t, c.GetSession(t.Context(), ref, &oldSession))
 	require.Equal(t, "offline", string(oldSession.Status.State))
 	require.Equal(t, resource.SessionReasonRecoveryMissing, oldSession.Status.Reason)
+	require.Equal(t, archived, oldSession.Spec.Archived)
 	retired := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
 	require.Equal(t, "revoked", retired.State)
 	require.NotNil(t, retired.Close)
@@ -829,13 +842,21 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	require.Equal(t, reviewStart, corefixture.WaitWorkEvent(t, p, review.SessionBinding.StartEventID, "sent"))
 
 	require.NoError(t, c.CloseSession(t.Context(), reviewRef, &released))
+	require.NoError(t, c.ArchiveSession(t.Context(), reviewRef, &released))
+	require.True(t, released.Spec.Archived)
 	require.NoError(t, os.Remove(filepath.Join(project, reviewBinding.SessionID+".jsonl")))
+	// MASS keeps the archived bit when it confirms missing recovery material.
+	require.Error(t, c.ResumeSession(t.Context(), reviewRef, nil))
+	require.NoError(t, c.GetSession(t.Context(), reviewRef, &released))
+	require.True(t, released.Spec.Archived)
+	require.Equal(t, resource.SessionReasonRecoveryMissing, released.Status.Reason)
 	lostReview := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", core.TicketRequest{
 		OperationID: "claude-replace-missing-transcript", TicketID: review.Ticket.ID, ExpectedRevision: reviewUpdate.Ticket.Revision,
 		Content: corefixture.WorkContent("Continue the review with the latest goal."),
 	})
 	retired := corefixture.WaitBinding(t, p, "ticket", reattached.ID, "revoked")
 	require.NotNil(t, retired.Recovery)
+	require.False(t, retired.PreviousOwnerUnknown)
 	replacement := corefixture.WaitBinding(t, p, "ticket", retired.Recovery.ReplacementSessionBindingID, "ready")
 	require.NotEqual(t, reattached.SessionID, replacement.SessionID)
 	require.NotEqual(t, reattached.SessionUID, replacement.SessionUID)

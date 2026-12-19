@@ -310,7 +310,7 @@ func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.S
 	return found, nil
 }
 
-func hasUnsettledBindingInput(ctx context.Context, tx *sql.Tx, b SessionBinding) (bool, error) {
+func hasUnsettledBindingInput(ctx context.Context, tx recoveryReader, b SessionBinding) (bool, error) {
 	var found bool
 	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching')", b.Role, b.eventRecipientID()).Scan(&found)
 	return found, err

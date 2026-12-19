@@ -160,6 +160,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 		return result, event, problem("failed_precondition", "only terminal Tickets may be reopened; reopen before sending work")
 	}
 	event = ticketEvent(t, id, "", r.Content, r.Refs)
+	startSession := t.CurrentSessionBindingID == "" || tool == "reopen_ticket"
 
 	switch tool {
 	case "create_ticket":
@@ -183,6 +184,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 				}
 				return result, event, problem("failed_precondition", reason)
 			}
+			startSession = binding.State == "dormant"
 			if binding.ReminderEventID != "" {
 				if err := supersedeInternalEvent(ctx, tx, binding.ReminderEventID); err != nil {
 					return result, event, err
@@ -223,7 +225,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 		event = ticketEvent(t, id, ticketSessionUpdateKind, r.Content, r.Refs)
 	}
 	if event.Kind == ticketSessionUpdateKind {
-		if t.CurrentSessionBindingID == "" || t.Status == "pending" {
+		if startSession {
 			if err := checkWorkspace(t.Workspace); err != nil {
 				return result, event, err
 			}

@@ -404,9 +404,9 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 			if action == "cancel" {
 				corefixture.WaitObservedStop(t, p, "session-bindings", binding.ID)
 				observeFixtureIdle(t, boundary, binding)
-				recovery := corefixture.RecoveryFor("settle-canceled", "settle", binding.ID)
-				settled := corefixture.RecoverRoleBinding(t, p, operatorFile, recovery)
-				require.Equal(t, binding.SessionUID, settled.SessionUID)
+				ready := corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "ready")
+				require.Equal(t, binding.SessionUID, ready.SessionUID)
+				require.False(t, ready.HandoffPending)
 			}
 			require.Equal(t, message.EventID, corefixture.WaitDelivered(t, p, message.ID, "issue", binding.OwnerID))
 			require.Equal(t, "completed", read(past).Status)
@@ -508,4 +508,28 @@ func TestInternalEventScheduledTaskLateReceiptAfterIssueCompletion(t *testing.T)
 		return err == nil && accepted
 	}, 5*time.Second, 25*time.Millisecond)
 	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, message.EventID, "sent").SentAt)
+}
+
+func TestCanceledIssueResumesForNewScheduledInput(t *testing.T) {
+	t.Parallel()
+	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "claude")
+	boundary.Driver.AllowResume = true
+	f, operator := corefixture.EventFixture(t, boundary.URL)
+	p := f.Start()
+	b, token := workBoundaryIssue(t, f, p)
+	task := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("later", corefixture.ScheduledTaskLater))
+	canceled := corefixture.RoleWork[core.Issue](t, p, token, "cancel_issue", corefixture.CancelIssue("cancel", 1))
+	corefixture.WaitObservedStop(t, p, "session-bindings", b.ID)
+	observeFixtureIdle(t, boundary, b)
+	corefixture.WaitBinding(t, p, "issue", b.OwnerID, "dormant")
+	message := triggerOwnedTask(t, p, operator, task.ID)
+	require.Equal(t, message.EventID, corefixture.WaitDelivered(t, p, message.MessageID, "issue", b.OwnerID))
+	ready := corefixture.WaitBinding(t, p, "issue", b.OwnerID, "ready")
+	require.Equal(t, b.ID, ready.ID)
+	require.Equal(t, b.SessionUID, ready.SessionUID)
+	require.Equal(t, canceled, corefixture.RoleWork[core.Issue](t, p, token, "get_issue", struct{}{}))
+	boundary.Driver.Mu.Lock()
+	defer boundary.Driver.Mu.Unlock()
+	require.Len(t, boundary.Driver.Inputs[b.SessionID], 2)
+	require.Contains(t, boundary.Driver.Inputs[b.SessionID][1].Content[0].Text.Text, message.EventID)
 }
