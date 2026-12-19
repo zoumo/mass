@@ -560,7 +560,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		if err != nil {
 			return err
 		}
-		if b.Recovery == nil || b.Recovery.Status != "observing" {
+		if !b.Recovery.preparing() {
 			id := newID("recovery")
 			request := RecoveryRequest{OperationID: id, SessionBindingID: b.ID, Mode: "automatic"}
 			b.Recovery = &Recovery{
@@ -568,10 +568,6 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				ID:              id, CreatedAt: now(), Status: "observing", SessionID: b.SessionID, SessionUID: b.SessionUID,
 				Resume: &ResumeDiagnostic{Classification: "attempting"},
 			}
-		} else if b.LastError == "session_archived" {
-			// Idle archive observations consume none of the recovery budget,
-			// including when the first read after input fails.
-			b.Recovery.CreatedAt = now()
 		}
 		return s.store.updateBindingAtRevision(ctx, b, revision)
 	}
@@ -579,7 +575,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		return
 	}
 	record := func() {
-		if revision != 0 && b.State == "pending" && b.NextAttemptAt != "" && b.LastError != "session_archived" && recoveryExpired(b.Recovery) {
+		if revision != 0 && b.State == "pending" && b.NextAttemptAt != "" && b.Recovery.Status == "observing" && recoveryExpired(b.Recovery) {
 			b.NextAttemptAt = after(15 * time.Second)
 			b.LastError += ":operator_review_required"
 		}
@@ -778,13 +774,16 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				}
 			}
 			if found.Spec.Archived && !wake {
+				// Read failures may overwrite LastError while the archive is idle.
+				b.Recovery.Status = "waiting_input"
 				b.LastError, b.NextAttemptAt = "session_archived", after(2*time.Second)
 				record()
 				return
 			}
-			// Leave the parked state before Resume so a restart preserves
-			// the same deadline even if the response is lost.
-			if wake && b.LastError == "session_archived" {
+			// Persist the transition before Resume. Retries and restarts share
+			// the deadline even if the first response is lost.
+			if b.Recovery.Status == "waiting_input" {
+				b.Recovery.Status, b.Recovery.CreatedAt = "observing", now()
 				b.LastError, b.NextAttemptAt = "", ""
 				if s.store.updateBindingAtRevision(ctx, b, revision) != nil {
 					return

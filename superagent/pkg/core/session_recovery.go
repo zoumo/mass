@@ -25,6 +25,10 @@ func (s *Store) preparationRevision(ctx context.Context, b SessionBinding) (int,
 	}
 }
 
+func (r *Recovery) preparing() bool {
+	return r != nil && (r.Status == "observing" || r.Status == "waiting_input")
+}
+
 // Validate the same owner and operation before a lifecycle call and again
 // when publishing its result. Cancellation may commit while the RPC runs.
 func checkPreparation(ctx context.Context, tx *sql.Tx, saved, b SessionBinding, revision int) (Ticket, error) {
@@ -32,7 +36,7 @@ func checkPreparation(ctx context.Context, tx *sql.Tx, saved, b SessionBinding, 
 		saved.StartEventID != b.StartEventID || saved.SessionID != b.SessionID || saved.SessionUID != b.SessionUID ||
 		saved.Name != b.Name || saved.Namespace != b.Namespace || b.Recovery == nil ||
 		b.Recovery.SessionID != b.SessionID || b.Recovery.SessionUID != b.SessionUID ||
-		saved.Recovery != nil && saved.Recovery.Status == "observing" && saved.Recovery.ID != b.Recovery.ID {
+		saved.Recovery.preparing() && saved.Recovery.ID != b.Recovery.ID {
 		return Ticket{}, problem("stale_binding", "Session preparation changed")
 	}
 	switch saved.Role {

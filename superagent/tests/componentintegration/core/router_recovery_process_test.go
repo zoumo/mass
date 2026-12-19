@@ -703,13 +703,26 @@ func TestArchivedRouterRestartAfterResumeBeforeDispatch(t *testing.T) {
 }
 
 func TestArchivedRouterRecoveryDeadlineStartsOnInput(t *testing.T) {
-	t.Parallel()
+	for _, scenario := range []string{"idle", "read-outage"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			testArchivedRouterRecoveryDeadline(t, scenario == "read-outage")
+		})
+	}
+}
+
+func testArchivedRouterRecoveryDeadline(t *testing.T, readOutage bool) {
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	var attempts atomic.Int32
-	var unavailable atomic.Bool
+	var unavailable, failReads atomic.Bool
+	var failures atomic.Int32
 	unavailable.Store(true)
 	proxy := corefixture.ControlRPC(t, boundary.URL, func(method string) (string, string, bool) {
+		if method == "session/get" && failReads.Load() {
+			failures.Add(1)
+			return "unavailable", "", true
+		}
 		if method == "session/resume" {
 			attempts.Add(1)
 			return "conflict", runtime.ResumeReasonCapacity, unavailable.Load()
@@ -728,15 +741,29 @@ func TestArchivedRouterRecoveryDeadlineStartsOnInput(t *testing.T) {
 		return corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID)
 	}
 	require.Eventually(t, func() bool { return read().LastError == "session_archived" }, 5*time.Second, 50*time.Millisecond)
+	if readOutage {
+		failReads.Store(true)
+		require.Eventually(t, func() bool {
+			return read().LastError == "session_prepare_read_unavailable"
+		}, 5*time.Second, 50*time.Millisecond)
+	}
 	time.Sleep(13 * time.Second)
+	if readOutage {
+		require.Greater(t, failures.Load(), int32(1))
+	}
 	require.Zero(t, attempts.Load())
+	submitted := time.Now()
 	input := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("after-long-archive"))
+	failReads.Store(false)
 	var pending core.SessionBinding
 	require.Eventually(t, func() bool {
 		pending = read()
 		return pending.State == "revoked" || pending.Recovery != nil && pending.Recovery.Resume != nil && pending.Recovery.Resume.Classification == "temporarily_unavailable"
 	}, 6*time.Second, 25*time.Millisecond)
 	require.Equal(t, "pending", pending.State)
+	started, err := time.Parse(time.RFC3339Nano, pending.Recovery.CreatedAt)
+	require.NoError(t, err)
+	require.False(t, started.Before(submitted))
 	require.NotContains(t, pending.LastError, "operator_review_required")
 	p.Stop(t, false)
 	unavailable.Store(false)
