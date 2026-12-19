@@ -35,6 +35,7 @@ type bindingRecoveryInput struct {
 
 type Recovery struct {
 	RecoveryRequest
+	ResumeStartedAt             string                  `json:"resumeStartedAt,omitempty"`
 	Resume                      *ResumeDiagnostic       `json:"resume,omitempty"`
 	CloseExpectedVersion        string                  `json:"closeExpectedVersion,omitempty"`
 	CloseGeneration             uint64                  `json:"closeGeneration,omitempty"`
