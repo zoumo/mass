@@ -5,18 +5,18 @@ CUA MCP (`/apis/mcp/cua`) integration boundaries, routing and Ticket orchestrati
 Internal Event dispatch, Trigger Outbox delivery, and DWS outbound echoes.
 
 - HTTP intake, trusted resource reads, telemetry queries, Operator reconciliation,
-  and scheduled task HTTP endpoints: [Core v1 API](../core/docs/API.md) and [OpenAPI](../core/docs/openapi.json)
+  and scheduled task HTTP endpoints: [Core v1 API](../api/core.md) and [OpenAPI](../api/openapi.json)
 - Startup, default role runtimes, CUA Relay/target deployment, and CLI commands:
-  [Superagent deployment guide](../README.md)
-- CUA MCP tool parameters and desktop/PTY workflows: [CUA tool reference](../../extensions/cua/README.md)
-- MASS Runtime and Session operations: [MASS JSON-RPC contract](../../harness/bindings/jsonrpc.md)
+  [Superagent deployment guide](../../README.md)
+- CUA MCP tool parameters and desktop/PTY workflows: [CUA tool reference](../../../extensions/cua/README.md)
+- MASS Runtime and Session operations: [MASS JSON-RPC contract](../../../harness/bindings/jsonrpc.md)
 
 ## Session configuration and preparation
 
-See [the Core configuration example](../config.example.yaml) for Session profiles
-and Ticket templates, [Start Core](../README.md#start-core) for default role
-runtimes and Router workspace creation, [Running MASS inside Core](../README.md#running-mass-inside-core)
-for data ownership, and the [WebSocket binding](../../harness/bindings/websocket.md)
+See [the Core configuration example](../../config.example.yaml) for Session profiles
+and Ticket templates, [Start Core](../../README.md#start-core) for default role
+runtimes and Router workspace creation, [Running MASS inside Core](../../README.md#running-mass-inside-core)
+for data ownership, and the [WebSocket binding](../../../harness/bindings/websocket.md)
 for the optional host mount and token boundary.
 
 Core validates Runtime availability when it prepares a Session. Issue selects a
@@ -143,8 +143,8 @@ listen port (a wildcard listener maps to `127.0.0.1` or `::1`). Keep persisted
 MCP URLs and credential paths stable across restarts.
 
 Call `tools/list` with the same bearer used to call tools. The server advertises
-role-specific input schemas from [`roleTools`](../core/pkg/mcp_tools.go). Core
-assembles role instructions from [`bindingSystemPrompt`](../core/pkg/execution.go).
+role-specific input schemas from [`roleTools`](../../core/pkg/mcp_tools.go). Core
+assembles role instructions from [`bindingSystemPrompt`](../../core/pkg/execution.go).
 
 All roles have `get_internal_event` and `list_internal_events`. The following
 tools complete each role's set.
@@ -178,8 +178,8 @@ state.
 `structuredContent.computers` value is `[]` when no computers are connected. Relay
 failure or rejected administrator authentication returns a tool error. For CUA
 tool usage, see the
-[CUA tool reference](../../extensions/cua/README.md). For Relay, target, and
-Core setup, see [Enable a remote computer](../README.md#enable-a-remote-computer).
+[CUA tool reference](../../../extensions/cua/README.md). For Relay, target, and
+Core setup, see [Enable a remote computer](../../README.md#enable-a-remote-computer).
 
 ## Routing a Message
 
@@ -423,7 +423,7 @@ version-checked handoff. Shared Codex requires Operator reconciliation.
 An ordinary Chat `cancel` can already be authorized and in flight when the
 client disconnects or Core restarts. If the same Ticket reopens under the
 same principal and reuses the same MASS Session (ID and UID), the binding
-generation may change before the SDK [selects the current work](../../harness/adr/0008-session-uncertainty.md)
+generation may change before the SDK [selects the current work](../../../harness/adr/0008-session-uncertainty.md)
 when executing the interrupt. The best-effort interrupt can then affect the
 new turn. After selection, recovery must never replay it against another target.
 
@@ -440,7 +440,7 @@ implicitly resends accepted work. Unconfirmed Internal Events follow the
 ## Scheduled tasks (Issue MCP)
 
 For schedule syntax, state transitions, and the Operator HTTP API, see
-[Scheduled tasks](../core/docs/API.md#scheduled-tasks).
+[Scheduled tasks](../api/core.md#scheduled-tasks).
 
 Issue Sessions manage their own tasks through `create_scheduled_task`,
 `get_scheduled_task`, `update_scheduled_task`, and `delete_scheduled_task` (call
@@ -513,13 +513,13 @@ Before retrying a current batch, Core verifies the original binding, Session
 ID, UID and configuration and checks committed user messages against the
 input digests. A match settles the corresponding events as `sent`. A failed
 history read leaves delivery unresolved. After a successful read with no
-match, [ADR 0002](adr/0002-settle-session-input-with-evidence.md) allows a
+match, [ADR 0002](../adr/0002-settle-session-input-with-evidence.md) allows a
 delivery retry with the same event IDs on that binding. Deduplicate by ID
 before acting, since the native operation may already have taken effect.
 
 Admission of new input defers earlier uncertain attempts in the same
 transaction. Core still checks history for those attempts. Only an
-[Operator retry](../core/docs/API.md#operator-reconciliation) can enable their
+[Operator retry](../api/core.md#operator-reconciliation) can enable their
 resubmission. Late evidence for older work preserves the newer Ticket's
 reply and reminder eligibility. A binding change supersedes uncertain events.
 A late receipt can update the recorded attempt while delivery remains
@@ -528,7 +528,7 @@ A late receipt can update the recorded attempt while delivery remains
 ## Trigger Outbox
 
 For reply creation (`reply_trigger_message`) and quoted answer semantics, see
-[Message replies](../core/docs/API.md#message-replies).
+[Message replies](../api/core.md#message-replies).
 
 Core resolves the Source, Account ID, and reply target from the original Message
 and queues the reply. Run one active sender per Source and Account pair, and stop
@@ -578,5 +578,5 @@ Router and Issue can read their own replies for one Message via
 
 The DWS adapter records native send evidence and matches native echoes and quotes
 before admission. Inspect and reconcile that evidence with the
-[DWS Trigger commands](../triggers/docs/README.md#recover-dws-intake-and-replies).
+[DWS Trigger commands](../modules/triggers.md#recover-dws-intake-and-replies).
 Core records the adapter's `inReplyToOutboxId` for an admitted quoted answer.

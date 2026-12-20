@@ -6,7 +6,7 @@ Triggers, trusted readers, Superagent Web, and Operators under `/apis/core/v1/`.
 - Wire methods, JSON schemas, and credential requirements: [OpenAPI](openapi.json)
 - Session preparation, Role MCP (`/apis/mcp/router`, `/apis/mcp/issue`, `/apis/mcp/ticket`), CUA MCP (`/apis/mcp/cua`),
   routing and Ticket orchestration, Internal Event dispatch, and Trigger Outbox:
-  [Role MCP and orchestration](../../docs/role-mcp.md)
+  [Role MCP and orchestration](../architecture/role-mcp.md)
 - Startup, default role runtimes, health setup, and CLI commands (`observe`,
   `watchdog`, `recover-input`, `scheduled-tasks`): [Superagent deployment guide](../../README.md)
 - MASS Runtime and Session RPC operations: [MASS JSON-RPC contract](../../../harness/bindings/jsonrpc.md)
@@ -204,7 +204,7 @@ Commands are JSON objects with `action`: `prompt` takes `text` (an offline
 or archived Session resumes without input before Core sends the prompt), `cancel` takes no other fields
 and requires a running Session, and `answer` takes `interaction` and `answer`.
 An in-flight cancel can interrupt later work on a reopened Ticket that reuses
-the Session. See [delayed chat cancellation](../../docs/role-mcp.md#delayed-chat-cancellation).
+the Session. See [delayed chat cancellation](../architecture/role-mcp.md#delayed-chat-cancellation).
 Inspect the stream before resubmitting a command with an unknown outcome.
 When native events are enabled, live `event` frames may contain a top-level
 `native` with `agentType` and the original JSON object in `raw`. A standalone
@@ -246,7 +246,7 @@ creation Trace link when saved.
 - `POST /apis/core/v1/telemetry/traces` and `POST /apis/core/v1/telemetry/metrics`
   accept uncompressed OTLP Protobuf for enabled signals (HTTP 404 when disabled)
   and forward filtered browser data using Core's exporter settings. See
-  [Enable Superagent Web telemetry](../../telemetry/README.md#enable-superagent-web-telemetry).
+  [Enable Superagent Web telemetry](../operations/telemetry.md#enable-superagent-web-telemetry).
 
 ### Issue activity and conversation
 
@@ -378,7 +378,7 @@ The binding's `recovery.resume.classification` can be `attempting`,
 The new binding points to its predecessor via `previousSessionBindingId`.
 Router decisions, Issue subscriptions and business history survive replacement.
 Pending work follows the current role. An uncertain dispatch stays on the old
-generation as `superseded`. A retry follows the [delivery rules](../../docs/role-mcp.md#delivery-after-recovery)
+generation as `superseded`. A retry follows the [delivery rules](../architecture/role-mcp.md#delivery-after-recovery)
 and retains the original binding, Session identity and event ID. Before each Router
 submission, Core verifies that the message still needs that routing request.
 A committed decision supersedes the request even if its receipt was lost.
@@ -409,7 +409,7 @@ Core retries at two-second intervals. A settled `offline/session_recovery_missin
 immediate evaluation. After the deadline, capacity or temporary Runtime
 admission failures qualify only with a matching
 `offline/session_owner_released` readback. In every case Core
-requires [writer isolation](../../docs/role-mcp.md#retirement-and-stop-observation).
+requires [writer isolation](../architecture/role-mcp.md#retirement-and-stop-observation).
 An idle archived Session waits for input. When MASS rejects an archived
 Chat's first Resume for capacity or Runtime availability and there is no
 queued or in-flight input, Core discards that attempt's deadline. A later
@@ -501,7 +501,7 @@ tasks immediately:
 | `GET`/`HEAD /apis/core/v1/scheduled-tasks/{scheduledTaskId}/trigger-messages` | List task messages (including for deleted tasks; unknown ID returns 404). |
 | `GET`/`HEAD /apis/core/v1/trigger-messages?scheduledTaskId=…` | Filter Trigger Messages by task (combinable with `source=core:scheduled-task`). |
 
-For Issue MCP task tools, see [Scheduled tasks (Issue MCP)](../../docs/role-mcp.md#scheduled-tasks-issue-mcp).
+For Issue MCP task tools, see [Scheduled tasks (Issue MCP)](../architecture/role-mcp.md#scheduled-tasks-issue-mcp).
 For CLI usage, run `bin/superagent scheduled-tasks --help` or see
 [Scheduled tasks](../../README.md#scheduled-tasks).
 
@@ -533,7 +533,7 @@ Each item has an `id`, `messageId`, `content`, `status` (`pending`, `sent` or
 `failed`) and optional `receipt`. The history view of
 `GET /apis/core/v1/outbox-messages` supports filters by `messageId`,
 authoring `issueId` or `threadId`. For delivery pulls and result writes, see
-[Trigger Outbox](../../docs/role-mcp.md#trigger-outbox).
+[Trigger Outbox](../architecture/role-mcp.md#trigger-outbox).
 
 ### Quoted answers
 

@@ -42,7 +42,7 @@ the published `statusEndpoint` before running the status command.
 
 ## Configure the DWS Trigger
 
-1. Copy [the DWS example](../pkg/config.example.yaml) to your run directory. Put
+1. Copy [the DWS example](../../triggers/pkg/config.example.yaml) to your run directory. Put
    `dws` on `PATH` and log in. Set `profile` to an existing `corpId:userId`
    to override the current profile. The Trigger resolves the account and
    its native openDingTalk ID at startup.
@@ -129,7 +129,7 @@ consumer exit, check that consumer through DWS before restarting.
 
 ## Follow GitHub account notifications
 
-1. Copy [the GitHub example](../github.config.example.yaml) to your run directory.
+1. Copy [the GitHub example](../../triggers/github.config.example.yaml) to your run directory.
    Use `repos` to limit the repositories. Each entry uses `repo` for its
    `owner/name` and can add a `prompt` for newly queued Messages. Omit `repos`
    or set it to `[]` to accept all accessible repositories.
@@ -245,7 +245,7 @@ A qualifying notification for
 an open PR starts Actions tracking. The first Actions read establishes a
 baseline without a Message. Completion or a changed conclusion can yield a
 Message. Tracking stops on merge or close. A reopened PR needs a qualifying
-notification to resume tracking. See the [PR routing contract](../../core/docs/API.md#pull-request-registration-and-subscriptions).
+notification to resume tracking. See the [PR routing contract](../api/core.md#pull-request-registration-and-subscriptions).
 
 ## Replace deployed Triggers
 
