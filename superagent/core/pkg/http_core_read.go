@@ -168,7 +168,7 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	})
 	registerCoreRecord(s, api, "internal-events/{eventId}", "InternalEvent", event, func(in *internalEventReadInput) (string, string) { return in.ID, in.Trace })
 	registerJSONRead(s, api, huma.Operation{
-		Path: sessionBindingPath, OperationID: "getSessionBinding", Summary: "Read SessionBinding",
+		Path: sessionBindingPath, OperationID: "getSessionBinding", Summary: "Read sessionpkg.SessionBinding",
 		Tags: []string{"Core"}, Parameters: []*huma.Param{traceQuery(), queryString("view", "Use workspace for Session ownership and activity")},
 		Responses: api.readResponses(&huma.Schema{AnyOf: []*huma.Schema{binding, sessionEntry}}, true),
 	}, func(ctx context.Context, in *bindingReadInput, head bool) (json.RawMessage, error) {

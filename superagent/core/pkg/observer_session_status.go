@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"encoding/json"
 	"net/http"
@@ -21,7 +23,7 @@ type sessionAvatarStatus struct {
 }
 
 type sessionAvatarBinding struct {
-	SessionBinding
+	sessionpkg.SessionBinding
 	Current bool
 }
 
@@ -114,7 +116,7 @@ func (s *Server) readSessionAvatarStatuses(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) observeSessionAvatarStates(ctx context.Context, bindings map[string]sessionAvatarBinding) map[string]string {
-	eligible := make(map[string]SessionBinding, len(bindings))
+	eligible := make(map[string]sessionpkg.SessionBinding, len(bindings))
 	for _, binding := range bindings {
 		if binding.Current && binding.SessionID != "" && binding.SessionUID != "" {
 			eligible[binding.ID] = binding.SessionBinding
@@ -130,7 +132,7 @@ func (s *Server) observeSessionAvatarStates(ctx context.Context, bindings map[st
 	defer func() { _ = c.Close() }()
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	jobs := make(chan SessionBinding, len(eligible))
+	jobs := make(chan sessionpkg.SessionBinding, len(eligible))
 	for _, binding := range eligible {
 		jobs <- binding
 	}

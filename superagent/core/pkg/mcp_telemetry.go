@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"errors"
 	"time"
@@ -21,7 +23,7 @@ type mcpCallTelemetry struct {
 	targetTicketID, eventID                             string
 }
 
-func newMCPCallTelemetry(b SessionBinding) *mcpCallTelemetry {
+func newMCPCallTelemetry(b sessionpkg.SessionBinding) *mcpCallTelemetry {
 	u := &mcpCallTelemetry{role: b.Role, callerID: b.OwnerID, sessionBindingID: b.ID}
 	switch b.Role {
 	case "issue":

@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"log/slog"
 	"sync"
@@ -17,7 +19,7 @@ type sessionTitleTarget struct {
 	sessionUID string
 }
 
-func (s *Store) bindingTitle(ctx context.Context, binding SessionBinding) string {
+func (s *Store) bindingTitle(ctx context.Context, binding sessionpkg.SessionBinding) string {
 	var query, role string
 	switch binding.Role {
 	case "router":
@@ -51,7 +53,7 @@ func (s *Store) queueEditedSessionTitle(ctx context.Context, bindingID string) {
 	}
 }
 
-func (s *Store) queueReadySessionTitle(binding SessionBinding) {
+func (s *Store) queueReadySessionTitle(binding sessionpkg.SessionBinding) {
 	if binding.State == "ready" && binding.RetiredAt == "" && binding.SessionID != "" && binding.SessionUID != "" &&
 		(binding.Role == "router" || binding.Role == "issue" || binding.Role == "ticket") {
 		s.pendingSessionTitles.Store(binding.SessionID, &sessionTitleTarget{bindingID: binding.ID, sessionUID: binding.SessionUID})

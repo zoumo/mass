@@ -3,6 +3,7 @@ package ticket
 import (
 	"context"
 	"database/sql"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"path/filepath"
 	"strings"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
-func (s *Service) createTicket(ctx context.Context, tx *sql.Tx, parent issue.Issue, b Binding, request CreateTicketRequest) (Ticket, error) {
+func (s *Service) createTicket(ctx context.Context, tx *sql.Tx, parent issue.Issue, b sessionpkg.SessionBinding, request CreateTicketRequest) (Ticket, error) {
 	if s.ticketProfile == nil {
 		return Ticket{}, model.Problem("unavailable", "Ticket template contract is not configured")
 	}
@@ -68,7 +69,7 @@ func (s *Service) createTicket(ctx context.Context, tx *sql.Tx, parent issue.Iss
 	return value, nil
 }
 
-func issueTicket(ctx context.Context, tx *sql.Tx, b Binding, id string) (Ticket, error) {
+func issueTicket(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, id string) (Ticket, error) {
 	if id == "" {
 		return Ticket{}, model.Problem("invalid_argument", "ticketId is required")
 	}

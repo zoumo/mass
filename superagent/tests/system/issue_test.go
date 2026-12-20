@@ -1,6 +1,8 @@
 package system
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -11,7 +13,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
@@ -22,7 +23,7 @@ const note = "Release candidate 42 is ready"
 
 type publishedNote struct {
 	issue   issuepkg.Issue
-	binding core.SessionBinding
+	binding sessionpkg.SessionBinding
 	event   string
 	reply   delivery.OutboxItem
 }

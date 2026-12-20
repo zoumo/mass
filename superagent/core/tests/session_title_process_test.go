@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"net/http"
 	goruntime "runtime"
@@ -16,7 +18,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -31,7 +32,7 @@ type titleFixture struct {
 	*corefixture.Fixture
 	*corefixture.RouteBoundary
 	process       *corefixture.Process
-	issue         core.SessionBinding
+	issue         sessionpkg.SessionBinding
 	issueToken    string
 	operatorToken string
 	writes        chan titleWrite
@@ -70,14 +71,14 @@ func newTitleFixture(t *testing.T, setTitle func(context.Context, string) error)
 	return f
 }
 
-func (f *titleFixture) session(t *testing.T, binding core.SessionBinding) resource.Session {
+func (f *titleFixture) session(t *testing.T, binding sessionpkg.SessionBinding) resource.Session {
 	t.Helper()
 	session, err := f.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
 	require.NoError(t, err)
 	return session
 }
 
-func (f *titleFixture) expectWrite(t *testing.T, binding core.SessionBinding, title string) {
+func (f *titleFixture) expectWrite(t *testing.T, binding sessionpkg.SessionBinding, title string) {
 	t.Helper()
 	f.expectNativeWrite(t, binding, title)
 	require.Eventually(t, func() bool {
@@ -85,7 +86,7 @@ func (f *titleFixture) expectWrite(t *testing.T, binding core.SessionBinding, ti
 	}, 3*time.Second, 10*time.Millisecond)
 }
 
-func (f *titleFixture) expectNativeWrite(t *testing.T, binding core.SessionBinding, title string) {
+func (f *titleFixture) expectNativeWrite(t *testing.T, binding sessionpkg.SessionBinding, title string) {
 	t.Helper()
 	select {
 	case actual := <-f.writes:

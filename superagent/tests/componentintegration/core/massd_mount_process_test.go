@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"bufio"
 	"context"
 	"crypto/x509"
@@ -230,7 +232,7 @@ func TestOperatorAndEmbeddedMASSViaDeploymentAddress(t *testing.T) {
 	checkMassdUpgrade(t, dial, mount, operatorToken, "https://foreign.example.test", "", http.StatusForbidden)
 }
 
-func checkMassctlMountedSession(t *testing.T, mount, token string, binding core.SessionBinding) {
+func checkMassctlMountedSession(t *testing.T, mount, token string, binding sessionpkg.SessionBinding) {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "massctl")
 	if shared := testpeer.SharedBinary("mass-integration/massctl"); shared != "" {

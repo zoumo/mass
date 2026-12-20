@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -28,9 +30,9 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-func ticketBindings(t *testing.T, p *corefixture.Process) []core.SessionBinding {
+func ticketBindings(t *testing.T, p *corefixture.Process) []sessionpkg.SessionBinding {
 	t.Helper()
-	var result []core.SessionBinding
+	var result []sessionpkg.SessionBinding
 	for _, b := range corefixture.Bindings(t, p) {
 		if b.Role == "ticket" {
 			result = append(result, b)
@@ -166,14 +168,14 @@ type roleMCPClient struct {
 	seq      int
 }
 
-func startRoleMCP(t *testing.T, f *corefixture.Fixture, b core.SessionBinding) *roleMCPClient {
+func startRoleMCP(t *testing.T, f *corefixture.Fixture, b sessionpkg.SessionBinding) *roleMCPClient {
 	t.Helper()
 	config, err := core.LoadConfig(f.Config)
 	require.NoError(t, err)
 	return startRoleMCPAt(t, f, b, "http://"+config.Listen)
 }
 
-func startRoleMCPAt(t *testing.T, f *corefixture.Fixture, b core.SessionBinding, endpoint string) *roleMCPClient {
+func startRoleMCPAt(t *testing.T, f *corefixture.Fixture, b sessionpkg.SessionBinding, endpoint string) *roleMCPClient {
 	t.Helper()
 	c := &roleMCPClient{t: t, endpoint: endpoint, token: corefixture.RoleToken(t, f, b)}
 	discoverMCP(t, c.endpoint, c.token)
@@ -193,7 +195,7 @@ func (c *roleMCPClient) call(method string, params any) map[string]json.RawMessa
 	return result
 }
 
-func runRoleMCP(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, router, issue core.SessionBinding, issueID, otherID string) {
+func runRoleMCP(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, router, issue sessionpkg.SessionBinding, issueID, otherID string) {
 	t.Helper()
 	r := startRoleMCP(t, f, router)
 	s := startRoleMCP(t, f, issue)
@@ -216,7 +218,7 @@ func runRoleMCP(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, ro
 	require.NotContains(t, string(listed["result"]), "binding_get")
 	mcpWorkError(t, r, "binding_get", "forbidden", struct{}{})
 	mcpWorkError(t, s, "binding_get", "forbidden", struct{}{})
-	for _, binding := range []core.SessionBinding{router, issue} {
+	for _, binding := range []sessionpkg.SessionBinding{router, issue} {
 		identity := discoverMCP(t, p.Endpoint, corefixture.RoleToken(t, f, binding))
 		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":%q,"ownerId":%q,"state":%q}`,
 			binding.ID, binding.Role, binding.OwnerID, binding.State), string(identity))
@@ -544,7 +546,7 @@ func TestRoutingRestartWithPendingEvents(t *testing.T) {
 	p = f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, pending.ID, router.ID)
-	require.Equal(t, core.ExecutionProfile{RuntimeRef: "claude"}, router.ExecutionProfile)
+	require.Equal(t, sessionpkg.ExecutionProfile{RuntimeRef: "claude"}, router.ExecutionProfile)
 	require.Equal(t, filepath.Join(f.Data, "router-workspace"), router.Workspace)
 	info, err := os.Stat(credentials)
 	require.NoError(t, err)
@@ -712,7 +714,7 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 		Create: &routing.NewIssue{Title: "Separate scope", Workspace: f.Dir}, MessageIDs: req.MessageIDs,
 	})
 	decision := corefixture.Decide(t, p, routerToken, req)
-	targets := map[string]core.SessionBinding{}
+	targets := map[string]sessionpkg.SessionBinding{}
 	for _, target := range decision.Targets {
 		binding := corefixture.WaitBinding(t, p, "issue", target.IssueID, "ready")
 		targets[binding.SessionID] = binding

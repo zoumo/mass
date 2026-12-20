@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"errors"
 	"log/slog"
@@ -28,28 +30,11 @@ const (
 	watchdogRuntime      = "claude"
 )
 
-type WatchdogDelivery struct {
-	TicketID string    `json:"ticketId"`
-	IssueID  string    `json:"issueId"`
-	EventID  string    `json:"eventId"`
-	SentAt   time.Time `json:"sentAt"`
-}
-
-type WatchdogResult struct {
-	ObservedAt         time.Time `json:"observedAt"`
-	Status             string    `json:"status" enum:"finding,no_finding,incomplete"`
-	Reason             string    `json:"reason"`
-	ReleaseUnconfirmed bool      `json:"releaseUnconfirmed,omitempty"`
-	*WatchdogDelivery
-	Judgment       string `json:"judgment,omitempty"`
-	Recommendation string `json:"recommendation,omitempty"`
-}
-
-func (s *Server) runWatchdog(ctx context.Context, timeout time.Duration) WatchdogResult {
+func (s *Server) runWatchdog(ctx context.Context, timeout time.Duration) sessionpkg.WatchdogResult {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	result := WatchdogResult{ObservedAt: time.Now().UTC(), Status: "incomplete"}
+	result := sessionpkg.WatchdogResult{ObservedAt: time.Now().UTC(), Status: "incomplete"}
 	evidence, err := s.collectWatchdogEvidence(ctx, result.ObservedAt)
 	if err != nil {
 		result.Reason = watchdogFailureReason(ctx.Err(), "core_read_failed")
@@ -66,10 +51,10 @@ func (s *Server) runWatchdog(ctx context.Context, timeout time.Duration) Watchdo
 		return result
 	}
 
-	assessment, err, unconfirmed := s.judgeWithWatchdogSession(ctx, watchdogAssessmentPrompt+data)
+	assessment, err, unconfirmed := s.judgeWithWatchdogSession(ctx, sessionpkg.WatchdogAssessmentPrompt+data)
 	result.ReleaseUnconfirmed = unconfirmed
 	switch {
-	case errors.Is(err, errInvalidWatchdogOutput):
+	case errors.Is(err, sessionpkg.ErrInvalidWatchdogOutput):
 		result.Reason = watchdogFailureReason(ctx.Err(), "invalid_output")
 	case err != nil:
 		result.Reason = watchdogFailureReason(errors.Join(ctx.Err(), err), "agent_failed")
@@ -88,18 +73,18 @@ func (s *Server) runWatchdog(ctx context.Context, timeout time.Duration) Watchdo
 	return result
 }
 
-func (s *Server) judgeWithWatchdogSession(ctx context.Context, prompt string) (_ watchdogAssessment, resultErr error, unconfirmed bool) {
+func (s *Server) judgeWithWatchdogSession(ctx context.Context, prompt string) (_ sessionpkg.WatchdogAssessment, resultErr error, unconfirmed bool) {
 	if s.embeddedMassd == nil {
-		return watchdogAssessment{}, errors.New("watchdog requires embedded MASS"), false
+		return sessionpkg.WatchdogAssessment{}, errors.New("watchdog requires embedded MASS"), false
 	}
 	c, err := s.massClient()
 	if err != nil {
-		return watchdogAssessment{}, err, false
+		return sessionpkg.WatchdogAssessment{}, err, false
 	}
 	defer func() { _ = c.Close() }()
 	workspace, err := os.MkdirTemp("", "superagent-watchdog-")
 	if err != nil {
-		return watchdogAssessment{}, err, false
+		return sessionpkg.WatchdogAssessment{}, err, false
 	}
 	name := "check-" + uuid.NewString()
 	ref := resource.SessionRef{Namespace: watchdogNamespace, Name: name}
@@ -118,13 +103,13 @@ func (s *Server) judgeWithWatchdogSession(ctx context.Context, prompt string) (_
 		Metadata: resource.Metadata{Namespace: ref.Namespace, Name: ref.Name},
 		Spec: resource.SessionSpec{
 			RuntimeRef:  watchdogRuntime,
-			SessionSpec: runtime.SessionSpec{Cwd: workspace, SystemPrompt: watchdogInstructions},
+			SessionSpec: runtime.SessionSpec{Cwd: workspace, SystemPrompt: sessionpkg.WatchdogInstructions},
 		},
 	}, &session)
 	if err != nil {
 		var op *runtime.OperationError
 		if !errors.As(err, &op) || op.Code != "outcome_unknown" {
-			return watchdogAssessment{}, err, false
+			return sessionpkg.WatchdogAssessment{}, err, false
 		}
 	}
 	if session.Status.SessionID != "" {
@@ -138,21 +123,21 @@ func (s *Server) judgeWithWatchdogSession(ctx context.Context, prompt string) (_
 		unconfirmed = err != nil || closed.Status.State != "offline" || closed.Status.Reason != resource.SessionReasonOwnerReleased
 	}()
 	if err != nil {
-		return watchdogAssessment{}, err, false
+		return sessionpkg.WatchdogAssessment{}, err, false
 	}
 
 	observation, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sub, err := c.SubscribeBusiness(observation, ref)
 	if err != nil {
-		return watchdogAssessment{}, err, false
+		return sessionpkg.WatchdogAssessment{}, err, false
 	}
 	defer func() { _ = sub.Close() }()
 
 	// A fast turn can finish before the input receipt. Drain the bounded
 	// subscription while the prompt call is still in progress.
 	type answer struct {
-		value watchdogAssessment
+		value sessionpkg.WatchdogAssessment
 		err   error
 	}
 	reply := make(chan answer, 1)
@@ -163,28 +148,28 @@ func (s *Server) judgeWithWatchdogSession(ctx context.Context, prompt string) (_
 	var receipt runtime.InputReceipt
 	input := runtime.Input{Content: []agent.ContentBlock{{Text: &agent.ContentBlockText{Text: prompt}}}}
 	if err := c.SendPrompt(ctx, ref, input, &receipt); err != nil {
-		return watchdogAssessment{}, err, false
+		return sessionpkg.WatchdogAssessment{}, err, false
 	}
 	if receipt.Acceptance.Sent == nil || !*receipt.Acceptance.Sent ||
 		receipt.Result != agent.InputApplied {
-		return watchdogAssessment{}, errors.New("watchdog prompt was not accepted for new work"), false
+		return sessionpkg.WatchdogAssessment{}, errors.New("watchdog prompt was not accepted for new work"), false
 	}
 	select {
 	case outcome := <-reply:
 		return outcome.value, outcome.err, false
 	case <-ctx.Done():
-		return watchdogAssessment{}, ctx.Err(), false
+		return sessionpkg.WatchdogAssessment{}, ctx.Err(), false
 	}
 }
 
-func receiveWatchdogAssessment(ctx context.Context, sub *client.Subscription, sessionID string) (watchdogAssessment, error) {
+func receiveWatchdogAssessment(ctx context.Context, sub *client.Subscription, sessionID string) (sessionpkg.WatchdogAssessment, error) {
 	var running, overflow bool
 	var output strings.Builder
 	var messageID string
 	for {
 		event, err := sub.Next(ctx)
 		if err != nil {
-			return watchdogAssessment{}, err
+			return sessionpkg.WatchdogAssessment{}, err
 		}
 		if event.SessionID != sessionID || event.Replay != nil {
 			continue
@@ -205,22 +190,22 @@ func receiveWatchdogAssessment(ctx context.Context, sub *client.Subscription, se
 					continue
 				}
 			}
-			return watchdogAssessment{}, errors.New("watchdog Session reported an error")
+			return sessionpkg.WatchdogAssessment{}, errors.New("watchdog Session reported an error")
 		case events.StateUpdate:
 			if payload.State == events.Unknown || payload.Error != nil {
-				return watchdogAssessment{}, errors.New("watchdog Session state is unconfirmed")
+				return sessionpkg.WatchdogAssessment{}, errors.New("watchdog Session state is unconfirmed")
 			}
 			switch payload.State {
 			case events.RequiresAction:
-				return watchdogAssessment{}, errors.New("watchdog Session requires interaction")
+				return sessionpkg.WatchdogAssessment{}, errors.New("watchdog Session requires interaction")
 			case events.Running:
 				running = true
 			case events.Idle:
 				if running {
 					if overflow {
-						return watchdogAssessment{}, errInvalidWatchdogOutput
+						return sessionpkg.WatchdogAssessment{}, sessionpkg.ErrInvalidWatchdogOutput
 					}
-					return parseWatchdogAssessment(output.String())
+					return sessionpkg.ParseWatchdogAssessment(output.String())
 				}
 			}
 		case events.AgentMessage:
@@ -236,7 +221,7 @@ func receiveWatchdogAssessment(ctx context.Context, sub *client.Subscription, se
 				if block.Text == nil || overflow {
 					continue
 				}
-				if len(block.Text.Text) > watchdogMaxOutputBytes-output.Len() {
+				if len(block.Text.Text) > sessionpkg.WatchdogMaxOutputBytes-output.Len() {
 					overflow = true
 					break
 				}

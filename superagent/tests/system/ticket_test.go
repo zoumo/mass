@@ -1,6 +1,8 @@
 package system
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"net/http"
 	"os"
@@ -17,7 +19,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
@@ -62,10 +63,10 @@ func startPeerSystem(t *testing.T) peerSystem {
 	return peerSystem{f: f, p: p, mass: mass, runtime: agent, traceDir: traceDir}
 }
 
-func (sys peerSystem) assertDormantTicket(t *testing.T, ticket ticketpkg.Ticket, token string) core.SessionBinding {
+func (sys peerSystem) assertDormantTicket(t *testing.T, ticket ticketpkg.Ticket, token string) sessionpkg.SessionBinding {
 	t.Helper()
 	require.NotEmpty(t, ticket.CurrentSessionBindingID)
-	b := corefixture.ReadRecord[core.SessionBinding](t, sys.p, "session-bindings/"+ticket.CurrentSessionBindingID)
+	b := corefixture.ReadRecord[sessionpkg.SessionBinding](t, sys.p, "session-bindings/"+ticket.CurrentSessionBindingID)
 	require.Equal(t, ticket.CurrentSessionBindingID, b.ID)
 	require.Equal(t, ticket.ID, b.TicketID)
 	require.Equal(t, ticket.IssueID, b.IssueID)
@@ -122,7 +123,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	issueInput := corefixture.WaitDelivered(t, p, first.MessageID, "issue", issue.OwnerID)
 	corefixture.WaitWorkEvent(t, p, ticket.StartEventID, "sent")
 	corefixture.WaitWorkEvent(t, p, blockedReply.ID, "sent")
-	for _, binding := range []core.SessionBinding{router, issue, ticket} {
+	for _, binding := range []sessionpkg.SessionBinding{router, issue, ticket} {
 		var session resource.Session
 		require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
 		require.Equal(t, binding.SessionUID, session.Metadata.UID)
@@ -181,7 +182,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 
 	steps := []struct {
 		eventID, step string
-		binding       core.SessionBinding
+		binding       sessionpkg.SessionBinding
 	}{
 		{first.EventID, "route_trigger_messages", router},
 		{issueInput, "create_ticket", issue},
@@ -236,7 +237,7 @@ type systemAgentTrace struct {
 	SessionID, BindingID, Role, MCPURL, EventID, Step string
 }
 
-func assertSystemAgentStep(t *testing.T, dir, endpoint string, b core.SessionBinding, event, step string) int {
+func assertSystemAgentStep(t *testing.T, dir, endpoint string, b sessionpkg.SessionBinding, event, step string) int {
 	t.Helper()
 	var pid int
 	require.EventuallyWithT(t, func(c *assert.CollectT) {

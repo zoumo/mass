@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -18,7 +20,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -301,7 +302,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 		"operationId": "retry-lost-batch", "mode": "retry", "acceptPossibleDuplicate": true,
 		"reconciliation": "Verified the original Session and reviewed both unsettled IDs",
 	}
-	recoverBatch := func() core.Recovery {
+	recoverBatch := func() sessionpkg.Recovery {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for {
@@ -313,7 +314,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 				continue
 			}
 			require.Equal(t, http.StatusOK, status, "%s", data)
-			var result core.Recovery
+			var result sessionpkg.Recovery
 			require.NoError(t, json.Unmarshal(data, &result))
 			require.Equal(t, "completed", result.Status)
 			return result

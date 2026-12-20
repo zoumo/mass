@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -472,7 +474,7 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 			errorCode(t, status, data, http.StatusNotFound, "not_found")
 			reopened := corefixture.RoleWork[issuepkg.Issue](t, p, token, "reopen_issue", corefixture.ReopenIssue("reopen-issue", terminal.Revision))
 			require.Equal(t, "active", reopened.Status)
-			require.Nil(t, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+binding.ID).Archive)
+			require.Nil(t, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+binding.ID).Archive)
 			require.Equal(t, resumed, read(resumed))
 			require.Equal(t, paused, read(paused))
 			require.Equal(t, []model.Message{message}, scheduledTaskHistory(t, p, operatorFile, past.ID))

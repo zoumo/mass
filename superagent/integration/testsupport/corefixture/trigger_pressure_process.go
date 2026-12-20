@@ -1,6 +1,8 @@
 package corefixture
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -22,7 +24,6 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -38,8 +39,8 @@ type DispatchPressure struct {
 	fixture   *Fixture
 	Process   *Process
 	boundary  *RouteBoundary
-	router    core.SessionBinding
-	issue     core.SessionBinding
+	router    sessionpkg.SessionBinding
+	issue     sessionpkg.SessionBinding
 	Pressured atomic.Bool
 	Rejected  atomic.Int64
 	Cleaned   bool

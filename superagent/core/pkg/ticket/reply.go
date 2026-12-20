@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
@@ -17,7 +18,7 @@ const latestDispatch = `SELECT event_id FROM internal_events
  AND seq>=coalesce((SELECT seq FROM internal_events WHERE event_id=?),0)
  ORDER BY seq DESC LIMIT 1`
 
-func (s *Service) replyIssue(ctx context.Context, b Binding, raw []byte) (json.RawMessage, error) {
+func (s *Service) replyIssue(ctx context.Context, b sessionpkg.SessionBinding, raw []byte) (json.RawMessage, error) {
 	if b.Role != "ticket" {
 		return nil, model.Problem("forbidden", "only Ticket can reply to Issue")
 	}
@@ -31,7 +32,7 @@ func (s *Service) replyIssue(ctx context.Context, b Binding, raw []byte) (json.R
 	if r.OperationID == "" {
 		r.OperationID = model.NewID("reply")
 	}
-	return s.commit(ctx, b, "reply_issue", r.OperationID, func(ctx context.Context, tx *sql.Tx, b Binding) (any, error) {
+	return s.commit(ctx, b, "reply_issue", r.OperationID, func(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (any, error) {
 		t, current, err := s.CurrentBound(ctx, tx, b)
 		if err != nil {
 			return nil, err

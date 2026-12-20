@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"strings"
 	"testing"
@@ -70,7 +72,7 @@ func TestTicketReferenceDeliveryAfterRestart(t *testing.T) {
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	batch := newMarkdownInputBatch(SessionBinding{Role: "ticket"})
+	batch := newMarkdownInputBatch(sessionpkg.SessionBinding{Role: "ticket"})
 	for _, id := range []string{"old", "new"} {
 		var item internalEvent
 		var at string

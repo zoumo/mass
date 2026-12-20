@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"errors"
@@ -22,7 +24,7 @@ const latestDispatch = `SELECT event_id FROM internal_events
  AND seq>=coalesce((SELECT seq FROM internal_events WHERE event_id=?),0)
  ORDER BY seq DESC LIMIT 1`
 
-func awaitingDispatch(ctx context.Context, tx *sql.Tx, b SessionBinding) (string, error) {
+func awaitingDispatch(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (string, error) {
 	var id string
 	err := tx.QueryRowContext(ctx, `SELECT event_id FROM (`+latestDispatch+`) current
  WHERE EXISTS (SELECT 1 FROM internal_events d WHERE d.event_id=current.event_id AND d.delivery_status='sent'
@@ -45,7 +47,7 @@ type ticketWatch struct {
 	sub     *client.Subscription
 }
 
-func (s *Server) prepareTicketWatch(ctx context.Context, b SessionBinding, spec resource.SessionSpec) *ticketWatch {
+func (s *Server) prepareTicketWatch(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) *ticketWatch {
 	w := &ticketWatch{spec: spec}
 	setup, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
@@ -70,7 +72,7 @@ func (s *Server) stopTicketWatch(bindingID string) {
 	}
 }
 
-func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *ticketWatch, settled bool) {
+func (s *Server) startTicketWatch(life context.Context, b sessionpkg.SessionBinding, w *ticketWatch, settled bool) {
 	if !settled || life.Err() != nil {
 		w.close()
 		return
@@ -99,7 +101,7 @@ func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *tic
 	})
 }
 
-func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *ticketWatch) bool {
+func (s *Server) checkTicketIdle(life context.Context, b sessionpkg.SessionBinding, w *ticketWatch) bool {
 	ctx, cancel := context.WithTimeout(life, 3*time.Second)
 	defer cancel()
 	c, err := s.massClient()
@@ -109,7 +111,7 @@ func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *tick
 	defer func() { _ = c.Close() }()
 	var session resource.Session
 	err = c.GetSession(ctx, bindingSessionRef(b), &session)
-	if err != nil || !bindingMatches(b, w.spec, session) || session.Spec.Archived || !ownedOnlineSession(session) || session.Status.AppliedGeneration != session.Metadata.Generation {
+	if err != nil || !sessionpkg.BindingMatches(b, w.spec, session) || session.Spec.Archived || !ownedOnlineSession(session) || session.Status.AppliedGeneration != session.Metadata.Generation {
 		return true
 	}
 	if session.Status.State != events.Idle {
@@ -122,7 +124,7 @@ func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *tick
 	return true
 }
 
-func (s *Store) queueIdleReminder(ctx context.Context, b SessionBinding, eventID string) (retErr error) {
+func (s *Store) queueIdleReminder(ctx context.Context, b sessionpkg.SessionBinding, eventID string) (retErr error) {
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -165,14 +167,14 @@ func (s *Store) queueIdleReminder(ctx context.Context, b SessionBinding, eventID
 	return tx.Commit()
 }
 
-func enqueueReplyReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, ticket ticketpkg.Ticket) error {
+func enqueueReplyReminder(ctx context.Context, tx *sql.Tx, x *sessionpkg.SessionBinding, ticket ticketpkg.Ticket) error {
 	return enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: x.ReminderEventID, Kind: replyReminderKind, Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", TicketID: ticket.ID},
 		Content: ticketpkg.Markdown("Your session appears to have gone idle, and Core has not received a reply for the current request. Please use `reply_issue` to share your progress, results, or any help you need. If a previous reply attempt failed, try submitting it again. Summarize what you have already done without repeating the work."),
 	})
 }
 
-func (s *Store) notifyUnavailableTicket(ctx context.Context, tx *sql.Tx, b *SessionBinding) error {
+func (s *Store) notifyUnavailableTicket(ctx context.Context, tx *sql.Tx, b *sessionpkg.SessionBinding) error {
 	t, err := s.ticketForBinding(ctx, tx, *b)
 	if err != nil || t.Status != "active" {
 		return err
@@ -251,7 +253,7 @@ func (s *Server) ticketObservationCandidates(ctx context.Context) []eventCandida
 	return candidates
 }
 
-func (s *Server) resumeTicketObservation(life, call context.Context, b SessionBinding, spec resource.SessionSpec) {
+func (s *Server) resumeTicketObservation(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
 	if _, live := s.ticketWatches.Load(b.ID); live {
 		return
 	}

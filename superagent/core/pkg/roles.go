@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -28,8 +30,8 @@ func decodeStrict(data []byte, v any) error {
 	return nil
 }
 
-func (s *Store) authenticateRole(ctx context.Context, header string) (SessionBinding, error) {
-	var b SessionBinding
+func (s *Store) authenticateRole(ctx context.Context, header string) (sessionpkg.SessionBinding, error) {
+	var b sessionpkg.SessionBinding
 	if !strings.HasPrefix(header, "Bearer ") {
 		return b, model.Problem("unauthorized", "role credential is required")
 	}
@@ -44,7 +46,7 @@ func (s *Store) authenticateRole(ctx context.Context, header string) (SessionBin
 
 // A manual MASS archive does not update the Core binding. Check the actual
 // Session at tool admission without waking it or trusting client-supplied IDs.
-func (s *Server) checkRoleSession(ctx context.Context, b SessionBinding) error {
+func (s *Server) checkRoleSession(ctx context.Context, b sessionpkg.SessionBinding) error {
 	if b.State != "ready" || b.SessionID == "" || b.SessionUID == "" {
 		return model.Problem("stale_binding", "binding is not ready")
 	}
@@ -65,7 +67,7 @@ func (s *Server) checkRoleSession(ctx context.Context, b SessionBinding) error {
 	return nil
 }
 
-func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
+func (s *Server) callRoleTool(ctx context.Context, b sessionpkg.SessionBinding, tool string, raw []byte) (any, error) {
 	if err := s.checkRoleSession(ctx, b); err != nil {
 		return nil, err
 	}
@@ -161,7 +163,7 @@ type QueryRequest struct {
 	status             string
 }
 
-func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
+func scopeSQL(kind string, b *sessionpkg.SessionBinding) (string, []any, error) {
 	if b == nil {
 		return "", nil, nil
 	}
@@ -201,7 +203,7 @@ const routingEventProjection = `json_patch(json_object('event_id',event_id,'kind
  SELECT 1 FROM internal_events r WHERE r.kind='route_request' AND ` + routing.ReturnedEventIDExpression + `=routing_events.event_id
  ) THEN 'true' ELSE 'false' END)),json_object('content',json(content),'internal_info',json(internal_info)))`
 
-func projection(kind string, b *SessionBinding) string {
+func projection(kind string, b *sessionpkg.SessionBinding) string {
 	switch kind {
 	case "internal-events":
 		return internalEventProjection
@@ -262,7 +264,7 @@ const agentSourceMessageProjection = `json_patch(json_object('id',id,'source',so
  'content',json(body->'$.content')),json_object('quotedReply',json(` + recordedReplyProjection + `)))`
 
 // Projection placeholders precede filter placeholders in both list and detail queries.
-func projectionArgs(kind string, b *SessionBinding) []any {
+func projectionArgs(kind string, b *sessionpkg.SessionBinding) []any {
 	if kind == "threads" && b != nil && b.Role == "issue" {
 		return []any{b.OwnerID}
 	}

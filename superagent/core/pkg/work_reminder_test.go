@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"testing"
 
@@ -30,7 +32,7 @@ func TestTicketSubmissionReceipt(t *testing.T) {
 		{"native outcome unknown", "", runtime.Acceptance{}, &runtime.OperationError{Code: "outcome_unknown", Reason: "native_timeout"}, "blocked_unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			attempt := classifyAttempt(Attempt{}, tc.acceptance, tc.result, true, tc.err)
+			attempt := sessionpkg.ClassifyAttempt(sessionpkg.Attempt{}, tc.acceptance, tc.result, true, tc.err)
 			require.Equal(t, tc.attempt, attempt.Status)
 		})
 	}
@@ -45,7 +47,7 @@ func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
  INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
  VALUES('mass-i1',1,'now','{"id":"mass-i1-t1","issueId":"mass-i1","status":"active","currentSessionBindingId":"current"}','ticket','')`)
 	require.NoError(t, err)
-	b := SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", IssueID: "mass-i1", TicketID: "mass-i1-t1", State: "ready", SessionID: "session", SessionUID: "uid", StartEventID: "B", Generation: 2}
+	b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", IssueID: "mass-i1", TicketID: "mass-i1-t1", State: "ready", SessionID: "session", SessionUID: "uid", StartEventID: "B", Generation: 2}
 	body, err := json.Marshal(b)
 	require.NoError(t, err)
 	_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)

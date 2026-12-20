@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,7 +59,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 	}
 	query := r.URL.Query()
 	workspace := query.Get("view") == "workspace"
-	var binding SessionBinding
+	var binding sessionpkg.SessionBinding
 	if json.Unmarshal(raw, &binding) != nil || binding.SessionID == "" || binding.SessionUID == "" {
 		const message = "Session identity has not been recorded"
 		if workspace {
@@ -164,7 +166,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 	})
 }
 
-func checkPreviewSession(ctx context.Context, c *client.Client, b SessionBinding, ref resource.SessionRef, workspace bool) error {
+func checkPreviewSession(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, ref resource.SessionRef, workspace bool) error {
 	var session resource.Session
 	if err := c.GetSession(ctx, ref, &session); err == nil {
 		if previewSessionMatches(session, b) {
@@ -179,16 +181,16 @@ func checkPreviewSession(ctx context.Context, c *client.Client, b SessionBinding
 	return model.Problem("unavailable", "massd Session unavailable or identity unconfirmed")
 }
 
-func previewSessionMatches(session resource.Session, b SessionBinding) bool {
+func previewSessionMatches(session resource.Session, b sessionpkg.SessionBinding) bool {
 	return session.Status.SessionID == b.SessionID && session.Metadata.UID == b.SessionUID &&
 		session.Metadata.Namespace == b.Namespace && session.Metadata.Name == b.Name
 }
 
-func previewEventMatches(e events.SessionEvent, b SessionBinding) bool {
+func previewEventMatches(e events.SessionEvent, b sessionpkg.SessionBinding) bool {
 	return e.SessionID == b.SessionID && e.Namespace == b.Namespace && e.SessionName == b.Name
 }
 
-func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter, sub *client.Subscription, b SessionBinding, workspace bool) {
+func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter, sub *client.Subscription, b sessionpkg.SessionBinding, workspace bool) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	controller := http.NewResponseController(w)
 	send := func(frame sessionPreviewFrame) bool {

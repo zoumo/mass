@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"net/http"
 	"sync/atomic"
@@ -11,7 +13,6 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -24,15 +25,13 @@ func waitIssueArchive(t *testing.T, boundary *corefixture.RouteBoundary, p *core
 	t.Helper()
 	var id, sessionUID string
 	switch b := value.(type) {
-	case core.SessionBinding:
-		id, sessionUID = b.ID, b.SessionUID
-	case ticketpkg.Binding:
+	case sessionpkg.SessionBinding:
 		id, sessionUID = b.ID, b.SessionUID
 	default:
 		t.Fatalf("unsupported binding type %T", value)
 	}
 	require.Eventually(t, func() bool {
-		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+id)
+		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+id)
 		session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: current.SessionID})
 		return err == nil && session.Spec.Archived && current.Archive == nil && current.SessionUID == session.Metadata.UID && (sessionUID == "" || sessionUID == current.SessionUID)
 	}, 10*time.Second, 30*time.Millisecond, "binding %s", id)
@@ -43,7 +42,7 @@ func TestManualArchiveFencesRoleToolsUntilInput(t *testing.T) {
 	boundary.Driver.AllowResume = true
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
-	denyArchived := func(b core.SessionBinding, token, tool string, args any) {
+	denyArchived := func(b sessionpkg.SessionBinding, token, tool string, args any) {
 		t.Helper()
 		ref := resource.SessionRef{SessionID: b.SessionID}
 		archived, err := boundary.Svc.ArchiveSessionWithForce(t.Context(), ref, false)
@@ -95,7 +94,7 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
-	route := func(name string) (core.SessionBinding, model.Receipt) {
+	route := func(name string) (sessionpkg.SessionBinding, model.Receipt) {
 		input := corefixture.TriggerInput(name)
 		corefixture.SetTriggerConversation(&input, name)
 		source := corefixture.SubmitTriggerInput(t, p, f, input)
@@ -120,7 +119,7 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 	// Seed retired rows with distinct live resources, including a historical
 	// Issue that must not wait on its successor's pending reply.
 	db := issueRecoveryDB(t, f)
-	historical := func(current core.SessionBinding) core.SessionBinding {
+	historical := func(current sessionpkg.SessionBinding) sessionpkg.SessionBinding {
 		original, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: current.SessionID})
 		require.NoError(t, err)
 		old := current
@@ -153,7 +152,7 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 	for _, before := range unfinished {
 		require.Equal(t, before, read(before))
 	}
-	require.Nil(t, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+ticket.ID).Stop)
+	require.Nil(t, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+ticket.ID).Stop)
 	done := mcpWork[issuepkg.Issue](t, issue, "complete_issue", decision)
 	require.Equal(t, done, mcpWork[issuepkg.Issue](t, issue, "complete_issue", decision))
 	mcpWorkError(t, issue, "complete_issue", "conflict", corefixture.CompleteIssue("finish", 2, source.MessageID))
@@ -167,16 +166,16 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 	require.Equal(t, canceled, read(canceled))
 	require.Equal(t, completed, read(completed))
 	corefixture.WaitObservedStop(t, p, "session-bindings", ticket.ID)
-	for _, binding := range []core.SessionBinding{ticket, oldIssue, oldTicket} {
+	for _, binding := range []sessionpkg.SessionBinding{ticket, oldIssue, oldTicket} {
 		waitIssueArchive(t, boundary, p, binding)
 	}
 	p.Stop(t, false)
 	p = f.Start()
 	require.Eventually(t, func() bool {
-		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID)
+		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID)
 		return current.Archive != nil && current.Archive.LastError == "awaiting_settlement"
 	}, 5*time.Second, 30*time.Millisecond)
-	for _, binding := range []core.SessionBinding{b, router, other} {
+	for _, binding := range []sessionpkg.SessionBinding{b, router, other} {
 		session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
 		require.NoError(t, err)
 		require.False(t, session.Spec.Archived)
@@ -184,7 +183,7 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 	observeFixtureState(t, boundary, b, events.Running)
 	require.Equal(t, "sent", corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(reply, "sent", "")).Status)
 	require.Eventually(t, func() bool {
-		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID)
+		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID)
 		return current.Archive != nil && current.Archive.LastError != "" && current.Archive.LastError != "awaiting_settlement"
 	}, 5*time.Second, 30*time.Millisecond)
 	session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: b.SessionID})
@@ -262,7 +261,7 @@ func TestIssueArchiveConcurrentDispatch(t *testing.T) {
 	}
 	reopened := corefixture.RoleWork[issuepkg.Issue](t, p, token, "reopen_issue", corefixture.ReopenIssue("resume", done.Revision))
 	require.Equal(t, "active", reopened.Status)
-	require.Nil(t, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).Archive)
+	require.Nil(t, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID).Archive)
 	require.Equal(t, final, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+ticket.ID))
 }
 
@@ -295,7 +294,7 @@ func TestIssueArchiveScheduledInputWinsInFlight(t *testing.T) {
 		t.Fatal("archive did not start")
 	}
 	message := triggerOwnedTask(t, p, operator, task.ID)
-	require.Nil(t, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).Archive)
+	require.Nil(t, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID).Archive)
 	close(release)
 	require.Equal(t, message.EventID, corefixture.WaitDelivered(t, p, message.MessageID, "issue", b.OwnerID))
 	waitIssueArchive(t, boundary, p, b)

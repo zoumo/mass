@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -45,20 +47,20 @@ func readTicket(ctx context.Context, tx *sql.Tx, id string, filters ...predicate
 	return value, err
 }
 
-func readBinding(ctx context.Context, bindings *coreent.SessionBindingClient, filters ...predicate.SessionBinding) (SessionBinding, error) {
+func readBinding(ctx context.Context, bindings *coreent.SessionBindingClient, filters ...predicate.SessionBinding) (sessionpkg.SessionBinding, error) {
 	row, err := bindings.Query().Where(filters...).Select(sessionbinding.FieldBody, sessionbinding.FieldBusinessID,
 		sessionbinding.FieldRole, sessionbinding.FieldOwnerID, sessionbinding.FieldState).Only(ctx)
 	if err != nil {
-		return decodeEntityJSON[SessionBinding](nil, err)
+		return decodeEntityJSON[sessionpkg.SessionBinding](nil, err)
 	}
-	b, err := decodeEntityJSON[SessionBinding](row.Body, nil)
+	b, err := decodeEntityJSON[sessionpkg.SessionBinding](row.Body, nil)
 	if err == nil && (b.ID != row.BusinessID || b.Role != row.Role || b.OwnerID != row.OwnerID || b.State != row.State) {
-		return SessionBinding{}, model.Problem("stale_binding", "SessionBinding identity or state is inconsistent")
+		return sessionpkg.SessionBinding{}, model.Problem("stale_binding", "sessionpkg.SessionBinding identity or state is inconsistent")
 	}
 	return b, err
 }
 
-func readBindingByID(ctx context.Context, tx *sql.Tx, id string) (SessionBinding, error) {
+func readBindingByID(ctx context.Context, tx *sql.Tx, id string) (sessionpkg.SessionBinding, error) {
 	return readBinding(ctx, storage.EntClientForTx(tx).SessionBinding, sessionbinding.BusinessIDEQ(id))
 }
 
@@ -70,8 +72,8 @@ func readBindingSpec(ctx context.Context, tx *sql.Tx, id string) (resource.Sessi
 	return decodeEntityJSON[resource.SessionSpec](row.Spec, nil)
 }
 
-func (s *Store) bindingCredentials(ctx context.Context, id string) (SessionBinding, resource.SessionSpec, string, error) {
-	var binding SessionBinding
+func (s *Store) bindingCredentials(ctx context.Context, id string) (sessionpkg.SessionBinding, resource.SessionSpec, string, error) {
+	var binding sessionpkg.SessionBinding
 	var spec resource.SessionSpec
 	row, err := s.entClient().SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
 		Select(sessionbinding.FieldBody, sessionbinding.FieldSpec, sessionbinding.FieldToken).Only(ctx)
@@ -122,7 +124,7 @@ func (s *Store) bindingTokens(ctx context.Context) ([]string, error) {
 	return tokens, nil
 }
 
-func saveBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
+func saveBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {
 	body, err := json.Marshal(b)
 	if err != nil {
 		return storageError()
@@ -134,7 +136,7 @@ func saveBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 	return nil
 }
 
-func saveBindingBody(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
+func saveBindingBody(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {
 	body, err := json.Marshal(b)
 	if err != nil {
 		return storageError()
@@ -162,14 +164,14 @@ func (s *Store) replacePendingBindingSpec(ctx context.Context, id string, spec, 
 		SetSpec(spec).SetBody(body).SetNextAttemptAt("").Exec(ctx)
 }
 
-func (s *Store) bindingSnapshot(ctx context.Context, id string) (SessionBinding, resource.SessionSpec, error) {
+func (s *Store) bindingSnapshot(ctx context.Context, id string) (sessionpkg.SessionBinding, resource.SessionSpec, error) {
 	row, err := s.entClient().SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
 		Select(sessionbinding.FieldBody, sessionbinding.FieldSpec).Only(ctx)
 	if err != nil {
-		binding, err := decodeEntityJSON[SessionBinding](nil, err)
+		binding, err := decodeEntityJSON[sessionpkg.SessionBinding](nil, err)
 		return binding, resource.SessionSpec{}, err
 	}
-	binding, err := decodeEntityJSON[SessionBinding](row.Body, nil)
+	binding, err := decodeEntityJSON[sessionpkg.SessionBinding](row.Body, nil)
 	if err != nil {
 		return binding, resource.SessionSpec{}, err
 	}
@@ -177,6 +179,6 @@ func (s *Store) bindingSnapshot(ctx context.Context, id string) (SessionBinding,
 	return binding, spec, err
 }
 
-func (s *Store) readyTicketBinding(ctx context.Context, id string) (SessionBinding, error) {
+func (s *Store) readyTicketBinding(ctx context.Context, id string) (sessionpkg.SessionBinding, error) {
 	return readBinding(ctx, s.entClient().SessionBinding, sessionbinding.BusinessIDEQ(id), sessionbinding.RoleEQ("ticket"), sessionbinding.StateEQ("ready"))
 }

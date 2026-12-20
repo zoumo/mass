@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"testing"
 	"time"
 
@@ -19,7 +21,7 @@ func TestOperatorRecoveryAdmission(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var id string
 	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT id FROM session_bindings WHERE role='router'").Scan(&id))
-	request := RecoveryRequest{
+	request := sessionpkg.RecoveryRequest{
 		SessionBindingID: id, OperationID: "first", Mode: "replace",
 		Reconciliation: "reviewed", AcceptPossibleDuplicate: true,
 	}
@@ -42,7 +44,7 @@ func TestOperatorRecoveryAdmission(t *testing.T) {
 	require.Equal(t, "conflict", errorCode(err))
 
 	// A concurrent request already passed its HTTP lookup before completion.
-	operation.Close = &BindingClose{At: model.Now(), Method: "preparation_never_started"}
+	operation.Close = &sessionpkg.BindingClose{At: model.Now(), Method: "preparation_never_started"}
 	completed, err := store.completeRecovery(ctx, binding, operation)
 	require.NoError(t, err)
 	require.NotEmpty(t, completed.ReplacementSessionBindingID)
@@ -62,10 +64,10 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('before-replace','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"x","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`, at, at, at, at, t.TempDir())
 	require.NoError(t, err)
-	request := RecoveryRequest{SessionBindingID: "old", OperationID: "replace", Mode: "replace", Reconciliation: "reviewed", AcceptPossibleDuplicate: true}
+	request := sessionpkg.RecoveryRequest{SessionBindingID: "old", OperationID: "replace", Mode: "replace", Reconciliation: "reviewed", AcceptPossibleDuplicate: true}
 	op, b, _, err := store.beginRecovery(ctx, request)
 	require.NoError(t, err)
-	op.Close = &BindingClose{At: model.Now(), Method: "conditional_close", ResourceVersion: "2"}
+	op.Close = &sessionpkg.BindingClose{At: model.Now(), Method: "conditional_close", ResourceVersion: "2"}
 	completed, err := store.completeRecovery(ctx, b, op)
 	require.NoError(t, err)
 	current, _, _, err := store.bindingCredentials(ctx, completed.ReplacementSessionBindingID)
@@ -88,7 +90,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	current.SessionID, current.SessionUID = "second", "uid2"
 	current.PreparationStarted = true
 	require.NoError(t, saveBinding(ctx, tx, current))
-	issue := SessionBinding{OwnerID: "mass-i1", Role: "issue"}
+	issue := sessionpkg.SessionBinding{OwnerID: "mass-i1", Role: "issue"}
 	req := ticketpkg.TicketRequest{TicketID: "mass-i1-t1", ExpectedRevision: 2, Content: ticketpkg.Markdown("send")}
 	_, ev, err := store.ticket.ApplyCommand(ctx, tx, ticketBindingFromCore(issue), issuepkg.Issue{ID: "mass-i1"}, "update", "send_to_ticket", ticketpkg.CreateTicketRequest{}, req)
 	require.NoError(t, err)
@@ -100,7 +102,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, batch.items, 1)
 	require.NoError(t, store.admitInternalBatch(ctx, current, batch, "second-attempt"))
-	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "second-attempt", Status: "delivered"}))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "second-attempt", Status: "delivered"}))
 	_, err = store.ticket.Reply(ctx, ticketBindingFromCore(current), []byte(`{"operationId":"reply","content":{"type":"markdown","data":{"text":"done"}}}`))
 	require.NoError(t, err)
 	finish, err := store.database().BeginTx(ctx, nil)

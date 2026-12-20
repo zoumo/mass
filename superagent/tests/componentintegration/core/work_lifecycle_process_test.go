@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -95,7 +97,7 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	routerInput.accept()
 	corefixture.WaitRouteStatus(t, p, unrelated.EventID, "sent")
 	require.Eventually(t, func() bool {
-		binding := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		binding := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 		return binding.State == "pending" && strings.HasPrefix(binding.LastError, "session_prepare_")
 	}, 10*time.Second, 25*time.Millisecond, "Core should record its resume timeout before the late response")
 	require.Len(t, ticketBindings(t, p), 1)
@@ -125,7 +127,7 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	request.Refs[0].Inline = true
 	lost := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", request)
 	require.Eventually(t, func() bool {
-		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 		return current.State == "pending" && current.Recovery != nil && current.Recovery.ReplacementSessionBindingID == ""
 	}, 6*time.Second, 50*time.Millisecond)
 	corefixture.WaitWorkEvent(t, p, lost.NotificationEventID, "pending")
@@ -157,13 +159,13 @@ func TestTicketRecoveryRestartRejectsUnisolatedReplacement(t *testing.T) {
 		var state resource.Session
 		return massd.GetSession(t.Context(), resource.SessionRef{SessionID: old.SessionID}, &state) == nil && state.Status.Reason == resource.SessionReasonRecoveryMissing
 	}, 8*time.Second, 50*time.Millisecond)
-	before := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+	before := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 	require.NotNil(t, before.Recovery)
 	p.Stop(t, true)
 	p = f.Start()
 	corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "pending")
 	peer.quiet(t, 1200*time.Millisecond)
-	after := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+	after := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 	require.NotNil(t, after.Recovery)
 	require.Equal(t, before.Recovery.ID, after.Recovery.ID)
 	require.Empty(t, after.Recovery.ReplacementSessionBindingID)
@@ -188,9 +190,9 @@ func TestTicketRecoveryBlocksCodexHandoffAfterReply(t *testing.T) {
 	require.NoError(t, massd.GetSession(t.Context(), ref, &original))
 	reopened := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
 	require.True(t, reopened.SessionBinding.HandoffPending)
-	var current core.SessionBinding
+	var current sessionpkg.SessionBinding
 	require.Eventually(t, func() bool {
-		current = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
+		current = corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
 		return current.State == "pending" && strings.Contains(current.LastError, "operator_review_required")
 	}, 20*time.Second, 100*time.Millisecond)
 	require.True(t, current.HandoffPending)
@@ -273,7 +275,7 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 			require.Len(t, ticketBindings(t, p), 1)
 			if scenario != "temporary" {
 				require.Eventually(t, func() bool {
-					current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+					current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 					return current.State == "pending" && strings.Contains(current.LastError, "operator_review_required") && current.NextAttemptAt != ""
 				}, 18*time.Second, 100*time.Millisecond)
 				require.Greater(t, calls.Load(), int32(1))
@@ -379,7 +381,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	plain["operationId"], plain["mode"], plain["stopRuntime"] = old.OperationID, old.Mode, true
 	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, operatorPath+"/recoveries", string(opToken), plain)
 	require.Equal(t, http.StatusOK, status, "%s", data)
-	var replay core.Recovery
+	var replay sessionpkg.Recovery
 	require.NoError(t, json.Unmarshal(data, &replay))
 	require.Equal(t, release, replay)
 	plain["sessionBindingId"] = issueBinding.ID
@@ -470,7 +472,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	restored := corefixture.RecoverRoleBinding(t, p, operatorFile, issueRecovery)
 	require.Len(t, restored.RelatedReleases, 1)
 	require.Equal(t, nextBinding.ID, restored.RelatedReleases[0].SessionBindingID)
-	retiredBinding := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+nextBinding.ID)
+	retiredBinding := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+nextBinding.ID)
 	require.Equal(t, "runtime_stopped", retiredBinding.Close.Method)
 	newIssue := corefixture.WaitBinding(t, p, "issue", oldIssue.ID, "ready")
 	require.Equal(t, restored.ReplacementSessionBindingID, newIssue.ID)
@@ -601,7 +603,7 @@ func testClaudeRouterMissingProject(t *testing.T, archived bool) {
 
 	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-router-recovery"))
 	require.Eventually(t, func() bool {
-		return corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID).State == "revoked"
+		return corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+original.ID).State == "revoked"
 	}, 10*time.Second, 25*time.Millisecond)
 	replacement := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, original.Generation+1, replacement.Generation)
@@ -613,7 +615,7 @@ func testClaudeRouterMissingProject(t *testing.T, archived bool) {
 	require.Equal(t, "offline", string(oldSession.Status.State))
 	require.Equal(t, resource.SessionReasonRecoveryMissing, oldSession.Status.Reason)
 	require.Equal(t, archived, oldSession.Spec.Archived)
-	retired := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
+	retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+original.ID)
 	require.Equal(t, "revoked", retired.State)
 	require.NotNil(t, retired.Close)
 	require.Equal(t, resource.SessionReasonRecoveryMissing, retired.Close.Method)
@@ -630,7 +632,7 @@ func testClaudeRouterMissingProject(t *testing.T, archived bool) {
 	require.Equal(t, replacement.SessionID, reopened.SessionID)
 	require.Equal(t, replacement.SessionUID, reopened.SessionUID)
 	require.Len(t, corefixture.Bindings(t, p), 2)
-	require.Equal(t, "revoked", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID).State)
+	require.Equal(t, "revoked", corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+original.ID).State)
 	require.Equal(t, handledRecord, corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+handled.MessageID))
 	require.Equal(t, waitingRecord, corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+message.MessageID))
 	require.Equal(t, sent, corefixture.WaitRouteStatus(t, p, handled.EventID, "sent"))
@@ -830,7 +832,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	require.Equal(t, &runtime.InitialSessionConfig{Model: corefixture.ReviewModel.Model, PermissionPreset: agent.PermissionPresetFullAccess}, reviewSession.Spec.Config)
 	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false)}, reviewSession.Spec.Tools)
 	require.Equal(t, &agent.EffectiveTools{}, reviewSession.Status.EffectiveTools)
-	historical := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+next.SessionBinding.ID)
+	historical := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+next.SessionBinding.ID)
 	require.Equal(t, fresh.SessionID, historical.SessionID)
 	require.Equal(t, corefixture.TicketModel, historical.ExecutionProfile)
 	t.Logf("Claude native PID %d exited before offline readback. Matching parameters resumed the same Session with the same HTTP MCP token, and a new profile created a separate Session.", nativePID)
@@ -919,7 +921,7 @@ func testIssueCancelRollback(t *testing.T, status string) {
 		require.Equal(t, before, mcpWork[ticketpkg.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": before.ID}))
 	}
 	for _, id := range []string{binding.ID, started.SessionBinding.ID} {
-		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+id)
+		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+id)
 		require.NotEqual(t, "revoked", current.State)
 		require.Nil(t, current.Stop)
 	}
@@ -936,7 +938,7 @@ func testIssueCancelRollback(t *testing.T, status string) {
 		require.Equal(t, before.CurrentSessionBindingID, after.CurrentSessionBindingID)
 	}
 	for _, id := range []string{binding.ID, started.SessionBinding.ID} {
-		retired := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+id)
+		retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+id)
 		require.Equal(t, "dormant", retired.State)
 		require.NotNil(t, retired.Stop)
 		require.NotEmpty(t, retired.Stop.RequestedAt)

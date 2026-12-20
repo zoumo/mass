@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"mime"
 	"net/url"
@@ -45,7 +47,7 @@ type markdownAttachment struct {
 	RefIndex int    `json:"refIndex,omitempty"`
 }
 
-func newMarkdownInputBatch(binding SessionBinding) *markdownInputBatch {
+func newMarkdownInputBatch(binding sessionpkg.SessionBinding) *markdownInputBatch {
 	title := "# Router Session 输入"
 	switch binding.Role {
 	case "issue":

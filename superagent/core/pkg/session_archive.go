@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"time"
@@ -8,15 +10,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
-// BindingArchive belongs to one completion or follow-up and one binding.
+// sessionpkg.BindingArchive belongs to one completion or follow-up and one binding.
 // A replacement or a new turn must never inherit its receipt.
-type BindingArchive struct {
-	OperationID      string `json:"operationId"`
-	ExpectedRevision int    `json:"expectedRevision"`
-	NextAttemptAt    string `json:"nextAttemptAt"`
-	LastError        string `json:"lastError,omitempty"`
-}
-
 type archiveExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
@@ -32,7 +27,7 @@ func scheduleFollowupArchive(ctx context.Context, db archiveExecutor, bindingID,
 	return err
 }
 
-func (s *Store) archiveReady(ctx context.Context, b SessionBinding) (bool, error) {
+func (s *Store) archiveReady(ctx context.Context, b sessionpkg.SessionBinding) (bool, error) {
 	var ready bool
 	err := s.database().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_bindings b WHERE id=?1
  AND body->>'$.archive.operationId'=?2 AND session_uid IS ?3
@@ -51,7 +46,7 @@ func (s *Store) archiveReady(ctx context.Context, b SessionBinding) (bool, error
 
 // coordinateBinding holds the binding reservation across stop, preparation,
 // dispatch and archive. Chat also takes the Session UID reservation.
-func (s *Server) archiveBinding(ctx, call context.Context, b SessionBinding, spec resource.SessionSpec) bool {
+func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) bool {
 	c, err := s.massClient()
 	if err != nil {
 		s.store.deferArchive(ctx, b, "massd_configuration_invalid")
@@ -63,7 +58,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b SessionBinding, spe
 		s.store.deferArchive(ctx, b, errorCode(err))
 		return true
 	}
-	if !bindingMatches(b, spec, found) {
+	if !sessionpkg.BindingMatches(b, spec, found) {
 		s.store.deferArchive(ctx, b, "session_configuration_conflict")
 		return true
 	}
@@ -98,7 +93,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b SessionBinding, spe
 			s.store.deferArchive(ctx, b, errorCode(err))
 			return true
 		}
-		if !result.Spec.Archived || !bindingMatches(b, spec, result) {
+		if !result.Spec.Archived || !sessionpkg.BindingMatches(b, spec, result) {
 			s.store.deferArchive(ctx, b, "archive_unconfirmed")
 			return true
 		}
@@ -107,7 +102,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b SessionBinding, spe
 	return true
 }
 
-func (s *Store) deferArchive(ctx context.Context, b SessionBinding, reason string) {
+func (s *Store) deferArchive(ctx context.Context, b sessionpkg.SessionBinding, reason string) {
 	if !diagnosticToken.MatchString(reason) {
 		reason = "unavailable"
 	}
@@ -115,7 +110,7 @@ func (s *Store) deferArchive(ctx context.Context, b SessionBinding, reason strin
  WHERE id=? AND body->>'$.archive.operationId'=?`, after(time.Second), reason, b.ID, b.Archive.OperationID)
 }
 
-func (s *Store) finishArchive(ctx context.Context, b SessionBinding) {
+func (s *Store) finishArchive(ctx context.Context, b sessionpkg.SessionBinding) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.beginTx(ctx, nil)

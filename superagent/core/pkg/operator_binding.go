@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -12,12 +14,12 @@ import (
 )
 
 type SessionBindingInspection struct {
-	SessionBinding         SessionBinding `json:"sessionBinding"`
-	SessionState           string         `json:"sessionState,omitempty"`
-	SessionResourceVersion string         `json:"sessionResourceVersion,omitempty"`
-	RuntimeType            string         `json:"runtimeType,omitempty"`
-	RuntimeState           string         `json:"runtimeState,omitempty"`
-	ObservationGap         string         `json:"observationGap,omitempty"`
+	SessionBinding         sessionpkg.SessionBinding `json:"sessionBinding"`
+	SessionState           string                    `json:"sessionState,omitempty"`
+	SessionResourceVersion string                    `json:"sessionResourceVersion,omitempty"`
+	RuntimeType            string                    `json:"runtimeType,omitempty"`
+	RuntimeState           string                    `json:"runtimeState,omitempty"`
+	ObservationGap         string                    `json:"observationGap,omitempty"`
 }
 
 func (s *Server) authorizeOperator(w http.ResponseWriter, r *http.Request) bool {
@@ -65,7 +67,7 @@ func (s *Server) observeBinding(ctx context.Context, spec resource.SessionSpec, 
 	if c.GetSession(ctx, bindingSessionRef(i.SessionBinding), &session) != nil {
 		return
 	}
-	if !bindingMatches(i.SessionBinding, spec, session) {
+	if !sessionpkg.BindingMatches(i.SessionBinding, spec, session) {
 		i.ObservationGap = "massd_session_binding_mismatch"
 		return
 	}
