@@ -10,16 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/zoumo/mass/superagent/core/pkg/issue"
 )
 
-type PullRequest struct {
-	ID             string `json:"id"`
-	CanonicalURL   string `json:"canonicalUrl"`
-	IssueID        string `json:"issueId"`
-	ThreadID       string `json:"threadId"`
-	SubscriptionID string `json:"subscriptionId,omitempty" doc:"Current subscription for this Issue and Thread. Absent after unsubscribe."`
-	CreatedAt      string `json:"createdAt"`
-}
+type PullRequest = issue.PullRequest
 
 // PR registrations outlive subscriptions. Resolve the current relationship
 // in the same snapshot as the Issue, including subscriptions created by routing.
