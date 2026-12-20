@@ -90,11 +90,11 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	issueToken := corefixture.RoleToken(t, f, issue)
 	corefixture.RoleWork[core.Issue](t, p, issueToken, "update_issue_summary", map[string]any{"operationId": "observer-summary", "expectedRevision": 1, "summary": corefixture.MarkdownReply("Review the **sample build** and archive.")})
 	taskRequest := corefixture.ScheduledTaskInput("observer-scheduled-task", corefixture.ScheduledTaskLater)
-	task := corefixture.RoleWork[core.ScheduledTask](t, p, issueToken, "create_scheduled_task", taskRequest)
+	task := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, issueToken, "create_scheduled_task", taskRequest)
 	content := []events.ContentBlock{events.Text("Review the archived build.")}
-	corefixture.RoleWork[core.ScheduledTask](t, p, issueToken, "update_scheduled_task", core.UpdateScheduledTaskRequest{
-		ScheduledTaskRevision: corefixture.ScheduledTaskRevision("observer-scheduled-task-update", task),
-		Schedule:              &scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskPast}, Content: &content,
+	corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, issueToken, "update_scheduled_task", scheduledtask.UpdateRequest{
+		Revision: corefixture.ScheduledTaskRevision("observer-scheduled-task-update", task),
+		Schedule: &scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskPast}, Content: &content,
 	})
 	corefixture.WaitScheduledTask(t, p, issueToken, task.ID, "completed")
 	scheduledMessage := corefixture.ReadRecord[struct{ Items []core.Message }](t, p, "trigger-messages?order=newest&limit=1").Items[0]

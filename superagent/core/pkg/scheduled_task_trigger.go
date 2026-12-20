@@ -13,9 +13,8 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
-	"github.com/zoumo/mass/superagent/core/internal/ent/scheduledtask"
-	scheduledtaskpkg "github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
+	entscheduledtask "github.com/zoumo/mass/superagent/core/internal/ent/scheduledtask"
+	scheduledtask "github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 )
 
 const (
@@ -62,11 +61,11 @@ func recoverScheduledTasks(ctx context.Context, tx *sql.Tx, startedAt time.Time)
 	}
 	tasks := storage.EntClientForTx(tx).ScheduledTask
 	for _, candidate := range missed {
-		task, err := readScheduledTask(ctx, tasks, scheduledtask.BusinessIDEQ(candidate.id))
+		task, err := scheduledtask.Read(ctx, tasks, entscheduledtask.BusinessIDEQ(candidate.id))
 		if err != nil {
 			return err
 		}
-		if err := task.advance(ctx, tasks, startedAt.Add(-time.Nanosecond), startedAt); err != nil {
+		if err := task.Advance(ctx, tasks, startedAt.Add(-time.Nanosecond), startedAt); err != nil {
 			return err
 		}
 	}
@@ -111,7 +110,7 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTas
 	}
 	defer func() { _ = tx.Rollback() }()
 	tasks := storage.EntClientForTx(tx).ScheduledTask
-	task, err := readScheduledTask(ctx, tasks, scheduledtask.BusinessIDEQ(candidate.id), scheduledtask.DeletedAtIsNil())
+	task, err := scheduledtask.Read(ctx, tasks, entscheduledtask.BusinessIDEQ(candidate.id), entscheduledtask.DeletedAtIsNil())
 	if errorCode(err) == "not_found" {
 		return nil
 	}
@@ -119,7 +118,7 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTas
 		return err
 	}
 	at := time.Now().UTC()
-	if task.Status != scheduledTaskActive || task.Revision != candidate.revision ||
+	if task.Status != scheduledtask.Active || task.Revision != candidate.revision ||
 		task.NextRunAt != candidate.runAt || task.NextRunAt > at.Format(utcTimestamp) {
 		return nil
 	}
@@ -134,7 +133,7 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTas
 	if advanceAt.Before(at) {
 		advanceAt = at
 	}
-	if err := task.advance(ctx, tasks, advanceAt, advanceAt); err != nil {
+	if err := task.Advance(ctx, tasks, advanceAt, advanceAt); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -143,24 +142,7 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTas
 	return nil
 }
 
-func (t *scheduledTaskRecord) advance(ctx context.Context, tasks *coreent.ScheduledTaskClient, after, at time.Time) error {
-	if t.Schedule.Type == "once" {
-		t.end(at)
-	} else {
-		next, err := t.Schedule.Next(t.anchor, after)
-		switch {
-		case errors.Is(err, scheduledtaskpkg.ErrScheduleExhausted):
-			t.end(at)
-		case err != nil:
-			return err
-		default:
-			t.NextRunAt, t.UpdatedAt = next.UTC().Format(utcTimestamp), at.UTC().Format(utcTimestamp)
-		}
-	}
-	return t.save(ctx, tasks)
-}
-
-func (s *Store) startScheduledTaskTrigger(ctx context.Context, tx *sql.Tx, task scheduledTaskRecord, operation string) (context.Context, func(string)) {
+func (s *Store) startScheduledTaskTrigger(ctx context.Context, tx *sql.Tx, task scheduledtask.Record, operation string) (context.Context, func(string)) {
 	var links []trace.Link
 	if s.telemetry.tracesEnabled {
 		links = scheduledTaskRevision.links(ctx, tx, nil, task.ID, task.Revision)
@@ -190,11 +172,11 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 		return model.Receipt{}, err
 	}
 	tasks := storage.EntClientForTx(tx).ScheduledTask
-	task, err := readScheduledTask(ctx, tasks, scheduledtask.BusinessIDEQ(taskID), scheduledtask.DeletedAtIsNil())
+	task, err := scheduledtask.Read(ctx, tasks, entscheduledtask.BusinessIDEQ(taskID), entscheduledtask.DeletedAtIsNil())
 	if err != nil {
 		return model.Receipt{}, err
 	}
-	if task.Status != scheduledTaskActive {
+	if task.Status != scheduledtask.Active {
 		return model.Receipt{}, model.Problem("failed_precondition", "only an active ScheduledTask may be triggered")
 	}
 	ctx, finish := s.startScheduledTaskTrigger(ctx, tx, task, "scheduled_task.trigger")
@@ -209,7 +191,7 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 	return receipt, nil
 }
 
-func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledTaskRecord, sourceMessageID, method, scheduledFor string) (model.Receipt, error) {
+func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledtask.Record, sourceMessageID, method, scheduledFor string) (model.Receipt, error) {
 	source := Source{Source: scheduledTaskSource}
 	request := SubmitTriggerMessageRequest{Message: TriggerMessage{
 		SourceMessageID: sourceMessageID,

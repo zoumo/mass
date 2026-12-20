@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -163,7 +164,7 @@ func TestScheduledTaskRequestValidationMatchesOpenAPI(t *testing.T) {
 	t.Run("unknown create content field", func(t *testing.T) {
 		call(t, http.MethodPost, tasks, `{"operationId":"create","schedule":{"type":"interval","every":"24h"},"content":[{"type":"text","text":"Check the release.","extra":true}]}`, http.StatusBadRequest)
 	})
-	var task core.ScheduledTask
+	var task scheduledtask.ScheduledTask
 	data := call(t, http.MethodPost, tasks, `{"operationId":"create","schedule":{"type":"interval","every":"24h"},"content":[{"type":"text","text":"Check the release."}]}`, http.StatusOK)
 	require.NoError(t, json.Unmarshal(data, &task))
 	path := tasks + "/" + task.ID
@@ -178,7 +179,7 @@ func TestScheduledTaskRequestValidationMatchesOpenAPI(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { call(t, http.MethodPatch, path, body, http.StatusBadRequest) })
 	}
-	var updated core.ScheduledTask
+	var updated scheduledtask.ScheduledTask
 	data = call(t, http.MethodPatch, path, `{"expectedRevision":1,"status":"paused","content":[{"type":"text","text":"Check again."}]}`, http.StatusOK)
 	require.NoError(t, json.Unmarshal(data, &updated))
 	require.Equal(t, 2, updated.Revision)
