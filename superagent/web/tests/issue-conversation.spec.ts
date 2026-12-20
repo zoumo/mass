@@ -193,6 +193,8 @@ test('renders Markdown and previews a structured choice directly in the conversa
 test('defaults to Issue conversations and refreshes Reply order while preserving selection and reading position', async ({ page, context, request }, testInfo) => {
   const endpoint = await fixtureOrigin(request, 'issue-conversation-fixture')
   await page.goto(endpoint + '/console/')
+  await expect(page.getByRole('heading', { name: '看板', exact: true })).toBeVisible()
+  await page.goto(endpoint + observer)
   await expect(page.getByRole('heading', { name: 'Issue 会话', exact: true })).toBeVisible()
   const views = page.getByRole('navigation', { name: '观察视角' })
   await expect(views.getByRole('link', { name: 'Issue 会话', exact: true })).toHaveAttribute('href', observer)
@@ -260,11 +262,11 @@ test('defaults to Issue conversations and refreshes Reply order while preserving
   await reading.getByRole('link', { name: 'Message', exact: true }).click()
   await reading.getByRole('link', { name: 'Superagent Web 首页' }).click()
   await expect(reading).toHaveURL(endpoint + '/console/')
-  await expect(reading.getByRole('heading', { name: 'Conversation pipeline' })).toBeVisible()
+  await expect(reading.getByRole('heading', { name: '看板', exact: true })).toBeVisible()
 })
 
 test('reads Ticket acceptance from the saved completion alongside its Ticket 回复', async ({ page }) => {
-  await page.goto('/console/')
+  await page.goto('/console/issue-conversation')
   const timeline = page.getByRole('region', { name: '群聊时间线' })
   await timeline.getByRole('link', { name: 'Ticket 回复', exact: true }).click()
   await expect(timeline.getByRole('article')).toHaveCount(2)
