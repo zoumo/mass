@@ -1,0 +1,46 @@
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_74c3219c86054b::t_28744338f1938f 37,42,127-131,146,160,164,286,288
+superagent/web/src/observe/MessageView.tsx
+  s_74c3219c86054b::t_970dbe933fbae7 66,68
+  s_74c3219c86054b::t_753d6ba0af84c3 19-22,60,74,91,97,101,111-115,124,126,138-139
+superagent/web/src/observe/diagnostics/RecordDetail.tsx
+  s_74c3219c86054b::t_9c8091e8f1dcb7 60
+  s_74c3219c86054b::t_73a1aeaf9b678a 33,37-43,48-49,52
+superagent/web/src/observe/diagnostics/records.ts
+  s_74c3219c86054b::t_8aac2572cb2de2 95
+superagent/web/tests/review-fixes.spec.ts
+  s_74c3219c86054b::t_6733d25fb16209 19
+  s_74c3219c86054b::t_a89914ffbc31cd 82-98,102,112
+  s_74c3219c86054b::t_9eee0f701f8223 1-18,20-81,99-101,103-111,113-117
+superagent/web/src/observe/BoardView.tsx
+  s_74c3219c86054b::t_05e0167fae686a 89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "261d163217fce3d1496b6431db47d2cc19d411c4",
+  "prompts": {},
+  "sessions": {
+    "s_74c3219c86054b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2949c-0dd7-7980-b841-706765a088a3",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_05e0167fae686a": 1,
+    "t_224bf5eeb6b95a": 1,
+    "t_28744338f1938f": 1,
+    "t_6733d25fb16209": 1,
+    "t_73a1aeaf9b678a": 1,
+    "t_753d6ba0af84c3": 1,
+    "t_8aac2572cb2de2": 1,
+    "t_970dbe933fbae7": 1,
+    "t_9c8091e8f1dcb7": 1,
+    "t_9eee0f701f8223": 1,
+    "t_a89914ffbc31cd": 1
+  }
+}
