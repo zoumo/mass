@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { MessagesSquare, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
@@ -40,6 +40,12 @@ export default function SessionsWorkspace({ query }: ViewProps) {
     .filter(binding => (!issueId || binding.issueId === issueId)
       && (!ticketId || (binding.role === 'ticket' && binding.ownerId === ticketId)))
     .map(binding => [binding.id, binding]))
+  const contextTargetVisible = !issueId && !ticketId
+    || [...visible.values()].some(binding => !id || binding.id === id)
+  useEffect(() => {
+    if ((!issueId && !ticketId) || !bindings.data || bindings.loading || contextTargetVisible || !bindings.next) return
+    void bindings.more()
+  }, [bindings.data, bindings.loading, bindings.next, bindings.more, contextTargetVisible, issueId, ticketId])
   const statuses = useSessionAvatars([...visible.keys()].map(bindingAvatarRef))
   for (const binding of visible.values()) {
     const key = group ? binding.issueId || binding.role : ''
@@ -63,7 +69,7 @@ export default function SessionsWorkspace({ query }: ViewProps) {
         onChange={event => navigate(viewHref('sessions', id, { ...filters, group: event.target.checked ? 'issue' : '' }))}/> 按 Issue 分组</label>
       {bindings.error && <p className="sc-error" role="alert">无法读取 Session 列表 · {bindings.error}</p>}
       {!bindings.data && bindings.loading && <p className="sc-subtle" role="status">正在读取会话…</p>}
-      {bindings.data?.length === 0 && <p className="sc-subtle">没有匹配的 Session。</p>}
+      {bindings.data && visible.size === 0 && !bindings.next && !bindings.loading && <p className="sc-subtle">没有匹配的 Session。</p>}
       <div className="sessions-rows">
         {[...groups].map(([key, rows]) => <section key={key}>
           {group && <h3>{rows[0].issueId

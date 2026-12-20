@@ -5,9 +5,10 @@ import { navigate, usePages, viewHref, type ViewProps } from './observer'
 import './board.css'
 
 type Item = WorkbenchRow & { id: string; title: string; status: string; createdAt: string; updatedAt?: string; issueId?: string }
-type WorkItem = Item & { type: 'issue' | 'ticket'; parent?: Item }
-const statusOrder = ['active', 'ready', 'pending', 'blocked', 'completed', 'canceled']
-const statusIcon: Record<string, typeof Clock3> = { active: Clock3, ready: CheckCircle2, pending: Clock3, blocked: AlertTriangle, completed: CheckCircle2, canceled: XCircle }
+type Parent = Pick<Item, 'id' | 'title'>
+type WorkItem = Item & { type: 'issue' | 'ticket'; parent?: Parent }
+const statusOrder = ['active', 'ready', 'pending', 'blocked', 'failed', 'completed', 'canceled']
+const statusIcon: Record<string, typeof Clock3> = { active: Clock3, ready: CheckCircle2, pending: Clock3, blocked: AlertTriangle, failed: AlertTriangle, completed: CheckCircle2, canceled: XCircle }
 const statusClass = (status: string) => status.replace(/[^a-z-]/g, '-')
 const typeLabel = (type: WorkItem['type']) => type === 'issue' ? 'Issue' : 'Ticket'
 
@@ -39,21 +40,35 @@ export default function BoardView({ query }: ViewProps) {
   const issueRows = issues.data || []
   const ticketRows = tickets.data || []
   const issueById = new Map(issueRows.map(issue => [issue.id, issue]))
+  const parentForTicket = (ticket: Item): Parent | undefined => {
+    if (!ticket.issueId) return undefined
+    const title = typeof ticket.issueTitle === 'string' ? ticket.issueTitle : ticket.issueId
+    return issueById.get(ticket.issueId) || { id: ticket.issueId, title }
+  }
   const items = useMemo(() => {
     const lower = search.trim().toLocaleLowerCase()
     const matches = (item: WorkItem) => !lower || [item.title, item.id, item.parent?.title, item.parent?.id].filter(Boolean).some(value => String(value).toLocaleLowerCase().includes(lower))
-    const visibleIssues = issueRows.filter(issue => (showCompleted || !['completed', 'canceled'].includes(issue.status)) && matches({ ...issue, type: 'issue' }))
-    const visibleIssueIds = new Set(visibleIssues.map(issue => issue.id))
-    const visibleTickets = ticketRows.filter(ticket => {
-      const parent = issueById.get(ticket.issueId || '')
-      if (parent && !visibleIssueIds.has(parent.id) && !showCompleted) return false
-      const item = { ...ticket, type: 'ticket' as const, parent }
-      if (mode === 'attention' && !['blocked', 'failed'].includes(ticket.status)) return false
-      if (mode === 'current' && ['completed', 'canceled'].includes(ticket.status)) return false
-      return matches(item)
+    const allowed = (item: WorkItem) => {
+      if (mode === 'all') return true
+      if (mode === 'attention') return item.type === 'issue'
+        ? ['blocked', 'active', 'pending'].includes(item.status)
+        : ['blocked', 'failed'].includes(item.status)
+      return showCompleted || !['completed', 'canceled'].includes(item.status)
+    }
+    const visibleIssues = issueRows.filter(issue => {
+      const item = { ...issue, type: 'issue' as const }
+      return allowed(item) && matches(item)
     })
-    const filteredIssues = visibleIssues.filter(issue => mode !== 'attention' || ['blocked', 'active', 'pending'].includes(issue.status))
-    return { issues: filteredIssues.map(issue => ({ ...issue, type: 'issue' as const })), tickets: visibleTickets.map(ticket => ({ ...ticket, type: 'ticket' as const, parent: issueById.get(ticket.issueId || '') })) }
+    const visibleTickets = ticketRows.filter(ticket => {
+      const parent = parentForTicket(ticket)
+      const item = { ...ticket, type: 'ticket' as const, parent }
+      return allowed(item) && matches(item)
+    })
+    return { issues: visibleIssues.map(issue => ({ ...issue, type: 'issue' as const })), tickets: visibleTickets.map(ticket => ({
+      ...ticket,
+      type: 'ticket' as const,
+      parent: parentForTicket(ticket),
+    })) }
   }, [issueRows, ticketRows, issueById, mode, search, showCompleted])
   const ticketStats = new Map<string, { total: number; completed: number }>()
   for (const ticket of ticketRows) {
@@ -75,6 +90,10 @@ export default function BoardView({ query }: ViewProps) {
       <div className="board-filters" aria-label="看板筛选">{[['current','当前工作'],['all','全部状态'],['attention','需要关注']].map(([value,label]) => <a key={value} href={viewHref('board', '', { filter: value === 'current' ? '' : value, search, completed: showCompleted ? '1' : '' })} aria-current={mode === value ? 'true' : undefined}>{label}</a>)}<label><input type="checkbox" checked={showCompleted} onChange={event => setQuery({ completed: event.target.checked ? '1' : '' })}/> 显示已完成</label></div>
     </section>
     <div className="board-columns">{columns.map(column => <section className="board-column" key={column.status} aria-labelledby={'board-column-' + column.status}><header><h2 id={'board-column-' + column.status}><StatusPill status={column.status}/></h2><span>{column.items.length}</span></header><div className="board-column-items">{column.items.map(item => { const stats = item.type === 'issue' ? ticketStats.get(item.id) : undefined; return <Card key={item.type + '-' + item.id} item={item} ticketCount={stats?.total} completedTickets={stats?.completed}/> })}</div>{!column.items.length && <p className="board-empty">暂无工作项</p>}</section>)}</div>
+    {(issues.next || tickets.next) && <div className="board-pagination" aria-label="加载更多看板记录">
+      {issues.next && <button type="button" disabled={issues.loading} onClick={() => void issues.more()}>加载更多 Issue</button>}
+      {tickets.next && <button type="button" disabled={tickets.loading} onClick={() => void tickets.more()}>加载更多 Ticket</button>}
+    </div>}
     {(issues.error || tickets.error) && <p className="read-error" role="alert">看板读取失败 · {issues.error || tickets.error}</p>}
     {!issues.data && !tickets.data && !issues.error && !tickets.error && <p className="panel empty">正在读取看板…</p>}
   </div>
