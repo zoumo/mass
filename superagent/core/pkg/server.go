@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"log/slog"
 	"net"
@@ -325,7 +326,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 }
 
 func coreFailure(err error) (int, coreHTTPError) {
-	var e *Error
+	var e *model.Error
 	if !errors.As(err, &e) {
 		e = problem("unavailable", "operation failed")
 	}

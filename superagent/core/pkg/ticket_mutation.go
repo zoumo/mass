@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const (
@@ -16,11 +17,11 @@ const (
 )
 
 type TicketRequest struct {
-	OperationID      string             `json:"operationId"`
-	TicketID         string             `json:"ticketId"`
-	ExpectedRevision int                `json:"expectedRevision"`
-	Content          *StructuredContent `json:"content,omitempty"`
-	Refs             []EventReference   `json:"refs,omitempty"`
+	OperationID      string                   `json:"operationId"`
+	TicketID         string                   `json:"ticketId"`
+	ExpectedRevision int                      `json:"expectedRevision"`
+	Content          *model.StructuredContent `json:"content,omitempty"`
+	Refs             []EventReference         `json:"refs,omitempty"`
 }
 
 type ticketDecision struct {
@@ -28,19 +29,19 @@ type ticketDecision struct {
 	Result WorkReceipt `json:"result"`
 }
 
-func ticketEvent(t Ticket, id, kind string, content *StructuredContent, refs []EventReference) internalEvent {
+func ticketEvent(t Ticket, id, kind string, content *model.StructuredContent, refs []EventReference) internalEvent {
 	return internalEvent{
 		ID: id, Kind: kind, Content: content, Refs: refs,
 		Sender: eventIdentity{Kind: "issue", IssueID: t.IssueID}, Recipient: eventIdentity{Kind: "ticket", TicketID: t.ID},
 	}
 }
 
-func markdownText(text string) *StructuredContent {
+func markdownText(text string) *model.StructuredContent {
 	data, err := json.Marshal(markdownContentData{Text: text})
 	if err != nil {
 		panic(err) // A string-only Markdown payload is always JSON encodable.
 	}
-	return &StructuredContent{Type: "markdown", Data: data}
+	return &model.StructuredContent{Type: "markdown", Data: data}
 }
 
 func canInlineRefs(tool string) bool {
@@ -252,7 +253,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 	return result, event, nil
 }
 
-func finishTicket(ctx context.Context, tx *sql.Tx, t *Ticket, status string, content *StructuredContent) (*SessionBinding, error) {
+func finishTicket(ctx context.Context, tx *sql.Tx, t *Ticket, status string, content *model.StructuredContent) (*SessionBinding, error) {
 	var retired *SessionBinding
 	if t.CurrentSessionBindingID != "" {
 		binding, err := retireTicketBinding(ctx, tx, *t, now(), status == "canceled")

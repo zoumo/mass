@@ -2,6 +2,7 @@ package browserfixture
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -124,13 +125,13 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, blockedTicket), "reply_issue", core.ReplyIssueRequest{OperationID: "archive", Content: corefixture.MarkdownReply("Archive review in progress")})
 	updated := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "send_to_ticket", core.TicketRequest{OperationID: "inspect", TicketID: blocked.Ticket.ID, ExpectedRevision: blocked.Ticket.Revision, Content: corefixture.WorkContent("Inspect the archived build output.")})
 	corefixture.WaitWorkEvent(t, p, updated.NotificationEventID, "sent")
-	markdown := core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"### Archive review checklist\n\nThe **current build** is ready for review.\n\n- Check the build log\n- Compare the manifest with the previous build\n\nRun ` + "`" + `make verify` + "`" + ` before approving."}`)}
+	markdown := model.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"### Archive review checklist\n\nThe **current build** is ready for review.\n\n- Check the build log\n- Compare the manifest with the previous build\n\nRun ` + "`" + `make verify` + "`" + ` before approving."}`)}
 	checklist := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "supplement_ticket", core.TicketRequest{
 		OperationID: "observer-archive-checklist", TicketID: blocked.Ticket.ID, ExpectedRevision: updated.Ticket.Revision,
 		Content: &markdown,
 	})
 	corefixture.WaitWorkEvent(t, p, checklist.NotificationEventID, "sent")
-	card := core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Which archive should we review?**","options":[{"id":"current","label":"Current build"},{"id":"previous","label":"Previous build"}]}`)}
+	card := model.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Which archive should we review?**","options":[{"id":"current","label":"Current build"},{"id":"previous","label":"Previous build"}]}`)}
 	supplement := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "supplement_ticket", core.TicketRequest{
 		OperationID: "observer-supplement", TicketID: blocked.Ticket.ID, ExpectedRevision: checklist.Ticket.Revision,
 		Content: &card,

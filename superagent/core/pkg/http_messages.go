@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -198,7 +199,7 @@ func (s *Server) listMessageRecords(w http.ResponseWriter, r *http.Request, kind
 		MessageID: q.Get("messageId"), Source: q.Get("source"), ScheduledTaskID: q.Get("scheduledTaskId"), Cursor: q.Get("cursor"), Limit: limit,
 		preview: q.Get("preview") == "true", newest: q.Get("order") == "newest", observerTrace: q.Get("trace") == "true",
 	}
-	var page Page
+	var page model.Page
 	var err error
 	if kind == "router-messages" {
 		if q.Get("order") != "" && !query.newest {

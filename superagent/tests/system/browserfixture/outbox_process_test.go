@@ -2,6 +2,7 @@ package browserfixture
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"testing"
 
@@ -43,6 +44,6 @@ func seedObserverOutbox(t *testing.T, p *corefixture.Process, f *corefixture.Fix
 	})
 	corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message", core.ReplyRequest{
 		OperationID: "browser-outbox-options", MessageID: m.MessageID,
-		Content: core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Choose what to do.**\n\n![Do not fetch](https://example.invalid/outbox-image.png)\n\n<span data-marker=\"outbox-raw-html\">raw HTML</span>","options":[{"id":"pause","label":"Pause"},{"id":"continue","label":"Continue"}]}`)},
+		Content: model.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Choose what to do.**\n\n![Do not fetch](https://example.invalid/outbox-image.png)\n\n<span data-marker=\"outbox-raw-html\">raw HTML</span>","options":[{"id":"pause","label":"Pause"},{"id":"continue","label":"Continue"}]}`)},
 	})
 }

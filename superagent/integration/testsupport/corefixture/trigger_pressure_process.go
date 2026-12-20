@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net"
 	"net/http"
@@ -105,7 +106,7 @@ type PressureMessage struct {
 	sourceID string
 	Started  time.Time
 	Admitted time.Time
-	receipt  core.Receipt
+	receipt  model.Receipt
 	Sent     time.Time
 }
 
@@ -202,7 +203,7 @@ func (test *DispatchPressure) verifyReceipt(message PressureMessage) {
 	path := pressureIngress + "?sourceMessageId=" + url.QueryEscape(message.sourceID)
 	code, raw := Request(test.T, http.MethodGet, test.Process.Endpoint, path, test.fixture.Token, nil, TriggerSource)
 	require.Equal(test.T, http.StatusOK, code, "%s", raw)
-	var receipt core.Receipt
+	var receipt model.Receipt
 	require.NoError(test.T, json.Unmarshal(raw, &receipt))
 	require.Equal(test.T, message.receipt, receipt)
 }

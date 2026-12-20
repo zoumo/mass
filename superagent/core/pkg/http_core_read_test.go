@@ -3,6 +3,7 @@ package core
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -63,7 +64,7 @@ func TestThreadResourceEscapedID(t *testing.T) {
 		status, header, body := resourceRequest(t, endpoint, http.MethodGet, path)
 		require.Equal(t, http.StatusOK, status, "%s", body)
 		require.Equal(t, "application/json", header.Get("Content-Type"))
-		var found Thread
+		var found model.Thread
 		require.NoError(t, json.Unmarshal(body, &found))
 		require.Equal(t, threadID, found.ID)
 		status, _, body = resourceRequest(t, endpoint, http.MethodHead, path)
@@ -91,7 +92,7 @@ INSERT INTO trace_associations VALUES('internal-events','returned','enqueue',0,'
 	const filter = "?messageId=message-1&limit=1&order=newest&preview=true&trace=true"
 	status, _, body := resourceRequest(t, server.URL, http.MethodGet, collection+filter)
 	require.Equal(t, http.StatusOK, status, "%s", body)
-	var first Page
+	var first model.Page
 	require.NoError(t, json.Unmarshal(body, &first))
 	require.Len(t, first.Items, 1)
 	require.NotEmpty(t, first.NextCursor)
@@ -101,7 +102,7 @@ INSERT INTO trace_associations VALUES('internal-events','returned','enqueue',0,'
 
 	status, _, body = resourceRequest(t, server.URL, http.MethodGet, collection+filter+"&cursor="+url.QueryEscape(first.NextCursor))
 	require.Equal(t, http.StatusOK, status, "%s", body)
-	var second Page
+	var second model.Page
 	require.NoError(t, json.Unmarshal(body, &second))
 	require.Len(t, second.Items, 1)
 	require.Empty(t, second.NextCursor)

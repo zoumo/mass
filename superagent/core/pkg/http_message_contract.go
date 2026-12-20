@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"reflect"
 
@@ -118,10 +119,10 @@ type outboxHistoryRecord struct {
 	AuthorID   string `json:"authorId"`
 	ID         string `json:"id"`
 	OutboxState
-	MessageID         string             `json:"messageId"`
-	Content           *StructuredContent `json:"content,omitempty"`
-	Preview           *string            `json:"preview,omitempty"`
-	TraceAssociations []messageTrace     `json:"traceAssociations,omitempty"`
+	MessageID         string                   `json:"messageId"`
+	Content           *model.StructuredContent `json:"content,omitempty"`
+	Preview           *string                  `json:"preview,omitempty"`
+	TraceAssociations []messageTrace           `json:"traceAssociations,omitempty"`
 }
 
 type outboxDeliveryRecord struct {
@@ -166,7 +167,7 @@ func (s *Server) registerMessageResources(api *httpAPI) {
 	registry := api.huma.OpenAPI().Components.Schemas
 	registry.RegisterTypeAlias(reflect.TypeFor[events.ContentBlock](), reflect.TypeFor[triggerContentSchema]())
 
-	receipt := api.schema(reflect.TypeFor[Receipt]())
+	receipt := api.schema(reflect.TypeFor[model.Receipt]())
 	triggerPost := api.messageOperation(http.MethodPost, triggerMessagesPath, "submitTriggerMessage", "Submit a Trigger Message and return the durable receipt", receipt)
 	triggerPost.RequestBody = &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[SubmitTriggerMessageRequest]()))}
 	triggerPost.Parameters = triggerIdentityHeaders(true)

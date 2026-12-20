@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"net/url"
@@ -284,26 +285,26 @@ func Request(t *testing.T, method, endpoint, path, token string, body any, sourc
 	return r.StatusCode, b
 }
 
-func SubmitTriggerInput(t *testing.T, p *Process, f *Fixture, r core.SubmitTriggerMessageRequest) core.Receipt {
+func SubmitTriggerInput(t *testing.T, p *Process, f *Fixture, r core.SubmitTriggerMessageRequest) model.Receipt {
 	t.Helper()
 	status, b := Request(t, "POST", p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, r)
 	if status != 200 {
 		t.Fatalf("submit %d: %s", status, b)
 	}
-	var receipt core.Receipt
+	var receipt model.Receipt
 	if err := json.Unmarshal(b, &receipt); err != nil {
 		t.Fatal(err)
 	}
 	return receipt
 }
 
-func Page(t *testing.T, p *Process, kind string) core.Page {
+func Page(t *testing.T, p *Process, kind string) model.Page {
 	t.Helper()
 	status, b := Request(t, "GET", p.Endpoint, "/apis/core/v1/"+kind, "", nil)
 	if status != 200 {
 		t.Fatalf("query %d %s", status, b)
 	}
-	var result core.Page
+	var result model.Page
 	if err := json.Unmarshal(b, &result); err != nil {
 		t.Fatal(err)
 	}

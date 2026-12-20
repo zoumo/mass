@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -165,15 +166,15 @@ func (s *Store) startScheduledTaskTrigger(ctx context.Context, tx *sql.Tx, task 
 	return s.telemetry.startOperation(ctx, operation, "", trace.WithLinks(links...))
 }
 
-func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID string) (_ Receipt, retErr error) {
+func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID string) (_ model.Receipt, retErr error) {
 	if strings.TrimSpace(taskID) == "" || strings.TrimSpace(operationID) == "" {
-		return Receipt{}, problem("invalid_argument", "scheduledTaskId and operationId are required")
+		return model.Receipt{}, problem("invalid_argument", "scheduledTaskId and operationId are required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Receipt{}, storageError()
+		return model.Receipt{}, storageError()
 	}
 	defer func() { _ = tx.Rollback() }()
 	// The configured Bearer represents a single Operator authority across token rotations.
@@ -184,29 +185,29 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 		return messageReceipt(m, true), nil
 	}
 	if errorCode(err) != "not_found" {
-		return Receipt{}, err
+		return model.Receipt{}, err
 	}
 	tasks := entClientForTx(tx).ScheduledTask
 	task, err := readScheduledTask(ctx, tasks, scheduledtask.BusinessIDEQ(taskID), scheduledtask.DeletedAtIsNil())
 	if err != nil {
-		return Receipt{}, err
+		return model.Receipt{}, err
 	}
 	if task.Status != scheduledTaskActive {
-		return Receipt{}, problem("failed_precondition", "only an active ScheduledTask may be triggered")
+		return model.Receipt{}, problem("failed_precondition", "only an active ScheduledTask may be triggered")
 	}
 	ctx, finish := s.startScheduledTaskTrigger(ctx, tx, task, "scheduled_task.trigger")
 	defer func() { finish(operationOutcome(retErr, "triggered")) }()
 	receipt, err := admitScheduledTaskMessage(ctx, tx, task, sourceMessageID, "manual", "")
 	if err != nil {
-		return Receipt{}, err
+		return model.Receipt{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return Receipt{}, storageError()
+		return model.Receipt{}, storageError()
 	}
 	return receipt, nil
 }
 
-func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledTaskRecord, sourceMessageID, method, scheduledFor string) (Receipt, error) {
+func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledTaskRecord, sourceMessageID, method, scheduledFor string) (model.Receipt, error) {
 	source := Source{Source: scheduledTaskSource}
 	request := SubmitTriggerMessageRequest{Message: TriggerMessage{
 		SourceMessageID: sourceMessageID,
@@ -215,7 +216,7 @@ func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledTa
 	}}
 	message, canonical, err := request.prepare(source)
 	if err != nil {
-		return Receipt{}, err
+		return model.Receipt{}, err
 	}
 	message.scheduled = &scheduledTaskActivation{
 		taskID: task.ID, revision: task.Revision, method: method, scheduledFor: scheduledFor,

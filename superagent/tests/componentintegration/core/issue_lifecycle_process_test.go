@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,8 +90,8 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 		require.Equal(t, want, history[i].Kind)
 		require.Empty(t, history[i].Status)
 	}
-	for i, want := range []core.StructuredContent{reason, remaining} {
-		var content core.StructuredContent
+	for i, want := range []model.StructuredContent{reason, remaining} {
+		var content model.StructuredContent
 		require.NoError(t, json.Unmarshal(history[i].Content, &content))
 		require.Equal(t, want, content)
 	}
@@ -143,7 +144,7 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	require.Equal(t, "Review", renamed.Title)
 	summary := map[string]any{"operationId": "choices", "expectedRevision": renamed.Revision}
 	mcpWorkError(t, issue, "update_issue_summary", "invalid_argument", summary)
-	summary["summary"] = core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"Pick","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`)}
+	summary["summary"] = model.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"Pick","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`)}
 	choices := mcpWork[core.Issue](t, issue, "update_issue_summary", summary)
 	require.Equal(t, summary["summary"], *read().Summary)
 	replacement := corefixture.MarkdownReply("Chosen")
@@ -190,7 +191,7 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	history := mcpWork[struct {
 		Events []struct {
 			Kind    string
-			Content *core.StructuredContent
+			Content *model.StructuredContent
 			Refs    []map[string]string
 		}
 	}](t, issue, "list_internal_events", map[string]int{"limit": 20})

@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -81,7 +82,7 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
-	route := func(name string) (core.SessionBinding, core.Receipt) {
+	route := func(name string) (core.SessionBinding, model.Receipt) {
 		input := corefixture.TriggerInput(name)
 		corefixture.SetTriggerConversation(&input, name)
 		source := corefixture.SubmitTriggerInput(t, p, f, input)

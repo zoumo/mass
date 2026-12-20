@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	goruntime "runtime"
@@ -566,7 +567,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 	r.ReplacementSessionBindingID, r.ReplacementGeneration, r.ReplacementName = next.ID, next.Generation, next.Name
 	recipient := eventIdentity{Kind: b.Role, IssueID: b.OwnerID}
 	kind := "binding_recovered"
-	var content *StructuredContent
+	var content *model.StructuredContent
 	if b.Role == "issue" {
 		t, err := readIssue(ctx, tx, b.OwnerID)
 		if err != nil {
@@ -574,7 +575,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 		}
 		if terminal(t.Status) {
 			kind = contextSupplement
-			content = &StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"binding_recovered: Review the current Issue and its event history before continuing."}`)}
+			content = &model.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"binding_recovered: Review the current Issue and its event history before continuing."}`)}
 		}
 	}
 	payload, err := json.Marshal(map[string]string{"previousSessionBindingId": b.ID, "recovery": "binding_recovered"})

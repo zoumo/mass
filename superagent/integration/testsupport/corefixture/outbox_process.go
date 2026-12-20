@@ -2,6 +2,7 @@ package corefixture
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,12 +14,12 @@ import (
 
 const ChannelOutboxPath = "/apis/core/v1/outbox-messages"
 
-func MarkdownReply(text string) core.StructuredContent {
+func MarkdownReply(text string) model.StructuredContent {
 	data, err := json.Marshal(map[string]string{"text": text})
 	if err != nil {
 		panic(err)
 	}
-	return core.StructuredContent{Type: "markdown", Data: data}
+	return model.StructuredContent{Type: "markdown", Data: data}
 }
 
 func ReadOutbox(t *testing.T, p *Process, id string) core.OutboxItem {
@@ -31,11 +32,11 @@ func ReadOutbox(t *testing.T, p *Process, id string) core.OutboxItem {
 	return detail
 }
 
-func ListOutbox(t *testing.T, endpoint, token, query string, sources ...core.Source) core.Page {
+func ListOutbox(t *testing.T, endpoint, token, query string, sources ...core.Source) model.Page {
 	t.Helper()
 	code, data := Request(t, "GET", endpoint, ChannelOutboxPath+"?view=delivery&"+strings.TrimPrefix(query, "?"), token, nil, sources...)
 	require.Equal(t, 200, code, "%s", data)
-	var result core.Page
+	var result model.Page
 	require.NoError(t, json.Unmarshal(data, &result))
 	return result
 }

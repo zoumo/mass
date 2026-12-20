@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"os"
 	"path/filepath"
 	"testing"
@@ -26,12 +27,12 @@ func mcpWork[T any](t *testing.T, c *roleMCPClient, name string, request any) T 
 	return out.Result
 }
 
-func mcpWorkError(t *testing.T, c *roleMCPClient, name, want string, request any) core.Error {
+func mcpWorkError(t *testing.T, c *roleMCPClient, name, want string, request any) model.Error {
 	t.Helper()
 	response := c.call("tools/call", map[string]any{"name": name, "arguments": request})
 	if raw := response["error"]; len(raw) != 0 {
 		var out struct {
-			Error core.Error `json:"data"`
+			Error model.Error `json:"data"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &out))
 		require.Equal(t, want, out.Error.Code, "%s", raw)
@@ -57,7 +58,7 @@ func block(t *testing.T, issue *roleMCPClient, ticket core.Ticket, op, reason st
 	return mcpWork[core.WorkReceipt](t, issue, "block_ticket", core.TicketRequest{OperationID: op, TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Content: corefixture.WorkContent(reason)}).Ticket
 }
 
-func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, router *roleMCPClient, name string) (core.SessionBinding, core.Receipt) {
+func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, router *roleMCPClient, name string) (core.SessionBinding, model.Receipt) {
 	t.Helper()
 	msg := corefixture.TriggerInput(name)
 	msg.Message.ThreadID, msg.ReplyTarget = corefixture.FixtureThreadID(name), nil

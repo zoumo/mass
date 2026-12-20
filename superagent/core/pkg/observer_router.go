@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 // Freeze delivery membership before ranking. A return can promote a Message
@@ -38,22 +39,22 @@ FROM page p JOIN routing_events a ON a.event_id=p.event_id
 LEFT JOIN issues t ON t.id=a.issue_id
 ORDER BY p.created_at DESC,p.message_id DESC`
 
-func (s *Store) observerRouterMessages(ctx context.Context, q QueryRequest, includeDirect bool) (Page, error) {
+func (s *Store) observerRouterMessages(ctx context.Context, q QueryRequest, includeDirect bool) (model.Page, error) {
 	if q.Limit < 1 || q.Limit > 200 || q.ThreadID != "" || q.TicketID != "" || q.IssueID != "" {
-		return Page{}, problem("invalid_argument", "router-messages accepts a limit between 1 and 200 and an optional messageId")
+		return model.Page{}, problem("invalid_argument", "router-messages accepts a limit between 1 and 200 and an optional messageId")
 	}
 	c := cursor{Kind: "router-messages", Parent: q.MessageID, Newest: true}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return Page{}, storageError()
+		return model.Page{}, storageError()
 	}
 	defer func() { _ = tx.Rollback() }()
 	if q.Cursor == "" {
 		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(rowid),0) FROM internal_events").Scan(&c.Upper); err != nil {
-			return Page{}, storageError()
+			return model.Page{}, storageError()
 		}
 	} else if err := c.resume(q.Cursor); err != nil {
-		return Page{}, err
+		return model.Page{}, err
 	}
 	args := []any{c.Upper, c.At, c.ID, q.Limit + 1}
 	filter := "(json_extract(d.recipient,'$.kind')='router' OR json_extract(d.sender,'$.kind')='router')"

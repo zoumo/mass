@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 // Seek the partial index for both completion and cancellation.
@@ -18,7 +19,7 @@ type BindingClose struct {
 	Reusable        bool   `json:"reusable"`
 }
 
-func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content *StructuredContent) error {
+func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content *model.StructuredContent) error {
 	at := now()
 	// Fence lifecycle commands immediately. Undelivered source and reply facts
 	// remain available when the Issue resumes.
@@ -32,7 +33,7 @@ func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content 
 	return finishIssueTickets(ctx, tx, b.OwnerID, "canceled", content, nil)
 }
 
-func finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, status string, content *StructuredContent, refs []EventReference) error {
+func finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, status string, content *model.StructuredContent, refs []EventReference) error {
 	var items []Ticket
 	rows, err := tx.QueryContext(ctx, "SELECT "+ticketProjection+" "+unfinishedTicketsInIssue+" ORDER BY seq", issueID)
 	if err != nil {

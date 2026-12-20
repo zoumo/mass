@@ -7,12 +7,6 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
-type Error = model.Error
-type Thread = model.Thread
-type Receipt = model.Receipt
-type Page = model.Page
-type StructuredContent = model.StructuredContent
-
 type Message struct {
 	Source                string                `json:"source"`
 	AccountID             string                `json:"accountId"`
@@ -40,8 +34,8 @@ type scheduledTaskActivation struct {
 	revision                              int
 }
 
-func problem(code, message string) *Error { return model.Problem(code, message) }
-func storageError() *Error {
+func problem(code, message string) *model.Error { return model.Problem(code, message) }
+func storageError() *model.Error {
 	return problem("unavailable", "storage operation failed; acceptance is unconfirmed; check the current resource before retrying")
 }
 func newID(prefix string) string { return model.NewID(prefix) }

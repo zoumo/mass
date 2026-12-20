@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -140,7 +141,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 	status, _, body := resourceRequest(t, server.URL, http.MethodGet,
 		"/apis/core/v1/issues?updatedSince=2026-06-30T00:00:00Z&limit=1")
 	require.Equal(t, http.StatusOK, status, "%s", body)
-	var first Page
+	var first model.Page
 	require.NoError(t, json.Unmarshal(body, &first))
 	require.Len(t, first.Items, 1)
 	require.Contains(t, string(first.Items[0]), `"id":"mass-i1"`)
@@ -154,7 +155,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 	status, _, body = resourceRequest(t, server.URL, http.MethodGet,
 		"/apis/core/v1/issues?updatedSince=2026-06-30T00:00:00Z&limit=1&cursor="+url.QueryEscape(first.NextCursor))
 	require.Equal(t, http.StatusOK, status, "%s", body)
-	var second Page
+	var second model.Page
 	require.NoError(t, json.Unmarshal(body, &second))
 	require.Len(t, second.Items, 1)
 	require.Contains(t, string(second.Items[0]), `"id":"mass-i2"`)
@@ -164,7 +165,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 	status, _, body = resourceRequest(t, server.URL, http.MethodGet,
 		"/apis/core/v1/tickets?updatedSince=2026-07-01T00:00:00Z&issueCreatedAtFrom=2026-05-01T00:00:00Z")
 	require.Equal(t, http.StatusOK, status, "%s", body)
-	var tickets Page
+	var tickets model.Page
 	require.NoError(t, json.Unmarshal(body, &tickets))
 	require.Len(t, tickets.Items, 1)
 	require.Contains(t, string(tickets.Items[0]), `"id":"mass-i2-t1"`)
@@ -222,12 +223,12 @@ INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) 
  (2,'2026-01-01T00:00:00.000000000Z','2026-02-01T00:00:00.000000000Z','{"id":"mass-i2"}','t2',''),
  (3,'2026-01-01T00:00:00.000000000Z','2026-02-02T00:00:00.000000000Z','{"id":"mass-i3"}','t3','');`)
 	require.NoError(t, err)
-	readPage := func(since, cursor string) Page {
+	readPage := func(since, cursor string) model.Page {
 		t.Helper()
 		query := url.Values{"updatedSince": {since}, "limit": {"1"}, "cursor": {cursor}}
 		status, _, body := resourceRequest(t, httpServer.URL, http.MethodGet, "/apis/core/v1/issues?"+query.Encode())
 		require.Equal(t, http.StatusOK, status, "%s", body)
-		var page Page
+		var page model.Page
 		require.NoError(t, json.Unmarshal(body, &page))
 		return page
 	}

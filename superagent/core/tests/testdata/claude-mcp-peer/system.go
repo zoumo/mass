@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"os"
 	"path/filepath"
@@ -217,10 +218,10 @@ func (s *systemScript) handle(e systemEvent) string {
 	}
 }
 
-func markdown(text string) core.StructuredContent {
+func markdown(text string) model.StructuredContent {
 	data, err := json.Marshal(map[string]string{"text": text})
 	check(err)
-	return core.StructuredContent{Type: "markdown", Data: data}
+	return model.StructuredContent{Type: "markdown", Data: data}
 }
 func (s *systemScript) replyIssue(e systemEvent, text string) {
 	toolResult[core.ReplyReceipt](s.mcp, "reply_issue", map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "content": markdown(text)})

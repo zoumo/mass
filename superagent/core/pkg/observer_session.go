@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"strings"
@@ -42,8 +43,8 @@ type sessionPreviewHistory struct {
 	ResumeAfter   string                `json:"resumeAfter,omitempty"`
 }
 
-func workspaceHistoryIdentityError(message string) *Error {
-	return &Error{Code: "unavailable", Message: message}
+func workspaceHistoryIdentityError(message string) *model.Error {
+	return &model.Error{Code: "unavailable", Message: message}
 }
 
 // Only Core-owned bindings can be inspected. The browser never chooses a

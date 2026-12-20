@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -410,7 +411,7 @@ func TestInternalBatchRejectsMissingBinding(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
 	batch, err := store.selectInternalBatch(t.Context(), SessionBinding{ID: "missing", Role: "router"})
-	var rejection *Error
+	var rejection *model.Error
 	require.ErrorAs(t, err, &rejection)
 	require.Equal(t, "stale_binding", rejection.Code)
 	require.Empty(t, batch)

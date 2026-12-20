@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net"
 	"net/url"
@@ -63,7 +64,7 @@ func (t *composeTrigger) check(ctx context.Context, executable, path, coreEndpoi
 			return fmt.Errorf("%s preflight: %w", t.name(), ctx.Err())
 		}
 		var failure struct {
-			Error core.Error `json:"error"`
+			Error model.Error `json:"error"`
 		}
 		if json.Unmarshal(diagnostics.Bytes(), &failure) == nil && failure.Error.Message != "" {
 			return fmt.Errorf("%s preflight: %s", t.name(), failure.Error.Message)

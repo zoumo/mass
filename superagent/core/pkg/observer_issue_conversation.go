@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"math"
 	"net/url"
 	"strconv"
@@ -80,8 +81,8 @@ const activityFrom = `)) FROM page d
  LEFT JOIN tickets t ON t.id=d.ticket_id AND t.issue_id=:issue
  LEFT JOIN trigger_messages ON trigger_messages.id=d.message_id ORDER BY d.seq DESC`
 
-func (s *Store) issueActivity(ctx context.Context, q url.Values) (Page, error) {
-	p := Page{Items: []json.RawMessage{}}
+func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, error) {
+	p := model.Page{Items: []json.RawMessage{}}
 	c := activityCursor{Issue: q.Get("issueId"), Search: strings.ToLower(strings.TrimSpace(q.Get("search"))), Filter: q.Get("filter"), View: q.Get("view")}
 	if c.Filter == "" {
 		c.Filter = "all"
