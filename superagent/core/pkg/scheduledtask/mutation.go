@@ -58,7 +58,7 @@ func CreateMutation(r CreateRequest, d MutationDependencies) Mutation {
 		if err != nil {
 			return nil, err
 		}
-		task := Record{ScheduledTask: ScheduledTask{Schedule: r.Schedule, Content: r.Content, Status: Active, NextRunAt: next.UTC().Format(model.UTCTimestamp), Revision: 1, CreatedAt: at.Format(model.UTCTimestamp), UpdatedAt: at.Format(model.UTCTimestamp)}, Anchor: at}
+		task := Record{Schedule: r.Schedule, Content: r.Content, Status: Active, NextRunAt: next.UTC().Format(model.UTCTimestamp), Revision: 1, CreatedAt: at.Format(model.UTCTimestamp), UpdatedAt: at.Format(model.UTCTimestamp), Anchor: at}
 		if b.Role != "operator" {
 			id, err := d.CurrentIssueID(ctx, tx, b)
 			if err != nil {

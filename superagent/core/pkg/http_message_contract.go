@@ -209,12 +209,12 @@ func (s *Server) registerMessageResources(api *httpAPI) {
 }
 
 func (s *Server) registerOutboxMessages(api *httpAPI) {
-	delivery := messageQueryParam("view", "Select delivery fields for the declared Source and Account", &huma.Schema{Type: huma.TypeString, Enum: []any{"delivery"}})
+	deliveryFields := messageQueryParam("view", "Select delivery fields for the declared Source and Account", &huma.Schema{Type: huma.TypeString, Enum: []any{"delivery"}})
 	list := api.messageOperation(http.MethodGet, outboxMessagesPath, "listOutboxMessages", "List Outbox Message history or eligible deliveries", &huma.Schema{AnyOf: []*huma.Schema{
 		api.schema(reflect.TypeFor[messagePage[outboxHistoryRecord]]()),
 		api.schema(reflect.TypeFor[messagePage[outboxDeliveryRecord]]()),
 	}})
-	list.Parameters = append(messageListParams(), delivery,
+	list.Parameters = append(messageListParams(), deliveryFields,
 		messageQueryParam("messageId", "Exact Trigger Message ID in the history view", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("issueId", "Issue that authored the reply in the history view", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("threadId", "Exact Thread ID in the history view", &huma.Schema{Type: huma.TypeString}),
@@ -233,7 +233,7 @@ func (s *Server) registerOutboxMessages(api *httpAPI) {
 		api.schema(reflect.TypeFor[outboxHistoryRecord]()), api.schema(reflect.TypeFor[outboxDeliveryRecord]()),
 	}})
 	read.Description = "History uses the trusted-read boundary. Delivery requires the Trigger token and the Source and Account headers. The delivery view includes the reply target when present. Terminal states are readable."
-	read.Parameters = []*huma.Param{messagePathParam("outboxId"), delivery, messageTraceParam()}
+	read.Parameters = []*huma.Param{messagePathParam("outboxId"), deliveryFields, messageTraceParam()}
 	read.Parameters = append(read.Parameters, triggerIdentityHeaders(false)...)
 	read.Security = list.Security
 	read.Extensions = list.Extensions
