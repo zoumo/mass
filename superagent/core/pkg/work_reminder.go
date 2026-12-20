@@ -152,6 +152,10 @@ func (w *ticketWatch) waitTimer(ctx context.Context) {
 	}
 }
 
+func cancelsTicketIdleTimer(event events.SessionEvent) bool {
+	return event.Replay == nil && event.Type() == "session.state_update"
+}
+
 func (w *ticketWatch) withCurrent(gen uint64, callback func()) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -192,8 +196,8 @@ func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *tic
 				if err != nil || event.SessionID != b.SessionID || event.SessionName != b.Name || event.Namespace != b.Namespace {
 					return
 				}
-				w.cancelTimer()
-				if event.Replay == nil && event.Type() == "session.state_update" {
+				if cancelsTicketIdleTimer(event) {
+					w.cancelTimer()
 					break
 				}
 			}
@@ -234,15 +238,23 @@ func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *tick
 		var current resource.Session
 		massClient, getErr := s.massClient()
 		if getErr != nil {
+			w.close()
 			return
 		}
 		defer func() { _ = massClient.Close() }()
 		if getErr = massClient.GetSession(checkCtx, bindingSessionRef(b), &current); getErr != nil || !bindingMatches(b, w.spec, current) || current.Spec.Archived || !ownedOnlineSession(current) || current.Status.AppliedGeneration != current.Metadata.Generation || current.Status.State != events.Idle || w.sub != nil && w.sub.Err() != nil {
+			if getErr != nil {
+				w.close()
+			}
 			return
 		}
+		var queueErr error
 		w.withCurrent(gen, func() {
-			_ = s.store.queueIdleReminder(checkCtx, b, w.eventID)
+			queueErr = s.store.queueIdleReminder(checkCtx, b, w.eventID)
 		})
+		if queueErr != nil {
+			w.close()
+		}
 	})
 	return false
 }

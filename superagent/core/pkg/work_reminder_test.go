@@ -5,10 +5,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
+
+func TestCancelsTicketIdleTimerOnlyForLiveStateUpdates(t *testing.T) {
+	base := events.EventBase{EventID: uuid.NewString(), Namespace: "default", SessionName: "demo", SessionID: "session", Time: time.Now()}
+	state, err := events.NewEvent(base, events.StateUpdate{PreviousState: agent.StateRunning, State: agent.StateIdle}, events.NewSource())
+	require.NoError(t, err)
+	nativeBase := base
+	nativeBase.Native = &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"item/completed"}`)}
+	native, err := events.NewEvent(nativeBase, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, events.NewSource())
+	require.NoError(t, err)
+	replay := state
+	replay.Replay = &events.ReplaySource{LoadID: "load"}
+
+	require.True(t, cancelsTicketIdleTimer(state))
+	require.False(t, cancelsTicketIdleTimer(native))
+	require.False(t, cancelsTicketIdleTimer(replay))
+}
 
 func TestTicketWatchIdleReminderTimerCanFireOrCancel(t *testing.T) {
 	t.Run("fires once", func(t *testing.T) {
