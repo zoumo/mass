@@ -170,5 +170,6 @@
 .sc-breadcrumb a, .sc-breadcrumb span { display: grid; min-width: 0; gap: 1px; padding: 4px 7px; border-radius: 6px; text-decoration: none; color: inherit }
 .sc-breadcrumb a:hover { background: #1c293b; color: var(--text) }
 .sc-breadcrumb small { color: #7790aa; font-size: 10px }
+.sc-breadcrumb strong { font-weight: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .sc-breadcrumb span[aria-current=page] { color: var(--text); background: #172538 }
 @media (max-width: 760px) { .sc-breadcrumb { display: none } }

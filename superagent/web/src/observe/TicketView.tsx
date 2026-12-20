@@ -63,7 +63,7 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
 function TicketProperties({ id, ticket, issue, propertiesOnly = false }: { id: string; ticket?: Ticket; issue?: WorkbenchRow; propertiesOnly?: boolean }) {
   const detail = <aside className="panel detail-properties" aria-label="Ticket 属性">
     <h2>属性与观测</h2>
-    <dl><dt>状态</dt><dd>{stateLabel(ticket?.status)}</dd><dt>父 Issue</dt><dd><a href={ticket?.issueId ? viewHref('issue', ticket.issueId) : undefined}>{issue?.title || ticket?.issueId || '未记录'}</a></dd><dt>项目</dt><dd>{typeof ticket?.workspace === 'string' ? ticket.workspace : typeof issue?.workspace === 'string' ? issue.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(ticket?.updatedAt || ticket?.createdAt)}</dd></dl>
+    <dl><dt>状态</dt><dd>{stateLabel(ticket?.status)}</dd><dt>父 Issue</dt><dd>{issue?.title || ticket?.issueId || '未记录'}</dd><dt>项目</dt><dd>{typeof ticket?.workspace === 'string' ? ticket.workspace : typeof issue?.workspace === 'string' ? issue.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(ticket?.updatedAt || ticket?.createdAt)}</dd></dl>
     <div className="detail-property-links"><a href={sessionChatHref('ticket', id)}>打开 Ticket Session →</a>{ticket?.issueId && <a href={contextHref('sessions', '', { issueId: ticket.issueId, ticketId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>}<a href={viewHref('metrics', '', { issueId: ticket?.issueId || '', ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>{ticket?.currentSessionBindingId && <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>执行日志 →</a>}</div>
   </aside>
   return propertiesOnly ? <div className="object-properties-page">{detail}</div> : detail
