@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
@@ -27,7 +28,7 @@ func TestEventStoreRevisionReplay(t *testing.T) {
 	appendFacts(t, st, session, second)
 	_, durable, err := st.CommittedBounds(session, "")
 	require.NoError(t, err)
-	require.EqualValues(t, uint64(2), durable, "lost flush")
+	require.Equal(t, uint64(2), durable, "lost flush")
 	awaitProjectedOrError(t, st, session, second.EventID, "projection did not settle before close")
 	require.NoError(t, st.Close())
 
@@ -54,7 +55,7 @@ func TestEventStoreRevisionReplay(t *testing.T) {
 
 	_, end, err := reopened.CommittedBounds(session, "")
 	require.NoError(t, err)
-	require.EqualValues(t, uint64(4), end, "duplicate replay")
+	require.Equal(t, uint64(4), end, "duplicate replay")
 	got, err := reopened.ReadCommitted(session, 4)
 	require.NoError(t, err)
 	require.Equal(t, fourth.EventID, got.EventID, "old state overwrite")

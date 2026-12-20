@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -59,10 +58,10 @@ func serviceHistoryFact(t *testing.T, session string, revision uint64) events.Se
 	return event
 }
 
-func awaitServiceProjection(t *testing.T, store interface{ GetSyncProgress(string) (*string, error) }, session, eventID string) {
+func awaitServiceProjection(t *testing.T, eventStore interface{ GetSyncProgress(string) (*string, error) }, session, eventID string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		got, err := store.GetSyncProgress(session)
+		got, err := eventStore.GetSyncProgress(session)
 		return err == nil && got != nil && *got == eventID
 	}, 5*time.Second, 5*time.Millisecond)
 }
