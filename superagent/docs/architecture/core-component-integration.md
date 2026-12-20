@@ -10,7 +10,7 @@ actions a fake Agent process makes through its injected role MCP.
 ## Runtime configurations
 
 Each case launches a race-built Core process with an isolated SQLite data directory.
-The [fixture builder](../../integration/testsupport/corefixture/testdata/corebuild/main.go) uses a
+The [fixture builder](../../tests/testdata/corebuild/main.go) uses a
 temporary Go build overlay for crash boundaries, controlled clocks and the
 loopback GitHub server. A Core restart reuses the same data directory.
 Listeners use loopback addresses. Each case's test controller submits Messages
@@ -95,7 +95,7 @@ standalone massd and Agent peers. With `superagentweb` enabled, the gated Core
 fallback also embeds Web assets. Each package caches its own direct Go fallback
 builds.
 
-The Ticket system test runs in `superagent/tests/system`, and both browser entry
+The Ticket system test runs in `superagent/tests/system/core`, and both browser entry
 points run in `superagent/tests/system/browserfixture`. The browser audit and
 its scenario-specific seeding live beside those entry points. Playwright supplies
 the Web-enabled Core and the browser process-group setting. The independent load
