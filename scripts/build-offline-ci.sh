@@ -42,7 +42,7 @@ build_core_fixture superagent-instrumented -trimpath ./cmd/superagent
 build testdws -race ./superagent/triggers/tests/testdata/dws-fixture
 build massd-race -race ./cmd/massd
 build live-config-peer-race -race ./massd/tests/testdata/integration/live-config-peer
-build claude-mcp-peer ./superagent/core/pkg/testdata/claude-mcp-peer
+build claude-mcp-peer ./superagent/core/tests/testdata/claude-mcp-peer
 build mass-replay-peer ./massd/tests/testsupport/recordingtest/cmd/replaypeer
 build claude-replay ./massd/tests/testsupport/recordingtest/cmd/claudereplay
 build codex-replay ./massd/tests/testsupport/recordingtest/cmd/codexreplay
