@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/zoumo/mass/superagent/core/internal/ent/outbox"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 )
 
 const outboxProjection = `json_patch(json_object('id',outbox.id,'messageId',outbox.message_id,'content',json(outbox.content),'status',outbox.status),
@@ -23,30 +24,10 @@ const channelOutboxProjection = `(SELECT CASE WHEN target IS NOT NULL
 const channelOutboxScope = ` AND EXISTS(SELECT 1 FROM trigger_messages
  WHERE id=outbox.message_id AND source=? AND account_id=?)`
 
-type ReplyRequest struct {
-	OperationID string            `json:"operationId"`
-	Content     StructuredContent `json:"content"`
-	MessageID   string            `json:"messageId"`
-}
-
-type OutboxItem struct {
-	OutboxState
-	ID        string            `json:"id"`
-	MessageID string            `json:"messageId"`
-	Content   StructuredContent `json:"content"`
-}
-
-type OutboxState struct {
-	Status  string         `json:"status"`
-	Receipt *OutboxReceipt `json:"receipt,omitempty"`
-}
-
-type OutboxReceipt struct {
-	TaskID    string `json:"taskId,omitempty"`
-	ErrorCode string `json:"errorCode,omitempty"`
-	RetryAt   string `json:"retryAt,omitempty"`
-	Uncertain bool   `json:"uncertain,omitempty"`
-}
+type ReplyRequest = delivery.ReplyRequest
+type OutboxItem = delivery.OutboxItem
+type OutboxState = delivery.OutboxState
+type OutboxReceipt = delivery.OutboxReceipt
 
 func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (_ json.RawMessage, retErr error) {
 	if b.Role != "router" && b.Role != "issue" {
