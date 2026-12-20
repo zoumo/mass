@@ -3,6 +3,7 @@ package core
 import (
 	"database/sql"
 	"encoding/json"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"testing"
 	"time"
 
@@ -14,13 +15,13 @@ func TestBindingRecoveryRestart(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			ctx := t.Context()
 			config := testStoreConfig(t)
-			store, err := OpenStore(ctx, config, TelemetryOptions{})
+			store, err := OpenStore(ctx, config, coreserver.TelemetryOptions{})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, store.Close()) })
 			restart := func() {
 				t.Helper()
 				require.NoError(t, store.Close())
-				reopened, err := OpenStore(ctx, config, TelemetryOptions{})
+				reopened, err := OpenStore(ctx, config, coreserver.TelemetryOptions{})
 				require.NoError(t, err)
 				store = reopened
 				require.NoError(t, store.resetReadyBindings(ctx))
@@ -153,7 +154,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 func TestBindingIdentityAndLateCreate(t *testing.T) {
 	ctx := t.Context()
 	cfg := testStoreConfig(t)
-	store, err := OpenStore(ctx, cfg, TelemetryOptions{})
+	store, err := OpenStore(ctx, cfg, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, store.Close()) }()
 	tx, err := store.db.BeginTx(ctx, nil)
@@ -196,7 +197,7 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
  ('dispatch-B','ticket_session_started','issue','i','ticket','t','now',1,'pending','[]')`, b.ID)
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
-	store, err = OpenStore(ctx, cfg, TelemetryOptions{})
+	store, err = OpenStore(ctx, cfg, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	current, _, currentToken, err := store.bindingCredentials(ctx, b.ID)
 	require.NoError(t, err)

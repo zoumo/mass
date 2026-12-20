@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"io"
 	"net"
 	"net/http"
@@ -117,7 +118,7 @@ func TestMCPHTTPRouteContract(t *testing.T) {
 }
 
 func TestMCPHTTPDiscoverClosesConnection(t *testing.T) {
-	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var token string

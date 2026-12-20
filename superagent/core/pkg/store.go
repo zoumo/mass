@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"io"
 	"net/url"
 	"os"
@@ -51,7 +52,7 @@ type Store struct {
 }
 
 // OpenStore opens the Core database using the resolved configuration.
-func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Store, retErr error) {
+func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOptions) (_ *Store, retErr error) {
 	ctx, cancel := context.WithTimeout(ctx, storeStartupTimeout)
 	defer cancel()
 	// Refuse foreign/old data before creating even a lock file in that directory.

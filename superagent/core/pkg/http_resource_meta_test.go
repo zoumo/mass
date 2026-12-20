@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -49,7 +50,7 @@ UPDATE tickets SET updated_at=created_at;
 	require.NoError(t, seed.Close())
 
 	startCore := func() (*Server, func()) {
-		server, startErr := StartWithContext(ctx, config, TelemetryOptions{})
+		server, startErr := StartWithContext(ctx, config, coreserver.TelemetryOptions{})
 		require.NoError(t, startErr)
 		done := make(chan error, 1)
 		go func() { done <- server.Serve() }()
@@ -145,7 +146,7 @@ UPDATE tickets SET updated_at=created_at;
 func TestResourceMetaRejectsUnauthorizedAndInvalidRequests(t *testing.T) {
 	ctx := t.Context()
 	config := testStoreConfig(t)
-	store, err := OpenStore(ctx, config, TelemetryOptions{})
+	store, err := OpenStore(ctx, config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	const token = "test-operator"

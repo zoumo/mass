@@ -3,6 +3,7 @@ package core
 import (
 	"database/sql"
 	"encoding/json"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 
 func TestInternalEventMixed200k(t *testing.T) {
 	ctx := t.Context()
-	s, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	s, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	var b SessionBinding

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -26,7 +27,7 @@ func startCoreResourceFixture(t *testing.T) (*Server, *httptest.Server) {
 	require.NoError(t, err)
 	store := &Store{
 		db: db, entities: newCoreEntClient(db),
-		hasTraceAssociations: true, telemetry: newCoreTelemetry(TelemetryOptions{}),
+		hasTraceAssociations: true, telemetry: newCoreTelemetry(coreserver.TelemetryOptions{}),
 		bindingRedaction: bindingRedactionCache{readGate: make(chan struct{}, 1)},
 	}
 	s := &Server{store: store}

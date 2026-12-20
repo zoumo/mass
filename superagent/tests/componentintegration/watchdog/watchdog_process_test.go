@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ func TestWatchdogProcess(t *testing.T) {
 	binary := watchdogfixture.BuildSuperagent(t)
 	peerDir, log := peerFixture(t, "suspected_missed_acceptance")
 	endpoint, token, db := watchdogfixture.StartCore(t, false)
-	require.Equal(t, core.WatchdogSnapshot{}, readWatchdogSnapshot(t, endpoint))
+	require.Equal(t, corehttp.WatchdogSnapshot{}, readWatchdogSnapshot(t, endpoint))
 	watchdogfixture.SeedReplies(t, db)
 
 	for range 2 {

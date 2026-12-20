@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"path/filepath"
 	"strings"
 	"time"
@@ -114,7 +115,7 @@ func takeRuntimes(fields map[string]any) ([]massd.RuntimeDeclaration, error) {
 	return declarations, nil
 }
 
-func (c Config) startEmbeddedMassd(ctx context.Context, options TelemetryOptions, adminToken string) (*massd.Instance, error) {
+func (c Config) startEmbeddedMassd(ctx context.Context, options coreserver.TelemetryOptions, adminToken string) (*massd.Instance, error) {
 	return massd.Start(ctx, massd.Options{
 		DataDir:            filepath.Join(c.DataDir, embeddedMassdDir),
 		Runtimes:           c.Runtimes,

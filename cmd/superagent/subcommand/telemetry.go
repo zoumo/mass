@@ -2,17 +2,17 @@ package subcommand
 
 import (
 	"context"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"log/slog"
 
 	"github.com/go-logr/logr"
 	"go.opentelemetry.io/otel"
 
 	"github.com/zoumo/mass/internal/otlpexport"
-	"github.com/zoumo/mass/superagent/core/pkg"
 )
 
 type telemetryRuntime struct {
-	options   core.TelemetryOptions
+	options   coreserver.TelemetryOptions
 	logger    *slog.Logger
 	providers *otlpexport.Providers
 }
@@ -34,7 +34,7 @@ func newTelemetryRuntime(ctx context.Context, logger *slog.Logger) (*telemetryRu
 		return nil, err
 	}
 	return &telemetryRuntime{
-		options:   core.TelemetryOptions{Traces: providers.Traces, Metrics: providers.Metrics, OTLP: config},
+		options:   coreserver.TelemetryOptions{Traces: providers.Traces, Metrics: providers.Metrics, OTLP: config},
 		logger:    logger,
 		providers: providers,
 	}, nil

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net"
 	"net/http"
@@ -39,9 +40,9 @@ func TestObserveCoreResourceCLI(t *testing.T) {
 		return out
 	}
 	var status struct {
-		Core     core.CoreStatus      `json:"core"`
-		Massd    core.ComponentStatus `json:"massd"`
-		Triggers core.TriggerStatuses `json:"triggers"`
+		Core     core.CoreStatus          `json:"core"`
+		Massd    corehttp.ComponentStatus `json:"massd"`
+		Triggers corehttp.TriggerStatuses `json:"triggers"`
 	}
 	require.NoError(t, json.Unmarshal(run("status"), &status))
 	require.Equal(t, "ready", status.Core.Status)
