@@ -45,6 +45,8 @@ button:disabled { cursor: default }
 .tabs { background: #07101b; border-bottom: 1px solid var(--line) }
 .tab-inner { gap: 28px; height: 47px }
 .tab-inner a { position: relative; gap: 8px; height: 100%; font-size: 14px; font-weight: 550; color: var(--muted) }
+.tab-inner a.system-tab { opacity: .68; font-size: 12px; font-weight: 500 }
+.tab-inner a.system-tab:hover, .tab-inner a.system-tab[aria-current] { opacity: 1 }
 [data-view=board], [data-view=message], [data-view=sessions], [data-view=diagnostics] { --object: var(--teal) }
 [data-view=router] { --object: #c4a8ff }
 [data-view=issue] { --object: #88dfa7 }
@@ -96,6 +98,10 @@ button:disabled { cursor: default }
 .message-meta { gap: 16px; flex-wrap: wrap; margin-block: 11px 22px; color: var(--muted); font-size: 12px }
 .message-meta span { gap: 6px }
 .message-meta svg { width: 14px; height: 14px }
+.message-facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0 0 20px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas) }
+.message-facts div { min-width: 0; display: grid; gap: 2px }
+.message-facts dt { color: var(--muted); font-size: 11px }
+.message-facts dd { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px }
 summary::-webkit-details-marker { display: none }
 .empty { color: var(--muted) }
 .empty { padding: 24px 16px; font-size: 14px }
@@ -133,4 +139,5 @@ summary::-webkit-details-marker { display: none }
   .message-layout.has-selection .detail-column { display: block }
   .message-layout .object-scroll { max-height: calc(100dvh - 270px); min-height: 160px }
   .mobile-back { display: flex; align-items: center; gap: 7px; width: fit-content; margin-bottom: 12px; font-size: 13px; color: var(--muted) }
+  .message-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

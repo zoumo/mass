@@ -121,6 +121,7 @@ function ObserverApp({ route }: { route: URL }) {
               return (
                 <a
                   key={name}
+                  className={name === 'router' ? 'system-tab' : undefined}
                   data-view={name}
                   href={viewHref(name)}
                   aria-current={!diagnostics && name === view ? 'page' : undefined}

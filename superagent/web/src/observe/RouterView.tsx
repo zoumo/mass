@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button'
 import { formatTime, messageTitle, eventStatusLabel, routeRequestDeliveryLabel, routingResultLabel, sourceLabel, type Page, type RoutingStatus } from '../workbench'
 import { observerHome, navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
+import { recordViewHref } from './ObjectContext'
 import './router.css'
 
 type RouterMessage = {
@@ -17,7 +18,7 @@ type RouterMessage = {
 type InternalEvent = {
   event_id: string; kind: string; status: string; createdAt: string; sentAt?: string
   sender: { kind: string }; recipient: { kind: string }; issueId?: string
-  returnedEventId?: string; returned: boolean; internal_info?: string; traceAssociations?: TraceAssociation[]
+  ticketId?: string; sessionBindingId?: string; returnedEventId?: string; returned: boolean; internal_info?: string; traceAssociations?: TraceAssociation[]
 }
 function activity(kind: string, returned?: string, sender?: string) {
   if (returned) return '退回'
@@ -54,7 +55,7 @@ function OriginalRoutingEvent({ id }: { id: string }) {
 function RouterHistory({ message, copyHref }: { message: RouterMessage; copyHref: string }) {
   const list = usePages<InternalEvent>('internal-events?' + new URLSearchParams({ messageId: message.id, limit: '20', trace: 'true' }))
   return <section className="router-history" aria-label="路由事件记录">
-    <div className="router-history-heading"><h3>路由事件记录</h3><a href={viewHref('metrics', '', { metric: 'mcp_rate', role: 'router' })}>Router 指标</a><CopyLink href={copyHref}/><a href={viewHref('message', message.id)}>查看消息路径<ArrowUpRight size={14}/></a></div>
+    <div className="router-history-heading"><h3>路由事件记录</h3><a href={viewHref('metrics', '', { metric: 'mcp_rate', role: 'router' })}>Router 指标</a><CopyLink href={copyHref}/><a href={viewHref('message', message.id, { threadId: '' })}>查看消息路径<ArrowUpRight size={14}/></a></div>
     {list.error && <p role="alert" className="read-error">{list.error}{list.data && ' · 快照已过时'}</p>}
     {!list.data && !list.error && <p className="empty">正在读取事件…</p>}
     {list.data?.length === 0 && <p className="empty">事件记录缺失</p>}
@@ -64,7 +65,7 @@ function RouterHistory({ message, copyHref }: { message: RouterMessage; copyHref
       const issue = row.issueId && <IssueLink id={row.issueId} title={title}/>
       const label = (kind: string) => kind === 'issue' ? issue || 'Issue' : kind === 'router' ? 'Router' : kind === 'core' ? 'Core' : kind
       return <li key={row.event_id}>
-        <div className="router-event"><strong>{row.kind === 'routed_message' && (row.returned || row.status === 'superseded') ? '历史' + action : action}</strong><span>{label(row.sender.kind)} → {label(row.recipient.kind)}</span><span className="router-status">投递 · {eventStatusLabel(row.status)}{row.returned && ' · 已退回'}</span></div>
+        <div className="router-event"><strong>{row.kind === 'routed_message' && (row.returned || row.status === 'superseded') ? '历史' + action : action}</strong><span>{label(row.sender.kind)} → {label(row.recipient.kind)}</span><span className="router-status">状态 · {eventStatusLabel(row.status)}{row.returned && ' · 已退回'}</span><span className="router-status">类型 · {row.kind}</span>{row.internal_info && <span className="router-status">摘要 · {row.internal_info}</span>}<a className="router-event-link" href={recordViewHref('internal-events', row.event_id, { messageId: message.id })}>查看事件</a></div>
         <EventFacts row={row}/>
         {row.returnedEventId && <OriginalRoutingEvent id={row.returnedEventId}/>}
       </li>
