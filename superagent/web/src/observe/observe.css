@@ -1,3 +1,4 @@
+@import "./workbench-tokens.css";
 @import "tailwindcss" source(none);
 @source "./";
 @source "../components";
@@ -18,15 +19,15 @@
 }
 :root {
   color-scheme: dark;
-  --canvas: #030711; --panel: #07101e; --line: #1d3350; --text: #f5fbff;
-  --muted: #9eb0c7; --teal: #2dd4bf; --link: #7890ad; --amber: #fcd34d;
+  --canvas: var(--wb-canvas); --panel: var(--wb-panel); --line: var(--wb-line); --text: var(--wb-text);
+  --muted: var(--wb-muted); --teal: var(--wb-accent); --link: var(--wb-link); --amber: var(--wb-warning);
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
   background: var(--canvas); color: var(--text);
 }
-body { margin: 0; min-width: 0 }
+body { margin: 0; min-width: 0; background: var(--canvas); color: var(--text) }
 button, summary, a { cursor: pointer }
 button:disabled { cursor: default }
-:focus-visible { outline: 2px solid #83f5e6; outline-offset: 3px }
+:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 3px }
 .observer { min-height: 100dvh; font-size: 14px; line-height: 1.55 }
 .shell { width: min(1512px, 100%); padding-inline: clamp(16px, 3.5vw, 60px); margin-inline: auto }
 .topbar { border-bottom: 1px solid var(--line); background: #08111d }

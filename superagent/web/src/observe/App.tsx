@@ -11,6 +11,7 @@ import Diagnostics from './diagnostics/Diagnostics'
 import TraceView from './TraceView'
 import MetricsView from './MetricsView'
 import WatchdogView from './WatchdogView'
+import { ThemeToggle } from './WorkItemPresentation'
 
 const SessionChat = lazy(() => import('./session-chat/SessionChat'))
 const SessionsWorkspace = lazy(() => import('./SessionsWorkspace'))
@@ -99,6 +100,7 @@ function ObserverApp({ route }: { route: URL }) {
               <span>Web</span>
             </a>
             <div className="secondary">
+              <ThemeToggle />
               {view !== 'sessions' && <span className="readonly">
                 <ScanLine size={14} />
                 只读
