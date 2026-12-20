@@ -165,3 +165,10 @@
   .sc-scroll-body { padding-block-start: 19px }
   .sc-dock { padding-block-end: max(9px, env(safe-area-inset-bottom)) }
 }
+.sc-breadcrumb { display: flex; align-items: center; gap: 5px; min-width: 0; margin-inline: auto 8px; color: var(--muted); font-size: 11px }
+.sc-breadcrumb::before { content: '›'; color: #50657e; font-size: 16px }
+.sc-breadcrumb a, .sc-breadcrumb span { display: grid; min-width: 0; gap: 1px; padding: 4px 7px; border-radius: 6px; text-decoration: none; color: inherit }
+.sc-breadcrumb a:hover { background: #1c293b; color: var(--text) }
+.sc-breadcrumb small { color: #7790aa; font-size: 10px }
+.sc-breadcrumb span[aria-current=page] { color: var(--text); background: #172538 }
+@media (max-width: 760px) { .sc-breadcrumb { display: none } }
