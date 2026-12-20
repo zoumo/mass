@@ -60,7 +60,7 @@ func (s *Server) registerScheduledTaskResources(api *httpAPI) {
 	registerRead(list, s.listScheduledTasks)
 
 	create := operation(http.MethodPost, scheduledTasksPath, "createScheduledTask", "Create an independent scheduled task", task)
-	create.RequestBody = &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[scheduledtask.CreateRequest]()))}
+	create.RequestBody = &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[scheduledtask.CreateScheduledTaskRequest]()))}
 	registerWrite(create, s.postScheduledTask)
 
 	read := operation(http.MethodGet, path, "getScheduledTask", "Read a scheduled task", api.schema(reflect.TypeFor[scheduledTaskReadProjection]()))
@@ -69,7 +69,7 @@ func (s *Server) registerScheduledTaskResources(api *httpAPI) {
 
 	update := operation(http.MethodPatch, path, "updateScheduledTask", "Update an independent scheduled task", task)
 	update.Parameters = []*huma.Param{taskParam}
-	update.RequestBody = &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[scheduledtask.Patch]()))}
+	update.RequestBody = &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[scheduledtask.ScheduledTaskPatch]()))}
 	registerWrite(update, s.patchScheduledTask)
 
 	deleteOperation := operation(http.MethodDelete, path, "deleteScheduledTask", "Delete an independent scheduled task", api.schema(reflect.TypeFor[scheduledTaskDeletion]()))
@@ -132,7 +132,7 @@ func (s *Server) readScheduledTask(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) postScheduledTask(w http.ResponseWriter, r *http.Request) {
-	var in scheduledtask.CreateRequest
+	var in scheduledtask.CreateScheduledTaskRequest
 	if err := decodeScheduledTaskBody(w, r, &in); err != nil {
 		s.fail(w, err)
 		return
@@ -142,16 +142,16 @@ func (s *Server) postScheduledTask(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) patchScheduledTask(w http.ResponseWriter, r *http.Request) {
-	var in scheduledtask.Patch
+	var in scheduledtask.ScheduledTaskPatch
 	if err := decodeScheduledTaskBody(w, r, &in); err != nil {
 		s.fail(w, err)
 		return
 	}
 	id := resourcePathValue(r, "scheduledTaskId")
 	operationID := id + ":" + strconv.Itoa(in.ExpectedRevision)
-	change := scheduledtask.UpdateRequest{
+	change := scheduledtask.UpdateScheduledTaskRequest{
 		ScheduledTaskID: id, OperationID: operationID, ExpectedRevision: in.ExpectedRevision,
-		Changes: in.Changes,
+		ScheduledTaskChanges: in.ScheduledTaskChanges,
 	}
 	result, err := s.store.commitScheduledTaskOperator(r.Context(), "update_scheduled_task", operationID, scheduledTaskMutation(scheduledtask.UpdateMutation(change, scheduledTaskMutationDependencies())))
 	s.writeScheduledTask(w, result, err)
@@ -168,7 +168,7 @@ func (s *Server) deleteScheduledTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := resourcePathValue(r, "scheduledTaskId")
-	in := scheduledtask.Revision{ScheduledTaskID: id, ExpectedRevision: revision, OperationID: id + ":" + strconv.Itoa(revision)}
+	in := scheduledtask.ScheduledTaskRevision{ScheduledTaskID: id, ExpectedRevision: revision, OperationID: id + ":" + strconv.Itoa(revision)}
 	result, err := s.store.commitScheduledTaskOperator(r.Context(), "delete_scheduled_task", in.OperationID, scheduledTaskMutation(scheduledtask.DeleteMutation(in, scheduledTaskMutationDependencies())))
 	s.writeScheduledTask(w, result, err)
 }

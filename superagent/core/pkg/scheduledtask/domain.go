@@ -20,14 +20,14 @@ const (
 	Completed = "completed"
 )
 
-type Owner struct {
+type ScheduledTaskOwner struct {
 	Type string `json:"type" enum:"issue"`
 	ID   string `json:"id"`
 }
 
 type ScheduledTask struct {
 	ID        string                `json:"id"`
-	Owner     *Owner                `json:"owner,omitempty"`
+	Owner     *ScheduledTaskOwner   `json:"owner,omitempty"`
 	Schedule  ScheduledTaskSchedule `json:"schedule"`
 	Content   []events.ContentBlock `json:"content"`
 	Status    string                `json:"status" enum:"active,paused,completed"`
@@ -37,14 +37,14 @@ type ScheduledTask struct {
 	UpdatedAt string                `json:"updatedAt" format:"date-time"`
 }
 
-type CreateRequest struct {
+type CreateScheduledTaskRequest struct {
 	OperationID string                `json:"operationId"`
 	Schedule    ScheduledTaskSchedule `json:"schedule"`
 	Content     []events.ContentBlock `json:"content" minItems:"1" nullable:"false"`
 }
 
-func (r *CreateRequest) UnmarshalJSON(data []byte) error {
-	type request CreateRequest
+func (r *CreateScheduledTaskRequest) UnmarshalJSON(data []byte) error {
+	type request CreateScheduledTaskRequest
 	wire := struct {
 		*request
 		Content promptwire.Blocks `json:"content"`
@@ -59,45 +59,45 @@ func (r *CreateRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type Revision struct {
+type ScheduledTaskRevision struct {
 	OperationID      string `json:"operationId"`
 	ScheduledTaskID  string `json:"scheduledTaskId"`
 	ExpectedRevision int    `json:"expectedRevision" minimum:"1"`
 }
 
-type Changes struct {
+type ScheduledTaskChanges struct {
 	Schedule *ScheduledTaskSchedule `json:"schedule,omitempty"`
 	Content  *[]events.ContentBlock `json:"content,omitempty" minItems:"1"`
 	Status   *string                `json:"status,omitempty" enum:"active,paused"`
 }
 
-type UpdateRequest struct {
-	Revision
-	Changes
+type UpdateScheduledTaskRequest struct {
+	ScheduledTaskRevision
+	ScheduledTaskChanges
 }
 
-func (r *UpdateRequest) UnmarshalJSON(data []byte) error {
+func (r *UpdateScheduledTaskRequest) UnmarshalJSON(data []byte) error {
 	changes := changesInput{
-		Changes: &r.Changes,
-		Content: (*promptwire.Blocks)(r.Content),
+		ScheduledTaskChanges: &r.ScheduledTaskChanges,
+		Content:              (*promptwire.Blocks)(r.Content),
 	}
 	wire := struct {
-		*Revision
+		*ScheduledTaskRevision
 		changesInput
 	}{
-		Revision:     &r.Revision,
-		changesInput: changes,
+		ScheduledTaskRevision: &r.ScheduledTaskRevision,
+		changesInput:          changes,
 	}
 	return decodeUpdate(data, &wire, &wire.changesInput)
 }
 
-type Patch struct {
+type ScheduledTaskPatch struct {
 	ExpectedRevision int `json:"expectedRevision" minimum:"1"`
-	Changes
+	ScheduledTaskChanges
 }
 
-func (r *Patch) UnmarshalJSON(data []byte) error {
-	changes := changesInput{Changes: &r.Changes, Content: (*promptwire.Blocks)(r.Content)}
+func (r *ScheduledTaskPatch) UnmarshalJSON(data []byte) error {
+	changes := changesInput{ScheduledTaskChanges: &r.ScheduledTaskChanges, Content: (*promptwire.Blocks)(r.Content)}
 	wire := struct {
 		ExpectedRevision int `json:"expectedRevision"`
 		changesInput
@@ -113,7 +113,7 @@ func ChangeFields() []string {
 	return append([]string(nil), changeFields...)
 }
 
-func (*Patch) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
+func (*ScheduledTaskPatch) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
 	for _, field := range changeFields {
 		schema.AnyOf = append(schema.AnyOf, &huma.Schema{Required: []string{field}})
 	}
@@ -123,7 +123,7 @@ func (*Patch) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema
 // Validate each content member during decoding, before any subsequent member
 // can overwrite it.
 type changesInput struct {
-	*Changes
+	*ScheduledTaskChanges
 	Content *promptwire.Blocks `json:"content"`
 }
 
@@ -145,7 +145,7 @@ func decodeUpdate(data []byte, request any, changes *changesInput) error {
 			return model.Problem("invalid_argument", name+" must not be null")
 		}
 	}
-	changes.Changes.Content = (*[]events.ContentBlock)(changes.Content)
+	changes.ScheduledTaskChanges.Content = (*[]events.ContentBlock)(changes.Content)
 	return nil
 }
 

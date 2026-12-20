@@ -15,16 +15,16 @@ const (
 	ScheduledTaskLater = "2090-01-02T08:00:00.012+08:00"
 )
 
-func ScheduledTaskInput(op, runAt string) scheduledtask.CreateRequest {
-	return scheduledtask.CreateRequest{
+func ScheduledTaskInput(op, runAt string) scheduledtask.CreateScheduledTaskRequest {
+	return scheduledtask.CreateScheduledTaskRequest{
 		OperationID: op,
 		Schedule:    scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: runAt},
 		Content:     []events.ContentBlock{events.Text("Review the build evidence.")},
 	}
 }
 
-func ScheduledTaskRevision(op string, task scheduledtask.ScheduledTask) scheduledtask.Revision {
-	return scheduledtask.Revision{OperationID: op, ScheduledTaskID: task.ID, ExpectedRevision: task.Revision}
+func ScheduledTaskRevision(op string, task scheduledtask.ScheduledTask) scheduledtask.ScheduledTaskRevision {
+	return scheduledtask.ScheduledTaskRevision{OperationID: op, ScheduledTaskID: task.ID, ExpectedRevision: task.Revision}
 }
 
 func ScheduledTaskGetArgs(id string) map[string]string {

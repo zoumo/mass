@@ -27,7 +27,7 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 
 	const tasks = "/apis/core/v1/scheduled-tasks"
-	status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, tasks, operator, scheduledtask.CreateRequest{
+	status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, tasks, operator, scheduledtask.CreateScheduledTaskRequest{
 		OperationID: "system-followup",
 		Schedule: scheduledtask.ScheduledTaskSchedule{
 			Type: "once", RunAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),

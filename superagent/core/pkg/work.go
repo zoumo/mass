@@ -56,15 +56,15 @@ func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, 
 	case "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket":
 		return s.ticketCommand(ctx, b, tool, raw)
 	case "create_scheduled_task":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.CreateRequest) string { return r.OperationID }, func(r scheduledtask.CreateRequest) workMutation {
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.CreateScheduledTaskRequest) string { return r.OperationID }, func(r scheduledtask.CreateScheduledTaskRequest) workMutation {
 			return scheduledTaskMutation(scheduledtask.CreateMutation(r, scheduledTaskMutationDependencies()))
 		})
 	case "update_scheduled_task":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.UpdateRequest) string { return r.OperationID }, func(r scheduledtask.UpdateRequest) workMutation {
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.UpdateScheduledTaskRequest) string { return r.OperationID }, func(r scheduledtask.UpdateScheduledTaskRequest) workMutation {
 			return scheduledTaskMutation(scheduledtask.UpdateMutation(r, scheduledTaskMutationDependencies()))
 		})
 	case "delete_scheduled_task":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.Revision) string { return r.OperationID }, func(r scheduledtask.Revision) workMutation {
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.ScheduledTaskRevision) string { return r.OperationID }, func(r scheduledtask.ScheduledTaskRevision) workMutation {
 			return scheduledTaskMutation(scheduledtask.DeleteMutation(r, scheduledTaskMutationDependencies()))
 		})
 	default:

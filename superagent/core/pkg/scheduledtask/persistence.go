@@ -64,7 +64,7 @@ func storageError() *model.Error {
 	return model.Problem("unavailable", "storage operation failed; acceptance is unconfirmed; check the current resource before retrying")
 }
 
-func (t *Record) Apply(changes Changes, at time.Time) error {
+func (t *Record) Apply(changes ScheduledTaskChanges, at time.Time) error {
 	if changes.Schedule == nil && changes.Content == nil && changes.Status == nil {
 		return model.Problem("invalid_argument", "provide a schedule, content or status change")
 	}

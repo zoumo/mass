@@ -92,9 +92,9 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	taskRequest := corefixture.ScheduledTaskInput("observer-scheduled-task", corefixture.ScheduledTaskLater)
 	task := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, issueToken, "create_scheduled_task", taskRequest)
 	content := []events.ContentBlock{events.Text("Review the archived build.")}
-	corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, issueToken, "update_scheduled_task", scheduledtask.UpdateRequest{
-		Revision: corefixture.ScheduledTaskRevision("observer-scheduled-task-update", task),
-		Schedule: &scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskPast}, Content: &content,
+	corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, issueToken, "update_scheduled_task", scheduledtask.UpdateScheduledTaskRequest{
+		ScheduledTaskRevision: corefixture.ScheduledTaskRevision("observer-scheduled-task-update", task),
+		Schedule:              &scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskPast}, Content: &content,
 	})
 	corefixture.WaitScheduledTask(t, p, issueToken, task.ID, "completed")
 	scheduledMessage := corefixture.ReadRecord[struct{ Items []core.Message }](t, p, "trigger-messages?order=newest&limit=1").Items[0]

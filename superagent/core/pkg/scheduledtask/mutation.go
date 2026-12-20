@@ -28,7 +28,7 @@ type MutationDependencies struct {
 	SaveRevision   func(context.Context, *sql.Tx, string, int) error
 }
 
-func CreateMutation(r CreateRequest, d MutationDependencies) Mutation {
+func CreateMutation(r CreateScheduledTaskRequest, d MutationDependencies) Mutation {
 	return func(ctx context.Context, tx *sql.Tx, b Binding) (any, error) {
 		scope := b.ID
 		if b.Role == "operator" {
@@ -64,7 +64,7 @@ func CreateMutation(r CreateRequest, d MutationDependencies) Mutation {
 			if err != nil {
 				return nil, err
 			}
-			task.Owner = &Owner{Type: "issue", ID: id}
+			task.Owner = &ScheduledTaskOwner{Type: "issue", ID: id}
 		}
 		body, err := json.Marshal(task.ScheduledTask)
 		if err != nil {
@@ -87,24 +87,24 @@ func CreateMutation(r CreateRequest, d MutationDependencies) Mutation {
 	}
 }
 
-func UpdateMutation(r UpdateRequest, d MutationDependencies) Mutation {
+func UpdateMutation(r UpdateScheduledTaskRequest, d MutationDependencies) Mutation {
 	return func(ctx context.Context, tx *sql.Tx, b Binding) (any, error) {
 		tasks := storage.EntClientForTx(tx).ScheduledTask
-		task, err := readForChange(ctx, tasks, b, r.Revision, d.CheckRevision)
+		task, err := readForChange(ctx, tasks, b, r.ScheduledTaskRevision, d.CheckRevision)
 		if err != nil {
 			return nil, err
 		}
 		if task.Status == Completed {
 			return nil, model.Problem("failed_precondition", "completed ScheduledTask cannot be updated")
 		}
-		if err := task.Apply(r.Changes, time.Now().UTC()); err != nil {
+		if err := task.Apply(r.ScheduledTaskChanges, time.Now().UTC()); err != nil {
 			return nil, err
 		}
 		return task.ScheduledTask, task.SaveRevision(ctx, tx, tasks, d.SaveRevision)
 	}
 }
 
-func DeleteMutation(r Revision, d MutationDependencies) Mutation {
+func DeleteMutation(r ScheduledTaskRevision, d MutationDependencies) Mutation {
 	return func(ctx context.Context, tx *sql.Tx, b Binding) (any, error) {
 		tasks := storage.EntClientForTx(tx).ScheduledTask
 		task, err := readForChange(ctx, tasks, b, r, d.CheckRevision)
@@ -118,7 +118,7 @@ func DeleteMutation(r Revision, d MutationDependencies) Mutation {
 	}
 }
 
-func readForChange(ctx context.Context, tasks *coreent.ScheduledTaskClient, b Binding, r Revision, checkRevision func(string, int, int) error) (Record, error) {
+func readForChange(ctx context.Context, tasks *coreent.ScheduledTaskClient, b Binding, r ScheduledTaskRevision, checkRevision func(string, int, int) error) (Record, error) {
 	if r.ScheduledTaskID == "" {
 		return Record{}, model.Problem("invalid_argument", "scheduledTaskId is required")
 	}
