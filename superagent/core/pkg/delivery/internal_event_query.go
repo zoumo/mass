@@ -92,9 +92,12 @@ func (s *Service) queryEvents(ctx context.Context, b Binding, id string, args ev
 		}
 	case args.TicketID != "":
 		c.Kind, c.ID = "ticket", string(args.TicketID)
-		_, err := readTicket(ctx, tx, c.ID)
+		ticket, err := readTicket(ctx, tx, c.ID)
 		if err != nil {
 			return nil, err
+		}
+		if s.hooks.MarkTicketTarget != nil {
+			s.hooks.MarkTicketTarget(ctx, ticket.ID)
 		}
 	}
 	limit := args.Limit

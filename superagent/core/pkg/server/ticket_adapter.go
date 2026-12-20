@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
@@ -42,22 +43,20 @@ func (s *Store) ticketForBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.S
 	return s.ticket.TicketForBinding(ctx, tx, b)
 }
 
-func ticketEventCurrent(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, d internalEvent) (bool, error) {
+func (s *Store) ticketEventCurrent(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, d internalEvent) (bool, error) {
 	if b.Role != "ticket" {
 		return false, nil
 	}
-	t, err := ticketpkg.ReadInIssue(ctx, tx, b.IssueID, b.OwnerID)
+	t, current, err := s.currentBoundTicket(ctx, tx, b)
 	if err != nil {
 		if code := errorCode(err); code == "not_found" || code == "stale_binding" {
 			return false, nil
 		}
 		return false, err
 	}
-	if b.State == "revoked" || t.CurrentSessionBindingID != b.ID || ticketpkg.Terminal(t.Status) {
-		return false, nil
-	}
 	if d.Kind == ticketpkg.ReplyReminderKind {
-		return t.Status == "active" && d.ID != "", nil
+		id, err := awaitingDispatch(ctx, tx, current)
+		return t.Status == "active" && id != "" && d.ID == current.ReminderEventID && d.ID == model.CreationKey("evt", ticketpkg.ReplyReminderKind, id), err
 	}
 	return d.Kind == ticketpkg.ContextSupplementKind || t.Status == "active", nil
 }

@@ -157,6 +157,9 @@ func (s *Service) ApplyCommand(ctx context.Context, tx *sql.Tx, b sessionpkg.Ses
 	} else {
 		t, err = issueTicket(ctx, tx, b, r.TicketID)
 		if err == nil {
+			s.markTarget(ctx, t.ID)
+		}
+		if err == nil {
 			err = CheckRevision(t.ID, r.ExpectedRevision, t.Revision)
 		}
 	}

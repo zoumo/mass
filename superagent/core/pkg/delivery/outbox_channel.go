@@ -38,10 +38,14 @@ func (s *Service) ListOutboxDelivery(ctx context.Context, source Source, token s
 		Scope: strings.ReplaceAll(url.PathEscape(source.Source), ":", "%3A") + ":" +
 			strings.ReplaceAll(url.PathEscape(source.AccountID), ":", "%3A"),
 	}
+	expectedScope := c.Scope
 	var after int64
 	if token != "" {
 		if err := c.resume(token); err != nil {
 			return p, err
+		}
+		if c.Kind != "outbox" || c.Scope != expectedScope {
+			return p, model.Problem("invalid_argument", "invalid or mismatched cursor")
 		}
 		// Keep the existing cursor format. Compare the stored rowid as an integer.
 		var err error
@@ -100,6 +104,16 @@ func receiptValue(state OutboxState) OutboxReceipt {
 }
 
 func (s *Service) ChangeOutbox(ctx context.Context, source Source, req OutboxCommand) (item OutboxItem, retErr error) {
+	outcome := req.Outcome
+	if s.hooks.StartOperation != nil {
+		var finish func(string)
+		ctx, finish = s.hooks.StartOperation(ctx, "outbox.settle", "")
+		defer func() {
+			if s.hooks.OperationOutcome != nil {
+				finish(s.hooks.OperationOutcome(retErr, outcome))
+			}
+		}()
+	}
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return item, storageError()
@@ -108,6 +122,9 @@ func (s *Service) ChangeOutbox(ctx context.Context, source Source, req OutboxCom
 	if err := readJSON(ctx, tx, "SELECT "+outboxProjection+" FROM outbox WHERE id=?"+channelOutboxScope,
 		&item, req.OutboxID, source.Source, source.AccountID); err != nil {
 		return item, err
+	}
+	if s.hooks.OutboxTraceLinks != nil && s.hooks.AddTraceLinks != nil {
+		s.hooks.AddTraceLinks(ctx, s.hooks.OutboxTraceLinks(ctx, tx, nil, item.ID, 0))
 	}
 	at := time.Now().UTC()
 	current, expected := receiptValue(item.OutboxState), receiptValue(req.Expected)

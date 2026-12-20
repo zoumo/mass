@@ -36,7 +36,7 @@ type internalEventBatch struct {
 
 // prepareEvent checks the referenced facts in both the selection and admission
 // transactions, before constructing Session input.
-func prepareEvent(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, d *internalEvent) (bool, error) {
+func (s *Store) prepareEvent(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, d *internalEvent) (bool, error) {
 	// A routing decision can commit before the input receipt. Recheck the
 	// current request even when retrying the same event after a crash.
 	if d.Recipient.Kind == "router" && d.Kind == delivery.RouteRequestKind {
@@ -49,7 +49,7 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, 
 		return current, err
 	}
 	if d.Recipient.Kind == "ticket" {
-		return ticketEventCurrent(ctx, tx, b, *d)
+		return s.ticketEventCurrent(ctx, tx, b, *d)
 	}
 	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind || d.Kind == delivery.RoutedMessageKind {
 		return true, nil
@@ -90,7 +90,7 @@ func (s *Store) hasPendingInput(ctx context.Context, b sessionpkg.SessionBinding
 		if err := scanInternalEvent(rows, &item, &at); err != nil {
 			return false, err
 		}
-		if current, err := prepareEvent(ctx, tx, b, &item); err != nil || current {
+		if current, err := s.prepareEvent(ctx, tx, b, &item); err != nil || current {
 			return current, err
 		}
 	}
@@ -165,7 +165,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 	at, full := time.Now(), false
 	for _, q := range queue {
 		view := q.item
-		current, err := prepareEvent(ctx, tx, b, &view)
+		current, err := s.prepareEvent(ctx, tx, b, &view)
 		if err != nil {
 			return batch, err
 		}
@@ -451,7 +451,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBind
 		return err
 	}
 	for _, item := range batch.items {
-		current, err := prepareEvent(ctx, tx, b, &item)
+		current, err := s.prepareEvent(ctx, tx, b, &item)
 		if err != nil {
 			return err
 		}

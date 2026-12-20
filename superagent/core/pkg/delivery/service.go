@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
@@ -14,10 +16,26 @@ import (
 // Service owns durable internal-event and outbox delivery state.
 type Service struct {
 	persistence storage.Handle
+	hooks       Hooks
 }
 
-func New(persistence storage.Handle) *Service { return &Service{persistence: persistence} }
-func (s *Service) db() *sql.DB                { return s.persistence.DB() }
+type Hooks struct {
+	SaveTrace        func(context.Context, *sql.Tx, string, string, string, int) error
+	MarkTicketTarget func(context.Context, string)
+	StartOperation   func(context.Context, string, string) (context.Context, func(string))
+	OperationOutcome func(error, string) string
+	AddTraceLinks    func(context.Context, []trace.Link)
+	OutboxTraceLinks func(context.Context, *sql.Tx, []trace.Link, string, int) []trace.Link
+}
+
+func New(persistence storage.Handle, hooks ...Hooks) *Service {
+	var configured Hooks
+	if len(hooks) != 0 {
+		configured = hooks[0]
+	}
+	return &Service{persistence: persistence, hooks: configured}
+}
+func (s *Service) db() *sql.DB { return s.persistence.DB() }
 func (s *Service) beginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
 	return s.persistence.BeginTx(ctx, opts)
 }
@@ -144,7 +162,12 @@ func scheduleFollowupArchive(ctx context.Context, tx *sql.Tx, bindingID, eventID
 	return err
 }
 
-func saveDispatch(ctx context.Context, tx *sql.Tx, id string, generation int) error { return nil }
+func (s *Service) saveTrace(ctx context.Context, tx *sql.Tx, collection, phase, id string, revision int) error {
+	if s.hooks.SaveTrace == nil {
+		return nil
+	}
+	return s.hooks.SaveTrace(ctx, tx, collection, phase, id, revision)
+}
 
 func (t TicketFacts) MarshalAgentPromptJSON() ([]byte, error) {
 	return json.Marshal(map[string]any{"id": t.ID, "title": t.Title, "revision": t.Revision, "status": t.Status})

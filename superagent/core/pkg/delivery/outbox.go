@@ -24,6 +24,16 @@ const channelOutboxScope = ` AND EXISTS(SELECT 1 FROM trigger_messages
  WHERE id=outbox.message_id AND source=? AND account_id=?)`
 
 func (s *Service) Reply(ctx context.Context, b Binding, req ReplyRequest) (_ json.RawMessage, retErr error) {
+	outcome := "queued"
+	if s.hooks.StartOperation != nil {
+		var finish func(string)
+		ctx, finish = s.hooks.StartOperation(ctx, "outbox.enqueue", b.Role)
+		defer func() {
+			if s.hooks.OperationOutcome != nil {
+				finish(s.hooks.OperationOutcome(retErr, outcome))
+			}
+		}()
+	}
 	if b.Role != "router" && b.Role != "issue" {
 		return nil, model.Problem("forbidden", "only Router and Issue can reply")
 	}
@@ -75,6 +85,9 @@ func (s *Service) Reply(ctx context.Context, b Binding, req ReplyRequest) (_ jso
 	_, err = tx.ExecContext(ctx, `INSERT INTO outbox(id,message_id,author_kind,author_id,content,status) VALUES(?,?,?,?,?,?)`, item.ID, item.MessageID, author.Kind, author.id(), string(content), "pending")
 	if err != nil {
 		return nil, storageError()
+	}
+	if err := s.saveTrace(ctx, tx, "outbox", "enqueue", item.ID, 0); err != nil {
+		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, storageError()

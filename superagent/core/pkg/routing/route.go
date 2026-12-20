@@ -64,7 +64,7 @@ func (s *Service) acceptRoute(ctx context.Context, tx *sql.Tx, message model.Mes
 			if i > 0 {
 				eventID = model.NewID("evt")
 			}
-			if _, err := recordRoutedMessage(ctx, tx, message.ID, message.ThreadID, id, eventID, reason, at, "core"); err != nil {
+			if _, err := recordRoutedMessage(ctx, tx, message.ID, message.ThreadID, id, eventID, reason, at, "core", s.trace.SaveEvent); err != nil {
 				return err
 			}
 		}
@@ -78,6 +78,11 @@ func (s *Service) acceptRoute(ctx context.Context, tx *sql.Tx, message model.Mes
 	if err := delivery.EnqueueEvent(ctx, tx, event); err != nil {
 		return err
 	}
+	if s.trace.SaveEvent != nil {
+		if err := s.trace.SaveEvent(ctx, tx, event.ID, 0); err != nil {
+			return err
+		}
+	}
 	return setRoutingState(ctx, tx, message.ID, "pending")
 }
 
@@ -88,7 +93,7 @@ func setRoutingState(ctx context.Context, tx *sql.Tx, messageID, state string) e
 	return nil
 }
 
-func recordRoutedMessage(ctx context.Context, tx *sql.Tx, messageID, threadID, issueID, eventID, reason, at, sender string) (string, error) {
+func recordRoutedMessage(ctx context.Context, tx *sql.Tx, messageID, threadID, issueID, eventID, reason, at, sender string, saveEvent func(context.Context, *sql.Tx, string, int) error) (string, error) {
 	body, err := json.Marshal(reason)
 	if err != nil {
 		return "", storageError()
@@ -100,6 +105,11 @@ func recordRoutedMessage(ctx context.Context, tx *sql.Tx, messageID, threadID, i
 	}
 	if err := delivery.EnqueueEvent(ctx, tx, event); err != nil {
 		return "", err
+	}
+	if saveEvent != nil {
+		if err := saveEvent(ctx, tx, event.ID, 0); err != nil {
+			return "", err
+		}
 	}
 	_, err = EnsureSubscription(ctx, tx, Subscription{IssueID: issueID, ThreadID: threadID, MessageID: messageID, CreatedAt: at})
 	return eventID, err
@@ -222,7 +232,7 @@ func (s *Service) routeTargets(ctx context.Context, tx *sql.Tx, result *RouteDec
 			if received {
 				return model.Problem("conflict", "Issue already received or declined this Message")
 			}
-			eventID, err := recordRoutedMessage(ctx, tx, id, threads[id], target.IssueID, model.NewID("evt"), result.Reason, result.CreatedAt, "router")
+			eventID, err := recordRoutedMessage(ctx, tx, id, threads[id], target.IssueID, model.NewID("evt"), result.Reason, result.CreatedAt, "router", s.trace.SaveEvent)
 			if err != nil {
 				return err
 			}

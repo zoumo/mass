@@ -440,7 +440,7 @@ func (s *Service) AdmitInternalBatch(ctx context.Context, b Binding, batch Batch
 		if count != 1 {
 			return model.Problem("stale_binding", "internal event was settled or superseded")
 		}
-		if err := saveDispatch(ctx, tx, item.ID, b.Generation); err != nil {
+		if err := s.saveTrace(ctx, tx, "internal-events", "dispatch", item.ID, b.Generation); err != nil {
 			return err
 		}
 	}

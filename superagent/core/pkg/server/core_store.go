@@ -77,7 +77,20 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		return nil, err
 	}
 	s.persistence = persistence
-	s.delivery = delivery.New(persistence)
+	s.delivery = delivery.New(persistence, delivery.Hooks{
+		SaveTrace: func(ctx context.Context, tx *sql.Tx, collection, phase, id string, revision int) error {
+			return (tracePhase{collection: collection, phase: phase}).save(ctx, tx, id, revision)
+		},
+		MarkTicketTarget: markMCPTicketTarget,
+		StartOperation: func(ctx context.Context, operation, role string) (context.Context, func(string)) {
+			return s.telemetry.startOperation(ctx, operation, role)
+		},
+		OperationOutcome: operationOutcome,
+		AddTraceLinks:    addTraceLinks,
+		OutboxTraceLinks: func(ctx context.Context, tx *sql.Tx, links []trace.Link, id string, revision int) []trace.Link {
+			return outboxEnqueue.links(ctx, tx, links, id, revision)
+		},
+	})
 	s.issue = s.newIssueService()
 	s.ticket = s.newTicketService()
 	s.routingService = routing.New(routing.Options{
@@ -101,6 +114,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 				return internalEnqueue.links(ctx, tx, links, id, revision)
 			},
 			SaveAdmission: messageAdmission.save,
+			SaveEvent:     internalEnqueue.save,
 		},
 	})
 	s.queueRegistration = s.telemetry.registerQueueDepth(options.Metrics, s)

@@ -99,6 +99,7 @@ type TraceHooks struct {
 	MessageLinks     func(context.Context, *sql.Tx, []trace.Link, string, int) []trace.Link
 	EventLinks       func(context.Context, *sql.Tx, []trace.Link, string, int) []trace.Link
 	SaveAdmission    func(context.Context, *sql.Tx, string, int) error
+	SaveEvent        func(context.Context, *sql.Tx, string, int) error
 }
 
 type Service struct {
