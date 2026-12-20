@@ -14,20 +14,20 @@ func TestTicketWatchIdleReminderTimerCanFireOrCancel(t *testing.T) {
 	t.Run("fires once", func(t *testing.T) {
 		watch := &ticketWatch{}
 		fired := make(chan struct{}, 1)
-		require.True(t, watch.startTimer(10*time.Millisecond, func() { fired <- struct{}{} }))
+		require.True(t, watch.startTimer(10*time.Millisecond, func(uint64) { fired <- struct{}{} }))
 		select {
 		case <-fired:
 		case <-time.After(time.Second):
 			t.Fatal("idle reminder timer did not fire")
 		}
-		require.True(t, watch.startTimer(time.Hour, func() {}))
+		require.True(t, watch.startTimer(time.Hour, func(uint64) {}))
 		watch.cancelTimer()
 	})
 
 	t.Run("cancels stale callback", func(t *testing.T) {
 		watch := &ticketWatch{}
 		fired := make(chan struct{}, 1)
-		require.True(t, watch.startTimer(10*time.Millisecond, func() { fired <- struct{}{} }))
+		require.True(t, watch.startTimer(10*time.Millisecond, func(uint64) { fired <- struct{}{} }))
 		watch.cancelTimer()
 		select {
 		case <-fired:
@@ -35,6 +35,26 @@ func TestTicketWatchIdleReminderTimerCanFireOrCancel(t *testing.T) {
 		case <-time.After(50 * time.Millisecond):
 		}
 	})
+}
+
+func TestTicketWatchCloseCancelsCallbackAfterInitialCheck(t *testing.T) {
+	watch := &ticketWatch{}
+	started := make(chan struct{})
+	continueCallback := make(chan struct{})
+	queued := make(chan struct{}, 1)
+	require.True(t, watch.startTimer(10*time.Millisecond, func(gen uint64) {
+		close(started)
+		<-continueCallback
+		watch.withCurrent(gen, func() { queued <- struct{}{} })
+	}))
+	<-started
+	watch.close()
+	close(continueCallback)
+	select {
+	case <-queued:
+		t.Fatal("closed watcher executed reminder callback")
+	case <-time.After(100 * time.Millisecond):
+	}
 }
 
 func TestTicketSubmissionReceipt(t *testing.T) {

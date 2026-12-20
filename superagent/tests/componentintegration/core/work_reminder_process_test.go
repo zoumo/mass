@@ -119,6 +119,9 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
+	raw, err := os.ReadFile(f.Config)
+	require.NoError(t, err)
+	corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 	gate := t.TempDir()
 	const stage = "ticket_before_rpc"
 	release := filepath.Join(gate, "release")

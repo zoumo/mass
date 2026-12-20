@@ -45,6 +45,7 @@ type ticketWatch struct {
 	mu      sync.Mutex
 	timer   *time.Timer
 	gen     uint64
+	closed  bool
 }
 
 func (s *Server) prepareTicketWatch(ctx context.Context, b SessionBinding, spec resource.SessionSpec) *ticketWatch {
@@ -62,7 +63,14 @@ func (s *Server) prepareTicketWatch(ctx context.Context, b SessionBinding, spec 
 
 func (w *ticketWatch) close() {
 	if w != nil {
-		w.cancelTimer()
+		w.mu.Lock()
+		w.closed = true
+		w.gen++
+		if w.timer != nil {
+			w.timer.Stop()
+			w.timer = nil
+		}
+		w.mu.Unlock()
 	}
 	if w != nil && w.sub != nil {
 		_ = w.sub.Close()
@@ -79,10 +87,10 @@ func (w *ticketWatch) cancelTimer() {
 	w.gen++
 }
 
-func (w *ticketWatch) startTimer(delay time.Duration, callback func()) bool {
+func (w *ticketWatch) startTimer(delay time.Duration, callback func(uint64)) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.timer != nil {
+	if w.closed || w.timer != nil {
 		return false
 	}
 	gen := w.gen
@@ -94,8 +102,18 @@ func (w *ticketWatch) startTimer(delay time.Duration, callback func()) bool {
 		}
 		w.timer = nil
 		w.mu.Unlock()
-		callback()
+		callback(gen)
 	})
+	return true
+}
+
+func (w *ticketWatch) withCurrent(gen uint64, callback func()) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed || w.gen != gen {
+		return false
+	}
+	callback()
 	return true
 }
 
@@ -159,7 +177,7 @@ func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *tick
 	if delay <= 0 {
 		delay = defaultIdleReminderDelay
 	}
-	w.startTimer(delay, func() {
+	w.startTimer(delay, func(gen uint64) {
 		if life.Err() != nil {
 			return
 		}
@@ -174,7 +192,9 @@ func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *tick
 		if getErr = client.GetSession(checkCtx, bindingSessionRef(b), &current); getErr != nil || !bindingMatches(b, w.spec, current) || current.Spec.Archived || !ownedOnlineSession(current) || current.Status.AppliedGeneration != current.Metadata.Generation || current.Status.State != events.Idle || w.sub != nil && w.sub.Err() != nil {
 			return
 		}
-		_ = s.store.queueIdleReminder(checkCtx, b, w.eventID)
+		w.withCurrent(gen, func() {
+			_ = s.store.queueIdleReminder(checkCtx, b, w.eventID)
+		})
 	})
 	return false
 }
