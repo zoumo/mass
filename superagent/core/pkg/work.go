@@ -97,9 +97,7 @@ func scheduledTaskMutationDependencies() scheduledtask.MutationDependencies {
 			return issue.ID, err
 		},
 		CheckRevision: checkRevision,
-		SaveRevision: func(ctx context.Context, tx *sql.Tx, id string, revision int) error {
-			return scheduledTaskRevision.save(ctx, tx, id, revision)
-		},
+		SaveRevision:  scheduledTaskRevision.save,
 	}
 }
 

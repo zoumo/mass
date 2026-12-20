@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
@@ -110,7 +111,7 @@ func (t *Record) Advance(ctx context.Context, tasks *coreent.ScheduledTaskClient
 	} else {
 		next, err := t.Schedule.Next(t.Anchor, after)
 		switch {
-		case err == ErrScheduleExhausted:
+		case errors.Is(err, ErrScheduleExhausted):
 			t.End(at)
 		case err != nil:
 			return err

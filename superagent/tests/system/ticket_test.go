@@ -205,19 +205,19 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 
 func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fixture, item delivery.OutboxItem, first model.Receipt, request core.SubmitTriggerMessageRequest, task string) {
 	t.Helper()
-	var delivery struct {
+	var deliveryRecord struct {
 		delivery.OutboxItem
 		core.Source
 		ReplyTarget json.RawMessage
 	}
 	items := corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items
 	require.Len(t, items, 1)
-	require.NoError(t, json.Unmarshal(items[0], &delivery))
-	require.Equal(t, item, delivery.OutboxItem)
-	require.Equal(t, "pending", delivery.Status)
-	require.Equal(t, first.MessageID, delivery.MessageID)
-	require.Equal(t, corefixture.TriggerSource, delivery.Source)
-	require.JSONEq(t, string(request.ReplyTarget), string(delivery.ReplyTarget))
+	require.NoError(t, json.Unmarshal(items[0], &deliveryRecord))
+	require.Equal(t, item, deliveryRecord.OutboxItem)
+	require.Equal(t, "pending", deliveryRecord.Status)
+	require.Equal(t, first.MessageID, deliveryRecord.MessageID)
+	require.Equal(t, corefixture.TriggerSource, deliveryRecord.Source)
+	require.JSONEq(t, string(request.ReplyTarget), string(deliveryRecord.ReplyTarget))
 	record := corefixture.OutboxResult(item, "pending", "")
 	record.TaskID = task
 	pending := corefixture.ResultOutbox(t, p, f.Token, record)
