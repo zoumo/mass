@@ -31,6 +31,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/transport"
 	historyfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -54,7 +55,7 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 
 	create := corefixture.TicketInput(f.Dir, "session-chat")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
+	work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	worker := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, worker.StartEventID, "sent")
 
@@ -98,8 +99,8 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	defer db.Close()
 	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','other-uid') WHERE id=?`, issue.ID)
 	require.ErrorContains(t, err, "binding identity is immutable")
-	ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+worker.OwnerID)
-	corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "cancel_ticket", corefixture.TicketLifecycle("retire-session-chat", ticket))
+	ticket := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+worker.OwnerID)
+	corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "cancel_ticket", corefixture.TicketLifecycle("retire-session-chat", ticket))
 	status, data = corefixture.Request(t, http.MethodGet, p.Endpoint, path(worker)+"/history?order=desc", "", nil)
 	errorCode(t, status, data, http.StatusNotFound, "not_found")
 	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(worker), "", answer)

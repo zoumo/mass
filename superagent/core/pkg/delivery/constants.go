@@ -14,6 +14,15 @@ const (
 	replyReminderKind       = "reply_reminder"
 )
 
+const (
+	TicketSessionStartedKind = ticketSessionStarted
+	TicketSessionUpdateKind  = ticketSessionUpdateKind
+	TicketReplyKind          = ticketReplyKind
+	UncertainReplyKind       = "ticket_execution_unconfirmed"
+	ReplyReminderKind        = replyReminderKind
+	ContextSupplementKind    = contextSupplement
+)
+
 const MessageRefKind = "trigger_message"
 
 const (

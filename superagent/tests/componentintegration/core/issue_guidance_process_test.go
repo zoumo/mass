@@ -5,10 +5,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -42,24 +42,24 @@ func TestIssueGuidance(t *testing.T) {
 			issue := startRoleMCP(t, f, owner)
 			read := func() issuepkg.Issue { return mcpWork[issuepkg.Issue](t, issue, "get_issue", struct{}{}) }
 			initial := read()
-			start := func(id, task string, refs ...core.EventReference) core.WorkReceipt {
+			start := func(id, task string, refs ...ticketpkg.EventReference) ticketpkg.WorkReceipt {
 				t.Helper()
 				request := corefixture.TicketInput(f.Dir, id)
 				request.Title, request.Content, request.Refs = task, corefixture.WorkContent(task), refs
-				work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", request)
+				work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", request)
 				corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
 				t.Logf("create_ticket %s: %s", work.Ticket.ID, task)
 				return work
 			}
-			accept := func(work core.WorkReceipt, result string) core.EventReference {
+			accept := func(work ticketpkg.WorkReceipt, result string) ticketpkg.EventReference {
 				t.Helper()
 				binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
-				reply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, binding), "reply_issue",
-					core.ReplyIssueRequest{OperationID: "review-" + work.Ticket.ID, Content: corefixture.MarkdownReply(result)})
+				reply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, binding), "reply_issue",
+					ticketpkg.ReplyIssueRequest{OperationID: "review-" + work.Ticket.ID, Content: corefixture.MarkdownReply(result)})
 				corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 				request := acceptance("accept-"+work.Ticket.ID, work.Ticket, reply.EventID)
 				request.Content = corefixture.WorkContent(result)
-				done := mcpWork[core.WorkReceipt](t, issue, "complete_ticket", request)
+				done := mcpWork[ticketpkg.WorkReceipt](t, issue, "complete_ticket", request)
 				require.Equal(t, "completed", done.Ticket.Status)
 				t.Logf("reply_issue %s: %s, complete_ticket %s", reply.EventID, result, work.Ticket.ID)
 				return request.Refs[0]
@@ -91,7 +91,7 @@ func TestIssueGuidance(t *testing.T) {
 			case "design_only":
 				send(first, "Reviewed design B v2 uses seven tables.")
 				request := corefixture.CompleteIssue("deliver", read().Revision, first.MessageID)
-				request["refs"] = []core.EventReference{evidence}
+				request["refs"] = []ticketpkg.EventReference{evidence}
 				done := mcpWork[issuepkg.Issue](t, issue, "complete_issue", request)
 				require.Equal(t, "completed", done.Status)
 				require.Equal(t, done, read())

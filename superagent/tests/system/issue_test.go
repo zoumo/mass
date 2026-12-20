@@ -14,6 +14,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -82,9 +83,9 @@ func TestSystemIssueMixedDelegation(t *testing.T) {
 	result := sys.publish(t, "Publish and audit note: ")
 	page := corefixture.Page(t, sys.p, "tickets?issueId="+result.issue.ID)
 	require.Len(t, page.Items, 1)
-	var ticket core.Ticket
+	var ticket ticketpkg.Ticket
 	require.NoError(t, json.Unmarshal(page.Items[0], &ticket))
-	ticket = corefixture.ReadRecord[core.Ticket](t, sys.p, "tickets/"+ticket.ID)
+	ticket = corefixture.ReadRecord[ticketpkg.Ticket](t, sys.p, "tickets/"+ticket.ID)
 	require.Equal(t, result.issue.ID, ticket.IssueID)
 	require.Equal(t, "completed", ticket.Status)
 	require.Equal(t, result.issue.Workspace, ticket.Workspace)

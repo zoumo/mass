@@ -9,6 +9,7 @@ import (
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func TestOperatorRecoveryAdmission(t *testing.T) {
@@ -75,7 +76,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	previous, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = previous.Rollback() }()
-	retired, err := retireTicketBinding(ctx, previous, Ticket{ID: current.OwnerID, IssueID: current.IssueID, CurrentSessionBindingID: current.ID}, model.Now(), false)
+	retired, err := retireTicketBinding(ctx, previous, ticketpkg.Ticket{ID: current.OwnerID, IssueID: current.IssueID, CurrentSessionBindingID: current.ID}, model.Now(), false)
 	require.NoError(t, err)
 	require.Nil(t, retired.Stop)
 	require.NoError(t, previous.Rollback())
@@ -88,10 +89,10 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	current.PreparationStarted = true
 	require.NoError(t, saveBinding(ctx, tx, current))
 	issue := SessionBinding{OwnerID: "mass-i1", Role: "issue"}
-	req := TicketRequest{TicketID: "mass-i1-t1", ExpectedRevision: 2, Content: markdownText("send")}
-	_, ev, err := store.applyTicketCommand(ctx, tx, issue, issuepkg.Issue{ID: "mass-i1"}, "update", "send_to_ticket", CreateTicketRequest{}, req)
+	req := ticketpkg.TicketRequest{TicketID: "mass-i1-t1", ExpectedRevision: 2, Content: ticketpkg.Markdown("send")}
+	_, ev, err := store.ticket.ApplyCommand(ctx, tx, ticketBindingFromCore(issue), issuepkg.Issue{ID: "mass-i1"}, "update", "send_to_ticket", ticketpkg.CreateTicketRequest{}, req)
 	require.NoError(t, err)
-	require.NoError(t, enqueueInternalEvent(ctx, tx, ev))
+	require.NoError(t, enqueueInternalEvent(ctx, tx, internalEventFromDelivery(ev)))
 	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET created_at=? WHERE event_id='update'", after(-time.Minute))
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
@@ -100,13 +101,13 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	require.Len(t, batch.items, 1)
 	require.NoError(t, store.admitInternalBatch(ctx, current, batch, "second-attempt"))
 	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "second-attempt", Status: "delivered"}))
-	_, err = store.replyIssue(ctx, current, []byte(`{"operationId":"reply","content":{"type":"markdown","data":{"text":"done"}}}`))
+	_, err = store.ticket.Reply(ctx, ticketBindingFromCore(current), []byte(`{"operationId":"reply","content":{"type":"markdown","data":{"text":"done"}}}`))
 	require.NoError(t, err)
 	finish, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = finish.Rollback() }()
 	req.ExpectedRevision++
-	result, _, err := store.applyTicketCommand(ctx, finish, issue, issuepkg.Issue{ID: "mass-i1"}, "done", "complete_ticket", CreateTicketRequest{}, req)
+	result, _, err := store.ticket.ApplyCommand(ctx, finish, ticketBindingFromCore(issue), issuepkg.Issue{ID: "mass-i1"}, "done", "complete_ticket", ticketpkg.CreateTicketRequest{}, req)
 	require.NoError(t, err)
 	require.NoError(t, finish.Commit())
 	require.Equal(t, "dormant", result.SessionBinding.State)

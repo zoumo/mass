@@ -9,6 +9,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	scheduledtask "github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 // MCP input schemas are standalone. Inline content block references so the tool
@@ -46,7 +47,7 @@ func roleTools(role string) []mcp.Tool {
 	refs["minItems"] = 1
 	ticketTool := func(name, description string, required ...string) mcp.Tool {
 		refsSchema := evidence
-		if canInlineRefs(name) {
+		if ticketpkg.CanInlineRefs(name) {
 			refsSchema = refs
 		}
 		return tool(name, description, map[string]any{"operationId": text, "ticketId": text, "expectedRevision": revision, "content": model.StructuredContentInputSchema(), "refs": refsSchema}, append([]string{"operationId", "ticketId", "expectedRevision"}, required...)...)

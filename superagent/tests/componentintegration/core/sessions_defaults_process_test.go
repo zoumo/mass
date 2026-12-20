@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -54,7 +55,7 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 			require.Equal(t, []map[string]string{{"name": "default", "description": ""}}, queryTemplates(t, issue))
 			ticketRequest := corefixture.TicketInput(f.Dir, "default-ticket")
 			ticketRequest.Content = corefixture.WorkContent("Run the checks and record exact output.")
-			work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", ticketRequest)
+			work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", ticketRequest)
 			require.NotNil(t, work.SessionBinding)
 			ticketBinding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 			assertDefaultSession(t, massd, ticketBinding, "codex", f.Dir)

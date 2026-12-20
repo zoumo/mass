@@ -1,4 +1,4 @@
-package core
+package ticket
 
 import (
 	"context"
@@ -6,40 +6,40 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
-	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	"github.com/zoumo/mass/superagent/core/pkg/issue"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const (
-	ticketSessionStarted    = "ticket_session_started"
-	ticketSessionUpdateKind = "ticket_session_update"
-	ticketReplyKind         = "ticket_reply"
-	replyReminderKind       = "reply_reminder"
-	uncertainReplyKind      = "ticket_execution_unconfirmed"
+	ticketSessionStarted    = delivery.TicketSessionStartedKind
+	ticketSessionUpdateKind = delivery.TicketSessionUpdateKind
+	ticketReplyKind         = delivery.TicketReplyKind
+	replyReminderKind       = delivery.ReplyReminderKind
+	uncertainReplyKind      = delivery.UncertainReplyKind
 )
-
-type TicketRequest struct {
-	OperationID      string                   `json:"operationId"`
-	TicketID         string                   `json:"ticketId"`
-	ExpectedRevision int                      `json:"expectedRevision"`
-	Content          *model.StructuredContent `json:"content,omitempty"`
-	Refs             []EventReference         `json:"refs,omitempty"`
-}
 
 type ticketDecision struct {
 	Digest string      `json:"digest"`
 	Result WorkReceipt `json:"result"`
 }
 
-func ticketEvent(t Ticket, id, kind string, content *model.StructuredContent, refs []EventReference) internalEvent {
-	return internalEvent{
-		ID: id, Kind: kind, Content: content, Refs: refs,
-		Sender: eventIdentity{Kind: "issue", IssueID: t.IssueID}, Recipient: eventIdentity{Kind: "ticket", TicketID: t.ID},
+func NewEvent(t Ticket, id, kind string, content *model.StructuredContent, refs []EventReference) delivery.Event {
+	return delivery.Event{
+		ID: id, Kind: kind, Content: content, Refs: deliveryReferences(refs),
+		Sender: delivery.Identity{Kind: "issue", IssueID: t.IssueID}, Recipient: delivery.Identity{Kind: "ticket", TicketID: t.ID},
 	}
 }
 
-func markdownText(text string) *model.StructuredContent {
+func deliveryReferences(refs []EventReference) []delivery.Reference {
+	converted := make([]delivery.Reference, 0, len(refs))
+	for _, ref := range refs {
+		converted = append(converted, delivery.Reference{Kind: ref.Kind, ID: ref.ID, Inline: ref.Inline})
+	}
+	return converted
+}
+
+func Markdown(text string) *model.StructuredContent {
 	data, err := json.Marshal(struct {
 		Text string `json:"text"`
 	}{Text: text})
@@ -49,7 +49,7 @@ func markdownText(text string) *model.StructuredContent {
 	return &model.StructuredContent{Type: "markdown", Data: data}
 }
 
-func canInlineRefs(tool string) bool {
+func CanInlineRefs(tool string) bool {
 	switch tool {
 	case "create_ticket", "reopen_ticket", "send_to_ticket", "supplement_ticket", "reply_issue":
 		return true
@@ -58,7 +58,7 @@ func canInlineRefs(tool string) bool {
 }
 
 // Decode presence before collapsing false and omission to the same digest and stored JSON.
-func decodeTicketInput(raw []byte, tool string, dst any) error {
+func DecodeInput(raw []byte, tool string, dst any) error {
 	decodeRef := jsonv2.UnmarshalFunc(func(data []byte, ref *EventReference) error {
 		var input struct {
 			Kind   string          `json:"kind"`
@@ -70,7 +70,7 @@ func decodeTicketInput(raw []byte, tool string, dst any) error {
 		}
 		ref.Kind, ref.ID = input.Kind, input.ID
 		if input.Inline != nil {
-			if !canInlineRefs(tool) || ref.Kind != delivery.MessageRefKind || string(input.Inline) == "null" {
+			if !CanInlineRefs(tool) || ref.Kind != delivery.MessageRefKind || string(input.Inline) == "null" {
 				return model.Problem("invalid_argument", "invalid inline selection")
 			}
 			return decodeStrict(input.Inline, &ref.Inline)
@@ -83,15 +83,15 @@ func decodeTicketInput(raw []byte, tool string, dst any) error {
 	return nil
 }
 
-func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string, raw []byte) (json.RawMessage, error) {
+func (s *Service) ticketCommand(ctx context.Context, b Binding, tool string, raw []byte) (json.RawMessage, error) {
 	var create CreateTicketRequest
 	var r TicketRequest
 	if tool == "create_ticket" {
-		if err := decodeTicketInput(raw, tool, &create); err != nil {
+		if err := DecodeInput(raw, tool, &create); err != nil {
 			return nil, err
 		}
 		r.OperationID, r.Content, r.Refs = create.OperationID, create.Content, create.Refs
-	} else if err := decodeTicketInput(raw, tool, &r); err != nil {
+	} else if err := DecodeInput(raw, tool, &r); err != nil {
 		return nil, err
 	}
 	if r.Content != nil {
@@ -104,7 +104,7 @@ func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string
 	if tool == "complete_ticket" && len(r.Refs) == 0 {
 		return nil, model.Problem("invalid_argument", "completion requires evidence references")
 	}
-	return s.commitWork(ctx, b, tool, r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
+	return s.commit(ctx, b, tool, r.OperationID, func(ctx context.Context, tx *sql.Tx, b Binding) (any, error) {
 		id := model.CreationKey("evt", b.ID, r.OperationID)
 		digest := model.CreationDigest([]any{tool, r})
 		if tool == "create_ticket" {
@@ -116,25 +116,25 @@ func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string
 			if prior.Digest != digest {
 				return nil, model.Problem("conflict", "operationId already used for another decision")
 			}
-			markMCPTicketTarget(ctx, prior.Result.Ticket.ID)
+			s.markTarget(ctx, prior.Result.Ticket.ID)
 			return prior.Result, nil
 		}
 		if errorCode(err) != "not_found" {
 			return nil, err
 		}
-		issue, err := currentIssue(ctx, tx, b)
+		parentIssue, err := s.currentIssueRecord(ctx, tx, b)
 		if err != nil {
 			return nil, err
 		}
-		if issue.SessionBindingID != b.ID {
+		if parentIssue.SessionBindingID != b.ID {
 			return nil, model.Problem("stale_binding", "Issue binding changed")
 		}
 		for _, ref := range r.Refs {
-			if err := issuepkg.CheckEvidence(ctx, tx, issue.ID, issuepkg.EventReference{Kind: ref.Kind, ID: ref.ID, Inline: ref.Inline}); err != nil {
+			if err := issue.CheckEvidence(ctx, tx, parentIssue.ID, issue.EventReference{Kind: ref.Kind, ID: ref.ID, Inline: ref.Inline}); err != nil {
 				return nil, err
 			}
 		}
-		result, event, err := s.applyTicketCommand(ctx, tx, b, issue, id, tool, create, r)
+		result, event, err := s.ApplyCommand(ctx, tx, b, parentIssue, id, tool, create, r)
 		if err != nil {
 			return nil, err
 		}
@@ -142,44 +142,47 @@ func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string
 		if err != nil {
 			return nil, err
 		}
-		return result, enqueueInternalEvent(ctx, tx, event)
+		return result, delivery.EnqueueEvent(ctx, tx, event)
 	})
 }
 
-func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBinding, issue issuepkg.Issue, id, tool string, create CreateTicketRequest, r TicketRequest) (WorkReceipt, internalEvent, error) {
+func (s *Service) ApplyCommand(ctx context.Context, tx *sql.Tx, b Binding, issue issue.Issue, id, tool string, create CreateTicketRequest, r TicketRequest) (WorkReceipt, delivery.Event, error) {
 	var t Ticket
 	var err error
-	var event internalEvent
+	var event delivery.Event
 	var result WorkReceipt
 	if tool == "create_ticket" {
 		t, err = s.createTicket(ctx, tx, issue, b, create)
 	} else {
 		t, err = issueTicket(ctx, tx, b, r.TicketID)
 		if err == nil {
-			err = checkRevision(t.ID, r.ExpectedRevision, t.Revision)
+			err = CheckRevision(t.ID, r.ExpectedRevision, t.Revision)
 		}
 	}
 	if err != nil {
 		return result, event, err
 	}
-	if terminal(t.Status) != (tool == "reopen_ticket") {
+	if Terminal(t.Status) != (tool == "reopen_ticket") {
 		return result, event, model.Problem("failed_precondition", "only terminal Tickets may be reopened; reopen before sending work")
 	}
-	event = ticketEvent(t, id, "", r.Content, r.Refs)
+	event = NewEvent(t, id, "", r.Content, r.Refs)
 	startSession := t.CurrentSessionBindingID == "" || tool == "reopen_ticket"
 
 	switch tool {
 	case "create_ticket":
-		event.Kind, event.Content, event.Refs = "ticket_created", markdownText(t.Title), nil
+		event.Kind, event.Content, event.Refs = "ticket_created", Markdown(t.Title), nil
 	case "reopen_ticket":
-		if err := issuepkg.CancelArchive(ctx, tx, t.CurrentSessionBindingID); err != nil {
+		if s.cancelArchive == nil {
+			return result, event, model.Problem("unavailable", "Ticket Session archive contract is not configured")
+		}
+		if err := s.cancelArchive(ctx, tx, t.CurrentSessionBindingID); err != nil {
 			return result, event, err
 		}
 		t.Status, t.StatusContent = "pending", nil
 		event.Kind, event.Content, event.Refs = "ticket_reopened", nil, nil
 	case "send_to_ticket":
 		if t.CurrentSessionBindingID != "" {
-			binding, err := loadTicketBinding(ctx, tx, t.CurrentSessionBindingID)
+			binding, err := s.loadBinding(ctx, tx, t.CurrentSessionBindingID)
 			if err != nil {
 				return result, event, err
 			}
@@ -192,21 +195,21 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 			}
 			startSession = binding.State == "dormant"
 			if binding.ReminderEventID != "" {
-				if err := supersedeInternalEvent(ctx, tx, binding.ReminderEventID); err != nil {
+				if err := delivery.SupersedeEvent(ctx, tx, binding.ReminderEventID); err != nil {
 					return result, event, err
 				}
 				binding.ReminderEventID = ""
-				if err := saveBindingBody(ctx, tx, binding); err != nil {
+				if err := s.saveBindingBody(ctx, tx, binding); err != nil {
 					return result, event, err
 				}
 			}
 		}
 		event.Kind = ticketSessionUpdateKind
 	case "supplement_ticket":
-		event.Kind = contextSupplement
+		event.Kind = delivery.ContextSupplementKind
 		result.NotificationEventID = id
 	case "block_ticket":
-		if err := blockTicket(ctx, tx, t); err != nil {
+		if err := s.blockTicket(ctx, tx, t); err != nil {
 			return result, event, err
 		}
 		t.Status, t.StatusContent = "blocked", r.Content
@@ -216,7 +219,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 		if tool == "cancel_ticket" {
 			status = "canceled"
 		}
-		result.SessionBinding, err = finishTicket(ctx, tx, &t, status, r.Content)
+		result.SessionBinding, err = s.Finish(ctx, tx, &t, status, r.Content)
 		if err != nil {
 			return result, event, err
 		}
@@ -225,17 +228,20 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 	// Creation and reopening each have their own record before any work request.
 	if (tool == "create_ticket" || tool == "reopen_ticket") && r.Content != nil {
 		event.ID = model.NewID("evt")
-		if err := enqueueInternalEvent(ctx, tx, event); err != nil {
+		if err := delivery.EnqueueEvent(ctx, tx, event); err != nil {
 			return result, event, err
 		}
-		event = ticketEvent(t, id, ticketSessionUpdateKind, r.Content, r.Refs)
+		event = NewEvent(t, id, ticketSessionUpdateKind, r.Content, r.Refs)
 	}
 	if event.Kind == ticketSessionUpdateKind {
 		if startSession {
-			if err := checkWorkspace(t.Workspace); err != nil {
+			if err := CheckWorkspace(t.Workspace); err != nil {
 				return result, event, err
 			}
-			binding, err := s.createTicketBinding(ctx, tx, t, model.Now(), id)
+			if s.createBinding == nil {
+				return result, event, model.Problem("unavailable", "Ticket Session binding contract is not configured")
+			}
+			binding, err := s.createBinding(ctx, tx, t, model.Now(), id)
 			if err != nil {
 				return result, event, err
 			}
@@ -246,11 +252,11 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 		result.NotificationEventID = id
 		t.Status, t.StatusContent = "active", nil
 	}
-	if !terminal(t.Status) {
+	if !Terminal(t.Status) {
 		if tool != "create_ticket" || r.Content != nil {
 			t.Revision++
 		}
-		if err := saveTicket(ctx, tx, &t); err != nil {
+		if err := Save(ctx, tx, &t); err != nil {
 			return result, event, err
 		}
 	}
@@ -258,52 +264,37 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 	return result, event, nil
 }
 
-func finishTicket(ctx context.Context, tx *sql.Tx, t *Ticket, status string, content *model.StructuredContent) (*SessionBinding, error) {
-	var retired *SessionBinding
+func (s *Service) Finish(ctx context.Context, tx *sql.Tx, t *Ticket, status string, content *model.StructuredContent) (*Binding, error) {
+	var retired *Binding
 	if t.CurrentSessionBindingID != "" {
-		binding, err := retireTicketBinding(ctx, tx, *t, model.Now(), status == "canceled")
+		binding, err := s.retireBinding(ctx, tx, *t, model.Now(), status == "canceled")
 		if err != nil {
 			return nil, err
 		}
 		retired = &binding
-	} else if err := supersedeTicketBindingEvents(ctx, tx, t.ID); err != nil {
+	} else if err := delivery.SupersedeTicketEvents(ctx, tx, t.ID); err != nil {
 		return nil, err
 	}
 	t.Status, t.StatusContent = status, content
 	t.Revision++
-	if err := saveTicket(ctx, tx, t); err != nil {
+	if err := Save(ctx, tx, t); err != nil {
 		return nil, err
 	}
 	return retired, nil
 }
 
-func blockTicket(ctx context.Context, tx *sql.Tx, t Ticket) error {
+func (s *Service) blockTicket(ctx context.Context, tx *sql.Tx, t Ticket) error {
 	if t.CurrentSessionBindingID == "" {
 		return nil
 	}
-	b, err := loadTicketBinding(ctx, tx, t.CurrentSessionBindingID)
+	b, err := s.loadBinding(ctx, tx, t.CurrentSessionBindingID)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
- WHERE receiver_kind='ticket' AND receiver_id=? AND kind<>? AND delivery_status IN ('pending','dispatching')`, t.ID, contextSupplement); err != nil {
+	 WHERE receiver_kind='ticket' AND receiver_id=? AND kind<>? AND delivery_status IN ('pending','dispatching')`, t.ID, delivery.ContextSupplementKind); err != nil {
 		return storageError()
 	}
 	b.ReminderEventID = ""
-	return saveBindingBody(ctx, tx, b)
-}
-
-func workEventCurrent(ctx context.Context, tx *sql.Tx, b SessionBinding, d internalEvent) (bool, error) {
-	t, current, err := currentBoundTicket(ctx, tx, b)
-	if errorCode(err) == "stale_binding" || errorCode(err) == "not_found" {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if d.Kind == replyReminderKind {
-		id, err := awaitingDispatch(ctx, tx, current)
-		return t.Status == "active" && id != "" && d.ID == current.ReminderEventID && d.ID == model.CreationKey("evt", replyReminderKind, id), err
-	}
-	return d.Kind == contextSupplement || t.Status == "active", nil
+	return s.saveBindingBody(ctx, tx, b)
 }

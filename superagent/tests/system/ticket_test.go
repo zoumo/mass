@@ -20,6 +20,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
@@ -61,7 +62,7 @@ func startPeerSystem(t *testing.T) peerSystem {
 	return peerSystem{f: f, p: p, mass: mass, runtime: agent, traceDir: traceDir}
 }
 
-func (sys peerSystem) assertDormantTicket(t *testing.T, ticket core.Ticket, token string) core.SessionBinding {
+func (sys peerSystem) assertDormantTicket(t *testing.T, ticket ticketpkg.Ticket, token string) core.SessionBinding {
 	t.Helper()
 	require.NotEmpty(t, ticket.CurrentSessionBindingID)
 	b := corefixture.ReadRecord[core.SessionBinding](t, sys.p, "session-bindings/"+ticket.CurrentSessionBindingID)
@@ -74,7 +75,7 @@ func (sys peerSystem) assertDormantTicket(t *testing.T, ticket core.Ticket, toke
 	require.NotEmpty(t, b.SessionUID)
 
 	before := corefixture.WorkEvents(t, sys.p, "ticket_reply")
-	status, body := corefixture.RequestMCPTool(t, sys.p.Endpoint, "reply_issue", token, core.ReplyIssueRequest{
+	status, body := corefixture.RequestMCPTool(t, sys.p.Endpoint, "reply_issue", token, ticketpkg.ReplyIssueRequest{
 		OperationID: "late-reply", Content: corefixture.MarkdownReply("Late reply"),
 	})
 	require.Equal(t, http.StatusConflict, status, "%s", body)
@@ -104,7 +105,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	}, 15*time.Second, 50*time.Millisecond, "Issue should queue the blocker question")
 	page := corefixture.Page(t, p, "tickets")
 	require.Len(t, page.Items, 1)
-	var blocked core.Ticket
+	var blocked ticketpkg.Ticket
 	require.NoError(t, json.Unmarshal(page.Items[0], &blocked))
 	require.Equal(t, "blocked", blocked.Status)
 	require.Equal(t, corefixture.WorkContent("Which region should I check?"), blocked.StatusContent)
@@ -143,9 +144,9 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 
 	corefixture.WaitDelivered(t, p, answer.MessageID, "issue", issue.OwnerID)
 
-	var completed core.Ticket
+	var completed ticketpkg.Ticket
 	require.Eventually(t, func() bool {
-		completed = corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+blocked.ID)
+		completed = corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+blocked.ID)
 		return completed.Status == "completed"
 	}, 15*time.Second, 50*time.Millisecond)
 	require.Equal(t, ticket.ID, completed.CurrentSessionBindingID)

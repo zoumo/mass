@@ -32,6 +32,7 @@ import (
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 // This is the controlled execution boundary. Core, SQLite, MASS client,
@@ -630,9 +631,33 @@ func RoleToken(t *testing.T, f *Fixture, b core.SessionBinding) string {
 	return token
 }
 
-func CapabilityPath(f *Fixture, b core.SessionBinding) string {
-	binding := resource.CredentialBinding{ID: b.ID, Generation: b.Generation}
-	return filepath.Join(f.Data, "mcp-files", binding.FileName(b.Namespace, b.Name))
+func CapabilityPath(f *Fixture, value any) string {
+	var id, namespace, name string
+	var generation int
+	switch b := value.(type) {
+	case core.SessionBinding:
+		id, generation, namespace, name = b.ID, b.Generation, b.Namespace, b.Name
+	case ticketpkg.Binding:
+		id, generation, namespace, name = b.ID, b.Generation, b.Namespace, b.Name
+	case *ticketpkg.Binding:
+		id, generation, namespace, name = b.ID, b.Generation, b.Namespace, b.Name
+	default:
+		panic("unsupported session binding")
+	}
+	binding := resource.CredentialBinding{ID: id, Generation: generation}
+	return filepath.Join(f.Data, "mcp-files", binding.FileName(namespace, name))
+}
+
+func TicketBinding(b core.SessionBinding) ticketpkg.Binding {
+	return ticketpkg.Binding{
+		ID: b.ID, Role: b.Role, OwnerID: b.OwnerID, Generation: b.Generation,
+		Workspace: b.Workspace, Namespace: b.Namespace, Name: b.Name, RuntimeType: b.RuntimeType,
+		PreviousOwnerUnknown: b.PreviousOwnerUnknown, State: b.State, CreatedAt: b.CreatedAt,
+		SessionID: b.SessionID, SessionUID: b.SessionUID, LastError: b.LastError, NextAttemptAt: b.NextAttemptAt,
+		IssueID: b.IssueID, TicketID: b.TicketID, PreparationStarted: b.PreparationStarted,
+		HandoffPending: b.HandoffPending, RetiredAt: b.RetiredAt, ReminderEventID: b.ReminderEventID,
+		PreviousSessionBindingID: b.PreviousSessionBindingID, StartEventID: b.StartEventID, RetiredReason: b.RetiredReason,
+	}
 }
 
 func RoleCall(t *testing.T, p *Process, token, tool string, args any) json.RawMessage {

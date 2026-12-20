@@ -14,6 +14,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -64,22 +65,22 @@ func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
 	issue := startRoleMCP(t, f, owner)
 	create := corefixture.TicketInput(f.Dir, "start")
 	create.Content = corefixture.WorkContent("Initial work")
-	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create)
 	old := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
-	done := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
+	done := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
 	ref := resource.SessionRef{SessionID: old.SessionID}
 	observeFixtureIdle(t, boundary, old)
-	var reopened core.WorkReceipt
+	var reopened ticketpkg.WorkReceipt
 	if scenario == "blocked-after-reopen" {
 		request := corefixture.StartRequest("reopen", done.Ticket)
 		request.Content = nil
-		pending := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", request)
-		blocked := mcpWork[core.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("block", pending.Ticket))
-		reopened = mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("dispatch", blocked.Ticket))
+		pending := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", request)
+		blocked := mcpWork[ticketpkg.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("block", pending.Ticket))
+		reopened = mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("dispatch", blocked.Ticket))
 	} else {
-		reopened = mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
+		reopened = mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("resume-with-work", done.Ticket))
 	}
 	require.NotNil(t, reopened.SessionBinding)
 	require.True(t, reopened.SessionBinding.HandoffPending)

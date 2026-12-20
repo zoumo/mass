@@ -19,6 +19,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -76,10 +77,10 @@ func internalBatchJSON(t *testing.T, text string) string {
 	return header
 }
 
-func readTicketBatchSnapshot(t *testing.T, text string) *core.Ticket {
+func readTicketBatchSnapshot(t *testing.T, text string) *ticketpkg.Ticket {
 	t.Helper()
 	var batch struct {
-		Ticket *core.Ticket `json:"ticket"`
+		Ticket *ticketpkg.Ticket `json:"ticket"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(internalBatchJSON(t, text)), &batch))
 	return batch.Ticket
@@ -117,11 +118,11 @@ func decodeInternalBatch(t *testing.T, call nativeSubmitCall, ids ...string) []c
 	return batch.Events
 }
 
-func supplementTicket(t *testing.T, issue *roleMCPClient, ticket *core.Ticket, operation, text string) string {
+func supplementTicket(t *testing.T, issue *roleMCPClient, ticket *ticketpkg.Ticket, operation, text string) string {
 	t.Helper()
 	request := corefixture.TicketLifecycle(operation, *ticket)
 	request.Content = corefixture.WorkContent(text)
-	receipt := mcpWork[core.WorkReceipt](t, issue, "supplement_ticket", request)
+	receipt := mcpWork[ticketpkg.WorkReceipt](t, issue, "supplement_ticket", request)
 	*ticket = receipt.Ticket
 	return receipt.NotificationEventID
 }
@@ -200,7 +201,7 @@ func TestInternalEventBatchProcess(t *testing.T) {
 
 	text := strings.Repeat("界", 3000)
 	long := supplementTicket(t, issue, &work.Ticket, "long-context", text)
-	action := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("batched-work", work.Ticket))
+	action := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("batched-work", work.Ticket))
 	lastCall.accept()
 	waitInternalEvent(t, f, large[8], "sent")
 	advance(3*eventBatchWindow - time.Nanosecond)
@@ -357,7 +358,7 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	waitInternalEvent(t, f, first, "dispatching")
 	pending := supplementTicket(t, issue, &work.Ticket, "retire-pending", "Pending")
 	waitInternalEvent(t, f, pending, "pending")
-	canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("retire", work.Ticket))
+	canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("retire", work.Ticket))
 	held.accept()
 	for _, id := range []string{first, pending} {
 		require.Empty(t, waitInternalEvent(t, f, id, "superseded").SentAt)
@@ -380,8 +381,8 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	p = f.Start()
 	waitInternalEvent(t, f, first, "superseded")
 	corefixture.WaitBinding(t, p, "issue", old.IssueID, "ready")
-	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", reopenRequest("reopen", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+canceled.Ticket.ID)))
-	replacement := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("replace", reopened.Ticket))
+	reopened := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", reopenRequest("reopen", corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+canceled.Ticket.ID)))
+	replacement := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("replace", reopened.Ticket))
 	require.NotEqual(t, work.SessionBinding.ID, replacement.SessionBinding.ID)
 	b := corefixture.WaitBinding(t, p, "ticket", replacement.SessionBinding.ID, "ready")
 	require.NotEqual(t, old.SessionID, b.SessionID)
@@ -635,8 +636,8 @@ func TestInternalEventRollbackAndRecordOnly(t *testing.T) {
 	_, err = db.ExecContext(t.Context(), "DROP TRIGGER reject_work")
 	require.NoError(t, err)
 	req.Content = nil
-	result := mcpWork[core.WorkReceipt](t, issue, "create_ticket", req)
-	require.Equal(t, result.Ticket.ID, mcpWork[core.WorkReceipt](t, issue, "create_ticket", req).Ticket.ID)
+	result := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", req)
+	require.Equal(t, result.Ticket.ID, mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", req).Ticket.ID)
 	p.Stop(t, false)
 	p = f.Start()
 	corefixture.WaitBinding(t, p, "issue", b.OwnerID, "ready")
@@ -660,14 +661,14 @@ func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
 	request := corefixture.StartRequest("independent", work.Ticket)
 	request.Content = corefixture.WorkContent("Check only the new revision.")
-	update := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", request)
+	update := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", request)
 	first.accept()
 	next := peer.next(t, "turn/start")
 	decodeInternalBatch(t, next, update.NotificationEventID)
 	next.accept()
 	waitInternalEvent(t, f, update.NotificationEventID, "sent")
 	ticket := startRoleMCP(t, f, b)
-	reply := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", core.ReplyIssueRequest{
+	reply := mcpWork[ticketpkg.ReplyReceipt](t, ticket, "reply_issue", ticketpkg.ReplyIssueRequest{
 		OperationID: "reply-new", Content: corefixture.MarkdownReply("New result"),
 	})
 	report := peer.next(t, "turn/start")

@@ -16,6 +16,7 @@ import (
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func TestSaveIssueAndTicketAdvanceUpdatedAtMonotonically(t *testing.T) {
@@ -31,7 +32,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	require.NoError(t, issuepkg.Save(ctx, tx, &issuepkg.Issue{ID: "mass-i1", Title: "Issue"}))
-	require.NoError(t, saveTicket(ctx, tx, &Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", Title: "Ticket"}))
+	require.NoError(t, ticketpkg.Save(ctx, tx, &ticketpkg.Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", Title: "Ticket"}))
 	require.NoError(t, tx.Commit())
 
 	var issueAt, ticketAt, issueBody, ticketBody string
@@ -41,13 +42,13 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 	var storedIssue issuepkg.Issue
 	require.NoError(t, json.Unmarshal([]byte(issueBody), &storedIssue))
 	require.Equal(t, issueAt, storedIssue.UpdatedAt)
-	var storedTicket Ticket
+	var storedTicket ticketpkg.Ticket
 	require.NoError(t, json.Unmarshal([]byte(ticketBody), &storedTicket))
 	require.Equal(t, ticketAt, storedTicket.UpdatedAt)
 
 	tx, err = db.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	require.NoError(t, saveTicket(ctx, tx, &storedTicket))
+	require.NoError(t, ticketpkg.Save(ctx, tx, &storedTicket))
 	require.NoError(t, tx.Commit())
 	var next string
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT updated_at FROM tickets WHERE id='mass-i1-t1'").Scan(&next))
@@ -98,26 +99,26 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	require.Equal(t, createdAt.Add(time.Nanosecond).Format(model.UTCTimestamp), issueReceipt.UpdatedAt)
 	require.Equal(t, issueReceipt.UpdatedAt, readTimestamp("issues", issueID))
 
-	input, err := json.Marshal(CreateTicketRequest{
-		OperationID: "create", Title: "Ticket", Content: markdownText("Verify the result"),
+	input, err := json.Marshal(ticketpkg.CreateTicketRequest{
+		OperationID: "create", Title: "Ticket", Content: ticketpkg.Markdown("Verify the result"),
 		Template: store.config.Sessions.Ticket.Templates[0].Name,
 	})
 	require.NoError(t, err)
-	ticketResponse, err := store.workCommand(ctx, binding, "create_ticket", input)
+	ticketResponse, err := store.ticket.Command(ctx, ticketBindingFromCore(binding), "create_ticket", input)
 	require.NoError(t, err)
-	var ticketReceipt WorkReceipt
+	var ticketReceipt ticketpkg.WorkReceipt
 	require.NoError(t, json.Unmarshal(ticketResponse, &ticketReceipt))
 	ticketID := ticketReceipt.Ticket.ID
 	require.Equal(t, createdAt.Add(2*time.Nanosecond).Format(model.UTCTimestamp), ticketReceipt.Ticket.UpdatedAt)
 	require.Equal(t, ticketReceipt.Ticket.UpdatedAt, readTimestamp("tickets", ticketID))
 
-	worker := ticketReceipt.SessionBinding
+	worker := coreBindingFromTicket(*ticketReceipt.SessionBinding)
 	worker.State, worker.SessionID, worker.SessionUID = "ready", "ticket", "ticket"
-	require.NoError(t, store.updateBinding(ctx, *worker))
+	require.NoError(t, store.updateBinding(ctx, worker))
 	replyInput := []byte(`{"operationId":"reply","content":{"type":"markdown","data":{"text":"private reply"}}}`)
-	reply, err := store.replyIssue(ctx, *ticketReceipt.SessionBinding, replyInput)
+	reply, err := store.ticket.Reply(ctx, ticketBindingFromCore(worker), replyInput)
 	require.NoError(t, err)
-	replay, err := store.replyIssue(ctx, *ticketReceipt.SessionBinding, replyInput)
+	replay, err := store.ticket.Reply(ctx, ticketBindingFromCore(worker), replyInput)
 	require.NoError(t, err)
 	require.JSONEq(t, string(reply), string(replay))
 	replyAt := createdAt.Add(3 * time.Nanosecond).Format(model.UTCTimestamp)

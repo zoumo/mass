@@ -8,6 +8,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
@@ -26,7 +27,7 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 			store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, store.Close()) })
-			ticket := Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CurrentSessionBindingID: "original"}
+			ticket := ticketpkg.Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CurrentSessionBindingID: "original"}
 			b := SessionBinding{
 				ID: ticket.CurrentSessionBindingID, Role: "ticket", RuntimeType: "claude", OwnerID: ticket.ID,
 				TicketID: ticket.ID, IssueID: ticket.IssueID, State: "ready",

@@ -18,6 +18,7 @@ import (
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func testStoreConfig(t *testing.T) Config {
@@ -271,7 +272,7 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	s, err := OpenStore(ctx, config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
-	ticket := Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CreatedAt: model.Now(), Revision: 1, Status: "active", Workspace: t.TempDir(), ExecutionProfile: config.Sessions.Issue}
+	ticket := ticketpkg.Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CreatedAt: model.Now(), Revision: 1, Status: "active", Workspace: t.TempDir(), ExecutionProfile: ticketProfileFromCore(config.Sessions.Issue)}
 	tx, err := s.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
@@ -290,20 +291,20 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	for i := range 10 {
 		b.State, b.HandoffPending = "ready", false
 		require.NoError(t, saveBinding(ctx, tx, b))
-		_, err = finishTicket(ctx, tx, &ticket, "completed", markdownText("accepted"))
+		_, err = s.ticket.Finish(ctx, tx, &ticket, "completed", ticketpkg.Markdown("accepted"))
 		require.NoError(t, err)
 		changed := ticket
 		changed.Workspace = "/other"
 		_, err = s.createTicketBinding(ctx, tx, changed, model.Now(), "wrong")
 		require.Equal(t, "failed_precondition", errorCode(err))
 		event := model.NewID("dispatch")
-		receipt, dispatch, err := s.applyTicketCommand(ctx, tx, owner, issuepkg.Issue{}, event, "reopen_ticket", CreateTicketRequest{}, TicketRequest{
-			TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Content: markdownText("continue"),
+		receipt, dispatch, err := s.ticket.ApplyCommand(ctx, tx, ticketBindingFromCore(owner), issuepkg.Issue{}, event, "reopen_ticket", ticketpkg.CreateTicketRequest{}, ticketpkg.TicketRequest{
+			TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Content: ticketpkg.Markdown("continue"),
 		})
 		require.NoError(t, err, "reopen must reuse the current binding")
 		require.Equal(t, ticketSessionStarted, dispatch.Kind)
 		require.NotNil(t, receipt.SessionBinding)
-		reopened := *receipt.SessionBinding
+		reopened := coreBindingFromTicket(*receipt.SessionBinding)
 		ticket = receipt.Ticket
 		require.Equal(t, "active", ticket.Status)
 		require.Equal(t, b.ID, ticket.CurrentSessionBindingID)
@@ -492,7 +493,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
 					ID: id, Kind: delivery.RouteRequestKind,
 					Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"},
-					Refs: []EventReference{{Kind: delivery.MessageRefKind, ID: "mass-m1"}},
+					Refs: []ticketpkg.EventReference{{Kind: delivery.MessageRefKind, ID: "mass-m1"}},
 				}))
 			}
 			_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status=?, attempts=json_array(json_object('bindingId',?)) WHERE event_id='uncertain-or-pending'", tc.pendingState, binding.ID)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 // Seek the partial index for both completion and cancellation.
@@ -20,7 +21,7 @@ type BindingClose struct {
 	Reusable        bool   `json:"reusable"`
 }
 
-func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content *model.StructuredContent) error {
+func (s *Store) cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content *model.StructuredContent) error {
 	at := model.Now()
 	// Fence lifecycle commands immediately. Undelivered source and reply facts
 	// remain available when the Issue resumes.
@@ -31,18 +32,18 @@ func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content 
 	if _, err := requestBindingStop(ctx, tx, b.ID, at); err != nil {
 		return err
 	}
-	return finishIssueTickets(ctx, tx, b.OwnerID, "canceled", content, nil)
+	return s.finishIssueTickets(ctx, tx, b.OwnerID, "canceled", content, nil)
 }
 
-func finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, status string, content *model.StructuredContent, refs []EventReference) error {
-	var items []Ticket
+func (s *Store) finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, status string, content *model.StructuredContent, refs []ticketpkg.EventReference) error {
+	var items []ticketpkg.Ticket
 	rows, err := tx.QueryContext(ctx, "SELECT "+ticketProjection+" "+unfinishedTicketsInIssue+" ORDER BY seq", issueID)
 	if err != nil {
 		return storageError()
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var ticket Ticket
+		var ticket ticketpkg.Ticket
 		var raw []byte
 		if rows.Scan(&raw) != nil || json.Unmarshal(raw, &ticket) != nil {
 			return storageError()
@@ -54,17 +55,17 @@ func finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, status string,
 	}
 	for _, ticket := range items {
 		previous := ticket.Status
-		if _, err := finishTicket(ctx, tx, &ticket, status, content); err != nil {
+		if _, err := s.ticket.Finish(ctx, tx, &ticket, status, content); err != nil {
 			return err
 		}
-		event := ticketEvent(ticket, model.NewID("evt"), "ticket_"+status, content, refs)
+		event := ticketpkg.NewEvent(ticket, model.NewID("evt"), "ticket_"+status, content, refs)
 		if status == "completed" {
 			event.InternalInfo, err = json.Marshal(map[string]string{"completedByIssue": issueID, "previousStatus": previous})
 			if err != nil {
 				return err
 			}
 		}
-		if err := enqueueInternalEvent(ctx, tx, event); err != nil {
+		if err := enqueueInternalEvent(ctx, tx, internalEventFromDelivery(event)); err != nil {
 			return err
 		}
 	}

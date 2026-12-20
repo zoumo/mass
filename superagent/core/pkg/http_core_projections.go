@@ -7,6 +7,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 // The store assembles these projections from saved resources and related data.
@@ -26,7 +27,7 @@ type traceAssociationProjection struct {
 }
 
 type ticketReadProjection struct {
-	Ticket
+	ticketpkg.Ticket
 	TraceAssociations  []traceAssociationProjection `json:"traceAssociations,omitempty"`
 	SessionObservation *ticketSessionObservation    `json:"ticketSession,omitempty"`
 	IssueTitle         *string                      `json:"issueTitle,omitempty" nullable:"true"`
@@ -75,7 +76,7 @@ type internalEventReadProjection struct {
 	SentAt            *string                      `json:"sentAt" nullable:"true"`
 	Sender            eventIdentity                `json:"sender"`
 	Recipient         eventIdentity                `json:"recipient"`
-	Refs              []EventReference             `json:"refs"`
+	Refs              []ticketpkg.EventReference   `json:"refs"`
 	Content           *model.StructuredContent     `json:"content,omitempty"`
 	InternalInfo      string                       `json:"internal_info,omitempty" doc:"Routing reason for trusted diagnostics"`
 	Seq               int64                        `json:"seq,omitempty"`
@@ -106,7 +107,7 @@ type issueActivityProjection struct {
 	ReceiverKind      string                       `json:"receiver_kind"`
 	ReceiverID        string                       `json:"receiver_id"`
 	Seq               int64                        `json:"seq"`
-	Refs              []EventReference             `json:"refs"`
+	Refs              []ticketpkg.EventReference   `json:"refs"`
 	Summary           string                       `json:"summary,omitempty"`
 	DispatchKind      string                       `json:"dispatchKind,omitempty"`
 	Content           *model.StructuredContent     `json:"content,omitempty"`

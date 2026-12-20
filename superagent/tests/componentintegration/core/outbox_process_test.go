@@ -12,10 +12,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -123,7 +123,7 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 
 	create := corefixture.TicketInput(f.Dir, "outbox-ticket")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
+	work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	ticketMCP := startRoleMCP(t, f, ticket)
 	require.NotContains(t, string(ticketMCP.call("tools/list", map[string]any{})["result"]), "reply_trigger_message")

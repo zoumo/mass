@@ -16,6 +16,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
@@ -276,7 +277,7 @@ func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item delivery.OutboxI
 	}
 	return enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: model.NewID("evt"), Kind: outboxFailedKind, Sender: eventIdentity{Kind: "core"}, Recipient: participant(kind, id),
-		InternalInfo: body, Refs: []EventReference{
+		InternalInfo: body, Refs: []ticketpkg.EventReference{
 			{Kind: "outbox", ID: item.ID}, {Kind: delivery.MessageRefKind, ID: item.MessageID},
 		},
 	})

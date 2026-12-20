@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -127,7 +128,7 @@ func (s *Store) queueIdleReminder(ctx context.Context, b SessionBinding, eventID
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	ticket, x, err := currentBoundTicket(ctx, tx, b)
+	ticket, x, err := s.currentBoundTicket(ctx, tx, b)
 	if errorCode(err) == "stale_binding" {
 		return nil
 	}
@@ -164,15 +165,15 @@ func (s *Store) queueIdleReminder(ctx context.Context, b SessionBinding, eventID
 	return tx.Commit()
 }
 
-func enqueueReplyReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, ticket Ticket) error {
+func enqueueReplyReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, ticket ticketpkg.Ticket) error {
 	return enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: x.ReminderEventID, Kind: replyReminderKind, Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", TicketID: ticket.ID},
-		Content: markdownText("Your session appears to have gone idle, and Core has not received a reply for the current request. Please use `reply_issue` to share your progress, results, or any help you need. If a previous reply attempt failed, try submitting it again. Summarize what you have already done without repeating the work."),
+		Content: ticketpkg.Markdown("Your session appears to have gone idle, and Core has not received a reply for the current request. Please use `reply_issue` to share your progress, results, or any help you need. If a previous reply attempt failed, try submitting it again. Summarize what you have already done without repeating the work."),
 	})
 }
 
-func notifyUnavailableTicket(ctx context.Context, tx *sql.Tx, b *SessionBinding) error {
-	t, err := ticketForBinding(ctx, tx, *b)
+func (s *Store) notifyUnavailableTicket(ctx context.Context, tx *sql.Tx, b *SessionBinding) error {
+	t, err := s.ticketForBinding(ctx, tx, *b)
 	if err != nil || t.Status != "active" {
 		return err
 	}
@@ -200,12 +201,12 @@ func notifyUnavailableTicket(ctx context.Context, tx *sql.Tx, b *SessionBinding)
 	return nil
 }
 
-func notifyUnconfirmedExecution(ctx context.Context, tx *sql.Tx, t Ticket, dispatchID string) error {
+func notifyUnconfirmedExecution(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, dispatchID string) error {
 	return enqueueTicketNotice(ctx, tx, t, dispatchID, uncertainReplyKind,
 		"Core could not confirm execution for Ticket "+t.ID+". Check its Session and event history before retrying.")
 }
 
-func enqueueTicketNotice(ctx context.Context, tx *sql.Tx, t Ticket, dispatchID, kind, message string) error {
+func enqueueTicketNotice(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, dispatchID, kind, message string) error {
 	id := model.CreationKey("evt", kind, dispatchID)
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events WHERE event_id=?)`, id).Scan(&exists); err != nil || exists {
@@ -214,7 +215,7 @@ func enqueueTicketNotice(ctx context.Context, tx *sql.Tx, t Ticket, dispatchID, 
 	return enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: id, Kind: kind,
 		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "issue", IssueID: t.IssueID},
-		Content: markdownText(message), Refs: []EventReference{{Kind: "ticket", ID: t.ID}, {Kind: "internal_event", ID: dispatchID}},
+		Content: ticketpkg.Markdown(message), Refs: []ticketpkg.EventReference{{Kind: "ticket", ID: t.ID}, {Kind: "internal_event", ID: dispatchID}},
 	})
 }
 

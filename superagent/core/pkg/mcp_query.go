@@ -26,7 +26,7 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		return s.mcpList(ctx, b, tool, raw)
 	case "get_trigger_message":
 		if b.Role == "ticket" {
-			return s.store.queryBoundTicket(ctx, b, "get_trigger_message", raw)
+			return s.store.ticket.QueryBound(ctx, ticketBindingFromCore(b), "get_trigger_message", raw)
 		}
 		var q struct {
 			MessageID string   `json:"messageId"`
@@ -109,7 +109,7 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		return value, nil
 	case "get_ticket":
 		if b.Role == "ticket" {
-			return s.store.queryBoundTicket(ctx, b, tool, raw)
+			return s.store.ticket.QueryBound(ctx, ticketBindingFromCore(b), tool, raw)
 		}
 		var q struct {
 			TicketID string `json:"ticketId"`

@@ -17,8 +17,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
@@ -383,9 +383,9 @@ func assertTicketReplyDoesNotSend(t *testing.T, f *githubOutboxFixture, token st
 	t.Helper()
 	create := corefixture.TicketInput(f.core.Dir, "ticket-reply-only")
 	create.Content = corefixture.WorkContent("Review")
-	ticket := triggertest.CallRoleTool[core.WorkReceipt](t, f.core.Endpoint+"/apis/mcp/issue", token, "create_ticket", create).Ticket
+	ticket := triggertest.CallRoleTool[ticketpkg.WorkReceipt](t, f.core.Endpoint+"/apis/mcp/issue", token, "create_ticket", create).Ticket
 	author := f.core.WaitRoleToken("ticket", ticket.ID)
-	reply := triggertest.CallRoleTool[core.ReplyReceipt](t, f.core.Endpoint+"/apis/mcp/ticket", author, "reply_issue", core.ReplyIssueRequest{OperationID: "private", Content: corefixture.MarkdownReply("Internal detail")})
+	reply := triggertest.CallRoleTool[ticketpkg.ReplyReceipt](t, f.core.Endpoint+"/apis/mcp/ticket", author, "reply_issue", ticketpkg.ReplyIssueRequest{OperationID: "private", Content: corefixture.MarkdownReply("Internal detail")})
 	require.NotEmpty(t, reply.EventID)
 	var result struct{ Items []delivery.OutboxItem }
 	require.Equal(t, http.StatusOK, triggertest.Request(t, http.MethodGet, f.core.Endpoint, "/apis/core/v1/outbox-messages", "", nil, &result))

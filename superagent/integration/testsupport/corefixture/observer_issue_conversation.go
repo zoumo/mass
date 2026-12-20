@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func ConversationInput(id, thread string) model.SubmitTriggerMessageRequest {
@@ -19,11 +19,11 @@ type conversationFixture struct {
 	TicketToken   string
 	IssueID       string
 	OtherIssueID  string
-	Ticket        core.Ticket
-	Binding       core.SessionBinding
+	Ticket        ticketpkg.Ticket
+	Binding       ticketpkg.Binding
 	RoutedEventID string
 	Direct        model.Receipt
-	Reply         core.ReplyIssueRequest
+	Reply         ticketpkg.ReplyIssueRequest
 }
 
 func SeedIssueConversation(t *testing.T, extraMessages int) conversationFixture {
@@ -42,7 +42,7 @@ func SeedIssueConversation(t *testing.T, extraMessages int) conversationFixture 
 	create := TicketInput(f.Dir, "conversation-ticket")
 	create.Title = "Verify conversation build"
 	create.Content = WorkContent("Run the checks and record exact output.")
-	work := RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
+	work := RoleWork[ticketpkg.WorkReceipt](t, p, token, "create_ticket", create)
 	ticket := WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 
 	direct := SubmitTriggerInput(t, p, f, ConversationInput("conversation-direct", "conversation"))
@@ -57,6 +57,6 @@ func SeedIssueConversation(t *testing.T, extraMessages int) conversationFixture 
 		Process: p, TicketToken: RoleToken(t, f, ticket), IssueID: issue.OwnerID,
 		OtherIssueID: otherIssueID, Ticket: work.Ticket, Binding: *work.SessionBinding,
 		RoutedEventID: target.EventIDs[routed.MessageID], Direct: direct,
-		Reply: core.ReplyIssueRequest{OperationID: "conversation", Content: MarkdownReply("Conversation build verified. All checks passed. See artifacts/conversation.log")},
+		Reply: ticketpkg.ReplyIssueRequest{OperationID: "conversation", Content: MarkdownReply("Conversation build verified. All checks passed. See artifacts/conversation.log")},
 	}
 }

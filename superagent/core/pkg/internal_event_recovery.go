@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
@@ -500,7 +501,7 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 				}
 			}
 		} else if b.Role == "ticket" {
-			ticket, err := boundTicket(ctx, tx, b)
+			ticket, err := ticketpkg.ReadInIssue(ctx, tx, b.IssueID, b.OwnerID)
 			if err != nil {
 				return r, err
 			}
@@ -604,7 +605,7 @@ func (s *Store) replaceSession(ctx context.Context, b SessionBinding, revision i
 	if err != nil {
 		return err
 	}
-	ticket, err := checkPreparation(ctx, tx, current, b, revision)
+	ticket, err := s.checkPreparation(ctx, tx, current, b, revision)
 	if err != nil {
 		return err
 	}
@@ -633,7 +634,7 @@ func (s *Store) replaceSession(ctx context.Context, b SessionBinding, revision i
 	return tx.Commit()
 }
 
-func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket Ticket, current SessionBinding, r *Recovery) error {
+func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, current SessionBinding, r *Recovery) error {
 	// An unconfirmed attempt belongs exclusively to the original Session.
 	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
  WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching'
@@ -662,5 +663,5 @@ func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket
 	}
 	ticket.CurrentSessionBindingID = next.ID
 	ticket.Revision++
-	return saveTicket(ctx, tx, &ticket)
+	return ticketpkg.Save(ctx, tx, &ticket)
 }

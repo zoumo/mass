@@ -14,6 +14,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 type roleReply struct {
@@ -66,15 +67,16 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	ready(&owner)
 	create := func(op string) SessionBinding {
 		t.Helper()
-		raw, err := json.Marshal(CreateTicketRequest{OperationID: op, Title: op, Content: markdownText("Start"), Template: store.config.Sessions.Ticket.Templates[0].Name})
+		raw, err := json.Marshal(ticketpkg.CreateTicketRequest{OperationID: op, Title: op, Content: ticketpkg.Markdown("Start"), Template: store.config.Sessions.Ticket.Templates[0].Name})
 		require.NoError(t, err)
-		result, err := store.workCommand(ctx, owner, "create_ticket", raw)
+		result, err := store.ticket.Command(ctx, ticketBindingFromCore(owner), "create_ticket", raw)
 		require.NoError(t, err)
-		var receipt WorkReceipt
+		var receipt ticketpkg.WorkReceipt
 		require.NoError(t, json.Unmarshal(result, &receipt))
 		require.NotNil(t, receipt.SessionBinding)
-		ready(receipt.SessionBinding)
-		return *receipt.SessionBinding
+		binding := coreBindingFromTicket(*receipt.SessionBinding)
+		ready(&binding)
+		return binding
 	}
 	first, second := create("first"), create("second")
 	tokens := map[string]string{"invalid": "invalid"}
@@ -170,7 +172,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 					case "tools/call":
 						require.False(t, reply.Result.IsError, string(reply.Result.StructuredContent))
 						if role == "ticket" {
-							var receipt WorkReceipt
+							var receipt ticketpkg.WorkReceipt
 							require.NoError(t, json.Unmarshal(reply.Result.StructuredContent, &receipt))
 							require.Equal(t, b.OwnerID, receipt.Ticket.ID)
 						}
@@ -204,7 +206,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 		require.Contains(t, string(failed.Result.StructuredContent), `"code":"invalid_argument"`)
 	}
 	ticket := post(t, "issue", owner.ID, "tools/call", "get_ticket", `{"ticketId":"`+second.OwnerID+`"}`, 200)
-	var selected Ticket
+	var selected ticketpkg.Ticket
 	require.NoError(t, json.Unmarshal(ticket.Result.StructuredContent, &selected))
 	require.Equal(t, second.OwnerID, selected.ID)
 
