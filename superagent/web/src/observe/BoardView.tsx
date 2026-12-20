@@ -1,6 +1,5 @@
 import { useMemo } from 'react'
-import { AlertTriangle, CheckCircle2, CircleDot, Clock3, Layers3, Search, Ticket, XCircle } from 'lucide-react'
-import { Button } from '../components/ui/button'
+import { AlertTriangle, CheckCircle2, Clock3, Layers3, Search, Ticket, XCircle } from 'lucide-react'
 import { formatTime, stateLabel, type WorkbenchRow } from '../workbench'
 import { navigate, usePages, viewHref, type ViewProps } from './observer'
 import './board.css'
