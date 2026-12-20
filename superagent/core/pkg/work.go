@@ -56,11 +56,17 @@ func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, 
 	case "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket":
 		return s.ticketCommand(ctx, b, tool, raw)
 	case "create_scheduled_task":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.CreateRequest) string { return r.OperationID }, createScheduledTask)
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.CreateRequest) string { return r.OperationID }, func(r scheduledtask.CreateRequest) workMutation {
+			return scheduledTaskMutation(scheduledtask.CreateMutation(r, scheduledTaskMutationDependencies()))
+		})
 	case "update_scheduled_task":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.UpdateRequest) string { return r.OperationID }, updateScheduledTask)
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.UpdateRequest) string { return r.OperationID }, func(r scheduledtask.UpdateRequest) workMutation {
+			return scheduledTaskMutation(scheduledtask.UpdateMutation(r, scheduledTaskMutationDependencies()))
+		})
 	case "delete_scheduled_task":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.Revision) string { return r.OperationID }, deleteScheduledTask)
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.Revision) string { return r.OperationID }, func(r scheduledtask.Revision) workMutation {
+			return scheduledTaskMutation(scheduledtask.DeleteMutation(r, scheduledTaskMutationDependencies()))
+		})
 	default:
 		return nil, model.Problem("forbidden", "tool is outside current role capability")
 	}
@@ -75,6 +81,27 @@ func decodeWorkCommand[T any](ctx context.Context, s *Store, b SessionBinding, k
 }
 
 type workMutation func(context.Context, *sql.Tx, SessionBinding) (any, error)
+
+func scheduledTaskMutation(mutation scheduledtask.Mutation) workMutation {
+	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
+		return mutation(ctx, tx, scheduledtask.Binding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID})
+	}
+}
+
+func scheduledTaskMutationDependencies() scheduledtask.MutationDependencies {
+	return scheduledtask.MutationDependencies{
+		CreationKey:    creationKey,
+		CreationDigest: creationDigest,
+		CurrentIssueID: func(ctx context.Context, tx *sql.Tx, b scheduledtask.Binding) (string, error) {
+			issue, err := currentIssue(ctx, tx, SessionBinding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID})
+			return issue.ID, err
+		},
+		CheckRevision: checkRevision,
+		SaveRevision: func(ctx context.Context, tx *sql.Tx, id string, revision int) error {
+			return scheduledTaskRevision.save(ctx, tx, id, revision)
+		},
+	}
+}
 
 func (s *Store) commitWork(ctx context.Context, b SessionBinding, kind, operationID string, apply workMutation) (json.RawMessage, error) {
 	return s.commitWorkMutation(ctx, b, kind, operationID, true, apply, nil)
