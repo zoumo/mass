@@ -35,7 +35,7 @@ func build() error {
 	}
 	defer os.RemoveAll(dir)
 	files := make(map[string]string)
-	for _, name := range []string{"store", "routing_event", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduled_task_trigger", "scheduled_task", "outbox_channel", "component"} {
+	for _, name := range []string{"store", "routing_event", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_runtime", "outbox_channel", "component"} {
 		path := filepath.Join(superagent, "core", "pkg", name+".go")
 		if name == "component" {
 			path = filepath.Join(superagent, "triggers", "pkg", "github", "component.go")
@@ -102,12 +102,10 @@ func instrument(name, source string) string {
 		before("settled := persistInputSettlement(", `faults.PauseAt("internal_event_before_settlement")`)
 	case "work_stop":
 		before("if b.PreparationStarted {", `faults.PauseAt("stop_before_rpc")`)
-	case "scheduled_task_trigger":
+	case "scheduledtask_runtime":
 		clock("SCHEDULED_TASK", 3)
 		before("result = errors.Join(result, s.fireScheduledTask(", `faults.PauseAt("scheduled_task_before_fire")`)
 		source = instrumentCommit(name, source, "fireScheduledTask", "scheduled_task_")
-	case "scheduled_task":
-		clock("SCHEDULED_TASK", 3)
 	case "outbox_channel":
 		clock("OUTBOX", 2)
 	}
