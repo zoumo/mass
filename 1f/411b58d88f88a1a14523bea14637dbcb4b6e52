@@ -1,0 +1,28 @@
+superagent/core/pkg/model/model.go
+  s_625170961063e1::t_61e0fcba54baee 5,156-161,164,172
+superagent/core/pkg/server/telemetry_query_config.go
+  s_625170961063e1::t_61e0fcba54baee 34
+superagent/tests/componentintegration/compose/telemetry_query_process_test.go
+  s_625170961063e1::t_61e0fcba54baee 175
+superagent/docs/operations/telemetry.md
+  s_625170961063e1::t_61e0fcba54baee 14,248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "1f411b58d88f88a1a14523bea14637dbcb4b6e52",
+  "prompts": {},
+  "sessions": {
+    "s_625170961063e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a292e2-a716-7c32-ad38-8cbeb582e312",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_61e0fcba54baee": 50
+  }
+}
