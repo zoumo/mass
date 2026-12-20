@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -12,16 +14,9 @@ import (
 // Seek the partial index for both completion and cancellation.
 const unfinishedTicketsInIssue = "FROM tickets INDEXED BY tickets_unfinished WHERE issue_id=? AND " + unfinishedTicket
 
-// BindingClose records verified resource release separately from observation of
+// sessionpkg.BindingClose records verified resource release separately from observation of
 // a particular native turn. Never infer a turn outcome from this resource fact.
-type BindingClose struct {
-	At              string `json:"at"`
-	ResourceVersion string `json:"resourceVersion"`
-	Method          string `json:"method"`
-	Reusable        bool   `json:"reusable"`
-}
-
-func (s *Store) cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content *model.StructuredContent) error {
+func (s *Store) cancelIssueWork(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, content *model.StructuredContent) error {
 	at := model.Now()
 	// Fence lifecycle commands immediately. Undelivered source and reply facts
 	// remain available when the Issue resumes.
@@ -72,6 +67,6 @@ func (s *Store) finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, sta
 	return nil
 }
 
-func retireBinding(b *SessionBinding, at string) {
+func retireBinding(b *sessionpkg.SessionBinding, at string) {
 	b.State, b.NextAttemptAt, b.RetiredAt, b.RetiredReason = "revoked", "", at, "replaced"
 }

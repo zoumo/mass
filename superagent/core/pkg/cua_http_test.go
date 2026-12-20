@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -21,7 +23,7 @@ import (
 func seedCUABindings(t *testing.T, store *Store) {
 	t.Helper()
 	for _, role := range []string{"issue", "ticket"} {
-		binding := SessionBinding{ID: role, Role: role, State: "ready", OwnerID: role, SessionID: role, SessionUID: role}
+		binding := sessionpkg.SessionBinding{ID: role, Role: role, State: "ready", OwnerID: role, SessionID: role, SessionUID: role}
 		body, err := json.Marshal(binding)
 		require.NoError(t, err)
 		require.NoError(t, store.entClient().SessionBinding.Create().SetBusinessID(role).

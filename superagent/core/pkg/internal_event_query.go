@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -62,7 +64,7 @@ type eventListArgs struct {
 	Limit    int           `json:"limit"`
 }
 
-func (s *Store) queryEvents(ctx context.Context, b SessionBinding, id string, args eventListArgs) (any, error) {
+func (s *Store) queryEvents(ctx context.Context, b sessionpkg.SessionBinding, id string, args eventListArgs) (any, error) {
 	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, storageError()
@@ -86,7 +88,7 @@ func (s *Store) queryEvents(ctx context.Context, b SessionBinding, id string, ar
 		}
 		return json.RawMessage(raw), nil
 	}
-	c := eventCursor{b.Role, b.eventRecipientID(), math.MaxInt64}
+	c := eventCursor{b.Role, b.EventRecipientID(), math.MaxInt64}
 	switch {
 	case args.IssueID != "" && args.TicketID != "":
 		return nil, model.Problem("invalid_argument", "issueId and ticketId are mutually exclusive")

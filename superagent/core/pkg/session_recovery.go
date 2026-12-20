@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"errors"
@@ -14,7 +16,7 @@ import (
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
-func (s *Store) preparationRevision(ctx context.Context, b SessionBinding) (int, error) {
+func (s *Store) preparationRevision(ctx context.Context, b sessionpkg.SessionBinding) (int, error) {
 	switch b.Role {
 	case "issue":
 		var revision int
@@ -30,7 +32,7 @@ func (s *Store) preparationRevision(ctx context.Context, b SessionBinding) (int,
 
 // Validate the same owner and operation before a lifecycle call and again
 // when publishing its result. Cancellation may commit while the RPC runs.
-func (s *Store) checkPreparation(ctx context.Context, tx *sql.Tx, saved, b SessionBinding, revision int) (ticketpkg.Ticket, error) {
+func (s *Store) checkPreparation(ctx context.Context, tx *sql.Tx, saved, b sessionpkg.SessionBinding, revision int) (ticketpkg.Ticket, error) {
 	if !sameBinding(saved, b) || saved.State != "pending" || saved.RetiredAt != "" ||
 		saved.StartEventID != b.StartEventID || saved.SessionID != b.SessionID || saved.SessionUID != b.SessionUID ||
 		saved.Name != b.Name || saved.Namespace != b.Namespace || b.Recovery == nil ||
@@ -56,12 +58,6 @@ func (s *Store) checkPreparation(ctx context.Context, tx *sql.Tx, saved, b Sessi
 	}
 }
 
-type ResumeDiagnostic struct {
-	Classification string `json:"classification"`
-	Code           string `json:"code,omitempty"`
-	Reason         string `json:"reason,omitempty"`
-}
-
 var diagnosticToken = regexp.MustCompile(`^[a-z][a-z0-9_]{0,79}$`)
 
 func temporaryResumeRejection(err error) bool {
@@ -69,8 +65,8 @@ func temporaryResumeRejection(err error) bool {
 	return ok && op.Code == "conflict" && (op.Reason == runtime.ResumeReasonCapacity || op.Reason == runtime.ResumeReasonRuntimeUnavailable)
 }
 
-func resumeDiagnostic(err error) *ResumeDiagnostic {
-	d := &ResumeDiagnostic{Classification: "failed"}
+func resumeDiagnostic(err error) *sessionpkg.ResumeDiagnostic {
+	d := &sessionpkg.ResumeDiagnostic{Classification: "failed"}
 	op, ok := errors.AsType[*runtime.OperationError](err)
 	if !ok {
 		d.Classification = "outcome_unknown"
@@ -100,9 +96,9 @@ func resumeDiagnostic(err error) *ResumeDiagnostic {
 
 // Missing material on an unknown Router or Issue requires a conditional
 // close. The durable precondition survives a lost reply and a Core restart.
-func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client, b SessionBinding, revision int, spec resource.SessionSpec, found resource.Session) error {
+func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, revision int, spec resource.SessionSpec, found resource.Session) error {
 	r := b.Recovery
-	if b.PreviousOwnerUnknown || found.Spec.Archived || !bindingMatches(b, spec, found) ||
+	if b.PreviousOwnerUnknown || found.Spec.Archived || !sessionpkg.BindingMatches(b, spec, found) ||
 		found.Metadata.Generation == 0 || found.Metadata.ResourceVersion == "" {
 		return model.Problem("stale_binding", "cannot verify Session before close")
 	}
@@ -124,10 +120,10 @@ func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client,
 			return err
 		}
 	}
-	version := offlineSessionVersion(found)
+	version := sessionpkg.OfflineSessionVersion(found)
 	if version == "" || version == r.CloseExpectedVersion || found.Spec.Archived ||
-		found.Metadata.Generation != r.CloseGeneration || !bindingMatches(b, spec, found) {
+		found.Metadata.Generation != r.CloseGeneration || !sessionpkg.BindingMatches(b, spec, found) {
 		return model.Problem("conflict", "conditional Session close is unsettled")
 	}
-	return s.store.replaceSession(ctx, b, revision, BindingClose{At: model.Now(), Method: "conditional_close", ResourceVersion: version})
+	return s.store.replaceSession(ctx, b, revision, sessionpkg.BindingClose{At: model.Now(), Method: "conditional_close", ResourceVersion: version})
 }

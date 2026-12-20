@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"net/http"
 	"testing"
 	"time"
@@ -42,7 +44,7 @@ func TestSessionChatWriterRelease(t *testing.T) {
  '[{"id":"fresh","bindingId":"old","sessionId":"native","sessionUid":"uid"}]')`)
 			require.NoError(t, err)
 			batch := internalEventBatch{items: []internalEvent{{ID: "update"}}}
-			require.NoError(t, s.store.finishInternalBatch(ctx, batch, Attempt{ID: "fresh", Status: "delivered"}))
+			require.NoError(t, s.store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "fresh", Status: "delivered"}))
 			saved, err = s.store.readyTicketBinding(ctx, b.ID)
 			require.NoError(t, err)
 			require.False(t, s.store.writerReleased(ctx, saved))
@@ -77,7 +79,7 @@ func TestTicketWriterReleaseWithConcurrentAnswer(t *testing.T) {
 			if first == "answer" {
 				require.NoError(t, s.store.admitInternalBatch(ctx, b, batch, "attempt"))
 			}
-			require.NoError(t, s.store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt", Status: "delivered"}))
+			require.NoError(t, s.store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "attempt", Status: "delivered"}))
 			close(peer.resume)
 			require.Equal(t, http.StatusOK, <-done)
 			saved, err := s.store.readyTicketBinding(ctx, b.ID)

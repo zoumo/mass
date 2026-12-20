@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -31,7 +33,7 @@ type eventAttempt struct {
 	ObservationGap string `json:"observationGap,omitempty"`
 }
 
-func (a eventAttempt) belongsTo(b SessionBinding) bool {
+func (a eventAttempt) belongsTo(b sessionpkg.SessionBinding) bool {
 	return a.BindingID == b.ID && a.SessionID == b.SessionID && a.SessionUID == b.SessionUID
 }
 
@@ -64,7 +66,7 @@ type unresolvedInput struct {
 // Only a matching committed user input on the verified Session can settle
 // a lost response. A failed history read leaves the attempt unresolved.
 // With no match, ADR 0002 permits same-Session replay with stable event IDs.
-func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b SessionBinding, batch internalEventBatch) (bool, error) {
+func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, batch internalEventBatch) (bool, error) {
 	pending := make(map[string][]unresolvedInput)
 	for i := range batch.items {
 		item := &batch.items[i]
@@ -117,7 +119,7 @@ func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b Ses
 	}
 }
 
-func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, matches []unresolvedInput) error {
+func (s *Store) confirmHistoryInput(ctx context.Context, b sessionpkg.SessionBinding, matches []unresolvedInput) error {
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err

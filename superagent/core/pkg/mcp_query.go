@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"encoding/json"
 	"slices"
@@ -20,7 +22,7 @@ func validIncludes(includes []string, allowed ...string) error {
 	return nil
 }
 
-func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
+func (s *Server) mcpQuery(ctx context.Context, b sessionpkg.SessionBinding, tool string, raw []byte) (any, error) {
 	switch tool {
 	case "list_trigger_messages", "list_issues", "list_tickets":
 		return s.mcpList(ctx, b, tool, raw)
@@ -134,7 +136,7 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 	return nil, model.Problem("forbidden", "unknown scoped query")
 }
 
-func (s *Store) mcpRecord(ctx context.Context, b SessionBinding, collection, id string) (map[string]json.RawMessage, error) {
+func (s *Store) mcpRecord(ctx context.Context, b sessionpkg.SessionBinding, collection, id string) (map[string]json.RawMessage, error) {
 	if strings.TrimSpace(id) == "" {
 		return nil, model.Problem("invalid_argument", "record ID is required")
 	}
@@ -149,7 +151,7 @@ func (s *Store) mcpRecord(ctx context.Context, b SessionBinding, collection, id 
 	return value, nil
 }
 
-func (s *Store) mcpExpansion(ctx context.Context, b SessionBinding, q QueryRequest) (json.RawMessage, error) {
+func (s *Store) mcpExpansion(ctx context.Context, b sessionpkg.SessionBinding, q QueryRequest) (json.RawMessage, error) {
 	var items []json.RawMessage
 	q.Limit = 200
 	for {
@@ -169,7 +171,7 @@ func (s *Store) mcpExpansion(ctx context.Context, b SessionBinding, q QueryReque
 	return json.Marshal(items)
 }
 
-func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
+func (s *Server) mcpList(ctx context.Context, b sessionpkg.SessionBinding, tool string, raw []byte) (any, error) {
 	var q QueryRequest
 	switch tool {
 	case "list_trigger_messages":

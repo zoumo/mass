@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"strings"
 	"sync"
 
@@ -23,14 +24,14 @@ type TraceHooks struct {
 type Options struct {
 	Persistence      storage.Handle
 	Lock             *sync.Mutex
-	CheckBinding     func(context.Context, *sql.Tx, Binding) error
-	CurrentIssue     func(context.Context, *sql.Tx, Binding) (issue.Issue, error)
-	LoadBinding      func(context.Context, *sql.Tx, string) (Binding, error)
-	SaveBindingBody  func(context.Context, *sql.Tx, Binding) error
-	CreateBinding    func(context.Context, *sql.Tx, Ticket, string, string) (Binding, error)
-	RetireBinding    func(context.Context, *sql.Tx, Ticket, string, bool) (Binding, error)
+	CheckBinding     func(context.Context, *sql.Tx, sessionpkg.SessionBinding) error
+	CurrentIssue     func(context.Context, *sql.Tx, sessionpkg.SessionBinding) (issue.Issue, error)
+	LoadBinding      func(context.Context, *sql.Tx, string) (sessionpkg.SessionBinding, error)
+	SaveBindingBody  func(context.Context, *sql.Tx, sessionpkg.SessionBinding) error
+	CreateBinding    func(context.Context, *sql.Tx, Ticket, string, string) (sessionpkg.SessionBinding, error)
+	RetireBinding    func(context.Context, *sql.Tx, Ticket, string, bool) (sessionpkg.SessionBinding, error)
 	CancelArchive    func(context.Context, *sql.Tx, string) error
-	TicketProfile    func(string) (ExecutionProfile, error)
+	TicketProfile    func(string) (sessionpkg.ExecutionProfile, error)
 	RecordCreation   func(context.Context, *sql.Tx, string, int) error
 	MarkTicketTarget func(context.Context, string)
 	Trace            TraceHooks
@@ -39,14 +40,14 @@ type Options struct {
 type Service struct {
 	persistence      storage.Handle
 	lock             *sync.Mutex
-	checkBinding     func(context.Context, *sql.Tx, Binding) error
-	currentIssue     func(context.Context, *sql.Tx, Binding) (issue.Issue, error)
-	loadBinding      func(context.Context, *sql.Tx, string) (Binding, error)
-	saveBindingBody  func(context.Context, *sql.Tx, Binding) error
-	createBinding    func(context.Context, *sql.Tx, Ticket, string, string) (Binding, error)
-	retireBinding    func(context.Context, *sql.Tx, Ticket, string, bool) (Binding, error)
+	checkBinding     func(context.Context, *sql.Tx, sessionpkg.SessionBinding) error
+	currentIssue     func(context.Context, *sql.Tx, sessionpkg.SessionBinding) (issue.Issue, error)
+	loadBinding      func(context.Context, *sql.Tx, string) (sessionpkg.SessionBinding, error)
+	saveBindingBody  func(context.Context, *sql.Tx, sessionpkg.SessionBinding) error
+	createBinding    func(context.Context, *sql.Tx, Ticket, string, string) (sessionpkg.SessionBinding, error)
+	retireBinding    func(context.Context, *sql.Tx, Ticket, string, bool) (sessionpkg.SessionBinding, error)
 	cancelArchive    func(context.Context, *sql.Tx, string) error
-	ticketProfile    func(string) (ExecutionProfile, error)
+	ticketProfile    func(string) (sessionpkg.ExecutionProfile, error)
 	recordCreation   func(context.Context, *sql.Tx, string, int) error
 	markTicketTarget func(context.Context, string)
 	trace            TraceHooks
@@ -78,7 +79,7 @@ func (s *Service) beginTx(ctx context.Context) (*sql.Tx, error) {
 	return s.persistence.BeginTx(ctx, nil)
 }
 
-func (s *Service) commit(ctx context.Context, b Binding, operation, operationID string, apply func(context.Context, *sql.Tx, Binding) (any, error)) (_ json.RawMessage, retErr error) {
+func (s *Service) commit(ctx context.Context, b sessionpkg.SessionBinding, operation, operationID string, apply func(context.Context, *sql.Tx, sessionpkg.SessionBinding) (any, error)) (_ json.RawMessage, retErr error) {
 	if strings.TrimSpace(operationID) == "" {
 		return nil, model.Problem("invalid_argument", "operationId is required")
 	}
@@ -121,7 +122,7 @@ func (s *Service) commit(ctx context.Context, b Binding, operation, operationID 
 	return raw, nil
 }
 
-func (s *Service) currentIssueRecord(ctx context.Context, tx *sql.Tx, b Binding) (issue.Issue, error) {
+func (s *Service) currentIssueRecord(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (issue.Issue, error) {
 	if s.currentIssue == nil {
 		return issue.Issue{}, model.Problem("unavailable", "Issue service is not configured")
 	}
@@ -142,9 +143,9 @@ func (s *Service) markTarget(ctx context.Context, id string) {
 }
 
 // CurrentBound returns the current Ticket and its Ticket-facing binding facts.
-func (s *Service) CurrentBound(ctx context.Context, tx *sql.Tx, b Binding) (Ticket, Binding, error) {
+func (s *Service) CurrentBound(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (Ticket, sessionpkg.SessionBinding, error) {
 	if s.loadBinding == nil {
-		return Ticket{}, Binding{}, model.Problem("unavailable", "Ticket Session binding is not configured")
+		return Ticket{}, sessionpkg.SessionBinding{}, model.Problem("unavailable", "Ticket Session binding is not configured")
 	}
 	stored, err := s.loadBinding(ctx, tx, b.ID)
 	if err != nil {
@@ -157,26 +158,26 @@ func (s *Service) CurrentBound(ctx context.Context, tx *sql.Tx, b Binding) (Tick
 	return t, stored, err
 }
 
-func (s *Service) TicketForBinding(ctx context.Context, tx *sql.Tx, b Binding) (Ticket, error) {
+func (s *Service) TicketForBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (Ticket, error) {
 	return ticketForBinding(ctx, tx, b)
 }
 
 // Command applies one Issue-owned Ticket mutation.
-func (s *Service) Command(ctx context.Context, b Binding, tool string, raw []byte) (json.RawMessage, error) {
+func (s *Service) Command(ctx context.Context, b sessionpkg.SessionBinding, tool string, raw []byte) (json.RawMessage, error) {
 	return s.ticketCommand(ctx, b, tool, raw)
 }
 
 // Reply publishes one Ticket reply to its owning Issue.
-func (s *Service) Reply(ctx context.Context, b Binding, raw []byte) (json.RawMessage, error) {
+func (s *Service) Reply(ctx context.Context, b sessionpkg.SessionBinding, raw []byte) (json.RawMessage, error) {
 	return s.replyIssue(ctx, b, raw)
 }
 
-func sameBinding(a, b Binding) bool {
+func sameBinding(a, b sessionpkg.SessionBinding) bool {
 	return a.ID == b.ID && a.Role == b.Role && a.OwnerID == b.OwnerID && a.SessionUID == b.SessionUID &&
 		a.SessionID == b.SessionID && a.IssueID == b.IssueID && a.TicketID == b.TicketID
 }
 
-func ticketForBinding(ctx context.Context, tx *sql.Tx, b Binding) (Ticket, error) {
+func ticketForBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (Ticket, error) {
 	if b.Role != "ticket" || b.OwnerID != b.TicketID {
 		return Ticket{}, model.Problem("forbidden", "SessionBinding does not own a Ticket")
 	}
@@ -190,11 +191,11 @@ func ticketForBinding(ctx context.Context, tx *sql.Tx, b Binding) (Ticket, error
 	return ticket, nil
 }
 
-func storageReadBound(ctx context.Context, tx *sql.Tx, b Binding) (Ticket, error) {
+func storageReadBound(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (Ticket, error) {
 	return ReadInIssue(ctx, tx, b.IssueID, b.OwnerID)
 }
 
-func bindingIdentity(b Binding) delivery.Identity {
+func bindingIdentity(b sessionpkg.SessionBinding) delivery.Identity {
 	return delivery.Identity{Kind: b.Role, IssueID: b.IssueID, TicketID: b.TicketID}
 }
 

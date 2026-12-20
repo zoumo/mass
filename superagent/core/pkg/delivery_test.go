@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"errors"
 	"testing"
 
@@ -19,7 +21,7 @@ func TestPermanentHandshakeRejection(t *testing.T) {
 		{"connection refused", false},
 	} {
 		t.Run(tc.message, func(t *testing.T) {
-			require.Equal(t, tc.blocked, permanentHandshakeRejection(errors.New(tc.message)))
+			require.Equal(t, tc.blocked, sessionpkg.PermanentHandshakeRejection(errors.New(tc.message)))
 		})
 	}
 }

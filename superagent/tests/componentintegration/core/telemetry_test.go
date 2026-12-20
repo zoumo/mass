@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -262,7 +264,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		}},
 	} {
 		identity := discoverMCP(t, p.Endpoint, check.token)
-		var binding core.SessionBinding
+		var binding sessionpkg.SessionBinding
 		require.NoError(t, json.Unmarshal(identity, &binding))
 		require.Equal(t, check.role, binding.Role)
 		req, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, check.token, "tools/list", -9007199254740993, nil)

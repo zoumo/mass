@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -19,43 +21,12 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
-type RecoveryRequest struct {
-	OperationID             string `json:"operationId"`
-	SessionBindingID        string `json:"sessionBindingId"`
-	Mode                    string `json:"mode"`
-	Reconciliation          string `json:"reconciliation"`
-	AcceptPossibleDuplicate bool   `json:"acceptPossibleDuplicate"`
-	StopRuntime             bool   `json:"stopRuntime,omitempty"`
-}
-
 type bindingRecoveryInput struct {
 	OperationID             string `json:"operationId" pattern:"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"`
 	Mode                    string `json:"mode" enum:"retry,replace,settle"`
 	Reconciliation          string `json:"reconciliation" minLength:"1" maxLength:"4096"`
 	AcceptPossibleDuplicate bool   `json:"acceptPossibleDuplicate" doc:"Must be true"`
 	StopRuntime             bool   `json:"stopRuntime,omitempty"`
-}
-
-type Recovery struct {
-	RecoveryRequest
-	ResumeStartedAt             string                  `json:"resumeStartedAt,omitempty"`
-	Resume                      *ResumeDiagnostic       `json:"resume,omitempty"`
-	CloseExpectedVersion        string                  `json:"closeExpectedVersion,omitempty"`
-	CloseGeneration             uint64                  `json:"closeGeneration,omitempty"`
-	ID                          string                  `json:"id"`
-	CreatedAt                   string                  `json:"createdAt"`
-	CompletedAt                 string                  `json:"completedAt,omitempty"`
-	Status                      string                  `json:"status"`
-	LastError                   string                  `json:"lastError,omitempty"`
-	SessionID                   string                  `json:"sessionId,omitempty"`
-	SessionUID                  string                  `json:"sessionUid,omitempty"`
-	ClosedResource              string                  `json:"closedResourceVersion,omitempty"`
-	ResumedResource             string                  `json:"resumedResourceVersion,omitempty"`
-	ReplacementSessionBindingID string                  `json:"replacementSessionBindingId,omitempty"`
-	ReplacementGeneration       int                     `json:"replacementGeneration,omitempty"`
-	ReplacementName             string                  `json:"replacementName,omitempty"`
-	Close                       *BindingClose           `json:"close,omitempty"`
-	RelatedReleases             []RuntimeBindingRelease `json:"relatedReleases,omitempty"`
 }
 
 func (s *Server) recoverBindingInput(w http.ResponseWriter, r *http.Request, id string) {
@@ -68,13 +39,13 @@ func (s *Server) recoverBindingInput(w http.ResponseWriter, r *http.Request, id 
 		s.fail(w, model.Problem("invalid_argument", "invalid recovery request"))
 		return
 	}
-	s.applyInputRecovery(w, r, RecoveryRequest{
+	s.applyInputRecovery(w, r, sessionpkg.RecoveryRequest{
 		SessionBindingID: id, OperationID: input.OperationID, Mode: input.Mode,
 		Reconciliation: input.Reconciliation, AcceptPossibleDuplicate: input.AcceptPossibleDuplicate, StopRuntime: input.StopRuntime,
 	})
 }
 
-func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req RecoveryRequest) {
+func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req sessionpkg.RecoveryRequest) {
 	if !triggeridentity.ValidIdentifier(req.OperationID) ||
 		req.SessionBindingID == "" || (req.Mode != "retry" && req.Mode != "replace" && req.Mode != "settle") ||
 		req.Mode == "retry" && req.StopRuntime ||
@@ -143,7 +114,7 @@ func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req 
 	s.write(w, http.StatusOK, recovery)
 }
 
-func recoveryPath(req RecoveryRequest) string {
+func recoveryPath(req sessionpkg.RecoveryRequest) string {
 	return "$." + model.CreationKey("recovery", req.SessionBindingID, req.OperationID)
 }
 
@@ -151,31 +122,31 @@ type recoveryReader interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func readOperatorRecovery(ctx context.Context, db recoveryReader, req RecoveryRequest) (Recovery, error) {
+func readOperatorRecovery(ctx context.Context, db recoveryReader, req sessionpkg.RecoveryRequest) (sessionpkg.Recovery, error) {
 	var raw sql.NullString
 	err := db.QueryRowContext(ctx, "SELECT json_extract(recovery_operations,?) FROM session_bindings WHERE id=?", recoveryPath(req), req.SessionBindingID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Recovery{}, model.Problem("not_found", "binding not found")
+		return sessionpkg.Recovery{}, model.Problem("not_found", "binding not found")
 	}
 	if err != nil {
-		return Recovery{}, storageError()
+		return sessionpkg.Recovery{}, storageError()
 	}
 	if !raw.Valid {
-		return Recovery{}, nil
+		return sessionpkg.Recovery{}, nil
 	}
-	var saved Recovery
+	var saved sessionpkg.Recovery
 	if json.Unmarshal([]byte(raw.String), &saved) != nil || saved.ID != req.OperationID {
-		return Recovery{}, storageError()
+		return sessionpkg.Recovery{}, storageError()
 	}
 	if saved.RecoveryRequest != req {
-		return Recovery{}, model.Problem("conflict", "operationId already has different recovery input")
+		return sessionpkg.Recovery{}, model.Problem("conflict", "operationId already has different recovery input")
 	}
 	return saved, nil
 }
 
-func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recovery, SessionBinding, resource.SessionSpec, error) {
-	var r Recovery
-	var b SessionBinding
+func (s *Store) beginRecovery(ctx context.Context, req sessionpkg.RecoveryRequest) (sessionpkg.Recovery, sessionpkg.SessionBinding, resource.SessionSpec, error) {
+	var r sessionpkg.Recovery
+	var b sessionpkg.SessionBinding
 	var spec resource.SessionSpec
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -243,7 +214,7 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 				return r, b, spec, model.Problem("failed_precondition", "binding has no explicitly unknown input to reconcile")
 			}
 		}
-		r = Recovery{ID: req.OperationID, RecoveryRequest: req, CreatedAt: model.Now(), Status: "reconciling", SessionID: b.SessionID, SessionUID: b.SessionUID}
+		r = sessionpkg.Recovery{ID: req.OperationID, RecoveryRequest: req, CreatedAt: model.Now(), Status: "reconciling", SessionID: b.SessionID, SessionUID: b.SessionUID}
 		if err := putJSON(ctx, tx, `UPDATE session_bindings
  SET recovery_operations=json_insert(recovery_operations,?2,json(?3)) WHERE id=?1`, r, b.ID, recoveryPath(req)); err != nil {
 			return r, b, spec, err
@@ -259,14 +230,14 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 	return r, b, spec, tx.Commit()
 }
 
-func (c Config) validateRetryTools(b SessionBinding, spec resource.SessionSpec) error {
+func (c Config) validateRetryTools(b sessionpkg.SessionBinding, spec resource.SessionSpec) error {
 	if !c.matchesSessionTools(b, spec) {
 		return model.Problem("failed_precondition", "role MCP or remote computer configuration changed; use replace")
 	}
 	return nil
 }
 
-func (s *Server) reconcileSession(ctx context.Context, b SessionBinding, spec resource.SessionSpec, r *Recovery) error {
+func (s *Server) reconcileSession(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, r *sessionpkg.Recovery) error {
 	// An interrupted retry may predate a configuration change. Fail it through
 	// the normal recovery path so the Operator can start a new replacement.
 	if err := s.config.validateRetryTools(b, spec); err != nil {
@@ -279,7 +250,7 @@ func (s *Server) reconcileSession(ctx context.Context, b SessionBinding, spec re
 	defer func() { _ = c.Close() }()
 	ref := bindingSessionRef(b)
 	var found resource.Session
-	if err := c.GetSession(ctx, ref, &found); err != nil || !bindingMatches(b, spec, found) {
+	if err := c.GetSession(ctx, ref, &found); err != nil || !sessionpkg.BindingMatches(b, spec, found) {
 		return model.Problem("failed_precondition", "cannot verify original Session identity and configuration in massd")
 	}
 	ref = resource.SessionRef{SessionID: found.Status.SessionID}
@@ -315,20 +286,20 @@ func (s *Server) reconcileSession(ctx context.Context, b SessionBinding, spec re
 	return nil
 }
 
-func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.SessionRef, b SessionBinding, spec resource.SessionSpec) (resource.Session, error) {
+func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.SessionRef, b sessionpkg.SessionBinding, spec resource.SessionSpec) (resource.Session, error) {
 	var resumed, found resource.Session
-	if err := c.ResumeSession(ctx, ref, &resumed); err != nil || !bindingMatches(b, spec, resumed) {
+	if err := c.ResumeSession(ctx, ref, &resumed); err != nil || !sessionpkg.BindingMatches(b, spec, resumed) {
 		return found, model.Problem("failed_precondition", "massd could not resume the verified original Session")
 	}
-	if err := c.GetSession(ctx, ref, &found); err != nil || !bindingMatches(b, spec, found) || !ownedOnlineSession(found) {
+	if err := c.GetSession(ctx, ref, &found); err != nil || !sessionpkg.BindingMatches(b, spec, found) || !ownedOnlineSession(found) {
 		return found, model.Problem("failed_precondition", "massd did not confirm the resumed Session binding")
 	}
 	return found, nil
 }
 
-func hasUnsettledBindingInput(ctx context.Context, tx recoveryReader, b SessionBinding) (bool, error) {
+func hasUnsettledBindingInput(ctx context.Context, tx recoveryReader, b sessionpkg.SessionBinding) (bool, error) {
 	var found bool
-	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching')", b.Role, b.eventRecipientID()).Scan(&found)
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching')", b.Role, b.EventRecipientID()).Scan(&found)
 	return found, err
 }
 
@@ -336,13 +307,13 @@ func sessionOwnsClose(session resource.Session) bool {
 	return ownedOnlineSession(session) || session.Status.State == "closing" && session.Status.AppliedGeneration != 0
 }
 
-func closeOriginalSession(ctx context.Context, c *client.Client, b SessionBinding, spec resource.SessionSpec, ref resource.SessionRef) (resource.Session, error) {
+func closeOriginalSession(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, spec resource.SessionSpec, ref resource.SessionRef) (resource.Session, error) {
 	var closed resource.Session
-	if err := c.CloseSession(ctx, ref, &closed); err != nil || closed.Status.State != "offline" || !bindingMatches(b, spec, closed) {
+	if err := c.CloseSession(ctx, ref, &closed); err != nil || closed.Status.State != "offline" || !sessionpkg.BindingMatches(b, spec, closed) {
 		return closed, model.Problem("failed_precondition", "massd did not confirm close of the original Session")
 	}
 	var readback resource.Session
-	if err := c.GetSession(ctx, ref, &readback); err != nil || readback.Status.State != "offline" || !bindingMatches(b, spec, readback) {
+	if err := c.GetSession(ctx, ref, &readback); err != nil || readback.Status.State != "offline" || !sessionpkg.BindingMatches(b, spec, readback) {
 		return readback, model.Problem("failed_precondition", "original Session is not verified offline after close")
 	}
 	return readback, nil
@@ -357,7 +328,7 @@ func ownedOnlineSession(session resource.Session) bool {
 	}
 }
 
-func (s *Server) reconcileRetirement(ctx context.Context, b SessionBinding, spec resource.SessionSpec, r *Recovery) error {
+func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, r *sessionpkg.Recovery) error {
 	if b.PreviousOwnerUnknown {
 		return model.Problem("failed_precondition", "a previously unreachable native owner remains unconfirmed after same-binding recovery")
 	}
@@ -366,7 +337,7 @@ func (s *Server) reconcileRetirement(ctx context.Context, b SessionBinding, spec
 		return nil
 	}
 	if !b.PreparationStarted && b.SessionID == "" {
-		r.Close = &BindingClose{At: model.Now(), Method: "preparation_never_started"}
+		r.Close = &sessionpkg.BindingClose{At: model.Now(), Method: "preparation_never_started"}
 		return nil
 	}
 	c, err := s.massClient()
@@ -376,7 +347,7 @@ func (s *Server) reconcileRetirement(ctx context.Context, b SessionBinding, spec
 	defer func() { _ = c.Close() }()
 	ref := bindingSessionRef(b)
 	var found resource.Session
-	if err := c.GetSession(ctx, ref, &found); err != nil || !bindingMatches(b, spec, found) {
+	if err := c.GetSession(ctx, ref, &found); err != nil || !sessionpkg.BindingMatches(b, spec, found) {
 		return model.Problem("failed_precondition", "cannot verify original Session identity and configuration in massd")
 	}
 	if found.Status.State == "unknown" || found.Status.State == "opening" {
@@ -414,12 +385,12 @@ func (s *Server) reconcileRetirement(ctx context.Context, b SessionBinding, spec
 	default:
 		return model.Problem("failed_precondition", "Session close alone does not establish Runtime process release; opt in to stopping the shared local Runtime")
 	}
-	if err := c.GetSession(ctx, ref, &found); err != nil || found.Status.State != "offline" || !bindingMatches(b, spec, found) {
+	if err := c.GetSession(ctx, ref, &found); err != nil || found.Status.State != "offline" || !sessionpkg.BindingMatches(b, spec, found) {
 		return model.Problem("failed_precondition", "original Session identity was not verified offline after release")
 	}
 	r.SessionID, r.SessionUID = found.Status.SessionID, found.Metadata.UID
 	r.ClosedResource = found.Metadata.ResourceVersion
-	r.Close = &BindingClose{At: model.Now(), ResourceVersion: r.ClosedResource, Method: method, Reusable: reusable}
+	r.Close = &sessionpkg.BindingClose{At: model.Now(), ResourceVersion: r.ClosedResource, Method: method, Reusable: reusable}
 	if r.StopRuntime {
 		r.RelatedReleases = s.observeRuntimeReleases(ctx, c, targetRuntime, b.ID)
 	}
@@ -444,7 +415,7 @@ func stopOwnedRuntime(ctx context.Context, c *client.Client, rt resource.Runtime
 	return nil
 }
 
-func (s *Store) saveRecoveryFailure(ctx context.Context, r Recovery) error {
+func (s *Store) saveRecoveryFailure(ctx context.Context, r sessionpkg.Recovery) error {
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -454,7 +425,7 @@ func (s *Store) saveRecoveryFailure(ctx context.Context, r Recovery) error {
 	return err
 }
 
-func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recovery) (Recovery, error) {
+func (s *Store) completeRecovery(ctx context.Context, b sessionpkg.SessionBinding, r sessionpkg.Recovery) (sessionpkg.Recovery, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.beginTx(ctx, nil)
@@ -518,7 +489,7 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
  SET attempts=json_remove(attempts,'$[#-1].deferredBy')
  WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching'
  AND attempts->>'$[#-1].bindingId'=? AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?
- AND attempts->>'$[#-1].deferredBy' IS NOT NULL`, b.Role, b.eventRecipientID(), b.ID, b.SessionID, b.SessionUID)
+ AND attempts->>'$[#-1].deferredBy' IS NOT NULL`, b.Role, b.EventRecipientID(), b.ID, b.SessionID, b.SessionUID)
 		if err != nil {
 			return r, err
 		}
@@ -540,7 +511,7 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 	return r, nil
 }
 
-func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding, r *Recovery) error {
+func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, r *sessionpkg.Recovery) error {
 	if b.Role == "issue" {
 		t, err := issuepkg.Read(ctx, tx, b.OwnerID)
 		if err != nil {
@@ -554,7 +525,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 	// against a different Session or let it block later pending work.
 	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
  WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching'
- AND attempts->>'$[#-1].bindingId'=?`, b.Role, b.eventRecipientID(), b.ID); err != nil {
+ AND attempts->>'$[#-1].bindingId'=?`, b.Role, b.EventRecipientID(), b.ID); err != nil {
 		return storageError()
 	}
 	at := model.Now()
@@ -593,7 +564,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 // Commit the candidate and revoke the predecessor together, before publishing
 // credentials or issuing Create. A restart runs normal pending preparation,
 // which looks up the durable name and verifies the entire saved request.
-func (s *Store) replaceSession(ctx context.Context, b SessionBinding, revision int, release BindingClose) error {
+func (s *Store) replaceSession(ctx context.Context, b sessionpkg.SessionBinding, revision int, release sessionpkg.BindingClose) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.beginTx(ctx, nil)
@@ -634,7 +605,7 @@ func (s *Store) replaceSession(ctx context.Context, b SessionBinding, revision i
 	return tx.Commit()
 }
 
-func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, current SessionBinding, r *Recovery) error {
+func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, current sessionpkg.SessionBinding, r *sessionpkg.Recovery) error {
 	// An unconfirmed attempt belongs exclusively to the original Session.
 	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
  WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching'

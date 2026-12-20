@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"net/http"
 	"reflect"
@@ -34,7 +36,7 @@ func (s *Server) registerWatchdog(api *httpAPI) {
 		Security:   bearerSecurity(operatorBearer),
 		Parameters: []*huma.Param{queryString("timeout", "Positive Go duration for the check. Defaults to 2m.")},
 		Responses: map[string]*huma.Response{
-			"200": jsonResponse("Completed check, including incomplete results", api.schema(reflect.TypeFor[WatchdogResult]())),
+			"200": jsonResponse("Completed check, including incomplete results", api.schema(reflect.TypeFor[sessionpkg.WatchdogResult]())),
 			"400": api.coreError("Invalid timeout"),
 			"401": api.coreError("Operator credential required"),
 			"403": api.coreError("Operator request forbidden"),

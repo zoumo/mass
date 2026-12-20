@@ -1,6 +1,8 @@
 package corefixture
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,9 +32,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
-	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 // This is the controlled execution boundary. Core, SQLite, MASS client,
@@ -580,19 +580,19 @@ func (f *Fixture) SwitchMassd(config, endpoint string) {
 	WriteFile(f.t, f.Config, strings.Replace(config, UnavailableFixtureMassd, endpoint, 1))
 }
 
-func Bindings(t *testing.T, p *Process) []core.SessionBinding {
+func Bindings(t *testing.T, p *Process) []sessionpkg.SessionBinding {
 	t.Helper()
 	_, data := Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings", "", nil)
 	var page struct {
-		Items []core.SessionBinding `json:"items"`
+		Items []sessionpkg.SessionBinding `json:"items"`
 	}
 	require.NoError(t, json.Unmarshal(data, &page))
 	return page.Items
 }
 
-func WaitBinding(t *testing.T, p *Process, role, identity, state string) core.SessionBinding {
+func WaitBinding(t *testing.T, p *Process, role, identity, state string) sessionpkg.SessionBinding {
 	t.Helper()
-	var found core.SessionBinding
+	var found sessionpkg.SessionBinding
 	t.Cleanup(func() {
 		if t.Failed() && found.State != state {
 			t.Logf("last binding at failed readiness check: %+v", found)
@@ -616,7 +616,7 @@ func WaitBinding(t *testing.T, p *Process, role, identity, state string) core.Se
 	return found
 }
 
-func RoleToken(t *testing.T, f *Fixture, b core.SessionBinding) string {
+func RoleToken(t *testing.T, f *Fixture, b sessionpkg.SessionBinding) string {
 	t.Helper()
 	path := CapabilityPath(f, b)
 	data, err := os.ReadFile(path)
@@ -635,11 +635,9 @@ func CapabilityPath(f *Fixture, value any) string {
 	var id, namespace, name string
 	var generation int
 	switch b := value.(type) {
-	case core.SessionBinding:
+	case sessionpkg.SessionBinding:
 		id, generation, namespace, name = b.ID, b.Generation, b.Namespace, b.Name
-	case ticketpkg.Binding:
-		id, generation, namespace, name = b.ID, b.Generation, b.Namespace, b.Name
-	case *ticketpkg.Binding:
+	case *sessionpkg.SessionBinding:
 		id, generation, namespace, name = b.ID, b.Generation, b.Namespace, b.Name
 	default:
 		panic("unsupported session binding")
@@ -648,17 +646,7 @@ func CapabilityPath(f *Fixture, value any) string {
 	return filepath.Join(f.Data, "mcp-files", binding.FileName(namespace, name))
 }
 
-func TicketBinding(b core.SessionBinding) ticketpkg.Binding {
-	return ticketpkg.Binding{
-		ID: b.ID, Role: b.Role, OwnerID: b.OwnerID, Generation: b.Generation,
-		Workspace: b.Workspace, Namespace: b.Namespace, Name: b.Name, RuntimeType: b.RuntimeType,
-		PreviousOwnerUnknown: b.PreviousOwnerUnknown, State: b.State, CreatedAt: b.CreatedAt,
-		SessionID: b.SessionID, SessionUID: b.SessionUID, LastError: b.LastError, NextAttemptAt: b.NextAttemptAt,
-		IssueID: b.IssueID, TicketID: b.TicketID, PreparationStarted: b.PreparationStarted,
-		HandoffPending: b.HandoffPending, RetiredAt: b.RetiredAt, ReminderEventID: b.ReminderEventID,
-		PreviousSessionBindingID: b.PreviousSessionBindingID, StartEventID: b.StartEventID, RetiredReason: b.RetiredReason,
-	}
-}
+func TicketBinding(b sessionpkg.SessionBinding) sessionpkg.SessionBinding { return b }
 
 func RoleCall(t *testing.T, p *Process, token, tool string, args any) json.RawMessage {
 	t.Helper()

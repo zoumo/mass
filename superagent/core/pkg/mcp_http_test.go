@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"bytes"
 	"encoding/json"
 	"io"
@@ -56,7 +58,7 @@ func TestMCPModernAdmission(t *testing.T) {
 		"SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
 	_, err = store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.name','','$.namespace','','$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
 	require.NoError(t, err)
-	revoked := SessionBinding{
+	revoked := sessionpkg.SessionBinding{
 		RetiredAt: model.Now(), RetiredReason: "replaced",
 		ID: "revoked-ticket", Role: "ticket", OwnerID: "ticket-1", Generation: 1,
 		IssueID: "issue-1", TicketID: "ticket-1", State: "revoked", CreatedAt: model.Now(),
@@ -122,7 +124,7 @@ func TestMCPModernAdmission(t *testing.T) {
 				ResultType        string   `json:"resultType"`
 				SupportedVersions []string `json:"supportedVersions"`
 				Meta              struct {
-					Binding SessionBinding `json:"mass.dev/session-binding"`
+					Binding sessionpkg.SessionBinding `json:"mass.dev/session-binding"`
 				} `json:"_meta"`
 			} `json:"result"`
 		}

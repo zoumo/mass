@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,25 +19,25 @@ func TestRoleSessionConfigurationDefaults(t *testing.T) {
 	defaultTemplate := core.TicketTemplate{Name: "default", RuntimeRef: "codex"}
 	for _, tc := range []struct {
 		name, yaml, namespace, workspace string
-		router, issue                    core.ExecutionProfile
+		router, issue                    sessionpkg.ExecutionProfile
 		template                         core.TicketTemplate
 	}{
-		{"omitted", "", "superagent", "state/router-workspace", core.ExecutionProfile{RuntimeRef: "claude"}, core.ExecutionProfile{RuntimeRef: "codex"}, defaultTemplate},
-		{"empty", "sessions: {}\n", "superagent", "state/router-workspace", core.ExecutionProfile{RuntimeRef: "claude"}, core.ExecutionProfile{RuntimeRef: "codex"}, defaultTemplate},
-		{"empty roles", "sessions: {router: {}, issue: {}, ticket: {}}\n", "superagent", "state/router-workspace", core.ExecutionProfile{RuntimeRef: "claude"}, core.ExecutionProfile{RuntimeRef: "codex"}, defaultTemplate},
+		{"omitted", "", "superagent", "state/router-workspace", sessionpkg.ExecutionProfile{RuntimeRef: "claude"}, sessionpkg.ExecutionProfile{RuntimeRef: "codex"}, defaultTemplate},
+		{"empty", "sessions: {}\n", "superagent", "state/router-workspace", sessionpkg.ExecutionProfile{RuntimeRef: "claude"}, sessionpkg.ExecutionProfile{RuntimeRef: "codex"}, defaultTemplate},
+		{"empty roles", "sessions: {router: {}, issue: {}, ticket: {}}\n", "superagent", "state/router-workspace", sessionpkg.ExecutionProfile{RuntimeRef: "claude"}, sessionpkg.ExecutionProfile{RuntimeRef: "codex"}, defaultTemplate},
 		{
 			name:      "partial override",
 			yaml:      "sessions: {namespace: custom, router: {model: router-model, workspace: ./other/router}, issue: {effort: high, disableNativeEvents: true}}\n",
 			namespace: "custom", workspace: "other/router",
-			router: core.ExecutionProfile{RuntimeRef: "claude", Model: "router-model"}, issue: core.ExecutionProfile{RuntimeRef: "codex", Effort: "high", DisableNativeEvents: true},
+			router: sessionpkg.ExecutionProfile{RuntimeRef: "claude", Model: "router-model"}, issue: sessionpkg.ExecutionProfile{RuntimeRef: "codex", Effort: "high", DisableNativeEvents: true},
 			template: defaultTemplate,
 		},
 		{
 			name:      "explicit templates",
 			yaml:      "sessions: {ticket: {templates: [{name: custom, runtimeRef: agent, model: ticket-model, effort: medium, disableNativeEvents: true}]}}\n",
 			namespace: "superagent", workspace: "state/router-workspace",
-			router: core.ExecutionProfile{RuntimeRef: "claude"}, issue: core.ExecutionProfile{RuntimeRef: "codex"},
-			template: core.TicketTemplate{Name: "custom", ExecutionProfile: core.ExecutionProfile{RuntimeRef: "agent", Model: "ticket-model", Effort: "medium", DisableNativeEvents: true}},
+			router: sessionpkg.ExecutionProfile{RuntimeRef: "claude"}, issue: sessionpkg.ExecutionProfile{RuntimeRef: "codex"},
+			template: core.TicketTemplate{Name: "custom", ExecutionProfile: sessionpkg.ExecutionProfile{RuntimeRef: "agent", Model: "ticket-model", Effort: "medium", DisableNativeEvents: true}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -103,7 +105,7 @@ func (s *Store) getSessionWorkspaceEntry(ctx context.Context, id string) (json.R
 	}
 }
 
-func (s *Store) requireWorkspaceHistoryIdentity(ctx context.Context, b SessionBinding, live bool) error {
+func (s *Store) requireWorkspaceHistoryIdentity(ctx context.Context, b sessionpkg.SessionBinding, live bool) error {
 	var verified bool
 	err := s.database().QueryRowContext(ctx, `SELECT EXISTS (
  SELECT 1 FROM session_bindings b

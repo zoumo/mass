@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"errors"
 	"io"
@@ -184,8 +186,8 @@ const routerWorkspaceDir = "router-workspace"
 // configuration. Both entry points use the same strict role field types.
 func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 	sessions := SessionsConfig{
-		Router: RouterSessionConfig{ExecutionProfile: ExecutionProfile{RuntimeRef: "claude"}},
-		Issue:  ExecutionProfile{RuntimeRef: "codex"},
+		Router: RouterSessionConfig{ExecutionProfile: sessionpkg.ExecutionProfile{RuntimeRef: "claude"}},
+		Issue:  sessionpkg.ExecutionProfile{RuntimeRef: "codex"},
 	}
 	var found bool
 	for name, raw := range fields {

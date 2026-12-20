@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"net/http"
 	"strings"
@@ -12,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -38,7 +39,7 @@ func assertNoInterrupt(t *testing.T, ch <-chan string, wait time.Duration) {
 	}
 }
 
-func startTicketWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, issue *roleMCPClient, op, workID string) (ticketpkg.WorkReceipt, core.SessionBinding, nativeSubmitCall) {
+func startTicketWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, issue *roleMCPClient, op, workID string) (ticketpkg.WorkReceipt, sessionpkg.SessionBinding, nativeSubmitCall) {
 	t.Helper()
 	req := corefixture.TicketInput(f.Dir, op)
 	req.Content = corefixture.WorkContent("Run the checks for " + op + ".")
@@ -139,7 +140,7 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 			if mode == "onlyHTTP" {
 				// Normal handoff mutex must hold while Core's in-flight cancel RPC stays open.
 				time.Sleep(400 * time.Millisecond)
-				pending := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
+				pending := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
 				require.Equal(t, "pending", pending.State)
 				unblock()
 			}
@@ -195,7 +196,7 @@ func TestSessionChatCancelAfterTargetSelectionRecovery(t *testing.T) {
 
 	canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-after-select", work.Ticket))
 	require.Eventually(t, func() bool {
-		b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		b := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 		return b.Stop != nil && b.Stop.Status != "requested" && b.Stop.Status != "dispatching"
 	}, 6*time.Second, 20*time.Millisecond)
 
@@ -205,11 +206,11 @@ func TestSessionChatCancelAfterTargetSelectionRecovery(t *testing.T) {
 	peer.quiet(t, 200*time.Millisecond)
 }
 
-func requireBlockedCodexHandoff(t *testing.T, p *corefixture.Process, old core.SessionBinding, reopened ticketpkg.WorkReceipt) {
+func requireBlockedCodexHandoff(t *testing.T, p *corefixture.Process, old sessionpkg.SessionBinding, reopened ticketpkg.WorkReceipt) {
 	t.Helper()
 	require.Equal(t, old.ID, reopened.SessionBinding.ID)
 	require.Eventually(t, func() bool {
-		b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		b := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 		return b.State == "pending" && b.HandoffPending && b.SessionUID == old.SessionUID && b.LastError != ""
 	}, 6*time.Second, 25*time.Millisecond)
 	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")

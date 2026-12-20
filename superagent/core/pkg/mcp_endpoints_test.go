@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -53,7 +55,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	owner, err := readBindingByID(ctx, tx, issue.SessionBindingID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
-	ready := func(b *SessionBinding) {
+	ready := func(b *sessionpkg.SessionBinding) {
 		t.Helper()
 		b.State, b.SessionID, b.SessionUID = "ready", b.ID, b.ID
 		b.Name, b.Namespace = "", ""
@@ -65,7 +67,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	}
 	ready(&router)
 	ready(&owner)
-	create := func(op string) SessionBinding {
+	create := func(op string) sessionpkg.SessionBinding {
 		t.Helper()
 		raw, err := json.Marshal(ticketpkg.CreateTicketRequest{OperationID: op, Title: op, Content: ticketpkg.Markdown("Start"), Template: store.config.Sessions.Ticket.Templates[0].Name})
 		require.NoError(t, err)
@@ -80,7 +82,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	}
 	first, second := create("first"), create("second")
 	tokens := map[string]string{"invalid": "invalid"}
-	for _, b := range []SessionBinding{router, owner, first, second} {
+	for _, b := range []sessionpkg.SessionBinding{router, owner, first, second} {
 		var token string
 		require.NoError(t, store.database().QueryRowContext(ctx, "SELECT token FROM session_bindings WHERE id=?", b.ID).Scan(&token))
 		tokens[b.ID] = token
@@ -144,7 +146,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 		require.NotNil(t, operation)
 		require.Equal(t, map[string]string{"router": "callRouterMcp", "issue": "callIssueMcp", "ticket": "callTicketMcp"}[role], operation.OperationID)
 		require.Equal(t, bearerSecurity(roleBearer), operation.Security)
-		for _, b := range []SessionBinding{router, owner, first, second} {
+		for _, b := range []sessionpkg.SessionBinding{router, owner, first, second} {
 			for _, method := range []string{"server/discover", "tools/list", "tools/call"} {
 				t.Run(role+"/"+b.Role+"-"+b.OwnerID+"/"+method, func(t *testing.T) {
 					tool := ""
@@ -195,7 +197,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 		SetBody([]byte(`{"role":"unknown","id":"unknown"}`)).SetSpec([]byte("{}")).SetState("pending").Exec(ctx)
 	require.ErrorContains(t, err, "CHECK constraint failed")
 
-	for _, b := range []SessionBinding{router, owner, first} {
+	for _, b := range []sessionpkg.SessionBinding{router, owner, first} {
 		forbidden := map[string]string{"router": "create_ticket", "issue": "reply_issue", "ticket": "create_ticket"}[b.Role]
 		denied := post(t, b.Role, b.ID, "tools/call", forbidden, "{}", 200)
 		require.Equal(t, -32000, denied.Error.Code)

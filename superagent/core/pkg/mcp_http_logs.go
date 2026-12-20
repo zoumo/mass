@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"bytes"
 	"encoding/json"
 	"log/slog"
@@ -49,7 +51,7 @@ func (l *mcpRequestLogger) received() {
 	)
 }
 
-func (l *mcpRequestLogger) authenticated(binding SessionBinding) {
+func (l *mcpRequestLogger) authenticated(binding sessionpkg.SessionBinding) {
 	l.log("authenticated", append(mcpBindingLogArgs(binding), "authMs", time.Since(l.start).Milliseconds())...)
 }
 
@@ -98,7 +100,7 @@ func (l *mcpRequestLogger) rejected(outcome, reason string) {
 	l.reason = reason
 }
 
-func mcpBindingLogArgs(binding SessionBinding) []any {
+func mcpBindingLogArgs(binding sessionpkg.SessionBinding) []any {
 	args := []any{
 		"role", binding.Role,
 		"sessionBindingId", binding.ID,

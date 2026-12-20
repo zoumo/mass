@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"net/http"
 	"net/url"
 	"reflect"
@@ -92,13 +94,13 @@ func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 		Parameters: []*huma.Param{bindingParam}, Security: bearerSecurity(operatorBearer),
 		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[bindingRecoveryInput]()))},
 		Responses: map[string]*huma.Response{
-			"200": jsonResponse("Completed recovery receipt, including an idempotent replay", api.schema(reflect.TypeFor[Recovery]())),
+			"200": jsonResponse("Completed recovery receipt, including an idempotent replay", api.schema(reflect.TypeFor[sessionpkg.Recovery]())),
 			"400": api.coreError("Invalid recovery request"),
 			"401": api.coreError("Operator credential required"),
 			"403": api.coreError("Operator request forbidden"),
 			"404": api.coreError("Operator access is disabled or the Session Binding does not exist"),
-			"409": api.coreError("Recovery conflicts with existing state or cannot be confirmed"),
-			"503": api.coreError("Recovery unavailable"),
+			"409": api.coreError("sessionpkg.Recovery conflicts with existing state or cannot be confirmed"),
+			"503": api.coreError("sessionpkg.Recovery unavailable"),
 		},
 	}, s.observeResourceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.recoverBindingInput(w, r, resourcePathValue(r, "bindingId"))

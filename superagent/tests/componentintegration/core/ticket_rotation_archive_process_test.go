@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"net/http/httptest"
 	"strings"
@@ -13,7 +15,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -114,12 +115,12 @@ func testTicketArchiveAfterRotationClose(t *testing.T, scenario string) {
 	require.Contains(t, boundary.Driver.Inputs[old.SessionID][1].Content[0].Text.Text, reopened.NotificationEventID)
 }
 
-func observeFixtureIdle(t *testing.T, boundary *corefixture.RouteBoundary, old core.SessionBinding) {
+func observeFixtureIdle(t *testing.T, boundary *corefixture.RouteBoundary, old sessionpkg.SessionBinding) {
 	t.Helper()
 	observeFixtureState(t, boundary, old, events.Idle)
 }
 
-func observeFixtureState(t *testing.T, boundary *corefixture.RouteBoundary, old core.SessionBinding, state events.SessionState) {
+func observeFixtureState(t *testing.T, boundary *corefixture.RouteBoundary, old sessionpkg.SessionBinding, state events.SessionState) {
 	t.Helper()
 	ref := resource.SessionRef{SessionID: old.SessionID}
 	boundary.Driver.Mu.Lock()

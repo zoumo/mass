@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -54,7 +56,7 @@ func (c *cursor) resume(token string) error {
 	return nil
 }
 
-func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *SessionBinding, source *delivery.Source) (model.Page, error) {
+func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *sessionpkg.SessionBinding, source *delivery.Source) (model.Page, error) {
 	p := model.Page{Items: []json.RawMessage{}}
 	kind, thread, token, limit := q.Collection, q.ThreadID, q.Cursor, q.Limit
 	if limit < 1 || limit > 200 {
@@ -365,11 +367,11 @@ func (s *Store) Get(ctx context.Context, kind, id string) (json.RawMessage, erro
 	return s.getScoped(ctx, kind, id, nil, nil)
 }
 
-func (s *Store) getScoped(ctx context.Context, kind, id string, binding *SessionBinding, source *delivery.Source) (json.RawMessage, error) {
+func (s *Store) getScoped(ctx context.Context, kind, id string, binding *sessionpkg.SessionBinding, source *delivery.Source) (json.RawMessage, error) {
 	return s.getRecord(ctx, kind, id, binding, source, false)
 }
 
-func (s *Store) getRecord(ctx context.Context, kind, id string, binding *SessionBinding, source *delivery.Source, observerTrace bool) (json.RawMessage, error) {
+func (s *Store) getRecord(ctx context.Context, kind, id string, binding *sessionpkg.SessionBinding, source *delivery.Source, observerTrace bool) (json.RawMessage, error) {
 	scope, args, err := scopeSQL(kind, binding)
 	if err != nil {
 		return nil, err

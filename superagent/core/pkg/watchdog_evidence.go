@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"errors"
@@ -21,11 +23,11 @@ type watchdogActivity struct {
 }
 
 type watchdogEvidence struct {
-	Delivery      WatchdogDelivery   `json:"delivery"`
-	ObservedAt    time.Time          `json:"observedAt"`
-	TicketTitle   string             `json:"ticketTitle"`
-	Reply         string             `json:"reply"`
-	IssueActivity []watchdogActivity `json:"recentIssueActivity"`
+	Delivery      sessionpkg.WatchdogDelivery `json:"delivery"`
+	ObservedAt    time.Time                   `json:"observedAt"`
+	TicketTitle   string                      `json:"ticketTitle"`
+	Reply         string                      `json:"reply"`
+	IssueActivity []watchdogActivity          `json:"recentIssueActivity"`
 }
 
 // A new request or a later reply supersedes this candidate, even if still
@@ -47,16 +49,16 @@ const watchdogCurrentReply = ` FROM session_bindings b
  AND work.receiver_id=t.id AND work.kind IN ('ticket_session_started','ticket_session_update')
  AND work.seq>request.seq AND work.delivery_status IN ('pending','dispatching','sent'))`
 
-func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]WatchdogDelivery, error) {
+func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]sessionpkg.WatchdogDelivery, error) {
 	rows, err := s.database().QueryContext(ctx, `SELECT e.event_id,e.receiver_id,e.sender_id,e.sent_at`+watchdogCurrentReply+
 		` AND julianday(e.sent_at)<=julianday(?)`, cutoff.UTC().Format(model.UTCTimestamp))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var deliveries []WatchdogDelivery
+	var deliveries []sessionpkg.WatchdogDelivery
 	for rows.Next() {
-		var d WatchdogDelivery
+		var d sessionpkg.WatchdogDelivery
 		var at string
 		if err := rows.Scan(&d.EventID, &d.IssueID, &d.TicketID, &at); err != nil {
 			return nil, err

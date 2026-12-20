@@ -2,6 +2,8 @@
 package watchdogfixture
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"bytes"
 	"context"
 	"database/sql"
@@ -171,7 +173,7 @@ func Command(t *testing.T, binary, endpoint, tokenFile string, extra ...string) 
 	return exec.CommandContext(ctx, binary, args...)
 }
 
-func RunCLI(t *testing.T, binary, endpoint, tokenFile string, extra ...string) core.WatchdogResult {
+func RunCLI(t *testing.T, binary, endpoint, tokenFile string, extra ...string) sessionpkg.WatchdogResult {
 	t.Helper()
 	process := StartProcess(t, Command(t, binary, endpoint, tokenFile, extra...))
 	if err := process.Wait(150 * time.Second); err != nil {
@@ -185,10 +187,10 @@ func RunCLI(t *testing.T, binary, endpoint, tokenFile string, extra ...string) c
 	return DecodeResult(t, stdout)
 }
 
-func DecodeResult(t *testing.T, output []byte) core.WatchdogResult {
+func DecodeResult(t *testing.T, output []byte) sessionpkg.WatchdogResult {
 	t.Helper()
 	require.Equal(t, 1, bytes.Count(output, []byte{'\n'}), "%s", output)
-	var result core.WatchdogResult
+	var result sessionpkg.WatchdogResult
 	require.NoError(t, json.Unmarshal(output, &result), "%s", output)
 	return result
 }

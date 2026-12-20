@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"encoding/json"
 	"net/http"
@@ -39,7 +41,7 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 	peer := &chatPeer{paused: make(chan struct{}), resume: make(chan struct{})}
 	ctx := t.Context()
 	config := testStoreConfig(t)
-	b := SessionBinding{
+	b := sessionpkg.SessionBinding{
 		ID: "old", Role: "ticket", RuntimeType: "codex", State: "ready", Generation: 1,
 		OwnerID: "mass-i1-t1", TicketID: "mass-i1-t1", IssueID: "mass-i1",
 		Namespace: "ns", Name: "ticket", SessionID: "native", SessionUID: "uid",

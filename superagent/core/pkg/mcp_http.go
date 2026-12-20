@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -56,7 +58,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, endpoint roleM
 	lifecycle.received()
 
 	var parent trace.SpanContext
-	var binding SessionBinding
+	var binding sessionpkg.SessionBinding
 	var observed *telemetryResponse
 	observe := func() {
 		if s.store.telemetry.enabled {
@@ -240,7 +242,7 @@ type mcpHTTPResponse struct {
 	Error   *rpc2.Error     `json:"error,omitempty"`
 }
 
-func (endpoint roleMCP) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, error) {
+func (endpoint roleMCP) mcpRequest(request mcpHTTPRequest, b sessionpkg.SessionBinding) (any, error) {
 	// Native clients discover their MCP server while Create or Resume is still opening.
 	if b.State != "ready" && b.State != "pending" {
 		return nil, model.Problem("stale_binding", "binding is inactive")
@@ -297,7 +299,7 @@ type mcpToolCall struct {
 	metricName string
 }
 
-func (endpoint roleMCP) prepareMCPTool(params *json.RawMessage, b SessionBinding) (mcpToolCall, error) {
+func (endpoint roleMCP) prepareMCPTool(params *json.RawMessage, b sessionpkg.SessionBinding) (mcpToolCall, error) {
 	var p struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`

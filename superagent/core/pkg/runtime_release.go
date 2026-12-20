@@ -1,26 +1,19 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"encoding/json"
-	goruntime "runtime"
-	"time"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
-type RuntimeBindingRelease struct {
-	SessionBindingID string       `json:"sessionBindingId"`
-	SessionID        string       `json:"sessionId"`
-	SessionUID       string       `json:"sessionUid"`
-	Close            BindingClose `json:"close"`
-}
-
 type runtimeReleaseCandidate struct {
-	binding SessionBinding
+	binding sessionpkg.SessionBinding
 	spec    resource.SessionSpec
 }
 
@@ -53,25 +46,25 @@ func (s *Store) runtimeReleaseCandidates(ctx context.Context, targetID, runtimeU
 
 // A shared Runtime stop can account for another retired binding only if Core
 // recorded the same Runtime instance and massd verifies that binding offline.
-func (s *Server) observeRuntimeReleases(ctx context.Context, c *client.Client, rt resource.Runtime, targetID string) []RuntimeBindingRelease {
+func (s *Server) observeRuntimeReleases(ctx context.Context, c *client.Client, rt resource.Runtime, targetID string) []sessionpkg.RuntimeBindingRelease {
 	candidates := s.store.runtimeReleaseCandidates(ctx, targetID, rt.Metadata.UID, rt.Metadata.ResourceVersion)
-	var releases []RuntimeBindingRelease
+	var releases []sessionpkg.RuntimeBindingRelease
 	for _, entry := range candidates {
 		b := entry.binding
 		var session resource.Session
 		if b.SessionUID == "" || b.SessionID == "" || c.GetSession(ctx, bindingSessionRef(b), &session) != nil ||
-			session.Status.State != "offline" || !bindingMatches(b, entry.spec, session) {
+			session.Status.State != "offline" || !sessionpkg.BindingMatches(b, entry.spec, session) {
 			continue
 		}
-		releases = append(releases, RuntimeBindingRelease{
+		releases = append(releases, sessionpkg.RuntimeBindingRelease{
 			SessionBindingID: b.ID, SessionID: b.SessionID, SessionUID: b.SessionUID,
-			Close: BindingClose{At: model.Now(), ResourceVersion: session.Metadata.ResourceVersion, Method: "runtime_stopped"},
+			Close: sessionpkg.BindingClose{At: model.Now(), ResourceVersion: session.Metadata.ResourceVersion, Method: "runtime_stopped"},
 		})
 	}
 	return releases
 }
 
-func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []RuntimeBindingRelease) error {
+func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []sessionpkg.RuntimeBindingRelease) error {
 	for _, release := range releases {
 		raw, err := json.Marshal(release.Close)
 		if err != nil {
@@ -88,16 +81,16 @@ func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []RuntimeBind
 	return nil
 }
 
-func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
+func (s *Store) writerReleased(ctx context.Context, b sessionpkg.SessionBinding) bool {
 	return writerReleased(ctx, s.database(), b)
 }
 
-func writerReleased(ctx context.Context, query recoveryReader, b SessionBinding) bool {
+func writerReleased(ctx context.Context, query recoveryReader, b sessionpkg.SessionBinding) bool {
 	if b.PreviousOwnerUnknown || b.SessionID == "" || b.SessionUID == "" {
 		return false
 	}
 	if b.Role == "issue" && b.HandoffPending && b.Close == nil {
-		if b.Stop == nil || b.Stop.Status != "observed" || requiresRuntimeStop(b) {
+		if b.Stop == nil || b.Stop.Status != "observed" || sessionpkg.RequiresRuntimeStop(b) {
 			return false
 		}
 		unsettled, err := hasUnsettledBindingInput(ctx, query, b)
@@ -108,16 +101,12 @@ func writerReleased(ctx context.Context, query recoveryReader, b SessionBinding)
 	}
 	// A confirmed Runtime stop also isolates a shared writer. In both cases
 	// every prior write must have a settled outcome.
-	if requiresRuntimeStop(b) {
+	if sessionpkg.RequiresRuntimeStop(b) {
 		if b.Close == nil || b.Close.Method != "runtime_stopped" || b.Close.ResourceVersion == "" {
 			return false
 		}
 	}
 	return ticketWritesSettled(ctx, query, b.OwnerID)
-}
-
-func requiresRuntimeStop(b SessionBinding) bool {
-	return b.RuntimeType != "claude" || (goruntime.GOOS != "darwin" && goruntime.GOOS != "linux")
 }
 
 func ticketWritesSettled(ctx context.Context, query recoveryReader, ticketID string) bool {
@@ -133,13 +122,4 @@ func ticketWritesSettled(ctx context.Context, query recoveryReader, ticketID str
  (a.value->>'$.outcome'='blocked' AND coalesce(a.value->>'$.observationGap','')<>''))))
  )`, ticketID).Scan(&blocked)
 	return err == nil && !blocked
-}
-
-func canReplaceAfterTimeout(b SessionBinding, session resource.Session) bool {
-	return session.Status.State == "offline" && session.Status.Reason == resource.SessionReasonOwnerReleased &&
-		session.Metadata.ResourceVersion != "" && recoveryExpired(b.Recovery.ResumeStartedAt)
-}
-
-func recoveryExpired(startedAt string) bool {
-	return startedAt != "" && startedAt <= after(-12*time.Second)
 }

@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"bytes"
 	"context"
 	"database/sql"
@@ -120,8 +122,8 @@ func sessionHistoryOrder(description string) *huma.Param {
 }
 
 // Resolve only the current binding, including when a client calls Core directly.
-func (s *Store) sessionChatBinding(ctx context.Context, id string) (SessionBinding, error) {
-	var b SessionBinding
+func (s *Store) sessionChatBinding(ctx context.Context, id string) (sessionpkg.SessionBinding, error) {
+	var b sessionpkg.SessionBinding
 	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return b, storageError()
@@ -130,11 +132,7 @@ func (s *Store) sessionChatBinding(ctx context.Context, id string) (SessionBindi
 	return currentChatBinding(ctx, tx, id)
 }
 
-func (b SessionBinding) awaitingArchivedInput() bool {
-	return b.State == "pending" && b.LastError == "session_archived" && !b.HandoffPending
-}
-
-func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (SessionBinding, error) {
+func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (sessionpkg.SessionBinding, error) {
 	b, err := readBindingByID(ctx, tx, id)
 	if err != nil {
 		return b, err
@@ -157,14 +155,14 @@ func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (SessionBind
 	if current == "" || current != b.ID || b.RetiredAt != "" || b.State == "dormant" {
 		return b, model.Problem("not_found", "Current Issue or Ticket Session binding not found")
 	}
-	if (!b.awaitingArchivedInput() && b.State != "ready") || b.SessionID == "" || b.SessionUID == "" {
+	if (!b.AwaitingArchivedInput() && b.State != "ready") || b.SessionID == "" || b.SessionUID == "" {
 		return b, model.Problem("conflict", "Session binding is not ready")
 	}
 	return b, nil
 }
 
 type chatSession struct {
-	binding SessionBinding
+	binding sessionpkg.SessionBinding
 	ref     resource.SessionRef
 	client  *client.Client
 	server  *Server
@@ -190,7 +188,7 @@ func (chat chatSession) requireCurrent(ctx context.Context) error {
 	return chat.checkIdentity(current)
 }
 
-func (chat chatSession) checkIdentity(current SessionBinding) error {
+func (chat chatSession) checkIdentity(current sessionpkg.SessionBinding) error {
 	if !sameBinding(current, chat.binding) || current.StartEventID != chat.binding.StartEventID ||
 		current.Namespace != chat.binding.Namespace || current.Name != chat.binding.Name {
 		return model.Problem("conflict", "Session binding identity changed")
@@ -522,7 +520,7 @@ func (chat chatSession) resume(ctx context.Context) error {
 		return model.Problem("conflict", "Runtime operation in progress")
 	}
 	defer s.runtimeOperations.RUnlock()
-	if b.awaitingArchivedInput() {
+	if b.AwaitingArchivedInput() {
 		s.prepare(ctx, ctx, b, token, spec, true)
 		current, err := s.store.sessionChatBinding(ctx, b.ID)
 		if err != nil {
@@ -540,14 +538,14 @@ func (chat chatSession) resume(ctx context.Context) error {
 	if err := chat.client.GetSession(ctx, chat.ref, &session); err != nil {
 		return err
 	}
-	if !bindingMatches(b, spec, session) || !s.config.matchesSessionTools(b, spec) {
+	if !sessionpkg.BindingMatches(b, spec, session) || !s.config.matchesSessionTools(b, spec) {
 		return model.Problem("conflict", "Session configuration changed")
 	}
 	var resumed resource.Session
 	if err := chat.client.ResumeSession(ctx, chat.ref, &resumed); err != nil {
 		return err
 	}
-	if !bindingMatches(b, spec, resumed) || !sessionPrepared(resumed) || resumed.Status.AppliedGeneration != resumed.Metadata.Generation {
+	if !sessionpkg.BindingMatches(b, spec, resumed) || !sessionPrepared(resumed) || resumed.Status.AppliedGeneration != resumed.Metadata.Generation {
 		return model.Problem("conflict", "Resumed Session does not match the ready binding")
 	}
 	return nil

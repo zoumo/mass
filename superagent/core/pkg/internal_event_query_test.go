@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"database/sql"
 	"encoding/json"
 	"strings"
@@ -17,7 +19,7 @@ func TestInternalEventMixed200k(t *testing.T) {
 	s, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
-	var b SessionBinding
+	var b sessionpkg.SessionBinding
 	tx, err := s.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()

@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"bytes"
 	"context"
 	"database/sql"
@@ -30,7 +32,6 @@ import (
 	massstore "github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	historyfixture "github.com/zoumo/mass/massd/tests/testsupport/massdtest/fixture"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -59,11 +60,11 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	worker := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, worker.StartEventID, "sent")
 
-	path := func(binding core.SessionBinding) string {
+	path := func(binding sessionpkg.SessionBinding) string {
 		return "/apis/core/v1/session-bindings/" + binding.ID + "/chat"
 	}
 	answer := map[string]any{"action": "answer", "interaction": "fixture-permission", "answer": map[string]string{"optionId": "allow-once"}}
-	for _, binding := range []core.SessionBinding{issue, worker} {
+	for _, binding := range []sessionpkg.SessionBinding{issue, worker} {
 		status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, path(binding)+"/history", "", nil)
 		require.Equal(t, http.StatusOK, status, string(data))
 		status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(binding), "", answer)
@@ -753,7 +754,7 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 
 	for _, scenario := range []struct {
 		name    string
-		binding core.SessionBinding
+		binding sessionpkg.SessionBinding
 		limit   int
 	}{
 		{"chat", issue, 100},

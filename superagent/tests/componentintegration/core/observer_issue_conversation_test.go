@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
@@ -10,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -147,7 +148,7 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
 	routerToken := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
-	createIssue := func(label string) (core.SessionBinding, model.Receipt) {
+	createIssue := func(label string) (sessionpkg.SessionBinding, model.Receipt) {
 		t.Helper()
 		message := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput(label, label))
 		route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute(label, f.Dir, message))

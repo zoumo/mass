@@ -1,6 +1,8 @@
 package browserfixture
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,7 +24,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -108,7 +109,7 @@ func (a *observerBrowserAudit) pollOutbox(ctx context.Context, endpoint, token, 
 
 // These controls live on a separate loopback listener in the Go fixture.
 // Browser traffic is observed through the production Core listener.
-func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding, router core.SessionBinding, roleToken string, telemetryEndpoints map[string]string) string {
+func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding, router sessionpkg.SessionBinding, roleToken string, telemetryEndpoints map[string]string) string {
 	t.Helper()
 	var sentID string
 	for _, row := range corefixture.Page(t, p, "outbox-messages?preview=true").Items {
@@ -335,7 +336,7 @@ func serveNativeChatFixture(t *testing.T, mux *http.ServeMux) {
 	})
 }
 
-func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, binding core.SessionBinding, wantDisabled bool, trigger, role string) error {
+func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, binding sessionpkg.SessionBinding, wantDisabled bool, trigger, role string) error {
 	session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
 	if err != nil {
 		return err
@@ -389,7 +390,7 @@ func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, bi
 	return send(events.StateUpdate{State: events.RequiresAction})
 }
 
-func emitObserverMessage(ctx context.Context, driver *corefixture.RouteDriver, binding core.SessionBinding, text string, stored bool) error {
+func emitObserverMessage(ctx context.Context, driver *corefixture.RouteDriver, binding sessionpkg.SessionBinding, text string, stored bool) error {
 	message := events.MessagePayload{MessageID: uuid.NewString(), Content: []events.ContentBlock{events.Text(text)}}
 	var payload events.Payload = events.MessageChunk(message)
 	if stored {
@@ -398,7 +399,7 @@ func emitObserverMessage(ctx context.Context, driver *corefixture.RouteDriver, b
 	return emitObserverEvent(ctx, driver, binding, message.MessageID, payload)
 }
 
-func storeObserverMessage(t *testing.T, p *corefixture.Process, driver *corefixture.RouteDriver, binding core.SessionBinding, text string) {
+func storeObserverMessage(t *testing.T, p *corefixture.Process, driver *corefixture.RouteDriver, binding sessionpkg.SessionBinding, text string) {
 	t.Helper()
 	require.NoError(t, emitObserverMessage(t.Context(), driver, binding, text, true))
 	require.Eventually(t, func() bool {
@@ -407,7 +408,7 @@ func storeObserverMessage(t *testing.T, p *corefixture.Process, driver *corefixt
 	}, 5*time.Second, 25*time.Millisecond)
 }
 
-func emitObserverEvent(ctx context.Context, driver *corefixture.RouteDriver, binding core.SessionBinding, itemID string, payload events.Payload) error {
+func emitObserverEvent(ctx context.Context, driver *corefixture.RouteDriver, binding sessionpkg.SessionBinding, itemID string, payload events.Payload) error {
 	driverID := binding.Namespace + "/" + binding.Name
 	driver.Mu.Lock()
 	source := driver.Sources[driverID]

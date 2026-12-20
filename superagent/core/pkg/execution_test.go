@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"path/filepath"
 	"strings"
@@ -160,7 +162,7 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 		Tools:        &runtime.ToolOptions{RestrictLocal: new(true)},
 		MCPServers:   &[]runtime.MCPServer{{Name: "test"}},
 	}
-	binding := SessionBinding{
+	binding := sessionpkg.SessionBinding{
 		Namespace: "one", Name: "agent", SessionUID: "uid-1", SessionID: "session-1",
 	}
 	session := resource.Session{
@@ -176,7 +178,7 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 	}
 	tests := []struct {
 		name     string
-		binding  SessionBinding
+		binding  sessionpkg.SessionBinding
 		session  resource.Session
 		expected resource.SessionSpec
 		match    bool
@@ -187,7 +189,7 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 			found.Spec.Config.Effort = "live/effort"
 			return found
 		}(), expected: base, match: true},
-		{name: "unconfirmed live model differs", binding: SessionBinding{Namespace: "one", Name: "agent"}, session: func() resource.Session {
+		{name: "unconfirmed live model differs", binding: sessionpkg.SessionBinding{Namespace: "one", Name: "agent"}, session: func() resource.Session {
 			found := clone(session)
 			found.Spec.Config.Model = "live/model"
 			return found
@@ -255,15 +257,15 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.Equal(t, test.match, bindingMatches(test.binding, test.expected, test.session))
+			require.Equal(t, test.match, sessionpkg.BindingMatches(test.binding, test.expected, test.session))
 		})
 	}
 	withoutInitialConfig := base
 	withoutInitialConfig.Config = nil
 	session.Spec.Config = &runtime.InitialSessionConfig{Model: "live/model", Effort: "live/effort"}
-	require.True(t, bindingMatches(binding, withoutInitialConfig, session))
+	require.True(t, sessionpkg.BindingMatches(binding, withoutInitialConfig, session))
 	binding.SessionUID = ""
-	require.False(t, bindingMatches(binding, withoutInitialConfig, session))
+	require.False(t, sessionpkg.BindingMatches(binding, withoutInitialConfig, session))
 }
 
 func TestTicketPreviousBindingWithoutClose(t *testing.T) {
@@ -281,7 +283,7 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
  INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
  VALUES('mass-i1',1,?,'{}','ticket','')`, ticket.CreatedAt, ticket.CreatedAt)
 	require.NoError(t, err)
-	owner := SessionBinding{Role: "issue", OwnerID: ticket.IssueID}
+	owner := sessionpkg.SessionBinding{Role: "issue", OwnerID: ticket.IssueID}
 	b, err := s.createTicketBinding(ctx, tx, ticket, model.Now(), "first")
 	require.NoError(t, err)
 	ticket.CurrentSessionBindingID = b.ID
@@ -326,7 +328,7 @@ func TestRoleSessionMCPServers(t *testing.T) {
 	thirdParty := runtime.MCPServer{Name: "search", Type: runtime.MCPTransportHTTP, URL: "https://search.example.com"}
 	for _, role := range []string{"router", "issue", "ticket"} {
 		t.Run(role, func(t *testing.T) {
-			binding := SessionBinding{ID: role + "-binding", Role: role, Namespace: "test", Name: role, Generation: 1}
+			binding := sessionpkg.SessionBinding{ID: role + "-binding", Role: role, Namespace: "test", Name: role, Generation: 1}
 			var spec resource.SessionSpec
 			spec.MCPServers = &[]runtime.MCPServer{thirdParty, {Name: "superagent-ticket"}, {Name: "superagent-router"}, {Name: "superagent-issue"}, {Name: "cua-mcp"}}
 			require.NoError(t, config.applySessionTools(binding, &spec))
@@ -346,12 +348,12 @@ func TestRoleSessionMCPServers(t *testing.T) {
 			require.False(t, config.matchesSessionTools(binding, spec))
 		})
 	}
-	_, err := makeSpec(config, SessionBinding{Role: "unknown"})
+	_, err := makeSpec(config, sessionpkg.SessionBinding{Role: "unknown"})
 	require.Error(t, err)
 }
 
 func TestIssuePromptDefinesIssuerTicketBoundary(t *testing.T) {
-	prompt := bindingSystemPrompt(SessionBinding{Role: "issue", OwnerID: "mass-i1"})
+	prompt := bindingSystemPrompt(sessionpkg.SessionBinding{Role: "issue", OwnerID: "mass-i1"})
 
 	for _, expected := range []string{
 		"You are the Issuer",
@@ -403,7 +405,7 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 	require.NoError(t, err)
 	tx, err := store.database().BeginTx(t.Context(), nil)
 	require.NoError(t, err)
-	var binding SessionBinding
+	var binding sessionpkg.SessionBinding
 	require.NoError(t, readJSON(t.Context(), tx, "SELECT body FROM session_bindings WHERE role='router'", &binding))
 	var spec resource.SessionSpec
 	require.NoError(t, readJSON(t.Context(), tx, "SELECT spec FROM session_bindings WHERE id=?", &spec, binding.ID))
@@ -444,7 +446,7 @@ func TestInternalBatchRejectsMissingBinding(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
-	batch, err := store.selectInternalBatch(t.Context(), SessionBinding{ID: "missing", Role: "router"})
+	batch, err := store.selectInternalBatch(t.Context(), sessionpkg.SessionBinding{ID: "missing", Role: "router"})
 	var rejection *model.Error
 	require.ErrorAs(t, err, &rejection)
 	require.Equal(t, "stale_binding", rejection.Code)
@@ -454,22 +456,22 @@ func TestInternalBatchRejectsMissingBinding(t *testing.T) {
 func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		name, pendingState, wantError string
-		changeBinding                 func(*SessionBinding)
-		changeAttempt                 func(*SessionBinding)
+		changeBinding                 func(*sessionpkg.SessionBinding)
+		changeAttempt                 func(*sessionpkg.SessionBinding)
 	}{
 		{name: "one successor under concurrent retries", pendingState: "pending"},
 		{name: "unconfirmed input stays with original authority", pendingState: "dispatching"},
 		{
 			name: "unconfirmed previous owner", pendingState: "pending", wantError: "stale_binding",
-			changeBinding: func(b *SessionBinding) { b.PreviousOwnerUnknown = true },
+			changeBinding: func(b *sessionpkg.SessionBinding) { b.PreviousOwnerUnknown = true },
 		},
 		{
 			name: "different recovery operation", pendingState: "pending", wantError: "stale_binding",
-			changeAttempt: func(b *SessionBinding) { b.Recovery.ID = "different" },
+			changeAttempt: func(b *sessionpkg.SessionBinding) { b.Recovery.ID = "different" },
 		},
 		{
 			name: "different native identity", pendingState: "pending", wantError: "stale_binding",
-			changeAttempt: func(b *SessionBinding) { b.SessionUID = "different-uid" },
+			changeAttempt: func(b *sessionpkg.SessionBinding) { b.SessionUID = "different-uid" },
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -481,10 +483,10 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 			tx, err := store.database().BeginTx(ctx, nil)
 			require.NoError(t, err)
 			defer tx.Rollback()
-			var binding SessionBinding
+			var binding sessionpkg.SessionBinding
 			require.NoError(t, readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE role='router'", &binding))
 			binding.SessionID, binding.SessionUID, binding.RuntimeType = "native", "uid", "claude"
-			binding.Recovery = &Recovery{ID: "pending", Status: "observing", SessionID: binding.SessionID, SessionUID: binding.SessionUID}
+			binding.Recovery = &sessionpkg.Recovery{ID: "pending", Status: "observing", SessionID: binding.SessionID, SessionUID: binding.SessionUID}
 			if tc.changeBinding != nil {
 				tc.changeBinding(&binding)
 			}
@@ -505,7 +507,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 			if tc.changeAttempt != nil {
 				tc.changeAttempt(&binding)
 			}
-			release := BindingClose{At: model.Now(), ResourceVersion: "released", Method: resource.SessionReasonRecoveryMissing}
+			release := sessionpkg.BindingClose{At: model.Now(), ResourceVersion: "released", Method: resource.SessionReasonRecoveryMissing}
 			if tc.wantError != "" {
 				require.Equal(t, tc.wantError, errorCode(store.replaceSession(ctx, binding, binding.Generation, release)))
 			} else {
@@ -524,7 +526,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.Equal(t, 1, count)
 			} else {
 				require.Equal(t, 2, count)
-				var next SessionBinding
+				var next sessionpkg.SessionBinding
 				read, err := store.database().BeginTx(ctx, nil)
 				require.NoError(t, err)
 				defer read.Rollback()
@@ -556,7 +558,7 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	var binding SessionBinding
+	var binding sessionpkg.SessionBinding
 	require.NoError(t, readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE role='router'", &binding))
 	binding.State = "ready"
 	binding.SessionID, binding.SessionUID = "native", "uid"
@@ -584,8 +586,8 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	require.NoError(t, err)
 	err = store.admitInternalBatch(ctx, binding, batch, "stale-attempt")
 	require.Error(t, err)
-	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}))
-	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "stale-attempt", Status: "delivered"}))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "stale-attempt", Status: "delivered"}))
 	var previous, first string
 	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='previously-dispatched'").Scan(&previous))
 	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='first-attempt'").Scan(&first))
@@ -609,7 +611,7 @@ func TestIssueArchiveIgnoresLateInputReceipts(t *testing.T) {
 	settle := func(binding, event, attempt, want string) {
 		t.Helper()
 		batch := internalEventBatch{bindingID: binding, items: []internalEvent{{ID: event, Recipient: eventIdentity{Kind: "issue", IssueID: "mass-i1"}}}}
-		require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: attempt, Status: "delivered"}))
+		require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: attempt, Status: "delivered"}))
 		var operation string
 		require.NoError(t, store.database().QueryRowContext(ctx, `SELECT coalesce(body->>'$.archive.operationId','') FROM session_bindings WHERE id='current'`).Scan(&operation))
 		require.Equal(t, want, operation)

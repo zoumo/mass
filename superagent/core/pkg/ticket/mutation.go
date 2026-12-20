@@ -7,6 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/issue"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
@@ -83,7 +84,7 @@ func DecodeInput(raw []byte, tool string, dst any) error {
 	return nil
 }
 
-func (s *Service) ticketCommand(ctx context.Context, b Binding, tool string, raw []byte) (json.RawMessage, error) {
+func (s *Service) ticketCommand(ctx context.Context, b sessionpkg.SessionBinding, tool string, raw []byte) (json.RawMessage, error) {
 	var create CreateTicketRequest
 	var r TicketRequest
 	if tool == "create_ticket" {
@@ -104,7 +105,7 @@ func (s *Service) ticketCommand(ctx context.Context, b Binding, tool string, raw
 	if tool == "complete_ticket" && len(r.Refs) == 0 {
 		return nil, model.Problem("invalid_argument", "completion requires evidence references")
 	}
-	return s.commit(ctx, b, tool, r.OperationID, func(ctx context.Context, tx *sql.Tx, b Binding) (any, error) {
+	return s.commit(ctx, b, tool, r.OperationID, func(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (any, error) {
 		id := model.CreationKey("evt", b.ID, r.OperationID)
 		digest := model.CreationDigest([]any{tool, r})
 		if tool == "create_ticket" {
@@ -146,7 +147,7 @@ func (s *Service) ticketCommand(ctx context.Context, b Binding, tool string, raw
 	})
 }
 
-func (s *Service) ApplyCommand(ctx context.Context, tx *sql.Tx, b Binding, issue issue.Issue, id, tool string, create CreateTicketRequest, r TicketRequest) (WorkReceipt, delivery.Event, error) {
+func (s *Service) ApplyCommand(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, issue issue.Issue, id, tool string, create CreateTicketRequest, r TicketRequest) (WorkReceipt, delivery.Event, error) {
 	var t Ticket
 	var err error
 	var event delivery.Event
@@ -264,8 +265,8 @@ func (s *Service) ApplyCommand(ctx context.Context, tx *sql.Tx, b Binding, issue
 	return result, event, nil
 }
 
-func (s *Service) Finish(ctx context.Context, tx *sql.Tx, t *Ticket, status string, content *model.StructuredContent) (*Binding, error) {
-	var retired *Binding
+func (s *Service) Finish(ctx context.Context, tx *sql.Tx, t *Ticket, status string, content *model.StructuredContent) (*sessionpkg.SessionBinding, error) {
+	var retired *sessionpkg.SessionBinding
 	if t.CurrentSessionBindingID != "" {
 		binding, err := s.retireBinding(ctx, tx, *t, model.Now(), status == "canceled")
 		if err != nil {

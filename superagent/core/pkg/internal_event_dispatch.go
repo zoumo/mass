@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -35,7 +37,7 @@ type internalEventBatch struct {
 
 // prepareEvent checks the referenced facts in both the selection and admission
 // transactions, before constructing Session input.
-func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internalEvent) (bool, error) {
+func prepareEvent(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, d *internalEvent) (bool, error) {
 	// A routing decision can commit before the input receipt. Recheck the
 	// current request even when retrying the same event after a crash.
 	if d.Recipient.Kind == "router" && d.Kind == delivery.RouteRequestKind {
@@ -60,17 +62,17 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 	return !terminal(issue.Status), nil
 }
 
-func (s *Store) hasOutstandingInput(ctx context.Context, b SessionBinding) bool {
+func (s *Store) hasOutstandingInput(ctx context.Context, b sessionpkg.SessionBinding) bool {
 	var found bool
 	err := s.database().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM internal_events
  WHERE receiver_kind=? AND receiver_id=? AND delivery_status IN ('pending','dispatching'))`,
-		b.Role, b.eventRecipientID()).Scan(&found)
+		b.Role, b.EventRecipientID()).Scan(&found)
 	return err != nil || found
 }
 
 // A restart also prepares idle bindings. Only current, unsent work can
 // restore archive visibility. A missing receipt is not a new input.
-func (s *Store) hasPendingInput(ctx context.Context, b SessionBinding) (bool, error) {
+func (s *Store) hasPendingInput(ctx context.Context, b sessionpkg.SessionBinding) (bool, error) {
 	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return false, err
@@ -78,7 +80,7 @@ func (s *Store) hasPendingInput(ctx context.Context, b SessionBinding) (bool, er
 	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+` FROM internal_events
  WHERE receiver_kind=? AND receiver_id=? AND delivery_status='pending' AND kind<>?`,
-		b.Role, b.eventRecipientID(), replyReminderKind)
+		b.Role, b.EventRecipientID(), replyReminderKind)
 	if err != nil {
 		return false, err
 	}
@@ -96,7 +98,7 @@ func (s *Store) hasPendingInput(ctx context.Context, b SessionBinding) (bool, er
 	return false, rows.Err()
 }
 
-func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (internalEventBatch, error) {
+func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBinding) (internalEventBatch, error) {
 	var batch internalEventBatch
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
@@ -110,7 +112,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+`
  FROM internal_events WHERE receiver_kind=? AND receiver_id=?
  AND delivery_status IN ('pending','dispatching')
- ORDER BY delivery_status='pending' DESC, attempts->>'$[#-1].deferredBy' IS NOT NULL, seq`, b.Role, b.eventRecipientID())
+ ORDER BY delivery_status='pending' DESC, attempts->>'$[#-1].deferredBy' IS NOT NULL, seq`, b.Role, b.EventRecipientID())
 	if err != nil {
 		return batch, err
 	}
@@ -283,7 +285,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	return batch, tx.Commit()
 }
 
-func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
+func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {
 	scope, args, err := scopeSQL("messages", &b)
 	if err != nil {
 		return err
@@ -391,7 +393,7 @@ func (d *internalEvent) loadInlineRefs(ctx context.Context, tx *sql.Tx, markdown
 	return rows.Err()
 }
 
-func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch internalEventBatch, attemptID string) error {
+func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBinding, batch internalEventBatch, attemptID string) error {
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -425,7 +427,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 	if batch.items[0].deliveryStatus == "dispatching" {
 		var pending bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events
- WHERE receiver_kind=? AND receiver_id=? AND delivery_status='pending')`, b.Role, b.eventRecipientID()).Scan(&pending); err != nil {
+ WHERE receiver_kind=? AND receiver_id=? AND delivery_status='pending')`, b.Role, b.EventRecipientID()).Scan(&pending); err != nil {
 			return err
 		}
 		if pending {
@@ -437,7 +439,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
  SET attempts=json_set(attempts,'$[#-1].deferredBy',?)
  WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching'
  AND attempts->>'$[#-1].bindingId'=? AND attempts->>'$[#-1].deferredBy' IS NULL`,
-			batch.items[0].ID, b.Role, b.eventRecipientID(), b.ID)
+			batch.items[0].ID, b.Role, b.EventRecipientID(), b.ID)
 		if err != nil {
 			return err
 		}
@@ -476,7 +478,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 	return tx.Commit()
 }
 
-func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatch, a Attempt) error {
+func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatch, a sessionpkg.Attempt) error {
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -523,7 +525,7 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 	return tx.Commit()
 }
 
-func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionBinding, spec resource.SessionSpec) bool {
+func (s *Server) coordinateInternalEvents(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) bool {
 	if retry, ok := s.internalEventDispatchRetries.Load(b.ID); ok && time.Now().Before(retry.(time.Time)) {
 		return false
 	}
@@ -546,7 +548,7 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 	if len(batch.items) == 1 {
 		trace.SpanFromContext(call).SetAttributes(attribute.String("superagent.event.id", batch.items[0].ID))
 	}
-	a := Attempt{ID: model.NewID("attempt")}
+	a := sessionpkg.Attempt{ID: model.NewID("attempt")}
 	admitted := false
 	a, watch := s.dispatchSessionInput(call, b, spec, a, batch, func() error {
 		err := s.store.admitInternalBatch(call, b, batch, a.ID)

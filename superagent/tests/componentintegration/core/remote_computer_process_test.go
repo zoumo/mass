@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -31,7 +33,7 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding core.SessionBinding, f *corefixture.Fixture, endpoint string) resource.Session {
+func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding sessionpkg.SessionBinding, f *corefixture.Fixture, endpoint string) resource.Session {
 	t.Helper()
 	var session resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
@@ -221,7 +223,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 
 // Seed the original spec and identity together. MASS creates a real Session
 // with the older wire configuration while the test uses a controlled native peer.
-func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.Client, binding core.SessionBinding, original resource.Session, edit func(*resource.SessionSpec)) resource.Session {
+func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.Client, binding sessionpkg.SessionBinding, original resource.Session, edit func(*resource.SessionSpec)) resource.Session {
 	t.Helper()
 	spec := original.Spec
 	oldPath := corefixture.CapabilityPath(f, binding)
@@ -259,9 +261,9 @@ func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.C
 	return legacy
 }
 
-func seedInterruptedRecovery(t *testing.T, f *corefixture.Fixture, binding core.SessionBinding, recovery core.RecoveryRequest) {
+func seedInterruptedRecovery(t *testing.T, f *corefixture.Fixture, binding sessionpkg.SessionBinding, recovery sessionpkg.RecoveryRequest) {
 	t.Helper()
-	pending, err := json.Marshal(core.Recovery{
+	pending, err := json.Marshal(sessionpkg.Recovery{
 		RecoveryRequest: recovery, ID: recovery.OperationID, Status: "reconciling",
 		SessionID: binding.SessionID, SessionUID: binding.SessionUID, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
 	})
@@ -307,7 +309,7 @@ func TestInterruptedRetryAfterMCPChange(t *testing.T) {
 	reject(retry.OperationID, "retry", "configuration changed")
 	p.Stop(t, true)
 	p = f.Start()
-	current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+router.ID)
+	current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+router.ID)
 	require.NotNil(t, current.Recovery)
 	require.Equal(t, retry, current.Recovery.RecoveryRequest)
 	require.Equal(t, "blocked", current.Recovery.Status)
@@ -600,7 +602,7 @@ func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 
 	const wantComputers = `{"computers":[{"computer_id":"machine-01","name":"Online One","online":true}]}`
-	fingerprint := func(binding core.SessionBinding) string {
+	fingerprint := func(binding sessionpkg.SessionBinding) string {
 		sum := sha256.Sum256([]byte("Bearer " + corefixture.RoleToken(t, f, binding)))
 		return hex.EncodeToString(sum[:])
 	}

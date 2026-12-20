@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -11,7 +12,7 @@ import (
 
 // QueryBound reads the current Ticket owned by a Ticket Session or a granted
 // Trigger Message without exposing storage details to the MCP adapter.
-func (s *Service) QueryBound(ctx context.Context, b Binding, tool string, raw []byte) (any, error) {
+func (s *Service) QueryBound(ctx context.Context, b sessionpkg.SessionBinding, tool string, raw []byte) (any, error) {
 	if b.Role != "ticket" {
 		return nil, model.Problem("forbidden", "only Ticket Session can read its bound Ticket")
 	}

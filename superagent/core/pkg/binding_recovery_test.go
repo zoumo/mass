@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"database/sql"
 	"encoding/json"
 	"testing"
@@ -32,7 +34,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			tx, err := store.database().BeginTx(ctx, nil)
 			require.NoError(t, err)
 			defer tx.Rollback()
-			var original SessionBinding
+			var original sessionpkg.SessionBinding
 			require.NoError(t, readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE role='router'", &original))
 			original.State = "ready"
 			original.SessionID, original.SessionUID = "first", "uid-1"
@@ -62,7 +64,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			restart()
 			current, _, oldToken, err := store.bindingCredentials(ctx, original.ID)
 			require.NoError(t, err)
-			current.Recovery = &Recovery{ID: "recover", Status: "observing", SessionID: current.SessionID, SessionUID: current.SessionUID}
+			current.Recovery = &sessionpkg.Recovery{ID: "recover", Status: "observing", SessionID: current.SessionID, SessionUID: current.SessionUID}
 			require.NoError(t, store.updateBindingAtRevision(ctx, current, current.Generation))
 			competitor := current
 			other := *current.Recovery
@@ -71,7 +73,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			require.Equal(t, "stale_binding", errorCode(store.updateBindingAtRevision(ctx, competitor, competitor.Generation)))
 			revision := current.Generation
 			if path == "replace" {
-				release := BindingClose{Method: "conditional_close", ResourceVersion: "2", At: model.Now()}
+				release := sessionpkg.BindingClose{Method: "conditional_close", ResourceVersion: "2", At: model.Now()}
 				require.NoError(t, store.replaceSession(ctx, current, current.Generation, release))
 				require.Equal(t, "stale_binding", errorCode(store.replaceSession(ctx, current, current.Generation, release)))
 				retired, _, _, err := store.bindingCredentials(ctx, original.ID)
@@ -94,14 +96,14 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			require.NotEmpty(t, next.items, "new input B lost")
 			require.Equal(t, "B", next.items[0].ID, "new input B lost")
 			require.NoError(t, store.admitInternalBatch(ctx, current, next, "attempt-B"))
-			require.NoError(t, store.finishInternalBatch(ctx, next, Attempt{ID: "attempt-B", Status: "delivered"}))
+			require.NoError(t, store.finishInternalBatch(ctx, next, sessionpkg.Attempt{ID: "attempt-B", Status: "delivered"}))
 			restart()
 			saved, _, token, err := store.bindingCredentials(ctx, current.ID)
 			require.NoError(t, err)
 			require.Equal(t, current.SessionUID, saved.SessionUID)
 			require.Equal(t, current.SessionID, saved.SessionID)
 			require.Equal(t, "pending", saved.State)
-			saved.Recovery = &Recovery{ID: "restart", Status: "observing", SessionID: saved.SessionID, SessionUID: saved.SessionUID}
+			saved.Recovery = &sessionpkg.Recovery{ID: "restart", Status: "observing", SessionID: saved.SessionID, SessionUID: saved.SessionUID}
 			saved.State = "ready"
 			require.NoError(t, store.updateBindingAtRevision(ctx, saved, saved.Generation))
 			checkCredential := func(token string) error {
@@ -116,7 +118,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			require.NoError(t, checkCredential(token))
 			if path == "replace" {
 				require.Equal(t, "stale_binding", errorCode(checkCredential(oldToken)), "two authorized generations")
-				require.NoError(t, store.finishInternalBatch(ctx, first, Attempt{ID: "attempt-A", Status: "delivered"}))
+				require.NoError(t, store.finishInternalBatch(ctx, first, sessionpkg.Attempt{ID: "attempt-A", Status: "delivered"}))
 			}
 			remaining, err := store.selectInternalBatch(ctx, saved)
 			require.NoError(t, err)

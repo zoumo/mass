@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -58,7 +60,7 @@ type ticketSyncProjection struct {
 }
 
 type bindingReadProjection struct {
-	SessionBinding
+	sessionpkg.SessionBinding
 	TraceAssociations   []traceAssociationProjection `json:"traceAssociations,omitempty"`
 	Startup             *internalEventReadProjection `json:"startup,omitempty"`
 	Reminder            *internalEventReadProjection `json:"reminder,omitempty"`

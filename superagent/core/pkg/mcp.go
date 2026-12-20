@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"errors"
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
@@ -21,7 +23,7 @@ const (
 	mcpBindingMeta = "mass.dev/session-binding"
 )
 
-func mcpBindingIdentity(b SessionBinding) map[string]any {
+func mcpBindingIdentity(b sessionpkg.SessionBinding) map[string]any {
 	identity := map[string]any{
 		"id": b.ID, "role": b.Role, "ownerId": b.OwnerID, "state": b.State,
 	}

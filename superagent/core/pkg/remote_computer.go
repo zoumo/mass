@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"fmt"
 	"reflect"
 	"slices"
@@ -135,10 +137,10 @@ const (
 
 func cuaRole(role string) bool { return role == "issue" || role == "ticket" }
 
-func (c Config) managedMCPServers(b SessionBinding) ([]runtime.MCPServer, error) {
+func (c Config) managedMCPServers(b sessionpkg.SessionBinding) ([]runtime.MCPServer, error) {
 	endpoint, ok := roleMCPFor(b.Role)
 	if !ok {
-		return nil, model.Problem("invalid_argument", "unknown SessionBinding role")
+		return nil, model.Problem("invalid_argument", "unknown sessionpkg.SessionBinding role")
 	}
 	origin, err := c.mcpOrigin()
 	if err != nil {
@@ -155,7 +157,7 @@ func (c Config) managedMCPServers(b SessionBinding) ([]runtime.MCPServer, error)
 	return servers, nil
 }
 
-func (c Config) applySessionTools(b SessionBinding, spec *resource.SessionSpec) error {
+func (c Config) applySessionTools(b sessionpkg.SessionBinding, spec *resource.SessionSpec) error {
 	managed, err := c.managedMCPServers(b)
 	if err != nil {
 		return err
@@ -176,7 +178,7 @@ func (c Config) applySessionTools(b SessionBinding, spec *resource.SessionSpec) 
 	return nil
 }
 
-func (c Config) matchesSessionTools(b SessionBinding, spec resource.SessionSpec) bool {
+func (c Config) matchesSessionTools(b sessionpkg.SessionBinding, spec resource.SessionSpec) bool {
 	restrictLocal := spec.Tools != nil && spec.Tools.RestrictLocal != nil && *spec.Tools.RestrictLocal
 	if restrictLocal != (c.RemoteComputer != nil) || spec.MCPServers == nil {
 		return false

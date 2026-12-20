@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -13,26 +15,7 @@ import (
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
-type StopRequest struct {
-	Status         string                 `json:"status"`
-	RequestedAt    string                 `json:"requestedAt"`
-	DispatchedAt   string                 `json:"dispatchedAt,omitempty"`
-	ObservedAt     string                 `json:"observedAt,omitempty"`
-	Receipt        *runtime.CancelReceipt `json:"receipt,omitempty"`
-	ErrorCode      string                 `json:"errorCode,omitempty"`
-	SessionState   string                 `json:"sessionState,omitempty"`
-	Observation    *StopObservation       `json:"observation,omitempty"`
-	ObservationGap string                 `json:"observationGap,omitempty"`
-}
-
-type StopObservation struct {
-	EventID    string `json:"eventId"`
-	At         string `json:"at"`
-	State      string `json:"state"`
-	StopReason string `json:"stopReason,omitempty"`
-}
-
-func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, at string, cancel bool) (SessionBinding, error) {
+func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, at string, cancel bool) (sessionpkg.SessionBinding, error) {
 	b, err := readBindingByID(ctx, tx, ticket.CurrentSessionBindingID)
 	if err != nil {
 		return b, err
@@ -55,7 +38,7 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticke
 		return b, err
 	}
 	if dispatched && (b.Stop == nil || b.Stop.Status != "dispatching" && b.Stop.Status != "requested") {
-		b.Stop = &StopRequest{Status: "requested", RequestedAt: at}
+		b.Stop = &sessionpkg.StopRequest{Status: "requested", RequestedAt: at}
 	}
 	b.State, b.NextAttemptAt, b.ReminderEventID = "dormant", "", ""
 	b.HandoffPending = b.PreparationStarted || b.SessionUID != ""
@@ -70,13 +53,13 @@ func recoverStops(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (*StopRequest, error) {
-	stop := &StopRequest{Status: "requested", RequestedAt: at}
+func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (*sessionpkg.StopRequest, error) {
+	stop := &sessionpkg.StopRequest{Status: "requested", RequestedAt: at}
 	err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.stop',json(?2)) WHERE id=?1", stop, bindingID)
 	return stop, err
 }
 
-func (s *Store) ticketHandoffRevision(ctx context.Context, b SessionBinding) (int, error) {
+func (s *Store) ticketHandoffRevision(ctx context.Context, b sessionpkg.SessionBinding) (int, error) {
 	var revision int
 	err := s.database().QueryRowContext(ctx, `SELECT json_extract(body,'$.revision') FROM tickets
  WHERE id=? AND issue_id=? AND `+ticketBindingID+`=?
@@ -86,10 +69,10 @@ func (s *Store) ticketHandoffRevision(ctx context.Context, b SessionBinding) (in
 	return revision, err
 }
 
-func (s *Store) claimStop(ctx context.Context, bindingID string) (StopRequest, error) {
+func (s *Store) claimStop(ctx context.Context, bindingID string) (sessionpkg.StopRequest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var stop StopRequest
+	var stop sessionpkg.StopRequest
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return stop, storageError()
@@ -106,7 +89,7 @@ func (s *Store) claimStop(ctx context.Context, bindingID string) (StopRequest, e
 	return stop, tx.Commit()
 }
 
-func (s *Server) stopBinding(life, call context.Context, b SessionBinding, spec resource.SessionSpec) {
+func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
 	stop, err := s.store.claimStop(life, b.ID)
 	if err != nil {
 		return
@@ -133,7 +116,7 @@ func (s *Server) stopBinding(life, call context.Context, b SessionBinding, spec 
 	}
 }
 
-func (s *Store) finishStop(ctx context.Context, bindingID string, stop StopRequest) error {
+func (s *Store) finishStop(ctx context.Context, bindingID string, stop sessionpkg.StopRequest) error {
 	raw, err := json.Marshal(stop)
 	if err != nil {
 		return err
@@ -146,7 +129,7 @@ func (s *Store) finishStop(ctx context.Context, bindingID string, stop StopReque
 	return err
 }
 
-func (s *Server) dispatchStop(ctx context.Context, b SessionBinding, spec resource.SessionSpec, stop *StopRequest) {
+func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, stop *sessionpkg.StopRequest) {
 	stop.Status = "blocked"
 	c, err := s.massClient()
 	if err != nil {
@@ -160,7 +143,7 @@ func (s *Server) dispatchStop(ctx context.Context, b SessionBinding, spec resour
 		stop.ErrorCode = errorCode(err)
 		return
 	}
-	if !bindingMatches(b, spec, session) {
+	if !sessionpkg.BindingMatches(b, spec, session) {
 		stop.ErrorCode = "session_configuration_conflict"
 		return
 	}
@@ -189,7 +172,7 @@ func (s *Server) dispatchStop(ctx context.Context, b SessionBinding, spec resour
 			return
 		}
 		stop.Status = "unknown"
-		if workResponseUnconfirmed(err) {
+		if sessionpkg.WorkResponseUnconfirmed(err) {
 			stop.ErrorCode = "stop_response_unconfirmed"
 		}
 		return
@@ -205,7 +188,7 @@ func hasCancelReceipt(receipt runtime.CancelReceipt) bool {
 		receipt.Acceptance.Sent != nil || receipt.Acceptance.NativeAccepted != nil || receipt.Acceptance.NativeRecorded != nil
 }
 
-func recordStopObservation(ctx context.Context, sub *client.Subscription, b SessionBinding, stop *StopRequest) {
+func recordStopObservation(ctx context.Context, sub *client.Subscription, b sessionpkg.SessionBinding, stop *sessionpkg.StopRequest) {
 	observe, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	for {
@@ -225,7 +208,7 @@ func recordStopObservation(ctx context.Context, sub *client.Subscription, b Sess
 		if err != nil || json.Unmarshal(raw, &state) != nil || state.State != "idle" {
 			continue
 		}
-		stop.Observation = &StopObservation{EventID: event.EventID, At: event.Time.UTC().Format(time.RFC3339Nano), State: state.State, StopReason: state.StopReason}
+		stop.Observation = &sessionpkg.StopObservation{EventID: event.EventID, At: event.Time.UTC().Format(time.RFC3339Nano), State: state.State, StopReason: state.StopReason}
 		stop.ObservationGap = "idle_observed"
 		return
 	}

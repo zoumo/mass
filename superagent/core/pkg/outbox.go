@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -26,7 +28,7 @@ const channelOutboxProjection = `(SELECT CASE WHEN target IS NOT NULL
 const channelOutboxScope = ` AND EXISTS(SELECT 1 FROM trigger_messages
  WHERE id=outbox.message_id AND source=? AND account_id=?)`
 
-func (s *Store) reply(ctx context.Context, b SessionBinding, req delivery.ReplyRequest) (_ json.RawMessage, retErr error) {
+func (s *Store) reply(ctx context.Context, b sessionpkg.SessionBinding, req delivery.ReplyRequest) (_ json.RawMessage, retErr error) {
 	if b.Role != "router" && b.Role != "issue" {
 		return nil, model.Problem("forbidden", "only Router and Issue can reply")
 	}
@@ -93,7 +95,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req delivery.ReplyR
 	return json.Marshal(item)
 }
 
-func replyTarget(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (model.Message, error) {
+func replyTarget(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, id string) (model.Message, error) {
 	var message model.Message
 	scope, args, err := scopeSQL("messages", &b)
 	if err != nil {

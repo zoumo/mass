@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"encoding/json"
 	"maps"
@@ -26,7 +28,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 		Spec:     spec,
 		Status:   resource.SessionStatus{SessionID: "sess-1", State: "running"},
 	}
-	binding := SessionBinding{
+	binding := sessionpkg.SessionBinding{
 		ID:         "binding-1",
 		Role:       "ticket",
 		Namespace:  "ns",
@@ -144,7 +146,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 			defer srv.Close()
 
 			s := &Server{config: Config{Massd: &MassdConfig{Endpoint: "ws" + strings.TrimPrefix(srv.URL, "http") + "/jsonrpc"}}}
-			stop := &StopRequest{Status: "dispatching", RequestedAt: model.Now()}
+			stop := &sessionpkg.StopRequest{Status: "dispatching", RequestedAt: model.Now()}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			s.dispatchStop(ctx, binding, spec, stop)

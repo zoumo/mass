@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"errors"
 	"fmt"
@@ -43,7 +45,7 @@ type cuaPTYOperation struct {
 // The binding check and lease occur under the same lock as cleanup and shutdown
 // admission. No Relay request holds that lock.
 func (c *cuaHTTP) acquirePTY(ctx context.Context, handle *string, create bool) (context.Context, *cua.PTYState, func(bool), error) {
-	binding, _ := ctx.Value(cuaBindingKey{}).(SessionBinding)
+	binding, _ := ctx.Value(cuaBindingKey{}).(sessionpkg.SessionBinding)
 	id := binding.ID
 	c.mu.Lock()
 	defer c.mu.Unlock()

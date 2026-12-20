@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -17,7 +19,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
@@ -338,7 +339,7 @@ func TestTicketRejectWorkAfterBindingConflict(t *testing.T) {
 		failure := mcpWorkError(t, issue, "send_to_ticket", "failed_precondition", follow)
 		require.Contains(t, failure.Message, blocked.LastError)
 		require.Equal(t, update.Ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+update.Ticket.ID))
-		require.Equal(t, []core.SessionBinding{blocked}, ticketBindings(t, p))
+		require.Equal(t, []sessionpkg.SessionBinding{blocked}, ticketBindings(t, p))
 		require.Equal(t, before, corefixture.Page(t, p, "internal-events"))
 	}
 }

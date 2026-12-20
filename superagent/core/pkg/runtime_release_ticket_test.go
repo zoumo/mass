@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"testing"
 
@@ -28,7 +30,7 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, store.Close()) })
 			ticket := ticketpkg.Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CurrentSessionBindingID: "original"}
-			b := SessionBinding{
+			b := sessionpkg.SessionBinding{
 				ID: ticket.CurrentSessionBindingID, Role: "ticket", RuntimeType: "claude", OwnerID: ticket.ID,
 				TicketID: ticket.ID, IssueID: ticket.IssueID, State: "ready",
 				SessionID: "session", SessionUID: "uid", Generation: 1, StartEventID: "start",
@@ -62,13 +64,13 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 			var status string
 			require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='update'").Scan(&status))
 			require.Equal(t, "superseded", status)
-			next := SessionBinding{
+			next := sessionpkg.SessionBinding{
 				ID: "next", RuntimeType: b.RuntimeType, Role: b.Role, OwnerID: b.OwnerID, Generation: 2,
 				SessionID: b.SessionID, SessionUID: b.SessionUID, PreviousSessionBindingID: retired.ID, HandoffPending: true,
 			}
 			require.False(t, store.writerReleased(ctx, next), "retirement cannot settle an unknown update")
 			batch := internalEventBatch{items: []internalEvent{{ID: "update", deliveryStatus: "dispatching"}}}
-			require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: update.ID, Status: tc.receipt}))
+			require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: update.ID, Status: tc.receipt}))
 			require.Equal(t, tc.released, store.writerReleased(ctx, next), "late receipt after retirement")
 			if tc.released {
 				update.BindingID, update.ID = next.ID, "third"
@@ -83,7 +85,7 @@ func TestTicketWriterReleaseAfterIdleAndReply(t *testing.T) {
 	store, err := OpenStore(t.Context(), testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	previous := SessionBinding{ID: "retired", Role: "ticket", RuntimeType: "codex", OwnerID: "mass-i1-t1", SessionID: "original", SessionUID: "uid", State: "revoked", Close: &BindingClose{Method: "session_closed"}}
+	previous := sessionpkg.SessionBinding{ID: "retired", Role: "ticket", RuntimeType: "codex", OwnerID: "mass-i1-t1", SessionID: "original", SessionUID: "uid", State: "revoked", Close: &sessionpkg.BindingClose{Method: "session_closed"}}
 	_, err = store.database().ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
  VALUES('reply','ticket_reply','ticket',?,'issue','mass-i1','now',1,'sent')`, previous.OwnerID)
 	require.NoError(t, err)
@@ -94,9 +96,9 @@ func TestIssueWriterReleaseAfterObservedStop(t *testing.T) {
 	store, err := OpenStore(t.Context(), testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	binding := SessionBinding{
+	binding := sessionpkg.SessionBinding{
 		Role: "issue", OwnerID: "mass-i1", SessionID: "original", SessionUID: "uid",
-		HandoffPending: true, Stop: &StopRequest{Status: "observed"},
+		HandoffPending: true, Stop: &sessionpkg.StopRequest{Status: "observed"},
 	}
 	for _, runtimeType := range []string{"codex", ""} {
 		binding.RuntimeType = runtimeType
@@ -109,7 +111,7 @@ func TestTicketWriterReleaseRequiresMatchingAttempt(t *testing.T) {
 	store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
+	b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
 	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('update','ticket_session_update','issue','mass-i1','ticket',?,'now',1,'sent',?)`, b.OwnerID, `[
  {"id":"initial","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"transport_unknown"},
@@ -127,7 +129,7 @@ func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing
 		store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
-		b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "new", SessionUID: "uid"}
+		b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "new", SessionUID: "uid"}
 		_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
  ('older','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'dispatching','[{"id":"first","bindingId":"old","sessionId":"old","sessionUid":"previous"}]'),
  ('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"second","bindingId":"current","sessionId":"new","sessionUid":"uid","outcome":"delivered"}]')`)
@@ -144,7 +146,7 @@ func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing
 		store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
-		b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
+		b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
 		_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
  ('older','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'superseded','[{"id":"first","bindingId":"old","sessionId":"session","sessionUid":"uid","outcome":"transport_unknown"}]'),
  ('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
@@ -161,7 +163,7 @@ func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing
 		store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
-		b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
+		b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
 		_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
  ('older','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'dispatching','[]'),
  ('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
@@ -181,7 +183,7 @@ func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing
 			{"missing sessionUid", "session", ""},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 1, SessionID: tc.sessionID, SessionUID: tc.sessionUID}
+				b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 1, SessionID: tc.sessionID, SessionUID: tc.sessionUID}
 				require.False(t, store.writerReleased(ctx, b))
 			})
 		}

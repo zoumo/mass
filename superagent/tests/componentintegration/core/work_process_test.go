@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"os"
@@ -10,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -60,7 +61,7 @@ func block(t *testing.T, issue *roleMCPClient, ticket ticketpkg.Ticket, op, reas
 	return mcpWork[ticketpkg.WorkReceipt](t, issue, "block_ticket", ticketpkg.TicketRequest{OperationID: op, TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Content: corefixture.WorkContent(reason)}).Ticket
 }
 
-func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, router *roleMCPClient, name string) (core.SessionBinding, model.Receipt) {
+func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, router *roleMCPClient, name string) (sessionpkg.SessionBinding, model.Receipt) {
 	t.Helper()
 	msg := corefixture.TriggerInput(name)
 	msg.Message.ThreadID, msg.ReplyTarget = corefixture.FixtureThreadID(name), nil
@@ -82,7 +83,7 @@ func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Proces
 	return issue, source
 }
 
-func workBoundaryIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process) (core.SessionBinding, string) {
+func workBoundaryIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process) (sessionpkg.SessionBinding, string) {
 	t.Helper()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("work-boundary"))
@@ -144,10 +145,10 @@ func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
 	receipt := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "complete_ticket", complete)
 	require.Equal(t, "requested", receipt.SessionBinding.Stop.Status)
 	waitWorkGate(t, gate, "stop_before_rpc")
-	require.Equal(t, "dispatching", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop.Status)
+	require.Equal(t, "dispatching", corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop.Status)
 	p.Stop(t, true)
 	p = f.Start()
-	stop := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop
+	stop := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop
 	require.Equal(t, "unknown", stop.Status)
 
 	require.Equal(t, "core_stopped_before_stop_settlement", stop.ObservationGap)
@@ -155,6 +156,6 @@ func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
 	corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
 	require.Equal(t, receipt, corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "complete_ticket", complete))
 	require.Equal(t, receipt.Ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+receipt.Ticket.ID))
-	require.Equal(t, stop, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop)
+	require.Equal(t, stop, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop)
 	t.Log("restart retained the Ticket acceptance and the original unresolved stop")
 }

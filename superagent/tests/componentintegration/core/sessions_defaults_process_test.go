@@ -1,6 +1,8 @@
 package core_test
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"encoding/json"
 	"fmt"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
@@ -14,7 +16,6 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -70,7 +71,7 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 	}
 }
 
-func assertDefaultSession(t *testing.T, massd *client.Client, binding core.SessionBinding, runtimeName, workspace string) {
+func assertDefaultSession(t *testing.T, massd *client.Client, binding sessionpkg.SessionBinding, runtimeName, workspace string) {
 	t.Helper()
 	var session struct {
 		Spec struct {

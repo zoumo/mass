@@ -1,6 +1,8 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"database/sql"
 	"sync"
@@ -111,29 +113,29 @@ func (s *Store) newTicketService() *ticketpkg.Service {
 	return ticketpkg.New(ticketpkg.Options{
 		Persistence: s.persistence,
 		Lock:        &s.mu,
-		CheckBinding: func(ctx context.Context, tx *sql.Tx, b ticketpkg.Binding) error {
+		CheckBinding: func(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {
 			return checkBinding(ctx, tx, coreBindingFromTicket(b))
 		},
-		CurrentIssue: func(ctx context.Context, tx *sql.Tx, b ticketpkg.Binding) (issuepkg.Issue, error) {
+		CurrentIssue: func(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (issuepkg.Issue, error) {
 			return currentIssue(ctx, tx, coreBindingFromTicket(b))
 		},
-		LoadBinding: func(ctx context.Context, tx *sql.Tx, id string) (ticketpkg.Binding, error) {
+		LoadBinding: func(ctx context.Context, tx *sql.Tx, id string) (sessionpkg.SessionBinding, error) {
 			binding, err := readBindingByID(ctx, tx, id)
 			return ticketBindingFromCore(binding), err
 		},
-		SaveBindingBody: func(ctx context.Context, tx *sql.Tx, b ticketpkg.Binding) error {
+		SaveBindingBody: func(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {
 			return saveBindingBody(ctx, tx, coreBindingFromTicket(b))
 		},
-		CreateBinding: func(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, at, eventID string) (ticketpkg.Binding, error) {
+		CreateBinding: func(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, at, eventID string) (sessionpkg.SessionBinding, error) {
 			binding, err := s.createTicketBinding(ctx, tx, t, at, eventID)
 			return ticketBindingFromCore(binding), err
 		},
-		RetireBinding: func(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, at string, cancel bool) (ticketpkg.Binding, error) {
+		RetireBinding: func(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, at string, cancel bool) (sessionpkg.SessionBinding, error) {
 			binding, err := retireTicketBinding(ctx, tx, t, at, cancel)
 			return ticketBindingFromCore(binding), err
 		},
 		CancelArchive: issuepkg.CancelArchive,
-		TicketProfile: func(name string) (ticketpkg.ExecutionProfile, error) {
+		TicketProfile: func(name string) (sessionpkg.ExecutionProfile, error) {
 			profile, err := s.config.Sessions.Ticket.ticketProfile(name)
 			return ticketProfileFromCore(profile), err
 		},
@@ -148,7 +150,7 @@ func (s *Store) newIssueService() *issuepkg.Service {
 		Persistence: s.persistence,
 		Lock:        &s.mu,
 		CheckBinding: func(ctx context.Context, tx *sql.Tx, b issuepkg.Binding) error {
-			return checkBinding(ctx, tx, SessionBinding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID, IssueID: b.IssueID, TicketID: b.TicketID, State: b.State, SessionID: b.SessionID, SessionUID: b.SessionUID, StartEventID: b.StartEventID})
+			return checkBinding(ctx, tx, sessionpkg.SessionBinding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID, IssueID: b.IssueID, TicketID: b.TicketID, State: b.State, SessionID: b.SessionID, SessionUID: b.SessionUID, StartEventID: b.StartEventID})
 		},
 		CancelIssueWork: func(ctx context.Context, tx *sql.Tx, b issuepkg.Binding, content *model.StructuredContent) error {
 			current, err := readBindingByID(ctx, tx, b.ID)
@@ -201,10 +203,10 @@ func (s *Store) hasTraceAssociations() bool {
 	return s.persistence != nil && s.persistence.HasTraceAssociations()
 }
 
-func deliveryBinding(b SessionBinding) delivery.Binding {
+func deliveryBinding(b sessionpkg.SessionBinding) delivery.Binding {
 	return delivery.Binding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID, Generation: b.Generation, RuntimeType: b.RuntimeType, PreviousSessionBindingID: b.PreviousSessionBindingID, State: b.State, SessionID: b.SessionID, SessionUID: b.SessionUID, IssueID: b.IssueID, TicketID: b.TicketID, StartEventID: b.StartEventID, PreviousOwnerUnknown: b.PreviousOwnerUnknown, HandoffPending: b.HandoffPending}
 }
 
-func issueBinding(b SessionBinding) issuepkg.Binding {
+func issueBinding(b sessionpkg.SessionBinding) issuepkg.Binding {
 	return issuepkg.Binding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID, IssueID: b.IssueID, TicketID: b.TicketID, State: b.State, SessionID: b.SessionID, SessionUID: b.SessionUID, StartEventID: b.StartEventID}
 }

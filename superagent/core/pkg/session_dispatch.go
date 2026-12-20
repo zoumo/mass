@@ -1,15 +1,13 @@
 package core
 
 import (
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+
 	"context"
 	"errors"
-	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
@@ -21,81 +19,9 @@ const (
 	previewBytes = 8 * 1024
 )
 
-type Attempt struct {
-	ID             string
-	Status         string
-	ErrorCode      string
-	ErrorReason    string
-	Acceptance     runtime.Acceptance
-	ObservationGap string
-}
-
-func classifyAttempt(a Attempt, acceptance runtime.Acceptance, result string, isPrompt bool, err error) Attempt {
-	a.Acceptance = acceptance
-	a.Status = "blocked"
-	var op *runtime.OperationError
-	var rpc *rpcwire.RPCError
-	switch {
-	case workResponseUnconfirmed(err):
-		a.Status, a.ErrorCode, a.ObservationGap = "transport_unknown", "transport_unknown", "massd_receipt_unconfirmed"
-	case errors.As(err, &op):
-		a.ErrorCode, a.ErrorReason = op.Code, op.Reason
-		switch {
-		case acceptance.Sent != nil && !*acceptance.Sent:
-			a.Status = "pending"
-		case op.Code == "outcome_unknown":
-			a.Status, a.ObservationGap = "blocked_unknown", "native_input_outcome_unknown"
-		case op.Reason == "input_in_flight" || op.Reason == "session_resume_required" || op.Reason == "session_delivery_overloaded":
-			a.Status = "pending"
-		case op.Code == "unavailable" || op.Code == "resource_exhausted" || op.Code == "deadline_exceeded":
-			if acceptance.NativeAccepted != nil && !*acceptance.NativeAccepted {
-				a.Status = "pending"
-			} else {
-				a.Status, a.ObservationGap = "blocked_unknown", "missing_submission_evidence"
-			}
-		}
-	case errors.As(err, &rpc):
-		a.ErrorCode, a.ErrorReason = "massd_rpc_error", strconv.FormatInt(rpc.Code, 10)
-		if rpc.Code == -32603 {
-			a.Status, a.ObservationGap = "blocked_unknown", "massd_internal_outcome_unknown"
-		}
-	case err != nil:
-		a.Status, a.ErrorCode, a.ObservationGap = "transport_unknown", "transport_unknown", "massd_response_missing"
-	case acceptance.Sent != nil && !*acceptance.Sent:
-		a.Status, a.ErrorCode = "pending", "input_not_sent"
-	case result == "not_applied":
-		a.ErrorCode = "not_applied"
-	case acceptance.NativeAccepted != nil && !*acceptance.NativeAccepted:
-		a.ErrorCode = "native_rejected"
-	case acceptance.Sent != nil && *acceptance.Sent &&
-		(!isPrompt || result == "applied"):
-		a.Status = "delivered"
-	default:
-		a.ErrorCode = "input_not_confirmed"
-		a.ObservationGap = "missing_submission_evidence"
-	}
-	return a
-}
-
-func workResponseUnconfirmed(err error) bool {
-	var op *runtime.OperationError
-	return errors.As(err, &op) && op.Code == "outcome_unknown" && op.Reason == "operation_unconfirmed"
-}
-
-func permanentHandshakeRejection(err error) bool {
-	// The MASS client reports HTTP upgrade failures as text with the response status.
-	status, ok := strings.CutPrefix(err.Error(), "WebSocket handshake failed: ")
-	if !ok {
-		return false
-	}
-	code, _, _ := strings.Cut(status, " ")
-	statusCode, parseErr := strconv.Atoi(code)
-	return parseErr == nil && statusCode >= http.StatusBadRequest && statusCode < http.StatusInternalServerError && statusCode != http.StatusTooManyRequests
-}
-
-func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spec resource.SessionSpec, a Attempt,
+func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, a sessionpkg.Attempt,
 	batch internalEventBatch, admit func() error,
-) (Attempt, *ticketWatch) {
+) (sessionpkg.Attempt, *ticketWatch) {
 	c, err := s.massClient()
 	if err != nil {
 		a.Status, a.ErrorCode = "blocked", "massd_configuration_invalid"
@@ -105,7 +31,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	if err = c.Initialize(ctx, nil, nil); err != nil {
 		a.Status, a.ErrorCode = "pending", "massd_connect_unavailable"
 		var op *runtime.OperationError
-		if permanentHandshakeRejection(err) {
+		if sessionpkg.PermanentHandshakeRejection(err) {
 			a.Status, a.ErrorCode = "blocked", "massd_handshake_rejected"
 		} else if errors.As(err, &op) && (op.Code == "unauthenticated" || op.Code == "permission_denied" || op.Code == "unsupported" || op.Code == "invalid_argument") {
 			a.Status, a.ErrorCode, a.ErrorReason = "blocked", op.Code, op.Reason
@@ -119,7 +45,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	case b.Role == "ticket" && errorCode(err) == "not_found":
 		a.Status, a.ErrorCode, a.ErrorReason = "pending", "not_found", "session_missing"
 		return a, nil
-	case errorCode(err) == "not_found" || err == nil && !bindingMatches(b, spec, session):
+	case errorCode(err) == "not_found" || err == nil && !sessionpkg.BindingMatches(b, spec, session):
 		a.Status, a.ErrorCode = "blocked", "session_configuration_conflict"
 		return a, nil
 	case err != nil:
@@ -161,10 +87,10 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	if method == "inject" {
 		var receipt runtime.InjectReceipt
 		err := c.Inject(ctx, ref, input, &receipt)
-		return classifyAttempt(a, receipt.Acceptance, "", false, err), nil
+		return sessionpkg.ClassifyAttempt(a, receipt.Acceptance, "", false, err), nil
 	}
 	var receipt runtime.InputReceipt
 	err = c.SendPrompt(ctx, ref, input, &receipt)
-	a = classifyAttempt(a, receipt.Acceptance, string(receipt.Result), true, err)
+	a = sessionpkg.ClassifyAttempt(a, receipt.Acceptance, string(receipt.Result), true, err)
 	return a, watch
 }
