@@ -1,0 +1,19 @@
+superagent/web/tests/issue-conversation.spec.ts
+  s_04d3f06d47a9e0::t_0b90cf1e3977ad 196-197,265,269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "459d0930e8f8ee89cd46e525992cd8b1314c612c",
+  "prompts": {},
+  "sessions": {
+    "s_04d3f06d47a9e0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293ad-56a4-7202-8ac3-1cca3a022327",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
