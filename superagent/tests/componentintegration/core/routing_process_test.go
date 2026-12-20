@@ -609,7 +609,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	require.NotContains(t, issueSession.Spec.SystemPrompt, "messageContent")
 	require.Contains(t, issueSession.Spec.SystemPrompt, "get_trigger_message")
 	require.Contains(t, issueSession.Spec.SystemPrompt, "Issue snapshot")
-	require.Contains(t, issueSession.Spec.SystemPrompt, "End your turn when expecting a Ticket reply")
+	require.Contains(t, issueSession.Spec.SystemPrompt, "After dispatch, rely on system events to drive further progress")
 	require.Contains(t, issueSession.Spec.SystemPrompt, "update_issue_block")
 	require.Contains(t, issueSession.Spec.SystemPrompt, "reason: null")
 	t.Logf("Injected Issue instructions:\n%s", issueSession.Spec.SystemPrompt)
