@@ -352,8 +352,10 @@ func TestIssuePromptDefinesIssuerTicketBoundary(t *testing.T) {
 		"You are the Issuer",
 		"Engineering implementation, tests, builds, lint, code review and independent acceptance are performed by Tickets.",
 		"confirm the receipt and dispatch result",
-		"Do not call get_ticket, list_tickets, get_internal_event or list_internal_events merely to wait for a result.",
-		"Do not poll Ticket events, sleep to wait, or mark the Issue blocked because a reply is silent or late.",
+		"After dispatch, rely on system events to drive further progress.",
+		"While waiting, preserve the current coordination state.",
+		"Do not actively query execution progress, impose an artificial wait, repeat the same reminder or change the Issue status because a reply is temporarily absent.",
+		"When a relevant Ticket reply, failure or blocked event arrives, resume coordination, read the necessary state and decide the next step.",
 		"Only explicit Ticket evidence can justify handling a Ticket as blocked or failed.",
 		"dispatch a separate acceptance Ticket and wait for its report",
 		"do not execute engineering acceptance yourself",
@@ -364,6 +366,8 @@ func TestIssuePromptDefinesIssuerTicketBoundary(t *testing.T) {
 	for _, forbidden := range []string{
 		"Issuer runs the tests",
 		"poll until the Ticket replies",
+		"Do not call get_ticket, list_tickets, get_internal_event or list_internal_events",
+		"Do not poll Ticket events, sleep to wait",
 	} {
 		require.NotContains(t, prompt, forbidden)
 	}

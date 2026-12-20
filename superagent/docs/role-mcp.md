@@ -238,11 +238,13 @@ the original Message ID so a later turn can recover the question.
 A blocked Issue keeps its subscriptions, Tickets and schedules. Continue
 independent authorized work. When only waiting for a Ticket reply or Trigger
 notification, end the turn without polling or marking a routine wait as blocked.
-An active Ticket with no reply is still executing or awaiting its own next
-event. The Issuer must not call `get_ticket`, `list_tickets`,
-`get_internal_event` or `list_internal_events` merely to wait for a result. It
-must not poll, sleep to wait, or infer that the Issue is blocked from silence.
-A Ticket is treated as blocked or failed only when its reply or system
+After dispatch, the Issuer relies on system events to drive further progress.
+While waiting, it preserves the current coordination state. It does not
+actively query execution progress, impose an artificial wait, repeat the same
+reminder or change the Issue status because a reply is temporarily absent.
+When a relevant Ticket reply, failure or blocked event arrives, the Issuer
+resumes coordination, reads the necessary state and decides the next step. A
+Ticket is treated as blocked or failed only when its reply or system
 notification explicitly reports that state with supporting evidence.
 
 On new input or binding recovery, read the current Issue and revision. Messages
