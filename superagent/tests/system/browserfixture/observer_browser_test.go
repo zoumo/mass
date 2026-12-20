@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"maps"
 	"net"
 	"net/http"
@@ -84,7 +85,7 @@ func (a *observerBrowserAudit) pollOutbox(ctx context.Context, endpoint, token, 
 				continue
 			}
 			var page struct {
-				Items []core.OutboxItem
+				Items []delivery.OutboxItem
 			}
 			err = json.NewDecoder(resp.Body).Decode(&page)
 			_ = resp.Body.Close()

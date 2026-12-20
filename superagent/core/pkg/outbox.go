@@ -24,12 +24,7 @@ const channelOutboxProjection = `(SELECT CASE WHEN target IS NOT NULL
 const channelOutboxScope = ` AND EXISTS(SELECT 1 FROM trigger_messages
  WHERE id=outbox.message_id AND source=? AND account_id=?)`
 
-type ReplyRequest = delivery.ReplyRequest
-type OutboxItem = delivery.OutboxItem
-type OutboxState = delivery.OutboxState
-type OutboxReceipt = delivery.OutboxReceipt
-
-func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (_ json.RawMessage, retErr error) {
+func (s *Store) reply(ctx context.Context, b SessionBinding, req delivery.ReplyRequest) (_ json.RawMessage, retErr error) {
 	if b.Role != "router" && b.Role != "issue" {
 		return nil, problem("forbidden", "only Router and Issue can reply")
 	}
@@ -57,7 +52,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 		return nil, err
 	} else if existing {
 		outcome = "duplicate"
-		var item OutboxItem
+		var item delivery.OutboxItem
 		if err := readJSON(ctx, tx, "SELECT "+outboxProjection+" FROM outbox WHERE id=?", &item, id); err != nil {
 			return nil, err
 		}
@@ -73,7 +68,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 	if s.telemetry.tracesEnabled {
 		addTraceLinks(ctx, messageAdmission.links(ctx, tx, nil, message.ID, 0))
 	}
-	item := OutboxItem{
+	item := delivery.OutboxItem{
 		ID: id, MessageID: message.ID, Content: req.Content,
 		Status: "pending",
 	}

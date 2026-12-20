@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"strings"
@@ -74,23 +75,23 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	}
 
 	noTarget := submit(newInput("no-target", "Informational only"))
-	status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "reply_trigger_message", routerToken, core.ReplyRequest{
+	status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "reply_trigger_message", routerToken, delivery.ReplyRequest{
 		OperationID: "unreplyable", MessageID: noTarget.MessageID, Content: corefixture.MarkdownReply("Missing target"),
 	})
 	errorCode(t, status, raw, http.StatusConflict, "failed_precondition")
 	decision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("structured-outbox", f.Dir, message))
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	role := corefixture.RoleToken(t, f, issue)
-	reply := core.ReplyRequest{
+	reply := delivery.ReplyRequest{
 		OperationID: "ask-target", MessageID: message.MessageID, Content: corefixture.MarkdownReply("Which target?"),
 	}
-	item := corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply)
-	require.Equal(t, item, corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply))
+	item := corefixture.RoleWork[delivery.OutboxItem](t, p, role, "reply_trigger_message", reply)
+	require.Equal(t, item, corefixture.RoleWork[delivery.OutboxItem](t, p, role, "reply_trigger_message", reply))
 	visible := corefixture.ListOutbox(t, p.Endpoint, f.Token, "", consumer).Items
 	require.Len(t, visible, 1)
 	require.NotContains(t, string(visible[0]), `"channel"`)
 	var pulled struct {
-		core.OutboxItem
+		delivery.OutboxItem
 		Source      string
 		AccountID   string
 		ReplyTarget json.RawMessage
@@ -201,7 +202,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.Equal(t, "true", string(event["inline"]))
 
 	reply.OperationID = "ordinary-reply"
-	ordinary := corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply)
+	ordinary := corefixture.RoleWork[delivery.OutboxItem](t, p, role, "reply_trigger_message", reply)
 	sent = corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(ordinary, "sent", ""), consumer)
 	require.Nil(t, sent.Receipt)
 	quoted := newInput("ordinary-quote", strings.Repeat("Long answer. ", 200))
@@ -214,7 +215,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.NotContains(t, event, "inline")
 
 	reply.OperationID = "undeliverable"
-	permanent := corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply)
+	permanent := corefixture.RoleWork[delivery.OutboxItem](t, p, role, "reply_trigger_message", reply)
 	rejected := corefixture.OutboxResult(permanent, "permanent_failure", "recipient_missing")
 	require.Equal(t, "failed", corefixture.ResultOutbox(t, p, f.Token, rejected, consumer).Status)
 	require.Equal(t, "failed", corefixture.ResultOutbox(t, p, f.Token, rejected, consumer).Status)

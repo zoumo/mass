@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"mime"
@@ -117,7 +118,7 @@ func (s *Store) listOutboxDelivery(ctx context.Context, source Source, token str
 
 type outboxWriteReceipt struct {
 	ID string `json:"id"`
-	OutboxState
+	delivery.OutboxState
 }
 
 func (s *Server) writeOutboxResult(w http.ResponseWriter, r *http.Request, source Source, req OutboxCommand) {
@@ -134,11 +135,11 @@ func (s *Server) writeOutboxResult(w http.ResponseWriter, r *http.Request, sourc
 }
 
 type OutboxCommand struct {
-	OutboxID  string      `json:"outboxId"`
-	Expected  OutboxState `json:"expected"`
-	Outcome   string      `json:"outcome"`
-	TaskID    string      `json:"taskId,omitempty"`
-	ErrorCode string      `json:"errorCode,omitempty"`
+	OutboxID  string               `json:"outboxId"`
+	Expected  delivery.OutboxState `json:"expected"`
+	Outcome   string               `json:"outcome"`
+	TaskID    string               `json:"taskId,omitempty"`
+	ErrorCode string               `json:"errorCode,omitempty"`
 }
 
 const outboxRetryDelay = time.Minute
@@ -169,9 +170,9 @@ func (r OutboxCommand) validate() error {
 	return nil
 }
 
-func (r OutboxCommand) result(at time.Time) OutboxState {
-	state := OutboxState{Status: r.Outcome}
-	receipt := OutboxReceipt{
+func (r OutboxCommand) result(at time.Time) delivery.OutboxState {
+	state := delivery.OutboxState{Status: r.Outcome}
+	receipt := delivery.OutboxReceipt{
 		TaskID: r.TaskID, ErrorCode: r.ErrorCode,
 		Uncertain: receiptValue(r.Expected).Uncertain || r.Outcome == "unknown",
 	}
@@ -182,20 +183,20 @@ func (r OutboxCommand) result(at time.Time) OutboxState {
 			receipt.RetryAt = at.Add(outboxRetryDelay).Format(utcTimestamp)
 		}
 	}
-	if receipt != (OutboxReceipt{}) {
+	if receipt != (delivery.OutboxReceipt{}) {
 		state.Receipt = &receipt
 	}
 	return state
 }
 
-func receiptValue(state OutboxState) OutboxReceipt {
+func receiptValue(state delivery.OutboxState) delivery.OutboxReceipt {
 	if state.Receipt == nil {
-		return OutboxReceipt{}
+		return delivery.OutboxReceipt{}
 	}
 	return *state.Receipt
 }
 
-func (s *Store) changeOutbox(ctx context.Context, source Source, req OutboxCommand) (item OutboxItem, retErr error) {
+func (s *Store) changeOutbox(ctx context.Context, source Source, req OutboxCommand) (item delivery.OutboxItem, retErr error) {
 	ctx, finish := s.telemetry.startOperation(ctx, "outbox.settle", "")
 	outcome := req.Outcome // The channel handler validates the finite outcome set.
 	defer func() { finish(operationOutcome(retErr, outcome)) }()
@@ -263,7 +264,7 @@ func (s *Store) changeOutbox(ctx context.Context, source Source, req OutboxComma
 	return item, nil
 }
 
-func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item OutboxItem) error {
+func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item delivery.OutboxItem) error {
 	var kind, id string
 	if err := tx.QueryRowContext(ctx, "SELECT author_kind,author_id FROM outbox WHERE id=?", item.ID).Scan(&kind, &id); err != nil {
 		return storageError()

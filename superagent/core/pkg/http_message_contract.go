@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"reflect"
@@ -118,7 +119,7 @@ type outboxHistoryRecord struct {
 	AuthorKind string `json:"authorKind"`
 	AuthorID   string `json:"authorId"`
 	ID         string `json:"id"`
-	OutboxState
+	delivery.OutboxState
 	MessageID         string                   `json:"messageId"`
 	Content           *model.StructuredContent `json:"content,omitempty"`
 	Preview           *string                  `json:"preview,omitempty"`
@@ -126,7 +127,7 @@ type outboxHistoryRecord struct {
 }
 
 type outboxDeliveryRecord struct {
-	OutboxItem
+	delivery.OutboxItem
 	Source      string          `json:"source"`
 	AccountID   string          `json:"accountId"`
 	ReplyTarget json.RawMessage `json:"replyTarget,omitempty"`

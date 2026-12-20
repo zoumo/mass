@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,7 +22,7 @@ type publishedNote struct {
 	issue   core.Issue
 	binding core.SessionBinding
 	event   string
-	reply   core.OutboxItem
+	reply   delivery.OutboxItem
 }
 
 func (sys peerSystem) publish(t *testing.T, request string) publishedNote {
@@ -51,12 +52,12 @@ func (sys peerSystem) publish(t *testing.T, request string) publishedNote {
 
 	items := corefixture.ListOutbox(t, sys.p.Endpoint, sys.f.Token, "").Items
 	require.Len(t, items, 1)
-	var reply core.OutboxItem
+	var reply delivery.OutboxItem
 	require.NoError(t, json.Unmarshal(items[0], &reply))
 	require.Equal(t, first.MessageID, reply.MessageID)
 	linked := corefixture.Page(t, sys.p, "outbox-messages?issueId="+issue.ID)
 	require.Len(t, linked.Items, 1)
-	var observed core.OutboxItem
+	var observed delivery.OutboxItem
 	require.NoError(t, json.Unmarshal(linked.Items[0], &observed))
 	require.Equal(t, reply.ID, observed.ID)
 	deliverSystemReply(t, sys.p, sys.f, reply, first, input, "publish-note")
