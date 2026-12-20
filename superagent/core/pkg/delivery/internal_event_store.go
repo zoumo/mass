@@ -1,0 +1,321 @@
+package delivery
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+)
+
+func (r Identity) valid() bool {
+	switch r.Kind {
+	case "core", "router":
+		return r.IssueID == "" && r.TicketID == ""
+	case "issue":
+		return r.IssueID != "" && len(r.IssueID) <= 512 && r.TicketID == ""
+	case "ticket":
+		return r.TicketID != "" && len(r.TicketID) <= 512 && r.IssueID == ""
+	default:
+		return false
+	}
+}
+
+func CheckEventRef(ctx context.Context, tx *sql.Tx, id string) error {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM internal_events WHERE event_id=?)", id).Scan(&exists); err != nil {
+		return storageError()
+	}
+	if !exists {
+		return model.Problem("not_found", "internal event not found")
+	}
+	return nil
+}
+
+type eventMessageContent struct {
+	Source   string
+	Blocks   []events.ContentBlock
+	RefIndex int
+}
+
+func (d *Event) MarshalAgentPromptJSON() ([]byte, error) {
+	return json.Marshal(d.agentPromptFields())
+}
+
+func (d *Event) agentPromptFields() map[string]any {
+	event := map[string]any{"event_id": d.ID, "kind": d.Kind}
+	if d.Sender.Kind == "ticket" {
+		event["ticketId"] = d.Sender.TicketID
+	}
+	if len(d.Refs) > 0 {
+		refs := make([]Reference, len(d.Refs))
+		for i, ref := range d.Refs {
+			refs[i] = Reference{Kind: ref.Kind, ID: ref.ID}
+		}
+		event["refs"] = refs
+	}
+	if d.truncated {
+		event["truncated"] = true
+		return event
+	}
+	if d.Content != nil {
+		event["content"] = d.Content
+	}
+	if d.Kind == routeRequestKind && len(d.routing) != 0 {
+		event["threadId"] = d.threadID
+		event["routing"] = d.routing
+	}
+	if len(d.quotedReply) != 0 {
+		event["quotedReply"] = d.quotedReply
+	}
+	return event
+}
+
+func issuePromptFields(issue *IssueFacts) map[string]any {
+	return map[string]any{
+		"id": issue.ID, "title": issue.Title, "workspace": issue.Workspace,
+		"status": issue.Status, "revision": issue.Revision,
+	}
+}
+
+func (r Identity) id() string {
+	switch r.Kind {
+	case "issue":
+		return r.IssueID
+	case "ticket":
+		return r.TicketID
+	default:
+		return r.Kind
+	}
+}
+
+func participant(kind, id string) Identity {
+	r := Identity{Kind: kind}
+	switch kind {
+	case "ticket":
+		r.TicketID = id
+	case "issue":
+		r.IssueID = id
+	}
+	return r
+}
+
+type eventMode int
+
+const (
+	recordOnly eventMode = iota
+	injectContext
+	notifyRole
+	requestWork
+)
+
+type eventRoute struct{ kind, sender, receiver string }
+
+var eventModes = map[eventRoute]eventMode{
+	{ticketSessionStarted, "issue", "ticket"}:    requestWork,
+	{ticketSessionUpdateKind, "issue", "ticket"}: requestWork,
+	{contextSupplement, "issue", "ticket"}:       injectContext,
+
+	{contextSupplement, "core", "issue"}:           injectContext,
+	{ticketReplyKind, "ticket", "issue"}:           notifyRole,
+	{uncertainReplyKind, "core", "issue"}:          notifyRole,
+	{replyReminderKind, "core", "ticket"}:          notifyRole,
+	{"issue_retitled", "issue", "issue"}:           recordOnly,
+	{"issue_blocked", "issue", "issue"}:            recordOnly,
+	{"issue_unblocked", "issue", "issue"}:          recordOnly,
+	{"issue_summary_updated", "issue", "issue"}:    recordOnly,
+	{"issue_completed", "issue", "issue"}:          recordOnly,
+	{"issue_canceled", "issue", "issue"}:           recordOnly,
+	{"issue_reopened", "issue", "issue"}:           recordOnly,
+	{"ticket_created", "issue", "ticket"}:          recordOnly,
+	{"ticket_blocked", "issue", "ticket"}:          recordOnly,
+	{"ticket_completed", "issue", "ticket"}:        recordOnly,
+	{"ticket_canceled", "issue", "ticket"}:         recordOnly,
+	{"ticket_reopened", "issue", "ticket"}:         recordOnly,
+	{"pull_request_registered", "issue", "core"}:   recordOnly,
+	{"pull_request_registered", "ticket", "issue"}: recordOnly,
+	{routeRequestKind, "core", "router"}:           notifyRole,
+	{routeRequestKind, "issue", "router"}:          notifyRole,
+	{routedMessageKind, "router", "issue"}:         notifyRole,
+	{routedMessageKind, "core", "issue"}:           notifyRole,
+	{"binding_recovered", "core", "issue"}:         notifyRole,
+	{"binding_recovered", "core", "router"}:        notifyRole,
+	{outboxFailedKind, "core", "router"}:           notifyRole,
+	{outboxFailedKind, "core", "issue"}:            notifyRole,
+}
+
+func (d *Event) observesTicketExecution() bool {
+	return eventModes[d.route()] == requestWork
+}
+
+func (d *Event) route() eventRoute {
+	return eventRoute{d.Kind, d.Sender.Kind, d.Recipient.Kind}
+}
+
+// Producers commit the event and its business facts together.
+func EnqueueEvent(ctx context.Context, tx *sql.Tx, d Event) error {
+	mode, ok := eventModes[d.route()]
+	if !ok || strings.TrimSpace(d.ID) == "" || len(d.ID) > 128 ||
+		!d.Sender.valid() || !d.Recipient.valid() ||
+		(mode != recordOnly && d.Content == nil && len(d.InternalInfo) == 0 && len(d.Refs) == 0) {
+		return model.Problem("invalid_argument", "invalid internal event identity or content")
+	}
+	for _, ref := range d.Refs {
+		if ref.Kind == "" || ref.ID == "" {
+			return model.Problem("invalid_argument", "invalid internal event reference")
+		}
+	}
+	for _, r := range []Identity{d.Sender, d.Recipient} {
+		if r.Kind == "ticket" {
+			var owner string
+			err := tx.QueryRowContext(ctx, "SELECT issue_id FROM tickets WHERE id=?", r.TicketID).Scan(&owner)
+			if errors.Is(err, sql.ErrNoRows) {
+				return model.Problem("not_found", "ticket not found")
+			}
+			if err != nil {
+				return storageError()
+			}
+			if (d.Sender.Kind == "issue" && owner != d.Sender.IssueID) || (d.Recipient.Kind == "issue" && owner != d.Recipient.IssueID) {
+				return model.Problem("forbidden", "event participants belong to different issues")
+			}
+		}
+		if err := checkEventIdentity(ctx, tx, r, mode != recordOnly && r == d.Recipient && d.Kind != contextSupplement); err != nil {
+			return err
+		}
+	}
+	var refs, content, info any
+	var err error
+	if len(d.Refs) > 0 {
+		refs, err = json.Marshal(d.Refs)
+		if err != nil {
+			return model.Problem("invalid_argument", "invalid internal event references")
+		}
+	}
+	if d.Content != nil {
+		content, err = json.Marshal(d.Content)
+		if err != nil {
+			return model.Problem("invalid_argument", "invalid internal event JSON content")
+		}
+	}
+	if len(d.InternalInfo) > 0 {
+		info = string(d.InternalInfo)
+	}
+	status := any(nil)
+	if mode != recordOnly {
+		status = "pending"
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,content,refs,internal_info,created_at,requires_delivery,delivery_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, d.ID, d.Kind, d.Sender.Kind, d.Sender.id(), d.Recipient.Kind, d.Recipient.id(), content, refs, info, model.Now(), mode != recordOnly, status)
+	if err != nil {
+		return storageError()
+	}
+
+	if mode == recordOnly {
+		return nil
+	}
+	// Wake a parked binding in the same commit as its new input.
+	if d.Kind != replyReminderKind {
+		owner := d.Recipient.id()
+		if d.Recipient.Kind == "router" {
+			owner = ""
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE session_bindings SET next_attempt_at='',body=json_remove(json_set(body,'$.nextAttemptAt',''),'$.archive')
+ WHERE role=? AND owner_id=? AND retired_at IS NULL AND (body->>'$.archive' IS NOT NULL
+ OR (state='pending' AND body->>'$.recovery.status'='observing' AND body->>'$.recovery.resumeStartedAt' IS NULL))`, d.Recipient.Kind, owner); err != nil {
+			return storageError()
+		}
+	}
+	return nil
+}
+
+func checkEventIdentity(ctx context.Context, tx *sql.Tx, r Identity, recipient bool) error {
+	switch r.Kind {
+	case "issue":
+		_, err := readIssue(ctx, tx, r.IssueID)
+		return err
+	case "ticket":
+		if !recipient {
+			return nil
+		}
+		ticket, err := readTicket(ctx, tx, r.TicketID)
+		if err != nil {
+			return err
+		}
+		if ticket.CurrentBindingID == "" {
+			return model.Problem("stale_binding", "ticket has no current binding")
+		}
+		var owner string
+		err = tx.QueryRowContext(ctx, `SELECT owner_id FROM session_bindings WHERE id=? AND role='ticket' AND retired_at IS NULL`, ticket.CurrentBindingID).Scan(&owner)
+		if err != nil || owner != ticket.ID {
+			return model.Problem("stale_binding", "ticket owner changed")
+		}
+		return nil
+	}
+	return nil
+}
+
+const EventColumns = `event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,content,refs,created_at,delivery_status,attempts`
+
+func ScanEvent(row interface{ Scan(...any) error }, d *Event, createdAt *string) error {
+	var senderKind, senderID, receiverKind, receiverID string
+	var content, refs []byte
+	if err := row.Scan(&d.ID, &d.Kind, &senderKind, &senderID, &receiverKind, &receiverID, &content, &refs, createdAt, &d.deliveryStatus, &d.attempts); err != nil {
+		return err
+	}
+	d.Sender = participant(senderKind, senderID)
+	d.Recipient = participant(receiverKind, receiverID)
+	if len(content) != 0 && json.Unmarshal(content, &d.Content) != nil || json.Unmarshal(refs, &d.Refs) != nil {
+		return storageError()
+	}
+	return nil
+}
+
+// supersedeInternalEvent fences an unconfirmed item. A late receipt cannot
+// change its state and a confirmed item retains its acceptance history.
+func supersedeInternalEvent(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded' WHERE event_id=? AND delivery_status IN ('pending','dispatching')`, id)
+	return err
+}
+
+func supersedeTicketBindingEvents(ctx context.Context, tx *sql.Tx, ticketID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
+ WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status IN ('pending','dispatching')`, ticketID)
+	return err
+}
+
+func RecoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT receiver_id FROM internal_events
+ WHERE receiver_kind='ticket' AND delivery_status IN ('pending','dispatching')
+ AND (kind<>'context_supplement' OR NOT EXISTS (
+ SELECT 1 FROM tickets WHERE tickets.id=internal_events.receiver_id AND `+unfinishedTicket+`))`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		err := checkEventIdentity(ctx, tx, Identity{Kind: "ticket", TicketID: id}, true)
+		switch errorCode(err) {
+		case "":
+		case "not_found", "stale_binding":
+			if err := supersedeTicketBindingEvents(ctx, tx, id); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
+	}
+	return nil
+}

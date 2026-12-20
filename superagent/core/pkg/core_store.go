@@ -9,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
@@ -22,6 +23,7 @@ type Store struct {
 	pendingSessionTitles sync.Map
 	sessionInputs        sync.Map
 	telemetry            *coreTelemetry
+	delivery             *delivery.Service
 	queueRegistration    metric.Registration
 	bindingRedaction     bindingRedactionCache
 }
@@ -55,7 +57,7 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 			return s.initializeRouter(ctx, tx)
 		},
 		AfterWorkspace: func(ctx context.Context, tx *sql.Tx) error {
-			if err := recoverInternalEvents(ctx, tx); err != nil {
+			if err := delivery.RecoverInternalEvents(ctx, tx); err != nil {
 				return err
 			}
 			if err := scheduledtask.Recover(ctx, tx, time.Now().UTC()); err != nil {
@@ -68,6 +70,7 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 		return nil, err
 	}
 	s.persistence = persistence
+	s.delivery = delivery.New(persistence)
 	s.queueRegistration = s.telemetry.registerQueueDepth(options.Metrics, s)
 	return s, nil
 }
@@ -95,4 +98,8 @@ func (s *Store) Close() error {
 
 func (s *Store) hasTraceAssociations() bool {
 	return s.persistence != nil && s.persistence.HasTraceAssociations()
+}
+
+func deliveryBinding(b SessionBinding) delivery.Binding {
+	return delivery.Binding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID, Generation: b.Generation, RuntimeType: b.RuntimeType, PreviousSessionBindingID: b.PreviousSessionBindingID, State: b.State, SessionID: b.SessionID, SessionUID: b.SessionUID, IssueID: b.IssueID, TicketID: b.TicketID, StartEventID: b.StartEventID, PreviousOwnerUnknown: b.PreviousOwnerUnknown, HandoffPending: b.HandoffPending}
 }

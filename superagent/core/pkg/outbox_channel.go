@@ -127,7 +127,7 @@ func (s *Server) writeOutboxResult(w http.ResponseWriter, r *http.Request, sourc
 		s.fail(w, err)
 		return
 	}
-	result, err := s.store.changeOutbox(r.Context(), source, req)
+	result, err := s.store.delivery.ChangeOutbox(r.Context(), delivery.Source{Source: source.Source, AccountID: source.AccountID}, delivery.OutboxCommand{OutboxID: req.OutboxID, Expected: req.Expected, Outcome: req.Outcome, TaskID: req.TaskID, ErrorCode: req.ErrorCode})
 	if err != nil {
 		s.fail(w, err)
 		return
