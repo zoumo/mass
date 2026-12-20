@@ -1,0 +1,22 @@
+superagent/docs/api/openapi.json
+  s_9d61a9a118d58f::t_61090b07858594 277-292,1988-2005,6603,6652,6687,6797,6846,6881,6944,6956,6975,7085,7097,7116,7188,8756,8806,9534,9544,9643,11120,11180,11212,11228,11325,11354,11414,11446,11462,11507,11539,12119,12267,12408,12549
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e8a1d27fa35fd88de69fc23adbf77f95633cbf67",
+  "prompts": {},
+  "sessions": {
+    "s_9d61a9a118d58f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2949d-f031-7fa2-90da-54e596823f9b",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_61090b07858594": 1
+  }
+}
