@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -58,7 +59,7 @@ func recoverScheduledTasks(ctx context.Context, tx *sql.Tx, startedAt time.Time)
 	if err != nil {
 		return err
 	}
-	tasks := entClientForTx(tx).ScheduledTask
+	tasks := storage.EntClientForTx(tx).ScheduledTask
 	for _, candidate := range missed {
 		task, err := readScheduledTask(ctx, tasks, scheduledtask.BusinessIDEQ(candidate.id))
 		if err != nil {
@@ -108,7 +109,7 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTas
 		return storageError()
 	}
 	defer func() { _ = tx.Rollback() }()
-	tasks := entClientForTx(tx).ScheduledTask
+	tasks := storage.EntClientForTx(tx).ScheduledTask
 	task, err := readScheduledTask(ctx, tasks, scheduledtask.BusinessIDEQ(candidate.id), scheduledtask.DeletedAtIsNil())
 	if errorCode(err) == "not_found" {
 		return nil
@@ -168,7 +169,7 @@ func (s *Store) startScheduledTaskTrigger(ctx context.Context, tx *sql.Tx, task 
 
 func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID string) (_ model.Receipt, retErr error) {
 	if strings.TrimSpace(taskID) == "" || strings.TrimSpace(operationID) == "" {
-		return model.Receipt{}, problem("invalid_argument", "scheduledTaskId and operationId are required")
+		return model.Receipt{}, model.Problem("invalid_argument", "scheduledTaskId and operationId are required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -179,7 +180,7 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 	defer func() { _ = tx.Rollback() }()
 	// The configured Bearer represents a single Operator authority across token rotations.
 	sourceMessageID := taskID + "/manual/" + creationKey("operator", taskID, operationID)
-	messages := entClientForTx(tx).TriggerMessage
+	messages := storage.EntClientForTx(tx).TriggerMessage
 	m, err := readTriggerMessage(ctx, triggerMessageByNativeID(messages, scheduledTaskSource, "", sourceMessageID))
 	if err == nil {
 		return messageReceipt(m, true), nil
@@ -187,13 +188,13 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 	if errorCode(err) != "not_found" {
 		return model.Receipt{}, err
 	}
-	tasks := entClientForTx(tx).ScheduledTask
+	tasks := storage.EntClientForTx(tx).ScheduledTask
 	task, err := readScheduledTask(ctx, tasks, scheduledtask.BusinessIDEQ(taskID), scheduledtask.DeletedAtIsNil())
 	if err != nil {
 		return model.Receipt{}, err
 	}
 	if task.Status != scheduledTaskActive {
-		return model.Receipt{}, problem("failed_precondition", "only an active ScheduledTask may be triggered")
+		return model.Receipt{}, model.Problem("failed_precondition", "only an active ScheduledTask may be triggered")
 	}
 	ctx, finish := s.startScheduledTaskTrigger(ctx, tx, task, "scheduled_task.trigger")
 	defer func() { finish(operationOutcome(retErr, "triggered")) }()

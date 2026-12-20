@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"slices"
 	"strings"
 	"time"
@@ -116,7 +118,7 @@ func decodeScheduledTaskUpdate(data []byte, request any, changes *scheduledTaskC
 		if bytes.Equal(raw, []byte("null")) && slices.ContainsFunc(scheduledTaskChangeFields, func(field string) bool {
 			return strings.EqualFold(name, field)
 		}) {
-			return problem("invalid_argument", name+" must not be null")
+			return model.Problem("invalid_argument", name+" must not be null")
 		}
 	}
 	changes.ScheduledTaskChanges.Content = (*[]events.ContentBlock)(changes.Content)
@@ -133,7 +135,7 @@ type scheduledTaskRecord struct {
 func queryScheduledTask(ctx context.Context, query *coreent.ScheduledTaskSelect) (*coreent.ScheduledTask, error) {
 	row, err := query.Only(ctx)
 	if coreent.IsNotFound(err) {
-		return nil, problem("not_found", "resource not found in current scope")
+		return nil, model.Problem("not_found", "resource not found in current scope")
 	}
 	if err != nil {
 		return nil, storageError()
@@ -181,7 +183,7 @@ func (t *scheduledTaskRecord) saveRevision(ctx context.Context, tx *sql.Tx, task
 
 func validateScheduledContent(content []events.ContentBlock) error {
 	if err := (runtime.Input{Content: content}).Validate(); err != nil {
-		return problem("invalid_argument", err.Error())
+		return model.Problem("invalid_argument", err.Error())
 	}
 	return nil
 }
@@ -194,13 +196,13 @@ func createScheduledTask(r CreateScheduledTaskRequest) workMutation {
 		}
 		key := creationKey("scheduled-task", scope, r.OperationID)
 		digest := creationDigest(r)
-		tasks := entClientForTx(tx).ScheduledTask
+		tasks := storage.EntClientForTx(tx).ScheduledTask
 		existing, err := tasks.Query().Where(scheduledtask.CreationKeyEQ(key)).
 			Select(scheduledtask.FieldCreationDigest, scheduledtask.FieldBody).Only(ctx)
 		switch {
 		case err == nil:
 			if existing.CreationDigest != digest {
-				return nil, problem("conflict", "operationId has different creation parameters")
+				return nil, model.Problem("conflict", "operationId has different creation parameters")
 			}
 			var task ScheduledTask
 			if err := json.Unmarshal(existing.Body, &task); err != nil {
@@ -257,7 +259,7 @@ func createScheduledTask(r CreateScheduledTaskRequest) workMutation {
 
 func scheduledTaskForChange(ctx context.Context, tasks *coreent.ScheduledTaskClient, b SessionBinding, r ScheduledTaskRevision) (scheduledTaskRecord, error) {
 	if r.ScheduledTaskID == "" {
-		return scheduledTaskRecord{}, problem("invalid_argument", "scheduledTaskId is required")
+		return scheduledTaskRecord{}, model.Problem("invalid_argument", "scheduledTaskId is required")
 	}
 	filters := []predicate.ScheduledTask{scheduledtask.BusinessIDEQ(r.ScheduledTaskID), scheduledtask.DeletedAtIsNil()}
 	if b.Role == "operator" {
@@ -274,13 +276,13 @@ func scheduledTaskForChange(ctx context.Context, tasks *coreent.ScheduledTaskCli
 
 func updateScheduledTask(r UpdateScheduledTaskRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		tasks := entClientForTx(tx).ScheduledTask
+		tasks := storage.EntClientForTx(tx).ScheduledTask
 		task, err := scheduledTaskForChange(ctx, tasks, b, r.ScheduledTaskRevision)
 		if err != nil {
 			return nil, err
 		}
 		if task.Status == scheduledTaskCompleted {
-			return nil, problem("failed_precondition", "completed ScheduledTask cannot be updated")
+			return nil, model.Problem("failed_precondition", "completed ScheduledTask cannot be updated")
 		}
 		if err := task.apply(r.ScheduledTaskChanges, time.Now().UTC()); err != nil {
 			return nil, err
@@ -291,7 +293,7 @@ func updateScheduledTask(r UpdateScheduledTaskRequest) workMutation {
 
 func (t *scheduledTaskRecord) apply(changes ScheduledTaskChanges, at time.Time) error {
 	if changes.Schedule == nil && changes.Content == nil && changes.Status == nil {
-		return problem("invalid_argument", "provide a schedule, content or status change")
+		return model.Problem("invalid_argument", "provide a schedule, content or status change")
 	}
 	previousStatus := t.Status
 	if changes.Status != nil {
@@ -299,7 +301,7 @@ func (t *scheduledTaskRecord) apply(changes ScheduledTaskChanges, at time.Time) 
 		case scheduledTaskActive, scheduledTaskPaused:
 			t.Status = *changes.Status
 		default:
-			return problem("invalid_argument", "status must be active or paused")
+			return model.Problem("invalid_argument", "status must be active or paused")
 		}
 	}
 	if changes.Content != nil {
@@ -331,7 +333,7 @@ func (t *scheduledTaskRecord) apply(changes ScheduledTaskChanges, at time.Time) 
 
 func deleteScheduledTask(r ScheduledTaskRevision) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		tasks := entClientForTx(tx).ScheduledTask
+		tasks := storage.EntClientForTx(tx).ScheduledTask
 		task, err := scheduledTaskForChange(ctx, tasks, b, r)
 		if err != nil {
 			return nil, err

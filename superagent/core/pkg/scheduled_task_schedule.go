@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"math/big"
 	"math/bits"
 	"regexp"
@@ -25,7 +26,7 @@ var (
 	scheduledCronField    = regexp.MustCompile(`^[0-9*/,\-]+$`)
 	scheduledCronParser   = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 	scheduledWeekdays     = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
-	errScheduleExhausted  = problem("invalid_argument", "schedule has no future matching time")
+	errScheduleExhausted  = model.Problem("invalid_argument", "schedule has no future matching time")
 )
 
 // ScheduledTaskSchedule is the schedule rule. Every is a duration string for
@@ -48,20 +49,20 @@ func (s *ScheduledTaskSchedule) UnmarshalJSON(data []byte) error {
 	}
 	var kind string
 	if err := json.Unmarshal(fields["type"], &kind); err != nil {
-		return problem("invalid_argument", "schedule.type is required")
+		return model.Problem("invalid_argument", "schedule.type is required")
 	}
 	variant := scheduledScheduleVariant(kind)
 	if variant == nil {
-		return problem("invalid_argument", "unsupported schedule.type")
+		return model.Problem("invalid_argument", "unsupported schedule.type")
 	}
 	for key, value := range fields {
 		if variant.Properties[key] == nil || bytes.Equal(value, []byte("null")) {
-			return problem("invalid_argument", "invalid schedule field: "+key)
+			return model.Problem("invalid_argument", "invalid schedule field: "+key)
 		}
 	}
 	for _, key := range variant.Required {
 		if fields[key] == nil {
-			return problem("invalid_argument", "schedule."+key+" is required")
+			return model.Problem("invalid_argument", "schedule."+key+" is required")
 		}
 	}
 	type scheduleWire ScheduledTaskSchedule
@@ -141,7 +142,7 @@ func (s *ScheduledTaskSchedule) next(anchor, after time.Time) (time.Time, error)
 	if s.Type == "once" {
 		due, err := time.Parse(time.RFC3339Nano, s.RunAt)
 		if err != nil || !scheduledRunAtPattern.MatchString(s.RunAt) || due.UTC().Year() < 0 || due.UTC().Year() > maxScheduleYear {
-			return time.Time{}, problem("invalid_argument", "schedule.runAt must be RFC3339 with Z or a numeric offset")
+			return time.Time{}, model.Problem("invalid_argument", "schedule.runAt must be RFC3339 with Z or a numeric offset")
 		}
 		return due.UTC(), nil
 	}
@@ -157,7 +158,7 @@ func (s *ScheduledTaskSchedule) next(anchor, after time.Time) (time.Time, error)
 		var location *time.Location
 		location, err = time.LoadLocation(s.Timezone)
 		if err != nil || s.Timezone == "" || s.Timezone == "Local" {
-			return time.Time{}, problem("invalid_argument", "schedule.timezone must be an explicit IANA time zone")
+			return time.Time{}, model.Problem("invalid_argument", "schedule.timezone must be an explicit IANA time zone")
 		}
 		if s.Type == "cron" {
 			candidate, err = s.nextCron(after.In(location))
@@ -165,7 +166,7 @@ func (s *ScheduledTaskSchedule) next(anchor, after time.Time) (time.Time, error)
 			candidate, err = s.nextCalendar(anchor.In(location), after.In(location))
 		}
 	default:
-		return time.Time{}, problem("invalid_argument", "unsupported schedule.type")
+		return time.Time{}, model.Problem("invalid_argument", "unsupported schedule.type")
 	}
 	if err != nil {
 		return time.Time{}, err
@@ -179,11 +180,11 @@ func (s *ScheduledTaskSchedule) next(anchor, after time.Time) (time.Time, error)
 func (s *ScheduledTaskSchedule) nextInterval(anchor, after time.Time) (time.Time, error) {
 	var every string
 	if err := json.Unmarshal(s.Every, &every); err != nil {
-		return time.Time{}, problem("invalid_argument", "schedule.every must be a positive duration string")
+		return time.Time{}, model.Problem("invalid_argument", "schedule.every must be a positive duration string")
 	}
 	duration, err := time.ParseDuration(every)
 	if err != nil || duration <= 0 {
-		return time.Time{}, problem("invalid_argument", "schedule.every must be a positive duration string")
+		return time.Time{}, model.Problem("invalid_argument", "schedule.every must be a positive duration string")
 	}
 	elapsed := after.Sub(anchor)
 	if elapsed < time.Duration(1<<63-1) {
@@ -221,18 +222,18 @@ func calendarPeriod(kind string, date time.Time) int64 {
 func (s *ScheduledTaskSchedule) nextCalendar(anchor, after time.Time) (time.Time, error) {
 	every := int64(1)
 	if len(s.Every) != 0 && (json.Unmarshal(s.Every, &every) != nil || every < 1) {
-		return time.Time{}, problem("invalid_argument", "schedule.every must be a positive integer")
+		return time.Time{}, model.Problem("invalid_argument", "schedule.every must be a positive integer")
 	}
 	minutes := make([]int, 0, len(s.Times))
 	for _, value := range s.Times {
 		parsed, err := time.Parse("15:04", value)
 		if err != nil || !scheduledTimePattern.MatchString(value) {
-			return time.Time{}, problem("invalid_argument", "schedule.times must contain HH:mm values")
+			return time.Time{}, model.Problem("invalid_argument", "schedule.times must contain HH:mm values")
 		}
 		minutes = append(minutes, parsed.Hour()*60+parsed.Minute())
 	}
 	if len(minutes) == 0 {
-		return time.Time{}, problem("invalid_argument", "schedule.times is required")
+		return time.Time{}, model.Problem("invalid_argument", "schedule.times is required")
 	}
 	slices.Sort(minutes)
 	minutes = slices.Compact(minutes)
@@ -242,14 +243,14 @@ func (s *ScheduledTaskSchedule) nextCalendar(anchor, after time.Time) (time.Time
 		for _, value := range s.Weekdays {
 			day := slices.Index(scheduledWeekdays, value)
 			if day == -1 {
-				return time.Time{}, problem("invalid_argument", "schedule.weekdays must contain weekdays from mon through sun")
+				return time.Time{}, model.Problem("invalid_argument", "schedule.weekdays must contain weekdays from mon through sun")
 			}
 			days = append(days, (day+6)%7+1)
 		}
 	case "monthly":
 		for _, day := range s.Days {
 			if day == 0 || day < -31 || day > 31 {
-				return time.Time{}, problem("invalid_argument", "schedule.days must contain numbers from 1 to 31 or -31 to -1")
+				return time.Time{}, model.Problem("invalid_argument", "schedule.days must contain numbers from 1 to 31 or -31 to -1")
 			}
 		}
 		days = s.Days
@@ -257,7 +258,7 @@ func (s *ScheduledTaskSchedule) nextCalendar(anchor, after time.Time) (time.Time
 		days = []int{1}
 	}
 	if len(days) == 0 {
-		return time.Time{}, problem("invalid_argument", "schedule must select at least one day")
+		return time.Time{}, model.Problem("invalid_argument", "schedule must select at least one day")
 	}
 	start := calendarPeriod(s.Type, scheduleDate(anchor))
 	period := calendarPeriod(s.Type, scheduleDate(after))
@@ -311,16 +312,16 @@ func periodDays(kind string, period int64) (time.Time, int) {
 func (s *ScheduledTaskSchedule) nextCron(after time.Time) (time.Time, error) {
 	fields := strings.Fields(s.Expression)
 	if len(fields) != 5 {
-		return time.Time{}, problem("invalid_argument", "schedule.expression must contain five cron fields")
+		return time.Time{}, model.Problem("invalid_argument", "schedule.expression must contain five cron fields")
 	}
 	for _, field := range fields {
 		if !scheduledCronField.MatchString(field) {
-			return time.Time{}, problem("invalid_argument", "schedule.expression contains an unsupported cron field")
+			return time.Time{}, model.Problem("invalid_argument", "schedule.expression contains an unsupported cron field")
 		}
 	}
 	parsed, err := scheduledCronParser.Parse(s.Expression)
 	if err != nil {
-		return time.Time{}, problem("invalid_argument", "invalid schedule.expression: "+err.Error())
+		return time.Time{}, model.Problem("invalid_argument", "invalid schedule.expression: "+err.Error())
 	}
 	spec := parsed.(*cron.SpecSchedule)
 	minutes := make([]int, 0, minutesPerDay)

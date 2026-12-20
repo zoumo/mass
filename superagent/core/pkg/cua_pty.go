@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -47,7 +48,7 @@ func (c *cuaHTTP) acquirePTY(ctx context.Context, handle *string, create bool) (
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return ctx, nil, nil, problem("unavailable", "Core is shutting down")
+		return ctx, nil, nil, model.Problem("unavailable", "Core is shutting down")
 	}
 	scope := c.bindings[id]
 	current, err := readBinding(ctx, c.store.entities.SessionBinding, sessionbinding.BusinessIDEQ(id))
@@ -59,10 +60,10 @@ func (c *cuaHTTP) acquirePTY(ctx context.Context, handle *string, create bool) (
 	}
 	if current.State != "ready" {
 		c.closeBinding(ctx, id, scope)
-		return ctx, nil, nil, problem("stale_binding", "binding was revoked")
+		return ctx, nil, nil, model.Problem("stale_binding", "binding was revoked")
 	}
 	if !sameBinding(current, binding) || current.StartEventID != binding.StartEventID {
-		return ctx, nil, nil, problem("stale_binding", "Session dispatch changed")
+		return ctx, nil, nil, model.Problem("stale_binding", "Session dispatch changed")
 	}
 	if err := ctx.Err(); err != nil {
 		return ctx, nil, nil, err

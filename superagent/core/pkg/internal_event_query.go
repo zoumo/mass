@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"math"
 	"strings"
 )
@@ -45,7 +46,7 @@ type eventSelector string
 func (s *eventSelector) UnmarshalJSON(raw []byte) error {
 	var value string
 	if err := json.Unmarshal(raw, &value); err != nil || strings.TrimSpace(value) == "" {
-		return problem("invalid_argument", "expected a non-empty string")
+		return model.Problem("invalid_argument", "expected a non-empty string")
 	}
 	*s = eventSelector(value)
 	return nil
@@ -72,7 +73,7 @@ func (s *Store) queryEvents(ctx context.Context, b SessionBinding, id string, ar
 		var raw []byte
 		err = tx.QueryRowContext(ctx, `SELECT `+agentEventColumns+` FROM internal_events WHERE event_id=?`, id).Scan(&seq, &raw)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, problem("not_found", "event not found")
+			return nil, model.Problem("not_found", "event not found")
 		}
 		if err != nil {
 			return nil, storageError()
@@ -85,7 +86,7 @@ func (s *Store) queryEvents(ctx context.Context, b SessionBinding, id string, ar
 	c := eventCursor{b.Role, b.eventRecipientID(), math.MaxInt64}
 	switch {
 	case args.IssueID != "" && args.TicketID != "":
-		return nil, problem("invalid_argument", "issueId and ticketId are mutually exclusive")
+		return nil, model.Problem("invalid_argument", "issueId and ticketId are mutually exclusive")
 	case args.IssueID != "":
 		c.Kind, c.ID = "issue", string(args.IssueID)
 		if _, err := readIssue(ctx, tx, c.ID); err != nil {
@@ -104,7 +105,7 @@ func (s *Store) queryEvents(ctx context.Context, b SessionBinding, id string, ar
 		raw, err := base64.RawURLEncoding.DecodeString(args.Cursor)
 		var next eventCursor
 		if err != nil || decodeStrict(raw, &next) != nil || next.Kind != c.Kind || next.ID != c.ID || next.Before < 1 {
-			return nil, problem("invalid_argument", "invalid or mismatched cursor")
+			return nil, model.Problem("invalid_argument", "invalid or mismatched cursor")
 		}
 		c = next
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"net/http/httptest"
@@ -79,7 +80,7 @@ func countRedactionQueries(store *Store) *redactionQueryCounter {
 func insertRedactionBinding(t *testing.T, store *Store, tx *sql.Tx, owner string) string {
 	t.Helper()
 	ctx := t.Context()
-	binding, err := store.createBinding(ctx, tx, "issue", owner, store.config.Sessions.Router.Workspace, now(), 1)
+	binding, err := store.createBinding(ctx, tx, "issue", owner, store.config.Sessions.Router.Workspace, model.Now(), 1)
 	require.NoError(t, err)
 	var token string
 	require.NoError(t, tx.QueryRowContext(ctx, "SELECT token FROM session_bindings WHERE id=?", binding.ID).Scan(&token))

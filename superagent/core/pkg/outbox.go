@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"strings"
 
 	"github.com/zoumo/mass/superagent/core/internal/ent/outbox"
@@ -26,7 +28,7 @@ const channelOutboxScope = ` AND EXISTS(SELECT 1 FROM trigger_messages
 
 func (s *Store) reply(ctx context.Context, b SessionBinding, req delivery.ReplyRequest) (_ json.RawMessage, retErr error) {
 	if b.Role != "router" && b.Role != "issue" {
-		return nil, problem("forbidden", "only Router and Issue can reply")
+		return nil, model.Problem("forbidden", "only Router and Issue can reply")
 	}
 	ctx, finish := s.telemetry.startOperation(ctx, "outbox.enqueue", b.Role)
 	outcome := "queued"
@@ -35,7 +37,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req delivery.ReplyR
 		return nil, err
 	}
 	if strings.TrimSpace(req.MessageID) == "" || strings.TrimSpace(req.OperationID) == "" {
-		return nil, problem("invalid_argument", "messageId and operationId are required")
+		return nil, model.Problem("invalid_argument", "messageId and operationId are required")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -63,7 +65,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req delivery.ReplyR
 		return nil, err
 	}
 	if len(message.ReplyTarget) == 0 {
-		return nil, problem("failed_precondition", "selected Message has no reply target")
+		return nil, model.Problem("failed_precondition", "selected Message has no reply target")
 	}
 	if s.telemetry.tracesEnabled {
 		addTraceLinks(ctx, messageAdmission.links(ctx, tx, nil, message.ID, 0))
@@ -76,7 +78,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req delivery.ReplyR
 	if err != nil {
 		return nil, storageError()
 	}
-	create := entClientForTx(tx).Outbox.Create().SetID(item.ID).SetMessageID(item.MessageID).
+	create := storage.EntClientForTx(tx).Outbox.Create().SetID(item.ID).SetMessageID(item.MessageID).
 		SetAuthorKind(author.Kind).SetAuthorID(author.id()).
 		SetContent(string(content)).SetStatus(outbox.StatusPending)
 	if err := create.Exec(ctx); err != nil {
@@ -101,9 +103,9 @@ func replyTarget(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (
 	err = tx.QueryRowContext(ctx, "SELECT body FROM trigger_messages WHERE id=?"+scope, append([]any{id}, args...)...).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		if b.Role == "issue" {
-			return message, problem("forbidden", "Message is outside current Issue")
+			return message, model.Problem("forbidden", "Message is outside current Issue")
 		}
-		return message, problem("not_found", "Message does not exist")
+		return message, model.Problem("not_found", "Message does not exist")
 	}
 	if err != nil || json.Unmarshal(body, &message) != nil {
 		return message, storageError()

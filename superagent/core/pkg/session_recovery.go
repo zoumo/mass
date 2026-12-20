@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"regexp"
 
 	"github.com/zoumo/mass/massd/pkg/client"
@@ -33,7 +34,7 @@ func checkPreparation(ctx context.Context, tx *sql.Tx, saved, b SessionBinding, 
 		saved.Name != b.Name || saved.Namespace != b.Namespace || b.Recovery == nil ||
 		b.Recovery.SessionID != b.SessionID || b.Recovery.SessionUID != b.SessionUID ||
 		saved.Recovery != nil && saved.Recovery.Status == "observing" && saved.Recovery.ID != b.Recovery.ID {
-		return Ticket{}, problem("stale_binding", "Session preparation changed")
+		return Ticket{}, model.Problem("stale_binding", "Session preparation changed")
 	}
 	switch saved.Role {
 	case "ticket":
@@ -45,7 +46,7 @@ func checkPreparation(ctx context.Context, tx *sql.Tx, saved, b SessionBinding, 
 	case "issue":
 		issue, err := readIssue(ctx, tx, saved.OwnerID)
 		if err != nil || issue.SessionBindingID != saved.ID {
-			return Ticket{}, problem("stale_binding", "Issue binding changed")
+			return Ticket{}, model.Problem("stale_binding", "Issue binding changed")
 		}
 		return Ticket{}, checkRevision(issue.ID, revision, issue.Revision)
 	default:
@@ -101,13 +102,13 @@ func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client,
 	r := b.Recovery
 	if b.PreviousOwnerUnknown || found.Spec.Archived || !bindingMatches(b, spec, found) ||
 		found.Metadata.Generation == 0 || found.Metadata.ResourceVersion == "" {
-		return problem("stale_binding", "cannot verify Session before close")
+		return model.Problem("stale_binding", "cannot verify Session before close")
 	}
 	if r.CloseExpectedVersion == "" {
 		r.CloseExpectedVersion, r.CloseGeneration = found.Metadata.ResourceVersion, found.Metadata.Generation
 	}
 	if found.Metadata.Generation != r.CloseGeneration {
-		return problem("stale_binding", "Session generation changed during close")
+		return model.Problem("stale_binding", "Session generation changed during close")
 	}
 	if ownershipUnconfirmed(found) && found.Metadata.ResourceVersion == r.CloseExpectedVersion {
 		if err := s.store.updateBindingAtRevision(ctx, b, revision); err != nil {
@@ -124,7 +125,7 @@ func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client,
 	version := offlineSessionVersion(found)
 	if version == "" || version == r.CloseExpectedVersion || found.Spec.Archived ||
 		found.Metadata.Generation != r.CloseGeneration || !bindingMatches(b, spec, found) {
-		return problem("conflict", "conditional Session close is unsettled")
+		return model.Problem("conflict", "conditional Session close is unsettled")
 	}
-	return s.store.replaceSession(ctx, b, revision, BindingClose{At: now(), Method: "conditional_close", ResourceVersion: version})
+	return s.store.replaceSession(ctx, b, revision, BindingClose{At: model.Now(), Method: "conditional_close", ResourceVersion: version})
 }

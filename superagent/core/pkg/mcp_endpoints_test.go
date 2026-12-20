@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -40,9 +41,9 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	tx, err := store.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
-	router, err := readBinding(ctx, entClientForTx(tx).SessionBinding)
+	router, err := readBinding(ctx, storage.EntClientForTx(tx).SessionBinding)
 	require.NoError(t, err)
-	id, err := store.newIssue(ctx, tx, "issue", "", NewIssue{Title: "Issue", Workspace: t.TempDir()}, now())
+	id, err := store.newIssue(ctx, tx, "issue", "", NewIssue{Title: "Issue", Workspace: t.TempDir()}, model.Now())
 	require.NoError(t, err)
 	issue, err := readIssue(ctx, tx, id)
 	require.NoError(t, err)
@@ -186,7 +187,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	require.False(t, ok)
 	err = store.entities.SessionBinding.Create().
 		SetBusinessID("unknown").SetRole("unknown").SetOwnerID("unknown").
-		SetGeneration(1).SetCreatedAt(now()).SetToken("unknown-role-token").
+		SetGeneration(1).SetCreatedAt(model.Now()).SetToken("unknown-role-token").
 		SetBody([]byte(`{"role":"unknown","id":"unknown"}`)).SetSpec([]byte("{}")).SetState("pending").Exec(ctx)
 	require.ErrorContains(t, err, "CHECK constraint failed")
 

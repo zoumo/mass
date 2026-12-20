@@ -160,7 +160,7 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 		case "sync":
 			return s.store.ticketSync(ctx, in.ID, in.IncludeSummaries)
 		default:
-			return nil, problem("invalid_argument", "unknown Ticket view")
+			return nil, model.Problem("invalid_argument", "unknown Ticket view")
 		}
 	})
 	registerCoreRecord(s, api, "internal-events/{eventId}", "InternalEvent", event, func(in *internalEventReadInput) (string, string) { return in.ID, in.Trace })
@@ -175,7 +175,7 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 		case "workspace":
 			return s.store.getSessionWorkspaceEntry(ctx, in.ID)
 		default:
-			return nil, problem("invalid_argument", "unknown Session Binding view")
+			return nil, model.Problem("invalid_argument", "unknown Session Binding view")
 		}
 	})
 
@@ -189,7 +189,7 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 			"issueId": {in.ID}, "filter": {in.Filter}, "order": {in.Order}, "eventId": {in.EventID}, "limit": {in.Limit}, "cursor": {in.Cursor},
 		}
 		if in.ID == "" {
-			return model.Page{}, problem("invalid_argument", "missing Issue")
+			return model.Page{}, model.Problem("invalid_argument", "missing Issue")
 		}
 		q.Set("view", in.View)
 		return s.store.issueActivity(ctx, q)
@@ -214,7 +214,7 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 	}, func(ctx context.Context, in *coreListInput, _ bool) (model.Page, error) {
 		if kind == "issues" && in.View != "" {
 			if in.View != "conversation" || in.UpdatedSince != "" || in.IssueCreatedAtFrom != "" {
-				return model.Page{}, problem("invalid_argument", "unknown Issue list view")
+				return model.Page{}, model.Problem("invalid_argument", "unknown Issue list view")
 			}
 			return s.store.issueActivity(ctx, url.Values{"search": {in.Search}, "limit": {in.Limit}, "cursor": {in.Cursor}})
 		}
@@ -225,7 +225,7 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 		if kind == "session-bindings" && in.View != "" {
 			if in.View != "workspace" || in.TicketID != "" || in.IssueID != "" || in.ThreadID != "" || in.MessageID != "" ||
 				in.UpdatedSince != "" || in.IssueCreatedAtFrom != "" || (in.Order != "" && in.Order != "newest") {
-				return model.Page{}, problem("invalid_argument", "invalid Session workspace view or filters")
+				return model.Page{}, model.Problem("invalid_argument", "invalid Session workspace view or filters")
 			}
 			return s.store.listSessionWorkspace(ctx, limit, in.Role, in.Search, in.Cursor)
 		}
@@ -342,7 +342,7 @@ func coreListLimit(raw string, fallback int) (int, error) {
 	}
 	limit, err := strconv.Atoi(raw)
 	if err != nil {
-		return 0, problem("invalid_argument", "limit must be an integer")
+		return 0, model.Problem("invalid_argument", "limit must be an integer")
 	}
 	return limit, nil
 }

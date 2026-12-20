@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +24,7 @@ func seedCUABindings(t *testing.T, store *Store) {
 		body, err := json.Marshal(binding)
 		require.NoError(t, err)
 		require.NoError(t, store.entities.SessionBinding.Create().SetBusinessID(role).
-			SetRole(role).SetOwnerID(role).SetState(binding.State).SetGeneration(1).SetCreatedAt(now()).
+			SetRole(role).SetOwnerID(role).SetState(binding.State).SetGeneration(1).SetCreatedAt(model.Now()).
 			SetToken(role+"-fixture-token").SetBody(body).SetSpec([]byte("{}")).Exec(t.Context()))
 	}
 }

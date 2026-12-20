@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -41,17 +42,17 @@ type telemetryTrace struct {
 func (s *Server) readTrace(ctx context.Context, id, at string) (telemetryTrace, error) {
 	result := telemetryTrace{TraceID: id, Spans: []telemetrySpan{}}
 	if _, err := trace.TraceIDFromHex(id); err != nil {
-		return result, problem("invalid_argument", "invalid Trace ID")
+		return result, model.Problem("invalid_argument", "invalid Trace ID")
 	}
 	if s.traceQuery == nil {
-		return result, problem("failed_precondition", "Trace query source is not configured")
+		return result, model.Problem("failed_precondition", "Trace query source is not configured")
 	}
 	end := time.Now()
 	start := end.Add(-observerTraceWindow)
 	if at != "" {
 		anchor, err := time.Parse(time.RFC3339Nano, at)
 		if err != nil || anchor.After(end.Add(time.Minute)) || anchor.Year() < 1970 {
-			return result, problem("invalid_argument", "invalid Trace time anchor")
+			return result, model.Problem("invalid_argument", "invalid Trace time anchor")
 		}
 		start = anchor.Add(-observerTraceWindow)
 		end = end.Add(time.Minute)
@@ -68,13 +69,13 @@ func (s *Server) readTrace(ctx context.Context, id, at string) (telemetryTrace, 
 	})
 	switch {
 	case errors.Is(err, telemetryquery.ErrBusy):
-		return result, problem("unavailable", "Trace query source is busy")
+		return result, model.Problem("unavailable", "Trace query source is busy")
 	case errors.Is(err, telemetryquery.ErrTraceNotFound):
-		return result, problem("not_found", "Trace has no spans in the search window")
+		return result, model.Problem("not_found", "Trace has no spans in the search window")
 	case errors.Is(err, telemetryquery.ErrTraceRejected):
-		return result, problem("unavailable", "Trace query source rejected the search")
+		return result, model.Problem("unavailable", "Trace query source rejected the search")
 	case err != nil:
-		return result, problem("unavailable", err.Error())
+		return result, model.Problem("unavailable", err.Error())
 	}
 	result.StartedAt = found.Spans[0].Start
 	result.Truncated = found.Partial

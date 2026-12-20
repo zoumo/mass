@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"io"
 	"net/http"
@@ -309,7 +310,7 @@ func revokeCUATestBinding(t *testing.T, server *Server, role string) {
 	defer tx.Rollback()
 	binding, err := readBindingByID(t.Context(), tx, role)
 	require.NoError(t, err)
-	retireBinding(&binding, now())
+	retireBinding(&binding, model.Now())
 	require.NoError(t, saveBinding(t.Context(), tx, binding))
 	require.NoError(t, tx.Commit())
 }

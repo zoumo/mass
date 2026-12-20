@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -59,7 +60,7 @@ func (s *Server) observeTicketSession(ctx context.Context, sessionBindingID stri
 		return observation
 	}
 	if session.Status.State != "" {
-		observation.State, observation.ObservedAt, observation.ObservationGap = string(session.Status.State), now(), ""
+		observation.State, observation.ObservedAt, observation.ObservationGap = string(session.Status.State), model.Now(), ""
 		if observation.State == "unknown" {
 			observation.ObservationGap = "massd_session_state_unknown"
 		}

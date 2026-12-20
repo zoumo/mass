@@ -34,11 +34,8 @@ type scheduledTaskActivation struct {
 	revision                              int
 }
 
-func problem(code, message string) *model.Error { return model.Problem(code, message) }
 func storageError() *model.Error {
-	return problem("unavailable", "storage operation failed; acceptance is unconfirmed; check the current resource before retrying")
+	return model.Problem("unavailable", "storage operation failed; acceptance is unconfirmed; check the current resource before retrying")
 }
-func newID(prefix string) string { return model.NewID(prefix) }
-func now() string                { return model.Now() }
 
 const utcTimestamp = model.UTCTimestamp

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"slices"
 
 	"go.opentelemetry.io/otel/propagation"
@@ -41,7 +42,7 @@ func (p tracePhase) save(ctx context.Context, tx *sql.Tx, id string, revision in
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO trace_associations
  (collection,object_id,phase,revision,traceparent,tracestate,created_at) VALUES(?,?,?,?,?,?,?)
- ON CONFLICT(collection,object_id,phase,revision) DO NOTHING`, p.collection, id, p.phase, revision, carrier.Get("traceparent"), state, now())
+ ON CONFLICT(collection,object_id,phase,revision) DO NOTHING`, p.collection, id, p.phase, revision, carrier.Get("traceparent"), state, model.Now())
 	if err != nil {
 		return storageError()
 	}

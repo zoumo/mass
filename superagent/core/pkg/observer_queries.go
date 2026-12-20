@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type CoreStatus struct {
@@ -122,7 +123,7 @@ func (s *Store) ticketSummary(ctx context.Context, id string) (json.RawMessage, 
  'completed',json(CASE WHEN body->>'$.status'='completed' THEN 'true' ELSE 'false' END)),json_object('statusContent',json(body->'$.statusContent')))
  FROM tickets WHERE id=?`, id).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, problem("not_found", "resource not found in current scope")
+		return nil, model.Problem("not_found", "resource not found in current scope")
 	}
 	if err != nil {
 		return nil, storageError()
@@ -139,7 +140,7 @@ func (s *Store) ticketSync(ctx context.Context, id string, includeSummaries bool
  json_object('statusContent',json(CASE WHEN ?2 THEN body->'$.statusContent' END)))
  FROM tickets WHERE id=?1`, id, includeSummaries).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, problem("not_found", "resource not found in current scope")
+		return nil, model.Problem("not_found", "resource not found in current scope")
 	}
 	if err != nil {
 		return nil, storageError()

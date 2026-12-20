@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func TestOperatorRecoveryAdmission(t *testing.T) {
 	require.Equal(t, "conflict", errorCode(err))
 
 	// A concurrent request already passed its HTTP lookup before completion.
-	operation.Close = &BindingClose{At: now(), Method: "preparation_never_started"}
+	operation.Close = &BindingClose{At: model.Now(), Method: "preparation_never_started"}
 	completed, err := store.completeRecovery(ctx, binding, operation)
 	require.NoError(t, err)
 	require.NotEmpty(t, completed.ReplacementSessionBindingID)
@@ -51,7 +52,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	ctx := t.Context()
 	s, _ := newChatHandoff(t, "", false)
 	store := s.store
-	at := now()
+	at := model.Now()
 	_, err := store.db.ExecContext(ctx, "UPDATE issues SET created_at=?,updated_at=?", at, at)
 	require.NoError(t, err)
 	_, err = store.db.ExecContext(ctx, `UPDATE tickets SET created_at=?,updated_at=?,body=json_set(body,'$.createdAt',?,'$.updatedAt',?,'$.issueId','mass-i1','$.status','active','$.workspace',?);
@@ -61,7 +62,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	request := RecoveryRequest{SessionBindingID: "old", OperationID: "replace", Mode: "replace", Reconciliation: "reviewed", AcceptPossibleDuplicate: true}
 	op, b, _, err := store.beginRecovery(ctx, request)
 	require.NoError(t, err)
-	op.Close = &BindingClose{At: now(), Method: "conditional_close", ResourceVersion: "2"}
+	op.Close = &BindingClose{At: model.Now(), Method: "conditional_close", ResourceVersion: "2"}
 	completed, err := store.completeRecovery(ctx, b, op)
 	require.NoError(t, err)
 	current, _, _, err := store.bindingCredentials(ctx, completed.ReplacementSessionBindingID)
@@ -72,7 +73,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	previous, err := store.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = previous.Rollback() }()
-	retired, err := retireTicketBinding(ctx, previous, Ticket{ID: current.OwnerID, IssueID: current.IssueID, CurrentSessionBindingID: current.ID}, now(), false)
+	retired, err := retireTicketBinding(ctx, previous, Ticket{ID: current.OwnerID, IssueID: current.IssueID, CurrentSessionBindingID: current.ID}, model.Now(), false)
 	require.NoError(t, err)
 	require.Nil(t, retired.Stop)
 	require.NoError(t, previous.Rollback())

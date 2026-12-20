@@ -154,10 +154,10 @@ func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (SessionBind
 		current = ticket.CurrentSessionBindingID
 	}
 	if current == "" || current != b.ID || b.RetiredAt != "" || b.State == "dormant" {
-		return b, problem("not_found", "Current Issue or Ticket Session binding not found")
+		return b, model.Problem("not_found", "Current Issue or Ticket Session binding not found")
 	}
 	if (!b.awaitingArchivedInput() && b.State != "ready") || b.SessionID == "" || b.SessionUID == "" {
-		return b, problem("conflict", "Session binding is not ready")
+		return b, model.Problem("conflict", "Session binding is not ready")
 	}
 	return b, nil
 }
@@ -176,7 +176,7 @@ func (s *Server) openSessionChat(ctx context.Context, r *http.Request) (chatSess
 	}
 	c, err := s.massClient()
 	if err != nil {
-		return chatSession{}, problem("unavailable", "MASS connection unavailable")
+		return chatSession{}, model.Problem("unavailable", "MASS connection unavailable")
 	}
 	return chatSession{binding: b, ref: bindingSessionRef(b), client: c, server: s}, nil
 }
@@ -192,7 +192,7 @@ func (chat chatSession) requireCurrent(ctx context.Context) error {
 func (chat chatSession) checkIdentity(current SessionBinding) error {
 	if !sameBinding(current, chat.binding) || current.StartEventID != chat.binding.StartEventID ||
 		current.Namespace != chat.binding.Namespace || current.Name != chat.binding.Name {
-		return problem("conflict", "Session binding identity changed")
+		return model.Problem("conflict", "Session binding identity changed")
 	}
 	return nil
 }
@@ -203,7 +203,7 @@ func (chat chatSession) state(ctx context.Context) (events.SessionState, error) 
 		return "", err
 	}
 	if !previewSessionMatches(session, chat.binding) {
-		return "", problem("conflict", "Core binding and MASS Session identity do not match")
+		return "", model.Problem("conflict", "Core binding and MASS Session identity do not match")
 	}
 	return session.Status.State, nil
 }
@@ -231,7 +231,7 @@ func (s *Server) readSessionChatHistory(w http.ResponseWriter, r *http.Request) 
 	}
 	for _, event := range page.Events {
 		if !previewEventMatches(event, chat.binding) {
-			s.fail(w, problem("conflict", "Session history identity does not match"))
+			s.fail(w, model.Problem("conflict", "Session history identity does not match"))
 			return
 		}
 	}
@@ -336,7 +336,7 @@ func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 	var command sessionChatCommand
 	if err != nil || mediaType != "application/json" || decoder.Decode(&command) != nil || decoder.Decode(new(any)) != io.EOF {
-		s.fail(w, problem("invalid_argument", "Expected a Session chat command as application/json"))
+		s.fail(w, model.Problem("invalid_argument", "Expected a Session chat command as application/json"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -373,7 +373,7 @@ func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 		}
 		s.write(w, http.StatusOK, outcome.receipt)
 	case <-ctx.Done():
-		s.failSessionChat(w, problem("outcome_unknown", "Session control result unconfirmed; inspect the event stream before sending again"))
+		s.failSessionChat(w, model.Problem("outcome_unknown", "Session control result unconfirmed; inspect the event stream before sending again"))
 	}
 }
 
@@ -387,7 +387,7 @@ type (
 func (chat chatSession) control(ctx context.Context, key any, call func(context.Context) error) error {
 	inputs := &chat.server.store.sessionInputs
 	if _, busy := inputs.LoadOrStore(key, struct{}{}); busy {
-		return problem("conflict", "Session operation in progress")
+		return model.Problem("conflict", "Session operation in progress")
 	}
 	defer inputs.Delete(key)
 	// A reopen keeps the Session identity but changes the current dispatch.
@@ -417,7 +417,7 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 			break
 		}
 		if state != events.Running {
-			return nil, problem("conflict", "Session is not running")
+			return nil, model.Problem("conflict", "Session is not running")
 		}
 		var receipt runtime.CancelReceipt
 		err := chat.control(ctx, sessionCancelKey(chat.binding.SessionUID), func(ctx context.Context) error {
@@ -439,7 +439,7 @@ func (chat chatSession) apply(ctx context.Context, state events.SessionState, co
 			return receipt, err
 		}
 	}
-	return nil, problem("invalid_argument", "Invalid Session chat command")
+	return nil, model.Problem("invalid_argument", "Invalid Session chat command")
 }
 
 func (chat chatSession) awaitClose(ctx context.Context, state events.SessionState) (events.SessionState, error) {
@@ -459,7 +459,7 @@ func (chat chatSession) awaitClose(ctx context.Context, state events.SessionStat
 		}
 	}
 	if state == "closing" {
-		return "", problem("conflict", "Session is closing; send again once it is offline")
+		return "", model.Problem("conflict", "Session is closing; send again once it is offline")
 	}
 	return state, nil
 }
@@ -483,7 +483,7 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 				return err
 			}
 			if chat.binding.Role == "issue" {
-				if err := scheduleFollowupArchive(owner, chat.server.store.db, chat.binding.ID, newID("chat")); err != nil {
+				if err := scheduleFollowupArchive(owner, chat.server.store.db, chat.binding.ID, model.NewID("chat")); err != nil {
 					return err
 				}
 			}
@@ -518,7 +518,7 @@ func (chat chatSession) resume(ctx context.Context) error {
 		return err
 	}
 	if !s.runtimeOperations.TryRLock() {
-		return problem("conflict", "Runtime operation in progress")
+		return model.Problem("conflict", "Runtime operation in progress")
 	}
 	defer s.runtimeOperations.RUnlock()
 	if b.awaitingArchivedInput() {
@@ -528,33 +528,33 @@ func (chat chatSession) resume(ctx context.Context) error {
 			return err
 		}
 		if current.State != "ready" {
-			return problem("conflict", "Session is not ready")
+			return model.Problem("conflict", "Session is not ready")
 		}
 		return chat.checkIdentity(current)
 	}
 	if b.State != "ready" {
-		return problem("conflict", "Session is not ready")
+		return model.Problem("conflict", "Session is not ready")
 	}
 	var session resource.Session
 	if err := chat.client.GetSession(ctx, chat.ref, &session); err != nil {
 		return err
 	}
 	if !bindingMatches(b, spec, session) || !s.config.matchesSessionTools(b, spec) {
-		return problem("conflict", "Session configuration changed")
+		return model.Problem("conflict", "Session configuration changed")
 	}
 	var resumed resource.Session
 	if err := chat.client.ResumeSession(ctx, chat.ref, &resumed); err != nil {
 		return err
 	}
 	if !bindingMatches(b, spec, resumed) || !sessionPrepared(resumed) || resumed.Status.AppliedGeneration != resumed.Metadata.Generation {
-		return problem("conflict", "Resumed Session does not match the ready binding")
+		return model.Problem("conflict", "Resumed Session does not match the ready binding")
 	}
 	return nil
 }
 
 func (s *Server) failSessionChat(w http.ResponseWriter, err error) {
 	if operation, ok := errors.AsType[*runtime.OperationError](err); ok {
-		err = problem(operation.Code, operation.Message)
+		err = model.Problem(operation.Code, operation.Message)
 	}
 	if errorCode(err) == "outcome_unknown" {
 		if failure, ok := errors.AsType[*model.Error](err); ok {

@@ -33,21 +33,21 @@ func (s *Server) observeMessageHTTP(next http.HandlerFunc) http.HandlerFunc {
 func (s *Server) authenticateTrigger(r *http.Request) (Source, error) {
 	bearer := r.Header.Values("Authorization")
 	if len(bearer) != 1 {
-		return Source{}, problem("unauthorized", "valid Core Trigger token is required")
+		return Source{}, model.Problem("unauthorized", "valid Core Trigger token is required")
 	}
 	token, ok := strings.CutPrefix(bearer[0], "Bearer ")
 	if !ok || !s.credentials.acceptsTriggerToken(token) {
-		return Source{}, problem("unauthorized", "valid Core Trigger token is required")
+		return Source{}, model.Problem("unauthorized", "valid Core Trigger token is required")
 	}
 	source, account := r.Header.Values(triggeridentity.SourceHeader), r.Header.Values(triggeridentity.AccountHeader)
 	if len(source) != 1 || len(account) != 1 {
-		return Source{}, problem("invalid_argument", "one X-Superagent-Source and X-Superagent-Account-Id header each is required")
+		return Source{}, model.Problem("invalid_argument", "one X-Superagent-Source and X-Superagent-Account-Id header each is required")
 	}
 	if triggeridentity.ReservedSource(source[0]) {
-		return Source{}, problem("forbidden", "Source is reserved by Core")
+		return Source{}, model.Problem("forbidden", "Source is reserved by Core")
 	}
 	if !triggeridentity.ValidSource(source[0]) || !triggeridentity.ValidAccount(account[0]) {
-		return Source{}, problem("invalid_argument", "X-Superagent-Source and X-Superagent-Account-Id must be valid identifiers")
+		return Source{}, model.Problem("invalid_argument", "X-Superagent-Source and X-Superagent-Account-Id must be valid identifiers")
 	}
 	return Source{Source: source[0], AccountID: account[0]}, nil
 }
@@ -59,7 +59,7 @@ func (s *Server) postTriggerMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		s.fail(w, problem("invalid_argument", "Content-Type must be application/json"))
+		s.fail(w, model.Problem("invalid_argument", "Content-Type must be application/json"))
 		return
 	}
 	receipt, err := s.store.submitChannelMessage(r.Context(), source, r.Body)
@@ -78,7 +78,7 @@ func (s *Server) readTriggerReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	ids := r.URL.Query()["sourceMessageId"]
 	if len(ids) != 1 || strings.TrimSpace(ids[0]) == "" {
-		s.fail(w, problem("invalid_argument", "one nonblank sourceMessageId is required"))
+		s.fail(w, model.Problem("invalid_argument", "one nonblank sourceMessageId is required"))
 		return
 	}
 	receipt, err := s.store.channelMessageReceipt(r.Context(), source, ids[0])
@@ -92,12 +92,12 @@ func (s *Server) readTriggerReceipt(w http.ResponseWriter, r *http.Request) {
 func (s *Server) readTriggerMessages(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || len(q["view"]) > 1 {
-		s.fail(w, problem("invalid_argument", "invalid Trigger Message query"))
+		s.fail(w, model.Problem("invalid_argument", "invalid Trigger Message query"))
 		return
 	}
 	if q.Has("sourceMessageId") {
 		if len(q) != 1 {
-			s.fail(w, problem("invalid_argument", "sourceMessageId must be the only query parameter"))
+			s.fail(w, model.Problem("invalid_argument", "sourceMessageId must be the only query parameter"))
 			return
 		}
 		s.readTriggerReceipt(w, r)
@@ -108,12 +108,12 @@ func (s *Server) readTriggerMessages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if q.Has("view") {
-			s.fail(w, problem("invalid_argument", "source and scheduledTaskId require the default Trigger Message view"))
+			s.fail(w, model.Problem("invalid_argument", "source and scheduledTaskId require the default Trigger Message view"))
 			return
 		}
 		for _, key := range []string{"source", "scheduledTaskId"} {
 			if values, ok := q[key]; ok && (len(values) != 1 || strings.TrimSpace(values[0]) == "") {
-				s.fail(w, problem("invalid_argument", key+" must be supplied as one nonblank value"))
+				s.fail(w, model.Problem("invalid_argument", key+" must be supplied as one nonblank value"))
 				return
 			}
 		}
@@ -121,7 +121,7 @@ func (s *Server) readTriggerMessages(w http.ResponseWriter, r *http.Request) {
 	includeDirect := q["includeDirect"]
 	if q.Has("includeDirect") && (len(includeDirect) != 1 || (includeDirect[0] != "true" && includeDirect[0] != "false") ||
 		q.Get("view") != "router" || len(q["messageId"]) != 1 || strings.TrimSpace(q.Get("messageId")) == "" || q.Has("cursor")) {
-		s.fail(w, problem("invalid_argument", "includeDirect requires one messageId in the Router view without a cursor"))
+		s.fail(w, model.Problem("invalid_argument", "includeDirect requires one messageId in the Router view without a cursor"))
 		return
 	}
 	switch q.Get("view") {
@@ -130,7 +130,7 @@ func (s *Server) readTriggerMessages(w http.ResponseWriter, r *http.Request) {
 	case "router":
 		s.listMessageRecords(w, r, "router-messages", q)
 	default:
-		s.fail(w, problem("invalid_argument", "unsupported Trigger Message view"))
+		s.fail(w, model.Problem("invalid_argument", "unsupported Trigger Message view"))
 	}
 }
 
@@ -141,7 +141,7 @@ func hasOperatorMessageFilter(q url.Values) bool {
 func (s *Server) readTriggerMessage(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || q.Has("sourceMessageId") || q.Has("view") || hasOperatorMessageFilter(q) {
-		s.fail(w, problem("invalid_argument", "invalid Trigger Message detail query"))
+		s.fail(w, model.Problem("invalid_argument", "invalid Trigger Message detail query"))
 		return
 	}
 	s.readMessageRecord(w, r, "messages", chi.URLParam(r, "messageId"))
@@ -150,7 +150,7 @@ func (s *Server) readTriggerMessage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) readOutboxMessages(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || len(q["view"]) > 1 {
-		s.fail(w, problem("invalid_argument", "invalid Outbox Message query"))
+		s.fail(w, model.Problem("invalid_argument", "invalid Outbox Message query"))
 		return
 	}
 	id := chi.URLParam(r, "outboxId")
@@ -169,7 +169,7 @@ func (s *Server) readOutboxMessages(w http.ResponseWriter, r *http.Request) {
 		}
 		s.readMessageRecord(w, r, "outbox", id)
 	default:
-		s.fail(w, problem("invalid_argument", "unsupported Outbox Message view"))
+		s.fail(w, model.Problem("invalid_argument", "unsupported Outbox Message view"))
 	}
 }
 
@@ -190,7 +190,7 @@ func (s *Server) listMessageRecords(w http.ResponseWriter, r *http.Request, kind
 	if value := q.Get("limit"); value != "" {
 		parsed, err := strconv.Atoi(value)
 		if err != nil {
-			s.fail(w, problem("invalid_argument", "limit must be an integer"))
+			s.fail(w, model.Problem("invalid_argument", "limit must be an integer"))
 			return
 		}
 		limit = parsed
@@ -204,7 +204,7 @@ func (s *Server) listMessageRecords(w http.ResponseWriter, r *http.Request, kind
 	var err error
 	if kind == "router-messages" {
 		if q.Get("order") != "" && !query.newest {
-			s.fail(w, problem("invalid_argument", "Router view uses newest order"))
+			s.fail(w, model.Problem("invalid_argument", "Router view uses newest order"))
 			return
 		}
 		page, err = s.store.observerRouterMessages(r.Context(), query, q.Get("includeDirect") == "true")

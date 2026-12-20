@@ -20,7 +20,7 @@ type BindingClose struct {
 }
 
 func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, content *model.StructuredContent) error {
-	at := now()
+	at := model.Now()
 	// Fence lifecycle commands immediately. Undelivered source and reply facts
 	// remain available when the Issue resumes.
 	b.State, b.NextAttemptAt, b.HandoffPending = "dormant", "", true
@@ -56,7 +56,7 @@ func finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, status string,
 		if _, err := finishTicket(ctx, tx, &ticket, status, content); err != nil {
 			return err
 		}
-		event := ticketEvent(ticket, newID("evt"), "ticket_"+status, content, refs)
+		event := ticketEvent(ticket, model.NewID("evt"), "ticket_"+status, content, refs)
 		if status == "completed" {
 			event.InternalInfo, err = json.Marshal(map[string]string{"completedByIssue": issueID, "previousStatus": previous})
 			if err != nil {

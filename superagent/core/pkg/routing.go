@@ -133,7 +133,7 @@ func readJSON(ctx context.Context, tx *sql.Tx, query string, dest any, args ...a
 	var b []byte
 	if err := tx.QueryRowContext(ctx, query, args...).Scan(&b); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return problem("not_found", "resource not found")
+			return model.Problem("not_found", "resource not found")
 		}
 		return storageError()
 	}
@@ -145,18 +145,18 @@ func readJSON(ctx context.Context, tx *sql.Tx, query string, dest any, args ...a
 
 func validateRoute(r RouteRequest, kind string) error {
 	if strings.TrimSpace(r.OperationID) == "" || len(r.MessageIDs) == 0 || len(r.RequestEventIDs) != len(r.MessageIDs) || strings.TrimSpace(r.Reason) == "" {
-		return problem("invalid_argument", "operationId, explicit messageIds, requestEventIds and reason are required")
+		return model.Problem("invalid_argument", "operationId, explicit messageIds, requestEventIds and reason are required")
 	}
 	ids := map[string]bool{}
 	for _, id := range r.MessageIDs {
 		if id == "" || ids[id] || r.RequestEventIDs[id] == "" {
-			return problem("invalid_argument", "messageIds must be unique and each needs a request event ID")
+			return model.Problem("invalid_argument", "messageIds must be unique and each needs a request event ID")
 		}
 		ids[id] = true
 	}
 	if kind == "ignore" {
 		if len(r.Targets) > 0 {
-			return problem("invalid_argument", "ignore cannot have targets")
+			return model.Problem("invalid_argument", "ignore cannot have targets")
 		}
 		return nil
 	}
@@ -164,29 +164,29 @@ func validateRoute(r RouteRequest, kind string) error {
 	targets := map[string]bool{}
 	for _, target := range r.Targets {
 		if len(target.EventIDs) != 0 || (target.Create == nil) == (target.IssueID == "") || len(target.MessageIDs) == 0 {
-			return problem("invalid_argument", "each target needs one issueId or create and explicit messageIds")
+			return model.Problem("invalid_argument", "each target needs one issueId or create and explicit messageIds")
 		}
 		if target.Create != nil {
 			if strings.TrimSpace(target.Create.Title) == "" || !filepath.IsAbs(target.Create.Workspace) {
-				return problem("invalid_argument", "new Issue needs title and an absolute workspace selected by Router")
+				return model.Problem("invalid_argument", "new Issue needs title and an absolute workspace selected by Router")
 			}
 		} else {
 			if targets[target.IssueID] {
-				return problem("invalid_argument", "combine duplicate target Issue entries")
+				return model.Problem("invalid_argument", "combine duplicate target Issue entries")
 			}
 			targets[target.IssueID] = true
 		}
 		seen := map[string]bool{}
 		for _, id := range target.MessageIDs {
 			if !ids[id] || seen[id] {
-				return problem("invalid_argument", "target messageIds must be a unique subset of decision messageIds")
+				return model.Problem("invalid_argument", "target messageIds must be a unique subset of decision messageIds")
 			}
 			seen[id] = true
 			covered[id] = true
 		}
 	}
 	if len(covered) != len(ids) {
-		return problem("invalid_argument", "route must cover every decision Message")
+		return model.Problem("invalid_argument", "route must cover every decision Message")
 	}
 	return nil
 }

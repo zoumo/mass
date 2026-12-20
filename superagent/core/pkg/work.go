@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,7 +49,7 @@ type WorkReceipt struct {
 
 func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, raw []byte) (json.RawMessage, error) {
 	if b.Role != "issue" {
-		return nil, problem("forbidden", "only Issue can manage its work")
+		return nil, model.Problem("forbidden", "only Issue can manage its work")
 	}
 	switch tool {
 	case "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket":
@@ -60,7 +61,7 @@ func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, 
 	case "delete_scheduled_task":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r ScheduledTaskRevision) string { return r.OperationID }, deleteScheduledTask)
 	default:
-		return nil, problem("forbidden", "tool is outside current role capability")
+		return nil, model.Problem("forbidden", "tool is outside current role capability")
 	}
 }
 
@@ -96,7 +97,7 @@ func (s *Store) commitWorkMutation(ctx context.Context, b SessionBinding, kind, 
 	}
 	defer func() { _ = tx.Rollback() }()
 	if strings.TrimSpace(operationID) == "" {
-		return nil, problem("invalid_argument", "operationId is required")
+		return nil, model.Problem("invalid_argument", "operationId is required")
 	}
 	if requireBinding {
 		if err := checkBinding(ctx, tx, b); err != nil {
@@ -155,7 +156,7 @@ func currentIssue(ctx context.Context, tx *sql.Tx, b SessionBinding) (Issue, err
 		return t, err
 	}
 	if !t.runnable() {
-		return t, problem("failed_precondition", "Issue must be active or blocked")
+		return t, model.Problem("failed_precondition", "Issue must be active or blocked")
 	}
 	return t, nil
 }
@@ -163,7 +164,7 @@ func currentIssue(ctx context.Context, tx *sql.Tx, b SessionBinding) (Issue, err
 func issueTicket(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (Ticket, error) {
 	var ticket Ticket
 	if id == "" {
-		return ticket, problem("invalid_argument", "ticketId is required")
+		return ticket, model.Problem("invalid_argument", "ticketId is required")
 	}
 	ticket, err := readTicket(ctx, tx, id, entticket.IssueIDEQ(b.OwnerID))
 	if err == nil {
@@ -174,7 +175,7 @@ func issueTicket(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (
 
 func checkRevision(id string, expected, current int) error {
 	if expected < 1 {
-		return problem("invalid_argument", "expectedRevision is required")
+		return model.Problem("invalid_argument", "expectedRevision is required")
 	}
 	if expected != current {
 		return &model.Error{Code: "conflict", Message: "revision changed; read current state", Resource: id, CurrentRevision: current}
@@ -189,22 +190,22 @@ func terminal(status string) bool {
 func (s *Store) createTicket(ctx context.Context, tx *sql.Tx, t Issue, b SessionBinding, r CreateTicketRequest) (Ticket, error) {
 	key := creationKey("ticket", b.ID, r.OperationID)
 	digest := creationDigest(r)
-	tickets := entClientForTx(tx).Ticket
+	tickets := storage.EntClientForTx(tx).Ticket
 	workspace := r.Workspace
 	if workspace == "" {
 		workspace = t.Workspace
 	}
 	if strings.TrimSpace(r.Title) == "" {
-		return Ticket{}, problem("invalid_argument", "title is required")
+		return Ticket{}, model.Problem("invalid_argument", "title is required")
 	}
 	if !filepath.IsAbs(workspace) {
-		return Ticket{}, problem("invalid_argument", "workspace must be an absolute path")
+		return Ticket{}, model.Problem("invalid_argument", "workspace must be an absolute path")
 	}
 	profile, err := s.config.Sessions.Ticket.ticketProfile(r.Template)
 	if err != nil {
 		return Ticket{}, err
 	}
-	at := now()
+	at := model.Now()
 	ticket := Ticket{
 		IssueID: t.ID, Title: r.Title, Workspace: filepath.Clean(workspace),
 		Template: r.Template, ExecutionProfile: profile, Status: "pending", Revision: 1, CreatedAt: at, UpdatedAt: at,
@@ -237,7 +238,7 @@ func (s *Store) createTicket(ctx context.Context, tx *sql.Tx, t Issue, b Session
 
 func checkWorkspace(path string) error {
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
-		return problem("invalid_argument", "workspace must be an existing directory")
+		return model.Problem("invalid_argument", "workspace must be an existing directory")
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"net/http/httptest"
@@ -120,7 +121,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 	require.NoError(t, err)
 	_, err = store.db.ExecContext(t.Context(), `INSERT INTO session_bindings
  (id,role,owner_id,state,body,generation,created_at,token,spec) VALUES(?,?,?,?,?,?,?,?,?)`,
-		b.ID, b.Role, b.OwnerID, b.State, body, b.Generation, now(), b.ID, spec)
+		b.ID, b.Role, b.OwnerID, b.State, body, b.Generation, model.Now(), b.ID, spec)
 	require.NoError(t, err)
 	return &Server{config: config, store: store, observerLife: ctx}, peer
 }

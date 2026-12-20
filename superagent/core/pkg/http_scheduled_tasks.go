@@ -98,21 +98,21 @@ func (s *Server) serveOperatorScheduledTask(handler http.HandlerFunc) http.Handl
 func (s *Server) listScheduledTasks(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		s.fail(w, problem("invalid_argument", "invalid scheduled task query"))
+		s.fail(w, model.Problem("invalid_argument", "invalid scheduled task query"))
 		return
 	}
 	for key, values := range q {
 		if !slices.Contains([]string{"ownerType", "ownerId", "limit", "order", "cursor"}, key) || len(values) != 1 || strings.TrimSpace(values[0]) == "" {
-			s.fail(w, problem("invalid_argument", "unknown, blank or repeated scheduled task query field"))
+			s.fail(w, model.Problem("invalid_argument", "unknown, blank or repeated scheduled task query field"))
 			return
 		}
 	}
 	if (q.Has("ownerType") != q.Has("ownerId")) || (q.Has("ownerType") && q.Get("ownerType") != "issue") {
-		s.fail(w, problem("invalid_argument", "ownerType=issue and ownerId must be supplied together"))
+		s.fail(w, model.Problem("invalid_argument", "ownerType=issue and ownerId must be supplied together"))
 		return
 	}
 	if order := q.Get("order"); order != "" && order != "newest" {
-		s.fail(w, problem("invalid_argument", "order must be newest"))
+		s.fail(w, model.Problem("invalid_argument", "order must be newest"))
 		return
 	}
 	limit, err := coreListLimit(q.Get("limit"), 50)
@@ -195,7 +195,7 @@ func (s *Server) deleteScheduledTask(w http.ResponseWriter, r *http.Request) {
 		revision, err = strconv.Atoi(q.Get("expectedRevision"))
 	}
 	if err != nil || revision < 1 {
-		s.fail(w, problem("invalid_argument", "expectedRevision must be one positive integer"))
+		s.fail(w, model.Problem("invalid_argument", "expectedRevision must be one positive integer"))
 		return
 	}
 	id := resourcePathValue(r, "scheduledTaskId")
@@ -217,7 +217,7 @@ func (s *Server) postScheduledTaskTrigger(w http.ResponseWriter, r *http.Request
 func (s *Server) listScheduledTaskTriggerMessages(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || q.Has("view") || q.Has("sourceMessageId") || hasOperatorMessageFilter(q) {
-		s.fail(w, problem("invalid_argument", "invalid scheduled task history query"))
+		s.fail(w, model.Problem("invalid_argument", "invalid scheduled task history query"))
 		return
 	}
 	id := resourcePathValue(r, "scheduledTaskId")
@@ -227,7 +227,7 @@ func (s *Server) listScheduledTaskTriggerMessages(w http.ResponseWriter, r *http
 		return
 	}
 	if !exists {
-		s.fail(w, problem("not_found", "scheduled task not found"))
+		s.fail(w, model.Problem("not_found", "scheduled task not found"))
 		return
 	}
 	q.Set("scheduledTaskId", id)
@@ -237,11 +237,11 @@ func (s *Server) listScheduledTaskTriggerMessages(w http.ResponseWriter, r *http
 func decodeScheduledTaskBody(w http.ResponseWriter, r *http.Request, input any) error {
 	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || contentType != "application/json" {
-		return problem("invalid_argument", "Content-Type must be application/json")
+		return model.Problem("invalid_argument", "Content-Type must be application/json")
 	}
 	body, err := io.ReadAll(httpMaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
-		return problem("invalid_argument", "scheduled task request exceeds the body limit or cannot be read")
+		return model.Problem("invalid_argument", "scheduled task request exceeds the body limit or cannot be read")
 	}
 	return decodeStrict(body, input)
 }
