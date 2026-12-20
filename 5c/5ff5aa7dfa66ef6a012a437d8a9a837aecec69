@@ -1,0 +1,316 @@
+superagent/integration/testsupport/corefixture/process.go
+  s_625170961063e1::t_b1e99a022f423b 24
+superagent/core/pkg/server/internal_event_dispatch.go
+  s_625170961063e1::t_b1e99a022f423b 20
+superagent/core/pkg/server/operator_recovery_test.go
+  s_625170961063e1::t_b1e99a022f423b 11
+superagent/core/pkg/server/scheduledtask_runtime.go
+  s_625170961063e1::t_b1e99a022f423b 15
+superagent/core/pkg/server/roles.go
+  s_625170961063e1::t_b1e99a022f423b 17
+superagent/core/pkg/session/watchdog.go
+  s_625170961063e1::t_b1e99a022f423b 30-33
+superagent/tests/componentintegration/core/issue_archive_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 18
+superagent/tests/componentintegration/core/ticket_list_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 12
+superagent/core/pkg/ticket/reply.go
+  s_625170961063e1::t_b1e99a022f423b 9,11
+superagent/tests/system/core/issue_test.go
+  s_625170961063e1::t_b1e99a022f423b 16
+superagent/core/pkg/server/session_recovery.go
+  s_625170961063e1::t_b1e99a022f423b 14
+superagent/core/pkg/server/cua_http.go
+  s_625170961063e1::t_b1e99a022f423b 16
+superagent/tests/system/core/ticket_test.go
+  s_625170961063e1::t_b1e99a022f423b 22
+superagent/core/pkg/server/http_core_projections.go
+  s_625170961063e1::t_b1e99a022f423b 10
+superagent/core/pkg/server/mcp_query.go
+  s_625170961063e1::t_b1e99a022f423b 10
+superagent/core/pkg/server/ticket_refs_test.go
+  s_625170961063e1::t_b1e99a022f423b 9-10
+superagent/core/pkg/server/work.go
+  s_625170961063e1::t_b1e99a022f423b 12
+superagent/core/pkg/ticket/session.go
+  s_625170961063e1::t_b1e99a022f423b 10
+superagent/core/pkg/model/model_test.go
+  s_625170961063e1::t_59dd05b91cf206 5,47-48
+superagent/core/pkg/server/runtime_release_ticket_test.go
+  s_625170961063e1::t_b1e99a022f423b 10
+superagent/core/pkg/issue/mutation.go
+  s_625170961063e1::t_08f4e116e44bd7 290
+superagent/core/pkg/server/session_dispatch.go
+  s_625170961063e1::t_b1e99a022f423b 11
+superagent/core/pkg/ticket/storage.go
+  s_625170961063e1::t_08f4e116e44bd7 145
+superagent/core/pkg/server/http_api.go
+  s_625170961063e1::t_b1e99a022f423b 13-14
+superagent/core/pkg/server/session_title.go
+  s_625170961063e1::t_b1e99a022f423b 13
+superagent/core/pkg/server/internal_event_store.go
+  s_625170961063e1::t_b1e99a022f423b 12-13
+superagent/core/pkg/delivery/types.go
+  s_625170961063e1::t_1347b1067f2d41 97-102
+  s_625170961063e1::t_d23c2407ae1fee 103
+  s_625170961063e1::t_b1e99a022f423b 5-6
+superagent/core/pkg/session/model_test.go
+  s_625170961063e1::t_b1e99a022f423b 7
+superagent/core/tests/component/core/session_title_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 20
+superagent/tests/componentintegration/core/pull_request_atomic_process_test.go
+  s_625170961063e1::t_324bbb0f299c4c 135
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_625170961063e1::t_914ae7349cc118 582
+  s_625170961063e1::t_d23c2407ae1fee 1020-1021
+  s_625170961063e1::t_324bbb0f299c4c 484,490,494,511,542,567,583
+superagent/tests/componentintegration/core/ticket_rotation_archive_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 16
+superagent/core/pkg/server/operator_binding.go
+  s_625170961063e1::t_b1e99a022f423b 12
+superagent/tests/componentintegration/core/session_chat_cancel_boundary_test.go
+  s_625170961063e1::t_b1e99a022f423b 15
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 24
+superagent/core/pkg/server/runtime_release.go
+  s_625170961063e1::t_b1e99a022f423b 11
+superagent/core/pkg/session/dispatch_test.go
+  s_625170961063e1::t_b1e99a022f423b 8
+  s_625170961063e1::t_1d9ec2f3d7023d 19
+superagent/integration/testsupport/corefixture/routing_process.go
+  s_625170961063e1::t_b1e99a022f423b 33-34
+superagent/tests/componentintegration/core/execution_templates_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 19
+superagent/core/pkg/server/constants.go
+  s_625170961063e1::t_5c8b2b8ff5adfd 1-3
+superagent/core/pkg/server/work_reminder.go
+  s_625170961063e1::t_b1e99a022f423b 14-16
+superagent/integration/testsupport/corefixture/work_lifecycle_process.go
+  s_625170961063e1::t_b1e99a022f423b 10
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_625170961063e1::t_b1e99a022f423b 27
+superagent/core/pkg/server/role_trace.go
+  s_625170961063e1::t_b1e99a022f423b 14
+superagent/core/pkg/server/watchdog.go
+  s_625170961063e1::t_b1e99a022f423b 19
+superagent/core/pkg/routing/admission.go
+  s_625170961063e1::t_80481515fd4fdf 68
+superagent/core/pkg/server/observer_session.go
+  s_625170961063e1::t_b1e99a022f423b 18
+superagent/tests/componentintegration/core/observer_issue_conversation_test.go
+  s_625170961063e1::t_b1e99a022f423b 13-14
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 22
+superagent/core/pkg/server/observer_performance.go
+  s_625170961063e1::t_b1e99a022f423b 15
+superagent/core/pkg/server/mcp_http.go
+  s_625170961063e1::t_b1e99a022f423b 21
+superagent/tests/componentintegration/core/operator_recovery_idempotency_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 14
+superagent/core/pkg/server/server.go
+  s_625170961063e1::t_b1e99a022f423b 26
+superagent/core/tests/component/core/sessions_defaults_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 11
+superagent/core/pkg/server/internal_event_recovery.go
+  s_625170961063e1::t_b1e99a022f423b 18
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 24
+superagent/core/pkg/server/cua_http_test.go
+  s_625170961063e1::t_b1e99a022f423b 18,20
+superagent/core/pkg/server/http_api_test.go
+  s_625170961063e1::t_b1e99a022f423b 19-20
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_625170961063e1::t_b1e99a022f423b 26
+superagent/core/pkg/ticket/model.go
+  s_625170961063e1::t_b1e99a022f423b 9
+superagent/core/pkg/server/session_archive.go
+  s_625170961063e1::t_b1e99a022f423b 9
+superagent/tests/componentintegration/core/trigger_message_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 15,17
+  s_625170961063e1::t_324bbb0f299c4c 250-251
+superagent/core/pkg/server/work_lifecycle.go
+  s_625170961063e1::t_b1e99a022f423b 9
+superagent/tests/componentintegration/core/observer_router_test.go
+  s_625170961063e1::t_b1e99a022f423b 17
+superagent/integration/testsupport/corefixture/trigger_pressure_process.go
+  s_625170961063e1::t_b1e99a022f423b 26
+superagent/integration/testsupport/watchdogfixture/watchdog.go
+  s_625170961063e1::t_b1e99a022f423b 23
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 26,28
+superagent/core/pkg/server/internal_event_markdown.go
+  s_625170961063e1::t_b1e99a022f423b 12
+superagent/core/pkg/server/internal_event_query.go
+  s_625170961063e1::t_b1e99a022f423b 14
+superagent/core/pkg/server/observer_sessions.go
+  s_625170961063e1::t_b1e99a022f423b 11
+superagent/core/pkg/delivery/service.go
+  s_625170961063e1::t_b1e99a022f423b 177
+  s_625170961063e1::t_d23c2407ae1fee 156
+  s_625170961063e1::t_59dd05b91cf206 8,116-117,193-196
+superagent/core/pkg/server/mcp_http_logs.go
+  s_625170961063e1::t_b1e99a022f423b 9-11
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 22
+superagent/core/pkg/server/cua_pty.go
+  s_625170961063e1::t_b1e99a022f423b 15
+superagent/core/pkg/server/http_watchdog.go
+  s_625170961063e1::t_b1e99a022f423b 13
+superagent/tests/componentintegration/core/recovery_fixture_test.go
+  s_625170961063e1::t_b1e99a022f423b 24
+superagent/core/pkg/server/execution_test.go
+  s_625170961063e1::t_b1e99a022f423b 20
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 21
+superagent/core/pkg/issue/pull_request.go
+  s_625170961063e1::t_59dd05b91cf206 7,94
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 18
+superagent/core/pkg/routing/types.go
+  s_625170961063e1::t_08f33d4db59fdb 126-127
+superagent/core/pkg/server/binding_recovery_test.go
+  s_625170961063e1::t_b1e99a022f423b 12
+superagent/core/pkg/mcp/mcp_tools.go
+  s_625170961063e1::t_b1e99a022f423b 9-10
+superagent/core/pkg/ticket/reference_test.go
+  s_625170961063e1::t_b1e99a022f423b 8
+superagent/integration/testsupport/corefixture/observer_issue_conversation.go
+  s_625170961063e1::t_b1e99a022f423b 8
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 21
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 21
+superagent/tests/componentintegration/core/pull_request_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 12,15
+superagent/core/pkg/routing/route.go
+  s_625170961063e1::t_80481515fd4fdf 120,258,328
+superagent/integration/testsupport/corefixture/pull_request_process.go
+  s_625170961063e1::t_b1e99a022f423b 11
+superagent/core/pkg/server/internal_event_evidence.go
+  s_625170961063e1::t_b1e99a022f423b 17
+superagent/core/pkg/server/work_stop.go
+  s_625170961063e1::t_b1e99a022f423b 13
+superagent/core/pkg/server/session_chat.go
+  s_625170961063e1::t_b1e99a022f423b 26
+superagent/core/pkg/server/remote_computer.go
+  s_625170961063e1::t_b1e99a022f423b 14,16
+superagent/core/pkg/server/core_store.go
+  s_625170961063e1::t_b1e99a022f423b 18
+superagent/core/pkg/server/core_config.go
+  s_625170961063e1::t_b1e99a022f423b 22
+superagent/core/pkg/server/mcp_endpoints_test.go
+  s_625170961063e1::t_b1e99a022f423b 14,16
+superagent/core/pkg/server/record_persistence.go
+  s_625170961063e1::t_b1e99a022f423b 16
+superagent/core/pkg/server/session_chat_handoff_test.go
+  s_625170961063e1::t_b1e99a022f423b 19
+superagent/core/pkg/server/session_chat_writer_test.go
+  s_625170961063e1::t_b1e99a022f423b 9-10
+superagent/tests/componentintegration/core/sessions_defaults_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 16-17
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 33
+superagent/core/pkg/server/outbox_channel.go
+  s_625170961063e1::t_bd7b8f6134169e 28-42
+  s_625170961063e1::t_5c8b2b8ff5adfd 16-26
+  s_625170961063e1::t_2e8da7213950dc 27
+superagent/core/pkg/server/work_stop_test.go
+  s_625170961063e1::t_b1e99a022f423b 20
+superagent/tests/componentintegration/core/issue_lifecycle_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 17
+superagent/core/pkg/server/mcp_telemetry.go
+  s_625170961063e1::t_b1e99a022f423b 15
+superagent/tests/componentintegration/core/massd_mount_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 31
+superagent/core/pkg/routing/route_test.go
+  s_625170961063e1::t_6e8416319ec13a 17-19,34-36,68-70
+superagent/core/pkg/ticket/create.go
+  s_625170961063e1::t_b1e99a022f423b 12
+superagent/core/pkg/storage/store.go
+  s_625170961063e1::t_5457799fa12afb 106
+  s_625170961063e1::t_f0eab884a374c3 191
+  s_625170961063e1::t_b1e99a022f423b 18-19
+superagent/core/pkg/ticket/service.go
+  s_625170961063e1::t_b1e99a022f423b 14
+superagent/core/pkg/server/http_telemetry.go
+  s_625170961063e1::t_b1e99a022f423b 9-10
+superagent/core/pkg/server/internal_event_query_test.go
+  s_625170961063e1::t_b1e99a022f423b 12
+superagent/core/pkg/server/mcp_http_test.go
+  s_625170961063e1::t_b1e99a022f423b 18,20
+superagent/core/pkg/ticket/mutation.go
+  s_625170961063e1::t_324bbb0f299c4c 150,156
+  s_625170961063e1::t_b1e99a022f423b 8,12
+superagent/core/pkg/server/watchdog_evidence.go
+  s_625170961063e1::t_b1e99a022f423b 11-13
+superagent/core/pkg/server/observer_session_status.go
+  s_625170961063e1::t_b1e99a022f423b 15
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_625170961063e1::t_b1e99a022f423b 17
+superagent/core/pkg/model/role_trace.go
+  s_625170961063e1::t_b1e99a022f423b 3-6
+cmd/superagent/subcommand/compose_status.go
+  s_625170961063e1::t_b1e99a022f423b 14-15
+superagent/core/pkg/server/http_session_binding.go
+  s_625170961063e1::t_b1e99a022f423b 9-10
+superagent/tests/testdata/corebuild/main.go
+  s_625170961063e1::t_26cfd70df51684 52-54
+superagent/core/pkg/server/core_queries.go
+  s_625170961063e1::t_b1e99a022f423b 14
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 26,29
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 22-23
+superagent/core/pkg/server/work_reminder_test.go
+  s_625170961063e1::t_b1e99a022f423b 10
+superagent/core/pkg/mcp/mcp.go
+  s_625170961063e1::t_b1e99a022f423b 9
+superagent/core/pkg/server/execution.go
+  s_625170961063e1::t_b1e99a022f423b 30
+superagent/core/pkg/server/issue_session_recovery_test.go
+  s_625170961063e1::t_b1e99a022f423b 9
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 27,29
+superagent/tests/componentintegration/core/work_process_test.go
+  s_625170961063e1::t_b1e99a022f423b 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "5c5ff5aa7dfa66ef6a012a437d8a9a837aecec69",
+  "prompts": {},
+  "sessions": {
+    "s_625170961063e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a292e2-a716-7c32-ad38-8cbeb582e312",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_08f33d4db59fdb": 47,
+    "t_08f4e116e44bd7": 47,
+    "t_1347b1067f2d41": 47,
+    "t_1d9ec2f3d7023d": 47,
+    "t_1e2da1d90323a1": 47,
+    "t_26cfd70df51684": 47,
+    "t_324bbb0f299c4c": 47,
+    "t_5457799fa12afb": 47,
+    "t_59dd05b91cf206": 47,
+    "t_5c8b2b8ff5adfd": 47,
+    "t_604f2ff5d834e2": 47,
+    "t_6e8416319ec13a": 47,
+    "t_80481515fd4fdf": 47,
+    "t_84de0d44e73430": 47,
+    "t_914ae7349cc118": 47,
+    "t_b1e99a022f423b": 47,
+    "t_bd7b8f6134169e": 47,
+    "t_c037186c683d1b": 47,
+    "t_d23c2407ae1fee": 47,
+    "t_d5cb67227a679f": 47,
+    "t_e7e6694d9c8968": 47,
+    "t_f0eab884a374c3": 47
+  }
+}
