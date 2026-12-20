@@ -43,7 +43,8 @@
     "idleReply": {
       "error": "Invariant SafeReplacement is violated",
       "test": "TestTicketWriterReleaseAfterIdleAndReply",
-      "file": "runtime_release.go",
+      "source_package": "./superagent/core/pkg/session",
+      "file": "release.go",
       "old": "b.RuntimeType != \"claude\" ||",
       "new": "false ||",
       "message": "shared writer still has workspace access"
