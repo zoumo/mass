@@ -14,6 +14,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -271,7 +272,7 @@ func TestIssueArchiveScheduledInputWinsInFlight(t *testing.T) {
 	f, operator := corefixture.EventFixture(t, proxy)
 	p := f.Start()
 	b, token := workBoundaryIssue(t, f, p)
-	task := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("wake", time.Now().UTC().Add(time.Hour).Format(time.RFC3339)))
+	task := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("wake", time.Now().UTC().Add(time.Hour).Format(time.RFC3339)))
 	evidence := internalRows(t, f, "kind='routed_message'")
 	require.Len(t, evidence, 1)
 	decision := corefixture.CompleteIssue("finish", 1, "")

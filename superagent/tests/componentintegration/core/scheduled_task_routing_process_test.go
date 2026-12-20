@@ -27,7 +27,7 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 
 	const tasks = "/apis/core/v1/scheduled-tasks"
-	status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, tasks, operator, core.CreateScheduledTaskRequest{
+	status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, tasks, operator, scheduledtask.CreateRequest{
 		OperationID: "system-followup",
 		Schedule: scheduledtask.ScheduledTaskSchedule{
 			Type: "once", RunAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
@@ -35,7 +35,7 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 		Content: []events.ContentBlock{events.Text("Check the job status.")},
 	})
 	require.Contains(t, []int{http.StatusOK, http.StatusCreated}, status, string(raw))
-	var task core.ScheduledTask
+	var task scheduledtask.ScheduledTask
 	require.NoError(t, json.Unmarshal(raw, &task))
 	require.Nil(t, task.Owner)
 	trigger := func(operationID string) model.Receipt {
@@ -72,7 +72,7 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 	require.Equal(t, third.EventID, corefixture.WaitDelivered(t, p, third.MessageID, "router", ""))
 	status, raw = corefixture.Request(t, http.MethodGet, p.Endpoint, tasks+"/"+task.ID, operator, nil)
 	require.Equal(t, http.StatusOK, status, string(raw))
-	var latest core.ScheduledTask
+	var latest scheduledtask.ScheduledTask
 	require.NoError(t, json.Unmarshal(raw, &latest))
 	require.Equal(t, "active", latest.Status)
 	require.Equal(t, task.NextRunAt, latest.NextRunAt)

@@ -20,9 +20,9 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-func listIssueScheduledTasks(t *testing.T, issue *roleMCPClient) []core.ScheduledTask {
+func listIssueScheduledTasks(t *testing.T, issue *roleMCPClient) []scheduledtask.ScheduledTask {
 	t.Helper()
-	return mcpWork[struct{ ScheduledTasks []core.ScheduledTask }](t, issue, "get_issue", map[string][]string{"include": {"scheduledTasks"}}).ScheduledTasks
+	return mcpWork[struct{ ScheduledTasks []scheduledtask.ScheduledTask }](t, issue, "get_issue", map[string][]string{"include": {"scheduledTasks"}}).ScheduledTasks
 }
 
 func scheduledTaskHistory(t *testing.T, p *corefixture.Process, operatorFile, id string) []core.Message {
@@ -88,7 +88,7 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	})
 	mcpWorkError(t, router, "create_scheduled_task", "forbidden", r)
 
-	task := mcpWork[core.ScheduledTask](t, issue, "create_scheduled_task", r)
+	task := mcpWork[scheduledtask.ScheduledTask](t, issue, "create_scheduled_task", r)
 	require.NotEmpty(t, task.ID)
 	require.NotNil(t, task.Owner)
 	require.Equal(t, "issue", task.Owner.Type)
@@ -96,9 +96,9 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	require.Equal(t, "active", task.Status)
 	require.Equal(t, 1, task.Revision)
 	require.Equal(t, "2090-01-02T00:00:00.012000000Z", task.NextRunAt)
-	require.Equal(t, task, mcpWork[core.ScheduledTask](t, issue, "create_scheduled_task", r))
-	require.Equal(t, task, mcpWork[core.ScheduledTask](t, issue, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(task.ID)))
-	require.Equal(t, []core.ScheduledTask{task}, listIssueScheduledTasks(t, issue))
+	require.Equal(t, task, mcpWork[scheduledtask.ScheduledTask](t, issue, "create_scheduled_task", r))
+	require.Equal(t, task, mcpWork[scheduledtask.ScheduledTask](t, issue, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(task.ID)))
+	require.Equal(t, []scheduledtask.ScheduledTask{task}, listIssueScheduledTasks(t, issue))
 	changedRequest := r
 	changedRequest.Content = []events.ContentBlock{events.Text("Different content under the same operation ID")}
 	mcpWorkError(t, issue, "create_scheduled_task", "conflict", changedRequest)
@@ -115,12 +115,12 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 		"operationId": "invalid-content", "scheduledTaskId": task.ID, "expectedRevision": task.Revision, "content": invalidContent,
 	})
 	require.Empty(t, listIssueScheduledTasks(t, foreign))
-	foreignTask := mcpWork[core.ScheduledTask](t, foreign, "create_scheduled_task", r)
+	foreignTask := mcpWork[scheduledtask.ScheduledTask](t, foreign, "create_scheduled_task", r)
 	require.NotEqual(t, task.ID, foreignTask.ID)
 
 	due := advanceClock(0).Add(time.Minute)
 	content := []events.ContentBlock{events.Text("Review the revised build evidence."), events.Text("Read the latest report first.")}
-	rescheduled := mcpWork[core.ScheduledTask](t, issue, "update_scheduled_task", map[string]any{
+	rescheduled := mcpWork[scheduledtask.ScheduledTask](t, issue, "update_scheduled_task", map[string]any{
 		"operationId": "reschedule", "scheduledTaskId": task.ID, "expectedRevision": task.Revision,
 		"schedule": scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: due.Format(time.RFC3339Nano)}, "content": content,
 	})
@@ -158,7 +158,7 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 
 	large := corefixture.ScheduledTaskInput("large", corefixture.ScheduledTaskPast)
 	large.Content = []events.ContentBlock{events.Text(strings.Repeat("long content ", 300))}
-	largeTask := mcpWork[core.ScheduledTask](t, issue, "create_scheduled_task", large)
+	largeTask := mcpWork[scheduledtask.ScheduledTask](t, issue, "create_scheduled_task", large)
 	largeMessage := waitScheduledTaskHistory(t, p, operatorFile, largeTask.ID, 1)[0]
 	byReference := peer.next(t, "turn/start")
 	require.Equal(t, binding.SessionID, byReference.session)
@@ -204,24 +204,24 @@ func TestScheduledTaskRevisionWinsBeforeFire(t *testing.T) {
 			p := f.Start("SUPERAGENT_TEST_GATE_STAGE=scheduled_task_before_fire", "SUPERAGENT_TEST_GATE_DIR="+gate)
 			t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
 			_, token := workBoundaryIssue(t, f, p)
-			selected := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("past-due", corefixture.ScheduledTaskPast))
+			selected := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("past-due", corefixture.ScheduledTaskPast))
 			waitWorkGate(t, gate, "scheduled_task_before_fire")
 			fields := map[string]any{"operationId": "race-change", "scheduledTaskId": selected.ID, "expectedRevision": selected.Revision}
 			switch action {
 			case "update":
 				fields["schedule"] = scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskLater}
-				changed := corefixture.RoleWork[core.ScheduledTask](t, p, token, "update_scheduled_task", fields)
+				changed := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "update_scheduled_task", fields)
 				require.Equal(t, "active", changed.Status)
 				require.Equal(t, selected.Revision+1, changed.Revision)
 			case "pause":
 				fields["status"] = "paused"
-				changed := corefixture.RoleWork[core.ScheduledTask](t, p, token, "update_scheduled_task", fields)
+				changed := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "update_scheduled_task", fields)
 				require.Equal(t, "paused", changed.Status)
 			case "delete":
 				corefixture.RoleWork[map[string]string](t, p, token, "delete_scheduled_task", fields)
 			}
 			corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
-			marker := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("next-scan", corefixture.ScheduledTaskPast))
+			marker := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("next-scan", corefixture.ScheduledTaskPast))
 			waitScheduledTaskHistory(t, p, operatorFile, marker.ID, 1)
 			require.Empty(t, scheduledTaskHistory(t, p, operatorFile, selected.ID))
 		})
@@ -241,7 +241,7 @@ func TestScheduledTaskFireCommitCrash(t *testing.T) {
 			t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
 			binding, token := workBoundaryIssue(t, f, p)
 			r := corefixture.ScheduledTaskInput("crash-due", advanceClock(0).Add(time.Minute).Format(time.RFC3339Nano))
-			task := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", r)
+			task := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", r)
 			advanceClock(time.Minute)
 			waitWorkGate(t, gate, stage)
 			p.Stop(t, true)
@@ -254,14 +254,14 @@ func TestScheduledTaskFireCommitCrash(t *testing.T) {
 			var accepted []core.Message
 			if stage == "scheduled_task_before_commit" {
 				waitWorkGate(t, resume, "scheduled_task_before_fire")
-				require.Equal(t, "active", corefixture.RoleWork[core.ScheduledTask](t, p, token, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(task.ID)).Status)
+				require.Equal(t, "active", corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(task.ID)).Status)
 				require.Empty(t, scheduledTaskHistory(t, p, operatorFile, task.ID))
 			} else {
 				require.Equal(t, "completed", corefixture.WaitScheduledTask(t, p, token, task.ID, "completed").Status)
 				accepted = scheduledTaskHistory(t, p, operatorFile, task.ID)
 				require.Len(t, accepted, 1)
 			}
-			require.Equal(t, task.ID, corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", r).ID)
+			require.Equal(t, task.ID, corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", r).ID)
 			corefixture.WriteFile(t, filepath.Join(resume, "release"), "release")
 			history := waitScheduledTaskHistory(t, p, operatorFile, task.ID, 1)
 			if accepted != nil {
@@ -282,10 +282,10 @@ func TestScheduledTaskSkipsRestartAndPauseWindows(t *testing.T) {
 	binding, token := workBoundaryIssue(t, f, p)
 	start := advanceClock(0)
 	first := start.Add(time.Minute).Format(time.RFC3339Nano)
-	once := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("missed-once", first))
+	once := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("missed-once", first))
 	recurringInput := corefixture.ScheduledTaskInput("recurring", first)
 	recurringInput.Schedule = scheduledtask.ScheduledTaskSchedule{Type: "interval", Every: json.RawMessage(`"1m"`)}
-	recurring := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", recurringInput)
+	recurring := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", recurringInput)
 	p.Stop(t, false)
 	advanceClock(3*time.Minute + time.Second)
 	p = f.Start(clock)
@@ -293,17 +293,17 @@ func TestScheduledTaskSkipsRestartAndPauseWindows(t *testing.T) {
 	corefixture.WaitScheduledTask(t, p, token, once.ID, "completed")
 	require.Empty(t, scheduledTaskHistory(t, p, operatorFile, once.ID))
 	require.Empty(t, scheduledTaskHistory(t, p, operatorFile, recurring.ID))
-	resumed := corefixture.RoleWork[core.ScheduledTask](t, p, token, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(recurring.ID))
+	resumed := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(recurring.ID))
 	require.Equal(t, start.Add(4*time.Minute).Format("2006-01-02T15:04:05.000000000Z"), resumed.NextRunAt)
 	advanceClock(4 * time.Minute)
 	firstMessage := waitScheduledTaskHistory(t, p, operatorFile, recurring.ID, 1)[0]
 	corefixture.WaitWorkEvent(t, p, firstMessage.EventID, "sent")
-	paused := corefixture.RoleWork[core.ScheduledTask](t, p, token, "update_scheduled_task", map[string]any{
+	paused := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "update_scheduled_task", map[string]any{
 		"operationId": "pause", "scheduledTaskId": recurring.ID, "expectedRevision": resumed.Revision, "status": "paused",
 	})
 	require.Empty(t, paused.NextRunAt)
 	advanceClock(7*time.Minute + time.Second)
-	resumed = corefixture.RoleWork[core.ScheduledTask](t, p, token, "update_scheduled_task", map[string]any{
+	resumed = corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "update_scheduled_task", map[string]any{
 		"operationId": "resume", "scheduledTaskId": recurring.ID, "expectedRevision": paused.Revision, "status": "active",
 	})
 	require.Equal(t, start.Add(8*time.Minute).Format("2006-01-02T15:04:05.000000000Z"), resumed.NextRunAt)
@@ -333,7 +333,7 @@ func TestScheduledTaskDeliveryAcrossIssueBlock(t *testing.T) {
 			p = f.Start("SUPERAGENT_TEST_GATE_STAGE=issue_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
 			t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
 			corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "ready")
-			task := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("wake", corefixture.ScheduledTaskPast))
+			task := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("wake", corefixture.ScheduledTaskPast))
 			message := waitScheduledTaskHistory(t, p, operatorFile, task.ID, 1)[0]
 			waitWorkGate(t, gate, "issue_before_rpc")
 			change := issueBlockArgs("transition", current.Revision, reason)
@@ -372,27 +372,27 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 			p := f.Start(clock)
 			binding, token := workBoundaryIssue(t, f, p)
 			due := advanceClock(0).Add(time.Minute).Format(time.RFC3339Nano)
-			future := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("long-lead", due))
+			future := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("long-lead", due))
 			interval := corefixture.ScheduledTaskInput("interval", due)
 			interval.Schedule = scheduledtask.ScheduledTaskSchedule{Type: "interval", Every: json.RawMessage(`"1m"`)}
-			recurring := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", interval)
-			changeStatus := func(task core.ScheduledTask, status string) core.ScheduledTask {
+			recurring := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", interval)
+			changeStatus := func(task scheduledtask.ScheduledTask, status string) scheduledtask.ScheduledTask {
 				t.Helper()
-				return corefixture.RoleWork[core.ScheduledTask](t, p, token, "update_scheduled_task", map[string]any{
+				return corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "update_scheduled_task", map[string]any{
 					"operationId": task.ID + "-" + status, "scheduledTaskId": task.ID, "expectedRevision": task.Revision, "status": status,
 				})
 			}
-			paused := changeStatus(corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("paused", due)), "paused")
-			read := func(task core.ScheduledTask) core.ScheduledTask {
+			paused := changeStatus(corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("paused", due)), "paused")
+			read := func(task scheduledtask.ScheduledTask) scheduledtask.ScheduledTask {
 				t.Helper()
-				return corefixture.RoleWork[core.ScheduledTask](t, p, token, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(task.ID))
+				return corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(task.ID))
 			}
 			p.Stop(t, false)
 			gate := t.TempDir()
 			p = f.Start(clock, "SUPERAGENT_TEST_GATE_STAGE=issue_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
 			t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
 			corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "ready")
-			past := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("claimed-before-terminal", corefixture.ScheduledTaskPast))
+			past := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("claimed-before-terminal", corefixture.ScheduledTaskPast))
 			message := waitScheduledTaskHistory(t, p, operatorFile, past.ID, 1)[0]
 			waitWorkGate(t, gate, "issue_before_rpc")
 			var terminal core.Issue
@@ -414,7 +414,7 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 			require.Equal(t, message.EventID, corefixture.WaitDelivered(t, p, message.ID, "issue", binding.OwnerID))
 			require.Equal(t, "completed", read(past).Status)
 			require.Equal(t, terminal, corefixture.RoleWork[core.Issue](t, p, token, "get_issue", struct{}{}))
-			for _, task := range []core.ScheduledTask{future, recurring, paused} {
+			for _, task := range []scheduledtask.ScheduledTask{future, recurring, paused} {
 				require.Equal(t, task, read(task))
 			}
 			status, data := corefixture.RequestMCPTool(t, p.Endpoint, "create_scheduled_task", token, corefixture.ScheduledTaskInput("terminal", corefixture.ScheduledTaskPast))
@@ -493,7 +493,7 @@ func TestInternalEventScheduledTaskLateReceiptAfterIssueCompletion(t *testing.T)
 	p = f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
 	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
 	corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "ready")
-	task := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("accepted-before-completion", corefixture.ScheduledTaskPast))
+	task := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("accepted-before-completion", corefixture.ScheduledTaskPast))
 	message := waitScheduledTaskHistory(t, p, operatorFile, task.ID, 1)[0]
 	waitWorkGate(t, gate, stage)
 	require.Equal(t, "dispatching", corefixture.ReadRecord[corefixture.WorkEventRecord](t, p, "internal-events/"+message.EventID).Status)
@@ -520,7 +520,7 @@ func TestCanceledIssueResumesForNewScheduledInput(t *testing.T) {
 	f, operator := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
 	b, token := workBoundaryIssue(t, f, p)
-	task := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("later", corefixture.ScheduledTaskLater))
+	task := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("later", corefixture.ScheduledTaskLater))
 	canceled := corefixture.RoleWork[core.Issue](t, p, token, "cancel_issue", corefixture.CancelIssue("cancel", 1))
 	corefixture.WaitObservedStop(t, p, "session-bindings", b.ID)
 	observeFixtureIdle(t, boundary, b)

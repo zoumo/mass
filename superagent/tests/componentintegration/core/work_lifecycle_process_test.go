@@ -23,6 +23,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
@@ -443,7 +444,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	decodeInternalBatch(t, activityInput, activity.EventID)
 	activityInput.accept()
 	corefixture.WaitRouteStatus(t, p, activity.EventID, "sent")
-	sleepingTask := mcpWork[core.ScheduledTask](t, issue, "create_scheduled_task", corefixture.ScheduledTaskInput("before-issue-cancel", corefixture.ScheduledTaskLater))
+	sleepingTask := mcpWork[scheduledtask.ScheduledTask](t, issue, "create_scheduled_task", corefixture.ScheduledTaskInput("before-issue-cancel", corefixture.ScheduledTaskLater))
 	issueCancel := corefixture.CancelIssue("cancel-issue", 1)
 	oldIssue := mcpWork[core.Issue](t, issue, "cancel_issue", issueCancel)
 	mcpWorkError(t, issue, "cancel_issue", "stale_binding", issueCancel)
@@ -508,7 +509,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	reopenedIssue := mcpWork[core.Issue](t, newOwner, "reopen_issue", corefixture.ReopenIssue("reopen-issue", oldIssue.Revision))
 	require.Equal(t, "active", reopenedIssue.Status)
 	require.Equal(t, oldIssue.Revision+1, reopenedIssue.Revision)
-	require.Equal(t, []core.ScheduledTask{sleepingTask}, listIssueScheduledTasks(t, newOwner))
+	require.Equal(t, []scheduledtask.ScheduledTask{sleepingTask}, listIssueScheduledTasks(t, newOwner))
 	require.Equal(t, "canceled", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID).Status)
 	require.Len(t, ticketBindings(t, p), 2)
 	mcpWorkError(t, issue, "create_ticket", "stale_binding", corefixture.TicketInput(f.Dir, "old-delayed-command"))

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"os"
 	"path/filepath"
@@ -55,11 +56,11 @@ func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, 
 	case "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket":
 		return s.ticketCommand(ctx, b, tool, raw)
 	case "create_scheduled_task":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CreateScheduledTaskRequest) string { return r.OperationID }, createScheduledTask)
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.CreateRequest) string { return r.OperationID }, createScheduledTask)
 	case "update_scheduled_task":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r UpdateScheduledTaskRequest) string { return r.OperationID }, updateScheduledTask)
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.UpdateRequest) string { return r.OperationID }, updateScheduledTask)
 	case "delete_scheduled_task":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r ScheduledTaskRevision) string { return r.OperationID }, deleteScheduledTask)
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r scheduledtask.Revision) string { return r.OperationID }, deleteScheduledTask)
 	default:
 		return nil, model.Problem("forbidden", "tool is outside current role capability")
 	}
