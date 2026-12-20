@@ -55,7 +55,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 	ctx, finish := s.telemetry.startOperation(ctx, "outbox.enqueue", b.Role)
 	outcome := "queued"
 	defer func() { finish(operationOutcome(retErr, outcome)) }()
-	if err := req.Content.normalize(); err != nil {
+	if err := req.Content.Normalize(); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(req.MessageID) == "" || strings.TrimSpace(req.OperationID) == "" {
