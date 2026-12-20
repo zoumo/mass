@@ -11,7 +11,7 @@ Run these commands from the repository root.
 
 ```sh
 export OPENOBSERVE_AUTHORIZATION="Basic $(printf '%s:%s' "$ZO_ROOT_USER_EMAIL" "$ZO_ROOT_USER_PASSWORD" | base64 | tr -d '\n')"
-docker compose -p superagent-telemetry -f superagent/telemetry/../../telemetry/compose.yaml up -d
+docker compose -p superagent-telemetry -f superagent/telemetry/compose.yaml up -d
 ```
 
 Open `http://127.0.0.1:15080` and select the `default` organization. If the
@@ -245,7 +245,7 @@ or retained spans.
 ## Stop the stack
 
 ```sh
-docker compose -p superagent-telemetry -f superagent/telemetry/../../telemetry/compose.yaml down
+docker compose -p superagent-telemetry -f superagent/telemetry/compose.yaml down
 ```
 
 Compose keeps the project volume. The `--volumes` flag also removes the local

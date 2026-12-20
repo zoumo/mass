@@ -31,7 +31,7 @@ type TraceQueryConfig struct {
 func takeTelemetryQueryConfig(c *Config, fields map[string]any, resolve func(string) string) error {
 	for key := range fields {
 		if strings.EqualFold(key, "openobserve") {
-			return model.Problem("invalid_argument", "openobserve was replaced by metricsQuery and traceQuery. See superagent/telemetry/README.md#migrate-openobserve-query-configuration")
+			return model.Problem("invalid_argument", "openobserve was replaced by metricsQuery and traceQuery. See docs/upgrading.md#migrate-openobserve-query-configuration")
 		}
 	}
 	metrics, err := takeQueryFields(fields, "metricsQuery", "endpoint", "credentialFile")

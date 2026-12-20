@@ -2,6 +2,7 @@
 package model
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -152,9 +153,15 @@ func ValidateContentString(value, path string) error {
 	return nil
 }
 
+func decodeStrict(raw json.RawMessage, dst any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(dst)
+}
+
 func validateMarkdownContent(raw json.RawMessage) (any, error) {
 	var data markdownContentData
-	if err := json.Unmarshal(raw, &data); err != nil {
+	if err := decodeStrict(raw, &data); err != nil {
 		return nil, Problem("invalid_argument", "content.data for markdown must contain a text string")
 	}
 	return data, ValidateContentString(data.Text, "content.data.text")
@@ -162,7 +169,7 @@ func validateMarkdownContent(raw json.RawMessage) (any, error) {
 
 func validateOptionsContent(raw json.RawMessage) (any, error) {
 	var data optionsContentData
-	if err := json.Unmarshal(raw, &data); err != nil {
+	if err := decodeStrict(raw, &data); err != nil {
 		return nil, Problem("invalid_argument", "content.data for options must contain a prompt string and an options array of id and label strings")
 	}
 	if err := ValidateContentString(data.Prompt, "content.data.prompt"); err != nil {
