@@ -1,6 +1,7 @@
-package core
+package mcp
 
 import (
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"reflect"
 
@@ -20,8 +21,8 @@ func (r mcpSchemaRegistry) Schema(t reflect.Type, _ bool, hint string) *huma.Sch
 	return r.Registry.Schema(t, false, hint)
 }
 
-func roleTools(role string) []mcp.Tool {
-	text := stringSchema()
+func RoleTools(role string) []mcp.Tool {
+	text := StringSchema()
 	revision := map[string]any{"type": "integer", "minimum": 1}
 	limit := map[string]any{"type": "integer", "minimum": 1, "maximum": 200}
 	array := func(item map[string]any) map[string]any { return map[string]any{"type": "array", "items": item} }
@@ -33,16 +34,16 @@ func roleTools(role string) []mcp.Tool {
 		if model.TraceRoleTool(name) {
 			props[model.TriggerEventArg] = map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": model.TriggerEventDescription}
 		}
-		return objectSchema(props, required...)
+		return ObjectSchema(props, required...)
 	}
 	tool := func(name, description string, props map[string]any, required ...string) mcp.Tool {
 		return mcp.Tool{Name: name, Description: description, InputSchema: toolSchema(name, props, required...)}
 	}
-	evidence := array(objectSchema(map[string]any{"kind": enum("trigger_message", "internal_event"), "id": text}, "kind", "id"))
+	evidence := array(ObjectSchema(map[string]any{"kind": enum("trigger_message", "internal_event"), "id": text}, "kind", "id"))
 	evidence["minItems"] = 1
 	refs := array(map[string]any{"oneOf": []any{
-		objectSchema(map[string]any{"kind": enum(delivery.MessageRefKind), "id": text, "inline": map[string]any{"type": "boolean", "description": "Set true only when the recipient needs the original text or attachments now. Otherwise grant a reference for on-demand get_trigger_message."}}, "kind", "id"),
-		objectSchema(map[string]any{"kind": enum("internal_event"), "id": text}, "kind", "id"),
+		ObjectSchema(map[string]any{"kind": enum(delivery.MessageRefKind), "id": text, "inline": map[string]any{"type": "boolean", "description": "Set true only when the recipient needs the original text or attachments now. Otherwise grant a reference for on-demand get_trigger_message."}}, "kind", "id"),
+		ObjectSchema(map[string]any{"kind": enum("internal_event"), "id": text}, "kind", "id"),
 	}})
 	refs["minItems"] = 1
 	ticketTool := func(name, description string, required ...string) mcp.Tool {
@@ -83,7 +84,7 @@ func roleTools(role string) []mcp.Tool {
 	)
 	if role == "router" {
 		ids := map[string]any{"type": "array", "items": text, "minItems": 1, "uniqueItems": true}
-		target := objectSchema(map[string]any{"messageIds": ids, "issueId": text, "create": objectSchema(map[string]any{"title": text, "workspace": text}, "title", "workspace")}, "messageIds")
+		target := ObjectSchema(map[string]any{"messageIds": ids, "issueId": text, "create": ObjectSchema(map[string]any{"title": text, "workspace": text}, "title", "workspace")}, "messageIds")
 		target["oneOf"] = []map[string]any{{"required": []string{"issueId"}}, {"required": []string{"create"}}}
 		targets := array(target)
 		targets["minItems"] = 1
@@ -95,7 +96,7 @@ func roleTools(role string) []mcp.Tool {
 			tool("ignore_trigger_messages", "Resolve current routing requests without assigning additional Issues.", map[string]any{"operationId": text, "messageIds": ids, "requestEventIds": requests, "reason": text}, "operationId", "messageIds", "requestEventIds", "reason"))
 	}
 	registry := mcpSchemaRegistry{huma.NewMapRegistry("", huma.DefaultSchemaNamer)}
-	scheduledContent := map[string]any{"type": "array", "items": (triggerContentSchema{}).Schema(registry), "minItems": 1}
+	scheduledContent := map[string]any{"type": "array", "items": (TriggerContentSchema{}).Schema(registry), "minItems": 1}
 	schedule := scheduledtask.ScheduleSchema()
 	nullableContent := map[string]any{"anyOf": []any{model.StructuredContentInputSchema(), map[string]any{"type": "null"}}}
 	return append(tools,
@@ -122,4 +123,10 @@ func roleTools(role string) []mcp.Tool {
 		tool("update_scheduled_task", "Change the schedule, content, or state of a scheduled task at its current revision. Set status to paused or active. Supply at least one change.", map[string]any{"operationId": text, "scheduledTaskId": text, "expectedRevision": revision, "schedule": schedule, "content": scheduledContent, "status": enum("active", "paused")}, "operationId", "scheduledTaskId", "expectedRevision"),
 		tool("delete_scheduled_task", "Delete a scheduled task in your Issue at its current revision.", map[string]any{"operationId": text, "scheduledTaskId": text, "expectedRevision": revision}, "operationId", "scheduledTaskId", "expectedRevision"),
 	)
+}
+
+type TriggerContentSchema struct{}
+
+func (TriggerContentSchema) Schema(registry huma.Registry) *huma.Schema {
+	return registry.Schema(reflect.TypeFor[events.ContentBlock](), false, "")
 }

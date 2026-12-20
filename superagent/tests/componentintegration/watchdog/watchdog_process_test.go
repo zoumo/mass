@@ -19,7 +19,7 @@ import (
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/integration/testsupport/watchdogfixture"
 )

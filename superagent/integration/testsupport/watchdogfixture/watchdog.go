@@ -21,7 +21,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )

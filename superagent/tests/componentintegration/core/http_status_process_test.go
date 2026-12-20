@@ -15,7 +15,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )

@@ -1,6 +1,7 @@
 package core
 
 import (
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 
 	"context"
@@ -34,17 +35,17 @@ func seedCUABindings(t *testing.T, store *Store) {
 
 func newCUARequest(t *testing.T, ctx context.Context, endpoint, httpMethod, role, mcpMethod, tool string, payload io.Reader) *http.Request {
 	t.Helper()
-	req, err := http.NewRequestWithContext(ctx, httpMethod, endpoint+cuaMCPPath, payload)
+	req, err := http.NewRequestWithContext(ctx, httpMethod, endpoint+mcppkg.CUAPath, payload)
 	require.NoError(t, err)
 	if role != "" {
 		req.Header.Set("Authorization", "Bearer "+role+"-fixture-token")
 	}
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(mcpProtocolVersionHeader, mcpModernProtocolVersion)
-	req.Header.Set(mcpMethodHeader, mcpMethod)
+	req.Header.Set(mcppkg.ProtocolVersionHeader, mcppkg.ModernProtocolVersion)
+	req.Header.Set(mcppkg.MethodHeader, mcpMethod)
 	if tool != "" {
-		req.Header.Set(mcpNameHeader, tool)
+		req.Header.Set(mcppkg.NameHeader, tool)
 	}
 	return req
 }
@@ -112,7 +113,7 @@ func TestCUAHTTPModernAdmission(t *testing.T) {
 	}{
 		{
 			"legacy handshake", "initialize", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}`,
-			func(req *http.Request) { req.Header.Set(mcpProtocolVersionHeader, "2025-11-25") }, 400, mcp.CodeUnsupportedProtocolVersion,
+			func(req *http.Request) { req.Header.Set(mcppkg.ProtocolVersionHeader, "2025-11-25") }, 400, mcp.CodeUnsupportedProtocolVersion,
 		},
 		{
 			"modern handshake", "initialize", "", cuaRequestBody("initialize", ""),
@@ -120,7 +121,7 @@ func TestCUAHTTPModernAdmission(t *testing.T) {
 		},
 		{
 			"missing version", "tools/call", "pty_start", cuaRequestBody("tools/call", start),
-			func(req *http.Request) { req.Header.Del(mcpProtocolVersionHeader) }, 400, mcp.CodeHeaderMismatch,
+			func(req *http.Request) { req.Header.Del(mcppkg.ProtocolVersionHeader) }, 400, mcp.CodeHeaderMismatch,
 		},
 		{
 			"method mismatch", "tools/list", "pty_start", cuaRequestBody("tools/call", start),
@@ -131,7 +132,7 @@ func TestCUAHTTPModernAdmission(t *testing.T) {
 			nil, 400, mcp.CodeHeaderMismatch,
 		},
 		{
-			"metadata mismatch", "tools/call", "pty_start", strings.Replace(cuaRequestBody("tools/call", start), mcpModernProtocolVersion, "2025-11-25", 1),
+			"metadata mismatch", "tools/call", "pty_start", strings.Replace(cuaRequestBody("tools/call", start), mcppkg.ModernProtocolVersion, "2025-11-25", 1),
 			nil, 400, mcp.CodeHeaderMismatch,
 		},
 		{

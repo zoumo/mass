@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	observerpkg "github.com/zoumo/mass/superagent/core/pkg/observer"
 	"math"
 	"net/url"
 	"slices"
@@ -49,7 +50,7 @@ func (s *Server) performance(ctx context.Context, q url.Values) (telemetryPerfor
 	}
 	// Cover the default minute-long export period at short resolutions.
 	lookback := "[" + strconv.FormatInt(max(90, step), 10) + "s]"
-	queries, err := observerMetricQueries(q, lookback)
+	queries, err := observerpkg.MetricQueries(q, lookback)
 	if err != nil {
 		return result, err
 	}
@@ -60,7 +61,7 @@ func (s *Server) performance(ctx context.Context, q url.Values) (telemetryPerfor
 	from := until - seconds
 	expressions := make([]string, len(queries))
 	for i, query := range queries {
-		expressions[i] = query.expression
+		expressions[i] = query.Expression
 	}
 	ranges, err := s.metricsQuery.QueryRanges(ctx, expressions, from, until, step)
 	if errors.Is(err, telemetryquery.ErrBusy) {
@@ -72,7 +73,7 @@ func (s *Server) performance(ctx context.Context, q url.Values) (telemetryPerfor
 	result = telemetryPerformance{From: from, Until: until, StepSeconds: step, Metrics: make([]performanceMetric, len(queries))}
 	for i, query := range queries {
 		result.Metrics[i] = performanceMetric{
-			ID: query.id, Series: projectPerformanceSeries(ranges[i].Series, query.labels, from, until, step),
+			ID: query.ID, Series: projectPerformanceSeries(ranges[i].Series, query.Labels, from, until, step),
 			Unavailable: ranges[i].Err != nil,
 		}
 	}
@@ -129,11 +130,11 @@ func observerMetricDimensions(raw map[string]string, labels []string) (map[strin
 				return nil, false
 			}
 		case "superagent_action":
-			if value != "" && !metricFilterValue.MatchString(value) {
+			if value != "" && !observerpkg.ValidMetricFilter.MatchString(value) {
 				return nil, false
 			}
 		default:
-			if !metricFilterValue.MatchString(value) {
+			if !observerpkg.ValidMetricFilter.MatchString(value) {
 				return nil, false
 			}
 		}

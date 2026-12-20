@@ -1,4 +1,4 @@
-package core
+package http
 
 import (
 	"io/fs"
@@ -16,7 +16,7 @@ const (
 	webCSP      = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 )
 
-func registerWeb(router *chi.Mux) {
+func RegisterWeb(router *chi.Mux) {
 	files := web.Assets()
 	if files == nil {
 		return
@@ -41,10 +41,10 @@ func registerWeb(router *chi.Mux) {
 		page := strings.TrimSuffix(name, "/")
 		switch {
 		case name == "assets" || strings.HasPrefix(name, "assets/"):
-			serveWebFile(w, r, files, "dist/"+name)
+			WebFile(w, r, files, "dist/"+name)
 		case (page == "" || fs.ValidPath(page)) && path.Ext(page) == "":
 			// React resolves the page path and query from the browser URL.
-			serveWebFile(w, r, files, "dist/index.html")
+			WebFile(w, r, files, "dist/index.html")
 		default:
 			http.NotFound(w, r)
 		}
@@ -54,11 +54,15 @@ func registerWeb(router *chi.Mux) {
 	router.HandleFunc(consolePath+"*", serve)
 }
 
-func serveWebFile(w http.ResponseWriter, r *http.Request, files fs.FS, name string) {
+func WebFile(w http.ResponseWriter, r *http.Request, files fs.FS, name string) {
 	info, err := fs.Stat(files, name)
 	if err != nil || !info.Mode().IsRegular() {
 		http.NotFound(w, r)
 		return
 	}
 	http.ServeFileFS(w, r, files, name)
+}
+
+func isReadMethod(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead
 }

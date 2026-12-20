@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"io"
 	"log/slog"
 	"mime"
@@ -28,7 +29,7 @@ func newCUAHTTP(parent context.Context, store *Store, idle time.Duration, relay 
 	}
 	logger := slog.New(slog.DiscardHandler)
 	server := mcp.NewServer(&mcp.Implementation{Name: cuaMCPName, Version: "v1"}, &mcp.ServerOptions{
-		Logger: logger, SupportedProtocolVersions: []string{mcpModernProtocolVersion},
+		Logger: logger, SupportedProtocolVersions: []string{mcppkg.ModernProtocolVersion},
 	})
 	relay.RegisterTools(server, endpoint.acquirePTY)
 	endpoint.handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
@@ -83,8 +84,8 @@ func (s *Server) serveCUA(w http.ResponseWriter, r *http.Request) {
 		s.write(w, http.StatusBadRequest, mcpHTTPResponse{JSONRPC: "2.0", Error: parseErr})
 		return
 	}
-	if rejection := admitModernMCPRequest(r.Header, request); rejection != nil {
-		s.write(w, rejection.status, mcpHTTPResponse{JSONRPC: "2.0", ID: request.ID, Error: rejection.err})
+	if rejection := mcppkg.AdmitModernMCPRequest(r.Header, request); rejection != nil {
+		s.write(w, rejection.StatusCode, mcpHTTPResponse{JSONRPC: "2.0", ID: request.ID, Error: rejection.RPCError})
 		return
 	}
 
@@ -97,7 +98,7 @@ func (s *Server) serveCUA(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-		r.Header.Set(mcpNameHeader, mcpToolName(request.Params))
+		r.Header.Set(mcppkg.NameHeader, mcppkg.ToolName(request.Params))
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	s.cua.handler.ServeHTTP(w, r)

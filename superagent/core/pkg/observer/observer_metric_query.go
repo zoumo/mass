@@ -1,4 +1,4 @@
-package core
+package observer
 
 import (
 	"net/url"
@@ -15,14 +15,14 @@ const (
 	mcpDurationMetric  = "superagent_mcp_tool_duration"
 )
 
-var metricFilterValue = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,128}$`)
+var ValidMetricFilter = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,128}$`)
 
-type metricRangeQuery struct {
-	id, expression string
-	labels         []string
+type MetricRangeQuery struct {
+	ID, Expression string
+	Labels         []string
 }
 
-func observerMetricQueries(q url.Values, lookback string) ([]metricRangeQuery, error) {
+func MetricQueries(q url.Values, lookback string) ([]MetricRangeQuery, error) {
 	for name, values := range q {
 		if len(values) != 1 || values[0] == "" {
 			return nil, model.Problem("invalid_argument", "use one nonempty value per metrics parameter")
@@ -33,15 +33,15 @@ func observerMetricQueries(q url.Values, lookback string) ([]metricRangeQuery, e
 	}
 	switch q.Get("metric") {
 	case "", "process", "cpu", "rss", "goroutines", "file_descriptors":
-		return processMetricQueries(q, lookback)
+		return ProcessMetricQueries(q, lookback)
 	case "mcp_rate", "mcp_failure_rate", "mcp_p95":
-		return mcpMetricQueries(q)
+		return MCPMetricQueries(q)
 	default:
 		return nil, model.Problem("invalid_argument", "unknown metric")
 	}
 }
 
-func processMetricQueries(q url.Values, lookback string) ([]metricRangeQuery, error) {
+func ProcessMetricQueries(q url.Values, lookback string) ([]MetricRangeQuery, error) {
 	if q.Has("role") || q.Has("tool") || q.Has("action") || q.Has("outcome") {
 		return nil, model.Problem("invalid_argument", "MCP filters require an MCP metric")
 	}
@@ -49,7 +49,7 @@ func processMetricQueries(q url.Values, lookback string) ([]metricRangeQuery, er
 	if service != "" && service != "massd" && service != "superagent-core" {
 		return nil, model.Problem("invalid_argument", "unknown metrics service")
 	}
-	if instance != "" && !metricFilterValue.MatchString(instance) {
+	if instance != "" && !ValidMetricFilter.MatchString(instance) {
 		return nil, model.Problem("invalid_argument", "invalid metrics instance")
 	}
 	selector := []string{processServices, `service_instance_id!=""`}
@@ -79,19 +79,19 @@ func processMetricQueries(q url.Values, lookback string) ([]metricRangeQuery, er
 		}
 		return expression
 	}
-	queries := []metricRangeQuery{
+	queries := []MetricRangeQuery{
 		{"cpu", "sum" + group + "(rate(process_cpu_time" + selectors + "[5m]))", labels},
 		{"rss", gauge("process_memory_usage"), labels},
 		{"goroutines", gauge("go_goroutine_count"), labels},
 		{"file_descriptors", gauge("process_unix_file_descriptor_count"), labels},
 	}
 	if id := q.Get("metric"); id != "" && id != "process" {
-		queries = slices.DeleteFunc(queries, func(query metricRangeQuery) bool { return query.id != id })
+		queries = slices.DeleteFunc(queries, func(query MetricRangeQuery) bool { return query.ID != id })
 	}
 	return queries, nil
 }
 
-func mcpMetricQueries(q url.Values) ([]metricRangeQuery, error) {
+func MCPMetricQueries(q url.Values) ([]MetricRangeQuery, error) {
 	if q.Has("service") || q.Has("instance") {
 		return nil, model.Problem("invalid_argument", "service and instance filters require a process metric")
 	}
@@ -108,7 +108,7 @@ func mcpMetricQueries(q url.Values) ([]metricRangeQuery, error) {
 			labels = []string{label}
 		}
 		if value := q.Get(name); value != "" {
-			if !metricFilterValue.MatchString(value) || (name == "outcome" && id == "mcp_failure_rate") {
+			if !ValidMetricFilter.MatchString(value) || (name == "outcome" && id == "mcp_failure_rate") {
 				return nil, model.Problem("invalid_argument", "invalid MCP metrics filter")
 			}
 			filters = append(filters, label+`="`+value+`"`)
@@ -132,7 +132,7 @@ func mcpMetricQueries(q url.Values) ([]metricRangeQuery, error) {
 		buckets := metricGroup(append([]string{"le"}, labels...))
 		expression = "histogram_quantile(0.95, sum" + buckets + "(" + rate("_bucket", filters) + "))"
 	}
-	return []metricRangeQuery{{id, expression, labels}}, nil
+	return []MetricRangeQuery{{id, expression, labels}}, nil
 }
 
 func metricGroup(labels []string) string {

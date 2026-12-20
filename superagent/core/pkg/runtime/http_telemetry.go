@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	observerpkg "github.com/zoumo/mass/superagent/core/pkg/observer"
 	"net/http"
 	"reflect"
 
@@ -23,9 +24,9 @@ type telemetryTraceInput struct {
 func (s *Server) registerTelemetryResources(api *httpAPI) {
 	registerJSONRead(s, api, huma.Operation{
 		Path: telemetryCapabilitiesPath, OperationID: "getTelemetryCapabilities", Summary: "Read enabled Web telemetry signals",
-		Tags: []string{"Telemetry"}, Responses: api.readResponses(api.schema(reflect.TypeFor[observerTelemetryCapabilities]()), false),
-	}, func(context.Context, *struct{}, bool) (observerTelemetryCapabilities, error) {
-		return s.observerTelemetry.capabilities(), nil
+		Tags: []string{"Telemetry"}, Responses: api.readResponses(api.schema(reflect.TypeFor[observerpkg.Capabilities]()), false),
+	}, func(context.Context, *struct{}, bool) (observerpkg.Capabilities, error) {
+		return s.observerTelemetry.Capabilities(), nil
 	})
 
 	traceResponses := api.readResponses(api.schema(reflect.TypeFor[telemetryTrace]()), true)
@@ -71,7 +72,7 @@ func (s *Server) registerTelemetryResources(api *httpAPI) {
 		{telemetryTracePath, "exportTelemetryTraces", "Export OTLP Traces"},
 		{telemetryMetricsPath, "exportTelemetryMetrics", "Export OTLP Metrics"},
 	} {
-		wire := map[string]*huma.MediaType{observerOTLPContentType: {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}}
+		wire := map[string]*huma.MediaType{observerpkg.OTLPContentType: {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}}
 		api.registerRaw(huma.Operation{
 			Method: http.MethodPost, Path: signal.path, OperationID: signal.operation, Summary: signal.summary, Tags: []string{"Telemetry"},
 			Description: "Available when Core enables this signal. Accepts uncompressed Protobuf up to 1 MiB with a three-second read deadline and request rate limits.",
@@ -90,7 +91,7 @@ func (s *Server) registerTelemetryResources(api *httpAPI) {
 				"503": {Description: "OTLP backend or gateway unavailable"},
 			},
 		}, func(w http.ResponseWriter, r *http.Request) {
-			s.observerTelemetry.serve(w, r)
+			s.observerTelemetry.Serve(w, r)
 		})
 	}
 }

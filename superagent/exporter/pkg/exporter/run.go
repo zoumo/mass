@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	"github.com/zoumo/mass/superagent/exporter/pkg/mirror"
 )
 

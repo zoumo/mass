@@ -1,6 +1,7 @@
 package core
 
 import (
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 
 	"encoding/json"
@@ -98,10 +99,10 @@ func TestMCPRoleEndpoints(t *testing.T) {
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/apis/mcp/"+role, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set(mcpMethodHeader, method)
-		req.Header.Set(mcpProtocolVersionHeader, mcpModernProtocolVersion)
+		req.Header.Set(mcppkg.MethodHeader, method)
+		req.Header.Set(mcppkg.ProtocolVersionHeader, mcppkg.ModernProtocolVersion)
 		if tool != "" {
-			req.Header.Set(mcpNameHeader, tool)
+			req.Header.Set(mcppkg.NameHeader, tool)
 		}
 		if bindingID != "" {
 			req.Header.Set("Authorization", "Bearer "+tokens[bindingID])

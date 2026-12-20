@@ -1,4 +1,4 @@
-package core
+package observer
 
 import (
 	"slices"
@@ -11,17 +11,17 @@ import (
 	tracedata "go.opentelemetry.io/proto/otlp/trace/v1"
 )
 
-func filterObserverTraces(input *tracespb.ExportTraceServiceRequest) {
+func FilterTraces(input *tracespb.ExportTraceServiceRequest) {
 	input.ResourceSpans = slices.DeleteFunc(input.GetResourceSpans(), func(resource *tracedata.ResourceSpans) bool {
-		resource.Resource = observerResource(resource.GetResource())
+		resource.Resource = Resource(resource.GetResource())
 		resource.SchemaUrl = ""
 		resource.ScopeSpans = slices.DeleteFunc(resource.GetScopeSpans(), func(scope *tracedata.ScopeSpans) bool {
-			scope.Scope = observerScope()
+			scope.Scope = Scope()
 			scope.SchemaUrl = ""
 			scope.Spans = slices.DeleteFunc(scope.GetSpans(), func(span *tracedata.Span) bool {
 				switch span.GetName() {
 				case "observer.document", "observer.view", "observer.http":
-					span.Attributes = observerAttributes(span.GetAttributes())
+					span.Attributes = Attributes(span.GetAttributes())
 					span.Events = nil
 					span.Links = nil
 					if status := span.GetStatus(); status != nil {
@@ -38,12 +38,12 @@ func filterObserverTraces(input *tracespb.ExportTraceServiceRequest) {
 	})
 }
 
-func filterObserverMetrics(input *metricspb.ExportMetricsServiceRequest) {
+func FilterMetrics(input *metricspb.ExportMetricsServiceRequest) {
 	input.ResourceMetrics = slices.DeleteFunc(input.GetResourceMetrics(), func(resource *metricdata.ResourceMetrics) bool {
-		resource.Resource = observerResource(resource.GetResource())
+		resource.Resource = Resource(resource.GetResource())
 		resource.SchemaUrl = ""
 		resource.ScopeMetrics = slices.DeleteFunc(resource.GetScopeMetrics(), func(scope *metricdata.ScopeMetrics) bool {
-			scope.Scope = observerScope()
+			scope.Scope = Scope()
 			scope.SchemaUrl = ""
 			scope.Metrics = slices.DeleteFunc(scope.GetMetrics(), dropObserverMetric)
 			return len(scope.GetMetrics()) == 0
@@ -59,14 +59,14 @@ func dropObserverMetric(metric *metricdata.Metric) bool {
 	case "http.client.request.duration", "superagent.observer.view.duration":
 		histogram := metric.GetHistogram()
 		for _, point := range histogram.GetDataPoints() {
-			point.Attributes = observerAttributes(point.GetAttributes())
+			point.Attributes = Attributes(point.GetAttributes())
 			point.Exemplars = nil
 		}
 		return histogram == nil
 	case "superagent.observer.live.active", "superagent.observer.live.ended":
 		sum := metric.GetSum()
 		for _, point := range sum.GetDataPoints() {
-			point.Attributes = observerAttributes(point.GetAttributes())
+			point.Attributes = Attributes(point.GetAttributes())
 			point.Exemplars = nil
 		}
 		return sum == nil
@@ -75,7 +75,7 @@ func dropObserverMetric(metric *metricdata.Metric) bool {
 	}
 }
 
-func observerResource(resource *resourcepb.Resource) *resourcepb.Resource {
+func Resource(resource *resourcepb.Resource) *resourcepb.Resource {
 	attributes := []*commonpb.KeyValue{{
 		Key:   "service.name",
 		Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: "superagent-web"}},
@@ -91,11 +91,11 @@ func observerResource(resource *resourcepb.Resource) *resourcepb.Resource {
 	return &resourcepb.Resource{Attributes: attributes}
 }
 
-func observerScope() *commonpb.InstrumentationScope {
+func Scope() *commonpb.InstrumentationScope {
 	return &commonpb.InstrumentationScope{Name: "superagent.observer"}
 }
 
-func observerAttributes(attributes []*commonpb.KeyValue) []*commonpb.KeyValue {
+func Attributes(attributes []*commonpb.KeyValue) []*commonpb.KeyValue {
 	return slices.DeleteFunc(attributes, func(attribute *commonpb.KeyValue) bool {
 		switch attribute.GetKey() {
 		case "http.request.method", "superagent.observer.api", "superagent.observer.view", "superagent.outcome":

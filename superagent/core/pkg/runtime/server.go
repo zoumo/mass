@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	observerpkg "github.com/zoumo/mass/superagent/core/pkg/observer"
 	"io"
 	"log/slog"
 	"net"
@@ -40,7 +41,7 @@ type Server struct {
 	executionDone                chan struct{}
 	observerCancel               context.CancelFunc
 	observerLife                 context.Context
-	observerTelemetry            *observerTelemetryGateway
+	observerTelemetry            *observerpkg.TelemetryGateway
 	metricsQuery                 *telemetryquery.MetricsClient
 	traceQuery                   *telemetryquery.TraceClient
 	embeddedMassd                *massd.Instance
@@ -104,13 +105,13 @@ func StartWithContext(ctx context.Context, c Config, options coreserver.Telemetr
 			return nil, err
 		}
 	}
-	gateway, err := newObserverTelemetryGateway(options.OTLP)
+	gateway, err := observerpkg.NewTelemetryGateway(options.OTLP)
 	if err != nil {
 		return nil, err
 	}
 	defer func() {
 		if result != nil {
-			gateway.close()
+			gateway.Close()
 		}
 	}()
 	store, err := OpenStore(ctx, c, options)
@@ -220,7 +221,7 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 	}
 	defer s.metricsQuery.Close()
 	defer s.traceQuery.Close()
-	defer s.observerTelemetry.close()
+	defer s.observerTelemetry.Close()
 	// Shutdown closes admission before waiting for active requests. A timeout never
 	// closes SQLite underneath an active transaction; the process exits without a false receipt.
 	if s.executionCancel != nil {

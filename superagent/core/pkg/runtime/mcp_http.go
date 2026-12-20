@@ -18,6 +18,7 @@ import (
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"go.opentelemetry.io/otel/trace"
 
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -29,9 +30,9 @@ type roleMCP struct {
 }
 
 var roleMCPs = [...]roleMCP{
-	{role: "router", name: "superagent-router", path: "/apis/mcp/router", operationID: "callRouterMcp", tools: roleTools("router")},
-	{role: "issue", name: "superagent-issue", path: "/apis/mcp/issue", operationID: "callIssueMcp", tools: roleTools("issue")},
-	{role: "ticket", name: "superagent-ticket", path: "/apis/mcp/ticket", operationID: "callTicketMcp", tools: roleTools("ticket")},
+	{role: "router", name: "superagent-router", path: "/apis/mcp/router", operationID: "callRouterMcp", tools: mcppkg.RoleTools("router")},
+	{role: "issue", name: "superagent-issue", path: "/apis/mcp/issue", operationID: "callIssueMcp", tools: mcppkg.RoleTools("issue")},
+	{role: "ticket", name: "superagent-ticket", path: "/apis/mcp/ticket", operationID: "callTicketMcp", tools: mcppkg.RoleTools("ticket")},
 }
 
 func roleMCPFor(role string) (roleMCP, bool) {
@@ -139,10 +140,10 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, endpoint roleM
 		return
 	}
 	lifecycle.decoded(request, mcpRequestToolName(request), len(body), time.Since(bodyStart).Milliseconds())
-	if rejection := admitModernMCPRequest(r.Header, request); rejection != nil {
-		lifecycle.rejected("invalid_argument", mcpAdmissionReason(rejection.err))
+	if rejection := mcppkg.AdmitModernMCPRequest(r.Header, request); rejection != nil {
+		lifecycle.rejected("invalid_argument", mcpAdmissionReason(rejection.RPCError))
 		observe()
-		send(rejection.status, mcpHTTPResponse{JSONRPC: "2.0", ID: request.ID, Error: rejection.err})
+		send(rejection.StatusCode, mcpHTTPResponse{JSONRPC: "2.0", ID: request.ID, Error: rejection.RPCError})
 		return
 	}
 
@@ -174,7 +175,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, endpoint roleM
 	response := mcpHTTPResponse{JSONRPC: "2.0", ID: request.ID}
 	status := http.StatusOK
 	if err != nil {
-		response.Error = mcpRPCError(err)
+		response.Error = mcppkg.RPCError(err)
 		if response.Error.Code == rpc2.CodeInvalidParams {
 			status = http.StatusBadRequest
 		}
@@ -203,36 +204,16 @@ func mcpAdmissionReason(err *rpc2.Error) string {
 }
 
 // Retain the wire ID so signed numbers and their original precision round-trip.
-type mcpHTTPRequest struct {
-	JSONRPC string           `json:"jsonrpc"`
-	Method  string           `json:"method"`
-	Params  *json.RawMessage `json:"params,omitempty"`
-	ID      json.RawMessage  `json:"id,omitempty"`
-}
 
-func decodeMCPHTTPRequest(body []byte) (mcpHTTPRequest, *rpc2.Error) {
-	var request mcpHTTPRequest
+func decodeMCPHTTPRequest(body []byte) (mcppkg.Request, *rpc2.Error) {
+	var request mcppkg.Request
 	if !json.Valid(body) {
 		return request, &rpc2.Error{Code: rpc2.CodeParseError, Message: "Parse error"}
 	}
-	if err := jsonv2.Unmarshal(body, &request, jsonv2.RejectUnknownMembers(true)); err != nil || !request.valid() {
+	if err := jsonv2.Unmarshal(body, &request, jsonv2.RejectUnknownMembers(true)); err != nil || !mcppkg.Valid(request) {
 		return request, &rpc2.Error{Code: rpc2.CodeInvalidRequest, Message: "Invalid Request"}
 	}
 	return request, nil
-}
-
-func (r mcpHTTPRequest) valid() bool {
-	if r.JSONRPC != "2.0" || r.Method == "" {
-		return false
-	}
-	if r.ID == nil {
-		return true
-	}
-	first := r.ID[0]
-	if first == '"' {
-		return true
-	}
-	return (first == '-' || (first >= '0' && first <= '9')) && !bytes.ContainsAny(r.ID, ".eE")
 }
 
 type mcpHTTPResponse struct {
@@ -242,7 +223,7 @@ type mcpHTTPResponse struct {
 	Error   *rpc2.Error     `json:"error,omitempty"`
 }
 
-func (endpoint roleMCP) mcpRequest(request mcpHTTPRequest, b sessionpkg.SessionBinding) (any, error) {
+func (endpoint roleMCP) mcpRequest(request mcppkg.Request, b sessionpkg.SessionBinding) (any, error) {
 	// Native clients discover their MCP server while Create or Resume is still opening.
 	if b.State != "ready" && b.State != "pending" {
 		return nil, model.Problem("stale_binding", "binding is inactive")
@@ -250,16 +231,16 @@ func (endpoint roleMCP) mcpRequest(request mcpHTTPRequest, b sessionpkg.SessionB
 	switch request.Method {
 	case "server/discover":
 		if decodeStrict(*request.Params, &mcp.DiscoverParams{}) != nil {
-			return nil, mcpInvalidParams()
+			return nil, mcppkg.InvalidParams()
 		}
 		return endpoint.mcpPrivateResult(map[string]any{
-			"supportedVersions": []string{mcpModernProtocolVersion},
+			"supportedVersions": []string{mcppkg.ModernProtocolVersion},
 			"capabilities":      mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
-		}, map[string]any{mcpBindingMeta: mcpBindingIdentity(b)}), nil
+		}, map[string]any{mcppkg.BindingMeta: mcppkg.BindingIdentity(b)}), nil
 	case "tools/list":
 		var p mcp.ListToolsParams
 		if decodeStrict(*request.Params, &p) != nil || p.Cursor != "" {
-			return nil, mcpInvalidParams()
+			return nil, mcppkg.InvalidParams()
 		}
 		return endpoint.mcpPrivateResult(map[string]any{"tools": endpoint.tools}, nil), nil
 	default:
@@ -307,7 +288,7 @@ func (endpoint roleMCP) prepareMCPTool(params *json.RawMessage, b sessionpkg.Ses
 	}
 	call := mcpToolCall{metricName: "_unknown"}
 	if params == nil || jsonv2.Unmarshal(*params, &p, jsonv2.RejectUnknownMembers(true)) != nil || p.Name == "" {
-		return call, mcpInvalidParams()
+		return call, mcppkg.InvalidParams()
 	}
 	call.name = p.Name
 	if knownMCPTools[p.Name] {
@@ -323,7 +304,7 @@ func (endpoint roleMCP) prepareMCPTool(params *json.RawMessage, b sessionpkg.Ses
 	if len(call.arguments) == 0 {
 		call.arguments = json.RawMessage(`{}`)
 	} else if call.arguments[0] != '{' {
-		return call, mcpInvalidParams()
+		return call, mcppkg.InvalidParams()
 	}
 	return call, nil
 }
