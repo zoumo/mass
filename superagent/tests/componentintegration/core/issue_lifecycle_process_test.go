@@ -2,8 +2,6 @@ package core_test
 
 import (
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/delivery"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 

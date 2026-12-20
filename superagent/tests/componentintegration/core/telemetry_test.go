@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,6 +22,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 

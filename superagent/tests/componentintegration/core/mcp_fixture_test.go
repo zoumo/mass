@@ -2,12 +2,12 @@ package core_test
 
 import (
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 func mcpListIssuesFixture(t *testing.T, c *roleMCPClient, id string) core.Issue {

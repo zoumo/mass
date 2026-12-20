@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"sync/atomic"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -14,6 +13,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 

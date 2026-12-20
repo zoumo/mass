@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net"
 	"net/http"
 	"net/url"
@@ -29,6 +28,7 @@ import (
 	massstore "github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )

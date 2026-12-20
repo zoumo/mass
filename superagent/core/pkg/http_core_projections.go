@@ -1,10 +1,11 @@
 package core
 
 import (
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 // The store assembles these projections from saved resources and related data.

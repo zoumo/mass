@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"regexp"
@@ -12,6 +11,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const (

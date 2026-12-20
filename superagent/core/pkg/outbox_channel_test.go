@@ -1,12 +1,13 @@
 package core
 
 import (
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func TestOutboxDeliveryQueryPlan(t *testing.T) {

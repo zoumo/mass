@@ -2,9 +2,10 @@
 package server
 
 import (
-	"github.com/zoumo/mass/internal/otlpexport"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/zoumo/mass/internal/otlpexport"
 )
 
 type TelemetryOptions struct {

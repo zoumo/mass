@@ -3,12 +3,12 @@ package core
 import (
 	"context"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const (

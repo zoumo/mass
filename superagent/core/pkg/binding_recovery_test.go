@@ -3,12 +3,13 @@ package core
 import (
 	"database/sql"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func TestBindingRecoveryRestart(t *testing.T) {

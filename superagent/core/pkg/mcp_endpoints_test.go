@@ -2,9 +2,6 @@ package core
 
 import (
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
-	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +9,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 type roleReply struct {

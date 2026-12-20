@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"math"
 	"net/url"
 	"slices"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type telemetryPerformance struct {

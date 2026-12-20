@@ -2,13 +2,14 @@ package core
 
 import (
 	"context"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"reflect"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const watchdogReadPath = coreResourcePrefix + "watchdog"

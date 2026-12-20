@@ -15,8 +15,10 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
-type Binding struct{ ID, Role, OwnerID string }
-type Mutation func(context.Context, *sql.Tx, Binding) (any, error)
+type (
+	Binding  struct{ ID, Role, OwnerID string }
+	Mutation func(context.Context, *sql.Tx, Binding) (any, error)
+)
 
 type MutationDependencies struct {
 	CreationKey    func(prefix, scope, operation string) string

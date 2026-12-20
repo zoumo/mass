@@ -3,9 +3,6 @@ package core
 import (
 	"database/sql"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
-	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +13,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 func startCoreResourceFixture(t *testing.T) (*Server, *httptest.Server) {

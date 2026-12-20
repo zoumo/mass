@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"regexp"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 func (s *Store) preparationRevision(ctx context.Context, b SessionBinding) (int, error) {

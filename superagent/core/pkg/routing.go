@@ -5,10 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/issue"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"path/filepath"
 	"strings"
+
+	"github.com/zoumo/mass/superagent/core/pkg/issue"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type Issue struct {

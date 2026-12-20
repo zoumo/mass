@@ -3,9 +3,10 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"slices"
 	"strings"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 func validIncludes(includes []string, allowed ...string) error {

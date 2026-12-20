@@ -3,10 +3,10 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type ticketSessionObservation struct {

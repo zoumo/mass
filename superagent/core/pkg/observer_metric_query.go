@@ -1,11 +1,12 @@
 package core
 
 import (
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const (

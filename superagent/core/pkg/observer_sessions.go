@@ -5,8 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"strings"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type sessionWorkspaceEntry struct {

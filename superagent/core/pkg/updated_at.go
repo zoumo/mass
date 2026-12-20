@@ -3,8 +3,9 @@ package core
 import (
 	"context"
 	"database/sql"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const issueTicketChangeMode = "issue-ticket-change"

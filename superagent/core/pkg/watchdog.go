@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"log/slog"
 	"os"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 // WatchdogDefaultTimeout bounds evidence collection and inference.

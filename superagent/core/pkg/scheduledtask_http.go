@@ -1,7 +1,6 @@
 package core
 
 import (
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"mime"
 	"net/http"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 )
 

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"reflect"
 
@@ -9,6 +8,7 @@ import (
 
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 func (s *Server) registerMassd(api *httpAPI) {

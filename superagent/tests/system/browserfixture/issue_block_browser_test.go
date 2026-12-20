@@ -2,11 +2,11 @@ package browserfixture
 
 import (
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"net/http"
 	"testing"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 

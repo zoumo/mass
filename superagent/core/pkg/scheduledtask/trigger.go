@@ -18,7 +18,8 @@ type DueTask struct {
 
 func DueTasks(ctx context.Context, db interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, cutoff time.Time) ([]DueTask, error) {
+}, cutoff time.Time,
+) ([]DueTask, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id,body->>'$.revision',next_run_at FROM scheduled_tasks
  WHERE status='active' AND deleted_at IS NULL AND next_run_at<=? ORDER BY next_run_at,seq`, cutoff.UTC().Format(model.UTCTimestamp))
 	if err != nil {

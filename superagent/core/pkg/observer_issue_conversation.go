@@ -5,11 +5,12 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"math"
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 // The same event kinds drive the conversation sidebar and timeline.

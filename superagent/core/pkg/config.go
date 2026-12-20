@@ -3,8 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"log/slog"
 	"os"
@@ -19,6 +17,8 @@ import (
 
 	"github.com/zoumo/mass/internal/httpaddress"
 	"github.com/zoumo/mass/massd/pkg/massd"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 // Source identifies a Trigger account.

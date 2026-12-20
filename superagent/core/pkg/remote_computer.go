@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/zoumo/mass/extensions/cua"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type RemoteComputerConfig struct {

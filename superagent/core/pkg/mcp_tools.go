@@ -1,12 +1,13 @@
 package core
 
 import (
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	scheduledtask "github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	scheduledtask "github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 )
 
 // MCP input schemas are standalone. Inline content block references so the tool

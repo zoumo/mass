@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"reflect"
 
@@ -10,6 +9,8 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 // APIPrefix is the URL path prefix for the Core v1 HTTP API.

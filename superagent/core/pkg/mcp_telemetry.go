@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
@@ -11,6 +10,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type mcpCallTelemetryContextKey struct{}
