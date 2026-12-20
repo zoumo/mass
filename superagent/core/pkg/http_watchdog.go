@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 const watchdogReadPath = coreResourcePrefix + "watchdog"
@@ -14,22 +15,8 @@ const watchdogReadPath = coreResourcePrefix + "watchdog"
 // WatchdogCheckPath starts one check against Core's embedded MASS.
 const WatchdogCheckPath = watchdogReadPath + "/check"
 
-type WatchdogSnapshot struct {
-	Enabled bool           `json:"enabled"`
-	Running bool           `json:"running"`
-	Latest  *WatchdogCheck `json:"latest,omitempty"`
-}
-
-type WatchdogCheck struct {
-	ReleaseUnconfirmed bool      `json:"releaseUnconfirmed,omitempty"`
-	ObservedAt         time.Time `json:"observedAt"`
-	Status             string    `json:"status" enum:"finding,no_finding,incomplete"`
-	Reason             string    `json:"reason"`
-	IssueID            string    `json:"issueId,omitempty"`
-	TicketID           string    `json:"ticketId,omitempty"`
-	Judgment           string    `json:"judgment,omitempty"`
-	Recommendation     string    `json:"recommendation,omitempty"`
-}
+type WatchdogSnapshot = corehttp.WatchdogSnapshot
+type WatchdogCheck = corehttp.WatchdogCheck
 
 func (s *Server) registerWatchdog(api *httpAPI) {
 	registerJSONRead(s, api, huma.Operation{
