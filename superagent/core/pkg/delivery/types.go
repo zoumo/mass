@@ -2,10 +2,10 @@ package delivery
 
 import (
 	"encoding/json"
+	"time"
+
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
-	"go.opentelemetry.io/otel/trace"
-	"time"
 )
 
 type ReplyRequest struct {
@@ -73,7 +73,6 @@ type Batch struct {
 	items               []Event
 	queuedAt            time.Time
 	method              string
-	links               []trace.Link
 }
 
 type Event struct {
@@ -95,13 +94,13 @@ type Event struct {
 	messageContent []eventMessageContent
 }
 
-func (b Batch) Items() []Event         { return b.items }
-func (b Batch) Input() runtime.Input   { return b.input }
-func (b Batch) HistoryOnly() bool      { return b.historyOnly }
-func (b Batch) Method() string         { return b.method }
-func (b Batch) QueuedAt() time.Time    { return b.queuedAt }
-func (b Batch) BindingID() string      { return b.bindingID }
-func (e Event) DeliveryStatus() string { return e.deliveryStatus }
+func (b Batch) Items() []Event          { return b.items }
+func (b Batch) Input() runtime.Input    { return b.input }
+func (b Batch) HistoryOnly() bool       { return b.historyOnly }
+func (b Batch) Method() string          { return b.method }
+func (b Batch) QueuedAt() time.Time     { return b.queuedAt }
+func (b Batch) BindingID() string       { return b.bindingID }
+func (d *Event) DeliveryStatus() string { return d.deliveryStatus }
 
 type EventQuery struct {
 	IssueID  string

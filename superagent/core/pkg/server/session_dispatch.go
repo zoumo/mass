@@ -1,8 +1,6 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"errors"
 	"slices"
@@ -10,6 +8,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 const (

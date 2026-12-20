@@ -1,8 +1,6 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"testing"
 	"time"
 
@@ -10,6 +8,7 @@ import (
 
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 

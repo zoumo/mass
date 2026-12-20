@@ -2,11 +2,12 @@ package server
 
 import (
 	"context"
-	observerpkg "github.com/zoumo/mass/superagent/core/pkg/observer"
 	"net/http"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	observerpkg "github.com/zoumo/mass/superagent/core/pkg/observer"
 )
 
 const (

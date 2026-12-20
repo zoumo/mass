@@ -1,8 +1,6 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -19,6 +17,7 @@ import (
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 

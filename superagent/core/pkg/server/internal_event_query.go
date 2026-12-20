@@ -1,8 +1,6 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -12,8 +10,8 @@ import (
 	"strings"
 
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
-
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 // Expansion choices belong to delivery. Public reads retain order and duplicates.

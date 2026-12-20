@@ -1,9 +1,6 @@
 package server
 
 import (
-	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -18,7 +15,9 @@ import (
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/require"
 
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 func seedCUABindings(t *testing.T, store *Store) {

@@ -1,8 +1,6 @@
 package core_test
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )

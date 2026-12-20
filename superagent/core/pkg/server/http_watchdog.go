@@ -1,8 +1,6 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"net/http"
 	"reflect"
@@ -12,6 +10,7 @@ import (
 
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 const watchdogReadPath = coreResourcePrefix + "watchdog"

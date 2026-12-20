@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	observerpkg "github.com/zoumo/mass/superagent/core/pkg/observer"
 	"io"
 	"log/slog"
 	"net"
@@ -24,6 +23,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	observerpkg "github.com/zoumo/mass/superagent/core/pkg/observer"
 	"github.com/zoumo/mass/superagent/core/pkg/redaction"
 )
 

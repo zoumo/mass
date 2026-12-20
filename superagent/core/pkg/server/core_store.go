@@ -1,8 +1,6 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"database/sql"
 	"sync"
@@ -17,6 +15,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )

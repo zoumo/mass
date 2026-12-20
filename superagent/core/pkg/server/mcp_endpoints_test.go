@@ -1,9 +1,6 @@
 package server
 
 import (
-	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )

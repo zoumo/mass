@@ -1,8 +1,6 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"encoding/json"
 	"mime"
 	"net/url"
@@ -11,6 +9,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 const (

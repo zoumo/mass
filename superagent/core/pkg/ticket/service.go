@@ -4,15 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"strings"
 	"sync"
 
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
@@ -193,18 +192,4 @@ func ticketForBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBindi
 
 func storageReadBound(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (Ticket, error) {
 	return ReadInIssue(ctx, tx, b.IssueID, b.OwnerID)
-}
-
-func bindingIdentity(b sessionpkg.SessionBinding) delivery.Identity {
-	return delivery.Identity{Kind: b.Role, IssueID: b.IssueID, TicketID: b.TicketID}
-}
-
-func participant(kind, id string) delivery.Identity {
-	if kind == "issue" {
-		return delivery.Identity{Kind: kind, IssueID: id}
-	}
-	if kind == "ticket" {
-		return delivery.Identity{Kind: kind, TicketID: id}
-	}
-	return delivery.Identity{Kind: kind}
 }

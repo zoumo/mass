@@ -9,7 +9,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	issuemodel "github.com/zoumo/mass/superagent/core/pkg/issue"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -133,7 +132,7 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 			map[string]any{"kind": "pull_request", "id": issue.OwnerID + "-pr2"},
 		}, event["refs"])
 	}
-	links := func() []issuemodel.PullRequest {
+	links := func() []issuepkg.PullRequest {
 		return corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+issue.OwnerID).PullRequests
 	}
 	before := links()

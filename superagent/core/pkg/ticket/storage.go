@@ -142,8 +142,7 @@ func decodeStrict(data []byte, value any) error {
 }
 
 func errorCode(err error) string {
-	var value *model.Error
-	if errors.As(err, &value) {
+	if value, ok := errors.AsType[*model.Error](err); ok {
 		return value.Code
 	}
 	return ""

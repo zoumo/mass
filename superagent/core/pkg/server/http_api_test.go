@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +16,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 )
 
 func TestCutoverOpenAPI(t *testing.T) {

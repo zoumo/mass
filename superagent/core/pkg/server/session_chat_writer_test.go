@@ -1,13 +1,13 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 func TestSessionChatWriterRelease(t *testing.T) {

@@ -1,8 +1,6 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"bytes"
 	"context"
 	"database/sql"
@@ -25,6 +23,7 @@ import (
 	massstore "github.com/zoumo/mass/massd/pkg/store"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 type sessionChatCommand struct {

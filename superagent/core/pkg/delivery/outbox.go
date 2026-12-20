@@ -73,7 +73,6 @@ func (s *Service) Reply(ctx context.Context, b Binding, req ReplyRequest) (_ jso
 		return nil, storageError()
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO outbox(id,message_id,author_kind,author_id,content,status) VALUES(?,?,?,?,?,?)`, item.ID, item.MessageID, author.Kind, author.id(), string(content), "pending")
-
 	if err != nil {
 		return nil, storageError()
 	}

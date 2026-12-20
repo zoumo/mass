@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/delivery"
-	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"strings"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/superagent/core/internal/ent/internalevent"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
@@ -43,17 +43,6 @@ func (r eventIdentity) valid() bool {
 	default:
 		return false
 	}
-}
-
-func checkInternalEventRef(ctx context.Context, tx *sql.Tx, id string) error {
-	var exists bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM internal_events WHERE event_id=?)", id).Scan(&exists); err != nil {
-		return storageError()
-	}
-	if !exists {
-		return model.Problem("not_found", "internal event not found")
-	}
-	return nil
 }
 
 type eventMessageContent struct {

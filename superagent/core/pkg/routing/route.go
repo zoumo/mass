@@ -117,7 +117,7 @@ func (s *Service) Decide(ctx context.Context, binding delivery.Binding, request 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.beginTx(ctx, nil)
+	tx, err := s.beginTx(ctx)
 	if err != nil {
 		return nil, storageError()
 	}
@@ -255,7 +255,7 @@ func (s *Service) DeclineMessage(ctx context.Context, binding delivery.Binding, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.beginTx(ctx, nil)
+	tx, err := s.beginTx(ctx)
 	if err != nil {
 		return nil, storageError()
 	}
@@ -325,7 +325,7 @@ func (s *Service) UnsubscribeThread(ctx context.Context, binding delivery.Bindin
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.beginTx(ctx, nil)
+	tx, err := s.beginTx(ctx)
 	if err != nil {
 		return nil, storageError()
 	}

@@ -1,8 +1,6 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"log/slog"
 	"sync"
@@ -12,6 +10,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 type sessionTitleTarget struct {

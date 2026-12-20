@@ -1,13 +1,10 @@
 package corefixture
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,6 +30,8 @@ import (
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 // This is the controlled execution boundary. Core, SQLite, MASS client,

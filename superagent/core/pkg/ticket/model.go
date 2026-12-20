@@ -5,9 +5,8 @@ package ticket
 import (
 	"encoding/json"
 
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 type Ticket struct {

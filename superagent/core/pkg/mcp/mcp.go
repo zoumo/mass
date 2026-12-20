@@ -1,13 +1,12 @@
 package mcp
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"errors"
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 func ObjectSchema(props map[string]any, required ...string) map[string]any {

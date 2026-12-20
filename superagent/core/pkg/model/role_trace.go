@@ -1,7 +1,9 @@
 package model
 
-const TriggerEventArg = "triggerEventId"
-const TriggerEventDescription = "For an action caused by an input event, copy its event_id into triggerEventId. Use the event that prompted this action, not a Message ID or a piece of evidence. Omit the field for proactive actions with no triggering event."
+const (
+	TriggerEventArg         = "triggerEventId"
+	TriggerEventDescription = "For an action caused by an input event, copy its event_id into triggerEventId. Use the event that prompted this action, not a Message ID or a piece of evidence. Omit the field for proactive actions with no triggering event."
+)
 
 func TraceRoleTool(tool string) bool {
 	switch tool {

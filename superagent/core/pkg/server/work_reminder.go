@@ -1,13 +1,9 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -15,6 +11,9 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 const latestDispatch = `SELECT event_id FROM internal_events

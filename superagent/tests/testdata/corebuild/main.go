@@ -49,6 +49,9 @@ func build() error {
 		if name == "scheduledtask_mutation" {
 			path = filepath.Join(superagent, "core", "pkg", "scheduledtask", "mutation.go")
 		}
+		if name == "outbox_channel" {
+			path = filepath.Join(superagent, "core", "pkg", "delivery", "outbox_channel.go")
+		}
 		if name == "component" {
 			path = filepath.Join(superagent, "triggers", "pkg", "github", "component.go")
 		}

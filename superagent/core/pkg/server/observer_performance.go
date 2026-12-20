@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	observerpkg "github.com/zoumo/mass/superagent/core/pkg/observer"
 	"math"
 	"net/url"
 	"slices"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	observerpkg "github.com/zoumo/mass/superagent/core/pkg/observer"
 )
 
 type telemetryPerformance struct {

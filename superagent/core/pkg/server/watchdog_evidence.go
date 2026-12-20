@@ -1,16 +1,16 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 const watchdogMaxTextBytes = 1500

@@ -1,13 +1,13 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"net/http"
 	"net/url"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 const sessionBindingPath = coreResourcePrefix + "session-bindings/{bindingId}"

@@ -3,8 +3,6 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/zoumo/mass/superagent/core/pkg/delivery"
-	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,7 +12,9 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -247,8 +247,8 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	errorCode(t, status, body, http.StatusNotFound, "not_found")
 
 	follow := submit("dws", newInput("follow", "after-subscription", events.Text("A follow-on request.")))
-	delivery := corefixture.WaitRouteStatus(t, p, follow.EventID, "sent")
-	require.Equal(t, issueID, delivery.Recipient.IssueID)
+	routeDelivery := corefixture.WaitRouteStatus(t, p, follow.EventID, "sent")
+	require.Equal(t, issueID, routeDelivery.Recipient.IssueID)
 	returned := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", routing.DeclineMessageRequest{EventID: follow.EventID, Reason: "needs reassignment"})
 	returnedID := readReturnID(t, returned)
 	corefixture.WaitRouteStatus(t, p, returnedID, "sent")

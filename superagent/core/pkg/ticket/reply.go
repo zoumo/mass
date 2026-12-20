@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/delivery"
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 const latestDispatch = `SELECT event_id FROM internal_events

@@ -15,9 +15,10 @@ import (
 	"syscall"
 	"time"
 
+	_ "modernc.org/sqlite"
+
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
-	_ "modernc.org/sqlite"
 
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -102,7 +103,7 @@ type Handle interface {
 // fixtures that create an in-memory or temporary SQLite database themselves.
 func FromDB(db *sql.DB) *Store {
 	store := &Store{db: db, entities: NewEntClient(db)}
-	_ = db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='trace_associations')`).Scan(&store.hasTraceAssociations)
+	_ = db.QueryRowContext(context.Background(), `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='trace_associations')`).Scan(&store.hasTraceAssociations)
 	return store
 }
 
@@ -179,10 +180,6 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 	}
 
 	dbPath := filepath.Join(c.DataDir, "core.sqlite")
-	hasHeader, err := checkDatabaseHeader(dbPath)
-	if err != nil {
-		return nil, err
-	}
 	lock, err := os.OpenFile(filepath.Join(c.DataDir, ".core.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, model.Problem("unavailable", "cannot open Core ownership lock")
@@ -191,7 +188,7 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 		_ = lock.Close()
 		return nil, model.Problem("conflict", "data directory is already owned by another Core")
 	}
-	hasHeader, err = checkDatabaseHeader(dbPath)
+	hasHeader, err := checkDatabaseHeader(dbPath)
 	if err != nil {
 		_ = lock.Close()
 		return nil, err

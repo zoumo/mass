@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +11,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 const (

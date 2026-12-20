@@ -65,7 +65,7 @@ func (s *Service) submitMessage(ctx context.Context, source delivery.Source, mes
 	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.beginTx(ctx, nil)
+	tx, err := s.beginTx(ctx)
 	if err != nil {
 		return result, storageError()
 	}

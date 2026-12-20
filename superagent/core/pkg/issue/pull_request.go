@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -90,7 +91,7 @@ func (s *Service) RegisterPullRequests(ctx context.Context, b Binding, raw []byt
 			}
 			return map[string]string{"event_id": eventID}, nil
 		}
-		if err != sql.ErrNoRows {
+		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, storageError()
 		}
 		issueID := b.OwnerID

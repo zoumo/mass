@@ -14,7 +14,9 @@ func TestValidateRouteRequiresExplicitMessagesAndRequestEvents(t *testing.T) {
 	request := RouteRequest{OperationID: "op-1", Reason: "route"}
 	err := validateRoute(request, "route")
 
-	require.Equal(t, "invalid_argument", err.(*model.Error).Code)
+	var problem *model.Error
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "invalid_argument", problem.Code)
 }
 
 func TestValidateRouteRequiresCompleteTargetCoverage(t *testing.T) {
@@ -29,7 +31,9 @@ func TestValidateRouteRequiresCompleteTargetCoverage(t *testing.T) {
 	}
 	err := validateRoute(request, "route")
 
-	require.Equal(t, "invalid_argument", err.(*model.Error).Code)
+	var problem *model.Error
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "invalid_argument", problem.Code)
 }
 
 func TestValidateRouteAcceptsIssueAndCreateTargets(t *testing.T) {
@@ -61,5 +65,7 @@ func TestValidateRouteIgnoreRejectsTargets(t *testing.T) {
 	}
 	err := validateRoute(request, "ignore")
 
-	require.Equal(t, "invalid_argument", err.(*model.Error).Code)
+	var problem *model.Error
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "invalid_argument", problem.Code)
 }

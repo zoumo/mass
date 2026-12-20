@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/issue"
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 const (
@@ -147,13 +147,13 @@ func (s *Service) ticketCommand(ctx context.Context, b sessionpkg.SessionBinding
 	})
 }
 
-func (s *Service) ApplyCommand(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, issue issue.Issue, id, tool string, create CreateTicketRequest, r TicketRequest) (WorkReceipt, delivery.Event, error) {
+func (s *Service) ApplyCommand(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, issueValue issue.Issue, id, tool string, create CreateTicketRequest, r TicketRequest) (WorkReceipt, delivery.Event, error) {
 	var t Ticket
 	var err error
 	var event delivery.Event
 	var result WorkReceipt
 	if tool == "create_ticket" {
-		t, err = s.createTicket(ctx, tx, issue, b, create)
+		t, err = s.createTicket(ctx, tx, issueValue, b, create)
 	} else {
 		t, err = issueTicket(ctx, tx, b, r.TicketID)
 		if err == nil {

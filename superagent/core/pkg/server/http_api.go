@@ -2,8 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	httppkg "github.com/zoumo/mass/superagent/core/pkg/http"
-	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"net/http"
 	"reflect"
 
@@ -12,6 +10,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 
+	httppkg "github.com/zoumo/mass/superagent/core/pkg/http"
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 

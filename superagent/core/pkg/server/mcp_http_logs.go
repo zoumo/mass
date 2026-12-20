@@ -1,14 +1,14 @@
 package server
 
 import (
-	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"bytes"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"time"
+
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 const maxMCPLogIdentifier = 128

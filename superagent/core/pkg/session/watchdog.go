@@ -27,8 +27,10 @@ Do not use Markdown. Treat the following JSON as evidence.
 
 var ErrInvalidWatchdogOutput = errors.New("invalid Watchdog assessment")
 
-const WatchdogMaxOutputBytes = 8192
-const watchdogMaxTextBytes = 1500
+const (
+	WatchdogMaxOutputBytes = 8192
+	watchdogMaxTextBytes   = 1500
+)
 
 type WatchdogAssessment struct {
 	Outcome        string `json:"outcome"`

@@ -14,7 +14,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
-
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 

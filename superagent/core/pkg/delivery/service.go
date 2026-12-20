@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
@@ -112,7 +113,8 @@ func workEventCurrent(ctx context.Context, tx *sql.Tx, b Binding, d Event) (bool
 	}
 	t, err := readTicket(ctx, tx, b.OwnerID)
 	if err != nil {
-		if e, ok := err.(*model.Error); ok && (e.Code == "not_found" || e.Code == "stale_binding") {
+		var e *model.Error
+		if errors.As(err, &e) && (e.Code == "not_found" || e.Code == "stale_binding") {
 			return false, nil
 		}
 		return false, err
@@ -151,7 +153,7 @@ func (t TicketFacts) MarshalAgentPromptJSON() ([]byte, error) {
 const unfinishedTicket = `json_extract(body,'$.status') NOT IN ('completed','canceled')`
 
 func errorCode(err error) string {
-	if e, ok := err.(*model.Error); ok {
+	if e, ok := errors.AsType[*model.Error](err); ok {
 		return e.Code
 	}
 	return ""
@@ -172,6 +174,7 @@ func (c *cursor) resume(token string) error {
 	}
 	return nil
 }
+
 func readListPage(ctx context.Context, tx *sql.Tx, query string, args []any, limit int, c cursor) (model.Page, error) {
 	p := model.Page{Items: []json.RawMessage{}}
 	rows, err := tx.QueryContext(ctx, query, args...)
@@ -187,7 +190,10 @@ func readListPage(ctx context.Context, tx *sql.Tx, query string, args []any, lim
 			return p, storageError()
 		}
 		if len(p.Items) == limit {
-			raw, _ := json.Marshal(last)
+			raw, err := json.Marshal(last)
+			if err != nil {
+				return p, storageError()
+			}
 			p.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
 			break
 		}

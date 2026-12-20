@@ -22,7 +22,6 @@ var (
 	bindingCreation       = tracePhase{"session-bindings", "creation"}
 	scheduledTaskRevision = tracePhase{"scheduled-tasks", "revision"}
 	ticketCreation        = tracePhase{"tickets", "creation"}
-	outboxEnqueue         = tracePhase{"outbox", "enqueue"}
 )
 
 // Only spans created with Core's opted-in provider can populate the table.

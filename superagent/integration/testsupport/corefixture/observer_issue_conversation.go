@@ -2,10 +2,10 @@ package corefixture
 
 import (
 	"fmt"
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"testing"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 

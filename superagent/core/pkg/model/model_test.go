@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
@@ -43,8 +44,8 @@ func TestDecodeSubmitTriggerMessageRejectsUnknownAndTrailingFields(t *testing.T)
 		if err == nil {
 			t.Fatalf("expected strict decode failure for %s", raw)
 		}
-		problem, ok := err.(*Error)
-		if !ok || problem.Code != "invalid_argument" {
+		var problem *Error
+		if !errors.As(err, &problem) || problem.Code != "invalid_argument" {
 			t.Fatalf("expected invalid_argument problem, got %T %v", err, err)
 		}
 	}

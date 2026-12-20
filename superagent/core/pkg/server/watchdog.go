@@ -1,8 +1,6 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"errors"
 	"log/slog"
@@ -18,6 +16,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 // WatchdogDefaultTimeout bounds evidence collection and inference.

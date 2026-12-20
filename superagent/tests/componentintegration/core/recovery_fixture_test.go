@@ -1,8 +1,6 @@
 package core_test
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"errors"
 	"net/http/httptest"
@@ -23,6 +21,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 type recoveryFactory struct {

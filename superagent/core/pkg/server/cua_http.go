@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"io"
 	"log/slog"
 	"mime"
@@ -14,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zoumo/mass/extensions/cua"
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 

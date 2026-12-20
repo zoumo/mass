@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
@@ -15,7 +16,7 @@ func TestClassifyAttemptKeepsAcceptanceAndDurableOutcome(t *testing.T) {
 
 	require.Equal(t, "attempt", result.ID)
 	require.Equal(t, "delivered", result.Status)
-	require.Equal(t, "", result.ErrorCode)
+	require.Empty(t, result.ErrorCode)
 	require.Same(t, &sent, result.Acceptance.Sent)
 }
 

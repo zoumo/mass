@@ -160,10 +160,6 @@ var eventModes = map[eventRoute]eventMode{
 	{outboxFailedKind, "core", "issue"}:            notifyRole,
 }
 
-func (d *Event) observesTicketExecution() bool {
-	return eventModes[d.route()] == requestWork
-}
-
 func (d *Event) route() eventRoute {
 	return eventRoute{d.Kind, d.Sender.Kind, d.Recipient.Kind}
 }

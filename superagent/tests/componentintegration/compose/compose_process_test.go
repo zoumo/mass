@@ -481,17 +481,17 @@ func assertComposeOrder(t *testing.T, dir string, names ...string) {
 	}
 }
 
-func composeFixtureConfig(coreListen string, github, dws bool) string {
+func composeFixtureConfig(coreListen string, githubEnabled, dws bool) string {
 	config := fmt.Sprintf(`core:
   listen: %q
   dataDir: ./core-state
   externalURL: http://127.0.0.1:24370
 `, coreListen)
-	if !github && !dws {
+	if !githubEnabled && !dws {
 		return config
 	}
 	config += "triggers:\n"
-	if github {
+	if githubEnabled {
 		config += composeGitHubConfig
 	}
 	if dws {
@@ -508,7 +508,7 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
 	require.NotEmpty(t, binary, "use the offline Superagent test entry point")
 	self, err := os.Executable()
 	require.NoError(t, err)
-	github := composeGitHubHTTPFixture(t)
+	githubServer := composeGitHubHTTPFixture(t)
 	for _, tc := range []struct {
 		name   string
 		config string
@@ -539,7 +539,7 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "github.token"), []byte(composeGitHubToken+"\n"), 0o600))
-			env := append(composeFixtureEnvironment(t, self, dir), "MASS_FIXTURE_GITHUB_ADDR="+github.Listener.Addr().String())
+			env := append(composeFixtureEnvironment(t, self, dir), "MASS_FIXTURE_GITHUB_ADDR="+githubServer.Listener.Addr().String())
 			p := startComposeProcess(t, binary, dir, tc.config, env...)
 			// Core and both Trigger preflights run in sequence under the full race suite.
 			startup := p.awaitStartup(t, 30*time.Second)
@@ -564,7 +564,7 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
 
 func composeGitHubHTTPFixture(t *testing.T) *httptest.Server {
 	t.Helper()
-	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	githubServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Header.Get("Authorization") != "Bearer "+composeGitHubToken || r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -579,8 +579,8 @@ func composeGitHubHTTPFixture(t *testing.T) *httptest.Server {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	t.Cleanup(github.Close)
-	return github
+	t.Cleanup(githubServer.Close)
+	return githubServer
 }
 
 func TestComposeRejectsLegacyLayoutBeforeStartingCore(t *testing.T) {
@@ -1017,8 +1017,8 @@ func TestComposeProcessTriggerFailureIsolated(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return strings.Contains(composeHTTPBody(t, startup.TriggerEndpoints["dws"]+"/status"), `"connection":"ready"`)
 	}, 5*time.Second, 20*time.Millisecond)
-	github := awaitComposeEvent(t, dir, "github:start")
-	require.NoError(t, syscall.Kill(github.PID, syscall.SIGTERM))
+	githubEvent := awaitComposeEvent(t, dir, "github:start")
+	require.NoError(t, syscall.Kill(githubEvent.PID, syscall.SIGTERM))
 	require.Eventually(t, func() bool {
 		logs, _ := os.ReadFile(p.logs)
 		return strings.Contains(string(logs), `"component":"triggers.github"`)

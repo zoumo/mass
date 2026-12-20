@@ -287,8 +287,7 @@ func CheckEvidence(ctx context.Context, tx *sql.Tx, issueID string, ref EventRef
 }
 
 func errorCode(err error) string {
-	var value *model.Error
-	if errors.As(err, &value) {
+	if value, ok := errors.AsType[*model.Error](err); ok {
 		return value.Code
 	}
 	return ""

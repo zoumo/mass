@@ -1,17 +1,15 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"database/sql"
 	"encoding/json"
 	"strings"
 
-	entticket "github.com/zoumo/mass/superagent/core/internal/ent/ticket"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
@@ -150,18 +148,6 @@ func currentIssue(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) 
 		return t, model.Problem("failed_precondition", "Issue must be active or blocked")
 	}
 	return t, nil
-}
-
-func issueTicket(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, id string) (ticketpkg.Ticket, error) {
-	var ticket ticketpkg.Ticket
-	if id == "" {
-		return ticket, model.Problem("invalid_argument", "ticketId is required")
-	}
-	ticket, err := readTicket(ctx, tx, id, entticket.IssueIDEQ(b.OwnerID))
-	if err == nil {
-		markMCPTicketTarget(ctx, ticket.ID)
-	}
-	return ticket, err
 }
 
 func checkRevision(id string, expected, current int) error {

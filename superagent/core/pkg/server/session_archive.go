@@ -1,13 +1,12 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"context"
 	"database/sql"
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 // sessionpkg.BindingArchive belongs to one completion or follow-up and one binding.

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -72,38 +71,7 @@ func (s *Service) ListOutboxDelivery(ctx context.Context, source Source, token s
 	return readListPage(ctx, tx, outboxDeliveryPage, args, limit, c)
 }
 
-type outboxWriteReceipt struct {
-	ID string `json:"id"`
-	OutboxState
-}
-
 const outboxRetryDelay = time.Minute
-
-func (r OutboxCommand) validate() error {
-	if r.OutboxID == "" || (r.Expected.Status != "pending" && r.Expected.Status != "failed") {
-		return model.Problem("invalid_argument", "outboxId and expected pending or failed state are required")
-	}
-	if r.TaskID != "" && strings.TrimSpace(r.TaskID) == "" {
-		return model.Problem("invalid_argument", "taskId cannot be blank")
-	}
-	switch r.Outcome {
-	case "pending":
-		if r.TaskID == "" || r.ErrorCode != "" {
-			return model.Problem("invalid_argument", "pending requires a taskId alone")
-		}
-	case "sent":
-		if r.ErrorCode != "" {
-			return model.Problem("invalid_argument", "sent omits errorCode")
-		}
-	case "retryable_failure", "permanent_failure", "unknown":
-		if !safeIdentifier(r.ErrorCode) {
-			return model.Problem("invalid_argument", "unsuccessful outcomes require a safe errorCode")
-		}
-	default:
-		return model.Problem("invalid_argument", "invalid Outbox outcome")
-	}
-	return nil
-}
 
 func (r OutboxCommand) result(at time.Time) OutboxState {
 	state := OutboxState{Status: r.Outcome}
@@ -132,7 +100,6 @@ func receiptValue(state OutboxState) OutboxReceipt {
 }
 
 func (s *Service) ChangeOutbox(ctx context.Context, source Source, req OutboxCommand) (item OutboxItem, retErr error) {
-
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return item, storageError()
@@ -154,7 +121,6 @@ func (s *Service) ChangeOutbox(ctx context.Context, source Source, req OutboxCom
 			currentForReplay.RetryAt = expectedResult.RetryAt
 		}
 		if item.Status == next.Status && currentForReplay == expectedResult {
-
 			return item, nil
 		}
 		return item, model.Problem("conflict", "Outbox receipt changed since the pull")
@@ -166,7 +132,6 @@ func (s *Service) ChangeOutbox(ctx context.Context, source Source, req OutboxCom
 		return item, model.Problem("conflict", "result must refer to the recorded channel task")
 	}
 	if item.Status == next.Status && current == expectedResult {
-
 		return item, nil
 	}
 	var receipt any
@@ -211,7 +176,3 @@ func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item OutboxItem) erro
 		},
 	})
 }
-
-var safeIdentifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
-
-func safeIdentifier(value string) bool { return safeIdentifierPattern.MatchString(value) }

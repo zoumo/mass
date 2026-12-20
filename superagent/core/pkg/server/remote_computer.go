@@ -1,9 +1,6 @@
 package server
 
 import (
-	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
-
 	"fmt"
 	"reflect"
 	"slices"
@@ -14,7 +11,9 @@ import (
 	"github.com/zoumo/mass/extensions/cua"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 type RemoteComputerConfig struct {

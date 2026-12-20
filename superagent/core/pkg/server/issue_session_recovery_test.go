@@ -1,12 +1,12 @@
 package server
 
 import (
-	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 func TestIssueSessionOwnerResumeDiagnostic(t *testing.T) {
