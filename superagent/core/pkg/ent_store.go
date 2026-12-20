@@ -6,9 +6,6 @@ import (
 	"encoding/json"
 	"sync/atomic"
 
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
-
 	"github.com/zoumo/mass/massd/pkg/resource"
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/internal/ent/issue"
@@ -16,28 +13,13 @@ import (
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
-func newCoreEntClient(db *sql.DB) *coreent.Client {
-	return coreent.NewClient(coreent.Driver(entsql.OpenDB(dialect.SQLite, db)))
-}
+func newCoreEntClient(db *sql.DB) *coreent.Client { return storage.NewEntClient(db) }
 
 // entClientForTx binds generated operations to the same connection as raw SQL.
-// The caller owns the transaction outcome and must propagate any Ent write error.
-func entClientForTx(tx *sql.Tx) *coreent.Client {
-	conn := entsql.NewDriver(dialect.SQLite, entsql.Conn{ExecQuerier: tx})
-	return coreent.NewClient(coreent.Driver(entTxDriver{Conn: conn.Conn}))
-}
-
-// Ent can request a transaction for a multi-statement operation. The caller's
-// transaction already covers those statements and owns the connection lifecycle.
-type entTxDriver struct{ entsql.Conn }
-
-func (entTxDriver) Dialect() string { return dialect.SQLite }
-func (entTxDriver) Close() error    { return nil }
-func (d entTxDriver) Tx(context.Context) (dialect.Tx, error) {
-	return dialect.NopTx(d), nil
-}
+func entClientForTx(tx *sql.Tx) *coreent.Client { return storage.EntClientForTx(tx) }
 
 func decodeEntityJSON[T any](body []byte, err error) (T, error) {
 	var value T
