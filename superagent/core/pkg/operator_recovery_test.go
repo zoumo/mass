@@ -1,6 +1,7 @@
 package core
 
 import (
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"testing"
 	"time"
 
@@ -9,7 +10,7 @@ import (
 
 func TestOperatorRecoveryAdmission(t *testing.T) {
 	ctx := t.Context()
-	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var id string

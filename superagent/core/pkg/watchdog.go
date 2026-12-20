@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"log/slog"
 	"os"
 	"strings"
@@ -279,7 +280,7 @@ func (s *Server) watchdogLoop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		check := WatchdogCheck{
+		check := corehttp.WatchdogCheck{
 			ObservedAt: result.ObservedAt, Status: result.Status, Reason: result.Reason,
 			Judgment: result.Judgment, Recommendation: result.Recommendation, ReleaseUnconfirmed: result.ReleaseUnconfirmed,
 		}

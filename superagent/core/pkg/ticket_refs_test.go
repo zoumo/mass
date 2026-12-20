@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"strings"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestTicketReferenceSelection(t *testing.T) {
 
 func TestTicketReferenceProjection(t *testing.T) {
 	ctx := t.Context()
-	s, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	s, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	const stored = `[{"kind":"trigger_message","id":"m"},{"kind":"trigger_message","id":"m","inline":true}]`
@@ -77,7 +78,7 @@ func TestTicketReferenceProjection(t *testing.T) {
 func TestTicketReferenceDeliveryAfterRestart(t *testing.T) {
 	ctx := t.Context()
 	cfg := testStoreConfig(t)
-	store, err := OpenStore(ctx, cfg, TelemetryOptions{})
+	store, err := OpenStore(ctx, cfg, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	_, err = store.db.ExecContext(ctx, `INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES('thread','source','n','now','now')`)
@@ -96,7 +97,7 @@ func TestTicketReferenceDeliveryAfterRestart(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.NoError(t, store.Close())
-	reopened, err := OpenStore(ctx, cfg, TelemetryOptions{})
+	reopened, err := OpenStore(ctx, cfg, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	store = reopened
 	tx, err := store.db.BeginTx(ctx, nil)

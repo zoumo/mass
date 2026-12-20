@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,7 +33,7 @@ type roleReply struct {
 
 func TestMCPRoleEndpoints(t *testing.T) {
 	ctx := t.Context()
-	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: roleSessionEndpoint(t)}}}).newHTTPAPI()

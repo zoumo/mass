@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"io"
 	"log/slog"
 	"os"
@@ -39,10 +40,10 @@ type Config struct {
 	MetricsQuery    *MetricsQueryConfig `mapstructure:"-"`
 	TraceQuery      *TraceQueryConfig   `mapstructure:"-"`
 	// ComposeTriggerStatus reads Trigger observations from the local supervisor.
-	ComposeTriggerStatus func(context.Context) TriggerStatuses `mapstructure:"-"`
-	WatchdogInterval     time.Duration                         `mapstructure:"-"`
-	WatchdogLogger       *slog.Logger                          `mapstructure:"-"`
-	HTTPLogger           *slog.Logger                          `mapstructure:"-"`
+	ComposeTriggerStatus func(context.Context) corehttp.TriggerStatuses `mapstructure:"-"`
+	WatchdogInterval     time.Duration                                  `mapstructure:"-"`
+	WatchdogLogger       *slog.Logger                                   `mapstructure:"-"`
+	HTTPLogger           *slog.Logger                                   `mapstructure:"-"`
 }
 
 func LoadConfig(path string) (Config, error) {

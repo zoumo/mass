@@ -15,15 +15,12 @@ const watchdogReadPath = coreResourcePrefix + "watchdog"
 // WatchdogCheckPath starts one check against Core's embedded MASS.
 const WatchdogCheckPath = watchdogReadPath + "/check"
 
-type WatchdogSnapshot = corehttp.WatchdogSnapshot
-type WatchdogCheck = corehttp.WatchdogCheck
-
 func (s *Server) registerWatchdog(api *httpAPI) {
 	registerJSONRead(s, api, huma.Operation{
 		Path: watchdogReadPath, OperationID: "getWatchdog", Tags: []string{"Core"},
 		Summary:   "Read the latest scheduled Watchdog check",
-		Responses: api.readResponses(api.schema(reflect.TypeFor[WatchdogSnapshot]()), false),
-	}, func(_ context.Context, _ *struct{}, _ bool) (WatchdogSnapshot, error) {
+		Responses: api.readResponses(api.schema(reflect.TypeFor[corehttp.WatchdogSnapshot]()), false),
+	}, func(_ context.Context, _ *struct{}, _ bool) (corehttp.WatchdogSnapshot, error) {
 		s.watchdogMu.RLock()
 		defer s.watchdogMu.RUnlock()
 		return s.watchdogStatus, nil

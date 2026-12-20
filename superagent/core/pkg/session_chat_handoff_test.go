@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -103,7 +104,7 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 		}
 	}))
 	t.Cleanup(endpoint.Close)
-	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
+	store, err := OpenStore(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	config.Massd = &MassdConfig{Endpoint: "ws" + strings.TrimPrefix(endpoint.URL, "http") + "/jsonrpc"}

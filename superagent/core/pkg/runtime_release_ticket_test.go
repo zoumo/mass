@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -20,7 +21,7 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+			store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, store.Close()) })
 			ticket := Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CurrentSessionBindingID: "original"}
@@ -76,7 +77,7 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 }
 
 func TestTicketWriterReleaseAfterIdleAndReply(t *testing.T) {
-	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	previous := SessionBinding{ID: "retired", Role: "ticket", RuntimeType: "codex", OwnerID: "mass-i1-t1", SessionID: "original", SessionUID: "uid", State: "revoked", Close: &BindingClose{Method: "session_closed"}}
@@ -87,7 +88,7 @@ func TestTicketWriterReleaseAfterIdleAndReply(t *testing.T) {
 }
 
 func TestIssueWriterReleaseAfterObservedStop(t *testing.T) {
-	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	binding := SessionBinding{
@@ -102,7 +103,7 @@ func TestIssueWriterReleaseAfterObservedStop(t *testing.T) {
 
 func TestTicketWriterReleaseRequiresMatchingAttempt(t *testing.T) {
 	ctx := t.Context()
-	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
@@ -120,7 +121,7 @@ func TestTicketWriterReleaseRequiresMatchingAttempt(t *testing.T) {
 func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing.T) {
 	t.Run("different session dispatching", func(t *testing.T) {
 		ctx := t.Context()
-		store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+		store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
 		b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "new", SessionUID: "uid"}
@@ -137,7 +138,7 @@ func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing
 
 	t.Run("older generation unsettled write on reused session", func(t *testing.T) {
 		ctx := t.Context()
-		store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+		store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
 		b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
@@ -154,7 +155,7 @@ func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing
 
 	t.Run("older generation dispatching without attempt", func(t *testing.T) {
 		ctx := t.Context()
-		store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+		store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
 		b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
@@ -167,7 +168,7 @@ func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing
 
 	t.Run("missing session identity", func(t *testing.T) {
 		ctx := t.Context()
-		store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+		store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
 		for _, tc := range []struct {

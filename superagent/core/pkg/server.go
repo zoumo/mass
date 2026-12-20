@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"io"
 	"log/slog"
 	"net"
@@ -43,7 +45,7 @@ type Server struct {
 	embeddedMassd                *massd.Instance
 	massdHTTP                    http.Handler
 	watchdogMu                   sync.RWMutex
-	watchdogStatus               WatchdogSnapshot
+	watchdogStatus               corehttp.WatchdogSnapshot
 	watchdogDone                 chan struct{}
 	credentials                  instanceCredentials
 	store                        *Store
@@ -58,7 +60,7 @@ type Server struct {
 const MassdMountPath = "/apis/massd"
 
 // StartWithContext starts Core and uses ctx for startup operations.
-func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (_ *Server, result error) {
+func StartWithContext(ctx context.Context, c Config, options coreserver.TelemetryOptions) (_ *Server, result error) {
 	metrics, err := openMetricsQuery(c.MetricsQuery)
 	if err != nil {
 		return nil, err
@@ -174,7 +176,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	s.http = &http.Server{Handler: s.accessLogHTTP(s.guardHTTP(routes.router)), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	s.admitting.Store(true)
 	if c.WatchdogInterval > 0 {
-		s.watchdogStatus = WatchdogSnapshot{Enabled: true, Running: true}
+		s.watchdogStatus = corehttp.WatchdogSnapshot{Enabled: true, Running: true}
 		s.watchdogDone = make(chan struct{})
 		go s.watchdogLoop(life)
 	}

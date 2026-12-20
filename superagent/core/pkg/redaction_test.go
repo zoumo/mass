@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -64,7 +65,7 @@ func openRedactionStore(tb testing.TB) *Store {
 	tb.Helper()
 	config, err := LoadComposeConfig(filepath.Join(tb.TempDir(), "core.yaml"), strings.NewReader("{}"))
 	require.NoError(tb, err)
-	store, err := OpenStore(tb.Context(), config, TelemetryOptions{})
+	store, err := OpenStore(tb.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(tb, err)
 	return store
 }
@@ -107,7 +108,7 @@ VALUES('fixture-old','ticket','fixture-old','revoked','{"retiredAt":"then","reti
 	err = store.Close()
 	store = nil
 	require.NoError(t, err)
-	store, err = OpenStore(ctx, config, TelemetryOptions{})
+	store, err = OpenStore(ctx, config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 
 	const configuredToken = `configured\n"fixture"<`

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -40,7 +41,7 @@ func TestCoreTelemetryHTTP(t *testing.T) {
 	f.ExecutionWithUnavailableMassd()
 	cfg, err := core.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, core.TelemetryOptions{Traces: traces, Metrics: metrics})
+	server, err := core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()
@@ -193,7 +194,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	})
 	cfg, err := core.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, core.TelemetryOptions{Traces: traces, Metrics: metrics})
+	server, err := core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()
@@ -480,7 +481,7 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 	})
 	cfg, err := core.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, core.TelemetryOptions{Traces: traces, Metrics: metrics})
+	server, err := core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()

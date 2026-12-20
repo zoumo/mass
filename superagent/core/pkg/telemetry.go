@@ -20,8 +20,6 @@ import (
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 )
 
-type TelemetryOptions = coreserver.TelemetryOptions
-
 type coreTelemetry struct {
 	tracer            trace.Tracer
 	httpDuration      metric.Float64Histogram
@@ -36,7 +34,7 @@ type coreTelemetry struct {
 	metricsEnabled    bool
 }
 
-func newCoreTelemetry(options TelemetryOptions) *coreTelemetry {
+func newCoreTelemetry(options coreserver.TelemetryOptions) *coreTelemetry {
 	traces, metrics := options.Traces, options.Metrics
 	t := &coreTelemetry{enabled: traces != nil || metrics != nil, tracesEnabled: traces != nil, metricsEnabled: metrics != nil}
 	if traces == nil {

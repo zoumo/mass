@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net"
 	"net/http"
 	"net/url"
@@ -514,10 +515,10 @@ func TestEmbeddedMASSConfigAndStartupFailure(t *testing.T) {
 	require.NoError(t, err)
 	defer occupied.Close()
 	cfg.Listen = occupied.Addr().String()
-	_, err = core.StartWithContext(t.Context(), cfg, core.TelemetryOptions{})
+	_, err = core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
 	require.ErrorContains(t, err, "cannot bind listen address")
 	require.NoError(t, occupied.Close())
-	s, err := core.StartWithContext(t.Context(), cfg, core.TelemetryOptions{})
+	s, err := core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- s.Serve() }()
@@ -541,7 +542,7 @@ func TestCoreRejectsDirectoryAliases(t *testing.T) {
 			require.NoError(t, os.Symlink(target, alias))
 			cfg, err := core.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader("dataDir: data\n"))
 			require.NoError(t, err)
-			_, err = core.StartWithContext(t.Context(), cfg, core.TelemetryOptions{})
+			_, err = core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
 			require.ErrorContains(t, err, name)
 			entries, err := os.ReadDir(target)
 			require.NoError(t, err)

@@ -3,6 +3,7 @@ package core_test
 import (
 	"context"
 	"encoding/json"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -88,10 +89,10 @@ func checkStandaloneStackStatus(t *testing.T, p *corefixture.Process, overall, m
 	status, body := corefixture.Request(t, http.MethodGet, p.Endpoint, "/status", "", nil)
 	require.Equal(t, http.StatusOK, status, string(body))
 	var got struct {
-		Status   string               `json:"status"`
-		Core     core.CoreStatus      `json:"core"`
-		Massd    core.ComponentStatus `json:"massd"`
-		Triggers core.TriggerStatuses `json:"triggers"`
+		Status   string                   `json:"status"`
+		Core     core.CoreStatus          `json:"core"`
+		Massd    corehttp.ComponentStatus `json:"massd"`
+		Triggers corehttp.TriggerStatuses `json:"triggers"`
 	}
 	require.NoError(t, json.Unmarshal(body, &got))
 	require.Equal(t, overall, got.Status)

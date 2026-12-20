@@ -1,6 +1,7 @@
 package core
 
 import (
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +11,7 @@ import (
 
 func TestOutboxDeliveryQueryPlan(t *testing.T) {
 	ctx := t.Context()
-	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	db := store.db

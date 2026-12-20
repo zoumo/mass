@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -402,7 +403,7 @@ func startCUACoreForTest(t *testing.T, relayURL string, idle time.Duration, expe
 		RelayURL: relayURL,
 		Auth:     CUAAuthConfig{Mode: "static", AdminTokenFile: admin, AccessTokenFile: access},
 	}}
-	server, err := StartWithContext(t.Context(), config, TelemetryOptions{})
+	server, err := StartWithContext(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	if idle > 0 {
 		// Use the production registration with a test-length idle timeout.
