@@ -71,6 +71,7 @@ function TicketDetail({ id, scope }: { id: string; scope: string }) {
   const events = internalEvents.data || []
   const latest = events[0]
   return <article aria-label="当前 Ticket" className="ticket-detail">
+    <div className="detail-main">
     {record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>}
     <section className="panel ticket-overview">
       <div className="source-line"><ObjectAvatar kind="ticket" label="Ticket" href={sessionChatHref('ticket', id)} title="与当前 Ticket Session 对话"/>
@@ -114,6 +115,12 @@ function TicketDetail({ id, scope }: { id: string; scope: string }) {
     <section className="panel ticket-sources">
       <div className="ticket-links"><a href={recordLink('tickets', ticket.id)}>查看完整记录</a></div>
     </section>
+    </div>
+    <aside className="panel detail-properties" aria-label="Ticket 属性">
+      <h2>属性</h2>
+      <dl><dt>状态</dt><dd>{stateLabel(ticket.status)}</dd><dt>父 Issue</dt><dd><a href={viewHref('issue', ticket.issueId)}>{issue.data?.title || ticket.issueId}</a></dd><dt>项目</dt><dd>{typeof ticket.workspace === 'string' ? ticket.workspace : typeof issue.data?.workspace === 'string' ? issue.data.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(ticket.updatedAt || ticket.createdAt)}</dd></dl>
+      <div className="detail-property-links"><a href={sessionChatHref('ticket', id)}>打开 Ticket Session →</a>{ticket.currentSessionBindingId && <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>执行日志 →</a>}</div>
+    </aside>
   </article>
 }
 export default function TicketView({ query }: ViewProps) {

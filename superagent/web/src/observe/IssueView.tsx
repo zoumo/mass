@@ -172,8 +172,10 @@ type IssueRecord = WorkbenchRow & {
 function IssueDetail({ id, filter }: {id: string; filter: keyof typeof categories}) {
   const issue = useRecord<IssueRecord>('issues/' + encodeURIComponent(id))
   const activity = usePages<Event>(activityPath(id,filter))
+  const tickets = usePages<WorkbenchRow>('tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }))
   const t = issue.data
   return <article aria-label="当前 Issue" className="message-detail issue-detail">
+    <div className="detail-main">
     {issue.error && <ReadError message={issue.error} stale={!!t}/>}
     {t ? <section className="panel detail-body">
       <div className="source-line"><ObjectAvatar kind="issue" label="Issue" href={sessionChatHref('issue', id)} title="与 Issue Session 对话"/>
@@ -193,6 +195,13 @@ function IssueDetail({ id, filter }: {id: string; filter: keyof typeof categorie
         </li>)}</ul></details>}
     </section> : !issue.error && <p className="panel empty">正在读取 Issue…</p>}
     <IssueFlow id={id} title={t?.title || id} filter={filter} activity={activity}/>
+    <section className="panel issue-subtasks" aria-label="Ticket 子任务">
+      <header className="panel-heading"><h2>Ticket 子任务</h2><span>{tickets.data?.length ?? '…'}</span></header>
+      {tickets.error && <ReadError message={tickets.error} stale={!!tickets.data}/>}
+      {!tickets.data && !tickets.error && <p className="empty">正在读取 Ticket…</p>}
+      <ul>{tickets.data?.map(ticket => <li key={ticket.id}><a href={viewHref('ticket', ticket.id, { issueId: id })}><span><strong>{ticket.title || ticket.id}</strong><small>{ticket.id}</small></span><span className="issue-subtask-state">{stateLabel(ticket.status)}</span></a></li>)}</ul>
+      {tickets.data?.length === 0 && !tickets.error && <p className="empty">暂无 Ticket 子任务</p>}
+    </section>
     <section className="panel" aria-label="活动流">
       <header className="panel-heading"><div className="panel-title"><Activity size={17}/><h2>最近活动</h2></div>
         <nav aria-label="筛选活动" className="issue-filters">
@@ -206,6 +215,12 @@ function IssueDetail({ id, filter }: {id: string; filter: keyof typeof categorie
       <ol className="issue-feed">{activity.data?.map(row => <ActivityRow key={row.id} row={row}/>)}</ol>
       {activity.next && <Button variant="ghost" className="load-more" disabled={activity.loading} onClick={activity.more}>加载更多活动</Button>}
     </section>
+    </div>
+    <aside className="panel detail-properties" aria-label="Issue 属性">
+      <h2>属性</h2>
+      <dl><dt>状态</dt><dd>{stateLabel(t?.status)}</dd><dt>负责人</dt><dd>{typeof t?.actor === 'string' ? t.actor : '未记录'}</dd><dt>项目</dt><dd>{typeof t?.workspace === 'string' ? t.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(t?.updatedAt || t?.createdAt)}</dd></dl>
+      <div className="detail-property-links"><a href={sessionChatHref('issue', id)}>打开 Issue Session →</a>{t?.sessionBindingId && <a href={recordHref('session-bindings', { id: t.sessionBindingId })}>执行日志 →</a>}{t?.pullRequests?.map(pr => <a key={pr.id} href={pr.canonicalUrl}>外部 PR →</a>)}</div>
+    </aside>
   </article>
 }
 
