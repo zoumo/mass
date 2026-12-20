@@ -3,6 +3,7 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
+	issuemodel "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -131,7 +132,7 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 			map[string]any{"kind": "pull_request", "id": issue.OwnerID + "-pr2"},
 		}, event["refs"])
 	}
-	links := func() []core.PullRequest {
+	links := func() []issuemodel.PullRequest {
 		return corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID).PullRequests
 	}
 	before := links()
