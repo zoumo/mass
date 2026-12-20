@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 type requestCompletionHandler struct {
@@ -48,7 +48,7 @@ func TestCoreCleanupReportsHTTPDrainTimeout(t *testing.T) {
 		defer cancel()
 		require.NoError(t, stopCore(ctx, server, served))
 	})
-	token, err := core.ReadOperatorToken(config.AdminTokenPath())
+	token, err := coreserver.ReadOperatorToken(config.AdminTokenPath())
 	require.NoError(t, err)
 
 	address := strings.TrimPrefix(server.Endpoint(), "http://")
@@ -58,7 +58,7 @@ func TestCoreCleanupReportsHTTPDrainTimeout(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
 	_, err = fmt.Fprintf(conn, "POST %s/scheduled-tasks HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n"+
-		"Content-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n", core.APIPrefix, address, token)
+		"Content-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n", coreserver.APIPrefix, address, token)
 	require.NoError(t, err)
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	require.NoError(t, err)

@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -85,10 +84,10 @@ func TestCoreConcurrentCredentialInitialization(t *testing.T) {
 			if existing != "fresh" {
 				existingPath = f.SeedToken(existing, provisioned)
 			}
-			cfg, err := core.LoadConfig(f.Config)
+			cfg, err := coreserver.LoadConfig(f.Config)
 			require.NoError(t, err)
 			type outcome struct {
-				server *core.Server
+				server *coreserver.Server
 				err    error
 			}
 			start := make(chan struct{})
@@ -96,7 +95,7 @@ func TestCoreConcurrentCredentialInitialization(t *testing.T) {
 			for range 2 {
 				go func() {
 					<-start
-					server, err := core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
+					server, err := coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
 					results <- outcome{server, err}
 				}()
 			}

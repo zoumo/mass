@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 const triggerShutdownTimeout = 20 * time.Second
@@ -73,7 +73,7 @@ func (t *composeTrigger) check(ctx context.Context, executable, path, coreEndpoi
 	return nil
 }
 
-func prepareComposeTriggers(path string, sections map[string][]byte, config core.Config) ([]composeTrigger, error) {
+func prepareComposeTriggers(path string, sections map[string][]byte, config coreserver.Config) ([]composeTrigger, error) {
 	if len(sections) == 0 {
 		return nil, nil
 	}
@@ -133,7 +133,7 @@ func prepareComposeTriggers(path string, sections map[string][]byte, config core
 	return configured, nil
 }
 
-func (t *composeTrigger) resolveUpstreamToken(ctx context.Context, config core.Config, triggerToken string) error {
+func (t *composeTrigger) resolveUpstreamToken(ctx context.Context, config coreserver.Config, triggerToken string) error {
 	if t.kind != triggerGitHub {
 		return nil
 	}

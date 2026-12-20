@@ -10,9 +10,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -130,7 +130,7 @@ func TestScheduledTaskRequestValidationMatchesOpenAPI(t *testing.T) {
 	f.SeedToken("admin.token", token)
 	p := f.Start()
 
-	doc := core.OpenAPI()
+	doc := coreserver.OpenAPI()
 	const tasks = "/apis/core/v1/scheduled-tasks"
 	post := doc.Paths[tasks].Post.RequestBody.Content["application/json"].Schema
 	createSchema := doc.Components.Schemas.SchemaFromRef(post.Ref)

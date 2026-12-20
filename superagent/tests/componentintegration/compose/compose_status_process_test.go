@@ -14,8 +14,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func checkStackStatus(t *testing.T, endpoint, overall, massd, github, dws string) {
@@ -34,7 +34,7 @@ func checkStackStatus(t *testing.T, endpoint, overall, massd, github, dws string
 	}
 	var got struct {
 		Status   string                   `json:"status"`
-		Core     core.CoreStatus          `json:"core"`
+		Core     coreserver.CoreStatus    `json:"core"`
 		Massd    corehttp.ComponentStatus `json:"massd"`
 		Triggers corehttp.TriggerStatuses `json:"triggers"`
 	}

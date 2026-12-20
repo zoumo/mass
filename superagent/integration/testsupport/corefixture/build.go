@@ -116,7 +116,7 @@ func BuildNativeLifecyclePeer(t *testing.T) string {
 func BuildClaudeMCPPeer(t *testing.T, dir string) string {
 	t.Helper()
 	launcher := filepath.Join(dir, "claude-with-mcp")
-	source := claudeBuild.executable(t, "claude-mcp-peer", "superagent/core/tests/testdata/claude-mcp-peer")
+	source := claudeBuild.executable(t, "claude-mcp-peer", "superagent/core/tests/component/testdata/claude-mcp-peer")
 	require.NoError(t, testpeer.InstallBinary(source, launcher))
 	return launcher
 }

@@ -23,10 +23,10 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -170,7 +170,7 @@ type roleMCPClient struct {
 
 func startRoleMCP(t *testing.T, f *corefixture.Fixture, b sessionpkg.SessionBinding) *roleMCPClient {
 	t.Helper()
-	config, err := core.LoadConfig(f.Config)
+	config, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
 	return startRoleMCPAt(t, f, b, "http://"+config.Listen)
 }
@@ -554,7 +554,7 @@ func TestRoutingRestartWithPendingEvents(t *testing.T) {
 	corefixture.WaitDelivered(t, p, m.MessageID, "router", "")
 	p.Stop(t, false)
 	corefixture.WriteFile(t, f.Config, strings.Replace(configured, origin, "ws://", 1))
-	_, err = core.LoadConfig(f.Config)
+	_, err = coreserver.LoadConfig(f.Config)
 	require.Error(t, err)
 	corefixture.WriteFile(t, f.Config, configured)
 	p = f.Start()

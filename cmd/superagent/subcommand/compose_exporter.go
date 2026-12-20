@@ -13,7 +13,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/exporter/pkg/exporter"
 )
 
@@ -78,7 +78,7 @@ func hasNullValue(fields map[string]any) bool {
 	return false
 }
 
-func prepareComposeExporter(config *exporter.Config, path string, source core.Config, triggers []composeTrigger) error {
+func prepareComposeExporter(config *exporter.Config, path string, source coreserver.Config, triggers []composeTrigger) error {
 	if !filepath.IsAbs(config.StateFile) {
 		config.StateFile = filepath.Join(filepath.Dir(path), config.StateFile)
 	}
@@ -131,7 +131,7 @@ func prepareComposeExporter(config *exporter.Config, path string, source core.Co
 
 type composeResourcePath struct{ file, owner string }
 
-func composeCredentialPaths(source core.Config, triggers []composeTrigger) []composeResourcePath {
+func composeCredentialPaths(source coreserver.Config, triggers []composeTrigger) []composeResourcePath {
 	var protected []composeResourcePath
 	if source.Massd != nil {
 		protected = append(protected, composeResourcePath{source.Massd.TokenFile, "core.massd.tokenFile"})

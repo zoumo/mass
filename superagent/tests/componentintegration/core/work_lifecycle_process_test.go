@@ -25,20 +25,20 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
-func inspectRoleBinding(t *testing.T, p *corefixture.Process, operatorFile, id string) core.SessionBindingInspection {
+func inspectRoleBinding(t *testing.T, p *corefixture.Process, operatorFile, id string) coreserver.SessionBindingInspection {
 	t.Helper()
 	cmd := corefixture.Command(t.Context(), corefixture.BuildCoreWithGates(t), "inspect-session-binding", id, "--endpoint", p.Endpoint, "--operator-token-file", operatorFile)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
-	var inspection core.SessionBindingInspection
+	var inspection coreserver.SessionBindingInspection
 	require.NoError(t, json.Unmarshal(out, &inspection))
 	return inspection
 }
@@ -363,7 +363,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	}
 	status, evidence := corefixture.Request(t, http.MethodGet, p.Endpoint, operatorPath+"/runtime-evidence", string(opToken), nil)
 	require.Equal(t, http.StatusOK, status, "%s", evidence)
-	var viaResource core.SessionBindingInspection
+	var viaResource coreserver.SessionBindingInspection
 	require.NoError(t, json.Unmarshal(evidence, &viaResource))
 	require.Equal(t, examination.SessionBinding, viaResource.SessionBinding)
 	plain := map[string]any{

@@ -23,7 +23,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
@@ -43,9 +42,9 @@ func TestCoreTelemetryHTTP(t *testing.T) {
 		require.NoError(t, metrics.Shutdown(context.Background()))
 	})
 	f.ExecutionWithUnavailableMassd()
-	cfg, err := core.LoadConfig(f.Config)
+	cfg, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
+	server, err := coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()
@@ -196,9 +195,9 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		require.NoError(t, traces.Shutdown(context.Background()))
 		require.NoError(t, metrics.Shutdown(context.Background()))
 	})
-	cfg, err := core.LoadConfig(f.Config)
+	cfg, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
+	server, err := coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()
@@ -483,9 +482,9 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 		require.NoError(t, traces.Shutdown(context.Background()))
 		require.NoError(t, metrics.Shutdown(context.Background()))
 	})
-	cfg, err := core.LoadConfig(f.Config)
+	cfg, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
+	server, err := coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()

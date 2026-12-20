@@ -20,7 +20,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
@@ -104,7 +104,7 @@ func TestComposeRuntimeSockets(t *testing.T) {
 	rpc, err := client.New(startup.MassdEndpoint, token, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rpc.Close()) })
-	config, err := core.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(strings.TrimPrefix(yaml, "core:\n")))
+	config, err := coreserver.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(strings.TrimPrefix(yaml, "core:\n")))
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

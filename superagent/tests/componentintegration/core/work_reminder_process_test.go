@@ -21,8 +21,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -486,7 +486,7 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 				require.Empty(t, stop.ObservationGap)
 				code, body := corefixture.Request(t, http.MethodGet, p.Endpoint, "/status", "", nil)
 				require.Equal(t, http.StatusOK, code)
-				var status struct{ Core core.CoreStatus }
+				var status struct{ Core coreserver.CoreStatus }
 				require.NoError(t, json.Unmarshal(body, &status))
 				require.Zero(t, status.Core.UnknownStops)
 				require.Nil(t, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID).Close)

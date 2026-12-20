@@ -15,11 +15,11 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -30,7 +30,7 @@ func listIssueScheduledTasks(t *testing.T, issue *roleMCPClient) []scheduledtask
 
 func scheduledTaskHistory(t *testing.T, p *corefixture.Process, operatorFile, id string) []model.Message {
 	t.Helper()
-	token, err := core.ReadOperatorToken(operatorFile)
+	token, err := coreserver.ReadOperatorToken(operatorFile)
 	require.NoError(t, err)
 	status, body := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/scheduled-tasks/"+id+"/trigger-messages", token, nil)
 	require.Equal(t, http.StatusOK, status, string(body))
@@ -354,7 +354,7 @@ func TestScheduledTaskDeliveryAcrossIssueBlock(t *testing.T) {
 
 func triggerOwnedTask(t *testing.T, p *corefixture.Process, operatorFile, id string) model.Receipt {
 	t.Helper()
-	operator, err := core.ReadOperatorToken(operatorFile)
+	operator, err := coreserver.ReadOperatorToken(operatorFile)
 	require.NoError(t, err)
 	status, body := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/scheduled-tasks/"+id+"/trigger", operator, map[string]string{"operationId": "manual"})
 	require.Equal(t, http.StatusOK, status, string(body))

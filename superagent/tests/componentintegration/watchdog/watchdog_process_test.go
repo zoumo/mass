@@ -19,8 +19,8 @@ import (
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/watchdogfixture"
 )
 
@@ -143,7 +143,7 @@ func TestWatchdogTimeoutClosesSession(t *testing.T) {
 
 func TestWatchdogRequiresOperatorAndEmbeddedMassd(t *testing.T) {
 	endpoint, tokenFile, _ := watchdogfixture.StartCore(t, true)
-	operator, err := core.ReadOperatorToken(tokenFile)
+	operator, err := coreserver.ReadOperatorToken(tokenFile)
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name, token, origin string
@@ -154,7 +154,7 @@ func TestWatchdogRequiresOperatorAndEmbeddedMassd(t *testing.T) {
 		{name: "external MASS", token: operator, status: http.StatusConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+core.WatchdogCheckPath, http.NoBody)
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+coreserver.WatchdogCheckPath, http.NoBody)
 			require.NoError(t, err)
 			if tc.token != "" {
 				request.Header.Set("Authorization", "Bearer "+tc.token)
@@ -172,9 +172,9 @@ func TestWatchdogRequiresOperatorAndEmbeddedMassd(t *testing.T) {
 
 func watchdogSessions(t *testing.T, endpoint, tokenFile string) resource.SessionPage {
 	t.Helper()
-	token, err := core.ReadOperatorToken(tokenFile)
+	token, err := coreserver.ReadOperatorToken(tokenFile)
 	require.NoError(t, err)
-	c, err := client.New("ws"+strings.TrimPrefix(endpoint, "http")+core.MassdMountPath+rpcwire.WebSocketPath, token,
+	c, err := client.New("ws"+strings.TrimPrefix(endpoint, "http")+coreserver.MassdMountPath+rpcwire.WebSocketPath, token,
 		client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 16})
 	require.NoError(t, err)
 	defer c.Close()

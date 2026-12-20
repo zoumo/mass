@@ -27,7 +27,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -84,9 +83,9 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 
 	// Initialize the Router binding with the old config. Core has never sent a
 	// create for it, so the first process can adopt the new config in place.
-	c, err := core.LoadConfig(f.Config)
+	c, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
-	store, err := core.OpenStore(t.Context(), c, coreserver.TelemetryOptions{})
+	store, err := coreserver.OpenStore(t.Context(), c, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))

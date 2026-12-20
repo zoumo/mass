@@ -7,11 +7,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func newScheduledTasks() *cobra.Command {
-	const collection = core.APIPrefix + "/scheduled-tasks"
+	const collection = coreserver.APIPrefix + "/scheduled-tasks"
 	var operator operatorTarget
 	var operationID, issue string
 	var limit int
