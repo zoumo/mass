@@ -17,12 +17,12 @@ catalog(r) == CASE r = "router" -> {"list_issues"}
 VARIABLES phase, networkAccepted, authenticated, authRole, requestPath,
           binding, credential, ownerCount, selectedTool, threadId,
           bindingThread, sessionId, observedSession, workId, observedWork,
-          oldRoleActive, deliveredToOld
+          oldRoleActive, deliveredToOld, lateQueued
 
 vars == <<phase, networkAccepted, authenticated, authRole, requestPath,
           binding, credential, ownerCount, selectedTool, threadId,
           bindingThread, sessionId, observedSession, workId, observedWork,
-          oldRoleActive, deliveredToOld>>
+          oldRoleActive, deliveredToOld, lateQueued>>
 
 Init ==
     /\ phase = "network"
@@ -42,6 +42,7 @@ Init ==
     /\ observedWork = "work-1"
     /\ oldRoleActive = FALSE
     /\ deliveredToOld = FALSE
+    /\ lateQueued = FALSE
 
 AcceptNetwork ==
     /\ phase = "network"
@@ -49,7 +50,7 @@ AcceptNetwork ==
     /\ phase' = "auth"
     /\ UNCHANGED <<authenticated, authRole, requestPath, binding, credential,
           ownerCount, selectedTool, threadId, bindingThread, sessionId,
-          observedSession, workId, observedWork, oldRoleActive, deliveredToOld>>
+          observedSession, workId, observedWork, oldRoleActive, deliveredToOld, lateQueued>>
 
 Authenticate ==
     /\ phase = "auth" /\ networkAccepted
@@ -60,7 +61,7 @@ Authenticate ==
     /\ phase' = "catalog"
     /\ UNCHANGED <<networkAccepted, binding, ownerCount, selectedTool,
           threadId, bindingThread, sessionId, observedSession, workId,
-          observedWork, oldRoleActive, deliveredToOld>>
+          observedWork, oldRoleActive, deliveredToOld, lateQueued>>
 
 ListTools ==
     /\ phase = "catalog" /\ authenticated
@@ -68,7 +69,7 @@ ListTools ==
     /\ phase' = "identity"
     /\ UNCHANGED <<networkAccepted, authenticated, authRole, requestPath,
           binding, credential, ownerCount, threadId, bindingThread, sessionId,
-          observedSession, workId, observedWork, oldRoleActive, deliveredToOld>>
+          observedSession, workId, observedWork, oldRoleActive, deliveredToOld, lateQueued>>
 
 CheckIdentity ==
     /\ phase = "identity"
@@ -77,7 +78,7 @@ CheckIdentity ==
     /\ UNCHANGED <<networkAccepted, authenticated, authRole, requestPath,
           binding, credential, ownerCount, selectedTool, bindingThread,
           sessionId, observedSession, workId, observedWork, oldRoleActive,
-          deliveredToOld>>
+          deliveredToOld, lateQueued>>
 
 ReplaceBinding ==
     /\ phase = "replace"
@@ -92,7 +93,7 @@ ReplaceBinding ==
     /\ threadId' = IF Fault = "thread" THEN threadId ELSE "thread-g2"
     /\ phase' = "recovering"
     /\ UNCHANGED <<networkAccepted, authenticated, authRole, requestPath,
-          selectedTool, oldRoleActive, deliveredToOld>>
+          selectedTool, oldRoleActive, deliveredToOld, lateQueued>>
 
 PublishReplacement ==
     /\ phase = "recovering"
@@ -101,7 +102,7 @@ PublishReplacement ==
     /\ UNCHANGED <<networkAccepted, authenticated, authRole, requestPath,
           binding, credential, selectedTool, threadId, bindingThread,
           sessionId, observedSession, workId, observedWork, oldRoleActive,
-          deliveredToOld>>
+          deliveredToOld, lateQueued>>
 
 CloseOldRole ==
     /\ phase = "closing"
@@ -110,20 +111,29 @@ CloseOldRole ==
     /\ phase' = "done"
     /\ UNCHANGED <<networkAccepted, authenticated, authRole, requestPath,
           binding, credential, ownerCount, selectedTool, threadId,
-          bindingThread, sessionId, observedSession, workId, observedWork>>
+          bindingThread, sessionId, observedSession, workId, observedWork, lateQueued>>
 
 LateRequest ==
     /\ phase = "closing"
-    /\ Fault = "late"
-    /\ oldRoleActive' = TRUE
-    /\ deliveredToOld' = TRUE
+    /\ lateQueued' = TRUE
+    /\ phase' = "dispatching"
+    /\ UNCHANGED <<networkAccepted, authenticated, authRole, requestPath,
+          binding, credential, ownerCount, selectedTool, threadId,
+          bindingThread, sessionId, observedSession, workId, observedWork,
+          oldRoleActive, deliveredToOld>>
+
+DispatchLate ==
+    /\ phase = "dispatching" /\ lateQueued
+    /\ oldRoleActive' = (Fault = "late")
+    /\ deliveredToOld' = (Fault = "late")
     /\ phase' = "done"
     /\ UNCHANGED <<networkAccepted, authenticated, authRole, requestPath,
           binding, credential, ownerCount, selectedTool, threadId,
-          bindingThread, sessionId, observedSession, workId, observedWork>>
+          bindingThread, sessionId, observedSession, workId, observedWork,
+          lateQueued>>
 
 Progress == AcceptNetwork \/ Authenticate \/ ListTools \/ CheckIdentity \/
-            ReplaceBinding \/ PublishReplacement \/ CloseOldRole \/ LateRequest
+            ReplaceBinding \/ PublishReplacement \/ CloseOldRole \/ LateRequest \/ DispatchLate
 Next == Progress \/ UNCHANGED vars
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Progress)

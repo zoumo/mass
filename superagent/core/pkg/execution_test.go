@@ -499,6 +499,26 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.Equal(t, binding.ID, next.PreviousSessionBindingID)
 				require.Empty(t, next.SessionID)
 				require.False(t, next.HandoffPending)
+				old, _, oldToken, err := store.bindingCredentials(ctx, binding.ID)
+				require.NoError(t, err)
+				current, _, nextToken, err := store.bindingCredentials(ctx, next.ID)
+				require.NoError(t, err)
+				require.Equal(t, "revoked", old.State)
+				require.Equal(t, "pending", current.State)
+				checkAuthority := func(token string, expected string) {
+					t.Helper()
+					candidate, err := store.authenticateRole(ctx, "Bearer "+token)
+					require.NoError(t, err)
+					tx, err := store.db.BeginTx(ctx, nil)
+					require.NoError(t, err)
+					defer tx.Rollback()
+					require.Equal(t, expected, errorCode(checkBinding(ctx, tx, candidate)))
+				}
+				checkAuthority(oldToken, "stale_binding")
+				nextCandidate, err := store.authenticateRole(ctx, "Bearer "+nextToken)
+				require.NoError(t, err)
+				require.Equal(t, next.ID, nextCandidate.ID)
+				require.Equal(t, "pending", nextCandidate.State)
 			}
 			var status string
 			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='uncertain-or-pending'").Scan(&status))

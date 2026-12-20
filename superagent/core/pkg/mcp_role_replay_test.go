@@ -198,7 +198,7 @@ func TestMCPRoleEndpointReplay(t *testing.T) {
 	wrongThread := replayMCPPost(t, api.router, "issue", tokens[issueA.ID], "server/discover", "", "", replayThreadMCPMeta, http.StatusOK, "wrong thread metadata rejected")
 	identity, err := json.Marshal(map[string]any{"id": issueA.ID, "role": issueA.Role, "ownerId": issueA.OwnerID, "state": issueA.State})
 	require.NoError(t, err)
-	require.JSONEq(t, string(identity), string(wrongThread.Result.Meta[mcpBindingMeta]), "params._meta.threadId replaced binding identity")
+	require.JSONEq(t, string(identity), string(wrongThread.Result.Meta[mcpBindingMeta]), "foreign _meta.threadId leaked into binding identity")
 	crossTicket := replayMCPPost(t, api.router, "issue", tokens[issueA.ID], "tools/call", "get_ticket",
 		`{"ticketId":"`+foreignTicket.ID+`"}`, replayThreadMCPMeta, http.StatusOK, "foreign ticket request rejected")
 	require.True(t, crossTicket.Result.IsError, "foreign ticket parameter escaped binding scope")
