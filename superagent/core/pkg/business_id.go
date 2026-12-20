@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 

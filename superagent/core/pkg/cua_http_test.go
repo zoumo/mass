@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +14,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 func seedCUABindings(t *testing.T, store *Store) {

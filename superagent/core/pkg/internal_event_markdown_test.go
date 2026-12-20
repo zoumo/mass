@@ -2,13 +2,13 @@ package core
 
 import (
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 func TestMarkdownInputBudgetBoundaries(t *testing.T) {

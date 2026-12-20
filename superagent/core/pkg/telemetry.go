@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"strconv"
 	"time"
@@ -15,9 +14,10 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
-
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 type coreTelemetry struct {

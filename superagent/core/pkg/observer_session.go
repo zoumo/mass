@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	massstore "github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type sessionPreviewEvent struct {

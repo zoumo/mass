@@ -2,6 +2,7 @@ package corefixture
 
 import (
 	"encoding/json"
+
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 

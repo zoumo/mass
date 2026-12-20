@@ -1,12 +1,13 @@
 package core
 
 import (
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func TestOperatorRecoveryAdmission(t *testing.T) {

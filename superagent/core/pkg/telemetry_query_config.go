@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/url"
 	"os"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/zoumo/mass/internal/httpaddress"
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 // MetricsQueryConfig selects a Prometheus-compatible range query endpoint.

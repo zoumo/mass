@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	"github.com/zoumo/mass/superagent/core/pkg/storage"
 
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	entticket "github.com/zoumo/mass/superagent/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 func loadTicketBinding(ctx context.Context, tx *sql.Tx, id string) (SessionBinding, error) {

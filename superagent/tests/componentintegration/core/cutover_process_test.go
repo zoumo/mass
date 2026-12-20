@@ -6,8 +6,6 @@ import (
 	encodingbinary "encoding/binary"
 	"encoding/json"
 	"fmt"
-	"github.com/zoumo/mass/superagent/core/pkg/delivery"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,6 +20,8 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 

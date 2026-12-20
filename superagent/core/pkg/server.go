@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"io"
 	"log/slog"
 	"net"
@@ -25,6 +22,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 type Server struct {

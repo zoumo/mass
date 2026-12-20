@@ -3,8 +3,6 @@ package core
 import (
 	"context"
 	"fmt"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,6 +13,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 const embeddedMassdDir = "massd"

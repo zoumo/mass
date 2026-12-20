@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/zoumo/mass/extensions/cua"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type cuaHTTP struct {

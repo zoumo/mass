@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"sync"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const MCPTestProtocolVersion = "2026-07-28"

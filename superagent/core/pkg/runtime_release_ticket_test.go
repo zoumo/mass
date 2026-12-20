@@ -2,11 +2,12 @@ package core
 
 import (
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func TestTicketWriterReleaseAfterRetirement(t *testing.T) {

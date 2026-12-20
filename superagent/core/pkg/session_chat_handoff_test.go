@@ -3,8 +3,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +15,8 @@ import (
 
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 const (

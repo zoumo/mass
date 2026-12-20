@@ -3,7 +3,6 @@ package scheduledtask
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"math/big"
 	"math/bits"
 	"regexp"
@@ -13,6 +12,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/robfig/cron/v3"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const (

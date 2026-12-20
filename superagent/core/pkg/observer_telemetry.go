@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/zoumo/mass/internal/otlpexport"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const (

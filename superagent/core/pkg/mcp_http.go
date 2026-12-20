@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"mime"
 	"net/http"
@@ -16,6 +15,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const mcpMaxRequestBytes = 1 << 20

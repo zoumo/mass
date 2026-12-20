@@ -3,7 +3,6 @@ package core
 import (
 	"encoding/json"
 	"fmt"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func TestObserverPerformanceProjectsRangeSamples(t *testing.T) {

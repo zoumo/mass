@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"io"
 	"net"
 	"net/http"
@@ -29,6 +28,7 @@ import (
 
 	"github.com/zoumo/mass/internal/otlpexport"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 

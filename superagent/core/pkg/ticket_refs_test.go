@@ -2,11 +2,12 @@ package core
 
 import (
 	"encoding/json"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func TestTicketReferenceSelection(t *testing.T) {

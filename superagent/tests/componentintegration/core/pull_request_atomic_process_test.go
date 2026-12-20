@@ -3,7 +3,6 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
-	issuemodel "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	issuemodel "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 

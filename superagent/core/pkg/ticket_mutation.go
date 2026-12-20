@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 

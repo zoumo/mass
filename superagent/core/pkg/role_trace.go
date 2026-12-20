@@ -5,10 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"slices"
 
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const triggerEventArg = "triggerEventId"

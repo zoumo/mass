@@ -4,11 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type SessionBindingInspection struct {

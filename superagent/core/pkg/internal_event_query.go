@@ -6,9 +6,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"math"
 	"strings"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 // Expansion choices belong to delivery. Public reads retain order and duplicates.

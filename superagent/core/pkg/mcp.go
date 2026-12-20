@@ -2,9 +2,10 @@ package core
 
 import (
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 func objectSchema(props map[string]any, required ...string) map[string]any {

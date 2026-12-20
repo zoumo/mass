@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/watchdogfixture"
 )
 

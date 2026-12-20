@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"log/slog"
 	"os"
 	"strings"

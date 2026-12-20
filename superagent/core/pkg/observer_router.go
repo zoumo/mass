@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"strconv"
 
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -14,6 +13,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 // The attempt belongs to the actual Session, independent of the logical

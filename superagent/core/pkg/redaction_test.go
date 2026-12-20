@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -25,6 +23,8 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 type redactionQueryCounter struct {

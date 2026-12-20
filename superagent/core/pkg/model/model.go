@@ -102,6 +102,7 @@ var contentSchemas = []contentSchema{
 func contentStringSchema() map[string]any {
 	return map[string]any{"type": "string", "minLength": 1, "description": "Must contain a non-whitespace character and no NUL characters."}
 }
+
 func objectSchema(properties map[string]any, required ...string) map[string]any {
 	return map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
 }
@@ -132,6 +133,7 @@ func (c *StructuredContent) Normalize() error {
 	c.Data, err = json.Marshal(validated)
 	return err
 }
+
 func contentSchemaByType(name string) (contentSchema, bool) {
 	for _, schema := range contentSchemas {
 		if schema.Type == name {
@@ -140,12 +142,14 @@ func contentSchemaByType(name string) (contentSchema, bool) {
 	}
 	return contentSchema{}, false
 }
+
 func validateContentString(value, path string) error {
 	if strings.TrimSpace(value) == "" || strings.ContainsRune(value, 0) {
 		return Problem("invalid_argument", path+" must be nonblank and contain no NUL characters")
 	}
 	return nil
 }
+
 func validateMarkdownContent(raw json.RawMessage) (any, error) {
 	var data markdownContentData
 	if err := json.Unmarshal(raw, &data); err != nil {
@@ -153,6 +157,7 @@ func validateMarkdownContent(raw json.RawMessage) (any, error) {
 	}
 	return data, validateContentString(data.Text, "content.data.text")
 }
+
 func validateOptionsContent(raw json.RawMessage) (any, error) {
 	var data optionsContentData
 	if err := json.Unmarshal(raw, &data); err != nil {

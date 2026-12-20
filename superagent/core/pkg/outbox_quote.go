@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"database/sql"
+
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 

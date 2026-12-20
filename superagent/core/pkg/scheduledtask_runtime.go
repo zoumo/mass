@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
-	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -14,7 +12,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	entscheduledtask "github.com/zoumo/mass/superagent/core/internal/ent/scheduledtask"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	scheduledtask "github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 const (

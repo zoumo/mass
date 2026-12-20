@@ -3,11 +3,12 @@ package core
 import (
 	"context"
 	"database/sql"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"slices"
 
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const traceAssociationLimit = 20

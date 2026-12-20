@@ -2,10 +2,10 @@ package corefixture
 
 import (
 	"fmt"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"testing"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 func ConversationInput(id, thread string) core.SubmitTriggerMessageRequest {

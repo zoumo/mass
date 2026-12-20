@@ -2,13 +2,13 @@ package subcommand
 
 import (
 	"context"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"log/slog"
 
 	"github.com/go-logr/logr"
 	"go.opentelemetry.io/otel"
 
 	"github.com/zoumo/mass/internal/otlpexport"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 type telemetryRuntime struct {
