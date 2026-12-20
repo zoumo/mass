@@ -11,10 +11,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/zoumo/mass/superagent/core/pkg/issue"
+	issuemodel "github.com/zoumo/mass/superagent/core/pkg/issue"
 )
-
-type PullRequest = issue.PullRequest
 
 // PR registrations outlive subscriptions. Resolve the current relationship
 // in the same snapshot as the Issue, including subscriptions created by routing.
@@ -136,7 +134,7 @@ func subscribePullRequests(ctx context.Context, tx *sql.Tx, issue *Issue, urls [
 				return nil, err
 			}
 			index = len(issue.PullRequests)
-			issue.PullRequests = append(issue.PullRequests, PullRequest{
+			issue.PullRequests = append(issue.PullRequests, issuemodel.PullRequest{
 				ID: fmt.Sprintf("%s-pr%d", issue.ID, index+1), IssueID: issue.ID,
 				CanonicalURL: threadID, ThreadID: threadID, CreatedAt: at,
 			})

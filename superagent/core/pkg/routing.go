@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,7 @@ type Issue struct {
 	ID               string                   `json:"id"`
 	Title            string                   `json:"title"`
 	Summary          *model.StructuredContent `json:"summary,omitempty"`
-	PullRequests     []PullRequest            `json:"pullRequests,omitempty"`
+	PullRequests     []issue.PullRequest      `json:"pullRequests,omitempty"`
 	Workspace        string                   `json:"workspace"`
 	Status           string                   `json:"status"`
 	Revision         int                      `json:"revision"`
