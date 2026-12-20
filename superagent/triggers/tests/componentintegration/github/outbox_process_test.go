@@ -472,7 +472,7 @@ func TestGitHubOutboxLostCreateReconcilesOnlyTheSenderAcrossPages(t *testing.T) 
 func (f *githubOutboxFixture) seedLegacyEvidence() {
 	f.t.Helper()
 	ctx := f.t.Context()
-	schema, err := os.ReadFile("../../../github/schema/v7.sql")
+	schema, err := os.ReadFile("../../../pkg/github/schema/v7.sql")
 	require.NoError(f.t, err)
 	previous := filepath.Join(f.config.Dir, "trigger-state", "github.sqlite")
 	f.config.Dir = f.t.TempDir()
