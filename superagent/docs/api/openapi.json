@@ -274,6 +274,22 @@
         ],
         "type": "object"
       },
+      "Capabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "metrics": {
+            "type": "boolean"
+          },
+          "traces": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "traces",
+          "metrics"
+        ],
+        "type": "object"
+      },
       "ComponentStatus": {
         "additionalProperties": false,
         "properties": {
@@ -1358,24 +1374,6 @@
         ],
         "type": "object"
       },
-      "McpHTTPRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {},
-          "jsonrpc": {
-            "type": "string"
-          },
-          "method": {
-            "type": "string"
-          },
-          "params": {}
-        },
-        "required": [
-          "jsonrpc",
-          "method"
-        ],
-        "type": "object"
-      },
       "McpHTTPResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1491,22 +1489,6 @@
         "required": [
           "phase",
           "traceId"
-        ],
-        "type": "object"
-      },
-      "ObserverTelemetryCapabilities": {
-        "additionalProperties": false,
-        "properties": {
-          "metrics": {
-            "type": "boolean"
-          },
-          "traces": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "traces",
-          "metrics"
         ],
         "type": "object"
       },
@@ -2000,6 +1982,24 @@
         },
         "required": [
           "loadId"
+        ],
+        "type": "object"
+      },
+      "Request": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {},
+          "jsonrpc": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "params": {}
+        },
+        "required": [
+          "jsonrpc",
+          "method"
         ],
         "type": "object"
       },
@@ -6600,7 +6600,7 @@
     },
     "/apis/core/v1/outbox-messages": {
       "get": {
-        "description": "The history view uses the trusted-read boundary. The delivery view requires the Trigger token and the Source and Account headers. It returns pending or retry-eligible records using limit and cursor.",
+        "description": "The history view uses the trusted-read boundary. The delivery view requires the Trigger token and the delivery.Source and Account headers. It returns pending or retry-eligible records using limit and cursor.",
         "operationId": "listOutboxMessages",
         "parameters": [
           {
@@ -6649,7 +6649,7 @@
             }
           },
           {
-            "description": "Select delivery fields for the declared Source and Account",
+            "description": "Select delivery fields for the declared delivery.Source and Account",
             "in": "query",
             "name": "view",
             "schema": {
@@ -6684,7 +6684,7 @@
             }
           },
           {
-            "description": "External Source declared by the Trigger",
+            "description": "External delivery.Source declared by the Trigger",
             "in": "header",
             "name": "X-Superagent-Source",
             "schema": {
@@ -6794,7 +6794,7 @@
         }
       },
       "head": {
-        "description": "The history view uses the trusted-read boundary. The delivery view requires the Trigger token and the Source and Account headers. It returns pending or retry-eligible records using limit and cursor.",
+        "description": "The history view uses the trusted-read boundary. The delivery view requires the Trigger token and the delivery.Source and Account headers. It returns pending or retry-eligible records using limit and cursor.",
         "operationId": "listOutboxMessagesHead",
         "parameters": [
           {
@@ -6843,7 +6843,7 @@
             }
           },
           {
-            "description": "Select delivery fields for the declared Source and Account",
+            "description": "Select delivery fields for the declared delivery.Source and Account",
             "in": "query",
             "name": "view",
             "schema": {
@@ -6878,7 +6878,7 @@
             }
           },
           {
-            "description": "External Source declared by the Trigger",
+            "description": "External delivery.Source declared by the Trigger",
             "in": "header",
             "name": "X-Superagent-Source",
             "schema": {
@@ -6941,7 +6941,7 @@
     },
     "/apis/core/v1/outbox-messages/{outboxId}": {
       "get": {
-        "description": "History uses the trusted-read boundary. Delivery requires the Trigger token and the Source and Account headers. The delivery view includes the reply target when present. Terminal states are readable.",
+        "description": "History uses the trusted-read boundary. Delivery requires the Trigger token and the delivery.Source and Account headers. The delivery view includes the reply target when present. Terminal states are readable.",
         "operationId": "getOutboxMessage",
         "parameters": [
           {
@@ -6953,7 +6953,7 @@
             }
           },
           {
-            "description": "Select delivery fields for the declared Source and Account",
+            "description": "Select delivery fields for the declared delivery.Source and Account",
             "in": "query",
             "name": "view",
             "schema": {
@@ -6972,7 +6972,7 @@
             }
           },
           {
-            "description": "External Source declared by the Trigger",
+            "description": "External delivery.Source declared by the Trigger",
             "in": "header",
             "name": "X-Superagent-Source",
             "schema": {
@@ -7082,7 +7082,7 @@
         }
       },
       "head": {
-        "description": "History uses the trusted-read boundary. Delivery requires the Trigger token and the Source and Account headers. The delivery view includes the reply target when present. Terminal states are readable.",
+        "description": "History uses the trusted-read boundary. Delivery requires the Trigger token and the delivery.Source and Account headers. The delivery view includes the reply target when present. Terminal states are readable.",
         "operationId": "getOutboxMessageHead",
         "parameters": [
           {
@@ -7094,7 +7094,7 @@
             }
           },
           {
-            "description": "Select delivery fields for the declared Source and Account",
+            "description": "Select delivery fields for the declared delivery.Source and Account",
             "in": "query",
             "name": "view",
             "schema": {
@@ -7113,7 +7113,7 @@
             }
           },
           {
-            "description": "External Source declared by the Trigger",
+            "description": "External delivery.Source declared by the Trigger",
             "in": "header",
             "name": "X-Superagent-Source",
             "schema": {
@@ -7185,7 +7185,7 @@
             }
           },
           {
-            "description": "External Source declared by the Trigger",
+            "description": "External delivery.Source declared by the Trigger",
             "in": "header",
             "name": "X-Superagent-Source",
             "required": true,
@@ -8753,7 +8753,7 @@
             "description": "Resource query unavailable"
           }
         },
-        "summary": "Read SessionBinding",
+        "summary": "Read sessionpkg.SessionBinding",
         "tags": [
           "Core"
         ]
@@ -8803,7 +8803,7 @@
             "description": "Resource query unavailable"
           }
         },
-        "summary": "Read SessionBinding",
+        "summary": "Read sessionpkg.SessionBinding",
         "tags": [
           "Core"
         ]
@@ -9531,7 +9531,7 @@
                 }
               }
             },
-            "description": "Recovery conflicts with existing state or cannot be confirmed"
+            "description": "sessionpkg.Recovery conflicts with existing state or cannot be confirmed"
           },
           "503": {
             "content": {
@@ -9541,7 +9541,7 @@
                 }
               }
             },
-            "description": "Recovery unavailable"
+            "description": "sessionpkg.Recovery unavailable"
           }
         },
         "security": [
@@ -9640,7 +9640,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ObserverTelemetryCapabilities"
+                  "$ref": "#/components/schemas/Capabilities"
                 }
               }
             },
@@ -11117,7 +11117,7 @@
     },
     "/apis/core/v1/trigger-messages": {
       "get": {
-        "description": "The default view and Router view use trusted reads. The source and scheduledTaskId filters require Operator access through a direct Core connection. A sourceMessageId lookup requires the Core access token and both Source and Account headers. It returns the acceptance receipt.",
+        "description": "The default view and Router view use trusted reads. The source and scheduledTaskId filters require Operator access through a direct Core connection. A sourceMessageId lookup requires the Core access token and both delivery.Source and Account headers. It returns the acceptance receipt.",
         "operationId": "listTriggerMessages",
         "parameters": [
           {
@@ -11177,7 +11177,7 @@
             }
           },
           {
-            "description": "Return the receipt in the declared Source and Account. Supply this query parameter alone",
+            "description": "Return the receipt in the declared delivery.Source and Account. Supply this query parameter alone",
             "in": "query",
             "name": "sourceMessageId",
             "schema": {
@@ -11209,7 +11209,7 @@
             }
           },
           {
-            "description": "Exact Source in the default view. Requires Operator access",
+            "description": "Exact delivery.Source in the default view. Requires Operator access",
             "in": "query",
             "name": "source",
             "schema": {
@@ -11225,7 +11225,7 @@
             }
           },
           {
-            "description": "External Source declared by the Trigger",
+            "description": "External delivery.Source declared by the Trigger",
             "in": "header",
             "name": "X-Superagent-Source",
             "schema": {
@@ -11322,7 +11322,7 @@
           },
           {}
         ],
-        "summary": "List Trigger Messages, query the Router view or read a Source receipt",
+        "summary": "List Trigger Messages, query the Router view or read a delivery.Source receipt",
         "tags": [
           "Core"
         ],
@@ -11351,7 +11351,7 @@
         }
       },
       "head": {
-        "description": "The default view and Router view use trusted reads. The source and scheduledTaskId filters require Operator access through a direct Core connection. A sourceMessageId lookup requires the Core access token and both Source and Account headers. It returns the acceptance receipt.",
+        "description": "The default view and Router view use trusted reads. The source and scheduledTaskId filters require Operator access through a direct Core connection. A sourceMessageId lookup requires the Core access token and both delivery.Source and Account headers. It returns the acceptance receipt.",
         "operationId": "listTriggerMessagesHead",
         "parameters": [
           {
@@ -11411,7 +11411,7 @@
             }
           },
           {
-            "description": "Return the receipt in the declared Source and Account. Supply this query parameter alone",
+            "description": "Return the receipt in the declared delivery.Source and Account. Supply this query parameter alone",
             "in": "query",
             "name": "sourceMessageId",
             "schema": {
@@ -11443,7 +11443,7 @@
             }
           },
           {
-            "description": "Exact Source in the default view. Requires Operator access",
+            "description": "Exact delivery.Source in the default view. Requires Operator access",
             "in": "query",
             "name": "source",
             "schema": {
@@ -11459,7 +11459,7 @@
             }
           },
           {
-            "description": "External Source declared by the Trigger",
+            "description": "External delivery.Source declared by the Trigger",
             "in": "header",
             "name": "X-Superagent-Source",
             "schema": {
@@ -11504,7 +11504,7 @@
           },
           {}
         ],
-        "summary": "List Trigger Messages, query the Router view or read a Source receipt",
+        "summary": "List Trigger Messages, query the Router view or read a delivery.Source receipt",
         "tags": [
           "Core"
         ],
@@ -11536,7 +11536,7 @@
         "operationId": "submitTriggerMessage",
         "parameters": [
           {
-            "description": "External Source declared by the Trigger",
+            "description": "External delivery.Source declared by the Trigger",
             "in": "header",
             "name": "X-Superagent-Source",
             "required": true,
@@ -12116,7 +12116,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/McpHTTPRequest"
+                "$ref": "#/components/schemas/Request"
               }
             }
           },
@@ -12264,7 +12264,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/McpHTTPRequest"
+                "$ref": "#/components/schemas/Request"
               }
             }
           },
@@ -12405,7 +12405,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/McpHTTPRequest"
+                "$ref": "#/components/schemas/Request"
               }
             }
           },
@@ -12546,7 +12546,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/McpHTTPRequest"
+                "$ref": "#/components/schemas/Request"
               }
             }
           },
