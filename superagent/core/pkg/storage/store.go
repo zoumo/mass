@@ -180,6 +180,9 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 	}
 
 	dbPath := filepath.Join(c.DataDir, "core.sqlite")
+	if _, err := checkDatabaseHeader(dbPath); err != nil {
+		return nil, err
+	}
 	lock, err := os.OpenFile(filepath.Join(c.DataDir, ".core.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, model.Problem("unavailable", "cannot open Core ownership lock")
