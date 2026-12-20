@@ -11,8 +11,6 @@ import (
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/sys/unix"
-
-	"github.com/zoumo/mass/superagent/triggers/pkg"
 )
 
 const (
@@ -182,7 +180,7 @@ func (c *composeConfig) resolvePaths(configPath string) (composePaths, error) {
 		return paths, errors.New("cannot encode resolved core configuration")
 	}
 
-	if section, present := c.triggers[triggers.GitHub]; present {
+	if section, present := c.triggers[triggerGitHub]; present {
 		var document yaml.Node
 		if err := yaml.Unmarshal(section, &document); err != nil {
 			return paths, errors.New("cannot read triggers.github configuration")
@@ -197,7 +195,7 @@ func (c *composeConfig) resolvePaths(configPath string) (composePaths, error) {
 			return paths, err
 		}
 		setComposePath(github, "stateFile", state)
-		c.triggers[triggers.GitHub], err = yaml.Marshal(&document)
+		c.triggers[triggerGitHub], err = yaml.Marshal(&document)
 		if err != nil {
 			return paths, errors.New("cannot encode resolved triggers.github configuration")
 		}

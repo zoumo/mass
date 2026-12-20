@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	pkg "github.com/zoumo/mass/superagent/exporter/pkg"
+	pkg "github.com/zoumo/mass/superagent/exporter/pkg/exporter"
 )
 
 func TestConfigRequiresMulticaWorkspace(t *testing.T) {

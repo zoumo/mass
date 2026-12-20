@@ -29,7 +29,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	"github.com/zoumo/mass/superagent/triggers/pkg"
+	"github.com/zoumo/mass/superagent/triggers/pkg/github"
 )
 
 const (
@@ -134,7 +134,7 @@ func runComposeFixture(dir string, args []string) int {
 			if err != nil || token != composeGitHubToken+"\n" {
 				return 1
 			}
-			_, err = triggers.Load(triggers.GitHub, args[path+1], input, args[endpoint+1])
+			_, err = github.Load(args[path+1], input, args[endpoint+1])
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 1

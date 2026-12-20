@@ -68,7 +68,7 @@ const privateGoTests = [
       moveWhen: 'A public fixture can supply the same Core changes, existing card, and retry timing while the CLI peer injects receipt loss.',
     },
   ].map(entry => ({
-    package: 'superagent/exporter/pkg',
+    package: 'superagent/exporter/pkg/exporter',
     level: 'Component Integration Testing',
     configuration: 'go-race',
     module: 'Superagent Exporter',

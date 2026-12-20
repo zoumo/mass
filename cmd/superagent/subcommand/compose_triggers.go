@@ -20,7 +20,6 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
-	"github.com/zoumo/mass/superagent/triggers/pkg"
 )
 
 const triggerShutdownTimeout = 20 * time.Second
@@ -28,8 +27,8 @@ const triggerShutdownTimeout = 20 * time.Second
 type composeTrigger struct {
 	kind          string
 	config        []byte
-	component     triggers.Component
-	binding       triggers.Descriptor
+	component     triggerComponent
+	binding       triggerDescriptor
 	upstreamToken string
 }
 
@@ -40,7 +39,7 @@ func (t *composeTrigger) name() string { return "triggers." + t.kind }
 func (t *composeTrigger) command(ctx context.Context, executable, action, path, coreEndpoint string, environment []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, executable, "triggers", t.kind, action, "--config", path, "--compose-core-endpoint", coreEndpoint)
 	cmd.Stdin = bytes.NewReader(t.config)
-	if t.kind == triggers.GitHub {
+	if t.kind == triggerGitHub {
 		// Compose supplies the same credential to preflight and serve over stdin.
 		cmd.Stdin = io.MultiReader(strings.NewReader(t.upstreamToken+"\n"), cmd.Stdin)
 	}
@@ -96,18 +95,18 @@ func prepareComposeTriggers(path string, sections map[string][]byte, config core
 	if err := reserveComposePath(statePaths, config.DataDir, "core dataDir"); err != nil {
 		return nil, err
 	}
-	for _, kind := range []string{triggers.GitHub, triggers.DWS} {
+	for _, kind := range []string{triggerGitHub, triggerDWS} {
 		section, enabled := sections[kind]
 		if !enabled {
 			continue
 		}
 		t := composeTrigger{kind: kind, config: section}
-		component, err := triggers.Load(kind, path, bytes.NewReader(section), probe.String())
+		component, binding, err := loadTrigger(kind, path, bytes.NewReader(section), probe.String())
 		if err != nil {
 			return nil, fmt.Errorf("%s configuration (using core.listen): %w", t.name(), err)
 		}
-		t.binding = component.Describe()
 		t.component = component
+		t.binding = binding
 		if err := t.reserveState(statePaths); err != nil {
 			return nil, err
 		}
@@ -121,7 +120,7 @@ func prepareComposeTriggers(path string, sections map[string][]byte, config core
 		if _, err := checkComposePath(resourcePaths, config.Sessions.Router.Workspace, routerField); err != nil {
 			return nil, err
 		}
-		if trigger.kind == triggers.GitHub {
+		if trigger.kind == triggerGitHub {
 			for _, item := range composeCredentialPaths(config, configured) {
 				if item.file != "" {
 					if _, err := checkComposePath(resourcePaths, item.file, item.owner); err != nil {
@@ -135,7 +134,16 @@ func prepareComposeTriggers(path string, sections map[string][]byte, config core
 }
 
 func (t *composeTrigger) resolveUpstreamToken(ctx context.Context, config core.Config, triggerToken string) error {
-	token, err := t.component.ResolveUpstreamToken(ctx)
+	if t.kind != triggerGitHub {
+		return nil
+	}
+	component, ok := t.component.(interface {
+		ResolveUpstreamToken(context.Context) (string, error)
+	})
+	if !ok {
+		return errors.New("GitHub Trigger does not expose credential resolution")
+	}
+	token, err := component.ResolveUpstreamToken(ctx)
 	if err != nil || token == "" {
 		return err
 	}
@@ -143,6 +151,7 @@ func (t *composeTrigger) resolveUpstreamToken(ctx context.Context, config core.C
 		return err
 	}
 	t.upstreamToken = token
+	t.component = bindTriggerToken(t.component, token)
 	return nil
 }
 
@@ -152,7 +161,7 @@ func (t *composeTrigger) reserveState(paths map[string]string) error {
 			return err
 		}
 	}
-	if t.kind == triggers.DWS {
+	if t.kind == triggerDWS {
 		if err := reserveComposePath(paths, t.binding.DatabasePath+".dws-sends", t.name()+" send evidence"); err != nil {
 			return err
 		}

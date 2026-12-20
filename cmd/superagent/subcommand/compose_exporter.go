@@ -14,7 +14,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
-	"github.com/zoumo/mass/superagent/exporter/pkg"
+	"github.com/zoumo/mass/superagent/exporter/pkg/exporter"
 )
 
 const composeExporterState = "exporter-state/state.sqlite"

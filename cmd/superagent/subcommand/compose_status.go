@@ -93,8 +93,8 @@ func (s *composeStatusServer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.RLock()
-	github, githubEnabled := s.targets[triggers.GitHub]
-	dws, dwsEnabled := s.targets[triggers.DWS]
+	github, githubEnabled := s.targets[triggerGitHub]
+	dws, dwsEnabled := s.targets[triggerDWS]
 	s.mu.RUnlock()
 	var snapshot corehttp.TriggerStatuses
 	var probes sync.WaitGroup
@@ -168,9 +168,9 @@ func readComposeStatus(socket string, enabled []string) func(context.Context) co
 	}
 	for _, kind := range enabled {
 		switch kind {
-		case triggers.GitHub:
+		case triggerGitHub:
 			fallback.GitHub.Status = "unavailable"
-		case triggers.DWS:
+		case triggerDWS:
 			fallback.DWS.Status = "unavailable"
 		}
 	}
