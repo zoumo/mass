@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"io"
@@ -202,7 +203,7 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 	if err := recoverInternalEvents(ctx, tx); err != nil {
 		return nil, err
 	}
-	if err := recoverScheduledTasks(ctx, tx, time.Now().UTC()); err != nil {
+	if err := scheduledtask.Recover(ctx, tx, time.Now().UTC()); err != nil {
 		return nil, err
 	}
 	if err := recoverStops(ctx, tx); err != nil {
