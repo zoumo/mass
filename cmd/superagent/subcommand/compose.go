@@ -25,7 +25,7 @@ import (
 	"github.com/zoumo/mass/internal/httpaddress"
 	"github.com/zoumo/mass/internal/otlpexport"
 	"github.com/zoumo/mass/massd/pkg/massd"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/exporter/pkg/exporter"
 )
 
@@ -65,7 +65,7 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	if err != nil {
 		return err
 	}
-	coreConfig, err := core.LoadComposeConfig(path, bytes.NewReader(config.core))
+	coreConfig, err := coreserver.LoadComposeConfig(path, bytes.NewReader(config.core))
 	if err != nil {
 		return errors.New("core configuration: " + err.Error())
 	}

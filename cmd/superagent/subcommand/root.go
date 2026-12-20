@@ -21,8 +21,8 @@ import (
 	"github.com/zoumo/mass/internal/httpaddress"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/massd"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 const coreShutdownTimeout = 10 * time.Second
@@ -53,12 +53,12 @@ func New() *cobra.Command {
 	serve := &cobra.Command{Use: "serve", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		signals, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		var c core.Config
+		var c coreserver.Config
 		var err error
 		if composed {
-			c, err = core.LoadComposeConfig(config, cmd.InOrStdin())
+			c, err = coreserver.LoadComposeConfig(config, cmd.InOrStdin())
 		} else {
-			c, err = core.LoadConfig(config)
+			c, err = coreserver.LoadConfig(config)
 		}
 		if err != nil {
 			return err
@@ -92,7 +92,7 @@ func New() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			encoder := json.NewEncoder(cmd.OutOrStdout())
 			encoder.SetIndent("", "  ")
-			return encoder.Encode(core.OpenAPI())
+			return encoder.Encode(coreserver.OpenAPI())
 		},
 	})
 	var endpoint, cursor, thread, issue, ticket, message, activityFilter string
@@ -109,16 +109,16 @@ func New() *cobra.Command {
 	observe.Flags().BoolVar(&newest, "newest", false, "List newest records first")
 	for _, kind := range []string{"trigger-messages", "threads", "internal-events", "issues", "tickets", "router-messages", "issue-activity", "session-bindings", "status", "outbox-messages"} {
 		cmd := &cobra.Command{Use: kind + " [id]", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-			path := core.APIPrefix + "/" + kind
+			path := coreserver.APIPrefix + "/" + kind
 			q := url.Values{}
 			switch kind {
 			case "status":
 				path = "/status"
 			case "router-messages":
-				path = core.APIPrefix + "/trigger-messages"
+				path = coreserver.APIPrefix + "/trigger-messages"
 				q.Set("view", "router")
 			case "issue-activity":
-				path = core.APIPrefix + "/issues/" + url.PathEscape(args[0]) + "/activity"
+				path = coreserver.APIPrefix + "/issues/" + url.PathEscape(args[0]) + "/activity"
 				if activityFilter != "" {
 					q.Set("filter", activityFilter)
 				}
@@ -199,7 +199,7 @@ func readSnapshot(cmd *cobra.Command, endpoint, path string, q url.Values) error
 	return err
 }
 
-func runCore(ctx context.Context, cmd *cobra.Command, config core.Config) (result error) {
+func runCore(ctx context.Context, cmd *cobra.Command, config coreserver.Config) (result error) {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -211,7 +211,7 @@ func runCore(ctx context.Context, cmd *cobra.Command, config core.Config) (resul
 		return err
 	}
 	defer telemetry.shutdown(context.WithoutCancel(ctx))
-	server, err := core.StartWithContext(ctx, config, telemetry.options)
+	server, err := coreserver.StartWithContext(ctx, config, telemetry.options)
 	if err != nil {
 		return err
 	}
@@ -254,5 +254,5 @@ func runCore(ctx context.Context, cmd *cobra.Command, config core.Config) (resul
 }
 
 func embeddedMASSRPCURL(coreEndpoint string) string {
-	return "ws" + strings.TrimPrefix(coreEndpoint, "http") + core.MassdMountPath + rpcwire.WebSocketPath
+	return "ws" + strings.TrimPrefix(coreEndpoint, "http") + coreserver.MassdMountPath + rpcwire.WebSocketPath
 }

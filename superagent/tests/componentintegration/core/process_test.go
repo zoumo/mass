@@ -20,9 +20,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -40,7 +40,7 @@ func TestObserveCoreResourceCLI(t *testing.T) {
 		return out
 	}
 	var status struct {
-		Core     core.CoreStatus          `json:"core"`
+		Core     coreserver.CoreStatus    `json:"core"`
 		Massd    corehttp.ComponentStatus `json:"massd"`
 		Triggers corehttp.TriggerStatuses `json:"triggers"`
 	}
@@ -494,12 +494,12 @@ func TestConfigDefaultAndExplicitListen(t *testing.T) {
 		t.Fatal(err)
 	}
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(b), "listen: 127.0.0.1:0\n", "", 1))
-	c, err := core.LoadConfig(f.Config)
+	c, err := coreserver.LoadConfig(f.Config)
 	if err != nil || c.Listen != "127.0.0.1:24370" {
 		t.Fatalf("default listen %s %v", c.Listen, err)
 	}
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(b), "listen: 127.0.0.1:0", "listen: 0.0.0.0:0", 1))
-	c, err = core.LoadConfig(f.Config)
+	c, err = coreserver.LoadConfig(f.Config)
 	if err != nil || c.Listen != "0.0.0.0:0" {
 		t.Fatalf("explicit bind refused %s %v", c.Listen, err)
 	}

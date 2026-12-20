@@ -27,7 +27,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	massstore "github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
@@ -291,7 +290,7 @@ func TestToolContractCutover(t *testing.T) {
 func TestEmbeddedMASSDispatchDuringShutdown(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	f, config, adminFile := embeddedProcessFixture(t, peer)
-	token, err := core.ReadOperatorToken(adminFile)
+	token, err := coreserver.ReadOperatorToken(adminFile)
 	require.NoError(t, err)
 	corefixture.WriteFile(t, f.Config, config)
 	gate := t.TempDir()
@@ -502,11 +501,11 @@ func TestEmbeddedMASSConfigAndStartupFailure(t *testing.T) {
 	embedded := strings.Replace(string(saved), external, "", 1)
 	for _, config := range []string{"null", "{}", "{tokenFile: ./external.token}", "{endpoint: http://127.0.0.1}", "{embedded: {dataDir: ./other}}"} {
 		corefixture.WriteFile(t, f.Config, embedded+"massd: "+config+"\n")
-		_, err := core.LoadConfig(f.Config)
+		_, err := coreserver.LoadConfig(f.Config)
 		require.Error(t, err, "%q", config)
 	}
 	corefixture.WriteFile(t, f.Config, embedded)
-	cfg, err := core.LoadConfig(f.Config)
+	cfg, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
 	require.Nil(t, cfg.Massd)
 
@@ -515,10 +514,10 @@ func TestEmbeddedMASSConfigAndStartupFailure(t *testing.T) {
 	require.NoError(t, err)
 	defer occupied.Close()
 	cfg.Listen = occupied.Addr().String()
-	_, err = core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
+	_, err = coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
 	require.ErrorContains(t, err, "cannot bind listen address")
 	require.NoError(t, occupied.Close())
-	s, err := core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
+	s, err := coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- s.Serve() }()
@@ -540,9 +539,9 @@ func TestCoreRejectsDirectoryAliases(t *testing.T) {
 			}
 			target := t.TempDir()
 			require.NoError(t, os.Symlink(target, alias))
-			cfg, err := core.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader("dataDir: data\n"))
+			cfg, err := coreserver.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader("dataDir: data\n"))
 			require.NoError(t, err)
-			_, err = core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
+			_, err = coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
 			require.ErrorContains(t, err, name)
 			entries, err := os.ReadDir(target)
 			require.NoError(t, err)

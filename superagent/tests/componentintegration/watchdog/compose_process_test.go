@@ -15,7 +15,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/watchdogfixture"
@@ -67,10 +66,10 @@ func TestWatchdogCompose(t *testing.T) {
 
 func seedComposeReplies(t *testing.T, coreDir string) {
 	t.Helper()
-	config, err := core.LoadComposeConfig(filepath.Join(filepath.Dir(coreDir), "stack.yaml"),
+	config, err := coreserver.LoadComposeConfig(filepath.Join(filepath.Dir(coreDir), "stack.yaml"),
 		strings.NewReader("dataDir: "+filepath.Base(coreDir)+"\n"))
 	require.NoError(t, err)
-	store, err := core.OpenStore(t.Context(), config, coreserver.TelemetryOptions{})
+	store, err := coreserver.OpenStore(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 	db, err := sql.Open("sqlite", filepath.Join(coreDir, "core.sqlite"))

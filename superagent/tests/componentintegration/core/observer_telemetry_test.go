@@ -27,7 +27,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/zoumo/mass/internal/otlpexport"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -41,9 +40,9 @@ func startObserverTelemetryCore(t *testing.T, options coreserver.TelemetryOption
 	t.Helper()
 	f := corefixture.New(t)
 	f.ExecutionWithUnavailableMassd()
-	cfg, err := core.LoadConfig(f.Config)
+	cfg, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, options)
+	server, err := coreserver.StartWithContext(t.Context(), cfg, options)
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()

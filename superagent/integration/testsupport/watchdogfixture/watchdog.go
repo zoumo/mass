@@ -21,7 +21,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
@@ -56,17 +55,17 @@ func StartCore(t *testing.T, external bool) (string, string, *sql.DB) {
 	return server.Endpoint(), config.AdminTokenPath(), db
 }
 
-func startCore(t *testing.T, external bool, logger *slog.Logger) (core.Config, *core.Server, <-chan error) {
+func startCore(t *testing.T, external bool, logger *slog.Logger) (coreserver.Config, *coreserver.Server, <-chan error) {
 	t.Helper()
 	dir := t.TempDir()
 	yaml := "dataDir: .\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n"
 	if external {
 		yaml += "massd: {endpoint: 'ws://127.0.0.1:1/jsonrpc'}\n"
 	}
-	config, err := core.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(yaml))
+	config, err := coreserver.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(yaml))
 	require.NoError(t, err)
 	config.HTTPLogger = logger
-	server, err := core.StartWithContext(t.Context(), config, coreserver.TelemetryOptions{})
+	server, err := coreserver.StartWithContext(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	served := make(chan error, 1)
 	go func() {
@@ -76,7 +75,7 @@ func startCore(t *testing.T, external bool, logger *slog.Logger) (core.Config, *
 	return config, server, served
 }
 
-func stopCore(ctx context.Context, server *core.Server, served <-chan error) error {
+func stopCore(ctx context.Context, server *coreserver.Server, served <-chan error) error {
 	shutdownErr := server.Shutdown(ctx)
 	var serveErr error
 	select {

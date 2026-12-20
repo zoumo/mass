@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/exporter/pkg/mirror"
 )
 
@@ -42,7 +42,7 @@ func (runner Runner) Run(ctx context.Context, config Config, once bool) error {
 	if err != nil {
 		return err
 	}
-	token, err := core.ReadOperatorToken(config.OperatorTokenFile)
+	token, err := coreserver.ReadOperatorToken(config.OperatorTokenFile)
 	if err != nil {
 		return err
 	}

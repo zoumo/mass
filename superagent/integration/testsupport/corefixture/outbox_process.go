@@ -8,9 +8,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 const ChannelOutboxPath = "/apis/core/v1/outbox-messages"
@@ -42,7 +42,7 @@ func ListOutbox(t *testing.T, endpoint, token, query string, sources ...delivery
 	return result
 }
 
-func ResultOutbox(t *testing.T, p *Process, token string, req core.OutboxCommand, sources ...delivery.Source) delivery.OutboxItem {
+func ResultOutbox(t *testing.T, p *Process, token string, req coreserver.OutboxCommand, sources ...delivery.Source) delivery.OutboxItem {
 	t.Helper()
 	code, data := PatchOutbox(t, p, token, req, sources...)
 	require.Equal(t, 200, code, "%s", data)
@@ -54,7 +54,7 @@ func ResultOutbox(t *testing.T, p *Process, token string, req core.OutboxCommand
 	return stored
 }
 
-func PatchOutbox(t *testing.T, p *Process, token string, req core.OutboxCommand, sources ...delivery.Source) (int, []byte) {
+func PatchOutbox(t *testing.T, p *Process, token string, req coreserver.OutboxCommand, sources ...delivery.Source) (int, []byte) {
 	t.Helper()
 	body := struct {
 		Expected  delivery.OutboxState `json:"expected"`
@@ -65,8 +65,8 @@ func PatchOutbox(t *testing.T, p *Process, token string, req core.OutboxCommand,
 	return Request(t, http.MethodPatch, p.Endpoint, ChannelOutboxPath+"/"+req.OutboxID, token, body, sources...)
 }
 
-func OutboxResult(item delivery.OutboxItem, outcome, code string) core.OutboxCommand {
-	r := core.OutboxCommand{OutboxID: item.ID, Expected: item.OutboxState, Outcome: outcome, ErrorCode: code}
+func OutboxResult(item delivery.OutboxItem, outcome, code string) coreserver.OutboxCommand {
+	r := coreserver.OutboxCommand{OutboxID: item.ID, Expected: item.OutboxState, Outcome: outcome, ErrorCode: code}
 	if item.Receipt != nil && item.Status == "pending" {
 		r.TaskID = item.Receipt.TaskID
 	}

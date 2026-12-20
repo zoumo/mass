@@ -29,7 +29,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
@@ -52,7 +52,7 @@ func TestEmbeddedMASSMount(t *testing.T) {
 	data := filepath.Join(f.Data, "massd")
 	seedEmbeddedRuntime(t, data, relay, peer.listener.Addr().String())
 	corefixture.WriteFile(t, f.Config, config)
-	token, err := core.ReadOperatorToken(operator)
+	token, err := coreserver.ReadOperatorToken(operator)
 	require.NoError(t, err)
 	gate := t.TempDir()
 	p := f.Start("SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
@@ -175,7 +175,7 @@ func TestOperatorAndEmbeddedMASSViaDeploymentAddress(t *testing.T) {
 	f, operatorFile := corefixture.EventFixture(t, "ws://127.0.0.1:1")
 	config, err := os.ReadFile(f.Config)
 	require.NoError(t, err)
-	operatorToken, err := core.ReadOperatorToken(operatorFile)
+	operatorToken, err := coreserver.ReadOperatorToken(operatorFile)
 	require.NoError(t, err)
 	beforeListen, listenAndRest, _ := strings.Cut(string(config), "listen: ")
 	_, afterListen, _ := strings.Cut(listenAndRest, "\n")

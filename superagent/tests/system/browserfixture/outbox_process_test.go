@@ -7,9 +7,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -24,7 +24,7 @@ func seedObserverOutbox(t *testing.T, p *corefixture.Process, f *corefixture.Fix
 		if outcome == "pending" {
 			continue
 		}
-		var req core.OutboxCommand
+		var req coreserver.OutboxCommand
 		switch outcome {
 		case "task":
 			req = corefixture.OutboxResult(item, "pending", "")

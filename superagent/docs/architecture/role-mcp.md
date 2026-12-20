@@ -144,7 +144,7 @@ MCP URLs and credential paths stable across restarts.
 
 Call `tools/list` with the same bearer used to call tools. The server advertises
 role-specific input schemas from [`RoleTools`](../../core/pkg/mcp/mcp_tools.go). Core
-assembles role instructions from [`bindingSystemPrompt`](../../core/pkg/runtime/execution.go).
+assembles role instructions from [`bindingSystemPrompt`](../../core/pkg/server/execution.go).
 
 All roles have `get_internal_event` and `list_internal_events`. The following
 tools complete each role's set.
