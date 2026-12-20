@@ -10,6 +10,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 type StopRequest struct {
@@ -31,8 +32,8 @@ type StopObservation struct {
 	StopReason string `json:"stopReason,omitempty"`
 }
 
-func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at string, cancel bool) (SessionBinding, error) {
-	b, err := loadTicketBinding(ctx, tx, ticket.CurrentSessionBindingID)
+func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, at string, cancel bool) (SessionBinding, error) {
+	b, err := readBindingByID(ctx, tx, ticket.CurrentSessionBindingID)
 	if err != nil {
 		return b, err
 	}

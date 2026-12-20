@@ -11,6 +11,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func (s *Store) preparationRevision(ctx context.Context, b SessionBinding) (int, error) {
@@ -29,29 +30,29 @@ func (s *Store) preparationRevision(ctx context.Context, b SessionBinding) (int,
 
 // Validate the same owner and operation before a lifecycle call and again
 // when publishing its result. Cancellation may commit while the RPC runs.
-func checkPreparation(ctx context.Context, tx *sql.Tx, saved, b SessionBinding, revision int) (Ticket, error) {
+func (s *Store) checkPreparation(ctx context.Context, tx *sql.Tx, saved, b SessionBinding, revision int) (ticketpkg.Ticket, error) {
 	if !sameBinding(saved, b) || saved.State != "pending" || saved.RetiredAt != "" ||
 		saved.StartEventID != b.StartEventID || saved.SessionID != b.SessionID || saved.SessionUID != b.SessionUID ||
 		saved.Name != b.Name || saved.Namespace != b.Namespace || b.Recovery == nil ||
 		b.Recovery.SessionID != b.SessionID || b.Recovery.SessionUID != b.SessionUID ||
 		saved.Recovery != nil && saved.Recovery.Status == "observing" && saved.Recovery.ID != b.Recovery.ID {
-		return Ticket{}, model.Problem("stale_binding", "Session preparation changed")
+		return ticketpkg.Ticket{}, model.Problem("stale_binding", "Session preparation changed")
 	}
 	switch saved.Role {
 	case "ticket":
-		ticket, err := ticketForBinding(ctx, tx, saved)
+		ticket, err := s.ticketForBinding(ctx, tx, saved)
 		if err != nil {
-			return Ticket{}, err
+			return ticketpkg.Ticket{}, err
 		}
 		return ticket, checkRevision(ticket.ID, revision, ticket.Revision)
 	case "issue":
 		issue, err := issuepkg.Read(ctx, tx, saved.OwnerID)
 		if err != nil || issue.SessionBindingID != saved.ID {
-			return Ticket{}, model.Problem("stale_binding", "Issue binding changed")
+			return ticketpkg.Ticket{}, model.Problem("stale_binding", "Issue binding changed")
 		}
-		return Ticket{}, checkRevision(issue.ID, revision, issue.Revision)
+		return ticketpkg.Ticket{}, checkRevision(issue.ID, revision, issue.Revision)
 	default:
-		return Ticket{}, checkRevision(saved.ID, revision, saved.Generation)
+		return ticketpkg.Ticket{}, checkRevision(saved.ID, revision, saved.Generation)
 	}
 }
 

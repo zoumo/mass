@@ -29,6 +29,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 type SessionsConfig struct {
@@ -255,16 +256,16 @@ func issueNamespace(c Config, issueID string) string {
 	return c.Sessions.Namespace + "-" + strings.ReplaceAll(model.CreationKey("issue", issueID, ""), "_", "-")
 }
 
-func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at, eventID string) (SessionBinding, error) {
+func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, at, eventID string) (SessionBinding, error) {
 	if ticket.CurrentSessionBindingID == "" {
 		return s.insertBinding(ctx, tx, s.newTicketBinding(ticket, at, eventID, 1), SessionBinding{})
 	}
-	b, err := loadTicketBinding(ctx, tx, ticket.CurrentSessionBindingID)
+	b, err := readBindingByID(ctx, tx, ticket.CurrentSessionBindingID)
 	if err != nil {
 		return b, err
 	}
 	if b.OwnerID != ticket.ID || b.IssueID != ticket.IssueID || b.State != "dormant" || b.Recovery != nil && b.Recovery.Status == "reconciling" ||
-		b.Workspace != ticket.Workspace || !b.ExecutionProfile.sameSessionProfile(ticket.ExecutionProfile) || b.Namespace != issueNamespace(s.config, ticket.IssueID) {
+		b.Workspace != ticket.Workspace || !b.ExecutionProfile.sameSessionProfile(coreProfileFromTicket(ticket.ExecutionProfile)) || b.Namespace != issueNamespace(s.config, ticket.IssueID) {
 		return b, model.Problem("failed_precondition", "Ticket Session identity or configuration is incompatible")
 	}
 	b.StartEventID, b.State, b.LastError, b.NextAttemptAt = eventID, "pending", "", ""
@@ -272,10 +273,10 @@ func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Tick
 	return b, saveBinding(ctx, tx, b)
 }
 
-func (s *Store) newTicketBinding(ticket Ticket, at, eventID string, generation int) SessionBinding {
+func (s *Store) newTicketBinding(ticket ticketpkg.Ticket, at, eventID string, generation int) SessionBinding {
 	return SessionBinding{
 		ID: model.NewID("session-binding"), Role: "ticket", OwnerID: ticket.ID, IssueID: ticket.IssueID, TicketID: ticket.ID,
-		Generation: generation, CreatedAt: at, Workspace: ticket.Workspace, ExecutionProfile: ticket.ExecutionProfile,
+		Generation: generation, CreatedAt: at, Workspace: ticket.Workspace, ExecutionProfile: coreProfileFromTicket(ticket.ExecutionProfile),
 		State: "pending", Namespace: issueNamespace(s.config, ticket.IssueID),
 		Name:         "ticket-" + ticket.ID + "-g" + strconv.Itoa(generation),
 		StartEventID: eventID,
@@ -364,8 +365,13 @@ func checkBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 		return model.Problem("stale_binding", "binding is no longer current")
 	}
 	if b.Role == "ticket" {
-		_, err := ticketForBinding(ctx, tx, current)
-		return err
+		t, err := ticketpkg.ReadInIssue(ctx, tx, current.IssueID, current.OwnerID)
+		if err != nil {
+			return err
+		}
+		if current.State == "revoked" || t.CurrentSessionBindingID != current.ID || ticketpkg.Terminal(t.Status) {
+			return model.Problem("stale_binding", "Ticket Session no longer owns the current Ticket")
+		}
 	}
 	return nil
 }
@@ -478,7 +484,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b SessionBinding, r
 		return model.Problem("stale_binding", "Session identity or dispatch changed")
 	}
 	if revision != 0 {
-		if _, err := checkPreparation(ctx, tx, saved, b, revision); err != nil {
+		if _, err := s.checkPreparation(ctx, tx, saved, b, revision); err != nil {
 			return err
 		}
 		saved.Recovery = b.Recovery
@@ -489,7 +495,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b SessionBinding, r
 		}
 	}
 	if saved.Role == "ticket" && (b.LastError == "session_missing" || b.LastError == "session_configuration_conflict") {
-		if err := notifyUnavailableTicket(ctx, tx, &saved); err != nil {
+		if err := s.notifyUnavailableTicket(ctx, tx, &saved); err != nil {
 			return err
 		}
 	}

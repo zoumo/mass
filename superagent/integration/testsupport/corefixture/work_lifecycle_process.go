@@ -8,14 +8,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
-func TicketLifecycle(op string, t core.Ticket) core.TicketRequest {
-	return core.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision, Content: WorkContent(op)}
+func TicketLifecycle(op string, t ticketpkg.Ticket) ticketpkg.TicketRequest {
+	return ticketpkg.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision, Content: WorkContent(op)}
 }
 
-func StartRequest(op string, t core.Ticket) core.TicketRequest {
-	return core.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision, Content: WorkContent("Run the checks and record exact output.")}
+func StartRequest(op string, t ticketpkg.Ticket) ticketpkg.TicketRequest {
+	return ticketpkg.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision, Content: WorkContent("Run the checks and record exact output.")}
 }
 
 func RecoverRoleBinding(t *testing.T, p *Process, operatorFile string, req core.RecoveryRequest) core.Recovery {

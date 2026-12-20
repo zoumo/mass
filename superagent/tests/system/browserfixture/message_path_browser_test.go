@@ -13,9 +13,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -76,11 +76,11 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 		if i == 0 || i == 7 {
 			token = secondToken
 		}
-		corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
+		corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "create_ticket", create)
 	}
 	unrelated := corefixture.TicketInput(f.Dir, "path-unrelated")
 	unrelated.Title = "归档旧版本日志"
-	corefixture.RoleWork[core.WorkReceipt](t, p, firstToken, "create_ticket", unrelated)
+	corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, firstToken, "create_ticket", unrelated)
 
 	partialInput := corefixture.TriggerInput("observer-path-partial-return")
 	corefixture.SetTriggerConversation(&partialInput, "partial")
@@ -124,7 +124,7 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	material.Title = "留存材料核对"
 	material.Content = corefixture.WorkContent("Review")
 	material.Refs = corefixture.MessageRefs(gap.MessageID)
-	gapWork := corefixture.RoleWork[core.WorkReceipt](t, p, secondToken, "create_ticket", material)
+	gapWork := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, secondToken, "create_ticket", material)
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()

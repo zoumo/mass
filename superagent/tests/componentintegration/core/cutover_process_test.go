@@ -20,9 +20,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -306,7 +306,7 @@ func TestCutoverMCPRoleContracts(t *testing.T) {
 	primary := startRoleMCP(t, f, first)
 	work := corefixture.TicketInput(f.Dir, "start-ticket")
 	work.Content = corefixture.WorkContent("Check the PR")
-	current := mcpWork[core.WorkReceipt](t, primary, "create_ticket", work)
+	current := mcpWork[ticketpkg.WorkReceipt](t, primary, "create_ticket", work)
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", current.SessionBinding.ID, "ready")
 	ticket := startRoleMCP(t, f, ticketBinding)
 	common := []string{"get_internal_event", "list_internal_events", "get_trigger_message"}
@@ -337,18 +337,18 @@ func TestCutoverMCPRoleContracts(t *testing.T) {
 		mcpWorkError(t, ticket, name, "forbidden", struct{}{})
 	}
 	mcpWorkError(t, ticket, "get_trigger_message", "not_found", map[string]string{"messageId": review.MessageID})
-	bound := mcpWork[core.WorkReceipt](t, ticket, "get_ticket", struct{}{}).Ticket
+	bound := mcpWork[ticketpkg.WorkReceipt](t, ticket, "get_ticket", struct{}{}).Ticket
 	require.Equal(t, current.Ticket.ID, bound.ID)
-	read := func() core.Ticket {
-		return corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+bound.ID)
+	read := func() ticketpkg.Ticket {
+		return corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+bound.ID)
 	}
 	before := read()
-	request := core.ReplyIssueRequest{OperationID: "progress", Content: corefixture.MarkdownReply("Checked")}
-	reply := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", request)
+	request := ticketpkg.ReplyIssueRequest{OperationID: "progress", Content: corefixture.MarkdownReply("Checked")}
+	reply := mcpWork[ticketpkg.ReplyReceipt](t, ticket, "reply_issue", request)
 	after := read()
 	require.Greater(t, after.UpdatedAt, before.UpdatedAt)
 	require.Equal(t, before.Revision, after.Revision)
-	require.Equal(t, reply, mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", request))
+	require.Equal(t, reply, mcpWork[ticketpkg.ReplyReceipt](t, ticket, "reply_issue", request))
 	require.Equal(t, after.UpdatedAt, read().UpdatedAt)
 }
 
@@ -421,20 +421,20 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	issue := startRoleMCP(t, f, issueBinding)
 	create := corefixture.TicketInput(f.Dir, "cutover-ticket")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create)
 	x := work.SessionBinding
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", x.ID, "ready")
 	ticket := startRoleMCP(t, f, ticketBinding)
 	mcpWorkError(t, ticket, "get_trigger_message", "not_found", map[string]string{"messageId": first.ID})
-	mcpWorkError(t, ticket, "reply_issue", "not_found", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("unauthorized"), Refs: corefixture.MessageRefs(first.ID)})
+	mcpWorkError(t, ticket, "reply_issue", "not_found", ticketpkg.ReplyIssueRequest{Content: corefixture.MarkdownReply("unauthorized"), Refs: corefixture.MessageRefs(first.ID)})
 	firstWork := peer.next(t, "turn/start")
 	require.Equal(t, ticketBinding.SessionID, firstWork.session)
 	decodeInternalBatch(t, firstWork, x.StartEventID)
 	firstWork.answer <- nativeSubmitAnswer{workID: "cutover-start"}
 	corefixture.WaitWorkEvent(t, p, x.StartEventID, "sent")
 
-	replyIssue := func(op, text string) core.ReplyReceipt {
-		return mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", core.ReplyIssueRequest{OperationID: op, Content: corefixture.MarkdownReply(text)})
+	replyIssue := func(op, text string) ticketpkg.ReplyReceipt {
+		return mcpWork[ticketpkg.ReplyReceipt](t, ticket, "reply_issue", ticketpkg.ReplyIssueRequest{OperationID: op, Content: corefixture.MarkdownReply(text)})
 	}
 	const question = "Which region should I check?"
 	blockedReply := replyIssue("cutover-blocked", question)
@@ -461,7 +461,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	p.Stop(t, true)
 	p = f.Start()
 	require.Equal(t, endpoint, p.Endpoint)
-	require.Equal(t, waiting, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+waiting.ID))
+	require.Equal(t, waiting, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+waiting.ID))
 	require.Equal(t, "sent", corefixture.WaitWorkEvent(t, p, blockedReply.EventID, "sent").Status)
 	require.Equal(t, task, corefixture.ReadOutbox(t, p, reply.ID).Receipt.TaskID)
 	writeCutoverFile(t, filepath.Join(f.Dir, task+".json"), fmt.Appendf(nil,
@@ -493,7 +493,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	quoted := mcpWork[corefixture.QuotedReplyRecord](t, issue, "get_trigger_message", map[string]string{"messageId": answer.ID})
 	require.NotNil(t, quoted.QuotedReply)
 	require.Equal(t, reply.ID, quoted.QuotedReply.OutboxID)
-	continued := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", core.TicketRequest{
+	continued := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "cutover-resolve", TicketID: waiting.ID, ExpectedRevision: waiting.Revision,
 		Content: corefixture.WorkContent("Check east region"), Refs: corefixture.MessageRefs(answer.ID),
 	})
@@ -511,14 +511,14 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	next.idle()
 	accept(issueBinding.SessionID, ready.EventID, "cutover-ready-report")
 	complete := acceptance("cutover-complete", continued.Ticket, ready.EventID)
-	outcome := mcpWork[core.WorkReceipt](t, issue, "complete_ticket", complete)
+	outcome := mcpWork[ticketpkg.WorkReceipt](t, issue, "complete_ticket", complete)
 	require.Equal(t, "completed", outcome.Ticket.Status)
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply"), 2)
 	require.Len(t, corefixture.Page(t, p, "session-bindings?ticketId="+waiting.ID).Items, 1)
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_update"), 1)
 	require.Len(t, corefixture.Page(t, p, "outbox-messages").Items, 1)
 	require.Len(t, corefixture.Page(t, p, "trigger-messages").Items, 2)
-	require.Equal(t, "completed", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+waiting.ID).Status)
+	require.Equal(t, "completed", corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+waiting.ID).Status)
 
 	calls, err := os.ReadFile(filepath.Join(f.Dir, "calls.ndjson"))
 	require.NoError(t, err)

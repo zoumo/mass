@@ -32,6 +32,7 @@ func startCoreResourceFixture(t *testing.T) (*Server, *httptest.Server) {
 		bindingRedaction: bindingRedactionCache{readGate: make(chan struct{}, 1)},
 	}
 	store.issue = store.newIssueService()
+	store.ticket = store.newTicketService()
 	s := &Server{store: store}
 	httpServer := httptest.NewUnstartedServer(nil)
 	s.listener = httpServer.Listener

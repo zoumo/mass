@@ -15,7 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 // The system peer receives ordinary Claude user frames and acts only on the
@@ -108,7 +108,7 @@ func systemInputs(firstBlock string) []systemEvent {
 	}
 	var batch struct {
 		Events []systemEvent
-		Ticket *core.Ticket
+		Ticket *ticketpkg.Ticket
 	}
 	check(json.Unmarshal([]byte(header), &batch))
 	expect(len(batch.Events) != 0, "empty internal event batch")
@@ -128,9 +128,9 @@ func systemInputs(firstBlock string) []systemEvent {
 type systemEvent struct {
 	ID          string `json:"event_id"`
 	Kind        string
-	Refs        []core.EventReference
+	Refs        []ticketpkg.EventReference
 	Routing     struct{ RequestEventID string }
-	Ticket      core.Ticket
+	Ticket      ticketpkg.Ticket
 	TicketID    string
 	Content     struct{ Data struct{ Text string } }
 	Truncated   bool
@@ -204,7 +204,7 @@ func (s *systemScript) handle(e systemEvent) string {
 		if e.Content.Data.Text == digestGoal {
 			return s.replyNote(e)
 		}
-		ticket := toolResult[core.WorkReceipt](s.mcp, "get_ticket", map[string]any{}).Ticket
+		ticket := toolResult[ticketpkg.WorkReceipt](s.mcp, "get_ticket", map[string]any{}).Ticket
 		expect(ticket.ID == e.Ticket.ID && ticket.CurrentSessionBindingID == s.mcp.binding.ID && ticket.Status == "active", "continued Ticket has no current active binding")
 		answer := s.message(e.ref("trigger_message"))
 		region, ok := strings.CutPrefix(answer.text(), "Use region ")
@@ -226,7 +226,7 @@ func markdown(text string) model.StructuredContent {
 	return model.StructuredContent{Type: "markdown", Data: data}
 }
 func (s *systemScript) replyIssue(e systemEvent, text string) {
-	toolResult[core.ReplyReceipt](s.mcp, "reply_issue", map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "content": markdown(text)})
+	toolResult[ticketpkg.ReplyReceipt](s.mcp, "reply_issue", map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "content": markdown(text)})
 }
 func (s *systemScript) onIssueMessage(e systemEvent) string {
 	msg := s.message(e.ref("trigger_message"))
@@ -247,9 +247,9 @@ func (s *systemScript) onIssueMessage(e systemEvent) string {
 		if value, ok := strings.CutPrefix(msg.text(), "Publish and audit note: "); ok {
 			return s.publishNote(e, value, true)
 		}
-		work := toolResult[core.WorkReceipt](s.mcp, "create_ticket", map[string]any{
+		work := toolResult[ticketpkg.WorkReceipt](s.mcp, "create_ticket", map[string]any{
 			"operationId": e.ID, "triggerEventId": e.ID, "title": "Check the region", "content": markdown(msg.text()),
-			"template": "default", "refs": []core.EventReference{{Kind: "trigger_message", ID: msg.ID}},
+			"template": "default", "refs": []ticketpkg.EventReference{{Kind: "trigger_message", ID: msg.ID}},
 		})
 		expect(work.SessionBinding != nil && work.SessionBinding.StartEventID != "", "Ticket creation did not schedule Ticket input")
 		return "create_ticket"
@@ -257,33 +257,33 @@ func (s *systemScript) onIssueMessage(e systemEvent) string {
 	quote := msg.QuotedReply
 	expect(quote.OutboxID == s.question.ID, "unexpected quoted reply")
 	ticket := s.issueTicket(s.ticketID)
-	continued := toolResult[core.WorkReceipt](s.mcp, "send_to_ticket", map[string]any{
+	continued := toolResult[ticketpkg.WorkReceipt](s.mcp, "send_to_ticket", map[string]any{
 		"operationId": e.ID, "triggerEventId": e.ID, "ticketId": ticket.ID, "expectedRevision": ticket.Revision,
-		"content": markdown(msg.text()), "refs": []core.EventReference{{Kind: "trigger_message", ID: msg.ID}}})
+		"content": markdown(msg.text()), "refs": []ticketpkg.EventReference{{Kind: "trigger_message", ID: msg.ID}}})
 	expect(continued.NotificationEventID != "" && continued.Ticket.CurrentSessionBindingID == ticket.CurrentSessionBindingID,
 		"quote resolution did not continue the current Ticket Session")
 	return "send_to_ticket"
 }
 
-func (s *systemScript) issueTicket(id string) core.Ticket {
-	return toolResult[core.Ticket](s.mcp, "get_ticket", map[string]string{"ticketId": id})
+func (s *systemScript) issueTicket(id string) ticketpkg.Ticket {
+	return toolResult[ticketpkg.Ticket](s.mcp, "get_ticket", map[string]string{"ticketId": id})
 }
 
 func (s *systemScript) onTicketReply(e systemEvent) string {
 	ticket := s.issueTicket(e.TicketID)
 	text := e.Content.Data.Text
-	args := map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "ticketId": ticket.ID, "expectedRevision": ticket.Revision, "content": markdown(text), "refs": []core.EventReference{{Kind: "internal_event", ID: e.ID}}}
+	args := map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "ticketId": ticket.ID, "expectedRevision": ticket.Revision, "content": markdown(text), "refs": []ticketpkg.EventReference{{Kind: "internal_event", ID: e.ID}}}
 	if ticket.Title == "Audit the release note" {
 		return s.acceptNoteReply(e, args)
 	}
 	if text == "Which region should I check?" {
 		s.ticketID = ticket.ID
-		toolResult[core.WorkReceipt](s.mcp, "block_ticket", args)
+		toolResult[ticketpkg.WorkReceipt](s.mcp, "block_ticket", args)
 		s.question = s.sendReply(e.ID, text)
 		return "ask_channel"
 	}
 	expect(strings.HasPrefix(text, "Region checked: "), "unexpected reply")
-	toolResult[core.WorkReceipt](s.mcp, "complete_ticket", args)
+	toolResult[ticketpkg.WorkReceipt](s.mcp, "complete_ticket", args)
 	s.sendReply(e.ID, text)
 	return "complete_ticket"
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -100,14 +101,14 @@ func (f *titleFixture) expectQuiet(t *testing.T) {
 	require.Never(t, func() bool { return len(f.writes) != 0 || f.patches.Load() != 0 }, 200*time.Millisecond, 10*time.Millisecond)
 }
 
-func (f *titleFixture) createTicket(t *testing.T, title string, start bool) core.WorkReceipt {
+func (f *titleFixture) createTicket(t *testing.T, title string, start bool) ticketpkg.WorkReceipt {
 	t.Helper()
 	input := corefixture.TicketInput(f.Dir, "create-"+title)
 	input.Title = title
 	if start {
 		input.Content = corefixture.WorkContent("Start")
 	}
-	return corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "create_ticket", input)
+	return corefixture.RoleWork[ticketpkg.WorkReceipt](t, f.process, f.issueToken, "create_ticket", input)
 }
 
 func (f *titleFixture) editIssue(t *testing.T, revision int, title string) issuepkg.Issue {
@@ -134,7 +135,7 @@ func TestIssueTitleAndTicketTitleStayIndependent(t *testing.T) {
 	require.Equal(t, renamed.Revision, f.editIssue(t, 1, renamed.Title).Revision)
 	f.expectQuiet(t)
 
-	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "send_to_ticket", core.TicketRequest{
+	started := corefixture.RoleWork[ticketpkg.WorkReceipt](t, f.process, f.issueToken, "send_to_ticket", ticketpkg.TicketRequest{
 		Content:     corefixture.WorkContent("Start"),
 		OperationID: "start", TicketID: pending.ID, ExpectedRevision: pending.Revision,
 	})
@@ -217,7 +218,7 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, runtime.ConfigPersistenceCommitted, updated.Receipt.Persistence)
 	current := work.Ticket
-	retired := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "cancel_ticket", corefixture.TicketLifecycle("cancel", current))
+	retired := corefixture.RoleWork[ticketpkg.WorkReceipt](t, f.process, f.issueToken, "cancel_ticket", corefixture.TicketLifecycle("cancel", current))
 	require.Equal(t, ticket.ID, retired.Ticket.CurrentSessionBindingID)
 	require.Equal(t, "dormant", retired.SessionBinding.State)
 
@@ -243,8 +244,8 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 			"acceptPossibleDuplicate": true,
 		})
 	require.Equal(t, http.StatusOK, status, string(body))
-	reopened := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "reopen_ticket", core.TicketRequest{OperationID: "reopen", TicketID: current.ID, ExpectedRevision: retired.Ticket.Revision})
-	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "send_to_ticket", core.TicketRequest{
+	reopened := corefixture.RoleWork[ticketpkg.WorkReceipt](t, f.process, f.issueToken, "reopen_ticket", ticketpkg.TicketRequest{OperationID: "reopen", TicketID: current.ID, ExpectedRevision: retired.Ticket.Revision})
+	started := corefixture.RoleWork[ticketpkg.WorkReceipt](t, f.process, f.issueToken, "send_to_ticket", ticketpkg.TicketRequest{
 		Content:     corefixture.WorkContent("Start"),
 		OperationID: "start-replacement", TicketID: current.ID, ExpectedRevision: reopened.Ticket.Revision,
 	})

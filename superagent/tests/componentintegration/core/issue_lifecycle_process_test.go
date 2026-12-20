@@ -12,10 +12,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -222,7 +222,7 @@ func TestExecutionTemplateClaudeRoleTools(t *testing.T) {
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", issue.OwnerID)
 	request := corefixture.TicketInput(workspace, "role-tools")
 	request.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, corefixture.RoleToken(t, f, issue), "create_ticket", request)
+	ticket := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, corefixture.RoleToken(t, f, issue), "create_ticket", request)
 	corefixture.WaitWorkEvent(t, p, ticket.SessionBinding.StartEventID, "sent")
 	// The native MCP client calls its first tool after Core publishes readiness.
 	// The work receipt can arrive before the client records that call.

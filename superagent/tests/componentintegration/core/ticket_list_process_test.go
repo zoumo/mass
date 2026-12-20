@@ -10,6 +10,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -39,19 +40,19 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	foreignBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	foreign := startRoleMCP(t, f, foreignBinding)
 
-	create := func(c *roleMCPClient, op string) core.Ticket {
+	create := func(c *roleMCPClient, op string) ticketpkg.Ticket {
 		t.Helper()
-		return mcpWork[core.WorkReceipt](t, c, "create_ticket", corefixture.TicketInput(f.Dir, op)).Ticket
+		return mcpWork[ticketpkg.WorkReceipt](t, c, "create_ticket", corefixture.TicketInput(f.Dir, op)).Ticket
 	}
 	first := create(issue, "first-pending")
 	active := create(issue, "active")
-	started := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("start-active", active))
+	started := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("start-active", active))
 	active, activeEvent := started.Ticket, started.NotificationEventID
 	blocked := block(t, issue, create(issue, "blocked"), "block", "Await approval")
 	completed := create(issue, "completed")
-	completed = mcpWork[core.WorkReceipt](t, issue, "complete_ticket", acceptance("complete", completed, activeEvent)).Ticket
+	completed = mcpWork[ticketpkg.WorkReceipt](t, issue, "complete_ticket", acceptance("complete", completed, activeEvent)).Ticket
 	canceled := create(issue, "canceled")
-	canceled = mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", canceled)).Ticket
+	canceled = mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", canceled)).Ticket
 	second := create(issue, "second-pending")
 	foreignTicket := create(foreign, "foreign-pending")
 

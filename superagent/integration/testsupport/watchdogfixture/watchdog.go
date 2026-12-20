@@ -21,6 +21,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func BuildSuperagent(t *testing.T) string {
@@ -107,7 +108,7 @@ func SeedReplies(t *testing.T, db *sql.DB) {
 	for n := 1; n <= 10; n++ {
 		id := fmt.Sprintf("mass-i1-t%d", n)
 		binding, event := "binding-"+id, fmt.Sprintf("evt-%d", n)
-		ticket := core.Ticket{
+		ticket := ticketpkg.Ticket{
 			ID: id, IssueID: "mass-i1", Status: "active", Title: "Verify output", Template: "default", CurrentSessionBindingID: binding,
 			CreatedAt: at.Format(time.RFC3339Nano), UpdatedAt: at.Format(time.RFC3339Nano),
 		}

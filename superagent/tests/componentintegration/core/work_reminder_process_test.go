@@ -21,6 +21,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/superagent/core/pkg"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -33,13 +34,26 @@ type bindingObservation struct {
 	Reminder            corefixture.WorkEventRecord `json:"reminder"`
 }
 
-func waitReminder(t *testing.T, p *corefixture.Process, x *core.SessionBinding) bindingObservation {
+func waitReminder(t *testing.T, p *corefixture.Process, value any) bindingObservation {
 	t.Helper()
+	var id string
+	switch x := value.(type) {
+	case *core.SessionBinding:
+		id = x.ID
+	case *ticketpkg.Binding:
+		id = x.ID
+	case core.SessionBinding:
+		id = x.ID
+	case ticketpkg.Binding:
+		id = x.ID
+	default:
+		t.Fatalf("unsupported binding type %T", value)
+	}
 	var observed bindingObservation
 	require.Eventually(t, func() bool {
-		observed = corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+x.ID)
+		observed = corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+id)
 		return observed.ReminderScheduled
-	}, 5*time.Second, 20*time.Millisecond, "waiting for reminder on %s", x.ID)
+	}, 5*time.Second, 20*time.Millisecond, "waiting for reminder on %s", id)
 	return observed
 }
 
@@ -50,11 +64,11 @@ func startReminderIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Pro
 	return startRoleMCP(t, f, b), b
 }
 
-func startReminderWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, issue *roleMCPClient) (core.WorkReceipt, core.SessionBinding, nativeSubmitCall) {
+func startReminderWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, issue *roleMCPClient) (ticketpkg.WorkReceipt, core.SessionBinding, nativeSubmitCall) {
 	t.Helper()
 	req := corefixture.TicketInput(f.Dir, "work")
 	req.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", req)
+	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", req)
 	b := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	first := peer.next(t, "turn/start")
 	require.Equal(t, b.SessionID, first.session)
@@ -107,9 +121,9 @@ func checkReminderCall(t *testing.T, peer *nativeSubmitPeer, b core.SessionBindi
 	return call
 }
 
-func updateReminderWork(t *testing.T, issue *roleMCPClient, work core.WorkReceipt) core.WorkReceipt {
+func updateReminderWork(t *testing.T, issue *roleMCPClient, work ticketpkg.WorkReceipt) ticketpkg.WorkReceipt {
 	t.Helper()
-	return mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", core.TicketRequest{
+	return mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "update", TicketID: work.Ticket.ID, ExpectedRevision: work.Ticket.Revision,
 		Content: corefixture.WorkContent("Also verify the amended sample."),
 	})
@@ -151,7 +165,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	waitWorkGate(t, gate, stage)
 	corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "pending")
 	reply := submitObservationReply(t, f, p, b, "Finished the first request")
-	afterReply := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
+	afterReply := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+work.Ticket.ID)
 	require.Greater(t, afterReply.UpdatedAt, update.Ticket.UpdatedAt)
 	require.Equal(t, update.Ticket.Revision, afterReply.Revision)
 	deliverReminderTestReply(t, p, peer, issueBinding)
@@ -232,7 +246,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	for _, historical := range history.Events {
 		require.NotEqual(t, unsupportedEventID, historical.EventID)
 	}
-	require.Equal(t, afterReply, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID))
+	require.Equal(t, afterReply, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+work.Ticket.ID))
 	require.Equal(t, "active", corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+issueBinding.OwnerID).Status)
 	t.Log("Ticket observation continued after the unsupported item. Current Session idle scheduled one reminder.")
 }
@@ -456,17 +470,17 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 			sub := watchNative(t, massd, b)
 			first.answer <- nativeSubmitAnswer{workID: "work-with-reply-race"}
 			corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-			req := core.ReplyIssueRequest{OperationID: "reply", Content: corefixture.MarkdownReply("Done")}
+			req := ticketpkg.ReplyIssueRequest{OperationID: "reply", Content: corefixture.MarkdownReply("Done")}
 			token := corefixture.RoleToken(t, f, b)
 			if scenario == "reply-first" || scenario == "reopen-with-work" {
-				reply := corefixture.RoleWork[core.ReplyReceipt](t, p, token, "reply_issue", req)
+				reply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, token, "reply_issue", req)
 				first.end("work-with-reply-race")
 				nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
 				deliverReminderTestReply(t, p, peer, issueBinding)
 				ended := corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+b.ID)
 				require.False(t, ended.ReminderScheduled)
 				require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
-				done := mcpWork[core.WorkReceipt](t, issue, "complete_ticket", acceptance("accept", work.Ticket, reply.EventID))
+				done := mcpWork[ticketpkg.WorkReceipt](t, issue, "complete_ticket", acceptance("accept", work.Ticket, reply.EventID))
 				require.Equal(t, "completed", done.Ticket.Status)
 				stop := corefixture.WaitObservedStop(t, p, "session-bindings", b.ID)
 				require.Equal(t, "noActiveWork", stop.Receipt.Result)
@@ -483,13 +497,13 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 				request := corefixture.StartRequest("again", done.Ticket)
 				tool := "reopen_ticket"
 				if scenario == "reply-first" {
-					pending := mcpWork[core.WorkReceipt](t, issue, tool, reopenRequest("pure", done.Ticket))
+					pending := mcpWork[ticketpkg.WorkReceipt](t, issue, tool, reopenRequest("pure", done.Ticket))
 					require.Equal(t, "pending", pending.Ticket.Status)
 					require.Equal(t, b.ID, pending.Ticket.CurrentSessionBindingID)
 					request = corefixture.StartRequest("again", pending.Ticket)
 					tool = "send_to_ticket"
 				}
-				next := mcpWork[core.WorkReceipt](t, issue, tool, request)
+				next := mcpWork[ticketpkg.WorkReceipt](t, issue, tool, request)
 				requireBlockedCodexHandoff(t, p, b, next)
 				if scenario == "reopen-with-work" {
 					p.Stop(t, true)
@@ -497,7 +511,7 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 					issue = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "issue", issueBinding.OwnerID, "ready"))
 					requireBlockedCodexHandoff(t, p, b, next)
 				}
-				require.Equal(t, next, mcpWork[core.WorkReceipt](t, issue, tool, request))
+				require.Equal(t, next, mcpWork[ticketpkg.WorkReceipt](t, issue, tool, request))
 				request.Content = corefixture.WorkContent("Different request")
 				mcpWorkError(t, issue, tool, "conflict", request)
 				require.Equal(t, corefixture.CapabilityPath(f, b), corefixture.CapabilityPath(f, *next.SessionBinding))
@@ -516,10 +530,10 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 			waitWorkGate(t, gate, stage)
 			corefixture.WaitWorkEvent(t, p, ended.ReminderEventID, "pending")
 			if scenario == "reminder-first" {
-				reply := corefixture.RoleWork[core.ReplyReceipt](t, p, token, "reply_issue", req)
+				reply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, token, "reply_issue", req)
 				require.NotEmpty(t, reply.EventID)
 			} else {
-				canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-reminder", work.Ticket))
+				canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-reminder", work.Ticket))
 				require.Equal(t, "canceled", canceled.Ticket.Status)
 				require.Equal(t, "dormant", canceled.SessionBinding.State)
 			}
@@ -562,9 +576,9 @@ func TestObservationReplyCommitRecovery(t *testing.T) {
 	second := peer.next(t, "turn/start")
 	second.answer <- nativeSubmitAnswer{workID: "B"}
 	corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
-	supplement := func(id string, ticket core.Ticket, state string) core.Ticket {
+	supplement := func(id string, ticket ticketpkg.Ticket, state string) ticketpkg.Ticket {
 		t.Helper()
-		receipt := mcpWork[core.WorkReceipt](t, issue, "supplement_ticket", corefixture.TicketLifecycle(id, ticket))
+		receipt := mcpWork[ticketpkg.WorkReceipt](t, issue, "supplement_ticket", corefixture.TicketLifecycle(id, ticket))
 		call := peer.next(t, "thread/inject_items")
 		decodeInternalBatch(t, call, receipt.NotificationEventID)
 		call.accept()
@@ -573,8 +587,8 @@ func TestObservationReplyCommitRecovery(t *testing.T) {
 	}
 	updated := supplement("before", update.Ticket, "waiting")
 	require.NoError(t, os.Remove(release))
-	req := core.ReplyIssueRequest{OperationID: "answer", Content: corefixture.MarkdownReply("A and B checked")}
-	reply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", req)
+	req := ticketpkg.ReplyIssueRequest{OperationID: "answer", Content: corefixture.MarkdownReply("A and B checked")}
+	reply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", req)
 	corefixture.WaitWorkEvent(t, p, reply.EventID, "pending")
 	p.Stop(t, true)
 	second.end("B")
@@ -582,7 +596,7 @@ func TestObservationReplyCommitRecovery(t *testing.T) {
 	corefixture.WaitBinding(t, p, "ticket", b.ID, "ready")
 	deliverReminderTestReply(t, p, peer, owner)
 	issue = startRoleMCP(t, f, owner)
-	require.Equal(t, reply, corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", req))
+	require.Equal(t, reply, corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", req))
 	supplement("after", updated, "received")
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply"), 1)
 	require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
@@ -619,7 +633,7 @@ func TestObservationOfflineIdleAndLateReply(t *testing.T) {
 	p = f.Start()
 	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_reply_missing"))
 	corefixture.WaitBinding(t, p, "ticket", b.ID, "ready")
-	reply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("Late results")})
+	reply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", ticketpkg.ReplyIssueRequest{Content: corefixture.MarkdownReply("Late results")})
 	deliverReminderTestReply(t, p, peer, owner)
 	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
@@ -675,8 +689,8 @@ func TestObservationReplyBeforeFirstSettlement(t *testing.T) {
 
 			commitTicketInputBeforeSettlement(t, mass, b, gate, first, "early")
 			corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "dispatching")
-			req := core.ReplyIssueRequest{OperationID: "early-reply", Content: corefixture.MarkdownReply("Work complete")}
-			reply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", req)
+			req := ticketpkg.ReplyIssueRequest{OperationID: "early-reply", Content: corefixture.MarkdownReply("Work complete")}
+			reply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", req)
 			require.NotEmpty(t, reply.EventID)
 			if scenario == "restart" {
 				p.Stop(t, true)
@@ -685,7 +699,7 @@ func TestObservationReplyBeforeFirstSettlement(t *testing.T) {
 				corefixture.WriteFile(t, release, "")
 			}
 			corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
-			require.Equal(t, reply, corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", req))
+			require.Equal(t, reply, corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", req))
 			deliverReminderTestReply(t, p, peer, owner)
 			corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 			peer.quiet(t, 350*time.Millisecond)
@@ -695,13 +709,13 @@ func TestObservationReplyBeforeFirstSettlement(t *testing.T) {
 	}
 }
 
-func submitObservationReply(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, b core.SessionBinding, id string) core.ReplyReceipt {
+func submitObservationReply(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, b core.SessionBinding, id string) ticketpkg.ReplyReceipt {
 	t.Helper()
-	return corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue",
-		core.ReplyIssueRequest{OperationID: id, Content: corefixture.MarkdownReply(id)})
+	return corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue",
+		ticketpkg.ReplyIssueRequest{OperationID: id, Content: corefixture.MarkdownReply(id)})
 }
 
-func startAnsweredTicket(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, issue *roleMCPClient, owner core.SessionBinding) (core.WorkReceipt, core.SessionBinding, core.ReplyReceipt) {
+func startAnsweredTicket(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, issue *roleMCPClient, owner core.SessionBinding) (ticketpkg.WorkReceipt, core.SessionBinding, ticketpkg.ReplyReceipt) {
 	t.Helper()
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
 	first.answer <- nativeSubmitAnswer{workID: "A"}
@@ -904,7 +918,7 @@ func TestObservationRecoveryRunningThenBlock(t *testing.T) {
 	waitWorkGate(t, gate, "ticket_before_rpc")
 	corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
 	issue = startRoleMCP(t, f, owner)
-	blocked := mcpWork[core.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("blocked", work.Ticket))
+	blocked := mcpWork[ticketpkg.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("blocked", work.Ticket))
 	require.Equal(t, "blocked", blocked.Ticket.Status)
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "")
 	corefixture.WaitWorkEvent(t, p, ended.ReminderEventID, "superseded")
@@ -951,10 +965,10 @@ func TestObservationMissingSessionBeforeDelivery(t *testing.T) {
 			first.answer <- nativeSubmitAnswer{workID: "A"}
 			corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
 			if scenario != "no-observation" {
-				corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("A complete")})
+				corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", ticketpkg.ReplyIssueRequest{Content: corefixture.MarkdownReply("A complete")})
 				deliverReminderTestReply(t, p, peer, owner)
 			} else {
-				work = mcpWork[core.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("block", work.Ticket))
+				work = mcpWork[ticketpkg.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("block", work.Ticket))
 			}
 			first.end("A")
 			if scenario == "reply_during_failed_attempt" {
@@ -1031,7 +1045,7 @@ func TestTicketReopenDrainsLateStop(t *testing.T) {
 			close(gate.release)
 		}
 	})
-	done := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
+	done := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
 	select {
 	case <-gate.entered:
 	case <-time.After(4 * time.Second):
@@ -1046,7 +1060,7 @@ func TestTicketReopenDrainsLateStop(t *testing.T) {
 		}()
 	}
 	require.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, []int{<-statuses, <-statuses})
-	next := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
+	next := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+work.Ticket.ID)
 	require.Len(t, ticketBindings(t, p), 1)
 	pending := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+next.CurrentSessionBindingID)
 	require.Equal(t, "pending", pending.State)
@@ -1054,6 +1068,6 @@ func TestTicketReopenDrainsLateStop(t *testing.T) {
 	peer.quiet(t, 150*time.Millisecond)
 	close(gate.release)
 	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
-	requireBlockedCodexHandoff(t, p, old, core.WorkReceipt{SessionBinding: &pending, NotificationEventID: pending.StartEventID})
+	requireBlockedCodexHandoff(t, p, old, ticketpkg.WorkReceipt{SessionBinding: func() *ticketpkg.Binding { b := corefixture.TicketBinding(pending); return &b }(), NotificationEventID: pending.StartEventID})
 	peer.quiet(t, 250*time.Millisecond)
 }

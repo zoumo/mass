@@ -27,6 +27,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -107,7 +108,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	for _, template := range []string{"default", "review"} {
 		request := corefixture.TicketInput(f.Dir, "make-remote-"+template)
 		request.Template, request.Content = template, corefixture.WorkContent("Verify")
-		work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", request)
+		work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", request)
 		require.NotNil(t, work.SessionBinding)
 		binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 		readRemoteComputerSession(t, massd, peer, binding, f, p.Endpoint)
@@ -594,7 +595,7 @@ func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", decision.Targets[0].IssueID)
 	create := corefixture.TicketInput(workspace, "claude-cua-ticket")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create)
 	opened := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 
@@ -634,8 +635,8 @@ func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
 
 	var released resource.Session
 	require.NoError(t, c.CloseSession(t.Context(), resource.SessionRef{SessionID: opened.SessionID}, &released))
-	ticket := mcpWork[core.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": work.Ticket.ID})
-	update := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", core.TicketRequest{
+	ticket := mcpWork[ticketpkg.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": work.Ticket.ID})
+	update := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "claude-cua-resume", TicketID: ticket.ID, ExpectedRevision: ticket.Revision,
 		Content: corefixture.WorkContent("Continue after closing the Session."),
 	})

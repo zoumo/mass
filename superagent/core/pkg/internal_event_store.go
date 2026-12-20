@@ -13,11 +13,17 @@ import (
 	"github.com/zoumo/mass/superagent/core/internal/ent/internalevent"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 const (
-	contextSupplement = "context_supplement"
-	outboxFailedKind  = "outbox_failed"
+	contextSupplement       = "context_supplement"
+	outboxFailedKind        = "outbox_failed"
+	ticketSessionStarted    = delivery.TicketSessionStartedKind
+	ticketSessionUpdateKind = delivery.TicketSessionUpdateKind
+	ticketReplyKind         = delivery.TicketReplyKind
+	uncertainReplyKind      = delivery.UncertainReplyKind
+	replyReminderKind       = delivery.ReplyReminderKind
 )
 
 type eventIdentity struct {
@@ -39,12 +45,6 @@ func (r eventIdentity) valid() bool {
 	}
 }
 
-type EventReference struct {
-	Kind   string `json:"kind"`
-	ID     string `json:"id"`
-	Inline bool   `json:"inline,omitempty" hidden:"true"`
-}
-
 func checkInternalEventRef(ctx context.Context, tx *sql.Tx, id string) error {
 	var exists bool
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM internal_events WHERE event_id=?)", id).Scan(&exists); err != nil {
@@ -63,13 +63,13 @@ type eventMessageContent struct {
 }
 
 type internalEvent struct {
-	ID             string                   `json:"event_id"`
-	Kind           string                   `json:"kind"`
-	Sender         eventIdentity            `json:"sender"`
-	Recipient      eventIdentity            `json:"recipient"`
-	Content        *model.StructuredContent `json:"content,omitempty"`
-	InternalInfo   json.RawMessage          `json:"internal_info,omitempty"`
-	Refs           []EventReference         `json:"refs,omitempty"`
+	ID             string                     `json:"event_id"`
+	Kind           string                     `json:"kind"`
+	Sender         eventIdentity              `json:"sender"`
+	Recipient      eventIdentity              `json:"recipient"`
+	Content        *model.StructuredContent   `json:"content,omitempty"`
+	InternalInfo   json.RawMessage            `json:"internal_info,omitempty"`
+	Refs           []ticketpkg.EventReference `json:"refs,omitempty"`
 	deliveryStatus string
 	attempts       string
 	// Optional facts on the copy used for dispatch.
@@ -78,7 +78,7 @@ type internalEvent struct {
 	routing        json.RawMessage
 	quotedReply    json.RawMessage
 	issue          *issuepkg.Issue
-	ticket         *Ticket
+	ticket         *ticketpkg.Ticket
 	messageContent []eventMessageContent
 }
 
@@ -92,9 +92,9 @@ func (d *internalEvent) agentPromptFields() map[string]any {
 		event["ticketId"] = d.Sender.TicketID
 	}
 	if len(d.Refs) > 0 {
-		refs := make([]EventReference, len(d.Refs))
+		refs := make([]ticketpkg.EventReference, len(d.Refs))
 		for i, ref := range d.Refs {
-			refs[i] = EventReference{Kind: ref.Kind, ID: ref.ID}
+			refs[i] = ticketpkg.EventReference{Kind: ref.Kind, ID: ref.ID}
 		}
 		event["refs"] = refs
 	}
@@ -290,15 +290,17 @@ func checkEventIdentity(ctx context.Context, tx *sql.Tx, r eventIdentity, recipi
 		if ticket.CurrentSessionBindingID == "" {
 			return model.Problem("stale_binding", "ticket has no current binding")
 		}
-		binding, err := loadTicketBinding(ctx, tx, ticket.CurrentSessionBindingID)
+		binding, err := readBindingByID(ctx, tx, ticket.CurrentSessionBindingID)
 		if err != nil {
 			return err
 		}
 		if binding.OwnerID != ticket.ID {
 			return model.Problem("stale_binding", "ticket owner changed")
 		}
-		_, err = ticketForBinding(ctx, tx, binding)
-		return err
+		if binding.State == "revoked" || ticket.CurrentSessionBindingID != binding.ID || ticketpkg.Terminal(ticket.Status) {
+			return model.Problem("stale_binding", "Ticket Session no longer owns the current Ticket")
+		}
+		return nil
 	}
 	return nil
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 type Store struct {
@@ -28,6 +29,7 @@ type Store struct {
 	telemetry            *coreTelemetry
 	delivery             *delivery.Service
 	issue                *issuepkg.Service
+	ticket               *ticketpkg.Service
 	routingService       *routing.Service
 	queueRegistration    metric.Registration
 	bindingRedaction     bindingRedactionCache
@@ -77,6 +79,7 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 	s.persistence = persistence
 	s.delivery = delivery.New(persistence)
 	s.issue = s.newIssueService()
+	s.ticket = s.newTicketService()
 	s.routingService = routing.New(routing.Options{
 		Persistence: persistence,
 		Lock:        &s.mu,
@@ -104,6 +107,42 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 	return s, nil
 }
 
+func (s *Store) newTicketService() *ticketpkg.Service {
+	return ticketpkg.New(ticketpkg.Options{
+		Persistence: s.persistence,
+		Lock:        &s.mu,
+		CheckBinding: func(ctx context.Context, tx *sql.Tx, b ticketpkg.Binding) error {
+			return checkBinding(ctx, tx, coreBindingFromTicket(b))
+		},
+		CurrentIssue: func(ctx context.Context, tx *sql.Tx, b ticketpkg.Binding) (issuepkg.Issue, error) {
+			return currentIssue(ctx, tx, coreBindingFromTicket(b))
+		},
+		LoadBinding: func(ctx context.Context, tx *sql.Tx, id string) (ticketpkg.Binding, error) {
+			binding, err := readBindingByID(ctx, tx, id)
+			return ticketBindingFromCore(binding), err
+		},
+		SaveBindingBody: func(ctx context.Context, tx *sql.Tx, b ticketpkg.Binding) error {
+			return saveBindingBody(ctx, tx, coreBindingFromTicket(b))
+		},
+		CreateBinding: func(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, at, eventID string) (ticketpkg.Binding, error) {
+			binding, err := s.createTicketBinding(ctx, tx, t, at, eventID)
+			return ticketBindingFromCore(binding), err
+		},
+		RetireBinding: func(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, at string, cancel bool) (ticketpkg.Binding, error) {
+			binding, err := retireTicketBinding(ctx, tx, t, at, cancel)
+			return ticketBindingFromCore(binding), err
+		},
+		CancelArchive: issuepkg.CancelArchive,
+		TicketProfile: func(name string) (ticketpkg.ExecutionProfile, error) {
+			profile, err := s.config.Sessions.Ticket.ticketProfile(name)
+			return ticketProfileFromCore(profile), err
+		},
+		RecordCreation:   ticketCreation.save,
+		MarkTicketTarget: markMCPTicketTarget,
+		Trace:            ticketpkg.TraceHooks{StartOperation: s.telemetry.startOperation, OperationOutcome: operationOutcome},
+	})
+}
+
 func (s *Store) newIssueService() *issuepkg.Service {
 	return issuepkg.New(issuepkg.Options{
 		Persistence: s.persistence,
@@ -116,14 +155,14 @@ func (s *Store) newIssueService() *issuepkg.Service {
 			if err != nil {
 				return model.Problem("stale_binding", "binding is no longer available")
 			}
-			return cancelIssueWork(ctx, tx, current, content)
+			return s.cancelIssueWork(ctx, tx, current, content)
 		},
 		FinishIssueTickets: func(ctx context.Context, tx *sql.Tx, id, status string, content *model.StructuredContent, refs []delivery.Reference) error {
-			converted := make([]EventReference, 0, len(refs))
+			converted := make([]ticketpkg.EventReference, 0, len(refs))
 			for _, ref := range refs {
-				converted = append(converted, EventReference{Kind: ref.Kind, ID: ref.ID, Inline: ref.Inline})
+				converted = append(converted, ticketpkg.EventReference{Kind: ref.Kind, ID: ref.ID, Inline: ref.Inline})
 			}
-			return finishIssueTickets(ctx, tx, id, status, content, converted)
+			return s.finishIssueTickets(ctx, tx, id, status, content, converted)
 		},
 		QueueSessionTitle: s.queueEditedSessionTitle,
 		CreateBinding: func(ctx context.Context, tx *sql.Tx, id, workspace, at string) (string, error) {

@@ -35,6 +35,19 @@ func CheckEventRef(ctx context.Context, tx *sql.Tx, id string) error {
 	return nil
 }
 
+// SupersedeEvent fences an unconfirmed event without changing settled history.
+func SupersedeEvent(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded' WHERE event_id=? AND delivery_status IN ('pending','dispatching')`, id)
+	return err
+}
+
+// SupersedeTicketEvents fences all pending work for a Ticket Session owner.
+func SupersedeTicketEvents(ctx context.Context, tx *sql.Tx, ticketID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
+ WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status IN ('pending','dispatching')`, ticketID)
+	return err
+}
+
 type eventMessageContent struct {
 	Source   string
 	Blocks   []events.ContentBlock

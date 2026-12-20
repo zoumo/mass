@@ -10,6 +10,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func TestBindingRecoveryRestart(t *testing.T) {
@@ -162,7 +163,7 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	ticket := Ticket{ID: "t", IssueID: "i", Workspace: t.TempDir(), ExecutionProfile: cfg.Sessions.Issue}
+	ticket := ticketpkg.Ticket{ID: "t", IssueID: "i", Workspace: t.TempDir(), ExecutionProfile: ticketProfileFromCore(cfg.Sessions.Issue)}
 	b, err := store.createTicketBinding(ctx, tx, ticket, model.Now(), "dispatch-A")
 	require.NoError(t, err)
 	b.PreparationStarted = true

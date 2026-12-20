@@ -77,11 +77,15 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	case "retitle_issue", "update_issue_summary", "update_issue_block", "complete_issue", "cancel_issue", "reopen_issue":
 		result, err = s.store.issue.Mutate(ctx, issueBinding(b), tool, raw)
 	case "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
-		result, err = s.store.workCommand(ctx, b, tool, raw)
+		if tool == "create_ticket" || tool == "send_to_ticket" || tool == "supplement_ticket" || tool == "block_ticket" || tool == "complete_ticket" || tool == "cancel_ticket" || tool == "reopen_ticket" {
+			result, err = s.store.ticket.Command(ctx, ticketBindingFromCore(b), tool, raw)
+		} else {
+			result, err = s.store.workCommand(ctx, b, tool, raw)
+		}
 	case "register_pull_requests":
 		result, err = s.store.issue.RegisterPullRequests(ctx, issueBinding(b), raw)
 	case "reply_issue":
-		result, err = s.store.replyIssue(ctx, b, raw)
+		result, err = s.store.ticket.Reply(ctx, ticketBindingFromCore(b), raw)
 	case "route_trigger_messages", "ignore_trigger_messages":
 		var args routing.RouteRequest
 		err = decodeStrict(raw, &args)

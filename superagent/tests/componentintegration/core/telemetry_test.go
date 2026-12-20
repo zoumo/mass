@@ -25,6 +25,7 @@ import (
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -227,9 +228,9 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	rejection := corefixture.DecodeMCPResponse(t, rejectedBody, "1")
 	require.NotNil(t, rejection.Error)
 	require.Equal(t, mcp.CodeHeaderMismatch, rejection.Error.Code)
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", start)
+	work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", start)
 	require.Equal(t, start.Title, work.Ticket.Title)
-	retried := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", start)
+	retried := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", start)
 	require.Equal(t, work.Ticket.ID, retried.Ticket.ID)
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	ticketToken := corefixture.RoleToken(t, f, ticketBinding)
@@ -501,11 +502,11 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 	issueEvent := corefixture.WaitDelivered(t, p, message.MessageID, "issue", issueID)
 	start := corefixture.TicketInput(f.Dir, "usage-ticket")
 	start.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	created := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", start)
+	created := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", start)
 	ticket := created.Ticket
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", created.SessionBinding.ID, "ready")
 	ticketToken := corefixture.RoleToken(t, f, ticketBinding)
-	target := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", corefixture.TicketInput(f.Dir, "history-target"))
+	target := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", corefixture.TicketInput(f.Dir, "history-target"))
 	for _, token := range []string{issueToken, ticketToken, corefixture.RoleToken(t, f, router)} {
 		corefixture.RoleCall(t, p, token, "list_internal_events", map[string]string{"ticketId": target.Ticket.ID})
 	}
@@ -516,9 +517,9 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 		"operationId": "issue-edit", "ticketId": ticket.ID, "expectedRevision": ticket.Revision,
 		"content": corefixture.MarkdownReply("Additional context"), "triggerEventId": issueEvent,
 	}
-	issueEdit := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "supplement_ticket", issueArgs)
-	corefixture.RoleWork[core.ReplyReceipt](t, p, ticketToken, "reply_issue", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("Verified")})
-	require.Equal(t, issueEdit, corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "supplement_ticket", issueArgs))
+	issueEdit := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "supplement_ticket", issueArgs)
+	corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, ticketToken, "reply_issue", ticketpkg.ReplyIssueRequest{Content: corefixture.MarkdownReply("Verified")})
+	require.Equal(t, issueEdit, corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "supplement_ticket", issueArgs))
 	issueArgs["operationId"] = "stale-edit"
 	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "supplement_ticket", issueToken, issueArgs)
 	errorCode(t, status, body, http.StatusConflict, "conflict")

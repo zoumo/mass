@@ -10,8 +10,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 const (
@@ -52,7 +52,7 @@ func (s *systemScript) publishNote(e systemEvent, value string, audit bool) stri
 		toolResult[issuepkg.Issue](s.mcp, "complete_issue", s.issueCompletion(e.ID, "Published "+string(data)))
 		return "publish_and_complete"
 	}
-	work := toolResult[core.WorkReceipt](s.mcp, "create_ticket", map[string]any{
+	work := toolResult[ticketpkg.WorkReceipt](s.mcp, "create_ticket", map[string]any{
 		"operationId": e.ID, "triggerEventId": e.ID, "title": "Audit the release note",
 		"content": markdown(sizeGoal), "template": "review",
 	})
@@ -78,11 +78,11 @@ func (s *systemScript) acceptNoteReply(e systemEvent, args map[string]any) strin
 	check(err)
 	if e.Content.Data.Text == noteResult(sizeGoal, data) {
 		args["content"] = markdown(digestGoal)
-		toolResult[core.WorkReceipt](s.mcp, "send_to_ticket", args)
+		toolResult[ticketpkg.WorkReceipt](s.mcp, "send_to_ticket", args)
 		return "request_digest"
 	}
 	expect(e.Content.Data.Text == noteResult(digestGoal, data), "digest mismatch")
-	toolResult[core.WorkReceipt](s.mcp, "complete_ticket", args)
+	toolResult[ticketpkg.WorkReceipt](s.mcp, "complete_ticket", args)
 	reason := fmt.Sprintf("Published %s (%s)", string(data), e.Content.Data.Text)
 	s.sendReply(e.ID, reason)
 	toolResult[issuepkg.Issue](s.mcp, "complete_issue", s.issueCompletion(e.ID, reason))

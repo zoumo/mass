@@ -17,6 +17,7 @@ import (
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 const inlineMessageBytes = 2 * 1024
@@ -47,7 +48,7 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 		return current, err
 	}
 	if d.Recipient.Kind == "ticket" {
-		return workEventCurrent(ctx, tx, b, *d)
+		return ticketEventCurrent(ctx, tx, b, *d)
 	}
 	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind || d.Kind == delivery.RoutedMessageKind {
 		return true, nil
@@ -158,7 +159,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	markdown := newMarkdownInputBatch(b)
 	var deadline time.Time
 	var boundIssue *issuepkg.Issue
-	var boundTicket *Ticket
+	var boundTicket *ticketpkg.Ticket
 	batch.method = "inject"
 	at, full := time.Now(), false
 	for _, q := range queue {
@@ -227,7 +228,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			err = view.loadStructuredTriggerMessage(ctx, tx, b)
 		} else if !view.truncated && ticketWork {
 			if boundTicket == nil {
-				ticket, _, readErr := currentBoundTicket(ctx, tx, b)
+				ticket, _, readErr := s.currentBoundTicket(ctx, tx, b)
 				if readErr != nil {
 					return batch, readErr
 				}
@@ -410,7 +411,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 		return model.Problem("stale_binding", "Session binding changed before submission")
 	}
 	if batch.boundTicketRevision != 0 {
-		ticket, _, err := currentBoundTicket(ctx, tx, b)
+		ticket, _, err := s.currentBoundTicket(ctx, tx, b)
 		if err != nil {
 			return err
 		}

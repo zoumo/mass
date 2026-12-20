@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	issuemodel "github.com/zoumo/mass/superagent/core/pkg/issue"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -23,7 +23,7 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 	issue, issueToken := workBoundaryIssue(t, f, p)
 	create := corefixture.TicketInput(f.Dir, "ticket")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
+	work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	ticketToken := corefixture.RoleToken(t, f, binding)
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
@@ -62,14 +62,14 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 		t.Log(detail)
 		require.NoError(t, rows.Close())
 	}
-	ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
+	ticket := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+work.Ticket.ID)
 	oldIssue := corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+issue.OwnerID)
 	execSQL("CREATE TRIGGER reject_registration BEFORE INSERT ON internal_events WHEN NEW.kind='pull_request_registered' BEGIN SELECT RAISE(ABORT,'registration'); END;")
 	registration := corefixture.PRRegistration("retry", corefixture.FirstPR, corefixture.SecondPR)
 	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "register_pull_requests", ticketToken, registration)
 	errorCode(t, status, body, http.StatusServiceUnavailable, "unavailable")
 	require.Equal(t, oldIssue, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+issue.OwnerID))
-	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
+	require.Equal(t, ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+ticket.ID))
 	var threads int
 	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM threads WHERE id IN (?,?)", corefixture.FirstPR, corefixture.SecondPR).Scan(&threads))
 	require.Zero(t, threads)
@@ -79,7 +79,7 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 	standalone := corefixture.PRRegistration("standalone", corefixture.SecondPR)
 	for range 2 {
 		corefixture.RoleWork[json.RawMessage](t, p, ticketToken, "register_pull_requests", standalone)
-		require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
+		require.Equal(t, ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+ticket.ID))
 	}
 	require.Equal(t, issue.OwnerID+"-pr1", corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+issue.OwnerID).PullRequests[0].ID)
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 1)
@@ -90,7 +90,7 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 	corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
 	corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
 	corefixture.RoleWork[json.RawMessage](t, p, ticketToken, "register_pull_requests", registration)
-	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
+	require.Equal(t, ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+ticket.ID))
 	updated := corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "get_issue", map[string][]string{"include": {"pullRequests"}})
 	require.Len(t, updated.PullRequests, 2)
 	require.Equal(t, []string{corefixture.SecondPR, corefixture.FirstPR}, []string{updated.PullRequests[0].CanonicalURL, updated.PullRequests[1].CanonicalURL})
@@ -114,7 +114,7 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	for _, name := range []string{"implementation", "acceptance"} {
 		create := corefixture.TicketInput(f.Dir, name)
 		create.Content = corefixture.WorkContent("Check the PR")
-		work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
+		work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", create)
 		binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 		corefixture.WaitWorkEvent(t, p, binding.StartEventID, "sent")
 		ticketBindingID = binding.ID

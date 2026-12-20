@@ -14,6 +14,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func decodeEntityJSON[T any](body []byte, err error) (T, error) {
@@ -32,12 +33,12 @@ const (
 	ticketProjection = `json_patch(tickets.body,json_object('currentSessionBindingId',` + ticketBindingID + `))`
 )
 
-func readTicket(ctx context.Context, tx *sql.Tx, id string, filters ...predicate.Ticket) (Ticket, error) {
+func readTicket(ctx context.Context, tx *sql.Tx, id string, filters ...predicate.Ticket) (ticketpkg.Ticket, error) {
 	row, err := storage.EntClientForTx(tx).Ticket.Query().Where(ticket.BusinessIDEQ(id)).Where(filters...).Select(ticket.FieldBody).Only(ctx)
 	if err != nil {
-		return decodeEntityJSON[Ticket](nil, err)
+		return decodeEntityJSON[ticketpkg.Ticket](nil, err)
 	}
-	value, err := decodeEntityJSON[Ticket](row.Body, nil)
+	value, err := decodeEntityJSON[ticketpkg.Ticket](row.Body, nil)
 	if err == nil {
 		err = tx.QueryRowContext(ctx, `SELECT coalesce(`+ticketBindingID+`,'') FROM tickets WHERE id=?`, id).Scan(&value.CurrentSessionBindingID)
 	}
