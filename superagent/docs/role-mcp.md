@@ -205,10 +205,13 @@ Router then selects additional targets, excluding earlier recipients.
 
 ## Issue and Ticket lifecycle
 
-One Issue tracks the entire user request. Check the original Messages for the
-requested outcome and who authorized which actions. Ask promptly if the goal
-is unclear. Otherwise advance the authorized work. Answer consultations
-directly. For engineering work, inspect `get_issue` with
+One Issue tracks the entire user request. The Issue Session acts as the Issuer
+and coordinates project progress, dependencies, lifecycle decisions and
+external replies. Check the original Messages for the requested outcome and who
+authorized which actions. Ask promptly if the goal is unclear. Otherwise
+advance the authorized work. Answer consultations directly. Engineering
+implementation, tests, builds, lint, code review and independent acceptance
+belong to Ticket Sessions. For engineering work, inspect `get_issue` with
 `include: ["executionTemplates"]`, choose templates by description and assign
 independent verification to another Ticket.
 
@@ -235,6 +238,12 @@ the original Message ID so a later turn can recover the question.
 A blocked Issue keeps its subscriptions, Tickets and schedules. Continue
 independent authorized work. When only waiting for a Ticket reply or Trigger
 notification, end the turn without polling or marking a routine wait as blocked.
+An active Ticket with no reply is still executing or awaiting its own next
+event. The Issuer must not call `get_ticket`, `list_tickets`,
+`get_internal_event` or `list_internal_events` merely to wait for a result. It
+must not poll, sleep to wait, or infer that the Issue is blocked from silence.
+A Ticket is treated as blocked or failed only when its reply or system
+notification explicitly reports that state with supporting evidence.
 
 On new input or binding recovery, read the current Issue and revision. Messages
 and notifications preserve the block. Leave unrelated updates alone and avoid
@@ -270,6 +279,18 @@ only to resume work on a completed or canceled Issue. It returns to `active`
 and clears `statusContent` while retaining prior events.
 
 ### Work and acceptance
+
+The lifecycle has distinct stages. A successful `create_ticket`,
+`send_to_ticket` or `supplement_ticket` receipt means dispatch succeeded and
+Core accepted the request. The Ticket is executing while its work is in
+progress. A Ticket is explicitly blocked or failed only after it reports that
+state. A Ticket is completed after it supplies its result and evidence and the
+Issuer records the corresponding lifecycle decision. The Issue is completed
+only after the Issuer has confirmed that the whole requested outcome is covered
+and recorded the conclusion. The Issuer coordinates acceptance and aggregates
+evidence by reading Ticket replies and dispatching an independent acceptance
+Ticket. The Issuer does not enter Ticket workspaces or run implementation,
+test, build, lint, review or acceptance commands itself.
 
 1. `create_ticket` takes `operationId`, `title` and `template`, with optional
    `workspace`. Omit `content` for a pending Ticket or provide it to start.
