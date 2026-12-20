@@ -2,6 +2,7 @@ package core
 
 import (
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	scheduledtaskpkg "github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -92,7 +93,7 @@ func roleTools(role string) []mcp.Tool {
 	}
 	registry := mcpSchemaRegistry{huma.NewMapRegistry("", huma.DefaultSchemaNamer)}
 	scheduledContent := map[string]any{"type": "array", "items": (triggerContentSchema{}).Schema(registry), "minItems": 1}
-	schedule := scheduledTaskScheduleSchema()
+	schedule := scheduledtaskpkg.ScheduleSchema()
 	nullableContent := map[string]any{"anyOf": []any{model.StructuredContentInputSchema(), map[string]any{"type": "null"}}}
 	return append(tools,
 		tool("get_issue", "Read your bound Issue. Expand templates, scheduled tasks, or PR associations when needed.", map[string]any{"include": include("executionTemplates", "scheduledTasks", "pullRequests")}),

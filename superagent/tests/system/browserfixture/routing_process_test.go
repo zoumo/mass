@@ -18,6 +18,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -93,7 +94,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	content := []events.ContentBlock{events.Text("Review the archived build.")}
 	corefixture.RoleWork[core.ScheduledTask](t, p, issueToken, "update_scheduled_task", core.UpdateScheduledTaskRequest{
 		ScheduledTaskRevision: corefixture.ScheduledTaskRevision("observer-scheduled-task-update", task),
-		Schedule:              &core.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskPast}, Content: &content,
+		Schedule:              &scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskPast}, Content: &content,
 	})
 	corefixture.WaitScheduledTask(t, p, issueToken, task.ID, "completed")
 	scheduledMessage := corefixture.ReadRecord[struct{ Items []core.Message }](t, p, "trigger-messages?order=newest&limit=1").Items[0]

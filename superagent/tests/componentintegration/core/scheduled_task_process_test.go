@@ -16,6 +16,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -121,7 +122,7 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	content := []events.ContentBlock{events.Text("Review the revised build evidence."), events.Text("Read the latest report first.")}
 	rescheduled := mcpWork[core.ScheduledTask](t, issue, "update_scheduled_task", map[string]any{
 		"operationId": "reschedule", "scheduledTaskId": task.ID, "expectedRevision": task.Revision,
-		"schedule": core.ScheduledTaskSchedule{Type: "once", RunAt: due.Format(time.RFC3339Nano)}, "content": content,
+		"schedule": scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: due.Format(time.RFC3339Nano)}, "content": content,
 	})
 	require.Equal(t, task.ID, rescheduled.ID)
 	require.Equal(t, 2, rescheduled.Revision)
@@ -208,7 +209,7 @@ func TestScheduledTaskRevisionWinsBeforeFire(t *testing.T) {
 			fields := map[string]any{"operationId": "race-change", "scheduledTaskId": selected.ID, "expectedRevision": selected.Revision}
 			switch action {
 			case "update":
-				fields["schedule"] = core.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskLater}
+				fields["schedule"] = scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskLater}
 				changed := corefixture.RoleWork[core.ScheduledTask](t, p, token, "update_scheduled_task", fields)
 				require.Equal(t, "active", changed.Status)
 				require.Equal(t, selected.Revision+1, changed.Revision)
@@ -283,7 +284,7 @@ func TestScheduledTaskSkipsRestartAndPauseWindows(t *testing.T) {
 	first := start.Add(time.Minute).Format(time.RFC3339Nano)
 	once := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("missed-once", first))
 	recurringInput := corefixture.ScheduledTaskInput("recurring", first)
-	recurringInput.Schedule = core.ScheduledTaskSchedule{Type: "interval", Every: json.RawMessage(`"1m"`)}
+	recurringInput.Schedule = scheduledtask.ScheduledTaskSchedule{Type: "interval", Every: json.RawMessage(`"1m"`)}
 	recurring := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", recurringInput)
 	p.Stop(t, false)
 	advanceClock(3*time.Minute + time.Second)
@@ -373,7 +374,7 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 			due := advanceClock(0).Add(time.Minute).Format(time.RFC3339Nano)
 			future := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("long-lead", due))
 			interval := corefixture.ScheduledTaskInput("interval", due)
-			interval.Schedule = core.ScheduledTaskSchedule{Type: "interval", Every: json.RawMessage(`"1m"`)}
+			interval.Schedule = scheduledtask.ScheduledTaskSchedule{Type: "interval", Every: json.RawMessage(`"1m"`)}
 			recurring := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", interval)
 			changeStatus := func(task core.ScheduledTask, status string) core.ScheduledTask {
 				t.Helper()

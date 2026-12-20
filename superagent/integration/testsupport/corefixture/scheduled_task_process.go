@@ -8,6 +8,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 )
 
 const (
@@ -18,7 +19,7 @@ const (
 func ScheduledTaskInput(op, runAt string) core.CreateScheduledTaskRequest {
 	return core.CreateScheduledTaskRequest{
 		OperationID: op,
-		Schedule:    core.ScheduledTaskSchedule{Type: "once", RunAt: runAt},
+		Schedule:    scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: runAt},
 		Content:     []events.ContentBlock{events.Text("Review the build evidence.")},
 	}
 }

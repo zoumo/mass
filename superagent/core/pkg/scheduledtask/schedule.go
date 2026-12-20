@@ -1,4 +1,4 @@
-package core
+package scheduledtask
 
 import (
 	"bytes"
@@ -26,7 +26,7 @@ var (
 	scheduledCronField    = regexp.MustCompile(`^[0-9*/,\-]+$`)
 	scheduledCronParser   = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 	scheduledWeekdays     = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
-	errScheduleExhausted  = model.Problem("invalid_argument", "schedule has no future matching time")
+	ErrScheduleExhausted  = model.Problem("invalid_argument", "schedule has no future matching time")
 )
 
 // ScheduledTaskSchedule is the schedule rule. Every is a duration string for
@@ -82,7 +82,7 @@ func (*ScheduledTaskSchedule) Schema(huma.Registry) *huma.Schema {
 	return &huma.Schema{Type: huma.TypeObject, OneOf: variants}
 }
 
-func scheduledTaskScheduleSchema() map[string]any {
+func ScheduleSchema() map[string]any {
 	// Expose the same discriminated union in MCP and OpenAPI.
 	data, err := json.Marshal((&ScheduledTaskSchedule{}).Schema(nil))
 	if err != nil {
@@ -138,7 +138,7 @@ func scheduledScheduleVariant(kind string) *huma.Schema {
 
 // next returns the absolute once time or the first recurring instant strictly
 // after both the activation anchor and the evaluation time.
-func (s *ScheduledTaskSchedule) next(anchor, after time.Time) (time.Time, error) {
+func (s *ScheduledTaskSchedule) Next(anchor, after time.Time) (time.Time, error) {
 	if s.Type == "once" {
 		due, err := time.Parse(time.RFC3339Nano, s.RunAt)
 		if err != nil || !scheduledRunAtPattern.MatchString(s.RunAt) || due.UTC().Year() < 0 || due.UTC().Year() > maxScheduleYear {
@@ -172,7 +172,7 @@ func (s *ScheduledTaskSchedule) next(anchor, after time.Time) (time.Time, error)
 		return time.Time{}, err
 	}
 	if !candidate.After(after) || candidate.UTC().Year() > maxScheduleYear {
-		return time.Time{}, errScheduleExhausted
+		return time.Time{}, ErrScheduleExhausted
 	}
 	return candidate.UTC(), nil
 }

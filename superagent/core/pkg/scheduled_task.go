@@ -17,6 +17,7 @@ import (
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/core/internal/ent/scheduledtask"
+	scheduledtaskpkg "github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 )
 
 const (
@@ -31,21 +32,21 @@ type ScheduledTaskOwner struct {
 }
 
 type ScheduledTask struct {
-	ID        string                `json:"id"`
-	Owner     *ScheduledTaskOwner   `json:"owner,omitempty"`
-	Schedule  ScheduledTaskSchedule `json:"schedule"`
-	Content   []events.ContentBlock `json:"content"`
-	Status    string                `json:"status" enum:"active,paused,completed"`
-	NextRunAt string                `json:"nextRunAt,omitempty" format:"date-time"`
-	Revision  int                   `json:"revision"`
-	CreatedAt string                `json:"createdAt" format:"date-time"`
-	UpdatedAt string                `json:"updatedAt" format:"date-time"`
+	ID        string                                 `json:"id"`
+	Owner     *ScheduledTaskOwner                    `json:"owner,omitempty"`
+	Schedule  scheduledtaskpkg.ScheduledTaskSchedule `json:"schedule"`
+	Content   []events.ContentBlock                  `json:"content"`
+	Status    string                                 `json:"status" enum:"active,paused,completed"`
+	NextRunAt string                                 `json:"nextRunAt,omitempty" format:"date-time"`
+	Revision  int                                    `json:"revision"`
+	CreatedAt string                                 `json:"createdAt" format:"date-time"`
+	UpdatedAt string                                 `json:"updatedAt" format:"date-time"`
 }
 
 type CreateScheduledTaskRequest struct {
-	OperationID string                `json:"operationId"`
-	Schedule    ScheduledTaskSchedule `json:"schedule"`
-	Content     []events.ContentBlock `json:"content" minItems:"1" nullable:"false"`
+	OperationID string                                 `json:"operationId"`
+	Schedule    scheduledtaskpkg.ScheduledTaskSchedule `json:"schedule"`
+	Content     []events.ContentBlock                  `json:"content" minItems:"1" nullable:"false"`
 }
 
 func (r *CreateScheduledTaskRequest) UnmarshalJSON(data []byte) error {
@@ -71,9 +72,9 @@ type ScheduledTaskRevision struct {
 }
 
 type ScheduledTaskChanges struct {
-	Schedule *ScheduledTaskSchedule `json:"schedule,omitempty"`
-	Content  *[]events.ContentBlock `json:"content,omitempty" minItems:"1"`
-	Status   *string                `json:"status,omitempty" enum:"active,paused"`
+	Schedule *scheduledtaskpkg.ScheduledTaskSchedule `json:"schedule,omitempty"`
+	Content  *[]events.ContentBlock                  `json:"content,omitempty" minItems:"1"`
+	Status   *string                                 `json:"status,omitempty" enum:"active,paused"`
 }
 
 type UpdateScheduledTaskRequest struct {
@@ -216,7 +217,7 @@ func createScheduledTask(r CreateScheduledTaskRequest) workMutation {
 			return nil, err
 		}
 		at := time.Now().UTC()
-		next, err := r.Schedule.next(at, at)
+		next, err := r.Schedule.Next(at, at)
 		if err != nil {
 			return nil, err
 		}
@@ -314,7 +315,7 @@ func (t *scheduledTaskRecord) apply(changes ScheduledTaskChanges, at time.Time) 
 		t.Schedule, t.anchor = *changes.Schedule, at
 	}
 	if changes.Schedule != nil || previousStatus != t.Status && t.Status == scheduledTaskActive {
-		next, err := t.Schedule.next(t.anchor, at)
+		next, err := t.Schedule.Next(t.anchor, at)
 		if err != nil {
 			return err
 		}
