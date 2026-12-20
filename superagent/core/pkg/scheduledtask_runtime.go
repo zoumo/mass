@@ -22,56 +22,6 @@ const (
 	scheduledTaskThreadPrefix = "core%3Ascheduled-task:"
 )
 
-type dueScheduledTask struct {
-	id       string
-	revision int
-	runAt    string
-}
-
-// Read the JSON revision without loading task bodies. Match the due index
-// predicate and order so the scan visits tasks in next-run and sequence order.
-func dueScheduledTasks(ctx context.Context, db interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, cutoff time.Time,
-) ([]dueScheduledTask, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,body->>'$.revision',next_run_at FROM scheduled_tasks
- WHERE status='active' AND deleted_at IS NULL AND next_run_at<=? ORDER BY next_run_at,seq`, cutoff.UTC().Format(utcTimestamp))
-	if err != nil {
-		return nil, storageError()
-	}
-	defer func() { _ = rows.Close() }()
-	var result []dueScheduledTask
-	for rows.Next() {
-		var task dueScheduledTask
-		if err := rows.Scan(&task.id, &task.revision, &task.runAt); err != nil {
-			return nil, storageError()
-		}
-		result = append(result, task)
-	}
-	if rows.Err() != nil {
-		return nil, storageError()
-	}
-	return result, nil
-}
-
-func recoverScheduledTasks(ctx context.Context, tx *sql.Tx, startedAt time.Time) error {
-	missed, err := dueScheduledTasks(ctx, tx, startedAt.Add(-time.Nanosecond))
-	if err != nil {
-		return err
-	}
-	tasks := storage.EntClientForTx(tx).ScheduledTask
-	for _, candidate := range missed {
-		task, err := scheduledtask.Read(ctx, tasks, entscheduledtask.BusinessIDEQ(candidate.id))
-		if err != nil {
-			return err
-		}
-		if err := task.Advance(ctx, tasks, startedAt.Add(-time.Nanosecond), startedAt); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *Store) scanScheduledTasks(ctx context.Context) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
@@ -87,7 +37,7 @@ func (s *Store) scanScheduledTasks(ctx context.Context) {
 }
 
 func (s *Store) fireDueScheduledTasks(ctx context.Context, cutoff time.Time) error {
-	candidates, err := dueScheduledTasks(ctx, s.db, cutoff)
+	candidates, err := scheduledtask.DueTasks(ctx, s.db, cutoff)
 	if err != nil {
 		return err
 	}
@@ -101,7 +51,7 @@ func (s *Store) fireDueScheduledTasks(ctx context.Context, cutoff time.Time) err
 	return result
 }
 
-func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTask) (retErr error) {
+func (s *Store) fireScheduledTask(ctx context.Context, candidate scheduledtask.DueTask) (retErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -110,7 +60,7 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTas
 	}
 	defer func() { _ = tx.Rollback() }()
 	tasks := storage.EntClientForTx(tx).ScheduledTask
-	task, err := scheduledtask.Read(ctx, tasks, entscheduledtask.BusinessIDEQ(candidate.id), entscheduledtask.DeletedAtIsNil())
+	task, err := scheduledtask.Read(ctx, tasks, entscheduledtask.BusinessIDEQ(candidate.ID), entscheduledtask.DeletedAtIsNil())
 	if errorCode(err) == "not_found" {
 		return nil
 	}
@@ -118,8 +68,8 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate dueScheduledTas
 		return err
 	}
 	at := time.Now().UTC()
-	if task.Status != scheduledtask.Active || task.Revision != candidate.revision ||
-		task.NextRunAt != candidate.runAt || task.NextRunAt > at.Format(utcTimestamp) {
+	if task.Status != scheduledtask.Active || task.Revision != candidate.Revision ||
+		task.NextRunAt != candidate.RunAt || task.NextRunAt > at.Format(utcTimestamp) {
 		return nil
 	}
 	ctx, finish := s.startScheduledTaskTrigger(ctx, tx, task, "scheduled_task.fire")
