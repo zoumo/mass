@@ -15,10 +15,8 @@ import (
 
 const statusTimeout = 2 * time.Second
 
-// ComponentStatus reports a component's current state and the time of its last
+// corehttp.ComponentStatus reports a component's current state and the time of its last
 // successful observation in this request.
-type ComponentStatus = corehttp.ComponentStatus
-type TriggerStatuses = corehttp.TriggerStatuses
 
 type coreComponentStatus struct {
 	CoreStatus
@@ -26,10 +24,10 @@ type coreComponentStatus struct {
 }
 
 type stackStatus struct {
-	Status   string              `json:"status" enum:"ready,degraded"`
-	Core     coreComponentStatus `json:"core"`
-	Massd    ComponentStatus     `json:"massd"`
-	Triggers TriggerStatuses     `json:"triggers"`
+	Status   string                   `json:"status" enum:"ready,degraded"`
+	Core     coreComponentStatus      `json:"core"`
+	Massd    corehttp.ComponentStatus `json:"massd"`
+	Triggers corehttp.TriggerStatuses `json:"triggers"`
 }
 
 type probeState struct {
@@ -81,9 +79,9 @@ func (s *Server) registerStatus(api *httpAPI) {
 func (s *Server) stackStatus(ctx context.Context) stackStatus {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	status := stackStatus{Status: "ready", Triggers: TriggerStatuses{
-		GitHub: ComponentStatus{Status: "not_managed"},
-		DWS:    ComponentStatus{Status: "not_managed"},
+	status := stackStatus{Status: "ready", Triggers: corehttp.TriggerStatuses{
+		GitHub: corehttp.ComponentStatus{Status: "not_managed"},
+		DWS:    corehttp.ComponentStatus{Status: "not_managed"},
 	}}
 	var probes sync.WaitGroup
 	probes.Go(func() { status.Massd = s.massdStatus(ctx) })
@@ -111,23 +109,23 @@ func (s *Server) stackStatus(ctx context.Context) stackStatus {
 	return status
 }
 
-func (s *Server) massdStatus(ctx context.Context) ComponentStatus {
+func (s *Server) massdStatus(ctx context.Context) corehttp.ComponentStatus {
 	observedAt := time.Now().UTC()
 	if s.embeddedMassd != nil {
 		if s.embeddedMassd.Handler().Ready() {
-			return ComponentStatus{Status: "ready", ObservedAt: &observedAt}
+			return corehttp.ComponentStatus{Status: "ready", ObservedAt: &observedAt}
 		}
-		return ComponentStatus{Status: "unavailable", ObservedAt: &observedAt}
+		return corehttp.ComponentStatus{Status: "unavailable", ObservedAt: &observedAt}
 	}
 	client, err := s.massClient()
 	if err != nil {
-		return ComponentStatus{Status: "unavailable"}
+		return corehttp.ComponentStatus{Status: "unavailable"}
 	}
 	defer client.Close()
 	var runtimes []resource.Runtime
 	if err := client.ListRuntimes(ctx, resource.RuntimeQuery{}, &runtimes); err != nil {
-		return ComponentStatus{Status: "unavailable"}
+		return corehttp.ComponentStatus{Status: "unavailable"}
 	}
 	observedAt = time.Now().UTC()
-	return ComponentStatus{Status: "ready", ObservedAt: &observedAt}
+	return corehttp.ComponentStatus{Status: "ready", ObservedAt: &observedAt}
 }

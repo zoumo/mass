@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -62,7 +63,7 @@ func startCore(t *testing.T, external bool, logger *slog.Logger) (core.Config, *
 	config, err := core.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(yaml))
 	require.NoError(t, err)
 	config.HTTPLogger = logger
-	server, err := core.StartWithContext(t.Context(), config, core.TelemetryOptions{})
+	server, err := core.StartWithContext(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	served := make(chan error, 1)
 	go func() {

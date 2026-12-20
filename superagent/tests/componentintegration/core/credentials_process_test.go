@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -95,7 +96,7 @@ func TestCoreConcurrentCredentialInitialization(t *testing.T) {
 			for range 2 {
 				go func() {
 					<-start
-					server, err := core.StartWithContext(t.Context(), cfg, core.TelemetryOptions{})
+					server, err := core.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{})
 					results <- outcome{server, err}
 				}()
 			}

@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -26,7 +27,7 @@ func testStoreConfig(t *testing.T) Config {
 
 func TestEventCandidates(t *testing.T) {
 	ctx := t.Context()
-	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var routerBindingID string
@@ -265,7 +266,7 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	ctx := t.Context()
 	config := testStoreConfig(t)
-	s, err := OpenStore(ctx, config, TelemetryOptions{})
+	s, err := OpenStore(ctx, config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	ticket := Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CreatedAt: now(), Revision: 1, Status: "active", Workspace: t.TempDir(), ExecutionProfile: config.Sessions.Issue}
@@ -356,7 +357,7 @@ func TestMCPOriginDefaultsToLoopback(t *testing.T) {
 func TestMarkdownPromptRouterRestart(t *testing.T) {
 	config := testStoreConfig(t)
 	config.ExternalURL = "https://core.example.com"
-	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
+	store, err := OpenStore(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	receipt, err := store.SubmitTriggerMessage(t.Context(), Source{Source: "test", AccountID: "test"}, SubmitTriggerMessageRequest{
 		OperationID: "submit-saved-message",
@@ -384,7 +385,7 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 	require.NoError(t, tx.Commit())
 	require.NoError(t, store.Close())
 
-	reopened, err := OpenStore(t.Context(), config, TelemetryOptions{})
+	reopened, err := OpenStore(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
 	tx, err = reopened.db.BeginTx(t.Context(), nil)
@@ -406,7 +407,7 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 }
 
 func TestInternalBatchRejectsMissingBinding(t *testing.T) {
-	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
@@ -441,7 +442,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			config := testStoreConfig(t)
-			store, err := OpenStore(t.Context(), config, TelemetryOptions{})
+			store, err := OpenStore(t.Context(), config, coreserver.TelemetryOptions{})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, store.Close()) })
 			tx, err := store.db.BeginTx(ctx, nil)
@@ -516,7 +517,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 
 func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.T) {
 	ctx := t.Context()
-	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	tx, err := store.db.BeginTx(ctx, nil)
@@ -561,7 +562,7 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 
 func TestIssueArchiveIgnoresLateInputReceipts(t *testing.T) {
 	ctx := t.Context()
-	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	_, err = store.db.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
