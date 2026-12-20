@@ -28,8 +28,8 @@ func roleTools(role string) []mcp.Tool {
 		return map[string]any{"type": "array", "items": enum(values...), "uniqueItems": true}
 	}
 	toolSchema := func(name string, props map[string]any, required ...string) map[string]any {
-		if traceRoleTool(name) {
-			props[triggerEventArg] = map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": triggerEventDescription}
+		if model.TraceRoleTool(name) {
+			props[model.TriggerEventArg] = map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": model.TriggerEventDescription}
 		}
 		return objectSchema(props, required...)
 	}

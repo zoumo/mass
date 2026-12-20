@@ -50,15 +50,15 @@ func ensureSubscription(ctx context.Context, tx *sql.Tx, sub Subscription) (bool
 	return true, nil
 }
 
-func acceptRoute(ctx context.Context, tx *sql.Tx, m Message, policy, at string) error {
+func acceptRoute(ctx context.Context, tx *sql.Tx, m model.Message, policy, at string) error {
 	var targets []string
 	reason := "thread subscription"
-	if m.scheduled != nil && m.scheduled.issueID != "" {
-		targets = []string{m.scheduled.issueID}
+	if m.Scheduled != nil && m.Scheduled.IssueID != "" {
+		targets = []string{m.Scheduled.IssueID}
 		reason = "scheduled task owner"
 	} else if policy == "direct" {
 		query := "SELECT issue_id FROM thread_subscriptions WHERE thread_id=?"
-		if m.scheduled != nil {
+		if m.Scheduled != nil {
 			query += ` AND EXISTS(SELECT 1 FROM issues WHERE id=thread_subscriptions.issue_id AND body->>'$.status' IN ('active','blocked'))`
 		}
 		rows, err := tx.QueryContext(ctx, query+" ORDER BY seq", m.ThreadID)
@@ -150,8 +150,8 @@ func (s *Store) route(ctx context.Context, b SessionBinding, r RouteRequest, kin
 
 	// Anchor the entire batch receipt on its first request. A retry must
 	// succeed even after a later decline, unsubscribe, or Router replacement.
-	key := creationKey("route", "router", r.OperationID)
-	decisionID := creationID(key, RouteDecision{Kind: kind, RouteRequest: r})
+	key := model.CreationKey("route", "router", r.OperationID)
+	decisionID := model.CreationID(key, RouteDecision{Kind: kind, RouteRequest: r})
 	var saved []byte
 	err = tx.QueryRowContext(ctx, "SELECT route_result FROM internal_events WHERE route_key=?", key).Scan(&saved)
 	if err == nil {
@@ -227,7 +227,7 @@ func (s *Store) routeTargets(ctx context.Context, tx *sql.Tx, result *RouteDecis
 	for i := range result.Targets {
 		target := &result.Targets[i]
 		if target.Create != nil {
-			key := creationKey("issue", strconv.Itoa(i), result.OperationID)
+			key := model.CreationKey("issue", strconv.Itoa(i), result.OperationID)
 			id, err := s.newIssue(ctx, tx, key, result.ID, *target.Create, result.CreatedAt)
 			if err != nil {
 				return err
@@ -346,7 +346,7 @@ func (s *Store) unsubscribeThread(ctx context.Context, b SessionBinding, operati
 	if b.Role != "issue" {
 		return nil, model.Problem("forbidden", "only an Issue may unsubscribe")
 	}
-	if strings.TrimSpace(operationID) == "" || !validTriggerThreadID(threadID) {
+	if strings.TrimSpace(operationID) == "" || !model.ValidTriggerThreadID(threadID) {
 		return nil, model.Problem("invalid_argument", "operationId and threadId are required")
 	}
 	s.mu.Lock()
@@ -359,7 +359,7 @@ func (s *Store) unsubscribeThread(ctx context.Context, b SessionBinding, operati
 	if err := checkBinding(ctx, tx, b); err != nil {
 		return nil, err
 	}
-	path := "$." + creationKey("unsubscribe", b.OwnerID, operationID)
+	path := "$." + model.CreationKey("unsubscribe", b.OwnerID, operationID)
 	var previous sql.NullString
 	if err := tx.QueryRowContext(ctx, "SELECT json_extract(unsubscribe_operations,?) FROM issues WHERE id=?", path, b.OwnerID).Scan(&previous); err != nil {
 		return nil, storageError()

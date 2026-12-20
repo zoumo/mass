@@ -12,19 +12,6 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
-const triggerEventArg = "triggerEventId"
-
-const triggerEventDescription = "For an action caused by an input event, copy its event_id into triggerEventId. Use the event that prompted this action, not a Message ID or a piece of evidence. Omit the field for proactive actions with no triggering event."
-
-func traceRoleTool(tool string) bool {
-	switch tool {
-	case "route_trigger_messages", "ignore_trigger_messages", "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket", "reply_issue", "retitle_issue", "update_issue_summary", "update_issue_block", "complete_issue", "cancel_issue", "reopen_issue":
-		return true
-	default:
-		return false
-	}
-}
-
 // Strip tracing metadata before strict decoding and computing business idempotency digests.
 func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte, tool string) ([]byte, trace.SpanContext, error) {
 	var parent trace.SpanContext
@@ -32,7 +19,7 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
 	if err := decodeStrict(raw, &fields); err != nil {
 		return nil, parent, err
 	}
-	trigger, present := fields[triggerEventArg]
+	trigger, present := fields[model.TriggerEventArg]
 	if !present {
 		return raw, parent, nil
 	}
@@ -40,7 +27,7 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
 	if err := json.Unmarshal(trigger, &id); err != nil || id == "" || len(id) > 128 {
 		return nil, parent, model.Problem("invalid_argument", "triggerEventId must identify an internal event")
 	}
-	delete(fields, triggerEventArg)
+	delete(fields, model.TriggerEventArg)
 
 	var kind, firstReference string
 	err := s.db.QueryRowContext(ctx, `SELECT kind,coalesce(json_extract(refs,'$[0].id'),'')

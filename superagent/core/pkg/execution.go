@@ -253,7 +253,7 @@ func (s *Store) createRoleBinding(ctx context.Context, tx *sql.Tx, role, owner, 
 }
 
 func issueNamespace(c Config, issueID string) string {
-	return c.Sessions.Namespace + "-" + strings.ReplaceAll(creationKey("issue", issueID, ""), "_", "-")
+	return c.Sessions.Namespace + "-" + strings.ReplaceAll(model.CreationKey("issue", issueID, ""), "_", "-")
 }
 
 func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at, eventID string) (SessionBinding, error) {

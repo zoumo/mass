@@ -111,7 +111,7 @@ func (s *Store) listOutboxDelivery(ctx context.Context, source Source, token str
 
 	args := []any{
 		after, c.Upper, source.Source, source.AccountID, limit + 1,
-		time.Now().UTC().Format(utcTimestamp), after, c.Upper, source.Source, source.AccountID, limit + 1,
+		time.Now().UTC().Format(model.UTCTimestamp), after, c.Upper, source.Source, source.AccountID, limit + 1,
 		limit + 1,
 	}
 	return readListPage(ctx, tx, outboxDeliveryPage, args, limit, c)
@@ -181,7 +181,7 @@ func (r OutboxCommand) result(at time.Time) delivery.OutboxState {
 	case "unknown", "retryable_failure", "permanent_failure":
 		state.Status = "failed"
 		if r.Outcome != "permanent_failure" {
-			receipt.RetryAt = at.Add(outboxRetryDelay).Format(utcTimestamp)
+			receipt.RetryAt = at.Add(outboxRetryDelay).Format(model.UTCTimestamp)
 		}
 	}
 	if receipt != (delivery.OutboxReceipt{}) {
@@ -230,7 +230,7 @@ func (s *Store) changeOutbox(ctx context.Context, source Source, req OutboxComma
 		}
 		return item, model.Problem("conflict", "Outbox receipt changed since the pull")
 	}
-	if item.Status == "failed" && (current.RetryAt == "" || current.RetryAt > at.Format(utcTimestamp)) {
+	if item.Status == "failed" && (current.RetryAt == "" || current.RetryAt > at.Format(model.UTCTimestamp)) {
 		return item, model.Problem("failed_precondition", "Outbox is not eligible for retry")
 	}
 	if item.Status == "pending" && current.TaskID != "" && current.TaskID != req.TaskID {

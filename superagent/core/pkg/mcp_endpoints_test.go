@@ -213,7 +213,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 		post(t, role, owner.ID, "tools/call", "cancel_issue", "{", 403)
 	}
 	var count int
-	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT count(*) FROM internal_events WHERE event_id=?", creationKey("evt", owner.ID, "stop")).Scan(&count))
+	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT count(*) FROM internal_events WHERE event_id=?", model.CreationKey("evt", owner.ID, "stop")).Scan(&count))
 	require.Zero(t, count)
 	canceled := post(t, "issue", owner.ID, "tools/call", "cancel_issue", cancel, 200)
 	require.Zero(t, canceled.Error.Code)

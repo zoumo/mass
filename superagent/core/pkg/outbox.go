@@ -48,8 +48,8 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req delivery.ReplyR
 		return nil, err
 	}
 	author := participant(b.Role, b.OwnerID)
-	key := creationKey("outbox", author.Kind+":"+author.id(), req.OperationID)
-	id := creationID(key, req)
+	key := model.CreationKey("outbox", author.Kind+":"+author.id(), req.OperationID)
+	id := model.CreationID(key, req)
 	if existing, err := existingCreation(ctx, tx, "outbox", "id", key, id); err != nil {
 		return nil, err
 	} else if existing {
@@ -93,8 +93,8 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req delivery.ReplyR
 	return json.Marshal(item)
 }
 
-func replyTarget(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (Message, error) {
-	var message Message
+func replyTarget(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (model.Message, error) {
+	var message model.Message
 	scope, args, err := scopeSQL("messages", &b)
 	if err != nil {
 		return message, err

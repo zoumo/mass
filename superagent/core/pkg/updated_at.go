@@ -30,24 +30,14 @@ func nextUpdatedAt(ctx context.Context, tx *sql.Tx, createdAt string) (string, e
 		at = created
 	}
 	if latest == "" {
-		return at.Format(utcTimestamp), nil
+		return at.Format(model.UTCTimestamp), nil
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, latest)
 	if err != nil {
 		return "", storageError()
 	}
 	if at.After(parsed) {
-		return at.Format(utcTimestamp), nil
+		return at.Format(model.UTCTimestamp), nil
 	}
-	return parsed.Add(time.Nanosecond).UTC().Format(utcTimestamp), nil
-}
-
-// normalizeChangeTime makes a caller-provided RFC 3339 boundary comparable to
-// the fixed-width UTC timestamps Core stores.
-func normalizeChangeTime(raw string) (string, error) {
-	at, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil {
-		return "", model.Problem("invalid_argument", "change time must be RFC 3339")
-	}
-	return at.UTC().Format(utcTimestamp), nil
+	return parsed.Add(time.Nanosecond).UTC().Format(model.UTCTimestamp), nil
 }

@@ -389,9 +389,9 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 	config.ExternalURL = "https://core.example.com"
 	store, err := OpenStore(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
-	receipt, err := store.SubmitTriggerMessage(t.Context(), Source{Source: "test", AccountID: "test"}, SubmitTriggerMessageRequest{
+	receipt, err := store.SubmitTriggerMessage(t.Context(), Source{Source: "test", AccountID: "test"}, model.SubmitTriggerMessageRequest{
 		OperationID: "submit-saved-message",
-		Message: TriggerMessage{
+		Message: model.TriggerMessage{
 			SourceMessageID: "saved-message",
 			ThreadID:        "saved-thread",
 			Content:         []events.ContentBlock{events.Text("saved message")},

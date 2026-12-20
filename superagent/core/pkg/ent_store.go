@@ -181,12 +181,12 @@ func triggerMessageByNativeID(messages *coreent.TriggerMessageClient, source, ac
 	return messages.Query().Where(triggermessage.SourceEQ(source), triggermessage.AccountIDEQ(accountID), triggermessage.NativeIDEQ(nativeID))
 }
 
-func readTriggerMessage(ctx context.Context, query *coreent.TriggerMessageQuery) (Message, error) {
+func readTriggerMessage(ctx context.Context, query *coreent.TriggerMessageQuery) (model.Message, error) {
 	row, err := query.Select(triggermessage.FieldBody).Only(ctx)
 	if err != nil {
-		return decodeEntityJSON[Message](nil, err)
+		return decodeEntityJSON[model.Message](nil, err)
 	}
-	return decodeEntityJSON[Message](row.Body, nil)
+	return decodeEntityJSON[model.Message](row.Body, nil)
 }
 
 func (s *Store) replacePendingBindingSpec(ctx context.Context, id string, spec, body []byte) error {

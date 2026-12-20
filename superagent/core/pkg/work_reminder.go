@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -137,7 +138,7 @@ func (s *Store) queueIdleReminder(ctx context.Context, b SessionBinding, eventID
 	if err != nil || id == "" || id != eventID {
 		return err
 	}
-	reminder := creationKey("evt", replyReminderKind, id)
+	reminder := model.CreationKey("evt", replyReminderKind, id)
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events WHERE event_id=?)`, reminder).Scan(&exists); err != nil || exists {
 		return err
@@ -205,7 +206,7 @@ func notifyUnconfirmedExecution(ctx context.Context, tx *sql.Tx, t Ticket, dispa
 }
 
 func enqueueTicketNotice(ctx context.Context, tx *sql.Tx, t Ticket, dispatchID, kind, message string) error {
-	id := creationKey("evt", kind, dispatchID)
+	id := model.CreationKey("evt", kind, dispatchID)
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events WHERE event_id=?)`, id).Scan(&exists); err != nil || exists {
 		return err
@@ -259,7 +260,7 @@ func (s *Server) resumeTicketObservation(life, call context.Context, b SessionBi
 	}
 	id, err := awaitingDispatch(call, tx, b)
 	_ = tx.Rollback()
-	if err != nil || id == "" || b.ReminderEventID == creationKey("evt", replyReminderKind, id) {
+	if err != nil || id == "" || b.ReminderEventID == model.CreationKey("evt", replyReminderKind, id) {
 		return
 	}
 	w := s.prepareTicketWatch(call, b, spec)

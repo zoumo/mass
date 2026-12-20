@@ -38,7 +38,9 @@ func ticketEvent(t Ticket, id, kind string, content *model.StructuredContent, re
 }
 
 func markdownText(text string) *model.StructuredContent {
-	data, err := json.Marshal(markdownContentData{Text: text})
+	data, err := json.Marshal(struct {
+		Text string `json:"text"`
+	}{Text: text})
 	if err != nil {
 		panic(err) // A string-only Markdown payload is always JSON encodable.
 	}
@@ -101,10 +103,10 @@ func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string
 		return nil, model.Problem("invalid_argument", "completion requires evidence references")
 	}
 	return s.commitWork(ctx, b, tool, r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		id := creationKey("evt", b.ID, r.OperationID)
-		digest := creationDigest([]any{tool, r})
+		id := model.CreationKey("evt", b.ID, r.OperationID)
+		digest := model.CreationDigest([]any{tool, r})
 		if tool == "create_ticket" {
-			digest = creationDigest(create)
+			digest = model.CreationDigest(create)
 		}
 		var prior ticketDecision
 		err := readJSON(ctx, tx, "SELECT internal_info FROM internal_events WHERE event_id=?", &prior, id)
@@ -299,7 +301,7 @@ func workEventCurrent(ctx context.Context, tx *sql.Tx, b SessionBinding, d inter
 	}
 	if d.Kind == replyReminderKind {
 		id, err := awaitingDispatch(ctx, tx, current)
-		return t.Status == "active" && id != "" && d.ID == current.ReminderEventID && d.ID == creationKey("evt", replyReminderKind, id), err
+		return t.Status == "active" && id != "" && d.ID == current.ReminderEventID && d.ID == model.CreationKey("evt", replyReminderKind, id), err
 	}
 	return d.Kind == contextSupplement || t.Status == "active", nil
 }

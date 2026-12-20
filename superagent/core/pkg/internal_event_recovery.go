@@ -142,7 +142,7 @@ func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req 
 }
 
 func recoveryPath(req RecoveryRequest) string {
-	return "$." + creationKey("recovery", req.SessionBindingID, req.OperationID)
+	return "$." + model.CreationKey("recovery", req.SessionBindingID, req.OperationID)
 }
 
 type recoveryReader interface {

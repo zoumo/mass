@@ -67,8 +67,8 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 		if err != nil {
 			return nil, err
 		}
-		receipt := ReplyReceipt{EventID: creationKey("evt", b.ID, r.OperationID)}
-		digest := creationDigest(r)
+		receipt := ReplyReceipt{EventID: model.CreationKey("evt", b.ID, r.OperationID)}
+		digest := model.CreationDigest(r)
 		var prior struct {
 			Digest string `json:"digest"`
 		}

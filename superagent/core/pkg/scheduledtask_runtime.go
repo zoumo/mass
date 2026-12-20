@@ -69,7 +69,7 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate scheduledtask.D
 	}
 	at := time.Now().UTC()
 	if task.Status != scheduledtask.Active || task.Revision != candidate.Revision ||
-		task.NextRunAt != candidate.RunAt || task.NextRunAt > at.Format(utcTimestamp) {
+		task.NextRunAt != candidate.RunAt || task.NextRunAt > at.Format(model.UTCTimestamp) {
 		return nil
 	}
 	ctx, finish := s.startScheduledTaskTrigger(ctx, tx, task, "scheduled_task.fire")
@@ -112,7 +112,7 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 	}
 	defer func() { _ = tx.Rollback() }()
 	// The configured Bearer represents a single Operator authority across token rotations.
-	sourceMessageID := taskID + "/manual/" + creationKey("operator", taskID, operationID)
+	sourceMessageID := taskID + "/manual/" + model.CreationKey("operator", taskID, operationID)
 	messages := storage.EntClientForTx(tx).TriggerMessage
 	m, err := readTriggerMessage(ctx, triggerMessageByNativeID(messages, scheduledTaskSource, "", sourceMessageID))
 	if err == nil {
@@ -143,20 +143,20 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 
 func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledtask.Record, sourceMessageID, method, scheduledFor string) (model.Receipt, error) {
 	source := Source{Source: scheduledTaskSource}
-	request := SubmitTriggerMessageRequest{Message: TriggerMessage{
+	request := model.SubmitTriggerMessageRequest{Message: model.TriggerMessage{
 		SourceMessageID: sourceMessageID,
 		RoutingPolicy:   "direct", ThreadID: scheduledTaskThreadPrefix + task.ID,
 		Content: task.Content,
 	}}
-	message, canonical, err := request.prepare(source)
+	message, canonical, err := request.Prepare(source.Source, source.AccountID)
 	if err != nil {
 		return model.Receipt{}, err
 	}
-	message.scheduled = &scheduledTaskActivation{
-		taskID: task.ID, revision: task.Revision, method: method, scheduledFor: scheduledFor,
+	message.Scheduled = &model.ScheduledTaskActivation{
+		TaskID: task.ID, Revision: task.Revision, Method: method, ScheduledFor: scheduledFor,
 	}
 	if task.Owner != nil {
-		message.scheduled.issueID = task.Owner.ID
+		message.Scheduled.IssueID = task.Owner.ID
 	}
 	return admitTriggerMessage(ctx, tx, source, message, canonical)
 }

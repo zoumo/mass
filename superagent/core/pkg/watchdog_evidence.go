@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"sort"
 	"strings"
 	"time"
@@ -48,7 +49,7 @@ const watchdogCurrentReply = ` FROM session_bindings b
 
 func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]WatchdogDelivery, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.event_id,e.receiver_id,e.sender_id,e.sent_at`+watchdogCurrentReply+
-		` AND julianday(e.sent_at)<=julianday(?)`, cutoff.UTC().Format(utcTimestamp))
+		` AND julianday(e.sent_at)<=julianday(?)`, cutoff.UTC().Format(model.UTCTimestamp))
 	if err != nil {
 		return nil, err
 	}

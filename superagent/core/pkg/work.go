@@ -90,8 +90,8 @@ func scheduledTaskMutation(mutation scheduledtask.Mutation) workMutation {
 
 func scheduledTaskMutationDependencies() scheduledtask.MutationDependencies {
 	return scheduledtask.MutationDependencies{
-		CreationKey:    creationKey,
-		CreationDigest: creationDigest,
+		CreationKey:    model.CreationKey,
+		CreationDigest: model.CreationDigest,
 		CurrentIssueID: func(ctx context.Context, tx *sql.Tx, b scheduledtask.Binding) (string, error) {
 			issue, err := currentIssue(ctx, tx, SessionBinding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID})
 			return issue.ID, err
@@ -214,8 +214,8 @@ func terminal(status string) bool {
 }
 
 func (s *Store) createTicket(ctx context.Context, tx *sql.Tx, t Issue, b SessionBinding, r CreateTicketRequest) (Ticket, error) {
-	key := creationKey("ticket", b.ID, r.OperationID)
-	digest := creationDigest(r)
+	key := model.CreationKey("ticket", b.ID, r.OperationID)
+	digest := model.CreationDigest(r)
 	tickets := storage.EntClientForTx(tx).Ticket
 	workspace := r.Workspace
 	if workspace == "" {

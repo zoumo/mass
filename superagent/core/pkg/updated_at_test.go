@@ -64,7 +64,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	tx, err := store.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
-	issueID, err := store.newIssue(ctx, tx, "issue", "", NewIssue{Title: "Issue", Workspace: t.TempDir()}, createdAt.Format(utcTimestamp))
+	issueID, err := store.newIssue(ctx, tx, "issue", "", NewIssue{Title: "Issue", Workspace: t.TempDir()}, createdAt.Format(model.UTCTimestamp))
 	require.NoError(t, err)
 	issue, err := readIssue(ctx, tx, issueID)
 	require.NoError(t, err)
@@ -93,7 +93,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	require.NoError(t, err)
 	var issueReceipt Issue
 	require.NoError(t, json.Unmarshal(issueResponse.(json.RawMessage), &issueReceipt))
-	require.Equal(t, createdAt.Add(time.Nanosecond).Format(utcTimestamp), issueReceipt.UpdatedAt)
+	require.Equal(t, createdAt.Add(time.Nanosecond).Format(model.UTCTimestamp), issueReceipt.UpdatedAt)
 	require.Equal(t, issueReceipt.UpdatedAt, readTimestamp("issues", issueID))
 
 	input, err := json.Marshal(CreateTicketRequest{
@@ -106,7 +106,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	var ticketReceipt WorkReceipt
 	require.NoError(t, json.Unmarshal(ticketResponse, &ticketReceipt))
 	ticketID := ticketReceipt.Ticket.ID
-	require.Equal(t, createdAt.Add(2*time.Nanosecond).Format(utcTimestamp), ticketReceipt.Ticket.UpdatedAt)
+	require.Equal(t, createdAt.Add(2*time.Nanosecond).Format(model.UTCTimestamp), ticketReceipt.Ticket.UpdatedAt)
 	require.Equal(t, ticketReceipt.Ticket.UpdatedAt, readTimestamp("tickets", ticketID))
 
 	worker := ticketReceipt.SessionBinding
@@ -118,7 +118,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	replay, err := store.replyIssue(ctx, *ticketReceipt.SessionBinding, replyInput)
 	require.NoError(t, err)
 	require.JSONEq(t, string(reply), string(replay))
-	replyAt := createdAt.Add(3 * time.Nanosecond).Format(utcTimestamp)
+	replyAt := createdAt.Add(3 * time.Nanosecond).Format(model.UTCTimestamp)
 	require.Equal(t, replyAt, readTimestamp("tickets", ticketID))
 	status, _, body := resourceRequest(t, httpServer.URL, http.MethodGet, "/apis/core/v1/tickets/"+ticketID+"?view=sync")
 	require.Equal(t, http.StatusOK, status, "%s", body)

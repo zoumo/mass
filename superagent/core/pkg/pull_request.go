@@ -31,7 +31,7 @@ var (
 func canonicalPullRequestURL(raw string) (string, error) {
 	invalid := model.Problem("invalid_argument", "expected an absolute HTTP(S) pull request URL without credentials")
 	u, err := url.Parse(raw)
-	if err != nil || !validTriggerThreadID(raw) || strings.ContainsFunc(raw, unicode.IsSpace) ||
+	if err != nil || !model.ValidTriggerThreadID(raw) || strings.ContainsFunc(raw, unicode.IsSpace) ||
 		(u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
 		return "", invalid
 	}
@@ -88,8 +88,8 @@ func (s *Store) registerPullRequests(ctx context.Context, b SessionBinding, raw 
 	return s.commitWork(ctx, b, "register_pull_requests", request.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		// Check the immutable registration before touching a subscription
 		// that the Issue may have removed since the original call.
-		key := creationKey("pr", b.OwnerID, request.OperationID)
-		eventID := creationID(key, urls)
+		key := model.CreationKey("pr", b.OwnerID, request.OperationID)
+		eventID := model.CreationID(key, urls)
 		receipt := map[string]string{"event_id": eventID}
 		exists, err := existingCreation(ctx, tx, "internal_events", "event_id", key, eventID)
 		if err != nil || exists {

@@ -170,7 +170,7 @@ func (s *Server) registerMessageResources(api *httpAPI) {
 
 	receipt := api.schema(reflect.TypeFor[model.Receipt]())
 	triggerPost := api.messageOperation(http.MethodPost, triggerMessagesPath, "submitTriggerMessage", "Submit a Trigger Message and return the durable receipt", receipt)
-	triggerPost.RequestBody = &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[SubmitTriggerMessageRequest]()))}
+	triggerPost.RequestBody = &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[model.SubmitTriggerMessageRequest]()))}
 	triggerPost.Parameters = triggerIdentityHeaders(true)
 	triggerPost.Security = bearerSecurity(triggerBearer)
 	triggerPost.Responses["409"] = api.coreError("Message identity or quoted reply conflicts with persisted state")

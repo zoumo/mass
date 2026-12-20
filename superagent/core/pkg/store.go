@@ -39,6 +39,10 @@ const (
 	queryIndexTimeout   = 2 * time.Minute
 )
 
+func storageError() *model.Error {
+	return model.Problem("unavailable", "storage operation failed; acceptance is unconfirmed; check the current resource before retrying")
+}
+
 type Store struct {
 	config               Config
 	db                   *sql.DB
@@ -353,7 +357,7 @@ func (s *Store) Close() error {
 	return err
 }
 
-func (s *Store) submitMessage(ctx context.Context, source Source, message Message, canonical []byte) (result model.Receipt, retErr error) {
+func (s *Store) submitMessage(ctx context.Context, source Source, message model.Message, canonical []byte) (result model.Receipt, retErr error) {
 	ctx, finish := s.telemetry.startOperation(ctx, "message.admit", "")
 	defer func() {
 		outcome := "accepted"
@@ -385,7 +389,7 @@ func (s *Store) submitMessage(ctx context.Context, source Source, message Messag
 // admitTriggerMessage takes a validated input and its canonical form. Keeping
 // this inside the caller's transaction lets scheduled intake commit its firing
 // state with the same Message, Thread and delivery facts as channel intake.
-func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Message, canonical []byte) (model.Receipt, error) {
+func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m model.Message, canonical []byte) (model.Receipt, error) {
 	var result model.Receipt
 	messages := storage.EntClientForTx(tx).TriggerMessage
 	previous, err := triggerMessageByNativeID(messages, source.Source, source.AccountID, m.SourceMessageID).
@@ -394,7 +398,7 @@ func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Messa
 		if !bytes.Equal(previous.Canonical, canonical) {
 			return result, model.Problem("conflict", "sourceMessageId already has different business content")
 		}
-		stored, err := decodeEntityJSON[Message](previous.Body, nil)
+		stored, err := decodeEntityJSON[model.Message](previous.Body, nil)
 		if err != nil {
 			return result, err
 		}
@@ -412,21 +416,21 @@ func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Messa
 	at := model.Now()
 	m.ReceivedAt, m.Acceptance = at, "accepted"
 	m.EventID = model.NewID("evt")
-	policy, err := upsertThread(ctx, tx, m.ThreadID, m.Source, m.routingPolicy, at, at)
+	policy, err := upsertThread(ctx, tx, m.ThreadID, m.Source, m.RoutingPolicy, at, at)
 	if err != nil {
 		return model.Receipt{}, err
 	}
-	if m.routingPolicy != "" && m.routingPolicy != policy {
-		m.RoutingPolicyConflict = "declared " + m.routingPolicy + ", retained " + policy
+	if m.RoutingPolicy != "" && m.RoutingPolicy != policy {
+		m.RoutingPolicyConflict = "declared " + m.RoutingPolicy + ", retained " + policy
 	}
 	create := messages.Create().SetSource(source.Source).SetAccountID(source.AccountID).
 		SetNativeID(m.SourceMessageID).SetThreadID(m.ThreadID).SetAcceptedAt(at).
 		SetCanonical(canonical).SetBody([]byte("{}"))
-	if activation := m.scheduled; activation != nil {
-		create.SetScheduledTaskID(activation.taskID).SetScheduledTaskRevision(activation.revision).
-			SetScheduledTrigger(triggermessage.ScheduledTrigger(activation.method))
-		if activation.scheduledFor != "" {
-			create.SetScheduledFor(activation.scheduledFor)
+	if activation := m.Scheduled; activation != nil {
+		create.SetScheduledTaskID(activation.TaskID).SetScheduledTaskRevision(activation.Revision).
+			SetScheduledTrigger(triggermessage.ScheduledTrigger(activation.Method))
+		if activation.ScheduledFor != "" {
+			create.SetScheduledFor(activation.ScheduledFor)
 		}
 	}
 	row, err := create.Save(ctx)
@@ -452,7 +456,7 @@ func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Messa
 	return messageReceipt(m, false), acceptRoute(ctx, tx, m, policy, at)
 }
 
-func messageReceipt(m Message, duplicate bool) model.Receipt {
+func messageReceipt(m model.Message, duplicate bool) model.Receipt {
 	return model.Receipt{
 		Status: m.Acceptance, Duplicate: duplicate, MessageID: m.ID,
 		ThreadID: m.ThreadID, AcceptedAt: m.ReceivedAt, EventID: m.EventID,
@@ -577,11 +581,11 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	var changeSince, issueCreatedFrom string
 	if changeMode {
 		var err error
-		if changeSince, err = normalizeChangeTime(q.updatedSince); err != nil {
+		if changeSince, err = model.NormalizeChangeTime(q.updatedSince); err != nil {
 			return p, err
 		}
 		if q.issueCreatedAtFrom != "" {
-			if issueCreatedFrom, err = normalizeChangeTime(q.issueCreatedAtFrom); err != nil {
+			if issueCreatedFrom, err = model.NormalizeChangeTime(q.issueCreatedAtFrom); err != nil {
 				return p, err
 			}
 		}

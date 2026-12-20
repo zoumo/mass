@@ -150,7 +150,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, endpoint roleM
 		call, protocolErr := endpoint.prepareMCPTool(request.Params, binding)
 		usage := newMCPCallTelemetry(binding)
 		var toolErr error
-		if protocolErr == nil && traceRoleTool(call.name) {
+		if protocolErr == nil && model.TraceRoleTool(call.name) {
 			call.arguments, parent, toolErr = s.store.roleTraceInput(context.WithValue(r.Context(), mcpCallTelemetryContextKey{}, usage), binding, call.arguments, call.name)
 		}
 		observe()

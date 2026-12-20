@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"strings"
 	"testing"
 
@@ -20,10 +21,10 @@ func TestTicketReferenceSelection(t *testing.T) {
 	}
 	original := decode(legacy)
 	plain := decode(`{"operationId":"op","ticketId":"t","expectedRevision":1,"refs":[{"kind":"trigger_message","id":"m","inline":false}]}`)
-	require.Equal(t, creationDigest(json.RawMessage(legacy)), creationDigest(plain))
-	require.Equal(t, creationDigest(original), creationDigest(plain))
+	require.Equal(t, model.CreationDigest(json.RawMessage(legacy)), model.CreationDigest(plain))
+	require.Equal(t, model.CreationDigest(original), model.CreationDigest(plain))
 	selected := decode(`{"operationId":"op","ticketId":"t","expectedRevision":1,"refs":[{"kind":"trigger_message","id":"m","inline":true}]}`)
-	require.NotEqual(t, creationDigest(original), creationDigest(selected))
+	require.NotEqual(t, model.CreationDigest(original), model.CreationDigest(selected))
 	for _, value := range []string{"true", "false", "null", "42", `"true"`, "{}", "[]"} {
 		input := []byte(`{"refs":[{"kind":"trigger_message","id":"m","inline":` + value + `}]}`)
 		for _, tool := range []string{"block_ticket", "complete_ticket", "cancel_ticket"} {

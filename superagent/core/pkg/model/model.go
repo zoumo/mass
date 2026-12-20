@@ -24,19 +24,21 @@ func Problem(code, message string) *Error {
 }
 
 type Message struct {
-	Source                string                `json:"source"`
-	AccountID             string                `json:"accountId"`
-	SourceMessageID       string                `json:"sourceMessageId"`
-	Content               []events.ContentBlock `json:"content"`
-	TriggerMeta           json.RawMessage       `json:"_meta,omitempty"`
-	ReplyTarget           json.RawMessage       `json:"replyTarget,omitempty"`
-	InReplyToOutboxID     string                `json:"inReplyToOutboxId,omitempty"`
-	ID                    string                `json:"id"`
-	ThreadID              string                `json:"threadId"`
-	ReceivedAt            string                `json:"receivedAt"`
-	Acceptance            string                `json:"acceptance"`
-	EventID               string                `json:"eventId,omitempty"`
-	RoutingPolicyConflict string                `json:"routingPolicyConflict,omitempty"`
+	Source                string                   `json:"source"`
+	AccountID             string                   `json:"accountId"`
+	SourceMessageID       string                   `json:"sourceMessageId"`
+	Content               []events.ContentBlock    `json:"content"`
+	TriggerMeta           json.RawMessage          `json:"_meta,omitempty"`
+	ReplyTarget           json.RawMessage          `json:"replyTarget,omitempty"`
+	InReplyToOutboxID     string                   `json:"inReplyToOutboxId,omitempty"`
+	ID                    string                   `json:"id"`
+	ThreadID              string                   `json:"threadId"`
+	ReceivedAt            string                   `json:"receivedAt"`
+	Acceptance            string                   `json:"acceptance"`
+	EventID               string                   `json:"eventId,omitempty"`
+	RoutingPolicyConflict string                   `json:"routingPolicyConflict,omitempty"`
+	RoutingPolicy         string                   `json:"-"`
+	Scheduled             *ScheduledTaskActivation `json:"-"`
 }
 
 func (m Message) MarshalAgentPromptJSON() ([]byte, error) {
@@ -143,7 +145,7 @@ func contentSchemaByType(name string) (contentSchema, bool) {
 	return contentSchema{}, false
 }
 
-func validateContentString(value, path string) error {
+func ValidateContentString(value, path string) error {
 	if strings.TrimSpace(value) == "" || strings.ContainsRune(value, 0) {
 		return Problem("invalid_argument", path+" must be nonblank and contain no NUL characters")
 	}
@@ -155,7 +157,7 @@ func validateMarkdownContent(raw json.RawMessage) (any, error) {
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return nil, Problem("invalid_argument", "content.data for markdown must contain a text string")
 	}
-	return data, validateContentString(data.Text, "content.data.text")
+	return data, ValidateContentString(data.Text, "content.data.text")
 }
 
 func validateOptionsContent(raw json.RawMessage) (any, error) {
@@ -163,7 +165,7 @@ func validateOptionsContent(raw json.RawMessage) (any, error) {
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return nil, Problem("invalid_argument", "content.data for options must contain a prompt string and an options array of id and label strings")
 	}
-	if err := validateContentString(data.Prompt, "content.data.prompt"); err != nil {
+	if err := ValidateContentString(data.Prompt, "content.data.prompt"); err != nil {
 		return nil, err
 	}
 	if len(data.Options) < 2 {
@@ -172,10 +174,10 @@ func validateOptionsContent(raw json.RawMessage) (any, error) {
 	ids := make(map[string]struct{}, len(data.Options))
 	for i, option := range data.Options {
 		path := fmt.Sprintf("content.data.options[%d]", i)
-		if err := validateContentString(option.ID, path+".id"); err != nil {
+		if err := ValidateContentString(option.ID, path+".id"); err != nil {
 			return nil, err
 		}
-		if err := validateContentString(option.Label, path+".label"); err != nil {
+		if err := ValidateContentString(option.Label, path+".label"); err != nil {
 			return nil, err
 		}
 		if _, exists := ids[option.ID]; exists {
@@ -184,4 +186,10 @@ func validateOptionsContent(raw json.RawMessage) (any, error) {
 		ids[option.ID] = struct{}{}
 	}
 	return data, nil
+}
+
+// ScheduledTaskActivation identifies the Issue that owns a scheduled message.
+type ScheduledTaskActivation struct {
+	TaskID, IssueID, Method, ScheduledFor string
+	Revision                              int
 }

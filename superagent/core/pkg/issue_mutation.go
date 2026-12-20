@@ -33,11 +33,13 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 		if err := decodeStrict(raw, &r); err != nil {
 			return change, err
 		}
-		if err := validateContentString(r.Title, "title"); err != nil {
+		if err := model.ValidateContentString(r.Title, "title"); err != nil {
 			return change, err
 		}
 		change.mutationRevision, change.kind, change.title = r.mutationRevision, "issue_retitled", r.Title
-		data, err := json.Marshal(markdownContentData{Text: r.Title})
+		data, err := json.Marshal(struct {
+			Text string `json:"text"`
+		}{Text: r.Title})
 		if err != nil {
 			return change, err
 		}
@@ -133,8 +135,8 @@ func (s *Store) mutateIssue(ctx context.Context, b SessionBinding, tool string, 
 	var titleBindingID string
 	return s.commitWorkMutation(ctx, b, tool, change.OperationID, true, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		owner := eventIdentity{Kind: "issue", IssueID: b.OwnerID}
-		event := internalEvent{ID: creationKey("evt", b.ID, change.OperationID), Sender: owner, Recipient: owner, Kind: change.kind, Content: change.content, Refs: change.refs}
-		digest := creationDigest(struct {
+		event := internalEvent{ID: model.CreationKey("evt", b.ID, change.OperationID), Sender: owner, Recipient: owner, Kind: change.kind, Content: change.content, Refs: change.refs}
+		digest := model.CreationDigest(struct {
 			Event    internalEvent
 			Revision int
 		}{event, change.ExpectedRevision})
