@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -41,6 +42,9 @@ type ticketWatch struct {
 	eventID string
 	spec    resource.SessionSpec
 	sub     *client.Subscription
+	mu      sync.Mutex
+	timer   *time.Timer
+	gen     uint64
 }
 
 func (s *Server) prepareTicketWatch(ctx context.Context, b SessionBinding, spec resource.SessionSpec) *ticketWatch {
@@ -57,9 +61,42 @@ func (s *Server) prepareTicketWatch(ctx context.Context, b SessionBinding, spec 
 }
 
 func (w *ticketWatch) close() {
+	if w != nil {
+		w.cancelTimer()
+	}
 	if w != nil && w.sub != nil {
 		_ = w.sub.Close()
 	}
+}
+
+func (w *ticketWatch) cancelTimer() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.timer != nil {
+		w.timer.Stop()
+		w.timer = nil
+	}
+	w.gen++
+}
+
+func (w *ticketWatch) startTimer(delay time.Duration, callback func()) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.timer != nil {
+		return false
+	}
+	gen := w.gen
+	w.timer = time.AfterFunc(delay, func() {
+		w.mu.Lock()
+		if w.gen != gen {
+			w.mu.Unlock()
+			return
+		}
+		w.timer = nil
+		w.mu.Unlock()
+		callback()
+	})
+	return true
 }
 
 func (s *Server) stopTicketWatch(bindingID string) {
@@ -89,6 +126,7 @@ func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *tic
 				if err != nil || event.SessionID != b.SessionID || event.SessionName != b.Name || event.Namespace != b.Namespace {
 					return
 				}
+				w.cancelTimer()
 				if event.Replay == nil && event.Type() == "session.state_update" {
 					break
 				}
@@ -111,13 +149,34 @@ func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *tick
 		return true
 	}
 	if session.Status.State != events.Idle {
+		w.cancelTimer()
 		return false
 	}
 	if w.sub != nil && w.sub.Err() != nil {
 		return true
 	}
-	_ = s.store.queueIdleReminder(ctx, b, w.eventID)
-	return true
+	delay := s.config.IdleReminderDelay
+	if delay <= 0 {
+		delay = defaultIdleReminderDelay
+	}
+	w.startTimer(delay, func() {
+		if life.Err() != nil {
+			return
+		}
+		checkCtx, checkCancel := context.WithTimeout(life, 3*time.Second)
+		defer checkCancel()
+		var current resource.Session
+		client, getErr := s.massClient()
+		if getErr != nil {
+			return
+		}
+		defer func() { _ = client.Close() }()
+		if getErr = client.GetSession(checkCtx, bindingSessionRef(b), &current); getErr != nil || !bindingMatches(b, w.spec, current) || current.Spec.Archived || !ownedOnlineSession(current) || current.Status.AppliedGeneration != current.Metadata.Generation || current.Status.State != events.Idle || w.sub != nil && w.sub.Err() != nil {
+			return
+		}
+		_ = s.store.queueIdleReminder(checkCtx, b, w.eventID)
+	})
+	return false
 }
 
 func (s *Store) queueIdleReminder(ctx context.Context, b SessionBinding, eventID string) (retErr error) {

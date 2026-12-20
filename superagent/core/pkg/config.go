@@ -41,6 +41,7 @@ type Config struct {
 	// ComposeTriggerStatus reads Trigger observations from the local supervisor.
 	ComposeTriggerStatus func(context.Context) TriggerStatuses `mapstructure:"-"`
 	WatchdogInterval     time.Duration                         `mapstructure:"-"`
+	IdleReminderDelay    time.Duration                         `mapstructure:"idleReminderDelay"`
 	WatchdogLogger       *slog.Logger                          `mapstructure:"-"`
 	HTTPLogger           *slog.Logger                          `mapstructure:"-"`
 }
@@ -119,8 +120,11 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
 		ErrorUnused:      true,
 		WeaklyTypedInput: true,
-		DecodeHook:       mapstructure.StringToWeakSliceHookFunc(","),
-		Result:           &c,
+		DecodeHook: mapstructure.ComposeDecodeHookFunc(
+			mapstructure.StringToTimeDurationHookFunc(),
+			mapstructure.StringToWeakSliceHookFunc(","),
+		),
+		Result: &c,
 	})
 	if err != nil {
 		return c, err

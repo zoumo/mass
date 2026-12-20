@@ -3,11 +3,39 @@ package core
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
+
+func TestTicketWatchIdleReminderTimerCanFireOrCancel(t *testing.T) {
+	t.Run("fires once", func(t *testing.T) {
+		watch := &ticketWatch{}
+		fired := make(chan struct{}, 1)
+		require.True(t, watch.startTimer(10*time.Millisecond, func() { fired <- struct{}{} }))
+		select {
+		case <-fired:
+		case <-time.After(time.Second):
+			t.Fatal("idle reminder timer did not fire")
+		}
+		require.True(t, watch.startTimer(time.Hour, func() {}))
+		watch.cancelTimer()
+	})
+
+	t.Run("cancels stale callback", func(t *testing.T) {
+		watch := &ticketWatch{}
+		fired := make(chan struct{}, 1)
+		require.True(t, watch.startTimer(10*time.Millisecond, func() { fired <- struct{}{} }))
+		watch.cancelTimer()
+		select {
+		case <-fired:
+			t.Fatal("cancelled idle reminder timer fired")
+		case <-time.After(50 * time.Millisecond):
+		}
+	})
+}
 
 func TestTicketSubmissionReceipt(t *testing.T) {
 	for _, tc := range []struct {
