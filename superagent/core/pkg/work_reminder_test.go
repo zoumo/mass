@@ -31,7 +31,7 @@ func TestTicketWatchIdleReminderTimerCanFireOrCancel(t *testing.T) {
 		watch.cancelTimer()
 		select {
 		case <-fired:
-			t.Fatal("cancelled idle reminder timer fired")
+			t.Fatal("canceled idle reminder timer fired")
 		case <-time.After(50 * time.Millisecond):
 		}
 	})

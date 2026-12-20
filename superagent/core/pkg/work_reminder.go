@@ -152,14 +152,13 @@ func (w *ticketWatch) waitTimer(ctx context.Context) {
 	}
 }
 
-func (w *ticketWatch) withCurrent(gen uint64, callback func()) bool {
+func (w *ticketWatch) withCurrent(gen uint64, callback func()) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed || w.gen != gen {
-		return false
+		return
 	}
 	callback()
-	return true
 }
 
 func (s *Server) stopTicketWatch(bindingID string) {
@@ -233,12 +232,12 @@ func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *tick
 		checkCtx, checkCancel := context.WithTimeout(life, 3*time.Second)
 		defer checkCancel()
 		var current resource.Session
-		client, getErr := s.massClient()
+		massClient, getErr := s.massClient()
 		if getErr != nil {
 			return
 		}
-		defer func() { _ = client.Close() }()
-		if getErr = client.GetSession(checkCtx, bindingSessionRef(b), &current); getErr != nil || !bindingMatches(b, w.spec, current) || current.Spec.Archived || !ownedOnlineSession(current) || current.Status.AppliedGeneration != current.Metadata.Generation || current.Status.State != events.Idle || w.sub != nil && w.sub.Err() != nil {
+		defer func() { _ = massClient.Close() }()
+		if getErr = massClient.GetSession(checkCtx, bindingSessionRef(b), &current); getErr != nil || !bindingMatches(b, w.spec, current) || current.Spec.Archived || !ownedOnlineSession(current) || current.Status.AppliedGeneration != current.Metadata.Generation || current.Status.State != events.Idle || w.sub != nil && w.sub.Err() != nil {
 			return
 		}
 		w.withCurrent(gen, func() {
