@@ -153,7 +153,7 @@ func (s *Store) newTicketService() *ticketpkg.Service {
 		},
 		RecordCreation:   ticketCreation.save,
 		MarkTicketTarget: markMCPTicketTarget,
-		Trace:            ticketpkg.TraceHooks{StartOperation: s.telemetry.startOperation, OperationOutcome: operationOutcome},
+		Trace:            ticketpkg.TraceHooks{StartOperation: s.telemetry.startOperation, OperationOutcome: operationOutcome, SaveEvent: internalEnqueue.save},
 	})
 }
 

@@ -143,7 +143,15 @@ func (s *Service) ticketCommand(ctx context.Context, b sessionpkg.SessionBinding
 		if err != nil {
 			return nil, err
 		}
-		return result, delivery.EnqueueEvent(ctx, tx, event)
+		if err := delivery.EnqueueEvent(ctx, tx, event); err != nil {
+			return result, err
+		}
+		if s.trace.SaveEvent != nil {
+			if err := s.trace.SaveEvent(ctx, tx, event.ID, 0); err != nil {
+				return result, err
+			}
+		}
+		return result, nil
 	})
 }
 
@@ -234,6 +242,11 @@ func (s *Service) ApplyCommand(ctx context.Context, tx *sql.Tx, b sessionpkg.Ses
 		event.ID = model.NewID("evt")
 		if err := delivery.EnqueueEvent(ctx, tx, event); err != nil {
 			return result, event, err
+		}
+		if s.trace.SaveEvent != nil {
+			if err := s.trace.SaveEvent(ctx, tx, event.ID, 0); err != nil {
+				return result, event, err
+			}
 		}
 		event = NewEvent(t, id, ticketSessionUpdateKind, r.Content, r.Refs)
 	}

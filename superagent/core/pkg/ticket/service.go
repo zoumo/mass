@@ -18,6 +18,7 @@ import (
 type TraceHooks struct {
 	StartOperation   func(context.Context, string, string, ...trace.SpanStartOption) (context.Context, func(string))
 	OperationOutcome func(error, string) string
+	SaveEvent        func(context.Context, *sql.Tx, string, int) error
 }
 
 type Options struct {

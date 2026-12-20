@@ -245,6 +245,26 @@ func EnqueueEvent(ctx context.Context, tx *sql.Tx, d Event) error {
 	return nil
 }
 
+func saveEnqueueTrace(ctx context.Context, tx *sql.Tx, id string) error {
+	carrier := make(propagation.MapCarrier, 2)
+	(propagation.TraceContext{}).Inject(ctx, carrier)
+	parent := carrier.Get("traceparent")
+	if parent == "" {
+		return nil
+	}
+	state := carrier.Get("tracestate")
+	if len(state) > 512 {
+		state = ""
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO trace_associations
+ (collection,object_id,phase,revision,traceparent,tracestate,created_at) VALUES(?,?,?,?,?,?,?)
+ ON CONFLICT(collection,object_id,phase,revision) DO NOTHING`, "internal-events", id, "enqueue", 0, parent, state, model.Now())
+	if err != nil {
+		return storageError()
+	}
+	return nil
+}
+
 func checkEventIdentity(ctx context.Context, tx *sql.Tx, r Identity, recipient bool) error {
 	switch r.Kind {
 	case "issue":
@@ -331,26 +351,6 @@ func RecoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
 		default:
 			return err
 		}
-	}
-	return nil
-}
-
-func saveEnqueueTrace(ctx context.Context, tx *sql.Tx, id string) error {
-	carrier := make(propagation.MapCarrier, 2)
-	(propagation.TraceContext{}).Inject(ctx, carrier)
-	parent := carrier.Get("traceparent")
-	if parent == "" {
-		return nil
-	}
-	state := carrier.Get("tracestate")
-	if len(state) > 512 {
-		state = ""
-	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO trace_associations
- (collection,object_id,phase,revision,traceparent,tracestate,created_at) VALUES(?,?,?,?,?,?,?)
- ON CONFLICT(collection,object_id,phase,revision) DO NOTHING`, "internal-events", id, "enqueue", 0, parent, state, model.Now())
-	if err != nil {
-		return storageError()
 	}
 	return nil
 }

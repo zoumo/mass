@@ -35,7 +35,7 @@ func build() error {
 	}
 	defer os.RemoveAll(dir)
 	files := make(map[string]string)
-	for _, name := range []string{"store", "storage", "routing_route", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_mutation", "scheduledtask_runtime", "outbox_channel", "component"} {
+	for _, name := range []string{"store", "storage", "routing_admission", "routing_route", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_mutation", "scheduledtask_runtime", "outbox_channel", "component"} {
 		path := filepath.Join(superagent, "core", "pkg", "server", name+".go")
 		if name == "store" {
 			path = filepath.Join(superagent, "core", "pkg", "server", "core_store.go")
@@ -43,8 +43,14 @@ func build() error {
 		if name == "storage" {
 			path = filepath.Join(superagent, "core", "pkg", "storage", "store.go")
 		}
+		if name == "internal_event_store" {
+			path = filepath.Join(superagent, "core", "pkg", "delivery", "internal_event_store.go")
+		}
 		if name == "routing_route" {
 			path = filepath.Join(superagent, "core", "pkg", "routing", "route.go")
+		}
+		if name == "routing_admission" {
+			path = filepath.Join(superagent, "core", "pkg", "routing", "admission.go")
 		}
 		if name == "scheduledtask_mutation" {
 			path = filepath.Join(superagent, "core", "pkg", "scheduledtask", "mutation.go")
@@ -106,6 +112,8 @@ func instrument(name, source string) string {
 	case "routing_route":
 		source = instrumentCommit(name, source, "Decide", "route_")
 		source = instrumentCommit(name, source, "DeclineMessage", "return_")
+	case "routing_admission":
+		source = instrumentCommit(name, source, "submitMessage", "")
 	case "execution":
 		before("if !s.coordinateInternalEvents(", `if b.Role == "ticket" { faults.PauseAt("ticket_before_claim") }`)
 	case "session_dispatch":

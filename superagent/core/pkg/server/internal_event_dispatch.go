@@ -451,6 +451,15 @@ func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBind
 		return err
 	}
 	for _, item := range batch.items {
+		if item.Recipient.Kind == "ticket" {
+			var bindingID, ticketStatus string
+			if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT id FROM session_bindings WHERE role='ticket' AND owner_id=tickets.id AND retired_at IS NULL),''),json_extract(tickets.body,'$.status') FROM tickets WHERE id=?`, item.Recipient.TicketID).Scan(&bindingID, &ticketStatus); err != nil {
+				return err
+			}
+			if bindingID != b.ID || ticketStatus != "active" {
+				return model.Problem("stale_binding", "internal event is no longer current")
+			}
+		}
 		current, err := s.prepareEvent(ctx, tx, b, &item)
 		if err != nil {
 			return err
