@@ -278,6 +278,9 @@ func checkEventIdentity(ctx context.Context, tx *sql.Tx, r Identity, recipient b
 		if err != nil {
 			return err
 		}
+		if terminal(ticket.Status) {
+			return model.Problem("stale_binding", "ticket Session no longer owns the current Ticket")
+		}
 		if ticket.CurrentBindingID == "" {
 			return model.Problem("stale_binding", "ticket has no current binding")
 		}

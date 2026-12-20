@@ -284,6 +284,7 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 			var cancelBuild context.CancelFunc
 			indexCtx, cancelBuild = context.WithTimeout(txCtx, indexTimeout)
 			defer cancelBuild()
+			ctx = indexCtx
 		}
 		if _, err := tx.ExecContext(indexCtx, QueryIndexSchema); err != nil {
 			return nil, storageError()

@@ -85,7 +85,7 @@ func (s *Service) commit(ctx context.Context, b sessionpkg.SessionBinding, opera
 	}
 	if s.trace.StartOperation != nil {
 		var finish func(string)
-		ctx, finish = s.trace.StartOperation(ctx, operation, b.Role)
+		ctx, finish = s.trace.StartOperation(ctx, ticketTraceOperation(operation), b.Role)
 		defer func() {
 			outcome := "committed"
 			if s.trace.OperationOutcome != nil {
@@ -170,6 +170,25 @@ func (s *Service) Command(ctx context.Context, b sessionpkg.SessionBinding, tool
 // Reply publishes one Ticket reply to its owning Issue.
 func (s *Service) Reply(ctx context.Context, b sessionpkg.SessionBinding, raw []byte) (json.RawMessage, error) {
 	return s.replyIssue(ctx, b, raw)
+}
+
+func ticketTraceOperation(tool string) string {
+	switch tool {
+	case "create_ticket":
+		return "ticket.create"
+	case "send_to_ticket":
+		return "ticket.send"
+	case "supplement_ticket":
+		return "ticket.supplement"
+	case "reply_issue":
+		return "ticket.reply"
+	case "block_ticket", "cancel_ticket", "reopen_ticket":
+		return "ticket.update"
+	case "complete_ticket":
+		return "ticket.complete"
+	default:
+		return tool
+	}
 }
 
 func sameBinding(a, b sessionpkg.SessionBinding) bool {
