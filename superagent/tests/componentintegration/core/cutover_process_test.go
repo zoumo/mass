@@ -6,6 +6,7 @@ import (
 	encodingbinary "encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"os"
 	"os/exec"
@@ -410,7 +411,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	}
 	first := awaitMessage(firstNative)
 	accept(routerBinding.SessionID, first.EventID, "cutover-router")
-	route := corefixture.NewRoute("cutover-issue", f.Dir, core.Receipt{MessageID: first.ID, EventID: first.EventID})
+	route := corefixture.NewRoute("cutover-issue", f.Dir, model.Receipt{MessageID: first.ID, EventID: first.EventID})
 	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
 	target := decision.Targets[0]
 	issueBinding := corefixture.WaitBinding(t, p, "issue", target.IssueID, "ready")
@@ -483,7 +484,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	feed(2, "cutover-answer", "Use the east region.", questionNative)
 	answer := awaitMessage("cutover-answer")
 	accept(routerBinding.SessionID, answer.EventID, "cutover-router-answer")
-	follow := corefixture.NewRoute("cutover-route-answer", f.Dir, core.Receipt{MessageID: answer.ID, EventID: answer.EventID})
+	follow := corefixture.NewRoute("cutover-route-answer", f.Dir, model.Receipt{MessageID: answer.ID, EventID: answer.EventID})
 	follow.Targets = []core.RouteTarget{{IssueID: target.IssueID, MessageIDs: follow.MessageIDs}}
 	routed := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", follow)
 	accept(issueBinding.SessionID, routed.Targets[0].EventIDs[answer.ID], "cutover-answer")

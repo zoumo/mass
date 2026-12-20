@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,7 +15,7 @@ import (
 type roleReply struct {
 	Error struct {
 		Code int
-		Data Error
+		Data model.Error
 	}
 	Result struct {
 		Meta       map[string]json.RawMessage `json:"_meta"`

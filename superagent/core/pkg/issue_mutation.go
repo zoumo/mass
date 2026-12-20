@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type mutationRevision struct {
@@ -16,7 +17,7 @@ type issueChange struct {
 	mutationRevision
 	kind    string
 	title   string
-	content *StructuredContent
+	content *model.StructuredContent
 	refs    []EventReference
 }
 
@@ -39,7 +40,7 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 		if err != nil {
 			return change, err
 		}
-		change.content = &StructuredContent{Type: "markdown", Data: data}
+		change.content = &model.StructuredContent{Type: "markdown", Data: data}
 	case "update_issue_summary":
 		var r struct {
 			mutationRevision
@@ -76,7 +77,7 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 	case "complete_issue":
 		var r struct {
 			mutationRevision
-			Content StructuredContent `json:"content"`
+			Content model.StructuredContent `json:"content"`
 			Refs    []struct {
 				Kind string `json:"kind"`
 				ID   string `json:"id"`
@@ -95,7 +96,7 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 	case "cancel_issue":
 		var r struct {
 			mutationRevision
-			Content StructuredContent `json:"content"`
+			Content model.StructuredContent `json:"content"`
 		}
 		if err := decodeStrict(raw, &r); err != nil {
 			return change, err

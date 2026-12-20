@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -60,9 +61,9 @@ func TestScheduledTaskOperatorHTTPAndCLI(t *testing.T) {
 	call(http.MethodHead, taskPath+"/trigger-messages", nil, http.StatusOK)
 	require.JSONEq(t, `{"items":[]}`, string(call(http.MethodGet, tasks+"?ownerType=issue&ownerId=missing", nil, http.StatusOK)))
 
-	trigger := func(operationID string) core.Receipt {
+	trigger := func(operationID string) model.Receipt {
 		t.Helper()
-		var receipt core.Receipt
+		var receipt model.Receipt
 		body := map[string]string{"operationId": operationID}
 		require.NoError(t, json.Unmarshal(call(http.MethodPost, taskPath+"/trigger", body, http.StatusOK), &receipt))
 		return receipt
@@ -92,7 +93,7 @@ func TestScheduledTaskOperatorHTTPAndCLI(t *testing.T) {
 		require.NoError(t, err, string(output))
 		return output
 	}
-	var cliTrigger core.Receipt
+	var cliTrigger model.Receipt
 	require.NoError(t, json.Unmarshal(invokeCLI("trigger", task.ID, "--operation-id", "from-cli"), &cliTrigger))
 	require.Equal(t, first.ThreadID, cliTrigger.ThreadID)
 	require.NotEqual(t, first.MessageID, cliTrigger.MessageID)
@@ -103,7 +104,7 @@ func TestScheduledTaskOperatorHTTPAndCLI(t *testing.T) {
 	global := messages + "?scheduledTaskId=" + url.QueryEscape(task.ID)
 	page := call(http.MethodGet, nested+"?limit=1", nil, http.StatusOK)
 	require.JSONEq(t, string(page), string(call(http.MethodGet, global+"&limit=1", nil, http.StatusOK)))
-	var history core.Page
+	var history model.Page
 	require.NoError(t, json.Unmarshal(page, &history))
 	require.Len(t, history.Items, 1)
 	require.Contains(t, string(history.Items[0]), "Check the release.")

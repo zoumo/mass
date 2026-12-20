@@ -3,6 +3,7 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -169,7 +170,7 @@ func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 	}
 	corefixture.WaitRouteStatus(t, process, decided.EventID, "pending")
 	token := corefixture.RoleToken(t, fixture, original)
-	page := corefixture.RoleWork[core.Page](t, process, token, "list_trigger_messages", map[string]string{"threadId": decided.ThreadID})
+	page := corefixture.RoleWork[model.Page](t, process, token, "list_trigger_messages", map[string]string{"threadId": decided.ThreadID})
 	require.True(t, slices.ContainsFunc(page.Items, func(item json.RawMessage) bool {
 		return strings.Contains(string(item), fmt.Sprintf(`"id":%q`, decided.MessageID))
 	}))

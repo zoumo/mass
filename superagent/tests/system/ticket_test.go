@@ -2,6 +2,7 @@ package system
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -76,7 +77,7 @@ func (sys peerSystem) assertDormantTicket(t *testing.T, ticket core.Ticket, toke
 		OperationID: "late-reply", Content: corefixture.MarkdownReply("Late reply"),
 	})
 	require.Equal(t, http.StatusConflict, status, "%s", body)
-	var rejection struct{ Error core.Error }
+	var rejection struct{ Error model.Error }
 	require.NoError(t, json.Unmarshal(body, &rejection))
 	require.Equal(t, "stale_binding", rejection.Error.Code)
 	require.Equal(t, before, corefixture.WorkEvents(t, sys.p, "ticket_reply"))
@@ -201,7 +202,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		blocked.ID, ticket.ID, update.ID, blockedReply.ID, ready.ID, question.ID, final.ID, agentPIDs)
 }
 
-func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fixture, item core.OutboxItem, first core.Receipt, request core.SubmitTriggerMessageRequest, task string) {
+func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fixture, item core.OutboxItem, first model.Receipt, request core.SubmitTriggerMessageRequest, task string) {
 	t.Helper()
 	var delivery struct {
 		core.OutboxItem

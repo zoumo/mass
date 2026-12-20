@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"strings"
 	"testing"
@@ -32,11 +33,11 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 		}}
 	}
 	const ingress = "/apis/core/v1/trigger-messages"
-	submit := func(input core.SubmitTriggerMessageRequest) core.Receipt {
+	submit := func(input core.SubmitTriggerMessageRequest) model.Receipt {
 		t.Helper()
 		status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, ingress, f.Token, input, consumer)
 		require.Equal(t, http.StatusOK, status, string(raw))
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.Unmarshal(raw, &receipt))
 		return receipt
 	}
@@ -52,7 +53,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	receiptPath := ingress + "?sourceMessageId=question-origin"
 	status, raw := corefixture.Request(t, http.MethodGet, p.Endpoint, receiptPath, f.Token, nil, consumer)
 	require.Equal(t, http.StatusOK, status, string(raw))
-	var receipt core.Receipt
+	var receipt model.Receipt
 	require.NoError(t, json.Unmarshal(raw, &receipt))
 	require.Equal(t, message, receipt)
 	status, raw = corefixture.Request(t, http.MethodGet, p.Endpoint, receiptPath, f.Token, nil, other)
@@ -176,7 +177,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.Equal(t, item.ID, association.QuotedReply.OutboxID)
 	require.Equal(t, association, corefixture.ReadRecord[corefixture.QuotedReplyRecord](t, p, "trigger-messages/"+accepted.MessageID))
 	corefixture.WaitRouteStatus(t, p, accepted.EventID, "sent")
-	promptEvent := func(receipt core.Receipt) map[string]json.RawMessage {
+	promptEvent := func(receipt model.Receipt) map[string]json.RawMessage {
 		t.Helper()
 		boundary.Driver.Mu.Lock()
 		defer boundary.Driver.Mu.Unlock()

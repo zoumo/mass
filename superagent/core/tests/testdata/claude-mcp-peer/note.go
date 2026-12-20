@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"os"
 	"path/filepath"
 
@@ -29,7 +30,7 @@ func (s *systemScript) issueCompletion(event, reason string) map[string]any {
 	expect(issue.Status == "active", "Issue %s was already %s", issue.ID, issue.Status)
 	return map[string]any{
 		"operationId": event + "-complete", "triggerEventId": event,
-		"expectedRevision": issue.Revision, "content": core.StructuredContent{Type: "markdown", Data: data}, "refs": []map[string]string{{"kind": "internal_event", "id": event}},
+		"expectedRevision": issue.Revision, "content": model.StructuredContent{Type: "markdown", Data: data}, "refs": []map[string]string{{"kind": "internal_event", "id": event}},
 	}
 }
 

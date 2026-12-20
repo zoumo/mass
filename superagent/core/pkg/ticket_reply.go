@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 type ReplyIssueRequest struct {
-	OperationID string            `json:"operationId,omitempty"`
-	Content     StructuredContent `json:"content"`
-	Refs        []EventReference  `json:"refs,omitempty"`
+	OperationID string                  `json:"operationId,omitempty"`
+	Content     model.StructuredContent `json:"content"`
+	Refs        []EventReference        `json:"refs,omitempty"`
 }
 
 type ReplyReceipt struct {

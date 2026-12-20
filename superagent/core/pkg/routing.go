@@ -5,22 +5,23 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"path/filepath"
 	"strings"
 )
 
 type Issue struct {
-	ID               string             `json:"id"`
-	Title            string             `json:"title"`
-	Summary          *StructuredContent `json:"summary,omitempty"`
-	PullRequests     []PullRequest      `json:"pullRequests,omitempty"`
-	Workspace        string             `json:"workspace"`
-	Status           string             `json:"status"`
-	Revision         int                `json:"revision"`
-	SessionBindingID string             `json:"sessionBindingId,omitempty"`
-	CreatedAt        string             `json:"createdAt"`
-	UpdatedAt        string             `json:"updatedAt"`
-	StatusContent    *StructuredContent `json:"statusContent,omitempty"`
+	ID               string                   `json:"id"`
+	Title            string                   `json:"title"`
+	Summary          *model.StructuredContent `json:"summary,omitempty"`
+	PullRequests     []PullRequest            `json:"pullRequests,omitempty"`
+	Workspace        string                   `json:"workspace"`
+	Status           string                   `json:"status"`
+	Revision         int                      `json:"revision"`
+	SessionBindingID string                   `json:"sessionBindingId,omitempty"`
+	CreatedAt        string                   `json:"createdAt"`
+	UpdatedAt        string                   `json:"updatedAt"`
+	StatusContent    *model.StructuredContent `json:"statusContent,omitempty"`
 }
 type SessionBinding struct {
 	ID         string `json:"id"`

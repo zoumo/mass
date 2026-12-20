@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -41,7 +42,7 @@ func issueEvents(t *testing.T, p *corefixture.Process, query string) ([]issueEve
 	t.Helper()
 	status, body := corefixture.Request(t, http.MethodGet, p.Endpoint, issueActivityPath(t, query), "", nil)
 	require.Equal(t, http.StatusOK, status, "%s", body)
-	var got core.Page
+	var got model.Page
 	require.NoError(t, json.Unmarshal(body, &got))
 	var rows []issueEvent
 	for _, raw := range got.Items {

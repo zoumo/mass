@@ -3,6 +3,7 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -169,8 +170,8 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 		require.Equal(t, []core.EventReference{{Kind: "internal_event", ID: passed}}, row.Refs)
 	}
 	evidence := corefixture.ReadRecord[struct {
-		Sender  corefixture.EventParty `json:"sender"`
-		Content core.StructuredContent `json:"content"`
+		Sender  corefixture.EventParty  `json:"sender"`
+		Content model.StructuredContent `json:"content"`
 	}](t, p, "internal-events/"+passed)
 	require.Equal(t, reviewer.OwnerID, evidence.Sender.TicketID)
 	require.Equal(t, corefixture.MarkdownReply("Verified def"), evidence.Content)
@@ -229,7 +230,7 @@ func TestTicketConcurrentRepliesAndRestart(t *testing.T) {
 	require.Equal(t, saved, corefixture.RoleWork[core.ReplyReceipt](t, p, ticketToken, "reply_issue", req))
 	require.Equal(t, work, corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create))
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply"), 5)
-	var event struct{ Content core.StructuredContent }
+	var event struct{ Content model.StructuredContent }
 	raw := corefixture.RoleWork[json.RawMessage](t, p, token, "get_internal_event", map[string]string{"event_id": saved.EventID})
 	require.NoError(t, json.Unmarshal(raw, &event))
 	require.Equal(t, req.Content, event.Content)

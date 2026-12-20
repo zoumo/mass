@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -75,7 +76,7 @@ UPDATE tickets SET updated_at=created_at;
 			query := collection + "?limit=1&updatedSince=2025-12-31T00:00:00Z"
 			status, _, first := resourceRequest(t, endpoint, http.MethodGet, query)
 			require.Equal(t, http.StatusOK, status, "%s", first)
-			var page Page
+			var page model.Page
 			require.NoError(t, json.Unmarshal(first, &page))
 			require.NotEmpty(t, page.NextCursor)
 			next := query + "&cursor=" + url.QueryEscape(page.NextCursor)

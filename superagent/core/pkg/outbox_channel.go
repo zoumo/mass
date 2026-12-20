@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"mime"
 	"net/http"
@@ -74,8 +75,8 @@ const outboxDeliveryPage = `WITH pending AS (
 SELECT ` + channelOutboxProjection + `,printf('%020d',page.seq),outbox.id
  FROM page CROSS JOIN outbox ON outbox.rowid=page.seq ORDER BY page.seq`
 
-func (s *Store) listOutboxDelivery(ctx context.Context, source Source, token string, limit int) (Page, error) {
-	p := Page{Items: []json.RawMessage{}}
+func (s *Store) listOutboxDelivery(ctx context.Context, source Source, token string, limit int) (model.Page, error) {
+	p := model.Page{Items: []json.RawMessage{}}
 	c := cursor{
 		Kind: "outbox",
 		Scope: strings.ReplaceAll(url.PathEscape(source.Source), ":", "%3A") + ":" +

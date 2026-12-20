@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"path/filepath"
 	"sync/atomic"
@@ -45,7 +46,7 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	r := corefixture.TriggerInput("observer-path-rerouted")
 	r.Message.Content[0].Text.Text = "发布前检查：请确认版本、回归结果与值班交接。"
 	// Hold native acceptance until the Issue has returned the original delivery.
-	m, returned := func() (core.Receipt, core.Relation) {
+	m, returned := func() (model.Receipt, core.Relation) {
 		boundary.Driver.Mu.Lock()
 		defer boundary.Driver.Mu.Unlock()
 		msg := corefixture.SubmitTriggerInput(t, p, f, r)

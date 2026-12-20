@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -644,7 +645,7 @@ func RoleCall(t *testing.T, p *Process, token, tool string, args any) json.RawMe
 	return result.Result
 }
 
-func NewRoute(op, workspace string, receipts ...core.Receipt) core.RouteRequest {
+func NewRoute(op, workspace string, receipts ...model.Receipt) core.RouteRequest {
 	ids := make([]string, 0, len(receipts))
 	requests := map[string]string{}
 	for _, receipt := range receipts {

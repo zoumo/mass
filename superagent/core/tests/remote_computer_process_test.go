@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,7 +68,7 @@ func TestRemoteComputerConfig(t *testing.T) {
 				{config + strings.ReplaceAll(config, "remoteComputer", "RemoteComputer"), "duplicate remoteComputer"},
 			} {
 				_, err := load(tc.input)
-				var configErr *core.Error
+				var configErr *model.Error
 				require.ErrorAs(t, err, &configErr, "input %q", tc.input)
 				require.Equal(t, "invalid_argument", configErr.Code)
 				require.ErrorContains(t, err, tc.message)

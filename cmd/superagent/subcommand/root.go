@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"log/slog"
 	"net/http"
@@ -29,9 +30,9 @@ const coreShutdownTimeout = 10 * time.Second
 func Execute() int {
 	cmd := New()
 	if err := cmd.Execute(); err != nil {
-		var problem *core.Error
+		var problem *model.Error
 		if !errors.As(err, &problem) {
-			problem = &core.Error{Code: "invalid_argument", Message: err.Error(), Retryable: false}
+			problem = &model.Error{Code: "invalid_argument", Message: err.Error(), Retryable: false}
 		}
 		if encodeErr := json.NewEncoder(cmd.ErrOrStderr()).Encode(map[string]any{"error": problem}); encodeErr != nil {
 			fmt.Fprintln(cmd.ErrOrStderr(), "error output failed")
@@ -167,7 +168,7 @@ func New() *cobra.Command {
 func readSnapshot(cmd *cobra.Command, endpoint, path string, q url.Values) error {
 	u, err := httpaddress.ParseOrigin(endpoint)
 	if err != nil {
-		return &core.Error{Code: "invalid_argument", Message: "endpoint " + err.Error()}
+		return &model.Error{Code: "invalid_argument", Message: "endpoint " + err.Error()}
 	}
 
 	target := u.String() + path
@@ -181,17 +182,17 @@ func readSnapshot(cmd *cobra.Command, endpoint, path string, q url.Values) error
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
-		return &core.Error{Code: "unavailable", Message: "Core query failed", Retryable: true}
+		return &model.Error{Code: "unavailable", Message: "Core query failed", Retryable: true}
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		var body struct {
-			Error core.Error `json:"error"`
+			Error model.Error `json:"error"`
 		}
 		if json.NewDecoder(response.Body).Decode(&body) == nil && body.Error.Code != "" {
 			return &body.Error
 		}
-		return &core.Error{Code: "unavailable", Message: fmt.Sprintf("query failed: HTTP %d", response.StatusCode), Retryable: true}
+		return &model.Error{Code: "unavailable", Message: fmt.Sprintf("query failed: HTTP %d", response.StatusCode), Retryable: true}
 	}
 
 	_, err = io.Copy(cmd.OutOrStdout(), response.Body)

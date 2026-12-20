@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,7 +12,7 @@ import (
 
 func mcpListIssuesFixture(t *testing.T, c *roleMCPClient, id string) core.Issue {
 	t.Helper()
-	listed := mcpWork[core.Page](t, c, "list_issues", map[string]string{"query": id})
+	listed := mcpWork[model.Page](t, c, "list_issues", map[string]string{"query": id})
 	for _, raw := range listed.Items {
 		var item core.Issue
 		require.NoError(t, json.Unmarshal(raw, &item))

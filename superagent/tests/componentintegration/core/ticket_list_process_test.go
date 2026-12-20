@@ -3,6 +3,7 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"path/filepath"
 	"testing"
 
@@ -81,11 +82,11 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 		{"completed", []string{completed.ID}},
 		{"canceled", []string{canceled.ID}},
 	}
-	list := func(c *roleMCPClient, status string, limit int, cursor string) core.Page {
+	list := func(c *roleMCPClient, status string, limit int, cursor string) model.Page {
 		t.Helper()
-		return mcpWork[core.Page](t, c, "list_tickets", map[string]any{"status": status, "limit": limit, "cursor": cursor})
+		return mcpWork[model.Page](t, c, "list_tickets", map[string]any{"status": status, "limit": limit, "cursor": cursor})
 	}
-	assertItems := func(page core.Page, ids ...string) {
+	assertItems := func(page model.Page, ids ...string) {
 		t.Helper()
 		require.Len(t, page.Items, len(ids))
 		for i, id := range ids {
@@ -102,7 +103,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 			"ticketId": first.ID,
 		})
 	}
-	baseline := map[string]core.Page{}
+	baseline := map[string]model.Page{}
 	for _, c := range cases {
 		baseline[c.status] = list(issue, c.status, 50, "")
 		assertItems(baseline[c.status], c.ids...)
@@ -161,7 +162,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	for _, c := range cases[2:] {
 		require.Equal(t, baseline[c.status], list(issue, c.status, 50, ""))
 	}
-	for status, previous := range map[string]core.Page{"": all, "pending": filtered} {
+	for status, previous := range map[string]model.Page{"": all, "pending": filtered} {
 		next := list(issue, status, 50, previous.NextCursor)
 		require.Equal(t, baseline[status].Items[1:], next.Items)
 		require.Empty(t, next.NextCursor)

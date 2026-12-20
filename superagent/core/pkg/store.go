@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/url"
 	"os"
@@ -349,7 +350,7 @@ func (s *Store) Close() error {
 	return err
 }
 
-func (s *Store) submitMessage(ctx context.Context, source Source, message Message, canonical []byte) (result Receipt, retErr error) {
+func (s *Store) submitMessage(ctx context.Context, source Source, message Message, canonical []byte) (result model.Receipt, retErr error) {
 	ctx, finish := s.telemetry.startOperation(ctx, "message.admit", "")
 	defer func() {
 		outcome := "accepted"
@@ -367,10 +368,10 @@ func (s *Store) submitMessage(ctx context.Context, source Source, message Messag
 	defer func() { _ = tx.Rollback() }()
 	result, err = admitTriggerMessage(ctx, tx, source, message, canonical)
 	if err != nil {
-		return Receipt{}, err
+		return model.Receipt{}, err
 	}
 	if err = tx.Commit(); err != nil {
-		return Receipt{}, storageError()
+		return model.Receipt{}, storageError()
 	}
 	if s.telemetry.tracesEnabled {
 		trace.SpanFromContext(ctx).SetAttributes(messageIDAttribute(result.MessageID))
@@ -381,8 +382,8 @@ func (s *Store) submitMessage(ctx context.Context, source Source, message Messag
 // admitTriggerMessage takes a validated input and its canonical form. Keeping
 // this inside the caller's transaction lets scheduled intake commit its firing
 // state with the same Message, Thread and delivery facts as channel intake.
-func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Message, canonical []byte) (Receipt, error) {
-	var result Receipt
+func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Message, canonical []byte) (model.Receipt, error) {
+	var result model.Receipt
 	messages := entClientForTx(tx).TriggerMessage
 	previous, err := triggerMessageByNativeID(messages, source.Source, source.AccountID, m.SourceMessageID).
 		Select(triggermessage.FieldCanonical, triggermessage.FieldBody).Only(ctx)
@@ -410,7 +411,7 @@ func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Messa
 	m.EventID = newID("evt")
 	policy, err := upsertThread(ctx, tx, m.ThreadID, m.Source, m.routingPolicy, at, at)
 	if err != nil {
-		return Receipt{}, err
+		return model.Receipt{}, err
 	}
 	if m.routingPolicy != "" && m.routingPolicy != policy {
 		m.RoutingPolicyConflict = "declared " + m.routingPolicy + ", retained " + policy
@@ -427,38 +428,38 @@ func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Messa
 	}
 	row, err := create.Save(ctx)
 	if err != nil {
-		return Receipt{}, storageError()
+		return model.Receipt{}, storageError()
 	}
 	// The SQLite-generated business ID belongs in the body and routing refs.
 	stored, err := messages.Query().Where(triggermessage.IDEQ(row.ID)).Select(triggermessage.FieldBusinessID).Only(ctx)
 	if err != nil || stored.BusinessID == "" {
-		return Receipt{}, storageError()
+		return model.Receipt{}, storageError()
 	}
 	m.ID = stored.BusinessID
 	body, err := json.Marshal(m)
 	if err != nil {
-		return Receipt{}, storageError()
+		return model.Receipt{}, storageError()
 	}
 	if err := messages.Update().Where(triggermessage.IDEQ(row.ID)).SetBody(body).Exec(ctx); err != nil {
-		return Receipt{}, storageError()
+		return model.Receipt{}, storageError()
 	}
 	if err := messageAdmission.save(ctx, tx, m.ID, 0); err != nil {
-		return Receipt{}, err
+		return model.Receipt{}, err
 	}
 	return messageReceipt(m, false), acceptRoute(ctx, tx, m, policy, at)
 }
 
-func messageReceipt(m Message, duplicate bool) Receipt {
-	return Receipt{
+func messageReceipt(m Message, duplicate bool) model.Receipt {
+	return model.Receipt{
 		Status: m.Acceptance, Duplicate: duplicate, MessageID: m.ID,
 		ThreadID: m.ThreadID, AcceptedAt: m.ReceivedAt, EventID: m.EventID,
 	}
 }
 
-func (s *Store) channelMessageReceipt(ctx context.Context, source Source, nativeID string) (Receipt, error) {
+func (s *Store) channelMessageReceipt(ctx context.Context, source Source, nativeID string) (model.Receipt, error) {
 	m, err := readTriggerMessage(ctx, triggerMessageByNativeID(s.entities.TriggerMessage, source.Source, source.AccountID, nativeID))
 	if err != nil {
-		return Receipt{}, err
+		return model.Receipt{}, err
 	}
 	return messageReceipt(m, false), nil
 }
@@ -519,8 +520,8 @@ func (c *cursor) resume(token string) error {
 	return nil
 }
 
-func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *SessionBinding, source *Source) (Page, error) {
-	p := Page{Items: []json.RawMessage{}}
+func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *SessionBinding, source *Source) (model.Page, error) {
+	p := model.Page{Items: []json.RawMessage{}}
 	kind, thread, token, limit := q.Collection, q.ThreadID, q.Cursor, q.Limit
 	if limit < 1 || limit > 200 {
 		return p, problem("invalid_argument", "limit must be between 1 and 200")
@@ -793,8 +794,8 @@ func ticketEventPageSQL(order string) string {
  ) ORDER BY seq` + order + ` LIMIT :limit`
 }
 
-func readListPage(ctx context.Context, tx *sql.Tx, query string, args []any, limit int, c cursor) (Page, error) {
-	p := Page{Items: []json.RawMessage{}, UpdatedThrough: c.UpperAt}
+func readListPage(ctx context.Context, tx *sql.Tx, query string, args []any, limit int, c cursor) (model.Page, error) {
+	p := model.Page{Items: []json.RawMessage{}, UpdatedThrough: c.UpperAt}
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return p, storageError()

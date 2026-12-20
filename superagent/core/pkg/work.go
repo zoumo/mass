@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,18 +13,18 @@ import (
 )
 
 type Ticket struct {
-	ID                      string             `json:"id"`
-	IssueID                 string             `json:"issueId"`
-	Title                   string             `json:"title"`
-	Workspace               string             `json:"workspace"`
-	Template                string             `json:"template"`
-	ExecutionProfile        ExecutionProfile   `json:"executionProfile"`
-	StatusContent           *StructuredContent `json:"statusContent,omitempty"`
-	Status                  string             `json:"status"`
-	Revision                int                `json:"revision"`
-	CurrentSessionBindingID string             `json:"currentSessionBindingId,omitempty"`
-	CreatedAt               string             `json:"createdAt"`
-	UpdatedAt               string             `json:"updatedAt"`
+	ID                      string                   `json:"id"`
+	IssueID                 string                   `json:"issueId"`
+	Title                   string                   `json:"title"`
+	Workspace               string                   `json:"workspace"`
+	Template                string                   `json:"template"`
+	ExecutionProfile        ExecutionProfile         `json:"executionProfile"`
+	StatusContent           *model.StructuredContent `json:"statusContent,omitempty"`
+	Status                  string                   `json:"status"`
+	Revision                int                      `json:"revision"`
+	CurrentSessionBindingID string                   `json:"currentSessionBindingId,omitempty"`
+	CreatedAt               string                   `json:"createdAt"`
+	UpdatedAt               string                   `json:"updatedAt"`
 }
 
 func (i Ticket) MarshalAgentPromptJSON() ([]byte, error) {
@@ -31,12 +32,12 @@ func (i Ticket) MarshalAgentPromptJSON() ([]byte, error) {
 }
 
 type CreateTicketRequest struct {
-	OperationID string             `json:"operationId"`
-	Title       string             `json:"title"`
-	Workspace   string             `json:"workspace,omitempty"`
-	Template    string             `json:"template"`
-	Content     *StructuredContent `json:"content,omitempty"`
-	Refs        []EventReference   `json:"refs,omitempty"`
+	OperationID string                   `json:"operationId"`
+	Title       string                   `json:"title"`
+	Workspace   string                   `json:"workspace,omitempty"`
+	Template    string                   `json:"template"`
+	Content     *model.StructuredContent `json:"content,omitempty"`
+	Refs        []EventReference         `json:"refs,omitempty"`
 }
 
 type WorkReceipt struct {
@@ -176,7 +177,7 @@ func checkRevision(id string, expected, current int) error {
 		return problem("invalid_argument", "expectedRevision is required")
 	}
 	if expected != current {
-		return &Error{Code: "conflict", Message: "revision changed; read current state", Resource: id, CurrentRevision: current}
+		return &model.Error{Code: "conflict", Message: "revision changed; read current state", Resource: id, CurrentRevision: current}
 	}
 	return nil
 }

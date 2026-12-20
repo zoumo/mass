@@ -3,6 +3,7 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -63,7 +64,7 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 		}
 		code, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, input, source)
 		require.Equal(t, http.StatusOK, code, "%s", raw)
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.Unmarshal(raw, &receipt))
 		return corefixture.RoleWork[core.OutboxItem](t, p, routerToken(), "reply_trigger_message", core.ReplyRequest{
 			OperationID: name, MessageID: receipt.MessageID, Content: corefixture.MarkdownReply(name),
@@ -73,11 +74,11 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 		t.Helper()
 		return corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(item, outcome, code))
 	}
-	delivery := func(source core.Source, query string) core.Page {
+	delivery := func(source core.Source, query string) model.Page {
 		t.Helper()
 		return corefixture.ListOutbox(t, p.Endpoint, f.Token, query, source)
 	}
-	readIDs := func(page core.Page, items ...core.OutboxItem) {
+	readIDs := func(page model.Page, items ...core.OutboxItem) {
 		t.Helper()
 		require.Len(t, page.Items, len(items))
 		for i, want := range items {
@@ -161,7 +162,7 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 			code, raw := corefixture.Request(t, http.MethodGet, p.Endpoint,
 				corefixture.ChannelOutboxPath+"/"+item.ID+"?view=delivery", f.Token, nil, primary)
 			require.Equal(t, http.StatusOK, code, "%s", raw)
-			readIDs(core.Page{Items: []json.RawMessage{raw}}, item)
+			readIDs(model.Page{Items: []json.RawMessage{raw}}, item)
 		}
 		// Replay a settlement using the original expected state after a restart.
 		require.Equal(t, waiting, corefixture.ResultOutbox(t, p, f.Token, cmd))

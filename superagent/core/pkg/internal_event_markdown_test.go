@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"strings"
 	"testing"
 
@@ -49,7 +50,7 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 
 	minimal := internalEvent{ID: "second", Kind: contextSupplement}
 	exact := minimal
-	content := StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":""}`)}
+	content := model.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":""}`)}
 	exact.Content = &content
 	candidate, err := batch.renderEvent(exact)
 	require.NoError(t, err)
@@ -82,7 +83,7 @@ func TestTicketMarkdownSharesSnapshotAcrossEvents(t *testing.T) {
 	startView.messageContent = []eventMessageContent{{RefIndex: 1, Blocks: []events.ContentBlock{image}}}
 	update := internalEvent{
 		ID: "update", Kind: ticketSessionUpdateKind,
-		Content: &StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue."}`)},
+		Content: &model.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue."}`)},
 	}
 	updateView := update
 	updateView.ticket = ticket

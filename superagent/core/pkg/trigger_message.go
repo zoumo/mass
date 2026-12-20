@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"strings"
 	"unicode"
@@ -101,28 +102,28 @@ func canonicalReplyTarget(raw json.RawMessage) (json.RawMessage, error) {
 	return canonical, nil
 }
 
-func (s *Store) SubmitTriggerMessage(ctx context.Context, source Source, request SubmitTriggerMessageRequest) (Receipt, error) {
+func (s *Store) SubmitTriggerMessage(ctx context.Context, source Source, request SubmitTriggerMessageRequest) (model.Receipt, error) {
 	if strings.TrimSpace(request.OperationID) == "" {
-		return Receipt{}, problem("invalid_argument", "operationId is required")
+		return model.Receipt{}, problem("invalid_argument", "operationId is required")
 	}
 	message, canonical, err := request.prepare(source)
 	if err != nil {
-		return Receipt{}, err
+		return model.Receipt{}, err
 	}
 	if strings.HasPrefix(message.ThreadID, scheduledTaskThreadPrefix) {
-		return Receipt{}, problem("forbidden", "threadId uses the Core scheduled task namespace")
+		return model.Receipt{}, problem("forbidden", "threadId uses the Core scheduled task namespace")
 	}
 	return s.submitMessage(ctx, source, message, canonical)
 }
 
-func (s *Store) submitChannelMessage(ctx context.Context, source Source, body io.Reader) (Receipt, error) {
+func (s *Store) submitChannelMessage(ctx context.Context, source Source, body io.Reader) (model.Receipt, error) {
 	var raw json.RawMessage
 	decoder := json.NewDecoder(body)
 	if err := decoder.Decode(&raw); err != nil || !utf8.Valid(raw) {
-		return Receipt{}, problem("invalid_argument", "invalid submitMessage JSON")
+		return model.Receipt{}, problem("invalid_argument", "invalid submitMessage JSON")
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return Receipt{}, problem("invalid_argument", "exactly one JSON value is required")
+		return model.Receipt{}, problem("invalid_argument", "exactly one JSON value is required")
 	}
 	var request SubmitTriggerMessageRequest
 	var wire struct {
@@ -135,7 +136,7 @@ func (s *Store) submitChannelMessage(ctx context.Context, source Source, body io
 	wire.SubmitTriggerMessageRequest = &request
 	wire.Message.TriggerMessage = &request.Message
 	if err := decodeStrict(raw, &wire); err != nil {
-		return Receipt{}, err
+		return model.Receipt{}, err
 	}
 	request.Message.Content = wire.Message.Content
 	return s.SubmitTriggerMessage(ctx, source, request)

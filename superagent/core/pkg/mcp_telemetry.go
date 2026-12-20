@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
@@ -45,7 +46,7 @@ func mcpOutcome(err error) string {
 	if err == nil {
 		return "ok"
 	}
-	if business, ok := errors.AsType[*Error](err); ok {
+	if business, ok := errors.AsType[*model.Error](err); ok {
 		return business.Code
 	}
 	if _, ok := errors.AsType[*rpc2.Error](err); ok {

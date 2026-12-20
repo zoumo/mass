@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net"
 	"net/http"
 	"os"
@@ -46,7 +47,7 @@ func TestObserveCoreResourceCLI(t *testing.T) {
 	require.Equal(t, "ready", status.Core.Status)
 	require.Equal(t, "ready", status.Massd.Status)
 	require.Equal(t, "not_managed", status.Triggers.GitHub.Status)
-	var messages core.Page
+	var messages model.Page
 	require.NoError(t, json.Unmarshal(run("trigger-messages", "--thread-id", message.Message.ThreadID, "--limit", "1"), &messages))
 	require.Len(t, messages.Items, 1)
 	require.Contains(t, string(messages.Items[0]), "cli-resource")
@@ -62,7 +63,7 @@ func TestObserveCoreResourceCLI(t *testing.T) {
 func errorCode(t *testing.T, status int, b []byte, wantStatus int, code string) {
 	t.Helper()
 	var result struct {
-		Error core.Error `json:"error"`
+		Error model.Error `json:"error"`
 	}
 	if json.Unmarshal(b, &result) != nil || status != wantStatus || result.Error.Code != code {
 		t.Fatalf("want %d/%s, got %d %s", wantStatus, code, status, b)
@@ -248,7 +249,7 @@ func TestPublicStablePagination(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("list %s", b)
 	}
-	var first core.Page
+	var first model.Page
 	if err := json.Unmarshal(b, &first); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +280,7 @@ func TestPublicStablePagination(t *testing.T) {
 		if status != 200 {
 			t.Fatalf("cursor %s", b)
 		}
-		result = core.Page{}
+		result = model.Page{}
 		if err := json.Unmarshal(b, &result); err != nil {
 			t.Fatal(err)
 		}
@@ -560,7 +561,7 @@ func TestPublicSpecialDataPathAndCLIError(t *testing.T) {
 		t.Fatal("invalid read CLI succeeded")
 	}
 	var result struct {
-		Error core.Error `json:"error"`
+		Error model.Error `json:"error"`
 	}
 	if json.Unmarshal(out, &result) != nil || result.Error.Code != "invalid_argument" {
 		t.Fatalf("CLI lost structured error: %s", out)

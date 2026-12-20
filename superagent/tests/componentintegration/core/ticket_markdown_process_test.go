@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,7 +28,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	process := fixture.Start()
 	router := corefixture.WaitBinding(t, process, "router", "", "ready")
 	issueBinding, initial := nativeWorkIssue(t, fixture, process, peer, startRoleMCP(t, fixture, router), "ticket-prompt-media")
-	submitMedia := func(suffix string, withText bool) core.Receipt {
+	submitMedia := func(suffix string, withText bool) model.Receipt {
 		t.Helper()
 		input := corefixture.TriggerInput(suffix)
 		input.Message.ThreadID, input.ReplyTarget = corefixture.FixtureThreadID("ticket-prompt-media"), nil
@@ -112,7 +113,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	call.accept()
 	corefixture.WaitWorkEvent(t, process, event.ID, "sent")
 
-	options := &core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"Choose the evidence format","options":[{"id":"capture","label":"Capture"},{"id":"log","label":"Log"}]}`)}
+	options := &model.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"Choose the evidence format","options":[{"id":"capture","label":"Capture"},{"id":"log","label":"Log"}]}`)}
 	supplement := mcpWork[core.WorkReceipt](t, issue, "supplement_ticket", core.TicketRequest{
 		OperationID: "native-supplement", TicketID: current.Ticket.ID, ExpectedRevision: current.Ticket.Revision,
 		Content: options, Refs: []core.EventReference{
@@ -142,7 +143,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	assertRejectedRefsAliases(t, process, issue, "create_ticket", plain, mixed.MessageID, mixed.EventID)
 	started := mcpWork[core.WorkReceipt](t, issue, "create_ticket", plain)
 	worker := corefixture.WaitBinding(t, process, "ticket", started.SessionBinding.ID, "ready")
-	checkPlain := func(method, session, id string, content *core.StructuredContent, refs []core.EventReference, quotes int) {
+	checkPlain := func(method, session, id string, content *model.StructuredContent, refs []core.EventReference, quotes int) {
 		t.Helper()
 		input := peer.next(t, method)
 		require.Equal(t, session, input.session)
@@ -279,13 +280,13 @@ func assertRejectedRefsAliases(t *testing.T, process *corefixture.Process, calle
 	prefix := strings.TrimSuffix(string(raw), "}")
 	plain := `,"refs":[{"kind":"trigger_message","id":"` + messageID + `","inline":false}]`
 	alias := `,"rEfs":[{"kind":"trigger_message","id":"` + messageID + `","inline":true}]`
-	before := corefixture.ReadRecord[core.Page](t, process, "internal-events?limit=200")
+	before := corefixture.ReadRecord[model.Page](t, process, "internal-events?limit=200")
 	for _, trace := range []string{"", `,"triggerEventId":"` + triggerID + `"`} {
 		for _, refs := range []string{plain + alias, alias + plain, alias} {
 			args := json.RawMessage(prefix + refs + trace + "}")
 			mcpWorkError(t, caller, tool, "invalid_argument", args)
 		}
 	}
-	after := corefixture.ReadRecord[core.Page](t, process, "internal-events?limit=200")
+	after := corefixture.ReadRecord[model.Page](t, process, "internal-events?limit=200")
 	require.Len(t, after.Items, len(before.Items))
 }

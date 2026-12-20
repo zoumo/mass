@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"strings"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -59,13 +60,13 @@ type eventMessageContent struct {
 }
 
 type internalEvent struct {
-	ID             string             `json:"event_id"`
-	Kind           string             `json:"kind"`
-	Sender         eventIdentity      `json:"sender"`
-	Recipient      eventIdentity      `json:"recipient"`
-	Content        *StructuredContent `json:"content,omitempty"`
-	InternalInfo   json.RawMessage    `json:"internal_info,omitempty"`
-	Refs           []EventReference   `json:"refs,omitempty"`
+	ID             string                   `json:"event_id"`
+	Kind           string                   `json:"kind"`
+	Sender         eventIdentity            `json:"sender"`
+	Recipient      eventIdentity            `json:"recipient"`
+	Content        *model.StructuredContent `json:"content,omitempty"`
+	InternalInfo   json.RawMessage          `json:"internal_info,omitempty"`
+	Refs           []EventReference         `json:"refs,omitempty"`
 	deliveryStatus string
 	attempts       string
 	// Optional facts on the copy used for dispatch.

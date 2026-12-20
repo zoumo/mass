@@ -2,6 +2,7 @@ package corefixture
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"testing"
 
@@ -24,11 +25,11 @@ func PRMessage(id, resourceURL, body string) core.SubmitTriggerMessageRequest {
 	}}
 }
 
-func AcceptPRMessage(t *testing.T, p *Process, token, source string, input core.SubmitTriggerMessageRequest) core.Receipt {
+func AcceptPRMessage(t *testing.T, p *Process, token, source string, input core.SubmitTriggerMessageRequest) model.Receipt {
 	t.Helper()
 	status, data := Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", token, input, core.Source{Source: source, AccountID: source + "-account"})
 	require.Equal(t, http.StatusOK, status, string(data))
-	var receipt core.Receipt
+	var receipt model.Receipt
 	require.NoError(t, json.Unmarshal(data, &receipt))
 	return receipt
 }

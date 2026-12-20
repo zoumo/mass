@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -103,7 +104,7 @@ func TestTraceAssociationsRestartEvent(t *testing.T) {
 	config := f.ExecutionWithUnavailableMassd()
 	p := f.Start(env...)
 	inputs := []core.SubmitTriggerMessageRequest{corefixture.TriggerInput("durable-first"), corefixture.TriggerInput("durable-second")}
-	var receipts []core.Receipt
+	var receipts []model.Receipt
 	for _, record := range inputs {
 		receipts = append(receipts, corefixture.SubmitTriggerInput(t, p, f, record))
 	}
