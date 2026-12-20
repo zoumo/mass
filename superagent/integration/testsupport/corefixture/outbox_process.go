@@ -33,7 +33,7 @@ func ReadOutbox(t *testing.T, p *Process, id string) delivery.OutboxItem {
 	return detail
 }
 
-func ListOutbox(t *testing.T, endpoint, token, query string, sources ...core.Source) model.Page {
+func ListOutbox(t *testing.T, endpoint, token, query string, sources ...delivery.Source) model.Page {
 	t.Helper()
 	code, data := Request(t, "GET", endpoint, ChannelOutboxPath+"?view=delivery&"+strings.TrimPrefix(query, "?"), token, nil, sources...)
 	require.Equal(t, 200, code, "%s", data)
@@ -42,7 +42,7 @@ func ListOutbox(t *testing.T, endpoint, token, query string, sources ...core.Sou
 	return result
 }
 
-func ResultOutbox(t *testing.T, p *Process, token string, req core.OutboxCommand, sources ...core.Source) delivery.OutboxItem {
+func ResultOutbox(t *testing.T, p *Process, token string, req core.OutboxCommand, sources ...delivery.Source) delivery.OutboxItem {
 	t.Helper()
 	code, data := PatchOutbox(t, p, token, req, sources...)
 	require.Equal(t, 200, code, "%s", data)
@@ -54,7 +54,7 @@ func ResultOutbox(t *testing.T, p *Process, token string, req core.OutboxCommand
 	return stored
 }
 
-func PatchOutbox(t *testing.T, p *Process, token string, req core.OutboxCommand, sources ...core.Source) (int, []byte) {
+func PatchOutbox(t *testing.T, p *Process, token string, req core.OutboxCommand, sources ...delivery.Source) (int, []byte) {
 	t.Helper()
 	body := struct {
 		Expected  delivery.OutboxState `json:"expected"`

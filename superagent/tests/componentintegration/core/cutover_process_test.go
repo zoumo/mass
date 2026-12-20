@@ -6,6 +6,7 @@ import (
 	encodingbinary "encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"os"
 	"os/exec"
@@ -300,7 +301,7 @@ func TestCutoverMCPRoleContracts(t *testing.T) {
 	original := readThread(t, p, review.ThreadID)
 	require.Equal(t, corefixture.FirstPR, original.ID)
 	r := corefixture.NewRoute("create-first-issue", f.Dir, review)
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", r)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", r)
 	first := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	primary := startRoleMCP(t, f, first)
 	work := corefixture.TicketInput(f.Dir, "start-ticket")
@@ -413,7 +414,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	first := awaitMessage(firstNative)
 	accept(routerBinding.SessionID, first.EventID, "cutover-router")
 	route := corefixture.NewRoute("cutover-issue", f.Dir, model.Receipt{MessageID: first.ID, EventID: first.EventID})
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 	target := decision.Targets[0]
 	issueBinding := corefixture.WaitBinding(t, p, "issue", target.IssueID, "ready")
 	accept(issueBinding.SessionID, target.EventIDs[first.ID], "cutover-issue")
@@ -486,8 +487,8 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	answer := awaitMessage("cutover-answer")
 	accept(routerBinding.SessionID, answer.EventID, "cutover-router-answer")
 	follow := corefixture.NewRoute("cutover-route-answer", f.Dir, model.Receipt{MessageID: answer.ID, EventID: answer.EventID})
-	follow.Targets = []core.RouteTarget{{IssueID: target.IssueID, MessageIDs: follow.MessageIDs}}
-	routed := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", follow)
+	follow.Targets = []routing.RouteTarget{{IssueID: target.IssueID, MessageIDs: follow.MessageIDs}}
+	routed := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", follow)
 	accept(issueBinding.SessionID, routed.Targets[0].EventIDs[answer.ID], "cutover-answer")
 	quoted := mcpWork[corefixture.QuotedReplyRecord](t, issue, "get_trigger_message", map[string]string{"messageId": answer.ID})
 	require.NotNil(t, quoted.QuotedReply)

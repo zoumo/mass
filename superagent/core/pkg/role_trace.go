@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -44,7 +45,7 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
 	if (tool == "route_trigger_messages" || tool == "ignore_trigger_messages") && b.Role == "router" {
 		var messages []string
 		if err := json.Unmarshal(fields["messageIds"], &messages); err != nil ||
-			kind != routeRequestKind || !slices.Contains(messages, firstReference) {
+			kind != delivery.RouteRequestKind || !slices.Contains(messages, firstReference) {
 			return nil, parent, model.Problem("invalid_argument", "triggerEventId must identify a route request for a selected Message")
 		}
 		singleSource = len(messages) == 1

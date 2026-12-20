@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
@@ -27,7 +28,7 @@ func checkTicketGrant(ctx context.Context, tx *sql.Tx, t Ticket, id string) erro
  SELECT 1 FROM internal_events e, json_each(e.refs) ref
  WHERE e.receiver_kind='ticket' AND e.receiver_id=? AND e.sender_kind='issue' AND e.sender_id=?
  AND e.kind IN (?,?,?) AND ref.value->>'$.kind'=? AND ref.value->>'$.id'=?)`,
-		t.ID, t.IssueID, ticketSessionStarted, ticketSessionUpdateKind, contextSupplement, messageRefKind, id).Scan(&granted)
+		t.ID, t.IssueID, ticketSessionStarted, ticketSessionUpdateKind, contextSupplement, delivery.MessageRefKind, id).Scan(&granted)
 	if err != nil {
 		return storageError()
 	}
@@ -39,7 +40,7 @@ func checkTicketGrant(ctx context.Context, tx *sql.Tx, t Ticket, id string) erro
 
 func checkReplyRef(ctx context.Context, tx *sql.Tx, t Ticket, ref EventReference) error {
 	switch ref.Kind {
-	case messageRefKind:
+	case delivery.MessageRefKind:
 		return checkTicketGrant(ctx, tx, t, ref.ID)
 	case "internal_event":
 		return checkInternalEventRef(ctx, tx, ref.ID)

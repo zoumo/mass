@@ -12,8 +12,6 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
-
-	"github.com/zoumo/mass/superagent/triggers/pkg"
 )
 
 const (

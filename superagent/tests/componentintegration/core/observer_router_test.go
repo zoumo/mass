@@ -3,6 +3,7 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -146,7 +146,7 @@ func TestObserverRouterMessages(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, status, path)
 	}
 	issueToken := corefixture.RoleToken(t, f, issue)
-	initialReturn := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", core.DeclineMessageRequest{EventID: direct.EventID, Reason: "请检查其他目标"})
+	initialReturn := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", routing.DeclineMessageRequest{EventID: direct.EventID, Reason: "请检查其他目标"})
 	returned, _ := routerRows(t, p, filter)
 	require.Len(t, returned, 1)
 	require.Equal(t, "pending", returned[0].State)
@@ -154,14 +154,14 @@ func TestObserverRouterMessages(t *testing.T) {
 	require.Equal(t, "请检查其他目标", returned[0].ActivityReason)
 	both := corefixture.NewRoute("router-both", f.Dir, direct)
 	both.RequestEventIDs[direct.MessageID] = readReturnID(t, initialReturn)
-	both.Targets = append(both.Targets, core.RouteTarget{Create: &core.NewIssue{Title: "other", Workspace: f.Dir}, MessageIDs: both.MessageIDs})
+	both.Targets = append(both.Targets, routing.RouteTarget{Create: &routing.NewIssue{Title: "other", Workspace: f.Dir}, MessageIDs: both.MessageIDs})
 	both.Reason = "两个目标分别核对"
 	multi := corefixture.Decide(t, p, token, both)
 	targets, _ := routerRows(t, p, filter)
 	require.Len(t, targets, 1)
 	require.Len(t, targets[0].Targets, 2)
 	another := corefixture.WaitBinding(t, p, "issue", multi.Targets[1].IssueID, "ready")
-	nextReturn := corefixture.RoleCall(t, p, corefixture.RoleToken(t, f, another), "decline_trigger_message", core.DeclineMessageRequest{EventID: multi.Targets[1].EventIDs[direct.MessageID], Reason: "转交剩余检查"})
+	nextReturn := corefixture.RoleCall(t, p, corefixture.RoleToken(t, f, another), "decline_trigger_message", routing.DeclineMessageRequest{EventID: multi.Targets[1].EventIDs[direct.MessageID], Reason: "转交剩余检查"})
 	partial, _ := routerRows(t, p, filter)
 	require.Len(t, partial[0].Targets, 1)
 	require.Equal(t, both.Reason, partial[0].Targets[0].Reason)

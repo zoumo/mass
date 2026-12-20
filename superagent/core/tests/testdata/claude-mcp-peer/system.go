@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"io"
 	"os"
 	"path/filepath"
@@ -181,10 +182,10 @@ func (s *systemScript) handle(e systemEvent) string {
 		message := e.ref("trigger_message")
 		expect(e.Routing.RequestEventID == e.ID, "route event %s has a mismatched request ID", e.ID)
 		ids := []string{message}
-		decision := toolResult[core.RouteDecision](s.mcp, "route_trigger_messages", map[string]any{
+		decision := toolResult[routing.RouteDecision](s.mcp, "route_trigger_messages", map[string]any{
 			"operationId": e.ID, "triggerEventId": e.ID, "messageIds": ids,
 			"requestEventIds": map[string]string{message: e.ID}, "reason": "Assign the channel request",
-			"targets": []core.RouteTarget{{Create: &core.NewIssue{Title: "Channel request", Workspace: s.cwd}, MessageIDs: ids}},
+			"targets": []routing.RouteTarget{{Create: &routing.NewIssue{Title: "Channel request", Workspace: s.cwd}, MessageIDs: ids}},
 		})
 		expect(len(decision.Targets) == 1 && decision.Targets[0].EventIDs[message] != "", "routing did not schedule Issue input")
 		return "route_trigger_messages"

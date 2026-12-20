@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
@@ -68,7 +69,7 @@ func decodeTicketInput(raw []byte, tool string, dst any) error {
 		}
 		ref.Kind, ref.ID = input.Kind, input.ID
 		if input.Inline != nil {
-			if !canInlineRefs(tool) || ref.Kind != messageRefKind || string(input.Inline) == "null" {
+			if !canInlineRefs(tool) || ref.Kind != delivery.MessageRefKind || string(input.Inline) == "null" {
 				return model.Problem("invalid_argument", "invalid inline selection")
 			}
 			return decodeStrict(input.Inline, &ref.Inline)

@@ -30,26 +30,26 @@ func (s *Server) observeMessageHTTP(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (s *Server) authenticateTrigger(r *http.Request) (Source, error) {
+func (s *Server) authenticateTrigger(r *http.Request) (delivery.Source, error) {
 	bearer := r.Header.Values("Authorization")
 	if len(bearer) != 1 {
-		return Source{}, model.Problem("unauthorized", "valid Core Trigger token is required")
+		return delivery.Source{}, model.Problem("unauthorized", "valid Core Trigger token is required")
 	}
 	token, ok := strings.CutPrefix(bearer[0], "Bearer ")
 	if !ok || !s.credentials.acceptsTriggerToken(token) {
-		return Source{}, model.Problem("unauthorized", "valid Core Trigger token is required")
+		return delivery.Source{}, model.Problem("unauthorized", "valid Core Trigger token is required")
 	}
 	source, account := r.Header.Values(triggeridentity.SourceHeader), r.Header.Values(triggeridentity.AccountHeader)
 	if len(source) != 1 || len(account) != 1 {
-		return Source{}, model.Problem("invalid_argument", "one X-Superagent-Source and X-Superagent-Account-Id header each is required")
+		return delivery.Source{}, model.Problem("invalid_argument", "one X-Superagent-Source and X-Superagent-Account-Id header each is required")
 	}
 	if triggeridentity.ReservedSource(source[0]) {
-		return Source{}, model.Problem("forbidden", "Source is reserved by Core")
+		return delivery.Source{}, model.Problem("forbidden", "Source is reserved by Core")
 	}
 	if !triggeridentity.ValidSource(source[0]) || !triggeridentity.ValidAccount(account[0]) {
-		return Source{}, model.Problem("invalid_argument", "X-Superagent-Source and X-Superagent-Account-Id must be valid identifiers")
+		return delivery.Source{}, model.Problem("invalid_argument", "X-Superagent-Source and X-Superagent-Account-Id must be valid identifiers")
 	}
-	return Source{Source: source[0], AccountID: account[0]}, nil
+	return delivery.Source{Source: source[0], AccountID: account[0]}, nil
 }
 
 func (s *Server) postTriggerMessage(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +62,7 @@ func (s *Server) postTriggerMessage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, model.Problem("invalid_argument", "Content-Type must be application/json"))
 		return
 	}
-	receipt, err := s.store.submitChannelMessage(r.Context(), source, r.Body)
+	receipt, err := s.store.routingService.SubmitChannelMessage(r.Context(), source, r.Body)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -81,7 +81,7 @@ func (s *Server) readTriggerReceipt(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, model.Problem("invalid_argument", "one nonblank sourceMessageId is required"))
 		return
 	}
-	receipt, err := s.store.channelMessageReceipt(r.Context(), source, ids[0])
+	receipt, err := s.store.routingService.MessageReceipt(r.Context(), source, ids[0])
 	if err != nil {
 		s.fail(w, err)
 		return

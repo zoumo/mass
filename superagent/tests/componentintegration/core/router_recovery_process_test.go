@@ -3,6 +3,7 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -174,7 +175,7 @@ func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 	require.True(t, slices.ContainsFunc(page.Items, func(item json.RawMessage) bool {
 		return strings.Contains(string(item), fmt.Sprintf(`"id":%q`, decided.MessageID))
 	}))
-	decision := corefixture.Decide(t, process, token, core.RouteRequest{
+	decision := corefixture.Decide(t, process, token, routing.RouteRequest{
 		OperationID: "router-decided-before-delivery", Reason: "Already decided from source history",
 		MessageIDs: []string{decided.MessageID}, RequestEventIDs: map[string]string{decided.MessageID: decided.EventID},
 	})
@@ -352,7 +353,7 @@ func TestRouterDecidedDuringUnsettledDispatchSurvivesRestart(t *testing.T) {
 	decodeInternalBatch(t, call, source.EventID)
 	call.answer <- nativeSubmitAnswer{complete: true}
 	waitWorkGate(t, gate, stage)
-	corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), core.RouteRequest{
+	corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), routing.RouteRequest{
 		OperationID: "decide-in-flight", Reason: "No action required",
 		MessageIDs: []string{source.MessageID}, RequestEventIDs: map[string]string{source.MessageID: source.EventID},
 	})

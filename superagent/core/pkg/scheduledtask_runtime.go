@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -13,13 +14,13 @@ import (
 
 	entscheduledtask "github.com/zoumo/mass/superagent/core/internal/ent/scheduledtask"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	scheduledtask "github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 const (
-	scheduledTaskSource       = "core:scheduled-task"
-	scheduledTaskThreadPrefix = "core%3Ascheduled-task:"
+	scheduledTaskSource = "core:scheduled-task"
 )
 
 func (s *Store) scanScheduledTasks(ctx context.Context) {
@@ -75,7 +76,7 @@ func (s *Store) fireScheduledTask(ctx context.Context, candidate scheduledtask.D
 	ctx, finish := s.startScheduledTaskTrigger(ctx, tx, task, "scheduled_task.fire")
 	defer func() { finish(operationOutcome(retErr, "fired")) }()
 	sourceMessageID := task.ID + "/scheduled/" + strconv.Itoa(task.Revision) + "/" + task.NextRunAt
-	if _, err := admitScheduledTaskMessage(ctx, tx, task, sourceMessageID, "scheduled", task.NextRunAt); err != nil {
+	if _, err := s.admitScheduledTaskMessage(ctx, tx, task, sourceMessageID, "scheduled", task.NextRunAt); err != nil {
 		return err
 	}
 	// A slow scan produces one message for the claimed time and skips elapsed slots.
@@ -116,7 +117,7 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 	messages := storage.EntClientForTx(tx).TriggerMessage
 	m, err := readTriggerMessage(ctx, triggerMessageByNativeID(messages, scheduledTaskSource, "", sourceMessageID))
 	if err == nil {
-		return messageReceipt(m, true), nil
+		return routing.MessageReceipt(m, true), nil
 	}
 	if errorCode(err) != "not_found" {
 		return model.Receipt{}, err
@@ -131,7 +132,7 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 	}
 	ctx, finish := s.startScheduledTaskTrigger(ctx, tx, task, "scheduled_task.trigger")
 	defer func() { finish(operationOutcome(retErr, "triggered")) }()
-	receipt, err := admitScheduledTaskMessage(ctx, tx, task, sourceMessageID, "manual", "")
+	receipt, err := s.admitScheduledTaskMessage(ctx, tx, task, sourceMessageID, "manual", "")
 	if err != nil {
 		return model.Receipt{}, err
 	}
@@ -141,11 +142,11 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 	return receipt, nil
 }
 
-func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledtask.Record, sourceMessageID, method, scheduledFor string) (model.Receipt, error) {
-	source := Source{Source: scheduledTaskSource}
+func (s *Store) admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledtask.Record, sourceMessageID, method, scheduledFor string) (model.Receipt, error) {
+	source := delivery.Source{Source: scheduledTaskSource}
 	request := model.SubmitTriggerMessageRequest{Message: model.TriggerMessage{
 		SourceMessageID: sourceMessageID,
-		RoutingPolicy:   "direct", ThreadID: scheduledTaskThreadPrefix + task.ID,
+		RoutingPolicy:   "direct", ThreadID: routing.ScheduledTaskThreadPrefix + task.ID,
 		Content: task.Content,
 	}}
 	message, canonical, err := request.Prepare(source.Source, source.AccountID)
@@ -158,5 +159,5 @@ func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledta
 	if task.Owner != nil {
 		message.Scheduled.IssueID = task.Owner.ID
 	}
-	return admitTriggerMessage(ctx, tx, source, message, canonical)
+	return s.routingService.Admit(ctx, tx, source, message, canonical)
 }

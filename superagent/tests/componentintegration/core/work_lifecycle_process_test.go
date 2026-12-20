@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/url"
 	"os"
@@ -576,7 +577,7 @@ func testClaudeRouterMissingProject(t *testing.T, archived bool) {
 	original := corefixture.WaitBinding(t, p, "router", "", "ready")
 	handled := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-router-already-handled"))
 	sent := corefixture.WaitRouteStatus(t, p, handled.EventID, "sent")
-	request := core.RouteRequest{
+	request := routing.RouteRequest{
 		OperationID: "claude-router-already-handled", Reason: "Already handled",
 		MessageIDs: []string{handled.MessageID}, RequestEventIDs: map[string]string{handled.MessageID: handled.EventID},
 	}
@@ -645,7 +646,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	router := startRoleMCP(t, f, routerBinding)
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-reuse"))
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", corefixture.NewRoute("claude-reuse", workspace, source))
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", corefixture.NewRoute("claude-reuse", workspace, source))
 	issueBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	issue := startRoleMCP(t, f, issueBinding)
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", decision.Targets[0].IssueID)

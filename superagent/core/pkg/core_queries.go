@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -9,143 +8,9 @@ import (
 	"errors"
 	"strconv"
 
-	"go.opentelemetry.io/otel/trace"
-
-	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
-	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
-	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
-
-func (s *Store) submitMessage(ctx context.Context, source Source, message model.Message, canonical []byte) (result model.Receipt, retErr error) {
-	ctx, finish := s.telemetry.startOperation(ctx, "message.admit", "")
-	defer func() {
-		outcome := "accepted"
-		if result.Duplicate {
-			outcome = "duplicate"
-		}
-		finish(operationOutcome(retErr, outcome))
-	}()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	tx, err := s.beginTx(ctx, nil)
-	if err != nil {
-		return result, storageError()
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err = admitTriggerMessage(ctx, tx, source, message, canonical)
-	if err != nil {
-		return model.Receipt{}, err
-	}
-	if err = tx.Commit(); err != nil {
-		return model.Receipt{}, storageError()
-	}
-	if s.telemetry.tracesEnabled {
-		trace.SpanFromContext(ctx).SetAttributes(messageIDAttribute(result.MessageID))
-	}
-	return result, nil
-}
-
-// admitTriggerMessage takes a validated input and its canonical form. Keeping
-// this inside the caller's transaction lets scheduled intake commit its firing
-// state with the same Message, Thread and delivery facts as channel intake.
-func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m model.Message, canonical []byte) (model.Receipt, error) {
-	var result model.Receipt
-	messages := storage.EntClientForTx(tx).TriggerMessage
-	previous, err := triggerMessageByNativeID(messages, source.Source, source.AccountID, m.SourceMessageID).
-		Select(triggermessage.FieldCanonical, triggermessage.FieldBody).Only(ctx)
-	if err == nil {
-		if !bytes.Equal(previous.Canonical, canonical) {
-			return result, model.Problem("conflict", "sourceMessageId already has different business content")
-		}
-		stored, err := decodeEntityJSON[model.Message](previous.Body, nil)
-		if err != nil {
-			return result, err
-		}
-		return messageReceipt(stored, true), nil
-	}
-	if !coreent.IsNotFound(err) {
-		return result, storageError()
-	}
-	if m.InReplyToOutboxID != "" {
-		if err := validateReplyReference(ctx, tx, m); err != nil {
-			return result, err
-		}
-	}
-
-	at := model.Now()
-	m.ReceivedAt, m.Acceptance = at, "accepted"
-	m.EventID = model.NewID("evt")
-	policy, err := upsertThread(ctx, tx, m.ThreadID, m.Source, m.RoutingPolicy, at, at)
-	if err != nil {
-		return model.Receipt{}, err
-	}
-	if m.RoutingPolicy != "" && m.RoutingPolicy != policy {
-		m.RoutingPolicyConflict = "declared " + m.RoutingPolicy + ", retained " + policy
-	}
-	create := messages.Create().SetSource(source.Source).SetAccountID(source.AccountID).
-		SetNativeID(m.SourceMessageID).SetThreadID(m.ThreadID).SetAcceptedAt(at).
-		SetCanonical(canonical).SetBody([]byte("{}"))
-	if activation := m.Scheduled; activation != nil {
-		create.SetScheduledTaskID(activation.TaskID).SetScheduledTaskRevision(activation.Revision).
-			SetScheduledTrigger(triggermessage.ScheduledTrigger(activation.Method))
-		if activation.ScheduledFor != "" {
-			create.SetScheduledFor(activation.ScheduledFor)
-		}
-	}
-	row, err := create.Save(ctx)
-	if err != nil {
-		return model.Receipt{}, storageError()
-	}
-	// The SQLite-generated business ID belongs in the body and routing refs.
-	stored, err := messages.Query().Where(triggermessage.IDEQ(row.ID)).Select(triggermessage.FieldBusinessID).Only(ctx)
-	if err != nil || stored.BusinessID == "" {
-		return model.Receipt{}, storageError()
-	}
-	m.ID = stored.BusinessID
-	body, err := json.Marshal(m)
-	if err != nil {
-		return model.Receipt{}, storageError()
-	}
-	if err := messages.Update().Where(triggermessage.IDEQ(row.ID)).SetBody(body).Exec(ctx); err != nil {
-		return model.Receipt{}, storageError()
-	}
-	if err := messageAdmission.save(ctx, tx, m.ID, 0); err != nil {
-		return model.Receipt{}, err
-	}
-	return messageReceipt(m, false), acceptRoute(ctx, tx, m, policy, at)
-}
-
-func messageReceipt(m model.Message, duplicate bool) model.Receipt {
-	return model.Receipt{
-		Status: m.Acceptance, Duplicate: duplicate, MessageID: m.ID,
-		ThreadID: m.ThreadID, AcceptedAt: m.ReceivedAt, EventID: m.EventID,
-	}
-}
-
-func (s *Store) channelMessageReceipt(ctx context.Context, source Source, nativeID string) (model.Receipt, error) {
-	m, err := readTriggerMessage(ctx, triggerMessageByNativeID(s.entClient().TriggerMessage, source.Source, source.AccountID, nativeID))
-	if err != nil {
-		return model.Receipt{}, err
-	}
-	return messageReceipt(m, false), nil
-}
-
-// A pre-registered PR or an undeclared message leaves the policy open.
-func upsertThread(ctx context.Context, tx *sql.Tx, threadID, source, policy, createdAt, lastMessageAt string) (string, error) {
-	var effective string
-	err := tx.QueryRowContext(ctx, `INSERT INTO threads(id,source,native_id,routing_policy,created_at,last_message_at)
- VALUES(?,?,?,nullif(?,''),?,?) ON CONFLICT(id) DO UPDATE SET
- source=CASE WHEN threads.source='' THEN excluded.source ELSE threads.source END,
- routing_policy=coalesce(threads.routing_policy,excluded.routing_policy),
- last_message_at=coalesce(nullif(excluded.last_message_at,''),threads.last_message_at)
- RETURNING coalesce(routing_policy,'router')`, threadID, source, threadID, policy, createdAt, lastMessageAt).Scan(&effective)
-	if err != nil {
-		return "", storageError()
-	}
-	return effective, nil
-}
 
 type cursor struct {
 	Scope           string `json:"s,omitempty"`
@@ -188,7 +53,7 @@ func (c *cursor) resume(token string) error {
 	return nil
 }
 
-func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *SessionBinding, source *Source) (model.Page, error) {
+func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *SessionBinding, source *delivery.Source) (model.Page, error) {
 	p := model.Page{Items: []json.RawMessage{}}
 	kind, thread, token, limit := q.Collection, q.ThreadID, q.Cursor, q.Limit
 	if limit < 1 || limit > 200 {
@@ -499,11 +364,11 @@ func (s *Store) Get(ctx context.Context, kind, id string) (json.RawMessage, erro
 	return s.getScoped(ctx, kind, id, nil, nil)
 }
 
-func (s *Store) getScoped(ctx context.Context, kind, id string, binding *SessionBinding, source *Source) (json.RawMessage, error) {
+func (s *Store) getScoped(ctx context.Context, kind, id string, binding *SessionBinding, source *delivery.Source) (json.RawMessage, error) {
 	return s.getRecord(ctx, kind, id, binding, source, false)
 }
 
-func (s *Store) getRecord(ctx context.Context, kind, id string, binding *SessionBinding, source *Source, observerTrace bool) (json.RawMessage, error) {
+func (s *Store) getRecord(ctx context.Context, kind, id string, binding *SessionBinding, source *delivery.Source, observerTrace bool) (json.RawMessage, error) {
 	scope, args, err := scopeSQL(kind, binding)
 	if err != nil {
 		return nil, err

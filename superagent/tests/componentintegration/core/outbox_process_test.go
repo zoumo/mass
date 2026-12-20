@@ -41,7 +41,7 @@ func processClock(t *testing.T, f *corefixture.Fixture, env string) (string, fun
 func TestOutboxRoleTargetAndScope(t *testing.T) {
 	t.Parallel()
 	boundary, f := corefixture.NewRouteBoundary(t), corefixture.New(t)
-	other := core.Source{Source: "dws", AccountID: "account-2"}
+	other := delivery.Source{Source: "dws", AccountID: "account-2"}
 
 	f.ConfigureExecution(boundary.URL)
 	p := f.Start()
@@ -156,13 +156,13 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 
 	result := corefixture.OutboxResult(reply, "sent", "")
 	for _, tc := range []struct {
-		source  core.Source
+		source  delivery.Source
 		code    int
 		problem string
 	}{
 		{other, http.StatusNotFound, "not_found"},
-		{core.Source{Source: "another", AccountID: corefixture.TriggerSource.AccountID}, http.StatusNotFound, "not_found"},
-		{core.Source{Source: "dws"}, http.StatusBadRequest, "invalid_argument"},
+		{delivery.Source{Source: "another", AccountID: corefixture.TriggerSource.AccountID}, http.StatusNotFound, "not_found"},
+		{delivery.Source{Source: "dws"}, http.StatusBadRequest, "invalid_argument"},
 	} {
 		code, raw = corefixture.Request(t, "GET", p.Endpoint, corefixture.ChannelOutboxPath+"/"+reply.ID+"?view=delivery", f.Token, nil, tc.source)
 		errorCode(t, code, raw, tc.code, tc.problem)

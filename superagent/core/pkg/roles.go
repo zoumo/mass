@@ -12,6 +12,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 )
 
 func decodeStrict(data []byte, v any) error {
@@ -81,14 +82,14 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	case "reply_issue":
 		result, err = s.store.replyIssue(ctx, b, raw)
 	case "route_trigger_messages", "ignore_trigger_messages":
-		var args RouteRequest
+		var args routing.RouteRequest
 		err = decodeStrict(raw, &args)
 		if err == nil {
 			kind := "route"
 			if tool == "ignore_trigger_messages" {
 				kind = "ignore"
 			}
-			result, err = s.store.route(ctx, b, args, kind)
+			result, err = s.store.routingService.Decide(ctx, deliveryBinding(b), args, kind)
 		}
 	case "unsubscribe_thread":
 		var args struct {
@@ -96,13 +97,13 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 			ThreadID    string `json:"threadId"`
 		}
 		if err = decodeStrict(raw, &args); err == nil {
-			result, err = s.store.unsubscribeThread(ctx, b, args.OperationID, args.ThreadID)
+			result, err = s.store.routingService.UnsubscribeThread(ctx, deliveryBinding(b), args.OperationID, args.ThreadID)
 		}
 	case "decline_trigger_message":
-		var args DeclineMessageRequest
+		var args routing.DeclineMessageRequest
 		err = decodeStrict(raw, &args)
 		if err == nil {
-			result, err = s.store.DeclineMessage(ctx, b, args)
+			result, err = s.store.routingService.DeclineMessage(ctx, deliveryBinding(b), args)
 		}
 	case "reply_trigger_message":
 		var args delivery.ReplyRequest
@@ -192,7 +193,7 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 const routingEventProjection = `json_patch(json_object('event_id',event_id,'kind',kind,'createdAt',created_at,'status',status,'sentAt',sent_at,
  'messageId',message_id,'issueId',issue_id,'returnedEventId',returned_event_id,'sender',json(sender),
  'recipient',json(recipient),'refs',json(refs),'returned',json(CASE WHEN EXISTS(
- SELECT 1 FROM internal_events r WHERE r.kind='route_request' AND ` + returnedEventID + `=routing_events.event_id
+ SELECT 1 FROM internal_events r WHERE r.kind='route_request' AND ` + routing.ReturnedEventIDExpression + `=routing_events.event_id
  ) THEN 'true' ELSE 'false' END)),json_object('content',json(content),'internal_info',json(internal_info)))`
 
 func projection(kind string, b *SessionBinding) string {
@@ -216,8 +217,8 @@ func projection(kind string, b *SessionBinding) string {
 				return agentSourceMessageProjection
 			}
 			return `json_set(` + agentSourceMessageProjection + `,
- '$.routing',json(CASE WHEN ` + routingState + ` IS NOT NULL
- THEN ` + agentRouting + ` END),
+ '$.routing',json(CASE WHEN ` + routing.RoutingStateColumn + ` IS NOT NULL
+ THEN ` + routing.AgentRoutingProjection + ` END),
  '$.relations',json((SELECT json_group_array(json(relation)) FROM (
  SELECT json_object('issueId',issue_id,'action',body->>'$.action','eventId',body->>'$.eventId') AS relation
  FROM routing_relations WHERE message_id=trigger_messages.id ORDER BY seq))))`

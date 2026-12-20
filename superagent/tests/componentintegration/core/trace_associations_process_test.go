@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -207,10 +208,10 @@ func TestTraceAssociationsSingleEventParent(t *testing.T) {
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("single-trace"))
 	waitInternalEvent(t, f, source.EventID, "sent")
 	route := struct {
-		core.RouteRequest
+		routing.RouteRequest
 		TriggerEventID string `json:"triggerEventId"`
 	}{corefixture.NewRoute("single-trace", f.Dir, source), source.EventID}
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 	target := decision.Targets[0]
 	internalEvent := target.EventIDs[source.MessageID]
 	waitInternalEvent(t, f, internalEvent, "sent")

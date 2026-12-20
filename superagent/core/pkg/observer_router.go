@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 )
 
 // Freeze delivery membership before ranking. A return can promote a Message
@@ -34,7 +35,7 @@ SELECT json_object(
  'sender',json_extract(d.sender,'$.kind'),'status',d.status,
  'title',json_extract(target.body,'$.title'),'reason',substr(json_extract(d.internal_info,'$'),1,240)) ORDER BY d.created_at,d.seq)
  FROM routing_events d LEFT JOIN issues target ON target.id=d.issue_id
- WHERE d.message_id=p.message_id AND ` + activeRoute + `))),
+ WHERE d.message_id=p.message_id AND ` + routing.ActiveRoutePredicate + `))),
  p.created_at,p.message_id
 FROM page p JOIN routing_events a ON a.event_id=p.event_id
 LEFT JOIN issues t ON t.id=a.issue_id

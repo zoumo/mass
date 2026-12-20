@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -171,7 +172,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	route := corefixture.NewRoute("hold-for-remote-replacement", f.Dir, source)
 	route.Targets[0].Create, route.Targets[0].IssueID = nil, issueBinding.OwnerID
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 	heldEvent := decision.Targets[0].EventIDs[source.MessageID]
 	require.NotEmpty(t, heldEvent)
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, heldEvent, "pending").SentAt)
@@ -586,7 +587,7 @@ func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
 	router := startRoleMCP(t, f, routerBinding)
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-cua"))
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages",
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages",
 		corefixture.NewRoute("claude-cua", workspace, source))
 	issueBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	issue := startRoleMCP(t, f, issueBinding)

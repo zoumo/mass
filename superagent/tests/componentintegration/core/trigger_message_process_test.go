@@ -3,6 +3,8 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,7 +14,6 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -23,21 +24,21 @@ func TestSharedTriggerIdentityContract(t *testing.T) {
 	const path = "/apis/core/v1/trigger-messages"
 	message := corefixture.TriggerInput("native-id")
 	message.Message.ThreadID = "unregistered/Thread%2F入口"
-	identity := core.Source{Source: "unregistered", AccountID: "account-a"}
+	identity := delivery.Source{Source: "unregistered", AccountID: "account-a"}
 
 	for _, tc := range []struct {
 		name, token, code string
-		identity          core.Source
+		identity          delivery.Source
 		status            int
 	}{
 		{"missing token", "", "unauthorized", identity, http.StatusUnauthorized},
 		{"wrong token", strings.Repeat("w", 48), "unauthorized", identity, http.StatusUnauthorized},
-		{"missing headers", f.Token, "invalid_argument", core.Source{}, http.StatusBadRequest},
-		{"missing account", f.Token, "invalid_argument", core.Source{Source: identity.Source}, http.StatusBadRequest},
-		{"missing source", f.Token, "invalid_argument", core.Source{AccountID: identity.AccountID}, http.StatusBadRequest},
-		{"invalid source", f.Token, "invalid_argument", core.Source{Source: "bad/source", AccountID: identity.AccountID}, http.StatusBadRequest},
-		{"invalid account", f.Token, "invalid_argument", core.Source{Source: identity.Source, AccountID: "bad,account"}, http.StatusBadRequest},
-		{"reserved source", f.Token, "forbidden", core.Source{Source: "core:scheduled-task", AccountID: identity.AccountID}, http.StatusForbidden},
+		{"missing headers", f.Token, "invalid_argument", delivery.Source{}, http.StatusBadRequest},
+		{"missing account", f.Token, "invalid_argument", delivery.Source{Source: identity.Source}, http.StatusBadRequest},
+		{"missing source", f.Token, "invalid_argument", delivery.Source{AccountID: identity.AccountID}, http.StatusBadRequest},
+		{"invalid source", f.Token, "invalid_argument", delivery.Source{Source: "bad/source", AccountID: identity.AccountID}, http.StatusBadRequest},
+		{"invalid account", f.Token, "invalid_argument", delivery.Source{Source: identity.Source, AccountID: "bad,account"}, http.StatusBadRequest},
+		{"reserved source", f.Token, "forbidden", delivery.Source{Source: "core:scheduled-task", AccountID: identity.AccountID}, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, path, tc.token, message, tc.identity)
@@ -47,10 +48,10 @@ func TestSharedTriggerIdentityContract(t *testing.T) {
 		})
 	}
 
-	receipts := make(map[core.Source]model.Receipt)
+	receipts := make(map[delivery.Source]model.Receipt)
 	for _, source := range []string{"unregistered", "another-source"} {
 		for _, account := range []string{"account-a", "account-b"} {
-			identity := core.Source{Source: source, AccountID: account}
+			identity := delivery.Source{Source: source, AccountID: account}
 			status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, path, f.Token, message, identity)
 			require.Equal(t, http.StatusOK, status, string(raw))
 			var receipt model.Receipt
@@ -80,8 +81,8 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	f := corefixture.New(t)
 	const thread = "opaque/Case%2f:入口"
 	const ingress = "/apis/core/v1/trigger-messages"
-	identity := func(source string) core.Source {
-		return core.Source{Source: source, AccountID: source + "-account"}
+	identity := func(source string) delivery.Source {
+		return delivery.Source{Source: source, AccountID: source + "-account"}
 	}
 	config := f.ExecutionWithUnavailableMassd()
 	p := f.Start()
@@ -248,7 +249,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	follow := submit("dws", newInput("follow", "after-subscription", events.Text("A follow-on request.")))
 	delivery := corefixture.WaitRouteStatus(t, p, follow.EventID, "sent")
 	require.Equal(t, issueID, delivery.Recipient.IssueID)
-	returned := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", core.DeclineMessageRequest{EventID: follow.EventID, Reason: "needs reassignment"})
+	returned := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", routing.DeclineMessageRequest{EventID: follow.EventID, Reason: "needs reassignment"})
 	returnedID := readReturnID(t, returned)
 	corefixture.WaitRouteStatus(t, p, returnedID, "sent")
 	returnedBatch := inputWithEvent(router.SessionID, returnedID)

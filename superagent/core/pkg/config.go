@@ -21,12 +21,6 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
-// Source identifies a Trigger account.
-type Source struct {
-	Source    string
-	AccountID string
-}
-
 type Config struct {
 	Runtimes         []massd.RuntimeDeclaration `mapstructure:"-"`
 	Massd            *MassdConfig               `mapstructure:"massd"`

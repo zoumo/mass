@@ -18,7 +18,7 @@ const inlineMessageBytes = 2 * 1024
 func prepareEvent(ctx context.Context, tx *sql.Tx, b Binding, d *Event) (bool, error) {
 	// A routing decision can commit before the input receipt. Recheck the
 	// current request even when retrying the same event after a crash.
-	if d.Recipient.Kind == "router" && d.Kind == routeRequestKind {
+	if d.Recipient.Kind == "router" && d.Kind == RouteRequestKind {
 		var current bool
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS (
  SELECT 1 FROM routing_events request JOIN trigger_messages message ON message.id=request.message_id
@@ -30,7 +30,7 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b Binding, d *Event) (bool, e
 	if d.Recipient.Kind == "ticket" {
 		return workEventCurrent(ctx, tx, b, *d)
 	}
-	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind || d.Kind == routedMessageKind {
+	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind || d.Kind == RoutedMessageKind {
 		return true, nil
 	}
 	issue, err := readIssue(ctx, tx, d.Recipient.IssueID)
@@ -188,8 +188,8 @@ func (s *Service) SelectInternalBatch(ctx context.Context, b Binding) (Batch, er
 			minimal.truncated = true
 			view.ticket = nil
 		}
-		inlineIssue := b.Role == "issue" && view.Kind == routedMessageKind
-		inlineRouter := b.Role == "router" && view.Kind == routeRequestKind
+		inlineIssue := b.Role == "issue" && view.Kind == RoutedMessageKind
+		inlineRouter := b.Role == "router" && view.Kind == RouteRequestKind
 
 		ticketWork := b.Role == "ticket" &&
 			(view.Kind == ticketSessionStarted || view.Kind == ticketSessionUpdateKind || view.Kind == contextSupplement)
@@ -204,7 +204,7 @@ func (s *Service) SelectInternalBatch(ctx context.Context, b Binding) (Batch, er
 			view.issue = boundIssue
 		}
 		if !view.truncated && view.Content == nil && len(view.Refs) != 0 &&
-			view.Refs[0].Kind == messageRefKind && (inlineIssue || inlineRouter) {
+			view.Refs[0].Kind == MessageRefKind && (inlineIssue || inlineRouter) {
 			err = view.loadStructuredTriggerMessage(ctx, tx, b)
 		} else if !view.truncated && ticketWork {
 			if boundTicket == nil {
@@ -309,7 +309,7 @@ func (d *Event) loadInlineRefs(ctx context.Context, tx *sql.Tx, markdown *markdo
 	indices := make(map[string]int)
 	var ids []string
 	for index, ref := range d.Refs {
-		if ref.Inline && ref.Kind == messageRefKind && indices[ref.ID] == 0 {
+		if ref.Inline && ref.Kind == MessageRefKind && indices[ref.ID] == 0 {
 			indices[ref.ID] = index + 1
 			ids = append(ids, ref.ID)
 		}

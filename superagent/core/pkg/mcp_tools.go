@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -39,7 +40,7 @@ func roleTools(role string) []mcp.Tool {
 	evidence := array(objectSchema(map[string]any{"kind": enum("trigger_message", "internal_event"), "id": text}, "kind", "id"))
 	evidence["minItems"] = 1
 	refs := array(map[string]any{"oneOf": []any{
-		objectSchema(map[string]any{"kind": enum(messageRefKind), "id": text, "inline": map[string]any{"type": "boolean", "description": "Set true only when the recipient needs the original text or attachments now. Otherwise grant a reference for on-demand get_trigger_message."}}, "kind", "id"),
+		objectSchema(map[string]any{"kind": enum(delivery.MessageRefKind), "id": text, "inline": map[string]any{"type": "boolean", "description": "Set true only when the recipient needs the original text or attachments now. Otherwise grant a reference for on-demand get_trigger_message."}}, "kind", "id"),
 		objectSchema(map[string]any{"kind": enum("internal_event"), "id": text}, "kind", "id"),
 	}})
 	refs["minItems"] = 1

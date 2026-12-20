@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -44,7 +45,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	router, err := readBinding(ctx, storage.EntClientForTx(tx).SessionBinding)
 	require.NoError(t, err)
-	id, err := store.newIssue(ctx, tx, "issue", "", NewIssue{Title: "Issue", Workspace: t.TempDir()}, model.Now())
+	id, err := store.newIssue(ctx, tx, "issue", "", routing.NewIssue{Title: "Issue", Workspace: t.TempDir()}, model.Now())
 	require.NoError(t, err)
 	issue, err := readIssue(ctx, tx, id)
 	require.NoError(t, err)

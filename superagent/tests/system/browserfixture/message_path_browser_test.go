@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"path/filepath"
 	"sync/atomic"
@@ -47,11 +48,11 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	r := corefixture.TriggerInput("observer-path-rerouted")
 	r.Message.Content[0].Text.Text = "发布前检查：请确认版本、回归结果与值班交接。"
 	// Hold native acceptance until the Issue has returned the original delivery.
-	m, returned := func() (model.Receipt, core.Relation) {
+	m, returned := func() (model.Receipt, routing.Relation) {
 		boundary.Driver.Mu.Lock()
 		defer boundary.Driver.Mu.Unlock()
 		msg := corefixture.SubmitTriggerInput(t, p, f, r)
-		result := corefixture.RoleWork[core.Relation](t, p, firstToken, "decline_trigger_message", core.DeclineMessageRequest{EventID: msg.EventID, Reason: "需要值班同学一起确认"})
+		result := corefixture.RoleWork[routing.Relation](t, p, firstToken, "decline_trigger_message", routing.DeclineMessageRequest{EventID: msg.EventID, Reason: "需要值班同学一起确认"})
 		return msg, result
 	}()
 	reroute := corefixture.NewRoute("path-reroute", f.Dir, m)
@@ -85,9 +86,9 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	corefixture.SetTriggerConversation(&partialInput, "partial")
 	partial := corefixture.SubmitTriggerInput(t, p, f, partialInput)
 	partialIDs := []string{partial.MessageID}
-	pass := core.RouteRequest{
+	pass := routing.RouteRequest{
 		OperationID: "path-first-pass", MessageIDs: partialIDs, RequestEventIDs: map[string]string{partial.MessageID: partial.EventID},
-		Reason: "两个 Issue 各自核对", Targets: []core.RouteTarget{{IssueID: first, MessageIDs: partialIDs}, {IssueID: second, MessageIDs: partialIDs}},
+		Reason: "两个 Issue 各自核对", Targets: []routing.RouteTarget{{IssueID: first, MessageIDs: partialIDs}, {IssueID: second, MessageIDs: partialIDs}},
 	}
 	dispatched := corefixture.Decide(t, p, router, pass)
 	corefixture.WaitDelivered(t, p, partial.MessageID, "issue", second)
@@ -101,7 +102,7 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 		}
 		corefixture.ResultOutbox(t, p, f.Token, result)
 	}
-	partialReturn := corefixture.RoleWork[core.Relation](t, p, secondToken, "decline_trigger_message", core.DeclineMessageRequest{
+	partialReturn := corefixture.RoleWork[routing.Relation](t, p, secondToken, "decline_trigger_message", routing.DeclineMessageRequest{
 		EventID: dispatched.Targets[1].EventIDs[partial.MessageID], Reason: "值班安排待澄清",
 	})
 	pass.OperationID, pass.Reason, pass.RequestEventIDs[partial.MessageID] = "path-second-pass", "值班安排已明确", partialReturn.ID
@@ -113,10 +114,10 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	corefixture.SetTriggerConversation(&gapInput, "gap")
 	gap := corefixture.SubmitTriggerInput(t, p, f, gapInput)
 	gapIDs := []string{gap.MessageID}
-	gapDecision := corefixture.Decide(t, p, router, core.RouteRequest{
+	gapDecision := corefixture.Decide(t, p, router, routing.RouteRequest{
 		OperationID: "path-material-only",
 		MessageIDs:  gapIDs, RequestEventIDs: map[string]string{gap.MessageID: gap.EventID}, Reason: "历史投递",
-		Targets: []core.RouteTarget{{IssueID: second, MessageIDs: gapIDs}},
+		Targets: []routing.RouteTarget{{IssueID: second, MessageIDs: gapIDs}},
 	})
 	corefixture.WaitDelivered(t, p, gap.MessageID, "issue", second)
 	material := corefixture.TicketInput(f.Dir, "path-history-gap")
@@ -150,10 +151,10 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 		case "deliver":
 			holdRead.Store(false)
 		case "route":
-			var decision core.RouteDecision
-			err := callMessagePathTool(r.Context(), p, router, "route_trigger_messages", core.RouteRequest{
+			var decision routing.RouteDecision
+			err := callMessagePathTool(r.Context(), p, router, "route_trigger_messages", routing.RouteRequest{
 				OperationID: "path-transition-route", MessageIDs: transitionIDs, RequestEventIDs: map[string]string{transition.MessageID: transition.EventID},
-				Reason: "分发给发布准备", Targets: []core.RouteTarget{{IssueID: first, MessageIDs: transitionIDs}},
+				Reason: "分发给发布准备", Targets: []routing.RouteTarget{{IssueID: first, MessageIDs: transitionIDs}},
 			}, &decision)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -172,7 +173,7 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 				http.Error(w, "route the fixture message first", http.StatusConflict)
 				return
 			}
-			if err := callMessagePathTool(r.Context(), p, firstToken, "decline_trigger_message", core.DeclineMessageRequest{
+			if err := callMessagePathTool(r.Context(), p, firstToken, "decline_trigger_message", routing.DeclineMessageRequest{
 				EventID: *eventID, Reason: "请重新确认当前目标",
 			}, nil); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)

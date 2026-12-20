@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -20,9 +19,9 @@ import (
 func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 	t.Parallel()
 	primary := corefixture.TriggerSource
-	secondAccount := core.Source{Source: primary.Source, AccountID: "account-2"}
-	secondSource := core.Source{Source: "another", AccountID: primary.AccountID}
-	unmatched := core.Source{Source: primary.Source, AccountID: "missing"}
+	secondAccount := delivery.Source{Source: primary.Source, AccountID: "account-2"}
+	secondSource := delivery.Source{Source: "another", AccountID: primary.AccountID}
+	unmatched := delivery.Source{Source: primary.Source, AccountID: "missing"}
 
 	indexCount := func(t *testing.T, db *sql.DB) int {
 		t.Helper()
@@ -56,7 +55,7 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 		t.Helper()
 		return corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 	}
-	enqueue := func(name string, source core.Source) delivery.OutboxItem {
+	enqueue := func(name string, source delivery.Source) delivery.OutboxItem {
 		t.Helper()
 		input := corefixture.TriggerInput(name)
 		if source.Source != primary.Source {
@@ -75,7 +74,7 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 		t.Helper()
 		return corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(item, outcome, code))
 	}
-	listDelivery := func(source core.Source, query string) model.Page {
+	listDelivery := func(source delivery.Source, query string) model.Page {
 		t.Helper()
 		return corefixture.ListOutbox(t, p.Endpoint, f.Token, query, source)
 	}
@@ -151,7 +150,7 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 		readIDs(listDelivery(secondAccount, ""), otherAccountItem)
 		readIDs(listDelivery(secondSource, ""), otherSourceItem)
 		readIDs(listDelivery(unmatched, ""))
-		for _, source := range []core.Source{secondAccount, secondSource} {
+		for _, source := range []delivery.Source{secondAccount, secondSource} {
 			code, raw := corefixture.Request(t, http.MethodGet, p.Endpoint,
 				corefixture.ChannelOutboxPath+"?view=delivery&"+continuation, f.Token, nil, source)
 			errorCode(t, code, raw, http.StatusBadRequest, "invalid_argument")

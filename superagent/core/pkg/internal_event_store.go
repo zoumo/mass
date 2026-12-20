@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"strings"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -103,7 +104,7 @@ func (d *internalEvent) agentPromptFields() map[string]any {
 	if d.Content != nil {
 		event["content"] = d.Content
 	}
-	if d.Kind == routeRequestKind && len(d.routing) != 0 {
+	if d.Kind == delivery.RouteRequestKind && len(d.routing) != 0 {
 		event["threadId"] = d.threadID
 		event["routing"] = d.routing
 	}
@@ -158,32 +159,32 @@ var eventModes = map[eventRoute]eventMode{
 	{ticketSessionUpdateKind, "issue", "ticket"}: requestWork,
 	{contextSupplement, "issue", "ticket"}:       injectContext,
 
-	{contextSupplement, "core", "issue"}:           injectContext,
-	{ticketReplyKind, "ticket", "issue"}:           notifyRole,
-	{uncertainReplyKind, "core", "issue"}:          notifyRole,
-	{replyReminderKind, "core", "ticket"}:          notifyRole,
-	{"issue_retitled", "issue", "issue"}:           recordOnly,
-	{"issue_blocked", "issue", "issue"}:            recordOnly,
-	{"issue_unblocked", "issue", "issue"}:          recordOnly,
-	{"issue_summary_updated", "issue", "issue"}:    recordOnly,
-	{"issue_completed", "issue", "issue"}:          recordOnly,
-	{"issue_canceled", "issue", "issue"}:           recordOnly,
-	{"issue_reopened", "issue", "issue"}:           recordOnly,
-	{"ticket_created", "issue", "ticket"}:          recordOnly,
-	{"ticket_blocked", "issue", "ticket"}:          recordOnly,
-	{"ticket_completed", "issue", "ticket"}:        recordOnly,
-	{"ticket_canceled", "issue", "ticket"}:         recordOnly,
-	{"ticket_reopened", "issue", "ticket"}:         recordOnly,
-	{"pull_request_registered", "issue", "core"}:   recordOnly,
-	{"pull_request_registered", "ticket", "issue"}: recordOnly,
-	{routeRequestKind, "core", "router"}:           notifyRole,
-	{routeRequestKind, "issue", "router"}:          notifyRole,
-	{routedMessageKind, "router", "issue"}:         notifyRole,
-	{routedMessageKind, "core", "issue"}:           notifyRole,
-	{"binding_recovered", "core", "issue"}:         notifyRole,
-	{"binding_recovered", "core", "router"}:        notifyRole,
-	{outboxFailedKind, "core", "router"}:           notifyRole,
-	{outboxFailedKind, "core", "issue"}:            notifyRole,
+	{contextSupplement, "core", "issue"}:            injectContext,
+	{ticketReplyKind, "ticket", "issue"}:            notifyRole,
+	{uncertainReplyKind, "core", "issue"}:           notifyRole,
+	{replyReminderKind, "core", "ticket"}:           notifyRole,
+	{"issue_retitled", "issue", "issue"}:            recordOnly,
+	{"issue_blocked", "issue", "issue"}:             recordOnly,
+	{"issue_unblocked", "issue", "issue"}:           recordOnly,
+	{"issue_summary_updated", "issue", "issue"}:     recordOnly,
+	{"issue_completed", "issue", "issue"}:           recordOnly,
+	{"issue_canceled", "issue", "issue"}:            recordOnly,
+	{"issue_reopened", "issue", "issue"}:            recordOnly,
+	{"ticket_created", "issue", "ticket"}:           recordOnly,
+	{"ticket_blocked", "issue", "ticket"}:           recordOnly,
+	{"ticket_completed", "issue", "ticket"}:         recordOnly,
+	{"ticket_canceled", "issue", "ticket"}:          recordOnly,
+	{"ticket_reopened", "issue", "ticket"}:          recordOnly,
+	{"pull_request_registered", "issue", "core"}:    recordOnly,
+	{"pull_request_registered", "ticket", "issue"}:  recordOnly,
+	{delivery.RouteRequestKind, "core", "router"}:   notifyRole,
+	{delivery.RouteRequestKind, "issue", "router"}:  notifyRole,
+	{delivery.RoutedMessageKind, "router", "issue"}: notifyRole,
+	{delivery.RoutedMessageKind, "core", "issue"}:   notifyRole,
+	{"binding_recovered", "core", "issue"}:          notifyRole,
+	{"binding_recovered", "core", "router"}:         notifyRole,
+	{outboxFailedKind, "core", "router"}:            notifyRole,
+	{outboxFailedKind, "core", "issue"}:             notifyRole,
 }
 
 func (d *internalEvent) observesTicketExecution() bool {

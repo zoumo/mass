@@ -207,7 +207,7 @@ func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fix
 	t.Helper()
 	var deliveryRecord struct {
 		delivery.OutboxItem
-		core.Source
+		delivery.Source
 		ReplyTarget json.RawMessage
 	}
 	items := corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items
