@@ -7,6 +7,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -49,7 +50,7 @@ func seedIssueBlockObserver(t *testing.T, mux *http.ServeMux) {
 		if stage == "finish" {
 			tool = "complete_issue"
 		}
-		var receipt, current core.Issue
+		var receipt, current issuepkg.Issue
 		if err := callMessagePathTool(r.Context(), p, token, tool, args, &receipt); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

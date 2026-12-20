@@ -24,6 +24,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
@@ -447,7 +448,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	corefixture.WaitRouteStatus(t, p, activity.EventID, "sent")
 	sleepingTask := mcpWork[scheduledtask.ScheduledTask](t, issue, "create_scheduled_task", corefixture.ScheduledTaskInput("before-issue-cancel", corefixture.ScheduledTaskLater))
 	issueCancel := corefixture.CancelIssue("cancel-issue", 1)
-	oldIssue := mcpWork[core.Issue](t, issue, "cancel_issue", issueCancel)
+	oldIssue := mcpWork[issuepkg.Issue](t, issue, "cancel_issue", issueCancel)
 	mcpWorkError(t, issue, "cancel_issue", "stale_binding", issueCancel)
 	require.Equal(t, "canceled", oldIssue.Status)
 	require.Equal(t, "canceled", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID).Status)
@@ -501,13 +502,13 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	require.True(t, foundRecovery)
 	corefixture.WaitRouteStatus(t, p, scheduled.EventID, "sent")
 	corefixture.WaitRouteStatus(t, p, queued.EventID, "sent")
-	require.Equal(t, "canceled", corefixture.ReadRecord[core.Issue](t, p, "issues/"+oldIssue.ID).Status)
+	require.Equal(t, "canceled", corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+oldIssue.ID).Status)
 	newOwner := startRoleMCP(t, f, newIssue)
 	mcpWorkError(t, issue, "update_issue_block", "stale_binding", issueBlockArgs("late", oldIssue.Revision, nil))
 	for _, reason := range []any{nil, corefixture.MarkdownReply("Waiting")} {
 		mcpWorkError(t, newOwner, "update_issue_block", "failed_precondition", issueBlockArgs("late", oldIssue.Revision, reason))
 	}
-	reopenedIssue := mcpWork[core.Issue](t, newOwner, "reopen_issue", corefixture.ReopenIssue("reopen-issue", oldIssue.Revision))
+	reopenedIssue := mcpWork[issuepkg.Issue](t, newOwner, "reopen_issue", corefixture.ReopenIssue("reopen-issue", oldIssue.Revision))
 	require.Equal(t, "active", reopenedIssue.Status)
 	require.Equal(t, oldIssue.Revision+1, reopenedIssue.Revision)
 	require.Equal(t, []scheduledtask.ScheduledTask{sleepingTask}, listIssueScheduledTasks(t, newOwner))
@@ -884,9 +885,9 @@ func testIssueCancelRollback(t *testing.T, status string) {
 	p := f.Start()
 	binding, token := workBoundaryIssue(t, f, p)
 	issue := startRoleMCP(t, f, binding)
-	original := mcpWork[core.Issue](t, issue, "get_issue", struct{}{})
+	original := mcpWork[issuepkg.Issue](t, issue, "get_issue", struct{}{})
 	if status == "blocked" {
-		original = mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("wait", original.Revision, corefixture.MarkdownReply("Await approval")))
+		original = mcpWork[issuepkg.Issue](t, issue, "update_issue_block", issueBlockArgs("wait", original.Revision, corefixture.MarkdownReply("Await approval")))
 	}
 	require.Equal(t, status, original.Status)
 	create := corefixture.TicketInput(f.Dir, "cancel-active")
@@ -897,7 +898,7 @@ func testIssueCancelRollback(t *testing.T, status string) {
 	reply := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", core.ReplyIssueRequest{OperationID: "progress", Content: corefixture.MarkdownReply("Checks passed")})
 	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 	active := mcpWork[core.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": started.Ticket.ID})
-	require.Equal(t, original, mcpWork[core.Issue](t, issue, "get_issue", struct{}{}))
+	require.Equal(t, original, mcpWork[issuepkg.Issue](t, issue, "get_issue", struct{}{}))
 	dependent := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-dependent")).Ticket
 	dependent = block(t, issue, dependent, "block-on-active", "Waiting for input")
 	pending := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-pending")).Ticket
@@ -912,7 +913,7 @@ func testIssueCancelRollback(t *testing.T, status string) {
 	mcpWorkError(t, issue, "cancel_issue", "unavailable", cancel)
 	_, err = db.ExecContext(t.Context(), "DROP TRIGGER reject_cancel")
 	require.NoError(t, err)
-	require.Equal(t, original, mcpWork[core.Issue](t, issue, "get_issue", struct{}{}))
+	require.Equal(t, original, mcpWork[issuepkg.Issue](t, issue, "get_issue", struct{}{}))
 	for _, before := range []core.Ticket{active, dependent, pending} {
 		require.Equal(t, before, mcpWork[core.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": before.ID}))
 	}
@@ -923,7 +924,7 @@ func testIssueCancelRollback(t *testing.T, status string) {
 	}
 	require.Empty(t, internalRows(t, f, "kind IN ('ticket_canceled','issue_canceled')"))
 
-	canceled := mcpWork[core.Issue](t, issue, "cancel_issue", cancel)
+	canceled := mcpWork[issuepkg.Issue](t, issue, "cancel_issue", cancel)
 	require.Equal(t, "canceled", canceled.Status)
 	require.Equal(t, cancel["content"], *canceled.StatusContent)
 	for _, before := range []core.Ticket{active, dependent, pending} {
@@ -945,5 +946,5 @@ func testIssueCancelRollback(t *testing.T, status string) {
 	code, body := corefixture.RequestMCPTool(t, p.Endpoint, "cancel_issue", token, cancel)
 	errorCode(t, code, body, http.StatusConflict, "stale_binding")
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_canceled"), 3)
-	require.Equal(t, canceled, corefixture.ReadRecord[core.Issue](t, p, "issues/"+binding.OwnerID))
+	require.Equal(t, canceled, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+binding.OwnerID))
 }

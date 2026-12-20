@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -402,7 +403,7 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 	args = append(append(projectionArgs(kind, binding), id), args...)
 	project := projection(kind, binding)
 	if kind == "issues" && (binding == nil || binding.Role == "issue") {
-		project = issueWithSubscriptions
+		project = issuepkg.WithSubscriptionsProjection
 	}
 	if kind == "internal-events" {
 		project = "COALESCE((SELECT " + routingEventProjection + " FROM routing_events WHERE event_id=internal_events.event_id)," + project + ")"

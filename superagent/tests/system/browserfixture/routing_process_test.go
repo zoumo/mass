@@ -18,6 +18,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -84,12 +85,12 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	finishedDecision := corefixture.Decide(t, p, token, finishedRoute)
 	finishedBinding := corefixture.WaitBinding(t, p, "issue", finishedDecision.Targets[0].IssueID, "ready")
 	corefixture.WaitDelivered(t, p, finished.MessageID, "issue", finishedBinding.OwnerID)
-	corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, finishedBinding), "complete_issue", corefixture.CompleteIssue("finish", 1, finished.MessageID))
+	corefixture.RoleWork[issuepkg.Issue](t, p, corefixture.RoleToken(t, f, finishedBinding), "complete_issue", corefixture.CompleteIssue("finish", 1, finished.MessageID))
 	boundary.Driver.Mu.Lock()
 	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
 	boundary.Driver.Mu.Unlock()
 	issueToken := corefixture.RoleToken(t, f, issue)
-	corefixture.RoleWork[core.Issue](t, p, issueToken, "update_issue_summary", map[string]any{"operationId": "observer-summary", "expectedRevision": 1, "summary": corefixture.MarkdownReply("Review the **sample build** and archive.")})
+	corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "update_issue_summary", map[string]any{"operationId": "observer-summary", "expectedRevision": 1, "summary": corefixture.MarkdownReply("Review the **sample build** and archive.")})
 	taskRequest := corefixture.ScheduledTaskInput("observer-scheduled-task", corefixture.ScheduledTaskLater)
 	task := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, issueToken, "create_scheduled_task", taskRequest)
 	content := []events.ContentBlock{events.Text("Review the archived build.")}

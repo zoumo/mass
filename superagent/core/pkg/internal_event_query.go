@@ -9,6 +9,8 @@ import (
 	"math"
 	"strings"
 
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -90,7 +92,7 @@ func (s *Store) queryEvents(ctx context.Context, b SessionBinding, id string, ar
 		return nil, model.Problem("invalid_argument", "issueId and ticketId are mutually exclusive")
 	case args.IssueID != "":
 		c.Kind, c.ID = "issue", string(args.IssueID)
-		if _, err := readIssue(ctx, tx, c.ID); err != nil {
+		if _, err := issuepkg.Read(ctx, tx, c.ID); err != nil {
 			return nil, err
 		}
 	case args.TicketID != "":

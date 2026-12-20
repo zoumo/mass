@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -39,7 +39,7 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	third := createIssue("issue-list-third", "Separate work")
 	secondBinding := corefixture.WaitBinding(t, p, "issue", second, "ready")
 	issue := startRoleMCP(t, f, secondBinding)
-	completed := mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("issue-list-complete", 1, sources["issue-list-second"]))
+	completed := mcpWork[issuepkg.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("issue-list-complete", 1, sources["issue-list-second"]))
 	require.Equal(t, "completed", completed.Status)
 	mcpWorkError(t, issue, "list_issues", "forbidden", struct{}{})
 
@@ -77,10 +77,10 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	_, err = db.ExecContext(t.Context(), "DROP INDEX issues_created_at")
 	require.NoError(t, err)
 
-	checkPage := func(result model.Page, ids ...string) []core.Issue {
+	checkPage := func(result model.Page, ids ...string) []issuepkg.Issue {
 		t.Helper()
 		require.Len(t, result.Items, len(ids))
-		issues := make([]core.Issue, len(ids))
+		issues := make([]issuepkg.Issue, len(ids))
 		for i, id := range ids {
 			require.NoError(t, json.Unmarshal(result.Items[i], &issues[i]))
 			require.Equal(t, id, issues[i].ID)

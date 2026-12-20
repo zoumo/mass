@@ -186,19 +186,24 @@ func EnqueueEvent(ctx context.Context, tx *sql.Tx, d Event) error {
 			return err
 		}
 	}
-	var refs, content, info any
+	var refs any = "[]"
+	var content, info any
 	var err error
 	if len(d.Refs) > 0 {
-		refs, err = json.Marshal(d.Refs)
+		encoded, encodeErr := json.Marshal(d.Refs)
+		err = encodeErr
 		if err != nil {
 			return model.Problem("invalid_argument", "invalid internal event references")
 		}
+		refs = string(encoded)
 	}
 	if d.Content != nil {
-		content, err = json.Marshal(d.Content)
+		encoded, encodeErr := json.Marshal(d.Content)
+		err = encodeErr
 		if err != nil {
 			return model.Problem("invalid_argument", "invalid internal event JSON content")
 		}
+		content = string(encoded)
 	}
 	if len(d.InternalInfo) > 0 {
 		info = string(d.InternalInfo)

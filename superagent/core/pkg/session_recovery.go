@@ -9,6 +9,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -17,7 +18,7 @@ func (s *Store) preparationRevision(ctx context.Context, b SessionBinding) (int,
 	case "issue":
 		var revision int
 		err := s.database().QueryRowContext(ctx, `SELECT body->>'$.revision' FROM issues
- WHERE id=? AND `+issueBindingID+`=?`, b.OwnerID, b.ID).Scan(&revision)
+ WHERE id=? AND `+issuepkg.IssueBindingID+`=?`, b.OwnerID, b.ID).Scan(&revision)
 		return revision, err
 	case "ticket":
 		return s.ticketHandoffRevision(ctx, b)
@@ -44,7 +45,7 @@ func checkPreparation(ctx context.Context, tx *sql.Tx, saved, b SessionBinding, 
 		}
 		return ticket, checkRevision(ticket.ID, revision, ticket.Revision)
 	case "issue":
-		issue, err := readIssue(ctx, tx, saved.OwnerID)
+		issue, err := issuepkg.Read(ctx, tx, saved.OwnerID)
 		if err != nil || issue.SessionBindingID != saved.ID {
 			return Ticket{}, model.Problem("stale_binding", "Issue binding changed")
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg"
 	issuemodel "github.com/zoumo/mass/superagent/core/pkg/issue"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -62,12 +63,12 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 		require.NoError(t, rows.Close())
 	}
 	ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
-	oldIssue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID)
+	oldIssue := corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+issue.OwnerID)
 	execSQL("CREATE TRIGGER reject_registration BEFORE INSERT ON internal_events WHEN NEW.kind='pull_request_registered' BEGIN SELECT RAISE(ABORT,'registration'); END;")
 	registration := corefixture.PRRegistration("retry", corefixture.FirstPR, corefixture.SecondPR)
 	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "register_pull_requests", ticketToken, registration)
 	errorCode(t, status, body, http.StatusServiceUnavailable, "unavailable")
-	require.Equal(t, oldIssue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID))
+	require.Equal(t, oldIssue, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+issue.OwnerID))
 	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
 	var threads int
 	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM threads WHERE id IN (?,?)", corefixture.FirstPR, corefixture.SecondPR).Scan(&threads))
@@ -80,7 +81,7 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 		corefixture.RoleWork[json.RawMessage](t, p, ticketToken, "register_pull_requests", standalone)
 		require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
 	}
-	require.Equal(t, issue.OwnerID+"-pr1", corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID).PullRequests[0].ID)
+	require.Equal(t, issue.OwnerID+"-pr1", corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+issue.OwnerID).PullRequests[0].ID)
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 1)
 	execSQL("DROP TRIGGER fail_ticket_write")
 
@@ -90,7 +91,7 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 	corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
 	corefixture.RoleWork[json.RawMessage](t, p, ticketToken, "register_pull_requests", registration)
 	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
-	updated := corefixture.RoleWork[core.Issue](t, p, issueToken, "get_issue", map[string][]string{"include": {"pullRequests"}})
+	updated := corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "get_issue", map[string][]string{"include": {"pullRequests"}})
 	require.Len(t, updated.PullRequests, 2)
 	require.Equal(t, []string{corefixture.SecondPR, corefixture.FirstPR}, []string{updated.PullRequests[0].CanonicalURL, updated.PullRequests[1].CanonicalURL})
 	require.Equal(t, issue.OwnerID+"-pr2", updated.PullRequests[1].ID)
@@ -133,7 +134,7 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 		}, event["refs"])
 	}
 	links := func() []issuemodel.PullRequest {
-		return corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID).PullRequests
+		return corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+issue.OwnerID).PullRequests
 	}
 	before := links()
 	require.Len(t, before, 2)
@@ -183,13 +184,13 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	require.Equal(t, subs, readThread(t, p, corefixture.FirstPR).Subscriptions)
 	require.Equal(t, before, links())
-	current := corefixture.RoleWork[core.Issue](t, p, issueToken, "get_issue", map[string][]string{"include": {"pullRequests"}})
+	current := corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "get_issue", map[string][]string{"include": {"pullRequests"}})
 	require.Equal(t, before, current.PullRequests)
 	rename := map[string]any{"operationId": "rename-restored", "expectedRevision": current.Revision, "title": "Restored review"}
-	renamed := corefixture.RoleWork[core.Issue](t, p, issueToken, "retitle_issue", rename)
+	renamed := corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "retitle_issue", rename)
 	require.Equal(t, before, renamed.PullRequests)
 	leave["operationId"] = "leave-after-rename"
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	require.Empty(t, links()[0].SubscriptionID)
-	require.Equal(t, renamed, corefixture.RoleWork[core.Issue](t, p, issueToken, "retitle_issue", rename))
+	require.Equal(t, renamed, corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "retitle_issue", rename))
 }

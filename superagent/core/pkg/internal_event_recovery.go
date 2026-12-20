@@ -13,6 +13,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
@@ -540,7 +541,7 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 
 func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding, r *Recovery) error {
 	if b.Role == "issue" {
-		t, err := readIssue(ctx, tx, b.OwnerID)
+		t, err := issuepkg.Read(ctx, tx, b.OwnerID)
 		if err != nil {
 			return err
 		}
@@ -569,7 +570,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 	kind := "binding_recovered"
 	var content *model.StructuredContent
 	if b.Role == "issue" {
-		t, err := readIssue(ctx, tx, b.OwnerID)
+		t, err := issuepkg.Read(ctx, tx, b.OwnerID)
 		if err != nil {
 			return err
 		}

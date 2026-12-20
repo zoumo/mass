@@ -13,6 +13,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -143,8 +144,8 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 		require.Equal(t, before, read(before))
 	}
 	require.Nil(t, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+ticket.ID).Stop)
-	done := mcpWork[core.Issue](t, issue, "complete_issue", decision)
-	require.Equal(t, done, mcpWork[core.Issue](t, issue, "complete_issue", decision))
+	done := mcpWork[issuepkg.Issue](t, issue, "complete_issue", decision)
+	require.Equal(t, done, mcpWork[issuepkg.Issue](t, issue, "complete_issue", decision))
 	mcpWorkError(t, issue, "complete_issue", "conflict", corefixture.CompleteIssue("finish", 2, source.MessageID))
 	for _, before := range unfinished {
 		after := read(before)
@@ -211,7 +212,7 @@ func TestIssueArchiveLateTicketCreate(t *testing.T) {
 	}
 	decision := corefixture.CompleteIssue("finish", 1, "")
 	decision["refs"] = []map[string]string{{"kind": "internal_event", "id": work.NotificationEventID}}
-	done := corefixture.RoleWork[core.Issue](t, p, token, "complete_issue", decision)
+	done := corefixture.RoleWork[issuepkg.Issue](t, p, token, "complete_issue", decision)
 	close(release)
 	require.Equal(t, b.OwnerID, done.ID)
 	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "send_to_ticket", token, corefixture.StartRequest("late-send", work.Ticket))
@@ -235,7 +236,7 @@ func TestIssueArchiveConcurrentDispatch(t *testing.T) {
 	require.NoError(t, err)
 	result := make(chan corefixture.MCPHTTPResult, 1)
 	go func() { result <- corefixture.DoMCPRequest(request) }()
-	done := corefixture.RoleWork[core.Issue](t, p, token, "complete_issue", decision)
+	done := corefixture.RoleWork[issuepkg.Issue](t, p, token, "complete_issue", decision)
 	response := <-result
 	require.NoError(t, response.Err)
 	status, body := corefixture.NormalizeMCPToolResult(t, response.Status, response.Body)
@@ -249,7 +250,7 @@ func TestIssueArchiveConcurrentDispatch(t *testing.T) {
 		require.Equal(t, ticket.Revision+1, final.Revision)
 		require.Empty(t, final.CurrentSessionBindingID)
 	}
-	reopened := corefixture.RoleWork[core.Issue](t, p, token, "reopen_issue", corefixture.ReopenIssue("resume", done.Revision))
+	reopened := corefixture.RoleWork[issuepkg.Issue](t, p, token, "reopen_issue", corefixture.ReopenIssue("resume", done.Revision))
 	require.Equal(t, "active", reopened.Status)
 	require.Nil(t, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).Archive)
 	require.Equal(t, final, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
@@ -277,7 +278,7 @@ func TestIssueArchiveScheduledInputWinsInFlight(t *testing.T) {
 	require.Len(t, evidence, 1)
 	decision := corefixture.CompleteIssue("finish", 1, "")
 	decision["refs"] = []map[string]string{{"kind": "internal_event", "id": evidence[0].ID}}
-	done := corefixture.RoleWork[core.Issue](t, p, token, "complete_issue", decision)
+	done := corefixture.RoleWork[issuepkg.Issue](t, p, token, "complete_issue", decision)
 	select {
 	case <-started:
 	case <-time.After(8 * time.Second):
@@ -289,7 +290,7 @@ func TestIssueArchiveScheduledInputWinsInFlight(t *testing.T) {
 	require.Equal(t, message.EventID, corefixture.WaitDelivered(t, p, message.MessageID, "issue", b.OwnerID))
 	waitIssueArchive(t, boundary, p, b)
 	require.EqualValues(t, 2, archives.Load())
-	require.Equal(t, done, corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.OwnerID))
+	require.Equal(t, done, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+b.OwnerID))
 	boundary.Driver.Mu.Lock()
 	defer boundary.Driver.Mu.Unlock()
 	require.Len(t, boundary.Driver.Inputs[b.SessionID], 2)

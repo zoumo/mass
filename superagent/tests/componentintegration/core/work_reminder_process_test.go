@@ -20,6 +20,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -232,7 +233,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 		require.NotEqual(t, unsupportedEventID, historical.EventID)
 	}
 	require.Equal(t, afterReply, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID))
-	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+issueBinding.OwnerID).Status)
+	require.Equal(t, "active", corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+issueBinding.OwnerID).Status)
 	t.Log("Ticket observation continued after the unsupported item. Current Session idle scheduled one reminder.")
 }
 

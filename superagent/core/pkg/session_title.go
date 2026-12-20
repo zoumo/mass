@@ -9,6 +9,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 )
 
 type sessionTitleTarget struct {
@@ -23,7 +24,7 @@ func (s *Store) bindingTitle(ctx context.Context, binding SessionBinding) string
 		return "[R]"
 	case "issue":
 		role = "I"
-		query = `SELECT json_extract(body,'$.title') FROM issues WHERE id=? AND ` + issueBindingID + `=?`
+		query = `SELECT json_extract(body,'$.title') FROM issues WHERE id=? AND ` + issuepkg.IssueBindingID + `=?`
 	case "ticket":
 		role = "T"
 		query = `SELECT json_extract(body,'$.title') FROM tickets WHERE id=? AND ` + ticketBindingID + `=?`

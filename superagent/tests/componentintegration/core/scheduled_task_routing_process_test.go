@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -60,12 +60,12 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 	require.NotEqual(t, first.MessageID, second.MessageID)
 
 	token := corefixture.RoleToken(t, f, issue)
-	blocked := corefixture.RoleWork[core.Issue](t, p, token, "update_issue_block", issueBlockArgs("wait", 1, corefixture.MarkdownReply("Await confirmation")))
+	blocked := corefixture.RoleWork[issuepkg.Issue](t, p, token, "update_issue_block", issueBlockArgs("wait", 1, corefixture.MarkdownReply("Await confirmation")))
 	waiting := trigger("while-blocked")
 	require.Equal(t, first.ThreadID, waiting.ThreadID)
 	require.Equal(t, waiting.EventID, corefixture.WaitDelivered(t, p, waiting.MessageID, "issue", issueID))
-	require.Equal(t, blocked, corefixture.RoleWork[core.Issue](t, p, token, "get_issue", struct{}{}))
-	completed := corefixture.RoleWork[core.Issue](t, p, token, "complete_issue", corefixture.CompleteIssue("finish", blocked.Revision, second.MessageID))
+	require.Equal(t, blocked, corefixture.RoleWork[issuepkg.Issue](t, p, token, "get_issue", struct{}{}))
+	completed := corefixture.RoleWork[issuepkg.Issue](t, p, token, "complete_issue", corefixture.CompleteIssue("finish", blocked.Revision, second.MessageID))
 	require.Equal(t, "completed", completed.Status)
 	third := trigger("third")
 	require.Equal(t, first.ThreadID, third.ThreadID)

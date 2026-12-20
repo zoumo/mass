@@ -97,7 +97,7 @@ func readTicket(ctx context.Context, tx *sql.Tx, id string) (TicketFacts, error)
 
 func checkBinding(ctx context.Context, tx *sql.Tx, b Binding) error {
 	var role, owner, state, sessionID, sessionUID, startID string
-	err := tx.QueryRowContext(ctx, `SELECT role,owner_id,state,json_extract(body,'$.sessionId'),json_extract(body,'$.sessionUid'),json_extract(body,'$.startEventId') FROM session_bindings WHERE id=?`, b.ID).Scan(&role, &owner, &state, &sessionID, &sessionUID, &startID)
+	err := tx.QueryRowContext(ctx, `SELECT role,owner_id,state,coalesce(json_extract(body,'$.sessionId'),''),coalesce(json_extract(body,'$.sessionUid'),''),coalesce(json_extract(body,'$.startEventId'),'') FROM session_bindings WHERE id=?`, b.ID).Scan(&role, &owner, &state, &sessionID, &sessionUID, &startID)
 	if err != nil || role != b.Role || owner != b.OwnerID || state != "ready" || sessionID != b.SessionID || sessionUID != b.SessionUID || startID != b.StartEventID {
 		return model.Problem("stale_binding", "binding is no longer current")
 	}

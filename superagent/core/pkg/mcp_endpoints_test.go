@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
@@ -45,9 +45,9 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	router, err := readBinding(ctx, storage.EntClientForTx(tx).SessionBinding)
 	require.NoError(t, err)
-	id, err := store.newIssue(ctx, tx, "issue", "", routing.NewIssue{Title: "Issue", Workspace: t.TempDir()}, model.Now())
+	id, err := store.issue.Create(ctx, tx, "issue", "", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, model.Now())
 	require.NoError(t, err)
-	issue, err := readIssue(ctx, tx, id)
+	issue, err := issuepkg.Read(ctx, tx, id)
 	require.NoError(t, err)
 	owner, err := readBindingByID(ctx, tx, issue.SessionBindingID)
 	require.NoError(t, err)
