@@ -44,7 +44,7 @@ func mcpRPCError(err error) *rpc2.Error {
 	}
 	var e *model.Error
 	if !errors.As(err, &e) {
-		e = problem("unavailable", "MCP operation failed")
+		e = model.Problem("unavailable", "MCP operation failed")
 	}
 	rpcErr = &rpc2.Error{Code: -32000, Message: e.Message}
 	rpcErr.SetError(e)

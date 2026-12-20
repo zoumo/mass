@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -45,7 +46,7 @@ func roleTools(role string) []mcp.Tool {
 		if canInlineRefs(name) {
 			refsSchema = refs
 		}
-		return tool(name, description, map[string]any{"operationId": text, "ticketId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": refsSchema}, append([]string{"operationId", "ticketId", "expectedRevision"}, required...)...)
+		return tool(name, description, map[string]any{"operationId": text, "ticketId": text, "expectedRevision": revision, "content": model.StructuredContentInputSchema(), "refs": refsSchema}, append([]string{"operationId", "ticketId", "expectedRevision"}, required...)...)
 	}
 	getEvent := map[string]any{"event_id": text, "ticketId": map[string]any{"type": "string", "minLength": 1, "description": "Legacy parameter. Ignored."}}
 	listEvents := toolSchema("list_internal_events", map[string]any{"issueId": text, "ticketId": text, "cursor": text, "limit": limit})
@@ -63,14 +64,14 @@ func roleTools(role string) []mcp.Tool {
 		return append(tools,
 			tool("get_ticket", "Read your bound Ticket and current status.", nil),
 			tool("get_trigger_message", "Read an original Trigger Message granted by your Issue.", map[string]any{"messageId": text}, "messageId"),
-			tool("reply_issue", "Share progress, results or requests for help with your Issue. Reuse operationId on retry.", map[string]any{"operationId": text, "content": structuredContentInputSchema(), "refs": refs}, "content"),
+			tool("reply_issue", "Share progress, results or requests for help with your Issue. Reuse operationId on retry.", map[string]any{"operationId": text, "content": model.StructuredContentInputSchema(), "refs": refs}, "content"),
 		)
 	}
 	messageIncludes := []string{"thread", "replies"}
 	if role == "router" {
 		messageIncludes = append(messageIncludes, "routing")
 	}
-	replyArgs := map[string]any{"operationId": text, "messageId": text, "content": structuredContentInputSchema()}
+	replyArgs := map[string]any{"operationId": text, "messageId": text, "content": model.StructuredContentInputSchema()}
 	tools = append(tools,
 		tool("get_trigger_message", "Read a scoped Message and its full content blocks. Request only the expansions you need. Router can request the current request event ID and routing state.", map[string]any{"messageId": text, "include": include(messageIncludes...)}, "messageId"),
 		tool("list_trigger_messages", "Read visible Message history. Keep the same filters when using a cursor.", map[string]any{"threadId": text, "cursor": text, "limit": limit}),
@@ -92,16 +93,16 @@ func roleTools(role string) []mcp.Tool {
 	registry := mcpSchemaRegistry{huma.NewMapRegistry("", huma.DefaultSchemaNamer)}
 	scheduledContent := map[string]any{"type": "array", "items": (triggerContentSchema{}).Schema(registry), "minItems": 1}
 	schedule := scheduledTaskScheduleSchema()
-	nullableContent := map[string]any{"anyOf": []any{structuredContentInputSchema(), map[string]any{"type": "null"}}}
+	nullableContent := map[string]any{"anyOf": []any{model.StructuredContentInputSchema(), map[string]any{"type": "null"}}}
 	return append(tools,
 		tool("get_issue", "Read your bound Issue. Expand templates, scheduled tasks, or PR associations when needed.", map[string]any{"include": include("executionTemplates", "scheduledTasks", "pullRequests")}),
 		tool("retitle_issue", "Replace the title of your bound Issue.", map[string]any{"operationId": text, "expectedRevision": revision, "title": text}, "operationId", "expectedRevision", "title"),
 		tool("update_issue_summary", "Replace the entire summary. Pass null to clear it.", map[string]any{"operationId": text, "expectedRevision": revision, "summary": nullableContent}, "operationId", "expectedRevision", "summary"),
 		tool("update_issue_block", "Set or replace the reason your Issue is blocked without pausing work. Pass null to clear it.", map[string]any{"operationId": text, "expectedRevision": revision, "reason": nullableContent}, "operationId", "expectedRevision", "reason"),
-		tool("complete_issue", "Send the final reply first. Record your conclusion, complete unfinished Tickets and archive related Sessions when idle. Cite Trigger Messages in your history or any existing internal event as evidence.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": evidence}, "operationId", "expectedRevision", "content", "refs"),
-		tool("cancel_issue", "Record a reason, cancel unfinished Tickets and stop related work.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema()}, "operationId", "expectedRevision", "content"),
+		tool("complete_issue", "Send the final reply first. Record your conclusion, complete unfinished Tickets and archive related Sessions when idle. Cite Trigger Messages in your history or any existing internal event as evidence.", map[string]any{"operationId": text, "expectedRevision": revision, "content": model.StructuredContentInputSchema(), "refs": evidence}, "operationId", "expectedRevision", "content", "refs"),
+		tool("cancel_issue", "Record a reason, cancel unfinished Tickets and stop related work.", map[string]any{"operationId": text, "expectedRevision": revision, "content": model.StructuredContentInputSchema()}, "operationId", "expectedRevision", "content"),
 		tool("reopen_issue", "Resume a terminal Issue and clear its current conclusion.", map[string]any{"operationId": text, "expectedRevision": revision}, "operationId", "expectedRevision"),
-		tool("create_ticket", "Choose a template and title. Include content to start now, or omit it to leave the Ticket pending.", map[string]any{"operationId": text, "title": text, "template": text, "workspace": text, "content": structuredContentInputSchema(), "refs": refs}, "operationId", "title", "template"),
+		tool("create_ticket", "Choose a template and title. Include content to start now, or omit it to leave the Ticket pending.", map[string]any{"operationId": text, "title": text, "template": text, "workspace": text, "content": model.StructuredContentInputSchema(), "refs": refs}, "operationId", "title", "template"),
 		tool("get_ticket", "Read a Ticket in your Issue.", map[string]any{"ticketId": text}, "ticketId"),
 		tool("list_tickets", "List Tickets in your Issue, optionally filtered by status.", map[string]any{"status": enum("pending", "active", "blocked", "completed", "canceled"), "cursor": text, "limit": limit}),
 		ticketTool("send_to_ticket", "Start, resume or steer work. Grant original messages via refs.", "content"),

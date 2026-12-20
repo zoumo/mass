@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"time"
@@ -69,7 +70,7 @@ func newObserverOTLPUpstream(config *otlpexport.SignalConfig) (*observerOTLPUpst
 		opts := append(config.DialOptions(), grpc.WithNoProxy(), grpc.WithUserAgent("superagent-web-otlp"))
 		conn, err := grpc.NewClient(config.Endpoint.Host, opts...)
 		if err != nil {
-			return nil, problem("unavailable", "cannot initialize Web OTLP gRPC client")
+			return nil, model.Problem("unavailable", "cannot initialize Web OTLP gRPC client")
 		}
 		upstream.grpc = conn
 		return upstream, nil

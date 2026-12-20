@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"strings"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -48,7 +49,7 @@ func checkInternalEventRef(ctx context.Context, tx *sql.Tx, id string) error {
 		return storageError()
 	}
 	if !exists {
-		return problem("not_found", "internal event not found")
+		return model.Problem("not_found", "internal event not found")
 	}
 	return nil
 }
@@ -199,11 +200,11 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 	if !ok || strings.TrimSpace(d.ID) == "" || len(d.ID) > 128 ||
 		!d.Sender.valid() || !d.Recipient.valid() ||
 		(mode != recordOnly && d.Content == nil && len(d.InternalInfo) == 0 && len(d.Refs) == 0) {
-		return problem("invalid_argument", "invalid internal event identity or content")
+		return model.Problem("invalid_argument", "invalid internal event identity or content")
 	}
 	for _, ref := range d.Refs {
 		if ref.Kind == "" || ref.ID == "" {
-			return problem("invalid_argument", "invalid internal event reference")
+			return model.Problem("invalid_argument", "invalid internal event reference")
 		}
 	}
 	for _, r := range []eventIdentity{d.Sender, d.Recipient} {
@@ -211,20 +212,20 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 			var owner string
 			err := tx.QueryRowContext(ctx, "SELECT issue_id FROM tickets WHERE id=?", r.TicketID).Scan(&owner)
 			if errors.Is(err, sql.ErrNoRows) {
-				return problem("not_found", "ticket not found")
+				return model.Problem("not_found", "ticket not found")
 			}
 			if err != nil {
 				return storageError()
 			}
 			if (d.Sender.Kind == "issue" && owner != d.Sender.IssueID) || (d.Recipient.Kind == "issue" && owner != d.Recipient.IssueID) {
-				return problem("forbidden", "event participants belong to different issues")
+				return model.Problem("forbidden", "event participants belong to different issues")
 			}
 		}
 		if err := checkEventIdentity(ctx, tx, r, mode != recordOnly && r == d.Recipient && d.Kind != contextSupplement); err != nil {
 			return err
 		}
 	}
-	create := entClientForTx(tx).InternalEvent.Create().SetID(d.ID).SetKind(d.Kind).
+	create := storage.EntClientForTx(tx).InternalEvent.Create().SetID(d.ID).SetKind(d.Kind).
 		SetSenderKind(d.Sender.Kind).SetSenderID(d.Sender.id()).SetReceiverKind(d.Recipient.Kind).SetReceiverID(d.Recipient.id()).SetRequiresDelivery(mode != recordOnly)
 	if mode != recordOnly {
 		create.SetStatus(internalevent.StatusPending)
@@ -232,25 +233,25 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 	if len(d.Refs) > 0 {
 		refs, err := json.Marshal(d.Refs)
 		if err != nil {
-			return problem("invalid_argument", "invalid internal event references")
+			return model.Problem("invalid_argument", "invalid internal event references")
 		}
 		create.SetRefs(string(refs))
 	}
 	if d.Content != nil {
 		content, err := json.Marshal(d.Content)
 		if err != nil {
-			return problem("invalid_argument", "invalid internal event JSON content")
+			return model.Problem("invalid_argument", "invalid internal event JSON content")
 		}
 		create.SetContent(string(content))
 	}
 	if len(d.InternalInfo) > 0 {
 		body, err := json.Marshal(d.InternalInfo)
 		if err != nil {
-			return problem("invalid_argument", "invalid internal event JSON content")
+			return model.Problem("invalid_argument", "invalid internal event JSON content")
 		}
 		create.SetInternalInfo(string(body))
 	}
-	if err := create.SetCreatedAt(now()).Exec(ctx); err != nil {
+	if err := create.SetCreatedAt(model.Now()).Exec(ctx); err != nil {
 		return storageError()
 	}
 	if mode == recordOnly {
@@ -285,14 +286,14 @@ func checkEventIdentity(ctx context.Context, tx *sql.Tx, r eventIdentity, recipi
 			return err
 		}
 		if ticket.CurrentSessionBindingID == "" {
-			return problem("stale_binding", "ticket has no current binding")
+			return model.Problem("stale_binding", "ticket has no current binding")
 		}
 		binding, err := loadTicketBinding(ctx, tx, ticket.CurrentSessionBindingID)
 		if err != nil {
 			return err
 		}
 		if binding.OwnerID != ticket.ID {
-			return problem("stale_binding", "ticket owner changed")
+			return model.Problem("stale_binding", "ticket owner changed")
 		}
 		_, err = ticketForBinding(ctx, tx, binding)
 		return err
@@ -319,7 +320,7 @@ func scanInternalEvent(row interface{ Scan(...any) error }, d *internalEvent, cr
 // supersedeInternalEvent fences an unconfirmed item. A late receipt cannot
 // change its state and a confirmed item retains its acceptance history.
 func supersedeInternalEvent(ctx context.Context, tx *sql.Tx, id string) error {
-	return entClientForTx(tx).InternalEvent.Update().Where(internalevent.IDEQ(id),
+	return storage.EntClientForTx(tx).InternalEvent.Update().Where(internalevent.IDEQ(id),
 		internalevent.StatusIn(internalevent.StatusPending, internalevent.StatusDispatching)).
 		SetStatus(internalevent.StatusSuperseded).Exec(ctx)
 }

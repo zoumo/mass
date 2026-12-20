@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"log/slog"
 	"os"
@@ -65,14 +66,14 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	if section == nil {
 		file, err := os.Open(path)
 		if err != nil {
-			return c, problem("invalid_argument", "cannot read YAML configuration")
+			return c, model.Problem("invalid_argument", "cannot read YAML configuration")
 		}
 		defer file.Close()
 		section = file
 	}
 	var fields map[string]any
 	if err := yaml.NewDecoder(section).Decode(&fields); err != nil {
-		return c, problem("invalid_argument", "cannot read YAML configuration")
+		return c, model.Problem("invalid_argument", "cannot read YAML configuration")
 	}
 	base, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
@@ -109,10 +110,10 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 		return c, err
 	}
 	if external != nil && c.Runtimes != nil {
-		return c, problem("invalid_argument", "runtimes and external massd are mutually exclusive")
+		return c, model.Problem("invalid_argument", "runtimes and external massd are mutually exclusive")
 	}
 	if err := v.MergeConfigMap(fields); err != nil {
-		return c, problem("invalid_argument", "cannot read YAML configuration")
+		return c, model.Problem("invalid_argument", "cannot read YAML configuration")
 	}
 	// Decode the original mapping so unknown empty and null fields are rejected.
 	c.DataDir = v.GetString("dataDir")
@@ -127,7 +128,7 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 		return c, err
 	}
 	if err := decoder.Decode(fields); err != nil {
-		return c, problem("invalid_argument", "configuration contains unknown or invalid fields")
+		return c, model.Problem("invalid_argument", "configuration contains unknown or invalid fields")
 	}
 	c.DataDir = resolve(c.DataDir)
 	c.RemoteComputer = remoteComputer
@@ -143,11 +144,11 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	}
 	if v.IsSet("readAllowedHosts") {
 		if err := v.UnmarshalKey("readAllowedHosts", &c.ReadAllowedHosts, strict); err != nil {
-			return c, problem("invalid_argument", "readAllowedHosts must be a list of strings")
+			return c, model.Problem("invalid_argument", "readAllowedHosts must be a list of strings")
 		}
 		for _, authority := range c.ReadAllowedHosts {
 			if !httpaddress.ValidAuthority(authority) {
-				return c, problem("invalid_argument", "readAllowedHosts entries must be DNS names or IP addresses with an optional port")
+				return c, model.Problem("invalid_argument", "readAllowedHosts entries must be DNS names or IP addresses with an optional port")
 			}
 		}
 	}
@@ -168,14 +169,14 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 		c.Massd.TokenFile = resolve(c.Massd.TokenFile)
 	}
 	if c.DataDir == "" || c.StorageMaxPages < 0 {
-		return c, problem("invalid_argument", "dataDir is required and storageMaxPages must be nonnegative")
+		return c, model.Problem("invalid_argument", "dataDir is required and storageMaxPages must be nonnegative")
 	}
 	_, portNumber, err := httpaddress.SplitListen(c.Listen)
 	if err != nil {
-		return c, problem("invalid_argument", "listen "+err.Error())
+		return c, model.Problem("invalid_argument", "listen "+err.Error())
 	}
 	if portNumber == 0 && c.ExternalURL == "" {
-		return c, problem("invalid_argument", "sessions require a fixed listen port for role MCP across Core restarts")
+		return c, model.Problem("invalid_argument", "sessions require a fixed listen port for role MCP across Core restarts")
 	}
 	if _, err := c.mcpOrigin(); err != nil {
 		return c, err
@@ -198,11 +199,11 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 			continue
 		}
 		if found {
-			return SessionsConfig{}, problem("invalid_argument", "configuration contains duplicate sessions fields")
+			return SessionsConfig{}, model.Problem("invalid_argument", "configuration contains duplicate sessions fields")
 		}
 		found = true
 		if _, ok := raw.(map[string]any); !ok {
-			return SessionsConfig{}, problem("invalid_argument", "sessions must be a mapping")
+			return SessionsConfig{}, model.Problem("invalid_argument", "sessions must be a mapping")
 		}
 		decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
 			ErrorUnused: true,
@@ -223,9 +224,9 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 		}
 		if err := decoder.Decode(raw); err != nil {
 			if field, ok := errors.AsType[*mapstructure.DecodeError](err); ok {
-				return SessionsConfig{}, problem("invalid_argument", field.Name()+" contains an unknown field or invalid value")
+				return SessionsConfig{}, model.Problem("invalid_argument", field.Name()+" contains an unknown field or invalid value")
 			}
-			return SessionsConfig{}, problem("invalid_argument", "sessions contains unknown or invalid fields")
+			return SessionsConfig{}, model.Problem("invalid_argument", "sessions contains unknown or invalid fields")
 		}
 		delete(fields, name)
 	}
@@ -261,11 +262,11 @@ const mcpCredentialsDir = "mcp-files"
 func (c Config) prepareMCPFiles() error {
 	dir := filepath.Join(c.DataDir, mcpCredentialsDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return problem("unavailable", "cannot prepare MCP credentials directory")
+		return model.Problem("unavailable", "cannot prepare MCP credentials directory")
 	}
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
-		return problem("failed_precondition", "MCP credentials directory must be private")
+		return model.Problem("failed_precondition", "MCP credentials directory must be private")
 	}
 	return nil
 }

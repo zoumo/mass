@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"sync/atomic"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -16,15 +17,10 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
-func newCoreEntClient(db *sql.DB) *coreent.Client { return storage.NewEntClient(db) }
-
-// entClientForTx binds generated operations to the same connection as raw SQL.
-func entClientForTx(tx *sql.Tx) *coreent.Client { return storage.EntClientForTx(tx) }
-
 func decodeEntityJSON[T any](body []byte, err error) (T, error) {
 	var value T
 	if coreent.IsNotFound(err) {
-		return value, problem("not_found", "resource not found")
+		return value, model.Problem("not_found", "resource not found")
 	}
 	if err != nil || json.Unmarshal(body, &value) != nil {
 		return value, storageError()
@@ -40,7 +36,7 @@ const (
 )
 
 func readIssue(ctx context.Context, tx *sql.Tx, id string) (Issue, error) {
-	row, err := entClientForTx(tx).Issue.Query().Where(issue.BusinessIDEQ(id)).Select(issue.FieldBody).Only(ctx)
+	row, err := storage.EntClientForTx(tx).Issue.Query().Where(issue.BusinessIDEQ(id)).Select(issue.FieldBody).Only(ctx)
 	if err != nil {
 		return decodeEntityJSON[Issue](nil, err)
 	}
@@ -70,7 +66,7 @@ func saveIssue(ctx context.Context, tx *sql.Tx, value *Issue) error {
 }
 
 func readTicket(ctx context.Context, tx *sql.Tx, id string, filters ...predicate.Ticket) (Ticket, error) {
-	row, err := entClientForTx(tx).Ticket.Query().Where(ticket.BusinessIDEQ(id)).Where(filters...).Select(ticket.FieldBody).Only(ctx)
+	row, err := storage.EntClientForTx(tx).Ticket.Query().Where(ticket.BusinessIDEQ(id)).Where(filters...).Select(ticket.FieldBody).Only(ctx)
 	if err != nil {
 		return decodeEntityJSON[Ticket](nil, err)
 	}
@@ -89,17 +85,17 @@ func readBinding(ctx context.Context, bindings *coreent.SessionBindingClient, fi
 	}
 	b, err := decodeEntityJSON[SessionBinding](row.Body, nil)
 	if err == nil && (b.ID != row.BusinessID || b.Role != row.Role || b.OwnerID != row.OwnerID || b.State != row.State) {
-		return SessionBinding{}, problem("stale_binding", "SessionBinding identity or state is inconsistent")
+		return SessionBinding{}, model.Problem("stale_binding", "SessionBinding identity or state is inconsistent")
 	}
 	return b, err
 }
 
 func readBindingByID(ctx context.Context, tx *sql.Tx, id string) (SessionBinding, error) {
-	return readBinding(ctx, entClientForTx(tx).SessionBinding, sessionbinding.BusinessIDEQ(id))
+	return readBinding(ctx, storage.EntClientForTx(tx).SessionBinding, sessionbinding.BusinessIDEQ(id))
 }
 
 func readBindingSpec(ctx context.Context, tx *sql.Tx, id string) (resource.SessionSpec, error) {
-	row, err := entClientForTx(tx).SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).Select(sessionbinding.FieldSpec).Only(ctx)
+	row, err := storage.EntClientForTx(tx).SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).Select(sessionbinding.FieldSpec).Only(ctx)
 	if err != nil {
 		return decodeEntityJSON[resource.SessionSpec](nil, err)
 	}
@@ -112,7 +108,7 @@ func (s *Store) bindingCredentials(ctx context.Context, id string) (SessionBindi
 	row, err := s.entities.SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
 		Select(sessionbinding.FieldBody, sessionbinding.FieldSpec, sessionbinding.FieldToken).Only(ctx)
 	if coreent.IsNotFound(err) {
-		return binding, spec, "", problem("not_found", "resource not found")
+		return binding, spec, "", model.Problem("not_found", "resource not found")
 	}
 	if err != nil || json.Unmarshal(row.Body, &binding) != nil || json.Unmarshal(row.Spec, &spec) != nil {
 		return binding, spec, "", storageError()
@@ -163,7 +159,7 @@ func saveBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 	if err != nil {
 		return storageError()
 	}
-	if err := entClientForTx(tx).SessionBinding.Update().Where(sessionbinding.BusinessIDEQ(b.ID)).
+	if err := storage.EntClientForTx(tx).SessionBinding.Update().Where(sessionbinding.BusinessIDEQ(b.ID)).
 		SetState(b.State).SetNextAttemptAt(b.NextAttemptAt).SetBody(body).Exec(ctx); err != nil {
 		return storageError()
 	}
@@ -175,7 +171,7 @@ func saveBindingBody(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 	if err != nil {
 		return storageError()
 	}
-	if err := entClientForTx(tx).SessionBinding.Update().Where(sessionbinding.BusinessIDEQ(b.ID)).SetBody(body).Exec(ctx); err != nil {
+	if err := storage.EntClientForTx(tx).SessionBinding.Update().Where(sessionbinding.BusinessIDEQ(b.ID)).SetBody(body).Exec(ctx); err != nil {
 		return storageError()
 	}
 	return nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"time"
 
@@ -21,13 +22,13 @@ type SessionBindingInspection struct {
 
 func (s *Server) authorizeOperator(w http.ResponseWriter, r *http.Request) bool {
 	if r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" {
-		s.fail(w, problem("forbidden", "operator access requires a non-browser client"))
+		s.fail(w, model.Problem("forbidden", "operator access requires a non-browser client"))
 		return false
 	}
 	got := sha256.Sum256([]byte(r.Header.Get("Authorization")))
 	expected := sha256.Sum256([]byte("Bearer " + s.credentials.adminToken))
 	if s.credentials.adminToken == "" || subtle.ConstantTimeCompare(got[:], expected[:]) != 1 {
-		s.fail(w, problem("unauthorized", "valid Core admin token is required"))
+		s.fail(w, model.Problem("unauthorized", "valid Core admin token is required"))
 		return false
 	}
 	return true

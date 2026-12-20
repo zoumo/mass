@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"regexp"
@@ -60,7 +61,7 @@ func (s *Server) resourceMetaHandler(table string) http.HandlerFunc {
 		}
 		id, namespace := chi.URLParam(r, "id"), chi.URLParam(r, "namespace")
 		if id == "" || !metaNamespace.MatchString(namespace) {
-			s.fail(w, problem("invalid_argument", "invalid meta resource or namespace"))
+			s.fail(w, model.Problem("invalid_argument", "invalid meta resource or namespace"))
 			return
 		}
 		// table is selected when registering the two resource routes. The JSON
@@ -71,7 +72,7 @@ func (s *Server) resourceMetaHandler(table string) http.HandlerFunc {
 			var raw string
 			err := s.store.db.QueryRowContext(ctx, "SELECT COALESCE(json_extract(meta,?), '{}') FROM "+table+" WHERE id=?", path, id).Scan(&raw)
 			if errors.Is(err, sql.ErrNoRows) {
-				s.fail(w, problem("not_found", "resource not found"))
+				s.fail(w, model.Problem("not_found", "resource not found"))
 			} else if err != nil {
 				s.fail(w, storageError())
 			} else {
@@ -81,12 +82,12 @@ func (s *Server) resourceMetaHandler(table string) http.HandlerFunc {
 		}
 		raw, err := io.ReadAll(httpMaxBytesReader(w, r.Body, resourceMetaLimit))
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-			s.write(w, http.StatusRequestEntityTooLarge, coreHTTPError{Error: problem("invalid_argument", "meta value exceeds 64 KiB")})
+			s.write(w, http.StatusRequestEntityTooLarge, coreHTTPError{Error: model.Problem("invalid_argument", "meta value exceeds 64 KiB")})
 			return
 		}
 		var object map[string]json.RawMessage
 		if err != nil || json.Unmarshal(raw, &object) != nil || object == nil {
-			s.fail(w, problem("invalid_argument", "meta value must be a JSON object"))
+			s.fail(w, model.Problem("invalid_argument", "meta value must be a JSON object"))
 			return
 		}
 		result, err := s.store.db.ExecContext(ctx, "UPDATE "+table+" SET meta=json_set(meta,?,json(?)) WHERE id=?", path, string(raw), id)
@@ -98,7 +99,7 @@ func (s *Server) resourceMetaHandler(table string) http.HandlerFunc {
 		if err != nil {
 			s.fail(w, storageError())
 		} else if n == 0 {
-			s.fail(w, problem("not_found", "resource not found"))
+			s.fail(w, model.Problem("not_found", "resource not found"))
 		} else {
 			w.WriteHeader(http.StatusNoContent)
 		}

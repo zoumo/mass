@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"io"
 	"mime"
 	"net/http"
@@ -21,12 +22,12 @@ import (
 func decodeOutboxResult(w http.ResponseWriter, r *http.Request, request any) error {
 	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || contentType != "application/json" {
-		return problem("invalid_argument", "Content-Type must be application/json")
+		return model.Problem("invalid_argument", "Content-Type must be application/json")
 	}
 	dec := json.NewDecoder(httpMaxBytesReader(w, r.Body, 32<<10))
 	dec.DisallowUnknownFields()
 	if err = dec.Decode(request); err != nil || dec.Decode(new(any)) != io.EOF {
-		return problem("invalid_argument", "invalid Outbox command JSON")
+		return model.Problem("invalid_argument", "invalid Outbox command JSON")
 	}
 	return nil
 }
@@ -40,7 +41,7 @@ func (s *Server) readOutboxDelivery(w http.ResponseWriter, r *http.Request, id s
 		if value := q.Get("limit"); value != "" {
 			limit, err = strconv.Atoi(value)
 			if err != nil {
-				s.fail(w, problem("invalid_argument", "limit must be an integer"))
+				s.fail(w, model.Problem("invalid_argument", "limit must be an integer"))
 				return
 			}
 		}
@@ -92,7 +93,7 @@ func (s *Store) listOutboxDelivery(ctx context.Context, source Source, token str
 		var err error
 		after, err = strconv.ParseInt(c.At, 10, 64)
 		if err != nil || after < 1 || after > c.Upper {
-			return p, problem("invalid_argument", "invalid or mismatched cursor")
+			return p, model.Problem("invalid_argument", "invalid or mismatched cursor")
 		}
 	}
 
@@ -146,26 +147,26 @@ const outboxRetryDelay = time.Minute
 
 func (r OutboxCommand) validate() error {
 	if r.OutboxID == "" || (r.Expected.Status != "pending" && r.Expected.Status != "failed") {
-		return problem("invalid_argument", "outboxId and expected pending or failed state are required")
+		return model.Problem("invalid_argument", "outboxId and expected pending or failed state are required")
 	}
 	if r.TaskID != "" && strings.TrimSpace(r.TaskID) == "" {
-		return problem("invalid_argument", "taskId cannot be blank")
+		return model.Problem("invalid_argument", "taskId cannot be blank")
 	}
 	switch r.Outcome {
 	case "pending":
 		if r.TaskID == "" || r.ErrorCode != "" {
-			return problem("invalid_argument", "pending requires a taskId alone")
+			return model.Problem("invalid_argument", "pending requires a taskId alone")
 		}
 	case "sent":
 		if r.ErrorCode != "" {
-			return problem("invalid_argument", "sent omits errorCode")
+			return model.Problem("invalid_argument", "sent omits errorCode")
 		}
 	case "retryable_failure", "permanent_failure", "unknown":
 		if !triggeridentity.ValidIdentifier(r.ErrorCode) {
-			return problem("invalid_argument", "unsuccessful outcomes require a safe errorCode")
+			return model.Problem("invalid_argument", "unsuccessful outcomes require a safe errorCode")
 		}
 	default:
-		return problem("invalid_argument", "invalid Outbox outcome")
+		return model.Problem("invalid_argument", "invalid Outbox outcome")
 	}
 	return nil
 }
@@ -227,19 +228,19 @@ func (s *Store) changeOutbox(ctx context.Context, source Source, req OutboxComma
 			outcome = "duplicate"
 			return item, nil
 		}
-		return item, problem("conflict", "Outbox receipt changed since the pull")
+		return item, model.Problem("conflict", "Outbox receipt changed since the pull")
 	}
 	if item.Status == "failed" && (current.RetryAt == "" || current.RetryAt > at.Format(utcTimestamp)) {
-		return item, problem("failed_precondition", "Outbox is not eligible for retry")
+		return item, model.Problem("failed_precondition", "Outbox is not eligible for retry")
 	}
 	if item.Status == "pending" && current.TaskID != "" && current.TaskID != req.TaskID {
-		return item, problem("conflict", "result must refer to the recorded channel task")
+		return item, model.Problem("conflict", "result must refer to the recorded channel task")
 	}
 	if item.Status == next.Status && current == expectedResult {
 		outcome = "duplicate"
 		return item, nil
 	}
-	update := entClientForTx(tx).Outbox.Update().Where(outbox.IDEQ(item.ID)).SetStatus(outbox.Status(next.Status))
+	update := storage.EntClientForTx(tx).Outbox.Update().Where(outbox.IDEQ(item.ID)).SetStatus(outbox.Status(next.Status))
 	if next.Receipt == nil {
 		update.ClearReceipt()
 	} else {
@@ -274,7 +275,7 @@ func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item delivery.OutboxI
 		return storageError()
 	}
 	return enqueueInternalEvent(ctx, tx, internalEvent{
-		ID: newID("evt"), Kind: outboxFailedKind, Sender: eventIdentity{Kind: "core"}, Recipient: participant(kind, id),
+		ID: model.NewID("evt"), Kind: outboxFailedKind, Sender: eventIdentity{Kind: "core"}, Recipient: participant(kind, id),
 		InternalInfo: body, Refs: []EventReference{
 			{Kind: "outbox", ID: item.ID}, {Kind: messageRefKind, ID: item.MessageID},
 		},

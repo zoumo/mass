@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/client"
@@ -36,7 +37,7 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at stri
 		return b, err
 	}
 	if b.State == "revoked" || b.OwnerID != ticket.ID || b.IssueID != ticket.IssueID {
-		return b, problem("stale_binding", "Ticket Session no longer owns the current Ticket")
+		return b, model.Problem("stale_binding", "Ticket Session no longer owns the current Ticket")
 	}
 	var dispatched bool
 	if b.Close == nil {
@@ -64,7 +65,7 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at stri
 func recoverStops(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.stop.status','unknown',
  '$.stop.errorCode','stop_response_unconfirmed','$.stop.observationGap','core_stopped_before_stop_settlement',
- '$.stop.observedAt',?) WHERE json_extract(body,'$.stop.status')='dispatching'`, now())
+ '$.stop.observedAt',?) WHERE json_extract(body,'$.stop.status')='dispatching'`, model.Now())
 	return err
 }
 
@@ -97,7 +98,7 @@ func (s *Store) claimStop(ctx context.Context, bindingID string) (StopRequest, e
 	if err != nil {
 		return stop, err
 	}
-	stop.Status, stop.DispatchedAt = "dispatching", now()
+	stop.Status, stop.DispatchedAt = "dispatching", model.Now()
 	if err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.stop',json(?2)) WHERE id=?1", stop, bindingID); err != nil {
 		return stop, err
 	}
@@ -114,7 +115,7 @@ func (s *Server) stopBinding(life, call context.Context, b SessionBinding, spec 
 	} else {
 		stop.Status = "observed"
 	}
-	stop.ObservedAt = now()
+	stop.ObservedAt = model.Now()
 	for {
 		// No retry of the native request. Only persist the already observed result.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(life), time.Second)

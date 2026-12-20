@@ -39,23 +39,23 @@ func validTriggerThreadID(id string) bool {
 func (r SubmitTriggerMessageRequest) prepare(source Source) (Message, []byte, error) {
 	m := r.Message
 	if m.RoutingPolicy != "" && m.RoutingPolicy != "direct" && m.RoutingPolicy != "router" {
-		return Message{}, nil, problem("invalid_argument", "routingPolicy must be direct or router")
+		return Message{}, nil, model.Problem("invalid_argument", "routingPolicy must be direct or router")
 	}
 	if strings.TrimSpace(m.SourceMessageID) == "" || !validTriggerThreadID(m.ThreadID) {
-		return Message{}, nil, problem("invalid_argument", "sourceMessageId and a valid threadId are required")
+		return Message{}, nil, model.Problem("invalid_argument", "sourceMessageId and a valid threadId are required")
 	}
 	if err := (runtime.Input{Content: m.Content}).Validate(); err != nil {
-		return Message{}, nil, problem("invalid_argument", err.Error())
+		return Message{}, nil, model.Problem("invalid_argument", err.Error())
 	}
 	if meta := bytes.TrimSpace(m.Meta); len(meta) != 0 && (meta[0] != '{' || !json.Valid(meta)) {
-		return Message{}, nil, problem("invalid_argument", "_meta must be a JSON object")
+		return Message{}, nil, model.Problem("invalid_argument", "_meta must be a JSON object")
 	}
 	target, err := canonicalReplyTarget(r.ReplyTarget)
 	if err != nil {
 		return Message{}, nil, err
 	}
 	if r.InReplyToOutboxID != "" && !validTriggerThreadID(r.InReplyToOutboxID) {
-		return Message{}, nil, problem("invalid_argument", "inReplyToOutboxId must be a valid identifier")
+		return Message{}, nil, model.Problem("invalid_argument", "inReplyToOutboxId must be a valid identifier")
 	}
 	message := Message{
 		Source:            source.Source,
@@ -75,7 +75,7 @@ func (r SubmitTriggerMessageRequest) prepare(source Source) (Message, []byte, er
 		InReplyToOutboxID string          `json:"inReplyToOutboxId,omitempty"`
 	}{m, target, r.InReplyToOutboxID})
 	if err != nil {
-		return Message{}, nil, problem("invalid_argument", "message cannot be encoded")
+		return Message{}, nil, model.Problem("invalid_argument", "message cannot be encoded")
 	}
 	return message, canonical, nil
 }
@@ -87,31 +87,31 @@ func canonicalReplyTarget(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, nil
 	}
 	if len(raw) > maxReplyTargetBytes {
-		return nil, problem("invalid_argument", "replyTarget exceeds 16 KiB")
+		return nil, model.Problem("invalid_argument", "replyTarget exceeds 16 KiB")
 	}
 	var target map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	if err := decoder.Decode(&target); err != nil || target == nil || decoder.Decode(new(any)) != io.EOF {
-		return nil, problem("invalid_argument", "replyTarget must be a JSON object")
+		return nil, model.Problem("invalid_argument", "replyTarget must be a JSON object")
 	}
 	canonical, err := json.Marshal(target)
 	if err != nil {
-		return nil, problem("invalid_argument", "replyTarget cannot be encoded")
+		return nil, model.Problem("invalid_argument", "replyTarget cannot be encoded")
 	}
 	return canonical, nil
 }
 
 func (s *Store) SubmitTriggerMessage(ctx context.Context, source Source, request SubmitTriggerMessageRequest) (model.Receipt, error) {
 	if strings.TrimSpace(request.OperationID) == "" {
-		return model.Receipt{}, problem("invalid_argument", "operationId is required")
+		return model.Receipt{}, model.Problem("invalid_argument", "operationId is required")
 	}
 	message, canonical, err := request.prepare(source)
 	if err != nil {
 		return model.Receipt{}, err
 	}
 	if strings.HasPrefix(message.ThreadID, scheduledTaskThreadPrefix) {
-		return model.Receipt{}, problem("forbidden", "threadId uses the Core scheduled task namespace")
+		return model.Receipt{}, model.Problem("forbidden", "threadId uses the Core scheduled task namespace")
 	}
 	return s.submitMessage(ctx, source, message, canonical)
 }
@@ -120,10 +120,10 @@ func (s *Store) submitChannelMessage(ctx context.Context, source Source, body io
 	var raw json.RawMessage
 	decoder := json.NewDecoder(body)
 	if err := decoder.Decode(&raw); err != nil || !utf8.Valid(raw) {
-		return model.Receipt{}, problem("invalid_argument", "invalid submitMessage JSON")
+		return model.Receipt{}, model.Problem("invalid_argument", "invalid submitMessage JSON")
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return model.Receipt{}, problem("invalid_argument", "exactly one JSON value is required")
+		return model.Receipt{}, model.Problem("invalid_argument", "exactly one JSON value is required")
 	}
 	var request SubmitTriggerMessageRequest
 	var wire struct {

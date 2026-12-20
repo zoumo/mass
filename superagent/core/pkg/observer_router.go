@@ -41,7 +41,7 @@ ORDER BY p.created_at DESC,p.message_id DESC`
 
 func (s *Store) observerRouterMessages(ctx context.Context, q QueryRequest, includeDirect bool) (model.Page, error) {
 	if q.Limit < 1 || q.Limit > 200 || q.ThreadID != "" || q.TicketID != "" || q.IssueID != "" {
-		return model.Page{}, problem("invalid_argument", "router-messages accepts a limit between 1 and 200 and an optional messageId")
+		return model.Page{}, model.Problem("invalid_argument", "router-messages accepts a limit between 1 and 200 and an optional messageId")
 	}
 	c := cursor{Kind: "router-messages", Parent: q.MessageID, Newest: true}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

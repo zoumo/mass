@@ -37,7 +37,7 @@ func (s *Server) newHTTPAPI() *httpAPI {
 	router := chi.NewRouter()
 	router.Use(s.captureHTTPRoute)
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
-		s.fail(w, problem("not_found", "route not found"))
+		s.fail(w, model.Problem("not_found", "route not found"))
 	})
 	config := huma.DefaultConfig("Superagent HTTP API", "1.0.0")
 	config.OpenAPIPath, config.DocsPath, config.SchemasPath = "", "", ""

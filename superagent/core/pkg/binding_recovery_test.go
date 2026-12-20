@@ -3,6 +3,7 @@ package core
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"testing"
 	"time"
@@ -68,7 +69,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			require.Equal(t, "stale_binding", errorCode(store.updateBindingAtRevision(ctx, competitor, competitor.Generation)))
 			revision := current.Generation
 			if path == "replace" {
-				release := BindingClose{Method: "conditional_close", ResourceVersion: "2", At: now()}
+				release := BindingClose{Method: "conditional_close", ResourceVersion: "2", At: model.Now()}
 				require.NoError(t, store.replaceSession(ctx, current, current.Generation, release))
 				require.Equal(t, "stale_binding", errorCode(store.replaceSession(ctx, current, current.Generation, release)))
 				retired, _, _, err := store.bindingCredentials(ctx, original.ID)
@@ -161,7 +162,7 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	require.NoError(t, err)
 	defer tx.Rollback()
 	ticket := Ticket{ID: "t", IssueID: "i", Workspace: t.TempDir(), ExecutionProfile: cfg.Sessions.Issue}
-	b, err := store.createTicketBinding(ctx, tx, ticket, now(), "dispatch-A")
+	b, err := store.createTicketBinding(ctx, tx, ticket, model.Now(), "dispatch-A")
 	require.NoError(t, err)
 	b.PreparationStarted = true
 	require.NoError(t, saveBinding(ctx, tx, b))
@@ -174,9 +175,9 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	tx, err = store.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	_, err = retireTicketBinding(ctx, tx, ticket, now(), true)
+	_, err = retireTicketBinding(ctx, tx, ticket, model.Now(), true)
 	require.NoError(t, err)
-	_, err = store.createTicketBinding(ctx, tx, ticket, now(), "dispatch-B")
+	_, err = store.createTicketBinding(ctx, tx, ticket, model.Now(), "dispatch-B")
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 	b.State, b.SessionID, b.SessionUID = "ready", "session", "uid"

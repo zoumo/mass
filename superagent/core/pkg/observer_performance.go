@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"math"
 	"net/url"
 	"slices"
@@ -44,7 +45,7 @@ func (s *Server) performance(ctx context.Context, q url.Values) (telemetryPerfor
 	case "24h":
 		seconds, step = 86400, 300
 	default:
-		return result, problem("invalid_argument", "invalid performance window")
+		return result, model.Problem("invalid_argument", "invalid performance window")
 	}
 	// Cover the default minute-long export period at short resolutions.
 	lookback := "[" + strconv.FormatInt(max(90, step), 10) + "s]"
@@ -53,7 +54,7 @@ func (s *Server) performance(ctx context.Context, q url.Values) (telemetryPerfor
 		return result, err
 	}
 	if s.metricsQuery == nil {
-		return result, problem("failed_precondition", "Performance query source is not configured")
+		return result, model.Problem("failed_precondition", "Performance query source is not configured")
 	}
 	until := time.Now().Unix() / step * step
 	from := until - seconds
@@ -63,10 +64,10 @@ func (s *Server) performance(ctx context.Context, q url.Values) (telemetryPerfor
 	}
 	ranges, err := s.metricsQuery.QueryRanges(ctx, expressions, from, until, step)
 	if errors.Is(err, telemetryquery.ErrBusy) {
-		return result, problem("unavailable", "Performance query source is busy")
+		return result, model.Problem("unavailable", "Performance query source is busy")
 	}
 	if err != nil {
-		return result, problem("unavailable", err.Error())
+		return result, model.Problem("unavailable", err.Error())
 	}
 	result = telemetryPerformance{From: from, Until: until, StepSeconds: step, Metrics: make([]performanceMetric, len(queries))}
 	for i, query := range queries {

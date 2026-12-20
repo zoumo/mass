@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
 )
 
@@ -45,7 +46,7 @@ func nextUpdatedAt(ctx context.Context, tx *sql.Tx, createdAt string) (string, e
 func normalizeChangeTime(raw string) (string, error) {
 	at, err := time.Parse(time.RFC3339Nano, raw)
 	if err != nil {
-		return "", problem("invalid_argument", "change time must be RFC 3339")
+		return "", model.Problem("invalid_argument", "change time must be RFC 3339")
 	}
 	return at.UTC().Format(utcTimestamp), nil
 }

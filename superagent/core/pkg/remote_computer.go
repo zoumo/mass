@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"reflect"
 	"slices"
 	"strings"
@@ -36,7 +37,7 @@ func decodeRemoteComputer(fields map[string]any) (*RemoteComputerConfig, error) 
 			continue
 		}
 		if result != nil {
-			return nil, problem("invalid_argument", "configuration contains duplicate remoteComputer fields")
+			return nil, model.Problem("invalid_argument", "configuration contains duplicate remoteComputer fields")
 		}
 		delete(fields, name)
 		computer, err := cuaConfigFields(input, "remoteComputer", "cua")
@@ -71,10 +72,10 @@ func decodeRemoteComputer(fields map[string]any) (*RemoteComputerConfig, error) 
 			}
 			value, ok := raw.(string)
 			if !ok || strings.TrimSpace(value) == "" || strings.ContainsRune(value, 0) {
-				return nil, problem("invalid_argument", field.prefix+field.name+" must be a nonempty string")
+				return nil, model.Problem("invalid_argument", field.prefix+field.name+" must be a nonempty string")
 			}
 			if field.name == "mode" && value != "static" {
-				return nil, problem("invalid_argument", field.prefix+field.name+" must be static")
+				return nil, model.Problem("invalid_argument", field.prefix+field.name+" must be static")
 			}
 			*field.target = value
 		}
@@ -85,19 +86,19 @@ func decodeRemoteComputer(fields map[string]any) (*RemoteComputerConfig, error) 
 func cuaConfigFields(input any, path string, allowed ...string) (map[string]any, error) {
 	fields, ok := input.(map[string]any)
 	if !ok {
-		return nil, problem("invalid_argument", path+" must be a mapping")
+		return nil, model.Problem("invalid_argument", path+" must be a mapping")
 	}
 	result := make(map[string]any, len(fields))
 	for name, value := range fields {
 		key := strings.ToLower(name)
 		if _, exists := result[key]; exists {
-			return nil, problem("invalid_argument", path+" contains a duplicate field")
+			return nil, model.Problem("invalid_argument", path+" contains a duplicate field")
 		}
 		if !slices.Contains(allowed, key) {
 			if path == "remoteComputer.cua" && (key == "command" || key == "configfile") {
-				return nil, problem("invalid_argument", path+" requires relayURL and static auth in place of command and configFile")
+				return nil, model.Problem("invalid_argument", path+" requires relayURL and static auth in place of command and configFile")
 			}
-			return nil, problem("invalid_argument", path+" contains an unknown field")
+			return nil, model.Problem("invalid_argument", path+" contains an unknown field")
 		}
 		result[key] = value
 	}
@@ -114,14 +115,14 @@ func (c *RemoteComputerConfig) resolvePaths(resolve func(string) string) error {
 
 func (c *RemoteComputerConfig) openRelay() (*cua.StaticRelay, error) {
 	if c.CUA.Auth.Mode != "static" {
-		return nil, problem("invalid_argument", "remoteComputer.cua.auth.mode must be static")
+		return nil, model.Problem("invalid_argument", "remoteComputer.cua.auth.mode must be static")
 	}
 	relay, err := cua.NewStaticRelay(cua.StaticRelayOptions{
 		RelayURL: c.CUA.RelayURL, CAFile: c.CUA.CAFile,
 		AdminTokenFile: c.CUA.Auth.AdminTokenFile, AccessTokenFile: c.CUA.Auth.AccessTokenFile,
 	})
 	if err != nil {
-		return nil, problem("invalid_argument", fmt.Sprintf("remoteComputer.cua.%s", err))
+		return nil, model.Problem("invalid_argument", fmt.Sprintf("remoteComputer.cua.%s", err))
 	}
 	return relay, nil
 }
@@ -137,7 +138,7 @@ func cuaRole(role string) bool { return role == "issue" || role == "ticket" }
 func (c Config) managedMCPServers(b SessionBinding) ([]runtime.MCPServer, error) {
 	endpoint, ok := roleMCPFor(b.Role)
 	if !ok {
-		return nil, problem("invalid_argument", "unknown SessionBinding role")
+		return nil, model.Problem("invalid_argument", "unknown SessionBinding role")
 	}
 	origin, err := c.mcpOrigin()
 	if err != nil {

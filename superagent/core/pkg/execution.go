@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"log/slog"
 	"net"
 	"net/url"
@@ -85,27 +86,27 @@ func (p ExecutionProfile) sameSessionProfile(other ExecutionProfile) bool {
 
 func (p ExecutionProfile) validate(field string) error {
 	if len(p.RuntimeRef) > 253 || !runtimeNamePattern.MatchString(p.RuntimeRef) {
-		return problem("invalid_argument", field+".runtimeRef must be a valid Runtime name")
+		return model.Problem("invalid_argument", field+".runtimeRef must be a valid Runtime name")
 	}
 	if p.Model != "" && (strings.TrimSpace(p.Model) == "" || (agent.SessionConfig{Model: p.Model}).Validate() != nil) {
-		return problem("invalid_argument", field+".model must be a nonblank model name")
+		return model.Problem("invalid_argument", field+".model must be a nonblank model name")
 	}
 	if (agent.SessionConfig{Effort: p.Effort}).Validate() != nil {
-		return problem("invalid_argument", field+".effort contains an invalid value")
+		return model.Problem("invalid_argument", field+".effort contains an invalid value")
 	}
 	return nil
 }
 
 func (c TicketSessionConfig) ticketProfile(name string) (ExecutionProfile, error) {
 	if strings.TrimSpace(name) == "" {
-		return ExecutionProfile{}, problem("invalid_argument", "template is required")
+		return ExecutionProfile{}, model.Problem("invalid_argument", "template is required")
 	}
 	for _, template := range c.Templates {
 		if template.Name == name {
 			return template.ExecutionProfile, nil
 		}
 	}
-	return ExecutionProfile{}, problem("invalid_argument", "template must name a configured Ticket template")
+	return ExecutionProfile{}, model.Problem("invalid_argument", "template must name a configured Ticket template")
 }
 
 func (c *SessionsConfig) validate() error {
@@ -114,7 +115,7 @@ func (c *SessionsConfig) validate() error {
 	}
 	namespacePattern := regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 	if len(c.Namespace) > 24 || !namespacePattern.MatchString(c.Namespace) {
-		return problem("invalid_argument", "sessions.namespace must be a DNS label of at most 24 bytes")
+		return model.Problem("invalid_argument", "sessions.namespace must be a DNS label of at most 24 bytes")
 	}
 	if err := c.Router.validate("sessions.router"); err != nil {
 		return err
@@ -123,7 +124,7 @@ func (c *SessionsConfig) validate() error {
 		return err
 	}
 	if len(c.Ticket.Templates) == 0 {
-		return problem("invalid_argument", "sessions.ticket.templates requires at least one template")
+		return model.Problem("invalid_argument", "sessions.ticket.templates requires at least one template")
 	}
 	seen := make(map[string]bool, len(c.Ticket.Templates))
 	for i, template := range c.Ticket.Templates {
@@ -132,10 +133,10 @@ func (c *SessionsConfig) validate() error {
 			return err
 		}
 		if strings.TrimSpace(template.Name) == "" {
-			return problem("invalid_argument", field+".name must be nonblank")
+			return model.Problem("invalid_argument", field+".name must be nonblank")
 		}
 		if seen[template.Name] {
-			return problem("invalid_argument", field+".name duplicates an earlier Ticket template")
+			return model.Problem("invalid_argument", field+".name duplicates an earlier Ticket template")
 		}
 		seen[template.Name] = true
 	}
@@ -145,11 +146,11 @@ func (c *SessionsConfig) validate() error {
 func readPrivate(path string) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
-		return nil, problem("invalid_argument", "capability/token file must be a private regular file")
+		return nil, model.Problem("invalid_argument", "capability/token file must be a private regular file")
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, problem("invalid_argument", "cannot read private capability/token file")
+		return nil, model.Problem("invalid_argument", "cannot read private capability/token file")
 	}
 	return b, nil
 }
@@ -199,7 +200,7 @@ func (s *Store) resetReadyBindings(ctx context.Context) error {
 
 func (s *Store) initializeRouter(ctx context.Context, tx *sql.Tx) error {
 	c := s.config
-	bindings := entClientForTx(tx).SessionBinding
+	bindings := storage.EntClientForTx(tx).SessionBinding
 	b, err := readBinding(ctx, bindings, sessionbinding.RoleEQ("router"), sessionbinding.StateNEQ("revoked"))
 	if err == nil {
 		spec, err := readBindingSpec(ctx, tx, b.ID)
@@ -211,7 +212,7 @@ func (s *Store) initializeRouter(ctx context.Context, tx *sql.Tx) error {
 		// default applies when creating a new binding.
 		configured.DisableNativeEvents = b.DisableNativeEvents
 		if !b.ExecutionProfile.sameSessionProfile(configured) || b.Workspace != c.Sessions.Router.Workspace || b.Namespace != c.Sessions.Namespace+"-router" {
-			return problem("failed_precondition", "sessions configuration differs from persisted Router binding")
+			return model.Problem("failed_precondition", "sessions configuration differs from persisted Router binding")
 		}
 		expected, err := makeSpec(c, b)
 		if err != nil {
@@ -222,7 +223,7 @@ func (s *Store) initializeRouter(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		if !reflect.DeepEqual(spec, expected) {
-			return problem("failed_precondition", "sessions configuration differs from persisted Router binding")
+			return model.Problem("failed_precondition", "sessions configuration differs from persisted Router binding")
 		}
 		return nil
 	}
@@ -230,7 +231,7 @@ func (s *Store) initializeRouter(ctx context.Context, tx *sql.Tx) error {
 	if !errors.As(err, &e) || e.Code != "not_found" {
 		return err
 	}
-	_, err = s.createBinding(ctx, tx, "router", "", c.Sessions.Router.Workspace, now(), 1)
+	_, err = s.createBinding(ctx, tx, "router", "", c.Sessions.Router.Workspace, model.Now(), 1)
 	return err
 }
 
@@ -240,7 +241,7 @@ func (s *Store) createBinding(ctx context.Context, tx *sql.Tx, role, owner, work
 
 func (s *Store) createRoleBinding(ctx context.Context, tx *sql.Tx, role, owner, workspace, at string, generation int, previous SessionBinding) (SessionBinding, error) {
 	c := s.config
-	b := SessionBinding{ID: newID("session-binding"), Role: role, OwnerID: owner, Generation: generation, Workspace: workspace, Namespace: c.Sessions.Namespace + "-router", ExecutionProfile: c.Sessions.Router.ExecutionProfile, State: "pending", CreatedAt: at}
+	b := SessionBinding{ID: model.NewID("session-binding"), Role: role, OwnerID: owner, Generation: generation, Workspace: workspace, Namespace: c.Sessions.Namespace + "-router", ExecutionProfile: c.Sessions.Router.ExecutionProfile, State: "pending", CreatedAt: at}
 	if role == "issue" {
 		b.ExecutionProfile = c.Sessions.Issue
 		b.Namespace = issueNamespace(c, owner)
@@ -263,7 +264,7 @@ func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Tick
 	}
 	if b.OwnerID != ticket.ID || b.IssueID != ticket.IssueID || b.State != "dormant" || b.Recovery != nil && b.Recovery.Status == "reconciling" ||
 		b.Workspace != ticket.Workspace || !b.ExecutionProfile.sameSessionProfile(ticket.ExecutionProfile) || b.Namespace != issueNamespace(s.config, ticket.IssueID) {
-		return b, problem("failed_precondition", "Ticket Session identity or configuration is incompatible")
+		return b, model.Problem("failed_precondition", "Ticket Session identity or configuration is incompatible")
 	}
 	b.StartEventID, b.State, b.LastError, b.NextAttemptAt = eventID, "pending", "", ""
 	b.Recovery = nil
@@ -272,7 +273,7 @@ func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Tick
 
 func (s *Store) newTicketBinding(ticket Ticket, at, eventID string, generation int) SessionBinding {
 	return SessionBinding{
-		ID: newID("session-binding"), Role: "ticket", OwnerID: ticket.ID, IssueID: ticket.IssueID, TicketID: ticket.ID,
+		ID: model.NewID("session-binding"), Role: "ticket", OwnerID: ticket.ID, IssueID: ticket.IssueID, TicketID: ticket.ID,
 		Generation: generation, CreatedAt: at, Workspace: ticket.Workspace, ExecutionProfile: ticket.ExecutionProfile,
 		State: "pending", Namespace: issueNamespace(s.config, ticket.IssueID),
 		Name:         "ticket-" + ticket.ID + "-g" + strconv.Itoa(generation),
@@ -301,13 +302,13 @@ func (s *Store) insertBinding(ctx context.Context, tx *sql.Tx, b, previous Sessi
 	if err != nil {
 		return SessionBinding{}, storageError()
 	}
-	token := newID(roleTokenPrefix) + newID("key")
+	token := model.NewID(roleTokenPrefix) + model.NewID("key")
 	body, err := json.Marshal(b)
 	if err != nil {
 		return SessionBinding{}, storageError()
 	}
 	s.bindingRedaction.revision.Add(1)
-	if err := entClientForTx(tx).SessionBinding.Create().SetBusinessID(b.ID).SetRole(b.Role).
+	if err := storage.EntClientForTx(tx).SessionBinding.Create().SetBusinessID(b.ID).SetRole(b.Role).
 		SetOwnerID(b.OwnerID).SetGeneration(b.Generation).SetCreatedAt(b.CreatedAt).SetToken(token).
 		SetSpec(spec).SetState(b.State).SetBody(body).Exec(ctx); err != nil {
 		return SessionBinding{}, storageError()
@@ -358,7 +359,7 @@ func (s *Store) newIssue(ctx context.Context, tx *sql.Tx, key, digest string, n 
 		return "", err
 	}
 	t := Issue{Title: n.Title, Workspace: n.Workspace, Status: "active", Revision: 1, CreatedAt: at, UpdatedAt: at}
-	issues := entClientForTx(tx).Issue
+	issues := storage.EntClientForTx(tx).Issue
 	row, err := issues.Create().SetCreatedAt(at).SetBody([]byte("{}")).SetCreationKey(key).SetCreationDigest(digest).Save(ctx)
 	if err != nil {
 		return "", storageError()
@@ -379,10 +380,10 @@ func (s *Store) newIssue(ctx context.Context, tx *sql.Tx, key, digest string, n 
 func checkBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 	current, err := readBindingByID(ctx, tx, b.ID)
 	if err != nil {
-		return problem("stale_binding", "binding is no longer available")
+		return model.Problem("stale_binding", "binding is no longer available")
 	}
 	if !sameBinding(current, b) || current.State != "ready" || current.StartEventID != b.StartEventID {
-		return problem("stale_binding", "binding is no longer current")
+		return model.Problem("stale_binding", "binding is no longer current")
 	}
 	if b.Role == "ticket" {
 		_, err := ticketForBinding(ctx, tx, current)
@@ -402,12 +403,12 @@ func (c Config) mcpOrigin() (string, error) {
 		var err error
 		u, err = httpaddress.ParseOrigin(c.ExternalURL)
 		if err != nil {
-			return "", problem("invalid_argument", "externalURL "+err.Error())
+			return "", model.Problem("invalid_argument", "externalURL "+err.Error())
 		}
 	} else {
 		host, port, err := net.SplitHostPort(c.Listen)
 		if err != nil {
-			return "", problem("invalid_argument", "listen must use host:port with a numeric port")
+			return "", model.Problem("invalid_argument", "listen must use host:port with a numeric port")
 		}
 		ip := net.ParseIP(host)
 		if host == "" || ip.IsUnspecified() {
@@ -424,7 +425,7 @@ func (c Config) mcpOrigin() (string, error) {
 		servers = append(servers, runtime.MCPServer{Name: endpoint.name, Type: runtime.MCPTransportHTTP, URL: origin + endpoint.path})
 	}
 	if err := runtime.ValidateMCPServers(servers); err != nil {
-		return "", problem("invalid_argument", "set an HTTPS externalURL for role MCP when listen is not loopback or wildcard")
+		return "", model.Problem("invalid_argument", "set an HTTPS externalURL for role MCP when listen is not loopback or wildcard")
 	}
 	return origin, nil
 }
@@ -493,10 +494,10 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b SessionBinding, r
 				return err
 			}
 		}
-		return problem("stale_binding", "Session preparation ended")
+		return model.Problem("stale_binding", "Session preparation ended")
 	}
 	if saved.SessionUID != "" && (saved.SessionUID != b.SessionUID || saved.SessionID != b.SessionID) {
-		return problem("stale_binding", "Session identity or dispatch changed")
+		return model.Problem("stale_binding", "Session identity or dispatch changed")
 	}
 	if revision != 0 {
 		if _, err := checkPreparation(ctx, tx, saved, b, revision); err != nil {
@@ -505,7 +506,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b SessionBinding, r
 		saved.Recovery = b.Recovery
 		saved.Recovery.LastError = b.LastError
 		if b.State == "ready" {
-			saved.Recovery.Status, saved.Recovery.CompletedAt = "completed", now()
+			saved.Recovery.Status, saved.Recovery.CompletedAt = "completed", model.Now()
 			saved.Recovery.Resume = &ResumeDiagnostic{Classification: "recovered"}
 		}
 	}
@@ -563,11 +564,11 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			return err
 		}
 		if b.Recovery == nil || b.Recovery.Status != "observing" {
-			id := newID("recovery")
+			id := model.NewID("recovery")
 			request := RecoveryRequest{OperationID: id, SessionBindingID: b.ID, Mode: "automatic"}
 			b.Recovery = &Recovery{
 				RecoveryRequest: request,
-				ID:              id, CreatedAt: now(), Status: "observing", SessionID: b.SessionID, SessionUID: b.SessionUID,
+				ID:              id, CreatedAt: model.Now(), Status: "observing", SessionID: b.SessionID, SessionUID: b.SessionUID,
 			}
 		}
 		return s.store.updateBindingAtRevision(ctx, b, revision)
@@ -701,7 +702,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				retry(&runtime.OperationError{Code: "conflict", Reason: "session_writer_unconfirmed"})
 				return
 			}
-			b.Close = &BindingClose{At: now(), Method: "native_session_closed", ResourceVersion: found.Metadata.ResourceVersion, Reusable: true}
+			b.Close = &BindingClose{At: model.Now(), Method: "native_session_closed", ResourceVersion: found.Metadata.ResourceVersion, Reusable: true}
 			if s.store.updateBindingAtRevision(ctx, b, revision) != nil {
 				return
 			}
@@ -793,7 +794,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			// Persist the first attempt before the RPC, including a lost response.
 			firstResume := b.Recovery.ResumeStartedAt == ""
 			if firstResume {
-				b.Recovery.ResumeStartedAt = now()
+				b.Recovery.ResumeStartedAt = model.Now()
 				b.Recovery.Resume = &ResumeDiagnostic{Classification: "attempting"}
 				if s.store.updateBindingAtRevision(ctx, b, revision) != nil {
 					return
@@ -830,7 +831,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 					case applied && (sessionPrepared(observed) || missing && resumeRecoveryMissing(observed)):
 						found, err = observed, nil
 					case applied && temporaryResumeRejection(err) && canReplaceAfterTimeout(b, observed) && s.store.writerReleased(ctx, b):
-						release := BindingClose{At: now(), Method: resource.SessionReasonOwnerReleased, ResourceVersion: observed.Metadata.ResourceVersion}
+						release := BindingClose{At: model.Now(), Method: resource.SessionReasonOwnerReleased, ResourceVersion: observed.Metadata.ResourceVersion}
 						outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, release), "pending")
 						return
 					}
@@ -848,7 +849,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	}
 	if revision != 0 && err == nil && resumeRecoveryMissing(found) {
 		if found.Metadata.ResourceVersion != "" && s.store.writerReleased(ctx, b) {
-			outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, BindingClose{At: now(), Method: resource.SessionReasonRecoveryMissing, ResourceVersion: found.Metadata.ResourceVersion}), "pending")
+			outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, BindingClose{At: model.Now(), Method: resource.SessionReasonRecoveryMissing, ResourceVersion: found.Metadata.ResourceVersion}), "pending")
 			return
 		}
 		retry(&runtime.OperationError{Code: "conflict", Reason: "session_writer_unconfirmed"})
@@ -856,7 +857,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	}
 	if err == nil && (!sessionPrepared(found) || revision != 0 && found.Status.AppliedGeneration != found.Metadata.Generation) {
 		phase = "readiness"
-		err = problem("unavailable", "Session preparation remains unsettled")
+		err = model.Problem("unavailable", "Session preparation remains unsettled")
 	}
 	if err != nil {
 		retry(err)
@@ -873,21 +874,21 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 func closeHandoffSession(ctx context.Context, c *client.Client, b SessionBinding, spec resource.SessionSpec, found resource.Session) (resource.Session, error) {
 	ref := bindingSessionRef(b)
 	if found.Metadata.ResourceVersion == "" || !bindingMatches(b, spec, found) || !ownedOnlineSession(found) || found.Status.State != "idle" {
-		return found, problem("conflict", "waiting for previous work to settle")
+		return found, model.Problem("conflict", "waiting for previous work to settle")
 	}
 	var closed resource.Session
 	if err := c.CloseSessionWithPrecondition(ctx, ref, found.Metadata.ResourceVersion, &closed); err != nil {
 		return found, err
 	}
 	if !bindingMatches(b, spec, closed) || closed.Status.State != "offline" {
-		return found, problem("conflict", "Session close was not confirmed")
+		return found, model.Problem("conflict", "Session close was not confirmed")
 	}
 	var observed resource.Session
 	if err := c.GetSession(ctx, ref, &observed); err != nil {
 		return found, err
 	}
 	if observed.Metadata.ResourceVersion == "" || !bindingMatches(b, spec, observed) || observed.Status.State != "offline" {
-		return found, problem("conflict", "Session changed after close")
+		return found, model.Problem("conflict", "Session changed after close")
 	}
 	return observed, nil
 }
@@ -1030,7 +1031,7 @@ FROM candidate_ids c CROSS JOIN session_bindings b ON b.id=c.id
 ORDER BY b.seq`
 
 func (s *Store) eventCandidates(ctx context.Context) []eventCandidate {
-	rows, err := s.db.QueryContext(ctx, eventCandidatesSQL, now())
+	rows, err := s.db.QueryContext(ctx, eventCandidatesSQL, model.Now())
 	if err != nil {
 		return nil
 	}
@@ -1062,7 +1063,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		s.stopBinding(ctx, call, b, spec)
 		return
 	}
-	if b.Archive != nil && b.Archive.NextAttemptAt <= now() && s.archiveBinding(ctx, call, b, spec) {
+	if b.Archive != nil && b.Archive.NextAttemptAt <= model.Now() && s.archiveBinding(ctx, call, b, spec) {
 		return
 	}
 	switch b.State {
@@ -1096,7 +1097,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 			}
 			defer s.store.sessionInputs.Delete(answerKey)
 		}
-		if b.NextAttemptAt <= now() && ctx.Err() == nil && (b.Recovery == nil || b.Recovery.Status != "reconciling") {
+		if b.NextAttemptAt <= model.Now() && ctx.Err() == nil && (b.Recovery == nil || b.Recovery.Status != "reconciling") {
 			s.prepare(ctx, call, b, token, spec, false)
 		}
 	case "ready":

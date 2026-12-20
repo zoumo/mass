@@ -98,14 +98,14 @@ func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, er
 		valid = false
 	}
 	if !valid || (q.Get("order") != "" && q.Get("order") != "newest") || (event != "" && (token != "" || c.Filter != "all")) {
-		return p, problem("invalid_argument", "invalid activity scope or filter")
+		return p, model.Problem("invalid_argument", "invalid activity scope or filter")
 	}
 	limit := 20
 	if raw := q.Get("limit"); raw != "" {
 		var err error
 		limit, err = strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 200 {
-			return p, problem("invalid_argument", "limit must be between 1 and 200")
+			return p, model.Problem("invalid_argument", "limit must be between 1 and 200")
 		}
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -117,7 +117,7 @@ func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, er
 		data, err := base64.RawURLEncoding.DecodeString(token)
 		var next activityCursor
 		if err != nil || decodeStrict(data, &next) != nil || next.Issue != c.Issue || next.Search != c.Search || next.View != c.View || next.Filter != c.Filter || (c.Issue != "" && next.InternalEvents < 1) || (c.Issue == "" && (next.At == "" || next.ID == "")) {
-			return p, problem("invalid_argument", "invalid or mismatched activity cursor")
+			return p, model.Problem("invalid_argument", "invalid or mismatched activity cursor")
 		}
 		c = next
 	}
@@ -137,7 +137,7 @@ func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, er
 			return p, storageError()
 		}
 		if !exists {
-			return p, problem("not_found", "Issue not found")
+			return p, model.Problem("not_found", "Issue not found")
 		}
 		if token == "" {
 			c.InternalEvents = math.MaxInt64
@@ -178,7 +178,7 @@ func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, er
 		return p, storageError()
 	}
 	if event != "" && len(p.Items) == 0 {
-		return p, problem("not_found", "Issue conversation event not found")
+		return p, model.Problem("not_found", "Issue conversation event not found")
 	}
 	return p, nil
 }

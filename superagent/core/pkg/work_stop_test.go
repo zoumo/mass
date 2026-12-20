@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -143,7 +144,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 			defer srv.Close()
 
 			s := &Server{config: Config{Massd: &MassdConfig{Endpoint: "ws" + strings.TrimPrefix(srv.URL, "http") + "/jsonrpc"}}}
-			stop := &StopRequest{Status: "dispatching", RequestedAt: now()}
+			stop := &StopRequest{Status: "dispatching", RequestedAt: model.Now()}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			s.dispatchStop(ctx, binding, spec, stop)

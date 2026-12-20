@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"strconv"
 
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -79,7 +80,7 @@ func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b Ses
 				continue
 			}
 			if prev.ID == "" || prev.InputHash == "" || !prev.belongsTo(b) {
-				return false, problem("stale_binding", "unconfirmed input belongs to a different Session")
+				return false, model.Problem("stale_binding", "unconfirmed input belongs to a different Session")
 			}
 			// Identical retries share one piece of evidence. Attribute it
 			// once, to the earliest unresolved attempt for this event.
@@ -131,7 +132,7 @@ func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, match
 		path := "$[" + strconv.Itoa(match.index) + "].confirmedBy"
 		// Fence receipts and retries that changed the ledger during History.
 		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,?,'history')
- WHERE event_id=? AND delivery_status='dispatching' AND attempts=?`, now(), path, item.ID, item.attempts)
+ WHERE event_id=? AND delivery_status='dispatching' AND attempts=?`, model.Now(), path, item.ID, item.attempts)
 		if err != nil {
 			return err
 		}

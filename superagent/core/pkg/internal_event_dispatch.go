@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -403,7 +404,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 		return err
 	}
 	if !ready {
-		return problem("stale_binding", "Session binding changed before submission")
+		return model.Problem("stale_binding", "Session binding changed before submission")
 	}
 	if batch.boundTicketRevision != 0 {
 		ticket, _, err := currentBoundTicket(ctx, tx, b)
@@ -411,11 +412,11 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 			return err
 		}
 		if ticket.Revision != batch.boundTicketRevision {
-			return problem("conflict", "Ticket changed before Ticket Session input submission")
+			return model.Problem("conflict", "Ticket changed before Ticket Session input submission")
 		}
 	}
 	if batch.historyOnly {
-		return problem("failed_precondition", "operator reconciliation required before retry")
+		return model.Problem("failed_precondition", "operator reconciliation required before retry")
 	}
 	if batch.items[0].deliveryStatus == "dispatching" {
 		var pending bool
@@ -424,7 +425,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 			return err
 		}
 		if pending {
-			return problem("conflict", "new input arrived during reconciliation")
+			return model.Problem("conflict", "new input arrived during reconciliation")
 		}
 	} else {
 		// Preserve prior evidence, but never replay older work behind a new input.
@@ -439,7 +440,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 	}
 	attempt, err := json.Marshal(eventAttempt{
 		ID: attemptID, BindingID: b.ID, SessionID: b.SessionID, SessionUID: b.SessionUID,
-		Method: batch.method, InputHash: inputHash(batch.input.Content), StartedAt: now(),
+		Method: batch.method, InputHash: inputHash(batch.input.Content), StartedAt: model.Now(),
 	})
 	if err != nil {
 		return err
@@ -450,7 +451,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 			return err
 		}
 		if !current {
-			return problem("stale_binding", "internal event is no longer current")
+			return model.Problem("stale_binding", "internal event is no longer current")
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='dispatching', attempts=json_insert(attempts,'$[#]',json(?))
  WHERE event_id=? AND delivery_status=? AND attempts=?`, string(attempt), item.ID, item.deliveryStatus, item.attempts)
@@ -462,7 +463,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 			return err
 		}
 		if count != 1 {
-			return problem("stale_binding", "internal event was settled or superseded")
+			return model.Problem("stale_binding", "internal event was settled or superseded")
 		}
 		if err := internalDispatch.save(ctx, tx, item.ID, b.Generation); err != nil {
 			return err
@@ -484,7 +485,7 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 	}
 	status := deliveryStatus(a.Status, a.ObservationGap)
 	if status == "sent" {
-		at = now()
+		at = model.Now()
 	}
 	var delivered string
 	for _, item := range batch.items {
@@ -541,7 +542,7 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 	if len(batch.items) == 1 {
 		trace.SpanFromContext(call).SetAttributes(attribute.String("superagent.event.id", batch.items[0].ID))
 	}
-	a := Attempt{ID: newID("attempt")}
+	a := Attempt{ID: model.NewID("attempt")}
 	admitted := false
 	a, watch := s.dispatchSessionInput(call, b, spec, a, batch, func() error {
 		err := s.store.admitInternalBatch(call, b, batch, a.ID)
