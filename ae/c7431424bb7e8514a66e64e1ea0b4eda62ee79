@@ -1,0 +1,22 @@
+verification/binding/checks.json
+  s_9d61a9a118d58f::t_66124813731e13 46-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "aec7431424bb7e8514a66e64e1ea0b4eda62ee79",
+  "prompts": {},
+  "sessions": {
+    "s_9d61a9a118d58f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2949d-f031-7fa2-90da-54e596823f9b",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_66124813731e13": 1
+  }
+}
