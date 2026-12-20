@@ -44,7 +44,7 @@ button:disabled { cursor: default }
 .tabs { background: #07101b; border-bottom: 1px solid var(--line) }
 .tab-inner { gap: 28px; height: 47px }
 .tab-inner a { position: relative; gap: 8px; height: 100%; font-size: 14px; font-weight: 550; color: var(--muted) }
-[data-view=message], [data-view=sessions], [data-view=diagnostics] { --object: var(--teal) }
+[data-view=board], [data-view=message], [data-view=sessions], [data-view=diagnostics] { --object: var(--teal) }
 [data-view=router] { --object: #c4a8ff }
 [data-view=issue] { --object: #88dfa7 }
 [data-view=ticket] { --object: #a7bfdf }
@@ -99,6 +99,16 @@ summary::-webkit-details-marker { display: none }
 .empty { color: var(--muted) }
 .empty { padding: 24px 16px; font-size: 14px }
 .read-error { border: 1px solid #67354b; border-radius: 7px; padding: 10px 14px; color: #fda4af; display: flex; align-items: center; gap: 8px; margin-bottom: 12px }
+.detail-main { min-width: 0; display: grid; gap: 18px }
+.issue-detail, .ticket-detail { grid-template-columns: minmax(0, 1fr) 250px; align-items: start }
+.detail-properties { padding: 17px; position: sticky; top: 18px }
+.detail-properties h2 { font-size: 14px; margin: 0 0 14px }
+.detail-properties dl { display: grid; gap: 9px; margin: 0 }
+.detail-properties dt { color: var(--muted); font-size: 11px }
+.detail-properties dd { margin: -5px 0 2px; overflow-wrap: anywhere }
+.detail-property-links { display: grid; gap: 8px; margin-top: 17px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px }
+.detail-property-links a { color: #80e5d8 }
+@media (max-width: 1000px) { .issue-detail, .ticket-detail { grid-template-columns: minmax(0, 1fr) } .detail-properties { position: static } }
 .mobile-back { display: none }
 @media (max-width: 760px) {
   .top-inner { min-height: 53px }

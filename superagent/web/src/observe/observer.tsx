@@ -3,9 +3,9 @@ import type { Context } from '@opentelemetry/api'
 import type { WorkbenchRow, Page } from '../workbench'
 import { measureView, observerRequest } from './telemetry'
 
-export const perspectives = ['issue-conversation', 'sessions', 'message', 'router', 'issue', 'ticket', 'trace', 'metrics', 'watchdog'] as const
+export const perspectives = ['board', 'issue-conversation', 'sessions', 'message', 'router', 'issue', 'ticket', 'trace', 'metrics', 'watchdog'] as const
 export type Perspective = typeof perspectives[number]
-const defaultPerspective = 'issue-conversation'
+const defaultPerspective = 'board'
 export const observerHome = import.meta.env.BASE_URL
 export type ViewProps = { query: URLSearchParams }
 export type MessageRecord = WorkbenchRow & {

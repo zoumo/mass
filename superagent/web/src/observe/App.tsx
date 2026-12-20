@@ -11,11 +11,13 @@ import Diagnostics from './diagnostics/Diagnostics'
 import TraceView from './TraceView'
 import MetricsView from './MetricsView'
 import WatchdogView from './WatchdogView'
+import BoardView from './BoardView'
 
 const SessionChat = lazy(() => import('./session-chat/SessionChat'))
 const SessionsWorkspace = lazy(() => import('./SessionsWorkspace'))
 
 const views = {
+  board: { title: '看板', subtitle: 'Issue 与 Ticket', icon: Boxes, component: BoardView },
   'issue-conversation': { title: 'Issue 会话', subtitle: '', icon: MessagesSquare, component: IssueConversation },
   sessions: { title: 'Sessions', subtitle: '独立会话', icon: MessagesSquare, component: SessionsWorkspace },
   message: { title: 'Message', subtitle: '消息', icon: Mail, component: MessageView },
