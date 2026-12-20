@@ -50,3 +50,14 @@ func TestDecodeSubmitTriggerMessageRejectsUnknownAndTrailingFields(t *testing.T)
 		}
 	}
 }
+
+func TestStructuredContentRejectsUnknownFields(t *testing.T) {
+	for _, content := range []StructuredContent{
+		{Type: "markdown", Data: json.RawMessage(`{"text":"hello","unexpected":true}`)},
+		{Type: "options", Data: json.RawMessage(`{"prompt":"choose","options":[{"id":"a","label":"A","unexpected":true},{"id":"b","label":"B"}],"unexpected":true}`)},
+	} {
+		if err := content.Normalize(); err == nil {
+			t.Fatalf("expected unknown field rejection for %s", content.Type)
+		}
+	}
+}
