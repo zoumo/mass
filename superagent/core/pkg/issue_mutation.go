@@ -110,7 +110,7 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 		return change, problem("forbidden", "unknown Issue operation")
 	}
 	if change.content != nil {
-		return change, change.content.normalize()
+		return change, change.content.Normalize()
 	}
 	return change, nil
 }
