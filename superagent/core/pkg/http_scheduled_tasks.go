@@ -137,7 +137,7 @@ func (s *Server) postScheduledTask(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	result, err := s.store.commitScheduledTaskOperator(r.Context(), "create_scheduled_task", in.OperationID, createScheduledTask(in))
+	result, err := s.store.commitScheduledTaskOperator(r.Context(), "create_scheduled_task", in.OperationID, scheduledTaskMutation(scheduledtask.CreateMutation(in, scheduledTaskMutationDependencies())))
 	s.writeScheduledTask(w, result, err)
 }
 
@@ -153,7 +153,7 @@ func (s *Server) patchScheduledTask(w http.ResponseWriter, r *http.Request) {
 		ScheduledTaskID: id, OperationID: operationID, ExpectedRevision: in.ExpectedRevision,
 		Changes: in.Changes,
 	}
-	result, err := s.store.commitScheduledTaskOperator(r.Context(), "update_scheduled_task", operationID, updateScheduledTask(change))
+	result, err := s.store.commitScheduledTaskOperator(r.Context(), "update_scheduled_task", operationID, scheduledTaskMutation(scheduledtask.UpdateMutation(change, scheduledTaskMutationDependencies())))
 	s.writeScheduledTask(w, result, err)
 }
 
@@ -169,7 +169,7 @@ func (s *Server) deleteScheduledTask(w http.ResponseWriter, r *http.Request) {
 	}
 	id := resourcePathValue(r, "scheduledTaskId")
 	in := scheduledtask.Revision{ScheduledTaskID: id, ExpectedRevision: revision, OperationID: id + ":" + strconv.Itoa(revision)}
-	result, err := s.store.commitScheduledTaskOperator(r.Context(), "delete_scheduled_task", in.OperationID, deleteScheduledTask(in))
+	result, err := s.store.commitScheduledTaskOperator(r.Context(), "delete_scheduled_task", in.OperationID, scheduledTaskMutation(scheduledtask.DeleteMutation(in, scheduledTaskMutationDependencies())))
 	s.writeScheduledTask(w, result, err)
 }
 
@@ -190,7 +190,7 @@ func (s *Server) listScheduledTaskTriggerMessages(w http.ResponseWriter, r *http
 		return
 	}
 	id := resourcePathValue(r, "scheduledTaskId")
-	exists, err := s.store.scheduledTaskExists(r.Context(), id)
+	exists, err := scheduledtask.Exists(r.Context(), s.store.entities, id)
 	if err != nil {
 		s.fail(w, err)
 		return
