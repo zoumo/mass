@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 func checkStackStatus(t *testing.T, endpoint, overall, massd, github, dws string) {
@@ -32,10 +33,10 @@ func checkStackStatus(t *testing.T, endpoint, overall, massd, github, dws string
 		require.NotContains(t, string(body), private)
 	}
 	var got struct {
-		Status   string               `json:"status"`
-		Core     core.CoreStatus      `json:"core"`
-		Massd    core.ComponentStatus `json:"massd"`
-		Triggers core.TriggerStatuses `json:"triggers"`
+		Status   string                   `json:"status"`
+		Core     core.CoreStatus          `json:"core"`
+		Massd    corehttp.ComponentStatus `json:"massd"`
+		Triggers corehttp.TriggerStatuses `json:"triggers"`
 	}
 	require.NoError(t, json.Unmarshal(body, &got))
 	require.Equal(t, overall, got.Status)

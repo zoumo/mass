@@ -22,6 +22,7 @@ import (
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 type Server struct {
@@ -43,7 +44,7 @@ type Server struct {
 	embeddedMassd                *massd.Instance
 	massdHTTP                    http.Handler
 	watchdogMu                   sync.RWMutex
-	watchdogStatus               WatchdogSnapshot
+	watchdogStatus               corehttp.WatchdogSnapshot
 	watchdogDone                 chan struct{}
 	credentials                  instanceCredentials
 	store                        *Store
@@ -174,7 +175,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	s.http = &http.Server{Handler: s.accessLogHTTP(s.guardHTTP(routes.router)), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	s.admitting.Store(true)
 	if c.WatchdogInterval > 0 {
-		s.watchdogStatus = WatchdogSnapshot{Enabled: true, Running: true}
+		s.watchdogStatus = corehttp.WatchdogSnapshot{Enabled: true, Running: true}
 		s.watchdogDone = make(chan struct{})
 		go s.watchdogLoop(life)
 	}

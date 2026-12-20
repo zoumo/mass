@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/integration/testsupport/watchdogfixture"
 )
 
@@ -30,7 +31,7 @@ func TestWatchdogCompose(t *testing.T) {
 
 	first := awaitComposeTurn(t, log, 1)
 	require.Equal(t, pid, watchdogfixture.ParentPID(t, first.ParentPID), "Claude is a direct child of the Core process")
-	require.Equal(t, core.WatchdogSnapshot{Enabled: true, Running: true}, readWatchdogSnapshot(t, endpoint))
+	require.Equal(t, corehttp.WatchdogSnapshot{Enabled: true, Running: true}, readWatchdogSnapshot(t, endpoint))
 	require.Never(t, func() bool { return len(readPeerEvents(log)) > 1 }, 2*interval, 15*time.Millisecond)
 	assertWatchdogPrompt(t, first)
 
@@ -39,7 +40,7 @@ func TestWatchdogCompose(t *testing.T) {
 	second := awaitComposeTurn(t, log, 2)
 	require.NotEqual(t, first.SessionID, second.SessionID)
 	require.Equal(t, first.ParentPID, second.ParentPID)
-	var snapshot core.WatchdogSnapshot
+	var snapshot corehttp.WatchdogSnapshot
 	require.Eventually(t, func() bool {
 		snapshot = readWatchdogSnapshot(t, endpoint)
 		return snapshot.Latest != nil && snapshot.Latest.Status == "finding"
@@ -93,7 +94,7 @@ watchdog: {interval: %s}
 	return path, config
 }
 
-func readWatchdogSnapshot(t *testing.T, endpoint string) core.WatchdogSnapshot {
+func readWatchdogSnapshot(t *testing.T, endpoint string) corehttp.WatchdogSnapshot {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
@@ -103,7 +104,7 @@ func readWatchdogSnapshot(t *testing.T, endpoint string) core.WatchdogSnapshot {
 	require.NoError(t, err)
 	defer response.Body.Close()
 	require.Equal(t, http.StatusOK, response.StatusCode)
-	var snapshot core.WatchdogSnapshot
+	var snapshot corehttp.WatchdogSnapshot
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&snapshot))
 	return snapshot
 }

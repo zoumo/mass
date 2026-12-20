@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 // WatchdogDefaultTimeout bounds evidence collection and inference.
@@ -279,7 +280,7 @@ func (s *Server) watchdogLoop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		check := WatchdogCheck{
+		check := corehttp.WatchdogCheck{
 			ObservedAt: result.ObservedAt, Status: result.Status, Reason: result.Reason,
 			Judgment: result.Judgment, Recommendation: result.Recommendation, ReleaseUnconfirmed: result.ReleaseUnconfirmed,
 		}
