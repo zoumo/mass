@@ -125,7 +125,7 @@ func instrument(name, source string) string {
 	case "outbox_channel":
 		clock("OUTBOX", 2)
 	}
-	replace("import (\n", "import (\n"+`"github.com/zoumo/mass/superagent/integration/testsupport/corefixture/testdata/corebuild/faults"`+"\n")
+	replace("import (\n", "import (\n"+`"github.com/zoumo/mass/superagent/tests/testdata/corebuild/faults"`+"\n")
 	return source
 }
 
