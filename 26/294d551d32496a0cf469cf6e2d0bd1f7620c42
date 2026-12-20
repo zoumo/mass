@@ -1,0 +1,75 @@
+superagent/core/pkg/routing/types.go
+  s_625170961063e1::t_0ecb72579e649b 102
+superagent/core/pkg/delivery/internal_event_dispatch.go
+  s_625170961063e1::t_fde1bf701c4f37 443
+superagent/core/pkg/delivery/outbox.go
+  s_625170961063e1::t_8069a2fd3596d0 29-30
+  s_625170961063e1::t_9f4d9e6efbd7ca 27-28,31-36
+  s_625170961063e1::t_fde1bf701c4f37 89-91
+superagent/core/pkg/delivery/outbox_channel.go
+  s_625170961063e1::t_22c5ffff96a9b8 41,47-48
+  s_625170961063e1::t_9f4d9e6efbd7ca 107-108,111-116,126-128
+  s_625170961063e1::t_8069a2fd3596d0 109-110
+  s_625170961063e1::t_a9020aab581d51 49
+superagent/core/pkg/delivery/service.go
+  s_625170961063e1::t_dac74ed453ffab 23,25-28
+  s_625170961063e1::t_9f4d9e6efbd7ca 10-11,38
+  s_625170961063e1::t_fde1bf701c4f37 19-22,24,31-37,165-170
+superagent/core/pkg/server/internal_event_dispatch.go
+  s_625170961063e1::t_383c8f28dd167c 39,52,93,168,454
+superagent/core/pkg/server/core_store.go
+  s_625170961063e1::t_9f4d9e6efbd7ca 88-92
+  s_625170961063e1::t_8e68c3584222bb 85-87
+  s_625170961063e1::t_22c5ffff96a9b8 80-84,93
+  s_625170961063e1::t_dac74ed453ffab 117
+superagent/core/pkg/routing/route.go
+  s_625170961063e1::t_7576739293381e 67,96,109-113,235
+  s_625170961063e1::t_0ecb72579e649b 81-85
+superagent/core/pkg/delivery/internal_event_query.go
+  s_625170961063e1::t_fde1bf701c4f37 95,99-100
+  s_625170961063e1::t_fda08f5aac0607 101
+superagent/core/pkg/server/ticket_adapter.go
+  s_625170961063e1::t_383c8f28dd167c 8,46,50,58-59
+superagent/core/pkg/server/trace_associations.go
+  s_625170961063e1::t_8e68c3584222bb 25
+superagent/core/pkg/ticket/mutation.go
+  s_625170961063e1::t_b08403b487a4ce 160-161
+  s_625170961063e1::t_8ace66b5929210 159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "26294d551d32496a0cf469cf6e2d0bd1f7620c42",
+  "prompts": {},
+  "sessions": {
+    "s_625170961063e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a292e2-a716-7c32-ad38-8cbeb582e312",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0ecb72579e649b": 48,
+    "t_22c5ffff96a9b8": 48,
+    "t_383c8f28dd167c": 48,
+    "t_3bb00b4aaa15c3": 48,
+    "t_4ce45387c07ce1": 48,
+    "t_5a766447b836ce": 48,
+    "t_69db2e9b4a24b4": 48,
+    "t_70881d48e687cb": 48,
+    "t_7576739293381e": 48,
+    "t_76c2b629eb551a": 48,
+    "t_8069a2fd3596d0": 48,
+    "t_8e68c3584222bb": 48,
+    "t_99605a47986ecf": 48,
+    "t_9f4d9e6efbd7ca": 48,
+    "t_b08403b487a4ce": 48,
+    "t_b50a53fb1f9913": 48,
+    "t_dac74ed453ffab": 48,
+    "t_e7a2ab0b42ed6e": 48,
+    "t_fde1bf701c4f37": 48
+  }
+}
