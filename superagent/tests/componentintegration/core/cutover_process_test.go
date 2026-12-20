@@ -6,6 +6,7 @@ import (
 	encodingbinary "encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"os"
@@ -441,7 +442,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	accept(issueBinding.SessionID, blockedReply.EventID, "cutover-blocked-reply")
 	waiting := block(t, issue, work.Ticket, "cutover-human-blocker", question)
 	require.Equal(t, "blocked", waiting.Status)
-	reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
+	reply := mcpWork[delivery.OutboxItem](t, issue, "reply_trigger_message", delivery.ReplyRequest{
 		OperationID: "cutover-question", MessageID: first.ID, Content: corefixture.MarkdownReply(question),
 	})
 	var task string

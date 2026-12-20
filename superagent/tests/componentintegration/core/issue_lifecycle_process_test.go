@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"os"
 	"path/filepath"
@@ -174,7 +175,7 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	follow.Message.ThreadID = input.Message.ThreadID
 	received := corefixture.SubmitTriggerInput(t, p, f, follow)
 	corefixture.WaitDelivered(t, p, received.MessageID, "issue", id)
-	reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{OperationID: "answer", MessageID: received.MessageID, Content: corefixture.MarkdownReply("Answered")})
+	reply := mcpWork[delivery.OutboxItem](t, issue, "reply_trigger_message", delivery.ReplyRequest{OperationID: "answer", MessageID: received.MessageID, Content: corefixture.MarkdownReply("Answered")})
 	require.Equal(t, received.MessageID, reply.MessageID)
 	require.Equal(t, done, read())
 	for _, reason := range []any{nil, replacement} {

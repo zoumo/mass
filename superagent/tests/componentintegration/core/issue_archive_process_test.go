@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"sync/atomic"
@@ -125,7 +126,7 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 	}
 	oldIssue, oldTicket := historical(b), historical(ticket)
 	completed := mcpWork[core.WorkReceipt](t, issue, "complete_ticket", acceptance("earlier", create("completed"), work.NotificationEventID)).Ticket
-	reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{OperationID: "final", MessageID: source.MessageID, Content: corefixture.MarkdownReply("Finished")})
+	reply := mcpWork[delivery.OutboxItem](t, issue, "reply_trigger_message", delivery.ReplyRequest{OperationID: "final", MessageID: source.MessageID, Content: corefixture.MarkdownReply("Finished")})
 	decision := corefixture.CompleteIssue("finish", 1, source.MessageID)
 	mcpWorkError(t, issue, "complete_issue", "not_found", corefixture.CompleteIssue("finish", 1, "missing"))
 	_, err := db.ExecContext(t.Context(), `CREATE TRIGGER reject_done BEFORE INSERT ON internal_events WHEN NEW.kind='issue_completed' BEGIN SELECT RAISE(ABORT,'rollback'); END`)

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
@@ -218,10 +219,10 @@ func (s *Server) listMessageRecords(w http.ResponseWriter, r *http.Request, kind
 }
 
 type outboxPatch struct {
-	Expected  OutboxState `json:"expected"`
-	Outcome   string      `json:"outcome" enum:"pending,sent,retryable_failure,permanent_failure,unknown"`
-	TaskID    string      `json:"taskId,omitempty"`
-	ErrorCode string      `json:"errorCode,omitempty"`
+	Expected  delivery.OutboxState `json:"expected"`
+	Outcome   string               `json:"outcome" enum:"pending,sent,retryable_failure,permanent_failure,unknown"`
+	TaskID    string               `json:"taskId,omitempty"`
+	ErrorCode string               `json:"errorCode,omitempty"`
 }
 
 func (s *Server) patchOutboxMessage(w http.ResponseWriter, r *http.Request) {

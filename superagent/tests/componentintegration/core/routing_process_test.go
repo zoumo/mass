@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
@@ -654,7 +655,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 		require.Empty(t, original.ReplyTarget)
 	}
 
-	question := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
+	question := mcpWork[delivery.OutboxItem](t, issue, "reply_trigger_message", delivery.ReplyRequest{
 		OperationID: "ask-date", MessageID: msg.MessageID, Content: corefixture.MarkdownReply("Which date?"),
 	})
 	sent := corefixture.OutboxResult(question, "sent", "")
