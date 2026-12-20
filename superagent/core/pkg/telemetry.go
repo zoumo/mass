@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"strconv"
 	"time"
@@ -90,7 +91,7 @@ func operationOutcome(err error, success string) string {
 	if err == nil {
 		return success
 	}
-	var e *Error
+	var e *model.Error
 	switch {
 	case errors.Is(err, context.Canceled):
 		return "canceled"

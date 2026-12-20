@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"os"
 	"strings"
@@ -36,11 +37,11 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 	var task core.ScheduledTask
 	require.NoError(t, json.Unmarshal(raw, &task))
 	require.Nil(t, task.Owner)
-	trigger := func(operationID string) core.Receipt {
+	trigger := func(operationID string) model.Receipt {
 		t.Helper()
 		triggerStatus, triggerBody := corefixture.Request(t, http.MethodPost, p.Endpoint, tasks+"/"+task.ID+"/trigger", operator, map[string]string{"operationId": operationID})
 		require.Equal(t, http.StatusOK, triggerStatus, string(triggerBody))
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.Unmarshal(triggerBody, &receipt))
 		return receipt
 	}

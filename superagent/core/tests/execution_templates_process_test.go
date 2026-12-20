@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"os"
 	"strings"
 	"testing"
@@ -78,7 +79,7 @@ func TestExecutionTemplateConfig(t *testing.T) {
 			_, standaloneErr := core.LoadConfig(f.Config)
 			_, composeErr := loadCompose(raw)
 			for _, err := range []error{standaloneErr, composeErr} {
-				var configErr *core.Error
+				var configErr *model.Error
 				require.ErrorAs(t, err, &configErr)
 				require.Equal(t, "invalid_argument", configErr.Code)
 				require.ErrorContains(t, err, tc.field)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"mime"
 	"net/http"
@@ -326,11 +327,11 @@ func (endpoint roleMCP) prepareMCPTool(params *json.RawMessage, b SessionBinding
 
 func (endpoint roleMCP) makeMCPToolResult(value any, toolErr error) (any, error) {
 	if toolErr != nil {
-		var e *Error
+		var e *model.Error
 		if !errors.As(toolErr, &e) {
 			return nil, toolErr
 		}
-		value = map[string]*Error{"error": e}
+		value = map[string]*model.Error{"error": e}
 	}
 	raw, err := json.Marshal(value)
 	if err != nil {

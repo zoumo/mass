@@ -2,6 +2,7 @@ package corefixture
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ func WaitWorkEvent(t *testing.T, p *Process, id, status string) WorkEventRecord 
 	return found
 }
 
-func WorkContent(text string) *core.StructuredContent {
+func WorkContent(text string) *model.StructuredContent {
 	content := MarkdownReply(text)
 	return &content
 }

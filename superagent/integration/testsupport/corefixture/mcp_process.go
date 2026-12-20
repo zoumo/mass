@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"net/http"
 	"sync"
@@ -12,8 +13,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/zoumo/mass/superagent/core/pkg"
 )
 
 const MCPTestProtocolVersion = "2026-07-28"
@@ -29,9 +28,9 @@ type mcpTestResponse struct {
 	ID      json.RawMessage `json:"id"`
 	Result  json.RawMessage `json:"result"`
 	Error   *struct {
-		Code    int        `json:"code"`
-		Message string     `json:"message"`
-		Data    core.Error `json:"data"`
+		Code    int         `json:"code"`
+		Message string      `json:"message"`
+		Data    model.Error `json:"data"`
 	} `json:"error"`
 }
 
@@ -40,11 +39,11 @@ type MCPTestToolResult struct {
 	IsError           bool            `json:"isError"`
 }
 
-func DecodeMCPToolError(t *testing.T, result MCPTestToolResult) core.Error {
+func DecodeMCPToolError(t *testing.T, result MCPTestToolResult) model.Error {
 	t.Helper()
 	require.True(t, result.IsError)
 	var failure struct {
-		Error core.Error `json:"error"`
+		Error model.Error `json:"error"`
 	}
 	require.NoError(t, json.Unmarshal(result.StructuredContent, &failure))
 	return failure.Error
@@ -192,7 +191,7 @@ func NormalizeMCPToolResult(t *testing.T, status int, body []byte) (int, []byte)
 		return status, body
 	}
 	response := DecodeMCPResponse(t, body, "1")
-	var e core.Error
+	var e model.Error
 	if response.Error == nil {
 		var toolResult MCPTestToolResult
 		require.NoError(t, json.Unmarshal(response.Result, &toolResult))
@@ -225,7 +224,7 @@ func NormalizeMCPToolResult(t *testing.T, status int, body []byte) (int, []byte)
 	default:
 		t.Fatalf("unknown MCP domain error: %s", body)
 	}
-	failure, err := json.Marshal(map[string]core.Error{"error": e})
+	failure, err := json.Marshal(map[string]model.Error{"error": e})
 	require.NoError(t, err)
 	return status, failure
 }

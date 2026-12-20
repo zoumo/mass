@@ -2,6 +2,7 @@ package corefixture
 
 import (
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"testing"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
@@ -21,7 +22,7 @@ type conversationFixture struct {
 	Ticket        core.Ticket
 	Binding       core.SessionBinding
 	RoutedEventID string
-	Direct        core.Receipt
+	Direct        model.Receipt
 	Reply         core.ReplyIssueRequest
 }
 

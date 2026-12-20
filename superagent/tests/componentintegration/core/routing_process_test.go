@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"os"
@@ -36,7 +37,7 @@ func ticketBindings(t *testing.T, p *corefixture.Process) []core.SessionBinding 
 }
 
 type subscribedThread struct {
-	core.Thread
+	model.Thread
 	Subscriptions []core.Subscription `json:"subscriptions"`
 }
 
@@ -277,7 +278,7 @@ func TestRoutingAtomicConcurrentDecisions(t *testing.T) {
 	}
 	require.ElementsMatch(t, []int{200, 409}, result)
 	_, data := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/issues", "", nil)
-	var page core.Page
+	var page model.Page
 	require.NoError(t, json.Unmarshal(data, &page))
 	require.Len(t, page.Items, 1)
 	relations := len(messageRelations(t, p, a.MessageID)) + len(messageRelations(t, p, b.MessageID)) + len(messageRelations(t, p, c.MessageID))
@@ -331,7 +332,7 @@ func TestRoutingLostCreateAndPreparationRetry(t *testing.T) {
 	require.EqualValues(t, 2, boundary.Dropped.Load())
 	corefixture.WaitDelivered(t, p, receipt.MessageID, "issue", id)
 	_, data := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/issues", "", nil)
-	var page core.Page
+	var page model.Page
 	require.NoError(t, json.Unmarshal(data, &page))
 	require.Len(t, page.Items, 1)
 	boundary.Driver.Mu.Lock()
@@ -427,7 +428,7 @@ func TestRoutingOperationAndCapabilityFences(t *testing.T) {
 	corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("fence-b"))
 	corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("fence-c"))
 	raw := corefixture.RoleCall(t, p, issueToken, "list_trigger_messages", map[string]any{"limit": 1})
-	var got core.Page
+	var got model.Page
 	require.NoError(t, json.Unmarshal(raw, &got))
 	require.NotEmpty(t, got.NextCursor)
 	status, body = corefixture.RequestMCPTool(t, p.Endpoint, "list_trigger_messages", token, map[string]any{"limit": 1, "cursor": got.NextCursor})
@@ -646,7 +647,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 
 		item := mcpWork[json.RawMessage](t, issue, "get_trigger_message", map[string]string{"messageId": receipt.MessageID})
 		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"source":"dws","content":[{"type":"text","text":%q}],"threadId":%q}`, receipt.MessageID, req.Message.Content[0].Text.Text, receipt.ThreadID), string(item))
-		items := mcpWork[core.Page](t, issue, "list_trigger_messages", map[string]any{"threadId": receipt.ThreadID})
+		items := mcpWork[model.Page](t, issue, "list_trigger_messages", map[string]any{"threadId": receipt.ThreadID})
 		require.JSONEq(t, string(item), string(items.Items[len(items.Items)-1]))
 		original := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+receipt.MessageID)
 		require.Equal(t, req.Message.SourceMessageID, original.SourceMessageID)
@@ -778,7 +779,7 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	require.Len(t, corefixture.RoutingEvents(t, p, m.MessageID), 4)
 	require.JSONEq(t, string(returned), string(corefixture.RoleCall(t, p, bToken, "decline_trigger_message", ret)))
 
-	var own core.Page
+	var own model.Page
 	raw = corefixture.RoleCall(t, p, bToken, "list_trigger_messages", map[string]any{})
 	require.NoError(t, json.Unmarshal(raw, &own))
 	require.Len(t, own.Items, 1)
@@ -797,7 +798,7 @@ func TestThreadSubscriptionPolicyAndReplay(t *testing.T) {
 	f.ConfigureExecution(boundary.URL)
 	p := f.Start()
 	router := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
-	submit := func(id, policy string) core.Receipt {
+	submit := func(id, policy string) model.Receipt {
 		t.Helper()
 		input := corefixture.TriggerInput(id)
 		input.Message.RoutingPolicy = policy
@@ -875,11 +876,11 @@ func TestTriggerMessageAntCodeThreadRetry(t *testing.T) {
 		"content": []map[string]string{{"type": "text", "text": "Review requested"}},
 	}
 	payload := map[string]any{"operationId": "antcode-pr42-comment-7", "message": message}
-	post := func() core.Receipt {
+	post := func() model.Receipt {
 		t.Helper()
 		status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, payload, source)
 		require.Equal(t, http.StatusOK, status, string(data))
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.Unmarshal(data, &receipt))
 		return receipt
 	}

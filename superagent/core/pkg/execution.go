@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"log/slog"
 	"net"
 	"net/url"
@@ -227,7 +228,7 @@ func (s *Store) initializeRouter(ctx context.Context, tx *sql.Tx) error {
 		}
 		return nil
 	}
-	var e *Error
+	var e *model.Error
 	if !errors.As(err, &e) || e.Code != "not_found" {
 		return err
 	}
@@ -931,7 +932,7 @@ func errorCode(err error) string {
 	if op, ok := errors.AsType[*runtime.OperationError](err); ok {
 		return op.Code
 	}
-	if e, ok := errors.AsType[*Error](err); ok {
+	if e, ok := errors.AsType[*model.Error](err); ok {
 		return e.Code
 	}
 	return "unavailable"

@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"strings"
@@ -45,7 +46,7 @@ func conversationPage(t *testing.T, p *corefixture.Process, query url.Values) ([
 	t.Helper()
 	status, body := corefixture.Request(t, http.MethodGet, p.Endpoint, issueConversationPath(query), "", nil)
 	require.Equal(t, http.StatusOK, status, "%s", body)
-	var result core.Page
+	var result model.Page
 	require.NoError(t, json.Unmarshal(body, &result))
 	rows := make([]conversationRow, 0, len(result.Items))
 	for _, raw := range result.Items {
@@ -144,7 +145,7 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
 	routerToken := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
-	createIssue := func(label string) (core.SessionBinding, core.Receipt) {
+	createIssue := func(label string) (core.SessionBinding, model.Receipt) {
 		t.Helper()
 		message := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput(label, label))
 		route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute(label, f.Dir, message))
@@ -174,12 +175,12 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 
 	supplemented := corefixture.RoleWork[core.WorkReceipt](t, p, token, "supplement_ticket", core.TicketRequest{
 		OperationID: "supplement", TicketID: ticket.ID, ExpectedRevision: started.Ticket.Revision,
-		Content: &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Context for Ticket Session"}`)},
+		Content: &model.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Context for Ticket Session"}`)},
 		Refs:    corefixture.MessageRefs(ingress.MessageID),
 	})
 	continued := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", core.TicketRequest{
 		OperationID: "continue", TicketID: ticket.ID, ExpectedRevision: supplemented.Ticket.Revision,
-		Content: &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue the current work"}`)},
+		Content: &model.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue the current work"}`)},
 	})
 	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", core.TicketRequest{
 		OperationID: "goal", TicketID: ticket.ID, ExpectedRevision: continued.Ticket.Revision, Content: corefixture.WorkContent("Updated goal"),

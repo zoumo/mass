@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -31,26 +32,26 @@ type ticketReadProjection struct {
 
 // TicketSummary contains current Ticket facts for bounded resource reads.
 type TicketSummary struct {
-	ID                      string             `json:"id"`
-	IssueID                 string             `json:"issueId"`
-	Title                   string             `json:"title"`
-	StatusContent           *StructuredContent `json:"statusContent,omitempty"`
-	CurrentSessionBindingID string             `json:"currentSessionBindingId"`
-	Status                  string             `json:"status"`
-	UpdatedAt               string             `json:"updatedAt"`
-	Blocked                 bool               `json:"blocked"`
-	Completed               bool               `json:"completed"`
+	ID                      string                   `json:"id"`
+	IssueID                 string                   `json:"issueId"`
+	Title                   string                   `json:"title"`
+	StatusContent           *model.StructuredContent `json:"statusContent,omitempty"`
+	CurrentSessionBindingID string                   `json:"currentSessionBindingId"`
+	Status                  string                   `json:"status"`
+	UpdatedAt               string                   `json:"updatedAt"`
+	Blocked                 bool                     `json:"blocked"`
+	Completed               bool                     `json:"completed"`
 }
 
 // ticketSyncProjection is the bounded Ticket shape used by visibility exporters.
 type ticketSyncProjection struct {
-	ID            string             `json:"id"`
-	IssueID       string             `json:"issueId"`
-	Title         string             `json:"title"`
-	Status        string             `json:"status"`
-	CreatedAt     string             `json:"createdAt"`
-	UpdatedAt     string             `json:"updatedAt"`
-	StatusContent *StructuredContent `json:"statusContent,omitempty"`
+	ID            string                   `json:"id"`
+	IssueID       string                   `json:"issueId"`
+	Title         string                   `json:"title"`
+	Status        string                   `json:"status"`
+	CreatedAt     string                   `json:"createdAt"`
+	UpdatedAt     string                   `json:"updatedAt"`
+	StatusContent *model.StructuredContent `json:"statusContent,omitempty"`
 }
 
 type bindingReadProjection struct {
@@ -73,7 +74,7 @@ type internalEventReadProjection struct {
 	Sender            eventIdentity                `json:"sender"`
 	Recipient         eventIdentity                `json:"recipient"`
 	Refs              []EventReference             `json:"refs"`
-	Content           *StructuredContent           `json:"content,omitempty"`
+	Content           *model.StructuredContent     `json:"content,omitempty"`
 	InternalInfo      string                       `json:"internal_info,omitempty" doc:"Routing reason for trusted diagnostics"`
 	Seq               int64                        `json:"seq,omitempty"`
 	RequiresDelivery  bool                         `json:"requires_delivery,omitempty"`
@@ -106,7 +107,7 @@ type issueActivityProjection struct {
 	Refs              []EventReference             `json:"refs"`
 	Summary           string                       `json:"summary,omitempty"`
 	DispatchKind      string                       `json:"dispatchKind,omitempty"`
-	Content           *StructuredContent           `json:"content,omitempty"`
+	Content           *model.StructuredContent     `json:"content,omitempty"`
 }
 
 func (api *httpAPI) projectionSchema(t reflect.Type) *huma.Schema {

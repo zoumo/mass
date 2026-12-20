@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -93,7 +94,7 @@ func TestCoreTelemetryHTTP(t *testing.T) {
 	for _, sampled := range []string{"01", "00"} {
 		response = request(http.MethodPost, "/apis/core/v1/trigger-messages?ignored="+secret, server.Endpoint(), "00-"+traceID+"-"+parent+"-"+sampled, body)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.NewDecoder(response.Body).Decode(&receipt))
 		require.NoError(t, response.Body.Close())
 		require.Equal(t, sampled == "00", receipt.Duplicate)

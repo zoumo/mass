@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"mime"
 	"net/http"
@@ -76,7 +77,7 @@ func (s *Server) registerScheduledTaskResources(api *httpAPI) {
 	deleteOperation.Parameters = []*huma.Param{taskParam, {Name: "expectedRevision", In: "query", Required: true, Schema: &huma.Schema{Type: huma.TypeInteger, Minimum: &minimum}}}
 	registerWrite(deleteOperation, s.deleteScheduledTask)
 
-	trigger := operation(http.MethodPost, path+"/trigger", "triggerScheduledTask", "Trigger an active scheduled task immediately", api.schema(reflect.TypeFor[Receipt]()))
+	trigger := operation(http.MethodPost, path+"/trigger", "triggerScheduledTask", "Trigger an active scheduled task immediately", api.schema(reflect.TypeFor[model.Receipt]()))
 	trigger.Parameters = []*huma.Param{taskParam}
 	trigger.RequestBody = &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[scheduledTaskTriggerInput]()))}
 	registerWrite(trigger, s.postScheduledTaskTrigger)

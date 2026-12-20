@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 )
@@ -41,7 +42,7 @@ func mcpRPCError(err error) *rpc2.Error {
 	if errors.As(err, &rpcErr) {
 		return rpcErr
 	}
-	var e *Error
+	var e *model.Error
 	if !errors.As(err, &e) {
 		e = problem("unavailable", "MCP operation failed")
 	}

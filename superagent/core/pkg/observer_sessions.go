@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"strings"
 )
 
@@ -57,25 +58,25 @@ const sessionWorkspaceProjection = `json_object('id',id,'role',role,'ownerId',ow
  'sessionId',coalesce(session_id,''),'sessionUid',coalesce(session_uid,''),
  'current',json(CASE WHEN is_current THEN 'true' ELSE 'false' END),'activityAt',activity_at)`
 
-func (s *Store) listSessionWorkspace(ctx context.Context, limit int, role, search, token string) (Page, error) {
+func (s *Store) listSessionWorkspace(ctx context.Context, limit int, role, search, token string) (model.Page, error) {
 	switch role {
 	case "", "router", "issue", "ticket":
 	default:
-		return Page{}, problem("invalid_argument", "unknown Session role")
+		return model.Page{}, problem("invalid_argument", "unknown Session role")
 	}
 	search = strings.ToLower(strings.TrimSpace(search))
 	c := cursor{Kind: "session-bindings", Mode: "workspace", Filter: search, OwnerType: role, Newest: true}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return Page{}, storageError()
+		return model.Page{}, storageError()
 	}
 	defer func() { _ = tx.Rollback() }()
 	if token != "" {
 		if err := c.resume(token); err != nil {
-			return Page{}, err
+			return model.Page{}, err
 		}
 	} else if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(seq),0) FROM session_bindings`).Scan(&c.Upper); err != nil {
-		return Page{}, storageError()
+		return model.Page{}, storageError()
 	}
 	return readListPage(ctx, tx, `WITH bindings AS (`+sessionWorkspaceFacts+` WHERE b.session_uid IS NOT NULL AND b.seq<=:upper AND (:role='' OR b.role=:role))
  SELECT `+sessionWorkspaceProjection+`,activity_at,id FROM bindings

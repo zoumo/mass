@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"maps"
 	"net/http"
 	"net/url"
@@ -183,12 +184,12 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 		Path: coreResourcePrefix + "issues/{issueId}/activity", OperationID: "listIssueActivity",
 		Summary: "List Issue activity", Tags: []string{"Core"}, Parameters: []*huma.Param{pageLimit(20)},
 		Responses: api.readResponses(activityResponse, true),
-	}, func(ctx context.Context, in *issueActivityInput, _ bool) (Page, error) {
+	}, func(ctx context.Context, in *issueActivityInput, _ bool) (model.Page, error) {
 		q := url.Values{
 			"issueId": {in.ID}, "filter": {in.Filter}, "order": {in.Order}, "eventId": {in.EventID}, "limit": {in.Limit}, "cursor": {in.Cursor},
 		}
 		if in.ID == "" {
-			return Page{}, problem("invalid_argument", "missing Issue")
+			return model.Page{}, problem("invalid_argument", "missing Issue")
 		}
 		q.Set("view", in.View)
 		return s.store.issueActivity(ctx, q)
@@ -210,21 +211,21 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 	registerJSONRead(s, api, huma.Operation{
 		Path: coreResourcePrefix + kind, OperationID: "list" + name, Summary: "List " + kind,
 		Tags: []string{"Core"}, Parameters: params, Responses: api.readResponses(schema, false),
-	}, func(ctx context.Context, in *coreListInput, _ bool) (Page, error) {
+	}, func(ctx context.Context, in *coreListInput, _ bool) (model.Page, error) {
 		if kind == "issues" && in.View != "" {
 			if in.View != "conversation" || in.UpdatedSince != "" || in.IssueCreatedAtFrom != "" {
-				return Page{}, problem("invalid_argument", "unknown Issue list view")
+				return model.Page{}, problem("invalid_argument", "unknown Issue list view")
 			}
 			return s.store.issueActivity(ctx, url.Values{"search": {in.Search}, "limit": {in.Limit}, "cursor": {in.Cursor}})
 		}
 		limit, err := coreListLimit(in.Limit, 50)
 		if err != nil {
-			return Page{}, err
+			return model.Page{}, err
 		}
 		if kind == "session-bindings" && in.View != "" {
 			if in.View != "workspace" || in.TicketID != "" || in.IssueID != "" || in.ThreadID != "" || in.MessageID != "" ||
 				in.UpdatedSince != "" || in.IssueCreatedAtFrom != "" || (in.Order != "" && in.Order != "newest") {
-				return Page{}, problem("invalid_argument", "invalid Session workspace view or filters")
+				return model.Page{}, problem("invalid_argument", "invalid Session workspace view or filters")
 			}
 			return s.store.listSessionWorkspace(ctx, limit, in.Role, in.Search, in.Cursor)
 		}

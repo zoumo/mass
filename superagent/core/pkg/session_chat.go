@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"mime"
 	"net/http"
@@ -556,7 +557,7 @@ func (s *Server) failSessionChat(w http.ResponseWriter, err error) {
 		err = problem(operation.Code, operation.Message)
 	}
 	if errorCode(err) == "outcome_unknown" {
-		if failure, ok := errors.AsType[*Error](err); ok {
+		if failure, ok := errors.AsType[*model.Error](err); ok {
 			s.write(w, http.StatusServiceUnavailable, coreHTTPError{Error: failure})
 			return
 		}

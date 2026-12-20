@@ -3,6 +3,7 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"strings"
@@ -46,13 +47,13 @@ func TestSharedTriggerIdentityContract(t *testing.T) {
 		})
 	}
 
-	receipts := make(map[core.Source]core.Receipt)
+	receipts := make(map[core.Source]model.Receipt)
 	for _, source := range []string{"unregistered", "another-source"} {
 		for _, account := range []string{"account-a", "account-b"} {
 			identity := core.Source{Source: source, AccountID: account}
 			status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, path, f.Token, message, identity)
 			require.Equal(t, http.StatusOK, status, string(raw))
-			var receipt core.Receipt
+			var receipt model.Receipt
 			require.NoError(t, json.Unmarshal(raw, &receipt))
 			require.False(t, receipt.Duplicate)
 			require.Equal(t, message.Message.ThreadID, receipt.ThreadID)
@@ -67,7 +68,7 @@ func TestSharedTriggerIdentityContract(t *testing.T) {
 	for identity, original := range receipts {
 		status, raw := corefixture.Request(t, http.MethodGet, p.Endpoint, path+"?sourceMessageId=native-id", f.Token, nil, identity)
 		require.Equal(t, http.StatusOK, status, string(raw))
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.Unmarshal(raw, &receipt))
 		require.Equal(t, original, receipt)
 	}
@@ -89,11 +90,11 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 			RoutingPolicy: "direct", SourceMessageID: id, ThreadID: thread, Content: blocks,
 		}}
 	}
-	submit := func(source string, input core.SubmitTriggerMessageRequest) core.Receipt {
+	submit := func(source string, input core.SubmitTriggerMessageRequest) model.Receipt {
 		t.Helper()
 		status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, ingress, f.Token, input, identity(source))
 		require.Equal(t, http.StatusOK, status, string(data))
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.Unmarshal(data, &receipt))
 		return receipt
 	}
@@ -111,7 +112,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	second := submit("github", secondInput)
 	large := submit("antcode", largeInput)
 	require.NotEqual(t, first.MessageID, second.MessageID)
-	for _, receipt := range []core.Receipt{first, second, large} {
+	for _, receipt := range []model.Receipt{first, second, large} {
 		require.Equal(t, thread, receipt.ThreadID)
 		require.NotEmpty(t, receipt.EventID)
 	}
@@ -158,7 +159,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	lookup := ingress + "?sourceMessageId=" + url.QueryEscape(firstInput.Message.SourceMessageID)
 	status, raw := corefixture.Request(t, http.MethodGet, p.Endpoint, lookup, f.Token, nil, identity("custom"))
 	require.Equal(t, http.StatusOK, status, string(raw))
-	var readback core.Receipt
+	var readback model.Receipt
 	require.NoError(t, json.Unmarshal(raw, &readback))
 	require.Equal(t, first, readback)
 	require.NotContains(t, string(raw), `"content"`)
@@ -182,13 +183,13 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	require.NotContains(t, string(raw), `"inReplyToOutboxId"`)
 	status, raw = corefixture.Request(t, http.MethodGet, p.Endpoint, ingress+"?view=router&messageId="+first.MessageID, "", nil)
 	require.Equal(t, http.StatusOK, status, string(raw))
-	var routedPage core.Page
+	var routedPage model.Page
 	require.NoError(t, json.Unmarshal(raw, &routedPage))
 	require.Len(t, routedPage.Items, 1)
 	require.Contains(t, string(routedPage.Items[0]), first.MessageID)
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	routerToken := corefixture.RoleToken(t, f, router)
-	for _, receipt := range []core.Receipt{first, second, large} {
+	for _, receipt := range []model.Receipt{first, second, large} {
 		corefixture.WaitRouteStatus(t, p, receipt.EventID, "sent")
 	}
 	inputWithEvent := func(session, eventID string) runtime.Input {
@@ -208,7 +209,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	batchText := batch.Content[0].Text.Text
 	batchEvents := decodeInternalBatch(t, nativeSubmitCall{text: batchText})
 	require.GreaterOrEqual(t, len(batchEvents), 3)
-	for index, receipt := range []core.Receipt{first, second, large} {
+	for index, receipt := range []model.Receipt{first, second, large} {
 		event := batchEvents[index]
 		require.Equal(t, receipt.EventID, event.ID)
 		require.Equal(t, "route_request", event.Kind)

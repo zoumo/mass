@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"reflect"
 
@@ -93,7 +94,7 @@ func bearerSecurity(scheme string) []map[string][]string {
 }
 
 type coreHTTPError struct {
-	Error *Error `json:"error"`
+	Error *model.Error `json:"error"`
 }
 
 func (api *httpAPI) coreError(description string) *huma.Response {

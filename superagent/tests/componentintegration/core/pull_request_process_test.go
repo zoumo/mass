@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"testing"
@@ -90,10 +91,10 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	))
 	require.Equal(t, linked, mcpWork[json.RawMessage](t, ticket, "register_pull_requests", ticketRequest))
 	require.NotContains(t, mcpWork[map[string]any](t, primary, "get_issue", struct{}{}), "pullRequests")
-	for _, page := range []core.Page{
+	for _, page := range []model.Page{
 		corefixture.Page(t, p, "issues"),
 		corefixture.Page(t, p, "issues?view=conversation"),
-		mcpWork[core.Page](t, router, "list_issues", struct{}{}),
+		mcpWork[model.Page](t, router, "list_issues", struct{}{}),
 	} {
 		require.NotEmpty(t, page.Items)
 		for _, item := range page.Items {

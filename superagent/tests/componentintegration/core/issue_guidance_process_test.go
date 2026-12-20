@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -23,7 +24,7 @@ func TestIssueGuidance(t *testing.T) {
 			f, _ := corefixture.EventFixture(t, corefixture.NewRouteBoundary(t).URL)
 			p := f.Start()
 			router := corefixture.WaitBinding(t, p, "router", "", "ready")
-			submit := func(id, text, quote string) core.Receipt {
+			submit := func(id, text, quote string) model.Receipt {
 				t.Helper()
 				input := corefixture.TriggerInput(id)
 				input.Message.Content[0].Text.Text = text
@@ -61,7 +62,7 @@ func TestIssueGuidance(t *testing.T) {
 				t.Logf("reply_issue %s: %s, complete_ticket %s", reply.EventID, result, work.Ticket.ID)
 				return request.Refs[0]
 			}
-			send := func(message core.Receipt, text string) string {
+			send := func(message model.Receipt, text string) string {
 				t.Helper()
 				reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
 					OperationID: "reply-" + message.MessageID, MessageID: message.MessageID, Content: corefixture.MarkdownReply(text),
@@ -100,7 +101,7 @@ func TestIssueGuidance(t *testing.T) {
 				return
 			}
 
-			decide := func(source core.Receipt, question, id, answer string) core.Receipt {
+			decide := func(source model.Receipt, question, id, answer string) model.Receipt {
 				t.Helper()
 				quote := send(source, question)
 				reason := corefixture.MarkdownReply(question + " See " + source.MessageID)

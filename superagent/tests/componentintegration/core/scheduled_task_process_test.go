@@ -3,6 +3,7 @@ package core_test
 import (
 	"encoding/hex"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -346,13 +347,13 @@ func TestScheduledTaskDeliveryAcrossIssueBlock(t *testing.T) {
 	}
 }
 
-func triggerOwnedTask(t *testing.T, p *corefixture.Process, operatorFile, id string) core.Receipt {
+func triggerOwnedTask(t *testing.T, p *corefixture.Process, operatorFile, id string) model.Receipt {
 	t.Helper()
 	operator, err := core.ReadOperatorToken(operatorFile)
 	require.NoError(t, err)
 	status, body := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/scheduled-tasks/"+id+"/trigger", operator, map[string]string{"operationId": "manual"})
 	require.Equal(t, http.StatusOK, status, string(body))
-	var receipt core.Receipt
+	var receipt model.Receipt
 	require.NoError(t, json.Unmarshal(body, &receipt))
 	return receipt
 }

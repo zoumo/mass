@@ -3,6 +3,7 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"os"
@@ -169,7 +170,7 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 	}
 	code, raw = corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, corefixture.TriggerInput("new-account"), other)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
-	var accepted core.Receipt
+	var accepted model.Receipt
 	require.NoError(t, json.Unmarshal(raw, &accepted))
 	newReply := corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message",
 		core.ReplyRequest{OperationID: "reply-on-account", Content: corefixture.MarkdownReply("Reply to a new account"), MessageID: accepted.MessageID})
@@ -316,11 +317,11 @@ func TestOutboxStructuredContentDiscoveryAndValidation(t *testing.T) {
 		mcpWorkError(t, client, "reply_trigger_message", "invalid_argument", call(json.RawMessage(invalid)))
 	}
 	require.Empty(t, corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items)
-	content := core.StructuredContent{Type: "options", Data: json.RawMessage(`{"options":[{"label":"Continue","id":"yes"},{"label":"Pause","id":"no"}],"prompt":"**First line**\n\nSecond line"}`)}
+	content := model.StructuredContent{Type: "options", Data: json.RawMessage(`{"options":[{"label":"Continue","id":"yes"},{"label":"Pause","id":"no"}],"prompt":"**First line**\n\nSecond line"}`)}
 	item := mcpWork[core.OutboxItem](t, client, "reply_trigger_message", call(content))
-	reordered := core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**First line**\n\nSecond line","options":[{"id":"yes","label":"Continue"},{"id":"no","label":"Pause"}]}`)}
+	reordered := model.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**First line**\n\nSecond line","options":[{"id":"yes","label":"Continue"},{"id":"no","label":"Pause"}]}`)}
 	require.Equal(t, item, mcpWork[core.OutboxItem](t, client, "reply_trigger_message", call(reordered)))
-	changed := core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**First line**\n\nSecond line","options":[{"id":"no","label":"Pause"},{"id":"yes","label":"Continue"}]}`)}
+	changed := model.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**First line**\n\nSecond line","options":[{"id":"no","label":"Pause"},{"id":"yes","label":"Continue"}]}`)}
 	mcpWorkError(t, client, "reply_trigger_message", "conflict", call(changed))
 	require.JSONEq(t, string(content.Data), string(item.Content.Data))
 	markdown := corefixture.MarkdownReply("**First line**\n\nSecond line")
