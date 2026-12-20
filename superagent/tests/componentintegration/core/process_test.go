@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net"
 	"net/http"

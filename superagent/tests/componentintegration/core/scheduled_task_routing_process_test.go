@@ -13,6 +13,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -28,7 +29,7 @@ func TestScheduledTaskSystemRoutingFollowsActiveSubscriptions(t *testing.T) {
 	const tasks = "/apis/core/v1/scheduled-tasks"
 	status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, tasks, operator, core.CreateScheduledTaskRequest{
 		OperationID: "system-followup",
-		Schedule: core.ScheduledTaskSchedule{
+		Schedule: scheduledtask.ScheduledTaskSchedule{
 			Type: "once", RunAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
 		},
 		Content: []events.ContentBlock{events.Text("Check the job status.")},

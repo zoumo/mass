@@ -15,6 +15,7 @@ import (
 
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/internal/ent/scheduledtask"
+	scheduledtaskpkg "github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 )
 
 const (
@@ -146,9 +147,9 @@ func (t *scheduledTaskRecord) advance(ctx context.Context, tasks *coreent.Schedu
 	if t.Schedule.Type == "once" {
 		t.end(at)
 	} else {
-		next, err := t.Schedule.next(t.anchor, after)
+		next, err := t.Schedule.Next(t.anchor, after)
 		switch {
-		case errors.Is(err, errScheduleExhausted):
+		case errors.Is(err, scheduledtaskpkg.ErrScheduleExhausted):
 			t.end(at)
 		case err != nil:
 			return err
