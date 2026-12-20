@@ -20,7 +20,7 @@
       "test": "TestTicketPreviousBindingWithoutClose",
       "file": "execution.go",
       "old": "b.StartEventID, b.State, b.LastError, b.NextAttemptAt = eventID, \"pending\", \"\", \"\"",
-      "new": "if b.Close == nil { return b, problem(\"failed_precondition\",\"historical close required\") }",
+      "new": "if b.Close == nil { return b, model.Problem(\"failed_precondition\",\"historical close required\") }",
       "message": "historical close required"
     },
     "replay": {
