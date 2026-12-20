@@ -9,6 +9,7 @@ export type ContextRecord = {
   ticketId?: unknown
   ticketTitle?: unknown
   sessionBindingId?: unknown
+  messageId?: unknown
   ownerId?: unknown
   ownerTitle?: unknown
   role?: unknown
@@ -25,6 +26,7 @@ export type ObjectContext = {
   sessionBindingId?: string
   sessionTitle?: string
   sessionRole?: string
+  messageId?: string
 }
 
 const text = (value: unknown) => typeof value === 'string' && value ? value : undefined
@@ -45,6 +47,7 @@ export function contextFromRecord(row: ContextRecord): ObjectContext {
     || identityId(row.recipient, 'ticket')
     || refs.find(ref => ref.kind === 'ticket')?.id
   const sessionBindingId = text(row.sessionBindingId)
+  const messageId = text(row.messageId)
   const role = text(row.role)
   const ownerId = text(row.ownerId)
   return {
@@ -55,6 +58,7 @@ export function contextFromRecord(row: ContextRecord): ObjectContext {
     sessionBindingId,
     sessionTitle: text(row.ownerTitle) || (role && ownerId ? role + ' Session' : undefined),
     sessionRole: role,
+    messageId,
   }
 }
 

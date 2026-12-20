@@ -148,7 +148,7 @@ function IssueFlow({ id, title, filter, activity }: { id: string; title: string;
     empty={states || '暂无活动记录'}/>
 }
 
-function ActivityRow({ row }: { row: Event }) {
+function ActivityRow({ row, issueId }: { row: Event; issueId: string }) {
   const [open,setOpen] = useState(false)
   const isMessage = row.kind === 'routed_message' || row.kind === 'route_request'
   const Icon = isMessage ? Mail : CircleDot
@@ -161,7 +161,7 @@ function ActivityRow({ row }: { row: Event }) {
         {row.summary && <p>{row.summary}</p>}
       </div><ChevronDown size={16} className="issue-chevron"/>
     </summary>
-    <div className="issue-row-traces"><TraceLinks associations={row.traceAssociations} at={row.at}/></div>
+    <div className="issue-row-traces"><TraceLinks associations={row.traceAssociations} at={row.at} context={{ issueId, ticketId: row.ticketId, returnTo: currentPath() }}/></div>
     {open && <div className="issue-row-facts">{isMessage ? <MessageFacts row={row}/> : <ActivityFacts row={row}/>}</div>}
   </details></li>
 }
@@ -170,11 +170,21 @@ type IssueRecord = WorkbenchRow & {
   pullRequests?: { id: string; canonicalUrl: string; subscriptionId?: string }[]
 }
 
-function IssueDetail({ id, filter }: {id: string; filter: keyof typeof categories}) {
+function IssueProperties({ id, issue, propertiesOnly = false }: { id: string; issue?: IssueRecord; propertiesOnly?: boolean }) {
+  const detail = <aside className="panel detail-properties" aria-label="Issue 属性">
+    <h2>属性与观测</h2>
+    <dl><dt>状态</dt><dd>{stateLabel(issue?.status)}</dd><dt>负责人</dt><dd>{typeof issue?.actor === 'string' ? issue.actor : '未记录'}</dd><dt>项目</dt><dd>{typeof issue?.workspace === 'string' ? issue.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(issue?.updatedAt || issue?.createdAt)}</dd></dl>
+    <div className="detail-property-links"><a href={sessionChatHref('issue', id)}>打开 Issue Session →</a><a href={contextHref('sessions', '', { issueId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a><a href={viewHref('metrics', '', { issueId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>{issue?.sessionBindingId && <a href={recordHref('session-bindings', { id: issue.sessionBindingId })}>执行日志 →</a>}{issue?.pullRequests?.map(pr => <a key={pr.id} href={pr.canonicalUrl}>外部 PR →</a>)}</div>
+  </aside>
+  return propertiesOnly ? <div className="object-properties-page">{detail}</div> : detail
+}
+
+function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof typeof categories; propertiesOnly: boolean}) {
   const issue = useRecord<IssueRecord>('issues/' + encodeURIComponent(id))
   const activity = usePages<Event>(activityPath(id,filter))
   const tickets = usePages<WorkbenchRow>('tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }))
   const t = issue.data
+  if (propertiesOnly) return <IssueProperties id={id} issue={t} propertiesOnly/>
   return <article aria-label="当前 Issue" className="message-detail issue-detail">
     <div className="detail-main">
     {issue.error && <ReadError message={issue.error} stale={!!t}/>}
@@ -186,6 +196,7 @@ function IssueDetail({ id, filter }: {id: string; filter: keyof typeof categorie
       {t.statusContent && <section aria-label="状态说明"><h3>状态说明</h3><StructuredContent content={t.statusContent}/></section>}
       <nav className="issue-links" aria-label="Issue 关联记录">
         <a href={viewHref('ticket','',{ issueId:id })}>所属 Ticket →</a>
+        <a className="mobile-properties-link" href={viewHref('issue', id, { filter: filter === 'all' ? '' : filter, panel: 'properties', returnTo: currentPath() })}>查看属性与观测 →</a>
         {t.sessionBindingId && <a href={recordHref('session-bindings',{id:t.sessionBindingId})}>查看 Session →</a>}
         <a href={recordHref('outbox',{issueId:id})}>渠道回执 →</a>
       </nav>
@@ -213,19 +224,15 @@ function IssueDetail({ id, filter }: {id: string; filter: keyof typeof categorie
       {activity.error && <ReadError message={activity.error} stale={!!activity.data}/>}
       {!activity.data && !activity.error && <p className="empty">正在读取活动…</p>}
       {activity.data?.length === 0 && !activity.error && <p className="empty">暂无{filter==='all' ? '' : categories[filter]}活动记录</p>}
-      <ol className="issue-feed">{activity.data?.map(row => <ActivityRow key={row.id} row={row}/>)}</ol>
+      <ol className="issue-feed">{activity.data?.map(row => <ActivityRow key={row.id} row={row} issueId={id}/>)}</ol>
       {activity.next && <Button variant="ghost" className="load-more" disabled={activity.loading} onClick={activity.more}>加载更多活动</Button>}
     </section>
     </div>
-    <aside className="panel detail-properties" aria-label="Issue 属性">
-      <h2>属性</h2>
-      <dl><dt>状态</dt><dd>{stateLabel(t?.status)}</dd><dt>负责人</dt><dd>{typeof t?.actor === 'string' ? t.actor : '未记录'}</dd><dt>项目</dt><dd>{typeof t?.workspace === 'string' ? t.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(t?.updatedAt || t?.createdAt)}</dd></dl>
-      <div className="detail-property-links"><a href={sessionChatHref('issue', id)}>打开 Issue Session →</a><a href={contextHref('sessions', '', { issueId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>{t?.sessionBindingId && <a href={recordHref('session-bindings', { id: t.sessionBindingId })}>执行日志 →</a>}{t?.pullRequests?.map(pr => <a key={pr.id} href={pr.canonicalUrl}>外部 PR →</a>)}</div>
-    </aside>
+    <IssueProperties id={id} issue={t}/>
   </article>
 }
 
 export default function IssueView({ query }: ViewProps) {
   const filter = query.get('filter')
-  return <ObjectWorkspace view="issue" query={query}>{id => <IssueDetail key={id} id={id} filter={filter==='ticket'||filter==='message'?filter:'all'}/>}</ObjectWorkspace>
+  return <ObjectWorkspace view="issue" query={query}>{(id, propertiesOnly) => <IssueDetail key={id + '/' + propertiesOnly} id={id} filter={filter==='ticket'||filter==='message'?filter:'all'} propertiesOnly={propertiesOnly}/>}</ObjectWorkspace>
 }

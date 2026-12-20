@@ -8,7 +8,7 @@ type ObjectRow = { id: string; title: string; status: string; createdAt: string;
 type Props = {
   view: 'ticket' | 'issue'
   query: URLSearchParams
-  children: (id: string) => ReactNode
+  children: (id: string, propertiesOnly: boolean) => ReactNode
 }
 export default function ObjectWorkspace({ view, query, children }: Props) {
   const name = view === 'ticket' ? 'Ticket' : 'Issue'
@@ -29,6 +29,7 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
   const listHref = viewHref(view, '', scope ? filters : { list: '1' })
   const listOnly = !requested && (query.get('list') === '1' || Boolean(scope))
   const detailId = requested || (listOnly ? '' : id)
+  const propertiesOnly = query.get('panel') === 'properties'
   const scroll = useRef<HTMLDivElement>(null)
   const details = useRef<HTMLElement>(null)
   const previous = useRef('')
@@ -55,6 +56,12 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
     scroll.current.scrollTop = history.state?.observerScroll?.[path] || 0
     restored.current = path
   }, [list.data, path])
+  if (propertiesOnly && detailId) {
+    return <section className="object-subpage" aria-label={name + ' 属性与观测'}>
+      <a className="mobile-back" href={query.get('returnTo') || viewHref(view, detailId, filters)}><ArrowLeft size={16}/>返回 {name} 详情</a>
+      {children(detailId, true)}
+    </section>
+  }
   return <div className={'split-view message-layout object-workspace' + (detailId ? ' has-selection' : '')}>
     <aside className="panel object-list" aria-label={'最近的 ' + name}>
       <header className="panel-heading"><h2>最近的 {name}</h2>{scope && <a href={viewHref(view)}>清除 Issue 筛选</a>}</header>
@@ -78,7 +85,7 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
           history.back()
         }
       }}><ArrowLeft size={16}/>返回 {name} 列表</a>}
-      {id && (wide || detailId) ? children(id) : <p className="panel empty">从列表选择一个 {name}</p>}
+      {id && (wide || detailId) ? children(id, false) : <p className="panel empty">从列表选择一个 {name}</p>}
     </section>
   </div>
 }

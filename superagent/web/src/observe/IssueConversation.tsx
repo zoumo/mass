@@ -9,6 +9,7 @@ import { ObjectAvatar, ConversationCard, type Participant } from './Conversation
 import { observerHome, navigate, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { bindingAvatarRef, SessionAvatars, useSessionAvatars } from './SessionAvatar'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
+import { currentPath } from './ObjectContext'
 import './conversation.css'
 
 const view = 'issue-conversation'
@@ -158,7 +159,7 @@ function Conversation({ issueId, filter, eventId, href, timeline, groupTickets }
       </header>
       {eventId ? <>
         {event.error && <ReadError error={event.error} stale={!!event.data}/>}
-        {focused ? <div key={focused.id}><div className="conversation-section"><TraceLinks associations={focused.traceAssociations} at={focused.at}/></div><EventDetails event={focused}/></div>
+        {focused ? <div key={focused.id}><div className="conversation-section"><TraceLinks associations={focused.traceAssociations} at={focused.at} context={{ issueId, ticketId: 'ticketId' in focused ? focused.ticketId : undefined, returnTo: currentPath() }}/></div><EventDetails event={focused}/></div>
           : !event.error && <p className="empty">正在读取消息…</p>}
       </> : <GroupInfo issueId={issueId} tickets={groupTickets}/>}
     </aside>
@@ -247,7 +248,8 @@ function ticketParticipant(id: string, title: string, bindingId?: string): Parti
 
 function EventCard({ event, href, selected }: { event: ConversationEvent; href: string; selected: boolean }) {
   const issue = issueParticipant(event.issueId)
-  const common = { href, selected, at: event.at, time: clock.format(new Date(event.at)), traceAssociations: event.traceAssociations }
+  const common = { href, selected, at: event.at, time: clock.format(new Date(event.at)), traceAssociations: event.traceAssociations,
+    traceContext: { issueId: event.issueId, ticketId: 'ticketId' in event ? event.ticketId : undefined, returnTo: currentPath() } }
   if (event.kind === 'ticket_created') {
     return <ConversationCard {...common} kind={labels.ticket_created} recordId={event.ticketId} preview={event.title}
       sender={issue} recipient={ticketParticipant(event.ticketId, event.title)} facts={[]}/>
