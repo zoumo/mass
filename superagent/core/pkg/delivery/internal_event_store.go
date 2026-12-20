@@ -7,8 +7,12 @@ import (
 	"errors"
 	"strings"
 
+	"go.opentelemetry.io/otel/propagation"
+
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/superagent/core/internal/ent/internalevent"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 func (r Identity) valid() bool {
@@ -195,37 +199,34 @@ func EnqueueEvent(ctx context.Context, tx *sql.Tx, d Event) error {
 			return err
 		}
 	}
-	var refs any = "[]"
-	var content, info any
-	var err error
+	create := storage.EntClientForTx(tx).InternalEvent.Create().SetID(d.ID).SetKind(d.Kind).
+		SetSenderKind(d.Sender.Kind).SetSenderID(d.Sender.id()).SetReceiverKind(d.Recipient.Kind).SetReceiverID(d.Recipient.id()).SetRequiresDelivery(mode != recordOnly)
+	if mode != recordOnly {
+		create.SetStatus(internalevent.StatusPending)
+	}
 	if len(d.Refs) > 0 {
-		encoded, encodeErr := json.Marshal(d.Refs)
-		err = encodeErr
+		encoded, err := json.Marshal(d.Refs)
 		if err != nil {
 			return model.Problem("invalid_argument", "invalid internal event references")
 		}
-		refs = string(encoded)
+		create.SetRefs(string(encoded))
 	}
 	if d.Content != nil {
-		encoded, encodeErr := json.Marshal(d.Content)
-		err = encodeErr
+		encoded, err := json.Marshal(d.Content)
 		if err != nil {
 			return model.Problem("invalid_argument", "invalid internal event JSON content")
 		}
-		content = string(encoded)
+		create.SetContent(string(encoded))
 	}
 	if len(d.InternalInfo) > 0 {
-		info = string(d.InternalInfo)
+		create.SetInternalInfo(string(d.InternalInfo))
 	}
-	status := any(nil)
-	if mode != recordOnly {
-		status = "pending"
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,content,refs,internal_info,created_at,requires_delivery,delivery_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, d.ID, d.Kind, d.Sender.Kind, d.Sender.id(), d.Recipient.Kind, d.Recipient.id(), content, refs, info, model.Now(), mode != recordOnly, status)
-	if err != nil {
+	if err := create.SetCreatedAt(model.Now()).Exec(ctx); err != nil {
 		return storageError()
 	}
-
+	if err := saveEnqueueTrace(ctx, tx, d.ID); err != nil {
+		return err
+	}
 	if mode == recordOnly {
 		return nil
 	}
@@ -330,6 +331,26 @@ func RecoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
 		default:
 			return err
 		}
+	}
+	return nil
+}
+
+func saveEnqueueTrace(ctx context.Context, tx *sql.Tx, id string) error {
+	carrier := make(propagation.MapCarrier, 2)
+	(propagation.TraceContext{}).Inject(ctx, carrier)
+	parent := carrier.Get("traceparent")
+	if parent == "" {
+		return nil
+	}
+	state := carrier.Get("tracestate")
+	if len(state) > 512 {
+		state = ""
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO trace_associations
+ (collection,object_id,phase,revision,traceparent,tracestate,created_at) VALUES(?,?,?,?,?,?,?)
+ ON CONFLICT(collection,object_id,phase,revision) DO NOTHING`, "internal-events", id, "enqueue", 0, parent, state, model.Now())
+	if err != nil {
+		return storageError()
 	}
 	return nil
 }
