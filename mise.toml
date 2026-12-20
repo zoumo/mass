@@ -166,7 +166,7 @@ hide = true
 run = [
   { task = "massd:build:massctl" },
   { task = "superagent:build:embedded" },
-  "bash -o pipefail -c 'bin/superagent openapi | diff -u superagent/core/docs/openapi.json -'",
+  "bash -o pipefail -c 'bin/superagent openapi | diff -u superagent/docs/api/openapi.json -'",
 ]
 
 [tasks."superagent:lint"]
@@ -221,7 +221,7 @@ spec=$(mktemp)
 trap 'rm -f "$spec"' EXIT
 trap 'exit 1' HUP INT TERM
 go run ./cmd/superagent openapi > "$spec"
-diff -u superagent/core/docs/openapi.json "$spec"
+diff -u superagent/docs/api/openapi.json "$spec"
 """
 
 [tasks."superagent:check"]

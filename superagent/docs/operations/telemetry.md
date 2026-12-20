@@ -11,11 +11,11 @@ Run these commands from the repository root.
 
 ```sh
 export OPENOBSERVE_AUTHORIZATION="Basic $(printf '%s:%s' "$ZO_ROOT_USER_EMAIL" "$ZO_ROOT_USER_PASSWORD" | base64 | tr -d '\n')"
-docker compose -p superagent-telemetry -f superagent/telemetry/compose.yaml up -d
+docker compose -p superagent-telemetry -f superagent/telemetry/../../telemetry/compose.yaml up -d
 ```
 
 Open `http://127.0.0.1:15080` and select the `default` organization. If the
-default ports are in use, set the override variables in [Compose](compose.yaml)
+default ports are in use, set the override variables in [Compose](../../telemetry/compose.yaml)
 and use the matching addresses in the steps below.
 
 ## Enable Core telemetry
@@ -97,13 +97,13 @@ Set `metricsQuery.endpoint` to the full HTTP or HTTPS range query URL ending in
 Keep any proxy prefix and replace `default` with your organization.
 Core uses the configured path and adds the query parameters. The URL must
 omit credentials, a query string, and a fragment.
-Set the section at the top level for [`serve`](../config.example.yaml) and under
-`core` for [`compose`](../compose.example.yaml).
+Set the section at the top level for [`serve`](../../config.example.yaml) and under
+`core` for [`compose`](../../telemetry/compose.yaml).
 
 Core rejects a base URL at startup; always supply the full `/api/v1/query_range` URL.
 For `/apis/core/v1/telemetry/performance` query parameters, dimensions, response
 units, and `409` behavior when `metricsQuery` is omitted, see the
-[Core telemetry API](../core/docs/API.md#telemetry-and-resource-associations).
+[Core telemetry API](../api/core.md#telemetry-and-resource-associations).
 
 Metrics are sampled with `OTEL_METRICS_EXPORTER=otlp` even when the service is
 idle. Embedded MASS shares the `superagent-core` process and its process
@@ -121,7 +121,7 @@ process_memory_usage{service_name=~"massd|superagent-core"}
 go_goroutine_count{service_name=~"massd|superagent-core"}
 ```
 
-A missing OS sample produces a gap. Use the [process collectors](../../massd/pkg/processmetrics/)
+A missing OS sample produces a gap. Use the [process collectors](../../../massd/pkg/processmetrics/)
 for instrument names and units. Use deployment monitoring for host, container,
 and Agent subprocess measurements.
 
@@ -159,7 +159,7 @@ export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://127.0.0.1:9090/api/v1/otlp/v1/
 
 Core queries these Prometheus metric names (keep histograms in classic `_count`
 and `_bucket` form and export cumulative data; see
-[Core telemetry API](../core/docs/API.md#telemetry-and-resource-associations) for HTTP
+[Core telemetry API](../api/core.md#telemetry-and-resource-associations) for HTTP
 chart units and query options):
 
 | Chart | Prometheus metric |
@@ -180,19 +180,19 @@ See the [Prometheus OTLP receiver guide](https://prometheus.io/docs/guides/opent
 
 ## Migrate OpenObserve query configuration
 
-The legacy `openobserve` section was replaced by `metricsQuery` and `traceQuery`, and Core rejects the legacy key at startup. See [Migrate OpenObserve query configuration](../../docs/upgrading.md#migrate-openobserve-query-configuration) for field mappings, Compose placement, and rollout steps.
+The legacy `openobserve` section was replaced by `metricsQuery` and `traceQuery`, and Core rejects the legacy key at startup. See [Migrate OpenObserve query configuration](../../../docs/upgrading.md#migrate-openobserve-query-configuration) for field mappings, Compose placement, and rollout steps.
 
 ## Enable Superagent Web telemetry
 
 Build Superagent with `mise run superagent:build`. The browser discovers enabled
 signals and posts OTLP telemetry to Core at the same origin (see
-[Core telemetry API](../core/docs/API.md#telemetry-and-resource-associations)); Core
+[Core telemetry API](../api/core.md#telemetry-and-resource-associations)); Core
 filters browser data, tags it with `service.name=superagent-web`, and forwards
 each signal using its configured OTLP exporter.
 
 The example Collector listens on HTTP `14318` and gRPC `14317`. Upgrading from
 legacy `VITE_SUPERAGENT_WEB_TELEMETRY` or `SUPERAGENT_WEB_OTLP_ENDPOINT`? See
-[Upgrading MASS](../../docs/upgrading.md#migrate-superagent-web-telemetry-environment-variables).
+[Upgrading MASS](../../../docs/upgrading.md#migrate-superagent-web-telemetry-environment-variables).
 
 Open a Superagent Web view and search **Traces** for `service_name = superagent-web`.
 An `observer.http` client span shares a trace ID with its Core server span; Web
@@ -235,7 +235,7 @@ See the [Tempo v2 query API](https://grafana.com/docs/tempo/latest/api_docs/#que
 Open a Message, Internal Event, Scheduled Task, SessionBinding, or Outbox record
 in Superagent Web Diagnostics and select its Trace ID to open the waterfall when
 `traceQuery` is configured (see
-[Core telemetry API](../core/docs/API.md#telemetry-and-resource-associations) for HTTP
+[Core telemetry API](../api/core.md#telemetry-and-resource-associations) for HTTP
 trace query behavior). Core saves trace associations when tracing is enabled and
 continues reading them if export is later disabled. Singleton dispatches continue
 their source trace while batches link source traces; role tools can continue a
@@ -245,7 +245,7 @@ or retained spans.
 ## Stop the stack
 
 ```sh
-docker compose -p superagent-telemetry -f superagent/telemetry/compose.yaml down
+docker compose -p superagent-telemetry -f superagent/telemetry/../../telemetry/compose.yaml down
 ```
 
 Compose keeps the project volume. The `--volumes` flag also removes the local

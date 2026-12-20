@@ -45,7 +45,7 @@ for the process scenarios. The three-process cutover test requires the local Cor
 [Binding.tla](binding/Binding.tla) models one logical owner, two competing recovery requests,
 Sessions S1 and S2, and two binding credentials. The implementation reference is MASS
 `1595d3bddd6eb08f3b2806ca944cb727716722b8` with Core schema 38.
-The [delivery contract](../superagent/docs/role-mcp.md#delivery-after-recovery)
+The [delivery contract](../superagent/docs/architecture/role-mcp.md#delivery-after-recovery)
 allows same-ID retries before a newer input intervenes. This scenario starts after one
 native send of A with an unknown result and a separate pending B. Operator retry is outside the run.
 

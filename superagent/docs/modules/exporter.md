@@ -17,7 +17,7 @@ The standalone exporter still uses the path in its JSON configuration.
 
 ### Run standalone
 
-Copy [config.example.json](config.example.json). Set `coreEndpoint` and point
+Copy [exporter-config.example.json](exporter-config.example.json). Set `coreEndpoint` and point
 `operatorTokenFile` to that Core's private `credentials/admin.token` file.
 Use a Core release that supports Issue/Ticket change lists.
 

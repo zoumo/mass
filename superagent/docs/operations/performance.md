@@ -1,7 +1,7 @@
 # Measure Trigger admission and dispatch
 
 Run commands from the repository root after completing setup in the
-[development guide](../../docs/development.md). Build a candidate with
+[development guide](../../../docs/development.md). Build a candidate with
 `mise run superagent:build`, or pass the absolute path to an existing
 `-trimpath` build without the race detector. The fixture builder always enables
 the race detector, so its binaries are excluded from performance runs.
@@ -46,7 +46,7 @@ burst counts when comparing runs.
 | --- | --- | --- |
 | `TestTriggerDispatchPressure` | Component Integration Testing | Reliability under a bounded rejection. The regular offline race suite checks concurrent admission, Issue isolation, backlog settlement, and recovery. |
 | `superagent:test:perf` | Component Integration Testing | Performance efficiency and reliability under a repeatable workload. Run separately from the PR correctness suite. |
-| EventStore scale acceptance and `massd:test:perf` | Component Testing and System Testing, respectively | EventStore scale and recovery, plus massd throughput, latency, pressure, and recovery with a controlled native peer. See the [massd performance guide](../../massd/docs/performance.md). |
+| EventStore scale acceptance and `massd:test:perf` | Component Testing and System Testing, respectively | EventStore scale and recovery, plus massd throughput, latency, pressure, and recovery with a controlled native peer. See the [massd performance guide](../../../massd/docs/performance.md). |
 
 Compare candidates on the same host and filesystem with the same workload.
 Derive capacity and latency thresholds separately using repeated runs at the
