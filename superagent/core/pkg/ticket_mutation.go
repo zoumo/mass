@@ -89,7 +89,7 @@ func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string
 		return nil, err
 	}
 	if r.Content != nil {
-		if err := r.Content.normalize(); err != nil {
+		if err := r.Content.Normalize(); err != nil {
 			return nil, err
 		}
 	} else if (tool != "create_ticket" && tool != "reopen_ticket") || len(r.Refs) > 0 {

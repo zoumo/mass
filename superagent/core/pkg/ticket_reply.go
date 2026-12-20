@@ -54,7 +54,7 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 	if err := decodeTicketInput(raw, "reply_issue", &r); err != nil {
 		return nil, err
 	}
-	if err := r.Content.normalize(); err != nil {
+	if err := r.Content.Normalize(); err != nil {
 		return nil, err
 	}
 	if r.OperationID == "" {
