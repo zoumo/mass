@@ -24,6 +24,7 @@ import (
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 type Server struct {

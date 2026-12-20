@@ -15,9 +15,6 @@ import (
 
 const statusTimeout = 2 * time.Second
 
-// corehttp.ComponentStatus reports a component's current state and the time of its last
-// successful observation in this request.
-
 type coreComponentStatus struct {
 	CoreStatus
 	ObservedAt *time.Time `json:"observedAt,omitempty"`

@@ -19,6 +19,7 @@ import (
 
 	"github.com/zoumo/mass/internal/httpaddress"
 	"github.com/zoumo/mass/massd/pkg/massd"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 // Source identifies a Trigger account.
