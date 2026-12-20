@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '../components/ui/button'
+import { currentPath } from './ObjectContext'
+import { type WorkbenchRow } from '../workbench'
 import { navigate, useRecord, viewHref, type ViewProps } from './observer'
 import './observability.css'
 import './performance.css'
@@ -29,6 +31,11 @@ type Series = { dimensions: Record<string, string>; points: Point[] }
 type Metric = { id: MetricID; unavailable?: boolean; series: Series[] }
 type Range = { from: number; until: number; stepSeconds: number; metrics: Metric[] }
 
+function replaceMetricsLocation(href: string) {
+  history.replaceState({ ...history.state }, '', href)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
 export default function MetricsView({ query }: ViewProps) {
   const requested = query.get('metric') ?? ''
   const metric = Object.hasOwn(definitions, requested) ? requested as MetricID : 'process'
@@ -40,17 +47,33 @@ export default function MetricsView({ query }: ViewProps) {
   const groups = [...filters, 'all'] as const
   const group = groups.find(key => key === query.get('groupBy')) ?? defaultGroup
   const params = Object.fromEntries(filters.map(key => [key, query.get(key) ?? '']))
-  const config = { metric, window: range, groupBy: group, ...params }
-  const resource = 'performance?' + new URLSearchParams(Object.entries(config).filter(([, value]) => value))
+  const issueId = query.get('issueId') || ''
+  const ticketId = query.get('ticketId') || ''
+  const returnTo = query.get('returnTo') || ''
+  const at = query.get('at') || ''
+  const selectedAt = Number(at)
+  const config = { metric, window: range, groupBy: group, ...params, issueId, ticketId, returnTo, at }
+  const requestConfig = { metric, window: range, groupBy: group, ...params }
+  const resource = 'performance?' + new URLSearchParams(Object.entries(requestConfig).filter(([, value]) => value))
   const { data, loading, error } = useRecord<Range>(resource)
   const charts = metric === 'process' ? processMetrics : [metric]
-  const update = (next: Record<string, string>) => navigate(viewHref('metrics', '', { ...config, ...next }))
+  const update = (next: Record<string, string>) => navigate(viewHref('metrics', '', { ...config, ...next, ...(next.window || next.metric ? { at: '' } : {}) }))
   return <div className="observability">
+    <section className="panel metrics-context" aria-label="Metrics 上下文">
+      <div><span className="metrics-context-label">当前对象</span>{issueId || ticketId
+        ? <MetricsObject issueId={issueId} ticketId={ticketId} returnTo={returnTo}/>
+        : <strong className="metrics-object-empty">全局对象</strong>}</div>
+      <div><span className="metrics-context-label">数据来源</span><span>Core performance 查询</span></div>
+      <small>当前对象用于保留导航上下文，指标序列由 Core telemetry performance API 返回。</small>
+    </section>
     <div className="panel observable-query">
       <label>指标<select value={metric} onChange={event => {
         const value = event.target.value
         const nextMCP = value.startsWith('mcp_')
-        if (nextMCP !== isMCP) navigate(viewHref('metrics', '', { metric: value, window: range }))
+        if (nextMCP !== isMCP) navigate(viewHref('metrics', '', {
+          metric: value, window: range, groupBy: nextMCP ? 'role' : 'instance',
+          issueId, ticketId, returnTo, at: '',
+        }))
         else update({ metric: value, ...(value === 'mcp_failure_rate' ? { outcome: '', groupBy: group === 'outcome' ? 'role' : group } : {}) })
       }}>
         <optgroup label="进程"><option value="process">全部进程指标</option>
@@ -61,7 +84,7 @@ export default function MetricsView({ query }: ViewProps) {
       <label>分组<select value={group} onChange={event => update({ groupBy: event.target.value })}>
         {groups.map(key => <option key={key} value={key}>{dimensions[key]}</option>)}
       </select></label>
-      <label>时间范围<select value={range} onChange={event => update({ window: event.target.value })}>
+      <label>时间范围<select value={range} onChange={event => navigate(viewHref('metrics', '', { ...config, window: event.target.value, at: '' }))}>
         {Object.entries(windows).map(([value, label]) => <option key={value} value={value}>最近 {label}</option>)}
       </select></label>
     </div>
@@ -84,9 +107,21 @@ export default function MetricsView({ query }: ViewProps) {
     {error && <p className="read-error" role="alert">{error}{data && ' · 上一次查询结果'}</p>}
     {data && <div className={charts.length > 1 ? 'performance-grid' : undefined}>
       {charts.map(id => <MetricChart key={`${resource}/${id}`} id={id}
-        metric={data.metrics.find(item => item.id === id)} from={data.from} until={data.until} step={data.stepSeconds}/>)}
+        metric={data.metrics.find(item => item.id === id)} from={data.from} until={data.until} step={data.stepSeconds}
+        selectedAt={Number.isFinite(selectedAt) ? selectedAt : undefined}
+        onSelectedAt={at => replaceMetricsLocation(viewHref('metrics', '', { ...config, at: String(at) }))}/>)}
     </div>}
   </div>
+}
+
+function MetricsObject({ issueId, ticketId, returnTo }: { issueId: string; ticketId: string; returnTo: string }) {
+  const issue = useRecord<WorkbenchRow>(issueId ? 'issues/' + encodeURIComponent(issueId) : '')
+  const ticket = useRecord<WorkbenchRow>(ticketId ? 'tickets/' + encodeURIComponent(ticketId) : '')
+  const back = returnTo || currentPath()
+  return <span className="metrics-object-links">
+    {issueId && <a href={viewHref('issue', issueId, { returnTo: back })}>Issue · {issue.data?.title || issueId}</a>}
+    {ticketId && <a href={viewHref('ticket', ticketId, { issueId, returnTo: back })}>Ticket · {ticket.data?.title || ticketId}</a>}
+  </span>
 }
 
 const plotWidth = 1000
@@ -131,8 +166,10 @@ function plotPaths(points: Point[], step: number, x: (at: number) => number, y: 
   return { line, dots }
 }
 
-function MetricChart({ id, metric, from, until, step }: { id: MetricID; metric?: Metric; from: number; until: number; step: number }) {
-  const [selectedTime, selectTime] = useState<number>()
+function MetricChart({ id, metric, from, until, step, selectedAt, onSelectedAt }: {
+  id: MetricID; metric?: Metric; from: number; until: number; step: number; selectedAt?: number; onSelectedAt: (at: number) => void
+}) {
+  const [selectedTime, selectTime] = useState<number | undefined>(selectedAt)
   const definition = definitions[id]
   const heading = `performance-${id}`
   const series = (metric?.series ?? []).map((item, index) => {
@@ -150,16 +187,20 @@ function MetricChart({ id, metric, from, until, step }: { id: MetricID; metric?:
   const y = (value: number) => plotHeight * (1 - value / scale.top)
   const formatTick = new Date(from * 1000).toDateString() === new Date(until * 1000).toDateString() ? axisTime : axisDateTime
   const timestamps = [...new Set(series.flatMap(item => item.points.map(([at]) => at)))].sort((a, b) => a - b)
+  useEffect(() => {
+    if (selectedAt !== undefined && timestamps.includes(selectedAt)) selectTime(selectedAt)
+  }, [selectedAt, timestamps])
   const selected = selectedTime !== undefined && timestamps.includes(selectedTime) ? selectedTime : timestamps.at(-1)
   const exactTime = selected === undefined ? '' : sampleTime.format(selected * 1000)
   const samples = series.flatMap(item => {
     const point = item.points.find(([at]) => at === selected)
     return point ? [{ ...item, value: point[1] }] : []
   })
-  function pointAt(fraction: number) {
+  function pointAt(fraction: number, persist = true) {
     const time = from + fraction * (until - from)
     const nearest = timestamps.reduce((closest, at) => Math.abs(at - time) < Math.abs(closest - time) ? at : closest, timestamps[0])
     selectTime(nearest)
+    if (persist) onSelectedAt(nearest)
   }
   return <section className="panel performance-chart" aria-labelledby={heading}>
     <header><h2 id={heading}>{definition.title}</h2>{series.length > 0 && <small>{scale.unit}</small>}</header>
@@ -171,7 +212,7 @@ function MetricChart({ id, metric, from, until, step }: { id: MetricID; metric?:
         onPointerMove={event => {
           if (event.pointerType !== 'touch') {
             const bounds = event.currentTarget.getBoundingClientRect()
-            pointAt((event.clientX - bounds.left) / bounds.width)
+            pointAt((event.clientX - bounds.left) / bounds.width, false)
           }
         }}
         onClick={event => {
@@ -203,7 +244,11 @@ function MetricChart({ id, metric, from, until, step }: { id: MetricID; metric?:
     </ul>
     {selected !== undefined && <div className="performance-inspector">
       <label>采样点<input type="range" min={0} max={timestamps.length - 1} value={timestamps.indexOf(selected)}
-        aria-label={`${definition.title}采样点`} aria-valuetext={exactTime} onChange={event => selectTime(timestamps[Number(event.target.value)])}/></label>
+        aria-label={`${definition.title}采样点`} aria-valuetext={exactTime} onChange={event => {
+          const at = timestamps[Number(event.target.value)]
+          selectTime(at)
+          onSelectedAt(at)
+        }}/></label>
       <output aria-label={`${definition.title}样本`}><time dateTime={new Date(selected * 1000).toISOString()}>{exactTime}</time>
         {samples.map(item => {
           const exactValue = `${exactNumber.format(item.value)} ${definition.unit}`

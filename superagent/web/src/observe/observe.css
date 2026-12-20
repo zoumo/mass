@@ -115,6 +115,9 @@ summary::-webkit-details-marker { display: none }
 .detail-properties dd { margin: -5px 0 2px; overflow-wrap: anywhere }
 .detail-property-links { display: grid; gap: 8px; margin-top: 17px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px }
 .detail-property-links a { color: #80e5d8 }
+.object-subpage { min-width: 0; display: grid; gap: 12px; max-width: 720px; margin-inline: auto; }
+.object-properties-page { min-width: 0; }
+.mobile-properties-link { color: #80e5d8; }
 @media (max-width: 1000px) { .issue-detail, .ticket-detail { grid-template-columns: minmax(0, 1fr) } .detail-properties { position: static } }
 .mobile-back { display: none }
 @media (max-width: 760px) {
@@ -139,5 +142,7 @@ summary::-webkit-details-marker { display: none }
   .message-layout.has-selection .detail-column { display: block }
   .message-layout .object-scroll { max-height: calc(100dvh - 270px); min-height: 160px }
   .mobile-back { display: flex; align-items: center; gap: 7px; width: fit-content; margin-bottom: 12px; font-size: 13px; color: var(--muted) }
+  .object-subpage { min-height: calc(100dvh - 180px); align-content: start; }
+  .object-subpage .detail-properties { position: static; min-height: calc(100dvh - 230px); border-radius: 10px; }
   .message-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
