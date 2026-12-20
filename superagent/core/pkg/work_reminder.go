@@ -171,6 +171,11 @@ func (s *Server) stopTicketWatch(bindingID string) {
 	}
 }
 
+func (s *Server) stopTicketWatchIfCurrent(bindingID string, w *ticketWatch) {
+	s.ticketWatches.CompareAndDelete(bindingID, w)
+	w.close()
+}
+
 func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *ticketWatch, settled bool) {
 	if !settled || life.Err() != nil {
 		w.close()
@@ -205,6 +210,10 @@ func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *tic
 	})
 }
 
+func terminalTicketIdleEligibility(b SessionBinding, spec resource.SessionSpec, session resource.Session) bool {
+	return !bindingMatches(b, spec, session) || session.Spec.Archived || !ownedOnlineSession(session) || session.Status.AppliedGeneration != session.Metadata.Generation
+}
+
 func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *ticketWatch) bool {
 	ctx, cancel := context.WithTimeout(life, 3*time.Second)
 	defer cancel()
@@ -215,7 +224,7 @@ func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *tick
 	defer func() { _ = c.Close() }()
 	var session resource.Session
 	err = c.GetSession(ctx, bindingSessionRef(b), &session)
-	if err != nil || !bindingMatches(b, w.spec, session) || session.Spec.Archived || !ownedOnlineSession(session) || session.Status.AppliedGeneration != session.Metadata.Generation {
+	if err != nil || terminalTicketIdleEligibility(b, w.spec, session) {
 		return true
 	}
 	if session.Status.State != events.Idle {
@@ -242,10 +251,15 @@ func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *tick
 			return
 		}
 		defer func() { _ = massClient.Close() }()
-		if getErr = massClient.GetSession(checkCtx, bindingSessionRef(b), &current); getErr != nil || !bindingMatches(b, w.spec, current) || current.Spec.Archived || !ownedOnlineSession(current) || current.Status.AppliedGeneration != current.Metadata.Generation || current.Status.State != events.Idle || w.sub != nil && w.sub.Err() != nil {
-			if getErr != nil {
-				w.close()
-			}
+		if getErr = massClient.GetSession(checkCtx, bindingSessionRef(b), &current); getErr != nil {
+			w.close()
+			return
+		}
+		if terminalTicketIdleEligibility(b, w.spec, current) {
+			s.stopTicketWatchIfCurrent(b.ID, w)
+			return
+		}
+		if current.Status.State != events.Idle || w.sub != nil && w.sub.Err() != nil {
 			return
 		}
 		var queueErr error

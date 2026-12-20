@@ -10,6 +10,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
@@ -54,6 +55,31 @@ func TestTicketWatchIdleReminderTimerCanFireOrCancel(t *testing.T) {
 		case <-time.After(50 * time.Millisecond):
 		}
 	})
+}
+
+func TestTerminalIdleRecheckReleasesWatcherForRecovery(t *testing.T) {
+	binding := SessionBinding{ID: "binding", Namespace: "default", Name: "session", SessionID: "session", SessionUID: "uid"}
+	spec := resource.SessionSpec{}
+	session := resource.Session{
+		Metadata: resource.Metadata{Namespace: "default", Name: "session", UID: "uid", Generation: 3},
+		Spec:     spec,
+		Status:   resource.SessionStatus{SessionID: "session", State: events.Idle, AppliedGeneration: 3},
+	}
+	watch := &ticketWatch{}
+	server := &Server{}
+	server.ticketWatches.Store(binding.ID, watch)
+
+	session.Spec.Archived = true
+	require.True(t, terminalTicketIdleEligibility(binding, spec, session))
+	server.stopTicketWatchIfCurrent(binding.ID, watch)
+	_, live := server.ticketWatches.Load(binding.ID)
+	require.False(t, live)
+
+	replacement := &ticketWatch{}
+	server.ticketWatches.Store(binding.ID, replacement)
+	got, live := server.ticketWatches.Load(binding.ID)
+	require.True(t, live)
+	require.Same(t, replacement, got)
 }
 
 func TestTicketWatchCloseCancelsCallbackAfterInitialCheck(t *testing.T) {
