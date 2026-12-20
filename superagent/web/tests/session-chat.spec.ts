@@ -58,6 +58,29 @@ const historyParameters = (url: string) => {
 const messages = (id: string, first: number, last: number) =>
   Array.from({ length: last - first + 1 }, (_, index) => message(id, index + first))
 
+test('Ticket Session keeps the Issue, Ticket and Session object path visible', async ({ page }) => {
+  const ticketID = 'ticket-path'
+  const issueID = 'issue-path'
+  const bindingID = 'binding-path'
+  await page.route(`**/apis/core/v1/tickets/${ticketID}`, route => route.fulfill({
+    json: { title: 'Ticket path', issueId: issueID, issueTitle: 'Issue path', currentSessionBindingId: bindingID },
+  }))
+  await page.route(`**/apis/core/v1/issues/${issueID}`, route => route.fulfill({ json: { title: 'Issue path' } }))
+  await page.route(`**/apis/core/v1/session-bindings/${bindingID}`, route => route.fulfill({ json: {
+    id: bindingID, name: 'session-path', namespace: 'fixture', role: 'ticket', ownerId: ticketID,
+    sessionId: 'session-path', sessionUid: 'session-path-uid', state: 'ready',
+  } }))
+  await mockSessionStream(page)
+  await mockSavedHistory(page, bindingID, [message('session-path', 1)])
+
+  await page.goto(`/console/?chat=ticket&id=${ticketID}`)
+  const path = page.getByRole('navigation', { name: '对象路径' })
+  await expect(path).toBeVisible()
+  await expect(path.getByRole('link', { name: /Issue path/ })).toHaveAttribute('href', /issue-path/)
+  await expect(path.getByRole('link', { name: /Ticket path/ })).toHaveAttribute('href', /ticket-path/)
+  await expect(path.getByText('session-path', { exact: true })).toBeVisible()
+})
+
 async function expectMessageIDs(page: Page, id: string, first: number, last: number) {
   await expect.poll(() => page.locator('.sc-prompt[data-event-id]').evaluateAll(rows =>
     rows.map(row => row.getAttribute('data-event-id')))).toEqual(messages(id, first, last).map(event => event.eventId))
