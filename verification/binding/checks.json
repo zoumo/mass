@@ -1,6 +1,6 @@
 {
   "model": "Binding.tla",
-  "package": "./superagent/core/pkg",
+  "package": "./superagent/core/pkg/server",
   "tests": [
     "TestBindingRecoveryRestart",
     "TestTicketPreviousBindingWithoutClose",
