@@ -1,0 +1,82 @@
+{
+  "model": "RoleMCP.tla",
+  "package": "./superagent/core/pkg",
+  "replays": [
+    {
+      "name": "endpoint",
+      "package": "./superagent/core/pkg",
+      "tests": [
+        "TestMCPRoleEndpointReplay",
+        "TestBindingRecoveryRestart",
+        "TestClaudeRouterReplacementRespectsInputAndOwnership",
+        "TestIssueArchiveIgnoresLateInputReceipts"
+      ]
+    },
+    {
+      "name": "process",
+      "package": "./superagent/tests/componentintegration/core",
+      "tests": [
+        "TestMCPRoleProcessReplay"
+      ]
+    }
+  ],
+  "tests": [
+    "TestMCPRoleEndpointReplay"
+  ],
+  "mutations": {
+    "stale": {
+      "error": "Invariant CredentialIsolation is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleEndpointReplay",
+      "file": "roles.go",
+      "old": "if session.Spec.Archived || !previewSessionMatches(session, b) {",
+      "new": "if false {",
+      "message": "closed Session credential admitted by MCP"
+    },
+    "path": {
+      "error": "Invariant PathIsolation is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleEndpointReplay",
+      "file": "mcp_http.go",
+      "old": "if endpoint.role == \"\" || binding.Role != endpoint.role {",
+      "new": "if false {",
+      "message": "cross-role role/path request accepted"
+    },
+    "tools": {
+      "error": "Invariant BindingToolIsolation is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleEndpointReplay",
+      "file": "mcp_http.go",
+      "old": "if !slices.ContainsFunc(endpoint.tools, func(tool mcp.Tool) bool { return tool.Name == p.Name }) {",
+      "new": "if p.Name == \"\" && !slices.ContainsFunc(endpoint.tools, func(tool mcp.Tool) bool { return tool.Name == p.Name }) {",
+      "message": "cross-role tool call admitted"
+    },
+    "thread": {
+      "error": "Invariant IdentityConsistency is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleEndpointReplay",
+      "file": "mcp.go",
+      "old": "\"id\": b.ID, \"role\": b.Role, \"ownerId\": b.OwnerID, \"state\": b.State,",
+      "new": "\"id\": b.ID, \"role\": \"router\", \"ownerId\": b.OwnerID, \"state\": b.State,",
+      "message": "params._meta.threadId replaced binding identity"
+    },
+    "double": {
+      "error": "Invariant SingleOwner is violated",
+      "replay": "endpoint",
+      "test": "TestClaudeRouterReplacementRespectsInputAndOwnership",
+      "file": "execution.go",
+      "old": "b.PreviousSessionBindingID = previous.ID",
+      "new": "b.PreviousSessionBindingID = \"\"",
+      "message": "expected:"
+    },
+    "late": {
+      "error": "Invariant NoOldRoleDelivery is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleEndpointReplay",
+      "file": "mcp_http.go",
+      "old": "if b.State != \"ready\" && b.State != \"pending\" {",
+      "new": "if false {",
+      "message": "retired binding late discovery accepted"
+    }
+  }
+}
