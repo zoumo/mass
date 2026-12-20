@@ -19,8 +19,8 @@ python3 verification/check.py rolemcp
 | `CredentialIsolation` | credential 只能指向当前 binding，且 Session 身份必须仍有效 | `roles.go` 的 `authenticateRole`、`checkRoleSession`、`execution.go` 的 `checkBinding` | `stale` 放宽 archived Session 身份校验，`TestMCPRoleEndpointReplay` 接受 closed Session credential |
 | `BindingToolIsolation` | tool 必须属于当前 endpoint catalog | `mcp_http.go` 的 `prepareMCPTool`、`roleTools` | `tools` 放宽 catalog 检查，`TestMCPRoleEndpointReplay` 接受跨 role tool call |
 | `IdentityConsistency` | thread、Session 和 work 观察值与 binding snapshot 一致 | `roles.go` 的 `checkRoleSession`、`execution.go` 的 `sameBinding`、`mcp.go` 的 binding identity | `thread` 破坏 discovery identity，`TestMCPRoleEndpointReplay` 检查错误 `_meta.threadId` 不替换 binding identity |
-| `SingleOwner` | recovery/replacement 只保留一个 owner | `execution.go` 的 `replaceSession`、`session_recovery.go` 的 `checkPreparation` | `double` 破坏 successor 链，`TestClaudeRouterReplacementRespectsInputAndOwnership` 检查只生成一个 successor |
-| `NoOldRoleDelivery` | closing/recovery 后旧 role 不再活跃或接收投递 | `session_archive.go`、`execution.go` 的 dispatch recheck | `late` 放宽 archive callback 复核，`TestIssueArchiveIgnoresLateInputReceipts` 检查迟到 receipt 不改变 archive |
+| `SingleOwner` | recovery/replacement 只保留一个 owner | `execution.go` 的 `replaceSession`、`session_recovery.go` 的 `checkPreparation` | `double` 清除 successor 的前继 binding，`TestClaudeRouterReplacementRespectsInputAndOwnership` 检查并发 replacement 只生成一个 successor，并保留前继链 |
+| `NoOldRoleDelivery` | closing/recovery 后旧 role 不再活跃或接收投递 | `mcp_http.go` 的 inactive binding admission gate、`execution.go` 的 dispatch recheck | `late` 放宽 `mcpRequest` 的状态门，`TestMCPRoleEndpointReplay` 让 retired binding 的迟到 discovery 被接受 |
 
 模型中的 `threadId`、`binding`、`sessionId`、`workId` 对应 `_meta` identity、`SessionBinding`、MASS Session reference 和 Issue/Ticket owner。`router`、`issue`、`ticket` 目录只允许各自 catalog 中的工具。旧 binding 在 replacement 后保留历史凭据记录，但 `checkBinding` 必须拒绝它，新的 binding 使用新 credential 和 generation。
 
@@ -33,11 +33,13 @@ GOWORK=off GOPROXY=off GOMAXPROCS=2 GOFLAGS=-mod=mod go test -race -count=1 ./su
   -run '^(TestMCPRoleProcessReplay|TestOperatorRecoveryReplayAcrossRestart|TestTicketSessionRecoveryThroughMassd|TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady|TestRemoteComputerRoleSessionsAndReplacement|TestTicketRecoveryRestartRejectsUnisolatedReplacement|TestRoutingTargetRecoveryAndLateReceipt|TestTicketReopenDrainsLateStop)$'
 ```
 
-`verification/check.py` 会自动运行两个 baseline replay 和 process mutation。额外的七个 process recovery 入口仍作为补充命令运行，它们验证真实 Core/massd 进程和 restart 边界，不能被本模型的离线 TLC 结果替代。
+`verification/check.py` 会自动运行两个 baseline replay 和六个 endpoint mutation。process replay 是真实 Core/massd 的 identity 与 late-request baseline，未把跨进程 binary overlay 当成 mutation 证据。额外的七个 process recovery 入口仍作为补充命令运行，它们验证真实 Core/massd 进程和 restart 边界，不能被本模型的离线 TLC 结果替代。
 
 ## 未覆盖边界
 
 - TLC 只覆盖有限的单 Router、单 Issue、单 Ticket 和两代 binding 交错。`PublishReplacement` 和 `LateRequest` 分别抽象 successor 发布和旧 role 迟到请求，不证明任意数量 role、并发请求或无限恢复队列。
 - 模型不执行 TLS、反向代理、HTTP body 限制、JSON-RPC 解码、MCP protocol version 和真实 bearer 文件读取。
 - 模型把 MASS Session 的网络调用抽象为 identity observation，未证明 massd、Core 和 Agent runtime 的实现等价。当前 Core 不把客户端 `_meta.threadId` 当作授权凭据，回放验证它不会覆盖服务端 binding identity。
+- `thread` mutation 改动服务端 binding identity projection，用来证明错误客户端 metadata 不会替换服务端身份。它不声称 Core 当前已经把 `_meta.threadId` 作为独立授权字段校验。
+- `double` mutation 检查 successor 链和单 successor 结果。它不等同于对任意并发 owner grant 的穷尽证明。
 - CUA `/apis/mcp/cua`、Trigger outbox、真实 Agent、进程崩溃点和跨 Core store namespace 不在本场景内。
