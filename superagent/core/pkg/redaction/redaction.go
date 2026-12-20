@@ -1,4 +1,4 @@
-package core
+package redaction
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 
 const redactionMarker = "[redacted]"
 
-func redactNativeFrame(body []byte, tokens []string) (string, error) {
+func NativeFrame(body []byte, tokens []string) (string, error) {
 	var replacements []string
 	for _, token := range tokens {
 		if token == "" {
@@ -37,7 +37,7 @@ func redactNativeFrame(body []byte, tokens []string) (string, error) {
 	decoder.UseNumber()
 	nativePath := [...]string{"event", "native", "raw"}
 	var depth int
-	var pathDepth int // Number of open objects reached through nativePath.
+	var pathDepth int
 	var nextOnPath bool
 	var output strings.Builder
 	var offset int64
@@ -71,21 +71,17 @@ func redactNativeFrame(body []byte, tokens []string) (string, error) {
 			}
 			continue
 		case string:
-			// The frame came from json.Marshal, so an object key is followed by
-			// a colon without intervening whitespace.
 			nextOnPath = !inRaw && depth == pathDepth+1 &&
 				value == nativePath[pathDepth] && end < int64(len(body)) && body[end] == ':'
 			redacted = replace.Replace(value)
 			if redacted == value {
 				continue
 			}
-			// Between token offsets, the decoder may have skipped a comma or colon.
 			start += int64(bytes.IndexByte(body[start:end], '"'))
 		case json.Number:
 			if replace.Replace(value.String()) == value.String() {
 				continue
 			}
-			// A partial replacement would produce an invalid number.
 			start = end - int64(len(value))
 			redacted = redactionMarker
 		case bool, nil:

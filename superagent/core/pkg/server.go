@@ -23,6 +23,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/redaction"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
@@ -376,7 +377,7 @@ func (s *Server) responseJSON(ctx context.Context, v any) (string, error) {
 		return "", err
 	}
 	if frame, ok := v.(sessionChatFrame); ok && frame.Event != nil && frame.Event.Native != nil {
-		return redactNativeFrame(b, append(configured, roleTokens...))
+		return redaction.NativeFrame(b, append(configured, roleTokens...))
 	}
 	for _, token := range configured {
 		if token == "" {
