@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"io"
 	"net/http"
 	"net/url"
@@ -21,7 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
@@ -236,9 +236,9 @@ func TriggerInput(id string) model.SubmitTriggerMessageRequest {
 	return req
 }
 
-var TriggerSource = core.Source{Source: "dws", AccountID: "account-1"}
+var TriggerSource = delivery.Source{Source: "dws", AccountID: "account-1"}
 
-func SetTriggerHeaders(req *http.Request, source core.Source) {
+func SetTriggerHeaders(req *http.Request, source delivery.Source) {
 	if source.Source != "" {
 		req.Header.Set(triggeridentity.SourceHeader, source.Source)
 	}
@@ -247,7 +247,7 @@ func SetTriggerHeaders(req *http.Request, source core.Source) {
 	}
 }
 
-func Request(t *testing.T, method, endpoint, path, token string, body any, sources ...core.Source) (int, []byte) {
+func Request(t *testing.T, method, endpoint, path, token string, body any, sources ...delivery.Source) (int, []byte) {
 	t.Helper()
 	var b []byte
 	if body != nil {

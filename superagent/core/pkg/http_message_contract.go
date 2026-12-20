@@ -10,6 +10,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
@@ -64,7 +65,7 @@ type triggerMessageRecord struct {
 	EventID               string                 `json:"eventId,omitempty"`
 	Text                  string                 `json:"text,omitempty"`
 	Routing               *routingStatus         `json:"routing,omitempty" nullable:"true"`
-	Relations             []Relation             `json:"relations,omitempty"`
+	Relations             []routing.Relation     `json:"relations,omitempty"`
 	QuotedReply           *quotedReplyRecordHTTP `json:"quotedReply,omitempty"`
 	TraceAssociations     []messageTrace         `json:"traceAssociations,omitempty"`
 }
@@ -176,20 +177,20 @@ func (s *Server) registerMessageResources(api *httpAPI) {
 	triggerPost.Responses["409"] = api.coreError("Message identity or quoted reply conflicts with persisted state")
 	api.registerRaw(triggerPost, s.observeMessageHTTP(s.postTriggerMessage))
 
-	triggerList := api.messageOperation(http.MethodGet, triggerMessagesPath, "listTriggerMessages", "List Trigger Messages, query the Router view or read a Source receipt", &huma.Schema{AnyOf: []*huma.Schema{
+	triggerList := api.messageOperation(http.MethodGet, triggerMessagesPath, "listTriggerMessages", "List Trigger Messages, query the Router view or read a delivery.Source receipt", &huma.Schema{AnyOf: []*huma.Schema{
 		api.schema(reflect.TypeFor[messagePage[triggerMessageRecord]]()),
 		api.schema(reflect.TypeFor[messagePage[routerMessageRecord]]()), receipt,
 	}})
 	triggerList.Parameters = append(messageListParams(),
 		messageQueryParam("view", "Router projection sorted by latest Router activity", &huma.Schema{Type: huma.TypeString, Enum: []any{"router"}}),
-		messageQueryParam("sourceMessageId", "Return the receipt in the declared Source and Account. Supply this query parameter alone", &huma.Schema{Type: huma.TypeString}),
+		messageQueryParam("sourceMessageId", "Return the receipt in the declared delivery.Source and Account. Supply this query parameter alone", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("threadId", "Exact Thread ID in the default view", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("messageId", "Exact Trigger Message ID in the Router view", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("includeDirect", "Include Core direct routing for an exact messageId in the Router view. Do not supply a cursor", &huma.Schema{Type: huma.TypeBoolean}),
-		messageQueryParam("source", "Exact Source in the default view. Requires Operator access", &huma.Schema{Type: huma.TypeString}),
+		messageQueryParam("source", "Exact delivery.Source in the default view. Requires Operator access", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("scheduledTaskId", "Exact scheduled task ID in the default view. Requires Operator access", &huma.Schema{Type: huma.TypeString}),
 	)
-	triggerList.Description = "The default view and Router view use trusted reads. The source and scheduledTaskId filters require Operator access through a direct Core connection. A sourceMessageId lookup requires the Core access token and both Source and Account headers. It returns the acceptance receipt."
+	triggerList.Description = "The default view and Router view use trusted reads. The source and scheduledTaskId filters require Operator access through a direct Core connection. A sourceMessageId lookup requires the Core access token and both delivery.Source and Account headers. It returns the acceptance receipt."
 	triggerList.Parameters = append(triggerList.Parameters, triggerIdentityHeaders(false)...)
 	triggerList.Security = append(bearerSecurity(triggerBearer), bearerSecurity(operatorBearer)[0], map[string][]string{})
 	triggerList.Extensions = map[string]any{
@@ -209,7 +210,7 @@ func (s *Server) registerMessageResources(api *httpAPI) {
 }
 
 func (s *Server) registerOutboxMessages(api *httpAPI) {
-	deliveryFields := messageQueryParam("view", "Select delivery fields for the declared Source and Account", &huma.Schema{Type: huma.TypeString, Enum: []any{"delivery"}})
+	deliveryFields := messageQueryParam("view", "Select delivery fields for the declared delivery.Source and Account", &huma.Schema{Type: huma.TypeString, Enum: []any{"delivery"}})
 	list := api.messageOperation(http.MethodGet, outboxMessagesPath, "listOutboxMessages", "List Outbox Message history or eligible deliveries", &huma.Schema{AnyOf: []*huma.Schema{
 		api.schema(reflect.TypeFor[messagePage[outboxHistoryRecord]]()),
 		api.schema(reflect.TypeFor[messagePage[outboxDeliveryRecord]]()),
@@ -219,7 +220,7 @@ func (s *Server) registerOutboxMessages(api *httpAPI) {
 		messageQueryParam("issueId", "Issue that authored the reply in the history view", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("threadId", "Exact Thread ID in the history view", &huma.Schema{Type: huma.TypeString}),
 	)
-	list.Description = "The history view uses the trusted-read boundary. The delivery view requires the Trigger token and the Source and Account headers. It returns pending or retry-eligible records using limit and cursor."
+	list.Description = "The history view uses the trusted-read boundary. The delivery view requires the Trigger token and the delivery.Source and Account headers. It returns pending or retry-eligible records using limit and cursor."
 	list.Parameters = append(list.Parameters, triggerIdentityHeaders(false)...)
 	list.Security = append(bearerSecurity(triggerBearer), map[string][]string{})
 	list.Extensions = map[string]any{
@@ -232,7 +233,7 @@ func (s *Server) registerOutboxMessages(api *httpAPI) {
 	read := api.messageOperation(http.MethodGet, path, "getOutboxMessage", "Read an Outbox Message in history or delivery view", &huma.Schema{AnyOf: []*huma.Schema{
 		api.schema(reflect.TypeFor[outboxHistoryRecord]()), api.schema(reflect.TypeFor[outboxDeliveryRecord]()),
 	}})
-	read.Description = "History uses the trusted-read boundary. Delivery requires the Trigger token and the Source and Account headers. The delivery view includes the reply target when present. Terminal states are readable."
+	read.Description = "History uses the trusted-read boundary. Delivery requires the Trigger token and the delivery.Source and Account headers. The delivery view includes the reply target when present. Terminal states are readable."
 	read.Parameters = []*huma.Param{messagePathParam("outboxId"), deliveryFields, messageTraceParam()}
 	read.Parameters = append(read.Parameters, triggerIdentityHeaders(false)...)
 	read.Security = list.Security
@@ -249,7 +250,7 @@ func (s *Server) registerOutboxMessages(api *httpAPI) {
 
 func triggerIdentityHeaders(required bool) []*huma.Param {
 	return []*huma.Param{
-		{Name: triggeridentity.SourceHeader, In: "header", Required: required, Description: "External Source declared by the Trigger", Schema: &huma.Schema{Type: huma.TypeString}},
+		{Name: triggeridentity.SourceHeader, In: "header", Required: required, Description: "External delivery.Source declared by the Trigger", Schema: &huma.Schema{Type: huma.TypeString}},
 		{Name: triggeridentity.AccountHeader, In: "header", Required: required, Description: "Account ID declared by the Trigger", Schema: &huma.Schema{Type: huma.TypeString}},
 	}
 }

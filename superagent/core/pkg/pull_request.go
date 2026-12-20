@@ -13,6 +13,7 @@ import (
 
 	issuemodel "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 )
 
 // PR registrations outlive subscriptions. Resolve the current relationship
@@ -131,7 +132,7 @@ func subscribePullRequests(ctx context.Context, tx *sql.Tx, issue *Issue, urls [
 	for _, threadID := range urls {
 		index, known := byURL[threadID]
 		if !known {
-			if _, err := upsertThread(ctx, tx, threadID, "", "", at, ""); err != nil {
+			if _, err := routing.UpsertThread(ctx, tx, threadID, "", "", at, ""); err != nil {
 				return nil, err
 			}
 			index = len(issue.PullRequests)
@@ -141,7 +142,7 @@ func subscribePullRequests(ctx context.Context, tx *sql.Tx, issue *Issue, urls [
 			})
 		}
 		pr := &issue.PullRequests[index]
-		created, err := ensureSubscription(ctx, tx, Subscription{ThreadID: threadID, IssueID: issue.ID, PullRequestID: pr.ID, CreatedAt: at})
+		created, err := routing.EnsureSubscription(ctx, tx, routing.Subscription{ThreadID: threadID, IssueID: issue.ID, PullRequestID: pr.ID, CreatedAt: at})
 		if err != nil {
 			return nil, err
 		}

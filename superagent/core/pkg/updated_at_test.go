@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -65,7 +66,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
-	issueID, err := store.newIssue(ctx, tx, "issue", "", NewIssue{Title: "Issue", Workspace: t.TempDir()}, createdAt.Format(model.UTCTimestamp))
+	issueID, err := store.newIssue(ctx, tx, "issue", "", routing.NewIssue{Title: "Issue", Workspace: t.TempDir()}, createdAt.Format(model.UTCTimestamp))
 	require.NoError(t, err)
 	issue, err := readIssue(ctx, tx, issueID)
 	require.NoError(t, err)

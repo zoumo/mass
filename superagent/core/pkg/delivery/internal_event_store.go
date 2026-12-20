@@ -64,7 +64,7 @@ func (d *Event) agentPromptFields() map[string]any {
 	if d.Content != nil {
 		event["content"] = d.Content
 	}
-	if d.Kind == routeRequestKind && len(d.routing) != 0 {
+	if d.Kind == RouteRequestKind && len(d.routing) != 0 {
 		event["threadId"] = d.threadID
 		event["routing"] = d.routing
 	}
@@ -137,10 +137,10 @@ var eventModes = map[eventRoute]eventMode{
 	{"ticket_reopened", "issue", "ticket"}:         recordOnly,
 	{"pull_request_registered", "issue", "core"}:   recordOnly,
 	{"pull_request_registered", "ticket", "issue"}: recordOnly,
-	{routeRequestKind, "core", "router"}:           notifyRole,
-	{routeRequestKind, "issue", "router"}:          notifyRole,
-	{routedMessageKind, "router", "issue"}:         notifyRole,
-	{routedMessageKind, "core", "issue"}:           notifyRole,
+	{RouteRequestKind, "core", "router"}:           notifyRole,
+	{RouteRequestKind, "issue", "router"}:          notifyRole,
+	{RoutedMessageKind, "router", "issue"}:         notifyRole,
+	{RoutedMessageKind, "core", "issue"}:           notifyRole,
 	{"binding_recovered", "core", "issue"}:         notifyRole,
 	{"binding_recovered", "core", "router"}:        notifyRole,
 	{outboxFailedKind, "core", "router"}:           notifyRole,

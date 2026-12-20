@@ -32,7 +32,7 @@ func decodeOutboxResult(w http.ResponseWriter, r *http.Request, request any) err
 	return nil
 }
 
-func (s *Server) readOutboxDelivery(w http.ResponseWriter, r *http.Request, id string, list bool, source Source) {
+func (s *Server) readOutboxDelivery(w http.ResponseWriter, r *http.Request, id string, list bool, source delivery.Source) {
 	var result any
 	var err error
 	if list {
@@ -77,7 +77,7 @@ const outboxDeliveryPage = `WITH pending AS (
 SELECT ` + channelOutboxProjection + `,printf('%020d',page.seq),outbox.id
  FROM page CROSS JOIN outbox ON outbox.rowid=page.seq ORDER BY page.seq`
 
-func (s *Store) listOutboxDelivery(ctx context.Context, source Source, token string, limit int) (model.Page, error) {
+func (s *Store) listOutboxDelivery(ctx context.Context, source delivery.Source, token string, limit int) (model.Page, error) {
 	p := model.Page{Items: []json.RawMessage{}}
 	c := cursor{
 		Kind: "outbox",
@@ -122,7 +122,7 @@ type outboxWriteReceipt struct {
 	delivery.OutboxState
 }
 
-func (s *Server) writeOutboxResult(w http.ResponseWriter, r *http.Request, source Source, req OutboxCommand) {
+func (s *Server) writeOutboxResult(w http.ResponseWriter, r *http.Request, source delivery.Source, req OutboxCommand) {
 	if err := req.validate(); err != nil {
 		s.fail(w, err)
 		return
@@ -197,7 +197,7 @@ func receiptValue(state delivery.OutboxState) delivery.OutboxReceipt {
 	return *state.Receipt
 }
 
-func (s *Store) changeOutbox(ctx context.Context, source Source, req OutboxCommand) (item delivery.OutboxItem, retErr error) {
+func (s *Store) changeOutbox(ctx context.Context, source delivery.Source, req OutboxCommand) (item delivery.OutboxItem, retErr error) {
 	ctx, finish := s.telemetry.startOperation(ctx, "outbox.settle", "")
 	outcome := req.Outcome // The channel handler validates the finite outcome set.
 	defer func() { finish(operationOutcome(retErr, outcome)) }()
@@ -277,7 +277,7 @@ func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item delivery.OutboxI
 	return enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: model.NewID("evt"), Kind: outboxFailedKind, Sender: eventIdentity{Kind: "core"}, Recipient: participant(kind, id),
 		InternalInfo: body, Refs: []EventReference{
-			{Kind: "outbox", ID: item.ID}, {Kind: messageRefKind, ID: item.MessageID},
+			{Kind: "outbox", ID: item.ID}, {Kind: delivery.MessageRefKind, ID: item.MessageID},
 		},
 	})
 }

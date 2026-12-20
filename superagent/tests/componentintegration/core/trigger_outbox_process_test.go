@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -19,8 +18,8 @@ import (
 func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	t.Parallel()
 	boundary, f := corefixture.NewRouteBoundary(t), corefixture.New(t)
-	consumer := core.Source{Source: "synthetic", AccountID: "account-test"}
-	other := core.Source{Source: "another", AccountID: "account-other"}
+	consumer := delivery.Source{Source: "synthetic", AccountID: "account-test"}
+	other := delivery.Source{Source: "another", AccountID: "account-other"}
 
 	f.ConfigureExecution(boundary.URL)
 	clock, advance := outboxClock(t, f)
@@ -42,7 +41,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &receipt))
 		return receipt
 	}
-	rejectSubmit := func(source core.Source, input model.SubmitTriggerMessageRequest, status int, code string) {
+	rejectSubmit := func(source delivery.Source, input model.SubmitTriggerMessageRequest, status int, code string) {
 		t.Helper()
 		got, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, ingress, f.Token, input, source)
 		errorCode(t, got, raw, status, code)
@@ -106,7 +105,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	record.TaskID = "adapter:opaque:send:01"
 	detail := corefixture.ChannelOutboxPath + "/" + item.ID + "?view=delivery"
 	for _, test := range []struct {
-		source core.Source
+		source delivery.Source
 		status int
 		code   string
 	}{{other, http.StatusNotFound, "not_found"}} {

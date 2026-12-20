@@ -29,6 +29,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
@@ -356,7 +357,7 @@ func makeSpec(c Config, b SessionBinding) (resource.SessionSpec, error) {
 	return spec, nil
 }
 
-func (s *Store) newIssue(ctx context.Context, tx *sql.Tx, key, digest string, n NewIssue, at string) (string, error) {
+func (s *Store) newIssue(ctx context.Context, tx *sql.Tx, key, digest string, n routing.NewIssue, at string) (string, error) {
 	if err := checkWorkspace(n.Workspace); err != nil {
 		return "", err
 	}

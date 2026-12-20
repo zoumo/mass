@@ -13,7 +13,9 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 )
 
 const inlineMessageBytes = 2 * 1024
@@ -34,7 +36,7 @@ type internalEventBatch struct {
 func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internalEvent) (bool, error) {
 	// A routing decision can commit before the input receipt. Recheck the
 	// current request even when retrying the same event after a crash.
-	if d.Recipient.Kind == "router" && d.Kind == routeRequestKind {
+	if d.Recipient.Kind == "router" && d.Kind == delivery.RouteRequestKind {
 		var current bool
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS (
  SELECT 1 FROM routing_events request JOIN trigger_messages message ON message.id=request.message_id
@@ -46,7 +48,7 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 	if d.Recipient.Kind == "ticket" {
 		return workEventCurrent(ctx, tx, b, *d)
 	}
-	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind || d.Kind == routedMessageKind {
+	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind || d.Kind == delivery.RoutedMessageKind {
 		return true, nil
 	}
 	issue, err := readIssue(ctx, tx, d.Recipient.IssueID)
@@ -204,8 +206,8 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			minimal.truncated = true
 			view.ticket = nil
 		}
-		inlineIssue := b.Role == "issue" && view.Kind == routedMessageKind
-		inlineRouter := b.Role == "router" && view.Kind == routeRequestKind
+		inlineIssue := b.Role == "issue" && view.Kind == delivery.RoutedMessageKind
+		inlineRouter := b.Role == "router" && view.Kind == delivery.RouteRequestKind
 
 		ticketWork := b.Role == "ticket" &&
 			(view.Kind == ticketSessionStarted || view.Kind == ticketSessionUpdateKind || view.Kind == contextSupplement)
@@ -220,7 +222,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			view.issue = boundIssue
 		}
 		if !view.truncated && view.Content == nil && len(view.Refs) != 0 &&
-			view.Refs[0].Kind == messageRefKind && (inlineIssue || inlineRouter) {
+			view.Refs[0].Kind == delivery.MessageRefKind && (inlineIssue || inlineRouter) {
 			err = view.loadStructuredTriggerMessage(ctx, tx, b)
 		} else if !view.truncated && ticketWork {
 			if boundTicket == nil {
@@ -287,13 +289,13 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 	columns := `CASE WHEN length(CAST(body->'$.content' AS BLOB))<=? THEN body->'$.content' END,
  source,thread_id,` + recordedReplyProjection
 	params := []any{inlineMessageBytes}
-	var content, routing, quote []byte
+	var content, routingRaw, quote []byte
 	var source string
 	targets := []any{&content, &source, &d.threadID, &quote}
 	if b.Role == "router" {
-		columns += "," + agentRouting
-		scope += " AND " + routingState + "='pending'"
-		targets = append(targets, &routing)
+		columns += "," + routing.AgentRoutingProjection
+		scope += " AND " + routing.RoutingStateColumn + "='pending'"
+		targets = append(targets, &routingRaw)
 	}
 	id := d.Refs[0].ID
 	params = append(params, id)
@@ -306,7 +308,7 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 	if err != nil {
 		return err
 	}
-	d.routing = routing
+	d.routing = routingRaw
 	d.quotedReply = quote
 	if len(content) != 0 {
 		if err := d.attachMessageContent(source, content); err != nil {
@@ -334,7 +336,7 @@ func (d *internalEvent) loadInlineRefs(ctx context.Context, tx *sql.Tx, markdown
 	indices := make(map[string]int)
 	var ids []string
 	for index, ref := range d.Refs {
-		if ref.Inline && ref.Kind == messageRefKind && indices[ref.ID] == 0 {
+		if ref.Inline && ref.Kind == delivery.MessageRefKind && indices[ref.ID] == 0 {
 			indices[ref.ID] = index + 1
 			ids = append(ids, ref.ID)
 		}

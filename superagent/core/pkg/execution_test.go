@@ -14,6 +14,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
@@ -389,7 +390,7 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 	config.ExternalURL = "https://core.example.com"
 	store, err := OpenStore(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
-	receipt, err := store.SubmitTriggerMessage(t.Context(), Source{Source: "test", AccountID: "test"}, model.SubmitTriggerMessageRequest{
+	receipt, err := store.routingService.SubmitTriggerMessage(t.Context(), delivery.Source{Source: "test", AccountID: "test"}, model.SubmitTriggerMessageRequest{
 		OperationID: "submit-saved-message",
 		Message: model.TriggerMessage{
 			SourceMessageID: "saved-message",
@@ -488,9 +489,9 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 			require.NoError(t, putJSON(ctx, tx, "UPDATE session_bindings SET body=?2 WHERE id=?1", binding, binding.ID))
 			for _, id := range []string{"uncertain-or-pending", "already-sent"} {
 				require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
-					ID: id, Kind: routeRequestKind,
+					ID: id, Kind: delivery.RouteRequestKind,
 					Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"},
-					Refs: []EventReference{{Kind: messageRefKind, ID: "mass-m1"}},
+					Refs: []EventReference{{Kind: delivery.MessageRefKind, ID: "mass-m1"}},
 				}))
 			}
 			_, err = tx.ExecContext(ctx, "UPDATE internal_events SET delivery_status=?, attempts=json_array(json_object('bindingId',?)) WHERE event_id='uncertain-or-pending'", tc.pendingState, binding.ID)

@@ -7,10 +7,12 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
@@ -24,6 +26,7 @@ type Store struct {
 	sessionInputs        sync.Map
 	telemetry            *coreTelemetry
 	delivery             *delivery.Service
+	routingService       *routing.Service
 	queueRegistration    metric.Registration
 	bindingRedaction     bindingRedactionCache
 }
@@ -71,6 +74,29 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 	}
 	s.persistence = persistence
 	s.delivery = delivery.New(persistence)
+	s.routingService = routing.New(routing.Options{
+		Persistence: persistence,
+		Lock:        &s.mu,
+		CreateIssue: func(ctx context.Context, tx *sql.Tx, key, digest string, n routing.NewIssue, at string) (string, error) {
+			return s.newIssue(ctx, tx, key, digest, n, at)
+		},
+		Trace: routing.TraceHooks{
+			StartOperation:   s.telemetry.startOperation,
+			OperationOutcome: operationOutcome,
+			TracesEnabled:    s.telemetry.tracesEnabled,
+			SetMessageID: func(ctx context.Context, id string) {
+				trace.SpanFromContext(ctx).SetAttributes(messageIDAttribute(id))
+			},
+			AddLinks: addTraceLinks,
+			MessageLinks: func(ctx context.Context, tx *sql.Tx, links []trace.Link, id string, revision int) []trace.Link {
+				return messageAdmission.links(ctx, tx, links, id, revision)
+			},
+			EventLinks: func(ctx context.Context, tx *sql.Tx, links []trace.Link, id string, revision int) []trace.Link {
+				return internalEnqueue.links(ctx, tx, links, id, revision)
+			},
+			SaveAdmission: messageAdmission.save,
+		},
+	})
 	s.queueRegistration = s.telemetry.registerQueueDepth(options.Metrics, s)
 	return s, nil
 }

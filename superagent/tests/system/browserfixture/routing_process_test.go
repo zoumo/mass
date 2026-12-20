@@ -2,6 +2,7 @@ package browserfixture
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -64,13 +65,13 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	decision := corefixture.Decide(t, p, token, r)
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	corefixture.WaitDelivered(t, p, m.MessageID, "issue", issue.OwnerID)
-	returned := corefixture.RoleWork[core.Relation](t, p, corefixture.RoleToken(t, f, issue), "decline_trigger_message", core.DeclineMessageRequest{EventID: decision.Targets[0].EventIDs[m.MessageID], Reason: "Observer return reason"})
+	returned := corefixture.RoleWork[routing.Relation](t, p, corefixture.RoleToken(t, f, issue), "decline_trigger_message", routing.DeclineMessageRequest{EventID: decision.Targets[0].EventIDs[m.MessageID], Reason: "Observer return reason"})
 	corefixture.WaitDelivered(t, p, m.MessageID, "router", "")
 	otherInput := corefixture.TriggerInput("batch-ignore")
 	corefixture.SetTriggerConversation(&otherInput, "batch-ignore")
 	other := corefixture.SubmitTriggerInput(t, p, f, otherInput)
 	corefixture.WaitDelivered(t, p, other.MessageID, "router", "")
-	corefixture.Decide(t, p, token, core.RouteRequest{
+	corefixture.Decide(t, p, token, routing.RouteRequest{
 		OperationID: "observer-ignore", MessageIDs: []string{other.MessageID, m.MessageID},
 		RequestEventIDs: map[string]string{other.MessageID: other.EventID, m.MessageID: returned.ID},
 		Reason:          "Observer ignore reason",

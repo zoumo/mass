@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"os"
 	"path/filepath"
 	"testing"
@@ -69,7 +70,7 @@ func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Proces
 	start.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	route := corefixture.NewRoute(name, f.Dir, source)
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 	summary := mcpListIssuesFixture(t, router, decision.Targets[0].IssueID)
 	require.Equal(t, route.Targets[0].Create.Title, summary.Title)
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")

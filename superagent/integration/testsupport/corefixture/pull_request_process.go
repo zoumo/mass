@@ -2,13 +2,13 @@ package corefixture
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -27,7 +27,7 @@ func PRMessage(id, resourceURL, body string) model.SubmitTriggerMessageRequest {
 
 func AcceptPRMessage(t *testing.T, p *Process, token, source string, input model.SubmitTriggerMessageRequest) model.Receipt {
 	t.Helper()
-	status, data := Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", token, input, core.Source{Source: source, AccountID: source + "-account"})
+	status, data := Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", token, input, delivery.Source{Source: source, AccountID: source + "-account"})
 	require.Equal(t, http.StatusOK, status, string(data))
 	var receipt model.Receipt
 	require.NoError(t, json.Unmarshal(data, &receipt))

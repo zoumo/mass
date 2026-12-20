@@ -10,7 +10,7 @@ import (
 const recordedReplyProjection = `CASE WHEN body->>'$.inReplyToOutboxId' IS NOT NULL
  THEN json_object('outboxId',body->>'$.inReplyToOutboxId') END`
 
-func validateReplyReference(ctx context.Context, tx *sql.Tx, m model.Message) error {
+func ValidateReplyReference(ctx context.Context, tx *sql.Tx, m model.Message) error {
 	var valid bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM outbox o
  JOIN trigger_messages origin ON origin.id=o.message_id

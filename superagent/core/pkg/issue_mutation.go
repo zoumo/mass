@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
@@ -235,7 +236,7 @@ func checkIssueEvidence(ctx context.Context, tx *sql.Tx, issueID string, ref Eve
 	if ref.Kind == "internal_event" {
 		return checkInternalEventRef(ctx, tx, ref.ID)
 	}
-	if ref.Kind != messageRefKind {
+	if ref.Kind != delivery.MessageRefKind {
 		return model.Problem("invalid_argument", "unsupported Issue evidence kind")
 	}
 	var found int

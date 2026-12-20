@@ -207,7 +207,7 @@ func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item OutboxItem) erro
 	return EnqueueEvent(ctx, tx, Event{
 		ID: model.NewID("evt"), Kind: outboxFailedKind, Sender: Identity{Kind: "core"}, Recipient: participant(kind, id),
 		InternalInfo: body, Refs: []Reference{
-			{Kind: "outbox", ID: item.ID}, {Kind: messageRefKind, ID: item.MessageID},
+			{Kind: "outbox", ID: item.ID}, {Kind: MessageRefKind, ID: item.MessageID},
 		},
 	})
 }

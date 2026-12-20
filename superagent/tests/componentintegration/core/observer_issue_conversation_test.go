@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/url"
 	"strings"
@@ -67,8 +68,8 @@ func TestObserverIssueConversationIngress(t *testing.T) {
 
 	shared := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("shared", "shared:thread/%项目"))
 	route := corefixture.NewRoute("first", f.Dir, shared)
-	route.Targets = append(route.Targets, core.RouteTarget{
-		Create: &core.NewIssue{Title: "Issue second", Workspace: f.Dir}, MessageIDs: []string{shared.MessageID},
+	route.Targets = append(route.Targets, routing.RouteTarget{
+		Create: &routing.NewIssue{Title: "Issue second", Workspace: f.Dir}, MessageIDs: []string{shared.MessageID},
 	})
 	decision := corefixture.Decide(t, p, token, route)
 	issueA, issueB := decision.Targets[0].IssueID, decision.Targets[1].IssueID

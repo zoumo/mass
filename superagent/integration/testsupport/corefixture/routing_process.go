@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -645,24 +646,24 @@ func RoleCall(t *testing.T, p *Process, token, tool string, args any) json.RawMe
 	return result.Result
 }
 
-func NewRoute(op, workspace string, receipts ...model.Receipt) core.RouteRequest {
+func NewRoute(op, workspace string, receipts ...model.Receipt) routing.RouteRequest {
 	ids := make([]string, 0, len(receipts))
 	requests := map[string]string{}
 	for _, receipt := range receipts {
 		ids = append(ids, receipt.MessageID)
 		requests[receipt.MessageID] = receipt.EventID
 	}
-	return core.RouteRequest{OperationID: op, MessageIDs: ids, RequestEventIDs: requests, Reason: "independent requested work", Targets: []core.RouteTarget{{Create: &core.NewIssue{Title: "Issue " + op, Workspace: workspace}, MessageIDs: ids}}}
+	return routing.RouteRequest{OperationID: op, MessageIDs: ids, RequestEventIDs: requests, Reason: "independent requested work", Targets: []routing.RouteTarget{{Create: &routing.NewIssue{Title: "Issue " + op, Workspace: workspace}, MessageIDs: ids}}}
 }
 
-func Decide(t *testing.T, p *Process, token string, r core.RouteRequest) core.RouteDecision {
+func Decide(t *testing.T, p *Process, token string, r routing.RouteRequest) routing.RouteDecision {
 	t.Helper()
 	tool := "route_trigger_messages"
 	if len(r.Targets) == 0 {
 		tool = "ignore_trigger_messages"
 	}
 	data := RoleCall(t, p, token, tool, r)
-	var result core.RouteDecision
+	var result routing.RouteDecision
 	require.NoError(t, json.Unmarshal(data, &result))
 	return result
 }

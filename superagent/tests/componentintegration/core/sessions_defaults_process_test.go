@@ -3,6 +3,7 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,7 +46,7 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 			corefixture.WaitDelivered(t, p, message.MessageID, "router", "")
 			router := startRoleMCPAt(t, f, routerBinding, p.Endpoint)
 			route := corefixture.NewRoute("defaults", f.Dir, message)
-			decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+			decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 			issueID := decision.Targets[0].IssueID
 			issueBinding := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
 			assertDefaultSession(t, massd, issueBinding, "codex", f.Dir)

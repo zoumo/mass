@@ -2,6 +2,8 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/url"
 	"testing"
@@ -31,7 +33,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	original := readThread(t, p, review.ThreadID)
 	require.Equal(t, corefixture.FirstPR, original.ID)
 	r := corefixture.NewRoute("create-first-issue", f.Dir, review)
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", r)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", r)
 	first := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	primary := startRoleMCP(t, f, first)
 	work := corefixture.TicketInput(f.Dir, "start-ticket")
@@ -136,7 +138,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.True(t, duplicate.Duplicate)
 	require.Equal(t, accepted.MessageID, duplicate.MessageID)
 	merged.Message.ThreadID = corefixture.FirstPR
-	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, merged, core.Source{Source: "github", AccountID: "github-account"})
+	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, merged, delivery.Source{Source: "github", AccountID: "github-account"})
 	errorCode(t, status, data, http.StatusConflict, "conflict")
 	require.Equal(t, current.Ticket.Status, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+current.Ticket.ID).Status)
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+first.OwnerID).Status)
@@ -177,7 +179,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	alias := registerPR(corefixture.PRRegistration("alias-pr-key", corefixture.FirstPRAlias))
 	require.Equal(t, saved.PullRequests, alias.PullRequests)
 	seed := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("independent-issue"))
-	d := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", corefixture.NewRoute("create-second-issue", f.Dir, seed))
+	d := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", corefixture.NewRoute("create-second-issue", f.Dir, seed))
 	second := corefixture.WaitBinding(t, p, "issue", d.Targets[0].IssueID, "ready")
 	foreign := startRoleMCP(t, f, second)
 	mcpWorkError(t, foreign, "get_ticket", "not_found", map[string]any{

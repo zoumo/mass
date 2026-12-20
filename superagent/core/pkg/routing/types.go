@@ -1,4 +1,5 @@
-package core
+// Package routing owns Core trigger admission, route decisions, and routing state.
+package routing
 
 import (
 	"context"
@@ -7,100 +8,70 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 
-	"github.com/zoumo/mass/superagent/core/pkg/issue"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
-type Issue struct {
-	ID               string                   `json:"id"`
-	Title            string                   `json:"title"`
-	Summary          *model.StructuredContent `json:"summary,omitempty"`
-	PullRequests     []issue.PullRequest      `json:"pullRequests,omitempty"`
-	Workspace        string                   `json:"workspace"`
-	Status           string                   `json:"status"`
-	Revision         int                      `json:"revision"`
-	SessionBindingID string                   `json:"sessionBindingId,omitempty"`
-	CreatedAt        string                   `json:"createdAt"`
-	UpdatedAt        string                   `json:"updatedAt"`
-	StatusContent    *model.StructuredContent `json:"statusContent,omitempty"`
-}
-type SessionBinding struct {
-	ID         string `json:"id"`
-	Role       string `json:"role"`
-	OwnerID    string `json:"ownerId"`
-	Generation int    `json:"generation"`
-	Workspace  string `json:"workspace"`
-	Namespace  string `json:"namespace"`
-	Name       string `json:"name"`
-	ExecutionProfile
-	RuntimeType              string          `json:"runtimeType,omitempty"`
-	RuntimeUID               string          `json:"runtimeUid,omitempty"`
-	RuntimeVersion           string          `json:"runtimeResourceVersion,omitempty"`
-	PreviousOwnerUnknown     bool            `json:"previousOwnerUnknown,omitempty"`
-	State                    string          `json:"state"`
-	CreatedAt                string          `json:"createdAt"`
-	SessionID                string          `json:"sessionId,omitempty"`
-	SessionUID               string          `json:"sessionUid,omitempty"`
-	LastError                string          `json:"lastError,omitempty"`
-	NextAttemptAt            string          `json:"nextAttemptAt,omitempty"`
-	IssueID                  string          `json:"issueId,omitempty"`
-	TicketID                 string          `json:"ticketId,omitempty"`
-	PreparationStarted       bool            `json:"preparationStarted"`
-	HandoffPending           bool            `json:"handoffPending,omitempty"`
-	RetiredReason            string          `json:"retiredReason,omitempty"`
-	PreviousSessionBindingID string          `json:"previousSessionBindingId,omitempty"`
-	Close                    *BindingClose   `json:"close,omitempty"`
-	Stop                     *StopRequest    `json:"stop,omitempty"`
-	Recovery                 *Recovery       `json:"recovery,omitempty"`
-	Archive                  *BindingArchive `json:"archive,omitempty"`
-	StartEventID             string          `json:"startEventId,omitempty"`
+const ScheduledTaskThreadPrefix = "core%3Ascheduled-task:"
 
-	RetiredAt       string `json:"retiredAt,omitempty"`
-	ReminderEventID string `json:"reminderEventId,omitempty"`
-}
+const (
+	returnedRefKind           = "internal_event"
+	ReturnedEventIDExpression = "json_extract(refs,'$[1].id')"
+)
 
-func (b SessionBinding) eventRecipientID() string {
-	if b.Role == "router" {
-		return "router"
-	}
-	return b.OwnerID
-}
+const CurrentRequestProjection = `CASE WHEN routing_state='pending' THEN (
+ SELECT event_id FROM routing_events WHERE kind='route_request' AND message_id=trigger_messages.id
+ ORDER BY seq DESC LIMIT 1) END`
+
+const AgentRoutingProjection = `json_patch(json_object('state',routing_state),
+ json_object('requestEventId',` + CurrentRequestProjection + `))`
+
+const RoutingStateColumn = "routing_state"
+
+const ActiveRoutePredicate = `d.kind='routed_message' AND d.status<>'superseded'
+ AND NOT EXISTS(SELECT 1 FROM internal_events WHERE kind='route_request' AND ` + ReturnedEventIDExpression + `=d.event_id)`
 
 type NewIssue struct {
 	Title     string `json:"title"`
 	Workspace string `json:"workspace"`
 }
+
 type RouteTarget struct {
 	IssueID    string            `json:"issueId,omitempty"`
 	Create     *NewIssue         `json:"create,omitempty"`
 	MessageIDs []string          `json:"messageIds"`
 	EventIDs   map[string]string `json:"eventIds,omitempty"`
 }
+
 type RouteRequest struct {
 	OperationID     string            `json:"operationId"`
 	MessageIDs      []string          `json:"messageIds"`
 	RequestEventIDs map[string]string `json:"requestEventIds"`
-
-	Targets []RouteTarget `json:"targets,omitempty"`
-	Reason  string        `json:"reason"`
+	Targets         []RouteTarget     `json:"targets,omitempty"`
+	Reason          string            `json:"reason"`
 }
+
 type RouteDecision struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`
 	RouteRequest
 	CreatedAt string `json:"createdAt"`
 }
+
 type DeclineMessageRequest struct {
 	EventID string `json:"event_id"`
 	Reason  string `json:"reason"`
 }
-type Relation struct {
-	ID        string `json:"id"`
-	MessageID string `json:"messageId"`
-	IssueID   string `json:"issueId"`
-	Action    string `json:"action"`
 
+type Relation struct {
+	ID         string `json:"id"`
+	MessageID  string `json:"messageId"`
+	IssueID    string `json:"issueId"`
+	Action     string `json:"action"`
 	Reason     string `json:"reason"`
 	DecisionID string `json:"decisionId,omitempty"`
 	CreatedAt  string `json:"createdAt"`
@@ -118,27 +89,88 @@ type Subscription struct {
 	CreatedAt     string `json:"createdAt"`
 }
 
+type IssueCreator func(context.Context, *sql.Tx, string, string, NewIssue, string) (string, error)
+
+type TraceHooks struct {
+	StartOperation   func(context.Context, string, string, ...trace.SpanStartOption) (context.Context, func(string))
+	OperationOutcome func(error, string) string
+	TracesEnabled    bool
+	SetMessageID     func(context.Context, string)
+	AddLinks         func(context.Context, []trace.Link)
+	MessageLinks     func(context.Context, *sql.Tx, []trace.Link, string, int) []trace.Link
+	EventLinks       func(context.Context, *sql.Tx, []trace.Link, string, int) []trace.Link
+	SaveAdmission    func(context.Context, *sql.Tx, string, int) error
+}
+
+type Service struct {
+	persistence storage.Handle
+	mu          *sync.Mutex
+	createIssue IssueCreator
+	trace       TraceHooks
+}
+
+type Options struct {
+	Persistence storage.Handle
+	Lock        *sync.Mutex
+	CreateIssue IssueCreator
+	Trace       TraceHooks
+}
+
+func New(options Options) *Service {
+	lock := options.Lock
+	if lock == nil {
+		lock = &sync.Mutex{}
+	}
+	return &Service{persistence: options.Persistence, mu: lock, createIssue: options.CreateIssue, trace: options.Trace}
+}
+
+func (s *Service) database() *sql.DB { return s.persistence.DB() }
+func (s *Service) beginTx(ctx context.Context, options *sql.TxOptions) (*sql.Tx, error) {
+	return s.persistence.BeginTx(ctx, options)
+}
+
+func storageError() *model.Error {
+	return model.Problem("unavailable", "storage operation failed; acceptance is unconfirmed; check the current resource before retrying")
+}
+
+func operationOutcome(hooks TraceHooks, err error, success string) string {
+	if hooks.OperationOutcome != nil {
+		return hooks.OperationOutcome(err, success)
+	}
+	if err != nil {
+		return "error"
+	}
+	return success
+}
+
+func (s *Service) startOperation(ctx context.Context, operation, role string, opts ...trace.SpanStartOption) (context.Context, func(string)) {
+	if s.trace.StartOperation == nil {
+		return ctx, func(string) {}
+	}
+	return s.trace.StartOperation(ctx, operation, role, opts...)
+}
+
 func putJSON(ctx context.Context, tx *sql.Tx, query string, value any, args ...any) error {
-	b, err := json.Marshal(value)
+	body, err := json.Marshal(value)
 	if err != nil {
 		return storageError()
 	}
-	args = append(args, b)
-	if _, err = tx.ExecContext(ctx, query, args...); err != nil {
+	args = append(args, body)
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 		return storageError()
 	}
 	return nil
 }
 
 func readJSON(ctx context.Context, tx *sql.Tx, query string, dest any, args ...any) error {
-	var b []byte
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&b); err != nil {
+	var body []byte
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&body); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return model.Problem("not_found", "resource not found")
 		}
 		return storageError()
 	}
-	if json.Unmarshal(b, dest) != nil {
+	if json.Unmarshal(body, dest) != nil {
 		return storageError()
 	}
 	return nil

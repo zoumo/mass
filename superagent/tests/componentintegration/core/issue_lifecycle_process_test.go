@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,7 +130,7 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	input := corefixture.TriggerInput("consultation")
 	source := corefixture.SubmitTriggerInput(t, p, f, input)
 	route := corefixture.NewRoute("consultation", f.Dir, source)
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 	id := decision.Targets[0].IssueID
 	binding := corefixture.WaitBinding(t, p, "issue", id, "ready")
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", id)
