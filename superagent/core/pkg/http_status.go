@@ -10,22 +10,15 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 const statusTimeout = 2 * time.Second
 
 // ComponentStatus reports a component's current state and the time of its last
 // successful observation in this request.
-type ComponentStatus struct {
-	Status     string     `json:"status" enum:"ready,starting,degraded,unavailable,disabled,not_managed"`
-	ObservedAt *time.Time `json:"observedAt,omitempty"`
-}
-
-// TriggerStatuses is the status contract between Compose and its Core child.
-type TriggerStatuses struct {
-	GitHub ComponentStatus `json:"github"`
-	DWS    ComponentStatus `json:"dws"`
-}
+type ComponentStatus = corehttp.ComponentStatus
+type TriggerStatuses = corehttp.TriggerStatuses
 
 type coreComponentStatus struct {
 	CoreStatus
