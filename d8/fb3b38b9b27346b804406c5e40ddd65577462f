@@ -1,0 +1,51 @@
+superagent/tests/system/browserfixture/issue_block_browser_test.go
+  s_4b4b8e2a2cd48c::t_d9292bd7dc2330 24-28
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_4b4b8e2a2cd48c::t_cb2f6c187c011b 110
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_4b4b8e2a2cd48c::t_cb2f6c187c011b 616
+superagent/tests/system/issue_test.go
+  s_4b4b8e2a2cd48c::t_45c4d7876b9412 99-100
+superagent/web/src/workbench.ts
+  s_4b4b8e2a2cd48c::t_cb2f6c187c011b 54
+superagent/web/tests/sessions-workspace.spec.ts
+  s_4b4b8e2a2cd48c::t_cb2f6c187c011b 7,197,218,220,237,261
+superagent/tests/system/ticket_test.go
+  s_4b4b8e2a2cd48c::t_45c4d7876b9412 5,62-85,111,149,161-163
+superagent/web/tests/work.spec.ts
+  s_4b4b8e2a2cd48c::t_cb2f6c187c011b 73,123
+superagent/internal/corefixture/routing_process.go
+  s_4b4b8e2a2cd48c::t_ea880d66554871 408-411,415
+  s_4b4b8e2a2cd48c::t_5de44c0e5995ba 122,129-134,139
+  s_4b4b8e2a2cd48c::t_605d34325d5d10 407
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_4b4b8e2a2cd48c::t_ea880d66554871 25-30,33-35
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_4b4b8e2a2cd48c::t_fc8e22064badb8 139-142,145-150,161-163,165-169,184-187
+  s_4b4b8e2a2cd48c::t_8358096b0b343e 188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d8fb3b38b9b27346b804406c5e40ddd65577462f",
+  "prompts": {},
+  "sessions": {
+    "s_4b4b8e2a2cd48c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d72-1023-7891-a266-41ecc8502e2d",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_45c4d7876b9412": 4,
+    "t_5de44c0e5995ba": 4,
+    "t_cb2f6c187c011b": 4,
+    "t_d9292bd7dc2330": 4,
+    "t_ea880d66554871": 4,
+    "t_f6b1abf756fe16": 4,
+    "t_fc8e22064badb8": 4
+  }
+}

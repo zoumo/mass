@@ -1,0 +1,24 @@
+superagent/pkg/core/session_chat.go
+  s_a6d1f1927771cb::t_7f2da7d6da4597 337-358,361-363,374,384-393,410,423,461,482
+superagent/pkg/core/session_chat_handoff_test.go
+  s_a6d1f1927771cb::t_7f2da7d6da4597 4,30-34,91-93,122,126-130,135,148-154,156,208-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "128d848990c30a00e0597659da29a6daf571c429",
+  "prompts": {},
+  "sessions": {
+    "s_a6d1f1927771cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28331-e103-71a3-8ff7-ecb8395672ef",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7f2da7d6da4597": 30
+  }
+}

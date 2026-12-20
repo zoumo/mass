@@ -1,0 +1,24 @@
+superagent/integration/testsupport/corefixture/testdata/corebuild/main.go
+  s_2370de6ca15516::t_b6cc2e74d95c36 110
+  s_2370de6ca15516::t_a78c234a0d6961 38,40-42,108-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "175482c87e2dab0798f0aa239a6106dc9774823d",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a78c234a0d6961": 5,
+    "t_b6cc2e74d95c36": 5
+  }
+}

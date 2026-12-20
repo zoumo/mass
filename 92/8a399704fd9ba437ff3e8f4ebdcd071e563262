@@ -1,0 +1,26 @@
+massd/pkg/service/eventstore_revision_replay_test.go
+  s_90db15cb11559f::t_8e535188e786d3 61,64
+massd/pkg/eventstore/file/eventstore_revision_replay_test.go
+  s_90db15cb11559f::t_8e535188e786d3 31,58
+  s_90db15cb11559f::t_7f836bb29207e2 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "928a399704fd9ba437ff3e8f4ebdcd071e563262",
+  "prompts": {},
+  "sessions": {
+    "s_90db15cb11559f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a291dc-4f49-75b3-afa1-c714fb383e73",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7f836bb29207e2": 16,
+    "t_8e535188e786d3": 16
+  }
+}

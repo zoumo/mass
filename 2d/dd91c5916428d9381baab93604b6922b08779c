@@ -1,0 +1,21 @@
+superagent/core/pkg/issue/model.go
+  s_2370de6ca15516::t_e62c00f0410dc6 1-11
+superagent/core/pkg/pull_request.go
+  s_2370de6ca15516::t_6c0ee869677d94 13-14,17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "2ddd91c5916428d9381baab93604b6922b08779c",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

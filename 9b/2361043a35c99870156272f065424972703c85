@@ -1,0 +1,33 @@
+superagent/core/pkg/scheduledtask/domain.go
+  s_2370de6ca15516::t_27f9681cf93bc4 23,30,40,46-47,62,68,74-76,79,81-82,85,88-89,94,96,99-100,116,126,148
+superagent/core/pkg/scheduledtask/mutation.go
+  s_2370de6ca15516::t_736e666a95dcb6 31,67,90,93,100,107,121
+superagent/core/pkg/scheduledtask/persistence.go
+  s_2370de6ca15516::t_a19f6fbe48c765 67
+superagent/core/pkg/scheduledtask_http.go
+  s_2370de6ca15516::t_c4dda00e86a9c0 63,72,135,145,152,154,171
+superagent/core/pkg/work.go
+  s_2370de6ca15516::t_7fd9acd39dceaf 59,63,67
+superagent/integration/testsupport/corefixture/scheduled_task_process.go
+  s_2370de6ca15516::t_cf8ce5d10f376e 18-19,26-27
+superagent/tests/componentintegration/core/scheduled_task_routing_process_test.go
+  s_2370de6ca15516::t_062681c252300c 30
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_2370de6ca15516::t_1e9c37492bfe24 95-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "9b2361043a35c99870156272f065424972703c85",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

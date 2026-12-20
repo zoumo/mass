@@ -1,0 +1,29 @@
+superagent/core/pkg/server/config.go
+  s_f44ead6856c858::t_6ca5bf24739cf3 1-14
+superagent/core/pkg/telemetry.go
+  s_2370de6ca15516::t_d8ce6d4f90146c 18-19,22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "3c6576e499a7bbf86060b7862ff26b24eff9da91",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_f44ead6856c858": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a291dd-5720-7ba2-b770-cedbf1aa8f36",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+superagent/core/pkg/execution_test.go
+  s_aaae9c2a607cd3::t_5256baddd73f09 355-358,369-370
+superagent/core/pkg/execution.go
+  s_aaae9c2a607cd3::t_5256baddd73f09 180
+superagent/docs/role-mcp.md
+  s_aaae9c2a607cd3::t_5256baddd73f09 241-247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "17c44e7e78864a17304087aac90ea139f0988071",
+  "prompts": {},
+  "sessions": {
+    "s_aaae9c2a607cd3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2922b-8432-7c72-b091-f30ece5889cd",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5256baddd73f09": 3
+  }
+}

@@ -1,0 +1,21 @@
+superagent/core/pkg/ent_store.go
+  s_2370de6ca15516::t_b8951c4877f32c 16,19,22
+superagent/core/pkg/storage/ent.go
+  s_2370de6ca15516::t_bf931194e2f977 1-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "d48087f5533344c79170103d11cd4d3700b770aa",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

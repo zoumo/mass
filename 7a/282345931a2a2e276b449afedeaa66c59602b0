@@ -1,0 +1,42 @@
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_2370de6ca15516::t_98377f74011920 21,36,45,99,109
+superagent/core/pkg/server.go
+  s_2370de6ca15516::t_1769285cb13e2e 27,49,180
+superagent/core/pkg/http_status.go
+  s_2370de6ca15516::t_1769285cb13e2e 79-81,109,113,115,119,124,127
+  s_2370de6ca15516::t_98377f74011920 24-27
+superagent/core/pkg/watchdog.go
+  s_2370de6ca15516::t_1769285cb13e2e 19,284
+cmd/superagent/subcommand/compose_status.go
+  s_2370de6ca15516::t_fcb3ff9b464ab0 178
+  s_2370de6ca15516::t_cfdd0182f01294 99,117,119,122,124,131,159,165-167,195,199,217
+superagent/core/pkg/http_watchdog.go
+  s_2370de6ca15516::t_1769285cb13e2e 23-24
+superagent/tests/componentintegration/compose/compose_status_process_test.go
+  s_2370de6ca15516::t_98377f74011920 19,37-40
+superagent/tests/componentintegration/core/process_test.go
+  s_2370de6ca15516::t_98377f74011920 26,44-46
+superagent/core/pkg/config.go
+  s_2370de6ca15516::t_98377f74011920 46-48
+  s_2370de6ca15516::t_1769285cb13e2e 22,45
+superagent/tests/componentintegration/core/http_status_process_test.go
+  s_2370de6ca15516::t_98377f74011920 20,93-96
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_2370de6ca15516::t_98377f74011920 24,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "7a282345931a2a2e276b449afedeaa66c59602b0",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

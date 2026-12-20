@@ -1,0 +1,148 @@
+massd/pkg/processmetrics/process.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 15
+massd/tests/componentintegration/service/state_handler_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 14
+massd/pkg/client/websocket_subscription.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 13,16
+massd/pkg/runtime/agentrelay/lifecycle_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 18
+massd/tests/testsupport/massdsmoke/smoke.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 9
+massd/pkg/transport/rpc_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 19,25
+massd/pkg/runtime/claude/factory.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 8
+massd/pkg/service/history_batch_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 17
+massd/pkg/transport/rpc_annotations_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 11
+massd/pkg/transport/rpc_subscriptions_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 23
+massd/tests/system/entrypoints/ticket05_close_resume_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 13
+massd/pkg/massd/instance.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 19
+massd/pkg/client/websocket_subscription_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 17,23
+massd/tests/component/driver/claude_targets_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 16
+massd/pkg/transport/rpc_subscription_lossless_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 15,19
+massd/pkg/transport/initial_config_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 12
+massd/pkg/client/client.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 18,20
+massd/pkg/runtime/codex/factory.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 6
+massd/tests/componentintegration/history_load_ticket06_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 17
+massd/pkg/transport/session_rpc.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 14
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 20
+massd/pkg/transport/runtime_rpc.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 12
+massd/pkg/eventstore/file/group_commit_benchmark_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 14
+massd/tests/componentintegration/failure_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 21
+massd/pkg/processmetrics/process_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 9,16
+massd/tests/testsupport/recordingtest/behavior_artifact.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 18
+massd/pkg/transport/rpc_runtime_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 16
+massd/tests/system/entrypoints/entrypoints_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 21
+massd/pkg/service/history_crash_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 14
+massd/pkg/transport/rpc_internal_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 9,12
+massd/pkg/transport/claude_context_usage_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 17
+massd/pkg/transport/rpc_session_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 19
+massd/pkg/transport/rpc_subscriptions.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 12,15
+massd/pkg/processmetrics/runtime.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 12
+massd/tests/testsupport/recordingtest/diagnosis.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 14
+massd/tests/componentintegration/service/replica_publication_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 17
+massd/pkg/eventstore/file/scale_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 7
+massd/pkg/jsonrpc/profile.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 6
+massd/tests/componentintegration/service/close_reader_progress_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 19
+massd/tests/componentintegration/service/load_prepare_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 11
+massd/pkg/service/resume_internal_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 14
+massd/tests/componentintegration/codex_structured_approval_ticket18_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 20
+massd/examples/sdkprobe/probe_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 22
+massd/pkg/transport/rpc.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 18
+massd/tests/componentintegration/codex_native_content_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 12
+massd/pkg/metastore/backend/file_independence_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 13
+massd/tests/componentintegration/service/store_broadcast_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 12
+massd/pkg/transport/rpc_session_work_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 19
+massd/tests/testsupport/massdtest/stores.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 7
+massd/pkg/transport/live_config_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 16
+massd/pkg/transport/telemetry.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 9,14,16
+massd/pkg/client/websocket_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 18
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 22,27
+massd/tests/testsupport/recordingtest/codex.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 25,33
+massd/tests/system/entrypoints/telemetry_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 20-24
+massd/pkg/client/inject_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 16
+massd/pkg/transport/inject_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 13
+massd/tests/componentintegration/service/telemetry_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 19,21,24
+massd/pkg/metastore/authority_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 10
+massd/tests/componentintegration/explicit_create_recovery_ticket14_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 21
+massd/pkg/transport/server.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 18
+massd/tests/performance/slow.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 15
+massd/tests/componentintegration/service/pending_native_restore_rpc_test.go
+  s_2370de6ca15516::t_58fe83a7ddbeff 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "7acfd01765641311f2a1c7952e29e87d49a6b669",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_58fe83a7ddbeff": 15,
+    "t_82112681122c52": 15,
+    "t_bf0c2d4660f018": 15
+  }
+}

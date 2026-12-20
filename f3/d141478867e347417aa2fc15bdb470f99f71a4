@@ -1,0 +1,178 @@
+superagent/integration/testsupport/corefixture/event_dispatch_native.go
+  s_2370de6ca15516::t_2c89449c869316 16
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 28
+superagent/tests/componentintegration/core/sessions_defaults_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 17
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 32,34
+superagent/exporter/pkg/run.go
+  s_2370de6ca15516::t_2c89449c869316 12
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 20
+superagent/tests/componentintegration/compose/compose_exporter_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 22
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_2370de6ca15516::t_2c89449c869316 21
+superagent/core/pkg/server.go
+  s_2370de6ca15516::t_2c89449c869316 22
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 23
+superagent/tests/componentintegration/core/trigger_outbox_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 14
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 29
+superagent/integration/testsupport/corefixture/routing_process.go
+  s_2370de6ca15516::t_2c89449c869316 30-31
+superagent/core/pkg/remote_computer_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 15
+superagent/core/pkg/trigger_message_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 11
+superagent/tests/componentintegration/core/http_status_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 19
+superagent/tests/componentintegration/core/pull_request_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 13
+superagent/tests/componentintegration/core/ticket_markdown_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 15
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 22
+superagent/tests/componentintegration/core/trigger_message_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 16
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 19
+superagent/tests/componentintegration/core/issue_guidance_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 9
+superagent/core/pkg/sessions_defaults_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 11
+superagent/tests/system/browserfixture/outbox_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 11
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 24
+superagent/tests/system/issue_test.go
+  s_2370de6ca15516::t_2c89449c869316 15
+superagent/triggers/pkg/github/store.go
+  s_2370de6ca15516::t_2c89449c869316 18
+superagent/tests/componentintegration/core/work_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 13
+superagent/core/pkg/massd.go
+  s_2370de6ca15516::t_2c89449c869316 13
+superagent/tests/componentintegration/core/scheduled_task_routing_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 15
+superagent/tests/componentintegration/core/session_chat_cancel_boundary_test.go
+  s_2370de6ca15516::t_2c89449c869316 16
+superagent/tests/componentintegration/core/observer_router_test.go
+  s_2370de6ca15516::t_2c89449c869316 17
+superagent/tests/componentintegration/core/session_chat_process_exit_test.go
+  s_2370de6ca15516::t_2c89449c869316 18,23,25
+superagent/tests/componentintegration/core/ticket_list_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 12
+superagent/integration/testsupport/corefixture/process.go
+  s_2370de6ca15516::t_2c89449c869316 25
+superagent/tests/componentintegration/core/ticket_rotation_archive_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 17
+superagent/tests/componentintegration/core/http_scheduled_tasks_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 14
+superagent/tests/system/ticket_test.go
+  s_2370de6ca15516::t_2c89449c869316 21-22
+superagent/tests/componentintegration/core/observer_telemetry_test.go
+  s_2370de6ca15516::t_2c89449c869316 31
+superagent/tests/componentintegration/core/observer_issue_activity_test.go
+  s_2370de6ca15516::t_2c89449c869316 15
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_2370de6ca15516::t_2c89449c869316 16
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 22
+superagent/triggers/pkg/dws/dws_queue.go
+  s_2370de6ca15516::t_2c89449c869316 17
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 22
+superagent/core/pkg/observer_hosts_test.go
+  s_2370de6ca15516::t_2c89449c869316 10
+superagent/core/pkg/execution_templates_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 12
+superagent/tests/componentintegration/core/outbox_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 16
+superagent/tests/system/browserfixture/issue_block_browser_test.go
+  s_2370de6ca15516::t_2c89449c869316 9
+superagent/tests/componentintegration/core/pull_request_atomic_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 13
+superagent/tests/componentintegration/core/operator_recovery_idempotency_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 15
+superagent/tests/systemintegration/watchdog/watchdog_test.go
+  s_2370de6ca15516::t_2c89449c869316 10
+cmd/superagent/subcommand/compose_exporter.go
+  s_2370de6ca15516::t_2c89449c869316 17
+superagent/tests/componentintegration/core/observer_issue_conversation_test.go
+  s_2370de6ca15516::t_2c89449c869316 13
+superagent/core/pkg/outbox_channel.go
+  s_2370de6ca15516::t_2c89449c869316 16
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_2370de6ca15516::t_2c89449c869316 25
+superagent/tests/componentintegration/compose/runtime_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 24
+superagent/tests/componentintegration/core/massd_mount_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 26,31-32
+superagent/tests/componentintegration/core/process_test.go
+  s_2370de6ca15516::t_2c89449c869316 24
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_2370de6ca15516::t_2c89449c869316 26
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 21
+superagent/tests/componentintegration/core/credentials_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 16
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 23
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 23
+superagent/tests/componentintegration/performance/trigger_performance_test.go
+  s_2370de6ca15516::t_2c89449c869316 20
+superagent/tests/componentintegration/core/outbox_delivery_index_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 15
+superagent/core/pkg/session_title_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 20
+cmd/superagent/subcommand/root.go
+  s_2370de6ca15516::t_2c89449c869316 23
+cmd/superagent/subcommand/compose.go
+  s_2370de6ca15516::t_2c89449c869316 29
+superagent/tests/componentintegration/core/issue_list_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 15
+superagent/tests/componentintegration/core/execution_templates_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 20
+superagent/tests/componentintegration/core/outbox_multi_author_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 11
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 17
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 26-27
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 18
+superagent/tests/componentintegration/core/issue_archive_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 15
+superagent/triggers/pkg/component.go
+  s_2370de6ca15516::t_2c89449c869316 9
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 21
+superagent/tests/componentintegration/core/issue_lifecycle_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 15
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_2370de6ca15516::t_2c89449c869316 25,31-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "f3d141478867e347417aa2fc15bdb470f99f71a4",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2c89449c869316": 15
+  }
+}

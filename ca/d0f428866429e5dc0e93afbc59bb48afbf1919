@@ -1,0 +1,102 @@
+superagent/core/pkg/model/identity.go
+  s_625170961063e1::t_3d1d648ddf680b 1,4-6,9-12,15-19,21-26
+superagent/core/pkg/pull_request.go
+  s_625170961063e1::t_056ab5fae9bb40 34,91-92
+superagent/core/pkg/updated_at_test.go
+  s_625170961063e1::t_e75b92bd6ac552 67,96,109,121
+superagent/core/pkg/routing_event.go
+  s_625170961063e1::t_ca68afe3be9c7a 53
+  s_625170961063e1::t_e75b92bd6ac552 56-57
+  s_625170961063e1::t_056ab5fae9bb40 153-154,230,349,362
+  s_625170961063e1::t_40797ca421633c 61
+superagent/core/pkg/ticket_mutation.go
+  s_625170961063e1::t_d9f5c1d3531b60 41-43
+  s_625170961063e1::t_056ab5fae9bb40 106-107,109,304
+superagent/core/pkg/work_reminder.go
+  s_625170961063e1::t_d9f5c1d3531b60 7
+  s_625170961063e1::t_056ab5fae9bb40 141,209,263
+superagent/core/pkg/execution.go
+  s_625170961063e1::t_056ab5fae9bb40 254
+superagent/core/pkg/work.go
+  s_625170961063e1::t_d9f5c1d3531b60 93-94
+  s_625170961063e1::t_056ab5fae9bb40 217-218
+superagent/core/pkg/mcp_http.go
+  s_625170961063e1::t_056ab5fae9bb40 153
+superagent/core/pkg/outbox_quote.go
+  s_625170961063e1::t_e75b92bd6ac552 13
+superagent/core/pkg/model/trigger.go
+  s_625170961063e1::t_3d1d648ddf680b 1-78,80-108
+  s_625170961063e1::t_b072c173347c23 79
+superagent/core/pkg/outbox.go
+  s_625170961063e1::t_056ab5fae9bb40 51-52
+  s_625170961063e1::t_ca68afe3be9c7a 96-97
+superagent/core/pkg/scheduledtask_runtime.go
+  s_625170961063e1::t_40797ca421633c 146
+  s_625170961063e1::t_e75b92bd6ac552 72,151,155-156,159
+  s_625170961063e1::t_056ab5fae9bb40 115
+superagent/core/pkg/execution_test.go
+  s_625170961063e1::t_9d8aef0fa05df3 362
+  s_625170961063e1::t_40797ca421633c 364
+superagent/core/pkg/role_trace.go
+  s_625170961063e1::t_056ab5fae9bb40 22,30
+superagent/core/pkg/outbox_channel.go
+  s_625170961063e1::t_e75b92bd6ac552 114,184,233
+superagent/core/pkg/updated_at.go
+  s_625170961063e1::t_e75b92bd6ac552 33,40,42
+superagent/core/pkg/model/time_helpers.go
+  s_625170961063e1::t_3d1d648ddf680b 1-11
+superagent/core/pkg/trigger_message.go
+  s_625170961063e1::t_2c807d6efc823a 14,37,39
+  s_625170961063e1::t_40797ca421633c 18,41
+superagent/core/pkg/model/role_trace.go
+  s_625170961063e1::t_3d1d648ddf680b 1-13
+superagent/core/pkg/ticket_reply.go
+  s_625170961063e1::t_056ab5fae9bb40 70-71
+superagent/core/pkg/ent_store.go
+  s_625170961063e1::t_ca68afe3be9c7a 184,187,189
+superagent/core/pkg/mcp_tools.go
+  s_625170961063e1::t_056ab5fae9bb40 31-32
+superagent/core/pkg/model/model.go
+  s_625170961063e1::t_3d1d648ddf680b 148,160,168,177,180
+  s_625170961063e1::t_2c807d6efc823a 27-40,194
+  s_625170961063e1::t_9d8aef0fa05df3 41,190-193
+  s_625170961063e1::t_099c771d6d4571 195
+superagent/core/pkg/mcp_endpoints_test.go
+  s_625170961063e1::t_056ab5fae9bb40 216
+superagent/core/pkg/internal_event_recovery.go
+  s_625170961063e1::t_056ab5fae9bb40 145
+superagent/core/pkg/ticket_refs_test.go
+  s_625170961063e1::t_39ad96fbed6c89 5
+  s_625170961063e1::t_056ab5fae9bb40 24-25,27
+superagent/core/pkg/store.go
+  s_625170961063e1::t_40797ca421633c 419,423-424,429
+  s_625170961063e1::t_1c14a79e00fac3 42-45
+  s_625170961063e1::t_ca68afe3be9c7a 392,401,459
+  s_625170961063e1::t_056ab5fae9bb40 584,588
+  s_625170961063e1::t_2c807d6efc823a 430-433
+  s_625170961063e1::t_e75b92bd6ac552 360
+superagent/core/pkg/issue_mutation.go
+  s_625170961063e1::t_056ab5fae9bb40 36,138-139
+  s_625170961063e1::t_e75b92bd6ac552 40-42
+superagent/core/pkg/http_message_contract.go
+  s_625170961063e1::t_9d8aef0fa05df3 173
+superagent/core/pkg/watchdog_evidence.go
+  s_625170961063e1::t_d9f5c1d3531b60 7
+  s_625170961063e1::t_e75b92bd6ac552 52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "cad0f428866429e5dc0e93afbc59bb48afbf1919",
+  "prompts": {},
+  "sessions": {
+    "s_625170961063e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a292e2-a716-7c32-ad38-8cbeb582e312",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

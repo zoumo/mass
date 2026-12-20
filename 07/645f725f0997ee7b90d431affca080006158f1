@@ -1,0 +1,25 @@
+docs/directory-layout.md
+  s_2370de6ca15516::t_f46b16557500bb 1-40
+massd/mise.toml
+  s_2370de6ca15516::t_b36b0822ecc655 1-17
+mise.toml
+  s_2370de6ca15516::t_8b6bed5ced40ff 78-79,160
+superagent/mise.toml
+  s_2370de6ca15516::t_b00e702d1f5f95 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "07645f725f0997ee7b90d431affca080006158f1",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

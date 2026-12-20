@@ -1,0 +1,19 @@
+massd/tests/testsupport/recordingtest/diagnosis_test.go
+  s_2370de6ca15516::t_1384be304e667e 98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "97fc6395305132daed53fa9104ce7666e7403f94",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

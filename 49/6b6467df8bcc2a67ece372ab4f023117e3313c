@@ -1,0 +1,25 @@
+massd/pkg/service/core_wait_test.go
+  s_5ff46cb0dc118c::t_ff46e6cc50e9c3 273-281,283-287
+  s_5ff46cb0dc118c::t_4ab2b195767b23 97-100,107-111,254-258,272
+  s_5ff46cb0dc118c::t_e81e572c01a0a0 96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "496b6467df8bcc2a67ece372ab4f023117e3313c",
+  "prompts": {},
+  "sessions": {
+    "s_5ff46cb0dc118c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f04-5d67-7742-9f7e-c24cf24f9065",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4ab2b195767b23": 1,
+    "t_ff46e6cc50e9c3": 1
+  }
+}

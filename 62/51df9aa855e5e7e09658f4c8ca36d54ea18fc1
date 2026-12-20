@@ -1,0 +1,23 @@
+scripts/test-superagent-go.sh
+  s_2370de6ca15516::t_96669d9bc532e0 18
+scripts/build-offline-ci.sh
+  s_2370de6ca15516::t_96669d9bc532e0 45
+superagent/integration/testsupport/corefixture/build.go
+  s_2370de6ca15516::t_f7b53e4161d552 119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "6251df9aa855e5e7e09658f4c8ca36d54ea18fc1",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

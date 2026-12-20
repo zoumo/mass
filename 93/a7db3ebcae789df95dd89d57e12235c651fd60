@@ -1,0 +1,145 @@
+superagent/triggers/internal/dwsqueueent/runtime/runtime.go
+  s_a350cd842fce90::t_47aac6ce975570 1-10
+superagent/triggers/internal/githubent/repository_create.go
+  s_a350cd842fce90::t_47aac6ce975570 1-369
+superagent/triggers/internal/githubent/runtime/runtime.go
+  s_a350cd842fce90::t_47aac6ce975570 1-10
+cmd/superagent/subcommand/trigger_components.go
+  s_a350cd842fce90::t_e51fc3d17e4c23 1,3-22,29-75
+  s_a350cd842fce90::t_88b1cd560ae00c 23-28
+superagent/triggers/internal/githubent/mutation.go
+  s_a350cd842fce90::t_47aac6ce975570 1-1873
+superagent/triggers/internal/dwsqueueent/client.go
+  s_a350cd842fce90::t_47aac6ce975570 1-335
+cmd/superagent/subcommand/compose.go
+  s_a350cd842fce90::t_47aac6ce975570 29
+superagent/triggers/internal/dwsqueueent/ent.go
+  s_a350cd842fce90::t_47aac6ce975570 1-608
+superagent/triggers/internal/dwsqueueent/submission.go
+  s_a350cd842fce90::t_47aac6ce975570 1-152
+superagent/triggers/internal/dwsqueueent/hook/hook.go
+  s_a350cd842fce90::t_47aac6ce975570 1-199
+superagent/triggers/internal/dwsqueueent/generate.go
+  s_a350cd842fce90::t_47aac6ce975570 1-3
+superagent/triggers/internal/githubent/ratelimit/where.go
+  s_a350cd842fce90::t_47aac6ce975570 1-123
+superagent/triggers/internal/githubent/repository.go
+  s_a350cd842fce90::t_47aac6ce975570 1-193
+superagent/triggers/pkg/github/store.go
+  s_a350cd842fce90::t_47aac6ce975570 18-22
+cmd/superagent/subcommand/compose_triggers.go
+  s_a350cd842fce90::t_3525c5866e101b 30-31,42,98,104,109,154,164
+  s_a350cd842fce90::t_eded5e605e12de 137-146
+  s_a350cd842fce90::t_34fe37684f8ccc 123
+superagent/triggers/internal/githubent/repository_update.go
+  s_a350cd842fce90::t_47aac6ce975570 1-565
+cmd/superagent/subcommand/compose_status.go
+  s_a350cd842fce90::t_bba6638b8f1865 95-96,170,172
+superagent/triggers/internal/dwsqueueent/submission_query.go
+  s_a350cd842fce90::t_47aac6ce975570 1-527
+superagent/triggers/internal/githubent/hook/hook.go
+  s_a350cd842fce90::t_47aac6ce975570 1-223
+superagent/triggers/internal/githubent/ratelimit_update.go
+  s_a350cd842fce90::t_47aac6ce975570 1-229
+cmd/superagent/subcommand/triggers.go
+  s_a350cd842fce90::t_b1f7cfd4f1f2ce 19,28,34,59,69,74
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_a350cd842fce90::t_34fe37684f8ccc 32
+  s_a350cd842fce90::t_46f79bf30a465c 137
+cmd/superagent/subcommand/compose_config.go
+  s_a350cd842fce90::t_47aac6ce975570 13
+  s_a350cd842fce90::t_880eea2bf486dd 127
+superagent/triggers/internal/githubent/repository/where.go
+  s_a350cd842fce90::t_47aac6ce975570 1-548
+superagent/triggers/pkg/github/component.go
+  s_a350cd842fce90::t_d38ea32cb2b0f0 20-29,35,44
+superagent/exporter/tests/component/config_test.go
+  s_a350cd842fce90::t_47aac6ce975570 10
+superagent/triggers/internal/githubent/ratelimit_delete.go
+  s_a350cd842fce90::t_47aac6ce975570 1-88
+superagent/triggers/internal/dwsqueueent/mutation.go
+  s_a350cd842fce90::t_47aac6ce975570 1-597
+superagent/triggers/internal/dwsqueueent/submission_update.go
+  s_a350cd842fce90::t_47aac6ce975570 1-347
+superagent/triggers/internal/githubent/client.go
+  s_a350cd842fce90::t_47aac6ce975570 1-621
+superagent/triggers/internal/githubent/pending/where.go
+  s_a350cd842fce90::t_47aac6ce975570 1-393
+superagent/triggers/internal/githubent/pending_query.go
+  s_a350cd842fce90::t_47aac6ce975570 1-527
+superagent/triggers/internal/dwsqueueent/submission/where.go
+  s_a350cd842fce90::t_47aac6ce975570 1-403
+superagent/triggers/internal/githubent/ratelimit_query.go
+  s_a350cd842fce90::t_47aac6ce975570 1-527
+superagent/triggers/internal/githubent/repository_delete.go
+  s_a350cd842fce90::t_47aac6ce975570 1-88
+superagent/triggers/internal/githubent/repository_query.go
+  s_a350cd842fce90::t_47aac6ce975570 1-527
+superagent/triggers/pkg/dws/inspect.go
+  s_a350cd842fce90::t_47aac6ce975570 11-12
+superagent/triggers/internal/githubent/pending_update.go
+  s_a350cd842fce90::t_47aac6ce975570 1-329
+superagent/triggers/internal/dwsqueueent/submission_create.go
+  s_a350cd842fce90::t_47aac6ce975570 1-252
+superagent/triggers/internal/githubent/pending_delete.go
+  s_a350cd842fce90::t_47aac6ce975570 1-88
+superagent/triggers/internal/githubent/runtime.go
+  s_a350cd842fce90::t_47aac6ce975570 1-51
+superagent/triggers/internal/dwsqueueent/submission_delete.go
+  s_a350cd842fce90::t_47aac6ce975570 1-88
+cmd/superagent/subcommand/compose_paths.go
+  s_a350cd842fce90::t_bb1bb7dd6e2bc6 183,198
+cmd/superagent/subcommand/compose_exporter.go
+  s_a350cd842fce90::t_47aac6ce975570 17
+superagent/triggers/pkg/dws/dws_queue.go
+  s_a350cd842fce90::t_47aac6ce975570 17-18
+superagent/triggers/pkg/dws/component.go
+  s_a350cd842fce90::t_d38ea32cb2b0f0 20-29,35,37
+superagent/triggers/internal/githubent/ent.go
+  s_a350cd842fce90::t_47aac6ce975570 1-612
+superagent/triggers/internal/githubent/ratelimit.go
+  s_a350cd842fce90::t_47aac6ce975570 1-103
+scripts/offline-test-private.mjs
+  s_a350cd842fce90::t_47aac6ce975570 71
+cmd/superagent-exporter/main.go
+  s_a350cd842fce90::t_47aac6ce975570 11
+superagent/triggers/internal/githubent/generate.go
+  s_a350cd842fce90::t_47aac6ce975570 1-3
+superagent/triggers/internal/githubent/pending.go
+  s_a350cd842fce90::t_47aac6ce975570 1-149
+superagent/triggers/internal/githubent/pending_create.go
+  s_a350cd842fce90::t_47aac6ce975570 1-265
+superagent/triggers/internal/githubent/ratelimit_create.go
+  s_a350cd842fce90::t_47aac6ce975570 1-194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "93a7db3ebcae789df95dd89d57e12235c651fd60",
+  "prompts": {},
+  "sessions": {
+    "s_a350cd842fce90": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29308-4cdf-76e0-9cf2-856c33805ae2",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_34fe37684f8ccc": 1,
+    "t_3525c5866e101b": 1,
+    "t_46f79bf30a465c": 1,
+    "t_47aac6ce975570": 1,
+    "t_880eea2bf486dd": 1,
+    "t_88648a710af660": 1,
+    "t_b1f7cfd4f1f2ce": 1,
+    "t_bb1bb7dd6e2bc6": 1,
+    "t_bba6638b8f1865": 1,
+    "t_d38ea32cb2b0f0": 1,
+    "t_e51fc3d17e4c23": 1,
+    "t_e5664952e3cfb3": 1,
+    "t_eded5e605e12de": 1
+  }
+}

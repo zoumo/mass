@@ -1,0 +1,438 @@
+superagent/integration/testsupport/recordingtest/versions.go
+  s_2370de6ca15516::t_e21511f6ae97f4 1-74
+cmd/mass-record-diagnose/command.go
+  s_2370de6ca15516::t_bb3c4c0f73417f 8
+massd/docs/acceptance.md
+  s_2370de6ca15516::t_4ec12dfae2da84 57
+massd/docs/recording.md
+  s_2370de6ca15516::t_599026bb2155fd 3
+massd/examples/sdkprobe/probe_test.go
+  s_2370de6ca15516::t_f74de54283bfc7 24-25
+massd/pkg/client/websocket_runtime_test.go
+  s_2370de6ca15516::t_49037835ddb1e7 13-14
+massd/pkg/client/websocket_session_test.go
+  s_2370de6ca15516::t_8f27c8375c4ec3 17-19
+massd/pkg/client/websocket_session_work_test.go
+  s_2370de6ca15516::t_c90df4122c8038 15-16
+massd/pkg/runtime/claude/driver_mcp_test.go
+  s_2370de6ca15516::t_c7cca87297c29e 17-18
+massd/pkg/runtime/claude/failed_create_cleanup_test.go
+  s_2370de6ca15516::t_49800c5090eb1e 21
+massd/pkg/runtime/codex/config_test.go
+  s_2370de6ca15516::t_dfde54d8b3f9ef 20
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_2370de6ca15516::t_5d16a53272fa51 29-30
+massd/pkg/runtime/codex/prompt_test.go
+  s_2370de6ca15516::t_9e788176a76f79 13-14
+massd/pkg/runtime/config_test.go
+  s_2370de6ca15516::t_26ed2394ac10e1 10
+massd/pkg/service/annotations_test.go
+  s_2370de6ca15516::t_4dc6df97eba5b4 13-14
+massd/pkg/service/archive_test.go
+  s_2370de6ca15516::t_72ca4014774056 11
+massd/pkg/service/chat_subscription_test.go
+  s_2370de6ca15516::t_47ae94a501c196 14
+massd/pkg/service/close_delivery_test.go
+  s_2370de6ca15516::t_12dfb0544e1464 11
+massd/pkg/service/close_drain_test.go
+  s_2370de6ca15516::t_7c89ac9b1ab07e 16
+massd/pkg/service/close_pending_internal_test.go
+  s_2370de6ca15516::t_646a0d4f7f3d90 14-15
+massd/pkg/service/context_usage_test.go
+  s_2370de6ca15516::t_093aeeaba57507 15-16
+massd/pkg/service/core_wait_test.go
+  s_2370de6ca15516::t_f088d46b6eb0f1 14
+massd/pkg/service/exit_fixture_test.go
+  s_2370de6ca15516::t_dd738cede0b6b6 10
+massd/pkg/service/failed_resume_delivery_test.go
+  s_2370de6ca15516::t_9e3eb1b8e38f62 15
+massd/pkg/service/load_exit_test.go
+  s_2370de6ca15516::t_08e26f8ff619f3 12
+massd/pkg/service/observation_test.go
+  s_2370de6ca15516::t_ae458c062f0085 12
+massd/pkg/service/process_exit_test.go
+  s_2370de6ca15516::t_bd883e14d1e4f6 16-17
+massd/pkg/service/resume_internal_test.go
+  s_2370de6ca15516::t_373287fbeb7850 16
+massd/pkg/service/resume_opening_delivery_test.go
+  s_2370de6ca15516::t_9ab6d48e150f27 14
+massd/pkg/service/runtime_config_test.go
+  s_2370de6ca15516::t_47619095df4647 11
+massd/pkg/service/runtime_start_test.go
+  s_2370de6ca15516::t_a156d50cee4d29 10-11
+massd/pkg/service/session_defaults_test.go
+  s_2370de6ca15516::t_4f6a612a2447ab 16-17
+massd/pkg/service/session_identity_test.go
+  s_2370de6ca15516::t_9d24d512f39690 10
+massd/pkg/service/session_work_test.go
+  s_2370de6ca15516::t_b0d03645d1ba9e 10
+massd/pkg/service/shared_resume_exit_test.go
+  s_2370de6ca15516::t_bd31109cc331b4 12
+massd/pkg/service/stop_close_test.go
+  s_2370de6ca15516::t_f9e68e3968ee3f 14-15
+massd/pkg/service/ticket05_remove_archive_test.go
+  s_2370de6ca15516::t_8068fe2eeee344 8
+massd/pkg/transport/claude_context_usage_test.go
+  s_2370de6ca15516::t_557f570c6ed020 16-18
+massd/pkg/transport/rpc_runtime_test.go
+  s_2370de6ca15516::t_d70eafd964ad03 16-17
+massd/pkg/transport/rpc_session_test.go
+  s_2370de6ca15516::t_889422f2f71c3a 18-19
+massd/pkg/transport/rpc_session_work_test.go
+  s_2370de6ca15516::t_8607d3027925c5 18-19
+massd/pkg/transport/sdk_notifications_test.go
+  s_2370de6ca15516::t_7c690b899b63db 18-20
+massd/tests/acceptance/smoke/main.go
+  s_2370de6ca15516::t_6538ac12e6dd61 15
+massd/tests/component/driver/claude_observation_test.go
+  s_2370de6ca15516::t_ac14adc313cdb4 12
+massd/tests/component/driver/claude_provider_test.go
+  s_2370de6ca15516::t_da8eebb6cba1c6 16-17
+massd/tests/component/driver/claude_targets_test.go
+  s_2370de6ca15516::t_0626336ad4ee4a 18
+massd/tests/component/driver/close_ticket02_test.go
+  s_2370de6ca15516::t_014b388b97ee9d 10
+massd/tests/component/driver/driver_interactions_test.go
+  s_2370de6ca15516::t_b82d90f1daf138 11
+massd/tests/component/driver/failure_test.go
+  s_2370de6ca15516::t_ecc0e43385a9e9 11
+massd/tests/component/driver/fixtures_test.go
+  s_2370de6ca15516::t_aea78a75514c6c 9-10
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_2370de6ca15516::t_d3cdf29e0d6429 17-18
+massd/tests/componentintegration/claude_forwarding_coverage_test.go
+  s_2370de6ca15516::t_a50ae62d1e9c5c 14-15
+massd/tests/componentintegration/claude_message_linkage_ticket17_test.go
+  s_2370de6ca15516::t_2223131133b088 19-21
+massd/tests/componentintegration/claude_resume_system_prompt_test.go
+  s_2370de6ca15516::t_3309119596627c 14-15
+massd/tests/componentintegration/claude_test.go
+  s_2370de6ca15516::t_e588629c8824aa 14-16
+massd/tests/componentintegration/codex_native_content_test.go
+  s_2370de6ca15516::t_bd346f7118ca66 14
+massd/tests/componentintegration/codex_structured_approval_ticket18_test.go
+  s_2370de6ca15516::t_b6c6ea9a3a10e2 20-22
+massd/tests/componentintegration/explicit_create_recovery_ticket14_test.go
+  s_2370de6ca15516::t_0e507c0be6b899 20-21
+massd/tests/componentintegration/explicit_create_ticket14_test.go
+  s_2370de6ca15516::t_f9add2a1207ebb 22-24
+massd/tests/componentintegration/explicit_resume_ticket20_test.go
+  s_2370de6ca15516::t_fe77badc7a7aa5 21-23
+massd/tests/componentintegration/failure_test.go
+  s_2370de6ca15516::t_fe6579975bfed9 20-22
+massd/tests/componentintegration/fixtures_test.go
+  s_2370de6ca15516::t_b64895bbc32cea 9-10
+massd/tests/componentintegration/history_load_http_ticket06_test.go
+  s_2370de6ca15516::t_237f90d5db949d 13
+massd/tests/componentintegration/history_load_review_test.go
+  s_2370de6ca15516::t_072e2284394048 9
+massd/tests/componentintegration/history_load_ticket06_test.go
+  s_2370de6ca15516::t_5287e542990852 19-21
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_2370de6ca15516::t_b702b1238eb9a6 19-21
+massd/tests/componentintegration/history_load_ticket12_test.go
+  s_2370de6ca15516::t_817c7f3274202a 14
+massd/tests/componentintegration/history_load_ticket15_test.go
+  s_2370de6ca15516::t_162a132d4882e3 13
+massd/tests/componentintegration/history_load_ticket16_test.go
+  s_2370de6ca15516::t_034274d39eaeb3 14
+massd/tests/componentintegration/initial_config_test.go
+  s_2370de6ca15516::t_b79ce324a834ad 18
+massd/tests/componentintegration/integrated_continuity_ticket08_test.go
+  s_2370de6ca15516::t_e93d6be1fc778c 17-18
+massd/tests/componentintegration/integrated_lifecycle_ticket08_test.go
+  s_2370de6ca15516::t_de6b0184b0cad9 21-23
+massd/tests/componentintegration/integration_test.go
+  s_2370de6ca15516::t_62705e0e2d82bb 12-13
+massd/tests/componentintegration/lifecycle_test.go
+  s_2370de6ca15516::t_d2e01a7c69dce4 15-17
+massd/tests/componentintegration/live_config_test.go
+  s_2370de6ca15516::t_d50652eae42040 17-19
+massd/tests/componentintegration/mcp_interaction_test.go
+  s_2370de6ca15516::t_266e7c9f6b86c8 12
+massd/tests/componentintegration/native_interactions_ticket02_test.go
+  s_2370de6ca15516::t_ef88719e691d38 10
+massd/tests/componentintegration/native_live_test.go
+  s_2370de6ca15516::t_050a2a0a0b1865 17-18
+massd/tests/componentintegration/overload_ticket05_test.go
+  s_2370de6ca15516::t_dbad5581d62234 18-20
+massd/tests/componentintegration/runtime_restart_test.go
+  s_2370de6ca15516::t_8331f3ed9a149a 21
+massd/tests/componentintegration/sdk_latest_prompt_test.go
+  s_2370de6ca15516::t_2787b8327fa949 14-16
+massd/tests/componentintegration/service/broadcast_capacity_test.go
+  s_2370de6ca15516::t_78217e39673014 11
+massd/tests/componentintegration/service/close_reader_progress_test.go
+  s_2370de6ca15516::t_c6c80481832d58 12-14
+massd/tests/componentintegration/service/close_session_test.go
+  s_2370de6ca15516::t_5b7b5cb7ea383c 15-17
+massd/tests/componentintegration/service/idle_session_close_test.go
+  s_2370de6ca15516::t_9e565e11a1ad6c 17-18
+massd/tests/componentintegration/service/inject_test.go
+  s_2370de6ca15516::t_f7009e6e4efe57 14-16
+massd/tests/componentintegration/service/live_config_test.go
+  s_2370de6ca15516::t_4e22b6872661e1 17-18
+massd/tests/componentintegration/service/load_defaults_test.go
+  s_2370de6ca15516::t_59449758fbb548 11-12
+massd/tests/componentintegration/service/load_integrity_ticket06_test.go
+  s_2370de6ca15516::t_848c4b583346be 13-14
+massd/tests/componentintegration/service/load_lifecycle_ticket06_test.go
+  s_2370de6ca15516::t_a3f7ac0b871a18 14-15
+massd/tests/componentintegration/service/load_ticket06_test.go
+  s_2370de6ca15516::t_bda0130f94d9ad 12-14
+massd/tests/componentintegration/service/native_backpressure_test.go
+  s_2370de6ca15516::t_6bb545ad093f4b 16-17
+massd/tests/componentintegration/service/opening_cleanup_test.go
+  s_2370de6ca15516::t_2cac9e22f29f81 18
+massd/tests/componentintegration/service/overload_test.go
+  s_2370de6ca15516::t_78c4d6deba8a0f 22-23
+massd/tests/componentintegration/service/pending_native_create_test.go
+  s_2370de6ca15516::t_210e86bb76dd0f 19-20
+massd/tests/componentintegration/service/pending_native_restore_rpc_test.go
+  s_2370de6ca15516::t_ad5f45be91c7f3 17-18
+massd/tests/componentintegration/service/pending_native_restore_test.go
+  s_2370de6ca15516::t_d098766a3dcfb9 27-30
+massd/tests/componentintegration/service/replica_publication_test.go
+  s_2370de6ca15516::t_15400d9c3c6aa5 16-17
+massd/tests/componentintegration/service/restart_lazy_ticket03_test.go
+  s_2370de6ca15516::t_28f42cd45ee457 17-18
+massd/tests/componentintegration/service/resume_rejection_test.go
+  s_2370de6ca15516::t_5c101a4b90573e 21-23
+massd/tests/componentintegration/service/runtime_legacy_config_test.go
+  s_2370de6ca15516::t_861c7d04360261 9
+massd/tests/componentintegration/service/runtime_stop_test.go
+  s_2370de6ca15516::t_8fc30645a9b3f2 16-18
+massd/tests/componentintegration/service/session_identity_settlement_test.go
+  s_2370de6ca15516::t_63bf319154b518 12-13
+massd/tests/componentintegration/service/session_recovery_test.go
+  s_2370de6ca15516::t_017c27ea08c725 18-19
+massd/tests/componentintegration/service/session_work_test.go
+  s_2370de6ca15516::t_a1b54ceae996c8 17
+massd/tests/componentintegration/service/shared_turn_propagation_test.go
+  s_2370de6ca15516::t_aac6cb488f5ef2 15
+massd/tests/componentintegration/service/state_handler_test.go
+  s_2370de6ca15516::t_ecc0ff63a313fb 13-14
+massd/tests/componentintegration/service/telemetry_test.go
+  s_2370de6ca15516::t_02279d812b2c89 26-27
+massd/tests/componentintegration/session_identity_test.go
+  s_2370de6ca15516::t_f133e2d2417cb7 10-11
+massd/tests/componentintegration/smoke/smoke_test.go
+  s_2370de6ca15516::t_11708f08f4bd21 14-15
+massd/tests/performance/main.go
+  s_2370de6ca15516::t_e4f4f7da795af2 20
+massd/tests/performance/peer.go
+  s_2370de6ca15516::t_0c788f8dfa0f8e 17
+massd/tests/performance/run.go
+  s_2370de6ca15516::t_743e49122147b6 18-19
+massd/tests/system/entrypoints/claude_continuity_test.go
+  s_2370de6ca15516::t_0a08abece633b9 11-12
+massd/tests/system/entrypoints/claude_process_exit_test.go
+  s_2370de6ca15516::t_83ea70881612cb 17-18
+massd/tests/system/entrypoints/close_ticket02_test.go
+  s_2370de6ca15516::t_5798276edcf0a1 6
+massd/tests/system/entrypoints/codex_process_exit_test.go
+  s_2370de6ca15516::t_05445ff2e7b973 11-12
+massd/tests/system/entrypoints/data_directory_owner_test.go
+  s_2370de6ca15516::t_07bb3c7e16111a 21
+massd/tests/system/entrypoints/default_runtimes_test.go
+  s_2370de6ca15516::t_33d345dbb50b8f 17-18
+massd/tests/system/entrypoints/entrypoints_test.go
+  s_2370de6ca15516::t_5b4cb8ae950b74 20-21
+massd/tests/system/entrypoints/fixtures_test.go
+  s_2370de6ca15516::t_42f55877c1e564 9-10
+massd/tests/system/entrypoints/http_auth_test.go
+  s_2370de6ca15516::t_8fecd95c1e187b 29
+massd/tests/system/entrypoints/inject_test.go
+  s_2370de6ca15516::t_b169379f8409d6 15-16
+massd/tests/system/entrypoints/integrated_load_ticket08_test.go
+  s_2370de6ca15516::t_3ffc7c73012798 18-19
+massd/tests/system/entrypoints/legacy_runtime_environment_test.go
+  s_2370de6ca15516::t_af43acecde62ec 16-17
+massd/tests/system/entrypoints/lifecycle_ticket04_test.go
+  s_2370de6ca15516::t_d05be0949cd135 6
+massd/tests/system/entrypoints/metastore_migration_test.go
+  s_2370de6ca15516::t_8712f9b9b6d63c 13
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_2370de6ca15516::t_cbe421a648b865 15-16
+massd/tests/system/entrypoints/native_interactions_ticket02_test.go
+  s_2370de6ca15516::t_65f934a3209863 9
+massd/tests/system/entrypoints/prompt_disconnect_test.go
+  s_2370de6ca15516::t_2a612373d6f9bd 11-12
+massd/tests/system/entrypoints/runtime_environment_test.go
+  s_2370de6ca15516::t_a7e984c57910e9 14
+massd/tests/system/entrypoints/session_archive_test.go
+  s_2370de6ca15516::t_2ab21f12b13962 10
+massd/tests/system/entrypoints/session_tools_test.go
+  s_2370de6ca15516::t_e1d0f1fbde3cf9 9-10
+massd/tests/system/entrypoints/store_broadcast_test.go
+  s_2370de6ca15516::t_93ed4d4d1dfb1c 10
+massd/tests/system/entrypoints/telemetry_test.go
+  s_2370de6ca15516::t_a1c6785c064e18 30
+massd/tests/system/entrypoints/ticket05_close_resume_test.go
+  s_2370de6ca15516::t_538cc04b1cfe2a 12
+massd/tests/system/replay/behavior_test.go
+  s_2370de6ca15516::t_e750e0b1017be4 6
+massd/tests/system/replay/claude_test.go
+  s_2370de6ca15516::t_d9d45744c145a8 6
+massd/tests/system/replay/codex_test.go
+  s_2370de6ca15516::t_81974d006909a5 6
+massd/tests/systemintegration/codex/diagnosis_test.go
+  s_2370de6ca15516::t_8f6b9c09d6bf69 7
+massd/tests/systemintegration/recording/recording_test.go
+  s_2370de6ca15516::t_0af38eef225838 8
+massd/tests/testdata/integration/claude-linked-replay/main.go
+  s_2370de6ca15516::t_b860f9ea5e736e 17
+massd/tests/testdata/integration/clipeer/clipeer.go
+  s_2370de6ca15516::t_9bd161c5a74d24 12
+massd/tests/testdata/integration/history-load-peer/main.go
+  s_2370de6ca15516::t_86812eebdbd82e 11
+massd/tests/testdata/integration/lifecycle-peer/main.go
+  s_2370de6ca15516::t_cf82df1feb50a3 16
+massd/tests/testdata/integration/ticket08-continuity-peer/main.go
+  s_2370de6ca15516::t_a0bd088e85fa93 13
+massd/tests/testdata/integration/ticket08-lifecycle-peer/main.go
+  s_2370de6ca15516::t_caee50eab0da4a 15
+massd/tests/testdata/integration/ticket08-load-peer/main.go
+  s_2370de6ca15516::t_f6d691880f736e 12
+massd/tests/testdata/integration/ticket14-codex-peer/main.go
+  s_2370de6ca15516::t_798b35ef3edaa7 13
+massd/tests/testdata/integration/ticket14-recovery-peer/main.go
+  s_2370de6ca15516::t_984b14313f98a3 15
+massd/tests/testdata/integration/ticket18-approval-peer/main.go
+  s_2370de6ca15516::t_04d11fde7b8ebb 13
+massd/tests/testdata/simulation/recordings-09d4ddf1ff20/claude/basic/index.json
+  s_2370de6ca15516::t_d08a687840ee00 21
+massd/tests/testdata/simulation/recordings-09d4ddf1ff20/claude/permission/index.json
+  s_2370de6ca15516::t_21bb5fb4ce9bc5 21
+massd/tests/testdata/simulation/recordings-4959190bc518/codex/basic/index.json
+  s_2370de6ca15516::t_cf1a18882286a5 20
+massd/tests/testdata/simulation/recordings-4959190bc518/codex/permission/index.json
+  s_2370de6ca15516::t_df497d06bb97ca 20
+massd/tests/testdata/simulation/recordings/claude/basic/index.json
+  s_2370de6ca15516::t_060f23b9dbccf2 21
+massd/tests/testdata/simulation/recordings/claude/permission/index.json
+  s_2370de6ca15516::t_b8f816bd8a481f 21
+massd/tests/testdata/simulation/recordings/codex/basic/index.json
+  s_2370de6ca15516::t_27a0b3e1293e0f 17
+massd/tests/testdata/simulation/recordings/codex/permission/index.json
+  s_2370de6ca15516::t_8e7eeeb006deeb 17
+mise.toml
+  s_2370de6ca15516::t_8b1a9ec820de86 35
+scripts/build-offline-ci.sh
+  s_2370de6ca15516::t_edd545e0e1c2a1 46-48,51
+scripts/offline-test-report.mjs
+  s_2370de6ca15516::t_5d412518dd5951 23
+superagent/core/internal/corefixture/build.go
+  s_2370de6ca15516::t_f1c56bd7c1591a 15
+superagent/core/internal/corefixture/routing_process.go
+  s_2370de6ca15516::t_50eaf1bd5c2402 23-24
+superagent/core/internal/ent/generate.go
+  s_2370de6ca15516::t_dc988ed046c254 3
+superagent/integration/testsupport/massdtest/fixture/config_peer.go
+  s_2370de6ca15516::t_e1e350c5073fdb 20
+superagent/integration/testsupport/massdtest/fixture/scenario.go
+  s_2370de6ca15516::t_6b1ac034e77b46 17-19
+superagent/integration/testsupport/massdtest/fixture/work_session.go
+  s_2370de6ca15516::t_4fc656fa7aebe8 13-14
+superagent/integration/testsupport/massdtest/fixtures.go
+  s_2370de6ca15516::t_3408d1c7705d2f 13-14,88
+superagent/integration/testsupport/recordingtest/audit/gate_test.go
+  s_2370de6ca15516::t_faee2965ee7da6 6
+superagent/integration/testsupport/recordingtest/behavior_artifact.go
+  s_2370de6ca15516::t_2130ad45256cd1 494,552,579
+superagent/integration/testsupport/recordingtest/behavior_driver.go
+  s_2370de6ca15516::t_acecf91f88a0d3 19-20
+superagent/integration/testsupport/recordingtest/behavior_mcp.go
+  s_2370de6ca15516::t_e4d9182d392a48 19
+superagent/integration/testsupport/recordingtest/behavior_native.go
+  s_2370de6ca15516::t_37ecfe32bfad3d 16
+superagent/integration/testsupport/recordingtest/behavior_test.go
+  s_2370de6ca15516::t_f71d68c9aa5e5f 18
+superagent/integration/testsupport/recordingtest/claude_capture.go
+  s_2370de6ca15516::t_f77af7e05adbab 12
+superagent/integration/testsupport/recordingtest/cmd/claudereplay/main.go
+  s_2370de6ca15516::t_dff18c3c2818c1 18-22
+superagent/integration/testsupport/recordingtest/cmd/codexreplay/main.go
+  s_2370de6ca15516::t_4bfcefbe036028 14-15
+superagent/integration/testsupport/recordingtest/cmd/replaypeer/claude.go
+  s_2370de6ca15516::t_b4d1ff688e4080 15
+superagent/integration/testsupport/recordingtest/cmd/replaypeer/main.go
+  s_2370de6ca15516::t_8eed8a4e6ec2bd 20-21
+superagent/integration/testsupport/recordingtest/codex.go
+  s_2370de6ca15516::t_9edf4744dc997e 27-28,154,884,904
+superagent/integration/testsupport/recordingtest/diagnosis.go
+  s_2370de6ca15516::t_eee142925e7293 21
+superagent/integration/testsupport/recordingtest/replay_peer_test.go
+  s_2370de6ca15516::t_181d63cf65e251 17
+superagent/integration/testsupport/recordingtest/replaybridge/effort.go
+  s_2370de6ca15516::t_34450be511b6ff 11
+superagent/integration/testsupport/recordingtest/versions_test.go
+  s_2370de6ca15516::t_2687742bd4866e 11
+superagent/integration/testsupport/testpeer/build.go
+  s_2370de6ca15516::t_36f07114c3ab7c 27
+superagent/integration/testsupport/testpeer/claude_startup.go
+  s_2370de6ca15516::t_ee055c1a626821 8
+superagent/integration/testsupport/testpeer/cmd/testpeer/main.go
+  s_2370de6ca15516::t_f87575a9f158ae 20-22
+superagent/integration/testsupport/testpeer/cmd/testpeer/main_test.go
+  s_2370de6ca15516::t_9c57733033410e 14
+superagent/integration/testsupport/testpeer/massdsmoke/smoke.go
+  s_2370de6ca15516::t_f6a4bf080a1223 15
+superagent/integration/testsupport/testpeer/rawjson/rawjson_test.go
+  s_2370de6ca15516::t_0894ea21860578 10
+superagent/integration/testsupport/testpeer/replay/adapter.go
+  s_2370de6ca15516::t_94908863a10613 10
+superagent/integration/testsupport/testpeer/replay/claude.go
+  s_2370de6ca15516::t_56e84f79cedc60 10
+superagent/integration/testsupport/testpeer/replay/codex.go
+  s_2370de6ca15516::t_de61c99b2e8ec7 9
+superagent/integration/testsupport/testpeer/replay/replay.go
+  s_2370de6ca15516::t_b3e7eb749def37 12-13
+superagent/integration/testsupport/testpeer/replay/replay_test.go
+  s_2370de6ca15516::t_d9d4c41b897609 14-15
+superagent/integration/testsupport/testpeer/scenario/scenario.go
+  s_2370de6ca15516::t_061b2c5774ac4e 14
+superagent/integration/testsupport/testpeer/scenario/scenario_test.go
+  s_2370de6ca15516::t_f9e90a7b8e046d 12-13
+superagent/tests/componentintegration/compose/runtime_process_test.go
+  s_2370de6ca15516::t_aa9c5ce4c567bc 20
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_2370de6ca15516::t_c8dc22bd7927b9 17
+superagent/tests/componentintegration/core/massd_mount_process_test.go
+  s_2370de6ca15516::t_3fbdb6016f7c9e 24
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_2370de6ca15516::t_716470f89aba1e 24
+superagent/tests/componentintegration/core/session_chat_process_exit_test.go
+  s_2370de6ca15516::t_18d024b59ec967 17-18
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_2370de6ca15516::t_abe1457b46a08a 25
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_2370de6ca15516::t_98d7e100a5b03f 22
+superagent/tests/componentintegration/performance/trigger_performance_test.go
+  s_2370de6ca15516::t_4edd86a5a25b53 19
+superagent/tests/system/ticket_test.go
+  s_2370de6ca15516::t_e72daf5a192869 17
+superagent/triggers/pkg/dws/internal/queueent/generate.go
+  s_2370de6ca15516::t_4988f21e876857 3
+superagent/triggers/pkg/github/internal/ent/generate.go
+  s_2370de6ca15516::t_f20d6f61db0670 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "2f9eacd4228b5e98bfb98432793b24148a497a88",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e21511f6ae97f4": 15
+  }
+}

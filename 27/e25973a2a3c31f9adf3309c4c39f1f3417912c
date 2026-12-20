@@ -1,0 +1,39 @@
+superagent/core/pkg/scheduled_task_trigger.go
+  s_2370de6ca15516::t_7767273578355f 18,150,152
+superagent/core/pkg/mcp_tools.go
+  s_2370de6ca15516::t_7767273578355f 5,96
+superagent/core/pkg/scheduled_task.go
+  s_2370de6ca15516::t_7767273578355f 20,35-43,47-49,75
+  s_2370de6ca15516::t_9aa4680f0d4af1 76-77,220,318
+superagent/core/pkg/scheduledtask/schedule.go
+  s_2370de6ca15516::t_efbc74c4bf592c 1,29,85,141,175
+superagent/core/pkg/scheduledtask/schedule_test.go
+  s_2370de6ca15516::t_18a1d883a6bed2 1,87,132,154,172
+superagent/integration/testsupport/corefixture/scheduled_task_process.go
+  s_2370de6ca15516::t_74527bd5bea76b 11,22
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_2370de6ca15516::t_fd160f1d11b56e 19,125,212,287,377
+superagent/tests/componentintegration/core/scheduled_task_routing_process_test.go
+  s_2370de6ca15516::t_b0652a029504b7 16,32
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_2370de6ca15516::t_8541df49cb211c 21,97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "27e25973a2a3c31f9adf3309c4c39f1f3417912c",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7767273578355f": 3
+  }
+}

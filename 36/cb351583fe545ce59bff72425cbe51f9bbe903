@@ -1,0 +1,23 @@
+massd/pkg/runtime/claude/failed_create_cleanup_test.go
+  s_2370de6ca15516::t_c95dbf35df65bd 17
+massd/pkg/service/failed_resume_delivery_test.go
+  s_2370de6ca15516::t_003653ba1c015f 19
+massd/tests/component/driver/failure_test.go
+  s_2370de6ca15516::t_68e3d7ee2c47f7 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "36cb351583fe545ce59bff72425cbe51f9bbe903",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

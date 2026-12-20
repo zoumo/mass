@@ -1,0 +1,91 @@
+superagent/pkg/core/mcp_http_logs.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 25,27
+docs/upgrading.md
+  s_6c4d2f88db3061::t_20b9bfb6023672 390-410,412-416
+superagent/API.md
+  s_6c4d2f88db3061::t_20b9bfb6023672 7,430
+superagent/web/tests/readonly.spec.ts
+  s_6c4d2f88db3061::t_20b9bfb6023672 122
+superagent/openapi.json
+  s_6c4d2f88db3061::t_20b9bfb6023672 12080-12228,12230,12363,12369,12371,12457,12460-12563,12578-12608,12621,12645
+superagent/pkg/core/config.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 179
+superagent/pkg/core/execution_templates_process_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 72
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 9,236-240,322,441,449,563,572
+superagent/pkg/core/redaction_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 128-130
+superagent/triggers/internal/triggertest/core.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 110,210
+superagent/triggers/tests/componentintegration/github/fixture_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 281,295,297-298
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 241,243,312,314,329,368,385,387,413-414,437,542,602,663,750
+superagent/pkg/core/internal_event_recovery.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 231-233,258-264,266-270
+superagent/pkg/core/mcp_http.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 22-41,44,50,100-105,148,161,168,241,251,260,266,269,272,276,284-285,298,312,327,339
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 699,702
+superagent/pkg/core/http_api.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 105-106,126-133
+superagent/tests/componentintegration/core/observer_hosts_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 61
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 259
+superagent/pkg/core/http_api_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 85,98,101,139,180
+superagent/telemetry/README.md
+  s_6c4d2f88db3061::t_20b9bfb6023672 88
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 243-244
+superagent/README.md
+  s_6c4d2f88db3061::t_20b9bfb6023672 44,172-175
+superagent/internal/corefixture/routing_process.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 626-627
+superagent/pkg/core/remote_computer.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 130,138-142,149,151,162,184
+superagent/triggers/tests/componentintegration/dws/egress_process_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 104
+superagent/pkg/core/execution_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 318-348,350,352,377
+superagent/pkg/core/mcp_endpoints_test.go
+  s_6c4d2f88db3061::t_daaf0d7c1a01d0 37,50-61,71,155,185,187-189,222-226
+  s_6c4d2f88db3061::t_20b9bfb6023672 1-36,38-49,62-70,72-154,156-184,186,190-221,227-244
+superagent/pkg/core/mcp_http_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 78,80,105,250,253,262,265
+superagent/tests/componentintegration/core/process_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 171
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 59,89-90,224-230,234,259-331,342-344,355,357-361,370-371,386-387,446
+superagent/tests/system/ticket_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 266
+superagent/pkg/core/execution.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 218,397,419-423,427
+superagent/pkg/core/testdata/claude-mcp-peer/main.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 216-224
+superagent/internal/corefixture/mcp_process.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 7,10,53-55,57-64,78
+superagent/tests/componentintegration/core/http_request_logs_process_test.go
+  s_6c4d2f88db3061::t_20b9bfb6023672 120,169,178
+superagent/docs/role-mcp.md
+  s_6c4d2f88db3061::t_20b9bfb6023672 3,73-94,127-128
+  s_6c4d2f88db3061::t_d8d0658190bd30 129-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f59b72364106dcea7d0b824dd94773d8565f78fc",
+  "prompts": {},
+  "sessions": {
+    "s_6c4d2f88db3061": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a285a9-0d46-72f2-98c1-2c865213e640",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

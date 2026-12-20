@@ -1,0 +1,29 @@
+superagent/core/pkg/work_reminder.go
+  s_c3b81f5828fb27::t_0772b803b7af32 48,66-73,90,93,105,110-119,180,195-197
+superagent/core/pkg/work_reminder_test.go
+  s_c3b81f5828fb27::t_0772b803b7af32 17,23,30,40-41,43-45,47-49,51-57
+  s_c3b81f5828fb27::t_b48602d096577b 42,46,50
+  s_c3b81f5828fb27::t_2421939d833f9e 58-59
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_c3b81f5828fb27::t_0772b803b7af32 122-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "0fe39fa7b049294e12611b41ef34e007e6a8f658",
+  "prompts": {},
+  "sessions": {
+    "s_c3b81f5828fb27": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29216-0904-7932-99f6-45bd1ab0aa9d",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0772b803b7af32": 4,
+    "t_b48602d096577b": 4
+  }
+}

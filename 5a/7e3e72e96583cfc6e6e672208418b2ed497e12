@@ -1,0 +1,19 @@
+massd/tests/componentintegration/service/close_session_test.go
+  s_522d9619add694::t_eb8b2365901e90 301-313,426-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5a7e3e72e96583cfc6e6e672208418b2ed497e12",
+  "prompts": {},
+  "sessions": {
+    "s_522d9619add694": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28c9b-fffa-7fe3-a7d5-e48ad2221deb",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

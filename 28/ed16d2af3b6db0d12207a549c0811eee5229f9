@@ -1,0 +1,104 @@
+superagent/pkg/core/http_api.go
+  s_8367b3666c9589::t_5822d292cdd11a 127
+superagent/tests/system/ticket_test.go
+  s_8367b3666c9589::t_5822d292cdd11a 238
+superagent/pkg/core/testdata/claude-mcp-peer/main.go
+  s_8367b3666c9589::t_5822d292cdd11a 215-223
+superagent/internal/corefixture/mcp_process.go
+  s_8367b3666c9589::t_549beb9b8ee44a 53-55,57-60,62-64,78
+  s_8367b3666c9589::t_753c03e5ff3c65 7,10,61
+superagent/pkg/core/remote_computer.go
+  s_8367b3666c9589::t_753c03e5ff3c65 131
+  s_8367b3666c9589::t_5822d292cdd11a 139-143,150,152,159-161
+superagent/pkg/core/execution_test.go
+  s_8367b3666c9589::t_14d3c88b66d1c8 333-360
+  s_8367b3666c9589::t_5822d292cdd11a 288,361,363,365,390
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_8367b3666c9589::t_5822d292cdd11a 566,569
+superagent/pkg/core/execution_templates_process_test.go
+  s_8367b3666c9589::t_5822d292cdd11a 72
+superagent/docs/role-mcp.md
+  s_8367b3666c9589::t_14d3c88b66d1c8 126,128-129
+  s_8367b3666c9589::t_13581b84adf940 121-125,127
+superagent/pkg/core/config.go
+  s_8367b3666c9589::t_5822d292cdd11a 179
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_8367b3666c9589::t_549beb9b8ee44a 236
+  s_8367b3666c9589::t_5822d292cdd11a 322,441,449,563,572
+  s_8367b3666c9589::t_753c03e5ff3c65 9,237-240
+superagent/triggers/tests/componentintegration/github/fixture_test.go
+  s_8367b3666c9589::t_14d3c88b66d1c8 281,295,297-298
+superagent/internal/corefixture/routing_process.go
+  s_8367b3666c9589::t_753c03e5ff3c65 617-618
+superagent/tests/componentintegration/core/process_test.go
+  s_8367b3666c9589::t_13581b84adf940 171
+superagent/telemetry/README.md
+  s_8367b3666c9589::t_13581b84adf940 88
+superagent/triggers/tests/componentintegration/dws/egress_process_test.go
+  s_8367b3666c9589::t_14d3c88b66d1c8 104
+superagent/API.md
+  s_8367b3666c9589::t_13581b84adf940 7,406
+superagent/tests/componentintegration/core/http_request_logs_process_test.go
+  s_8367b3666c9589::t_549beb9b8ee44a 120
+  s_8367b3666c9589::t_5822d292cdd11a 169,178
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_8367b3666c9589::t_5822d292cdd11a 243-244
+superagent/pkg/core/mcp_http.go
+  s_8367b3666c9589::t_f320e212434bbc 22-41
+superagent/tests/componentintegration/core/observer_hosts_test.go
+  s_8367b3666c9589::t_5822d292cdd11a 61
+superagent/pkg/core/execution.go
+  s_8367b3666c9589::t_5822d292cdd11a 216-217,404,426-430,434,588-590
+superagent/README.md
+  s_8367b3666c9589::t_13581b84adf940 44,172-175
+superagent/pkg/core/mcp_http_test.go
+  s_8367b3666c9589::t_f320e212434bbc 45,47
+  s_8367b3666c9589::t_ae16cabd300eff 72,217,220,229,232
+docs/upgrading.md
+  s_8367b3666c9589::t_13581b84adf940 373-387,389-393
+superagent/web/tests/readonly.spec.ts
+  s_8367b3666c9589::t_5822d292cdd11a 122
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_8367b3666c9589::t_549beb9b8ee44a 241,243,312,314,329,368,413-414,437,542,602,663,750
+  s_8367b3666c9589::t_14d3c88b66d1c8 385,387
+superagent/pkg/core/http_api_test.go
+  s_8367b3666c9589::t_5822d292cdd11a 85,98,101,137,178
+superagent/triggers/internal/triggertest/core.go
+  s_8367b3666c9589::t_549beb9b8ee44a 112,211
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_8367b3666c9589::t_f82e82a3e630dc 291
+  s_8367b3666c9589::t_14d3c88b66d1c8 265,267-281,290
+  s_8367b3666c9589::t_753c03e5ff3c65 59,254
+  s_8367b3666c9589::t_f320e212434bbc 306-307
+  s_8367b3666c9589::t_5822d292cdd11a 89-90,242,253
+  s_8367b3666c9589::t_549beb9b8ee44a 366
+superagent/pkg/core/mcp_endpoints_test.go
+  s_8367b3666c9589::t_f320e212434bbc 227,229,231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "28ed16d2af3b6db0d12207a549c0811eee5229f9",
+  "prompts": {},
+  "sessions": {
+    "s_8367b3666c9589": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d65-9387-7ff2-9647-949267600a6e",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_13581b84adf940": 1,
+    "t_14d3c88b66d1c8": 1,
+    "t_549beb9b8ee44a": 1,
+    "t_5822d292cdd11a": 1,
+    "t_753c03e5ff3c65": 1,
+    "t_9b17382dc1f26d": 1,
+    "t_ae16cabd300eff": 1,
+    "t_f320e212434bbc": 1,
+    "t_f82e82a3e630dc": 1
+  }
+}

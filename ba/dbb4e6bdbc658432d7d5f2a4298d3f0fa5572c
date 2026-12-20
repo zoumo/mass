@@ -1,0 +1,71 @@
+superagent/tests/system/browserfixture/outbox_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 5,23,42,46
+superagent/core/pkg/http_message_contract.go
+  s_2370de6ca15516::t_f01c230b56bb02 5,122,130
+superagent/tests/componentintegration/core/issue_guidance_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 4,68,73,75
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 9,445
+superagent/tests/system/ticket_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 5,98,167,206,209
+superagent/tests/componentintegration/core/issue_archive_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 5,129
+superagent/triggers/tests/componentintegration/dws/egress_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 9,30-33,105,119,121,408
+superagent/tests/componentintegration/core/outbox_multi_author_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 5,34,44,47-48,51,53,89,98-99
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 6,154
+superagent/core/pkg/http_messages.go
+  s_2370de6ca15516::t_f01c230b56bb02 4,222-225
+superagent/integration/testsupport/corefixture/outbox_process.go
+  s_2370de6ca15516::t_f01c230b56bb02 5,26,31,45,49,60-63,68
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 7,658
+superagent/core/pkg/roles.go
+  s_2370de6ca15516::t_f01c230b56bb02 7,107
+superagent/tests/componentintegration/core/trigger_outbox_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 5,78,85,88-89,94,205,218
+superagent/tests/system/browserfixture/issue_block_browser_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 5,27
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 8,88
+superagent/tests/system/issue_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 7,25,55,60
+superagent/core/pkg/outbox_channel.go
+  s_2370de6ca15516::t_f01c230b56bb02 7,121,138-142,173-175,186,192,194,199,267
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 8,242,244,249,251,256,258,390
+superagent/core/pkg/outbox.go
+  s_2370de6ca15516::t_f01c230b56bb02 27,55,71
+superagent/tests/componentintegration/core/issue_lifecycle_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 5,178
+superagent/tests/componentintegration/core/outbox_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 6,73,77-81,97,100,103,116,118-119,121,131,176-177,208,322,324,329,339,341,345,348,362,395-396,402
+superagent/tests/componentintegration/core/outbox_delivery_index_process_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 6,59,70,74,78,82,86,106,111,115,117,149-153,162
+  s_2370de6ca15516::t_d49127ab4004e8 176,181,184,187
+superagent/core/tests/testdata/claude-mcp-peer/system.go
+  s_2370de6ca15516::t_f01c230b56bb02 7,149,289-290
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_2370de6ca15516::t_f01c230b56bb02 8,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "badbb4e6bdbc658432d7d5f2a4298d3f0fa5572c",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f01c230b56bb02": 27
+  }
+}

@@ -1,0 +1,21 @@
+superagent/core/pkg/delivery/outbox.go
+  s_2370de6ca15516::t_b9fe9283152c79 1-29
+superagent/core/pkg/outbox.go
+  s_2370de6ca15516::t_b1288513599002 11,27-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "11b43f5f3345ace4d18e924aaa1fcf2f5dbc4853",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

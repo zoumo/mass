@@ -1,0 +1,22 @@
+superagent/core/pkg/issueticket_delivery_replay_test.go
+  s_218505c202e31f::t_62bd633dc298f2 74-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "369fbbf78c9b22d422adf42cd477749505067d94",
+  "prompts": {},
+  "sessions": {
+    "s_218505c202e31f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a291dc-4f41-70d3-8aa3-5ad1d6b0aa27",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_62bd633dc298f2": 6
+  }
+}

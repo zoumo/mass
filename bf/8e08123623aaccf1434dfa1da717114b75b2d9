@@ -1,0 +1,22 @@
+cmd/massd/main.go
+  s_2370de6ca15516::t_86db96c76dde8b 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "bf8e08123623aaccf1434dfa1da717114b75b2d9",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_86db96c76dde8b": 15
+  }
+}

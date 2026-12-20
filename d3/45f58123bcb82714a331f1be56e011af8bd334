@@ -1,0 +1,54 @@
+superagent/tests/componentintegration/core/outbox_process_test.go
+  s_6c4d2f88db3061::t_858ae1058b129a 425-428
+superagent/tests/componentintegration/core/issue_guidance_process_test.go
+  s_6c4d2f88db3061::t_858ae1058b129a 120
+superagent/tests/componentintegration/core/ticket_rotation_archive_process_test.go
+  s_6c4d2f88db3061::t_858ae1058b129a 72,104-120
+  s_6c4d2f88db3061::t_e63f25d1c08e64 121
+superagent/pkg/core/issue_mutation.go
+  s_6c4d2f88db3061::t_858ae1058b129a 200,217
+superagent/pkg/core/mcp_tools.go
+  s_6c4d2f88db3061::t_858ae1058b129a 115
+superagent/pkg/core/execution.go
+  s_6c4d2f88db3061::t_858ae1058b129a 182
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_6c4d2f88db3061::t_858ae1058b129a 454-455,469,474-477,487,491,494,504-505
+superagent/pkg/core/internal_event_dispatch.go
+  s_6c4d2f88db3061::t_858ae1058b129a 47
+superagent/pkg/core/work_lifecycle.go
+  s_6c4d2f88db3061::t_858ae1058b129a 22
+superagent/docs/role-mcp.md
+  s_6c4d2f88db3061::t_858ae1058b129a 389-396
+superagent/pkg/core/scheduled_task.go
+  s_6c4d2f88db3061::t_858ae1058b129a 128-130,147,158,238
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_6c4d2f88db3061::t_858ae1058b129a 226,261,264-265
+superagent/tests/componentintegration/core/issue_lifecycle_process_test.go
+  s_6c4d2f88db3061::t_858ae1058b129a 97,185
+superagent/API.md
+  s_6c4d2f88db3061::t_858ae1058b129a 460-469
+superagent/pkg/core/internal/ent/mutation.go
+  s_6c4d2f88db3061::t_858ae1058b129a 2335-2352,2967,3155
+superagent/pkg/core/routing.go
+  s_6c4d2f88db3061::t_858ae1058b129a 13-23
+superagent/pkg/core/internal/ent/scheduledtask.go
+  s_6c4d2f88db3061::t_858ae1058b129a 51
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_6c4d2f88db3061::t_858ae1058b129a 15,239,250,279,289,322,332,341,349-360,365-366,373-386,391,404-419,421-424,426-444,446-468,470,480,487,493-496,505
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d345f58123bcb82714a331f1be56e011af8bd334",
+  "prompts": {},
+  "sessions": {
+    "s_6c4d2f88db3061": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a285a9-0d46-72f2-98c1-2c865213e640",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

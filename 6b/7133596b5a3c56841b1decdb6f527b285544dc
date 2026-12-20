@@ -1,0 +1,23 @@
+superagent/core/pkg/scheduledtask/trigger.go
+  s_2370de6ca15516::t_1f50bdcd97fbb9 1-58
+superagent/core/pkg/scheduledtask_runtime.go
+  s_2370de6ca15516::t_8a15f032632986 40,54,63,71-72
+superagent/core/pkg/store.go
+  s_2370de6ca15516::t_50e4eb2e36705f 13,206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "6b7133596b5a3c56841b1decdb6f527b285544dc",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

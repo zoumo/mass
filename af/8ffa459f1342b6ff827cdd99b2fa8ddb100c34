@@ -1,0 +1,25 @@
+superagent/pkg/core/runtime_release_ticket_test.go
+  s_aa9e9b161a1563::t_4fcbfbf1eec737 89-102
+superagent/pkg/core/runtime_release.go
+  s_aa9e9b161a1563::t_829873333df970 99,110,118-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "af8ffa459f1342b6ff827cdd99b2fa8ddb100c34",
+  "prompts": {},
+  "sessions": {
+    "s_aa9e9b161a1563": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da5-2fe3-7850-bc4b-3f8714952bd3",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4fcbfbf1eec737": 3,
+    "t_829873333df970": 3
+  }
+}

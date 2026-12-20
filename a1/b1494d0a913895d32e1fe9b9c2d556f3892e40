@@ -1,0 +1,14 @@
+massd/tests/componentintegration/service/shared_turn_propagation_test.go
+  h_23989114018fcb 294-301,357,396,427,465,487,524,629,663
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a1b1494d0a913895d32e1fe9b9c2d556f3892e40",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+massd/pkg/transport/rpc_annotations_test.go
+  h_23989114018fcb 103,116
+massd/pkg/transport/rpc_session_test.go
+  h_23989114018fcb 558,561-562,964,967-969
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "9bee9c6e72cc68e95db8c27f3106b56e4cc65998",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

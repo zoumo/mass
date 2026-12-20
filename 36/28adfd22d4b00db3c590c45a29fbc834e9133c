@@ -1,0 +1,37 @@
+superagent/core/pkg/work_reminder_test.go
+  s_7b0f4f71686bd3::t_5bce04dd4c9c05 31
+  s_7b0f4f71686bd3::t_2eb26975a3e9f6 8,10,12,16-19,23-30
+  s_7b0f4f71686bd3::t_731ba5d75aa23c 20-22
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_7b0f4f71686bd3::t_309b9e08f8ebba 297-299,407-409
+  s_7b0f4f71686bd3::t_f0ccb71f208550 249-251
+  s_7b0f4f71686bd3::t_6cffc85ebe8866 396-399
+  s_7b0f4f71686bd3::t_dada4d77b60db7 334-336
+superagent/core/pkg/work_reminder.go
+  s_7b0f4f71686bd3::t_2eb26975a3e9f6 155-158,199
+  s_7b0f4f71686bd3::t_f0ccb71f208550 200,241,246-248,251,253,255-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "3628adfd22d4b00db3c590c45a29fbc834e9133c",
+  "prompts": {},
+  "sessions": {
+    "s_7b0f4f71686bd3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29260-e0e3-7513-8619-2f9f48506890",
+        "model": "group/coder"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_2eb26975a3e9f6": 1,
+    "t_309b9e08f8ebba": 1,
+    "t_6cffc85ebe8866": 1,
+    "t_731ba5d75aa23c": 1,
+    "t_dada4d77b60db7": 1,
+    "t_f0ccb71f208550": 1
+  }
+}

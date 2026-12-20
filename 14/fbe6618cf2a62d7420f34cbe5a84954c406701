@@ -1,0 +1,23 @@
+docs/directory-layout.md
+  s_2370de6ca15516::t_fb2aa988c00816 1-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "14fbe6618cf2a62d7420f34cbe5a84954c406701",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3020469554809d": 15,
+    "t_fb2aa988c00816": 15
+  }
+}

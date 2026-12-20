@@ -1,0 +1,29 @@
+superagent/pkg/core/work_reminder_test.go
+  s_85ff9fcc8576c9::t_79331fe9df50cc 21-24
+massd/pkg/transport/rpc_session_work_test.go
+  s_85ff9fcc8576c9::t_81c8abbfce7c87 391
+superagent/pkg/core/session_chat_handoff_test.go
+  s_85ff9fcc8576c9::t_79331fe9df50cc 112
+superagent/pkg/core/session_chat_writer_test.go
+  s_85ff9fcc8576c9::t_79331fe9df50cc 34,37,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1c514b21a79548213d28ea1fe06684439b4e58e9",
+  "prompts": {},
+  "sessions": {
+    "s_85ff9fcc8576c9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2887e-9090-7cc2-bd7f-70eb1254a37f",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_79331fe9df50cc": 1,
+    "t_81c8abbfce7c87": 1
+  }
+}

@@ -1,0 +1,60 @@
+superagent/README.md
+  s_2370de6ca15516::t_7a0f712e14691a 488
+  s_2370de6ca15516::t_72787414cf3f26 48,64,67,172,193,250,316,374,458-459,464-465,471,480,482
+superagent/docs/operations/acceptance.md
+  s_2370de6ca15516::t_41bf5e88eac146 1-68,71-207
+  s_2370de6ca15516::t_3b9815fae7e598 69-70
+superagent/docs/modules/triggers.md
+  s_2370de6ca15516::t_41bf5e88eac146 1-277
+superagent/docs/architecture/role-mcp.md
+  s_2370de6ca15516::t_41bf5e88eac146 1-552
+superagent/docs/operations/telemetry.md
+  s_2370de6ca15516::t_3b9815fae7e598 101,183,195
+  s_2370de6ca15516::t_41bf5e88eac146 1-100,102-182,184-194,196-256
+superagent/docs/api/core.md
+  s_2370de6ca15516::t_41bf5e88eac146 1-542
+.mise/tasks/test/acceptance
+  s_2370de6ca15516::t_6da7961eeee89f 34,36
+.mise/tasks/test/system-integration
+  s_2370de6ca15516::t_37f828ad9e9058 48,64
+AGENTS.md
+  s_2370de6ca15516::t_ecb267e3ec6106 3
+README.md
+  s_2370de6ca15516::t_e3c0b455a127c9 131,172
+docs/AGENTS.md
+  s_2370de6ca15516::t_c86964211229c0 27,46
+docs/development.md
+  s_2370de6ca15516::t_4db561bdfba04e 152,206,253
+docs/upgrading.md
+  s_2370de6ca15516::t_e99594caa7c2db 93,391,411,469,483,514,521
+massd/README.md
+  s_2370de6ca15516::t_aaeb17c69ca660 100
+mise.toml
+  s_2370de6ca15516::t_fcb5d31ac7bddf 169,224
+superagent/docs/adr/0002-settle-session-input-with-evidence.md
+  s_2370de6ca15516::t_29e981cd389f10 24-25
+superagent/docs/architecture/core-component-integration.md
+  s_2370de6ca15516::t_d42196f7198eef 8,13,30-41,48,76
+superagent/docs/modules/exporter.md
+  s_2370de6ca15516::t_2fa22d9ec21d6b 20
+superagent/docs/operations/performance.md
+  s_2370de6ca15516::t_aad529185ddac0 4,49
+verification/README.md
+  s_2370de6ca15516::t_e6be6d85a48815 48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "98facd476e58db8e51409a27812e402475ad1baf",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

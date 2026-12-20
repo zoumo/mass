@@ -1,0 +1,40 @@
+superagent/tests/system/issue_test.go
+  s_6c4d2f88db3061::t_c06c8290aa1088 99-100
+superagent/tests/system/ticket_test.go
+  s_6c4d2f88db3061::t_c06c8290aa1088 5,62-85,111,149,161-163
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_6c4d2f88db3061::t_c06c8290aa1088 110
+superagent/web/tests/work.spec.ts
+  s_6c4d2f88db3061::t_c06c8290aa1088 73,123
+superagent/internal/corefixture/routing_process.go
+  s_6c4d2f88db3061::t_c06c8290aa1088 122,129-134,139,407-411,415
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_6c4d2f88db3061::t_c06c8290aa1088 616
+superagent/web/src/workbench.ts
+  s_6c4d2f88db3061::t_c06c8290aa1088 54
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_6c4d2f88db3061::t_c06c8290aa1088 25-30,33-35
+superagent/tests/system/browserfixture/issue_block_browser_test.go
+  s_6c4d2f88db3061::t_c06c8290aa1088 24-28
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_6c4d2f88db3061::t_c06c8290aa1088 139-142,145-150,161-163,165-169,184-187
+  s_6c4d2f88db3061::t_134504b8ca4ad5 188
+superagent/web/tests/sessions-workspace.spec.ts
+  s_6c4d2f88db3061::t_c06c8290aa1088 7,197,218,220,237,261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "cebf9fe0690738e2a0fe58f06b4945c587c0a206",
+  "prompts": {},
+  "sessions": {
+    "s_6c4d2f88db3061": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a285a9-0d46-72f2-98c1-2c865213e640",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

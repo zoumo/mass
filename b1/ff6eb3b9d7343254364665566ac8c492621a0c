@@ -1,0 +1,24 @@
+superagent/pkg/core/execution.go
+  s_a6d1f1927771cb::t_5de5000bb360ef 709-715,718,748-751,787-798,814,859-861,864-868,894
+superagent/tests/componentintegration/core/ticket_rotation_archive_process_test.go
+  s_a6d1f1927771cb::t_5de5000bb360ef 1-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b1ff6eb3b9d7343254364665566ac8c492621a0c",
+  "prompts": {},
+  "sessions": {
+    "s_a6d1f1927771cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28331-e103-71a3-8ff7-ecb8395672ef",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5de5000bb360ef": 31
+  }
+}

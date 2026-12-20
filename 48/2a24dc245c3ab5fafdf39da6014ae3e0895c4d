@@ -1,0 +1,19 @@
+superagent/tests/componentintegration/core/ticket_list_process_test.go
+  s_6c4d2f88db3061::t_dc3ba2d69d1207 131-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "482a24dc245c3ab5fafdf39da6014ae3e0895c4d",
+  "prompts": {},
+  "sessions": {
+    "s_6c4d2f88db3061": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a285a9-0d46-72f2-98c1-2c865213e640",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

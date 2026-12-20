@@ -1,0 +1,56 @@
+cmd/superagent/subcommand/compose_exporter.go
+  s_2370de6ca15516::t_3af703d679d69c 16
+cmd/superagent/subcommand/compose_config.go
+  s_2370de6ca15516::t_3af703d679d69c 13-14
+cmd/superagent/subcommand/root.go
+  s_2370de6ca15516::t_3af703d679d69c 22
+cmd/superagent/subcommand/compose_paths.go
+  s_2370de6ca15516::t_3af703d679d69c 15
+cmd/superagent-exporter/main.go
+  s_2370de6ca15516::t_3af703d679d69c 11
+superagent/core/pkg/config.go
+  s_2370de6ca15516::t_3af703d679d69c 19
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_2370de6ca15516::t_3af703d679d69c 25
+cmd/superagent/subcommand/triggers.go
+  s_2370de6ca15516::t_3af703d679d69c 14
+superagent/core/pkg/server.go
+  s_2370de6ca15516::t_3af703d679d69c 21
+cmd/superagent/subcommand/compose_triggers.go
+  s_2370de6ca15516::t_3af703d679d69c 22
+superagent/tests/componentintegration/core/http_status_process_test.go
+  s_2370de6ca15516::t_3af703d679d69c 16
+superagent/tests/componentintegration/core/session_chat_process_exit_test.go
+  s_2370de6ca15516::t_3af703d679d69c 19
+superagent/tests/componentintegration/core/massd_mount_process_test.go
+  s_2370de6ca15516::t_3af703d679d69c 25
+cmd/superagent/subcommand/compose_status.go
+  s_2370de6ca15516::t_3af703d679d69c 16
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_2370de6ca15516::t_3af703d679d69c 28,32
+cmd/superagent/subcommand/compose.go
+  s_2370de6ca15516::t_3af703d679d69c 27-28
+superagent/integration/testsupport/corefixture/event_dispatch_native.go
+  s_2370de6ca15516::t_3af703d679d69c 15
+superagent/core/pkg/massd.go
+  s_2370de6ca15516::t_3af703d679d69c 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "6ed1094bafb3fb236976f4ff0ba0ceab2b54b730",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3af703d679d69c": 15
+  }
+}

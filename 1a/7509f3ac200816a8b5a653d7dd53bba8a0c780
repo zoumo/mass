@@ -1,0 +1,43 @@
+massd/docs/acceptance.md
+  s_2370de6ca15516::t_ba17cd3a7ea62b 33
+scripts/offline-test-levels.mjs
+  s_2370de6ca15516::t_b46c44580c876b 47
+scripts/offline-test-report.mjs
+  s_2370de6ca15516::t_186d7c67146f67 15
+scripts/offline-test-report.test.mjs
+  s_2370de6ca15516::t_75c7eb2d500120 11
+superagent/README.md
+  s_2370de6ca15516::t_7688feaa2f0b21 193,250,458,464
+superagent/core/docs/API.md
+  s_2370de6ca15516::t_2c4937375c6925 9,11-12,19,133,207,249,289,335,354,381,412,504,506,536
+superagent/docs/adr/0001-use-one-mass-rpc-boundary.md
+  s_2370de6ca15516::t_fc016c4cbaa831 21
+superagent/docs/adr/0002-settle-session-input-with-evidence.md
+  s_2370de6ca15516::t_8b7c53d62b34be 23
+superagent/docs/core-component-integration.md
+  s_2370de6ca15516::t_8008864b2c11dd 13,30-41,65,76
+superagent/docs/role-mcp.md
+  s_2370de6ca15516::t_dfd2213b3bf665 8
+superagent/exporter/docs/README.md
+  s_2370de6ca15516::t_9c15c678eb4451 12,15,109
+superagent/triggers/docs/README.md
+  s_2370de6ca15516::t_73af75b704f195 6,15,45,132,148,158,248
+verification/README.md
+  s_2370de6ca15516::t_60f251e89638a4 41,63,66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "1a7509f3ac200816a8b5a653d7dd53bba8a0c780",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

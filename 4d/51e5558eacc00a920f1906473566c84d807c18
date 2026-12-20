@@ -1,0 +1,67 @@
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 77
+superagent/core/pkg/model/model_test.go
+  s_d54cf24a9e661a::t_1e2cc8f10e0e1a 35-51
+superagent/core/pkg/trigger_message.go
+  s_d54cf24a9e661a::t_18ea2a10735670 37
+superagent/integration/testsupport/corefixture/testdata/corebuild/main.go
+  s_d54cf24a9e661a::t_26263c2fe5b5d0 102
+superagent/tests/componentintegration/core/pull_request_process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 119
+superagent/integration/testsupport/corefixture/observer_issue_conversation.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 11
+superagent/tests/componentintegration/core/trigger_message_process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 88-89,93,145,240,243
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 392
+superagent/tests/componentintegration/core/trigger_outbox_process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 31-32,37,45,129
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 28,34,39,41,169,180,254,477
+superagent/integration/testsupport/corefixture/process.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 226,231-232,288
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 626,653,832
+superagent/core/pkg/model/trigger.go
+  s_d54cf24a9e661a::t_18ea2a10735670 103-109
+superagent/tests/componentintegration/core/process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 120,160,265,472
+superagent/tests/componentintegration/core/observer_router_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 99
+superagent/core/tests/testdata/claude-mcp-peer/system.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 160
+superagent/integration/testsupport/corefixture/pull_request_process.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 22-23,28
+superagent/tests/componentintegration/core/ticket_markdown_process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 201
+superagent/integration/testsupport/corefixture/trigger_pressure_process.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 133
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 106
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 100
+superagent/tests/system/ticket_test.go
+  s_d54cf24a9e661a::t_6c5754539f7e55 206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "4d51e5558eacc00a920f1906473566c84d807c18",
+  "prompts": {},
+  "sessions": {
+    "s_d54cf24a9e661a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29308-81f1-7603-80ec-5f09198be918",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_18ea2a10735670": 1,
+    "t_1e2cc8f10e0e1a": 1,
+    "t_26263c2fe5b5d0": 1,
+    "t_6c5754539f7e55": 1
+  }
+}

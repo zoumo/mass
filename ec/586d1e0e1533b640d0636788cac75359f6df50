@@ -1,0 +1,21 @@
+scripts/build-offline-ci.sh
+  s_2370de6ca15516::t_96669d9bc532e0 45
+scripts/test-superagent-go.sh
+  s_2370de6ca15516::t_96669d9bc532e0 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "ec586d1e0e1533b640d0636788cac75359f6df50",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

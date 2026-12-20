@@ -1,0 +1,85 @@
+superagent/tests/componentintegration/core/scheduled_task_routing_process_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 60-66
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_a6d1f1927771cb::t_fac497e4ebdcb7 474,492-493,495
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 247
+superagent/tests/componentintegration/core/issue_guidance_process_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 1-136
+superagent/pkg/core/routing_event.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 60
+superagent/web/src/observe/EventFacts.tsx
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 11
+superagent/pkg/core/scheduled_task_trigger.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 244
+superagent/exporter/mirror/render_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 41-60
+superagent/pkg/core/roles.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 45
+superagent/tests/componentintegration/core/outbox_process_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 377-378,396-399,403-408,410,425,441-444
+superagent/pkg/core/mcp_tools.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 95,98-100
+superagent/pkg/core/work.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 130,147-150,156-157
+superagent/web/tests/issue-block.spec.ts
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 1-66
+superagent/tests/system/browserfixture/issue_block_browser_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 1-66
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 312-344
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 610-612
+superagent/pkg/core/execution.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 171,174-176,179,181
+  s_a6d1f1927771cb::t_fac497e4ebdcb7 173
+superagent/pkg/core/scheduled_task.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 368
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 301,306-308
+superagent/tests/componentintegration/core/issue_lifecycle_process_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 8,17-120,138,158-160,167-169
+go.mod
+  s_a6d1f1927771cb::t_357c3a9ccbedbe 25
+superagent/pkg/core/internal_event_store.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 165-166
+superagent/pkg/core/watchdog_evidence_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 40-44
+superagent/pkg/core/watchdog_evidence.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 39
+superagent/pkg/core/role_trace.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 19
+superagent/API.md
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 112-119
+superagent/docs/role-mcp.md
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 131,184-189,192-237,243,405-406,408
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 131
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 566-569,917-922,929-932,937-941,957,969-970
+superagent/pkg/core/issue_mutation.go
+  s_a6d1f1927771cb::t_0cf8e193d3ad70 58-75,205-208
+go.sum
+  s_a6d1f1927771cb::t_29c363793112ae 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9f2a78f40d0d98fd88530d2c21a495625c23a398",
+  "prompts": {},
+  "sessions": {
+    "s_a6d1f1927771cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28331-e103-71a3-8ff7-ecb8395672ef",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0cf8e193d3ad70": 28,
+    "t_357c3a9ccbedbe": 28,
+    "t_fac497e4ebdcb7": 28
+  }
+}

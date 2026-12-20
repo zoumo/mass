@@ -1,0 +1,27 @@
+verification/rolemcp/README.md
+  s_42aed31eeb2fc5::t_09a21d65753ac3 22-23,36,43-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "8e91b5fb08f2a9ecd21030ec259718d9875eb94b",
+  "prompts": {},
+  "sessions": {
+    "s_42aed31eeb2fc5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a291dc-4f48-75c1-85b0-1b8f978dfc2d",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_017478a7ca4b06": 1,
+    "t_09a21d65753ac3": 8,
+    "t_47d1d534146a9b": 2,
+    "t_6bc8c0870d4acf": 2,
+    "t_9a7efacac2f220": 13,
+    "t_b05bcb3b675917": 13
+  }
+}

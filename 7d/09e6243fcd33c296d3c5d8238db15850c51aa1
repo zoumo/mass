@@ -1,0 +1,22 @@
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_9dcceda57c55ee::t_03f615712944ee 475
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "7d09e6243fcd33c296d3c5d8238db15850c51aa1",
+  "prompts": {},
+  "sessions": {
+    "s_9dcceda57c55ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a291dc-4f48-75c1-85b0-1b5f63332f54",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_03f615712944ee": 8
+  }
+}

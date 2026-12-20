@@ -1,0 +1,29 @@
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_8367b3666c9589::t_09d0ea8f8ca06b 291,303,312-316
+  s_8367b3666c9589::t_ea9dfd5e1c2b9e 249-290,292-302,304-311,317-320,350
+docs/upgrading.md
+  s_8367b3666c9589::t_cf2815706e3e38 406-411
+superagent/pkg/core/internal_event_recovery.go
+  s_8367b3666c9589::t_cf2815706e3e38 235-237,262-268,270-274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f372c36a705e2a9bb0b52b4f215573debcc74a11",
+  "prompts": {},
+  "sessions": {
+    "s_8367b3666c9589": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d65-9387-7ff2-9647-949267600a6e",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_09d0ea8f8ca06b": 4,
+    "t_cf2815706e3e38": 4,
+    "t_ea9dfd5e1c2b9e": 4
+  }
+}

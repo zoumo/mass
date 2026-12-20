@@ -1,0 +1,38 @@
+massd/pkg/service/shared_resume_exit_test.go
+  s_522d9619add694::t_45077ea73fd9b2 75-76,80-81,112
+massd/pkg/service/resume_opening_delivery_test.go
+  s_522d9619add694::t_45077ea73fd9b2 143,357
+massd/tests/componentintegration/service/shared_turn_propagation_test.go
+  s_522d9619add694::t_45077ea73fd9b2 371-374,388-418,425,447,457
+internal/massdtest/runtimefixture/core.go
+  s_522d9619add694::t_45077ea73fd9b2 7,146,149-150,157-160,165-173
+massd/pkg/service/idle.go
+  s_522d9619add694::t_45077ea73fd9b2 65-67,69-70,72,126,158
+massd/pkg/service/resume_internal_test.go
+  s_522d9619add694::t_45077ea73fd9b2 96,105
+go.mod
+  s_522d9619add694::t_45077ea73fd9b2 25
+massd/pkg/service/observation_test.go
+  s_522d9619add694::t_45077ea73fd9b2 80,89,93
+massd/pkg/service/service.go
+  s_522d9619add694::t_45077ea73fd9b2 176,762,767-786
+  s_522d9619add694::t_ed9daacce5e8ae 787-788
+go.sum
+  s_522d9619add694::t_4f5d70e4dabae9 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "64016f4470a09d68e5d5def3a25c5997378805aa",
+  "prompts": {},
+  "sessions": {
+    "s_522d9619add694": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28c9b-fffa-7fe3-a7d5-e48ad2221deb",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

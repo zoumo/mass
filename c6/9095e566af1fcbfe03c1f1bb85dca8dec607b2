@@ -1,0 +1,27 @@
+superagent/core/pkg/http_message_contract.go
+  s_2370de6ca15516::t_f781d34d534f30 212,217,236
+superagent/core/pkg/scheduledtask/mutation.go
+  s_2370de6ca15516::t_058731fc9a172a 61
+superagent/core/pkg/scheduledtask/persistence.go
+  s_2370de6ca15516::t_ef1b34dd3fd028 7,114
+superagent/core/pkg/work.go
+  s_2370de6ca15516::t_4dc005d788b634 100
+superagent/tests/system/ticket_test.go
+  s_2370de6ca15516::t_d7915f6e96efc4 208,215-220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "c69095e566af1fcbfe03c1f1bb85dca8dec607b2",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,88 @@
+scripts/offline-test-env.sh
+  s_f031d61b26b0cd::t_89b03c18bc4b66 6
+superagent/pkg/core/watchdog_evidence.go
+  s_f031d61b26b0cd::t_8fc9e9469487f2 51-56
+  s_f031d61b26b0cd::t_d040dbc2a2db37 1-50,57-232
+superagent/pkg/core/http_api.go
+  s_f031d61b26b0cd::t_293f229a86ffb7 64
+superagent/pkg/core/server.go
+  s_f031d61b26b0cd::t_44b5c0ae5f2521 40-42,57-59,145-149,212-214,217-218
+  s_11f81e1bb860d3::t_b60fcefa41083a 215-216
+cmd/superagent/subcommand/compose_status.go
+  s_f031d61b26b0cd::t_8fc9e9469487f2 31-37
+  s_f031d61b26b0cd::t_b1b298509c5d31 40,86
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_f031d61b26b0cd::t_8fc9e9469487f2 25-26,28,30-32,34-37,39-41,46,49-50,55-57,59-60,62-63,132
+superagent/tests/systemintegration/watchdog/watchdog_test.go
+  s_f031d61b26b0cd::t_8fc9e9469487f2 5,13-17,20-25,27,31
+superagent/tests/systemintegration/README.md
+  s_f031d61b26b0cd::t_89b03c18bc4b66 3,5-6,11
+superagent/API.md
+  s_f031d61b26b0cd::t_e365465a7d18fc 153-159
+superagent/pkg/core/watchdog_assessment.go
+  s_f031d61b26b0cd::t_d040dbc2a2db37 1,10,16-25,27,31,37-38,40,45,48,53,58-59
+  s_f031d61b26b0cd::t_44b5c0ae5f2521 29,39
+superagent/pkg/core/config.go
+  s_f031d61b26b0cd::t_e365465a7d18fc 7,43
+  s_f031d61b26b0cd::t_b0aeddf8df7642 12
+  s_f031d61b26b0cd::t_8fc9e9469487f2 41-42
+cmd/superagent/subcommand/root.go
+  s_f031d61b26b0cd::t_ce8b0e7a9c148e 51,71-74,81,85,192
+  s_f031d61b26b0cd::t_e365465a7d18fc 202
+scripts/offline-test-levels.mjs
+  s_f031d61b26b0cd::t_89b03c18bc4b66 15,41-42,44
+superagent/pkg/core/http_watchdog.go
+  s_f031d61b26b0cd::t_ce8b0e7a9c148e 5,14-16,39-42,44-46,49-81
+  s_f031d61b26b0cd::t_293f229a86ffb7 34,37
+  s_f031d61b26b0cd::t_8fc9e9469487f2 47-48
+superagent/internal/watchdogfixture/watchdog.go
+  s_f031d61b26b0cd::t_8fc9e9469487f2 39,42-46,61,131,135,139,141,152,155
+superagent/pkg/core/watchdog.go
+  s_f031d61b26b0cd::t_0df53608cdefce 94,171,199,202,206
+  s_f031d61b26b0cd::t_e365465a7d18fc 258-261,270
+  s_f031d61b26b0cd::t_b0aeddf8df7642 125-129,139
+  s_f031d61b26b0cd::t_e9d1f547dba9e0 1-7,9-19,23,28-93,95-124,130-138,140-170,172-181,185-198,200-201,203-205,207-210,215-220,222,225-226,233,235-257,262-263,271-293
+  s_f031d61b26b0cd::t_293f229a86ffb7 8,20-22,24-27,182-184,211-214,223-224,227-232,234,264-269
+  s_f031d61b26b0cd::t_44b5c0ae5f2521 221
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_f031d61b26b0cd::t_0df53608cdefce 238
+  s_f031d61b26b0cd::t_293f229a86ffb7 175-176
+  s_f031d61b26b0cd::t_8fc9e9469487f2 185-190
+  s_f031d61b26b0cd::t_2063e565edebf1 15,18-21,26-27,29-33,44-45,49-81,87-89,92,98,103,105,110,112-118,123,125-126,129-139,142-148,150-152,154-155,157-163,166,171,173,177-181,193-197,199-202,205,207-208,210-224,226,228-229,232,235-237,244-247,249-258,261-269,271-305,311-314,319,322-323,327-335,338-340,342-352,355-357
+  s_f031d61b26b0cd::t_36b017a1bcc47a 184
+cmd/superagent/subcommand/recovery.go
+  s_f031d61b26b0cd::t_ce8b0e7a9c148e 78-81,107,129,152
+superagent/README.md
+  s_f031d61b26b0cd::t_89b03c18bc4b66 246-247,249,252-260,262-266,268,275-282
+cmd/superagent/subcommand/compose.go
+  s_f031d61b26b0cd::t_0df53608cdefce 84
+  s_f031d61b26b0cd::t_8b8b1cd9fb25a9 83,86,95-97,203,235
+cmd/superagent/subcommand/watchdog.go
+  s_f031d61b26b0cd::t_5076055ae1b475 5-6,18-19,22,25,30-34,37-38
+superagent/openapi.json
+  s_f031d61b26b0cd::t_771501a34de0b7 5317-5377,11376,11397,11403-11478
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "60775276830cfd45b4471ec11222ed533da233df",
+  "prompts": {},
+  "sessions": {
+    "s_11f81e1bb860d3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a228ca-1e1d-75e1-a84c-28bb90cd012e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_f031d61b26b0cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22881-0ffb-73b3-b4d6-bc992982b78a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

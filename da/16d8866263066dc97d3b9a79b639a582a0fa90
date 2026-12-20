@@ -1,0 +1,26 @@
+superagent/pkg/core/execution.go
+  h_23989114018fcb 274-276,279,282
+superagent/pkg/core/execution_test.go
+  h_23989114018fcb 359-390
+superagent/pkg/core/runtime_release.go
+  h_23989114018fcb 125-126,129-132,139-140
+superagent/pkg/core/runtime_release_ticket_test.go
+  h_23989114018fcb 108-190
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  h_23989114018fcb 63,69-72,79-86,311-315,317,319-322
+superagent/tests/componentintegration/core/session_chat_cancel_boundary_test.go
+  h_23989114018fcb 1-291
+verification/binding/checks.json
+  h_23989114018fcb 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "da16d8866263066dc97d3b9a79b639a582a0fa90",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

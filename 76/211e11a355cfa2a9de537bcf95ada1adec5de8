@@ -1,0 +1,30 @@
+superagent/core/pkg/routing.go
+  s_2370de6ca15516::t_fa4c6a5c427643 8
+  s_2370de6ca15516::t_df13696e9fa5ff 18
+superagent/tests/componentintegration/core/pull_request_atomic_process_test.go
+  s_2370de6ca15516::t_3e01d1276804bd 6,135
+superagent/core/pkg/pull_request.go
+  s_2370de6ca15516::t_fa4c6a5c427643 14
+  s_2370de6ca15516::t_5a8910c36ae617 137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "76211e11a355cfa2a9de537bcf95ada1adec5de8",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3e01d1276804bd": 27,
+    "t_df13696e9fa5ff": 27,
+    "t_fa4c6a5c427643": 27
+  }
+}

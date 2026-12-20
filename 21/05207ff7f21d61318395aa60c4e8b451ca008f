@@ -1,0 +1,23 @@
+superagent/core/pkg/http/status.go
+  s_2370de6ca15516::t_fb37251f76d3e2 1-31
+superagent/core/pkg/http_status.go
+  s_2370de6ca15516::t_79e30985ebe28c 13,20-21
+superagent/core/pkg/http_watchdog.go
+  s_2370de6ca15516::t_000fa1da1c1516 10,18-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "2105207ff7f21d61318395aa60c4e8b451ca008f",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

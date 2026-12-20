@@ -1,0 +1,547 @@
+AGENTS.md
+  s_2370de6ca15516::t_8884121f47477d 3
+README.md
+  s_2370de6ca15516::t_07d0e88d623717 131,172
+cmd/superagent/subcommand/compose.go
+  s_2370de6ca15516::t_64a4ca9aad03ac 29
+cmd/superagent/subcommand/compose_exporter.go
+  s_2370de6ca15516::t_94aa30aac57f94 17
+cmd/superagent/subcommand/compose_exporter_test.go
+  s_2370de6ca15516::t_cf048583278cad 11
+cmd/superagent/subcommand/compose_status.go
+  s_2370de6ca15516::t_1f533693fb0ea5 15
+cmd/superagent/subcommand/compose_triggers.go
+  s_2370de6ca15516::t_5529fd93ecd9d2 21
+cmd/superagent/subcommand/recovery.go
+  s_2370de6ca15516::t_f45f4354ff1198 20
+cmd/superagent/subcommand/root.go
+  s_2370de6ca15516::t_91718cae0dbbcb 24
+cmd/superagent/subcommand/scheduled_tasks.go
+  s_2370de6ca15516::t_3d786f548aaa9b 10
+cmd/superagent/subcommand/telemetry.go
+  s_2370de6ca15516::t_29e167f4f19bcf 11
+cmd/superagent/subcommand/triggers.go
+  s_2370de6ca15516::t_c06914650ac7d9 15
+cmd/superagent/subcommand/watchdog.go
+  s_2370de6ca15516::t_2bec2dd47d4f69 14
+docs/AGENTS.md
+  s_2370de6ca15516::t_a246177b56ac05 27
+docs/development.md
+  s_2370de6ca15516::t_b4f948ab38ed73 255
+docs/upgrading.md
+  s_2370de6ca15516::t_15c51eae86d183 411,469,514,521
+massd/docs/acceptance.md
+  s_2370de6ca15516::t_29127d8a6116be 33
+mise.toml
+  s_2370de6ca15516::t_a101aa028d00de 169,174,183,224
+scripts/build-offline-ci.sh
+  s_2370de6ca15516::t_e1516272928edd 35,42,45
+scripts/offline-test-levels.mjs
+  s_2370de6ca15516::t_295e339ecdd624 8,47
+scripts/offline-test-private.mjs
+  s_2370de6ca15516::t_27fd1ef36e2146 78,87,96,105
+scripts/offline-test-report.mjs
+  s_2370de6ca15516::t_a2bfd35cebc56f 15
+scripts/offline-test-report.test.mjs
+  s_2370de6ca15516::t_63f098f85b0a90 11
+scripts/test-superagent-go.sh
+  s_2370de6ca15516::t_e163b26374122d 14-15,18
+scripts/test-superagent-web.sh
+  s_2370de6ca15516::t_d78d05e0e0575b 44
+superagent/README.md
+  s_2370de6ca15516::t_9302087a9ca27f 64,67,316,374
+superagent/core/internal/corefixture/build.go
+  s_2370de6ca15516::t_aa31a4a6508789 55,119
+superagent/core/internal/corefixture/execution_templates_process.go
+  s_2370de6ca15516::t_05168830e0349a 4
+superagent/core/internal/corefixture/internal_event_process.go
+  s_2370de6ca15516::t_98e127987dd1ad 6
+superagent/core/internal/corefixture/mcp_process.go
+  s_2370de6ca15516::t_2665231970c461 16
+superagent/core/internal/corefixture/observer_issue_conversation.go
+  s_2370de6ca15516::t_30ab019f85b9b7 7
+superagent/core/internal/corefixture/outbox_process.go
+  s_2370de6ca15516::t_2ed5b1b933e84e 11
+superagent/core/internal/corefixture/process.go
+  s_2370de6ca15516::t_a615462f0d83cd 24-25
+superagent/core/internal/corefixture/pull_request_process.go
+  s_2370de6ca15516::t_2e3abbcca3de7f 11
+superagent/core/internal/corefixture/routing_process.go
+  s_2370de6ca15516::t_b0540866b737c4 32
+superagent/core/internal/corefixture/scheduled_task_process.go
+  s_2370de6ca15516::t_6e92448e93a092 10
+superagent/core/internal/corefixture/testdata/corebuild/main.go
+  s_2370de6ca15516::t_ad8b28b9df232d 114
+superagent/core/internal/corefixture/trigger_pressure_process.go
+  s_2370de6ca15516::t_eab9eaa7eec903 25
+superagent/core/internal/corefixture/work_lifecycle_process.go
+  s_2370de6ca15516::t_10dcc4ada69fac 10
+superagent/core/internal/corefixture/work_process.go
+  s_2370de6ca15516::t_f2aa8dfd997a80 10
+superagent/core/internal/corefixture/work_reminder_process.go
+  s_2370de6ca15516::t_d9c1a7923c0c54 9
+superagent/core/internal/ent/client.go
+  s_2370de6ca15516::t_4b895e954553a2 15-22
+superagent/core/internal/ent/ent.go
+  s_2370de6ca15516::t_06368bc7d2a09f 15-22
+superagent/core/internal/ent/hook/hook.go
+  s_2370de6ca15516::t_23b1fcfdce410b 9
+superagent/core/internal/ent/internalevent.go
+  s_2370de6ca15516::t_7f1f24be8d5c0e 11
+superagent/core/internal/ent/internalevent/where.go
+  s_2370de6ca15516::t_8e9bf2cd9cf724 7
+superagent/core/internal/ent/internalevent_create.go
+  s_2370de6ca15516::t_d2abef360da5f6 12
+superagent/core/internal/ent/internalevent_delete.go
+  s_2370de6ca15516::t_0414600a5a178f 11-12
+superagent/core/internal/ent/internalevent_query.go
+  s_2370de6ca15516::t_3e2857bbeb174b 14-15
+superagent/core/internal/ent/internalevent_update.go
+  s_2370de6ca15516::t_e8340503658096 13-14
+superagent/core/internal/ent/issue.go
+  s_2370de6ca15516::t_96a35d1aff9a5c 11
+superagent/core/internal/ent/issue/where.go
+  s_2370de6ca15516::t_cabb6823e4cc01 7
+superagent/core/internal/ent/issue_create.go
+  s_2370de6ca15516::t_910e4d0fff2919 12
+superagent/core/internal/ent/issue_delete.go
+  s_2370de6ca15516::t_d4f5966cf35a43 11-12
+superagent/core/internal/ent/issue_query.go
+  s_2370de6ca15516::t_ed487f65ad4db2 14-15
+superagent/core/internal/ent/issue_update.go
+  s_2370de6ca15516::t_7e8728806d14bb 13-14
+superagent/core/internal/ent/mutation.go
+  s_2370de6ca15516::t_0bb753a93ef3aa 13-21
+superagent/core/internal/ent/outbox.go
+  s_2370de6ca15516::t_84a6dfdccb55ac 11
+superagent/core/internal/ent/outbox/where.go
+  s_2370de6ca15516::t_1c7a214b02a222 7
+superagent/core/internal/ent/outbox_create.go
+  s_2370de6ca15516::t_86257a9ab98545 12
+superagent/core/internal/ent/outbox_delete.go
+  s_2370de6ca15516::t_1b495af5de1406 11-12
+superagent/core/internal/ent/outbox_query.go
+  s_2370de6ca15516::t_29592232002b85 14-15
+superagent/core/internal/ent/outbox_update.go
+  s_2370de6ca15516::t_fa02073fa5f2d7 13-14
+superagent/core/internal/ent/runtime.go
+  s_2370de6ca15516::t_23b1f2d7a8b3de 6-10
+superagent/core/internal/ent/runtime/runtime.go
+  s_2370de6ca15516::t_ff5632eb1cd8fc 5
+superagent/core/internal/ent/scheduledtask.go
+  s_2370de6ca15516::t_5ffd458108a087 11
+superagent/core/internal/ent/scheduledtask/where.go
+  s_2370de6ca15516::t_d49fea102f62bd 7
+superagent/core/internal/ent/scheduledtask_create.go
+  s_2370de6ca15516::t_71ab0a41467832 12
+superagent/core/internal/ent/scheduledtask_delete.go
+  s_2370de6ca15516::t_115890881ce0d5 11-12
+superagent/core/internal/ent/scheduledtask_query.go
+  s_2370de6ca15516::t_84e2b4497d91a2 14-15
+superagent/core/internal/ent/scheduledtask_update.go
+  s_2370de6ca15516::t_2c40699aba2473 13-14
+superagent/core/internal/ent/sessionbinding.go
+  s_2370de6ca15516::t_0524c8960afa34 11
+superagent/core/internal/ent/sessionbinding/where.go
+  s_2370de6ca15516::t_6a790201a0b702 7
+superagent/core/internal/ent/sessionbinding_create.go
+  s_2370de6ca15516::t_e31e16ccb90700 12
+superagent/core/internal/ent/sessionbinding_delete.go
+  s_2370de6ca15516::t_c855bda5d76702 11-12
+superagent/core/internal/ent/sessionbinding_query.go
+  s_2370de6ca15516::t_d22ff8382f9733 14-15
+superagent/core/internal/ent/sessionbinding_update.go
+  s_2370de6ca15516::t_602204a1e7db92 13-14
+superagent/core/internal/ent/thread.go
+  s_2370de6ca15516::t_edf08a9c6676ed 11
+superagent/core/internal/ent/thread/where.go
+  s_2370de6ca15516::t_35228e795f4183 7
+superagent/core/internal/ent/thread_create.go
+  s_2370de6ca15516::t_da656c36616604 12
+superagent/core/internal/ent/thread_delete.go
+  s_2370de6ca15516::t_b208a8cda31925 11-12
+superagent/core/internal/ent/thread_query.go
+  s_2370de6ca15516::t_2b796415daf778 14-15
+superagent/core/internal/ent/thread_update.go
+  s_2370de6ca15516::t_480a3ee66e3736 13-14
+superagent/core/internal/ent/ticket.go
+  s_2370de6ca15516::t_2d0439d8e221dc 11
+superagent/core/internal/ent/ticket/where.go
+  s_2370de6ca15516::t_37435577f9e8a0 7
+superagent/core/internal/ent/ticket_create.go
+  s_2370de6ca15516::t_ba12c754c8436a 12
+superagent/core/internal/ent/ticket_delete.go
+  s_2370de6ca15516::t_5fb1bbf72125ff 11-12
+superagent/core/internal/ent/ticket_query.go
+  s_2370de6ca15516::t_dd6919fd06e4e9 14-15
+superagent/core/internal/ent/ticket_update.go
+  s_2370de6ca15516::t_2b7c58c0d48e46 13-14
+superagent/core/internal/ent/triggermessage.go
+  s_2370de6ca15516::t_e192b974219e0e 11
+superagent/core/internal/ent/triggermessage/where.go
+  s_2370de6ca15516::t_9571785eb34dcc 7
+superagent/core/internal/ent/triggermessage_create.go
+  s_2370de6ca15516::t_b65838b64bd64d 12
+superagent/core/internal/ent/triggermessage_delete.go
+  s_2370de6ca15516::t_45db8b147459e3 11-12
+superagent/core/internal/ent/triggermessage_query.go
+  s_2370de6ca15516::t_257af03847317d 14-15
+superagent/core/internal/ent/triggermessage_update.go
+  s_2370de6ca15516::t_fb59c3fd68da9a 13-14
+superagent/core/internal/telemetryquery/metrics_test.go
+  s_2370de6ca15516::t_0b29736824817d 15
+superagent/core/internal/telemetryquery/openobserve_test.go
+  s_2370de6ca15516::t_002d3547de93cc 17
+superagent/core/internal/watchdogfixture/watchdog.go
+  s_2370de6ca15516::t_b16771b8bf7edb 22
+superagent/core/internal/watchdogfixture/watchdog_test.go
+  s_2370de6ca15516::t_4a6a4a654c3039 18
+superagent/core/pkg/credentials.go
+  s_2370de6ca15516::t_f2ca4c15f28e97 15
+superagent/core/pkg/cua_pty.go
+  s_2370de6ca15516::t_338260b5a7bf45 13
+superagent/core/pkg/ent_store.go
+  s_2370de6ca15516::t_fd4047ba553875 13-18
+superagent/core/pkg/execution.go
+  s_2370de6ca15516::t_5fc392fdfc07aa 29-30
+superagent/core/pkg/execution_templates_process_test.go
+  s_2370de6ca15516::t_274a903243c516 11-12
+superagent/core/pkg/fixture_test.go
+  s_2370de6ca15516::t_7e7623bda8a764 6
+superagent/core/pkg/http_message_contract.go
+  s_2370de6ca15516::t_c9208dec92fe41 11
+superagent/core/pkg/http_messages.go
+  s_2370de6ca15516::t_df33117e8a4585 11
+superagent/core/pkg/internal_event_recovery.go
+  s_2370de6ca15516::t_7bb40351c3371e 16
+superagent/core/pkg/internal_event_store.go
+  s_2370de6ca15516::t_c47106d8a092de 11
+superagent/core/pkg/observer_hosts_test.go
+  s_2370de6ca15516::t_05a56c49f7e9dc 9-10
+superagent/core/pkg/observer_performance.go
+  s_2370de6ca15516::t_97368e609a8342 13
+superagent/core/pkg/observer_traces.go
+  s_2370de6ca15516::t_d3a6574af53251 10
+superagent/core/pkg/outbox.go
+  s_2370de6ca15516::t_c849ec4322186e 10
+superagent/core/pkg/outbox_channel.go
+  s_2370de6ca15516::t_e57cdc06ab6712 15-16
+superagent/core/pkg/redaction_test.go
+  s_2370de6ca15516::t_dd5f80534dcd44 25
+superagent/core/pkg/remote_computer_process_test.go
+  s_2370de6ca15516::t_96117f4ae0e4a7 14-15
+superagent/core/pkg/roles.go
+  s_2370de6ca15516::t_fa753e8eaabdf4 12
+superagent/core/pkg/routing_event.go
+  s_2370de6ca15516::t_4d057cef27451f 13
+superagent/core/pkg/runtimes_test.go
+  s_2370de6ca15516::t_0e7dc6166a7263 11
+superagent/core/pkg/scheduled_task.go
+  s_2370de6ca15516::t_4674ce54f750b7 15-17
+superagent/core/pkg/scheduled_task_trigger.go
+  s_2370de6ca15516::t_b2be87a8a2d5b4 14-15
+superagent/core/pkg/server.go
+  s_2370de6ca15516::t_278bedbbec5a8a 23
+superagent/core/pkg/session_title.go
+  s_2370de6ca15516::t_09726c920a9790 11
+superagent/core/pkg/session_title_process_test.go
+  s_2370de6ca15516::t_2813e4662d34e3 19-20
+superagent/core/pkg/sessions_defaults_process_test.go
+  s_2370de6ca15516::t_7b6f3bea1d92ee 10-11
+superagent/core/pkg/store.go
+  s_2370de6ca15516::t_dd9cf765034a07 27-28
+superagent/core/pkg/telemetry_query_config.go
+  s_2370de6ca15516::t_29d771c400e52b 13
+superagent/core/pkg/testdata/claude-mcp-peer/note.go
+  s_2370de6ca15516::t_4f3309cc5efe8a 12
+superagent/core/pkg/testdata/claude-mcp-peer/system.go
+  s_2370de6ca15516::t_4aa64417ecd162 15
+superagent/core/pkg/ticket_session.go
+  s_2370de6ca15516::t_e7d18ddcb4218a 8-10
+superagent/core/pkg/trigger_message_process_test.go
+  s_2370de6ca15516::t_5e18c85f8e17c4 10-11
+superagent/core/pkg/work.go
+  s_2370de6ca15516::t_ecf175c2ed724d 11
+superagent/core/tests/componentintegration/credentials_process_test.go
+  s_2370de6ca15516::t_172de39ef54788 15-16
+superagent/core/tests/componentintegration/cutover_process_test.go
+  s_2370de6ca15516::t_dfe01c3dad27bb 22-23
+superagent/core/tests/componentintegration/event_dispatch_native_test.go
+  s_2370de6ca15516::t_41ca10212264b5 21
+superagent/core/tests/componentintegration/execution_templates_process_test.go
+  s_2370de6ca15516::t_aaba1334f957d6 19-20
+superagent/core/tests/componentintegration/fixture_test.go
+  s_2370de6ca15516::t_be199dc8575d78 6
+superagent/core/tests/componentintegration/http_request_logs_process_test.go
+  s_2370de6ca15516::t_e107328f8b69ad 16
+superagent/core/tests/componentintegration/http_scheduled_tasks_process_test.go
+  s_2370de6ca15516::t_92989425488e49 13-14
+superagent/core/tests/componentintegration/http_status_process_test.go
+  s_2370de6ca15516::t_db669042b961f2 18-19
+superagent/core/tests/componentintegration/internal_event_process_test.go
+  s_2370de6ca15516::t_9413d6769ca837 21-22
+superagent/core/tests/componentintegration/issue_archive_process_test.go
+  s_2370de6ca15516::t_18c878434a9f40 14-15
+superagent/core/tests/componentintegration/issue_guidance_process_test.go
+  s_2370de6ca15516::t_6a7bc1ac40e1f3 8-9
+superagent/core/tests/componentintegration/issue_lifecycle_process_test.go
+  s_2370de6ca15516::t_5ba5a10eb6e147 14-15
+superagent/core/tests/componentintegration/issue_list_process_test.go
+  s_2370de6ca15516::t_d0edc42d66e681 14-15
+superagent/core/tests/componentintegration/issue_session_recovery_process_test.go
+  s_2370de6ca15516::t_10661d388d6b03 21-22
+superagent/core/tests/componentintegration/markdown_prompt_process_test.go
+  s_2370de6ca15516::t_cc2787b0f5a39a 12
+superagent/core/tests/componentintegration/massd_mount_process_test.go
+  s_2370de6ca15516::t_bd395db220932d 31-32
+superagent/core/tests/componentintegration/massd_process_test.go
+  s_2370de6ca15516::t_9f3d51bb88d956 31-32
+superagent/core/tests/componentintegration/mcp_fixture_test.go
+  s_2370de6ca15516::t_58b9dc4696b75e 9
+superagent/core/tests/componentintegration/mcp_process_test.go
+  s_2370de6ca15516::t_5c06e05432fb6c 10
+superagent/core/tests/componentintegration/observer_hosts_test.go
+  s_2370de6ca15516::t_cdac1d30f0d019 12
+superagent/core/tests/componentintegration/observer_issue_activity_test.go
+  s_2370de6ca15516::t_80e5b9d612f6e1 14-15
+superagent/core/tests/componentintegration/observer_issue_conversation_test.go
+  s_2370de6ca15516::t_36578c03d12915 12-13
+superagent/core/tests/componentintegration/observer_router_test.go
+  s_2370de6ca15516::t_3f826b3e73f80b 16-17
+superagent/core/tests/componentintegration/observer_telemetry_test.go
+  s_2370de6ca15516::t_cfa29e6fe35fd6 30-31
+superagent/core/tests/componentintegration/operator_recovery_idempotency_process_test.go
+  s_2370de6ca15516::t_744d9ae8b67f18 14-15
+superagent/core/tests/componentintegration/outbox_delivery_index_process_test.go
+  s_2370de6ca15516::t_ed897c71b251b6 14-15
+superagent/core/tests/componentintegration/outbox_multi_author_process_test.go
+  s_2370de6ca15516::t_ef52f4beb37f55 10-11
+superagent/core/tests/componentintegration/outbox_process_test.go
+  s_2370de6ca15516::t_4e665a42c65c76 15-16
+superagent/core/tests/componentintegration/process_test.go
+  s_2370de6ca15516::t_8a60f9e4530ba9 23-24
+superagent/core/tests/componentintegration/pull_request_atomic_process_test.go
+  s_2370de6ca15516::t_e9f59aa6f33256 12-13
+superagent/core/tests/componentintegration/pull_request_process_test.go
+  s_2370de6ca15516::t_37313ac277022b 12-13
+superagent/core/tests/componentintegration/recovery_fixture_test.go
+  s_2370de6ca15516::t_afb87ae162caf1 24
+superagent/core/tests/componentintegration/remote_computer_process_test.go
+  s_2370de6ca15516::t_4edc831f8f3e76 27-28
+superagent/core/tests/componentintegration/router_recovery_process_test.go
+  s_2370de6ca15516::t_ead198c523ff31 21-22
+superagent/core/tests/componentintegration/routing_process_test.go
+  s_2370de6ca15516::t_25360f8cadb253 23-24
+superagent/core/tests/componentintegration/scheduled_task_process_test.go
+  s_2370de6ca15516::t_b3d5aa6475165b 16-17
+superagent/core/tests/componentintegration/scheduled_task_routing_process_test.go
+  s_2370de6ca15516::t_58336839a05332 14-15
+superagent/core/tests/componentintegration/session_chat_cancel_boundary_test.go
+  s_2370de6ca15516::t_da49c7dbb84df0 15-16
+superagent/core/tests/componentintegration/session_chat_process_exit_test.go
+  s_2370de6ca15516::t_c243f5305dcc5e 25
+superagent/core/tests/componentintegration/session_chat_process_test.go
+  s_2370de6ca15516::t_d0d947e0b12806 33-34
+superagent/core/tests/componentintegration/sessions_defaults_process_test.go
+  s_2370de6ca15516::t_6da6e6f4cfc71b 16-17
+superagent/core/tests/componentintegration/telemetry_test.go
+  s_2370de6ca15516::t_39cf8e174b0e16 24-25
+superagent/core/tests/componentintegration/ticket_list_process_test.go
+  s_2370de6ca15516::t_272320fedf1c5a 11-12
+superagent/core/tests/componentintegration/ticket_markdown_process_test.go
+  s_2370de6ca15516::t_633e7b90bb7c73 14-15
+superagent/core/tests/componentintegration/ticket_rotation_archive_process_test.go
+  s_2370de6ca15516::t_fe57be11c2f6b0 16-17
+superagent/core/tests/componentintegration/trace_associations_process_test.go
+  s_2370de6ca15516::t_b9f50e71f45f9b 17-18
+superagent/core/tests/componentintegration/trigger_message_process_test.go
+  s_2370de6ca15516::t_fb1bb628dbf52f 15-16
+superagent/core/tests/componentintegration/trigger_outbox_process_test.go
+  s_2370de6ca15516::t_6ef281e12777c8 13-14
+superagent/core/tests/componentintegration/trigger_pressure_process_test.go
+  s_2370de6ca15516::t_bb77718cd8f818 7
+superagent/core/tests/componentintegration/work_changes_process_test.go
+  s_2370de6ca15516::t_b99618432284cd 20-21
+superagent/core/tests/componentintegration/work_lifecycle_process_test.go
+  s_2370de6ca15516::t_fca7c3c19c0eff 26-27
+superagent/core/tests/componentintegration/work_process_test.go
+  s_2370de6ca15516::t_c480089e5ef0b3 12-13
+superagent/core/tests/componentintegration/work_reminder_process_test.go
+  s_2370de6ca15516::t_36cc606710fc08 22-23
+superagent/docs/acceptance.md
+  s_2370de6ca15516::t_9dec033ce79802 21,32,68,160,167
+superagent/docs/adr/0001-use-one-mass-rpc-boundary.md
+  s_2370de6ca15516::t_9815d0b18c0ef3 21
+superagent/docs/adr/0002-settle-session-input-with-evidence.md
+  s_2370de6ca15516::t_69e17d20487139 23-24
+superagent/docs/core-component-integration.md
+  s_2370de6ca15516::t_126b53418133be 30-41,65
+superagent/docs/role-mcp.md
+  s_2370de6ca15516::t_ca89c7e5dc1614 8,146-147,413,492,501,551
+superagent/exporter/pkg/config.go
+  s_2370de6ca15516::t_577bedee3e2684 13
+superagent/exporter/pkg/core.go
+  s_2370de6ca15516::t_0d78c95487c855 18
+superagent/exporter/pkg/main_test.go
+  s_2370de6ca15516::t_b6709debee3936 8
+superagent/exporter/pkg/process_cli_test.go
+  s_2370de6ca15516::t_a9ffd5f3462ce4 13
+superagent/exporter/pkg/process_test.go
+  s_2370de6ca15516::t_eeaee74495fdf0 21-22
+superagent/exporter/pkg/reconcile.go
+  s_2370de6ca15516::t_e7a9c5a290dc96 13
+superagent/exporter/pkg/run.go
+  s_2370de6ca15516::t_b4bf4c2404d2b8 11-12
+superagent/telemetry/README.md
+  s_2370de6ca15516::t_91040278a821f8 106,162,189,238
+superagent/tests/componentintegration/compose/compose_exporter_process_test.go
+  s_2370de6ca15516::t_a51c8864ba2615 21-22
+superagent/tests/componentintegration/compose/compose_status_process_test.go
+  s_2370de6ca15516::t_6b3e38cee33389 17
+superagent/tests/componentintegration/compose/runtime_process_test.go
+  s_2370de6ca15516::t_8819b3c324e113 24
+superagent/tests/componentintegration/performance/trigger_performance_test.go
+  s_2370de6ca15516::t_be07b18a7a478d 20
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_2370de6ca15516::t_7374561fbbd40e 18-19
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_2370de6ca15516::t_36e5b1bf4c593d 22-23
+superagent/tests/system/browserfixture/fixture_test.go
+  s_2370de6ca15516::t_fd0bfd02e96fa8 6
+superagent/tests/system/browserfixture/issue_block_browser_test.go
+  s_2370de6ca15516::t_a8f661ba468342 8-9
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_2370de6ca15516::t_84a7a52b6d7442 15-16
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_2370de6ca15516::t_84116aa0531d39 25-26
+superagent/tests/system/browserfixture/observer_router_test.go
+  s_2370de6ca15516::t_dc9ad537d77ba4 10
+superagent/tests/system/browserfixture/outbox_process_test.go
+  s_2370de6ca15516::t_44295433f092c5 10-11
+superagent/tests/system/browserfixture/process_test.go
+  s_2370de6ca15516::t_49c1a44b8755d8 13
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_2370de6ca15516::t_bdd6e3de723d4a 19-20
+superagent/tests/system/fixture_test.go
+  s_2370de6ca15516::t_24d3507b637ec3 6
+superagent/tests/system/issue_test.go
+  s_2370de6ca15516::t_819d9db1d56c91 14-15
+superagent/tests/system/ticket_test.go
+  s_2370de6ca15516::t_2532c602b08608 21-22
+superagent/tests/systemintegration/watchdog/watchdog_test.go
+  s_2370de6ca15516::t_459411663468ef 10
+superagent/triggers/docs/README.md
+  s_2370de6ca15516::t_03d9916fa8bbe7 248
+superagent/triggers/internal/coreclient/client.go
+  s_2370de6ca15516::t_ba98b5b495e41a 13
+superagent/triggers/internal/triggertest/core.go
+  s_2370de6ca15516::t_91d8420053a830 19
+superagent/triggers/pkg/component.go
+  s_2370de6ca15516::t_4f21222f5a8ab4 9-10
+superagent/triggers/pkg/dws/component.go
+  s_2370de6ca15516::t_4897f0a0983510 12
+superagent/triggers/pkg/dws/config.go
+  s_2370de6ca15516::t_c19785ba836a04 14
+superagent/triggers/pkg/dws/dws_queue.go
+  s_2370de6ca15516::t_340205e0323740 17-18
+superagent/triggers/pkg/dws/inspect.go
+  s_2370de6ca15516::t_d2983d4a058a63 11-12
+superagent/triggers/pkg/dws/internal/queueent/client.go
+  s_2370de6ca15516::t_53e09e148ef294 15
+superagent/triggers/pkg/dws/internal/queueent/ent.go
+  s_2370de6ca15516::t_a423c885e6475c 15
+superagent/triggers/pkg/dws/internal/queueent/hook/hook.go
+  s_2370de6ca15516::t_ca28cb849d5100 9
+superagent/triggers/pkg/dws/internal/queueent/mutation.go
+  s_2370de6ca15516::t_8000dc3857a7e7 13-14
+superagent/triggers/pkg/dws/internal/queueent/runtime/runtime.go
+  s_2370de6ca15516::t_1a38cbd0907fdd 5
+superagent/triggers/pkg/dws/internal/queueent/submission.go
+  s_2370de6ca15516::t_4c79dfebe38669 11
+superagent/triggers/pkg/dws/internal/queueent/submission/where.go
+  s_2370de6ca15516::t_83f561c7b20aa3 7
+superagent/triggers/pkg/dws/internal/queueent/submission_create.go
+  s_2370de6ca15516::t_91f565c71a0d1b 12
+superagent/triggers/pkg/dws/internal/queueent/submission_delete.go
+  s_2370de6ca15516::t_6c79bb63216e17 11-12
+superagent/triggers/pkg/dws/internal/queueent/submission_query.go
+  s_2370de6ca15516::t_0e60f039bde5b7 14-15
+superagent/triggers/pkg/dws/internal/queueent/submission_update.go
+  s_2370de6ca15516::t_dfbbc3b629e1a0 13-14
+superagent/triggers/pkg/github/internal/ent/client.go
+  s_2370de6ca15516::t_9314ae5219a6ea 15-17
+superagent/triggers/pkg/github/internal/ent/ent.go
+  s_2370de6ca15516::t_e3516b63135394 15-17
+superagent/triggers/pkg/github/internal/ent/hook/hook.go
+  s_2370de6ca15516::t_27555d2755531a 9
+superagent/triggers/pkg/github/internal/ent/mutation.go
+  s_2370de6ca15516::t_da44b363536403 13-16
+superagent/triggers/pkg/github/internal/ent/pending.go
+  s_2370de6ca15516::t_5d8ca2d060fa1b 11
+superagent/triggers/pkg/github/internal/ent/pending/where.go
+  s_2370de6ca15516::t_aa89358c5521cc 7
+superagent/triggers/pkg/github/internal/ent/pending_create.go
+  s_2370de6ca15516::t_0e3f0fa77aef44 12
+superagent/triggers/pkg/github/internal/ent/pending_delete.go
+  s_2370de6ca15516::t_18c2607944b3d2 11-12
+superagent/triggers/pkg/github/internal/ent/pending_query.go
+  s_2370de6ca15516::t_ae229486011b69 14-15
+superagent/triggers/pkg/github/internal/ent/pending_update.go
+  s_2370de6ca15516::t_d3fe7244d276c7 13-14
+superagent/triggers/pkg/github/internal/ent/ratelimit.go
+  s_2370de6ca15516::t_a8d23aea5f9b85 11
+superagent/triggers/pkg/github/internal/ent/ratelimit/where.go
+  s_2370de6ca15516::t_d98dc4ef67450f 7
+superagent/triggers/pkg/github/internal/ent/ratelimit_create.go
+  s_2370de6ca15516::t_331be4b699af96 12
+superagent/triggers/pkg/github/internal/ent/ratelimit_delete.go
+  s_2370de6ca15516::t_dd995cceeca87c 11-12
+superagent/triggers/pkg/github/internal/ent/ratelimit_query.go
+  s_2370de6ca15516::t_d90271acb5d820 14-15
+superagent/triggers/pkg/github/internal/ent/ratelimit_update.go
+  s_2370de6ca15516::t_c9f69caa5a9196 13-14
+superagent/triggers/pkg/github/internal/ent/repository.go
+  s_2370de6ca15516::t_37d3e594366c26 11
+superagent/triggers/pkg/github/internal/ent/repository/where.go
+  s_2370de6ca15516::t_e85776dc69c913 7
+superagent/triggers/pkg/github/internal/ent/repository_create.go
+  s_2370de6ca15516::t_fda7c30235e98f 12
+superagent/triggers/pkg/github/internal/ent/repository_delete.go
+  s_2370de6ca15516::t_382c20f8a56260 11-12
+superagent/triggers/pkg/github/internal/ent/repository_query.go
+  s_2370de6ca15516::t_4d86a27107ea01 14-15
+superagent/triggers/pkg/github/internal/ent/repository_update.go
+  s_2370de6ca15516::t_9c68d661343aa6 13-14
+superagent/triggers/pkg/github/internal/ent/runtime.go
+  s_2370de6ca15516::t_cca30dbed215b7 6-8
+superagent/triggers/pkg/github/internal/ent/runtime/runtime.go
+  s_2370de6ca15516::t_bbabda1cb8dcb7 5
+superagent/triggers/pkg/github/store.go
+  s_2370de6ca15516::t_0917c6c5ecf05a 18-22
+superagent/triggers/tests/componentintegration/dws/egress_process_test.go
+  s_2370de6ca15516::t_615fd6b81720ab 21
+superagent/triggers/tests/componentintegration/github/fixture_test.go
+  s_2370de6ca15516::t_6bbab9d32bc91e 18
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_2370de6ca15516::t_2b194a4eb0d2a2 20-21
+verification/README.md
+  s_2370de6ca15516::t_9b0b846e8bb565 41,54-56,59,63,66,78
+verification/binding/checks.json
+  s_2370de6ca15516::t_30937571ba5b92 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "f937acf8368e9b6a1f73e4d5d6f54d2d4346479b",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

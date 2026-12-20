@@ -1,0 +1,55 @@
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_4b4b8e2a2cd48c::t_d5cbdd833ddc0e 150
+superagent/pkg/core/internal_event_dispatch.go
+  s_4b4b8e2a2cd48c::t_d5cbdd833ddc0e 87,96
+superagent/pkg/core/work_lifecycle.go
+  s_4b4b8e2a2cd48c::t_d5cbdd833ddc0e 72
+superagent/pkg/core/mcp_http_test.go
+  s_4b4b8e2a2cd48c::t_055fc6ca0b7685 15-17,32,57-58
+  s_4b4b8e2a2cd48c::t_d5cbdd833ddc0e 11,22-31,33-47,55,70
+superagent/pkg/core/roles.go
+  s_4b4b8e2a2cd48c::t_d5cbdd833ddc0e 9,11,41-63,65-67
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_4b4b8e2a2cd48c::t_dba395cd62cbf2 309,414-417
+  s_4b4b8e2a2cd48c::t_f71877009ec4c9 357,368-373,418-419
+superagent/tests/componentintegration/core/issue_archive_process_test.go
+  s_4b4b8e2a2cd48c::t_d5eda656bbe6a5 27-77
+superagent/pkg/core/cua_process_test.go
+  s_4b4b8e2a2cd48c::t_d5cbdd833ddc0e 311,400
+superagent/pkg/core/internal_event_recovery.go
+  s_4b4b8e2a2cd48c::t_d5cbdd833ddc0e 453-454,545,635
+superagent/pkg/core/cua_http.go
+  s_4b4b8e2a2cd48c::t_ce8da6a0e9a08f 90-91,95
+  s_4b4b8e2a2cd48c::t_d5cbdd833ddc0e 96
+superagent/pkg/core/binding_recovery_test.go
+  s_4b4b8e2a2cd48c::t_d5cbdd833ddc0e 203
+superagent/pkg/core/ent_store.go
+  s_4b4b8e2a2cd48c::t_055fc6ca0b7685 53-58
+superagent/docs/role-mcp.md
+  s_4b4b8e2a2cd48c::t_ce8da6a0e9a08f 80-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "20bc9a3a61525d79279d640b54e5e4ec49154d99",
+  "prompts": {},
+  "sessions": {
+    "s_4b4b8e2a2cd48c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28d72-1023-7891-a266-41ecc8502e2d",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_055fc6ca0b7685": 2,
+    "t_790e2147b04583": 2,
+    "t_ce8da6a0e9a08f": 2,
+    "t_d5cbdd833ddc0e": 2,
+    "t_d5eda656bbe6a5": 2,
+    "t_dba395cd62cbf2": 2,
+    "t_f71877009ec4c9": 2
+  }
+}

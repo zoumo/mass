@@ -1,0 +1,28 @@
+superagent/core/pkg/work_reminder.go
+  s_7b014630610e54::t_e85e7c1f21f255 155,159
+  s_7b014630610e54::t_467a8bc088df0a 235,239-240
+superagent/core/pkg/work_reminder_test.go
+  s_7b014630610e54::t_13f5ac2574a34a 34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "ff3234f15131c2f6afb67fc8e3477229b6b192b3",
+  "prompts": {},
+  "sessions": {
+    "s_7b014630610e54": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29247-da38-7fb0-9665-fc82de71275d",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_13f5ac2574a34a": 2,
+    "t_255b35f6e53a11": 2,
+    "t_467a8bc088df0a": 2,
+    "t_e85e7c1f21f255": 2
+  }
+}

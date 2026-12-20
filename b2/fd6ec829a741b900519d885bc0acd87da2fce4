@@ -1,0 +1,22 @@
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_80abc6a2797470::t_7dbaa791a799d9 452-454,497-499,650-652,908-910,944-946
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "b2fd6ec829a741b900519d885bc0acd87da2fce4",
+  "prompts": {},
+  "sessions": {
+    "s_80abc6a2797470": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2927d-ebfc-7971-aea5-41289907225e",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7dbaa791a799d9": 1
+  }
+}

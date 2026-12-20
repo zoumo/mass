@@ -1,0 +1,43 @@
+superagent/triggers/pkg/github/verification_test.go
+  s_9dcceda57c55ee::t_da153c3a26af18 95-97,407-409
+  s_9dcceda57c55ee::t_ea139bbe032191 89-93,144-149
+  s_9dcceda57c55ee::t_5debd07d16dfa2 94,410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "1a63447a1f3302c94abfd5d0bdeb2fadddd1e69e",
+  "prompts": {},
+  "sessions": {
+    "s_9dcceda57c55ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a291dc-4f48-75c1-85b0-1b5f63332f54",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01472d45155ae5": 2,
+    "t_1be6c1a79789c7": 14,
+    "t_2092153e69ca41": 15,
+    "t_249505fb973050": 2,
+    "t_4767626d2e32f4": 10,
+    "t_518146e5957177": 1,
+    "t_749438829cb90a": 10,
+    "t_7848b0d0d7ef8d": 2,
+    "t_8e91d798187c54": 2,
+    "t_a87431e3d93776": 2,
+    "t_aeee8cb9ba87e8": 10,
+    "t_af7b871818c094": 2,
+    "t_b9da67d2bb3e33": 2,
+    "t_c35246dc11735c": 2,
+    "t_da153c3a26af18": 5,
+    "t_dfdf4f2b40dd29": 2,
+    "t_e216315b7dacc0": 2,
+    "t_e4041014ed38c5": 10,
+    "t_ea139bbe032191": 5,
+    "t_f1ad33e7fd93e4": 1
+  }
+}

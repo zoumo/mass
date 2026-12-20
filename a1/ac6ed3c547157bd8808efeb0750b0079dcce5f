@@ -1,0 +1,31 @@
+superagent/triggers/tests/componentintegration/dws/process_test.go
+  s_2370de6ca15516::t_97da4e4e23a9e4 30
+scripts/build-offline-ci.sh
+  s_2370de6ca15516::t_97da4e4e23a9e4 42
+scripts/test-superagent-go.sh
+  s_2370de6ca15516::t_97da4e4e23a9e4 15
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_2370de6ca15516::t_2cf32ae9a3f3ec 475
+superagent/exporter/tests/component/config_test.go
+  s_2370de6ca15516::t_97da4e4e23a9e4 1-9,11-34
+  s_2370de6ca15516::t_55f5ac0927c195 10
+superagent/triggers/pkg/dws/config_test.go
+  s_2370de6ca15516::t_4f170d8ee40bff 23
+  s_2370de6ca15516::t_97da4e4e23a9e4 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "a1ac6ed3c547157bd8808efeb0750b0079dcce5f",
+  "prompts": {},
+  "sessions": {
+    "s_2370de6ca15516": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f30-ec86-7bb2-99e4-994ccb0a004a",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,67 @@
+superagent/web/src/observe/RouterView.tsx
+  s_d770906f56ce32::t_e74d32307f67ea 9,58
+  s_d770906f56ce32::t_2cc9f65d1ccb47 21,68
+superagent/web/src/observe/TicketView.tsx
+  s_d770906f56ce32::t_a107b9bd437cbc 10,123
+superagent/web/src/observe/ObjectContext.tsx
+  s_d770906f56ce32::t_f4f92953f6f5fa 1-104
+superagent/web/src/observe/router.css
+  s_d770906f56ce32::t_2cc9f65d1ccb47 36
+superagent/web/src/observe/App.tsx
+  s_d770906f56ce32::t_d9dfdff58f4599 124
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_d770906f56ce32::t_b21438ccf8ef7d 8-10,30-33,39-42,54,79-81,97,118,127-135,138,140-141
+  s_d770906f56ce32::t_a8b89ac6e787a5 78
+  s_d770906f56ce32::t_e74d32307f67ea 85-86
+  s_d770906f56ce32::t_ae0095a9ddd5e1 87
+  s_d770906f56ce32::t_e583db7c88c3c2 139
+superagent/web/src/observe/diagnostics/RecordDetail.tsx
+  s_d770906f56ce32::t_603cfea6245aff 11,37,41-47,50-53,55
+  s_d770906f56ce32::t_58a2ef064c9eef 38-40
+  s_d770906f56ce32::t_ba10b9f82c1372 54
+superagent/web/src/observe/diagnostics/diagnostics.css
+  s_d770906f56ce32::t_603cfea6245aff 124
+superagent/web/src/observe/observe.css
+  s_d770906f56ce32::t_0875f275497286 101-104,142
+  s_d770906f56ce32::t_d9dfdff58f4599 48-49
+superagent/web/src/observe/IssueView.tsx
+  s_d770906f56ce32::t_a107b9bd437cbc 10,223
+superagent/web/src/observe/sessions-workspace.css
+  s_d770906f56ce32::t_0875f275497286 4,20
+superagent/web/src/observe/MessageView.tsx
+  s_d770906f56ce32::t_74c202d0d5a0cb 9
+  s_d770906f56ce32::t_ee0cf7f8ccd7fa 95-106,117,120-126,129-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "777ec71941daefb181956602d6af5f23f20fbda6",
+  "prompts": {},
+  "sessions": {
+    "s_d770906f56ce32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2943a-795d-7670-a692-b34841fdc59e",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0875f275497286": 1,
+    "t_2cc9f65d1ccb47": 1,
+    "t_58a2ef064c9eef": 1,
+    "t_603cfea6245aff": 1,
+    "t_74c202d0d5a0cb": 1,
+    "t_a107b9bd437cbc": 1,
+    "t_a8b89ac6e787a5": 1,
+    "t_ae0095a9ddd5e1": 1,
+    "t_b21438ccf8ef7d": 1,
+    "t_ba10b9f82c1372": 1,
+    "t_d9dfdff58f4599": 1,
+    "t_e583db7c88c3c2": 1,
+    "t_e74d32307f67ea": 1,
+    "t_ee0cf7f8ccd7fa": 1,
+    "t_f4f92953f6f5fa": 1
+  }
+}
