@@ -71,8 +71,8 @@ func TestIssueTicketDeliveryOutboxReplay(t *testing.T) {
  VALUES('delivery-outbox-1','mass-m1','{"type":"markdown","data":{"text":"first reply"}}','pending','router','router'),
  ('delivery-outbox-2','mass-m2','{"type":"markdown","data":{"text":"second reply"}}','pending','router','router')`)
 	require.NoError(t, err)
-	first := OutboxItem{ID: "delivery-outbox-1", MessageID: "mass-m1", OutboxState: OutboxState{Status: "pending"}}
-	second := OutboxItem{ID: "delivery-outbox-2", MessageID: "mass-m2", OutboxState: OutboxState{Status: "pending"}}
+	first := OutboxItem{ID: "delivery-outbox-1", MessageID: "mass-m1", Status: "pending"}
+	second := OutboxItem{ID: "delivery-outbox-2", MessageID: "mass-m2", Status: "pending"}
 	var rows int
 
 	pulled := outboxDeliveryItems(t, store, source)
