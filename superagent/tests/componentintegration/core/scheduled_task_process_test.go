@@ -25,20 +25,20 @@ func listIssueScheduledTasks(t *testing.T, issue *roleMCPClient) []scheduledtask
 	return mcpWork[struct{ ScheduledTasks []scheduledtask.ScheduledTask }](t, issue, "get_issue", map[string][]string{"include": {"scheduledTasks"}}).ScheduledTasks
 }
 
-func scheduledTaskHistory(t *testing.T, p *corefixture.Process, operatorFile, id string) []core.Message {
+func scheduledTaskHistory(t *testing.T, p *corefixture.Process, operatorFile, id string) []model.Message {
 	t.Helper()
 	token, err := core.ReadOperatorToken(operatorFile)
 	require.NoError(t, err)
 	status, body := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/scheduled-tasks/"+id+"/trigger-messages", token, nil)
 	require.Equal(t, http.StatusOK, status, string(body))
-	var history struct{ Items []core.Message }
+	var history struct{ Items []model.Message }
 	require.NoError(t, json.Unmarshal(body, &history))
 	return history.Items
 }
 
-func waitScheduledTaskHistory(t *testing.T, p *corefixture.Process, operatorFile, id string, count int) []core.Message {
+func waitScheduledTaskHistory(t *testing.T, p *corefixture.Process, operatorFile, id string, count int) []model.Message {
 	t.Helper()
-	var history []core.Message
+	var history []model.Message
 	require.Eventually(t, func() bool {
 		history = scheduledTaskHistory(t, p, operatorFile, id)
 		return len(history) == count
@@ -166,7 +166,7 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	require.Empty(t, event.MessageContent)
 	require.NotContains(t, byReference.text, `"inline"`)
 	require.JSONEq(t, `{"kind":"trigger_message","id":"`+largeMessage.ID+`"}`, string(event.Refs[0]))
-	require.Equal(t, large.Content, mcpWork[core.Message](t, issue, "get_trigger_message", map[string]string{"messageId": largeMessage.ID}).Content)
+	require.Equal(t, large.Content, mcpWork[model.Message](t, issue, "get_trigger_message", map[string]string{"messageId": largeMessage.ID}).Content)
 	byReference.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitWorkEvent(t, p, largeMessage.EventID, "sent")
 
@@ -177,7 +177,7 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	require.Equal(t, task.ID, deleted["scheduledTaskId"])
 	mcpWorkError(t, issue, "get_scheduled_task", "not_found", corefixture.ScheduledTaskGetArgs(task.ID))
 	require.Len(t, listIssueScheduledTasks(t, issue), 1)
-	require.Equal(t, []core.Message{message}, scheduledTaskHistory(t, p, operatorFile, task.ID))
+	require.Equal(t, []model.Message{message}, scheduledTaskHistory(t, p, operatorFile, task.ID))
 	require.Empty(t, ticketBindings(t, p))
 
 	taskTraces := observedTraces(t, p, "trigger-messages", message.ID)
@@ -251,7 +251,7 @@ func TestScheduledTaskFireCommitCrash(t *testing.T) {
 			p = f.Start(clock, "SUPERAGENT_TEST_GATE_STAGE=scheduled_task_before_fire", "SUPERAGENT_TEST_GATE_DIR="+resume)
 			t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(resume, "release"), "release") })
 			corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "ready")
-			var accepted []core.Message
+			var accepted []model.Message
 			if stage == "scheduled_task_before_commit" {
 				waitWorkGate(t, resume, "scheduled_task_before_fire")
 				require.Equal(t, "active", corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(task.ID)).Status)
@@ -474,7 +474,7 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 			require.Nil(t, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+binding.ID).Archive)
 			require.Equal(t, resumed, read(resumed))
 			require.Equal(t, paused, read(paused))
-			require.Equal(t, []core.Message{message}, scheduledTaskHistory(t, p, operatorFile, past.ID))
+			require.Equal(t, []model.Message{message}, scheduledTaskHistory(t, p, operatorFile, past.ID))
 			require.Equal(t, history, scheduledTaskHistory(t, p, operatorFile, recurring.ID))
 		})
 	}

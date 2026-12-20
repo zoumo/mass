@@ -74,7 +74,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.Contains(t, receive(worker.SessionID, impl.NotificationEventID), "Implement and test")
 	read := func(c *roleMCPClient) {
 		t.Helper()
-		msg := mcpWork[core.Message](t, c, "get_trigger_message", map[string]string{"messageId": source.MessageID})
+		msg := mcpWork[model.Message](t, c, "get_trigger_message", map[string]string{"messageId": source.MessageID})
 		require.Equal(t, source.MessageID, msg.ID)
 		require.NotEmpty(t, msg.Content)
 		require.Empty(t, msg.ReplyTarget)

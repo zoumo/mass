@@ -96,7 +96,7 @@ func TestObserverRouterMessages(t *testing.T) {
 	}
 	promoted := ids[len(ids)-1]
 	newMessage := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("after-router-cursor"))
-	route := corefixture.NewRoute("router-promote-old", f.Dir, model.Receipt{MessageID: promoted, EventID: corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+promoted).EventID})
+	route := corefixture.NewRoute("router-promote-old", f.Dir, model.Receipt{MessageID: promoted, EventID: corefixture.ReadRecord[model.Message](t, p, "trigger-messages/"+promoted).EventID})
 	route.Reason = "核对发布项目"
 	decision := corefixture.Decide(t, p, token, route)
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")

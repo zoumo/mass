@@ -389,7 +389,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 		writeCutoverFile(t, filepath.Join(f.Dir, fmt.Sprintf("event-%03d.json", index)), raw)
 	}
 	feed(1, firstNative, "Check the selected region.", "")
-	awaitMessage := func(native string) (m core.Message) {
+	awaitMessage := func(native string) (m model.Message) {
 		t.Helper()
 		require.Eventually(t, func() bool {
 			for _, row := range corefixture.Page(t, p, "trigger-messages").Items {

@@ -100,8 +100,13 @@ func DecodeSubmitTriggerMessage(raw json.RawMessage, request *SubmitTriggerMessa
 	}
 	wire.SubmitTriggerMessageRequest = request
 	wire.Message.TriggerMessage = &request.Message
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		return err
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&wire); err != nil {
+		return Problem("invalid_argument", "invalid or unknown JSON fields")
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return Problem("invalid_argument", "exactly one JSON value is required")
 	}
 	request.Message.Content = wire.Message.Content
 	return nil

@@ -97,7 +97,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 		Schedule:              &scheduledtask.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskPast}, Content: &content,
 	})
 	corefixture.WaitScheduledTask(t, p, issueToken, task.ID, "completed")
-	scheduledMessage := corefixture.ReadRecord[struct{ Items []core.Message }](t, p, "trigger-messages?order=newest&limit=1").Items[0]
+	scheduledMessage := corefixture.ReadRecord[struct{ Items []model.Message }](t, p, "trigger-messages?order=newest&limit=1").Items[0]
 	require.Equal(t, "core:scheduled-task", scheduledMessage.Source)
 	require.Equal(t, content, scheduledMessage.Content)
 	corefixture.WaitWorkEvent(t, p, scheduledMessage.EventID, "sent")

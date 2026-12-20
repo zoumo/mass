@@ -198,7 +198,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	checkPlain("thread/inject_items", worker.SessionID, extra.NotificationEventID, background.Content, background.Refs, 0)
 
 	ticket := startRoleMCP(t, fixture, worker)
-	msg := mcpWork[core.Message](t, ticket, "get_trigger_message", map[string]string{"messageId": mixed.MessageID})
+	msg := mcpWork[model.Message](t, ticket, "get_trigger_message", map[string]string{"messageId": mixed.MessageID})
 	require.Len(t, msg.Content, 2)
 	reply := core.ReplyIssueRequest{OperationID: "default-reply", Content: corefixture.MarkdownReply("Verified."), Refs: corefixture.MessageRefs(initial.MessageID, mixed.MessageID)}
 	assertRejectedRefsAliases(t, process, ticket, "reply_issue", reply, mixed.MessageID, started.NotificationEventID)

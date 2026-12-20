@@ -8,7 +8,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
-func ConversationInput(id, thread string) core.SubmitTriggerMessageRequest {
+func ConversationInput(id, thread string) model.SubmitTriggerMessageRequest {
 	msg := TriggerInput(id)
 	SetTriggerConversation(&msg, thread)
 	return msg

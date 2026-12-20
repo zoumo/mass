@@ -623,7 +623,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	require.Contains(t, delivered.text, "> "+short.Message.Content[0].Text.Text+"\n")
 	delivered.answer <- nativeSubmitAnswer{complete: true}
 
-	for _, req := range []core.SubmitTriggerMessageRequest{corefixture.TriggerInput("long"), corefixture.TriggerInput("quoted")} {
+	for _, req := range []model.SubmitTriggerMessageRequest{corefixture.TriggerInput("long"), corefixture.TriggerInput("quoted")} {
 		if req.Message.SourceMessageID == "long" {
 			req.Message.Content[0].Text.Text = strings.Repeat("界", 700)
 		} else {
@@ -650,7 +650,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"source":"dws","content":[{"type":"text","text":%q}],"threadId":%q}`, receipt.MessageID, req.Message.Content[0].Text.Text, receipt.ThreadID), string(item))
 		items := mcpWork[model.Page](t, issue, "list_trigger_messages", map[string]any{"threadId": receipt.ThreadID})
 		require.JSONEq(t, string(item), string(items.Items[len(items.Items)-1]))
-		original := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+receipt.MessageID)
+		original := corefixture.ReadRecord[model.Message](t, p, "trigger-messages/"+receipt.MessageID)
 		require.Equal(t, req.Message.SourceMessageID, original.SourceMessageID)
 		require.Empty(t, original.ReplyTarget)
 	}
@@ -829,7 +829,7 @@ func TestThreadSubscriptionPolicyAndReplay(t *testing.T) {
 	require.Equal(t, explicit.EventID, corefixture.WaitDelivered(t, p, explicit.MessageID, "router", ""))
 	conflict := submit("conflict", "direct")
 	require.Equal(t, conflict.EventID, corefixture.WaitDelivered(t, p, conflict.MessageID, "router", ""))
-	recorded := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+conflict.MessageID)
+	recorded := corefixture.ReadRecord[model.Message](t, p, "trigger-messages/"+conflict.MessageID)
 	require.Equal(t, "declared direct, retained router", recorded.RoutingPolicyConflict)
 	routerDetail := corefixture.RoleCall(t, p, router, "get_trigger_message", map[string]any{"messageId": conflict.MessageID, "include": []string{"thread", "routing"}})
 	require.Contains(t, string(routerDetail), owner)

@@ -116,7 +116,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, "core", direct.Sender.Kind)
 	require.Equal(t, "routed_message", direct.Kind)
 	require.Equal(t, first.OwnerID, direct.Recipient.IssueID)
-	delivered := mcpWork[core.Message](t, primary, "get_trigger_message", map[string]string{"messageId": accepted.MessageID})
+	delivered := mcpWork[model.Message](t, primary, "get_trigger_message", map[string]string{"messageId": accepted.MessageID})
 	require.Equal(t, merged.Message.Content, delivered.Content)
 	require.Empty(t, delivered.TriggerMeta)
 	sharedMessage := corefixture.AcceptPRMessage(t, p, f.Token, "antcode", merged)

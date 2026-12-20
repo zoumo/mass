@@ -99,7 +99,7 @@ func instrument(name, source string) string {
 		before("var watch *ticketWatch", `if b.Role == "ticket" || b.Role == "issue" { faults.PauseAt(b.Role+"_before_rpc") }`)
 		before(`if method == "inject" {`, `faults.PauseAt("after_session_input_admission")`)
 	case "internal_event_store":
-		replace("create.SetCreatedAt(model.Now())", `create.SetCreatedAt(faults.Now("SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK").Format(utcTimestamp))`)
+		replace("create.SetCreatedAt(model.Now())", `create.SetCreatedAt(faults.Now("SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK").Format(model.UTCTimestamp))`)
 	case "internal_event_dispatch":
 		replace("at, full := time.Now(), false", `at, full := faults.Now("SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK"), false`)
 		before("settled := persistInputSettlement(", `faults.PauseAt("internal_event_before_settlement")`)

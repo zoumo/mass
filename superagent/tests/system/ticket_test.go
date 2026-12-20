@@ -203,7 +203,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		blocked.ID, ticket.ID, update.ID, blockedReply.ID, ready.ID, question.ID, final.ID, agentPIDs)
 }
 
-func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fixture, item delivery.OutboxItem, first model.Receipt, request core.SubmitTriggerMessageRequest, task string) {
+func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fixture, item delivery.OutboxItem, first model.Receipt, request model.SubmitTriggerMessageRequest, task string) {
 	t.Helper()
 	var deliveryRecord struct {
 		delivery.OutboxItem

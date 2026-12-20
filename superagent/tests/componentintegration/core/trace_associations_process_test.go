@@ -103,7 +103,7 @@ func TestTraceAssociationsRestartEvent(t *testing.T) {
 	f := corefixture.New(t)
 	config := f.ExecutionWithUnavailableMassd()
 	p := f.Start(env...)
-	inputs := []core.SubmitTriggerMessageRequest{corefixture.TriggerInput("durable-first"), corefixture.TriggerInput("durable-second")}
+	inputs := []model.SubmitTriggerMessageRequest{corefixture.TriggerInput("durable-first"), corefixture.TriggerInput("durable-second")}
 	var receipts []model.Receipt
 	for _, record := range inputs {
 		receipts = append(receipts, corefixture.SubmitTriggerInput(t, p, f, record))

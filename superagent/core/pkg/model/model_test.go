@@ -32,3 +32,20 @@ func TestStableWireValuesMarshal(t *testing.T) {
 		t.Fatalf("unexpected receipt JSON %s", raw)
 	}
 }
+
+func TestDecodeSubmitTriggerMessageRejectsUnknownAndTrailingFields(t *testing.T) {
+	for _, raw := range []json.RawMessage{
+		json.RawMessage(`{"operationId":"op","message":{"sourceMessageId":"message","threadId":"thread","content":[],"extra":true}}`),
+		json.RawMessage(`{} {}`),
+	} {
+		var request SubmitTriggerMessageRequest
+		err := DecodeSubmitTriggerMessage(raw, &request)
+		if err == nil {
+			t.Fatalf("expected strict decode failure for %s", raw)
+		}
+		problem, ok := err.(*Error)
+		if !ok || problem.Code != "invalid_argument" {
+			t.Fatalf("expected invalid_argument problem, got %T %v", err, err)
+		}
+	}
+}

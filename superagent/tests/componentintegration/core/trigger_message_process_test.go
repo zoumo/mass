@@ -85,12 +85,12 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	}
 	config := f.ExecutionWithUnavailableMassd()
 	p := f.Start()
-	newInput := func(op, id string, blocks ...events.ContentBlock) core.SubmitTriggerMessageRequest {
-		return core.SubmitTriggerMessageRequest{OperationID: op, Message: core.TriggerMessage{
+	newInput := func(op, id string, blocks ...events.ContentBlock) model.SubmitTriggerMessageRequest {
+		return model.SubmitTriggerMessageRequest{OperationID: op, Message: model.TriggerMessage{
 			RoutingPolicy: "direct", SourceMessageID: id, ThreadID: thread, Content: blocks,
 		}}
 	}
-	submit := func(source string, input core.SubmitTriggerMessageRequest) model.Receipt {
+	submit := func(source string, input model.SubmitTriggerMessageRequest) model.Receipt {
 		t.Helper()
 		status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, ingress, f.Token, input, identity(source))
 		require.Equal(t, http.StatusOK, status, string(data))
@@ -142,7 +142,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	} {
 		reject("custom", json.RawMessage(invalid), http.StatusBadRequest, "invalid_argument")
 	}
-	stored := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+first.MessageID)
+	stored := corefixture.ReadRecord[model.Message](t, p, "trigger-messages/"+first.MessageID)
 	require.Equal(t, "custom", stored.Source)
 	require.Equal(t, "custom-account", stored.AccountID)
 	require.JSONEq(t, string(firstInput.Message.Meta), string(stored.TriggerMeta))
@@ -237,10 +237,10 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	require.Len(t, issueEvent.Refs, 1)
 	require.JSONEq(t, fmt.Sprintf(`{"kind":"trigger_message","id":%q}`, first.MessageID), string(issueEvent.Refs[0]))
 	require.Contains(t, issueText, "\n## 消息 1\n\n"+firstBody)
-	ordinary := corefixture.RoleWork[core.Message](t, p, issueToken, "get_trigger_message", map[string]string{"messageId": first.MessageID})
+	ordinary := corefixture.RoleWork[model.Message](t, p, issueToken, "get_trigger_message", map[string]string{"messageId": first.MessageID})
 	require.Equal(t, firstInput.Message.Content, ordinary.Content)
 	require.Empty(t, ordinary.TriggerMeta)
-	full := corefixture.RoleWork[core.Message](t, p, routerToken, "get_trigger_message", map[string]string{"messageId": large.MessageID})
+	full := corefixture.RoleWork[model.Message](t, p, routerToken, "get_trigger_message", map[string]string{"messageId": large.MessageID})
 	require.Equal(t, largeInput.Message.Content, full.Content)
 	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "get_trigger_message", issueToken, map[string]string{"messageId": large.MessageID})
 	errorCode(t, status, body, http.StatusNotFound, "not_found")

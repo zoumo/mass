@@ -130,7 +130,7 @@ func (test *DispatchPressure) Burst(prefix, thread, payload string, concurrency 
 
 func (test *DispatchPressure) submit(ctx context.Context, id, thread, payload string) (PressureMessage, error) {
 	message := PressureMessage{sourceID: id, Started: time.Now()}
-	body, err := json.Marshal(core.SubmitTriggerMessageRequest{OperationID: id, Message: core.TriggerMessage{
+	body, err := json.Marshal(model.SubmitTriggerMessageRequest{OperationID: id, Message: model.TriggerMessage{
 		RoutingPolicy: "direct", SourceMessageID: id, ThreadID: thread, Content: []events.ContentBlock{events.Text(payload)},
 	}})
 	if err != nil {

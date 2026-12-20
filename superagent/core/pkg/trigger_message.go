@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/zoumo/mass/internal/promptwire"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -35,18 +34,8 @@ func (s *Store) submitChannelMessage(ctx context.Context, source Source, body io
 		return model.Receipt{}, model.Problem("invalid_argument", "exactly one JSON value is required")
 	}
 	var request model.SubmitTriggerMessageRequest
-	var wire struct {
-		*model.SubmitTriggerMessageRequest
-		Message struct {
-			*model.TriggerMessage
-			Content promptwire.Blocks `json:"content"`
-		} `json:"message"`
-	}
-	wire.SubmitTriggerMessageRequest = &request
-	wire.Message.TriggerMessage = &request.Message
-	if err := decodeStrict(raw, &wire); err != nil {
+	if err := model.DecodeSubmitTriggerMessage(raw, &request); err != nil {
 		return model.Receipt{}, err
 	}
-	request.Message.Content = wire.Message.Content
 	return s.SubmitTriggerMessage(ctx, source, request)
 }

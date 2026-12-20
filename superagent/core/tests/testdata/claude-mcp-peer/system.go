@@ -157,7 +157,7 @@ func expect(ok bool, format string, args ...any) {
 }
 
 type messageView struct {
-	core.Message
+	model.Message
 	QuotedReply *systemQuotedReply
 }
 

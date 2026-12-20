@@ -117,7 +117,7 @@ func TestPublicIngressDurability(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("detail %s", b)
 	}
-	var m core.Message
+	var m model.Message
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestPublicAdmissionKeepsTriggerMetadataOpaque(t *testing.T) {
 	r.Message.Meta = json.RawMessage(`{"addressed":"broadcast","sender":"source-specific"}`)
 	r.Message.Content[0].Text.Text = "Original group message\n\nGroup instructions"
 	accepted := corefixture.SubmitTriggerInput(t, p, f, r)
-	message := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+accepted.MessageID)
+	message := corefixture.ReadRecord[model.Message](t, p, "trigger-messages/"+accepted.MessageID)
 	require.Equal(t, r.Message.SourceMessageID, message.SourceMessageID)
 	require.Equal(t, r.Message.Content, message.Content)
 	require.JSONEq(t, string(r.Message.Meta), string(message.TriggerMeta))
@@ -262,7 +262,7 @@ func TestPublicStablePagination(t *testing.T) {
 	result := first
 	for {
 		for _, b := range result.Items {
-			var m core.Message
+			var m model.Message
 			if err := json.Unmarshal(b, &m); err != nil {
 				t.Fatal(err)
 			}
@@ -469,7 +469,7 @@ func TestPublicOptionalReplyAddress(t *testing.T) {
 	r.ReplyTarget = nil
 	receipt := corefixture.SubmitTriggerInput(t, p, f, r)
 	status, b := corefixture.Request(t, "GET", p.Endpoint, "/apis/core/v1/trigger-messages/"+receipt.MessageID, "", nil)
-	var m core.Message
+	var m model.Message
 	if status != 200 || json.Unmarshal(b, &m) != nil || len(m.ReplyTarget) != 0 {
 		t.Fatalf("reply address was required or fabricated: %s", b)
 	}

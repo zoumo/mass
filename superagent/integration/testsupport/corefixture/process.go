@@ -223,13 +223,13 @@ func FixtureThreadID(conversation string) string {
 	return "dws:" + strings.ReplaceAll(url.PathEscape(conversation), ":", "%3A")
 }
 
-func SetTriggerConversation(req *core.SubmitTriggerMessageRequest, conversation string) {
+func SetTriggerConversation(req *model.SubmitTriggerMessageRequest, conversation string) {
 	req.Message.ThreadID = FixtureThreadID(conversation)
 	req.ReplyTarget = json.RawMessage(fmt.Sprintf(`{"type":"dws","conversationId":%q,"messageId":%q,"actorId":"sender-1"}`, conversation, req.Message.SourceMessageID))
 }
 
-func TriggerInput(id string) core.SubmitTriggerMessageRequest {
-	req := core.SubmitTriggerMessageRequest{OperationID: "op-" + id, Message: core.TriggerMessage{
+func TriggerInput(id string) model.SubmitTriggerMessageRequest {
+	req := model.SubmitTriggerMessageRequest{OperationID: "op-" + id, Message: model.TriggerMessage{
 		RoutingPolicy: "direct", SourceMessageID: id, Content: []events.ContentBlock{events.Text("Original input " + id)},
 	}}
 	SetTriggerConversation(&req, fixtureConversation)
@@ -285,7 +285,7 @@ func Request(t *testing.T, method, endpoint, path, token string, body any, sourc
 	return r.StatusCode, b
 }
 
-func SubmitTriggerInput(t *testing.T, p *Process, f *Fixture, r core.SubmitTriggerMessageRequest) model.Receipt {
+func SubmitTriggerInput(t *testing.T, p *Process, f *Fixture, r model.SubmitTriggerMessageRequest) model.Receipt {
 	t.Helper()
 	status, b := Request(t, "POST", p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, r)
 	if status != 200 {

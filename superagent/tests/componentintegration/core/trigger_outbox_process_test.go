@@ -28,13 +28,13 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	routerToken := corefixture.RoleToken(t, f, router)
 	const thread = "opaque/Ticket-42"
-	newInput := func(id, text string) core.SubmitTriggerMessageRequest {
-		return core.SubmitTriggerMessageRequest{OperationID: id, Message: core.TriggerMessage{
+	newInput := func(id, text string) model.SubmitTriggerMessageRequest {
+		return model.SubmitTriggerMessageRequest{OperationID: id, Message: model.TriggerMessage{
 			RoutingPolicy: "direct", SourceMessageID: id, ThreadID: thread, Content: []events.ContentBlock{events.Text(text)},
 		}}
 	}
 	const ingress = "/apis/core/v1/trigger-messages"
-	submit := func(input core.SubmitTriggerMessageRequest) model.Receipt {
+	submit := func(input model.SubmitTriggerMessageRequest) model.Receipt {
 		t.Helper()
 		status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, ingress, f.Token, input, consumer)
 		require.Equal(t, http.StatusOK, status, string(raw))
@@ -42,7 +42,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &receipt))
 		return receipt
 	}
-	rejectSubmit := func(source core.Source, input core.SubmitTriggerMessageRequest, status int, code string) {
+	rejectSubmit := func(source core.Source, input model.SubmitTriggerMessageRequest, status int, code string) {
 		t.Helper()
 		got, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, ingress, f.Token, input, source)
 		errorCode(t, got, raw, status, code)
@@ -126,7 +126,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.NotContains(t, string(raw), `"accountId"`)
 	status, raw = corefixture.Request(t, http.MethodGet, p.Endpoint, detail+"&view=", "", nil)
 	errorCode(t, status, raw, http.StatusBadRequest, "invalid_argument")
-	agent := corefixture.RoleWork[core.Message](t, p, role, "get_trigger_message", map[string]string{"messageId": message.MessageID})
+	agent := corefixture.RoleWork[model.Message](t, p, role, "get_trigger_message", map[string]string{"messageId": message.MessageID})
 	require.Empty(t, agent.ReplyTarget)
 
 	answer := newInput("answer", "Use the east region.")
