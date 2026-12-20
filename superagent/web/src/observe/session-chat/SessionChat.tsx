@@ -548,9 +548,9 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
         <div className="sc-avatar"><Bot size={19}/></div>
         <div className="sc-chat-title"><Heading>{title}</Heading><p>{targetLabel(binding.role)}</p></div>
         {path && <nav className="sc-breadcrumb" aria-label="对象路径">
-          {path.issueID && <a href={viewHref('issue', path.issueID)}><small>Issue</small>{path.issueTitle || path.issueID}</a>}
-          {path.ticketID && <a href={viewHref('ticket', path.ticketID, path.issueID ? { issueId: path.issueID } : {})}><small>Ticket</small>{path.ticketTitle || path.ticketID}</a>}
-          <span aria-current="page"><small>Session</small>{binding.name}</span>
+          {path.issueID && <a href={viewHref('issue', path.issueID)}><small>Issue</small>{' '}{path.issueTitle || path.issueID}</a>}
+          {path.ticketID && <a href={viewHref('ticket', path.ticketID, path.issueID ? { issueId: path.issueID } : {})}><small>Ticket</small>{' '}{path.ticketTitle || path.ticketID}</a>}
+          <span aria-current="page"><small>Session</small><strong>{binding.name}</strong></span>
         </nav>}
         <div className="sc-header-actions">
           <Button size="sm" variant="ghost" aria-pressed={raw} aria-label={raw ? '返回对话' : '查看事件流'} onClick={() => showStream(!raw)}>
