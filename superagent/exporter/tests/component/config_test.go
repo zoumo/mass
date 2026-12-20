@@ -1,4 +1,4 @@
-package exporter
+package component_test
 
 import (
 	"os"
@@ -6,10 +6,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	pkg "github.com/zoumo/mass/superagent/exporter/pkg"
 )
 
 func TestConfigRequiresMulticaWorkspace(t *testing.T) {
-	config := DefaultConfig()
+	config := pkg.DefaultConfig()
 	config.OperatorTokenFile = "/example/operator.token"
 	require.ErrorContains(t, config.Validate(), "multica.workspace is required")
 	config.Multica.Workspace = "example-workspace"
@@ -26,7 +28,7 @@ func TestOldConfigFieldsGetMigrationGuidance(t *testing.T) {
 	} {
 		path := filepath.Join(t.TempDir(), "config.json")
 		require.NoError(t, os.WriteFile(path, []byte(tc.config), 0o600))
-		_, err := LoadConfig(path)
+		_, err := pkg.LoadConfig(path)
 		require.ErrorContains(t, err, tc.message)
 	}
 }
