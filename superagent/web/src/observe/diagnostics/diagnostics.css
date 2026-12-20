@@ -121,6 +121,7 @@
 .record-detail section > * + * {
   margin-top: 12px;
 }
+.record-context-links { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px }
 .record-detail dl {
   display: grid;
   grid-template-columns: minmax(6em, 1fr) minmax(0, 3fr);

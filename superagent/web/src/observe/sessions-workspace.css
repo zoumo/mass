@@ -1,6 +1,7 @@
 .sessions-workspace { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 14px }
 .sessions-list { display: flex; flex-direction: column; align-self: start; gap: 10px; padding: 14px; min-width: 0 }
 .sessions-list h2 { font-weight: 650 }
+.sessions-return { color: var(--link); font-size: 12px; text-decoration: underline; text-underline-offset: 3px }
 .sessions-search { display: flex; align-items: center; gap: 4px; padding-inline: 8px 2px; border: 1px solid var(--line); border-radius: 7px }
 .sessions-search input { flex: 1; width: 0; min-width: 0; background: transparent; padding-block: 7px }
 .sessions-roles { display: flex; flex-wrap: wrap; gap: 4px }
@@ -16,6 +17,7 @@
 .sessions-row-body > span, .sessions-row-meta { color: var(--muted); font-size: 11px }
 .sessions-row-body > span { overflow-wrap: anywhere }
 .sessions-row-meta { text-align: end }
+.sessions-row-meta .workbench-status { justify-self: end; padding: 3px 6px; font-size: 10px }
 .sessions-detail { min-width: 0; overflow: hidden }
 .sessions-detail-context { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
 .sessions-detail-context a { color: var(--link); text-decoration: underline }

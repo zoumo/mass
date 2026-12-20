@@ -7,6 +7,7 @@ import ExecutionProfileFields from './ExecutionProfileFields'
 import ObjectWorkspace from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { observerHome, sessionChatHref, usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { contextHref, currentPath } from './ObjectContext'
 import { ObjectAvatar } from './ConversationCard'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import StructuredContent from './StructuredContent'
@@ -119,7 +120,7 @@ function TicketDetail({ id, scope }: { id: string; scope: string }) {
     <aside className="panel detail-properties" aria-label="Ticket 属性">
       <h2>属性</h2>
       <dl><dt>状态</dt><dd>{stateLabel(ticket.status)}</dd><dt>父 Issue</dt><dd><a href={viewHref('issue', ticket.issueId)}>{issue.data?.title || ticket.issueId}</a></dd><dt>项目</dt><dd>{typeof ticket.workspace === 'string' ? ticket.workspace : typeof issue.data?.workspace === 'string' ? issue.data.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(ticket.updatedAt || ticket.createdAt)}</dd></dl>
-      <div className="detail-property-links"><a href={sessionChatHref('ticket', id)}>打开 Ticket Session →</a>{ticket.currentSessionBindingId && <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>执行日志 →</a>}</div>
+      <div className="detail-property-links"><a href={sessionChatHref('ticket', id)}>打开 Ticket Session →</a><a href={contextHref('sessions', '', { issueId: ticket.issueId || scope, ticketId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>{ticket.currentSessionBindingId && <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>执行日志 →</a>}</div>
     </aside>
   </article>
 }

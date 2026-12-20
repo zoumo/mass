@@ -7,6 +7,7 @@ import ObjectWorkspace from './ObjectWorkspace'
 import { ObjectAvatar } from './ConversationCard'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { observerHome, sessionChatHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
+import { contextHref, currentPath } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import StructuredContent from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
@@ -219,7 +220,7 @@ function IssueDetail({ id, filter }: {id: string; filter: keyof typeof categorie
     <aside className="panel detail-properties" aria-label="Issue 属性">
       <h2>属性</h2>
       <dl><dt>状态</dt><dd>{stateLabel(t?.status)}</dd><dt>负责人</dt><dd>{typeof t?.actor === 'string' ? t.actor : '未记录'}</dd><dt>项目</dt><dd>{typeof t?.workspace === 'string' ? t.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(t?.updatedAt || t?.createdAt)}</dd></dl>
-      <div className="detail-property-links"><a href={sessionChatHref('issue', id)}>打开 Issue Session →</a>{t?.sessionBindingId && <a href={recordHref('session-bindings', { id: t.sessionBindingId })}>执行日志 →</a>}{t?.pullRequests?.map(pr => <a key={pr.id} href={pr.canonicalUrl}>外部 PR →</a>)}</div>
+      <div className="detail-property-links"><a href={sessionChatHref('issue', id)}>打开 Issue Session →</a><a href={contextHref('sessions', '', { issueId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>{t?.sessionBindingId && <a href={recordHref('session-bindings', { id: t.sessionBindingId })}>执行日志 →</a>}{t?.pullRequests?.map(pr => <a key={pr.id} href={pr.canonicalUrl}>外部 PR →</a>)}</div>
     </aside>
   </article>
 }
