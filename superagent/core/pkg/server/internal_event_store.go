@@ -334,38 +334,3 @@ func supersedeTicketBindingEvents(ctx context.Context, tx *sql.Tx, ticketID stri
  WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status IN ('pending','dispatching')`, ticketID)
 	return err
 }
-
-func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT receiver_id FROM internal_events
- WHERE receiver_kind='ticket' AND delivery_status IN ('pending','dispatching')
- AND (kind<>'context_supplement' OR NOT EXISTS (
- SELECT 1 FROM tickets WHERE tickets.id=internal_events.receiver_id AND `+unfinishedTicket+`))`)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, id := range ids {
-		err := checkEventIdentity(ctx, tx, eventIdentity{Kind: "ticket", TicketID: id}, true)
-		switch errorCode(err) {
-		case "":
-		case "not_found", "stale_binding":
-			if err := supersedeTicketBindingEvents(ctx, tx, id); err != nil {
-				return err
-			}
-		default:
-			return err
-		}
-	}
-	return nil
-}

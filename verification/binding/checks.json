@@ -34,9 +34,10 @@
     "drop": {
       "error": "Temporal properties were violated",
       "test": "TestBindingRecoveryRestart",
+      "source_package": "./superagent/core/pkg/delivery",
       "file": "internal_event_store.go",
-      "old": "func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {",
-      "new": "func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {\n\tif _, err := tx.ExecContext(ctx, \"UPDATE internal_events SET delivery_status='superseded' WHERE delivery_status='pending'\"); err != nil { return err }",
+      "old": "func RecoverInternalEvents(ctx context.Context, tx *sql.Tx) error {",
+      "new": "func RecoverInternalEvents(ctx context.Context, tx *sql.Tx) error {\n\tif _, err := tx.ExecContext(ctx, \"UPDATE internal_events SET delivery_status='superseded' WHERE delivery_status='pending'\"); err != nil { return err }",
       "message": "new input B lost"
     },
     "idleReply": {
