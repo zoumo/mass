@@ -3,7 +3,6 @@ package core_test
 import (
 	"context"
 	"encoding/json"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"net/http"
 	"net/http/httptest"
 	"os"

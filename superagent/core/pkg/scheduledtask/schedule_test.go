@@ -1,4 +1,4 @@
-package core
+package scheduledtask
 
 import (
 	"encoding/json"
@@ -84,7 +84,7 @@ func TestScheduledTaskRules(t *testing.T) {
 			anchor := parseScheduleTestTime(t, c.anchor)
 			after := parseScheduleTestTime(t, c.after)
 			expected := parseScheduleTestTime(t, c.expected)
-			result, err := schedule.next(anchor, after)
+			result, err := schedule.Next(anchor, after)
 			if err != nil || !result.Equal(expected) || result.Location() != time.UTC {
 				t.Fatalf("next = %v, %v, want %v in UTC", result, err, expected)
 			}
@@ -129,7 +129,7 @@ func TestScheduledTaskRulesRejectInvalidInput(t *testing.T) {
 			}
 			var schedule ScheduledTaskSchedule
 			if json.Unmarshal([]byte(rule), &schedule) == nil {
-				if next, err := schedule.next(now, now); err == nil {
+				if next, err := schedule.Next(now, now); err == nil {
 					t.Fatalf("accepted invalid rule; next = %v", next)
 				}
 			}
@@ -151,7 +151,7 @@ func TestScheduledTaskNewYorkLeapYearEnd(t *testing.T) {
 			if err := json.Unmarshal([]byte(rule), &schedule); err != nil {
 				t.Fatal(err)
 			}
-			next, err := schedule.next(after, after)
+			next, err := schedule.Next(after, after)
 			if err != nil || !next.Equal(expected) {
 				t.Fatalf("next = %v, %v, want %v", next, err, expected)
 			}
@@ -169,7 +169,7 @@ func parseScheduleTestTime(t *testing.T, value string) time.Time {
 }
 
 func TestScheduledTaskRuleSchema(t *testing.T) {
-	schema := scheduledTaskScheduleSchema()
+	schema := ScheduleSchema()
 	variants, ok := schema["oneOf"].([]any)
 	if !ok || len(variants) != 6 {
 		t.Fatalf("expected six schedule variants: %v", schema)
