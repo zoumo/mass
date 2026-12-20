@@ -39,13 +39,15 @@ func awaitingDispatch(ctx context.Context, tx *sql.Tx, b SessionBinding) (string
 }
 
 type ticketWatch struct {
-	eventID string
-	spec    resource.SessionSpec
-	sub     *client.Subscription
-	mu      sync.Mutex
-	timer   *time.Timer
-	gen     uint64
-	closed  bool
+	eventID       string
+	spec          resource.SessionSpec
+	sub           *client.Subscription
+	mu            sync.Mutex
+	timer         *time.Timer
+	timerDone     chan struct{}
+	timerDoneOnce *sync.Once
+	gen           uint64
+	closed        bool
 }
 
 func (s *Server) prepareTicketWatch(ctx context.Context, b SessionBinding, spec resource.SessionSpec) *ticketWatch {
@@ -70,6 +72,11 @@ func (w *ticketWatch) close() {
 			w.timer.Stop()
 			w.timer = nil
 		}
+		if w.timerDoneOnce != nil {
+			w.timerDoneOnce.Do(func() { close(w.timerDone) })
+			w.timerDone = nil
+			w.timerDoneOnce = nil
+		}
 		w.mu.Unlock()
 	}
 	if w != nil && w.sub != nil {
@@ -84,27 +91,65 @@ func (w *ticketWatch) cancelTimer() {
 		w.timer.Stop()
 		w.timer = nil
 	}
+	if w.timerDoneOnce != nil {
+		w.timerDoneOnce.Do(func() { close(w.timerDone) })
+		w.timerDone = nil
+		w.timerDoneOnce = nil
+	}
 	w.gen++
 }
 
 func (w *ticketWatch) startTimer(delay time.Duration, callback func(uint64)) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.closed || w.timer != nil {
+	if w.closed || w.timer != nil || w.timerDone != nil {
 		return false
 	}
 	gen := w.gen
+	done := make(chan struct{})
+	doneOnce := &sync.Once{}
+	w.timerDone = done
+	w.timerDoneOnce = doneOnce
 	w.timer = time.AfterFunc(delay, func() {
 		w.mu.Lock()
 		if w.gen != gen {
+			w.mu.Unlock()
+			doneOnce.Do(func() { close(done) })
+			w.mu.Lock()
+			if w.timerDone == done {
+				w.timerDone = nil
+				w.timerDoneOnce = nil
+			}
 			w.mu.Unlock()
 			return
 		}
 		w.timer = nil
 		w.mu.Unlock()
+		defer func() {
+			doneOnce.Do(func() { close(done) })
+			w.mu.Lock()
+			if w.timerDone == done {
+				w.timerDone = nil
+				w.timerDoneOnce = nil
+			}
+			w.mu.Unlock()
+		}()
 		callback(gen)
 	})
 	return true
+}
+
+func (w *ticketWatch) waitTimer(ctx context.Context) {
+	w.mu.Lock()
+	done := w.timerDone
+	w.mu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 func (w *ticketWatch) withCurrent(gen uint64, callback func()) bool {
@@ -136,7 +181,11 @@ func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *tic
 			if w.sub != nil && w.sub.Err() != nil {
 				return
 			}
-			if s.checkTicketIdle(life, b, w) || w.sub == nil {
+			if s.checkTicketIdle(life, b, w) {
+				return
+			}
+			if w.sub == nil {
+				w.waitTimer(life)
 				return
 			}
 			for {

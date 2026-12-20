@@ -358,6 +358,36 @@ func TestReplyReminderNativeBurstBeforeReceipt(t *testing.T) {
 	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 }
 
+func TestReplyReminderTicketIdleWhenSubscriptionSetupFails(t *testing.T) {
+	t.Parallel()
+	peer := newNativeSubmitPeer(t)
+	endpoint, massd := startEventTestMassd(t, peer)
+	var dropSubscription atomic.Bool
+	var droppedResponse atomic.Bool
+	proxy := corefixture.ProxyRPC(t, endpoint, func(method string, _ func()) bool {
+		return method == "session/subscribe" && dropSubscription.CompareAndSwap(false, true)
+	}, func() { droppedResponse.Store(true) })
+	f, _ := corefixture.EventFixture(t, proxy)
+	raw, err := os.ReadFile(f.Config)
+	require.NoError(t, err)
+	corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
+	p := f.Start()
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, b, first := startReminderWorker(t, f, p, peer, issue)
+	sub := watchNative(t, massd, b)
+	require.Eventually(t, droppedResponse.Load, 2*time.Second, 10*time.Millisecond)
+	first.accept()
+	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
+	active := nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
+	require.Equal(t, events.Running, active.Payload().(events.StateUpdate).State)
+	first.idle()
+	idle := nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
+	require.Equal(t, events.Idle, idle.Payload().(events.StateUpdate).State)
+	observed := waitReminder(t, p, &b)
+	require.True(t, observed.ReminderScheduled)
+	require.NotEmpty(t, observed.ReminderEventID)
+}
+
 func TestReplyReminderAfterCrashAndDuplicate(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
