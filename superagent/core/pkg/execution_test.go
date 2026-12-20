@@ -345,6 +345,36 @@ func TestRoleSessionMCPServers(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestIssuePromptDefinesIssuerTicketBoundary(t *testing.T) {
+	prompt := bindingSystemPrompt(SessionBinding{Role: "issue", OwnerID: "mass-i1"})
+
+	for _, expected := range []string{
+		"You are the Issuer",
+		"Engineering implementation, tests, builds, lint, code review and independent acceptance are performed by Tickets.",
+		"confirm the receipt and dispatch result",
+		"After dispatch, rely on system events to drive further progress.",
+		"While waiting, preserve the current coordination state.",
+		"Do not actively query execution progress, impose an artificial wait, repeat the same reminder or change the Issue status because a reply is temporarily absent.",
+		"When a relevant Ticket reply, failure or blocked event arrives, resume coordination, read the necessary state and decide the next step.",
+		"A Ticket execution failure or blocked report must come from the Ticket or a system notification with evidence.",
+		"Silence alone never establishes either state.",
+		"The Issuer may use block_ticket, cancel_ticket, complete_ticket or reopen_ticket for an explicit lifecycle decision",
+		"dispatch a separate acceptance Ticket and wait for its report",
+		"do not execute engineering acceptance yourself",
+		"Issue completed means the overall requested outcome is covered",
+	} {
+		require.Contains(t, prompt, expected)
+	}
+	for _, forbidden := range []string{
+		"Issuer runs the tests",
+		"poll until the Ticket replies",
+		"Do not call get_ticket, list_tickets, get_internal_event or list_internal_events",
+		"Do not poll Ticket events, sleep to wait",
+	} {
+		require.NotContains(t, prompt, forbidden)
+	}
+}
+
 func TestMCPOriginDefaultsToLoopback(t *testing.T) {
 	config := Config{Listen: "0.0.0.0:24370"}
 	endpoint, err := config.mcpOrigin()

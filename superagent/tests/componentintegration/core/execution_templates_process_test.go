@@ -214,7 +214,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 		{"name": "native", "description": ""},
 	}
 	require.Equal(t, wantTemplates, promptTemplates)
-	for _, instruction := range []string{"zero Tickets", "template by its description", "independent acceptance Ticket", "End your turn", "reopen_issue", "update_issue_summary"} {
+	for _, instruction := range []string{"zero Tickets", "template by its description", "separate acceptance Ticket", "After dispatch, rely on system events", "reopen_issue", "update_issue_summary"} {
 		require.Contains(t, issueSession.Spec.SystemPrompt, instruction)
 	}
 	require.NotContains(t, issueSession.Spec.SystemPrompt, "submit_report")
