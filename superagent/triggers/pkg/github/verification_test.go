@@ -86,12 +86,16 @@ func verificationSettlementResponse(result githubOutboxResult) string {
 		receipt.RetryAt = time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano)
 	}
 	state := githubOutboxItem{
-		githubOutboxState: githubOutboxState{Status: status, Receipt: &receipt},
-		ID:                "item",
-		Source:            githubSource,
-		AccountID:         "1",
+		Status:    status,
+		Receipt:   &receipt,
+		ID:        "item",
+		Source:    githubSource,
+		AccountID: "1",
 	}
-	raw, _ := json.Marshal(state)
+	raw, err := json.Marshal(state)
+	if err != nil {
+		panic(err)
+	}
 	return string(raw)
 }
 
@@ -137,11 +141,12 @@ func verificationOutboxItem(t *testing.T, account, status string, receipt *githu
 	replyTarget, err := json.Marshal(verificationTarget("demo/project"))
 	require.NoError(t, err)
 	item := githubOutboxItem{
-		githubOutboxState: githubOutboxState{Status: status, Receipt: receipt},
-		ID:                "item",
-		Source:            githubSource,
-		AccountID:         account,
-		ReplyTarget:       replyTarget,
+		Status:      status,
+		Receipt:     receipt,
+		ID:          "item",
+		Source:      githubSource,
+		AccountID:   account,
+		ReplyTarget: replyTarget,
 	}
 	item.Content.Type = "markdown"
 	item.Content.Data = json.RawMessage(`{"text":"Hello"}`)
@@ -399,7 +404,10 @@ func TestGitHubTriggerRateLimitRecoveryReplay(t *testing.T) {
 			var payload struct {
 				Body string `json:"body"`
 			}
-			require.NoError(t, json.Unmarshal(body, &payload))
+			if err := json.Unmarshal(body, &payload); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			comment := githubOutboxComment{ID: 815, URL: "https://github.com/demo/project/issues/42#issuecomment-815", Body: payload.Body}
 			comment.User.ID = 1
 			w.WriteHeader(http.StatusCreated)
