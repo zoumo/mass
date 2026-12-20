@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	goruntime "runtime"
 	"time"
 
@@ -64,7 +65,7 @@ func (s *Server) observeRuntimeReleases(ctx context.Context, c *client.Client, r
 		}
 		releases = append(releases, RuntimeBindingRelease{
 			SessionBindingID: b.ID, SessionID: b.SessionID, SessionUID: b.SessionUID,
-			Close: BindingClose{At: now(), ResourceVersion: session.Metadata.ResourceVersion, Method: "runtime_stopped"},
+			Close: BindingClose{At: model.Now(), ResourceVersion: session.Metadata.ResourceVersion, Method: "runtime_stopped"},
 		})
 	}
 	return releases

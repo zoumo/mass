@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"testing"
 
@@ -53,7 +54,7 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 			tx, err := store.db.BeginTx(ctx, nil)
 			require.NoError(t, err)
 			defer func() { _ = tx.Rollback() }()
-			retired, err := retireTicketBinding(ctx, tx, ticket, now(), tc.cancel)
+			retired, err := retireTicketBinding(ctx, tx, ticket, model.Now(), tc.cancel)
 			require.NoError(t, err)
 			require.NoError(t, tx.Commit())
 			var status string

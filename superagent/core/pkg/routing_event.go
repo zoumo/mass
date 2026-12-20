@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"strconv"
 	"strings"
 
@@ -41,7 +43,7 @@ func ensureSubscription(ctx context.Context, tx *sql.Tx, sub Subscription) (bool
 	if exists {
 		return false, nil
 	}
-	sub.ID = newID("sub")
+	sub.ID = model.NewID("sub")
 	if err := putJSON(ctx, tx, `INSERT INTO thread_subscriptions(id,thread_id,issue_id,created_at,body) VALUES(?,?,?,?,?)`, sub, sub.ID, sub.ThreadID, sub.IssueID, sub.CreatedAt); err != nil {
 		return false, err
 	}
@@ -79,7 +81,7 @@ func acceptRoute(ctx context.Context, tx *sql.Tx, m Message, policy, at string) 
 		eventID := m.EventID
 		for i, id := range targets {
 			if i > 0 {
-				eventID = newID("evt")
+				eventID = model.NewID("evt")
 			}
 			if _, err := recordRoutedMessage(ctx, tx, m.ID, m.ThreadID, id, eventID, reason, at, "core"); err != nil {
 				return err
@@ -99,7 +101,7 @@ func acceptRoute(ctx context.Context, tx *sql.Tx, m Message, policy, at string) 
 }
 
 func setRoutingState(ctx context.Context, tx *sql.Tx, messageID, state string) error {
-	if err := entClientForTx(tx).TriggerMessage.Update().Where(triggermessage.BusinessIDEQ(messageID)).SetRoutingState(state).Exec(ctx); err != nil {
+	if err := storage.EntClientForTx(tx).TriggerMessage.Update().Where(triggermessage.BusinessIDEQ(messageID)).SetRoutingState(state).Exec(ctx); err != nil {
 		return storageError()
 	}
 	return nil
@@ -130,7 +132,7 @@ func (s *Store) route(ctx context.Context, b SessionBinding, r RouteRequest, kin
 	outcome := "routed"
 	defer func() { finish(operationOutcome(retErr, outcome)) }()
 	if b.Role != "router" {
-		return nil, problem("forbidden", "only Router can decide routing")
+		return nil, model.Problem("forbidden", "only Router can decide routing")
 	}
 	if err := validateRoute(r, kind); err != nil {
 		return nil, err
@@ -158,7 +160,7 @@ func (s *Store) route(ctx context.Context, b SessionBinding, r RouteRequest, kin
 			return nil, storageError()
 		}
 		if previous.ID != decisionID {
-			return nil, problem("conflict", "operationId has different routing parameters")
+			return nil, model.Problem("conflict", "operationId has different routing parameters")
 		}
 		outcome = "duplicate"
 		return saved, nil
@@ -171,13 +173,13 @@ func (s *Store) route(ctx context.Context, b SessionBinding, r RouteRequest, kin
 		var thread, request string
 		err := tx.QueryRowContext(ctx, `SELECT thread_id,coalesce(`+currentRequest+`,'') FROM trigger_messages WHERE id=?`, id).Scan(&thread, &request)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, problem("not_found", "source Message not found")
+			return nil, model.Problem("not_found", "source Message not found")
 		}
 		if err != nil {
 			return nil, storageError()
 		}
 		if request != r.RequestEventIDs[id] {
-			return nil, problem("conflict", "routing request is stale or unavailable")
+			return nil, model.Problem("conflict", "routing request is stale or unavailable")
 		}
 		messages[id] = thread
 	}
@@ -189,7 +191,7 @@ func (s *Store) route(ctx context.Context, b SessionBinding, r RouteRequest, kin
 		addTraceLinks(ctx, links)
 	}
 
-	result := RouteDecision{ID: decisionID, Kind: kind, RouteRequest: r, CreatedAt: now()}
+	result := RouteDecision{ID: decisionID, Kind: kind, RouteRequest: r, CreatedAt: model.Now()}
 	if kind == "ignore" {
 		outcome = "ignored"
 		for _, id := range r.MessageIDs {
@@ -239,9 +241,9 @@ func (s *Store) routeTargets(ctx context.Context, tx *sql.Tx, result *RouteDecis
 				return storageError()
 			}
 			if received {
-				return problem("conflict", "Issue already received or declined this Message")
+				return model.Problem("conflict", "Issue already received or declined this Message")
 			}
-			eventID, err := recordRoutedMessage(ctx, tx, id, threads[id], target.IssueID, newID("evt"), result.Reason, result.CreatedAt, "router")
+			eventID, err := recordRoutedMessage(ctx, tx, id, threads[id], target.IssueID, model.NewID("evt"), result.Reason, result.CreatedAt, "router")
 			if err != nil {
 				return err
 			}
@@ -268,10 +270,10 @@ func (s *Store) DeclineMessage(ctx context.Context, b SessionBinding, r DeclineM
 	outcome := "returned"
 	defer func() { finish(operationOutcome(retErr, outcome)) }()
 	if b.Role != "issue" {
-		return nil, problem("forbidden", "only an Issue can decline a message routed to it")
+		return nil, model.Problem("forbidden", "only an Issue can decline a message routed to it")
 	}
 	if r.EventID == "" || strings.TrimSpace(r.Reason) == "" {
-		return nil, problem("invalid_argument", "event_id and reason are required")
+		return nil, model.Problem("invalid_argument", "event_id and reason are required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -288,7 +290,7 @@ func (s *Store) DeclineMessage(ctx context.Context, b SessionBinding, r DeclineM
 	err = tx.QueryRowContext(ctx, `SELECT m.id FROM routing_events d JOIN trigger_messages m ON m.id=d.message_id
  WHERE d.event_id=? AND d.kind='routed_message' AND d.issue_id=?`, r.EventID, b.OwnerID).Scan(&messageID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, problem("forbidden", "routed event is outside current Issue")
+		return nil, model.Problem("forbidden", "routed event is outside current Issue")
 	}
 	if err != nil {
 		return nil, storageError()
@@ -316,7 +318,7 @@ func (s *Store) DeclineMessage(ctx context.Context, b SessionBinding, r DeclineM
 		return nil, storageError()
 	}
 	d := internalEvent{
-		ID: newID("evt"), Kind: routeRequestKind,
+		ID: model.NewID("evt"), Kind: routeRequestKind,
 		Sender: eventIdentity{Kind: "issue", IssueID: b.OwnerID}, Recipient: eventIdentity{Kind: "router"},
 		InternalInfo: raw, Refs: []EventReference{
 			{Kind: messageRefKind, ID: messageID}, {Kind: returnedRefKind, ID: r.EventID},
@@ -342,10 +344,10 @@ func (s *Store) DeclineMessage(ctx context.Context, b SessionBinding, r DeclineM
 
 func (s *Store) unsubscribeThread(ctx context.Context, b SessionBinding, operationID, threadID string) (json.RawMessage, error) {
 	if b.Role != "issue" {
-		return nil, problem("forbidden", "only an Issue may unsubscribe")
+		return nil, model.Problem("forbidden", "only an Issue may unsubscribe")
 	}
 	if strings.TrimSpace(operationID) == "" || !validTriggerThreadID(threadID) {
-		return nil, problem("invalid_argument", "operationId and threadId are required")
+		return nil, model.Problem("invalid_argument", "operationId and threadId are required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -364,7 +366,7 @@ func (s *Store) unsubscribeThread(ctx context.Context, b SessionBinding, operati
 	}
 	if previous.Valid {
 		if previous.String != threadID {
-			return nil, problem("conflict", "operationId used for another Thread")
+			return nil, model.Problem("conflict", "operationId used for another Thread")
 		}
 	} else {
 		result, err := tx.ExecContext(ctx, "DELETE FROM thread_subscriptions WHERE thread_id=? AND issue_id=?", threadID, b.OwnerID)
@@ -374,7 +376,7 @@ func (s *Store) unsubscribeThread(ctx context.Context, b SessionBinding, operati
 		if count, err := result.RowsAffected(); err != nil {
 			return nil, storageError()
 		} else if count == 0 {
-			return nil, problem("not_found", "subscription not found")
+			return nil, model.Problem("not_found", "subscription not found")
 		}
 		if _, err = tx.ExecContext(ctx, "UPDATE issues SET unsubscribe_operations=json_set(unsubscribe_operations,?,?) WHERE id=?", path, threadID, b.OwnerID); err != nil {
 			return nil, storageError()

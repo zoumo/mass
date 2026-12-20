@@ -51,7 +51,7 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 		}
 		change.mutationRevision, change.kind = r.mutationRevision, "issue_summary_updated"
 		if len(r.Summary) == 0 {
-			return change, problem("invalid_argument", "summary is required; pass null to clear it")
+			return change, model.Problem("invalid_argument", "summary is required; pass null to clear it")
 		}
 		if err := decodeStrict(r.Summary, &change.content); err != nil {
 			return change, err
@@ -65,7 +65,7 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 			return change, err
 		}
 		if len(r.Reason) == 0 {
-			return change, problem("invalid_argument", "reason is required; pass null to clear it")
+			return change, model.Problem("invalid_argument", "reason is required; pass null to clear it")
 		}
 		if err := decodeStrict(r.Reason, &change.content); err != nil {
 			return change, err
@@ -88,7 +88,7 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 		}
 		change.mutationRevision, change.kind, change.content = r.mutationRevision, "issue_completed", &r.Content
 		if len(r.Refs) == 0 {
-			return change, problem("invalid_argument", "completion requires evidence references")
+			return change, model.Problem("invalid_argument", "completion requires evidence references")
 		}
 		for _, ref := range r.Refs {
 			change.refs = append(change.refs, EventReference{Kind: ref.Kind, ID: ref.ID})
@@ -108,7 +108,7 @@ func decodeIssueChange(tool string, raw []byte) (issueChange, error) {
 			return change, err
 		}
 	default:
-		return change, problem("forbidden", "unknown Issue operation")
+		return change, model.Problem("forbidden", "unknown Issue operation")
 	}
 	if change.content != nil {
 		return change, change.content.Normalize()
@@ -123,7 +123,7 @@ type issueDecision struct {
 
 func (s *Store) mutateIssue(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
 	if b.Role != "issue" {
-		return nil, problem("forbidden", "only Issue may change its own state")
+		return nil, model.Problem("forbidden", "only Issue may change its own state")
 	}
 	change, err := decodeIssueChange(tool, raw)
 	if err != nil {
@@ -143,7 +143,7 @@ func (s *Store) mutateIssue(ctx context.Context, b SessionBinding, tool string, 
 			return prior.Result, nil
 		}
 		if err == nil {
-			return nil, problem("conflict", "operationId already used for another Issue decision")
+			return nil, model.Problem("conflict", "operationId already used for another Issue decision")
 		}
 		if errorCode(err) != "not_found" {
 			return nil, err
@@ -153,13 +153,13 @@ func (s *Store) mutateIssue(ctx context.Context, b SessionBinding, tool string, 
 			return nil, err
 		}
 		if issue.SessionBindingID != b.ID {
-			return nil, problem("stale_binding", "Issue binding changed")
+			return nil, model.Problem("stale_binding", "Issue binding changed")
 		}
 		if err := checkRevision(issue.ID, change.ExpectedRevision, issue.Revision); err != nil {
 			return nil, err
 		}
 		if terminal(issue.Status) != (tool == "reopen_issue") {
-			return nil, problem("failed_precondition", "only terminal Issues may be reopened; reopen before editing")
+			return nil, model.Problem("failed_precondition", "only terminal Issues may be reopened; reopen before editing")
 		}
 		if err := change.apply(ctx, tx, b, &issue); err != nil {
 			return nil, err
@@ -233,12 +233,12 @@ func checkIssueEvidence(ctx context.Context, tx *sql.Tx, issueID string, ref Eve
 		return checkInternalEventRef(ctx, tx, ref.ID)
 	}
 	if ref.Kind != messageRefKind {
-		return problem("invalid_argument", "unsupported Issue evidence kind")
+		return model.Problem("invalid_argument", "unsupported Issue evidence kind")
 	}
 	var found int
 	err := tx.QueryRowContext(ctx, "SELECT 1 FROM issue_message_history WHERE message_id=? AND issue_id=?", ref.ID, issueID).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
-		return problem("not_found", "evidence is unavailable to this Issue")
+		return model.Problem("not_found", "evidence is unavailable to this Issue")
 	}
 	if err != nil {
 		return storageError()

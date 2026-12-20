@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ func (c Config) credentialsPath() string { return filepath.Join(c.DataDir, crede
 func ReadOperatorToken(path string) (string, error) {
 	token, err := readCredential(path, adminTokenFile, false)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", problem("invalid_argument", "admin.token is missing")
+		return "", model.Problem("invalid_argument", "admin.token is missing")
 	}
 	return token, err
 }
@@ -75,13 +76,13 @@ func (c Config) loadCredentials(create bool) (instanceCredentials, error) {
 	if create {
 		if err := os.Mkdir(dir, 0o700); err == nil {
 			if err := os.Chmod(dir, 0o700); err != nil {
-				return credentials, problem("unavailable", "cannot set Core credentials directory permissions")
+				return credentials, model.Problem("unavailable", "cannot set Core credentials directory permissions")
 			}
 			if err := syncCredentialDirectory(c.DataDir); err != nil {
 				return credentials, err
 			}
 		} else if !errors.Is(err, os.ErrExist) {
-			return credentials, problem("unavailable", "cannot create Core credentials directory")
+			return credentials, model.Problem("unavailable", "cannot create Core credentials directory")
 		}
 	}
 	if err := checkCoreSubdirectory(dir, credentialsDir); err != nil {
@@ -104,18 +105,18 @@ func (c Config) loadCredentials(create bool) (instanceCredentials, error) {
 			token, err = createCredential(path)
 		}
 		if errors.Is(err, os.ErrNotExist) {
-			return instanceCredentials{}, problem("invalid_argument", file.name+" is missing")
+			return instanceCredentials{}, model.Problem("invalid_argument", file.name+" is missing")
 		}
 		if err != nil {
 			return instanceCredentials{}, err
 		}
 		if token == externalToken || strings.HasPrefix(token, roleTokenPrefix+"_") {
-			return instanceCredentials{}, problem("invalid_argument", "Core credentials must be distinct from role MCP and external MASS credentials")
+			return instanceCredentials{}, model.Problem("invalid_argument", "Core credentials must be distinct from role MCP and external MASS credentials")
 		}
 		*file.value = token
 	}
 	if credentials.adminToken == credentials.triggerToken {
-		return instanceCredentials{}, problem("invalid_argument", "admin.token and triggers.token must contain distinct tokens")
+		return instanceCredentials{}, model.Problem("invalid_argument", "admin.token and triggers.token must contain distinct tokens")
 	}
 	credentials.triggerHash = sha256.Sum256([]byte(credentials.triggerToken))
 	return credentials, nil
@@ -131,9 +132,9 @@ func readCredential(path, name string, instance bool) (string, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return "", os.ErrNotExist
 	}
-	invalid := problem("invalid_argument", name+" must be a readable private regular file")
+	invalid := model.Problem("invalid_argument", name+" must be a readable private regular file")
 	if instance {
-		invalid = problem("invalid_argument", name+" must be a readable regular file with mode 0600")
+		invalid = model.Problem("invalid_argument", name+" must be a readable regular file with mode 0600")
 	}
 	if err != nil {
 		return "", invalid
@@ -149,7 +150,7 @@ func readCredential(path, name string, instance bool) (string, error) {
 	}
 	token := strings.TrimSpace(string(data))
 	if !triggeridentity.ValidToken(token) {
-		return "", problem("invalid_argument", name+" requires at least 32 bytes without whitespace or control characters")
+		return "", model.Problem("invalid_argument", name+" requires at least 32 bytes without whitespace or control characters")
 	}
 	return token, nil
 }
@@ -159,7 +160,7 @@ func createCredential(path string) (string, error) {
 	rand.Read(entropy[:])
 	token := base64.RawURLEncoding.EncodeToString(entropy[:])
 	dir := filepath.Dir(path)
-	failure := problem("unavailable", "cannot write Core credential "+filepath.Base(path))
+	failure := model.Problem("unavailable", "cannot write Core credential "+filepath.Base(path))
 	temp, err := os.CreateTemp(dir, ".token-*")
 	if err != nil {
 		return "", failure
@@ -195,7 +196,7 @@ func syncCredentialDirectory(path string) error {
 		err = dir.Sync()
 	}
 	if err != nil {
-		return problem("unavailable", "cannot sync Core credentials directory")
+		return model.Problem("unavailable", "cannot sync Core credentials directory")
 	}
 	return nil
 }

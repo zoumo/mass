@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"io"
 	"net/url"
 	"os"
@@ -57,21 +58,21 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 	defer cancel()
 	// Refuse foreign/old data before creating even a lock file in that directory.
 	if err := os.MkdirAll(c.DataDir, 0o700); err != nil {
-		return nil, problem("unavailable", "cannot create data directory")
+		return nil, model.Problem("unavailable", "cannot create data directory")
 	}
 	info, err := os.Lstat(c.DataDir)
 	if err != nil || !info.IsDir() {
-		return nil, problem("failed_precondition", "Core dataDir must be a directory, without a symlink at that path")
+		return nil, model.Problem("failed_precondition", "Core dataDir must be a directory, without a symlink at that path")
 	}
 	entries, err := os.ReadDir(c.DataDir)
 	if err != nil {
-		return nil, problem("unavailable", "cannot inspect data directory")
+		return nil, model.Problem("unavailable", "cannot inspect data directory")
 	}
 	allowed := map[string]bool{".core.lock": true, "core.sqlite": true, "core.sqlite-wal": true, "core.sqlite-shm": true}
 	workspace, relativeWorkspace := c.routerWorkspace()
 	workspaceEntry, _, _ := strings.Cut(relativeWorkspace, string(filepath.Separator))
 	if allowed[workspaceEntry] || workspaceEntry == credentialsDir || workspaceEntry == embeddedMassdDir || workspaceEntry == mcpCredentialsDir {
-		return nil, problem("invalid_argument", "sessions.router.workspace overlaps a Core state path")
+		return nil, model.Problem("invalid_argument", "sessions.router.workspace overlaps a Core state path")
 	}
 	for _, e := range entries {
 		if e.Name() == routerWorkspaceDir || e.Name() == workspaceEntry {
@@ -89,16 +90,16 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 		if e.Name() == mcpCredentialsDir {
 			info, err := e.Info()
 			if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
-				return nil, problem("failed_precondition", "Core subdirectory "+e.Name()+" must be private")
+				return nil, model.Problem("failed_precondition", "Core subdirectory "+e.Name()+" must be private")
 			}
 			continue
 		}
 		if !allowed[e.Name()] {
-			return nil, problem("failed_precondition", "use a new empty Superagent data directory. Existing files are preserved")
+			return nil, model.Problem("failed_precondition", "use a new empty Superagent data directory. Existing files are preserved")
 		}
 		info, err := e.Info()
 		if err != nil || !info.Mode().IsRegular() {
-			return nil, problem("failed_precondition", "data directory contains a non-regular Core file")
+			return nil, model.Problem("failed_precondition", "data directory contains a non-regular Core file")
 		}
 	}
 	dbPath := filepath.Join(c.DataDir, "core.sqlite")
@@ -107,11 +108,11 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 	}
 	f, err := os.OpenFile(filepath.Join(c.DataDir, ".core.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
-		return nil, problem("unavailable", "cannot open Core ownership lock")
+		return nil, model.Problem("unavailable", "cannot open Core ownership lock")
 	}
 	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
-		return nil, problem("conflict", "data directory is already owned by another Core")
+		return nil, model.Problem("conflict", "data directory is already owned by another Core")
 	}
 	s := &Store{
 		lock: f, config: c, telemetry: newCoreTelemetry(options),
@@ -144,7 +145,7 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 		return nil, storageError()
 	}
 	s.db.SetMaxOpenConns(1)
-	s.entities = newCoreEntClient(s.db)
+	s.entities = storage.NewEntClient(s.db)
 
 	txCtx := ctx
 	buildExistingIndexes := false
@@ -254,7 +255,7 @@ func prepareRouterWorkspace(dataDir, workspace, relative string) error {
 		}
 	}
 	if err := os.MkdirAll(workspace, 0o700); err != nil {
-		return problem("unavailable", "cannot create sessions.router.workspace directory")
+		return model.Problem("unavailable", "cannot create sessions.router.workspace directory")
 	}
 	return nil
 }
@@ -279,10 +280,10 @@ func checkCoreSubdirectory(path, name string) error {
 		return nil
 	}
 	if err != nil || !info.IsDir() {
-		return problem("failed_precondition", "Core subdirectory "+name+" must be a directory, without a symlink at that path")
+		return model.Problem("failed_precondition", "Core subdirectory "+name+" must be a directory, without a symlink at that path")
 	}
 	if name == credentialsDir && info.Mode().Perm() != 0o700 {
-		return problem("failed_precondition", "Core credentials directory must use mode 0700")
+		return model.Problem("failed_precondition", "Core credentials directory must use mode 0700")
 	}
 	return nil
 }
@@ -302,7 +303,7 @@ func checkDatabaseHeader(path string) (bool, error) {
 		return false, nil
 	}
 	if err != nil || string(header[:16]) != "SQLite format 3\x00" {
-		return false, problem("failed_precondition", "invalid SQLite database; set dataDir to a new empty directory")
+		return false, model.Problem("failed_precondition", "invalid SQLite database; set dataDir to a new empty directory")
 	}
 	version := binary.BigEndian.Uint32(header[60:64])
 	app := binary.BigEndian.Uint32(header[68:72])
@@ -314,10 +315,10 @@ func checkDatabaseHeader(path string) (bool, error) {
 
 func checkDatabaseIdentity(version, app uint32) error {
 	if app != applicationID {
-		return problem("failed_precondition", "database belongs to another format; set dataDir to a new empty directory")
+		return model.Problem("failed_precondition", "database belongs to another format; set dataDir to a new empty directory")
 	}
 	if version != schemaVersion {
-		return problem("unsupported", fmt.Sprintf("schema version %d is unsupported; set dataDir to a new empty directory for schema %d", version, schemaVersion))
+		return model.Problem("unsupported", fmt.Sprintf("schema version %d is unsupported; set dataDir to a new empty directory for schema %d", version, schemaVersion))
 	}
 	return nil
 }
@@ -385,12 +386,12 @@ func (s *Store) submitMessage(ctx context.Context, source Source, message Messag
 // state with the same Message, Thread and delivery facts as channel intake.
 func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Message, canonical []byte) (model.Receipt, error) {
 	var result model.Receipt
-	messages := entClientForTx(tx).TriggerMessage
+	messages := storage.EntClientForTx(tx).TriggerMessage
 	previous, err := triggerMessageByNativeID(messages, source.Source, source.AccountID, m.SourceMessageID).
 		Select(triggermessage.FieldCanonical, triggermessage.FieldBody).Only(ctx)
 	if err == nil {
 		if !bytes.Equal(previous.Canonical, canonical) {
-			return result, problem("conflict", "sourceMessageId already has different business content")
+			return result, model.Problem("conflict", "sourceMessageId already has different business content")
 		}
 		stored, err := decodeEntityJSON[Message](previous.Body, nil)
 		if err != nil {
@@ -407,9 +408,9 @@ func admitTriggerMessage(ctx context.Context, tx *sql.Tx, source Source, m Messa
 		}
 	}
 
-	at := now()
+	at := model.Now()
 	m.ReceivedAt, m.Acceptance = at, "accepted"
-	m.EventID = newID("evt")
+	m.EventID = model.NewID("evt")
 	policy, err := upsertThread(ctx, tx, m.ThreadID, m.Source, m.routingPolicy, at, at)
 	if err != nil {
 		return model.Receipt{}, err
@@ -503,19 +504,19 @@ func (c *cursor) resume(token string) error {
 	var next cursor
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil || json.Unmarshal(raw, &next) != nil || next.At == "" || next.ID == "" {
-		return problem("invalid_argument", "invalid or mismatched cursor")
+		return model.Problem("invalid_argument", "invalid or mismatched cursor")
 	}
 	if next.Mode == issueTicketChangeMode {
 		if next.UpperAt == "" {
-			return problem("invalid_argument", "invalid or mismatched cursor")
+			return model.Problem("invalid_argument", "invalid or mismatched cursor")
 		}
 	} else if next.Upper < 1 {
-		return problem("invalid_argument", "invalid or mismatched cursor")
+		return model.Problem("invalid_argument", "invalid or mismatched cursor")
 	}
 	scope := next
 	scope.Upper, scope.UpperAt, scope.At, scope.ID = 0, "", "", ""
 	if scope != *c {
-		return problem("invalid_argument", "invalid or mismatched cursor")
+		return model.Problem("invalid_argument", "invalid or mismatched cursor")
 	}
 	*c = next
 	return nil
@@ -525,7 +526,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	p := model.Page{Items: []json.RawMessage{}}
 	kind, thread, token, limit := q.Collection, q.ThreadID, q.Cursor, q.Limit
 	if limit < 1 || limit > 200 {
-		return p, problem("invalid_argument", "limit must be between 1 and 200")
+		return p, model.Problem("invalid_argument", "limit must be between 1 and 200")
 	}
 	if source != nil {
 		return s.listOutboxDelivery(ctx, *source, token, limit)
@@ -548,15 +549,15 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		parentColumn, parent = "owner_id", q.TicketID
 		relatedFilter = "role='ticket' AND owner_id=?"
 	case q.IssueID != "" || q.TicketID != "":
-		return p, problem("invalid_argument", "unsupported issueId or ticketId filter; use only one parent")
+		return p, model.Problem("invalid_argument", "unsupported issueId or ticketId filter; use only one parent")
 	}
 	taskHistory := q.Source != "" || q.ScheduledTaskID != ""
 	if taskHistory && (kind != "messages" || binding != nil) {
-		return p, problem("invalid_argument", "source and scheduledTaskId filter Operator Trigger Message history")
+		return p, model.Problem("invalid_argument", "source and scheduledTaskId filter Operator Trigger Message history")
 	}
 	hasOwnerFilter := q.OwnerType != "" || q.OwnerID != ""
 	if hasOwnerFilter && (kind != "scheduled-tasks" || q.OwnerType != "issue" || q.OwnerID == "") {
-		return p, problem("invalid_argument", "ScheduledTask owner filtering requires ownerType=issue and ownerId")
+		return p, model.Problem("invalid_argument", "ScheduledTask owner filtering requires ownerType=issue and ownerId")
 	}
 	c := cursor{
 		Kind: kind, Thread: thread, Parent: parent, Scope: scopeID, Newest: q.newest,
@@ -564,13 +565,13 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	}
 	changeMode := q.updatedSince != ""
 	if changeMode && kind != "issues" && kind != "tickets" {
-		return p, problem("invalid_argument", "updatedSince filters Issues and Tickets")
+		return p, model.Problem("invalid_argument", "updatedSince filters Issues and Tickets")
 	}
 	if q.issueCreatedAtFrom != "" && (kind != "tickets" || !changeMode) {
-		return p, problem("invalid_argument", "issueCreatedAtFrom requires a Ticket updatedSince query")
+		return p, model.Problem("invalid_argument", "issueCreatedAtFrom requires a Ticket updatedSince query")
 	}
 	if changeMode && q.newest {
-		return p, problem("invalid_argument", "updatedSince reads in ascending change order")
+		return p, model.Problem("invalid_argument", "updatedSince reads in ascending change order")
 	}
 	var changeSince, issueCreatedFrom string
 	if changeMode {
@@ -610,16 +611,16 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		// Keep the shared snapshot and cursor semantics for collection reads.
 		table, timeCol, idCol = "scheduled_tasks", "created_at", "id"
 	default:
-		return p, problem("not_found", "unknown collection")
+		return p, model.Problem("not_found", "unknown collection")
 	}
 	if thread != "" && kind != "messages" && kind != "outbox" {
-		return p, problem("invalid_argument", "threadId filters Messages and Outbox")
+		return p, model.Problem("invalid_argument", "threadId filters Messages and Outbox")
 	}
 	if q.MessageID != "" {
 		grantFilter := kind == "tickets" && binding == nil
 		internalEventFilter := kind == "internal-events" && binding == nil
 		if parent != "" || (!grantFilter && !internalEventFilter && kind != "outbox") {
-			return p, problem("invalid_argument", "unsupported messageId filter; use only one parent")
+			return p, model.Problem("invalid_argument", "unsupported messageId filter; use only one parent")
 		}
 		parentColumn, parent, c.Parent = "message_id", q.MessageID, q.MessageID
 		if grantFilter {
@@ -699,7 +700,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 			args = append(args, changeSince, c.UpperAt)
 		} else {
 			if c.At <= changeSince || c.At > c.UpperAt {
-				return p, problem("invalid_argument", "invalid or mismatched cursor")
+				return p, model.Problem("invalid_argument", "invalid or mismatched cursor")
 			}
 			query += " WHERE updated_at>=? AND updated_at<=?"
 			args = append(args, c.At, c.UpperAt)
@@ -736,7 +737,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		if token != "" {
 			seq, err := strconv.ParseInt(c.At, 10, 64)
 			if err != nil || seq < 1 || seq > c.Upper {
-				return p, problem("invalid_argument", "invalid Ticket event cursor")
+				return p, model.Problem("invalid_argument", "invalid Ticket event cursor")
 			}
 			if q.newest {
 				upper = seq - 1
@@ -854,7 +855,7 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 		table = "scheduled_tasks"
 		scope += " AND deleted_at IS NULL"
 	default:
-		return nil, problem("not_found", "unknown collection")
+		return nil, model.Problem("not_found", "unknown collection")
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -886,7 +887,7 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 	}
 	err = tx.QueryRowContext(ctx, "SELECT "+project+" FROM "+table+" WHERE "+idCol+"=?"+scope, args...).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, problem("not_found", "resource not found in current scope")
+		return nil, model.Problem("not_found", "resource not found in current scope")
 	}
 	if err != nil {
 		return nil, storageError()

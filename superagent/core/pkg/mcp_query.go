@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"slices"
 	"strings"
 )
@@ -11,7 +12,7 @@ func validIncludes(includes []string, allowed ...string) error {
 	seen := map[string]bool{}
 	for _, include := range includes {
 		if seen[include] || !slices.Contains(allowed, include) {
-			return problem("invalid_argument", "include contains an unavailable or repeated expansion")
+			return model.Problem("invalid_argument", "include contains an unavailable or repeated expansion")
 		}
 		seen[include] = true
 	}
@@ -72,7 +73,7 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 				return nil, err
 			}
 			if q.IssueID == "" {
-				return nil, problem("invalid_argument", "issueId is required")
+				return nil, model.Problem("invalid_argument", "issueId is required")
 			}
 			return s.store.mcpRecord(ctx, b, "issues", q.IssueID)
 		}
@@ -129,12 +130,12 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		}
 		return s.store.mcpRecord(ctx, b, "scheduled-tasks", q.ScheduledTaskID)
 	}
-	return nil, problem("forbidden", "unknown scoped query")
+	return nil, model.Problem("forbidden", "unknown scoped query")
 }
 
 func (s *Store) mcpRecord(ctx context.Context, b SessionBinding, collection, id string) (map[string]json.RawMessage, error) {
 	if strings.TrimSpace(id) == "" {
-		return nil, problem("invalid_argument", "record ID is required")
+		return nil, model.Problem("invalid_argument", "record ID is required")
 	}
 	raw, err := s.getScoped(ctx, collection, id, &b, nil)
 	if err != nil {
@@ -206,7 +207,7 @@ func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw
 			return nil, err
 		}
 		if r.Status != "" && !slices.Contains([]string{"pending", "active", "blocked", "completed", "canceled"}, r.Status) {
-			return nil, problem("invalid_argument", "invalid Ticket status")
+			return nil, model.Problem("invalid_argument", "invalid Ticket status")
 		}
 		q = QueryRequest{Collection: "tickets", status: r.Status, Cursor: r.Cursor, Limit: 50}
 		if r.Limit != nil {

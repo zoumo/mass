@@ -54,7 +54,7 @@ func TestEventCandidates(t *testing.T) {
 		var facts map[string]any
 		require.NoError(t, json.Unmarshal([]byte(binding.body), &facts))
 		if binding.state == "revoked" {
-			facts["retiredAt"], facts["retiredReason"] = now(), "replaced"
+			facts["retiredAt"], facts["retiredReason"] = model.Now(), "replaced"
 		}
 		if binding.state == "ready" {
 			facts["sessionId"], facts["sessionUid"] = binding.id, binding.id
@@ -63,7 +63,7 @@ func TestEventCandidates(t *testing.T) {
 		require.NoError(t, err)
 		_, err = store.db.ExecContext(ctx, `INSERT INTO session_bindings
  (id,role,owner_id,state,next_attempt_at,body,generation,created_at,token,spec) VALUES(?,?,?,?,?,?,?,?,?,'{}')`,
-			binding.id, binding.role, binding.owner, binding.state, binding.due, string(raw), binding.generation, now(), binding.id)
+			binding.id, binding.role, binding.owner, binding.state, binding.due, string(raw), binding.generation, model.Now(), binding.id)
 		require.NoError(t, err)
 	}
 	_, err = store.db.ExecContext(ctx, "UPDATE session_bindings SET state='ready',body=json_set(body,'$.sessionId','r','$.sessionUid','r') WHERE id=?", routerBindingID)
@@ -87,7 +87,7 @@ func TestEventCandidates(t *testing.T) {
 	} {
 		_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events
  (event_id,kind,requires_delivery,delivery_status,sender_kind,sender_id,receiver_kind,receiver_id,created_at) VALUES(?,'context_supplement',1,?,'core','core',?,?,?)`,
-			event.id, event.status, event.recipient.Kind, event.recipient.id(), now())
+			event.id, event.status, event.recipient.Kind, event.recipient.id(), model.Now())
 		require.NoError(t, err)
 	}
 
@@ -121,7 +121,7 @@ func TestEventCandidates(t *testing.T) {
 		{id: "first-attempt", role: "issue"},
 	}, store.eventCandidates(ctx))
 
-	rows, err := store.db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, now())
+	rows, err := store.db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, model.Now())
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
 	var plan []string
@@ -269,7 +269,7 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	s, err := OpenStore(ctx, config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
-	ticket := Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CreatedAt: now(), Revision: 1, Status: "active", Workspace: t.TempDir(), ExecutionProfile: config.Sessions.Issue}
+	ticket := Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CreatedAt: model.Now(), Revision: 1, Status: "active", Workspace: t.TempDir(), ExecutionProfile: config.Sessions.Issue}
 	tx, err := s.db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
@@ -279,7 +279,7 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
  VALUES('mass-i1',1,?,'{}','ticket','')`, ticket.CreatedAt, ticket.CreatedAt)
 	require.NoError(t, err)
 	owner := SessionBinding{Role: "issue", OwnerID: ticket.IssueID}
-	b, err := s.createTicketBinding(ctx, tx, ticket, now(), "first")
+	b, err := s.createTicketBinding(ctx, tx, ticket, model.Now(), "first")
 	require.NoError(t, err)
 	ticket.CurrentSessionBindingID = b.ID
 	b.SessionID, b.SessionUID, b.PreparationStarted = "session", "uid", true
@@ -292,9 +292,9 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 		require.NoError(t, err)
 		changed := ticket
 		changed.Workspace = "/other"
-		_, err = s.createTicketBinding(ctx, tx, changed, now(), "wrong")
+		_, err = s.createTicketBinding(ctx, tx, changed, model.Now(), "wrong")
 		require.Equal(t, "failed_precondition", errorCode(err))
-		event := newID("dispatch")
+		event := model.NewID("dispatch")
 		receipt, dispatch, err := s.applyTicketCommand(ctx, tx, owner, Issue{}, event, "reopen_ticket", CreateTicketRequest{}, TicketRequest{
 			TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Content: markdownText("continue"),
 		})
@@ -502,7 +502,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 			if tc.changeAttempt != nil {
 				tc.changeAttempt(&binding)
 			}
-			release := BindingClose{At: now(), ResourceVersion: "released", Method: resource.SessionReasonRecoveryMissing}
+			release := BindingClose{At: model.Now(), ResourceVersion: "released", Method: resource.SessionReasonRecoveryMissing}
 			if tc.wantError != "" {
 				require.Equal(t, tc.wantError, errorCode(store.replaceSession(ctx, binding, binding.Generation, release)))
 			} else {

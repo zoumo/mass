@@ -62,7 +62,7 @@ func (s *Store) listSessionWorkspace(ctx context.Context, limit int, role, searc
 	switch role {
 	case "", "router", "issue", "ticket":
 	default:
-		return model.Page{}, problem("invalid_argument", "unknown Session role")
+		return model.Page{}, model.Problem("invalid_argument", "unknown Session role")
 	}
 	search = strings.ToLower(strings.TrimSpace(search))
 	c := cursor{Kind: "session-bindings", Mode: "workspace", Filter: search, OwnerType: role, Newest: true}
@@ -94,7 +94,7 @@ func (s *Store) getSessionWorkspaceEntry(ctx context.Context, id string) (json.R
 	err := s.db.QueryRowContext(ctx, `SELECT `+sessionWorkspaceProjection+` FROM (`+sessionWorkspaceFacts+` WHERE b.session_uid IS NOT NULL AND b.id=?)`, id).Scan(&entry)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return nil, problem("not_found", "Session Binding not found")
+		return nil, model.Problem("not_found", "Session Binding not found")
 	case err != nil:
 		return nil, storageError()
 	default:

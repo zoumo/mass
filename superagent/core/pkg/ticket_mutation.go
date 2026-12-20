@@ -66,14 +66,14 @@ func decodeTicketInput(raw []byte, tool string, dst any) error {
 		ref.Kind, ref.ID = input.Kind, input.ID
 		if input.Inline != nil {
 			if !canInlineRefs(tool) || ref.Kind != messageRefKind || string(input.Inline) == "null" {
-				return problem("invalid_argument", "invalid inline selection")
+				return model.Problem("invalid_argument", "invalid inline selection")
 			}
 			return decodeStrict(input.Inline, &ref.Inline)
 		}
 		return nil
 	})
 	if err := jsonv2.Unmarshal(raw, dst, jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(decodeRef)); err != nil {
-		return problem("invalid_argument", "invalid or unknown JSON fields")
+		return model.Problem("invalid_argument", "invalid or unknown JSON fields")
 	}
 	return nil
 }
@@ -94,10 +94,10 @@ func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string
 			return nil, err
 		}
 	} else if (tool != "create_ticket" && tool != "reopen_ticket") || len(r.Refs) > 0 {
-		return nil, problem("invalid_argument", "content is required")
+		return nil, model.Problem("invalid_argument", "content is required")
 	}
 	if tool == "complete_ticket" && len(r.Refs) == 0 {
-		return nil, problem("invalid_argument", "completion requires evidence references")
+		return nil, model.Problem("invalid_argument", "completion requires evidence references")
 	}
 	return s.commitWork(ctx, b, tool, r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		id := creationKey("evt", b.ID, r.OperationID)
@@ -109,7 +109,7 @@ func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string
 		err := readJSON(ctx, tx, "SELECT internal_info FROM internal_events WHERE event_id=?", &prior, id)
 		if err == nil {
 			if prior.Digest != digest {
-				return nil, problem("conflict", "operationId already used for another decision")
+				return nil, model.Problem("conflict", "operationId already used for another decision")
 			}
 			markMCPTicketTarget(ctx, prior.Result.Ticket.ID)
 			return prior.Result, nil
@@ -122,7 +122,7 @@ func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string
 			return nil, err
 		}
 		if issue.SessionBindingID != b.ID {
-			return nil, problem("stale_binding", "Issue binding changed")
+			return nil, model.Problem("stale_binding", "Issue binding changed")
 		}
 		for _, ref := range r.Refs {
 			if err := checkIssueEvidence(ctx, tx, issue.ID, ref); err != nil {
@@ -158,7 +158,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 		return result, event, err
 	}
 	if terminal(t.Status) != (tool == "reopen_ticket") {
-		return result, event, problem("failed_precondition", "only terminal Tickets may be reopened; reopen before sending work")
+		return result, event, model.Problem("failed_precondition", "only terminal Tickets may be reopened; reopen before sending work")
 	}
 	event = ticketEvent(t, id, "", r.Content, r.Refs)
 	startSession := t.CurrentSessionBindingID == "" || tool == "reopen_ticket"
@@ -183,7 +183,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 				if binding.LastError != "" {
 					reason += ": " + binding.LastError
 				}
-				return result, event, problem("failed_precondition", reason)
+				return result, event, model.Problem("failed_precondition", reason)
 			}
 			startSession = binding.State == "dormant"
 			if binding.ReminderEventID != "" {
@@ -219,7 +219,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 	}
 	// Creation and reopening each have their own record before any work request.
 	if (tool == "create_ticket" || tool == "reopen_ticket") && r.Content != nil {
-		event.ID = newID("evt")
+		event.ID = model.NewID("evt")
 		if err := enqueueInternalEvent(ctx, tx, event); err != nil {
 			return result, event, err
 		}
@@ -230,7 +230,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 			if err := checkWorkspace(t.Workspace); err != nil {
 				return result, event, err
 			}
-			binding, err := s.createTicketBinding(ctx, tx, t, now(), id)
+			binding, err := s.createTicketBinding(ctx, tx, t, model.Now(), id)
 			if err != nil {
 				return result, event, err
 			}
@@ -256,7 +256,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 func finishTicket(ctx context.Context, tx *sql.Tx, t *Ticket, status string, content *model.StructuredContent) (*SessionBinding, error) {
 	var retired *SessionBinding
 	if t.CurrentSessionBindingID != "" {
-		binding, err := retireTicketBinding(ctx, tx, *t, now(), status == "canceled")
+		binding, err := retireTicketBinding(ctx, tx, *t, model.Now(), status == "canceled")
 		if err != nil {
 			return nil, err
 		}

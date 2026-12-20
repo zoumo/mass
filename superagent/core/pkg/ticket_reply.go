@@ -31,7 +31,7 @@ func checkTicketGrant(ctx context.Context, tx *sql.Tx, t Ticket, id string) erro
 		return storageError()
 	}
 	if !granted {
-		return problem("not_found", "Trigger Message was not granted to this Ticket")
+		return model.Problem("not_found", "Trigger Message was not granted to this Ticket")
 	}
 	return nil
 }
@@ -43,13 +43,13 @@ func checkReplyRef(ctx context.Context, tx *sql.Tx, t Ticket, ref EventReference
 	case "internal_event":
 		return checkInternalEventRef(ctx, tx, ref.ID)
 	default:
-		return problem("invalid_argument", "unsupported Ticket reference")
+		return model.Problem("invalid_argument", "unsupported Ticket reference")
 	}
 }
 
 func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (json.RawMessage, error) {
 	if b.Role != "ticket" {
-		return nil, problem("forbidden", "only Ticket can reply to Issue")
+		return nil, model.Problem("forbidden", "only Ticket can reply to Issue")
 	}
 	var r ReplyIssueRequest
 	if err := decodeTicketInput(raw, "reply_issue", &r); err != nil {
@@ -59,7 +59,7 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 		return nil, err
 	}
 	if r.OperationID == "" {
-		r.OperationID = newID("reply")
+		r.OperationID = model.NewID("reply")
 	}
 	return s.commitWork(ctx, b, "reply_issue", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		t, current, err := currentBoundTicket(ctx, tx, b)
@@ -74,7 +74,7 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 		err = readJSON(ctx, tx, "SELECT internal_info FROM internal_events WHERE event_id=?", &prior, receipt.EventID)
 		if err == nil {
 			if prior.Digest != digest {
-				return nil, problem("conflict", "operationId already used for another reply")
+				return nil, model.Problem("conflict", "operationId already used for another reply")
 			}
 			return receipt, nil
 		}

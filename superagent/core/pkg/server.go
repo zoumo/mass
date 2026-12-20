@@ -81,10 +81,10 @@ func StartWithContext(ctx context.Context, c Config, options coreserver.Telemetr
 	}()
 	if c.Massd != nil {
 		if c.Runtimes != nil {
-			return nil, problem("invalid_argument", "runtimes and external massd are mutually exclusive")
+			return nil, model.Problem("invalid_argument", "runtimes and external massd are mutually exclusive")
 		}
 		if c.WatchdogInterval > 0 {
-			return nil, problem("invalid_argument", "Watchdog requires Core embedded MASS")
+			return nil, model.Problem("invalid_argument", "Watchdog requires Core embedded MASS")
 		}
 		external := *c.Massd
 		if err := external.validateEndpoint(); err != nil {
@@ -142,7 +142,7 @@ func StartWithContext(ctx context.Context, c Config, options coreserver.Telemetr
 	}
 	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", c.Listen)
 	if err != nil {
-		return nil, problem("unavailable", "cannot bind listen address")
+		return nil, model.Problem("unavailable", "cannot bind listen address")
 	}
 	defer func() {
 		if result != nil {
@@ -285,11 +285,11 @@ func (s *Server) guardHTTP(next http.Handler) http.Handler {
 		operatorMessageList := r.URL.Path == triggerMessagesPath && hasOperatorMessageFilter(r.URL.Query())
 		directHost := matchesCoreHost(r.Host, expectedHost) || matchesCoreHost(r.Host, s.listenAuthority)
 		if !directHost && (!allowedReadHost || operatorMessageList) {
-			s.fail(w, problem("forbidden", "Host must match the Core endpoint"))
+			s.fail(w, model.Problem("forbidden", "Host must match the Core endpoint"))
 			return
 		}
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-			s.fail(w, problem("forbidden", "cross-site requests are not allowed"))
+			s.fail(w, model.Problem("forbidden", "cross-site requests are not allowed"))
 			return
 		}
 		if s.massdHTTP != nil && r.URL.Path == MassdMountPath+rpcwire.WebSocketPath {
@@ -298,7 +298,7 @@ func (s *Server) guardHTTP(next http.Handler) http.Handler {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
-			s.fail(w, problem("forbidden", "foreign Origin is not allowed"))
+			s.fail(w, model.Problem("forbidden", "foreign Origin is not allowed"))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -330,7 +330,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 func coreFailure(err error) (int, coreHTTPError) {
 	var e *model.Error
 	if !errors.As(err, &e) {
-		e = problem("unavailable", "operation failed")
+		e = model.Problem("unavailable", "operation failed")
 	}
 	status := http.StatusBadRequest
 	switch e.Code {

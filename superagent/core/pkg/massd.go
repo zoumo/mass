@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"path/filepath"
 	"strings"
@@ -31,17 +32,17 @@ func takeMassdConfig(fields map[string]any) (*MassdConfig, error) {
 			continue
 		}
 		if config != nil {
-			return nil, problem("invalid_argument", "configuration contains duplicate massd fields")
+			return nil, model.Problem("invalid_argument", "configuration contains duplicate massd fields")
 		}
 		mapping, ok := raw.(map[string]any)
 		if !ok {
-			return nil, problem("invalid_argument", "massd must be a mapping with an endpoint")
+			return nil, model.Problem("invalid_argument", "massd must be a mapping with an endpoint")
 		}
 		seen := make(map[string]bool, len(mapping))
 		for field := range mapping {
 			key := strings.ToLower(field)
 			if seen[key] {
-				return nil, problem("invalid_argument", "massd configuration contains duplicate fields")
+				return nil, model.Problem("invalid_argument", "massd configuration contains duplicate fields")
 			}
 			seen[key] = true
 		}
@@ -51,7 +52,7 @@ func takeMassdConfig(fields map[string]any) (*MassdConfig, error) {
 			return nil, err
 		}
 		if err := decoder.Decode(raw); err != nil {
-			return nil, problem("invalid_argument", "massd configuration contains unknown or invalid fields")
+			return nil, model.Problem("invalid_argument", "massd configuration contains unknown or invalid fields")
 		}
 		delete(fields, name)
 	}
@@ -60,7 +61,7 @@ func takeMassdConfig(fields map[string]any) (*MassdConfig, error) {
 
 func (c *MassdConfig) validateEndpoint() error {
 	if _, err := client.WebSocketEndpoint(c.Endpoint); err != nil {
-		return problem("invalid_argument", "massd.endpoint must be a ws/wss MASS endpoint")
+		return model.Problem("invalid_argument", "massd.endpoint must be a ws/wss MASS endpoint")
 	}
 	return nil
 }
@@ -69,11 +70,11 @@ func (c *MassdConfig) loadToken() error {
 	if c.TokenFile != "" {
 		b, err := readPrivate(c.TokenFile)
 		if err != nil {
-			return problem("invalid_argument", "massd.tokenFile must be a readable private regular file")
+			return model.Problem("invalid_argument", "massd.tokenFile must be a readable private regular file")
 		}
 		c.token = strings.TrimSpace(string(b))
 		if c.token == "" {
-			return problem("invalid_argument", "empty massd tokenFile")
+			return model.Problem("invalid_argument", "empty massd tokenFile")
 		}
 	}
 	return nil
@@ -88,26 +89,26 @@ func takeRuntimes(fields map[string]any) ([]massd.RuntimeDeclaration, error) {
 		delete(fields, key)
 		entries, ok := value.([]any)
 		if !ok || declarations != nil {
-			return nil, problem("invalid_argument", "runtimes must be a single list")
+			return nil, model.Problem("invalid_argument", "runtimes must be a single list")
 		}
 		declarations = make([]massd.RuntimeDeclaration, len(entries))
 		for index, entry := range entries {
 			fields, ok := entry.(map[string]any)
 			if !ok {
-				return nil, problem("invalid_argument", fmt.Sprintf("runtimes[%d] must be a mapping", index))
+				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d] must be a mapping", index))
 			}
 			name, _ := fields["name"].(string)
 			kind, _ := fields["type"].(string)
 			config, _ := fields["config"].(map[string]any)
 			switch {
 			case name == "":
-				return nil, problem("invalid_argument", fmt.Sprintf("runtimes[%d].name must be a nonempty string", index))
+				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d].name must be a nonempty string", index))
 			case kind == "":
-				return nil, problem("invalid_argument", fmt.Sprintf("runtimes[%d].type must be a nonempty string", index))
+				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d].type must be a nonempty string", index))
 			case config == nil:
-				return nil, problem("invalid_argument", fmt.Sprintf("runtimes[%d].config must be an object", index))
+				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d].config must be an object", index))
 			case len(fields) != 3:
-				return nil, problem("invalid_argument", fmt.Sprintf("runtimes[%d] contains unknown fields", index))
+				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d] contains unknown fields", index))
 			}
 			declarations[index] = massd.RuntimeDeclaration{Name: name, Type: kind, Config: config}
 		}

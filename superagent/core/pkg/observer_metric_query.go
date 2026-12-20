@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/url"
 	"regexp"
 	"slices"
@@ -23,10 +24,10 @@ type metricRangeQuery struct {
 func observerMetricQueries(q url.Values, lookback string) ([]metricRangeQuery, error) {
 	for name, values := range q {
 		if len(values) != 1 || values[0] == "" {
-			return nil, problem("invalid_argument", "use one nonempty value per metrics parameter")
+			return nil, model.Problem("invalid_argument", "use one nonempty value per metrics parameter")
 		}
 		if !slices.Contains([]string{"metric", "window", "groupBy", "service", "instance", "role", "tool", "action", "outcome"}, name) {
-			return nil, problem("invalid_argument", "unknown metrics parameter")
+			return nil, model.Problem("invalid_argument", "unknown metrics parameter")
 		}
 	}
 	switch q.Get("metric") {
@@ -35,20 +36,20 @@ func observerMetricQueries(q url.Values, lookback string) ([]metricRangeQuery, e
 	case "mcp_rate", "mcp_failure_rate", "mcp_p95":
 		return mcpMetricQueries(q)
 	default:
-		return nil, problem("invalid_argument", "unknown metric")
+		return nil, model.Problem("invalid_argument", "unknown metric")
 	}
 }
 
 func processMetricQueries(q url.Values, lookback string) ([]metricRangeQuery, error) {
 	if q.Has("role") || q.Has("tool") || q.Has("action") || q.Has("outcome") {
-		return nil, problem("invalid_argument", "MCP filters require an MCP metric")
+		return nil, model.Problem("invalid_argument", "MCP filters require an MCP metric")
 	}
 	service, instance := q.Get("service"), q.Get("instance")
 	if service != "" && service != "massd" && service != "superagent-core" {
-		return nil, problem("invalid_argument", "unknown metrics service")
+		return nil, model.Problem("invalid_argument", "unknown metrics service")
 	}
 	if instance != "" && !metricFilterValue.MatchString(instance) {
-		return nil, problem("invalid_argument", "invalid metrics instance")
+		return nil, model.Problem("invalid_argument", "invalid metrics instance")
 	}
 	selector := []string{processServices, `service_instance_id!=""`}
 	if service != "" {
@@ -65,7 +66,7 @@ func processMetricQueries(q url.Values, lookback string) ([]metricRangeQuery, er
 		labels = []string{"service_name"}
 	case "all":
 	default:
-		return nil, problem("invalid_argument", "invalid process metrics dimension")
+		return nil, model.Problem("invalid_argument", "invalid process metrics dimension")
 	}
 	selectors := "{" + strings.Join(selector, ",") + "}"
 	group := metricGroup(labels)
@@ -91,7 +92,7 @@ func processMetricQueries(q url.Values, lookback string) ([]metricRangeQuery, er
 
 func mcpMetricQueries(q url.Values) ([]metricRangeQuery, error) {
 	if q.Has("service") || q.Has("instance") {
-		return nil, problem("invalid_argument", "service and instance filters require a process metric")
+		return nil, model.Problem("invalid_argument", "service and instance filters require a process metric")
 	}
 	id := q.Get("metric")
 	dimension := q.Get("groupBy")
@@ -107,13 +108,13 @@ func mcpMetricQueries(q url.Values) ([]metricRangeQuery, error) {
 		}
 		if value := q.Get(name); value != "" {
 			if !metricFilterValue.MatchString(value) || (name == "outcome" && id == "mcp_failure_rate") {
-				return nil, problem("invalid_argument", "invalid MCP metrics filter")
+				return nil, model.Problem("invalid_argument", "invalid MCP metrics filter")
 			}
 			filters = append(filters, label+`="`+value+`"`)
 		}
 	}
 	if dimension != "all" && (len(labels) == 0 || (dimension == "outcome" && id == "mcp_failure_rate")) {
-		return nil, problem("invalid_argument", "invalid MCP metrics dimension")
+		return nil, model.Problem("invalid_argument", "invalid MCP metrics dimension")
 	}
 	group := metricGroup(labels)
 	rate := func(suffix string, matchers []string) string {

@@ -3,6 +3,7 @@ package core
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func TestInternalEventMixed200k(t *testing.T) {
 		require.Contains(t, details, "internal_events_sender")
 		require.Contains(t, details, "internal_events_receiver")
 	}
-	require.Contains(t, plan(eventCandidatesSQL, now()), "internal_events_pending")
+	require.Contains(t, plan(eventCandidatesSQL, model.Now()), "internal_events_pending")
 	var token string
 	count := 0
 	for {

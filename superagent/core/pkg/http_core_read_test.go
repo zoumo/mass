@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -26,7 +27,7 @@ func startCoreResourceFixture(t *testing.T) (*Server, *httptest.Server) {
 	_, err = db.ExecContext(t.Context(), schema+";"+traceAssociationSchema)
 	require.NoError(t, err)
 	store := &Store{
-		db: db, entities: newCoreEntClient(db),
+		db: db, entities: storage.NewEntClient(db),
 		hasTraceAssociations: true, telemetry: newCoreTelemetry(coreserver.TelemetryOptions{}),
 		bindingRedaction: bindingRedactionCache{readGate: make(chan struct{}, 1)},
 	}
@@ -54,7 +55,7 @@ func resourceRequest(t *testing.T, endpoint, method, path string) (int, http.Hea
 func TestThreadResourceEscapedID(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
 	const threadID = "https://example.test/projects/a%2Fb/name?cursor=10%25&N=中文#marker"
-	_, err := s.store.db.ExecContext(t.Context(), "INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES(?,'fixture','native',?,'')", threadID, now())
+	_, err := s.store.db.ExecContext(t.Context(), "INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES(?,'fixture','native',?,'')", threadID, model.Now())
 	require.NoError(t, err)
 	backend, err := url.Parse(server.URL)
 	require.NoError(t, err)

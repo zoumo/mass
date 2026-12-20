@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"slices"
 
 	"go.opentelemetry.io/otel/trace"
@@ -36,7 +37,7 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
 	}
 	var id string
 	if err := json.Unmarshal(trigger, &id); err != nil || id == "" || len(id) > 128 {
-		return nil, parent, problem("invalid_argument", "triggerEventId must identify an internal event")
+		return nil, parent, model.Problem("invalid_argument", "triggerEventId must identify an internal event")
 	}
 	delete(fields, triggerEventArg)
 
@@ -45,7 +46,7 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
  FROM internal_events WHERE event_id=? AND receiver_kind=? AND receiver_id=?
  AND delivery_status IN ('dispatching','sent')`, id, b.Role, b.eventRecipientID()).Scan(&kind, &firstReference)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, parent, problem("not_found", "triggering event is unavailable to this role")
+		return nil, parent, model.Problem("not_found", "triggering event is unavailable to this role")
 	}
 	if err != nil {
 		return nil, parent, storageError()
@@ -56,7 +57,7 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
 		var messages []string
 		if err := json.Unmarshal(fields["messageIds"], &messages); err != nil ||
 			kind != routeRequestKind || !slices.Contains(messages, firstReference) {
-			return nil, parent, problem("invalid_argument", "triggerEventId must identify a route request for a selected Message")
+			return nil, parent, model.Problem("invalid_argument", "triggerEventId must identify a route request for a selected Message")
 		}
 		singleSource = len(messages) == 1
 	}

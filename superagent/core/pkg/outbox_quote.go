@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const recordedReplyProjection = `CASE WHEN body->>'$.inReplyToOutboxId' IS NOT NULL
@@ -18,7 +19,7 @@ func validateReplyReference(ctx context.Context, tx *sql.Tx, m Message) error {
 		return storageError()
 	}
 	if !valid {
-		return problem("failed_precondition", "inReplyToOutboxId must refer to a sent Outbox item in the Message account and Thread")
+		return model.Problem("failed_precondition", "inReplyToOutboxId must refer to a sent Outbox item in the Message account and Thread")
 	}
 	return nil
 }

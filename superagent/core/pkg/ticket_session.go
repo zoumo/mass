@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	entticket "github.com/zoumo/mass/superagent/core/internal/ent/ticket"
@@ -11,13 +13,13 @@ import (
 )
 
 func loadTicketBinding(ctx context.Context, tx *sql.Tx, id string) (SessionBinding, error) {
-	return readBinding(ctx, entClientForTx(tx).SessionBinding, sessionbinding.BusinessIDEQ(id), sessionbinding.RoleEQ("ticket"))
+	return readBinding(ctx, storage.EntClientForTx(tx).SessionBinding, sessionbinding.BusinessIDEQ(id), sessionbinding.RoleEQ("ticket"))
 }
 
 func boundTicket(ctx context.Context, tx *sql.Tx, b SessionBinding) (Ticket, error) {
 	var ticket Ticket
 	if b.Role != "ticket" || b.OwnerID != b.TicketID {
-		return ticket, problem("forbidden", "SessionBinding does not own a Ticket")
+		return ticket, model.Problem("forbidden", "SessionBinding does not own a Ticket")
 	}
 	return readTicket(ctx, tx, b.OwnerID, entticket.IssueIDEQ(b.IssueID))
 }
@@ -28,7 +30,7 @@ func ticketForBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) (Ticket
 		return ticket, err
 	}
 	if b.State == "revoked" || ticket.CurrentSessionBindingID != b.ID || terminal(ticket.Status) {
-		return ticket, problem("stale_binding", "Ticket Session no longer owns the current Ticket")
+		return ticket, model.Problem("stale_binding", "Ticket Session no longer owns the current Ticket")
 	}
 	return ticket, nil
 }
@@ -39,7 +41,7 @@ func currentBoundTicket(ctx context.Context, tx *sql.Tx, b SessionBinding) (Tick
 		return Ticket{}, stored, err
 	}
 	if !sameBinding(stored, b) || stored.StartEventID != b.StartEventID {
-		return Ticket{}, stored, problem("stale_binding", "Ticket Session scope changed")
+		return Ticket{}, stored, model.Problem("stale_binding", "Ticket Session scope changed")
 	}
 	ticket, err := ticketForBinding(ctx, tx, stored)
 	return ticket, stored, err
@@ -47,7 +49,7 @@ func currentBoundTicket(ctx context.Context, tx *sql.Tx, b SessionBinding) (Tick
 
 func (s *Store) queryBoundTicket(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
 	if b.Role != "ticket" {
-		return nil, problem("forbidden", "only Ticket Session can read its bound Ticket")
+		return nil, model.Problem("forbidden", "only Ticket Session can read its bound Ticket")
 	}
 	var query struct {
 		MessageID string `json:"messageId"`
@@ -61,7 +63,7 @@ func (s *Store) queryBoundTicket(ctx context.Context, b SessionBinding, tool str
 			return nil, err
 		}
 		if query.MessageID == "" {
-			return nil, problem("invalid_argument", "messageId is required")
+			return nil, model.Problem("invalid_argument", "messageId is required")
 		}
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -79,7 +81,7 @@ func (s *Store) queryBoundTicket(ctx context.Context, b SessionBinding, tool str
 	if err := checkTicketGrant(ctx, tx, ticket, query.MessageID); err != nil {
 		return nil, err
 	}
-	messages := entClientForTx(tx).TriggerMessage
+	messages := storage.EntClientForTx(tx).TriggerMessage
 	message, err := readTriggerMessage(ctx, messages.Query().Where(triggermessage.BusinessIDEQ(query.MessageID)))
 	if err != nil {
 		return nil, err

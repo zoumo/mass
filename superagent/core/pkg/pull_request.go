@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -28,7 +29,7 @@ var (
 )
 
 func canonicalPullRequestURL(raw string) (string, error) {
-	invalid := problem("invalid_argument", "expected an absolute HTTP(S) pull request URL without credentials")
+	invalid := model.Problem("invalid_argument", "expected an absolute HTTP(S) pull request URL without credentials")
 	u, err := url.Parse(raw)
 	if err != nil || !validTriggerThreadID(raw) || strings.ContainsFunc(raw, unicode.IsSpace) ||
 		(u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
@@ -59,7 +60,7 @@ func canonicalPullRequestURL(raw string) (string, error) {
 
 func (s *Store) registerPullRequests(ctx context.Context, b SessionBinding, raw []byte) (json.RawMessage, error) {
 	if b.Role != "issue" && b.Role != "ticket" {
-		return nil, problem("forbidden", "only Issue and Ticket can register pull requests")
+		return nil, model.Problem("forbidden", "only Issue and Ticket can register pull requests")
 	}
 	var request struct {
 		OperationID string   `json:"operationId"`
@@ -69,7 +70,7 @@ func (s *Store) registerPullRequests(ctx context.Context, b SessionBinding, raw 
 		return nil, err
 	}
 	if len(request.URLs) == 0 {
-		return nil, problem("invalid_argument", "urls must contain at least one pull request")
+		return nil, model.Problem("invalid_argument", "urls must contain at least one pull request")
 	}
 	var urls []string
 	seen := make(map[string]bool)
@@ -125,7 +126,7 @@ func subscribePullRequests(ctx context.Context, tx *sql.Tx, issue *Issue, urls [
 	for i, pr := range issue.PullRequests {
 		byURL[pr.CanonicalURL] = i
 	}
-	at := now()
+	at := model.Now()
 	changed := false
 	for _, threadID := range urls {
 		index, known := byURL[threadID]

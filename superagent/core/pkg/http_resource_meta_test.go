@@ -155,7 +155,7 @@ func TestResourceMetaRejectsUnauthorizedAndInvalidRequests(t *testing.T) {
 	t.Cleanup(server.Close)
 	const object = APIPrefix + "/issues/mass-i1/meta/"
 	const metadata = object + "workflow"
-	_, err = store.db.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES(?, '{}','issue','')`, now())
+	_, err = store.db.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES(?, '{}','issue','')`, model.Now())
 	require.NoError(t, err)
 
 	for _, tc := range []struct {

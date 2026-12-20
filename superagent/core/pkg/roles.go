@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"strings"
 	"time"
@@ -17,10 +18,10 @@ func decodeStrict(data []byte, v any) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return problem("invalid_argument", "invalid or unknown JSON fields")
+		return model.Problem("invalid_argument", "invalid or unknown JSON fields")
 	}
 	if err := d.Decode(new(any)); err != io.EOF {
-		return problem("invalid_argument", "exactly one JSON value is required")
+		return model.Problem("invalid_argument", "exactly one JSON value is required")
 	}
 	return nil
 }
@@ -28,13 +29,13 @@ func decodeStrict(data []byte, v any) error {
 func (s *Store) authenticateRole(ctx context.Context, header string) (SessionBinding, error) {
 	var b SessionBinding
 	if !strings.HasPrefix(header, "Bearer ") {
-		return b, problem("unauthorized", "role credential is required")
+		return b, model.Problem("unauthorized", "role credential is required")
 	}
 	token := strings.TrimPrefix(header, "Bearer ")
 	// Secret lookup stays inside Core; no capability material is included in projections.
 	b, err := readBinding(ctx, s.entities.SessionBinding, sessionbinding.TokenEQ(token))
 	if errorCode(err) == "not_found" {
-		return b, problem("unauthorized", "invalid role credential")
+		return b, model.Problem("unauthorized", "invalid role credential")
 	}
 	return b, err
 }
@@ -43,21 +44,21 @@ func (s *Store) authenticateRole(ctx context.Context, header string) (SessionBin
 // Session at tool admission without waking it or trusting client-supplied IDs.
 func (s *Server) checkRoleSession(ctx context.Context, b SessionBinding) error {
 	if b.State != "ready" || b.SessionID == "" || b.SessionUID == "" {
-		return problem("stale_binding", "binding is not ready")
+		return model.Problem("stale_binding", "binding is not ready")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	c, err := s.massClient()
 	if err != nil {
-		return problem("unavailable", "cannot connect to massd")
+		return model.Problem("unavailable", "cannot connect to massd")
 	}
 	defer func() { _ = c.Close() }()
 	var session resource.Session
 	if err := c.GetSession(ctx, bindingSessionRef(b), &session); err != nil {
-		return problem("unavailable", "cannot verify role Session")
+		return model.Problem("unavailable", "cannot verify role Session")
 	}
 	if session.Spec.Archived || !previewSessionMatches(session, b) {
-		return problem("stale_binding", "role Session is archived or its identity changed")
+		return model.Problem("stale_binding", "role Session is archived or its identity changed")
 	}
 	return nil
 }
@@ -115,7 +116,7 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 		}
 		if err = decodeStrict(raw, &args); err == nil {
 			if args.ID == "" {
-				return nil, problem("invalid_argument", "event_id is required")
+				return nil, model.Problem("invalid_argument", "event_id is required")
 			}
 			result, err = s.store.queryEvents(ctx, b, args.ID, eventListArgs{})
 		}
@@ -123,12 +124,12 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 		args := eventListArgs{Limit: 5}
 		if err = decodeStrict(raw, &args); err == nil {
 			if args.Limit < 1 || args.Limit > 200 {
-				return nil, problem("invalid_argument", "limit must be between 1 and 200")
+				return nil, model.Problem("invalid_argument", "limit must be between 1 and 200")
 			}
 			result, err = s.store.queryEvents(ctx, b, "", args)
 		}
 	default:
-		err = problem("forbidden", "tool is outside current role capability")
+		err = model.Problem("forbidden", "tool is outside current role capability")
 	}
 	return result, err
 }
@@ -166,11 +167,11 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 		case "messages", "threads", "issues":
 			return "", nil, nil
 		default:
-			return "", nil, problem("forbidden", "Router can query only sources and Issue summaries")
+			return "", nil, model.Problem("forbidden", "Router can query only sources and Issue summaries")
 		}
 	}
 	if b.Role != "issue" {
-		return "", nil, problem("forbidden", "unsupported role")
+		return "", nil, model.Problem("forbidden", "unsupported role")
 	}
 	switch kind {
 	case "messages":
@@ -184,7 +185,7 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 	case "scheduled-tasks":
 		return " AND owner_type='issue' AND owner_id=? AND deleted_at IS NULL", []any{b.OwnerID}, nil
 	default:
-		return "", nil, problem("forbidden", "Issue cannot query outside its own sources and Issue")
+		return "", nil, model.Problem("forbidden", "Issue cannot query outside its own sources and Issue")
 	}
 }
 

@@ -101,7 +101,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, endpoint roleM
 	if endpoint.role == "" || binding.Role != endpoint.role {
 		lifecycle.rejected("forbidden", "role_mismatch")
 		observe()
-		fail(problem("forbidden", "binding role does not match MCP endpoint"))
+		fail(model.Problem("forbidden", "binding role does not match MCP endpoint"))
 		return
 	}
 	bodyStart := time.Now()
@@ -120,7 +120,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request, endpoint roleM
 			lifecycle.reason = "body_too_large"
 			sendStatus(http.StatusRequestEntityTooLarge)
 		} else {
-			fail(problem("invalid_argument", "cannot read MCP request"))
+			fail(model.Problem("invalid_argument", "cannot read MCP request"))
 		}
 		return
 	}
@@ -242,7 +242,7 @@ type mcpHTTPResponse struct {
 func (endpoint roleMCP) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, error) {
 	// Native clients discover their MCP server while Create or Resume is still opening.
 	if b.State != "ready" && b.State != "pending" {
-		return nil, problem("stale_binding", "binding is inactive")
+		return nil, model.Problem("stale_binding", "binding is inactive")
 	}
 	switch request.Method {
 	case "server/discover":
@@ -311,10 +311,10 @@ func (endpoint roleMCP) prepareMCPTool(params *json.RawMessage, b SessionBinding
 		call.metricName = p.Name
 	}
 	if !slices.ContainsFunc(endpoint.tools, func(tool mcp.Tool) bool { return tool.Name == p.Name }) {
-		return call, problem("forbidden", "tool is outside current role capability")
+		return call, model.Problem("forbidden", "tool is outside current role capability")
 	}
 	if b.State != "ready" {
-		return call, problem("stale_binding", "binding is not ready")
+		return call, model.Problem("stale_binding", "binding is not ready")
 	}
 	call.arguments = bytes.TrimSpace(p.Arguments)
 	if len(call.arguments) == 0 {

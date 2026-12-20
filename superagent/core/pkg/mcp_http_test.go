@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"io"
 	"net/http"
@@ -56,9 +57,9 @@ func TestMCPModernAdmission(t *testing.T) {
 	_, err = store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.name','','$.namespace','','$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
 	require.NoError(t, err)
 	revoked := SessionBinding{
-		RetiredAt: now(), RetiredReason: "replaced",
+		RetiredAt: model.Now(), RetiredReason: "replaced",
 		ID: "revoked-ticket", Role: "ticket", OwnerID: "ticket-1", Generation: 1,
-		IssueID: "issue-1", TicketID: "ticket-1", State: "revoked", CreatedAt: now(),
+		IssueID: "issue-1", TicketID: "ticket-1", State: "revoked", CreatedAt: model.Now(),
 	}
 	body, err := json.Marshal(revoked)
 	require.NoError(t, err)

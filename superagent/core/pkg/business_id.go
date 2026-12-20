@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 // Scope the operation ID to its creator. The request digest detects changed
@@ -38,7 +39,7 @@ func existingCreation(ctx context.Context, tx *sql.Tx, table, idColumn, key, id 
 	case err != nil:
 		return false, storageError()
 	case found != id:
-		return false, problem("conflict", "operationId has different creation parameters")
+		return false, model.Problem("conflict", "operationId has different creation parameters")
 	default:
 		return true, nil
 	}

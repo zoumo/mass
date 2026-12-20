@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"reflect"
 
@@ -49,7 +50,7 @@ func (s *Server) registerMassd(api *httpAPI) {
 
 func (s *Server) serveMassd(w http.ResponseWriter, r *http.Request) {
 	if s.massdHTTP == nil {
-		s.fail(w, problem("not_found", "route not found"))
+		s.fail(w, model.Problem("not_found", "route not found"))
 		return
 	}
 	// Keep the original writer for the WebSocket upgrade.

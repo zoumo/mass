@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
 	"strings"
@@ -69,7 +70,7 @@ func (s *Server) readSessionAvatarStatuses(w http.ResponseWriter, r *http.Reques
 	params, err := url.ParseQuery(r.URL.RawQuery)
 	query := params["ref"]
 	if err != nil || len(params) != 1 || len(query) < 1 || len(query) > 100 {
-		s.fail(w, problem("invalid_argument", "supply between 1 and 100 Session references"))
+		s.fail(w, model.Problem("invalid_argument", "supply between 1 and 100 Session references"))
 		return
 	}
 	seen := make(map[string]bool, len(query))
@@ -78,7 +79,7 @@ func (s *Server) readSessionAvatarStatuses(w http.ResponseWriter, r *http.Reques
 		kind, owner, hasOwner := strings.Cut(ref, "/")
 		if ref != "router" && (!hasOwner || len(owner) == 0 || len(owner) > 512 ||
 			(kind != "binding" && kind != "issue" && kind != "ticket")) {
-			s.fail(w, problem("invalid_argument", "invalid Session reference"))
+			s.fail(w, model.Problem("invalid_argument", "invalid Session reference"))
 			return
 		}
 		if !seen[ref] {

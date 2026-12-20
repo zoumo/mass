@@ -63,7 +63,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		if workspace {
 			s.fail(w, workspaceHistoryIdentityError(message))
 		} else {
-			s.fail(w, problem("unavailable", message))
+			s.fail(w, model.Problem("unavailable", message))
 		}
 		return
 	}
@@ -83,7 +83,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 	defer stop()
 	c, err := s.massClient()
 	if err != nil {
-		s.fail(w, problem("unavailable", "massd observation unavailable"))
+		s.fail(w, model.Problem("unavailable", "massd observation unavailable"))
 		return
 	}
 	defer func() { _ = c.Close() }()
@@ -97,12 +97,12 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 	if view == "live" {
 		sub, subErr := c.SubscribeBusiness(setup, ref)
 		if subErr != nil {
-			s.fail(w, problem("unavailable", "massd live observation unavailable"))
+			s.fail(w, model.Problem("unavailable", "massd live observation unavailable"))
 			return
 		}
 		if identityErr := checkPreviewSession(setup, c, binding, ref, workspace); identityErr != nil {
 			if !workspace {
-				identityErr = problem("unavailable", "massd live observation unavailable")
+				identityErr = model.Problem("unavailable", "massd live observation unavailable")
 			}
 			s.fail(w, identityErr)
 			return
@@ -130,9 +130,9 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 	if err != nil {
 		switch errorCode(err) {
 		case "invalid_argument", "not_found":
-			s.fail(w, problem("invalid_argument", "massd did not recognize the history cursor"))
+			s.fail(w, model.Problem("invalid_argument", "massd did not recognize the history cursor"))
 		default:
-			s.fail(w, problem("unavailable", "massd history unavailable"))
+			s.fail(w, model.Problem("unavailable", "massd history unavailable"))
 		}
 		return
 	}
@@ -143,7 +143,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 			if workspace {
 				s.fail(w, workspaceHistoryIdentityError(message))
 			} else {
-				s.fail(w, problem("unavailable", message))
+				s.fail(w, model.Problem("unavailable", message))
 			}
 			return
 		}
@@ -160,7 +160,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		}
 	}
 	s.write(w, http.StatusOK, sessionPreviewHistory{
-		Events: rows, NextCursor: page.Next, SyncedEventID: page.SyncedEventID, ObservedAt: now(), ResumeAfter: page.ResumeAfter,
+		Events: rows, NextCursor: page.Next, SyncedEventID: page.SyncedEventID, ObservedAt: model.Now(), ResumeAfter: page.ResumeAfter,
 	})
 }
 
@@ -176,7 +176,7 @@ func checkPreviewSession(ctx context.Context, c *client.Client, b SessionBinding
 	} else if workspace && errorCode(err) == "not_found" {
 		return workspaceHistoryIdentityError("MASS Session for this binding no longer exists")
 	}
-	return problem("unavailable", "massd Session unavailable or identity unconfirmed")
+	return model.Problem("unavailable", "massd Session unavailable or identity unconfirmed")
 }
 
 func previewSessionMatches(session resource.Session, b SessionBinding) bool {

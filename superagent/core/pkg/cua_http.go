@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"log/slog"
 	"mime"
@@ -42,11 +43,11 @@ func newCUAHTTP(parent context.Context, store *Store, idle time.Duration, relay 
 func (s *Server) serveCUA(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "close")
 	if s.cua == nil {
-		s.fail(w, problem("not_found", "CUA is disabled"))
+		s.fail(w, model.Problem("not_found", "CUA is disabled"))
 		return
 	}
 	if !s.admitting.Load() {
-		s.fail(w, problem("unavailable", "Core is shutting down"))
+		s.fail(w, model.Problem("unavailable", "Core is shutting down"))
 		return
 	}
 	binding, err := s.store.authenticateRole(r.Context(), r.Header.Get("Authorization"))
@@ -55,12 +56,12 @@ func (s *Server) serveCUA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !cuaRole(binding.Role) {
-		s.fail(w, problem("forbidden", "CUA requires an Issue or Ticket binding"))
+		s.fail(w, model.Problem("forbidden", "CUA requires an Issue or Ticket binding"))
 		return
 	}
 	if binding.State != "ready" && binding.State != "pending" {
 		s.cua.revoke(r.Context(), binding.ID)
-		s.fail(w, problem("stale_binding", "binding was revoked"))
+		s.fail(w, model.Problem("stale_binding", "binding was revoked"))
 		return
 	}
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -73,7 +74,7 @@ func (s *Server) serveCUA(w http.ResponseWriter, r *http.Request) {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			w.WriteHeader(http.StatusRequestEntityTooLarge)
 		} else {
-			s.fail(w, problem("invalid_argument", "cannot read MCP request"))
+			s.fail(w, model.Problem("invalid_argument", "cannot read MCP request"))
 		}
 		return
 	}

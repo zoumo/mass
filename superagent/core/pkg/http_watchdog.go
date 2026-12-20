@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"reflect"
 	"time"
@@ -46,7 +47,7 @@ func (s *Server) postWatchdogCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.embeddedMassd == nil {
-		s.fail(w, problem("conflict", "Watchdog requires Core embedded MASS"))
+		s.fail(w, model.Problem("conflict", "Watchdog requires Core embedded MASS"))
 		return
 	}
 	timeout := WatchdogDefaultTimeout
@@ -54,7 +55,7 @@ func (s *Server) postWatchdogCheck(w http.ResponseWriter, r *http.Request) {
 		var err error
 		timeout, err = time.ParseDuration(raw)
 		if err != nil || timeout <= 0 {
-			s.fail(w, problem("invalid_argument", "watchdog timeout must be a positive duration"))
+			s.fail(w, model.Problem("invalid_argument", "watchdog timeout must be a positive duration"))
 			return
 		}
 	}
