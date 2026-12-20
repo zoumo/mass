@@ -20,7 +20,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/runtime"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"

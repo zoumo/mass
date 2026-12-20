@@ -1,4 +1,4 @@
-package core
+package observer
 
 import (
 	"bytes"
@@ -22,50 +22,55 @@ import (
 )
 
 const (
-	observerOTLPContentType = "application/x-protobuf"
-	observerOTLPMaxRequest  = 1 << 20
-	observerOTLPMaxResponse = 32 << 10
-	observerOTLPReadTimeout = 3 * time.Second
+	TracePath   = "/apis/core/v1/telemetry/traces"
+	MetricsPath = "/apis/core/v1/telemetry/metrics"
 )
 
-type observerTelemetryGateway struct {
-	traces   *observerOTLPUpstream
-	metrics  *observerOTLPUpstream
+const (
+	OTLPContentType = "application/x-protobuf"
+	OTLPMaxRequest  = 1 << 20
+	OTLPMaxResponse = 32 << 10
+	OTLPReadTimeout = 3 * time.Second
+)
+
+type TelemetryGateway struct {
+	traces   *OTLPUpstream
+	metrics  *OTLPUpstream
 	limit    *rate.Limiter
 	inFlight chan struct{}
 }
 
-type observerOTLPUpstream struct {
+type OTLPUpstream struct {
 	config *otlpexport.SignalConfig
 	http   *http.Client
 	grpc   *grpc.ClientConn
 }
 
-type observerTelemetryCapabilities struct {
+type Capabilities struct {
 	Traces  bool `json:"traces"`
 	Metrics bool `json:"metrics"`
 }
 
-func newObserverTelemetryGateway(config otlpexport.Config) (*observerTelemetryGateway, error) {
-	traces, err := newObserverOTLPUpstream(config.Traces)
+func NewTelemetryGateway(config otlpexport.Config) (*TelemetryGateway, error) {
+	traces, err := NewOTLPUpstream(config.Traces)
 	if err != nil {
 		return nil, err
 	}
-	metrics, err := newObserverOTLPUpstream(config.Metrics)
+	metrics, err := NewOTLPUpstream(config.Metrics)
 	if err != nil {
-		traces.close()
+		traces.Close()
 		return nil, err
 	}
-	return &observerTelemetryGateway{
+	return &TelemetryGateway{
 		traces: traces, metrics: metrics, limit: rate.NewLimiter(16, 16), inFlight: make(chan struct{}, 8),
 	}, nil
 }
 
-func newObserverOTLPUpstream(config *otlpexport.SignalConfig) (*observerOTLPUpstream, error) {
+func NewOTLPUpstream(config *otlpexport.SignalConfig) (*OTLPUpstream, error) {
 	if config == nil {
 		return nil, nil
 	}
-	upstream := &observerOTLPUpstream{config: config}
+	upstream := &OTLPUpstream{config: config}
 	if config.Protocol == otlpexport.GRPC {
 		opts := append(config.DialOptions(), grpc.WithNoProxy(), grpc.WithUserAgent("superagent-web-otlp"))
 		conn, err := grpc.NewClient(config.Endpoint.Host, opts...)
@@ -91,21 +96,21 @@ func newObserverOTLPUpstream(config *otlpexport.SignalConfig) (*observerOTLPUpst
 	return upstream, nil
 }
 
-func (g *observerTelemetryGateway) capabilities() observerTelemetryCapabilities {
+func (g *TelemetryGateway) Capabilities() Capabilities {
 	if g == nil {
-		return observerTelemetryCapabilities{}
+		return Capabilities{}
 	}
-	return observerTelemetryCapabilities{Traces: g.traces != nil, Metrics: g.metrics != nil}
+	return Capabilities{Traces: g.traces != nil, Metrics: g.metrics != nil}
 }
 
-func (g *observerTelemetryGateway) close() {
+func (g *TelemetryGateway) Close() {
 	if g != nil {
-		g.traces.close()
-		g.metrics.close()
+		g.traces.Close()
+		g.metrics.Close()
 	}
 }
 
-func (u *observerOTLPUpstream) close() {
+func (u *OTLPUpstream) Close() {
 	if u == nil {
 		return
 	}
@@ -116,21 +121,21 @@ func (u *observerOTLPUpstream) close() {
 	}
 }
 
-func (g *observerTelemetryGateway) upstream(path string) *observerOTLPUpstream {
+func (g *TelemetryGateway) upstream(path string) *OTLPUpstream {
 	if g == nil {
 		return nil
 	}
 	switch path {
-	case telemetryTracePath:
+	case TracePath:
 		return g.traces
-	case telemetryMetricsPath:
+	case MetricsPath:
 		return g.metrics
 	default:
 		return nil
 	}
 }
 
-func (g *observerTelemetryGateway) serve(w http.ResponseWriter, r *http.Request) {
+func (g *TelemetryGateway) Serve(w http.ResponseWriter, r *http.Request) {
 	upstream := g.upstream(r.URL.Path)
 	if upstream == nil || r.URL.RawPath != "" || r.URL.ForceQuery || r.URL.RawQuery != "" {
 		http.NotFound(w, r)
@@ -141,11 +146,11 @@ func (g *observerTelemetryGateway) serve(w http.ResponseWriter, r *http.Request)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	if r.Header.Get("Content-Type") != observerOTLPContentType || r.Header.Get("Content-Encoding") != "" {
+	if r.Header.Get("Content-Type") != OTLPContentType || r.Header.Get("Content-Encoding") != "" {
 		w.WriteHeader(http.StatusUnsupportedMediaType)
 		return
 	}
-	if r.ContentLength > observerOTLPMaxRequest {
+	if r.ContentLength > OTLPMaxRequest {
 		w.WriteHeader(http.StatusRequestEntityTooLarge)
 		return
 	}
@@ -179,17 +184,17 @@ func (g *observerTelemetryGateway) serve(w http.ResponseWriter, r *http.Request)
 		w.WriteHeader(code)
 		return
 	}
-	w.Header().Set("Content-Type", observerOTLPContentType)
+	w.Header().Set("Content-Type", OTLPContentType)
 	_, _ = w.Write(body)
 }
 
 func readObserverOTLP(w http.ResponseWriter, r *http.Request) ([]byte, int) {
 	controller := http.NewResponseController(w)
-	if err := controller.SetReadDeadline(time.Now().Add(observerOTLPReadTimeout)); err != nil {
+	if err := controller.SetReadDeadline(time.Now().Add(OTLPReadTimeout)); err != nil {
 		return nil, http.StatusServiceUnavailable
 	}
 	defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
-	payload, err := io.ReadAll(httpMaxBytesReader(w, r.Body, observerOTLPMaxRequest))
+	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, OTLPMaxRequest))
 	if err == nil {
 		return payload, http.StatusOK
 	}
@@ -199,35 +204,35 @@ func readObserverOTLP(w http.ResponseWriter, r *http.Request) ([]byte, int) {
 	return nil, http.StatusBadRequest
 }
 
-func (u *observerOTLPUpstream) export(ctx context.Context, path string, payload []byte) ([]byte, int) {
+func (u *OTLPUpstream) export(ctx context.Context, path string, payload []byte) ([]byte, int) {
 	decode := proto.UnmarshalOptions{DiscardUnknown: true}
-	if path == telemetryTracePath {
+	if path == TracePath {
 		input := new(tracespb.ExportTraceServiceRequest)
 		if err := decode.Unmarshal(payload, input); err != nil {
 			return nil, http.StatusBadRequest
 		}
-		filterObserverTraces(input)
+		FilterTraces(input)
 		if u.grpc == nil {
 			return u.sendHTTP(ctx, input, new(tracespb.ExportTraceServiceResponse))
 		}
 		ctx = u.withGRPCHeaders(ctx)
-		output, err := tracespb.NewTraceServiceClient(u.grpc).Export(ctx, input, grpc.MaxCallRecvMsgSize(observerOTLPMaxResponse))
+		output, err := tracespb.NewTraceServiceClient(u.grpc).Export(ctx, input, grpc.MaxCallRecvMsgSize(OTLPMaxResponse))
 		return observerGRPCResponse(output, err)
 	}
 	input := new(metricspb.ExportMetricsServiceRequest)
 	if err := decode.Unmarshal(payload, input); err != nil {
 		return nil, http.StatusBadRequest
 	}
-	filterObserverMetrics(input)
+	FilterMetrics(input)
 	if u.grpc == nil {
 		return u.sendHTTP(ctx, input, new(metricspb.ExportMetricsServiceResponse))
 	}
 	ctx = u.withGRPCHeaders(ctx)
-	output, err := metricspb.NewMetricsServiceClient(u.grpc).Export(ctx, input, grpc.MaxCallRecvMsgSize(observerOTLPMaxResponse))
+	output, err := metricspb.NewMetricsServiceClient(u.grpc).Export(ctx, input, grpc.MaxCallRecvMsgSize(OTLPMaxResponse))
 	return observerGRPCResponse(output, err)
 }
 
-func (u *observerOTLPUpstream) withGRPCHeaders(ctx context.Context) context.Context {
+func (u *OTLPUpstream) withGRPCHeaders(ctx context.Context) context.Context {
 	return metadata.NewOutgoingContext(ctx, metadata.New(u.config.Headers))
 }
 
@@ -235,7 +240,7 @@ func observerGRPCResponse(output proto.Message, err error) ([]byte, int) {
 	switch status.Code(err) {
 	case codes.OK:
 		body, marshalErr := proto.Marshal(output)
-		if marshalErr != nil || len(body) > observerOTLPMaxResponse {
+		if marshalErr != nil || len(body) > OTLPMaxResponse {
 			return nil, http.StatusBadGateway
 		}
 		return body, http.StatusOK
@@ -248,7 +253,7 @@ func observerGRPCResponse(output proto.Message, err error) ([]byte, int) {
 	}
 }
 
-func (u *observerOTLPUpstream) sendHTTP(ctx context.Context, input, output proto.Message) ([]byte, int) {
+func (u *OTLPUpstream) sendHTTP(ctx context.Context, input, output proto.Message) ([]byte, int) {
 	payload, err := proto.Marshal(input)
 	if err != nil {
 		return nil, http.StatusBadGateway
@@ -260,7 +265,7 @@ func (u *observerOTLPUpstream) sendHTTP(ctx context.Context, input, output proto
 	for key, value := range u.config.Headers {
 		req.Header.Set(key, value)
 	}
-	req.Header.Set("Content-Type", observerOTLPContentType)
+	req.Header.Set("Content-Type", OTLPContentType)
 	req.Header.Set("User-Agent", "superagent-web-otlp")
 	res, err := u.http.Do(req)
 	if err != nil {
@@ -271,8 +276,8 @@ func (u *observerOTLPUpstream) sendHTTP(ctx context.Context, input, output proto
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusBadRequest:
 		return nil, res.StatusCode
 	case http.StatusOK:
-		body, readErr := io.ReadAll(io.LimitReader(res.Body, observerOTLPMaxResponse+1))
-		if readErr != nil || len(body) > observerOTLPMaxResponse || proto.Unmarshal(body, output) != nil {
+		body, readErr := io.ReadAll(io.LimitReader(res.Body, OTLPMaxResponse+1))
+		if readErr != nil || len(body) > OTLPMaxResponse || proto.Unmarshal(body, output) != nil {
 			return nil, http.StatusBadGateway
 		}
 		return body, http.StatusOK

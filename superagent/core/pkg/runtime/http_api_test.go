@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"io"
 	"net"
 	"net/http"
@@ -96,7 +97,7 @@ func TestMCPHTTPRouteContract(t *testing.T) {
 			requiredHeaders = append(requiredHeaders, parameter.Name)
 		}
 	}
-	require.ElementsMatch(t, []string{mcpProtocolVersionHeader, mcpMethodHeader}, requiredHeaders)
+	require.ElementsMatch(t, []string{mcppkg.ProtocolVersionHeader, mcppkg.MethodHeader}, requiredHeaders)
 	require.True(t, api.router.Match(chi.NewRouteContext(), http.MethodPost, "/apis/mcp/router"))
 
 	response := httptest.NewRecorder()
@@ -104,15 +105,15 @@ func TestMCPHTTPRouteContract(t *testing.T) {
 	require.Equal(t, http.StatusMethodNotAllowed, response.Code)
 	require.Equal(t, http.MethodPost, response.Header().Get("Allow"))
 
-	cua := api.huma.OpenAPI().Paths[cuaMCPPath]
+	cua := api.huma.OpenAPI().Paths[mcppkg.CUAPath]
 	require.NotNil(t, cua.Post)
 	require.Nil(t, cua.Get)
 	require.Nil(t, cua.Delete)
 	require.Equal(t, operation.Parameters, cua.Post.Parameters)
-	require.True(t, api.router.Match(chi.NewRouteContext(), http.MethodPost, cuaMCPPath))
+	require.True(t, api.router.Match(chi.NewRouteContext(), http.MethodPost, mcppkg.CUAPath))
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
 		response := httptest.NewRecorder()
-		api.router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), method, cuaMCPPath, http.NoBody))
+		api.router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), method, mcppkg.CUAPath, http.NoBody))
 		require.Equal(t, http.StatusMethodNotAllowed, response.Code)
 		require.Equal(t, http.MethodPost, response.Header().Get("Allow"))
 	}
@@ -143,8 +144,8 @@ func TestMCPHTTPDiscoverClosesConnection(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
-	request.Header.Set(mcpProtocolVersionHeader, mcpModernProtocolVersion)
-	request.Header.Set(mcpMethodHeader, "server/discover")
+	request.Header.Set(mcppkg.ProtocolVersionHeader, mcppkg.ModernProtocolVersion)
+	request.Header.Set(mcppkg.MethodHeader, "server/discover")
 	require.NoError(t, request.Write(conn))
 
 	reader := bufio.NewReader(conn)
@@ -175,12 +176,12 @@ func TestMCPHTTPDiscoverClosesConnection(t *testing.T) {
 	require.Equal(t, 1, reply.ID)
 	require.Empty(t, reply.Error)
 	require.Equal(t, "complete", reply.Result.ResultType)
-	require.Equal(t, []string{mcpModernProtocolVersion}, reply.Result.SupportedVersions)
+	require.Equal(t, []string{mcppkg.ModernProtocolVersion}, reply.Result.SupportedVersions)
 	require.Contains(t, reply.Result.Capabilities, "tools")
 	require.Zero(t, reply.Result.TTLMs)
 	require.Equal(t, "private", reply.Result.CacheScope)
 	require.JSONEq(t, `{"name":"superagent-router","version":"v1"}`, string(reply.Result.Meta[mcp.MetaKeyServerInfo]))
-	require.Contains(t, reply.Result.Meta, mcpBindingMeta)
+	require.Contains(t, reply.Result.Meta, mcppkg.BindingMeta)
 	require.NotContains(t, string(body), token)
 
 	_, err = reader.ReadByte()

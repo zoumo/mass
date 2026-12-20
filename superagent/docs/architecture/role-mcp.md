@@ -143,8 +143,8 @@ listen port (a wildcard listener maps to `127.0.0.1` or `::1`). Keep persisted
 MCP URLs and credential paths stable across restarts.
 
 Call `tools/list` with the same bearer used to call tools. The server advertises
-role-specific input schemas from [`roleTools`](../../core/pkg/mcp_tools.go). Core
-assembles role instructions from [`bindingSystemPrompt`](../../core/pkg/execution.go).
+role-specific input schemas from [`RoleTools`](../../core/pkg/mcp/mcp_tools.go). Core
+assembles role instructions from [`bindingSystemPrompt`](../../core/pkg/runtime/execution.go).
 
 All roles have `get_internal_event` and `list_internal_events`. The following
 tools complete each role's set.

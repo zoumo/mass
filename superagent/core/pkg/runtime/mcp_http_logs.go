@@ -1,6 +1,7 @@
 package core
 
 import (
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 
 	"bytes"
@@ -29,7 +30,7 @@ func newMCPRequestLogger(s *Server, r *http.Request, serverName string) *mcpRequ
 		logger:          s.httpLog().With("mcpServer", serverName),
 		requestID:       requestIDFromContext(r.Context()),
 		remoteAddr:      r.RemoteAddr,
-		protocolVersion: boundedLogString(r.Header.Get(mcpProtocolVersionHeader), maxMCPLogIdentifier),
+		protocolVersion: boundedLogString(r.Header.Get(mcppkg.ProtocolVersionHeader), maxMCPLogIdentifier),
 		contentLength:   r.ContentLength,
 		traceID:         requestTraceIDFromContext(r.Context()),
 		start:           time.Now(),
@@ -55,7 +56,7 @@ func (l *mcpRequestLogger) authenticated(binding sessionpkg.SessionBinding) {
 	l.log("authenticated", append(mcpBindingLogArgs(binding), "authMs", time.Since(l.start).Milliseconds())...)
 }
 
-func (l *mcpRequestLogger) decoded(request mcpHTTPRequest, tool string, bodyBytes int, bodyMs int64) {
+func (l *mcpRequestLogger) decoded(request mcppkg.Request, tool string, bodyBytes int, bodyMs int64) {
 	args := []any{"rpcMethod", request.Method, "bodyBytes", bodyBytes, "bodyMs", bodyMs}
 	if id := mcpJSONRPCID(request.ID); id != "" {
 		args = append(args, "jsonrpcId", id)
@@ -139,11 +140,11 @@ func mcpJSONRPCID(raw json.RawMessage) string {
 	return boundedLogString(id, maxMCPLogIdentifier)
 }
 
-func mcpRequestToolName(request mcpHTTPRequest) string {
+func mcpRequestToolName(request mcppkg.Request) string {
 	if request.Method != "tools/call" {
 		return ""
 	}
-	return boundedLogString(mcpToolName(request.Params), maxMCPLogIdentifier)
+	return boundedLogString(mcppkg.ToolName(request.Params), maxMCPLogIdentifier)
 }
 
 type mcpResponseStatusWriter struct {

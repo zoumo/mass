@@ -2,6 +2,8 @@ package core
 
 import (
 	"encoding/json"
+	httppkg "github.com/zoumo/mass/superagent/core/pkg/http"
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"net/http"
 	"reflect"
 
@@ -67,7 +69,7 @@ func (s *Server) newHTTPAPI() *httpAPI {
 	s.registerTelemetryResources(api)
 	s.registerStatus(api)
 	s.registerMassd(api)
-	registerWeb(router)
+	httppkg.RegisterWeb(router)
 	return api
 }
 
@@ -108,11 +110,11 @@ func (s *Server) registerMCP(api *httpAPI) {
 		Method: http.MethodPost, Tags: []string{"MCP"},
 		Security: bearerSecurity(roleBearer),
 		Parameters: []*huma.Param{
-			{Name: mcpProtocolVersionHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString, Enum: []any{mcpModernProtocolVersion}}},
-			{Name: mcpMethodHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString}},
-			{Name: mcpNameHeader, In: "header", Description: "Required for tools/call. Mirrors params.name.", Schema: &huma.Schema{Type: huma.TypeString}},
+			{Name: mcppkg.ProtocolVersionHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString, Enum: []any{mcppkg.ModernProtocolVersion}}},
+			{Name: mcppkg.MethodHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString}},
+			{Name: mcppkg.NameHeader, In: "header", Description: "Required for tools/call. Mirrors params.name.", Schema: &huma.Schema{Type: huma.TypeString}},
 		},
-		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[mcpHTTPRequest]()))},
+		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[mcppkg.Request]()))},
 		Responses: map[string]*huma.Response{
 			"200": jsonResponse("JSON-RPC reply", wireResponse),
 			"400": jsonResponse("Invalid request or protocol version", &huma.Schema{OneOf: []*huma.Schema{wireResponse, api.schema(reflect.TypeFor[coreHTTPError]())}}),
@@ -139,15 +141,15 @@ func (s *Server) registerCUA(api *httpAPI) {
 	wireResponse := api.schema(reflect.TypeFor[mcpHTTPResponse]())
 	coreError := api.schema(reflect.TypeFor[coreHTTPError]())
 	api.registerRaw(huma.Operation{
-		Method: http.MethodPost, Path: cuaMCPPath, OperationID: "callCuaMcp", Tags: []string{"MCP"},
+		Method: http.MethodPost, Path: mcppkg.CUAPath, OperationID: "callCuaMcp", Tags: []string{"MCP"},
 		Summary:  "Exchange stateless CUA MCP 2026-07-28 JSON-RPC messages",
 		Security: bearerSecurity(roleBearer),
 		Parameters: []*huma.Param{
-			{Name: mcpProtocolVersionHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString, Enum: []any{mcpModernProtocolVersion}}},
-			{Name: mcpMethodHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString}},
-			{Name: mcpNameHeader, In: "header", Description: "Required for tools/call. Mirrors params.name.", Schema: &huma.Schema{Type: huma.TypeString}},
+			{Name: mcppkg.ProtocolVersionHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString, Enum: []any{mcppkg.ModernProtocolVersion}}},
+			{Name: mcppkg.MethodHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString}},
+			{Name: mcppkg.NameHeader, In: "header", Description: "Required for tools/call. Mirrors params.name.", Schema: &huma.Schema{Type: huma.TypeString}},
 		},
-		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[mcpHTTPRequest]()))},
+		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[mcppkg.Request]()))},
 		Responses: map[string]*huma.Response{
 			"200": jsonResponse("JSON-RPC reply", wireResponse),
 			"400": jsonResponse("Invalid request or protocol version", &huma.Schema{OneOf: []*huma.Schema{wireResponse, coreError}}),

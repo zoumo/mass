@@ -1,6 +1,7 @@
 package core
 
 import (
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 
 	"fmt"
@@ -151,7 +152,7 @@ func (c Config) managedMCPServers(b sessionpkg.SessionBinding) ([]runtime.MCPSer
 	}}}
 	servers := []runtime.MCPServer{{Name: endpoint.name, Type: runtime.MCPTransportHTTP, URL: origin + endpoint.path, Headers: headers}}
 	if c.RemoteComputer != nil && cuaRole(b.Role) {
-		cuaEndpoint := origin + cuaMCPPath
+		cuaEndpoint := origin + mcppkg.CUAPath
 		servers = append(servers, runtime.MCPServer{Name: cuaMCPName, Type: runtime.MCPTransportHTTP, URL: cuaEndpoint, Headers: headers})
 	}
 	return servers, nil
