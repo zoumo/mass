@@ -1,4 +1,4 @@
-package core
+package delivery
 
 import (
 	"encoding/json"
@@ -17,13 +17,13 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 		const suffix = `"}]`
 		return json.RawMessage(prefix + strings.Repeat("a", size-len(prefix)-len(suffix)) + suffix)
 	}
-	view := internalEvent{ID: "first", Kind: routeRequestKind}
+	view := Event{ID: "first", Kind: routeRequestKind}
 	require.NoError(t, view.attachMessageContent("dws", message(inlineMessageBytes)))
 	require.Len(t, view.messageContent, 1)
 	require.NoError(t, view.attachMessageContent("dws", message(inlineMessageBytes+1)))
 	require.Len(t, view.messageContent, 1)
 
-	batch := newMarkdownInputBatch(SessionBinding{Role: "router", RuntimeType: "codex"})
+	batch := newMarkdownInputBatch(Binding{Role: "router", RuntimeType: "codex"})
 	view.messageContent[0].Blocks = append(view.messageContent[0].Blocks,
 		events.ContentBlock{Image: &events.ContentBlockImage{Data: "aA==", MIMEType: "image/png"}},
 		events.ContentBlock{Audio: &events.ContentBlockAudio{Data: "aA==", MIMEType: "audio/wav"}},
@@ -31,7 +31,7 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 			URI: "https://media.example.invalid/only-read-by-reference.pdf", Name: "PDF", MIMEType: new("application/pdf"),
 		}},
 	)
-	added, enriched, err := batch.appendEvent(view, internalEvent{ID: view.ID, Kind: view.Kind})
+	added, enriched, err := batch.appendEvent(view, Event{ID: view.ID, Kind: view.Kind})
 	require.NoError(t, err)
 	require.True(t, added && enriched)
 	input, err := batch.input()
@@ -48,7 +48,7 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 	}
 	require.Equal(t, size, batch.size)
 
-	minimal := internalEvent{ID: "second", Kind: contextSupplement}
+	minimal := Event{ID: "second", Kind: contextSupplement}
 	exact := minimal
 	content := model.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":""}`)}
 	exact.Content = &content
@@ -72,23 +72,23 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 }
 
 func TestTicketMarkdownSharesSnapshotAcrossEvents(t *testing.T) {
-	batch := newMarkdownInputBatch(SessionBinding{Role: "ticket", RuntimeType: "codex"})
-	ticket := &Ticket{
+	batch := newMarkdownInputBatch(Binding{Role: "ticket", RuntimeType: "codex"})
+	ticket := &TicketFacts{
 		ID: "ticket-1", Status: "active", Revision: 7, Title: "Verify the release.",
 	}
 	image := events.ContentBlock{Image: &events.ContentBlockImage{Data: "aA==", MIMEType: "image/png"}}
-	start := internalEvent{ID: "start", Kind: ticketSessionStarted}
+	start := Event{ID: "start", Kind: ticketSessionStarted}
 	startView := start
 	startView.ticket = ticket
 	startView.messageContent = []eventMessageContent{{RefIndex: 1, Blocks: []events.ContentBlock{image}}}
-	update := internalEvent{
+	update := Event{
 		ID: "update", Kind: ticketSessionUpdateKind,
 		Content: &model.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue."}`)},
 	}
 	updateView := update
 	updateView.ticket = ticket
 	updateView.messageContent = []eventMessageContent{{RefIndex: 2, Blocks: []events.ContentBlock{events.Text("Evidence")}}}
-	for _, pair := range [][2]internalEvent{{startView, start}, {updateView, update}} {
+	for _, pair := range [][2]Event{{startView, start}, {updateView, update}} {
 		added, enriched, err := batch.appendEvent(pair[0], pair[1])
 		require.NoError(t, err)
 		require.True(t, added && enriched)

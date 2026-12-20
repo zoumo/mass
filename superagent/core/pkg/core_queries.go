@@ -13,6 +13,7 @@ import (
 
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
@@ -194,7 +195,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		return p, model.Problem("invalid_argument", "limit must be between 1 and 200")
 	}
 	if source != nil {
-		return s.listOutboxDelivery(ctx, *source, token, limit)
+		return s.delivery.ListOutboxDelivery(ctx, delivery.Source{Source: source.Source, AccountID: source.AccountID}, token, limit)
 	}
 	scopeID := ""
 	if binding != nil {

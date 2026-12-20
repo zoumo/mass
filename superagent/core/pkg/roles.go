@@ -107,7 +107,7 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	case "reply_trigger_message":
 		var args delivery.ReplyRequest
 		if err = decodeStrict(raw, &args); err == nil {
-			result, err = s.store.reply(ctx, b, args)
+			result, err = s.store.delivery.Reply(ctx, deliveryBinding(b), args)
 		}
 	case "get_internal_event":
 		var args struct {
@@ -118,7 +118,7 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 			if args.ID == "" {
 				return nil, model.Problem("invalid_argument", "event_id is required")
 			}
-			result, err = s.store.queryEvents(ctx, b, args.ID, eventListArgs{})
+			result, err = s.store.delivery.QueryEvents(ctx, deliveryBinding(b), args.ID, delivery.EventQuery{})
 		}
 	case "list_internal_events":
 		args := eventListArgs{Limit: 5}
@@ -126,7 +126,7 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 			if args.Limit < 1 || args.Limit > 200 {
 				return nil, model.Problem("invalid_argument", "limit must be between 1 and 200")
 			}
-			result, err = s.store.queryEvents(ctx, b, "", args)
+			result, err = s.store.delivery.QueryEvents(ctx, deliveryBinding(b), "", delivery.EventQuery{Limit: args.Limit, Cursor: args.Cursor, IssueID: string(args.IssueID), TicketID: string(args.TicketID)})
 		}
 	default:
 		err = model.Problem("forbidden", "tool is outside current role capability")
