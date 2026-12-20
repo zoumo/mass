@@ -1,0 +1,28 @@
+package issue
+
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+
+func after(d time.Duration) string {
+	return time.Now().UTC().Add(d).Format("2006-01-02T15:04:05.000000000Z")
+}
+
+// ScheduleArchives arms the Issue and all of its active Ticket bindings in the
+// same transaction that records the terminal Issue decision.
+func ScheduleArchives(ctx context.Context, tx *sql.Tx, value Issue, eventID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.archive',
+ json_object('operationId',?1||':'||id,'expectedRevision',CASE role WHEN 'issue' THEN ?2
+ ELSE (SELECT body->>'$.revision' FROM tickets WHERE id=owner_id) END,'nextAttemptAt',?3))
+ WHERE (role='issue' AND owner_id=?4 OR role='ticket' AND owner_id IN (SELECT id FROM tickets WHERE issue_id=?4))
+ AND (session_uid IS NOT NULL OR body->>'$.preparationStarted')`, eventID, value.Revision, after(time.Second), value.ID)
+	return err
+}
+
+// CancelArchive removes the pending archive receipt for a current binding.
+func CancelArchive(ctx context.Context, tx *sql.Tx, bindingID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_remove(body,'$.archive') WHERE id=? AND retired_at IS NULL`, bindingID)
+	return err
+}

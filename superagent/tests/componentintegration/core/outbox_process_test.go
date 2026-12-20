@@ -14,6 +14,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -395,9 +396,9 @@ func TestOutboxPermanentFailureAfterIssueStatusChange(t *testing.T) {
 			deliveredID := corefixture.WaitDelivered(t, p, source.MessageID, "issue", binding.OwnerID)
 			decodeInternalBatch(t, peer.next(t, "turn/start"), deliveredID)
 			issue := startRoleMCP(t, f, binding)
-			var decisionState core.Issue
+			var decisionState issuepkg.Issue
 			if status == "blocked" {
-				decisionState = mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("wait", 1, corefixture.MarkdownReply("Confirm implementation")))
+				decisionState = mcpWork[issuepkg.Issue](t, issue, "update_issue_block", issueBlockArgs("wait", 1, corefixture.MarkdownReply("Confirm implementation")))
 			}
 			reply := mcpWork[delivery.OutboxItem](t, issue, "reply_trigger_message", delivery.ReplyRequest{
 				OperationID: "answer", MessageID: source.MessageID, Content: corefixture.MarkdownReply("Final answer"),
@@ -405,9 +406,9 @@ func TestOutboxPermanentFailureAfterIssueStatusChange(t *testing.T) {
 
 			switch status {
 			case "completed":
-				decisionState = mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("done", 1, source.MessageID))
+				decisionState = mcpWork[issuepkg.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("done", 1, source.MessageID))
 			case "canceled":
-				decisionState = mcpWork[core.Issue](t, issue, "cancel_issue", corefixture.CancelIssue("cancel", 1))
+				decisionState = mcpWork[issuepkg.Issue](t, issue, "cancel_issue", corefixture.CancelIssue("cancel", 1))
 			}
 			require.Equal(t, status, decisionState.Status)
 
@@ -441,7 +442,7 @@ func TestOutboxPermanentFailureAfterIssueStatusChange(t *testing.T) {
 			require.Len(t, event.Refs, 2)
 			require.JSONEq(t, `{"kind":"outbox","id":"`+reply.ID+`"}`, string(event.Refs[0]))
 			require.JSONEq(t, `{"kind":"trigger_message","id":"`+source.MessageID+`"}`, string(event.Refs[1]))
-			current := mcpWork[core.Issue](t, issue, "get_issue", struct{}{})
+			current := mcpWork[issuepkg.Issue](t, issue, "get_issue", struct{}{})
 			require.Equal(t, decisionState.Status, current.Status)
 			require.Equal(t, decisionState.StatusContent, current.StatusContent)
 			require.Equal(t, decisionState.Revision, current.Revision)

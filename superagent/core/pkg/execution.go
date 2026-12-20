@@ -26,10 +26,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
-	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
@@ -355,29 +353,6 @@ func makeSpec(c Config, b SessionBinding) (resource.SessionSpec, error) {
 		return resource.SessionSpec{}, err
 	}
 	return spec, nil
-}
-
-func (s *Store) newIssue(ctx context.Context, tx *sql.Tx, key, digest string, n routing.NewIssue, at string) (string, error) {
-	if err := checkWorkspace(n.Workspace); err != nil {
-		return "", err
-	}
-	t := Issue{Title: n.Title, Workspace: n.Workspace, Status: "active", Revision: 1, CreatedAt: at, UpdatedAt: at}
-	issues := storage.EntClientForTx(tx).Issue
-	row, err := issues.Create().SetCreatedAt(at).SetBody([]byte("{}")).SetCreationKey(key).SetCreationDigest(digest).Save(ctx)
-	if err != nil {
-		return "", storageError()
-	}
-	stored, err := issues.Query().Where(issue.IDEQ(row.ID)).Select(issue.FieldBusinessID).Only(ctx)
-	if err != nil || stored.BusinessID == "" {
-		return "", storageError()
-	}
-	t.ID = stored.BusinessID
-	b, err := s.createBinding(ctx, tx, "issue", t.ID, t.Workspace, at, 1)
-	if err != nil {
-		return "", err
-	}
-	t.SessionBindingID = b.ID
-	return t.ID, saveIssue(ctx, tx, &t)
 }
 
 func checkBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {

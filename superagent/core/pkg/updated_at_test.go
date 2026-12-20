@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
@@ -30,7 +30,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	require.NoError(t, saveIssue(ctx, tx, &Issue{ID: "mass-i1", Title: "Issue"}))
+	require.NoError(t, issuepkg.Save(ctx, tx, &issuepkg.Issue{ID: "mass-i1", Title: "Issue"}))
 	require.NoError(t, saveTicket(ctx, tx, &Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", Title: "Ticket"}))
 	require.NoError(t, tx.Commit())
 
@@ -38,7 +38,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT updated_at,body FROM issues WHERE id='mass-i1'").Scan(&issueAt, &issueBody))
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT updated_at,body FROM tickets WHERE id='mass-i1-t1'").Scan(&ticketAt, &ticketBody))
 	require.Greater(t, ticketAt, issueAt)
-	var storedIssue Issue
+	var storedIssue issuepkg.Issue
 	require.NoError(t, json.Unmarshal([]byte(issueBody), &storedIssue))
 	require.Equal(t, issueAt, storedIssue.UpdatedAt)
 	var storedTicket Ticket
@@ -66,9 +66,9 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
-	issueID, err := store.newIssue(ctx, tx, "issue", "", routing.NewIssue{Title: "Issue", Workspace: t.TempDir()}, createdAt.Format(model.UTCTimestamp))
+	issueID, err := store.issue.Create(ctx, tx, "issue", "", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, createdAt.Format(model.UTCTimestamp))
 	require.NoError(t, err)
-	issue, err := readIssue(ctx, tx, issueID)
+	issue, err := issuepkg.Read(ctx, tx, issueID)
 	require.NoError(t, err)
 	require.Equal(t, issue.CreatedAt, issue.UpdatedAt)
 	binding, err := readBindingByID(ctx, tx, issue.SessionBindingID)
@@ -91,9 +91,9 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 		return record.UpdatedAt
 	}
 
-	issueResponse, err := store.mutateIssue(ctx, binding, "retitle_issue", []byte(`{"operationId":"rename","expectedRevision":1,"title":"Renamed"}`))
+	issueResponse, err := store.issue.Mutate(ctx, issueBinding(binding), "retitle_issue", []byte(`{"operationId":"rename","expectedRevision":1,"title":"Renamed"}`))
 	require.NoError(t, err)
-	var issueReceipt Issue
+	var issueReceipt issuepkg.Issue
 	require.NoError(t, json.Unmarshal(issueResponse.(json.RawMessage), &issueReceipt))
 	require.Equal(t, createdAt.Add(time.Nanosecond).Format(model.UTCTimestamp), issueReceipt.UpdatedAt)
 	require.Equal(t, issueReceipt.UpdatedAt, readTimestamp("issues", issueID))
@@ -241,11 +241,11 @@ INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) 
 	require.JSONEq(t, `{"id":"mass-i1"}`, string(first.Items[0]))
 	require.NotEmpty(t, first.NextCursor)
 
-	issue := Issue{ID: "mass-i3", Title: "Updated"}
+	issue := issuepkg.Issue{ID: "mass-i3", Title: "Updated"}
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
-	require.NoError(t, saveIssue(ctx, tx, &issue))
+	require.NoError(t, issuepkg.Save(ctx, tx, &issue))
 	require.NoError(t, tx.Commit())
 	require.Greater(t, issue.UpdatedAt, first.UpdatedThrough)
 
@@ -257,7 +257,7 @@ INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) 
 
 	nextRound := readPage(second.UpdatedThrough, "")
 	require.Len(t, nextRound.Items, 1)
-	var updated Issue
+	var updated issuepkg.Issue
 	require.NoError(t, json.Unmarshal(nextRound.Items[0], &updated))
 	require.Equal(t, issue.ID, updated.ID)
 	require.Equal(t, issue.Title, updated.Title)

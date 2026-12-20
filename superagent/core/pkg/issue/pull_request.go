@@ -1,4 +1,4 @@
-package core
+package issue
 
 import (
 	"context"
@@ -11,18 +11,10 @@ import (
 	"strings"
 	"unicode"
 
-	issuemodel "github.com/zoumo/mass/superagent/core/pkg/issue"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 )
-
-// PR registrations outlive subscriptions. Resolve the current relationship
-// in the same snapshot as the Issue, including subscriptions created by routing.
-const issueWithSubscriptions = `json_replace(` + issueProjection + `,'$.pullRequests',(
- SELECT json_group_array(json_patch(pr.value,json_object('subscriptionId',sub.id)) ORDER BY pr.key)
- FROM json_each(issues.body,'$.pullRequests') pr
- LEFT JOIN thread_subscriptions sub ON sub.issue_id=issues.id AND sub.thread_id=pr.value->>'$.threadId'
-))`
 
 var (
 	githubPullPath  = regexp.MustCompile(`(?i)^/([a-z0-9-]+)/([a-z0-9_.-]+)/pull/(\d+)/?$`)
@@ -50,8 +42,6 @@ func canonicalPullRequestURL(raw string) (string, error) {
 		}
 		return fmt.Sprintf("https://github.com/%s/%s/pull/%d", strings.ToLower(parts[1]), strings.ToLower(parts[2]), number), nil
 	}
-	// AntCode publishes the PR page without query or fragment. Other
-	// providers may use both as part of the Thread identity.
 	if antCodePullPath.MatchString(u.EscapedPath()) {
 		u.RawQuery, u.Fragment, u.RawFragment, u.ForceQuery = "", "", "", false
 		return u.String(), nil
@@ -59,7 +49,11 @@ func canonicalPullRequestURL(raw string) (string, error) {
 	return raw, nil
 }
 
-func (s *Store) registerPullRequests(ctx context.Context, b SessionBinding, raw []byte) (json.RawMessage, error) {
+// CanonicalPullRequestURL is exported for package-local and component tests
+// that validate the stable provider URL identity.
+func CanonicalPullRequestURL(raw string) (string, error) { return canonicalPullRequestURL(raw) }
+
+func (s *Service) RegisterPullRequests(ctx context.Context, b Binding, raw []byte) (json.RawMessage, error) {
 	if b.Role != "issue" && b.Role != "ticket" {
 		return nil, model.Problem("forbidden", "only Issue and Ticket can register pull requests")
 	}
@@ -73,8 +67,8 @@ func (s *Store) registerPullRequests(ctx context.Context, b SessionBinding, raw 
 	if len(request.URLs) == 0 {
 		return nil, model.Problem("invalid_argument", "urls must contain at least one pull request")
 	}
-	var urls []string
-	seen := make(map[string]bool)
+	urls := make([]string, 0, len(request.URLs))
+	seen := make(map[string]bool, len(request.URLs))
 	for _, rawURL := range request.URLs {
 		canonical, err := canonicalPullRequestURL(rawURL)
 		if err != nil {
@@ -85,47 +79,52 @@ func (s *Store) registerPullRequests(ctx context.Context, b SessionBinding, raw 
 			urls = append(urls, canonical)
 		}
 	}
-
-	return s.commitWork(ctx, b, "register_pull_requests", request.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		// Check the immutable registration before touching a subscription
-		// that the Issue may have removed since the original call.
+	return s.commit(ctx, b, "issue.pull_request_register", request.OperationID, func(ctx context.Context, tx *sql.Tx, b Binding) (any, error) {
 		key := model.CreationKey("pr", b.OwnerID, request.OperationID)
 		eventID := model.CreationID(key, urls)
-		receipt := map[string]string{"event_id": eventID}
-		exists, err := existingCreation(ctx, tx, "internal_events", "event_id", key, eventID)
-		if err != nil || exists {
-			return receipt, err
+		var existing string
+		err := tx.QueryRowContext(ctx, "SELECT event_id FROM internal_events WHERE event_id GLOB ?", key+"_*").Scan(&existing)
+		if err == nil {
+			if existing != eventID {
+				return nil, model.Problem("conflict", "operationId has different pull request parameters")
+			}
+			return map[string]string{"event_id": eventID}, nil
+		}
+		if err != sql.ErrNoRows {
+			return nil, storageError()
 		}
 		issueID := b.OwnerID
-		recipient := eventIdentity{Kind: "core"}
+		recipient := delivery.Identity{Kind: "core"}
 		if b.Role == "ticket" {
 			issueID = b.IssueID
 			recipient = participant("issue", issueID)
 		}
-		issue, err := readIssue(ctx, tx, issueID)
+		value, err := Read(ctx, tx, issueID)
 		if err != nil {
 			return nil, err
 		}
-		event := internalEvent{
-			ID:        eventID,
-			Kind:      "pull_request_registered",
-			Sender:    participant(b.Role, b.OwnerID),
-			Recipient: recipient,
-			Content:   markdownText(strings.Join(urls, "\n")),
-		}
-		event.Refs, err = subscribePullRequests(ctx, tx, &issue, urls)
+		references, err := subscribePullRequests(ctx, tx, &value, urls)
 		if err != nil {
 			return nil, err
 		}
-		return receipt, enqueueInternalEvent(ctx, tx, event)
-	})
+		event := delivery.Event{
+			ID: eventID, Kind: "pull_request_registered",
+			Sender: bindingIdentity(b), Recipient: recipient,
+			Content: markdownText(strings.Join(urls, "\n")), Refs: references,
+			InternalInfo: mustJSON(map[string]string{"event_id": eventID}),
+		}
+		if err := delivery.EnqueueEvent(ctx, tx, event); err != nil {
+			return nil, err
+		}
+		return map[string]string{"event_id": eventID}, nil
+	}, nil)
 }
 
-func subscribePullRequests(ctx context.Context, tx *sql.Tx, issue *Issue, urls []string) ([]EventReference, error) {
-	refs := make([]EventReference, 0, len(urls))
-	byURL := make(map[string]int, len(issue.PullRequests))
-	for i, pr := range issue.PullRequests {
-		byURL[pr.CanonicalURL] = i
+func subscribePullRequests(ctx context.Context, tx *sql.Tx, value *Issue, urls []string) ([]delivery.Reference, error) {
+	references := make([]delivery.Reference, 0, len(urls))
+	byURL := make(map[string]int, len(value.PullRequests))
+	for i, pull := range value.PullRequests {
+		byURL[pull.CanonicalURL] = i
 	}
 	at := model.Now()
 	changed := false
@@ -135,23 +134,40 @@ func subscribePullRequests(ctx context.Context, tx *sql.Tx, issue *Issue, urls [
 			if _, err := routing.UpsertThread(ctx, tx, threadID, "", "", at, ""); err != nil {
 				return nil, err
 			}
-			index = len(issue.PullRequests)
-			issue.PullRequests = append(issue.PullRequests, issuemodel.PullRequest{
-				ID: fmt.Sprintf("%s-pr%d", issue.ID, index+1), IssueID: issue.ID,
+			index = len(value.PullRequests)
+			value.PullRequests = append(value.PullRequests, PullRequest{
+				ID: fmt.Sprintf("%s-pr%d", value.ID, index+1), IssueID: value.ID,
 				CanonicalURL: threadID, ThreadID: threadID, CreatedAt: at,
 			})
+			byURL[threadID] = index
 		}
-		pr := &issue.PullRequests[index]
-		created, err := routing.EnsureSubscription(ctx, tx, routing.Subscription{ThreadID: threadID, IssueID: issue.ID, PullRequestID: pr.ID, CreatedAt: at})
+		pull := &value.PullRequests[index]
+		created, err := routing.EnsureSubscription(ctx, tx, routing.Subscription{ThreadID: threadID, IssueID: value.ID, PullRequestID: pull.ID, CreatedAt: at})
 		if err != nil {
 			return nil, err
 		}
 		changed = changed || !known || created
-		refs = append(refs, EventReference{Kind: "pull_request", ID: pr.ID})
+		references = append(references, delivery.Reference{Kind: "pull_request", ID: pull.ID})
 	}
 	if changed {
-		issue.Revision++
-		return refs, saveIssue(ctx, tx, issue)
+		value.Revision++
+		if err := Save(ctx, tx, value); err != nil {
+			return nil, err
+		}
 	}
-	return refs, nil
+	return references, nil
+}
+
+func markdownText(text string) *model.StructuredContent {
+	return &model.StructuredContent{Type: "markdown", Data: mustJSON(struct {
+		Text string `json:"text"`
+	}{Text: text})}
+}
+
+func mustJSON(value any) json.RawMessage {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return raw
 }

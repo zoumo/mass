@@ -17,6 +17,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -109,9 +110,9 @@ func (f *titleFixture) createTicket(t *testing.T, title string, start bool) core
 	return corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "create_ticket", input)
 }
 
-func (f *titleFixture) editIssue(t *testing.T, revision int, title string) core.Issue {
+func (f *titleFixture) editIssue(t *testing.T, revision int, title string) issuepkg.Issue {
 	t.Helper()
-	return corefixture.RoleWork[core.Issue](t, f.process, f.issueToken, "retitle_issue", map[string]any{
+	return corefixture.RoleWork[issuepkg.Issue](t, f.process, f.issueToken, "retitle_issue", map[string]any{
 		"operationId": "edit-" + title, "expectedRevision": revision, "title": title,
 	})
 }
@@ -164,7 +165,7 @@ func TestSessionTitleRollbackAndOfflineRecovery(t *testing.T) {
 	})
 	require.Equal(t, http.StatusBadRequest, status, string(body))
 	require.Contains(t, string(body), "invalid_argument")
-	issue := corefixture.ReadRecord[core.Issue](t, f.process, "issues/"+f.issue.OwnerID)
+	issue := corefixture.ReadRecord[issuepkg.Issue](t, f.process, "issues/"+f.issue.OwnerID)
 	require.Equal(t, "原 Issue 标题", issue.Title)
 	require.Equal(t, 1, issue.Revision)
 	f.expectQuiet(t)

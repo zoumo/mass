@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
@@ -129,7 +130,7 @@ func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string
 			return nil, model.Problem("stale_binding", "Issue binding changed")
 		}
 		for _, ref := range r.Refs {
-			if err := checkIssueEvidence(ctx, tx, issue.ID, ref); err != nil {
+			if err := issuepkg.CheckEvidence(ctx, tx, issue.ID, issuepkg.EventReference{Kind: ref.Kind, ID: ref.ID, Inline: ref.Inline}); err != nil {
 				return nil, err
 			}
 		}
@@ -145,7 +146,7 @@ func (s *Store) ticketCommand(ctx context.Context, b SessionBinding, tool string
 	})
 }
 
-func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBinding, issue Issue, id, tool string, create CreateTicketRequest, r TicketRequest) (WorkReceipt, internalEvent, error) {
+func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBinding, issue issuepkg.Issue, id, tool string, create CreateTicketRequest, r TicketRequest) (WorkReceipt, internalEvent, error) {
 	var t Ticket
 	var err error
 	var event internalEvent
@@ -171,7 +172,7 @@ func (s *Store) applyTicketCommand(ctx context.Context, tx *sql.Tx, b SessionBin
 	case "create_ticket":
 		event.Kind, event.Content, event.Refs = "ticket_created", markdownText(t.Title), nil
 	case "reopen_ticket":
-		if err := cancelArchive(ctx, tx, t.CurrentSessionBindingID); err != nil {
+		if err := issuepkg.CancelArchive(ctx, tx, t.CurrentSessionBindingID); err != nil {
 			return result, event, err
 		}
 		t.Status, t.StatusContent = "pending", nil

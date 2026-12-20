@@ -2,12 +2,13 @@ package core
 
 import (
 	"encoding/json"
-	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
@@ -30,7 +31,7 @@ func TestTicketReferenceSelection(t *testing.T) {
 		for _, tool := range []string{"block_ticket", "complete_ticket", "cancel_ticket"} {
 			require.Equal(t, "invalid_argument", errorCode(decodeTicketInput(input, tool, &TicketRequest{})), tool, value)
 		}
-		_, err := decodeIssueChange("complete_issue", input)
+		err := issuepkg.ValidateMutation("complete_issue", input)
 		require.Equal(t, "invalid_argument", errorCode(err))
 		internal := []byte(`{"refs":[{"kind":"internal_event","id":"e","inline":` + value + `}]}`)
 		for _, tool := range []string{"create_ticket", "reopen_ticket", "send_to_ticket", "supplement_ticket", "reply_issue"} {

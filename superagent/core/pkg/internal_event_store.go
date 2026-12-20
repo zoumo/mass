@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"strings"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -76,7 +77,7 @@ type internalEvent struct {
 	threadID       string
 	routing        json.RawMessage
 	quotedReply    json.RawMessage
-	issue          *Issue
+	issue          *issuepkg.Issue
 	ticket         *Ticket
 	messageContent []eventMessageContent
 }
@@ -114,7 +115,7 @@ func (d *internalEvent) agentPromptFields() map[string]any {
 	return event
 }
 
-func issuePromptFields(issue *Issue) map[string]any {
+func issuePromptFields(issue *issuepkg.Issue) map[string]any {
 	return map[string]any{
 		"id": issue.ID, "title": issue.Title, "workspace": issue.Workspace,
 		"status": issue.Status, "revision": issue.Revision,
@@ -276,7 +277,7 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 func checkEventIdentity(ctx context.Context, tx *sql.Tx, r eventIdentity, recipient bool) error {
 	switch r.Kind {
 	case "issue":
-		_, err := readIssue(ctx, tx, r.IssueID)
+		_, err := issuepkg.Read(ctx, tx, r.IssueID)
 		return err
 	case "ticket":
 		if !recipient {

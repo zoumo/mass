@@ -17,22 +17,6 @@ type BindingArchive struct {
 	LastError        string `json:"lastError,omitempty"`
 }
 
-func scheduleIssueArchives(ctx context.Context, tx *sql.Tx, issue Issue, eventID string) error {
-	// Give the caller time to consume the tool result. MASS checks for active
-	// work at Archive admission, including work that started after our read.
-	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.archive',
- json_object('operationId',?1||':'||id,'expectedRevision',CASE role WHEN 'issue' THEN ?2
- ELSE (SELECT body->>'$.revision' FROM tickets WHERE id=owner_id) END,'nextAttemptAt',?3))
- WHERE (role='issue' AND owner_id=?4 OR role='ticket' AND owner_id IN (SELECT id FROM tickets WHERE issue_id=?4))
- AND (session_uid IS NOT NULL OR body->>'$.preparationStarted')`, eventID, issue.Revision, after(time.Second), issue.ID)
-	return err
-}
-
-func cancelArchive(ctx context.Context, tx *sql.Tx, id string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_remove(body,'$.archive') WHERE id=? AND retired_at IS NULL`, id)
-	return err
-}
-
 type archiveExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }

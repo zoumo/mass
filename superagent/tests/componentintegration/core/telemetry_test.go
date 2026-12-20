@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -334,9 +335,9 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	response := corefixture.DecodeMCPResponse(t, body, "2")
 	require.Nil(t, response.Error)
 	var result struct {
-		ResultType        string     `json:"resultType"`
-		StructuredContent core.Issue `json:"structuredContent"`
-		IsError           *bool      `json:"isError"`
+		ResultType        string         `json:"resultType"`
+		StructuredContent issuepkg.Issue `json:"structuredContent"`
+		IsError           *bool          `json:"isError"`
 		Content           []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`

@@ -8,7 +8,6 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/resource"
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
-	"github.com/zoumo/mass/superagent/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/core/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/internal/ent/ticket"
@@ -29,41 +28,9 @@ func decodeEntityJSON[T any](body []byte, err error) (T, error) {
 }
 
 const (
-	issueBindingID   = `(SELECT id FROM session_bindings WHERE role='issue' AND owner_id=issues.id AND retired_at IS NULL)`
 	ticketBindingID  = `(SELECT id FROM session_bindings WHERE role='ticket' AND owner_id=tickets.id AND retired_at IS NULL)`
-	issueProjection  = `json_patch(issues.body,json_object('sessionBindingId',` + issueBindingID + `))`
 	ticketProjection = `json_patch(tickets.body,json_object('currentSessionBindingId',` + ticketBindingID + `))`
 )
-
-func readIssue(ctx context.Context, tx *sql.Tx, id string) (Issue, error) {
-	row, err := storage.EntClientForTx(tx).Issue.Query().Where(issue.BusinessIDEQ(id)).Select(issue.FieldBody).Only(ctx)
-	if err != nil {
-		return decodeEntityJSON[Issue](nil, err)
-	}
-	value, err := decodeEntityJSON[Issue](row.Body, nil)
-	if err == nil {
-		err = tx.QueryRowContext(ctx, `SELECT coalesce(`+issueBindingID+`,'') FROM issues WHERE id=?`, id).Scan(&value.SessionBindingID)
-	}
-	return value, err
-}
-
-func saveIssue(ctx context.Context, tx *sql.Tx, value *Issue) error {
-	at, err := nextUpdatedAt(ctx, tx, value.CreatedAt)
-	if err != nil {
-		return err
-	}
-	value.UpdatedAt = at
-	stored := *value
-	stored.SessionBindingID = ""
-	body, err := json.Marshal(stored)
-	if err != nil {
-		return storageError()
-	}
-	if _, err := tx.ExecContext(ctx, "UPDATE issues SET body=?,updated_at=? WHERE id=?", body, at, value.ID); err != nil {
-		return storageError()
-	}
-	return nil
-}
 
 func readTicket(ctx context.Context, tx *sql.Tx, id string, filters ...predicate.Ticket) (Ticket, error) {
 	row, err := storage.EntClientForTx(tx).Ticket.Query().Where(ticket.BusinessIDEQ(id)).Where(filters...).Select(ticket.FieldBody).Only(ctx)

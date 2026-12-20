@@ -11,6 +11,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 )
@@ -74,11 +75,11 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	case "get_trigger_message", "list_trigger_messages", "list_issues", "get_issue", "get_ticket", "list_tickets", "get_scheduled_task":
 		result, err = s.mcpQuery(ctx, b, tool, raw)
 	case "retitle_issue", "update_issue_summary", "update_issue_block", "complete_issue", "cancel_issue", "reopen_issue":
-		result, err = s.store.mutateIssue(ctx, b, tool, raw)
+		result, err = s.store.issue.Mutate(ctx, issueBinding(b), tool, raw)
 	case "create_ticket", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket", "cancel_ticket", "reopen_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
 		result, err = s.store.workCommand(ctx, b, tool, raw)
 	case "register_pull_requests":
-		result, err = s.store.registerPullRequests(ctx, b, raw)
+		result, err = s.store.issue.RegisterPullRequests(ctx, issueBinding(b), raw)
 	case "reply_issue":
 		result, err = s.store.replyIssue(ctx, b, raw)
 	case "route_trigger_messages", "ignore_trigger_messages":
@@ -230,7 +231,7 @@ func projection(kind string, b *SessionBinding) string {
 		if b != nil && b.Role == "router" {
 			return "json_object('id',id,'title',json_extract(body,'$.title'),'summary',json_extract(body,'$.summary'),'statusContent',json_extract(body,'$.statusContent'),'workspace',json_extract(body,'$.workspace'),'status',json_extract(body,'$.status'),'revision',json_extract(body,'$.revision'),'createdAt',created_at,'updatedAt',json_extract(body,'$.updatedAt'))"
 		}
-		return issueProjection
+		return issuepkg.Projection
 	case "session-bindings":
 		return `CASE WHEN role<>'ticket' THEN json_remove(body,'$.recovery.resume.code','$.recovery.resume.reason') ELSE json_set(body,
  '$.startup',json(` + workNotificationProjection("session_bindings", "startEventId") + `),

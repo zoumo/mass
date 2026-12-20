@@ -18,6 +18,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -146,7 +147,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.Equal(t, "completed", accepted.Ticket.Status)
 	conclusion := corefixture.CompleteIssue("finish", 1, foreign.MessageID)
 	conclusion["refs"] = supplement.Refs
-	finished := mcpWork[core.Issue](t, otherIssue, "complete_issue", conclusion)
+	finished := mcpWork[issuepkg.Issue](t, otherIssue, "complete_issue", conclusion)
 	require.Equal(t, "completed", finished.Status)
 	for _, item := range []core.Ticket{fix.Ticket, again.Ticket} {
 		result := mcpWork[core.WorkReceipt](t, issue, "complete_ticket", acceptance("accept-"+item.ID, item, passed))

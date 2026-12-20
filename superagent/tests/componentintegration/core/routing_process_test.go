@@ -23,6 +23,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -401,7 +402,7 @@ func TestRoutingCrashAtomicRoute(t *testing.T) {
 			corefixture.WaitDelivered(t, p, m.MessageID, "issue", issue.OwnerID)
 			require.Len(t, corefixture.Page(t, p, "issues").Items, 1)
 			require.Equal(t, replay.ID, corefixture.Decide(t, p, token, r).ID)
-			require.Equal(t, "mass-i1", corefixture.ReadRecord[core.Issue](t, p, "issues/mass-i1").ID)
+			require.Equal(t, "mass-i1", corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/mass-i1").ID)
 			t.Logf("%s: public restart readback and identical retry preserve one complete decision", stage)
 		})
 	}

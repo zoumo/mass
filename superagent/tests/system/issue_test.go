@@ -13,13 +13,14 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 const note = "Release candidate 42 is ready"
 
 type publishedNote struct {
-	issue   core.Issue
+	issue   issuepkg.Issue
 	binding core.SessionBinding
 	event   string
 	reply   delivery.OutboxItem
@@ -35,12 +36,12 @@ func (sys peerSystem) publish(t *testing.T, request string) publishedNote {
 
 	page := corefixture.Page(t, sys.p, "issues")
 	require.Len(t, page.Items, 1)
-	var issue core.Issue
+	var issue issuepkg.Issue
 	require.NoError(t, json.Unmarshal(page.Items[0], &issue))
 	binding := corefixture.WaitBinding(t, sys.p, "issue", issue.ID, "ready")
 	event := corefixture.WaitDelivered(t, sys.p, first.MessageID, "issue", issue.ID)
 	require.Eventually(t, func() bool {
-		issue = corefixture.ReadRecord[core.Issue](t, sys.p, "issues/"+issue.ID)
+		issue = corefixture.ReadRecord[issuepkg.Issue](t, sys.p, "issues/"+issue.ID)
 		return issue.Status == "completed"
 	}, 20*time.Second, 50*time.Millisecond)
 	require.NotNil(t, issue.StatusContent)

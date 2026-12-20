@@ -7,6 +7,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -39,7 +40,7 @@ func TestIssueGuidance(t *testing.T) {
 			owner := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
 			corefixture.WaitDelivered(t, p, first.MessageID, "issue", owner.OwnerID)
 			issue := startRoleMCP(t, f, owner)
-			read := func() core.Issue { return mcpWork[core.Issue](t, issue, "get_issue", struct{}{}) }
+			read := func() issuepkg.Issue { return mcpWork[issuepkg.Issue](t, issue, "get_issue", struct{}{}) }
 			initial := read()
 			start := func(id, task string, refs ...core.EventReference) core.WorkReceipt {
 				t.Helper()
@@ -91,7 +92,7 @@ func TestIssueGuidance(t *testing.T) {
 				send(first, "Reviewed design B v2 uses seven tables.")
 				request := corefixture.CompleteIssue("deliver", read().Revision, first.MessageID)
 				request["refs"] = []core.EventReference{evidence}
-				done := mcpWork[core.Issue](t, issue, "complete_issue", request)
+				done := mcpWork[issuepkg.Issue](t, issue, "complete_issue", request)
 				require.Equal(t, "completed", done.Status)
 				require.Equal(t, done, read())
 				return
@@ -106,7 +107,7 @@ func TestIssueGuidance(t *testing.T) {
 				t.Helper()
 				quote := send(source, question)
 				reason := corefixture.MarkdownReply(question + " See " + source.MessageID)
-				blocked := mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("wait-"+id, read().Revision, reason))
+				blocked := mcpWork[issuepkg.Issue](t, issue, "update_issue_block", issueBlockArgs("wait-"+id, read().Revision, reason))
 				require.Equal(t, "blocked", blocked.Status)
 				require.Equal(t, &reason, blocked.StatusContent)
 				t.Logf("update_issue_block %s r%d blocked", owner.OwnerID, blocked.Revision)
@@ -115,7 +116,7 @@ func TestIssueGuidance(t *testing.T) {
 				corefixture.WaitDelivered(t, p, next.MessageID, "issue", owner.OwnerID)
 				current := read()
 				require.Equal(t, blocked, current)
-				active := mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("clear-"+id, current.Revision, nil))
+				active := mcpWork[issuepkg.Issue](t, issue, "update_issue_block", issueBlockArgs("clear-"+id, current.Revision, nil))
 				require.Equal(t, "active", active.Status)
 				require.Nil(t, active.StatusContent)
 				require.Equal(t, initial.SessionBindingID, active.SessionBindingID)

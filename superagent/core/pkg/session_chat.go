@@ -21,6 +21,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	massstore "github.com/zoumo/mass/massd/pkg/store"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -141,7 +142,7 @@ func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (SessionBind
 	var current string
 	switch b.Role {
 	case "issue":
-		issue, err := readIssue(ctx, tx, b.OwnerID)
+		issue, err := issuepkg.Read(ctx, tx, b.OwnerID)
 		if err != nil {
 			return b, err
 		}

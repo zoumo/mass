@@ -13,6 +13,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -114,7 +116,7 @@ type coreHeadResponse struct {
 
 func (s *Server) registerCoreReadResources(api *httpAPI) {
 	thread := api.schema(reflect.TypeFor[threadReadProjection]())
-	issue := api.schema(reflect.TypeFor[Issue]())
+	issue := api.schema(reflect.TypeFor[issuepkg.Issue]())
 	issueList := *api.huma.OpenAPI().Components.Schemas.SchemaFromRef(issue.Ref)
 	issueList.Properties = maps.Clone(issueList.Properties)
 	delete(issueList.Properties, "pullRequests")

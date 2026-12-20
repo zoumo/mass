@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 )
 
 const (
@@ -19,8 +20,8 @@ const (
 	digestGoal = "Verify the release note SHA-256"
 )
 
-func (s *systemScript) issue() core.Issue {
-	return toolResult[core.Issue](s.mcp, "get_issue", map[string]any{})
+func (s *systemScript) issue() issuepkg.Issue {
+	return toolResult[issuepkg.Issue](s.mcp, "get_issue", map[string]any{})
 }
 
 func (s *systemScript) issueCompletion(event, reason string) map[string]any {
@@ -48,7 +49,7 @@ func (s *systemScript) publishNote(e systemEvent, value string, audit bool) stri
 	expect(string(data) == value, "note readback differs")
 	if !audit {
 		s.sendReply(e.ID, string(data))
-		toolResult[core.Issue](s.mcp, "complete_issue", s.issueCompletion(e.ID, "Published "+string(data)))
+		toolResult[issuepkg.Issue](s.mcp, "complete_issue", s.issueCompletion(e.ID, "Published "+string(data)))
 		return "publish_and_complete"
 	}
 	work := toolResult[core.WorkReceipt](s.mcp, "create_ticket", map[string]any{
@@ -84,6 +85,6 @@ func (s *systemScript) acceptNoteReply(e systemEvent, args map[string]any) strin
 	toolResult[core.WorkReceipt](s.mcp, "complete_ticket", args)
 	reason := fmt.Sprintf("Published %s (%s)", string(data), e.Content.Data.Text)
 	s.sendReply(e.ID, reason)
-	toolResult[core.Issue](s.mcp, "complete_issue", s.issueCompletion(e.ID, reason))
+	toolResult[issuepkg.Issue](s.mcp, "complete_issue", s.issueCompletion(e.ID, reason))
 	return "accept_and_complete"
 }

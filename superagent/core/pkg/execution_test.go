@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
@@ -296,7 +297,7 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 		_, err = s.createTicketBinding(ctx, tx, changed, model.Now(), "wrong")
 		require.Equal(t, "failed_precondition", errorCode(err))
 		event := model.NewID("dispatch")
-		receipt, dispatch, err := s.applyTicketCommand(ctx, tx, owner, Issue{}, event, "reopen_ticket", CreateTicketRequest{}, TicketRequest{
+		receipt, dispatch, err := s.applyTicketCommand(ctx, tx, owner, issuepkg.Issue{}, event, "reopen_ticket", CreateTicketRequest{}, TicketRequest{
 			TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Content: markdownText("continue"),
 		})
 		require.NoError(t, err, "reopen must reuse the current binding")

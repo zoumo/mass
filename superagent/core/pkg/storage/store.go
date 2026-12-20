@@ -23,6 +23,37 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
+// NextUpdatedAt returns a timestamp strictly greater than every stored Issue
+// and Ticket change time. Core serializes writes through one SQLite connection,
+// so the indexed maxima and a nanosecond step keep change cursors monotonic.
+func NextUpdatedAt(ctx context.Context, tx *sql.Tx, createdAt string) (string, error) {
+	var latest string
+	for _, table := range []string{"issues", "tickets"} {
+		var value sql.NullString
+		if err := tx.QueryRowContext(ctx, "SELECT MAX(updated_at) FROM "+table).Scan(&value); err != nil {
+			return "", model.Problem("unavailable", "storage operation failed; acceptance is unconfirmed; check the current resource before retrying")
+		}
+		if value.Valid && value.String > latest {
+			latest = value.String
+		}
+	}
+	at := time.Now().UTC()
+	if created, err := time.Parse(time.RFC3339Nano, createdAt); err == nil && created.After(at) {
+		at = created
+	}
+	if latest == "" {
+		return at.Format(model.UTCTimestamp), nil
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, latest)
+	if err != nil {
+		return "", model.Problem("unavailable", "storage operation failed; acceptance is unconfirmed; check the current resource before retrying")
+	}
+	if at.After(parsed) {
+		return at.Format(model.UTCTimestamp), nil
+	}
+	return parsed.Add(time.Nanosecond).UTC().Format(model.UTCTimestamp), nil
+}
+
 const (
 	startupTimeout = 10 * time.Second
 	indexTimeout   = 2 * time.Minute

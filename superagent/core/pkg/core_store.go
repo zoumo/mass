@@ -11,6 +11,7 @@ import (
 
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
@@ -26,6 +27,7 @@ type Store struct {
 	sessionInputs        sync.Map
 	telemetry            *coreTelemetry
 	delivery             *delivery.Service
+	issue                *issuepkg.Service
 	routingService       *routing.Service
 	queueRegistration    metric.Registration
 	bindingRedaction     bindingRedactionCache
@@ -74,11 +76,12 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 	}
 	s.persistence = persistence
 	s.delivery = delivery.New(persistence)
+	s.issue = s.newIssueService()
 	s.routingService = routing.New(routing.Options{
 		Persistence: persistence,
 		Lock:        &s.mu,
 		CreateIssue: func(ctx context.Context, tx *sql.Tx, key, digest string, n routing.NewIssue, at string) (string, error) {
-			return s.newIssue(ctx, tx, key, digest, n, at)
+			return s.issue.Create(ctx, tx, key, digest, issuepkg.CreateRequest{Title: n.Title, Workspace: n.Workspace}, at)
 		},
 		Trace: routing.TraceHooks{
 			StartOperation:   s.telemetry.startOperation,
@@ -99,6 +102,39 @@ func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOption
 	})
 	s.queueRegistration = s.telemetry.registerQueueDepth(options.Metrics, s)
 	return s, nil
+}
+
+func (s *Store) newIssueService() *issuepkg.Service {
+	return issuepkg.New(issuepkg.Options{
+		Persistence: s.persistence,
+		Lock:        &s.mu,
+		CheckBinding: func(ctx context.Context, tx *sql.Tx, b issuepkg.Binding) error {
+			return checkBinding(ctx, tx, SessionBinding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID, IssueID: b.IssueID, TicketID: b.TicketID, State: b.State, SessionID: b.SessionID, SessionUID: b.SessionUID, StartEventID: b.StartEventID})
+		},
+		CancelIssueWork: func(ctx context.Context, tx *sql.Tx, b issuepkg.Binding, content *model.StructuredContent) error {
+			current, err := readBindingByID(ctx, tx, b.ID)
+			if err != nil {
+				return model.Problem("stale_binding", "binding is no longer available")
+			}
+			return cancelIssueWork(ctx, tx, current, content)
+		},
+		FinishIssueTickets: func(ctx context.Context, tx *sql.Tx, id, status string, content *model.StructuredContent, refs []delivery.Reference) error {
+			converted := make([]EventReference, 0, len(refs))
+			for _, ref := range refs {
+				converted = append(converted, EventReference{Kind: ref.Kind, ID: ref.ID, Inline: ref.Inline})
+			}
+			return finishIssueTickets(ctx, tx, id, status, content, converted)
+		},
+		QueueSessionTitle: s.queueEditedSessionTitle,
+		CreateBinding: func(ctx context.Context, tx *sql.Tx, id, workspace, at string) (string, error) {
+			binding, err := s.createBinding(ctx, tx, "issue", id, workspace, at, 1)
+			if err != nil {
+				return "", err
+			}
+			return binding.ID, nil
+		},
+		Trace: issuepkg.TraceHooks{StartOperation: s.telemetry.startOperation, OperationOutcome: operationOutcome},
+	})
 }
 
 func (s *Store) database() *sql.DB { return s.persistence.DB() }
@@ -128,4 +164,8 @@ func (s *Store) hasTraceAssociations() bool {
 
 func deliveryBinding(b SessionBinding) delivery.Binding {
 	return delivery.Binding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID, Generation: b.Generation, RuntimeType: b.RuntimeType, PreviousSessionBindingID: b.PreviousSessionBindingID, State: b.State, SessionID: b.SessionID, SessionUID: b.SessionUID, IssueID: b.IssueID, TicketID: b.TicketID, StartEventID: b.StartEventID, PreviousOwnerUnknown: b.PreviousOwnerUnknown, HandoffPending: b.HandoffPending}
+}
+
+func issueBinding(b SessionBinding) issuepkg.Binding {
+	return issuepkg.Binding{ID: b.ID, Role: b.Role, OwnerID: b.OwnerID, IssueID: b.IssueID, TicketID: b.TicketID, State: b.State, SessionID: b.SessionID, SessionUID: b.SessionUID, StartEventID: b.StartEventID}
 }

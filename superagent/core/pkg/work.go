@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	entticket "github.com/zoumo/mass/superagent/core/internal/ent/ticket"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
@@ -172,16 +173,16 @@ func workTraceOperation(tool string) string {
 	}
 }
 
-func (i Issue) runnable() bool {
+func issueRunnable(i issuepkg.Issue) bool {
 	return i.Status == "active" || i.Status == "blocked"
 }
 
-func currentIssue(ctx context.Context, tx *sql.Tx, b SessionBinding) (Issue, error) {
-	t, err := readIssue(ctx, tx, b.OwnerID)
+func currentIssue(ctx context.Context, tx *sql.Tx, b SessionBinding) (issuepkg.Issue, error) {
+	t, err := issuepkg.Read(ctx, tx, b.OwnerID)
 	if err != nil {
 		return t, err
 	}
-	if !t.runnable() {
+	if !issueRunnable(t) {
 		return t, model.Problem("failed_precondition", "Issue must be active or blocked")
 	}
 	return t, nil
@@ -213,7 +214,7 @@ func terminal(status string) bool {
 	return status == "completed" || status == "canceled"
 }
 
-func (s *Store) createTicket(ctx context.Context, tx *sql.Tx, t Issue, b SessionBinding, r CreateTicketRequest) (Ticket, error) {
+func (s *Store) createTicket(ctx context.Context, tx *sql.Tx, t issuepkg.Issue, b SessionBinding, r CreateTicketRequest) (Ticket, error) {
 	key := model.CreationKey("ticket", b.ID, r.OperationID)
 	digest := model.CreationDigest(r)
 	tickets := storage.EntClientForTx(tx).Ticket

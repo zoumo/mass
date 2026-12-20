@@ -19,6 +19,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -170,7 +171,7 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 				}, 12*time.Second, 25*time.Millisecond)
 				require.Equal(t, "pending", current.State)
 				require.Nil(t, current.Close)
-				require.Equal(t, original.ID, corefixture.ReadRecord[core.Issue](t, p, "issues/"+original.OwnerID).SessionBindingID)
+				require.Equal(t, original.ID, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+original.OwnerID).SessionBindingID)
 				require.Len(t, corefixture.Bindings(t, p), 2)
 				require.EqualValues(t, 1, closes.Load())
 				peer.quiet(t, 300*time.Millisecond)
@@ -210,7 +211,7 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 			require.NotEqual(t, original.SessionID, ready.SessionID)
 			require.NotEqual(t, original.SessionUID, ready.SessionUID)
 			require.Equal(t, original.ID, ready.PreviousSessionBindingID)
-			require.Equal(t, ready.ID, corefixture.ReadRecord[core.Issue](t, p, "issues/"+original.OwnerID).SessionBindingID)
+			require.Equal(t, ready.ID, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+original.OwnerID).SessionBindingID)
 
 			old := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
 			require.Equal(t, "revoked", old.State)
@@ -352,7 +353,7 @@ func TestIssueSessionOwnerRebuildUsesSettledOffline(t *testing.T) {
 	ready := corefixture.WaitBinding(t, p, "issue", original.OwnerID, "ready")
 	require.NotEqual(t, original.ID, ready.ID)
 	require.Equal(t, original.ID, ready.PreviousSessionBindingID)
-	require.Equal(t, ready.ID, corefixture.ReadRecord[core.Issue](t, p, "issues/"+original.OwnerID).SessionBindingID)
+	require.Equal(t, ready.ID, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+original.OwnerID).SessionBindingID)
 	require.Zero(t, closes.Load(), "an already settled offline Session must not be closed again")
 	require.EqualValues(t, 2, resumes.Load(), "recheck the original Issue and resume the Router")
 	require.Len(t, corefixture.Bindings(t, p), 3)
@@ -447,7 +448,7 @@ func TestIssueSessionOwnerRecoveryRejectsPendingCredential(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("Core did not resume the original Session")
 	}
-	issue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.OwnerID)
+	issue := corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+b.OwnerID)
 	token := corefixture.RoleToken(t, f, b)
 	status, _ := corefixture.RequestMCPTool(t, p.Endpoint, "cancel_issue", token, corefixture.CancelIssue("cancel-during-recovery", issue.Revision))
 	require.Equal(t, 409, status)
@@ -455,7 +456,7 @@ func TestIssueSessionOwnerRecoveryRejectsPendingCredential(t *testing.T) {
 	ready := corefixture.WaitBinding(t, p, "issue", b.OwnerID, "ready")
 	require.Equal(t, b.ID, ready.ID)
 	require.Equal(t, b.SessionUID, ready.SessionUID)
-	require.Equal(t, issue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.OwnerID))
+	require.Equal(t, issue, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+b.OwnerID))
 }
 
 func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
@@ -465,7 +466,7 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	b, _ := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, router), "issue-lost-resume")
-	waiting := corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, b), "update_issue_block", issueBlockArgs("wait", 1, corefixture.MarkdownReply("Confirm implementation")))
+	waiting := corefixture.RoleWork[issuepkg.Issue](t, p, corefixture.RoleToken(t, f, b), "update_issue_block", issueBlockArgs("wait", 1, corefixture.MarkdownReply("Confirm implementation")))
 	p.Stop(t, true)
 	endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
 	require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: router.SessionID}, nil))
@@ -486,7 +487,7 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 	require.Equal(t, b.ID, ready.ID)
 	require.Equal(t, b.SessionID, ready.SessionID)
 	require.Equal(t, b.SessionUID, ready.SessionUID)
-	require.Equal(t, waiting, corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, ready), "get_issue", struct{}{}))
+	require.Equal(t, waiting, corefixture.RoleWork[issuepkg.Issue](t, p, corefixture.RoleToken(t, f, ready), "get_issue", struct{}{}))
 	require.True(t, ready.PreviousOwnerUnknown)
 	routeNextIssueTask(t, f, p, peer, ready)
 	require.EqualValues(t, 1, calls.Load())
@@ -604,7 +605,7 @@ func TestArchivedCompletedIssueFollowUp(t *testing.T) {
 	binding := corefixture.WaitBinding(t, p, "issue", id, "ready")
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", id)
 	issue := startRoleMCP(t, f, binding)
-	done := mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("done", 1, source.MessageID))
+	done := mcpWork[issuepkg.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("done", 1, source.MessageID))
 	ref := resource.SessionRef{SessionID: binding.SessionID}
 	waitIssueArchive(t, boundary, p, binding)
 	require.EqualValues(t, 1, dropped.Load())
@@ -617,7 +618,7 @@ func TestArchivedCompletedIssueFollowUp(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, current.Spec.Archived)
 	require.Equal(t, binding.SessionUID, current.Metadata.UID)
-	require.Equal(t, done, mcpWork[core.Issue](t, issue, "get_issue", struct{}{}))
+	require.Equal(t, done, mcpWork[issuepkg.Issue](t, issue, "get_issue", struct{}{}))
 	waitIssueArchive(t, boundary, p, binding)
 	require.EqualValues(t, 2, archives.Load())
 	boundary.Driver.Mu.Lock()

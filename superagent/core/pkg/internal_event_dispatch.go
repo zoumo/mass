@@ -14,6 +14,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 )
@@ -51,7 +52,7 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement || d.Kind == outboxFailedKind || d.Kind == delivery.RoutedMessageKind {
 		return true, nil
 	}
-	issue, err := readIssue(ctx, tx, d.Recipient.IssueID)
+	issue, err := issuepkg.Read(ctx, tx, d.Recipient.IssueID)
 	if err != nil {
 		return false, err
 	}
@@ -156,7 +157,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	}
 	markdown := newMarkdownInputBatch(b)
 	var deadline time.Time
-	var boundIssue *Issue
+	var boundIssue *issuepkg.Issue
 	var boundTicket *Ticket
 	batch.method = "inject"
 	at, full := time.Now(), false
@@ -213,7 +214,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			(view.Kind == ticketSessionStarted || view.Kind == ticketSessionUpdateKind || view.Kind == contextSupplement)
 		if !view.truncated && (inlineIssue || b.Role == "issue" && b.PreviousSessionBindingID != "") {
 			if boundIssue == nil {
-				issue, err := readIssue(ctx, tx, b.OwnerID)
+				issue, err := issuepkg.Read(ctx, tx, b.OwnerID)
 				if err != nil {
 					return batch, err
 				}
