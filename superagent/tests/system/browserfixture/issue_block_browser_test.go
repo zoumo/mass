@@ -2,6 +2,7 @@ package browserfixture
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"net/http"
 	"testing"
 
@@ -23,7 +24,7 @@ func seedIssueBlockObserver(t *testing.T, mux *http.ServeMux) {
 	token := corefixture.RoleToken(t, f, binding)
 	// Keep the Issue Session available for the post-completion MCP replay
 	// while its channel reply awaits delivery.
-	corefixture.RoleWork[core.OutboxItem](t, p, token, "reply_trigger_message", core.ReplyRequest{
+	corefixture.RoleWork[delivery.OutboxItem](t, p, token, "reply_trigger_message", delivery.ReplyRequest{
 		OperationID: "acknowledge", MessageID: message.MessageID, Content: corefixture.MarkdownReply("Review started"),
 	})
 

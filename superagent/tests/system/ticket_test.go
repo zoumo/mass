@@ -2,6 +2,7 @@ package system
 
 import (
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"os"
@@ -94,7 +95,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	first := corefixture.SubmitTriggerInput(t, p, f, firstInput)
 	corefixture.WaitRouteStatus(t, p, first.EventID, "sent")
 
-	var question core.OutboxItem
+	var question delivery.OutboxItem
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		items := corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items
 		if assert.Len(c, items, 1) {
@@ -163,7 +164,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.Equal(t, ticket.SessionID, dormant.SessionID)
 	require.Equal(t, ticket.SessionUID, dormant.SessionUID)
 
-	var final core.OutboxItem
+	var final delivery.OutboxItem
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		items := corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items
 		if assert.Len(c, items, 1, "Issue should queue the final channel reply") {
@@ -202,10 +203,10 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		blocked.ID, ticket.ID, update.ID, blockedReply.ID, ready.ID, question.ID, final.ID, agentPIDs)
 }
 
-func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fixture, item core.OutboxItem, first model.Receipt, request core.SubmitTriggerMessageRequest, task string) {
+func deliverSystemReply(t *testing.T, p *corefixture.Process, f *corefixture.Fixture, item delivery.OutboxItem, first model.Receipt, request core.SubmitTriggerMessageRequest, task string) {
 	t.Helper()
 	var delivery struct {
-		core.OutboxItem
+		delivery.OutboxItem
 		core.Source
 		ReplyTarget json.RawMessage
 	}

@@ -3,6 +3,7 @@ package core_test
 import (
 	"encoding/hex"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"path/filepath"
@@ -150,7 +151,7 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	view := mcpWork[map[string]json.RawMessage](t, issue, "get_trigger_message", map[string]string{"messageId": message.ID})
 	require.NotContains(t, view, "scheduledTaskId")
 	require.NotContains(t, view, "followup")
-	mcpWorkError(t, issue, "reply_trigger_message", "failed_precondition", core.ReplyRequest{OperationID: "scheduled-message-reply", MessageID: message.ID, Content: corefixture.MarkdownReply("fixture")})
+	mcpWorkError(t, issue, "reply_trigger_message", "failed_precondition", delivery.ReplyRequest{OperationID: "scheduled-message-reply", MessageID: message.ID, Content: corefixture.MarkdownReply("fixture")})
 	advance.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitWorkEvent(t, p, message.EventID, "sent")
 

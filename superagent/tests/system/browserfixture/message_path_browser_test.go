@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"path/filepath"
@@ -91,7 +92,7 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	dispatched := corefixture.Decide(t, p, router, pass)
 	corefixture.WaitDelivered(t, p, partial.MessageID, "issue", second)
 	for i, author := range []string{router, firstToken, secondToken} {
-		item := corefixture.RoleWork[core.OutboxItem](t, p, author, "reply_trigger_message", core.ReplyRequest{
+		item := corefixture.RoleWork[delivery.OutboxItem](t, p, author, "reply_trigger_message", delivery.ReplyRequest{
 			OperationID: "shared", MessageID: partial.MessageID, Content: corefixture.MarkdownReply(fmt.Sprintf("Independent reply %d", i)),
 		})
 		result := corefixture.OutboxResult(item, "sent", "")

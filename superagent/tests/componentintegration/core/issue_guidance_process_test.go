@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"testing"
 
@@ -64,14 +65,14 @@ func TestIssueGuidance(t *testing.T) {
 			}
 			send := func(message model.Receipt, text string) string {
 				t.Helper()
-				reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
+				reply := mcpWork[delivery.OutboxItem](t, issue, "reply_trigger_message", delivery.ReplyRequest{
 					OperationID: "reply-" + message.MessageID, MessageID: message.MessageID, Content: corefixture.MarkdownReply(text),
 				})
 				require.Equal(t, "pending", reply.Status)
 				sent := corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(reply, "sent", ""))
-				history := mcpWork[struct{ Replies []core.OutboxItem }](t, issue, "get_trigger_message",
+				history := mcpWork[struct{ Replies []delivery.OutboxItem }](t, issue, "get_trigger_message",
 					map[string]any{"messageId": message.MessageID, "include": []string{"replies"}})
-				require.Equal(t, []core.OutboxItem{sent}, history.Replies)
+				require.Equal(t, []delivery.OutboxItem{sent}, history.Replies)
 				require.Equal(t, "sent", sent.Status)
 				require.Equal(t, corefixture.MarkdownReply(text), sent.Content)
 				t.Logf("reply_trigger_message %s pending -> sent: %s", message.MessageID, text)

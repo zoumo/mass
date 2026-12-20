@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"io"
 	"os"
@@ -145,7 +146,7 @@ type systemScript struct {
 	mcp      *roleMCP
 	cwd      string
 	original string
-	question core.OutboxItem
+	question delivery.OutboxItem
 	ticketID string
 }
 
@@ -285,6 +286,6 @@ func (s *systemScript) onTicketReply(e systemEvent) string {
 	s.sendReply(e.ID, text)
 	return "complete_ticket"
 }
-func (s *systemScript) sendReply(eventID, text string) core.OutboxItem {
-	return toolResult[core.OutboxItem](s.mcp, "reply_trigger_message", core.ReplyRequest{OperationID: eventID, MessageID: s.original, Content: markdown(text)})
+func (s *systemScript) sendReply(eventID, text string) delivery.OutboxItem {
+	return toolResult[delivery.OutboxItem](s.mcp, "reply_trigger_message", delivery.ReplyRequest{OperationID: eventID, MessageID: s.original, Content: markdown(text)})
 }

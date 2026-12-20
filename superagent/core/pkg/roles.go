@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"io"
 	"strings"
 	"time"
@@ -103,7 +104,7 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 			result, err = s.store.DeclineMessage(ctx, b, args)
 		}
 	case "reply_trigger_message":
-		var args ReplyRequest
+		var args delivery.ReplyRequest
 		if err = decodeStrict(raw, &args); err == nil {
 			result, err = s.store.reply(ctx, b, args)
 		}

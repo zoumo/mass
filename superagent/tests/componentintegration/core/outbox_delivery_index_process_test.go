@@ -3,6 +3,7 @@ package core_test
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"net/http"
 	"net/url"
@@ -55,7 +56,7 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 		t.Helper()
 		return corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 	}
-	enqueue := func(name string, source core.Source) core.OutboxItem {
+	enqueue := func(name string, source core.Source) delivery.OutboxItem {
 		t.Helper()
 		input := corefixture.TriggerInput(name)
 		if source.Source != primary.Source {
@@ -66,23 +67,23 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 		require.Equal(t, http.StatusOK, code, "%s", raw)
 		var receipt model.Receipt
 		require.NoError(t, json.Unmarshal(raw, &receipt))
-		return corefixture.RoleWork[core.OutboxItem](t, p, routerToken(), "reply_trigger_message", core.ReplyRequest{
+		return corefixture.RoleWork[delivery.OutboxItem](t, p, routerToken(), "reply_trigger_message", delivery.ReplyRequest{
 			OperationID: name, MessageID: receipt.MessageID, Content: corefixture.MarkdownReply(name),
 		})
 	}
-	settle := func(item core.OutboxItem, outcome, code string) core.OutboxItem {
+	settle := func(item delivery.OutboxItem, outcome, code string) delivery.OutboxItem {
 		t.Helper()
 		return corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(item, outcome, code))
 	}
-	delivery := func(source core.Source, query string) model.Page {
+	listDelivery := func(source core.Source, query string) model.Page {
 		t.Helper()
 		return corefixture.ListOutbox(t, p.Endpoint, f.Token, query, source)
 	}
-	readIDs := func(page model.Page, items ...core.OutboxItem) {
+	readIDs := func(page model.Page, items ...delivery.OutboxItem) {
 		t.Helper()
 		require.Len(t, page.Items, len(items))
 		for i, want := range items {
-			var item core.OutboxItem
+			var item delivery.OutboxItem
 			require.NoError(t, json.Unmarshal(page.Items[i], &item))
 			require.Equal(t, want, item)
 		}
@@ -102,18 +103,18 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 	future := settle(enqueue("future", primary), "retryable_failure", "future")
 	beforePage := enqueue("before-page", primary)
 
-	oldFirst := delivery(primary, "limit=2")
+	oldFirst := listDelivery(primary, "limit=2")
 	readIDs(oldFirst, first, due)
 	require.NotEmpty(t, oldFirst.NextCursor)
 	afterPage := enqueue("after-page", primary)
 	continuation := "limit=2&cursor=" + url.QueryEscape(oldFirst.NextCursor)
-	oldTail := delivery(primary, continuation)
+	oldTail := listDelivery(primary, continuation)
 	readIDs(oldTail, waiting, beforePage)
 	require.Empty(t, oldTail.NextCursor)
 	oldHistory := corefixture.Page(t, p, "outbox-messages")
-	allItems := []core.OutboxItem{first, otherAccountItem, otherSourceItem, due, waiting, sent, permanent, future, beforePage, afterPage}
+	allItems := []delivery.OutboxItem{first, otherAccountItem, otherSourceItem, due, waiting, sent, permanent, future, beforePage, afterPage}
 	readIDs(oldHistory, allItems...)
-	oldDelivery := delivery(primary, "")
+	oldDelivery := listDelivery(primary, "")
 	readIDs(oldDelivery, first, due, waiting, beforePage, afterPage)
 
 	p.Stop(t, false)
@@ -145,11 +146,11 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 		p = f.Start(clock)
 		require.Equal(t, 2, indexCount(t, db))
 		require.Equal(t, oldHistory, corefixture.Page(t, p, "outbox-messages"))
-		require.Equal(t, oldDelivery, delivery(primary, ""))
-		require.Equal(t, oldTail, delivery(primary, continuation))
-		readIDs(delivery(secondAccount, ""), otherAccountItem)
-		readIDs(delivery(secondSource, ""), otherSourceItem)
-		readIDs(delivery(unmatched, ""))
+		require.Equal(t, oldDelivery, listDelivery(primary, ""))
+		require.Equal(t, oldTail, listDelivery(primary, continuation))
+		readIDs(listDelivery(secondAccount, ""), otherAccountItem)
+		readIDs(listDelivery(secondSource, ""), otherSourceItem)
+		readIDs(listDelivery(unmatched, ""))
 		for _, source := range []core.Source{secondAccount, secondSource} {
 			code, raw := corefixture.Request(t, http.MethodGet, p.Endpoint,
 				corefixture.ChannelOutboxPath+"?view=delivery&"+continuation, f.Token, nil, source)
@@ -158,7 +159,7 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 		for _, item := range allItems {
 			require.Equal(t, item, corefixture.ReadOutbox(t, p, item.ID))
 		}
-		for _, item := range []core.OutboxItem{sent, permanent, future, waiting} {
+		for _, item := range []delivery.OutboxItem{sent, permanent, future, waiting} {
 			code, raw := corefixture.Request(t, http.MethodGet, p.Endpoint,
 				corefixture.ChannelOutboxPath+"/"+item.ID+"?view=delivery", f.Token, nil, primary)
 			require.Equal(t, http.StatusOK, code, "%s", raw)
@@ -172,18 +173,18 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 	// A retry that becomes eligible after the page boundary can enter the
 	// continuation if its rowid was already within the snapshot's upper bound.
 	p = f.Start(clock)
-	newFirst := delivery(primary, "limit=2")
+	newFirst := listDelivery(primary, "limit=2")
 	readIDs(newFirst, first, due)
 	afterSecondPage := enqueue("after-second-page", primary)
 	advance(121 * time.Second)
 	newTailQuery := "limit=2&cursor=" + url.QueryEscape(newFirst.NextCursor)
-	newTail := delivery(primary, newTailQuery)
+	newTail := listDelivery(primary, newTailQuery)
 	readIDs(newTail, waiting, future)
 	require.NotEmpty(t, newTail.NextCursor)
-	last := delivery(primary, "limit=2&cursor="+url.QueryEscape(newTail.NextCursor))
+	last := listDelivery(primary, "limit=2&cursor="+url.QueryEscape(newTail.NextCursor))
 	readIDs(last, beforePage, afterPage)
 	require.Empty(t, last.NextCursor)
-	readIDs(delivery(primary, ""), first, due, waiting, future, beforePage, afterPage, afterSecondPage)
+	readIDs(listDelivery(primary, ""), first, due, waiting, future, beforePage, afterPage, afterSecondPage)
 
 	var integrity string
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA integrity_check").Scan(&integrity))
