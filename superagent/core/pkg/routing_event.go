@@ -139,7 +139,7 @@ func (s *Store) route(ctx context.Context, b SessionBinding, r RouteRequest, kin
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return nil, storageError()
 	}
@@ -277,7 +277,7 @@ func (s *Store) DeclineMessage(ctx context.Context, b SessionBinding, r DeclineM
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return nil, storageError()
 	}
@@ -351,7 +351,7 @@ func (s *Store) unsubscribeThread(ctx context.Context, b SessionBinding, operati
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return nil, storageError()
 	}

@@ -28,7 +28,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 				store = reopened
 				require.NoError(t, store.resetReadyBindings(ctx))
 			}
-			tx, err := store.db.BeginTx(ctx, nil)
+			tx, err := store.database().BeginTx(ctx, nil)
 			require.NoError(t, err)
 			defer tx.Rollback()
 			var original SessionBinding
@@ -40,7 +40,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 
 			enqueue := func(id string) {
 				t.Helper()
-				tx, err := store.db.BeginTx(ctx, nil)
+				tx, err := store.database().BeginTx(ctx, nil)
 				require.NoError(t, err)
 				defer tx.Rollback()
 				require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
@@ -82,7 +82,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 				require.Equal(t, original.Generation+1, current.Generation)
 				revision = 0 // Fresh Create has no prior Session to resume.
 				current.SessionID, current.SessionUID = "second", "uid-2"
-				_, err = store.db.ExecContext(ctx, "UPDATE internal_events SET created_at=?", after(-time.Minute))
+				_, err = store.database().ExecContext(ctx, "UPDATE internal_events SET created_at=?", after(-time.Minute))
 				require.NoError(t, err)
 			}
 			current.State = "ready"
@@ -107,7 +107,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 				t.Helper()
 				b, err := store.authenticateRole(ctx, "Bearer "+token)
 				require.NoError(t, err)
-				tx, err := store.db.BeginTx(ctx, nil)
+				tx, err := store.database().BeginTx(ctx, nil)
 				require.NoError(t, err)
 				defer tx.Rollback()
 				return checkBinding(ctx, tx, b)
@@ -124,7 +124,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			read := func(id string) {
 				t.Helper()
 				var raw string
-				require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status,attempts FROM internal_events WHERE event_id=?", id).Scan(&status, &raw))
+				require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status,attempts FROM internal_events WHERE event_id=?", id).Scan(&status, &raw))
 				attempts = nil
 				require.NoError(t, json.Unmarshal([]byte(raw), &attempts))
 				require.Len(t, attempts, 1)
@@ -159,7 +159,7 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	store, err := OpenStore(ctx, cfg, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, store.Close()) }()
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
 	ticket := Ticket{ID: "t", IssueID: "i", Workspace: t.TempDir(), ExecutionProfile: cfg.Sessions.Issue}
@@ -168,12 +168,12 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	b.PreparationStarted = true
 	require.NoError(t, saveBinding(ctx, tx, b))
 	require.NoError(t, tx.Commit())
-	_, err = store.db.ExecContext(ctx, "UPDATE session_bindings SET state='ready' WHERE id=?", b.ID)
+	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET state='ready' WHERE id=?", b.ID)
 	require.Error(t, err)
-	_, err = store.db.ExecContext(ctx, "UPDATE session_bindings SET token='another' WHERE id=?", b.ID)
+	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET token='another' WHERE id=?", b.ID)
 	require.Error(t, err)
 	ticket.CurrentSessionBindingID = b.ID
-	tx, err = store.db.BeginTx(ctx, nil)
+	tx, err = store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
 	_, err = retireTicketBinding(ctx, tx, ticket, model.Now(), true)
@@ -189,12 +189,12 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	require.Equal(t, "pending", saved.State)
 	require.Equal(t, "dispatch-B", saved.StartEventID)
 	require.True(t, saved.HandoffPending)
-	_, err = store.db.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','other') WHERE id=?`, b.ID)
+	_, err = store.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','other') WHERE id=?`, b.ID)
 	require.Error(t, err)
-	_, err = store.db.ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
+	_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
  SELECT 'duplicate',role,'other',1,created_at,'duplicate',spec,state,body FROM session_bindings WHERE id=?`, b.ID)
 	require.Error(t, err)
-	_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('dispatch-A','ticket_session_started','issue','i','ticket','t','now',1,'sent',json_array(json_object('bindingId',?,'sessionId','session','sessionUid','uid'))),
  ('dispatch-B','ticket_session_started','issue','i','ticket','t','now',1,'pending','[]')`, b.ID)
 	require.NoError(t, err)
@@ -207,6 +207,6 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	require.True(t, current.HandoffPending)
 	require.Equal(t, "pending", current.State)
 	var dispatch string
-	err = store.db.QueryRowContext(ctx, latestDispatch, current.OwnerID, current.ID, current.SessionID, current.SessionUID, current.StartEventID).Scan(&dispatch)
+	err = store.database().QueryRowContext(ctx, latestDispatch, current.OwnerID, current.ID, current.SessionID, current.SessionUID, current.StartEventID).Scan(&dispatch)
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }

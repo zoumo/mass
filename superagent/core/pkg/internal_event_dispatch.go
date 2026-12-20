@@ -58,7 +58,7 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 
 func (s *Store) hasOutstandingInput(ctx context.Context, b SessionBinding) bool {
 	var found bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM internal_events
+	err := s.database().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM internal_events
  WHERE receiver_kind=? AND receiver_id=? AND delivery_status IN ('pending','dispatching'))`,
 		b.Role, b.eventRecipientID()).Scan(&found)
 	return err != nil || found
@@ -67,7 +67,7 @@ func (s *Store) hasOutstandingInput(ctx context.Context, b SessionBinding) bool 
 // A restart also prepares idle bindings. Only current, unsent work can
 // restore archive visibility. A missing receipt is not a new input.
 func (s *Store) hasPendingInput(ctx context.Context, b SessionBinding) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return false, err
 	}
@@ -94,7 +94,7 @@ func (s *Store) hasPendingInput(ctx context.Context, b SessionBinding) (bool, er
 
 func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (internalEventBatch, error) {
 	var batch internalEventBatch
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return batch, err
 	}
@@ -388,7 +388,7 @@ func (d *internalEvent) loadInlineRefs(ctx context.Context, tx *sql.Tx, markdown
 }
 
 func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch internalEventBatch, attemptID string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -473,7 +473,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 }
 
 func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatch, a Attempt) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

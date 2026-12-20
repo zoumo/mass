@@ -25,6 +25,7 @@ import (
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 type redactionQueryCounter struct {
@@ -72,8 +73,8 @@ func openRedactionStore(tb testing.TB) *Store {
 }
 
 func countRedactionQueries(store *Store) *redactionQueryCounter {
-	counter := &redactionQueryCounter{Driver: entsql.OpenDB(dialect.SQLite, store.db)}
-	store.entities = coreent.NewClient(coreent.Driver(counter))
+	counter := &redactionQueryCounter{Driver: entsql.OpenDB(dialect.SQLite, store.database())}
+	store.persistence.(*storage.Store).SetEntitiesForTesting(coreent.NewClient(coreent.Driver(counter)))
 	return counter
 }
 
@@ -97,11 +98,11 @@ func TestBindingRedactionOutputsAfterReopen(t *testing.T) {
 	})
 	config := store.config
 	const historicalToken = "historical:binding-fixture"
-	_, err := store.db.ExecContext(ctx, `
+	_, err := store.database().ExecContext(ctx, `
 INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token,spec)
 VALUES('fixture-old','ticket','fixture-old','revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,'2026-01-01',?,'{}')`, historicalToken)
 	require.NoError(t, err)
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	currentToken := insertRedactionBinding(t, store, tx, "fixture-current")
@@ -161,7 +162,7 @@ VALUES('fixture-old','ticket','fixture-old','revoked','{"retiredAt":"then","reti
 func TestSessionChatNativeRedactionPreservesJSONValues(t *testing.T) {
 	store := openRedactionStore(t)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	tx, err := store.db.BeginTx(t.Context(), nil)
+	tx, err := store.database().BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	role := insertRedactionBinding(t, store, tx, "native-frame")
@@ -265,11 +266,11 @@ func TestBindingRedactionRefreshWaitsForBindingTransaction(t *testing.T) {
 			_, err := server.responseJSON(ctx, "warm")
 			require.NoError(t, err)
 
-			tx, err := store.db.BeginTx(ctx, nil)
+			tx, err := store.database().BeginTx(ctx, nil)
 			require.NoError(t, err)
 			defer func() { _ = tx.Rollback() }()
 			token := insertRedactionBinding(t, store, tx, "fixture-concurrent")
-			waitCount := store.db.Stats().WaitCount
+			waitCount := store.database().Stats().WaitCount
 			const renderers = 16
 			type result struct {
 				body string
@@ -282,7 +283,7 @@ func TestBindingRedactionRefreshWaitsForBindingTransaction(t *testing.T) {
 					results <- result{body, err}
 				}()
 			}
-			require.Eventually(t, func() bool { return store.db.Stats().WaitCount > waitCount }, 3*time.Second, time.Millisecond)
+			require.Eventually(t, func() bool { return store.database().Stats().WaitCount > waitCount }, 3*time.Second, time.Millisecond)
 			select {
 			case <-results:
 				t.Fatal("a renderer returned before the binding transaction resolved")
@@ -338,7 +339,7 @@ func TestBindingRedactionRefreshCannotPublishOldRowsAsCurrent(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the first render did not read the old snapshot")
 	}
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	token := insertRedactionBinding(t, store, tx, "fixture-after-read")
@@ -364,7 +365,7 @@ func TestBindingRedactionRefreshFailureDoesNotUseStaleSnapshot(t *testing.T) {
 	server := &Server{store: store}
 	_, err := server.responseJSON(ctx, "warm")
 	require.NoError(t, err)
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	token := insertRedactionBinding(t, store, tx, "fixture-failed-refresh")
@@ -398,7 +399,7 @@ func BenchmarkBindingRedaction(b *testing.B) {
 				store := openRedactionStore(b)
 				b.Cleanup(func() { require.NoError(b, store.Close()) })
 				ctx := b.Context()
-				_, err := store.db.ExecContext(ctx, `
+				_, err := store.database().ExecContext(ctx, `
 WITH RECURSIVE seed(value) AS (SELECT 0 UNION ALL SELECT value+1 FROM seed WHERE value<?)
 INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token,spec)
 SELECT 'fixture-'||value,'ticket','fixture-'||value,'revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,
@@ -406,7 +407,7 @@ SELECT 'fixture-'||value,'ticket','fixture-'||value,'revoked','{"retiredAt":"the
 FROM seed WHERE value>0`, history)
 				require.NoError(b, err)
 				var bindings int
-				require.NoError(b, store.db.QueryRowContext(ctx, "SELECT count(*) FROM session_bindings").Scan(&bindings))
+				require.NoError(b, store.database().QueryRowContext(ctx, "SELECT count(*) FROM session_bindings").Scan(&bindings))
 				counter := countRedactionQueries(store)
 				server := &Server{store: store}
 				frame := sessionPreviewFrame{Kind: "preview", Event: &sessionPreviewEvent{

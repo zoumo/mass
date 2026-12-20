@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 type CoreStatus struct {
@@ -23,8 +24,8 @@ type CoreStatus struct {
 }
 
 func (s *Store) observerHealth(ctx context.Context) (CoreStatus, error) {
-	health := CoreStatus{Status: "ready", Ingress: "ready", SchemaVersion: schemaVersion}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	health := CoreStatus{Status: "ready", Ingress: "ready", SchemaVersion: storage.SchemaVersion}
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return health, storageError()
 	}
@@ -116,7 +117,7 @@ func workNotificationProjection(table, field string) string {
 
 func (s *Store) ticketSummary(ctx context.Context, id string) (json.RawMessage, error) {
 	var body []byte
-	err := s.db.QueryRowContext(ctx, `SELECT json_patch(json_object(
+	err := s.database().QueryRowContext(ctx, `SELECT json_patch(json_object(
  'id',id,'issueId',issue_id,'title',substr(coalesce(body->>'$.title',''),1,1500),
  'currentSessionBindingId',coalesce(`+ticketBindingID+`,''),
  'status',coalesce(body->>'$.status',''),'updatedAt',coalesce(body->>'$.updatedAt',''),
@@ -134,7 +135,7 @@ func (s *Store) ticketSummary(ctx context.Context, id string) (json.RawMessage, 
 
 func (s *Store) ticketSync(ctx context.Context, id string, includeSummaries bool) (json.RawMessage, error) {
 	var body []byte
-	err := s.db.QueryRowContext(ctx, `SELECT json_patch(json_object(
+	err := s.database().QueryRowContext(ctx, `SELECT json_patch(json_object(
  'id',id,'issueId',issue_id,'title',coalesce(body->>'$.title',''),
  'status',coalesce(body->>'$.status',''),'createdAt',created_at,
  'updatedAt',coalesce(nullif(updated_at,''),body->>'$.updatedAt','')),

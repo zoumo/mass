@@ -5,357 +5,17 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
-	"sync"
-	"syscall"
-	"time"
 
-	_ "modernc.org/sqlite"
-
-	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
-	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
-
-const (
-	schemaVersion       = 41
-	applicationID       = 1398096210
-	storeStartupTimeout = 10 * time.Second
-	queryIndexTimeout   = 2 * time.Minute
-)
-
-func storageError() *model.Error {
-	return model.Problem("unavailable", "storage operation failed; acceptance is unconfirmed; check the current resource before retrying")
-}
-
-type Store struct {
-	config               Config
-	db                   *sql.DB
-	entities             *coreent.Client
-	lock                 *os.File
-	mu                   sync.Mutex
-	pendingSessionTitles sync.Map
-	sessionInputs        sync.Map
-	telemetry            *coreTelemetry
-	queueRegistration    metric.Registration
-	hasTraceAssociations bool
-	bindingRedaction     bindingRedactionCache
-}
-
-// OpenStore opens the Core database using the resolved configuration.
-func OpenStore(ctx context.Context, c Config, options coreserver.TelemetryOptions) (_ *Store, retErr error) {
-	ctx, cancel := context.WithTimeout(ctx, storeStartupTimeout)
-	defer cancel()
-	// Refuse foreign/old data before creating even a lock file in that directory.
-	if err := os.MkdirAll(c.DataDir, 0o700); err != nil {
-		return nil, model.Problem("unavailable", "cannot create data directory")
-	}
-	info, err := os.Lstat(c.DataDir)
-	if err != nil || !info.IsDir() {
-		return nil, model.Problem("failed_precondition", "Core dataDir must be a directory, without a symlink at that path")
-	}
-	entries, err := os.ReadDir(c.DataDir)
-	if err != nil {
-		return nil, model.Problem("unavailable", "cannot inspect data directory")
-	}
-	allowed := map[string]bool{".core.lock": true, "core.sqlite": true, "core.sqlite-wal": true, "core.sqlite-shm": true}
-	workspace, relativeWorkspace := c.routerWorkspace()
-	workspaceEntry, _, _ := strings.Cut(relativeWorkspace, string(filepath.Separator))
-	if allowed[workspaceEntry] || workspaceEntry == credentialsDir || workspaceEntry == embeddedMassdDir || workspaceEntry == mcpCredentialsDir {
-		return nil, model.Problem("invalid_argument", "sessions.router.workspace overlaps a Core state path")
-	}
-	for _, e := range entries {
-		if e.Name() == routerWorkspaceDir || e.Name() == workspaceEntry {
-			if err := checkCoreSubdirectory(filepath.Join(c.DataDir, e.Name()), "sessions.router.workspace"); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if e.Name() == credentialsDir || e.Name() == embeddedMassdDir {
-			if err := checkCoreSubdirectory(filepath.Join(c.DataDir, e.Name()), e.Name()); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if e.Name() == mcpCredentialsDir {
-			info, err := e.Info()
-			if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
-				return nil, model.Problem("failed_precondition", "Core subdirectory "+e.Name()+" must be private")
-			}
-			continue
-		}
-		if !allowed[e.Name()] {
-			return nil, model.Problem("failed_precondition", "use a new empty Superagent data directory. Existing files are preserved")
-		}
-		info, err := e.Info()
-		if err != nil || !info.Mode().IsRegular() {
-			return nil, model.Problem("failed_precondition", "data directory contains a non-regular Core file")
-		}
-	}
-	dbPath := filepath.Join(c.DataDir, "core.sqlite")
-	if _, err := checkDatabaseHeader(dbPath); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(filepath.Join(c.DataDir, ".core.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		return nil, model.Problem("unavailable", "cannot open Core ownership lock")
-	}
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = f.Close()
-		return nil, model.Problem("conflict", "data directory is already owned by another Core")
-	}
-	s := &Store{
-		lock: f, config: c, telemetry: newCoreTelemetry(options),
-		bindingRedaction: bindingRedactionCache{readGate: make(chan struct{}, 1)},
-	}
-	defer func() {
-		if retErr != nil {
-			_ = s.Close()
-		}
-	}()
-	hasHeader, err := checkDatabaseHeader(dbPath)
-	if err != nil {
-		return nil, err
-	}
-	df, err := os.OpenFile(dbPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		return nil, storageError()
-	}
-	if err = df.Close(); err != nil {
-		return nil, storageError()
-	}
-	dbURL := url.URL{Scheme: "file", Path: dbPath}
-	pragmas := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(ON)", "synchronous(FULL)"}}
-	if c.StorageMaxPages > 0 {
-		pragmas.Add("_pragma", fmt.Sprintf("max_page_count(%d)", c.StorageMaxPages))
-	}
-	dbURL.RawQuery = pragmas.Encode()
-	s.db, err = sql.Open("sqlite", dbURL.String())
-	if err != nil {
-		return nil, storageError()
-	}
-	s.db.SetMaxOpenConns(1)
-	s.entities = storage.NewEntClient(s.db)
-
-	txCtx := ctx
-	buildExistingIndexes := false
-	if hasHeader {
-		buildExistingIndexes, err = missingQueryIndexes(ctx, s.db)
-		if err != nil {
-			return nil, storageError()
-		}
-		if buildExistingIndexes {
-			var cancelTx context.CancelFunc
-			txCtx, cancelTx = context.WithTimeout(context.WithoutCancel(ctx), storeStartupTimeout+queryIndexTimeout)
-			defer cancelTx()
-		}
-	}
-	tx, err := s.db.BeginTx(txCtx, nil)
-	if err != nil {
-		return nil, storageError()
-	}
-	defer func() { _ = tx.Rollback() }()
-	// The WAL can contain the current database identity before checkpointing.
-	var version, app uint32
-	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return nil, storageError()
-	}
-	if err = tx.QueryRowContext(ctx, "PRAGMA application_id").Scan(&app); err != nil {
-		return nil, storageError()
-	}
-	switch {
-	case !hasHeader && version == 0 && app == 0:
-		// Put the schema identity in the main file before enabling WAL. Startup
-		// can then reject earlier databases without touching their sidecars.
-		if _, err = tx.ExecContext(ctx, schema+fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=%d;", applicationID, schemaVersion)); err != nil {
-			return nil, storageError()
-		}
-	default:
-		if err := checkDatabaseIdentity(version, app); err != nil {
-			return nil, err
-		}
-	}
-	if s.telemetry.tracesEnabled {
-		if _, err = tx.ExecContext(ctx, traceAssociationSchema); err != nil {
-			return nil, storageError()
-		}
-	}
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='trace_associations')`).Scan(&s.hasTraceAssociations); err != nil {
-		return nil, storageError()
-	}
-	if err := s.initializeRouter(ctx, tx); err != nil {
-		return nil, err
-	}
-	if err := prepareRouterWorkspace(c.DataDir, workspace, relativeWorkspace); err != nil {
-		return nil, err
-	}
-	if err := recoverInternalEvents(ctx, tx); err != nil {
-		return nil, err
-	}
-	if err := scheduledtask.Recover(ctx, tx, time.Now().UTC()); err != nil {
-		return nil, err
-	}
-	if err := recoverStops(ctx, tx); err != nil {
-		return nil, err
-	}
-	if ctx.Err() != nil {
-		return nil, storageError()
-	}
-	if buildExistingIndexes {
-		var cancelBuild context.CancelFunc
-		ctx, cancelBuild = context.WithTimeout(txCtx, queryIndexTimeout)
-		defer cancelBuild()
-	}
-	if !hasHeader || buildExistingIndexes {
-		if _, err := tx.ExecContext(ctx, queryIndexSchema); err != nil {
-			return nil, storageError()
-		}
-	}
-	if ctx.Err() != nil {
-		return nil, storageError()
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, storageError()
-	}
-	if _, err = s.db.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
-		return nil, storageError()
-	}
-	s.queueRegistration = s.telemetry.registerQueueDepth(options.Metrics, s)
-	return s, nil
-}
-
-// routerWorkspace identifies the configured directory and any path Core must own
-// inside dataDir.
-func (c Config) routerWorkspace() (workspace, relative string) {
-	workspace = c.Sessions.Router.Workspace
-	if rel, err := filepath.Rel(c.DataDir, workspace); err == nil && rel != "." && filepath.IsLocal(rel) {
-		return workspace, rel
-	}
-	return workspace, ""
-}
-
-func prepareRouterWorkspace(dataDir, workspace, relative string) error {
-	if relative != "" {
-		dir := dataDir
-		for part := range strings.SplitSeq(relative, string(filepath.Separator)) {
-			dir = filepath.Join(dir, part)
-			if err := checkCoreSubdirectory(dir, "sessions.router.workspace"); err != nil {
-				return err
-			}
-		}
-	}
-	if err := os.MkdirAll(workspace, 0o700); err != nil {
-		return model.Problem("unavailable", "cannot create sessions.router.workspace directory")
-	}
-	return nil
-}
-
-func missingQueryIndexes(ctx context.Context, db *sql.DB) (bool, error) {
-	names := make([]any, 0, len(queryIndexNames))
-	for _, name := range queryIndexNames {
-		names = append(names, name)
-	}
-	var installed int
-	err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='index'
- AND name IN (`+strings.Repeat("?,", len(names)-1)+`?)`, names...).Scan(&installed)
-	return installed != len(names), err
-}
-
-// Read the main SQLite file directly. Even a read-only SQLite connection can
-// create or modify WAL shared-memory files when opening an earlier database.
-// checkCoreSubdirectory prevents reserved paths from redirecting Core's writes.
-func checkCoreSubdirectory(path, name string) error {
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil || !info.IsDir() {
-		return model.Problem("failed_precondition", "Core subdirectory "+name+" must be a directory, without a symlink at that path")
-	}
-	if name == credentialsDir && info.Mode().Perm() != 0o700 {
-		return model.Problem("failed_precondition", "Core credentials directory must use mode 0700")
-	}
-	return nil
-}
-
-func checkDatabaseHeader(path string) (bool, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, storageError()
-	}
-	defer func() { _ = f.Close() }()
-	var header [100]byte
-	n, err := f.ReadAt(header[:], 0)
-	if n == 0 && errors.Is(err, io.EOF) {
-		return false, nil
-	}
-	if err != nil || string(header[:16]) != "SQLite format 3\x00" {
-		return false, model.Problem("failed_precondition", "invalid SQLite database; set dataDir to a new empty directory")
-	}
-	version := binary.BigEndian.Uint32(header[60:64])
-	app := binary.BigEndian.Uint32(header[68:72])
-	if err := checkDatabaseIdentity(version, app); err != nil {
-		return true, err
-	}
-	return true, nil
-}
-
-func checkDatabaseIdentity(version, app uint32) error {
-	if app != applicationID {
-		return model.Problem("failed_precondition", "database belongs to another format; set dataDir to a new empty directory")
-	}
-	if version != schemaVersion {
-		return model.Problem("unsupported", fmt.Sprintf("schema version %d is unsupported; set dataDir to a new empty directory for schema %d", version, schemaVersion))
-	}
-	return nil
-}
-
-func (s *Store) ping(ctx context.Context) error {
-	return s.db.PingContext(ctx)
-}
-
-// Read both queue depths in one SQLite snapshot.
-func (s *Store) queueDepth(ctx context.Context) (int64, int64, error) {
-	var internalEvents, outbox int64
-	err := s.db.QueryRowContext(ctx, `SELECT
- (SELECT count(*) FROM internal_events WHERE delivery_status IN ('pending','dispatching')),
- (SELECT count(*) FROM outbox WHERE status='pending')`).Scan(&internalEvents, &outbox)
-	return internalEvents, outbox, err
-}
-
-func (s *Store) Close() error {
-	var err error
-	s.bindingRedaction.closed.Store(true)
-	if s.queueRegistration != nil {
-		_ = s.queueRegistration.Unregister()
-	}
-	if s.db != nil {
-		err = s.db.Close()
-	}
-	if s.lock != nil {
-		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
-		err = errors.Join(err, s.lock.Close())
-	}
-	return err
-}
 
 func (s *Store) submitMessage(ctx context.Context, source Source, message model.Message, canonical []byte) (result model.Receipt, retErr error) {
 	ctx, finish := s.telemetry.startOperation(ctx, "message.admit", "")
@@ -368,7 +28,7 @@ func (s *Store) submitMessage(ctx context.Context, source Source, message model.
 	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return result, storageError()
 	}
@@ -464,7 +124,7 @@ func messageReceipt(m model.Message, duplicate bool) model.Receipt {
 }
 
 func (s *Store) channelMessageReceipt(ctx context.Context, source Source, nativeID string) (model.Receipt, error) {
-	m, err := readTriggerMessage(ctx, triggerMessageByNativeID(s.entities.TriggerMessage, source.Source, source.AccountID, nativeID))
+	m, err := readTriggerMessage(ctx, triggerMessageByNativeID(s.entClient().TriggerMessage, source.Source, source.AccountID, nativeID))
 	if err != nil {
 		return model.Receipt{}, err
 	}
@@ -653,7 +313,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		c.Filter += "status:" + q.status
 	}
 	// One read transaction binds the high-water mark and first-page data to one snapshot.
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return p, storageError()
 	}
@@ -694,7 +354,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	if taskHistory {
 		projection = "json_patch(" + projection + ",json_object('scheduledTaskId',scheduled_task_id))"
 	}
-	if q.observerTrace && s.hasTraceAssociations && binding == nil {
+	if q.observerTrace && s.hasTraceAssociations() && binding == nil {
 		projection = observerTraceProjection(kind, idCol, projection)
 	}
 	query := "SELECT " + projection + "," + timeCol + "," + idCol + " FROM " + table
@@ -862,7 +522,7 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 	default:
 		return nil, model.Problem("not_found", "unknown collection")
 	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, storageError()
 	}
@@ -886,7 +546,7 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 		scope += channelOutboxScope
 		args = append(args, source.Source, source.AccountID)
 	}
-	includeTrace := observerTrace && s.hasTraceAssociations && binding == nil && source == nil
+	includeTrace := observerTrace && s.hasTraceAssociations() && binding == nil && source == nil
 	if includeTrace {
 		project = observerTraceProjection(kind, table+"."+idCol, project)
 	}

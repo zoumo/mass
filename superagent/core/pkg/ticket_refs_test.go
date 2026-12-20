@@ -52,12 +52,12 @@ func TestTicketReferenceProjection(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	const stored = `[{"kind":"trigger_message","id":"m"},{"kind":"trigger_message","id":"m","inline":true}]`
 	const want = `[{"kind":"trigger_message","id":"m"},{"kind":"trigger_message","id":"m"}]`
-	_, err = s.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,refs)
+	_, err = s.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,refs)
  VALUES('e','ticket_session_started','issue','i','ticket','t','2026-12-17',1,'pending',?)`, stored)
 	require.NoError(t, err)
 	var seq int
 	var raw []byte
-	require.NoError(t, s.db.QueryRowContext(ctx, "SELECT "+agentEventColumns+" FROM internal_events WHERE event_id='e'").Scan(&seq, &raw))
+	require.NoError(t, s.database().QueryRowContext(ctx, "SELECT "+agentEventColumns+" FROM internal_events WHERE event_id='e'").Scan(&seq, &raw))
 	check := func(raw []byte) {
 		t.Helper()
 		var event struct {
@@ -67,7 +67,7 @@ func TestTicketReferenceProjection(t *testing.T) {
 		require.JSONEq(t, want, string(event.Refs))
 	}
 	check(raw)
-	require.NoError(t, s.db.QueryRowContext(ctx, "SELECT "+internalEventProjection+" FROM internal_events WHERE event_id='e'").Scan(&raw))
+	require.NoError(t, s.database().QueryRowContext(ctx, "SELECT "+internalEventProjection+" FROM internal_events WHERE event_id='e'").Scan(&raw))
 	check(raw)
 	var event internalEvent
 	require.NoError(t, json.Unmarshal([]byte(stored), &event.Refs))
@@ -83,10 +83,10 @@ func TestTicketReferenceDeliveryAfterRestart(t *testing.T) {
 	store, err := OpenStore(ctx, cfg, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	_, err = store.db.ExecContext(ctx, `INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES('thread','source','n','now','now')`)
+	_, err = store.database().ExecContext(ctx, `INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES('thread','source','n','now','now')`)
 	require.NoError(t, err)
 	for _, text := range []string{"small", strings.Repeat("x", inlineMessageBytes)} {
-		_, err = store.db.ExecContext(ctx, `INSERT INTO trigger_messages(source,account_id,native_id,thread_id,accepted_at,canonical,body)
+		_, err = store.database().ExecContext(ctx, `INSERT INTO trigger_messages(source,account_id,native_id,thread_id,accepted_at,canonical,body)
  VALUES('source','a',?,'thread','now','{}',json_object('content',json_array(json_object('type','text','text',?))))`, text, text)
 		require.NoError(t, err)
 	}
@@ -94,7 +94,7 @@ func TestTicketReferenceDeliveryAfterRestart(t *testing.T) {
 	const selected = `{"kind":"trigger_message","id":"mass-m1","inline":true}`
 	const large = `{"kind":"trigger_message","id":"mass-m2","inline":true}`
 	for id, refs := range map[string]string{"old": "[" + plain + "]", "new": "[" + plain + "," + selected + "," + selected + "," + large + "]"} {
-		_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,refs)
+		_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,refs)
  VALUES(?,'ticket_session_update','issue','i','ticket','t','2026-12-17',1,'pending',?)`, id, refs)
 		require.NoError(t, err)
 	}
@@ -102,7 +102,7 @@ func TestTicketReferenceDeliveryAfterRestart(t *testing.T) {
 	reopened, err := OpenStore(ctx, cfg, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	store = reopened
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
 	batch := newMarkdownInputBatch(SessionBinding{Role: "ticket"})

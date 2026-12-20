@@ -39,7 +39,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: roleSessionEndpoint(t)}}}).newHTTPAPI()
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	router, err := readBinding(ctx, storage.EntClientForTx(tx).SessionBinding)
@@ -55,7 +55,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 		t.Helper()
 		b.State, b.SessionID, b.SessionUID = "ready", b.ID, b.ID
 		b.Name, b.Namespace = "", ""
-		tx, err := store.db.BeginTx(ctx, nil)
+		tx, err := store.database().BeginTx(ctx, nil)
 		require.NoError(t, err)
 		defer func() { _ = tx.Rollback() }()
 		require.NoError(t, saveBinding(ctx, tx, *b))
@@ -79,7 +79,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	tokens := map[string]string{"invalid": "invalid"}
 	for _, b := range []SessionBinding{router, owner, first, second} {
 		var token string
-		require.NoError(t, store.db.QueryRowContext(ctx, "SELECT token FROM session_bindings WHERE id=?", b.ID).Scan(&token))
+		require.NoError(t, store.database().QueryRowContext(ctx, "SELECT token FROM session_bindings WHERE id=?", b.ID).Scan(&token))
 		tokens[b.ID] = token
 	}
 
@@ -186,7 +186,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 
 	_, ok := roleMCPFor("unknown")
 	require.False(t, ok)
-	err = store.entities.SessionBinding.Create().
+	err = store.entClient().SessionBinding.Create().
 		SetBusinessID("unknown").SetRole("unknown").SetOwnerID("unknown").
 		SetGeneration(1).SetCreatedAt(model.Now()).SetToken("unknown-role-token").
 		SetBody([]byte(`{"role":"unknown","id":"unknown"}`)).SetSpec([]byte("{}")).SetState("pending").Exec(ctx)
@@ -213,7 +213,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 		post(t, role, owner.ID, "tools/call", "cancel_issue", "{", 403)
 	}
 	var count int
-	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT count(*) FROM internal_events WHERE event_id=?", model.CreationKey("evt", owner.ID, "stop")).Scan(&count))
+	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT count(*) FROM internal_events WHERE event_id=?", model.CreationKey("evt", owner.ID, "stop")).Scan(&count))
 	require.Zero(t, count)
 	canceled := post(t, "issue", owner.ID, "tools/call", "cancel_issue", cancel, 200)
 	require.Zero(t, canceled.Error.Code)

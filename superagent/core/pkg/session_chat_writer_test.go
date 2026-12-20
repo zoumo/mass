@@ -15,7 +15,7 @@ func TestSessionChatWriterRelease(t *testing.T) {
 			ctx := t.Context()
 			b, err := s.store.readyTicketBinding(ctx, "old")
 			require.NoError(t, err)
-			_, err = s.store.db.ExecContext(ctx, `UPDATE tickets SET body=json_set(body,'$.status','active');
+			_, err = s.store.database().ExecContext(ctx, `UPDATE tickets SET body=json_set(body,'$.status','active');
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('work','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent',
  '[{"id":"first","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`)
@@ -37,7 +37,7 @@ func TestSessionChatWriterRelease(t *testing.T) {
 			require.False(t, s.store.writerReleased(ctx, saved), "after the receipt")
 
 			// A later delivery receipt cannot isolate the shared Codex writer.
-			_, err = s.store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+			_, err = s.store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'dispatching',
  '[{"id":"fresh","bindingId":"old","sessionId":"native","sessionUid":"uid"}]')`)
 			require.NoError(t, err)
@@ -57,7 +57,7 @@ func TestTicketWriterReleaseWithConcurrentAnswer(t *testing.T) {
 			ctx := t.Context()
 			b, err := s.store.readyTicketBinding(ctx, "old")
 			require.NoError(t, err)
-			_, err = s.store.db.ExecContext(ctx, `UPDATE tickets SET body=json_set(body,'$.status','active');
+			_, err = s.store.database().ExecContext(ctx, `UPDATE tickets SET body=json_set(body,'$.status','active');
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
  VALUES('work','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'pending')`)
 			require.NoError(t, err)

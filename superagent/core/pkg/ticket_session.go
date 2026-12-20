@@ -66,7 +66,7 @@ func (s *Store) queryBoundTicket(ctx context.Context, b SessionBinding, tool str
 			return nil, model.Problem("invalid_argument", "messageId is required")
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, storageError()
 	}

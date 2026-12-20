@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 func TestSaveIssueAndTicketAdvanceUpdatedAtMonotonically(t *testing.T) {
@@ -57,11 +58,11 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	store, ctx := server.store, t.Context()
 	store.config = testStoreConfig(t)
 	server.config.Massd = &MassdConfig{Endpoint: "invalid"}
-	_, err := store.db.ExecContext(ctx, queryIndexSchema)
+	_, err := store.database().ExecContext(ctx, storage.QueryIndexSchema)
 	require.NoError(t, err)
 
 	createdAt := time.Now().Add(time.Hour).UTC()
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	issueID, err := store.newIssue(ctx, tx, "issue", "", NewIssue{Title: "Issue", Workspace: t.TempDir()}, createdAt.Format(model.UTCTimestamp))
@@ -84,7 +85,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(body, &record))
 		var indexed string
-		require.NoError(t, store.db.QueryRowContext(t.Context(), "SELECT updated_at FROM "+collection+" WHERE id=?", id).Scan(&indexed))
+		require.NoError(t, store.database().QueryRowContext(t.Context(), "SELECT updated_at FROM "+collection+" WHERE id=?", id).Scan(&indexed))
 		require.Equal(t, indexed, record.UpdatedAt)
 		return record.UpdatedAt
 	}
@@ -130,7 +131,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 
 func TestChangeListCursorAndIssueRange(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
-	_, err := s.store.db.ExecContext(t.Context(), `
+	_, err := s.store.database().ExecContext(t.Context(), `
 INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) VALUES
  (1,'2026-01-01T00:00:00.000000000Z','2026-07-01T00:00:00.000000000Z','{"id":"mass-i1","title":"Old"}','t1',''),
  (2,'2026-06-01T00:00:00.000000000Z','2026-07-02T00:00:00.000000000Z','{"id":"mass-i2","title":"New"}','t2','');
@@ -191,7 +192,7 @@ func TestChangeListRejectsLegacyCursor(t *testing.T) {
 
 func TestChangeListQueryIndexes(t *testing.T) {
 	db := openSchemaDB(t)
-	_, err := db.ExecContext(t.Context(), queryIndexSchema)
+	_, err := db.ExecContext(t.Context(), storage.QueryIndexSchema)
 	require.NoError(t, err)
 	for _, tc := range []struct{ statement, index string }{
 		{"SELECT id FROM issues WHERE updated_at>=? AND updated_at<=? AND (updated_at,id)>(?,?) ORDER BY updated_at,id LIMIT 50", "issues_updated_at"},
@@ -218,7 +219,7 @@ func TestChangeListQueryIndexes(t *testing.T) {
 func TestChangeListDefersRowsUpdatedDuringPagination(t *testing.T) {
 	server, httpServer := startCoreResourceFixture(t)
 	store, ctx := server.store, t.Context()
-	_, err := store.db.ExecContext(ctx, `
+	_, err := store.database().ExecContext(ctx, `
 INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) VALUES
  (1,'2026-01-01T00:00:00.000000000Z','2026-02-01T00:00:00.000000000Z','{"id":"mass-i1"}','t1',''),
  (2,'2026-01-01T00:00:00.000000000Z','2026-02-01T00:00:00.000000000Z','{"id":"mass-i2"}','t2',''),
@@ -240,7 +241,7 @@ INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) 
 	require.NotEmpty(t, first.NextCursor)
 
 	issue := Issue{ID: "mass-i3", Title: "Updated"}
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	require.NoError(t, saveIssue(ctx, tx, &issue))
@@ -264,7 +265,7 @@ INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) 
 
 func TestTicketSyncProjection(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
-	_, err := s.store.db.ExecContext(t.Context(), `
+	_, err := s.store.database().ExecContext(t.Context(), `
 INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest)
  VALUES(1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','{}','t','');
 INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,creation_digest)
@@ -289,7 +290,7 @@ func openSchemaDB(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	_, err = db.ExecContext(t.Context(), schema)
+	_, err = db.ExecContext(t.Context(), storage.Schema)
 	require.NoError(t, err)
 	return db
 }

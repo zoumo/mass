@@ -25,7 +25,7 @@ type runtimeReleaseCandidate struct {
 }
 
 func (s *Store) runtimeReleaseCandidates(ctx context.Context, targetID, runtimeUID, runtimeVersion string) []runtimeReleaseCandidate {
-	rows, err := s.db.QueryContext(ctx, `SELECT body,spec FROM session_bindings WHERE state='dormant' AND id<>?
+	rows, err := s.database().QueryContext(ctx, `SELECT body,spec FROM session_bindings WHERE state='dormant' AND id<>?
  AND json_extract(body,'$.runtimeUid')=? AND json_extract(body,'$.runtimeResourceVersion')=?
  AND json_type(body,'$.close') IS NULL AND NOT COALESCE(json_extract(body,'$.previousOwnerUnknown'),0)`,
 		targetID, runtimeUID, runtimeVersion)
@@ -89,7 +89,7 @@ func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []RuntimeBind
 }
 
 func (s *Store) writerReleased(ctx context.Context, b SessionBinding) bool {
-	return writerReleased(ctx, s.db, b)
+	return writerReleased(ctx, s.database(), b)
 }
 
 func writerReleased(ctx context.Context, query recoveryReader, b SessionBinding) bool {

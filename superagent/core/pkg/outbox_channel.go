@@ -97,7 +97,7 @@ func (s *Store) listOutboxDelivery(ctx context.Context, source Source, token str
 		}
 	}
 
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return p, storageError()
 	}
@@ -201,7 +201,7 @@ func (s *Store) changeOutbox(ctx context.Context, source Source, req OutboxComma
 	ctx, finish := s.telemetry.startOperation(ctx, "outbox.settle", "")
 	outcome := req.Outcome // The channel handler validates the finite outcome set.
 	defer func() { finish(operationOutcome(retErr, outcome)) }()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return item, storageError()
 	}

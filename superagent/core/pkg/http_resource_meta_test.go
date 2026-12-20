@@ -20,6 +20,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 func TestResourceMetaSurvivesRestart(t *testing.T) {
@@ -35,7 +36,7 @@ func TestResourceMetaSurvivesRestart(t *testing.T) {
 	seed, err := sql.Open("sqlite", filepath.Join(config.DataDir, "core.sqlite"))
 	require.NoError(t, err)
 	const stamp = "2026-01-01T00:00:00.000000000Z"
-	_, err = seed.ExecContext(ctx, schema+`
+	_, err = seed.ExecContext(ctx, storage.Schema+`
 PRAGMA application_id=1398096210;
 PRAGMA user_version=41;
 INSERT INTO issues(seq,created_at,body,creation_key,creation_digest) VALUES
@@ -156,7 +157,7 @@ func TestResourceMetaRejectsUnauthorizedAndInvalidRequests(t *testing.T) {
 	t.Cleanup(server.Close)
 	const object = APIPrefix + "/issues/mass-i1/meta/"
 	const metadata = object + "workflow"
-	_, err = store.db.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES(?, '{}','issue','')`, model.Now())
+	_, err = store.database().ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES(?, '{}','issue','')`, model.Now())
 	require.NoError(t, err)
 
 	for _, tc := range []struct {

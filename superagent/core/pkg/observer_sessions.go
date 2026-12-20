@@ -67,7 +67,7 @@ func (s *Store) listSessionWorkspace(ctx context.Context, limit int, role, searc
 	}
 	search = strings.ToLower(strings.TrimSpace(search))
 	c := cursor{Kind: "session-bindings", Mode: "workspace", Filter: search, OwnerType: role, Newest: true}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return model.Page{}, storageError()
 	}
@@ -92,7 +92,7 @@ func (s *Store) listSessionWorkspace(ctx context.Context, limit int, role, searc
 
 func (s *Store) getSessionWorkspaceEntry(ctx context.Context, id string) (json.RawMessage, error) {
 	var entry []byte
-	err := s.db.QueryRowContext(ctx, `SELECT `+sessionWorkspaceProjection+` FROM (`+sessionWorkspaceFacts+` WHERE b.session_uid IS NOT NULL AND b.id=?)`, id).Scan(&entry)
+	err := s.database().QueryRowContext(ctx, `SELECT `+sessionWorkspaceProjection+` FROM (`+sessionWorkspaceFacts+` WHERE b.session_uid IS NOT NULL AND b.id=?)`, id).Scan(&entry)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, model.Problem("not_found", "Session Binding not found")
@@ -105,7 +105,7 @@ func (s *Store) getSessionWorkspaceEntry(ctx context.Context, id string) (json.R
 
 func (s *Store) requireWorkspaceHistoryIdentity(ctx context.Context, b SessionBinding, live bool) error {
 	var verified bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
+	err := s.database().QueryRowContext(ctx, `SELECT EXISTS (
  SELECT 1 FROM session_bindings b
  WHERE b.id=? AND b.body->>'$.sessionId'=? AND b.body->>'$.sessionUid'=?
  AND (NOT ? OR (b.role='router' AND b.state<>'revoked' AND coalesce(b.body->>'$.retiredAt','')=''))

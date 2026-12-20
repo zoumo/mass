@@ -34,7 +34,7 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 			}
 			body, err := json.Marshal(b)
 			require.NoError(t, err)
-			_, err = store.db.ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
+			_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
  VALUES(?,?,?,?,'now','original','{}','ready',?)`, b.ID, b.Role, b.OwnerID, b.Generation, string(body))
 			require.NoError(t, err)
 			first := eventAttempt{ID: "first", BindingID: b.ID, SessionID: b.SessionID, SessionUID: b.SessionUID, Outcome: "delivered"}
@@ -44,7 +44,7 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 				t.Helper()
 				attempts, err := json.Marshal([]eventAttempt{a})
 				require.NoError(t, err)
-				_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+				_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES(?,?,'issue',?,'ticket',?,'now',1,?,?)`, id, kind, b.IssueID, b.OwnerID, status, string(attempts))
 				require.NoError(t, err)
 			}
@@ -52,14 +52,14 @@ func TestTicketWriterReleaseAfterRetirement(t *testing.T) {
 			require.True(t, store.writerReleased(ctx, b))
 			insert("update", "ticket_session_update", "dispatching", update)
 			require.False(t, store.writerReleased(ctx, b))
-			tx, err := store.db.BeginTx(ctx, nil)
+			tx, err := store.database().BeginTx(ctx, nil)
 			require.NoError(t, err)
 			defer func() { _ = tx.Rollback() }()
 			retired, err := retireTicketBinding(ctx, tx, ticket, model.Now(), tc.cancel)
 			require.NoError(t, err)
 			require.NoError(t, tx.Commit())
 			var status string
-			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='update'").Scan(&status))
+			require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='update'").Scan(&status))
 			require.Equal(t, "superseded", status)
 			next := SessionBinding{
 				ID: "next", RuntimeType: b.RuntimeType, Role: b.Role, OwnerID: b.OwnerID, Generation: 2,
@@ -83,7 +83,7 @@ func TestTicketWriterReleaseAfterIdleAndReply(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	previous := SessionBinding{ID: "retired", Role: "ticket", RuntimeType: "codex", OwnerID: "mass-i1-t1", SessionID: "original", SessionUID: "uid", State: "revoked", Close: &BindingClose{Method: "session_closed"}}
-	_, err = store.db.ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
+	_, err = store.database().ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
  VALUES('reply','ticket_reply','ticket',?,'issue','mass-i1','now',1,'sent')`, previous.OwnerID)
 	require.NoError(t, err)
 	require.False(t, store.writerReleased(t.Context(), previous), "shared writer still has workspace access")
@@ -109,13 +109,13 @@ func TestTicketWriterReleaseRequiresMatchingAttempt(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
-	_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('update','ticket_session_update','issue','mass-i1','ticket',?,'now',1,'sent',?)`, b.OwnerID, `[
  {"id":"initial","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"transport_unknown"},
  {"id":"retry","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]`)
 	require.NoError(t, err)
 	require.False(t, store.writerReleased(ctx, b), "retry did not resolve the earlier attempt")
-	_, err = store.db.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[0].confirmedBy','history') WHERE event_id='update'`)
+	_, err = store.database().ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[0].confirmedBy','history') WHERE event_id='update'`)
 	require.NoError(t, err)
 	require.True(t, store.writerReleased(ctx, b), "history settled the earlier attempt and the retry ended")
 }
@@ -127,13 +127,13 @@ func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
 		b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "new", SessionUID: "uid"}
-		_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
+		_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
  ('older','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'dispatching','[{"id":"first","bindingId":"old","sessionId":"old","sessionUid":"previous"}]'),
  ('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"second","bindingId":"current","sessionId":"new","sessionUid":"uid","outcome":"delivered"}]')`)
 		require.NoError(t, err)
 		require.False(t, store.writerReleased(ctx, b), "unsettled dispatching on another Session must reject replacement")
 
-		_, err = store.db.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded' WHERE event_id='older'`)
+		_, err = store.database().ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded' WHERE event_id='older'`)
 		require.NoError(t, err)
 		require.False(t, store.writerReleased(ctx, b), "superseding leaves the write unsettled")
 	})
@@ -144,13 +144,13 @@ func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
 		b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
-		_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
+		_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
  ('older','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'superseded','[{"id":"first","bindingId":"old","sessionId":"session","sessionUid":"uid","outcome":"transport_unknown"}]'),
  ('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
 		require.NoError(t, err)
 		require.False(t, store.writerReleased(ctx, b), "superseded older-generation unknown write on the same Session must reject replacement")
 
-		_, err = store.db.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[0].confirmedBy','history') WHERE event_id='older'`)
+		_, err = store.database().ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[0].confirmedBy','history') WHERE event_id='older'`)
 		require.NoError(t, err)
 		require.True(t, store.writerReleased(ctx, b), "history confirmation of the older-generation attempt allows release")
 	})
@@ -161,7 +161,7 @@ func TestTicketWriterReleaseRejectsUnsettledPriorSessionAndGeneration(t *testing
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
 		b := SessionBinding{ID: "current", Role: "ticket", RuntimeType: "claude", OwnerID: "mass-i1-t1", Generation: 2, SessionID: "session", SessionUID: "uid"}
-		_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
+		_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
  ('older','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'dispatching','[]'),
  ('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
 		require.NoError(t, err)

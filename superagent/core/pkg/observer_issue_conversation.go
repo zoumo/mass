@@ -109,7 +109,7 @@ func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, er
 			return p, model.Problem("invalid_argument", "limit must be between 1 and 200")
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return p, storageError()
 	}
@@ -144,7 +144,7 @@ func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, er
 			c.InternalEvents = math.MaxInt64
 		}
 		traces := "NULL"
-		if s.hasTraceAssociations {
+		if s.hasTraceAssociations() {
 			traces = observerTraceList("internal-events", "d.event_id")
 		}
 		query = activityPage + traces + activityFrom

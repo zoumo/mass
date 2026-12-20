@@ -48,7 +48,7 @@ const watchdogCurrentReply = ` FROM session_bindings b
  AND work.seq>request.seq AND work.delivery_status IN ('pending','dispatching','sent'))`
 
 func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]WatchdogDelivery, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT e.event_id,e.receiver_id,e.sender_id,e.sent_at`+watchdogCurrentReply+
+	rows, err := s.database().QueryContext(ctx, `SELECT e.event_id,e.receiver_id,e.sender_id,e.sent_at`+watchdogCurrentReply+
 		` AND julianday(e.sent_at)<=julianday(?)`, cutoff.UTC().Format(model.UTCTimestamp))
 	if err != nil {
 		return nil, err
@@ -92,7 +92,7 @@ func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time
 		}
 		evidence := watchdogEvidence{Delivery: d, ObservedAt: observed, IssueActivity: activity}
 		// Recheck ownership and the latest request after collecting activity.
-		err = s.store.db.QueryRowContext(ctx, `SELECT coalesce(t.body->>'$.title',''),
+		err = s.store.database().QueryRowContext(ctx, `SELECT coalesce(t.body->>'$.title',''),
  coalesce(e.content->>'$.data.text',e.content,'')`+watchdogCurrentReply+` AND e.event_id=?`, d.EventID).Scan(&evidence.TicketTitle, &evidence.Reply)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -108,7 +108,7 @@ func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time
 }
 
 func (s *Store) watchdogActivity(ctx context.Context, issueID string) ([]watchdogActivity, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT event_id,kind,created_at,coalesce(content->>'$.data.text',content,'')
+	rows, err := s.database().QueryContext(ctx, `SELECT event_id,kind,created_at,coalesce(content->>'$.data.text',content,'')
  FROM internal_events WHERE (sender_kind='issue' AND sender_id=?1) OR (receiver_kind='issue' AND receiver_id=?1)
  ORDER BY seq DESC LIMIT 10`, issueID)
 	if err != nil {

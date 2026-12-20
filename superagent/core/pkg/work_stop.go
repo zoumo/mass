@@ -77,7 +77,7 @@ func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (
 
 func (s *Store) ticketHandoffRevision(ctx context.Context, b SessionBinding) (int, error) {
 	var revision int
-	err := s.db.QueryRowContext(ctx, `SELECT json_extract(body,'$.revision') FROM tickets
+	err := s.database().QueryRowContext(ctx, `SELECT json_extract(body,'$.revision') FROM tickets
  WHERE id=? AND issue_id=? AND `+ticketBindingID+`=?
  AND NOT EXISTS(SELECT 1 FROM session_bindings WHERE role='ticket' AND owner_id=?
  AND json_extract(body,'$.stop.status') IN ('requested','dispatching'))`,
@@ -89,7 +89,7 @@ func (s *Store) claimStop(ctx context.Context, bindingID string) (StopRequest, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var stop StopRequest
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return stop, storageError()
 	}
@@ -139,7 +139,7 @@ func (s *Store) finishStop(ctx context.Context, bindingID string, stop StopReque
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.stop',json(?))
+	_, err = s.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.stop',json(?))
  WHERE id=? AND body->>'$.stop.status'='dispatching'
  AND body->>'$.stop.requestedAt'=? AND body->>'$.stop.dispatchedAt'=?`, raw, bindingID, stop.RequestedAt, stop.DispatchedAt)
 	return err

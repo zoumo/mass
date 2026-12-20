@@ -33,7 +33,7 @@ func (s *Store) authenticateRole(ctx context.Context, header string) (SessionBin
 	}
 	token := strings.TrimPrefix(header, "Bearer ")
 	// Secret lookup stays inside Core; no capability material is included in projections.
-	b, err := readBinding(ctx, s.entities.SessionBinding, sessionbinding.TokenEQ(token))
+	b, err := readBinding(ctx, s.entClient().SessionBinding, sessionbinding.TokenEQ(token))
 	if errorCode(err) == "not_found" {
 		return b, model.Problem("unauthorized", "invalid role credential")
 	}

@@ -81,7 +81,7 @@ func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req 
 		return
 	}
 	// Completed requests are reads, even while another operation owns the binding.
-	saved, err := readOperatorRecovery(r.Context(), s.store.db, req)
+	saved, err := readOperatorRecovery(r.Context(), s.store.database(), req)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -177,7 +177,7 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 	var spec resource.SessionSpec
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return r, b, spec, storageError()
 	}
@@ -447,7 +447,7 @@ func (s *Store) saveRecoveryFailure(ctx context.Context, r Recovery) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.recovery',json(?))
+	_, err = s.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.recovery',json(?))
  WHERE id=? AND json_extract(body,'$.recovery.id')=? AND json_extract(body,'$.recovery.status')='reconciling'`, raw, r.SessionBindingID, r.ID)
 	return err
 }
@@ -455,7 +455,7 @@ func (s *Store) saveRecoveryFailure(ctx context.Context, r Recovery) error {
 func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recovery) (Recovery, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return r, storageError()
 	}
@@ -594,7 +594,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 func (s *Store) replaceSession(ctx context.Context, b SessionBinding, revision int, release BindingClose) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return storageError()
 	}

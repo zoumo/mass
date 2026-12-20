@@ -50,7 +50,7 @@ func scheduleFollowupArchive(ctx context.Context, db archiveExecutor, bindingID,
 
 func (s *Store) archiveReady(ctx context.Context, b SessionBinding) (bool, error) {
 	var ready bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_bindings b WHERE id=?1
+	err := s.database().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_bindings b WHERE id=?1
  AND body->>'$.archive.operationId'=?2 AND session_uid IS ?3
  AND (retired_at IS NOT NULL OR (
   NOT EXISTS(SELECT 1 FROM internal_events WHERE receiver_kind=b.role AND receiver_id=b.owner_id
@@ -85,7 +85,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b SessionBinding, spe
 	}
 	if b.SessionUID == "" {
 		// A Create response may have been lost while the Ticket was completed.
-		_, err = s.store.db.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.sessionId',?,'$.sessionUid',?)
+		_, err = s.store.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.sessionId',?,'$.sessionUid',?)
    WHERE id=? AND session_uid IS NULL AND body->>'$.archive.operationId'=?`,
 			found.Status.SessionID, found.Metadata.UID, b.ID, b.Archive.OperationID)
 		if err != nil {
@@ -127,14 +127,14 @@ func (s *Store) deferArchive(ctx context.Context, b SessionBinding, reason strin
 	if !diagnosticToken.MatchString(reason) {
 		reason = "unavailable"
 	}
-	_, _ = s.db.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.archive.nextAttemptAt',?,'$.archive.lastError',?)
+	_, _ = s.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.archive.nextAttemptAt',?,'$.archive.lastError',?)
  WHERE id=? AND body->>'$.archive.operationId'=?`, after(time.Second), reason, b.ID, b.Archive.OperationID)
 }
 
 func (s *Store) finishArchive(ctx context.Context, b SessionBinding) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return
 	}

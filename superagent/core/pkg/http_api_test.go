@@ -123,10 +123,10 @@ func TestMCPHTTPDiscoverClosesConnection(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var token string
-	require.NoError(t, store.db.QueryRowContext(t.Context(),
+	require.NoError(t, store.database().QueryRowContext(t.Context(),
 		"SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
 
-	_, err = store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
+	_, err = store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
 	require.NoError(t, err)
 	api := (&Server{store: store}).newHTTPAPI()
 	server := httptest.NewServer(api.router)

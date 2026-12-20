@@ -306,7 +306,7 @@ func TestCUAHTTPPTYUnconfirmedCleanup(t *testing.T) {
 
 func revokeCUATestBinding(t *testing.T, server *Server, role string) {
 	t.Helper()
-	tx, err := server.store.db.BeginTx(t.Context(), nil)
+	tx, err := server.store.database().BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
 	binding, err := readBindingByID(t.Context(), tx, role)

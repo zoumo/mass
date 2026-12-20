@@ -31,7 +31,7 @@ func (s *Store) bindingTitle(ctx context.Context, binding SessionBinding) string
 		return ""
 	}
 	var title string
-	if s.db.QueryRowContext(ctx, query, binding.OwnerID, binding.ID).Scan(&title) != nil ||
+	if s.database().QueryRowContext(ctx, query, binding.OwnerID, binding.ID).Scan(&title) != nil ||
 		resource.ValidateSessionTitle(title) != nil {
 		return ""
 	}
@@ -44,7 +44,7 @@ func (s *Store) queueEditedSessionTitle(ctx context.Context, bindingID string) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
-	binding, err := readBinding(ctx, s.entities.SessionBinding, sessionbinding.BusinessIDEQ(bindingID), sessionbinding.StateEQ("ready"))
+	binding, err := readBinding(ctx, s.entClient().SessionBinding, sessionbinding.BusinessIDEQ(bindingID), sessionbinding.StateEQ("ready"))
 	if err == nil {
 		s.queueReadySessionTitle(binding)
 	}
@@ -111,7 +111,7 @@ func (s *Store) claimSessionTitle(ctx context.Context, target *sessionTitleTarge
 		return ""
 	}
 	s.pendingSessionTitles.Delete(sessionID)
-	binding, err := readBinding(ctx, s.entities.SessionBinding, sessionbinding.BusinessIDEQ(target.bindingID), sessionbinding.StateEQ("ready"))
+	binding, err := readBinding(ctx, s.entClient().SessionBinding, sessionbinding.BusinessIDEQ(target.bindingID), sessionbinding.StateEQ("ready"))
 	if err != nil || binding.RetiredAt != "" || binding.SessionID != sessionID || binding.SessionUID != observed.Metadata.UID ||
 		binding.Namespace != observed.Metadata.Namespace || binding.Name != observed.Metadata.Name {
 		return ""

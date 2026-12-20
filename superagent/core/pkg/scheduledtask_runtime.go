@@ -37,7 +37,7 @@ func (s *Store) scanScheduledTasks(ctx context.Context) {
 }
 
 func (s *Store) fireDueScheduledTasks(ctx context.Context, cutoff time.Time) error {
-	candidates, err := scheduledtask.DueTasks(ctx, s.db, cutoff)
+	candidates, err := scheduledtask.DueTasks(ctx, s.database(), cutoff)
 	if err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ func (s *Store) fireDueScheduledTasks(ctx context.Context, cutoff time.Time) err
 func (s *Store) fireScheduledTask(ctx context.Context, candidate scheduledtask.DueTask) (retErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return storageError()
 	}
@@ -106,7 +106,7 @@ func (s *Store) triggerScheduledTask(ctx context.Context, taskID, operationID st
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return model.Receipt{}, storageError()
 	}

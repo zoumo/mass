@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 func TestOutboxDeliveryQueryPlan(t *testing.T) {
@@ -15,7 +16,7 @@ func TestOutboxDeliveryQueryPlan(t *testing.T) {
 	store, err := OpenStore(t.Context(), testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	db := store.db
+	db := store.database()
 	exec := func(query string) {
 		t.Helper()
 		_, err := db.ExecContext(ctx, query)
@@ -92,7 +93,7 @@ func TestOutboxDeliveryQueryPlan(t *testing.T) {
 	require.Empty(t, run("legacy no match", legacy, upper, "dws", "missing", due, 3))
 	require.Equal(t, []string{"due-1", "pending", "due-2"}, run("legacy matches", legacy, upper, "dws", "mine", due, 3))
 
-	exec(outboxDeliveryIndexes)
+	exec(storage.OutboxDeliveryIndexes)
 	check := func(name string) {
 		t.Helper()
 		args := []any{0, upper, "dws", "missing", 3, due, 0, upper, "dws", "missing", 3, 3}

@@ -121,7 +121,7 @@ func sessionHistoryOrder(description string) *huma.Param {
 // Resolve only the current binding, including when a client calls Core directly.
 func (s *Store) sessionChatBinding(ctx context.Context, id string) (SessionBinding, error) {
 	var b SessionBinding
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return b, storageError()
 	}
@@ -483,7 +483,7 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 				return err
 			}
 			if chat.binding.Role == "issue" {
-				if err := scheduleFollowupArchive(owner, chat.server.store.db, chat.binding.ID, model.NewID("chat")); err != nil {
+				if err := scheduleFollowupArchive(owner, chat.server.store.database(), chat.binding.ID, model.NewID("chat")); err != nil {
 					return err
 				}
 			}

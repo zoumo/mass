@@ -52,9 +52,9 @@ func TestMCPModernAdmission(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var token string
-	require.NoError(t, store.db.QueryRowContext(t.Context(),
+	require.NoError(t, store.database().QueryRowContext(t.Context(),
 		"SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
-	_, err = store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.name','','$.namespace','','$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
+	_, err = store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.name','','$.namespace','','$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
 	require.NoError(t, err)
 	revoked := SessionBinding{
 		RetiredAt: model.Now(), RetiredReason: "replaced",
@@ -63,7 +63,7 @@ func TestMCPModernAdmission(t *testing.T) {
 	}
 	body, err := json.Marshal(revoked)
 	require.NoError(t, err)
-	require.NoError(t, store.entities.SessionBinding.Create().
+	require.NoError(t, store.entClient().SessionBinding.Create().
 		SetBusinessID(revoked.ID).SetRole(revoked.Role).SetOwnerID(revoked.OwnerID).
 		SetGeneration(revoked.Generation).SetCreatedAt(revoked.CreatedAt).
 		SetToken("revoked-ticket-token").SetBody(body).SetSpec([]byte("{}")).

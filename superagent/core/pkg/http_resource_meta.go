@@ -71,7 +71,7 @@ func (s *Server) resourceMetaHandler(table string) http.HandlerFunc {
 		ctx := r.Context()
 		if r.Method == http.MethodGet {
 			var raw string
-			err := s.store.db.QueryRowContext(ctx, "SELECT COALESCE(json_extract(meta,?), '{}') FROM "+table+" WHERE id=?", path, id).Scan(&raw)
+			err := s.store.database().QueryRowContext(ctx, "SELECT COALESCE(json_extract(meta,?), '{}') FROM "+table+" WHERE id=?", path, id).Scan(&raw)
 			if errors.Is(err, sql.ErrNoRows) {
 				s.fail(w, model.Problem("not_found", "resource not found"))
 			} else if err != nil {
@@ -91,7 +91,7 @@ func (s *Server) resourceMetaHandler(table string) http.HandlerFunc {
 			s.fail(w, model.Problem("invalid_argument", "meta value must be a JSON object"))
 			return
 		}
-		result, err := s.store.db.ExecContext(ctx, "UPDATE "+table+" SET meta=json_set(meta,?,json(?)) WHERE id=?", path, string(raw), id)
+		result, err := s.store.database().ExecContext(ctx, "UPDATE "+table+" SET meta=json_set(meta,?,json(?)) WHERE id=?", path, string(raw), id)
 		if err != nil {
 			s.fail(w, storageError())
 			return

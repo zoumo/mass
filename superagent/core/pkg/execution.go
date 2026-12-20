@@ -192,7 +192,7 @@ const ticketAgentPrompt = `Work on the Ticket bound to this Session using the co
 - On a reminder, summarize work already performed and retry a failed reply without repeating the work. End your turn when awaiting further instructions.`
 
 func (s *Store) resetReadyBindings(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE session_bindings SET state='pending',next_attempt_at='',body=json_set(body,'$.state','pending','$.nextAttemptAt','')
+	_, err := s.database().ExecContext(ctx, `UPDATE session_bindings SET state='pending',next_attempt_at='',body=json_set(body,'$.state','pending','$.nextAttemptAt','')
  WHERE state='ready'`)
 	if err != nil {
 		return storageError()
@@ -473,7 +473,7 @@ func (s *Store) updateBinding(ctx context.Context, b SessionBinding) error {
 func (s *Store) updateBindingAtRevision(ctx context.Context, b SessionBinding, revision int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -533,12 +533,12 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b SessionBinding, r
 }
 
 func (s *Store) bindingCreationContext(ctx context.Context, id string) trace.SpanContext {
-	return bindingCreation.context(ctx, s.db, id, 0)
+	return bindingCreation.context(ctx, s.database(), id, 0)
 }
 
 // Patch one JSON field and test the binding state in the same statement.
 func (s *Store) markBindingFlag(ctx context.Context, b SessionBinding, state, path string) (bool, error) {
-	result, err := s.db.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,?,json('true'))
+	result, err := s.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,?,json('true'))
  WHERE id=? AND state=? AND coalesce(body->>'$.startEventId','')=?`, path, b.ID, state, b.StartEventID)
 	if err != nil {
 		return false, err
@@ -1033,7 +1033,7 @@ FROM candidate_ids c CROSS JOIN session_bindings b ON b.id=c.id
 ORDER BY b.seq`
 
 func (s *Store) eventCandidates(ctx context.Context) []eventCandidate {
-	rows, err := s.db.QueryContext(ctx, eventCandidatesSQL, model.Now())
+	rows, err := s.database().QueryContext(ctx, eventCandidatesSQL, model.Now())
 	if err != nil {
 		return nil
 	}
@@ -1077,7 +1077,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 			return
 		}
 		if wake, err := s.store.hasPendingInput(ctx, b); err == nil && wake {
-			_, _ = s.store.db.ExecContext(ctx, `UPDATE session_bindings SET state='pending',next_attempt_at='',
+			_, _ = s.store.database().ExecContext(ctx, `UPDATE session_bindings SET state='pending',next_attempt_at='',
  body=json_set(body,'$.state','pending','$.nextAttemptAt','')
  WHERE id=? AND state='dormant' AND retired_at IS NULL AND body->>'$.handoffPending'
  AND body->>'$.stop.status'='observed' AND body->>'$.stop.requestedAt'=? AND body->>'$.recovery.status' IS NOT 'reconciling'`, b.ID, b.Stop.RequestedAt)

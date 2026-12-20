@@ -39,7 +39,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req delivery.ReplyR
 	if strings.TrimSpace(req.MessageID) == "" || strings.TrimSpace(req.OperationID) == "" {
 		return nil, model.Problem("invalid_argument", "messageId and operationId are required")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return nil, storageError()
 	}

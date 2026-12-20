@@ -1,4 +1,4 @@
-package core
+package storage
 
 import (
 	"database/sql"
@@ -30,7 +30,7 @@ func TestStartupQueryIndexNamesMatchSchema(t *testing.T) {
 		return names
 	}
 
-	_, err = db.ExecContext(ctx, schema)
+	_, err = db.ExecContext(ctx, Schema)
 	require.NoError(t, err)
 	expected := append(readIndexNames(), queryIndexNames...)
 

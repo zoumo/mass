@@ -25,11 +25,10 @@ func startCoreResourceFixture(t *testing.T) (*Server, *httptest.Server) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	db.SetMaxOpenConns(1)
-	_, err = db.ExecContext(t.Context(), schema+";"+traceAssociationSchema)
+	_, err = db.ExecContext(t.Context(), storage.Schema+";"+storage.TraceAssociationSchema)
 	require.NoError(t, err)
 	store := &Store{
-		db: db, entities: storage.NewEntClient(db),
-		hasTraceAssociations: true, telemetry: newCoreTelemetry(coreserver.TelemetryOptions{}),
+		persistence: storage.FromDB(db), telemetry: newCoreTelemetry(coreserver.TelemetryOptions{}),
 		bindingRedaction: bindingRedactionCache{readGate: make(chan struct{}, 1)},
 	}
 	s := &Server{store: store}
@@ -56,7 +55,7 @@ func resourceRequest(t *testing.T, endpoint, method, path string) (int, http.Hea
 func TestThreadResourceEscapedID(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
 	const threadID = "https://example.test/projects/a%2Fb/name?cursor=10%25&N=中文#marker"
-	_, err := s.store.db.ExecContext(t.Context(), "INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES(?,'fixture','native',?,'')", threadID, model.Now())
+	_, err := s.store.database().ExecContext(t.Context(), "INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES(?,'fixture','native',?,'')", threadID, model.Now())
 	require.NoError(t, err)
 	backend, err := url.Parse(server.URL)
 	require.NoError(t, err)
@@ -81,7 +80,7 @@ func TestThreadResourceEscapedID(t *testing.T) {
 
 func TestInternalEventResourceMessageFilter(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
-	_, err := s.store.db.ExecContext(t.Context(), `
+	_, err := s.store.database().ExecContext(t.Context(), `
 INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{"title":"Saved Issue"}','fixture','');
 INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,internal_info,refs,created_at,delivery_status) VALUES
  ('original','routed_message','router','router','issue','mass-i1',1,'{"text":"delivery"}',

@@ -45,7 +45,7 @@ func (s *Store) resolveSessionAvatarBindings(ctx context.Context, refs []string)
 	if err != nil {
 		return nil, storageError()
 	}
-	rows, err := s.db.QueryContext(ctx, sessionAvatarBindings, string(data))
+	rows, err := s.database().QueryContext(ctx, sessionAvatarBindings, string(data))
 	if err != nil {
 		return nil, storageError()
 	}

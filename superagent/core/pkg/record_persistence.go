@@ -105,7 +105,7 @@ func readBindingSpec(ctx context.Context, tx *sql.Tx, id string) (resource.Sessi
 func (s *Store) bindingCredentials(ctx context.Context, id string) (SessionBinding, resource.SessionSpec, string, error) {
 	var binding SessionBinding
 	var spec resource.SessionSpec
-	row, err := s.entities.SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
+	row, err := s.entClient().SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
 		Select(sessionbinding.FieldBody, sessionbinding.FieldSpec, sessionbinding.FieldToken).Only(ctx)
 	if coreent.IsNotFound(err) {
 		return binding, spec, "", model.Problem("not_found", "resource not found")
@@ -146,7 +146,7 @@ func (s *Store) bindingTokens(ctx context.Context) ([]string, error) {
 	if cache.snapshot != nil && cache.snapshot.revision == revision {
 		return cache.snapshot.tokens, nil
 	}
-	tokens, err := s.entities.SessionBinding.Query().Select(sessionbinding.FieldToken).Strings(ctx)
+	tokens, err := s.entClient().SessionBinding.Query().Select(sessionbinding.FieldToken).Strings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -190,12 +190,12 @@ func readTriggerMessage(ctx context.Context, query *coreent.TriggerMessageQuery)
 }
 
 func (s *Store) replacePendingBindingSpec(ctx context.Context, id string, spec, body []byte) error {
-	return s.entities.SessionBinding.Update().Where(sessionbinding.BusinessIDEQ(id), sessionbinding.StateEQ("pending")).
+	return s.entClient().SessionBinding.Update().Where(sessionbinding.BusinessIDEQ(id), sessionbinding.StateEQ("pending")).
 		SetSpec(spec).SetBody(body).SetNextAttemptAt("").Exec(ctx)
 }
 
 func (s *Store) bindingSnapshot(ctx context.Context, id string) (SessionBinding, resource.SessionSpec, error) {
-	row, err := s.entities.SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
+	row, err := s.entClient().SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
 		Select(sessionbinding.FieldBody, sessionbinding.FieldSpec).Only(ctx)
 	if err != nil {
 		binding, err := decodeEntityJSON[SessionBinding](nil, err)
@@ -210,5 +210,5 @@ func (s *Store) bindingSnapshot(ctx context.Context, id string) (SessionBinding,
 }
 
 func (s *Store) readyTicketBinding(ctx context.Context, id string) (SessionBinding, error) {
-	return readBinding(ctx, s.entities.SessionBinding, sessionbinding.BusinessIDEQ(id), sessionbinding.RoleEQ("ticket"), sessionbinding.StateEQ("ready"))
+	return readBinding(ctx, s.entClient().SessionBinding, sessionbinding.BusinessIDEQ(id), sessionbinding.RoleEQ("ticket"), sessionbinding.StateEQ("ready"))
 }

@@ -51,7 +51,7 @@ func (c *cuaHTTP) acquirePTY(ctx context.Context, handle *string, create bool) (
 		return ctx, nil, nil, model.Problem("unavailable", "Core is shutting down")
 	}
 	scope := c.bindings[id]
-	current, err := readBinding(ctx, c.store.entities.SessionBinding, sessionbinding.BusinessIDEQ(id))
+	current, err := readBinding(ctx, c.store.entClient().SessionBinding, sessionbinding.BusinessIDEQ(id))
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx, nil, nil, ctx.Err()
@@ -117,7 +117,7 @@ func (c *cuaHTTP) bindingActive(ctx context.Context, id string) (bool, error) {
 	if id == "" {
 		return false, nil
 	}
-	return c.store.entities.SessionBinding.Query().Where(
+	return c.store.entClient().SessionBinding.Query().Where(
 		sessionbinding.BusinessIDEQ(id), sessionbinding.StateEQ("ready"),
 	).Exist(ctx)
 }

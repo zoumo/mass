@@ -122,7 +122,7 @@ func (s *Server) checkTicketIdle(life context.Context, b SessionBinding, w *tick
 }
 
 func (s *Store) queueIdleReminder(ctx context.Context, b SessionBinding, eventID string) (retErr error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -221,7 +221,7 @@ func enqueueTicketNotice(ctx context.Context, tx *sql.Tx, t Ticket, dispatchID, 
 // Recheck interrupted subscriptions under the same per-binding lock as dispatch.
 // A queued reminder resumes through the ordinary event queue.
 func (s *Server) ticketObservationCandidates(ctx context.Context) []eventCandidate {
-	rows, err := s.store.db.QueryContext(ctx, `SELECT b.id FROM session_bindings b
+	rows, err := s.store.database().QueryContext(ctx, `SELECT b.id FROM session_bindings b
  JOIN tickets t ON t.id=b.owner_id AND b.retired_at IS NULL
  WHERE b.role='ticket' AND b.state='ready' AND t.body->>'$.status'='active'
  AND b.body->>'$.reminderEventId' IS NULL
@@ -254,7 +254,7 @@ func (s *Server) resumeTicketObservation(life, call context.Context, b SessionBi
 	if _, live := s.ticketWatches.Load(b.ID); live {
 		return
 	}
-	tx, err := s.store.db.BeginTx(call, nil)
+	tx, err := s.store.beginTx(call, nil)
 	if err != nil {
 		return
 	}

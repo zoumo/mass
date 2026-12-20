@@ -118,7 +118,7 @@ func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b Ses
 }
 
 func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, matches []unresolvedInput) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

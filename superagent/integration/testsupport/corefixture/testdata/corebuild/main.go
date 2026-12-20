@@ -35,8 +35,14 @@ func build() error {
 	}
 	defer os.RemoveAll(dir)
 	files := make(map[string]string)
-	for _, name := range []string{"store", "routing_event", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_mutation", "scheduledtask_runtime", "outbox_channel", "component"} {
+	for _, name := range []string{"store", "storage", "routing_event", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_mutation", "scheduledtask_runtime", "outbox_channel", "component"} {
 		path := filepath.Join(superagent, "core", "pkg", name+".go")
+		if name == "store" {
+			path = filepath.Join(superagent, "core", "pkg", "core_store.go")
+		}
+		if name == "storage" {
+			path = filepath.Join(superagent, "core", "pkg", "storage", "store.go")
+		}
 		if name == "scheduledtask_mutation" {
 			path = filepath.Join(superagent, "core", "pkg", "scheduledtask", "mutation.go")
 		}
@@ -87,9 +93,10 @@ func instrument(name, source string) string {
 		replace("newGitHubAPI(githubAPIOrigin,", "newGitHubAPI(faults.GitHubOrigin(),")
 	case "store":
 		clock("SCHEDULED_TASK", 1)
-		const install = "if _, err := tx.ExecContext(ctx, queryIndexSchema); err != nil {\n\t\t\treturn nil, storageError()\n\t\t}"
+		source = strings.Replace(source, "\n\t\"time\"", "", 1)
+	case "storage":
+		const install = "if _, err := tx.ExecContext(indexCtx, QueryIndexSchema); err != nil {\n\t\t\treturn nil, storageError()\n\t\t}"
 		replace(install, install+"\n"+`faults.PauseAt("query_indexes_before_commit")`)
-		source = instrumentCommit(name, source, "submitMessage", "")
 	case "routing_event":
 		source = instrumentCommit(name, source, "route", "route_")
 		source = instrumentCommit(name, source, "DeclineMessage", "return_")

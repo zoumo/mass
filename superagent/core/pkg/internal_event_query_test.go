@@ -18,7 +18,7 @@ func TestInternalEventMixed200k(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	var b SessionBinding
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
 	require.NoError(t, readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE role='router'", &b))
@@ -38,7 +38,7 @@ func TestInternalEventMixed200k(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 	plan := func(query string, args ...any) string {
-		rows, err := s.db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
+		rows, err := s.database().QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
 		require.NoError(t, err)
 		defer rows.Close()
 		var result []string
@@ -79,7 +79,7 @@ func TestInternalEventMixed200k(t *testing.T) {
 			count++
 		}
 		if count == 5 {
-			_, err = s.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
+			_, err = s.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
  VALUES('new','route_request','core','core','router','router','2026-12-16',1,'pending')`)
 			require.NoError(t, err)
 		}

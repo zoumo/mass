@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
@@ -85,7 +86,7 @@ func (c Config) loadCredentials(create bool) (instanceCredentials, error) {
 			return credentials, model.Problem("unavailable", "cannot create Core credentials directory")
 		}
 	}
-	if err := checkCoreSubdirectory(dir, credentialsDir); err != nil {
+	if err := storage.CheckSubdirectory(dir, credentialsDir, true); err != nil {
 		return credentials, err
 	}
 	externalToken := ""

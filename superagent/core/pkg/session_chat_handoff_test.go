@@ -109,7 +109,7 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	config.Massd = &MassdConfig{Endpoint: "ws" + strings.TrimPrefix(endpoint.URL, "http") + "/jsonrpc"}
-	_, err = store.db.ExecContext(t.Context(), `
+	_, err = store.database().ExecContext(t.Context(), `
 INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest)
  VALUES(1,'a','a','{"id":"mass-i1"}','i','');
 INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,creation_digest)
@@ -119,7 +119,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 	require.NoError(t, err)
 	body, err := json.Marshal(b)
 	require.NoError(t, err)
-	_, err = store.db.ExecContext(t.Context(), `INSERT INTO session_bindings
+	_, err = store.database().ExecContext(t.Context(), `INSERT INTO session_bindings
  (id,role,owner_id,state,body,generation,created_at,token,spec) VALUES(?,?,?,?,?,?,?,?,?)`,
 		b.ID, b.Role, b.OwnerID, b.State, body, b.Generation, model.Now(), b.ID, spec)
 	require.NoError(t, err)
@@ -141,7 +141,7 @@ func chatControlWithContext(ctx context.Context, s *Server, id, body string) *ht
 
 func reopenChatTicket(t *testing.T, s *Server) {
 	t.Helper()
-	_, err := s.store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='pending',body=json_set(body,'$.state','pending','$.handoffPending',json('true'),'$.startEventId','new') WHERE id='old';
+	_, err := s.store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='pending',body=json_set(body,'$.state','pending','$.handoffPending',json('true'),'$.startEventId','new') WHERE id='old';
 UPDATE tickets SET body=json_set(body,'$.revision',2)`)
 	require.NoError(t, err)
 }
@@ -198,7 +198,7 @@ func TestSessionChatHandoff(t *testing.T) {
 				} else {
 					require.Greater(t, peer.reads.Load(), before)
 					// Publish the new ready binding with the same native ID and UID.
-					_, err := s.store.db.ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready') WHERE id='old'`)
+					_, err := s.store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready') WHERE id='old'`)
 					require.NoError(t, err)
 					close(peer.resume)
 					require.Equal(t, http.StatusConflict, <-done)

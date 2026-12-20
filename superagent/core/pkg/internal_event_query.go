@@ -61,7 +61,7 @@ type eventListArgs struct {
 }
 
 func (s *Store) queryEvents(ctx context.Context, b SessionBinding, id string, args eventListArgs) (any, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, storageError()
 	}

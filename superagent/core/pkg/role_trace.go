@@ -30,7 +30,7 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
 	delete(fields, model.TriggerEventArg)
 
 	var kind, firstReference string
-	err := s.db.QueryRowContext(ctx, `SELECT kind,coalesce(json_extract(refs,'$[0].id'),'')
+	err := s.database().QueryRowContext(ctx, `SELECT kind,coalesce(json_extract(refs,'$[0].id'),'')
  FROM internal_events WHERE event_id=? AND receiver_kind=? AND receiver_id=?
  AND delivery_status IN ('dispatching','sent')`, id, b.Role, b.eventRecipientID()).Scan(&kind, &firstReference)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -53,8 +53,8 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
 		u.eventID = id
 	}
 	if s.telemetry.tracesEnabled && singleSource {
-		enqueued := internalEnqueue.context(ctx, s.db, id, 0)
-		dispatched := internalDispatch.context(ctx, s.db, id, b.Generation)
+		enqueued := internalEnqueue.context(ctx, s.database(), id, 0)
+		dispatched := internalDispatch.context(ctx, s.database(), id, b.Generation)
 		// A batch may have its own trace when it has multiple sources.
 		// Use the individual event's trace in that case.
 		if dispatched.IsValid() {

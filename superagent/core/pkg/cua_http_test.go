@@ -24,7 +24,7 @@ func seedCUABindings(t *testing.T, store *Store) {
 		binding := SessionBinding{ID: role, Role: role, State: "ready", OwnerID: role, SessionID: role, SessionUID: role}
 		body, err := json.Marshal(binding)
 		require.NoError(t, err)
-		require.NoError(t, store.entities.SessionBinding.Create().SetBusinessID(role).
+		require.NoError(t, store.entClient().SessionBinding.Create().SetBusinessID(role).
 			SetRole(role).SetOwnerID(role).SetState(binding.State).SetGeneration(1).SetCreatedAt(model.Now()).
 			SetToken(role+"-fixture-token").SetBody(body).SetSpec([]byte("{}")).Exec(t.Context()))
 	}
@@ -81,7 +81,7 @@ func TestCUAHTTPModernAdmission(t *testing.T) {
 		req := request(tc.role, "server/discover", "", discover)
 		if tc.role == "router" {
 			var token string
-			require.NoError(t, server.store.db.QueryRowContext(t.Context(), "SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
+			require.NoError(t, server.store.database().QueryRowContext(t.Context(), "SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		status, _, _ := sendCUA(t, req)
@@ -215,7 +215,7 @@ func TestCUAHTTPPTYDelayedAdmission(t *testing.T) {
 			case "binding was revoked":
 				revokeCUATestBinding(t, server, "ticket")
 			case "Session dispatch changed":
-				_, err := server.store.db.ExecContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.startEventId','next') WHERE id='ticket'`)
+				_, err := server.store.database().ExecContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.startEventId','next') WHERE id='ticket'`)
 				require.NoError(t, err)
 			default:
 				require.NoError(t, closeCore())

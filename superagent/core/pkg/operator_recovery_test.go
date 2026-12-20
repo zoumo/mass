@@ -16,7 +16,7 @@ func TestOperatorRecoveryAdmission(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var id string
-	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT id FROM session_bindings WHERE role='router'").Scan(&id))
+	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT id FROM session_bindings WHERE role='router'").Scan(&id))
 	request := RecoveryRequest{
 		SessionBindingID: id, OperationID: "first", Mode: "replace",
 		Reconciliation: "reviewed", AcceptPossibleDuplicate: true,
@@ -54,9 +54,9 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	s, _ := newChatHandoff(t, "", false)
 	store := s.store
 	at := model.Now()
-	_, err := store.db.ExecContext(ctx, "UPDATE issues SET created_at=?,updated_at=?", at, at)
+	_, err := store.database().ExecContext(ctx, "UPDATE issues SET created_at=?,updated_at=?", at, at)
 	require.NoError(t, err)
-	_, err = store.db.ExecContext(ctx, `UPDATE tickets SET created_at=?,updated_at=?,body=json_set(body,'$.createdAt',?,'$.updatedAt',?,'$.issueId','mass-i1','$.status','active','$.workspace',?);
+	_, err = store.database().ExecContext(ctx, `UPDATE tickets SET created_at=?,updated_at=?,body=json_set(body,'$.createdAt',?,'$.updatedAt',?,'$.issueId','mass-i1','$.status','active','$.workspace',?);
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('before-replace','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"x","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`, at, at, at, at, t.TempDir())
 	require.NoError(t, err)
@@ -71,7 +71,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	require.Empty(t, current.StartEventID)
 
 	// An older binding's successful input alone cannot justify a stop on this replacement.
-	previous, err := store.db.BeginTx(ctx, nil)
+	previous, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = previous.Rollback() }()
 	retired, err := retireTicketBinding(ctx, previous, Ticket{ID: current.OwnerID, IssueID: current.IssueID, CurrentSessionBindingID: current.ID}, model.Now(), false)
@@ -79,7 +79,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	require.Nil(t, retired.Stop)
 	require.NoError(t, previous.Rollback())
 
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	current.State = "ready"
@@ -101,7 +101,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "second-attempt", Status: "delivered"}))
 	_, err = store.replyIssue(ctx, current, []byte(`{"operationId":"reply","content":{"type":"markdown","data":{"text":"done"}}}`))
 	require.NoError(t, err)
-	finish, err := store.db.BeginTx(ctx, nil)
+	finish, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = finish.Rollback() }()
 	req.ExpectedRevision++

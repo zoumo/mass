@@ -190,7 +190,7 @@ func (s *Server) listScheduledTaskTriggerMessages(w http.ResponseWriter, r *http
 		return
 	}
 	id := resourcePathValue(r, "scheduledTaskId")
-	exists, err := scheduledtask.Exists(r.Context(), s.store.entities, id)
+	exists, err := scheduledtask.Exists(r.Context(), s.store.entClient(), id)
 	if err != nil {
 		s.fail(w, err)
 		return

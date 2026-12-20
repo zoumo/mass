@@ -40,7 +40,7 @@ func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
 	server, _ := startCoreResourceFixture(t)
 	ctx := t.Context()
 	store := server.store
-	_, err := store.db.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
+	_, err := store.database().ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
  VALUES('now','{"id":"mass-i1","status":"active"}','issue','');
  INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
  VALUES('mass-i1',1,'now','{"id":"mass-i1-t1","issueId":"mass-i1","status":"active","currentSessionBindingId":"current"}','ticket','')`)
@@ -48,10 +48,10 @@ func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
 	b := SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", IssueID: "mass-i1", TicketID: "mass-i1-t1", State: "ready", SessionID: "session", SessionUID: "uid", StartEventID: "B", Generation: 2}
 	body, err := json.Marshal(b)
 	require.NoError(t, err)
-	_, err = store.db.ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
+	_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
  VALUES('current','ticket','mass-i1-t1',2,'now','current','{}','ready',?)`, string(body))
 	require.NoError(t, err)
-	_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('B','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent',
  '[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
 	require.NoError(t, err)
@@ -64,7 +64,7 @@ func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
 	require.NoError(t, store.queueIdleReminder(ctx, b, "A"))
 	count := func(want int) {
 		var got int
-		require.NoError(t, store.db.QueryRowContext(ctx, "SELECT count(*) FROM internal_events WHERE kind='reply_reminder'").Scan(&got))
+		require.NoError(t, store.database().QueryRowContext(ctx, "SELECT count(*) FROM internal_events WHERE kind='reply_reminder'").Scan(&got))
 		require.Equal(t, want, got)
 	}
 	count(0)

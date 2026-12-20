@@ -31,7 +31,7 @@ func TestEventCandidates(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var routerBindingID string
-	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT id FROM session_bindings WHERE role='router'").Scan(&routerBindingID))
+	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT id FROM session_bindings WHERE role='router'").Scan(&routerBindingID))
 	require.Equal(t, []eventCandidate{{id: routerBindingID, role: "router"}}, store.eventCandidates(ctx))
 
 	for _, binding := range []struct {
@@ -61,12 +61,12 @@ func TestEventCandidates(t *testing.T) {
 		}
 		raw, err := json.Marshal(facts)
 		require.NoError(t, err)
-		_, err = store.db.ExecContext(ctx, `INSERT INTO session_bindings
+		_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings
  (id,role,owner_id,state,next_attempt_at,body,generation,created_at,token,spec) VALUES(?,?,?,?,?,?,?,?,?,'{}')`,
 			binding.id, binding.role, binding.owner, binding.state, binding.due, string(raw), binding.generation, model.Now(), binding.id)
 		require.NoError(t, err)
 	}
-	_, err = store.db.ExecContext(ctx, "UPDATE session_bindings SET state='ready',body=json_set(body,'$.sessionId','r','$.sessionUid','r') WHERE id=?", routerBindingID)
+	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET state='ready',body=json_set(body,'$.sessionId','r','$.sessionUid','r') WHERE id=?", routerBindingID)
 	require.NoError(t, err)
 	for _, event := range []struct {
 		id, status string
@@ -85,7 +85,7 @@ func TestEventCandidates(t *testing.T) {
 		{"wrong-role", "pending", eventIdentity{Kind: "issue", IssueID: "current-ticket"}},
 		{"future-input", "pending", eventIdentity{Kind: "ticket", TicketID: "ticket-2"}},
 	} {
-		_, err = store.db.ExecContext(ctx, `INSERT INTO internal_events
+		_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events
  (event_id,kind,requires_delivery,delivery_status,sender_kind,sender_id,receiver_kind,receiver_id,created_at) VALUES(?,'context_supplement',1,?,'core','core',?,?,?)`,
 			event.id, event.status, event.recipient.Kind, event.recipient.id(), model.Now())
 		require.NoError(t, err)
@@ -103,16 +103,16 @@ func TestEventCandidates(t *testing.T) {
 	}, store.eventCandidates(ctx))
 
 	router := eventCandidate{id: routerBindingID, role: "router"}
-	_, err = store.db.ExecContext(ctx, "UPDATE session_bindings SET state='pending',next_attempt_at=? WHERE id=?", after(time.Hour), routerBindingID)
+	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET state='pending',next_attempt_at=? WHERE id=?", after(time.Hour), routerBindingID)
 	require.NoError(t, err)
 	require.NotContains(t, store.eventCandidates(ctx), router)
-	_, err = store.db.ExecContext(ctx, "UPDATE session_bindings SET state='ready',owner_id='other' WHERE id=?", routerBindingID)
+	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET state='ready',owner_id='other' WHERE id=?", routerBindingID)
 	require.Error(t, err)
 	require.NotContains(t, store.eventCandidates(ctx), router)
-	_, err = store.db.ExecContext(ctx, "UPDATE session_bindings SET state='ready',next_attempt_at='' WHERE id=?", routerBindingID)
+	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET state='ready',next_attempt_at='' WHERE id=?", routerBindingID)
 	require.NoError(t, err)
 
-	_, err = store.db.ExecContext(ctx, "UPDATE internal_events SET delivery_status='sent' WHERE delivery_status IN ('pending','dispatching')")
+	_, err = store.database().ExecContext(ctx, "UPDATE internal_events SET delivery_status='sent' WHERE delivery_status IN ('pending','dispatching')")
 	require.NoError(t, err)
 	require.Equal(t, []eventCandidate{
 		{id: "stop-only", role: "ticket", stop: true},
@@ -121,7 +121,7 @@ func TestEventCandidates(t *testing.T) {
 		{id: "first-attempt", role: "issue"},
 	}, store.eventCandidates(ctx))
 
-	rows, err := store.db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, model.Now())
+	rows, err := store.database().QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, model.Now())
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
 	var plan []string
@@ -270,7 +270,7 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	ticket := Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CreatedAt: model.Now(), Revision: 1, Status: "active", Workspace: t.TempDir(), ExecutionProfile: config.Sessions.Issue}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
@@ -398,7 +398,7 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	tx, err := store.db.BeginTx(t.Context(), nil)
+	tx, err := store.database().BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	var binding SessionBinding
 	require.NoError(t, readJSON(t.Context(), tx, "SELECT body FROM session_bindings WHERE role='router'", &binding))
@@ -418,7 +418,7 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 	reopened, err := OpenStore(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
-	tx, err = reopened.db.BeginTx(t.Context(), nil)
+	tx, err = reopened.database().BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	var saved resource.SessionSpec
 	require.NoError(t, readJSON(t.Context(), tx, "SELECT spec FROM session_bindings WHERE id=?", &saved, binding.ID))
@@ -475,7 +475,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 			store, err := OpenStore(t.Context(), config, coreserver.TelemetryOptions{})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, store.Close()) })
-			tx, err := store.db.BeginTx(ctx, nil)
+			tx, err := store.database().BeginTx(ctx, nil)
 			require.NoError(t, err)
 			defer tx.Rollback()
 			var binding SessionBinding
@@ -516,13 +516,13 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 			}
 
 			var count int
-			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM session_bindings WHERE role='router'").Scan(&count))
+			require.NoError(t, store.database().QueryRowContext(ctx, "SELECT COUNT(*) FROM session_bindings WHERE role='router'").Scan(&count))
 			if tc.wantError != "" {
 				require.Equal(t, 1, count)
 			} else {
 				require.Equal(t, 2, count)
 				var next SessionBinding
-				read, err := store.db.BeginTx(ctx, nil)
+				read, err := store.database().BeginTx(ctx, nil)
 				require.NoError(t, err)
 				defer read.Rollback()
 				require.NoError(t, readJSON(ctx, read, "SELECT body FROM session_bindings WHERE role='router' AND state='pending'", &next))
@@ -533,13 +533,13 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.False(t, next.HandoffPending)
 			}
 			var status string
-			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='uncertain-or-pending'").Scan(&status))
+			require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='uncertain-or-pending'").Scan(&status))
 			if tc.pendingState == "dispatching" {
 				require.Equal(t, "superseded", status)
 			} else {
 				require.Equal(t, tc.pendingState, status)
 			}
-			require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='already-sent'").Scan(&status))
+			require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='already-sent'").Scan(&status))
 			require.Equal(t, "sent", status)
 		})
 	}
@@ -550,7 +550,7 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	tx, err := store.db.BeginTx(ctx, nil)
+	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
 	var binding SessionBinding
@@ -584,8 +584,8 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}))
 	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: "stale-attempt", Status: "delivered"}))
 	var previous, first string
-	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='previously-dispatched'").Scan(&previous))
-	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='first-attempt'").Scan(&first))
+	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='previously-dispatched'").Scan(&previous))
+	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='first-attempt'").Scan(&first))
 	require.Equal(t, "dispatching", previous)
 	require.Equal(t, "pending", first)
 }
@@ -595,7 +595,7 @@ func TestIssueArchiveIgnoresLateInputReceipts(t *testing.T) {
 	store, err := OpenStore(ctx, testStoreConfig(t), coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	_, err = store.db.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
+	_, err = store.database().ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
  VALUES('now','{"status":"completed","revision":2}','key','digest');
  INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
  VALUES('current','issue','mass-i1',2,'now','unused','{}','pending','{}');
@@ -608,13 +608,13 @@ func TestIssueArchiveIgnoresLateInputReceipts(t *testing.T) {
 		batch := internalEventBatch{bindingID: binding, items: []internalEvent{{ID: event, Recipient: eventIdentity{Kind: "issue", IssueID: "mass-i1"}}}}
 		require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{ID: attempt, Status: "delivered"}))
 		var operation string
-		require.NoError(t, store.db.QueryRowContext(ctx, `SELECT coalesce(body->>'$.archive.operationId','') FROM session_bindings WHERE id='current'`).Scan(&operation))
+		require.NoError(t, store.database().QueryRowContext(ctx, `SELECT coalesce(body->>'$.archive.operationId','') FROM session_bindings WHERE id='current'`).Scan(&operation))
 		require.Equal(t, want, operation)
 	}
 	settle("retired", "A", "old", "")
 	settle("current", "B", "stale", "")
 	settle("current", "B", "new", "B:current")
-	_, err = store.db.ExecContext(ctx, `UPDATE session_bindings SET body='{}' WHERE id='current'`)
+	_, err = store.database().ExecContext(ctx, `UPDATE session_bindings SET body='{}' WHERE id='current'`)
 	require.NoError(t, err)
 	settle("current", "B", "new", "")
 }

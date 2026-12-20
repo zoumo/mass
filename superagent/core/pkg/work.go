@@ -117,7 +117,7 @@ func (s *Store) commitWorkMutation(ctx context.Context, b SessionBinding, kind, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return nil, storageError()
 	}
