@@ -1,0 +1,74 @@
+{
+  "model": "EventStoreRevision.tla",
+  "mutations": {
+    "lost_flush": {
+      "error": "Invariant DurableSurvivesCrash is violated",
+      "test": "TestEventStoreRevisionReplay",
+      "file": "flush.go",
+      "old": "session.durable = session.end",
+      "new": "session.durable = walPosition{}",
+      "message": "lost flush",
+      "replay": "eventstore"
+    },
+    "duplicate_replay": {
+      "error": "Invariant ReplayIdempotent is violated",
+      "test": "TestEventStoreRevisionReplay",
+      "file": "wal.go",
+      "old": "if ref.index != 0 && ref.index <= w.state.end {",
+      "new": "if false {",
+      "message": "duplicate event ID",
+      "replay": "eventstore"
+    },
+    "revision_rollback": {
+      "error": "Invariant HistoryMonotonic is violated",
+      "test": "TestEventStoreRevisionReplay",
+      "file": "live_projection.go",
+      "old": "id, last.id, last.position); err != nil {",
+      "new": "id, last.id, last.position-min(uint64(len(rows)-1), uint64(1))); err != nil {",
+      "message": "revision rollback",
+      "replay": "eventstore"
+    },
+    "projection_ahead": {
+      "error": "Invariant ProjectionBounded is violated",
+      "test": "TestEventStoreRevisionReplay",
+      "file": "live_projection.go",
+      "old": "id, last.id, last.position); err != nil {",
+      "new": "id, last.id, last.position+1); err != nil {",
+      "message": "event SQL",
+      "replay": "eventstore"
+    },
+    "old_state": {
+      "error": "Invariant LatestDoesNotRevert is violated",
+      "test": "TestEventStoreRevisionReplay",
+      "file": "live_projection.go",
+      "old": "id, last.id, last.position",
+      "new": "id, rows[0].id, last.position",
+      "message": "old state overwrite",
+      "replay": "eventstore"
+    }
+  },
+  "replays": [
+    {
+      "name": "eventstore",
+      "package": "./massd/pkg/eventstore/file",
+      "tests": [
+        "TestEventStoreRevisionReplay"
+      ]
+    },
+    {
+      "name": "service",
+      "package": "./massd/pkg/service",
+      "tests": [
+        "TestServiceEventStoreRevisionReplay",
+        "TestStateObservationIsBoundToItsOriginalSource",
+        "TestObservationLossCannotOverwriteCloseOrReplacement",
+        "TestStateObservationConflictRechecksSourceBeforeRetry",
+        "TestStateProjectionLateSourceCannotDisplacePendingIdle"
+      ]
+    }
+  ],
+  "package": "./massd/pkg/eventstore/file",
+  "tests": [
+    "TestEventStoreRevisionReplay"
+  ]
+}
