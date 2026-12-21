@@ -9,7 +9,8 @@ async function checkPanes(page: Page, panes: Locator[], width = 1440) {
     for (const pane of panes) {
       await expect(pane).toBeVisible()
       const bounds = await pane.evaluate(node => {
-        const { top, bottom } = node.getBoundingClientRect()
+        const { top } = (node.closest('.board-viewport') || node).getBoundingClientRect()
+        const { bottom } = node.getBoundingClientRect()
         const rows = node.querySelector(':scope > .object-scroll')
         const contentEnd = rows && (rows.nextElementSibling || rows).getBoundingClientRect().bottom
         return { top, bottom: innerHeight - bottom, unused: contentEnd ? bottom - contentEnd : 0 }
