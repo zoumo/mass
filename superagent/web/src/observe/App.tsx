@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType, type MouseEvent } from 'react'
 import { Activity, BarChart3, Boxes, CircleDot, GitBranch, ListTree, Mail, MessagesSquare, Pause, Play, Radio, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react'
-import { RefreshContext, navigate, observerHome, observerView, perspectiveFromPath, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
+import { RefreshContext, navigate, observerHome, observerView, perspectiveFromPath, perspectives, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
 import MessageView from './MessageView'
 import RouterView from './RouterView'
 import IssueView from './IssueView'
@@ -89,7 +89,7 @@ function ObserverApp({ route }: { route: URL }) {
         <aside className="nav-rail" aria-label="主导航">
           <a className="rail-brand" href={observerHome} aria-label="Superagent Web 首页"><span className="brand-mark"><Activity size={17} /><i /><i /></span></a>
           <nav className="rail-links" aria-label="观察视角">
-            {(['board', 'sessions', 'router', 'message', 'trace', 'metrics', 'issue', 'ticket', 'issue-conversation'] as const).map(name => <RailItem key={name} name={name} view={view} diagnostics={diagnostics} />)}
+            {perspectives.map(name => <RailItem key={name} name={name} view={view} diagnostics={diagnostics} />)}
           </nav>
           <div className="rail-tools">
             {!boardPrototype && <>
