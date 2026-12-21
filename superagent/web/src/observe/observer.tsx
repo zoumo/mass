@@ -3,9 +3,9 @@ import type { Context } from '@opentelemetry/api'
 import type { WorkbenchRow, Page } from '../workbench'
 import { measureView, observerRequest } from './telemetry'
 
-export const perspectives = ['issue-conversation', 'sessions', 'message', 'router', 'issue', 'ticket', 'trace', 'metrics', 'watchdog'] as const
+export const perspectives = ['board', 'issue-conversation', 'sessions', 'message', 'router', 'issue', 'ticket', 'trace', 'metrics', 'watchdog'] as const
 export type Perspective = typeof perspectives[number]
-const defaultPerspective = 'issue-conversation'
+const defaultPerspective = 'board'
 export const observerHome = import.meta.env.BASE_URL
 export type ViewProps = { query: URLSearchParams }
 export type MessageRecord = WorkbenchRow & {
@@ -37,6 +37,40 @@ export function viewHref(view: Perspective, id = '', filters: Record<string, str
   if (id) query.set('id', id)
   for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value)
   return observerHome + view + (query.size ? '?' + query : '')
+}
+
+export type WorkbenchFilter = 'current' | 'all' | 'blocked'
+export type WorkbenchFilterState = {
+  filter: WorkbenchFilter
+  showCompleted: boolean
+}
+
+const workbenchFilters = new Set<WorkbenchFilter>(['current', 'all', 'blocked'])
+
+export function readWorkbenchFilterState(query: URLSearchParams): WorkbenchFilterState {
+  const raw = query.get('filter')
+  const filter = raw && workbenchFilters.has(raw as WorkbenchFilter) ? raw as WorkbenchFilter : 'current'
+  const showCompleted = query.get('showCompleted') === '1' || query.get('completed') === '1'
+  return { filter, showCompleted }
+}
+
+export function withWorkbenchFilterState(query: URLSearchParams, state: WorkbenchFilterState) {
+  const next = new URLSearchParams(query)
+  next.set('filter', state.filter)
+  if (state.showCompleted) next.set('showCompleted', '1')
+  else {
+    next.delete('showCompleted')
+    next.delete('completed')
+  }
+  return next
+}
+
+/** Create a workbench URL while retaining the existing object/deep-link id. */
+export function workbenchHref(view: Perspective, state: WorkbenchFilterState, id = '', query?: URLSearchParams) {
+  const next = withWorkbenchFilterState(query || new URLSearchParams(), state)
+  if (id) next.set('id', id)
+  else next.delete('id')
+  return observerHome + view + (next.size ? '?' + next : '')
 }
 
 export function navigate(href: string) {

@@ -8,6 +8,7 @@ import { eventStatusLabel, messageBody, stateLabel } from '../../workbench'
 import SessionEvidence from './SessionEvidence'
 import ChannelEvidence from './ChannelEvidence'
 import { identity, replyLabel, type RecordProps, type Kind } from './records'
+import { contextFromRecord, currentPath, contextHref, ObjectContextBreadcrumb } from '../ObjectContext'
 
 function TraceID({ traceId, phase, at }: { traceId: string; phase: string; at?: string }) {
   const [result, setResult] = useState('')
@@ -33,8 +34,25 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
   const showRecord = (view: Kind, id: string) => navigate(view, '', undefined, id)
   const showThread = (threadId: string) => showRecord('threads', threadId)
   const body = kind === 'messages' ? messageBody(detail) : detail.text
+  const context = contextFromRecord(detail)
+  const filter: Record<string, string> = {}
+  if (detail.threadId) filter.threadId = String(detail.threadId)
+  else if (detail.messageId) filter.messageId = String(detail.messageId)
+  const contextLinks = <div className="record-context-links">
+    {context.issueId && <a href={contextHref('issue', context.issueId, filter, currentPath())}>在 Issue 视角打开</a>}
+    {context.ticketId && <a href={contextHref('ticket', context.ticketId, { ...filter, issueId: context.issueId || '' }, currentPath())}>在 Ticket 视角打开</a>}
+    {context.sessionBindingId && <a href={contextHref('sessions', context.sessionBindingId, {
+      ...filter, issueId: context.issueId || '', ticketId: context.ticketId || '',
+    }, currentPath())}>在 Sessions 中打开</a>}
+  </div>
   return (
     <>
+      {(kind === 'messages' || kind === 'internal-events') && <ObjectContextBreadcrumb
+        context={context}
+        current={{ kind: kind === 'messages' ? 'message' : 'event', id: identity(detail), label: kind === 'messages' ? 'Message' : 'Internal Event' }}
+        filters={filter}
+        returnTo={currentPath()}/>}
+      {contextLinks}
       {kind !== 'session-bindings' && (detail.acceptance || detail.status || detail.state) && (
         <span className="record-state">
           {kind === 'outbox'

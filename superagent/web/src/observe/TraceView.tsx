@@ -1,18 +1,25 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { formatTime } from '../workbench'
 import CopyLink from './CopyLink'
-import { traceHref } from './TraceLinks'
-import { navigate, useRecord, useRefresh, type ViewProps } from './observer'
+import { contextFromRecord, currentPath, recordViewHref, type ContextRecord } from './ObjectContext'
+import { traceHref, type TraceContext } from './TraceLinks'
+import { navigate, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { elapsed } from './metricFormat'
 import './observability.css'
+
+function replaceTraceLocation(href: string) {
+  history.replaceState({ ...history.state }, '', href)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
 
 type Span = {
   id: string; parentId?: string; name: string; service: string; offsetUs: number; durationUs: number; status: number
   role?: string; tool?: string; action?: string; outcome?: string; callerId?: string; eventId?: string
 }
 type Trace = { traceId: string; startedAt: string; spans: Span[]; truncated: boolean }
+const zoomLevels = [1, 2, 4, 8, 16, 32] as const
 
 function spanTree(spans: Span[], collapsed: Set<string>) {
   const ids = new Set(spans.map(span => span.id))
@@ -36,24 +43,68 @@ function spanTree(spans: Span[], collapsed: Set<string>) {
   return rows
 }
 
+function parseZoom(raw: string | null) {
+  const value = Number(raw)
+  return zoomLevels.includes(value as typeof zoomLevels[number]) ? value : 1
+}
+
+function parseCollapsed(raw: string | null) {
+  return new Set((raw || '').split(',').map(value => value.trim()).filter(Boolean))
+}
+
 export default function TraceView({ query }: ViewProps) {
   const traceId = query.get('id') || ''
   const anchor = query.get('at') || ''
   const selected = query.get('span') || ''
-  return <TraceWorkspace key={`${traceId}/${anchor}/${selected}`} traceId={traceId} anchor={anchor} selected={selected}/>
+  const context: TraceContext = {
+    issueId: query.get('issueId') || undefined,
+    ticketId: query.get('ticketId') || undefined,
+    returnTo: query.get('returnTo') || undefined,
+  }
+  const state = {
+    toolsOnly: query.get('tools') === '1',
+    zoom: parseZoom(query.get('zoom')),
+    collapsed: parseCollapsed(query.get('collapsed')),
+  }
+  return <TraceWorkspace
+    key={`${traceId}/${anchor}/${selected}/${state.toolsOnly}/${state.zoom}/${[...state.collapsed].join(',')}`}
+    traceId={traceId}
+    anchor={anchor}
+    selected={selected}
+    context={context}
+    state={state}
+  />
 }
 
-function TraceWorkspace({ traceId, anchor, selected }: { traceId: string; anchor: string; selected: string }) {
+function TraceWorkspace({
+  traceId,
+  anchor,
+  selected,
+  context,
+  state,
+}: {
+  traceId: string
+  anchor: string
+  selected: string
+  context: TraceContext
+  state: { toolsOnly: boolean; zoom: number; collapsed: Set<string> }
+}) {
   const [draft, setDraft] = useState(traceId)
   const valid = /^[a-f0-9]{32}$/.test(traceId) && !/^0+$/.test(traceId)
   const parameters = anchor ? '?' + new URLSearchParams({ at: anchor }) : ''
   const record = useRecord<Trace>(valid ? 'traces/' + traceId + parameters : '')
   const { online } = useRefresh()
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    navigate(traceHref(draft.trim().toLowerCase(), '', '', context))
+  }
   return <div className="observability">
-    <form className="panel observable-query" onSubmit={event => { event.preventDefault(); navigate(traceHref(draft.trim().toLowerCase())) }}>
+    <form className="panel observable-query" onSubmit={submit}>
       <label>Trace ID<input value={draft} onChange={event => setDraft(event.target.value)} required pattern="[a-fA-F0-9]{32}" spellCheck={false} autoCapitalize="none"/></label>
       <Button type="submit"><Search/>查询 Trace</Button>
-      {traceId && <CopyLink href={traceHref(traceId, anchor, selected)}/>}
+      {traceId && <CopyLink href={traceHref(traceId, anchor, selected, context, {
+        tools: state.toolsOnly ? '1' : '', zoom: state.zoom === 1 ? '' : String(state.zoom), collapsed: [...state.collapsed].join(','),
+      })}/>}
     </form>
     {!traceId && <p className="empty">输入 Trace ID，或从事件打开 Trace。</p>}
     {traceId && !valid && <p className="read-error" role="alert">Trace ID 须为 32 位十六进制字符。</p>}
@@ -61,25 +112,77 @@ function TraceWorkspace({ traceId, anchor, selected }: { traceId: string; anchor
     {record.error && <p className="read-error" role="alert">{record.error.includes('404')
       ? '查询范围内暂无 Span。Trace 可能仍在写入，或已超过保留期。'
       : record.error.includes('409') ? 'Core 尚未配置 Trace 查询来源。' : record.error}</p>}
-    {record.data && <Waterfall trace={record.data} requestedSpan={selected} anchor={anchor}/>}
+    {record.data && <Waterfall trace={record.data} requestedSpan={selected} anchor={anchor} context={context} state={state}/>}
   </div>
 }
 
-function Waterfall({ trace, requestedSpan, anchor }: { trace: Trace; requestedSpan: string; anchor: string }) {
+function TraceSource({ context }: { context: TraceContext & { messageId?: string } }) {
+  const returnTo = context.returnTo || currentPath()
+  if (!context.issueId && !context.ticketId) return <span className="trace-source-empty">未记录来源对象</span>
+  return <span className="trace-source-links">
+    {context.issueId && <a href={viewHref('issue', context.issueId, { returnTo })}>Issue · {context.issueId}</a>}
+    {context.ticketId && <a href={viewHref('ticket', context.ticketId, { issueId: context.issueId || '', returnTo })}>Ticket · {context.ticketId}</a>}
+  </span>
+}
+
+function traceStatus(spans: Span[]) {
+  if (spans.some(span => span.status === 2)) return '失败'
+  if (spans.some(span => span.status === 1)) return '成功'
+  return '未记录'
+}
+
+function Waterfall({
+  trace,
+  requestedSpan,
+  anchor,
+  context,
+  state,
+}: {
+  trace: Trace
+  requestedSpan: string
+  anchor: string
+  context: TraceContext
+  state: { toolsOnly: boolean; zoom: number; collapsed: Set<string> }
+}) {
   const byID = new Map(trace.spans.map(span => [span.id, span]))
   const [selected, select] = useState(requestedSpan)
-  const [toolsOnly, setToolsOnly] = useState(false)
-  const [collapsed, setCollapsed] = useState(() => new Set<string>())
-  const [zoom, setZoom] = useState(1)
+  const [toolsOnly, setToolsOnly] = useState(state.toolsOnly)
+  const [collapsed, setCollapsed] = useState(state.collapsed)
+  const [zoom, setZoom] = useState(state.zoom)
   const viewport = useRef<HTMLDivElement>(null)
   const span = byID.get(selected) || trace.spans[0]
-  const full = Math.max(1, ...trace.spans.map(span => span.offsetUs + span.durationUs))
+  if (!span) return <p className="panel empty">当前 Trace 没有 Span。</p>
+  const full = Math.max(1, ...trace.spans.map(item => item.offsetUs + item.durationUs))
   const width = full / zoom
   const start = Math.max(0, Math.min(full - width, span.offsetUs - width / 4))
   const end = start + width
   const rows = toolsOnly
-    ? trace.spans.filter(span => span.tool).map(span => ({ span, depth: 0, hasChildren: false }))
+    ? trace.spans.filter(item => item.tool).map(item => ({ span: item, depth: 0, hasChildren: false }))
     : spanTree(trace.spans, collapsed)
+  const eventRecord = useRecord<ContextRecord>(span.eventId ? 'internal-events/' + encodeURIComponent(span.eventId) + '?trace=true' : '')
+  const eventContext = eventRecord.data ? contextFromRecord(eventRecord.data) : {}
+  const source = {
+    ...eventContext,
+    ...context,
+    issueId: context.issueId || eventContext.issueId,
+    ticketId: context.ticketId || eventContext.ticketId,
+    messageId: eventContext.messageId,
+  }
+  const stateLink = (next: { span?: string; tools?: boolean; zoom?: number; collapsed?: Set<string> }) => traceHref(
+    trace.traceId,
+    anchor,
+    next.span ?? selected,
+    context,
+    {
+      tools: (next.tools ?? toolsOnly) ? '1' : '',
+      zoom: (next.zoom ?? zoom) === 1 ? '' : String(next.zoom ?? zoom),
+      collapsed: [...(next.collapsed ?? collapsed)].join(','),
+    },
+  )
+  const selectSpan = (id: string) => {
+    select(id)
+    replaceTraceLocation(stateLink({ span: id }))
+  }
   useLayoutEffect(() => {
     const container = viewport.current
     const row = container?.querySelector<HTMLElement>('[data-selected=true]')
@@ -93,17 +196,40 @@ function Waterfall({ trace, requestedSpan, anchor }: { trace: Trace; requestedSp
     if (!span.parentId || !byID.has(span.parentId)) return
     setToolsOnly(false)
     setCollapsed(new Set())
-    select(span.parentId)
+    selectSpan(span.parentId)
   }
   return <>
+    <section className="panel trace-overview" aria-label="Trace 概览">
+      <div className="trace-overview-heading"><div><span className="trace-kicker">Trace</span><code>{trace.traceId}</code></div><CopyLink href={traceHref(trace.traceId, anchor, selected, context, {
+        tools: toolsOnly ? '1' : '', zoom: zoom === 1 ? '' : String(zoom), collapsed: [...collapsed].join(','),
+      })}/></div>
+      <dl className="trace-overview-facts">
+        <div><dt>来源 Issue/Ticket</dt><dd><TraceSource context={source}/></dd></div>
+        <div><dt>Trace ID</dt><dd><code>{trace.traceId}</code></dd></div>
+        <div><dt>耗时</dt><dd>{elapsed(full * 1000)}</dd></div>
+        <div><dt>Span 数量</dt><dd>{trace.spans.length}</dd></div>
+        <div><dt>状态</dt><dd data-status={traceStatus(trace.spans)}>{traceStatus(trace.spans)}</dd></div>
+      </dl>
+      <small>开始时间 · {formatTime(trace.startedAt)} · 数据来源 Core Trace 查询</small>
+    </section>
     <div className="panel waterfall-summary">
       <div><strong>{trace.spans.length} spans</strong><span>时间跨度 {elapsed(full * 1000)} · {formatTime(trace.startedAt)}</span></div>
       <fieldset><legend className="sr-only">Span 筛选</legend>
-        <Button variant={toolsOnly ? 'ghost' : 'outline'} size="sm" aria-pressed={!toolsOnly} onClick={() => setToolsOnly(false)}>全部 Span</Button>
-        <Button variant={toolsOnly ? 'outline' : 'ghost'} size="sm" aria-pressed={toolsOnly} onClick={() => setToolsOnly(true)}>MCP 工具</Button>
+        <Button variant={toolsOnly ? 'ghost' : 'outline'} size="sm" aria-pressed={!toolsOnly} onClick={() => {
+          setToolsOnly(false)
+          replaceTraceLocation(stateLink({ tools: false }))
+        }}>全部 Span</Button>
+        <Button variant={toolsOnly ? 'outline' : 'ghost'} size="sm" aria-pressed={toolsOnly} onClick={() => {
+          setToolsOnly(true)
+          replaceTraceLocation(stateLink({ tools: true }))
+        }}>MCP 工具</Button>
       </fieldset>
-      <label>时间轴缩放<select value={zoom} onChange={event => setZoom(Number(event.target.value))}>
-        {[1, 2, 4, 8, 16, 32].map(factor => <option key={factor} value={factor}>{factor}×</option>)}
+      <label>时间轴缩放<select value={zoom} onChange={event => {
+        const next = Number(event.target.value)
+        setZoom(next)
+        replaceTraceLocation(stateLink({ zoom: next }))
+      }}>
+        {zoomLevels.map(factor => <option key={factor} value={factor}>{factor}×</option>)}
       </select></label>
     </div>
     {trace.truncated && <p className="read-error" role="status">查询只返回了部分 Span。</p>}
@@ -117,17 +243,18 @@ function Waterfall({ trace, requestedSpan, anchor }: { trace: Trace; requestedSp
             const right = Math.min(end, row.offsetUs + row.durationUs)
             return <div className="waterfall-row" key={row.id} data-selected={row.id === span.id}>
               <div className="waterfall-operation" style={{ paddingInlineStart: 8 + Math.min(depth, 12) * 12 }}>
-                {hasChildren ? <button type="button" className="span-expand" aria-expanded={!collapsed.has(row.id)} aria-label={`${collapsed.has(row.id) ? '展开' : '折叠'} ${row.name}`} onClick={() => setCollapsed(old => {
-                  const next = new Set(old)
+                {hasChildren ? <button type="button" className="span-expand" aria-expanded={!collapsed.has(row.id)} aria-label={`${collapsed.has(row.id) ? '展开' : '折叠'} ${row.name}`} onClick={() => {
+                  const next = new Set(collapsed)
                   if (next.has(row.id)) next.delete(row.id)
                   else next.add(row.id)
-                  return next
-                })}>{collapsed.has(row.id) ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}</button> : <span className="span-indent"/>}
-                <button className="span-name" type="button" aria-pressed={row.id === span.id} onClick={() => select(row.id)} title={row.name}>
+                  setCollapsed(next)
+                  replaceTraceLocation(stateLink({ collapsed: next }))
+                }}>{collapsed.has(row.id) ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}</button> : <span className="span-indent"/>}
+                <button className="span-name" type="button" aria-pressed={row.id === span.id} onClick={() => selectSpan(row.id)} title={row.name}>
                   <strong>{row.tool || row.name}{row.action && ` · ${row.action}`}</strong><small>{row.role || row.service}</small>
                 </button>
               </div>
-              <button className="waterfall-timing" type="button" tabIndex={-1} onClick={() => select(row.id)} aria-label={elapsed(row.durationUs * 1000)} title={elapsed(row.durationUs * 1000)}>
+              <button className="waterfall-timing" type="button" tabIndex={-1} onClick={() => selectSpan(row.id)} aria-label={elapsed(row.durationUs * 1000)} title={elapsed(row.durationUs * 1000)}>
                 {right >= left && <span data-role={row.role} data-error={row.status === 2} style={{ left: `${100 * (left - start) / width}%`, width: `${100 * (right - left) / width}%` }}/>}
               </button>
             </div>
@@ -135,9 +262,14 @@ function Waterfall({ trace, requestedSpan, anchor }: { trace: Trace; requestedSp
         </div>
       </section>
       <aside className="panel span-details" aria-label="Span 详情">
-        <header><h2>Span 详情</h2><CopyLink href={traceHref(trace.traceId, anchor, span.id)}/></header>
+        <header><h2>Span 详情</h2><CopyLink href={stateLink({ span: span.id })}/></header>
         <strong>{span.name}</strong>
         <dl>{Object.entries({ 'Span ID': span.id, '服务': span.service, '开始偏移': elapsed(span.offsetUs * 1000), '耗时': elapsed(span.durationUs * 1000), '角色': span.role, '调用方': span.callerId, '工具': span.tool, '动作': span.action, '结果': span.outcome || (span.status === 2 ? '错误' : undefined), '事件 ID': span.eventId }).map(([label, value]) => value && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <div className="span-evidence">
+          {span.eventId && <a href={recordViewHref('internal-events', span.eventId, { mode: 'records', trace: 'true', issueId: source.issueId || '', ticketId: source.ticketId || '', returnTo: currentPath() })}>查看 Internal Event →</a>}
+          {source.messageId && <a href={viewHref('message', source.messageId, { returnTo: currentPath() })}>查看 Message →</a>}
+        </div>
+        {eventRecord.error && <p className="trace-unavailable">事件上下文读取失败 · {eventRecord.error}</p>}
         {span.parentId && byID.has(span.parentId) && <Button variant="outline" size="sm" onClick={selectParent}>跳转父 Span</Button>}
         {span.parentId && !byID.has(span.parentId) && <p className="trace-unavailable">当前 Trace 查询未返回父 Span。</p>}
       </aside>

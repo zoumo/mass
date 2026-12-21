@@ -69,15 +69,19 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
   onAvailable: (available: boolean) => void
 }) {
   const ownerID = query.get('id') || ''
-  const owner = useRecord<{ title: string; sessionBindingId?: string; currentSessionBindingId?: string }>(
+  const owner = useRecord<{ title: string; issueId?: string; issueTitle?: string; sessionBindingId?: string; currentSessionBindingId?: string }>(
     !demo && ownerID ? `${role}s/${encodeURIComponent(ownerID)}` : '',
   )
   const bindingID = role === 'ticket' ? owner.data?.currentSessionBindingId : owner.data?.sessionBindingId
+  const parentIssue = useRecord<{ title: string }>(role === 'ticket' && owner.data?.issueId ? 'issues/' + encodeURIComponent(owner.data.issueId) : '')
   const binding = useRecord<Binding>(bindingID ? 'session-bindings/' + encodeURIComponent(bindingID) : '')
   const [demoIndex, setDemoIndex] = useState(0)
   const target = demo ? demoBindings[demoIndex] : binding.data
   const back = demo ? viewHref('issue-conversation') : viewHref(role === 'issue' ? 'issue-conversation' : 'ticket', ownerID)
   const title = demo ? demoIndex === 0 ? '发布评审' : '检查 README' : owner.data?.title || target?.name
+  const issueID = role === 'issue' ? ownerID : owner.data?.issueId
+  const issueTitle = role === 'issue' ? title : owner.data?.issueTitle || parentIssue.data?.title || issueID
+  const path = demo ? undefined : { issueID, issueTitle, ticketID: role === 'ticket' ? ownerID : undefined, ticketTitle: role === 'ticket' ? title : undefined }
   const readFailed = Boolean(owner.error || binding.error)
   const current = demo || (target?.id === bindingID && target?.ownerId === ownerID && target.role === role)
   const ready = !readFailed && current && target && canOpenChat(target) && target.sessionId && target.sessionUid
@@ -121,7 +125,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
             </p>
           )}
           <Chat key={JSON.stringify([target.id, target.sessionId, target.sessionUid, target.namespace, target.name])}
-            binding={target} title={title || target.name} demo={demo}/>
+            binding={target} title={title || target.name} demo={demo} path={path}/>
         </>
         : <p className="panel sc-unavailable" role="status">{unavailable}
           {blockedID && <> 绑定 ID <code>{blockedID}</code></>}
@@ -158,8 +162,9 @@ const receiptLabels: Record<string, string> = {
 }
 const actionLabels: Record<Action, string> = { prompt: '发送', cancel: '取消', answer: '回答' }
 
-export function Chat({ binding, title, demo = false, access = 'control', verified = true, embedded = false }: {
+export function Chat({ binding, title, demo = false, access = 'control', verified = true, embedded = false, path }: {
   binding: Binding; title: string; demo?: boolean; access?: 'control' | 'observe' | 'history'; verified?: boolean; embedded?: boolean
+  path?: { issueID?: string; issueTitle?: string; ticketID?: string; ticketTitle?: string }
 }) {
   const readOnly = access !== 'control'
   const Heading = embedded ? 'h2' : 'h1'
@@ -542,6 +547,11 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       <header className="sc-chat-header sc-width">
         <div className="sc-avatar"><Bot size={19}/></div>
         <div className="sc-chat-title"><Heading>{title}</Heading><p>{targetLabel(binding.role)}</p></div>
+        {path && <nav className="sc-breadcrumb" aria-label="对象路径">
+          {path.issueID && <a href={viewHref('issue', path.issueID)}><small>Issue</small>{' '}{path.issueTitle || path.issueID}</a>}
+          {path.ticketID && <a href={viewHref('ticket', path.ticketID, path.issueID ? { issueId: path.issueID } : {})}><small>Ticket</small>{' '}{path.ticketTitle || path.ticketID}</a>}
+          <span aria-current="page"><small>Session</small><strong>{binding.name}</strong></span>
+        </nav>}
         <div className="sc-header-actions">
           <Button size="sm" variant="ghost" aria-pressed={raw} aria-label={raw ? '返回对话' : '查看事件流'} onClick={() => showStream(!raw)}>
             {raw ? <MessageSquare size={15}/> : <List size={15}/>}<span>{raw ? '返回对话' : '事件流'}</span>

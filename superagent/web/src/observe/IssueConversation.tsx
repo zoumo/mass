@@ -9,12 +9,19 @@ import { ObjectAvatar, ConversationCard, type Participant } from './Conversation
 import { observerHome, navigate, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { bindingAvatarRef, SessionAvatars, useSessionAvatars } from './SessionAvatar'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
+import { currentPath } from './ObjectContext'
 import './conversation.css'
 
 const view = 'issue-conversation'
 const activity = (issueId: string, params: Record<string, string>) =>
   'issues/' + encodeURIComponent(issueId) + '/activity?' + new URLSearchParams({ view: 'conversation', ...params })
-const recordHref = (view: string, id: string) => observerHome + '?' + new URLSearchParams({ view, id })
+type LinkContext = { issueId?: string; ticketId?: string; returnTo?: string }
+const linkContext = (issueId: string, ticketId?: string): LinkContext => ({ issueId, ticketId, returnTo: currentPath() })
+const recordHref = (view: string, id: string, context: LinkContext = {}) => {
+  const query = new URLSearchParams({ view, id })
+  for (const [key, value] of Object.entries(context)) if (value) query.set(key, value)
+  return observerHome + '?' + query
+}
 const labels = {
   all: '全部', router_routed: 'Router 路由入群', thread_direct: 'Core Thread 直投',
   ticket_created: '创建 Ticket', ticket_session_dispatch: '任务派发', ticket_reply: 'Ticket 回复',
@@ -158,7 +165,7 @@ function Conversation({ issueId, filter, eventId, href, timeline, groupTickets }
       </header>
       {eventId ? <>
         {event.error && <ReadError error={event.error} stale={!!event.data}/>}
-        {focused ? <div key={focused.id}><div className="conversation-section"><TraceLinks associations={focused.traceAssociations} at={focused.at}/></div><EventDetails event={focused}/></div>
+        {focused ? <div key={focused.id}><div className="conversation-section"><TraceLinks associations={focused.traceAssociations} at={focused.at} context={{ issueId, ticketId: 'ticketId' in focused ? focused.ticketId : undefined, returnTo: currentPath() }}/></div><EventDetails event={focused}/></div>
           : !event.error && <p className="empty">正在读取消息…</p>}
       </> : <GroupInfo issueId={issueId} tickets={groupTickets}/>}
     </aside>
@@ -247,7 +254,8 @@ function ticketParticipant(id: string, title: string, bindingId?: string): Parti
 
 function EventCard({ event, href, selected }: { event: ConversationEvent; href: string; selected: boolean }) {
   const issue = issueParticipant(event.issueId)
-  const common = { href, selected, at: event.at, time: clock.format(new Date(event.at)), traceAssociations: event.traceAssociations }
+  const common = { href, selected, at: event.at, time: clock.format(new Date(event.at)), traceAssociations: event.traceAssociations,
+    traceContext: { issueId: event.issueId, ticketId: 'ticketId' in event ? event.ticketId : undefined, returnTo: currentPath() } }
   if (event.kind === 'ticket_created') {
     return <ConversationCard {...common} kind={labels.ticket_created} recordId={event.ticketId} preview={event.title}
       sender={issue} recipient={ticketParticipant(event.ticketId, event.title)} facts={[]}/>
@@ -271,13 +279,14 @@ function EventCard({ event, href, selected }: { event: ConversationEvent; href: 
   const sender: Participant = event.kind === 'router_routed'
     ? { kind: 'router', label: 'Router Session', sessionRef: 'router', title: '查看 Router Session' }
     : { kind: 'core', label: 'Core' }
+  const ticketId = 'ticketId' in event && typeof event.ticketId === 'string' ? event.ticketId : undefined
   const facts: { label: string; value: ReactNode }[] = [{ label: '投递', value: eventStatusLabel(event.status) }]
   if (event.kind === 'router_routed') facts.push({
-    label: '路由', value: <a href={viewHref('router', event.messageId)}>查看路由记录</a>,
+    label: '路由', value: <a href={viewHref('router', event.messageId, linkContext(event.issueId))}>查看路由记录</a>,
   })
   if (event.threadId) facts.push({
     label: '来源',
-    value: <a href={recordHref('threads', event.threadId)} title={event.threadId} aria-label={`查看 Thread · ${event.threadId}`}>查看 Thread</a>,
+    value: <a href={recordHref('threads', event.threadId, linkContext(event.issueId, ticketId))} title={event.threadId} aria-label={`查看 Thread · ${event.threadId}`}>查看 Thread</a>,
   })
   return <ConversationCard {...common} kind={labels[event.kind]} recordId={event.messageId} preview={event.summary || '暂无消息摘要'}
     sender={sender} recipient={issue} facts={facts}/>
@@ -313,8 +322,8 @@ function IngressDetails({ event }: { event: IngressEvent }) {
         {event.threadId && <Fact label="来源 Thread"><ThreadLink threadId={event.threadId}/></Fact>}
       </dl>
       <div className="conversation-links">
-        <a href={viewHref('message', event.messageId)}>查看原始消息 →</a>
-        <a href={recordHref('internal-events', event.eventId)}>查看事件记录 →</a>
+        <a href={viewHref('message', event.messageId, linkContext(event.issueId))}>查看原始消息 →</a>
+        <a href={recordHref('internal-events', event.eventId, linkContext(event.issueId))}>查看事件记录 →</a>
       </div>
     </section>
   </>
@@ -327,7 +336,7 @@ function TicketCreatedDetails({ event }: { event: TicketCreated }) {
       <Fact label="创建时间"><time dateTime={event.at}>{formatTime(event.at)}</time></Fact>
       <Fact label="Ticket"><code>{event.ticketId}</code></Fact>
     </dl>
-    <a href={viewHref('ticket', event.ticketId)}>查看 Ticket →</a>
+    <a href={viewHref('ticket', event.ticketId, linkContext(event.issueId, event.ticketId))}>查看 Ticket →</a>
   </section>
 }
 
@@ -343,10 +352,10 @@ function TicketMessageDetails({ event }: { event: TicketMessage }) {
     {ticket.data && <h3>Ticket 当前状态 · {stateLabel(ticket.data.status)}</h3>}
     {ticket.data?.statusContent && <EventFacts event={{content: ticket.data.statusContent}}/>}
     <div className="conversation-links">
-      <a href={viewHref('ticket',event.ticketId)}>查看 Ticket →</a>
-      {event.sessionBindingId && <a href={recordHref('session-bindings', event.sessionBindingId)}>查看 SessionBinding →</a>}
-      <a href={recordHref('internal-events',event.eventId)}>查看事件记录 →</a>
-      {binding.data?.startEventId && <a href={recordHref('internal-events',binding.data.startEventId)}>查看启动事件 →</a>}
+      <a href={viewHref('ticket', event.ticketId, linkContext(event.issueId, event.ticketId))}>查看 Ticket →</a>
+      {event.sessionBindingId && <a href={recordHref('session-bindings', event.sessionBindingId, linkContext(event.issueId, event.ticketId))}>查看 SessionBinding →</a>}
+      <a href={recordHref('internal-events', event.eventId, linkContext(event.issueId, event.ticketId))}>查看事件记录 →</a>
+      {binding.data?.startEventId && <a href={recordHref('internal-events', binding.data.startEventId, linkContext(event.issueId, event.ticketId))}>查看启动事件 →</a>}
     </div>
   </section>
 }

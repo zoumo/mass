@@ -6,6 +6,7 @@ import { formatTime, messageBody, messageText, messageTitle, sourceLabel, stateL
 import { observerHome, navigate, usePages, useRecord, viewHref, type MessageRecord, type ViewProps } from './observer'
 import MessagePath from './MessagePath'
 import { MarkdownBody } from './StructuredContent'
+import { contextFromRecord, ObjectContextBreadcrumb, type ContextRecord } from './ObjectContext'
 
 export default function MessageView({ query }: ViewProps) {
   // A changed Thread starts its own list and selection.
@@ -91,6 +92,18 @@ function Messages({ query }: ViewProps) {
 
 function MessageDetail({ row, threadId }: { row: MessageRecord, threadId: string }) {
   const heading = useRef<HTMLHeadingElement>(null)
+  const relatedEvent = useRecord<ContextRecord>(row.eventId ? 'internal-events/' + encodeURIComponent(row.eventId) : '')
+  const relation = row.relations?.find(item => item.issueId)
+  const context = contextFromRecord({
+    ...row,
+    issueId: relatedEvent.data?.issueId || relation?.issueId,
+    issueTitle: relatedEvent.data?.issueTitle,
+    ticketId: relatedEvent.data?.ticketId,
+    sessionBindingId: relatedEvent.data?.sessionBindingId,
+    sender: relatedEvent.data?.sender,
+    recipient: relatedEvent.data?.recipient,
+    refs: relatedEvent.data?.refs,
+  })
   useEffect(() => {
     if (new URLSearchParams(location.search).get('id') && matchMedia('(max-width: 760px)').matches) {
       heading.current?.focus({ preventScroll: true })
@@ -101,12 +114,20 @@ function MessageDetail({ row, threadId }: { row: MessageRecord, threadId: string
       <div className="panel-heading"><div className="panel-title"><Mail size={17}/><span>消息详情</span></div>
         <div className="observable-actions"><CopyLink href={viewHref('message', row.id, {threadId})}/></div></div>
       <div className="detail-body"><div className="source-line"><span className="source-tag">{sourceLabel(row.source)}</span><span className="acceptance"><Check size={13}/>{stateLabel(row.acceptance)}</span></div>
+        <ObjectContextBreadcrumb context={context} current={{ kind: 'message', id: row.id, label: 'Message' }} filters={{ threadId }} returnTo={location.pathname + location.search}/>
         <h2 ref={heading} tabIndex={-1}>{messageTitle(row)}</h2>
         <div className="message-meta"><span><Clock3/><time dateTime={row.receivedAt}>{formatTime(row.receivedAt)}</time></span></div>
+        <dl className="message-facts" aria-label="消息摘要">
+          <div><dt>来源</dt><dd>{sourceLabel(row.source)}</dd></div>
+          <div><dt>目标</dt><dd>{context.ticketId ? `Ticket · ${context.ticketId}` : context.issueId ? `Issue · ${context.issueId}` : 'Router / Core'}</dd></div>
+          <div><dt>状态</dt><dd>{stateLabel(row.acceptance)}</dd></div>
+          <div><dt>类型</dt><dd>Trigger Message</dd></div>
+          <div><dt>摘要</dt><dd>{messageTitle(row)}</dd></div>
+        </dl>
         <MarkdownBody text={messageText(row)} fallback={messageBody(row) || '渠道未提供正文。'}
           originalLabel="查看全文" testId="message-body"/>
-        <div className="issue-links"><a href={observerHome + '?' + new URLSearchParams({view:'messages',mode:'records',id:row.id})}>完整记录</a>
-          {row.threadId && <a href={observerHome + '?' + new URLSearchParams({view:'threads',id:row.threadId})}>查看线程</a>}</div>
+        <div className="issue-links"><a href={observerHome + '?' + new URLSearchParams({view:'messages',mode:'records',id:row.id, ...(threadId ? { threadId } : {})})}>完整记录</a>
+          {row.threadId && <a href={observerHome + '?' + new URLSearchParams({view:'threads',id:row.threadId, ...(threadId ? { threadId } : {})})}>查看线程</a>}</div>
       </div>
     </div>
     <MessagePath message={row}/>

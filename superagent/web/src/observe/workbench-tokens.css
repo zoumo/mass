@@ -1,0 +1,163 @@
+:root,
+:root[data-theme='c'] {
+  --wb-canvas: #030711;
+  --wb-panel: #07101e;
+  --wb-panel-raised: #0b1727;
+  --wb-line: #1d3350;
+  --wb-text: #f5fbff;
+  --wb-muted: #9eb0c7;
+  --wb-link: #89a8d0;
+  --wb-accent: #2dd4bf;
+  --wb-accent-strong: #72e9da;
+  --wb-issue: #c4a8ff;
+  --wb-ticket: #a7d5ff;
+  --wb-success: #98e7b3;
+  --wb-warning: #fcd34d;
+  --wb-danger: #fda4af;
+  --wb-muted-status: #b8c2cf;
+  --wb-focus: #83f5e6;
+}
+
+:root[data-theme='b'] {
+  --wb-canvas: #07111f;
+  --wb-panel: #0d1b2e;
+  --wb-panel-raised: #132640;
+  --wb-line: #29496b;
+  --wb-text: #f3f7ff;
+  --wb-muted: #a8bad3;
+  --wb-link: #9fc5ff;
+  --wb-accent: #7dd3fc;
+  --wb-accent-strong: #bae6fd;
+  --wb-issue: #d8b4fe;
+  --wb-ticket: #8dd3ff;
+  --wb-success: #9ae6b4;
+  --wb-warning: #fcd97b;
+  --wb-danger: #fda4af;
+  --wb-muted-status: #c1ccda;
+  --wb-focus: #bae6fd;
+}
+
+.workbench-status,
+.workbench-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.workbench-status {
+  padding: 5px 8px;
+  color: var(--wb-muted-status);
+  border: 1px solid color-mix(in srgb, var(--wb-muted-status) 35%, transparent);
+  background: color-mix(in srgb, var(--wb-muted-status) 10%, transparent);
+}
+
+.workbench-status-active {
+  color: var(--wb-accent-strong);
+  border-color: color-mix(in srgb, var(--wb-accent) 52%, transparent);
+  background: color-mix(in srgb, var(--wb-accent) 12%, transparent);
+}
+
+.workbench-status-success {
+  color: var(--wb-success);
+  border-color: color-mix(in srgb, var(--wb-success) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-success) 10%, transparent);
+}
+
+.workbench-status-warning {
+  color: var(--wb-warning);
+  border-color: color-mix(in srgb, var(--wb-warning) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-warning) 10%, transparent);
+}
+
+.workbench-status-danger {
+  color: var(--wb-danger);
+  border-color: color-mix(in srgb, var(--wb-danger) 48%, transparent);
+  background: color-mix(in srgb, var(--wb-danger) 10%, transparent);
+}
+
+.workbench-status-muted {
+  color: var(--wb-muted-status);
+  border-color: color-mix(in srgb, var(--wb-muted-status) 35%, transparent);
+  background: color-mix(in srgb, var(--wb-muted-status) 10%, transparent);
+}
+
+.workbench-type {
+  padding: 5px 9px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.workbench-type-issue {
+  color: var(--wb-issue);
+  border: 1px solid color-mix(in srgb, var(--wb-issue) 55%, transparent);
+  background: color-mix(in srgb, var(--wb-issue) 13%, transparent);
+}
+
+.workbench-type-ticket {
+  color: var(--wb-ticket);
+  border: 1px solid color-mix(in srgb, var(--wb-ticket) 55%, transparent);
+  background: color-mix(in srgb, var(--wb-ticket) 13%, transparent);
+}
+
+.object-path ol {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--wb-muted);
+  font-size: 12px;
+}
+
+.object-path li {
+  display: inline-flex;
+  align-items: center;
+}
+
+.object-path li + li::before {
+  content: '›';
+  padding-inline: 8px;
+  color: var(--wb-muted);
+}
+
+.object-path a,
+.object-path span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.object-path a {
+  color: var(--wb-link);
+}
+
+.object-path [aria-current='page'] {
+  color: var(--wb-text);
+  font-weight: 600;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 9px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+
+.theme-toggle:hover,
+.theme-toggle[aria-pressed='true'] {
+  color: var(--text);
+  border-color: var(--teal);
+}

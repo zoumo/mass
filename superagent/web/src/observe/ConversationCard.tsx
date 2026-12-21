@@ -1,7 +1,7 @@
 import { useContext, type ReactNode } from 'react'
 import { ChevronRight, Network } from 'lucide-react'
 import StructuredContent, { type StructuredBody } from './StructuredContent'
-import { TraceLink, type TraceAssociation } from './TraceLinks'
+import { TraceLink, type TraceAssociation, type TraceContext } from './TraceLinks'
 import { sessionWorkspaceHref } from './observer'
 import { SessionAvatar, SessionAvatars, sessionStateLabel } from './SessionAvatar'
 import './conversation-card.css'
@@ -32,9 +32,10 @@ type CardProps = {
   href: string
   selected: boolean
   traceAssociations?: TraceAssociation[]
+  traceContext?: TraceContext
 }
 
-export function ConversationCard({ kind, recordId, preview, content, at, time, sender, recipient, facts, href, selected, traceAssociations }: CardProps) {
+export function ConversationCard({ kind, recordId, preview, content, at, time, sender, recipient, facts, href, selected, traceAssociations, traceContext }: CardProps) {
   const excerptText = Array.from(preview.trim())
   const description = excerptText.length > 200 ? excerptText.slice(0, 200).join('') + '…' : preview
   const traceId = traceAssociations?.[0]?.traceId
@@ -54,7 +55,7 @@ export function ConversationCard({ kind, recordId, preview, content, at, time, s
           <strong className="conversation-card-type">{kind}</strong>
           <code className="conversation-card-record-id">{recordId}</code>
         </div>
-        {traceId && <TraceLink id={traceId} at={at} compact/>}
+        {traceId && <TraceLink id={traceId} at={at} compact context={traceContext}/>}
       </header>
       <div className="conversation-card-content" data-content-type={content?.type}>
         {content ? <StructuredContent content={content} previewOptions/>

@@ -1,0 +1,44 @@
+.board { display: grid; gap: 16px; min-width: 0 }
+.board-toolbar { padding: 14px 18px; display: grid; gap: 13px }
+.board-toolbar-main, .board-filters, .board-search, .board-card-top, .board-card-meta, .board-parent, .board-progress span, .board-progress { display: flex; align-items: center }
+.board-toolbar-main { justify-content: space-between; gap: 14px }
+.board-search { gap: 8px; max-width: 430px; flex: 1; color: var(--muted) }
+.board-search input { width: 100%; border: 1px solid var(--line); border-radius: 7px; background: var(--canvas); color: var(--text); padding: 7px 9px }
+.board-count { color: var(--muted); font-size: 12px; white-space: nowrap }
+.board-filters { gap: 5px; flex-wrap: wrap }
+.board-filters a, .board-filters label { color: var(--muted); border: 1px solid transparent; border-radius: 6px; padding: 4px 9px; font-size: 12px }
+.board-filters a[aria-current=true] { color: var(--text); border-color: #345468; background: #173144 }
+.board-filters label { margin-left: auto; display: flex; gap: 6px; align-items: center }
+.board-columns { display: grid; grid-template-columns: repeat(7, minmax(180px, 1fr)); gap: 12px; overflow-x: auto; align-items: start }
+.board-column { min-height: 220px; border: 1px solid var(--line); border-radius: 11px; background: color-mix(in srgb, var(--panel) 78%, transparent); padding: 10px }
+.board-column > header { display: flex; justify-content: space-between; align-items: center; min-height: 34px; padding: 0 3px 8px; border-bottom: 1px solid var(--line); margin-bottom: 9px }
+.board-column > header h2 { margin: 0; font-size: 12px }
+.board-column > header > span { color: var(--muted); font-size: 12px }
+.board-column-items { display: grid; gap: 9px }
+.board-card { display: block; border: 1px solid #263e58; border-radius: 9px; padding: 11px; background: #0b1727; transition: border-color .15s ease, transform .15s ease }
+.board-card:hover { border-color: #6585a7; transform: translateY(-1px) }
+.board-card h3 { margin: 9px 0 8px; font-size: 14px; line-height: 1.4; font-weight: 620; color: var(--text) }
+.board-card-top { justify-content: space-between; gap: 7px }
+.board-type, .board-status { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; font-size: 11px; line-height: 1; white-space: nowrap }
+.board-type { padding: 5px 8px; font-weight: 700; letter-spacing: .02em }
+.board-type-issue { color: #e0c8ff; background: #382a58; border: 1px solid #7555a4 }
+.board-type-ticket { color: #b9dcff; background: #1c4161; border: 1px solid #4079a5 }
+.board-status { padding: 5px 7px; color: #c7d8e8; border: 1px solid #38526c; background: #112337 }
+.board-status-blocked { color: #ffb5c1; border-color: #9b4356; background: #321c2a }
+.board-status-completed { color: #a9e7bd; border-color: #3f7554; background: #173326 }
+.board-status-canceled { color: #c1cad5; border-color: #566170; background: #222a33 }
+.board-status-active { color: #9fe9dd; border-color: #317d76; background: #12322f }
+.board-card-meta { justify-content: space-between; gap: 8px; color: var(--muted); font-size: 10px }
+.board-card-meta code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.board-parent { gap: 5px; color: #bdc9d9; font-size: 11px; margin: 9px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.board-progress { margin-top: 10px; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 11px }
+.board-progress span { gap: 4px; flex: 1 }
+.board-progress strong { color: var(--text); font-size: 11px }
+.board-progress i { flex-basis: 100%; height: 4px; border-radius: 99px; background: #20344a; overflow: hidden }
+.board-progress b { display: block; height: 100%; border-radius: inherit; background: #8a6bd6 }
+.board-empty { color: var(--muted); font-size: 12px; text-align: center; padding: 16px 5px }
+.board-pagination { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap }
+.board-pagination button { border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; color: var(--text); background: var(--panel); cursor: pointer }
+.board-pagination button:disabled { cursor: wait; opacity: .6 }
+@media (max-width: 900px) { .board-columns { grid-template-columns: repeat(3, minmax(210px, 1fr)); } }
+@media (max-width: 600px) { .board-toolbar-main { align-items: stretch; flex-direction: column } .board-count { align-self: flex-start } .board-columns { grid-template-columns: repeat(2, minmax(220px, 1fr)); } .board-filters label { margin-left: 0 } }

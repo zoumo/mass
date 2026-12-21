@@ -1,3 +1,4 @@
+@import "./workbench-tokens.css";
 @import "tailwindcss" source(none);
 @source "./";
 @source "../components";
@@ -18,15 +19,15 @@
 }
 :root {
   color-scheme: dark;
-  --canvas: #030711; --panel: #07101e; --line: #1d3350; --text: #f5fbff;
-  --muted: #9eb0c7; --teal: #2dd4bf; --link: #7890ad; --amber: #fcd34d;
+  --canvas: var(--wb-canvas); --panel: var(--wb-panel); --line: var(--wb-line); --text: var(--wb-text);
+  --muted: var(--wb-muted); --teal: var(--wb-accent); --link: var(--wb-link); --amber: var(--wb-warning);
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
   background: var(--canvas); color: var(--text);
 }
-body { margin: 0; min-width: 0 }
+body { margin: 0; min-width: 0; background: var(--canvas); color: var(--text) }
 button, summary, a { cursor: pointer }
 button:disabled { cursor: default }
-:focus-visible { outline: 2px solid #83f5e6; outline-offset: 3px }
+:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 3px }
 .observer { min-height: 100dvh; font-size: 14px; line-height: 1.55 }
 .shell { width: min(1512px, 100%); padding-inline: clamp(16px, 3.5vw, 60px); margin-inline: auto }
 .topbar { border-bottom: 1px solid var(--line); background: #08111d }
@@ -44,7 +45,9 @@ button:disabled { cursor: default }
 .tabs { background: #07101b; border-bottom: 1px solid var(--line) }
 .tab-inner { gap: 28px; height: 47px }
 .tab-inner a { position: relative; gap: 8px; height: 100%; font-size: 14px; font-weight: 550; color: var(--muted) }
-[data-view=message], [data-view=sessions], [data-view=diagnostics] { --object: var(--teal) }
+.tab-inner a.system-tab { opacity: .68; font-size: 12px; font-weight: 500 }
+.tab-inner a.system-tab:hover, .tab-inner a.system-tab[aria-current] { opacity: 1 }
+[data-view=board], [data-view=message], [data-view=sessions], [data-view=diagnostics] { --object: var(--teal) }
 [data-view=router] { --object: #c4a8ff }
 [data-view=issue] { --object: #88dfa7 }
 [data-view=ticket] { --object: #a7bfdf }
@@ -95,10 +98,27 @@ button:disabled { cursor: default }
 .message-meta { gap: 16px; flex-wrap: wrap; margin-block: 11px 22px; color: var(--muted); font-size: 12px }
 .message-meta span { gap: 6px }
 .message-meta svg { width: 14px; height: 14px }
+.message-facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0 0 20px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas) }
+.message-facts div { min-width: 0; display: grid; gap: 2px }
+.message-facts dt { color: var(--muted); font-size: 11px }
+.message-facts dd { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px }
 summary::-webkit-details-marker { display: none }
 .empty { color: var(--muted) }
 .empty { padding: 24px 16px; font-size: 14px }
 .read-error { border: 1px solid #67354b; border-radius: 7px; padding: 10px 14px; color: #fda4af; display: flex; align-items: center; gap: 8px; margin-bottom: 12px }
+.detail-main { min-width: 0; display: grid; gap: 18px }
+.issue-detail, .ticket-detail { grid-template-columns: minmax(0, 1fr) 250px; align-items: start }
+.detail-properties { padding: 17px; position: sticky; top: 18px }
+.detail-properties h2 { font-size: 14px; margin: 0 0 14px }
+.detail-properties dl { display: grid; gap: 9px; margin: 0 }
+.detail-properties dt { color: var(--muted); font-size: 11px }
+.detail-properties dd { margin: -5px 0 2px; overflow-wrap: anywhere }
+.detail-property-links { display: grid; gap: 8px; margin-top: 17px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px }
+.detail-property-links a { color: #80e5d8 }
+.object-subpage { min-width: 0; display: grid; gap: 12px; max-width: 720px; margin-inline: auto; }
+.object-properties-page { min-width: 0; }
+.mobile-properties-link { color: #80e5d8; }
+@media (max-width: 1000px) { .issue-detail, .ticket-detail { grid-template-columns: minmax(0, 1fr) } .detail-properties { position: static } }
 .mobile-back { display: none }
 @media (max-width: 760px) {
   .top-inner { min-height: 53px }
@@ -122,4 +142,7 @@ summary::-webkit-details-marker { display: none }
   .message-layout.has-selection .detail-column { display: block }
   .message-layout .object-scroll { max-height: calc(100dvh - 270px); min-height: 160px }
   .mobile-back { display: flex; align-items: center; gap: 7px; width: fit-content; margin-bottom: 12px; font-size: 13px; color: var(--muted) }
+  .object-subpage { min-height: calc(100dvh - 180px); align-content: start; }
+  .object-subpage .detail-properties { position: static; min-height: calc(100dvh - 230px); border-radius: 10px; }
+  .message-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -11,11 +11,14 @@ import Diagnostics from './diagnostics/Diagnostics'
 import TraceView from './TraceView'
 import MetricsView from './MetricsView'
 import WatchdogView from './WatchdogView'
+import BoardView from './BoardView'
+import { ThemeToggle } from './WorkItemPresentation'
 
 const SessionChat = lazy(() => import('./session-chat/SessionChat'))
 const SessionsWorkspace = lazy(() => import('./SessionsWorkspace'))
 
 const views = {
+  board: { title: '看板', subtitle: 'Issue 与 Ticket', icon: Boxes, component: BoardView },
   'issue-conversation': { title: 'Issue 会话', subtitle: '', icon: MessagesSquare, component: IssueConversation },
   sessions: { title: 'Sessions', subtitle: '独立会话', icon: MessagesSquare, component: SessionsWorkspace },
   message: { title: 'Message', subtitle: '消息', icon: Mail, component: MessageView },
@@ -99,6 +102,7 @@ function ObserverApp({ route }: { route: URL }) {
               <span>Web</span>
             </a>
             <div className="secondary">
+              <ThemeToggle />
               {view !== 'sessions' && <span className="readonly">
                 <ScanLine size={14} />
                 只读
@@ -117,6 +121,7 @@ function ObserverApp({ route }: { route: URL }) {
               return (
                 <a
                   key={name}
+                  className={name === 'router' ? 'system-tab' : undefined}
                   data-view={name}
                   href={viewHref(name)}
                   aria-current={!diagnostics && name === view ? 'page' : undefined}
