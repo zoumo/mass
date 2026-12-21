@@ -14,9 +14,7 @@
 .trace-links { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 7px; row-gap: 3px; max-width: 100%; color: var(--muted); font-size: 11px; }
 .trace-reference { display: inline-flex; align-items: center; max-width: 100%; gap: 3px; vertical-align: middle; color: var(--muted); }
 .trace-link { min-width: 0; overflow-wrap: anywhere; padding: 4px 2px; border-radius: 4px; }
-.trace-link code, .trace-link:focus-visible::after { font: 12px ui-monospace, monospace; }
-.trace-link:focus-visible code { display: none; }
-.trace-link:focus-visible::after { content: attr(title); }
+.trace-link code { font: 12px ui-monospace, monospace; }
 .trace-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .trace-copy { position: relative; display: inline-grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 6px; }
 .trace-copy:is(:hover, :focus-visible) { color: var(--text); background: var(--panel-raised); }
