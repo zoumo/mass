@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { formatTime } from '../workbench'
 import CopyLink from './CopyLink'
 import { contextFromRecord, currentPath, recordViewHref, type ContextRecord } from './ObjectContext'
 import { traceHref, type TraceContext } from './TraceLinks'
-import { navigate, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
+import { navigate, perspectiveFromPath, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { elapsed } from './metricFormat'
 import './observability.css'
 
@@ -56,6 +56,7 @@ export default function TraceView({ query }: ViewProps) {
   const traceId = query.get('id') || ''
   const anchor = query.get('at') || ''
   const selected = query.get('span') || ''
+  const collapsed = query.get('collapsed')
   const context: TraceContext = {
     issueId: query.get('issueId') || undefined,
     ticketId: query.get('ticketId') || undefined,
@@ -64,10 +65,10 @@ export default function TraceView({ query }: ViewProps) {
   const state = {
     toolsOnly: query.get('tools') === '1',
     zoom: parseZoom(query.get('zoom')),
-    collapsed: parseCollapsed(query.get('collapsed')),
+    collapsed: useMemo(() => parseCollapsed(collapsed), [collapsed]),
   }
   return <TraceWorkspace
-    key={`${traceId}/${anchor}/${selected}/${state.toolsOnly}/${state.zoom}/${[...state.collapsed].join(',')}`}
+    key={`${traceId}/${anchor}`}
     traceId={traceId}
     anchor={anchor}
     selected={selected}
@@ -96,7 +97,8 @@ function TraceWorkspace({
   const { online } = useRefresh()
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    navigate(traceHref(draft.trim().toLowerCase(), '', '', context))
+    const nextId = draft.trim().toLowerCase()
+    navigate(traceHref(nextId, '', '', nextId === traceId ? context : undefined))
   }
   return <div className="observability">
     <form className="panel observable-query" onSubmit={submit}>
@@ -112,16 +114,26 @@ function TraceWorkspace({
     {record.error && <p className="read-error" role="alert">{record.error.includes('404')
       ? '查询范围内暂无 Span。Trace 可能仍在写入，或已超过保留期。'
       : record.error.includes('409') ? 'Core 尚未配置 Trace 查询来源。' : record.error}</p>}
-    {record.data && <Waterfall trace={record.data} requestedSpan={selected} anchor={anchor} context={context} state={state}/>}
+    {record.data && <Waterfall trace={record.data} selected={selected} anchor={anchor} context={context} state={state}/>}
   </div>
 }
 
-function TraceSource({ context }: { context: TraceContext & { messageId?: string } }) {
-  const returnTo = context.returnTo || currentPath()
+export function sourceObjectHref(view: 'issue' | 'ticket', id: string, returnTo?: string, issueId = '') {
+  const source = returnTo && URL.parse(returnTo, location.origin)
+  if (source && source.origin === location.origin && source.searchParams.get('id') === id) {
+    const route = perspectiveFromPath(source.pathname)
+    if (route === view || (view === 'issue' && route === 'issue-conversation')) {
+      return source.pathname + source.search + source.hash
+    }
+  }
+  return viewHref(view, id, { issueId })
+}
+
+function TraceSource({ context }: { context: TraceContext }) {
   if (!context.issueId && !context.ticketId) return <span className="trace-source-empty">未记录来源对象</span>
   return <span className="trace-source-links">
-    {context.issueId && <a href={viewHref('issue', context.issueId, { returnTo })}>Issue · {context.issueId}</a>}
-    {context.ticketId && <a href={viewHref('ticket', context.ticketId, { issueId: context.issueId || '', returnTo })}>Ticket · {context.ticketId}</a>}
+    {context.issueId && <a href={sourceObjectHref('issue', context.issueId, context.returnTo)}>Issue · {context.issueId}</a>}
+    {context.ticketId && <a href={sourceObjectHref('ticket', context.ticketId, context.returnTo, context.issueId)}>Ticket · {context.ticketId}</a>}
   </span>
 }
 
@@ -133,22 +145,19 @@ function traceStatus(spans: Span[]) {
 
 function Waterfall({
   trace,
-  requestedSpan,
+  selected,
   anchor,
   context,
   state,
 }: {
   trace: Trace
-  requestedSpan: string
+  selected: string
   anchor: string
   context: TraceContext
   state: { toolsOnly: boolean; zoom: number; collapsed: Set<string> }
 }) {
   const byID = new Map(trace.spans.map(span => [span.id, span]))
-  const [selected, select] = useState(requestedSpan)
-  const [toolsOnly, setToolsOnly] = useState(state.toolsOnly)
-  const [collapsed, setCollapsed] = useState(state.collapsed)
-  const [zoom, setZoom] = useState(state.zoom)
+  const { toolsOnly, collapsed, zoom } = state
   const viewport = useRef<HTMLDivElement>(null)
   const span = byID.get(selected) || trace.spans[0]
   if (!span) return <p className="panel empty">当前 Trace 没有 Span。</p>
@@ -179,10 +188,7 @@ function Waterfall({
       collapsed: [...(next.collapsed ?? collapsed)].join(','),
     },
   )
-  const selectSpan = (id: string) => {
-    select(id)
-    replaceTraceLocation(stateLink({ span: id }))
-  }
+  const selectSpan = (id: string) => replaceTraceLocation(stateLink({ span: id }))
   useLayoutEffect(() => {
     const container = viewport.current
     const row = container?.querySelector<HTMLElement>('[data-selected=true]')
@@ -194,15 +200,11 @@ function Waterfall({
   }, [span.id, toolsOnly, collapsed])
   function selectParent() {
     if (!span.parentId || !byID.has(span.parentId)) return
-    setToolsOnly(false)
-    setCollapsed(new Set())
-    selectSpan(span.parentId)
+    replaceTraceLocation(stateLink({ span: span.parentId, tools: false, collapsed: new Set() }))
   }
   return <>
     <section className="panel trace-overview" aria-label="Trace 概览">
-      <div className="trace-overview-heading"><div><span className="trace-kicker">Trace</span><code>{trace.traceId}</code></div><CopyLink href={traceHref(trace.traceId, anchor, selected, context, {
-        tools: toolsOnly ? '1' : '', zoom: zoom === 1 ? '' : String(zoom), collapsed: [...collapsed].join(','),
-      })}/></div>
+      <div className="trace-overview-heading"><div><span className="trace-kicker">Trace</span><code>{trace.traceId}</code></div><CopyLink href={stateLink({})}/></div>
       <dl className="trace-overview-facts">
         <div><dt>来源 Issue/Ticket</dt><dd><TraceSource context={source}/></dd></div>
         <div><dt>Trace ID</dt><dd><code>{trace.traceId}</code></dd></div>
@@ -216,18 +218,14 @@ function Waterfall({
       <div><strong>{trace.spans.length} spans</strong><span>时间跨度 {elapsed(full * 1000)} · {formatTime(trace.startedAt)}</span></div>
       <fieldset><legend className="sr-only">Span 筛选</legend>
         <Button variant={toolsOnly ? 'ghost' : 'outline'} size="sm" aria-pressed={!toolsOnly} onClick={() => {
-          setToolsOnly(false)
           replaceTraceLocation(stateLink({ tools: false }))
         }}>全部 Span</Button>
         <Button variant={toolsOnly ? 'outline' : 'ghost'} size="sm" aria-pressed={toolsOnly} onClick={() => {
-          setToolsOnly(true)
           replaceTraceLocation(stateLink({ tools: true }))
         }}>MCP 工具</Button>
       </fieldset>
       <label>时间轴缩放<select value={zoom} onChange={event => {
-        const next = Number(event.target.value)
-        setZoom(next)
-        replaceTraceLocation(stateLink({ zoom: next }))
+        replaceTraceLocation(stateLink({ zoom: Number(event.target.value) }))
       }}>
         {zoomLevels.map(factor => <option key={factor} value={factor}>{factor}×</option>)}
       </select></label>
@@ -247,7 +245,6 @@ function Waterfall({
                   const next = new Set(collapsed)
                   if (next.has(row.id)) next.delete(row.id)
                   else next.add(row.id)
-                  setCollapsed(next)
                   replaceTraceLocation(stateLink({ collapsed: next }))
                 }}>{collapsed.has(row.id) ? <ChevronRight size={13}/> : <ChevronDown size={13}/>}</button> : <span className="span-indent"/>}
                 <button className="span-name" type="button" aria-pressed={row.id === span.id} onClick={() => selectSpan(row.id)} title={row.name}>
