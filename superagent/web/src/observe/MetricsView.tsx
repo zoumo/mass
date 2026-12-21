@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '../components/ui/button'
-import { currentPath } from './ObjectContext'
+import { sourceObjectHref } from './TraceView'
 import { type WorkbenchRow } from '../workbench'
 import { navigate, useRecord, viewHref, type ViewProps } from './observer'
 import './observability.css'
@@ -51,7 +51,7 @@ export default function MetricsView({ query }: ViewProps) {
   const ticketId = query.get('ticketId') || ''
   const returnTo = query.get('returnTo') || ''
   const at = query.get('at') || ''
-  const selectedAt = Number(at)
+  const selectedAt = at ? Number(at) : undefined
   const config = { metric, window: range, groupBy: group, ...params, issueId, ticketId, returnTo, at }
   const requestConfig = { metric, window: range, groupBy: group, ...params }
   const resource = 'performance?' + new URLSearchParams(Object.entries(requestConfig).filter(([, value]) => value))
@@ -117,10 +117,9 @@ export default function MetricsView({ query }: ViewProps) {
 function MetricsObject({ issueId, ticketId, returnTo }: { issueId: string; ticketId: string; returnTo: string }) {
   const issue = useRecord<WorkbenchRow>(issueId ? 'issues/' + encodeURIComponent(issueId) : '')
   const ticket = useRecord<WorkbenchRow>(ticketId ? 'tickets/' + encodeURIComponent(ticketId) : '')
-  const back = returnTo || currentPath()
   return <span className="metrics-object-links">
-    {issueId && <a href={viewHref('issue', issueId, { returnTo: back })}>Issue · {issue.data?.title || issueId}</a>}
-    {ticketId && <a href={viewHref('ticket', ticketId, { issueId, returnTo: back })}>Ticket · {ticket.data?.title || ticketId}</a>}
+    {issueId && <a href={sourceObjectHref('issue', issueId, returnTo)}>Issue · {issue.data?.title || issueId}</a>}
+    {ticketId && <a href={sourceObjectHref('ticket', ticketId, returnTo, issueId)}>Ticket · {ticket.data?.title || ticketId}</a>}
   </span>
 }
 
@@ -187,9 +186,7 @@ function MetricChart({ id, metric, from, until, step, selectedAt, onSelectedAt }
   const y = (value: number) => plotHeight * (1 - value / scale.top)
   const formatTick = new Date(from * 1000).toDateString() === new Date(until * 1000).toDateString() ? axisTime : axisDateTime
   const timestamps = [...new Set(series.flatMap(item => item.points.map(([at]) => at)))].sort((a, b) => a - b)
-  useEffect(() => {
-    if (selectedAt !== undefined && timestamps.includes(selectedAt)) selectTime(selectedAt)
-  }, [selectedAt, timestamps])
+  useEffect(() => selectTime(selectedAt), [selectedAt])
   const selected = selectedTime !== undefined && timestamps.includes(selectedTime) ? selectedTime : timestamps.at(-1)
   const exactTime = selected === undefined ? '' : sampleTime.format(selected * 1000)
   const samples = series.flatMap(item => {
