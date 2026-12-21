@@ -625,6 +625,73 @@ core:
 	require.NoDirExists(t, filepath.Join(dir, "new-state"))
 }
 
+func TestComposeRootDirAcrossWorkingDirectories(t *testing.T) {
+	binary := os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.NotEmpty(t, binary, "use the offline Superagent test entry point")
+	self, err := os.Executable()
+	require.NoError(t, err)
+	githubServer := composeGitHubHTTPFixture(t)
+	for _, overrides := range []bool{false, true} {
+		name := "home defaults"
+		if overrides {
+			name = "explicit overrides"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			home := filepath.Join(dir, "home")
+			require.NoError(t, os.Mkdir(home, 0o700))
+			listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			listen := listener.Addr().String()
+			require.NoError(t, listener.Close())
+			raw := fmt.Sprintf(`core:
+  listen: %q
+triggers:
+%s  dws:
+    selfChat:
+      match: [{prefix: "admit "}]
+`, listen, composeGitHubConfig)
+			root := filepath.Join(home, ".mass", "superagent")
+			data, router := filepath.Join(root, "data"), filepath.Join(root, "router-workspace")
+			githubState := filepath.Join(root, "trigger-state", "github.sqlite")
+			if overrides {
+				raw = "rootDir: ./unused\n" + strings.NewReplacer(
+					"core:\n", "core:\n  dataDir: ./core-files\n  sessions: {router: {workspace: ~/router}}\n",
+					"  github:\n", "  github:\n    stateFile: ./github-store/checkpoints.sqlite\n",
+				).Replace(raw)
+				data, router = filepath.Join(dir, "core-files"), filepath.Join(home, "router")
+				githubState = filepath.Join(dir, "github-store", "checkpoints.sqlite")
+			}
+			env := append(composeFixtureEnvironment(t, self, dir), "MASS_FIXTURE_GITHUB_ADDR="+githubServer.Listener.Addr().String(), "HOME="+home)
+			for range 2 {
+				cwd := t.TempDir()
+				process := startSuperagentProcessFrom(t, binary, "compose", dir, cwd, raw, env...)
+				startup := process.awaitStartup(t, 30*time.Second)
+				require.Equal(t, "http://"+listen, startup.Endpoint)
+				require.Len(t, startup.TriggerEndpoints, 2)
+				require.FileExists(t, filepath.Join(data, "core.sqlite"))
+				require.DirExists(t, router)
+				require.FileExists(t, githubState)
+				require.FileExists(t, filepath.Join(dir, "trigger-state", "dws.sqlite"))
+				require.NoFileExists(t, filepath.Join(dir, "trigger-state", "github.sqlite"))
+				require.NoDirExists(t, filepath.Join(cwd, "trigger-state"))
+				require.NoDirExists(t, filepath.Join(dir, "unused"))
+
+				stack, err := filepath.Rel(cwd, filepath.Join(dir, "stack.yaml"))
+				require.NoError(t, err)
+				operator := exec.CommandContext(t.Context(), binary, "scheduled-tasks", "list", "--config", stack)
+				operator.Dir = cwd
+				operator.Env = append(os.Environ(), "GORACE=atexit_sleep_ms=0", "HOME="+home)
+				output, err := operator.CombinedOutput()
+				require.NoError(t, err, "%s", output)
+				require.Contains(t, string(output), `"items"`)
+				require.NoError(t, process.cmd.Process.Signal(syscall.SIGTERM))
+				require.NoError(t, process.wait(t), readComposeFile(t, process.logs))
+			}
+		})
+	}
+}
+
 func composeCoreExecutable(t *testing.T) string {
 	t.Helper()
 	binary := os.Getenv("SUPERAGENT_CORE")
@@ -964,6 +1031,7 @@ func TestComposeProcessPreflight(t *testing.T) {
 		{"state overlaps DWS sidecar", composeGitHubConfig, composeGitHubConfig + "    stateFile: ./trigger-state/dws.sqlite.dws-sends\n", "triggers.dws send evidence conflicts with triggers.github state database", nil},
 		{"workspace overlaps Core journal", "  dataDir: ./core-state\n", "  dataDir: ./core-state\n  sessions: {router: {workspace: ./core-state/core.sqlite-journal}}\n", "core.sessions.router.workspace: overlaps a reserved core.dataDir path", nil},
 		{"removed status override", "  dws:", "  dws:\n    statusListen: 127.0.0.1:24371", "triggers.dws configuration", nil},
+		{"removed exporter section", "triggers:\n", "exporter: {multica: {workspace: PRIVATE-FIXTURE}}\ntriggers:\n", "unknown Compose configuration section", nil},
 		{"invalid Core address", "127.0.0.1:0", "'bad/name:0'", "listen must use host:port with a numeric port", nil},
 		{"DWS CLI local contract", "", "", "triggers.dws preflight: DWS executable/version check failed", []string{"TEST_COMPOSE_DWS_BAD_CLI=1"}},
 	} {

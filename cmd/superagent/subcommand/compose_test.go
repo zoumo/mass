@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func TestComposeConfigFlag(t *testing.T) {
@@ -52,6 +54,7 @@ func TestComposeConfigurationDocument(t *testing.T) {
 		name, input, failure string
 	}{
 		{"removed massd section", valid + "massd: {}", "unknown Compose configuration section at line 2"},
+		{"removed exporter section", valid + "exporter: {}", "unknown Compose configuration section at line 2"},
 		{"missing core", "triggers: {}", "missing core configuration"},
 		{"unknown", valid + secret + ": {}", "unknown Compose configuration section at line 2"},
 		{"duplicate section", valid + "core: {}\n", "duplicate key at line 2"},
@@ -126,7 +129,7 @@ func TestComposePathResolution(t *testing.T) {
 	configDir := filepath.Join(dir, "config")
 	require.NoError(t, os.Mkdir(configDir, 0o700))
 	configFile := filepath.Join(configDir, "stack.yaml")
-	options := "triggers: {github: {auth: {tokenEnv: GH_TOKEN}}}\nexporter: {" + exporterTestTarget + "}\n"
+	options := "triggers: {github: {auth: {tokenEnv: GH_TOKEN}}}\n"
 	for _, test := range []struct {
 		name, input, root string
 		override          map[string]string
@@ -144,12 +147,11 @@ core:
   dataDir: ./alternate
   sessions: {router: {workspace: ../work}}
 triggers: {github: {StateFile: ./custom/github.db, auth: {tokenEnv: GH_TOKEN}}}
-exporter: {stateFile: ~/exporter.db, ` + exporterTestTarget + "}\n", filepath.Join(home, "state"),
+`, filepath.Join(home, "state"),
 			map[string]string{
-				coreDataField:      filepath.Join(configDir, "alternate"),
-				routerField:        filepath.Join(dir, "work"),
-				githubStateField:   filepath.Join(configDir, "custom", "github.db"),
-				exporterStateField: filepath.Join(home, "exporter.db"),
+				coreDataField:    filepath.Join(configDir, "alternate"),
+				routerField:      filepath.Join(dir, "work"),
+				githubStateField: filepath.Join(configDir, "custom", "github.db"),
 			},
 		},
 	} {
@@ -161,10 +163,9 @@ exporter: {stateFile: ~/exporter.db, ` + exporterTestTarget + "}\n", filepath.Jo
 			require.NoError(t, err)
 			require.Equal(t, test.root, paths.root)
 			expected := map[string]string{
-				coreDataField:      filepath.Join(test.root, "data"),
-				routerField:        filepath.Join(test.root, "router-workspace"),
-				githubStateField:   filepath.Join(test.root, "trigger-state", "github.sqlite"),
-				exporterStateField: filepath.Join(test.root, "exporter-state", "state.sqlite"),
+				coreDataField:    filepath.Join(test.root, "data"),
+				routerField:      filepath.Join(test.root, "router-workspace"),
+				githubStateField: filepath.Join(test.root, "trigger-state", "github.sqlite"),
 			}
 			maps.Copy(expected, test.override)
 			require.Len(t, paths.outputs, len(expected))
@@ -180,7 +181,6 @@ exporter: {stateFile: ~/exporter.db, ` + exporterTestTarget + "}\n", filepath.Jo
 			require.NoError(t, err)
 			require.Len(t, children, 1)
 			require.Equal(t, expected[githubStateField], children[0].binding.DatabasePath)
-			require.Equal(t, expected[exporterStateField], config.exporter.StateFile)
 			require.NoDirExists(t, operator.DataDir)
 		})
 	}
@@ -193,7 +193,6 @@ func TestComposeInvalidPaths(t *testing.T) {
 		{coreDataField, "core: {dataDir: %s}\n"},
 		{routerField, "core: {sessions: {router: {workspace: %s}}}\n"},
 		{githubStateField, "core: {}\ntriggers: {github: {stateFile: %s}}\n"},
-		{exporterStateField, "core: {}\nexporter: {stateFile: %s, " + exporterTestTarget + "}\n"},
 	} {
 		t.Run(test.field, func(t *testing.T) {
 			for _, value := range []string{`""`, `"  "`, "~user/state", "null", "false", "123", "[]", "{}", `"path\0name"`} {
@@ -219,7 +218,6 @@ func TestComposePreparePaths(t *testing.T) {
 		{"core database", "superagent-core-data/core.sqlite", coreDataField},
 		{"router workspace", "separate/router-workspace/", routerField},
 		{"github WAL", "trigger-state/github.sqlite-wal", githubStateField},
-		{"exporter lock", "exporter-state/state.sqlite.lock", exporterStateField},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -235,7 +233,7 @@ func TestComposePreparePaths(t *testing.T) {
 			if test.field == routerField {
 				core = "core: {dataDir: ./separate}\n"
 			}
-			raw := "rootDir: ./new\n" + core + "triggers: {github: {}}\nexporter: {" + exporterTestTarget + "}\n"
+			raw := "rootDir: ./new\n" + core + "triggers: {github: {}}\n"
 			config, err := decodeComposeConfig(strings.NewReader(raw))
 			require.NoError(t, err)
 			paths, err := config.resolvePaths(path)
@@ -270,7 +268,6 @@ triggers: {github: {}}
 			require.NoError(t, err)
 			require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 		}
-		require.NoDirExists(t, filepath.Join(dir, "exporter-state"))
 	})
 
 	t.Run("do not change existing directory modes", func(t *testing.T) {
@@ -308,6 +305,83 @@ triggers: {github: {}}
 			require.NoError(t, err)
 			require.ErrorContains(t, paths.prepare(path), routerField+": "+test.failure)
 			require.NoDirExists(t, filepath.Join(root, "data"))
+		})
+	}
+}
+
+func TestComposeTriggerCredentialPathConflicts(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "stack.yaml")
+	for _, tc := range []struct {
+		name, stateFile, owner string
+		configure              func(*coreserver.Config)
+	}{
+		{
+			name:      "massd token",
+			stateFile: filepath.Join(dir, "massd.token"),
+			owner:     "core.massd.tokenFile",
+			configure: func(c *coreserver.Config) {
+				c.Massd = &coreserver.MassdConfig{TokenFile: filepath.Join(dir, "massd.token")}
+			},
+		},
+		{
+			name:      "metrics credential",
+			stateFile: filepath.Join(dir, "metrics.token"),
+			owner:     "core.metricsQuery.credentialFile",
+			configure: func(c *coreserver.Config) {
+				c.MetricsQuery = &coreserver.MetricsQueryConfig{CredentialFile: filepath.Join(dir, "metrics.token")}
+			},
+		},
+		{
+			name:      "trace credential",
+			stateFile: filepath.Join(dir, "trace.token"),
+			owner:     "core.traceQuery.credentialFile",
+			configure: func(c *coreserver.Config) {
+				c.TraceQuery = &coreserver.TraceQueryConfig{CredentialFile: filepath.Join(dir, "trace.token")}
+			},
+		},
+		{
+			name:      "cua ca",
+			stateFile: filepath.Join(dir, "cua-ca.pem"),
+			owner:     "core.remoteComputer.cua.caFile",
+			configure: func(c *coreserver.Config) {
+				c.RemoteComputer = &coreserver.RemoteComputerConfig{CUA: coreserver.CUAConfig{CAFile: filepath.Join(dir, "cua-ca.pem")}}
+			},
+		},
+		{
+			name:      "cua admin token",
+			stateFile: filepath.Join(dir, "cua-admin.token"),
+			owner:     "core.remoteComputer.cua.auth.adminTokenFile",
+			configure: func(c *coreserver.Config) {
+				c.RemoteComputer = &coreserver.RemoteComputerConfig{CUA: coreserver.CUAConfig{Auth: coreserver.CUAAuthConfig{AdminTokenFile: filepath.Join(dir, "cua-admin.token")}}}
+			},
+		},
+		{
+			name:      "cua access token",
+			stateFile: filepath.Join(dir, "cua-access.token"),
+			owner:     "core.remoteComputer.cua.auth.accessTokenFile",
+			configure: func(c *coreserver.Config) {
+				c.RemoteComputer = &coreserver.RemoteComputerConfig{CUA: coreserver.CUAConfig{Auth: coreserver.CUAAuthConfig{AccessTokenFile: filepath.Join(dir, "cua-access.token")}}}
+			},
+		},
+		{
+			name:      "github token",
+			stateFile: filepath.Join(dir, "github.token"),
+			owner:     "triggers.github.auth.tokenFile",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := coreserver.Config{
+				Listen:  "127.0.0.1:0",
+				DataDir: filepath.Join(dir, "core-state"),
+			}
+			source.Sessions.Router.Workspace = filepath.Join(dir, "router-workspace")
+			if tc.configure != nil {
+				tc.configure(&source)
+			}
+			section := fmt.Sprintf("auth: {tokenFile: %q}\nstateFile: %q\n", filepath.Join(dir, "github.token"), tc.stateFile)
+			_, err := prepareComposeTriggers(path, map[string][]byte{triggerGitHub: []byte(section)}, source)
+			require.ErrorContains(t, err, tc.owner+" conflicts with triggers.github state database")
 		})
 	}
 }

@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
-
-	"github.com/zoumo/mass/superagent/exporter/pkg/exporter"
 )
 
 type composeConfig struct {
@@ -18,7 +16,6 @@ type composeConfig struct {
 	core             []byte
 	triggers         map[string][]byte
 	watchdogInterval time.Duration
-	exporter         *exporter.Config
 }
 
 func loadComposeConfig(path string) (composeConfig, error) {
@@ -65,12 +62,6 @@ func decodeComposeConfig(input io.Reader) (composeConfig, error) {
 		case "triggers":
 			var err error
 			config.triggers, err = decodeComposeTriggers(value)
-			if err != nil {
-				return config, err
-			}
-		case "exporter":
-			var err error
-			config.exporter, err = decodeComposeExporter(value)
 			if err != nil {
 				return config, err
 			}

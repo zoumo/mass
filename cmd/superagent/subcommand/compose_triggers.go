@@ -272,3 +272,28 @@ func stopComposeTriggers(children []*childProcess, startupComplete bool) error {
 	wait.Wait()
 	return errors.Join(failures...)
 }
+
+type composeResourcePath struct{ file, owner string }
+
+func composeCredentialPaths(source coreserver.Config, triggers []composeTrigger) []composeResourcePath {
+	var protected []composeResourcePath
+	if source.Massd != nil {
+		protected = append(protected, composeResourcePath{source.Massd.TokenFile, "core.massd.tokenFile"})
+	}
+	if source.MetricsQuery != nil {
+		protected = append(protected, composeResourcePath{source.MetricsQuery.CredentialFile, "core.metricsQuery.credentialFile"})
+	}
+	if source.TraceQuery != nil {
+		protected = append(protected, composeResourcePath{source.TraceQuery.CredentialFile, "core.traceQuery.credentialFile"})
+	}
+	if source.RemoteComputer != nil {
+		cua := source.RemoteComputer.CUA
+		protected = append(protected, composeResourcePath{cua.CAFile, "core.remoteComputer.cua.caFile"},
+			composeResourcePath{cua.Auth.AdminTokenFile, "core.remoteComputer.cua.auth.adminTokenFile"},
+			composeResourcePath{cua.Auth.AccessTokenFile, "core.remoteComputer.cua.auth.accessTokenFile"})
+	}
+	for _, trigger := range triggers {
+		protected = append(protected, composeResourcePath{trigger.binding.UpstreamTokenFile, trigger.name() + ".auth.tokenFile"})
+	}
+	return protected
+}

@@ -18,7 +18,6 @@ const (
 	coreDataField      = "core.dataDir"
 	routerField        = "core.sessions.router.workspace"
 	githubStateField   = "triggers.github.stateFile"
-	exporterStateField = "exporter.stateFile"
 	composeGitHubState = "trigger-state/github.sqlite"
 )
 
@@ -198,12 +197,6 @@ func (c *composeConfig) resolvePaths(configPath string) (composePaths, error) {
 		c.triggers[triggerGitHub], err = yaml.Marshal(&document)
 		if err != nil {
 			return paths, errors.New("cannot encode resolved triggers.github configuration")
-		}
-	}
-	if c.exporter != nil {
-		c.exporter.StateFile, err = resolve(exporterStateField, c.exporter.StateFile, composeExporterState, filepath.Join(base, composeExporterState), true)
-		if err != nil {
-			return paths, err
 		}
 	}
 	return paths, nil
