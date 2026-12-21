@@ -10,6 +10,9 @@ type Parent = Pick<Item, 'id' | 'title'>
 type WorkItem = Item & { type: 'issue' | 'ticket'; parent?: Parent }
 type TicketStats = { total: number; completed: number }
 
+// Bound each poll even if Core keeps returning distinct cursors without a final page.
+const maxBoardPages = 1000
+
 const lanes = [
   { status: 'active', label: '进行中' },
   { status: 'blocked', label: '已阻塞' },
@@ -47,17 +50,18 @@ function LaneCard({ item, stats }: { item: WorkItem; stats?: TicketStats }) {
   </a>
 }
 
-function Lane({ status, label, items, ticketStats }: {
+function Lane({ status, label, items, ticketStats, incomplete }: {
   status: string
   label: string
   items: WorkItem[]
   ticketStats: Map<string, TicketStats>
+  incomplete: boolean
 }) {
   const heading = 'lane-' + status
   return <section className="board-lane" aria-labelledby={heading}>
     <header>
       <h2 id={heading}><span className={'lane-marker lane-marker-' + status} aria-hidden="true"/>{label}</h2>
-      <span>{items.length}</span>
+      <span>{incomplete && !items.length ? '—' : items.length}</span>
     </header>
     <div className="lane-items">
       {items.map(item => <LaneCard
@@ -73,8 +77,10 @@ export default function BoardView({ query }: ViewProps) {
   const showCompleted = query.get('completed') !== '0'
   const mode = query.get('filter') || 'current'
   const search = query.get('search') || ''
-  const issues = usePages<Item>('issues?limit=100&order=newest&preview=true')
-  const tickets = usePages<Item>('tickets?limit=100&order=newest&preview=true')
+  const legacy = query.get('prototype') === 'legacy'
+  const autoPageLimit = legacy ? undefined : maxBoardPages
+  const issues = usePages<Item>('issues?limit=100&order=newest&preview=true', autoPageLimit)
+  const tickets = usePages<Item>('tickets?limit=100&order=newest&preview=true', autoPageLimit)
   const issueRows = issues.data || []
   const ticketRows = tickets.data || []
   const issueById = new Map(issueRows.map(issue => [issue.id, issue]))
@@ -121,7 +127,6 @@ export default function BoardView({ query }: ViewProps) {
     items: visibleItems.filter(item => item.status === lane.status),
   }))
   const board = useRef<HTMLDivElement>(null)
-  const legacy = query.get('prototype') === 'legacy'
   const ready = Boolean(issues.data && tickets.data)
   useLayoutEffect(() => {
     // Position the initial view once, without moving the board on polling updates.
@@ -135,8 +140,15 @@ export default function BoardView({ query }: ViewProps) {
   }, [ready, legacy])
 
   if (!legacy) {
-    return <div ref={board} className="board-lanes" aria-label="Issue 与 Ticket 看板">
-      {columns.map(column => <Lane key={column.status} {...column} ticketStats={ticketStats}/>)}
+    const failures = [issues.error && `Issue ${issues.error}`, tickets.error && `Ticket ${tickets.error}`].filter(Boolean)
+    return <div className="board-viewport">
+      {failures.length > 0 && <p className="read-error" role="alert">
+        看板读取失败 · {failures.join('、')} · {ready ? '失败项保留上次数据' : '数据不完整'}
+      </p>}
+      <div ref={board} className="board-lanes" aria-label="Issue 与 Ticket 看板">
+        {columns.map(column => <Lane key={column.status} {...column} ticketStats={ticketStats}
+          incomplete={!ready && failures.length > 0}/>)}
+      </div>
     </div>
   }
 

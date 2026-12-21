@@ -76,10 +76,18 @@
   scrollbar-width: thin;
 }
 
+.board-viewport {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  height: calc(100dvh - 2 * var(--page-padding-block));
+}
+
 .board-lanes {
   display: flex;
+  flex: 1;
+  min-height: 0;
   gap: 14px;
-  height: calc(100dvh - 2 * var(--page-padding-block));
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;

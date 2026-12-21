@@ -72,3 +72,100 @@ test('the narrow board waits for both collections, then preserves horizontal pos
   await expect(blocked.getByText(title)).toBeAttached()
   await expect(board).toHaveJSProperty('scrollLeft', 0)
 })
+
+test('the board follows both cursors before positioning and keeps complete snapshots through failures', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.clock.install()
+  const issues = Array.from({ length: 100 }, (_, i) => ({ ...issue, id: 'old-' + i, status: 'canceled' }))
+  const tickets = Array.from({ length: 100 }, (_, i) => ({ ...ticket, id: 'done-' + i }))
+  let fail = false
+  let title = issue.title
+  const issueCursors: (string | null)[] = []
+  const ticketCursors: (string | null)[] = []
+  await page.route('**/apis/core/v1/issues?*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    issueCursors.push(cursor)
+    if (!cursor) return route.fulfill({ json: { items: issues, nextCursor: 'issue+page/2' } })
+    if (fail) return route.fulfill({ status: 503 })
+    return route.fulfill({ json: { items: [{ ...issue, status: 'active', title }] } })
+  })
+  await page.route('**/apis/core/v1/tickets?*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    ticketCursors.push(cursor)
+    if (!cursor) return route.fulfill({ json: { items: tickets, nextCursor: 'ticket/2' } })
+    if (fail) return route.fulfill({ status: 503 })
+    return route.fulfill({ json: { items: [{ ...ticket, status: 'blocked' }] } })
+  })
+  await page.goto('/console/')
+  const board = page.getByLabel('Issue 与 Ticket 看板')
+  const lanes = board.getByRole('region')
+  const counts = ['进行中1', '已阻塞1', '已完成100', '已取消100']
+  await expect(lanes.locator('header')).toHaveText(counts)
+  await expect(lanes.first()).toBeInViewport({ ratio: 1 })
+  await expect(lanes.first().getByRole('link')).toContainText('100/101')
+  await expect(lanes.nth(1).getByRole('link')).toContainText('属于 ' + title)
+  const list = lanes.nth(2).locator('.lane-items')
+  await board.evaluate(element => element.scrollLeft = 588)
+  await list.evaluate(element => element.scrollTop = 420)
+
+  fail = true
+  await page.clock.fastForward(5000)
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Issue')
+  await expect(alert).toContainText('Ticket')
+  await expect(lanes.locator('header')).toHaveText(counts)
+  await expect(lanes.first().getByRole('link')).toContainText('100/101')
+  await expect(board).toHaveJSProperty('scrollLeft', 588)
+  await expect(list).toHaveJSProperty('scrollTop', 420)
+
+  fail = false
+  title = 'Recovered release'
+  await page.clock.fastForward(5000)
+  await expect(alert).toHaveCount(0)
+  await expect(lanes.nth(1).getByRole('link')).toContainText('属于 ' + title)
+  await expect(lanes.locator('header')).toHaveText(counts)
+  await expect(board).toHaveJSProperty('scrollLeft', 588)
+  await expect(list).toHaveJSProperty('scrollTop', 420)
+  expect(issueCursors).toEqual([null, 'issue+page/2', null, 'issue+page/2', null, 'issue+page/2'])
+  expect(ticketCursors).toEqual([null, 'ticket/2', null, 'ticket/2', null, 'ticket/2'])
+})
+
+test('a failed collection and a repeated cursor report incomplete data until the next successful poll', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.clock.install()
+  let phase = 'both-failed'
+  let requests = 0
+  await page.route('**/apis/core/v1/issues?*', route => {
+    requests++
+    if (phase === 'both-failed' || phase === 'issue-failed') return route.fulfill({ status: 503 })
+    const nextCursor = phase === 'cycle' ? 'same' : undefined
+    return route.fulfill({ json: { items: [issue], nextCursor } })
+  })
+  await page.route('**/apis/core/v1/tickets?*', route => phase === 'both-failed'
+    ? route.fulfill({ status: 503 })
+    : route.fulfill({ json: { items: [ticket] } }))
+  await page.goto('/console/')
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Issue')
+  await expect(alert).toContainText('Ticket')
+  const headers = page.getByLabel('Issue 与 Ticket 看板').locator('header')
+  await expect(headers).toHaveText(['进行中—', '已阻塞—', '已完成—', '已取消—'])
+  expect(requests).toBe(1)
+
+  phase = 'issue-failed'
+  await page.clock.fastForward(5000)
+  await expect(page.getByText(ticket.title)).toBeAttached()
+  await expect(alert).toContainText('Issue')
+  await expect(alert).not.toContainText('Ticket')
+  expect(requests).toBe(2)
+
+  phase = 'cycle'
+  await page.clock.fastForward(5000)
+  await expect(alert).toContainText('分页')
+  expect(requests).toBe(4)
+  phase = 'recovered'
+  await page.clock.fastForward(5000)
+  await expect(alert).toHaveCount(0)
+  await expect(page.getByRole('region', { name: '已阻塞' })).toBeInViewport({ ratio: 1 })
+  expect(requests).toBe(5)
+})

@@ -121,14 +121,14 @@ function errorText(reason: unknown) {
 
 // Each scope owns its in-flight read. A background refresh cannot interrupt a
 // slow page or an explicit "load more", while navigation/offline cancels both.
-function useReadScope(path: string, online: boolean) {
+function useReadScope(path: string, online: boolean, autoPageLimit?: number) {
   const scope = useRef<{ signal: AbortSignal, busy: boolean } | null>(null)
   useEffect(() => {
     if (!path || !online) { scope.current = null; return }
     const controller = new AbortController()
     scope.current = { signal: controller.signal, busy: false }
     return () => controller.abort()
-  }, [path, online])
+  }, [path, online, autoPageLimit])
   return scope
 }
 
@@ -158,10 +158,10 @@ function savedCount(path: string): number {
   return history.state?.observerPages?.[path] || 1
 }
 
-export function usePages<T>(path: string) {
+export function usePages<T>(path: string, autoPageLimit?: number) {
   const { revision, online, view } = useRefresh()
   const [state, set] = useState<Pages<T>>({ path, loading: true, count: 0 })
-  const scope = useReadScope(path, online)
+  const scope = useReadScope(path, online, autoPageLimit)
   function readPage(cursor: string, signal: AbortSignal, parent?: Context) {
     const url = new URL(path, location.origin + '/')
     if (cursor) url.searchParams.set('cursor', cursor)
@@ -176,18 +176,25 @@ export function usePages<T>(path: string) {
     measureView(view, signal, async parent => {
       const items: T[] = []
       let next = '', count = 0
-      const desired = savedCount(path)
+      const desired = autoPageLimit ?? savedCount(path)
+      const cursors = autoPageLimit === undefined ? undefined : new Set<string>()
       do {
         const page = await readPage(next, signal, parent)
         items.push(...page.items)
         next = page.nextCursor || ''
         count++
+        // Publish only a complete automatic scan. A failed refresh keeps the previous snapshot.
+        if (cursors && next) {
+          if (cursors.has(next)) throw new Error('分页游标重复')
+          if (count >= desired) throw new Error('分页超出上限')
+          cursors.add(next)
+        }
       } while (next && count < desired)
       if (!signal.aborted) set({ path, data: items, next, count, loading: false })
     }).catch(reason => {
       if (!signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
     }).finally(() => { request.busy = false })
-  }, [path, revision, online, scope, view])
+  }, [path, revision, online, scope, view, autoPageLimit])
   async function more() {
     const request = scope.current
     const cursor = state.next

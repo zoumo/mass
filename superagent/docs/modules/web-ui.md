@@ -56,12 +56,20 @@ outer border.
 
 The [default board](../../web/src/observe/BoardView.tsx) contains only four
 lanes in this order — active, blocked, completed, canceled. Keep every lane
-in place. An empty lane shows just its heading and zero count. Counts reflect
-the loaded records. Leave collection controls and pagination on the list pages.
+in place. An empty lane shows just its heading and zero count. Leave collection
+controls and manual pagination on the list pages.
+
+On entry and refresh, follow each collection's cursors in sequence. Replace
+its snapshot only after the last page so lane counts, parent titles and
+Ticket progress include later pages. A failed read, repeated cursor or
+unfinished scan after 1,000 pages stops that collection until the next poll.
+Name the affected collection in an alert and keep its last complete snapshot.
+If none exists, mark the data incomplete and show a dash for unknown empty
+counts. Clear the alert when both reads succeed.
 
 Set the gap between lanes to 14 px. Scroll the board horizontally and each
-card list vertically. Keep the 48 px lane headers in view. When both Issue
-and Ticket data first arrive, bring the first nonempty lane into view only
+card list vertically. Keep the 48 px lane headers in view. Once both collections
+have complete snapshots, bring the first nonempty lane into view only
 if it is clipped or off screen. Keep the initial position if all lanes are
 empty. Subsequent refreshes preserve the reader's position.
 
