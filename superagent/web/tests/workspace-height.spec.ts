@@ -104,33 +104,37 @@ test('Message keeps filtered rows, read errors and the footer reachable at low h
 })
 
 for (const name of ['Issue', 'Ticket']) {
-  test(`${name} fills the workspace with its list or its two detail columns on resize`, async ({ page }) => {
-    await page.goto('/console/' + name.toLowerCase())
-    const list = page.getByLabel('最近的 ' + name)
+  test(`${name} fills the workspace with the board or its two detail columns on resize`, async ({ page }) => {
+    await page.goto('/console/board')
+    const board = page.getByLabel('Issue 与 Ticket 看板')
+    const cards = board.getByRole('link', { name: new RegExp('^' + name) })
     const detail = page.getByRole('region', { name: name + ' 详情', exact: true })
     const overview = detail.getByRole('region', { name: '基础信息' })
     const sidebar = detail.getByLabel(name + ' 侧栏', { exact: true })
-    const first = list.getByRole('link').first()
+    const first = cards.first()
     await expect(first).toBeVisible()
     await expect(detail).toHaveCount(0)
-    await checkPanes(page, [list])
-    const width = await list.evaluate(node => node.clientWidth)
+    await checkPanes(page, [board])
+    const width = await board.evaluate(node => node.clientWidth)
     await extendList(page, name.toLowerCase() + 's')
     await page.getByRole('button', { name: '刷新', exact: true }).click()
-    const last = list.getByRole('link', { name: /Extra row 19/ })
+    const last = cards.filter({ hasText: 'Extra row 19' })
     await expect(last).toBeVisible()
-    await checkPanes(page, [list])
+    await checkPanes(page, [board])
     await page.setViewportSize({ width: 1440, height: 420 })
-    await scrollToEnd(list.locator('.object-scroll'))
+    const column = board.getByRole('region').filter({ hasText: 'Extra row 19' })
+    await scrollToEnd(column.locator('.lane-items'))
+    await expect(column.getByRole('link').last()).toBeInViewport()
+    await last.scrollIntoViewIfNeeded()
     await expect(last).toBeInViewport()
-    await expect(list.getByRole('heading')).toBeInViewport()
+    await expect(column.getByRole('heading')).toBeInViewport()
     expect(await page.evaluate(() => scrollY)).toBe(0)
 
     await first.scrollIntoViewIfNeeded()
     const href = await first.evaluate((link: HTMLAnchorElement) => link.href)
     await first.click()
     await expect(page).toHaveURL(href)
-    await expect(list).toHaveCount(0)
+    await expect(board).toHaveCount(0)
     await expect(sidebar).toBeVisible()
     await checkPanes(page, [detail])
     for (const panel of [overview, sidebar]) {
@@ -155,15 +159,15 @@ for (const name of ['Issue', 'Ticket']) {
 
 for (const [view, listName, detailName] of [
   ['message', '最近消息', '消息详情'],
-  ['issue', '最近的 Issue', 'Issue 详情'],
-  ['ticket', '最近的 Ticket', 'Ticket 详情'],
+  ['issue', 'Issue 与 Ticket 看板', 'Issue 详情'],
+  ['ticket', 'Issue 与 Ticket 看板', 'Ticket 详情'],
 ]) {
   test(`${view} shows one pane at a time and returns to the selected row on mobile`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.goto((view === 'message' ? main : routing) + '/console/' + view)
+    await page.goto(view === 'message' ? main + '/console/message' : routing + '/console/board')
     const list = page.getByLabel(listName, { exact: true })
     const detail = page.getByLabel(detailName, { exact: true })
-    const row = list.getByRole('link').last()
+    const row = view === 'message' ? list.getByRole('link').last() : list.locator(`a[href^="/console/${view}?"]`).last()
     await expect(row).toBeVisible()
     await expect(detail).toBeHidden()
     await checkPanes(page, [list], 390)
@@ -171,7 +175,7 @@ for (const [view, listName, detailName] of [
     await expect(detail.getByRole('button', { name: '复制链接' })).toBeVisible()
     await expect(list).toBeHidden()
     await checkPanes(page, [detail], 390)
-    await detail.getByRole('link', { name: /^返回.*列表/ }).click()
+    await detail.getByRole('link', { name: view === 'message' ? '返回消息列表' : '返回看板' }).click()
     await expect(row).toBeFocused()
     if (view === 'message') await expect(row).toHaveAttribute('aria-current', 'true')
     await expect(row).toBeInViewport()

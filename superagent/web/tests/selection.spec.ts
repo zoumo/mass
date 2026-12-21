@@ -61,12 +61,12 @@ for (const name of ['Issue', 'Ticket']) {
   const view = name.toLowerCase()
   const recordURL = `**/apis/core/v1/${view}s/*`
 
-  test(`${name} keeps focus on the list link through detail loading and restores the row on Enter`, async ({ page }) => {
-    await page.goto('/console/' + view)
-    const listURL = page.url()
-    const list = page.getByLabel('最近的 ' + name)
-    const row = list.getByRole('link').nth(1)
-    const before = await appearance(row)
+  test(`${name} keeps focus on the board link through detail loading and restores the card on Enter`, async ({ page }) => {
+    await page.goto('/console/board')
+    const boardURL = page.url()
+    const board = page.getByLabel('Issue 与 Ticket 看板')
+    const card = board.getByRole('link', { name: new RegExp('^' + name) }).nth(1)
+    const before = await appearance(card)
     const release = Promise.withResolvers<void>()
     await page.route(recordURL, async route => {
       await release.promise
@@ -74,10 +74,10 @@ for (const name of ['Issue', 'Ticket']) {
     })
 
     const detail = page.getByRole('region', { name: name + ' 详情', exact: true })
-    const back = detail.getByRole('link', { name: '返回 ' + name + ' 列表' })
+    const back = detail.getByRole('link', { name: '返回看板' })
     try {
-      await row.press('Enter')
-      await expect(list).toHaveCount(0)
+      await card.press('Enter')
+      await expect(board).toHaveCount(0)
       await expect(detail).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(back).toBeFocused()
@@ -88,21 +88,21 @@ for (const name of ['Issue', 'Ticket']) {
     await expect(detail.getByLabel('基础信息').getByRole('heading', { level: 2 }).first()).toBeVisible()
     await expect(back).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(listURL)
-    await expect(row).toBeFocused()
-    await expect(row).not.toHaveCSS('outline-width', '0px')
-    expect(await appearance(row)).toEqual(before)
+    await expect(page).toHaveURL(boardURL)
+    await expect(card).toBeFocused()
+    await expect(card).not.toHaveCSS('outline-width', '0px')
+    expect(await appearance(card)).toEqual(before)
   })
 
-  test(`${name} keeps the list link on error and leaves focus on Refresh after retry`, async ({ page }) => {
-    await page.goto('/console/' + view)
+  test(`${name} keeps the board link on error and leaves focus on Refresh after retry`, async ({ page }) => {
+    await page.goto('/console/board')
     await page.getByRole('button', { name: '暂停自动刷新' }).click()
     await page.route(recordURL, route => route.fulfill({ status: 404 }), { times: 1 })
-    await page.getByLabel('最近的 ' + name).getByRole('link').nth(1).press('Enter')
+    await page.getByLabel('Issue 与 Ticket 看板').getByRole('link', { name: new RegExp('^' + name) }).nth(1).press('Enter')
     const detail = page.getByRole('region', { name: name + ' 详情', exact: true })
     await expect(detail.getByRole('alert')).toContainText('404')
     await page.keyboard.press('Tab')
-    const back = detail.getByRole('link', { name: '返回 ' + name + ' 列表' })
+    const back = detail.getByRole('link', { name: '返回看板' })
     await expect(back).toBeFocused()
     const refresh = page.getByRole('button', { name: '刷新', exact: true })
     await refresh.press('Enter')
@@ -125,5 +125,6 @@ test('Issue subtasks show keyboard focus and open the scoped Ticket', async ({ p
   const href = await first.getAttribute('href')
   await first.press('Enter')
   await expect(page).toHaveURL(routing + href)
-  await expect(page.getByRole('link', { name: '返回 Ticket 列表' })).toHaveAttribute('href', '/console/ticket?issueId=mass-i1')
+  await expect(page.getByRole('link', { name: '返回看板' })).toHaveAttribute('href', '/console/board')
+  await expect(page.getByLabel('Ticket 侧栏').getByRole('link', { name: 'Observer routing Issue' })).toHaveAttribute('href', '/console/issue?id=mass-i1')
 })
