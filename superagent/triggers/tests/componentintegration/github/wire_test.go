@@ -9,11 +9,12 @@ import (
 // These types describe the configuration we send and the public status fields
 // that the Trigger CLI tests observe.
 type githubConfig struct {
-	Dir          string             `yaml:"-"`
-	CoreEndpoint string             `yaml:"-"`
-	Auth         map[string]string  `yaml:"auth"`
-	PollSeconds  int                `yaml:"pollIntervalSeconds,omitempty"`
-	Repositories []githubRepository `yaml:"repos,omitempty"`
+	Dir                string             `yaml:"-"`
+	CoreEndpoint       string             `yaml:"-"`
+	LabelFilterEnabled bool               `yaml:"labelFilterEnabled,omitempty"`
+	Auth               map[string]string  `yaml:"auth"`
+	PollSeconds        int                `yaml:"pollIntervalSeconds,omitempty"`
+	Repositories       []githubRepository `yaml:"repos,omitempty"`
 }
 
 type githubRepository struct {
@@ -33,12 +34,25 @@ type githubStatus struct {
 
 type githubRepositoryStatus struct {
 	Streams           map[string]githubStreamStatus `json:"streams"`
+	Objects           map[string]githubObjectStatus `json:"objects,omitempty"`
 	PendingReadbacks  int                           `json:"pendingReadbacks"`
 	Backlog           int                           `json:"backlog"`
 	Accepted          uint64                        `json:"accepted"`
 	Duplicates        uint64                        `json:"duplicates"`
 	LastReceipt       coreclient.Receipt            `json:"lastReceipt,omitzero"`
 	LastDeliveryError string                        `json:"lastDeliveryError,omitempty"`
+}
+
+type githubObjectStatus struct {
+	Kind          string    `json:"kind"`
+	Number        int       `json:"number"`
+	State         string    `json:"state"`
+	Reason        string    `json:"reason,omitempty"`
+	CheckedAt     time.Time `json:"checkedAt,omitzero"`
+	LastError     string    `json:"lastError,omitempty"`
+	InFlight      string    `json:"inFlight,omitempty"`
+	NextAttemptAt time.Time `json:"nextAttemptAt,omitzero"`
+	ReadbackState string    `json:"readbackState,omitempty"`
 }
 
 type githubStreamStatus struct {

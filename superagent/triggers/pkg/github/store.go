@@ -53,6 +53,7 @@ type githubStore struct {
 type githubPendingItem struct {
 	accountID string
 	sequence  int64
+	messageID string
 	payload   []byte
 }
 
@@ -69,7 +70,7 @@ func openGitHubStore(ctx context.Context, c githubConfig) (githubStore, func(), 
 		return githubStore{}, nil, err
 	}
 	store := githubStore{accountID: c.AccountID, ctx: context.WithoutCancel(ctx), db: db, entities: githubent.NewClient(githubent.Driver(entsql.OpenDB(dialect.SQLite, db)))}
-	if err := store.configureRepositories(c.Repositories); err != nil {
+	if err := store.configureRepositories(c); err != nil {
 		closeDB()
 		return githubStore{}, nil, errors.New("cannot configure GitHub database repositories")
 	}
@@ -103,7 +104,7 @@ func (s githubStore) pendingRepositories() ([]string, error) {
 	return s.githubRepositoryNames(s.ctx, s.entities, true)
 }
 
-func (s githubStore) configureRepositories(repositories []githubRepository) error {
+func (s githubStore) configureRepositories(c githubConfig) error {
 	// GitHub API timestamps for these observations have second precision.
 	enabled := time.Now().UTC().Truncate(time.Second)
 	return triggerdb.Transaction(s.db, func(tx *sql.Tx) error {
@@ -117,12 +118,12 @@ func (s githubStore) configureRepositories(repositories []githubRepository) erro
 			VALUES (?, ?, ?, 'parent', 1, ?) ON CONFLICT DO NOTHING`, s.accountID, githubInboxRepository, githubInboxScope, githubTimeValue(enabled)); err != nil {
 			return err
 		}
-		for _, repo := range repositories {
+		for _, repo := range c.Repositories {
 			if err := s.ensureGitHubRepository(s.ctx, tx, repo.Repository); err != nil {
 				return err
 			}
 		}
-		return nil
+		return configureGitHubPolicyFilterTx(s.ctx, tx, s.accountID, c, enabled)
 	})
 }
 
@@ -429,7 +430,7 @@ func (s githubStore) readGitHubRepositoryStatus(ctx context.Context, tx *sql.Tx,
 		return githubRepositoryStatus{}, err
 	}
 	status := githubRepositoryStatus{
-		Streams: make(map[string]githubStreamStatus), Backlog: delivery.Backlog,
+		Streams: make(map[string]githubStreamStatus), Objects: make(map[string]githubObjectStatus), Backlog: delivery.Backlog,
 		Accepted: delivery.Accepted, Duplicates: delivery.Duplicates,
 		LastReceipt: delivery.LastReceipt, LastDeliveryError: delivery.LastDeliveryError, NextDeliveryAt: delivery.NextDeliveryAt,
 	}
@@ -444,7 +445,6 @@ func (s githubStore) readGitHubRepositoryStatus(ctx context.Context, tx *sql.Tx,
 	if err != nil {
 		return githubRepositoryStatus{}, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var scope, kind string
 		var pull, snapshot []byte
@@ -459,7 +459,54 @@ func (s githubStore) readGitHubRepositoryStatus(ctx context.Context, tx *sql.Tx,
 			status.Streams[scope] = githubStreamStatusFor(stream)
 		}
 	}
-	return status, rows.Err()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return githubRepositoryStatus{}, err
+	}
+	if err := rows.Close(); err != nil {
+		return githubRepositoryStatus{}, err
+	}
+	marker, _, present, err := readGitHubPolicyMarkerTx(ctx, tx, s.accountID)
+	if err != nil {
+		return githubRepositoryStatus{}, err
+	}
+	if !present || marker.Mode != githubPolicySwitchEnabled {
+		return status, nil
+	}
+	objects, err := tx.QueryContext(ctx, `SELECT scope FROM github_streams
+		WHERE account_id = ? AND repository = ? AND scope GLOB ? ORDER BY scope`,
+		s.accountID, repository, githubObjectScopePrefix+"*")
+	if err != nil {
+		return githubRepositoryStatus{}, err
+	}
+	var objectScopes []string
+	for objects.Next() {
+		var scope string
+		if err := objects.Scan(&scope); err != nil {
+			objects.Close()
+			return githubRepositoryStatus{}, err
+		}
+		objectScopes = append(objectScopes, scope)
+	}
+	if err := objects.Err(); err != nil {
+		objects.Close()
+		return githubRepositoryStatus{}, err
+	}
+	if err := objects.Close(); err != nil {
+		return githubRepositoryStatus{}, err
+	}
+	for _, scope := range objectScopes {
+		object, ok := parseGitHubObjectScope(repository, scope)
+		if !ok {
+			continue
+		}
+		state, err := readGitHubObjectStateTx(ctx, tx, s.accountID, repository, object)
+		if err != nil {
+			return githubRepositoryStatus{}, err
+		}
+		status.Objects[object.key()] = githubObjectStatusFromState(state)
+	}
+	return status, nil
 }
 
 func githubCIStatusFor(stream githubStreamState, pullData, snapshotData []byte) githubStreamStatus {
@@ -515,6 +562,12 @@ func (s githubStore) writeGitHubDelivery(ctx context.Context, entities *githuben
 }
 
 func (s githubStore) finishDelivery(repository string, delivery githubDeliveryState, sequence int64, rejectionCode string) error {
+	return s.finishDeliveryForObject(repository, githubObjectID{}, delivery, sequence, rejectionCode, "", "")
+}
+
+func (s githubStore) finishDeliveryForObject(repository string, object githubObjectID, delivery githubDeliveryState,
+	sequence int64, rejectionCode, outcome, lastError string,
+) error {
 	return triggerdb.Transaction(s.db, func(tx *sql.Tx) error {
 		entities := githubTransactionEntities(tx)
 		match := []predicate.Pending{pending.AccountIDEQ(s.accountID), pending.RepositoryEQ(repository), pending.IDEQ(sequence), pending.RejectionCodeEQ("")}
@@ -531,7 +584,27 @@ func (s githubStore) finishDelivery(repository string, delivery githubDeliverySt
 		if count != 1 {
 			return errors.New("GitHub pending head changed")
 		}
-		return s.writeGitHubDelivery(s.ctx, entities, repository, delivery)
+		if err := s.writeGitHubDelivery(s.ctx, entities, repository, delivery); err != nil {
+			return err
+		}
+		if !object.valid() || outcome == "" {
+			return nil
+		}
+		state, err := readGitHubObjectStateTx(s.ctx, tx, s.accountID, repository, object)
+		if err != nil || !state.PolicyPresent {
+			return err
+		}
+		policy := state.Policy
+		policy.InFlight = outcome
+		policy.LastError = lastError
+		policy.Revision++
+		data, err := json.Marshal(policy)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(s.ctx, githubUpsertSnapshot, s.accountID, repository, object.scope(),
+			githubPolicySnapshotKey, policy.Revision, githubTimeValue(policy.CheckedAt), data)
+		return err
 	})
 }
 

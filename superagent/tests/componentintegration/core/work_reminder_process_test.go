@@ -367,6 +367,35 @@ func TestReplyReminderNativeBurstBeforeReceipt(t *testing.T) {
 	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 }
 
+func TestReplyReminderTicketIdleWhenSubscriptionSetupFails(t *testing.T) {
+	t.Parallel()
+	peer := newNativeSubmitPeer(t)
+	endpoint, massd := startEventTestMassd(t, peer)
+	var dropSubscription atomic.Bool
+	var droppedResponse atomic.Bool
+	proxy := corefixture.ProxyRPC(t, endpoint, func(method string, _ func()) bool {
+		return method == "session/subscribe" && dropSubscription.CompareAndSwap(false, true)
+	}, func() { droppedResponse.Store(true) })
+	f, _ := corefixture.EventFixture(t, proxy)
+	p := f.Start()
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, b, first := startReminderWorker(t, f, p, peer, issue)
+	sub := watchNative(t, massd, b)
+	require.Eventually(t, droppedResponse.Load, 2*time.Second, 10*time.Millisecond)
+	first.accept()
+	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
+	active := nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
+	require.Equal(t, events.Running, active.Payload().(events.StateUpdate).State)
+	first.idle()
+	idle := nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
+	require.Equal(t, events.Idle, idle.Payload().(events.StateUpdate).State)
+	observed := waitReminder(t, p, &b)
+	reminder := checkReminderCall(t, peer, b, observed)
+	reminder.answer <- nativeSubmitAnswer{workID: "reminder", complete: true}
+	corefixture.WaitWorkEvent(t, p, observed.ReminderEventID, "sent")
+	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
+}
+
 func TestReplyReminderAfterCrashAndDuplicate(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
@@ -1067,4 +1096,59 @@ func TestTicketReopenDrainsLateStop(t *testing.T) {
 	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
 	requireBlockedCodexHandoff(t, p, old, ticketpkg.WorkReceipt{SessionBinding: func() *sessionpkg.SessionBinding { b := corefixture.TicketBinding(pending); return &b }(), NotificationEventID: pending.StartEventID})
 	peer.quiet(t, 250*time.Millisecond)
+}
+
+func TestReplyReminderRestartsAfterSubscriptionGap(t *testing.T) {
+	t.Parallel()
+	peer := newNativeSubmitPeer(t)
+	endpoint, massd := startEventTestMassd(t, peer)
+	var allow atomic.Bool
+	var dropped atomic.Int32
+	recovered := make(chan time.Time, 1)
+	proxy := corefixture.ProxyRPC(t, endpoint, func(method string, _ func()) bool {
+		if method != "session/subscribe" {
+			return false
+		}
+		if !allow.Load() {
+			return true
+		}
+		select {
+		case recovered <- time.Now():
+		default:
+		}
+		return false
+	}, func() { dropped.Add(1) })
+	f, _ := corefixture.EventFixture(t, proxy)
+	p := f.Start()
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, b, first := startReminderWorker(t, f, p, peer, issue)
+	sub := watchNative(t, massd, b)
+	first.answer <- nativeSubmitAnswer{workID: "gap", endBeforeReply: true}
+	nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
+	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+	require.Positive(t, dropped.Load())
+	first.active()
+	nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
+	first.idle()
+	nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
+
+	// Keep the gap open through another recovery scan while the Session is idle.
+	peer.quiet(t, 100*time.Millisecond)
+	require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
+	before := dropped.Load()
+	require.Eventually(t, func() bool { return dropped.Load() > before }, 4*time.Second, 10*time.Millisecond)
+	peer.quiet(t, 100*time.Millisecond)
+	require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
+	allow.Store(true)
+	select {
+	case since := <-recovered:
+		peer.quiet(t, time.Until(since.Add(20*time.Millisecond)))
+	case <-time.After(4 * time.Second):
+		t.Fatal("Core did not resume observation")
+	}
+	observed := waitReminder(t, p, &b)
+	reminder := checkReminderCall(t, peer, b, observed)
+	reminder.answer <- nativeSubmitAnswer{workID: "reminder", complete: true}
+	corefixture.WaitWorkEvent(t, p, observed.ReminderEventID, "sent")
+	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 }

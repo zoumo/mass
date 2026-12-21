@@ -19,12 +19,13 @@ const (
 )
 
 type githubConfig struct {
-	AccountID    string             `yaml:"-"`
-	CoreEndpoint string             `yaml:"-"`
-	DatabasePath string             `yaml:"-"`
-	Auth         githubAuth         `yaml:"auth"`
-	PollSeconds  int                `yaml:"pollIntervalSeconds"`
-	Repositories []githubRepository `yaml:"repos"`
+	AccountID          string             `yaml:"-"`
+	CoreEndpoint       string             `yaml:"-"`
+	DatabasePath       string             `yaml:"-"`
+	LabelFilterEnabled bool               `yaml:"labelFilterEnabled"`
+	Auth               githubAuth         `yaml:"auth"`
+	PollSeconds        int                `yaml:"pollIntervalSeconds"`
+	Repositories       []githubRepository `yaml:"repos"`
 }
 
 type githubRepository struct {
