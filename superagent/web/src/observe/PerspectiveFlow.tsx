@@ -1,5 +1,5 @@
 import { PageSize, useDisplayPage } from './Pagination'
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useState, type ReactNode } from 'react'
 import { ArrowRight, Boxes, ChevronDown, CircleDot, CircuitBoard, FileText, GitBranch, Mail, Milestone, Play, Workflow } from 'lucide-react'
 import type { Continuation } from './Pagination'
 import './perspective-flow.css'
@@ -31,11 +31,32 @@ function LaneDetails({ children }: { children: ReactNode }) {
   </details>
 }
 
-export default function PerspectiveFlow({ title, description, lanes, empty, scope, source }: {
-  title: string; description?: string; lanes: FlowLane[]; empty?: string; scope: string; source?: Continuation
+export default function PerspectiveFlow({ title, description, lanes, empty, scope, source, pinned }: {
+  title: string; description?: string; lanes: FlowLane[]; empty?: string; scope: string; source?: Continuation; pinned?: number
 }) {
-  const page = useDisplayPage(title + scope, 3, lanes.length, source)
-  const visible = lanes.slice(0, page.shown)
+  const key = title + scope
+  // Independent Session and reply cursors can insert rows in the middle.
+  // Keep the displayed prefix by ID, taking current details from the new read.
+  const ordered = new Map<string, FlowLane>()
+  if (pinned) {
+    const byId = new Map(lanes.map(lane => [lane.id, lane]))
+    for (const lane of lanes.slice(0, pinned)) ordered.set(lane.id, lane)
+    for (const id of history.state?.observerLaneOrder?.[key] || []) {
+      const lane = byId.get(id)
+      if (lane) ordered.set(id, lane)
+    }
+  }
+  for (const lane of lanes) ordered.set(lane.id, lane)
+  const page = useDisplayPage(key, 3, ordered.size, source)
+  const visible = Array.from(ordered.values()).slice(0, page.shown)
+  useLayoutEffect(() => {
+    if (!pinned || source?.loading) return
+    const ids = visible.map(lane => lane.id)
+    const previous = history.state?.observerLaneOrder?.[key]
+    if (page.busy && previous?.length > ids.length) return
+    if (previous?.length === ids.length && ids.every((id, i) => previous[i] === id)) return
+    history.replaceState({ ...history.state, observerLaneOrder: { ...history.state?.observerLaneOrder, [key]: ids } }, '')
+  }, [pinned, page.busy, source, visible, key])
   return <section className="panel paged-panel perspective-flow" aria-label={title}>
     <header className="panel-heading"><div className="panel-title"><Workflow size={17}/><h2>{title}</h2></div>
       <PageSize name={title} page={page.pagination}/>

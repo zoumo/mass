@@ -8,7 +8,7 @@ import { MarkdownBody, MarkdownText } from './StructuredContent'
 import { markdownPreview } from './markdownPreview'
 import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { observerHome, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
+import { maxCollectionPages, observerHome, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
@@ -74,7 +74,7 @@ function ActivityFacts({ row }: { row: Event }) {
 }
 
 type Category = keyof typeof categories
-type ActivityRead = ReturnType<typeof usePages<Event>>
+type ActivityRead = ReturnType<typeof usePages<Event>>['flow']
 const activityPath = (id: string, filter: Category) =>
   'issues/' + encodeURIComponent(id) + '/activity?' + new URLSearchParams({ filter, limit: '10' })
 
@@ -147,9 +147,10 @@ function IssueFlow({ id, title, filter, activity }: { id: string; title: string;
   const loaded = [...(activity.data || []), ...(messages.data?.items || []), ...(tickets.data?.items || [])]
   loaded.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   for (const row of loaded) unique.set(row.id, row)
-  if (!unique.size && !activity.next && groups.every(group => group.rows && !group.error)) return null
+  if (!unique.size && !activity.loading && !activity.next && groups.every(group => group.rows && !group.error)) return null
   const issue: FlowNode = { kind:'issue', label:title }
-  return <PerspectiveFlow title="Issue 活动流程" scope={id + '/' + filter} source={activity}
+  return <PerspectiveFlow title="Issue 活动流程" scope={id + '/' + filter}
+    source={{ ...activity, loading: activity.loading || (filter === 'all' && (messages.loading || tickets.loading)) }}
     lanes={[...unique.values()].map(row => issueLane(row,issue))}
     description={'优先展示近期投递、退回和 Ticket 动作，再按时间倒序展示其余活动。' + (unique.size ? states : '')}
     empty={states || '暂无活动记录'}/>
@@ -182,20 +183,18 @@ function IssueSidebar({ id, issue, tickets }: {
 }) {
   return <aside className="detail-sidebar" aria-label="Issue 侧栏">
     <SessionAction bindingId={issue.sessionBindingId} issueId={id}/>
-    {(tickets.data?.length !== 0 || tickets.error || tickets.next) && <section className="panel paged-panel nested-page issue-subtasks" aria-label="Ticket 子任务">
+    {(tickets.data?.length !== 0 || tickets.error) && <section className="panel issue-subtasks" aria-label="Ticket 子任务">
       <header className="panel-heading"><h2>Ticket 子任务</h2>
-        <PageSize name="Ticket 子任务" page={tickets.pagination}/>
-        {tickets.data && <span>{tickets.next && '已加载 '}{tickets.data.length}</span>}
+        {tickets.data && !tickets.error && <span>{tickets.data.length}</span>}
       </header>
       {tickets.error && <ReadError message={tickets.error} stale={!!tickets.data}/>}
       {!tickets.data && !tickets.error && <p className="empty" role="status">正在读取 Ticket…</p>}
-      <ul className="page-body" key={tickets.path}>{tickets.data?.map(ticket => <li key={ticket.id}>
+      <ul>{tickets.data?.map(ticket => <li key={ticket.id}>
         <a href={viewHref('ticket', ticket.id, { issueId: id })}>
           <span><strong title={ticket.title}>{ticket.title || ticket.id}</strong>{ticket.title && <small>{ticket.id}</small>}</span>
           <StatusToken compact status={ticket.status}/>
         </a>
       </li>)}</ul>
-      {tickets.next && <Button variant="ghost" className="load-more" disabled={tickets.loading} onClick={tickets.more}>加载更多子任务</Button>}
     </section>}
     <nav className="panel related-resources" aria-label="Issue 关联记录">
       <h2>关联资源</h2>
@@ -213,13 +212,13 @@ function IssueSidebar({ id, issue, tickets }: {
 function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof typeof categories; propertiesOnly: boolean}) {
   const issue = useRecord<IssueRecord>('issues/' + encodeURIComponent(id))
   const activity = usePages<Event>(propertiesOnly ? '' : activityPath(id,filter))
-  const tickets = usePages<WorkbenchRow>('tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }))
+  const tickets = usePages<WorkbenchRow>('tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }), maxCollectionPages)
   const t = issue.data
   const error = issue.error && <ReadError message={issue.error} stale={!!t}/>
   const loading = !t && !error && <p className="panel empty" role="status">正在读取 Issue…</p>
   const sidebar = t && <IssueSidebar id={id} issue={t} tickets={tickets}/>
   const body = t && !propertiesOnly && <>
-    <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity}/>
+    <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity.flow}/>
     <section className="panel paged-panel" aria-label="活动流">
       <header className="panel-heading"><div className="panel-title"><Activity size={17}/><h2>最近活动</h2></div>
         <PageSize name="最近活动" page={activity.pagination}/>

@@ -2,7 +2,7 @@ import { PageSize } from './Pagination'
 import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react'
 import { Layers3, Search, Ticket } from 'lucide-react'
 import { formatTime, type WorkbenchRow } from '../workbench'
-import { navigate, usePages, viewHref, type BoardPosition, type ViewProps } from './observer'
+import { maxCollectionPages, navigate, usePages, viewHref, type BoardPosition, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
 import { StatusToken, TypeLabel } from './WorkItemPresentation'
 import BoardSearch from './BoardSearch'
@@ -40,9 +40,6 @@ function rememberCard(event: MouseEvent<HTMLDivElement>) {
   // navigate copies this entry into the detail, including subsequent parent and Session visits.
   history.replaceState({ ...history.state, observerBoard }, '')
 }
-
-// Bound each poll even if Core keeps returning distinct cursors without a final page.
-const maxBoardPages = 1000
 
 const lanes = [
   { status: 'active', label: '进行中' },
@@ -113,7 +110,7 @@ export default function BoardView({ query }: ViewProps) {
   const kind = !legacy && (rawKind === 'issue' || rawKind === 'ticket') ? rawKind : 'all'
   const term = search.trim().toLowerCase()
   const filtered = Boolean(term) || kind !== 'all'
-  const autoPageLimit = legacy ? undefined : maxBoardPages
+  const autoPageLimit = legacy ? undefined : maxCollectionPages
   const issues = usePages<Item>('issues?limit=100&order=newest&preview=true', autoPageLimit)
   const tickets = usePages<Item>('tickets?limit=100&order=newest&preview=true', autoPageLimit)
   // Resolve parents and progress against complete snapshots, even when a filter hides them.

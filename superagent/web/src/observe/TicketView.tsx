@@ -44,6 +44,8 @@ function orderedBindings(ticket: Ticket, bindings: SessionBinding[] = []) {
 function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
   ticket: Ticket; issueTitle?: string; sessionBindings: ReturnType<typeof usePages<SessionBinding>>; events: ReturnType<typeof usePages<InternalEvent>>
 }) {
+  const sessions = sessionBindings.flow
+  const progress = events.flow
   const current: FlowNode = { kind: 'ticket', label: ticket.title || ticket.id }
   const issue: FlowNode = { kind: 'issue', label: issueTitle || ticket.issueId, href: viewHref('issue', ticket.issueId) }
   const lanes: FlowLane[] = [{
@@ -51,18 +53,20 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
     edges: ['创建', '当前状态'], detail: <p>创建于 {formatTime(ticket.createdAt)}</p>,
   }]
   const sessionNode = (id: string): FlowNode => ({ kind: 'session', label: sessionLabel(ticket, id), href: recordLink('session-bindings', id) })
-  for (const [id, binding] of orderedBindings(ticket, sessionBindings.data)) {
+  for (const [id, binding] of orderedBindings(ticket, sessions.data)) {
     lanes.push({ id, nodes: [current, sessionNode(id)], edges: ['启动'],
       detail: binding && <p>{formatTime(binding.createdAt)} · {stateLabel(binding.state)}</p> })
   }
-  for (const event of events.data || []) {
+  for (const event of progress.data || []) {
     if (event.kind === 'ticket_reply') {
       lanes.push({ id: event.event_id, nodes: [current, {kind:'reply', label:'回复', href:recordLink('internal-events', event.event_id)}, issue],
         edges: ['提交', '通知'], detail: <EventFacts event={event}/> })
     }
   }
+  const source = sessions.next ? sessions : progress
   return <PerspectiveFlow title="Ticket 进展流程" lanes={lanes} scope={ticket.id}
-    source={sessionBindings.next ? sessionBindings : events}/>
+    pinned={ticket.currentSessionBindingId ? 2 : 1}
+    source={{ ...source, path: sessions.path + '/' + progress.path, loading: sessions.loading || progress.loading }}/>
 }
 
 function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow }) {
