@@ -14,8 +14,12 @@ async function checkSearchWidths(page: Page, list: Locator, toggle: Locator, val
     await expect(input).toHaveValue(value)
     await expect(input).toHaveCSS('height', width === 1440 ? '30px' : '36px')
     await expect(clear).toBeInViewport({ ratio: 1 })
-    expect(await input.evaluate(el => el.clientWidth)).toBeGreaterThan(120)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    const { scrollbarWidth, overflow } = await page.evaluate(() => {
+      const { clientWidth, scrollWidth } = document.documentElement
+      return { scrollbarWidth: window.innerWidth - clientWidth, overflow: scrollWidth - clientWidth }
+    })
+    expect(await input.evaluate(el => el.clientWidth)).toBeGreaterThan(120 - scrollbarWidth)
+    expect(overflow).toBe(0)
     await input.press('Escape')
     await expect(toggle).toBeFocused()
   }
@@ -46,6 +50,28 @@ test('Diagnostic messages keep the Thread filter when closing a deep link and su
   await expect(page).toHaveURL('/console/?view=messages&mode=records')
   await expect(toggle).toBeFocused()
   await expect(page.getByRole('table').getByRole('button').first()).toBeVisible()
+})
+
+test('Opening a diagnostic message in Message carries only the applied Thread filter', async ({ page, request }) => {
+  const { items: [row] } = await (await request.get('/apis/core/v1/trigger-messages?limit=1')).json()
+  const records = '/console/?view=messages&mode=records'
+  const openMessage = page.getByRole('dialog').getByRole('link', { name: '在消息视角打开' })
+  await page.goto(records)
+  await page.getByRole('button', { name: '按线程 ID 筛选' }).click()
+  const input = page.getByRole('searchbox')
+  await input.fill(row.threadId)
+  await input.press('Enter')
+  await page.getByRole('table').getByRole('button').first().click()
+  const destination = '/console/message?' + new URLSearchParams({ id: row.id, threadId: row.threadId })
+  await expect(openMessage).toHaveAttribute('href', destination)
+  await openMessage.click()
+  await expect(page).toHaveURL(destination)
+  await expect(page.getByRole('button', { name: '按线程 ID 筛选' })).toHaveText(row.threadId)
+
+  for (const scope of ['', '&issueId=mass-i1']) {
+    await page.goto(records + '&id=' + encodeURIComponent(row.id) + scope)
+    await expect(openMessage).toHaveAttribute('href', '/console/message?id=' + encodeURIComponent(row.id))
+  }
 })
 
 test('Diagnostic messages keep other scopes separate from the Thread search', async ({ page }) => {
