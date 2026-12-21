@@ -1,4 +1,5 @@
 import { eventStatusLabel, stateLabel } from '../../workbench'
+import { MarkdownText } from '../StructuredContent'
 import { identity, type RecordProps, type Kind } from './records'
 
 export default function ChannelEvidence({ kind, detail, navigate }: RecordProps) {
@@ -37,7 +38,7 @@ export default function ChannelEvidence({ kind, detail, navigate }: RecordProps)
                   {stateLabel(relation.action)}
                   {relation.status && <> · {eventStatusLabel(relation.status)}</>}
                 </span>
-                <p>{relation.reason}</p>
+                {relation.reason && <MarkdownText text={relation.reason}/>}
                 <button
                   onClick={() => showRecord('issues', relation.issueId)}
                   type="button"

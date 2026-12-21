@@ -113,6 +113,30 @@ and [status labels](../../web/src/observe/WorkItemPresentation.tsx).
 - Use links for navigation and buttons for actions. Announce pending states
   with `role="status"` and failures with `role="alert"`. Identify stale data.
 
+## Markdown and source text
+
+Choose the presentation by what the reader needs to do.
+
+| Context | Presentation |
+| --- | --- |
+| Message bodies, Issue summaries, status explanations, Ticket progress, routing reasons, replies, interaction descriptions and option prompts | Render completed Markdown with [MarkdownText](../../web/src/observe/StructuredContent.tsx). Offer the source toggle on message bodies. |
+| Session history and live diagnostic previews | Render saved messages as static Markdown. Group live message and thinking chunks by type, message ID and source. Retire matching previews on save. When a session goes idle or offline, display unfinished previews as static text with their Markdown formatting. |
+| Message subjects, activity summaries, flow labels, routing and receipt previews | Use [plain text previews](../../web/src/observe/markdownPreview.ts). Keep link labels, code text and word boundaries. Handle a preview cut inside formatting. |
+| Channel originals, raw event fields, tool data and logs | Preserve literal text, whitespace and line breaks. Use plain labels for options, identifiers and status. |
+
+Support Chinese emphasis, GFM tables, task lists, strikethrough, fenced
+code and links. Keep HTML inert, suppress remote Markdown images and
+filter link protocols. A source toggle shows the exact text supplied by
+Core. Keep truncation notices visible in either view.
+
+In details and diagnostics, wrap prose inside its pane and scroll wide
+tables and code horizontally inside the block. Use the shared scrollbars.
+Give table cells a minimum width of 7 em, 6 px vertical and 10 px horizontal
+padding, a raised header and a 1 px divider in the shared line color.
+Use 0.65 em between blocks and preserve nested list markers. Check the
+[content scenarios](../../web/tests/content-markdown.spec.ts) at narrow
+widths and with interleaved Session sources.
+
 ## Search
 
 Keep input method editor (IME) drafts local until composition ends.

@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } fr
 import { ArrowDownRight, ArrowRight, CheckCheck, CircuitBoard, CornerDownRight, FileCheck2, GitBranch, Layers, Mail, Route, X } from 'lucide-react'
 import { eventStatusLabel, messageBody, routeRequestDeliveryLabel, routingResultLabel, sourceLabel, stateLabel, type WorkbenchRow } from '../workbench'
 import { StatusToken } from './WorkItemPresentation'
+import { MarkdownText } from './StructuredContent'
+import { markdownPreview } from './markdownPreview'
 import { observerHome, usePages, useRecord, viewHref, type MessageRecord } from './observer'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './message-path.css'
@@ -116,7 +118,7 @@ export default function MessagePath({ message }: { message: MessageRecord }) {
   </div>
   const inletSender = initial ? 'router' : 'core'
   const routing = message.routing
-  const result = routingResultLabel(routing) + (routing?.state === 'ignored' ? ' · ' + (routing.ignoreReason || '原因未记录') : '')
+  const result = routingResultLabel(routing) + (routing?.state === 'ignored' ? ' · ' + (markdownPreview(routing.ignoreReason) || '原因未记录') : '')
   const delivery = routing?.requestStatus && routeRequestDeliveryLabel(routing.requestStatus)
   return <section className="panel path-panel" aria-label="消息路径">
     <div className="panel-heading"><div className="panel-title"><GitBranch size={17}/><h2>消息路径</h2></div>
@@ -160,7 +162,7 @@ export default function MessagePath({ message }: { message: MessageRecord }) {
       {(selected.kind === 'issue' || selected.kind === 'ticket') && <ObjectDetail kind={selected.kind} id={selected.id} messageID={message.id} references={ticketsByIssue.get(selected.id)} incomplete={Boolean(tickets.next || !tickets.data || tickets.error)}/>}
     </section>}
     {(replies.data?.length || replies.next || replies.error) ? <section className="path-outbox"><h3><ArrowDownRight size={16}/>渠道回执 · {source}</h3>
-      {replies.data?.map(row => <details key={row.id}><summary><span>{row.authorKind === 'router' ? 'Router' : 'Issue · ' + row.authorId} · {row.preview}</span><b>{row.status === 'sent' ? '渠道已发送' : '渠道 · ' + stateLabel(row.status)}</b></summary>
+      {replies.data?.map(row => <details key={row.id}><summary><span>{row.authorKind === 'router' ? 'Router' : 'Issue · ' + row.authorId} · {markdownPreview(row.preview)}</span><b>{row.status === 'sent' ? '渠道已发送' : '渠道 · ' + stateLabel(row.status)}</b></summary>
         <Fields fields={[['Outbox ID', row.id], ['任务 ID', row.receipt?.taskId], ['错误码', row.receipt?.errorCode], ['允许重试时间', row.receipt?.retryAt], ['Trace', <TraceLinks associations={row.traceAssociations} at={row.createdAt}/>]]}/>
         <a className="path-link" href={observerHome + '?view=outbox&id=' + encodeURIComponent(row.id)}>查看渠道回执<ArrowRight size={14}/></a>
       </details>)}<PageStatus page={replies} name="渠道回执"/></section> : null}
@@ -173,7 +175,7 @@ function InternalEventDetail({ id }: { id: string }) {
   return <>{read.error && <p className="path-error">{read.error}{row && ' · 快照已过时'}</p>}
     {row ? <Fields fields={[['事件 ID', row.event_id], ['发送方', partyLabel(row.sender)], ['接收方', partyLabel(row.recipient)],
       ['Trace', <TraceLinks associations={row.traceAssociations} at={row.createdAt}/>], ['动作', action(row)], ['Internal Event 投递', eventStatusLabel(row.status)], ['登记时间', row.createdAt], ['受理时间', row.sentAt],
-      [row.returnedEventId ? '退回理由' : row.kind === 'routed_message' ? '路由依据' : '内容', row.internal_info],
+      [row.returnedEventId ? '退回理由' : row.kind === 'routed_message' ? '路由依据' : '内容', row.internal_info && <MarkdownText text={row.internal_info}/>],
       ['内容引用', row.refs?.map(ref => <p key={ref.kind + ref.id}>{ref.kind} · {ref.id}</p>)],
       ...(row.returnedEventId ? [['原事件 ID', row.returnedEventId] as [string, string]] : [])]}/> : !read.error && <p className="path-muted">正在读取事件…</p>}</>
 }

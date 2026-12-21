@@ -12,7 +12,7 @@
 .ticket-events button[aria-expanded=true] svg { transform: rotate(90deg); }
 .ticket-events button svg { flex-shrink: 0; }
 .ticket-event-detail { background: var(--canvas); border-radius: var(--radius-sm); padding: 8px 12px; margin-top: 8px; white-space: pre-wrap; color: var(--text); }
-.ticket-event-detail a { margin-inline-end: 1em; }
+.ticket-event-detail > a { margin-inline-end: 1em; }
 .ticket-sessions li + li { border-top: 1px solid var(--line-soft); }
 .ticket-sessions li a { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4); }
 .ticket-sessions li a:hover { background: var(--panel-raised); text-decoration: none; }

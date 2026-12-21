@@ -1,4 +1,5 @@
 import type { TraceAssociation } from './observe/TraceLinks'
+import { markdownPreview } from './observe/markdownPreview'
 
 export type RoutingRelation = {
  id: string
@@ -182,7 +183,7 @@ export function eventStatusLabel(state?: string) {
 }
 
 export function messageTitle(row: WorkbenchRow) {
- const firstLine = messageBody(row).trim().split('\n')[0]
+ const firstLine = markdownPreview(messageBody(row).trim(), true)
  if (!firstLine) return '无正文消息'
  const subject = firstLine.split(/[。！？]|[.!?](?=\s|$)/, 1)[0]?.trim() || firstLine
  const characters = Array.from(subject)

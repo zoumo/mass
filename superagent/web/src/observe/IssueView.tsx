@@ -2,7 +2,9 @@ import { useState, type ReactNode } from 'react'
 import { Activity, ChevronDown, CircleDot, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { StatusToken } from './WorkItemPresentation'
-import { formatTime, eventStatusLabel, messageBody, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
+import { formatTime, eventStatusLabel, messageBody, messageText, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
+import { MarkdownBody, MarkdownText } from './StructuredContent'
+import { markdownPreview } from './markdownPreview'
 import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { observerHome, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
@@ -43,9 +45,9 @@ function MessageFacts({ row }: { row: Event }) {
       <Fact label="发送状态">{eventStatusLabel(internalEvent.data?.status || row.status)}</Fact>
       <Fact label="登记时间">{row.at}</Fact>
       {internalEvent.data?.sentAt && <Fact label={row.kind === 'route_request' ? 'Router Session 受理' : 'Issue Session 受理'}>{internalEvent.data.sentAt}</Fact>}
-      {typeof reason === 'string' && <Fact label={row.kind === 'route_request' ? '退回原因' : '路由依据'}>{reason}</Fact>}
+      {typeof reason === 'string' && <Fact label={row.kind === 'route_request' ? '退回原因' : '路由依据'}><MarkdownText text={reason}/></Fact>}
       {message.data && <><Fact label="来源">{sourceLabel(message.data.source)}</Fact>
-        <Fact label="消息原文"><pre>{messageBody(message.data) || '未记录正文'}</pre></Fact></>}
+        <Fact label="消息正文"><MarkdownBody text={messageText(message.data)} fallback={messageBody(message.data) || '未记录正文'}/></Fact></>}
     </dl>
     {(internalEvent.loading && !internalEvent.data || row.messageId && message.loading && !message.data) && <p>正在读取详情…</p>}
     <div className="issue-links">
@@ -83,7 +85,7 @@ function issueLane(row: Event, issue: FlowNode): FlowLane {
     </div>,
   })
   if (isMessage) {
-    const message: FlowNode = { kind:'message', label:row.title || row.messageId || '消息原文未记录',
+    const message: FlowNode = { kind:'message', label:markdownPreview(row.title) || row.messageId || '消息原文未记录',
       href:row.messageId ? viewHref('message',row.messageId) : undefined }
     const status = eventStatusLabel(row.status)
     if (row.kind === 'route_request') {
@@ -98,7 +100,7 @@ function issueLane(row: Event, issue: FlowNode): FlowLane {
     href:row.sessionBindingId ? recordHref('session-bindings',{ id:row.sessionBindingId }) : undefined }
   const actor: FlowNode = row.sender_kind === 'issue' ? issue : { kind:'state', label:actors[row.sender_kind] || '主体未记录' }
   if (row.kind === 'ticket_reply') {
-    const reply: FlowNode = { kind:'reply', label:row.summary || '回复', href:recordHref('internal-events',{id:row.eventId}) }
+    const reply: FlowNode = { kind:'reply', label:markdownPreview(row.summary) || '回复', href:recordHref('internal-events',{id:row.eventId}) }
     return lane([ticket,reply,issue], ['提交回复','通知 Issue'])
   }
   const label = eventAction(row.kind, row.sender_kind)
@@ -155,9 +157,9 @@ function ActivityRow({ row, issueId }: { row: Event; issueId: string }) {
     <summary><Icon size={17} className={isMessage ? 'issue-msg-icon' : 'issue-ticket-icon'}/>
       <div className="issue-row-text"><div className="issue-row-meta"><time dateTime={row.at} title={row.at}>{formatTime(row.at)}</time>
         <span>{actors[row.sender_kind] || row.sender_kind} · {row.sender_id}</span></div>
-        <strong>{eventAction(row.kind, row.sender_kind)}</strong><span className="issue-row-object">{row.title || row.ticketId || row.messageId || row.eventId}</span>
+        <strong>{eventAction(row.kind, row.sender_kind)}</strong><span className="issue-row-object">{(isMessage ? markdownPreview(row.title) : row.title) || row.ticketId || row.messageId || row.eventId}</span>
         {row.status && <small>{eventStatusLabel(row.status)}</small>}
-        {row.summary && <p>{row.summary}</p>}
+        {row.summary && <p>{markdownPreview(row.summary)}</p>}
       </div><ChevronDown size={16} className="issue-chevron"/>
     </summary>
     {!!row.traceAssociations?.length && <div className="issue-row-traces"><TraceLinks associations={row.traceAssociations} at={row.at} context={{ issueId, ticketId: row.ticketId, returnTo: currentPath() }}/></div>}

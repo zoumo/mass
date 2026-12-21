@@ -8,7 +8,7 @@
 .issue-filters a { color: var(--muted); padding: 3px 10px; border: 1px solid transparent; border-radius: 5px; font-size: 12px }
 .issue-filters a:hover { color: var(--text); background: var(--panel-raised) }
 .issue-filters a[aria-current] { color: var(--text); background: var(--wb-selected); font-weight: 650 }
-.issue-feed li + li { border-top: 1px solid var(--line) }
+.issue-feed > li + li { border-top: 1px solid var(--line) }
 .issue-feed summary { display: grid; grid-template-columns: 18px minmax(0,1fr) 16px; align-items: start; gap: 12px; padding: 14px 19px; list-style: none }
 .issue-feed summary:hover { background: var(--panel-raised) }
 .issue-feed summary:focus-visible { outline-offset: -3px }
@@ -26,7 +26,7 @@
 .issue-row-facts dl { display: grid; gap: 6px; margin-bottom: 12px }
 .issue-fact { display: grid; grid-template-columns: minmax(75px,auto) minmax(0,1fr); gap: 12px }
 .issue-fact dt { color: var(--muted) }
-.issue-fact dd, .issue-fact pre { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; font: inherit }
+.issue-fact dd { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; font: inherit }
 .issue-fact pre { max-height: 280px; overflow: auto }
 .issue-subtasks ul { max-height: min(42dvh, 24rem); overflow: auto; }
 .issue-subtasks li + li { border-top: 1px solid var(--line-soft); }

@@ -7,6 +7,7 @@ import { eventAction } from '../EventFacts'
 import ListSearch, { ListSearchEmpty } from '../ListSearch'
 import { observerHome, navigate, observerView, usePages, useRecord, useRefresh, viewHref } from '../observer'
 import RecordDetail from './RecordDetail'
+import { markdownPreview } from '../markdownPreview'
 import { TraceLinks } from '../TraceLinks'
 import {
   identity,
@@ -44,9 +45,9 @@ function href(view: Kind, filterId = '', scope: Filter = 'issueId', id = '') {
   return observerHome + '?' + q
 }
 function nameOf(kind: Kind, row: DiagnosticRow) {
-  if (kind === 'messages') return row.text || identity(row)
+  if (kind === 'messages') return markdownPreview(row.text) || identity(row)
   if (kind === 'internal-events' && row.kind) return eventAction(row.kind, row.sender?.kind)
-  if (kind === 'outbox') return row.preview || identity(row)
+  if (kind === 'outbox') return markdownPreview(row.preview) || identity(row)
   return (
     row.canonicalUrl ||
     row.title ||
