@@ -265,7 +265,7 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
         {detail.data ? (
           <div className="record-detail" key={kind + '/' + id}>
             {kind in workViews && (
-              <a href={viewHref(workViews[kind as keyof typeof workViews], id)}>在{viewLabel(kind)}视角打开 →</a>
+              <a href={viewHref(workViews[kind as keyof typeof workViews], id, { threadId })}>在{viewLabel(kind)}视角打开 →</a>
             )}
             <RecordDetail kind={kind} detail={detail.data} navigate={open} />
           </div>
