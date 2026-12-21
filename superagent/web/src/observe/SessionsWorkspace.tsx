@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties, type FormEvent, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { MessagesSquare, Search } from 'lucide-react'
+import { History, MessagesSquare, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { consoleRoute, navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { Chat } from './session-chat/SessionChat'
 import { canOpenChat, type SessionWorkspaceEntry } from './session-chat/protocol'
 import { bindingAvatarRef, SessionAvatar, sessionStateLabel, useSessionAvatars } from './SessionAvatar'
 import { contextHref } from './ObjectContext'
+import { TypeLabel } from './WorkItemPresentation'
 import { stateLabel } from '../workbench'
 import './sessions-workspace.css'
 
@@ -36,6 +37,8 @@ function archiveLabel(binding: SessionWorkspaceEntry) {
   return owner
 }
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
+const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short' })
+const clock = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'short' })
 const keepBindingOnError = (status?: number) => status === undefined || status === 408 || status === 429 || status >= 500
 
 export default function SessionsWorkspace({ query }: ViewProps) {
@@ -146,23 +149,32 @@ export default function SessionsWorkspace({ query }: ViewProps) {
           <ul>{rows.map(binding => {
             const title = titleOf(binding)
             const identifiers = sessionIdentifiers(binding)
+            const description = identifiers ? `${title} · ${identifiers}` : title
+            const workState = statuses.get(bindingAvatarRef(binding.id))?.state ?? 'unknown'
+            const status = binding.current ? sessionStateLabel(workState) : stateLabel(binding.state)
+            const ownership = binding.current ? '当前会话' : '历史会话'
+            const activity = new Date(binding.activityAt)
+            const timestamp = time.format(activity)
             return <li key={binding.id}>
               <a className="sessions-row" aria-current={binding.id === id ? 'true' : undefined}
-                title={identifiers ? `${title} · ${identifiers}` : title}
+                title={description}
+                aria-label={`${description} ${roleLabels[binding.role]} · ${status} ${ownership} ${timestamp}`}
                 href={viewHref('sessions', binding.id, filters)}>
-                <SessionAvatar className="sc-avatar" state={statuses.get(bindingAvatarRef(binding.id))?.state}/>
+                <SessionAvatar className="sc-avatar" state={workState}/>
                 <span className="sessions-row-body">
                   <strong>{title}</strong>
-                  {identifiers && <span className="sr-only">{identifiers}</span>}
-                  <span>
-                    <span data-role={binding.role}>{roleLabels[binding.role]}</span> · {binding.current
-                      ? <span className="sessions-state">{sessionStateLabel(statuses.get(bindingAvatarRef(binding.id))?.state)}</span>
-                      : stateLabel(binding.state)}
+                  <span className="sessions-row-meta">
+                    {binding.role === 'router'
+                      ? <span className="workbench-type">{roleLabels.router}</span>
+                      : <TypeLabel kind={binding.role}/>}
+                    <time dateTime={binding.activityAt} title={`Core 最近记录时间 ${timestamp}`}>
+                      {date.format(activity)}<span> {clock.format(activity)}</span>
+                    </time>
                   </span>
                 </span>
-                <span className="sessions-row-meta">
-                  {binding.current && <span className="session-unread-dot" aria-label="当前会话"/>}
-                  <time dateTime={binding.activityAt} title="Core 最近记录时间">{time.format(new Date(binding.activityAt))}</time>
+                <span className="sessions-state" title={ownership} data-state={binding.current ? workState : 'history'}>
+                  {!binding.current && <History size={13} aria-hidden="true"/>}
+                  {status}
                 </span>
               </a>
             </li>
