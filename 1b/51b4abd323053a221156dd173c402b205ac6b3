@@ -1,0 +1,47 @@
+superagent/web/tests/workspace-height.spec.ts
+  s_c7119b8cba827a::t_09c2d48d6db1a3 2,6-8,10,23,27,31,38-39,52-75,77-100,103-104
+  s_c7119b8cba827a::t_3e1f6ce3fb4eb7 28-30,32,35-37,40-51,116-120,129-133,135-153,155-156,158-167,169,181-188,190-198
+  s_c7119b8cba827a::t_3a128f37425f58 33-34,101-102,180
+  s_c7119b8cba827a::t_9c470df95eb2db 11,13-15,17-20,134,154,157,168
+  s_c7119b8cba827a::t_6fe66b086ddeb9 76
+  s_cfd49cd844c176::t_e062b167a571dc 105
+superagent/web/src/observe/MessageView.tsx
+  s_c7119b8cba827a::t_34244aad21d72e 81,87
+superagent/docs/modules/web-ui.md
+  s_c7119b8cba827a::t_347aa74f7d36ed 20-21,37-58,124,227-228,290-300
+superagent/web/src/observe/observe.css
+  s_c7119b8cba827a::t_34244aad21d72e 42,44-45,180,189-192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "1b51b4abd323053a221156dd173c402b205ac6b3",
+  "prompts": {},
+  "sessions": {
+    "s_c7119b8cba827a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2989f-276f-74e0-936d-e6e8dc1ce782",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_cfd49cd844c176": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298a7-3644-72e0-8606-556042c78cbd",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_09c2d48d6db1a3": 2,
+    "t_34244aad21d72e": 2,
+    "t_347aa74f7d36ed": 2,
+    "t_3a128f37425f58": 2,
+    "t_3e1f6ce3fb4eb7": 2,
+    "t_6fe66b086ddeb9": 2,
+    "t_9c470df95eb2db": 2
+  }
+}

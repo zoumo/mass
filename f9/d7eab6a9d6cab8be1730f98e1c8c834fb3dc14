@@ -1,0 +1,58 @@
+superagent/web/src/observe/SessionAvatar.tsx
+  s_69bd9267ca6948::t_50f7a25efc49ec 1,70-73
+  s_69bd9267ca6948::t_5b0450a28481d4 74-75
+superagent/web/src/observe/TicketView.tsx
+  s_69bd9267ca6948::t_50f7a25efc49ec 12,106
+superagent/web/src/observe/TraceLinks.tsx
+  s_69bd9267ca6948::t_50f7a25efc49ec 10-12
+superagent/web/src/observe/main.tsx
+  s_69bd9267ca6948::t_50f7a25efc49ec 3,7-8
+  s_69bd9267ca6948::t_8211b3e95f303d 9
+superagent/web/tests/issue-navigation.spec.ts
+  s_69bd9267ca6948::t_50f7a25efc49ec 1-46
+superagent/web/src/observe/TraceView.tsx
+  s_69bd9267ca6948::t_50f7a25efc49ec 124
+superagent/web/src/observe/observe.css
+  s_69bd9267ca6948::t_9557322842d0fc 178,184
+superagent/web/tests/observability-navigation.spec.ts
+  s_69bd9267ca6948::t_50f7a25efc49ec 85-119
+superagent/web/tests/workspace-height.spec.ts
+  s_69bd9267ca6948::t_9557322842d0fc 13
+superagent/web/tests/selection.spec.ts
+  s_69bd9267ca6948::t_9557322842d0fc 20,23,27
+superagent/web/src/observe/StructuredContent.tsx
+  s_69bd9267ca6948::t_50f7a25efc49ec 29,35-37
+superagent/web/src/observe/session-avatar.css
+  s_69bd9267ca6948::t_50f7a25efc49ec 1-14
+superagent/docs/modules/web-ui.md
+  s_69bd9267ca6948::t_9557322842d0fc 38,45,165,306
+  s_69bd9267ca6948::t_50f7a25efc49ec 120-124
+superagent/web/tests/sessions-workspace.spec.ts
+  s_69bd9267ca6948::t_50f7a25efc49ec 247-252
+superagent/web/src/observe/IssueView.tsx
+  s_69bd9267ca6948::t_50f7a25efc49ec 8,207
+superagent/web/src/observe/observer.tsx
+  s_69bd9267ca6948::t_50f7a25efc49ec 6,29-31
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_69bd9267ca6948::t_50f7a25efc49ec 59,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "f9d7eab6a9d6cab8be1730f98e1c8c834fb3dc14",
+  "prompts": {},
+  "sessions": {
+    "s_69bd9267ca6948": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298ae-6802-7260-8aba-9d70f8dd3d27",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_50f7a25efc49ec": 2,
+    "t_9557322842d0fc": 2
+  }
+}

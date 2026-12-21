@@ -1,0 +1,60 @@
+superagent/web/tests/issue-activity.spec.ts
+  s_dc5d06acfd64d9::t_bf4084fc7603e8 96-98
+superagent/web/tests/workbench.spec.ts
+  s_dc5d06acfd64d9::t_bf4084fc7603e8 74-77
+superagent/docs/modules/web-ui.md
+  s_dc5d06acfd64d9::t_99f08fffbd5ec1 235
+  s_dc5d06acfd64d9::t_45d9f88a40c9f6 19,44,117-119,222-234,236-251,352-354
+superagent/web/src/observe/issue.css
+  s_dc5d06acfd64d9::t_3333489a6222d8 4,32-44
+superagent/web/src/observe/IssueView.tsx
+  s_dc5d06acfd64d9::t_5f7a453639001a 173-175,209,219
+  s_dc5d06acfd64d9::t_48330d842df7cb 6,8-9,176-192,213-218,220,224,240
+superagent/web/src/observe/ObjectWorkspace.tsx
+  s_dc5d06acfd64d9::t_1faf97613a12e9 63
+  s_dc5d06acfd64d9::t_cbff983e6e6de8 5,7-9,30-32,35-62,64
+superagent/web/src/observe/ticket.css
+  s_dc5d06acfd64d9::t_1faf97613a12e9 2-3
+superagent/web/src/observe/TicketView.tsx
+  s_dc5d06acfd64d9::t_48330d842df7cb 5,7-8,60,62-64,121-128,133,156
+superagent/web/tests/issue-navigation.spec.ts
+  s_dc5d06acfd64d9::t_bf4084fc7603e8 39-40,48,52,57-84
+superagent/web/tests/workspace-height.spec.ts
+  s_dc5d06acfd64d9::t_bf4084fc7603e8 111-112,134,136,139-142,147-151
+superagent/web/tests/object-workspace.spec.ts
+  s_dc5d06acfd64d9::t_5f7a453639001a 247,250
+  s_dc5d06acfd64d9::t_a8d4c468ff1c54 79-82,145,150-153,155-157,160-166,168,170-171,174-177,180,182-185,213-218,220-221,226-230,232-237,240,245-246,248-249,251-252,254-258,261,266,269,272,275-283
+  s_dc5d06acfd64d9::t_e4a8a65e995b9c 284
+superagent/web/src/observe/observe.css
+  s_dc5d06acfd64d9::t_3333489a6222d8 88,95-102,207,210-234,237
+superagent/web/tests/selection.spec.ts
+  s_dc5d06acfd64d9::t_bf4084fc7603e8 72-77,80-87
+  s_dc5d06acfd64d9::t_5f7a453639001a 78-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e7a5ba746cc362b5b4466dd4e6b7db08a4679c18",
+  "prompts": {},
+  "sessions": {
+    "s_dc5d06acfd64d9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298af-a564-7161-bde8-ec8bb9a9dd9a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1faf97613a12e9": 4,
+    "t_3333489a6222d8": 4,
+    "t_45d9f88a40c9f6": 4,
+    "t_48330d842df7cb": 4,
+    "t_5f7a453639001a": 4,
+    "t_99f08fffbd5ec1": 4,
+    "t_a8d4c468ff1c54": 4,
+    "t_bf4084fc7603e8": 4,
+    "t_cbff983e6e6de8": 4
+  }
+}
