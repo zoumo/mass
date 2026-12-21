@@ -103,6 +103,140 @@ test('board keeps IME drafts local and restores the filtered URL across refresh 
   await expect(filters.getByRole('radio', { name: 'Ticket' })).toBeChecked()
 })
 
+async function checkEditedBoardReturn(page: Page) {
+  const original = '/console/board?filter=all&search=Deploy&kind=ticket'
+  const filters = await openBoard(page, original)
+  const input = filters.getByRole('searchbox')
+  const card = page.getByRole('link', { name: /Deploy/ })
+  await card.click()
+  await expect(page).toHaveURL('/console/ticket?id=mass-t43')
+  await page.goBack()
+  await expect(card).toBeFocused()
+  await input.fill('Build')
+  await expect(card).toHaveCount(0)
+  await page.goForward()
+  const back = page.getByRole('link', { name: '返回看板' })
+  await expect(back).toHaveAttribute('href', original)
+  await back.click()
+  await expect(page).toHaveURL(original)
+  await expect(input).toHaveValue('Deploy')
+  await expect(filters.getByRole('radio', { name: 'Ticket' })).toBeChecked()
+  await expect(card).toBeFocused()
+}
+
+test('board return follows the advertised filter after editing the previous history entry', async ({ page }) => {
+  await checkEditedBoardReturn(page)
+})
+
+test('board return without the Navigation API keeps the original link and selected card', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }))
+  await checkEditedBoardReturn(page)
+  expect(await page.evaluate(() => 'navigation' in window && window.navigation)).toBeUndefined()
+})
+
+for (const composing of [false, true]) {
+  test(`slow board return respects ${composing ? 'IME composition' : 'search focus'} before cards load`, async ({ page }) => {
+    const filters = await openBoard(page, '/console/board?search=Deploy')
+    const input = filters.getByRole('searchbox')
+    const card = page.getByRole('link', { name: /Deploy/ })
+    await card.click()
+    await expect(page).toHaveURL('/console/ticket?id=mass-t43')
+    const release = Promise.withResolvers<void>()
+    await page.route('**/apis/core/v1/tickets?*', async route => {
+      await release.promise
+      await route.fallback()
+    }, { times: 1 })
+    try {
+      await page.getByRole('link', { name: '返回看板' }).click()
+      await input.focus()
+      if (composing) {
+        await input.dispatchEvent('compositionstart')
+        await input.fill('fa')
+      }
+      await expect(card).toHaveCount(0)
+    } finally {
+      release.resolve()
+    }
+    await expect(filters.getByRole('status')).toHaveText('1 / 4 项')
+    await expect(card).toBeVisible()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue(composing ? 'fa' : 'Deploy')
+    if (composing) {
+      await input.fill('发布')
+      await input.dispatchEvent('compositionend', { data: '发布' })
+      await expect(filters.getByRole('status')).toHaveText('3 / 4 项')
+    }
+  })
+}
+
+async function mockIssues(page: Page, items: typeof issue[]) {
+  await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items } }))
+  await page.route('**/apis/core/v1/issues/*', route => {
+    const id = new URL(route.request().url()).pathname.split('/').pop()
+    return route.fulfill({ json: items.find(item => item.id === id) })
+  })
+  await page.route('**/apis/core/v1/issues/*/activity?*', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: [] } }))
+}
+
+test('Watchdog opens an independent Issue after clearing board filters', async ({ page }) => {
+  const alpha = { ...issue, title: 'Alpha' }
+  const beta = { ...issue, id: 'mass-i21', title: 'Beta' }
+  await mockIssues(page, [alpha, beta])
+  const latest = { observedAt: createdAt, status: 'finding', reason: 'suspected_missed_acceptance', issueId: beta.id }
+  await page.route('**/apis/core/v1/watchdog', route => route.fulfill({ json: { enabled: true, running: true, latest } }))
+  await page.goto('/console/board?search=Alpha&kind=issue')
+  const board = page.getByLabel('Issue 与 Ticket 看板')
+  const card = board.getByRole('link', { name: /Alpha/ })
+  const back = page.getByRole('link', { name: '返回看板' })
+  const rail = page.getByLabel('主导航')
+  await card.click()
+  await back.click()
+  await expect(card).toBeFocused()
+  await page.getByRole('button', { name: '清除搜索' }).click()
+  await page.getByRole('radio', { name: '全部' }).check()
+  await expect(page).toHaveURL('/console/board')
+  await rail.getByRole('link', { name: 'Watchdog' }).click()
+  await page.getByRole('link', { name: '查看 Issue' }).click()
+  await expect(page).toHaveURL('/console/issue?id=mass-i21')
+  await expect(back).toHaveAttribute('href', '/console/board')
+  await expect(rail.getByRole('link', { name: '看板', exact: true })).toHaveAttribute('href', '/console/board')
+  await back.click()
+  await expect(page).toHaveURL('/console/board')
+  await expect(board.getByRole('link', { name: /Beta/ })).toBeVisible()
+  await expect(card).not.toBeFocused()
+
+  // A separate visit from an unfiltered card must also discard its saved focus.
+  await card.click()
+  await expect(page).toHaveURL('/console/issue?id=mass-i20')
+  await rail.getByRole('link', { name: 'Watchdog' }).click()
+  await page.getByRole('link', { name: '查看 Issue' }).click()
+  await expect(page).toHaveURL('/console/issue?id=mass-i21')
+  await rail.getByRole('link', { name: '看板', exact: true }).click()
+  await expect(page).toHaveURL('/console/board')
+  await expect(card).toBeVisible()
+  await expect(card).not.toBeFocused()
+})
+
+test('board reveals the remaining lane when the selected Issue leaves the filter', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const active = { ...issue, title: 'Alpha active' }
+  const blocked = { ...issue, id: 'mass-i21', title: 'Alpha blocked', status: 'blocked' }
+  await mockIssues(page, [active, blocked])
+  const path = '/console/board?completed=0&search=Alpha&kind=issue'
+  await page.goto(path)
+  const cards = page.getByLabel('Issue 与 Ticket 看板').getByRole('link')
+  await expect(cards).toHaveCount(2)
+  await cards.getByText(active.title).click()
+  await expect(page).toHaveURL('/console/issue?id=mass-i20')
+  active.status = 'completed'
+  await page.getByRole('link', { name: '返回看板' }).click()
+  await expect(page).toHaveURL(path)
+  await expect(cards).toHaveCount(1)
+  await expect(cards).toContainText(blocked.title)
+  await expect(cards).toBeInViewport({ ratio: 1 })
+})
+
 test('a failed poll keeps the filtered snapshot until parent titles refresh', async ({ page }) => {
   await page.clock.install()
   const filters = await openBoard(page)

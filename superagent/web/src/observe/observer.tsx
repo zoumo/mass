@@ -103,8 +103,13 @@ export function navigate(href: string) {
     const view = observerView(url)
     return view === 'diagnostics' ? `diagnostics:${url.searchParams.get('view') || ''}` : view
   }
-  history.pushState({ ...history.state, observerPrevious: current }, '', href)
-  if (workspace(target) !== workspace(previous)) window.scrollTo(0, 0)
+  const next = { ...history.state, observerPrevious: current }
+  // Keep the card position within the detail chain and its explicit return paths.
+  const destination = workspace(target)
+  const detail = destination === 'issue' || destination === 'ticket'
+  if (!detail && !target.searchParams.get('returnTo') && href !== next.observerBoard?.path) delete next.observerBoard
+  history.pushState(next, '', href)
+  if (destination !== workspace(previous)) window.scrollTo(0, 0)
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
