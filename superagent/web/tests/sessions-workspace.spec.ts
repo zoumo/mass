@@ -183,9 +183,14 @@ test('Sessions remembers keyboard resizing and stacks all panes on a narrow scre
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(resize).toBeHidden()
+  await expect(list.getByRole('listitem').first()).toBeInViewport()
   const chat = page.getByRole('region', { name: '所选 Session' })
   const summary = page.getByRole('complementary', { name: 'Session 摘要' })
-  const [left, center, right] = await Promise.all([list.boundingBox(), chat.boundingBox(), summary.boundingBox()])
+  const panes = await Promise.all([list.elementHandle(), chat.elementHandle(), summary.elementHandle()])
+  const [left, center, right] = await page.evaluate(elements => elements.map(element => {
+    const { y, height } = element.getBoundingClientRect()
+    return { y, height }
+  }), panes)
   expect(center!.y).toBeGreaterThanOrEqual(left!.y + left!.height)
   expect(right!.y).toBeGreaterThanOrEqual(center!.y + center!.height)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
