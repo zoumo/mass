@@ -172,7 +172,7 @@ func TestTelemetryQueryConfigurationRejectedBeforeStartup(t *testing.T) {
 					logs := readComposeFile(t, process.logs)
 					require.Contains(t, logs, tc.errorField)
 					if strings.HasPrefix(tc.name, "legacy ") && tc.name != "legacy organization field" {
-						require.Contains(t, logs, "superagent/telemetry/README.md#migrate-openobserve-query-configuration")
+						require.Contains(t, logs, "docs/upgrading.md#migrate-openobserve-query-configuration")
 					}
 					require.Empty(t, readComposeFile(t, process.stdout))
 					require.NoDirExists(t, filepath.Join(dir, "core-state"))

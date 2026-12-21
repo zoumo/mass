@@ -8,8 +8,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/zoumo/mass/superagent/triggers/pkg/dws/internal/queueent"
-	"github.com/zoumo/mass/superagent/triggers/pkg/dws/internal/queueent/submission"
+	"github.com/zoumo/mass/superagent/triggers/internal/dwsqueueent"
+	"github.com/zoumo/mass/superagent/triggers/internal/dwsqueueent/submission"
 )
 
 // InspectEvidence reads adapter-owned state while the destination is offline.

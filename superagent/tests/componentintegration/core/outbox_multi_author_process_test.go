@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -31,7 +31,7 @@ func TestOutboxIndependentAuthorsRetryAndQuotedReply(t *testing.T) {
 	first, second := decision.Targets[0].IssueID, decision.Targets[1].IssueID
 	require.NotEqual(t, first, second)
 	authors := []string{router, token("issue", first), token("issue", second)}
-	settle := func(item core.OutboxItem, outcome, code string) core.OutboxItem {
+	settle := func(item delivery.OutboxItem, outcome, code string) delivery.OutboxItem {
 		t.Helper()
 		return corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(item, outcome, code))
 	}
@@ -41,16 +41,16 @@ func TestOutboxIndependentAuthorsRetryAndQuotedReply(t *testing.T) {
 	}
 	initial := readMessage(router)
 	require.NotContains(t, initial, "replyRequired")
-	reply := func(author, operation, text string) core.OutboxItem {
+	reply := func(author, operation, text string) delivery.OutboxItem {
 		t.Helper()
 		require.Equal(t, initial, readMessage(author), "another author's delivery state must not change the Message")
-		args := core.ReplyRequest{OperationID: operation, MessageID: message.MessageID, Content: corefixture.MarkdownReply(text)}
-		item := corefixture.RoleWork[core.OutboxItem](t, p, author, "reply_trigger_message", args)
+		args := delivery.ReplyRequest{OperationID: operation, MessageID: message.MessageID, Content: corefixture.MarkdownReply(text)}
+		item := corefixture.RoleWork[delivery.OutboxItem](t, p, author, "reply_trigger_message", args)
 		require.Equal(t, args.Content, item.Content)
 		require.Equal(t, args.MessageID, item.MessageID)
-		require.Equal(t, item, corefixture.RoleWork[core.OutboxItem](t, p, author, "reply_trigger_message", args))
+		require.Equal(t, item, corefixture.RoleWork[delivery.OutboxItem](t, p, author, "reply_trigger_message", args))
 		var delivery struct {
-			core.OutboxItem
+			delivery.OutboxItem
 			ReplyTarget json.RawMessage
 		}
 		status, data := corefixture.Request(t, "GET", p.Endpoint, corefixture.ChannelOutboxPath+"/"+item.ID+"?view=delivery", f.Token, nil)
@@ -86,7 +86,7 @@ func TestOutboxIndependentAuthorsRetryAndQuotedReply(t *testing.T) {
 	advance(61 * time.Second)
 	due := corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items
 	require.Len(t, due, 1)
-	var retry core.OutboxItem
+	var retry delivery.OutboxItem
 	require.NoError(t, json.Unmarshal(due[0], &retry))
 	require.Equal(t, failed, retry)
 	recovered := settle(retry, "sent", "")
@@ -95,8 +95,8 @@ func TestOutboxIndependentAuthorsRetryAndQuotedReply(t *testing.T) {
 	require.Empty(t, corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items)
 	require.Len(t, corefixture.Page(t, p, "outbox-messages?messageId="+message.MessageID).Items, 4)
 	require.Len(t, corefixture.Page(t, p, "outbox-messages?issueId="+first).Items, 2)
-	for i, want := range [][]core.OutboxItem{{routed}, {original, followUp}, {recovered}} {
-		history := corefixture.RoleWork[struct{ Replies []core.OutboxItem }](t, p, authors[i], "get_trigger_message", map[string]any{
+	for i, want := range [][]delivery.OutboxItem{{routed}, {original, followUp}, {recovered}} {
+		history := corefixture.RoleWork[struct{ Replies []delivery.OutboxItem }](t, p, authors[i], "get_trigger_message", map[string]any{
 			"messageId": message.MessageID, "include": []string{"replies"},
 		})
 		require.ElementsMatch(t, want, history.Replies)

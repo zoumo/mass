@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -37,11 +38,11 @@ func assertNoInterrupt(t *testing.T, ch <-chan string, wait time.Duration) {
 	}
 }
 
-func startTicketWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, issue *roleMCPClient, op, workID string) (core.WorkReceipt, core.SessionBinding, nativeSubmitCall) {
+func startTicketWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, issue *roleMCPClient, op, workID string) (ticketpkg.WorkReceipt, sessionpkg.SessionBinding, nativeSubmitCall) {
 	t.Helper()
 	req := corefixture.TicketInput(f.Dir, op)
 	req.Content = corefixture.WorkContent("Run the checks for " + op + ".")
-	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", req)
+	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", req)
 	b := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	call := peer.next(t, "turn/start")
 	require.Equal(t, b.SessionID, call.session)
@@ -128,17 +129,17 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 				issue = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready"))
 			}
 
-			canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
+			canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
 			corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
 			for _, target := range drainInterrupts(peer.interrupts) {
 				require.Equal(t, old.SessionID+"/old-turn", target)
 			}
 
-			reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("again", canceled.Ticket))
+			reopened := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("again", canceled.Ticket))
 			if mode == "onlyHTTP" {
 				// Normal handoff mutex must hold while Core's in-flight cancel RPC stays open.
 				time.Sleep(400 * time.Millisecond)
-				pending := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
+				pending := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+reopened.SessionBinding.ID)
 				require.Equal(t, "pending", pending.State)
 				unblock()
 			}
@@ -192,23 +193,23 @@ func TestSessionChatCancelAfterTargetSelectionRecovery(t *testing.T) {
 	}, 6*time.Second, 20*time.Millisecond)
 	drainInterrupts(peer.interrupts)
 
-	canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-after-select", work.Ticket))
+	canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-after-select", work.Ticket))
 	require.Eventually(t, func() bool {
-		b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		b := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 		return b.Stop != nil && b.Stop.Status != "requested" && b.Stop.Status != "dispatching"
 	}, 6*time.Second, 20*time.Millisecond)
 
-	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("reopen-after-select", canceled.Ticket))
+	reopened := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("reopen-after-select", canceled.Ticket))
 	requireBlockedCodexHandoff(t, p, old, reopened)
 	assertNoInterrupt(t, peer.interrupts, 400*time.Millisecond)
 	peer.quiet(t, 200*time.Millisecond)
 }
 
-func requireBlockedCodexHandoff(t *testing.T, p *corefixture.Process, old core.SessionBinding, reopened core.WorkReceipt) {
+func requireBlockedCodexHandoff(t *testing.T, p *corefixture.Process, old sessionpkg.SessionBinding, reopened ticketpkg.WorkReceipt) {
 	t.Helper()
 	require.Equal(t, old.ID, reopened.SessionBinding.ID)
 	require.Eventually(t, func() bool {
-		b := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		b := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 		return b.State == "pending" && b.HandoffPending && b.SessionUID == old.SessionUID && b.LastError != ""
 	}, 6*time.Second, 25*time.Millisecond)
 	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "pending")

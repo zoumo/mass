@@ -11,7 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -38,7 +39,7 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	third := createIssue("issue-list-third", "Separate work")
 	secondBinding := corefixture.WaitBinding(t, p, "issue", second, "ready")
 	issue := startRoleMCP(t, f, secondBinding)
-	completed := mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("issue-list-complete", 1, sources["issue-list-second"]))
+	completed := mcpWork[issuepkg.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("issue-list-complete", 1, sources["issue-list-second"]))
 	require.Equal(t, "completed", completed.Status)
 	mcpWorkError(t, issue, "list_issues", "forbidden", struct{}{})
 
@@ -76,10 +77,10 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	_, err = db.ExecContext(t.Context(), "DROP INDEX issues_created_at")
 	require.NoError(t, err)
 
-	checkPage := func(result core.Page, ids ...string) []core.Issue {
+	checkPage := func(result model.Page, ids ...string) []issuepkg.Issue {
 		t.Helper()
 		require.Len(t, result.Items, len(ids))
-		issues := make([]core.Issue, len(ids))
+		issues := make([]issuepkg.Issue, len(ids))
 		for i, id := range ids {
 			require.NoError(t, json.Unmarshal(result.Items[i], &issues[i]))
 			require.Equal(t, id, issues[i].ID)
@@ -88,7 +89,7 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	}
 	// Match the cursor bytes before startup installs the index.
 	cursor := base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, `{"s":%q,"k":"issues","u":3,"a":%q,"i":%q}`, router.ID, tied, first))
-	oldest := mcpWork[core.Page](t, r, "list_issues", map[string]any{"limit": 1})
+	oldest := mcpWork[model.Page](t, r, "list_issues", map[string]any{"limit": 1})
 	checkPage(oldest, first)
 	require.Equal(t, cursor, oldest.NextCursor)
 	newest := corefixture.Page(t, p, "issues?order=newest&limit=1")
@@ -107,7 +108,7 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT sql FROM sqlite_schema WHERE name='issues_created_at'").Scan(&indexSQL))
 	require.Contains(t, indexSQL, "ON issues(created_at,id)")
 	r = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
-	continued := mcpWork[core.Page](t, r, "list_issues", map[string]string{"cursor": cursor})
+	continued := mcpWork[model.Page](t, r, "list_issues", map[string]string{"cursor": cursor})
 	checkPage(continued, second, third)
 	require.Empty(t, continued.NextCursor)
 	mcpWorkError(t, r, "list_issues", "invalid_argument", map[string]string{"cursor": cursor, "query": "deploy"})
@@ -119,9 +120,9 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	checkPage(end, first)
 	require.Empty(t, end.NextCursor)
 
-	matches := mcpWork[core.Page](t, r, "list_issues", map[string]string{"query": "pLoYmEnT"})
+	matches := mcpWork[model.Page](t, r, "list_issues", map[string]string{"query": "pLoYmEnT"})
 	summaries := checkPage(matches, first, second, fourth)
 	require.Equal(t, "completed", summaries[1].Status)
-	idMatch := mcpWork[core.Page](t, r, "list_issues", map[string]string{"query": "SS-I2"})
+	idMatch := mcpWork[model.Page](t, r, "list_issues", map[string]string{"query": "SS-I2"})
 	checkPage(idMatch, second)
 }

@@ -16,11 +16,12 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-func assertSessionProfile(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding core.SessionBinding, want core.ExecutionProfile) {
+func assertSessionProfile(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding sessionpkg.SessionBinding, want sessionpkg.ExecutionProfile) {
 	t.Helper()
 	require.Equal(t, want, binding.ExecutionProfile)
 	var session resource.Session
@@ -53,7 +54,7 @@ func assertSessionProfile(t *testing.T, massd *client.Client, peer *nativeSubmit
 	}
 }
 
-func assertTemplateAccess(t *testing.T, p *corefixture.Process, binding core.SessionBinding, f *corefixture.Fixture, mcp *roleMCPClient, permitted bool) {
+func assertTemplateAccess(t *testing.T, p *corefixture.Process, binding sessionpkg.SessionBinding, f *corefixture.Fixture, mcp *roleMCPClient, permitted bool) {
 	t.Helper()
 	var result struct {
 		Tools []struct {
@@ -138,7 +139,7 @@ func TestSingleTicketTemplateRequiresName(t *testing.T) {
 	require.Empty(t, corefixture.Page(t, p, "tickets").Items)
 	require.Empty(t, ticketBindings(t, p))
 
-	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", request)
+	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", request)
 	require.Equal(t, "default", work.Ticket.Template)
 }
 
@@ -179,7 +180,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	p := f.Start()
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
 	router := startRoleMCP(t, f, routerBinding)
-	routerProfile := core.ExecutionProfile{RuntimeRef: "router-agent", Model: "router-model", Effort: "low"}
+	routerProfile := sessionpkg.ExecutionProfile{RuntimeRef: "router-agent", Model: "router-model", Effort: "low"}
 	require.Equal(t, routerWorkspace, routerBinding.Workspace)
 	assertSessionProfile(t, massd, peer, routerBinding, routerProfile)
 	routerRef := resource.SessionRef{SessionID: routerBinding.SessionID}
@@ -197,7 +198,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 
 	issueBinding, _ := nativeWorkIssue(t, f, p, peer, router, "execution-templates")
 	issue := startRoleMCP(t, f, issueBinding)
-	issueProfile := core.ExecutionProfile{RuntimeRef: "issue-agent", Model: "issue-model", Effort: "medium"}
+	issueProfile := sessionpkg.ExecutionProfile{RuntimeRef: "issue-agent", Model: "issue-model", Effort: "medium"}
 	require.Equal(t, f.Dir, issueBinding.Workspace)
 	assertSessionProfile(t, massd, peer, issueBinding, issueProfile)
 	var issueSession resource.Session
@@ -221,7 +222,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	require.Equal(t, wantTemplates, queryTemplates(t, issue))
 	assertTemplateAccess(t, p, issueBinding, f, issue, true)
 	assertTemplateInputs(t, issue)
-	missing := core.ExecutionProfile{RuntimeRef: "missing-agent", Model: "missing-model"}
+	missing := sessionpkg.ExecutionProfile{RuntimeRef: "missing-agent", Model: "missing-model"}
 	mcpWorkError(t, issue, "get_issue", "invalid_argument", map[string]string{"runtimeRef": "agent"})
 
 	started := corefixture.TicketInput(f.Dir, "start-with-create")
@@ -245,8 +246,8 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	require.Len(t, corefixture.Bindings(t, p), 2)
 	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_session_started"))
 
-	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", started)
-	initialRetry := mcpWork[core.WorkReceipt](t, issue, "create_ticket", started)
+	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", started)
+	initialRetry := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", started)
 	require.Equal(t, work.Ticket, initialRetry.Ticket)
 	require.Equal(t, work.SessionBinding.ID, initialRetry.SessionBinding.ID)
 	require.Equal(t, "default", work.Ticket.Template)
@@ -254,13 +255,13 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	first := verifyTemplateTicket(t, p, massd, peer, work, corefixture.TicketModel)
 	ticket := startRoleMCP(t, f, first)
 	assertTemplateAccess(t, p, first, f, ticket, false)
-	require.Equal(t, corefixture.TicketModel, mcpWork[core.WorkReceipt](t, ticket, "get_ticket", struct{}{}).Ticket.ExecutionProfile)
+	require.Equal(t, corefixture.TicketModel, mcpWork[ticketpkg.WorkReceipt](t, ticket, "get_ticket", struct{}{}).Ticket.ExecutionProfile)
 	changedRetry := started
 	changedRetry.Template = "review"
 	mcpWorkError(t, issue, "create_ticket", "conflict", changedRetry)
 
-	keep := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "use-removed-template")).Ticket
-	switchTicket := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "switch-template")).Ticket
+	keep := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "use-removed-template")).Ticket
+	switchTicket := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "switch-template")).Ticket
 	switchTicket = block(t, issue, switchTicket, "pending-approval", "Wait for evidence")
 	baseStart := corefixture.StartRequest("replace-profile", switchTicket)
 	for _, invalid := range []map[string]any{{"template": nil}, {"model": "review-model"}, {"runtimeRef": "agent"}, {"effort": "high"}} {
@@ -274,13 +275,13 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	stale.ExpectedRevision--
 	mcpWorkError(t, issue, "send_to_ticket", "conflict", stale)
 
-	current := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+switchTicket.ID)
+	current := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+switchTicket.ID)
 	require.Equal(t, switchTicket, current)
 	require.Len(t, ticketBindings(t, p), 1)
 	require.Len(t, corefixture.Bindings(t, p), 3)
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_started"), 1)
 
-	originalBindings := []core.SessionBinding{routerBinding, issueBinding, first}
+	originalBindings := []sessionpkg.SessionBinding{routerBinding, issueBinding, first}
 	originalSpecs := make([]resource.SessionSpec, 0, len(originalBindings))
 	for _, binding := range originalBindings {
 		var session resource.Session
@@ -323,25 +324,25 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	require.Equal(t, first.SessionID, recovered.SessionID)
 	require.Equal(t, first.SessionUID, recovered.SessionUID)
 	assertSessionProfile(t, massd, peer, recovered, corefixture.TicketModel)
-	retry := mcpWork[core.WorkReceipt](t, issue, "create_ticket", started)
+	retry := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", started)
 	require.Equal(t, work.Ticket, retry.Ticket)
 	require.Equal(t, work.SessionBinding.ID, retry.SessionBinding.ID)
-	require.Equal(t, keep, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+keep.ID))
+	require.Equal(t, keep, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+keep.ID))
 	wantTemplates[1]["description"] = "Review results with new guidance"
 	require.Equal(t, wantTemplates[1:], queryTemplates(t, issue))
 
-	verifyTemplateTicket(t, p, massd, peer, mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("keep-profile", keep)), corefixture.TicketModel)
+	verifyTemplateTicket(t, p, massd, peer, mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("keep-profile", keep)), corefixture.TicketModel)
 
-	replacement := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", override)
+	replacement := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", override)
 	require.Nil(t, replacement.Ticket.StatusContent)
 	verifyTemplateTicket(t, p, massd, peer, replacement, corefixture.TicketModel)
 	badRuntime := corefixture.TicketInput(f.Dir, "missing-runtime")
 	badRuntime.Template, badRuntime.Content = "unavailable", corefixture.WorkContent("Verify")
-	unavailable := mcpWork[core.WorkReceipt](t, issue, "create_ticket", badRuntime)
+	unavailable := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", badRuntime)
 	require.Equal(t, missing, unavailable.Ticket.ExecutionProfile)
-	var pending core.SessionBinding
+	var pending sessionpkg.SessionBinding
 	require.Eventually(t, func() bool {
-		pending = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+unavailable.SessionBinding.ID)
+		pending = corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+unavailable.SessionBinding.ID)
 		return pending.LastError != ""
 	}, 5*time.Second, 50*time.Millisecond)
 	require.Equal(t, missing, pending.ExecutionProfile)
@@ -350,14 +351,14 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	require.Empty(t, pending.SessionID)
 	for _, selection := range []struct {
 		name string
-		want core.ExecutionProfile
+		want sessionpkg.ExecutionProfile
 	}{
-		{"careful", core.ExecutionProfile{RuntimeRef: corefixture.TicketModel.RuntimeRef, Model: corefixture.TicketModel.Model, Effort: "high"}},
-		{"native", core.ExecutionProfile{RuntimeRef: "agent"}},
+		{"careful", sessionpkg.ExecutionProfile{RuntimeRef: corefixture.TicketModel.RuntimeRef, Model: corefixture.TicketModel.Model, Effort: "high"}},
+		{"native", sessionpkg.ExecutionProfile{RuntimeRef: "agent"}},
 	} {
 		req := corefixture.TicketInput(f.Dir, "select-"+selection.name)
 		req.Template, req.Content = selection.name, corefixture.WorkContent("Verify")
-		selected := mcpWork[core.WorkReceipt](t, issue, "create_ticket", req)
+		selected := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", req)
 		require.Equal(t, selection.name, selected.Ticket.Template)
 		binding := verifyTemplateTicket(t, p, massd, peer, selected, selection.want)
 		if selection.name == "native" {
@@ -370,7 +371,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	}
 }
 
-func verifyTemplateTicket(t *testing.T, p *corefixture.Process, massd *client.Client, peer *nativeSubmitPeer, work core.WorkReceipt, profile core.ExecutionProfile) core.SessionBinding {
+func verifyTemplateTicket(t *testing.T, p *corefixture.Process, massd *client.Client, peer *nativeSubmitPeer, work ticketpkg.WorkReceipt, profile sessionpkg.ExecutionProfile) sessionpkg.SessionBinding {
 	t.Helper()
 	require.NotNil(t, work.SessionBinding)
 	binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")

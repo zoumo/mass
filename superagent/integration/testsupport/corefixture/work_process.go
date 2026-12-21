@@ -7,7 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func RoleWork[T any](t *testing.T, p *Process, token, name string, request any) T {
@@ -17,8 +18,8 @@ func RoleWork[T any](t *testing.T, p *Process, token, name string, request any) 
 	return out
 }
 
-func TicketInput(workspace, id string) core.CreateTicketRequest {
-	return core.CreateTicketRequest{OperationID: id, Title: "Validate sample output", Workspace: workspace, Template: "default"}
+func TicketInput(workspace, id string) ticketpkg.CreateTicketRequest {
+	return ticketpkg.CreateTicketRequest{OperationID: id, Title: "Validate sample output", Workspace: workspace, Template: "default"}
 }
 
 type WorkEventRecord struct {
@@ -50,15 +51,15 @@ func WaitWorkEvent(t *testing.T, p *Process, id, status string) WorkEventRecord 
 	return found
 }
 
-func WorkContent(text string) *core.StructuredContent {
+func WorkContent(text string) *model.StructuredContent {
 	content := MarkdownReply(text)
 	return &content
 }
 
-func MessageRefs(ids ...string) []core.EventReference {
-	var refs []core.EventReference
+func MessageRefs(ids ...string) []ticketpkg.EventReference {
+	var refs []ticketpkg.EventReference
 	for _, id := range ids {
-		refs = append(refs, core.EventReference{Kind: "trigger_message", ID: id})
+		refs = append(refs, ticketpkg.EventReference{Kind: "trigger_message", ID: id})
 	}
 	return refs
 }

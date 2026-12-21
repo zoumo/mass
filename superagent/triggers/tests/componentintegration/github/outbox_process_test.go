@@ -17,7 +17,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
@@ -238,23 +239,23 @@ func (f *githubOutboxFixture) origin() map[string]any {
 	return message
 }
 
-func (f *githubOutboxFixture) reply(role, token string, message map[string]any, op, text string) core.OutboxItem {
+func (f *githubOutboxFixture) reply(role, token string, message map[string]any, op, text string) delivery.OutboxItem {
 	f.t.Helper()
-	return triggertest.CallRoleTool[core.OutboxItem](f.t, f.core.Endpoint+"/apis/mcp/"+role, token, "reply_trigger_message", core.ReplyRequest{
+	return triggertest.CallRoleTool[delivery.OutboxItem](f.t, f.core.Endpoint+"/apis/mcp/"+role, token, "reply_trigger_message", delivery.ReplyRequest{
 		OperationID: op, MessageID: message["id"].(string), Content: corefixture.MarkdownReply(text),
 	})
 }
 
-func (f *githubOutboxFixture) outbox(id string) core.OutboxItem {
+func (f *githubOutboxFixture) outbox(id string) delivery.OutboxItem {
 	f.t.Helper()
-	var item core.OutboxItem
+	var item delivery.OutboxItem
 	require.Equal(f.t, http.StatusOK, triggertest.Request(f.t, http.MethodGet, f.core.Endpoint, "/apis/core/v1/outbox-messages/"+id, "", nil, &item))
 	return item
 }
 
-func (f *githubOutboxFixture) await(id, status, code string) core.OutboxItem {
+func (f *githubOutboxFixture) await(id, status, code string) delivery.OutboxItem {
 	f.t.Helper()
-	var item core.OutboxItem
+	var item delivery.OutboxItem
 	triggertest.Wait(f.t, status+" "+code+" for "+id, func() bool {
 		item = f.outbox(id)
 		actual := ""
@@ -382,11 +383,11 @@ func assertTicketReplyDoesNotSend(t *testing.T, f *githubOutboxFixture, token st
 	t.Helper()
 	create := corefixture.TicketInput(f.core.Dir, "ticket-reply-only")
 	create.Content = corefixture.WorkContent("Review")
-	ticket := triggertest.CallRoleTool[core.WorkReceipt](t, f.core.Endpoint+"/apis/mcp/issue", token, "create_ticket", create).Ticket
+	ticket := triggertest.CallRoleTool[ticketpkg.WorkReceipt](t, f.core.Endpoint+"/apis/mcp/issue", token, "create_ticket", create).Ticket
 	author := f.core.WaitRoleToken("ticket", ticket.ID)
-	reply := triggertest.CallRoleTool[core.ReplyReceipt](t, f.core.Endpoint+"/apis/mcp/ticket", author, "reply_issue", core.ReplyIssueRequest{OperationID: "private", Content: corefixture.MarkdownReply("Internal detail")})
+	reply := triggertest.CallRoleTool[ticketpkg.ReplyReceipt](t, f.core.Endpoint+"/apis/mcp/ticket", author, "reply_issue", ticketpkg.ReplyIssueRequest{OperationID: "private", Content: corefixture.MarkdownReply("Internal detail")})
 	require.NotEmpty(t, reply.EventID)
-	var result struct{ Items []core.OutboxItem }
+	var result struct{ Items []delivery.OutboxItem }
 	require.Equal(t, http.StatusOK, triggertest.Request(t, http.MethodGet, f.core.Endpoint, "/apis/core/v1/outbox-messages", "", nil, &result))
 	require.Empty(t, result.Items)
 	require.Zero(t, f.posts.Load())
