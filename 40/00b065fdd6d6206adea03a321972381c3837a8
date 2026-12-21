@@ -6,6 +6,7 @@ superagent/web/tests/content-markdown.spec.ts
   s_58e1125e20f3e7::t_03cc264aa051b8 46,48-65,67-79,82-83
   s_58e1125e20f3e7::t_f2fd0fadd5a9dd 47,66,80-81,134-135,139-144
   s_58e1125e20f3e7::t_207d6e91269302 1-45,84-133,145
+  s_58e1125e20f3e7::t_2cfe7152d0d04b 136-138
 superagent/web/src/observe/diagnostics/SessionPreview.tsx
   s_58e1125e20f3e7::t_aa2e41a4cf8725 3,11-12,14-15,17-21,23,31,34-37,42-43,51,53,121,130,132-135
   s_58e1125e20f3e7::t_2adf26e564ab45 147
@@ -20,6 +21,7 @@ superagent/web/src/observe/markdownPreview.ts
   s_58e1125e20f3e7::t_666d6a49ffd42b 1-4,7-8,28-41,44-48,50-55,57,63
   s_58e1125e20f3e7::t_65e1ceb5c00b5c 5,9-16,19,21-22,24-27,60
   s_58e1125e20f3e7::t_2adf26e564ab45 42-43,49,56,58-59,61-62
+  s_58e1125e20f3e7::t_2cfe7152d0d04b 6,17-18,20,23
 superagent/web/src/observe/structured-content.css
   s_58e1125e20f3e7::t_666d6a49ffd42b 1-9
 superagent/web/src/observe/IssueView.tsx
@@ -77,6 +79,8 @@ superagent/web/src/observe/issue.css
     "t_207d6e91269302": 9,
     "t_2adf26e564ab45": 9,
     "t_2cd92fbaf392ce": 9,
+    "t_2cfe7152d0d04b": 9,
+    "t_30f4af73ea1af9": 9,
     "t_36f6216c68b144": 9,
     "t_3711f0ff1f0606": 9,
     "t_4ba9e2d886fd29": 9,
@@ -87,6 +91,7 @@ superagent/web/src/observe/issue.css
     "t_8d53d1b3902fbd": 9,
     "t_961de7691cfc15": 9,
     "t_aa2e41a4cf8725": 9,
+    "t_ebbde35264e1bd": 9,
     "t_f2fd0fadd5a9dd": 9
   }
 }
