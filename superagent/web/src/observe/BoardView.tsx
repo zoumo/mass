@@ -164,12 +164,12 @@ export default function BoardView({ query }: ViewProps) {
     previousFilter.current = { term, kind }
     const position: BoardPosition | undefined = history.state?.observerBoard
     const returning = !changed && position?.path === currentPath()
-    // The user may already be typing or navigating the board while the lists load.
-    if (returning && container.closest('.board-viewport:focus-within')) return
+    // A focused card owns the scroll position. Filter controls keep focus while results scroll into view.
+    if (container.querySelector('a:focus')) return
     const card = returning ? container.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(position.card)}"]`) : null
     if (position && card) {
       restoreScroll(container, position)
-      card.focus({ preventScroll: true })
+      if (!container.closest('.board-viewport:focus-within')) card.focus({ preventScroll: true })
       card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       return
     }
