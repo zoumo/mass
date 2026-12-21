@@ -1,0 +1,44 @@
+verification/eventstorerevision/EventStoreRevision.cfg
+  s_632426ffb2fe96::t_b35bf92aca2158 1-15
+verification/issueticketdelivery/README.md
+  s_632426ffb2fe96::t_b35bf92aca2158 1-66
+verification/issueticketdelivery/checks.json
+  s_632426ffb2fe96::t_b35bf92aca2158 1-129
+verification/eventstorerevision/mutation-controls.json
+  s_632426ffb2fe96::t_b35bf92aca2158 1-11
+massd/pkg/eventstore/file/eventstore_revision_replay_test.go
+  s_632426ffb2fe96::t_b35bf92aca2158 1-132
+verification/issueticketdelivery/Delivery.cfg
+  s_632426ffb2fe96::t_b35bf92aca2158 1-4
+superagent/core/pkg/server/issueticket_delivery_replay_test.go
+  s_632426ffb2fe96::t_b35bf92aca2158 1-421
+verification/eventstorerevision/checks.json
+  s_632426ffb2fe96::t_b35bf92aca2158 1-100
+massd/pkg/service/eventstore_revision_replay_test.go
+  s_632426ffb2fe96::t_b35bf92aca2158 1-91
+verification/eventstorerevision/EventStoreRevision.tla
+  s_632426ffb2fe96::t_b35bf92aca2158 1-134
+verification/eventstorerevision/README.md
+  s_632426ffb2fe96::t_b35bf92aca2158 1-35
+verification/issueticketdelivery/Delivery.tla
+  s_632426ffb2fe96::t_b35bf92aca2158 1-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "a4956f3801b2e441974f47da5c5a83d94e16baa3",
+  "prompts": {},
+  "sessions": {
+    "s_632426ffb2fe96": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29998-4f1e-7513-a699-35247f083d6f",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b35bf92aca2158": 5
+  }
+}
