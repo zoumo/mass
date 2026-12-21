@@ -1,0 +1,91 @@
+massd/pkg/client/websocket_subscription.go
+  s_7d0756dff69c67::t_16f044dd826d1a 60-65,226-257,381-386
+massd/pkg/client/websocket_subscription_test.go
+  s_7d0756dff69c67::t_38aa8f7b2a5733 410,582-696
+superagent/compose.example.yaml
+  s_7d0756dff69c67::t_6b7d6cf9e878ad 88-91
+superagent/core/pkg/server/core_config.go
+  s_7d0756dff69c67::t_cc2aa549fad99f 41,120-124
+superagent/core/pkg/server/execution_test.go
+  s_7d0756dff69c67::t_7fa7eaa9f1c123 534,537-556
+superagent/core/pkg/server/mcp_role_replacement_test.go
+  s_7d0756dff69c67::t_61eb78159d20d3 1-148
+superagent/core/pkg/server/mcp_role_replay_test.go
+  s_7d0756dff69c67::t_f21f3dd7fe2633 1-293
+superagent/core/pkg/server/server.go
+  s_7d0756dff69c67::t_3db3eba1c7793c 60-61
+superagent/core/pkg/server/work_reminder.go
+  s_7d0756dff69c67::t_e235beb621d113 7-8,49-53,70-86,89-138,147-152,154-156,165,168,175-195,206,210,213,216-281
+superagent/core/pkg/server/work_reminder_test.go
+  s_7d0756dff69c67::t_e25e1086650262 5-9,11,13,15,17-18,20,24-111,139-140,159-165,185-336
+superagent/docs/modules/triggers.md
+  s_7d0756dff69c67::t_d6d51697c44607 232-305
+superagent/integration/testsupport/corefixture/event_dispatch_process.go
+  s_7d0756dff69c67::t_d9e583e33fc0d7 24
+superagent/tests/componentintegration/core/mcp_role_process_replay_test.go
+  s_7d0756dff69c67::t_8f51f566406f35 1-161
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_7d0756dff69c67::t_814bb580134030 370-398,1100-1154
+superagent/triggers/github.config.example.yaml
+  s_7d0756dff69c67::t_d80661a9fc32ed 8-11
+superagent/triggers/pkg/github/ci.go
+  s_7d0756dff69c67::t_5bb9517a94a1d6 94-101
+superagent/triggers/pkg/github/config.go
+  s_7d0756dff69c67::t_642e280e9c52c1 22-28
+superagent/triggers/pkg/github/config_test.go
+  s_7d0756dff69c67::t_5431056a1ab4b6 124-163
+superagent/triggers/pkg/github/discussion_scan.go
+  s_7d0756dff69c67::t_adf2a0136c604b 32-42
+superagent/triggers/pkg/github/discussion_test.go
+  s_7d0756dff69c67::t_fbd0adfefef5e2 4,72,212-213,244,344,461,464
+superagent/triggers/pkg/github/issue_scan.go
+  s_7d0756dff69c67::t_dde03e52969190 1-92
+superagent/triggers/pkg/github/object.go
+  s_7d0756dff69c67::t_e9c13fbfe286dc 1-733
+superagent/triggers/pkg/github/object_store.go
+  s_7d0756dff69c67::t_cbf618b68d34ff 1-494
+superagent/triggers/pkg/github/objects.go
+  s_7d0756dff69c67::t_8b4cd23873baca 44-72,135,150-161,166-318,320
+superagent/triggers/pkg/github/policy.go
+  s_7d0756dff69c67::t_50488de7ce244b 1-300
+superagent/triggers/pkg/github/policy_migration.go
+  s_7d0756dff69c67::t_995042f6c625ee 1-447
+superagent/triggers/pkg/github/policy_recovery_test.go
+  s_7d0756dff69c67::t_2ee3c673a9caf4 1-134
+superagent/triggers/pkg/github/policy_switch_test.go
+  s_7d0756dff69c67::t_db5dd60647e2e2 1-642
+superagent/triggers/pkg/github/policy_test.go
+  s_7d0756dff69c67::t_a76921e9b4c948 1-837
+superagent/triggers/pkg/github/run.go
+  s_7d0756dff69c67::t_148831acba80b7 9,86-90,94-98,130-135,143-150,152-159,161,165-171,264-585,611,635-641,667,696-822,836,846-860
+superagent/triggers/pkg/github/store.go
+  s_7d0756dff69c67::t_0f0e35ed3e3557 56,73,107,121,126,433,462-509,565-570,587-607
+superagent/triggers/tests/componentintegration/github/label_filter_process_test.go
+  s_7d0756dff69c67::t_b247ca71fd69a0 1-145
+superagent/triggers/tests/componentintegration/github/wire_test.go
+  s_7d0756dff69c67::t_3f6b1ddf847235 12-17,37,46-57
+verification/rolemcp/README.md
+  s_7d0756dff69c67::t_214377c5ffed6f 1-61
+verification/rolemcp/RoleMCP.cfg
+  s_7d0756dff69c67::t_749dee48fe47b4 1-6
+verification/rolemcp/RoleMCP.tla
+  s_7d0756dff69c67::t_7e528ba2efa54d 1-151
+verification/rolemcp/checks.json
+  s_7d0756dff69c67::t_1bc8eba0c2e844 1-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "b08eaa6f26d3a563c8e341ef96c8a9316fdc9bb3",
+  "prompts": {},
+  "sessions": {
+    "s_7d0756dff69c67": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a299e6-93eb-7600-a60c-b4d0d4f625a3",
+        "model": "group/free-worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
