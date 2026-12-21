@@ -172,7 +172,7 @@ export default function RouterView({ query }: ViewProps) {
   useLayoutEffect(() => {
     history.replaceState({ ...history.state, observerRouterFlowLimit: flowLimit }, '')
   }, [flowLimit])
-  const shared = useFlowPages<RouterMessage>(flowPath)
+  const shared = useFlowPages<RouterMessage>(flowPath, 'independent')
   const resized = usePages<RouterMessage>(path === flowPath ? '' : path)
   const list = path === flowPath ? shared : resized
   const onPage = list.data?.find(row => row.id === selected)
@@ -195,7 +195,7 @@ export default function RouterView({ query }: ViewProps) {
     navigate(viewHref('router', id === selected ? '' : id, { limit }))
   }
   const flowSelection = selected ? rows.find(row => row.id === selected) : undefined
-  const showFlow = selected ? Boolean(flowSelection) : Boolean(shared.flow.data?.length)
+  const showFlow = selected ? Boolean(flowSelection) : Boolean(shared.flow.data?.length || shared.flow.next)
   return <div className="router-workspace">
     {showFlow && <RouterFlow list={shared} selected={flowSelection} limit={limit}/>}
     <section className="panel paged-panel router-panel" aria-label="最近路由消息">

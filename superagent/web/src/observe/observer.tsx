@@ -305,24 +305,32 @@ export function usePages<T>(path: string, autoPageLimit?: number) {
   return { ...current, more: () => append(false), moreForFlow: () => append(true) }
 }
 
-// A fixed query has a single cursor chain. A diagram may read ahead while
-// the list reveals those same pages one at a time, including short pages.
-export function useFlowPages<T>(path: string) {
+// Consumers share one cursor chain. A flow whose list can reset independently
+// must also record the pages it consumes from the list's cache.
+export function useFlowPages<T>(path: string, flowRange: 'shared' | 'independent' = 'shared') {
   const pages = usePages<T>(path)
   const [, render] = useReducer(value => value + 1, 0)
-  const count = savedCount(path)
-  const boundary = count < pages.boundaries.length ? pages.boundaries[count - 1] : undefined
-  const flow = {
-    ...pages, path: path + '/' + pages.snapshot, error: pages.flowError, more: pages.moreForFlow,
+
+  function range(key: string, append: () => Promise<void>) {
+    const count = savedCount(key)
+    const boundary = count < pages.boundaries.length ? pages.boundaries[count - 1] : undefined
+    return {
+      data: boundary ? pages.data?.slice(0, boundary.end) : pages.data,
+      next: boundary ? boundary.next : pages.next,
+      async more() {
+        if (!boundary) return append()
+        saveCount(key, count + 1)
+        render()
+      },
+    }
   }
+
+  const flow = flowRange === 'independent'
+    ? range('flow/' + path, pages.moreForFlow)
+    : { more: pages.moreForFlow }
   return {
-    ...pages, flow,
-    data: boundary ? pages.data?.slice(0, boundary.end) : pages.data,
-    next: boundary ? boundary.next : pages.next,
-    async more() {
-      if (!boundary) return pages.more()
-      saveCount(path, count + 1)
-      render()
-    },
+    ...pages,
+    ...range(path, pages.more),
+    flow: { ...pages, ...flow, path: path + '/' + pages.snapshot, error: pages.flowError },
   }
 }
