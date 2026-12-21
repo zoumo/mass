@@ -183,3 +183,76 @@ for (const [view, listName, detailName] of [
     await expect(detail).toBeHidden()
   })
 }
+
+const messages = Array.from({ length: 50 }, (_, index) => ({
+  id: 'message-' + index, text: 'Example incoming message ' + index + ' example',
+  source: 'dws', acceptance: 'accepted', receivedAt: '2026-01-01T00:00:00Z',
+}))
+
+test('Message returns to the same visible row after wrapping changes in detail', async ({ page }) => {
+  await page.route('**/apis/core/v1/trigger-messages?*', route => route.fulfill({ json: { items: messages } }))
+  await page.route('**/apis/core/v1/trigger-messages/message-45?*', route => route.fulfill({ json: messages[45] }))
+  await page.setViewportSize({ width: 760, height: 400 })
+  await page.goto('/console/message?threadId=release')
+  const row = page.locator('.message-row').nth(45)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width: 760, height: 400 })
+    await row.press('Enter')
+    const back = page.getByRole('link', { name: '返回消息列表' })
+    await expect(back).toBeVisible()
+    await page.setViewportSize({ width, height: 844 })
+    await back.press('Enter')
+    await expect(page).toHaveURL('/console/message?threadId=release')
+    await expect(row).toBeFocused()
+    await expect(row.locator('.row-title')).toBeInViewport({ ratio: 1 })
+    // Nearest scrolling rounds to CSS pixels on fractional row boundaries.
+    await expect(row).toBeInViewport({ ratio: 0.99 })
+    const list = page.locator('.object-scroll')
+    const position = await list.evaluate(node => node.scrollTop)
+    await page.keyboard.press('Enter')
+    await back.press('Enter')
+    await expect(row).toBeFocused()
+    await expect(list).toHaveJSProperty('scrollTop', position)
+  }
+})
+
+for (const view of ['board', 'message']) {
+  test(`${view} keeps keyboard focus visible on disconnect and respects manual scrolling`, async ({ page, context }) => {
+    await page.clock.install()
+    await page.setViewportSize({ width: 390, height: 300 })
+    const tickets = messages.map(({ id, receivedAt }, index) => ({
+      id, issueId: 'parent', title: 'Task ' + index, status: 'active', createdAt: receivedAt,
+    }))
+    await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items: [] } }))
+    await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: tickets } }))
+    await page.route('**/apis/core/v1/trigger-messages?*', route => route.fulfill({ json: { items: messages } }))
+    await page.goto('/console/' + view)
+    const rows = page.locator(view === 'board' ? '.lane-card' : '.message-row')
+    await rows.first().focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    const third = rows.nth(2)
+    const alert = page.getByRole('alert').filter({ hasText: '浏览器已离线' })
+    const list = third.locator('..')
+    for (const offline of [true, false]) {
+      await context.setOffline(offline)
+      await expect(alert).toBeVisible({ visible: offline })
+      await expect(third).toBeFocused()
+      if (offline) await expect(alert).toBeInViewport({ ratio: 1 })
+      await expect(third).toBeInViewport({ ratio: 0.99 })
+    }
+
+    await list.evaluate(node => node.scrollTop = 600)
+    await expect(third).not.toBeInViewport()
+    await page.clock.fastForward(6000)
+    for (const offline of [true, false]) {
+      await context.setOffline(offline)
+      await expect(alert).toBeVisible({ visible: offline })
+      await expect(third).toBeFocused()
+      await expect(list).toHaveJSProperty('scrollTop', 600)
+    }
+    await page.keyboard.press('Tab')
+    await expect(rows.nth(3)).toBeFocused()
+    await expect(rows.nth(3)).toBeInViewport({ ratio: 0.99 })
+  })
+}

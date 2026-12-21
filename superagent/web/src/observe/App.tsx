@@ -1,5 +1,5 @@
 import PaneResizer from './PaneResizer'
-import { lazy, Suspense, useEffect, useState, type ComponentType, type MouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type MouseEvent } from 'react'
 import { Activity, BarChart3, Boxes, CircleDot, GitBranch, ListTree, Mail, MessagesSquare, Pause, Play, Radio, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { RefreshContext, boardReturnHref, consoleRoute, navigate, navigationViews, observerHome, observerView, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
 import MessageView from './MessageView'
@@ -38,6 +38,18 @@ export default function App() {
   return <ObserverApp route={route}/>
 }
 
+// The card and row focus rings are inset. Account for fractional scroll positions.
+function fullyVisible(target: Element) {
+  const box = target.getBoundingClientRect()
+  for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+    const style = getComputedStyle(parent)
+    const bounds = parent.getBoundingClientRect()
+    if (style.overflowY !== 'visible' && (box.top < bounds.top - 0.5 || box.bottom > bounds.bottom + 0.5)) return false
+    if (style.overflowX !== 'visible' && (box.left < bounds.left - 0.5 || box.right > bounds.right + 0.5)) return false
+  }
+  return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth
+}
+
 function ObserverApp({ route }: { route: URL }) {
   const query = route.searchParams
   const view = observerView(route)
@@ -52,8 +64,21 @@ function ObserverApp({ route }: { route: URL }) {
   const pauseLabel = paused ? '恢复自动刷新' : '暂停自动刷新'
   const refreshMs = !diagnostics && view === 'metrics' ? 30000 : 5000
   const refresh = () => setRevision((tick) => tick + 1)
+  const visibleFocus = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    const target = visibleFocus.current
+    visibleFocus.current = null
+    if (target && target === document.activeElement && !fullyVisible(target)) {
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [online])
   useEffect(() => {
-    const update = () => setOnline(navigator.onLine)
+    const update = () => {
+      // Preserve deliberate scrolling away from a focused item.
+      const target = document.activeElement
+      visibleFocus.current = target?.matches(':is(.lane-card, .message-row):focus-visible') && fullyVisible(target) ? target : null
+      setOnline(navigator.onLine)
+    }
     window.addEventListener('online', update)
     window.addEventListener('offline', update)
     const timer = window.setInterval(() => {

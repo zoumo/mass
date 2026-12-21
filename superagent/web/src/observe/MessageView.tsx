@@ -50,6 +50,7 @@ function Messages({ query }: ViewProps) {
       const target = Array.from(listRef.current.querySelectorAll<HTMLAnchorElement>('.message-row'))
         .find(link => new URL(link.href).searchParams.get('id') === previousSelection.current)
       target?.focus({ preventScroll: true })
+      target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
     previousSelection.current = requested
   }, [requested, wide])

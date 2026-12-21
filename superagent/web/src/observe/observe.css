@@ -126,6 +126,7 @@ summary::-webkit-details-marker { display: none }
 .detail-sidebar h2 { font-size: 14px; font-weight: 620; }
 .object-overview dt { color: var(--muted); }
 .mobile-properties-link, .object-back, .mobile-back, .properties-back { padding: 4px; border-radius: 6px; color: var(--muted); }
+.object-back:focus-visible { outline-offset: -2px }
 .object-subpage { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); max-width: 720px; margin-inline: auto; }
 .mobile-properties-link { display: none; }
 .object-back, .mobile-back, .properties-back { display: flex; align-items: center; gap: 7px; width: fit-content; margin-bottom: 12px; font-size: 13px; color: var(--muted) }
@@ -253,7 +254,12 @@ body { background: var(--canvas); color: var(--text); }
 .detail-mode .workspace,
 .prototype-mode .workspace { padding-top: var(--page-padding-block); padding-bottom: var(--page-padding-block); }
 
-.workspace:has(> .message-layout, > .object-workspace) {
+/* Leave room for the offline notice above the board's minimum height. */
+@media (max-height: 520px) {
+  .workspace:has(> .board-viewport) > .read-error { padding-block: var(--space-1); margin-bottom: var(--space-2); }
+}
+.workspace:has(> .board-viewport) { overflow: auto; }
+.workspace:has(> .board-viewport, > .message-layout, > .object-workspace) {
   display: flex;
   flex-direction: column;
   height: calc(var(--pane-height) + 2 * var(--page-padding-block));
