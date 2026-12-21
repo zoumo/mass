@@ -1,0 +1,129 @@
+{
+  "model": "Delivery.tla",
+  "replays": [
+    {
+      "name": "store",
+      "package": "./superagent/core/pkg/server",
+      "tests": [
+        "TestIssueTicketDeliveryOutboxReplay",
+        "TestIssueTicketDeliveryInternalEventReplay",
+        "TestIssueTicketReferenceExpansionFailurePreservesEvent",
+        "TestIssueTicketLateReplyGeneration",
+        "TestBindingRecoveryRestart"
+      ]
+    },
+    {
+      "name": "process",
+      "package": "./superagent/tests/componentintegration/core",
+      "tests": [
+        "TestInternalEventRestartAfterLostReceipt",
+        "TestInternalEventLateHistoryAfterNewWork",
+        "TestOutboxDurableResultAndRetry",
+        "TestOutboxPermanentFailureEvent",
+        "TestTicketMarkdownPromptThroughNativePeer"
+      ]
+    }
+  ],
+  "mutations": {
+    "lateReply": {
+      "error": "Invariant LateReplyGenerationSafe is violated",
+      "test": "TestIssueTicketLateReplyGeneration",
+      "replay": "store",
+      "file": "work_reminder.go",
+      "source_package": "./superagent/core/pkg/server",
+      "old": "reply.internal_info->>'$.sessionBindingId'=? AND reply.internal_info->>'$.dispatchEventId'=d.event_id",
+      "new": "reply.internal_info->>'$.sessionBindingId'=?",
+      "message": "older dispatch reply closed new work"
+    },
+    "lostReceipt": {
+      "error": "Invariant ConfirmedNotResent is violated",
+      "test": "TestIssueTicketDeliveryOutboxReplay",
+      "replay": "store",
+      "file": "outbox_channel.go",
+      "source_package": "./superagent/core/pkg/delivery",
+      "old": "if item.Status != req.Expected.Status || current != expected {",
+      "new": "if false && current != expected {",
+      "message": "stale unknown receipt reopened"
+    },
+    "retryReplay": {
+      "error": "Invariant NoDuplicateSideEffect is violated",
+      "test": "TestBindingRecoveryRestart",
+      "replay": "store",
+      "file": "internal_event_dispatch.go",
+      "source_package": "./superagent/core/pkg/server",
+      "old": "AND attempts->>'$[#-1].deferredBy' IS NULL",
+      "new": "AND FALSE",
+      "message": "A eligible for implicit replay"
+    },
+    "referenceExpansionFailure": {
+      "error": "Invariant ReferenceFailurePreserved is violated",
+      "test": "TestIssueTicketReferenceExpansionFailurePreservesEvent",
+      "replay": "store",
+      "file": "internal_event_dispatch.go",
+      "source_package": "./superagent/core/pkg/server",
+      "old": "err = view.loadStructuredTriggerMessage(ctx, tx, b)",
+      "new": "_ = view.loadStructuredTriggerMessage(ctx, tx, b)",
+      "message": "selection swallowed expansion error"
+    },
+    "duplicateNotification": {
+      "error": "Invariant NoDuplicateSideEffect is violated",
+      "test": "TestIssueTicketDeliveryOutboxReplay",
+      "replay": "store",
+      "file": "outbox_channel.go",
+      "source_package": "./superagent/core/pkg/delivery",
+      "old": "if err := enqueueOutboxFailure(ctx, tx, item); err != nil {\n\t\t\treturn item, err\n\t\t}",
+      "new": "if err := enqueueOutboxFailure(ctx, tx, item); err != nil {\n\t\t\treturn item, err\n\t\t}\n\t\tif err := enqueueOutboxFailure(ctx, tx, item); err != nil {\n\t\t\treturn item, err\n\t\t}",
+      "message": "permanent failure notification duplicated"
+    },
+    "duplicate": {
+      "error": "Invariant AtMostOneSettlement is violated",
+      "test": "TestIssueTicketDeliveryInternalEventReplay",
+      "replay": "store",
+      "file": "internal_event_dispatch.go",
+      "source_package": "./superagent/core/pkg/server",
+      "old": "WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome' IS NULL",
+      "new": "WHERE event_id=? AND attempts->>'$[#-1].id'=?",
+      "message": "duplicate receipt rewrote settled outcome"
+    },
+    "wrongAttempt": {
+      "error": "Invariant TraceableOrder is violated",
+      "test": "TestIssueTicketDeliveryInternalEventReplay",
+      "replay": "store",
+      "file": "internal_event_dispatch.go",
+      "source_package": "./superagent/core/pkg/server",
+      "old": "WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome' IS NULL",
+      "new": "WHERE event_id=? AND ? IS NOT NULL AND attempts->>'$[#-1].outcome' IS NULL",
+      "message": "foreign attempt wrote an outcome"
+    },
+    "wrongTarget": {
+      "error": "Invariant TraceableOrder is violated",
+      "test": "TestIssueTicketDeliveryInternalEventReplay",
+      "replay": "store",
+      "file": "internal_event_dispatch.go",
+      "source_package": "./superagent/core/pkg/server",
+      "old": "WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome' IS NULL",
+      "new": "WHERE ? IS NOT NULL AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome' IS NULL",
+      "message": "receipt crossed event boundary"
+    },
+    "wrongMessage": {
+      "error": "Invariant TraceableOrder is violated",
+      "test": "TestIssueTicketDeliveryOutboxReplay",
+      "replay": "store",
+      "file": "outbox_channel.go",
+      "source_package": "./superagent/core/pkg/delivery",
+      "old": "item.OutboxState = next",
+      "new": "item.OutboxState = next\n\tif req.Outcome == \"sent\" { item.MessageID = \"mass-m2\" }",
+      "message": "confirmed receipt changed message identity"
+    },
+    "rawLoss": {
+      "error": "Invariant ReferenceFailurePreserved is violated",
+      "test": "TestIssueTicketReferenceExpansionFailurePreservesEvent",
+      "replay": "store",
+      "file": "internal_event_dispatch.go",
+      "source_package": "./superagent/core/pkg/server",
+      "old": "err = view.loadStructuredTriggerMessage(ctx, tx, b)",
+      "new": "err = view.loadStructuredTriggerMessage(ctx, tx, b)\n\t\t\tif err != nil {\n\t\t\t\t_, _ = tx.ExecContext(ctx, \"DELETE FROM internal_events WHERE event_id=?\", view.ID)\n\t\t\t\t_ = tx.Commit()\n\t\t\t}",
+      "message": "raw route request disappeared"
+    }
+  }
+}
