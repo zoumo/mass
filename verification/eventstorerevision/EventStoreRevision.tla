@@ -58,14 +58,15 @@ AppendFact ==
 Flush ==
     /\ running
     /\ flushed' = Len(wal)
-    /\ durable' = IF Fault = "lost_flush" THEN durable ELSE Len(wal)
+    /\ durable' = Len(wal)
     /\ UNCHANGED <<running, wal, checkpoint, history, snapshot, readAt,
                    live, currentSource, savedSource>>
 
 Crash ==
     /\ running
     /\ running' = FALSE
-    /\ wal' = SubSeq(wal, 1, durable)
+    \* A falsely acknowledged flush loses its data on crash.
+    /\ wal' = IF Fault = "lost_flush" THEN <<>> ELSE SubSeq(wal, 1, durable)
     /\ live' = <<>>
     /\ UNCHANGED <<durable, flushed, checkpoint, history, snapshot, readAt,
                    currentSource, savedSource>>
@@ -114,7 +115,13 @@ TypeOK ==
     /\ {currentSource, savedSource} \subseteq {1, 2}
     /\ \A s \in {wal, history, snapshot, live} : s \in Seq(SeqSet(Facts))
 
-DurableSurvivesCrash == running \/ wal = Prefix(flushed)
+\* Only Flush advances the reference. Recovery must preserve it even before
+\* the first projection, while later appends may extend the unflushed tail.
+DurableSurvivesCrash ==
+    /\ durable = flushed
+    /\ flushed <= Len(wal)
+    /\ SubSeq(wal, 1, flushed) = Prefix(flushed)
+    /\ (~running => Len(wal) = flushed)
 ReplayIdempotent == Unique(wal) /\ wal = Prefix(Len(wal))
 ProjectionBounded == readAt <= checkpoint /\ checkpoint <= durable /\ durable <= Len(wal)
 HistoryMonotonic == history = Expected(checkpoint)
