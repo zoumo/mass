@@ -49,7 +49,7 @@ test('Issue, Ticket and Trigger workspaces preserve cross-view links and explici
   await expect(message.getByTestId('message-body')).toHaveText('Original input observer-routing')
   await message.getByRole('button', { name: 'Router', exact: true }).first().click()
   await expect(message.getByRole('region', { name: '路径详情' })).toContainText('已忽略 · Observer ignore reason')
-  await expect(page.getByRole('textbox', { name: '按线程 ID 筛选' })).toHaveValue(/^dws:/)
+  await expect(page.getByRole('button', { name: '按线程 ID 筛选' })).toHaveText(/^dws:/)
   await page.goBack()
   await issue
     .getByRole('region', { name: 'Ticket 子任务' })

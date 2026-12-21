@@ -9,11 +9,12 @@ const labels = {
 
 type Props = {
   page: keyof typeof labels
+  title?: string
   value: string
   commit: (value: string) => void
 }
 
-export default function ListSearch({ page, value, commit }: Props) {
+export default function ListSearch({ page, title, value, commit }: Props) {
   const [draft, setDraft] = useState<string | null>(null)
   const expanded = draft !== null
   const input = useRef<HTMLInputElement>(null)
@@ -51,7 +52,7 @@ export default function ListSearch({ page, value, commit }: Props) {
     if (!composing.current && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) collapse()
   }}>
     <div className="list-search-heading">
-      <h2>{label.title}</h2>
+      <h2>{title ?? label.title}</h2>
       <button type="button" className="list-search-toggle" id={toggleId}
         aria-expanded={expanded} aria-label={expanded ? '收起搜索' : label.input}
         title={expanded ? '收起搜索 (Esc)' : value || label.input}
