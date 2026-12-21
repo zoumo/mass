@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { fixtureTriggerHeaders, routing } from './endpoints.mjs'
+import { fixtureTriggerHeaders, main, routing } from './endpoints.mjs'
 
 test('Watchdog shows the latest read-only result and links to Issue and Ticket', async ({ page, request }) => {
  const tickets = await (await request.get(routing + '/apis/core/v1/tickets?limit=1')).json()
@@ -82,7 +82,15 @@ test('committed lists, full original text, Thread navigation and safe rendering'
  const bad: string[] = []
  page.on('pageerror', e => bad.push(e.message))
  const methods: string[] = []
- page.on('request', request => { if (request.url().includes('/v1/')) { methods.push(request.method()); expect(request.headers()['authorization']).toBeUndefined() } })
+ page.on('request', request => {
+  if (!request.url().includes('/v1/')) return
+  expect(request.headers()['authorization']).toBeUndefined()
+  if (request.url() === `${main}/apis/core/v1/telemetry/traces`) {
+   expect(request.method()).toBe('POST')
+   return
+  }
+  methods.push(request.method())
+ })
  await page.goto('/console/?view=messages&mode=records')
  await expect(page.getByText('核心服务已就绪', { exact: true })).toBeVisible()
  await expect(page.getByText('显示 50 条消息', { exact: false })).toBeVisible()
@@ -105,6 +113,7 @@ test('committed lists, full original text, Thread navigation and safe rendering'
  await expect(page.getByText('显示 56 条消息', { exact: false })).toBeVisible()
  await expect(page.getByRole('button', { name: '加载更多' })).toHaveCount(0)
  expect(bad).toEqual([])
+ expect(methods.length).toBeGreaterThan(0)
  expect(methods.every(method => method === 'GET')).toBeTruthy()
 })
 
