@@ -178,7 +178,14 @@ at a time. Focus the detail when it opens and provide a link back to the
 list. On return, restore the loaded pages and scroll position, then focus
 the selected row.
 
-Lead with the object path, title and summary. Keep the Issue activity and
+Fill the viewport between 24 px top and bottom insets. Give any global
+alert space above the panes. Scroll the list and detail independently.
+Align the list, overview card and content-sized properties panel at the top
+for both the default selection and explicit IDs. Put the ID beside the
+type and status in the overview. Use the rail for board navigation and
+keep copy and parent links in the overview.
+
+Follow the metadata with the title and summary. Keep the Issue activity and
 Ticket progress diagrams available from both lists and deep links. Let
 readers inspect deliveries, returns and replies, follow related records
 and load earlier Ticket Sessions.
@@ -192,6 +199,15 @@ available, then offer its actions.
 Load Issue subtasks in pages of 50. While a cursor remains, label the count
 as the number loaded and offer the next page. Show the total after the
 last page arrives.
+
+### Issue conversations
+
+Above 850 px, size the Issue list, timeline and group information or message
+detail to the same available height, with the same 24 px insets and space
+for alerts. Scroll each pane independently. Keep search, pagination and
+the jump to the latest message accessible as the viewport changes.
+At 850 px or less, place context below the timeline. At 610 px or less,
+move the Issue list above the timeline and scroll its rows horizontally.
 
 ### Trace and Metrics
 

@@ -101,11 +101,10 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   const latest = events[0]
   return <article aria-label="当前 Ticket" className="ticket-detail">
     <div className="detail-main">
-    <div className="detail-page-breadcrumb"><a href={viewHref('board')}>看板</a><span>/</span><span>Ticket</span><span>/</span><strong>{id}</strong></div>
     {error}
     <section className="panel ticket-overview">
       <div className="source-line"><ObjectAvatar kind="ticket" label="Ticket" href={sessionChatHref('ticket', id)} title="与当前 Ticket Session 对话"/>
-        <TypeLabel kind="ticket"/><StatusToken compact status={ticket.status}/>
+        <TypeLabel kind="ticket"/><code>{id}</code><StatusToken compact status={ticket.status}/>
         <a href={viewHref('issue', ticket.issueId)}>{issue.data?.title || ticket.issueId}<ChevronRight size={14}/></a></div>
       <div className="observable-actions"><CopyLink href={viewHref('ticket',id,{issueId:scope})}/></div>
       <h2>{ticket.title}</h2>

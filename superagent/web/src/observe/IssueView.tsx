@@ -201,12 +201,12 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
   if (propertiesOnly) return <div className="object-properties-page">{error}{loading}{properties}</div>
   return <article aria-label="当前 Issue" className="message-detail issue-detail">
     <div className="detail-main">
-    <div className="detail-page-breadcrumb"><a href={viewHref('board')}>看板</a><span>/</span><span>Issue</span><span>/</span><strong>{id}</strong></div>
     {error}
     {loading}
     {t && <section className="panel detail-body">
       <div className="source-line"><ObjectAvatar kind="issue" label="Issue" href={sessionChatHref('issue', id)} title="与 Issue Session 对话"/>
-        <TypeLabel kind="issue"/><StatusToken compact status={t.status}/><CopyLink href={viewHref('issue', id, {filter: filter==='all' ? '' : filter})}/></div>
+        <TypeLabel kind="issue"/><code>{id}</code><StatusToken compact status={t.status}/>
+        <CopyLink href={viewHref('issue', id, {filter: filter==='all' ? '' : filter})}/></div>
       <h2 tabIndex={-1}>{t.title || id}</h2>
       {t.summary && <section aria-label="当前摘要"><h3>摘要</h3><StructuredContent content={t.summary}/></section>}
       {t.statusContent && <section aria-label="状态说明"><h3>状态说明</h3><StructuredContent content={t.statusContent}/></section>}

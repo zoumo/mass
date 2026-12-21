@@ -159,7 +159,7 @@ function Conversation({ issueId, filter, eventId, href, timeline, groupTickets }
       {timeline.error && <ReadError error={timeline.error} stale={!!timeline.data}/>}
       <Timeline key={filter} timeline={timeline} eventId={eventId} eventHref={id => href(issueId, filter, id)}/>
     </section>
-    <aside ref={context} className="panel conversation-context" aria-label={eventId ? '消息详情' : '群组信息'} tabIndex={-1}>
+    <aside key={eventId} ref={context} className="panel conversation-context" aria-label={eventId ? '消息详情' : '群组信息'} tabIndex={-1}>
       <header className="conversation-aside-heading">
         <h2>{eventId ? '消息详情' : '群组信息'}</h2>
         {eventId && <div><CopyLink href={href(issueId, filter, eventId)}/><a href={href(issueId, filter)} aria-label="关闭消息详情"><X size={17}/></a></div>}

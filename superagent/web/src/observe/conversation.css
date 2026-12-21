@@ -5,8 +5,8 @@
   gap: 14px;
   align-items: stretch;
 }
-.conversation-sidebar, .conversation-context, .conversation-feed { min-width: 0; overflow: hidden }
-.conversation-feed { display: flex; flex-direction: column }
+.conversation-sidebar, .conversation-context, .conversation-feed { min-width: 0; overflow: auto }
+.conversation-sidebar, .conversation-feed { display: flex; flex-direction: column }
 .conversation-sidebar-heading, .conversation-aside-heading { padding: 14px 15px; border-bottom: 1px solid var(--line) }
 .conversation-sidebar-heading h2, .conversation-aside-heading h2 { font-size: 14px; font-weight: 650 }
 .conversation-aside-heading, .conversation-aside-heading > div { display: flex; align-items: center; justify-content: space-between; gap: 6px }
@@ -16,7 +16,8 @@
   min-width: 0; width: 100%; padding: 4px 8px;
   background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; font-size: 12px;
 }
-.conversation-issues { list-style: none; padding: 6px; margin: 0; max-height: max(380px, calc(100dvh - 320px)); overflow: auto }
+.conversation-issues { list-style: none; padding: 6px; margin: 0; overflow: auto }
+.conversation-issues:not(:empty) { flex: 1 1 auto }
 .conversation-issues li { display: flex; gap: 8px; padding: 5px 8px; align-items: center; border: 1px solid transparent; border-radius: 7px }
 .conversation-issues li:hover { background: var(--panel-raised) }
 .conversation-issues li[data-selected=true] { background: var(--wb-selected) }
@@ -36,7 +37,7 @@
 .conversation-filters a:hover { color: var(--text); background: var(--panel-raised) }
 .conversation-filters a[aria-current] { color: var(--text); background: var(--wb-selected) }
 .conversation-scroll {
-  flex: 1 1 auto; min-height: 300px; max-height: max(380px, calc(100dvh - 384px)); padding: 0 16px 6px;
+  flex: 1 1 auto; min-height: 120px; padding: 0 16px 6px;
   overflow: auto; overflow-anchor: none; scrollbar-color: var(--line) transparent; scrollbar-width: thin; overscroll-behavior: contain;
 }
 .conversation-earlier { display: flex; justify-content: center; padding-top: 8px }
@@ -76,6 +77,8 @@
 }
 @media (max-width: 850px) {
   .conversation-workspace { grid-template-columns: minmax(165px, .75fr) minmax(0, 2fr) }
+  .conversation-sidebar, .conversation-feed { max-height: calc(100dvh - 2 * var(--page-padding-block)) }
+  .conversation-scroll { min-height: 300px }
   .conversation-context { grid-column: 2 }
   .conversation-sidebar { grid-row: 1 / 3 }
 }

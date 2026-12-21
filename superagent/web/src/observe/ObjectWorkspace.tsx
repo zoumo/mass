@@ -83,7 +83,7 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
         {list.data?.length === 0 && <p className="empty">暂无 {name} 记录</p>}
       </div>
     </aside>
-    <section ref={details} tabIndex={-1} className={'detail-column' + (requested ? ' detail-route' : '')} aria-label={name + ' 详情'}>
+    <section key={id} ref={details} tabIndex={-1} className="detail-column" aria-label={name + ' 详情'}>
       {detailId && <a className="mobile-back" href={listHref} onClick={event => {
         if (history.state?.observerPrevious === listHref && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
           event.preventDefault()

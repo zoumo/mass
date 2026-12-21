@@ -176,48 +176,26 @@ body { background: var(--canvas); color: var(--text); }
 .detail-mode .workspace,
 .prototype-mode .workspace { padding-top: var(--page-padding-block); padding-bottom: var(--page-padding-block); }
 
-.object-workspace .detail-column { container-type: inline-size; overflow-wrap: anywhere; }
-
-/* Dedicated object detail workspace. */
-.detail-route .issue-detail,
-.detail-route .ticket-detail {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 292px;
-  gap: 0;
-  min-height: calc(100dvh - 2 * var(--page-padding-block));
-  background: var(--canvas);
+.workspace:has(> .object-workspace, > .conversation-workspace) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding-bottom: var(--page-padding-block);
 }
-.detail-route .detail-main { min-width: 0; padding: 24px 42px 42px; display: grid; gap: 18px; align-content: start; }
-.detail-route .detail-properties { min-width: 0; padding: 24px 20px; background: var(--panel); border: 0; border-radius: 0; position: static; }
-.detail-page-breadcrumb { display: flex; gap: 9px; align-items: center; color: var(--faint); font-size: 12px; }
-.detail-page-breadcrumb a { color: var(--muted); text-decoration: none; }
-.detail-page-breadcrumb strong { color: var(--text); font-weight: 500; }
-.detail-route .detail-body,
-.detail-route .ticket-overview { padding: 0 0 24px; border: 0; border-radius: 0; background: transparent; }
-.detail-route .detail-body h2,
-.detail-route .ticket-overview h2 { font-size: 28px; line-height: 1.25; letter-spacing: -.04em; margin: 18px 0 10px; }
-.detail-route .detail-body h3 { font-size: 14px; margin: 20px 0 0; color: var(--text); }
-.detail-route .source-line { margin-bottom: 0; }
-.detail-route .issue-links, .detail-route .ticket-links { gap: 8px 14px; }
-.detail-route .panel { border-radius: var(--radius-sm); }
-.detail-route .panel-heading { background: var(--panel); border-bottom-color: var(--line); }
-.detail-route .detail-properties h2 { font-size: 15px; margin: 0 0 18px; }
-.detail-route .detail-properties dl { gap: 15px; }
-.detail-route .detail-properties dt { color: var(--faint); font-size: 11px; }
-.detail-route .detail-properties dd { color: var(--muted); font-size: 12px; margin: -8px 0 0; }
-.detail-route .detail-property-links { gap: 11px; border-top-color: var(--line-soft); }
-.detail-route .detail-property-links a { display: block; color: var(--link); font-size: 11px; text-decoration: none; }
-.detail-route .detail-property-links a:hover { color: var(--text); }
-.detail-route .issue-row-facts { background: var(--canvas); border-left-color: var(--teal); }
-.detail-route .ticket-event-detail { border-left-color: var(--teal); background: var(--canvas); }
-.detail-route .perspective-flow .flow-canvas { background: var(--panel); background-image: none; padding: 6px 18px; }
-.detail-route .perspective-flow .flow-canvas > li + li { border-top: 1px solid var(--line-soft); }
+@media (max-width: 850px) {
+  .workspace:has(> .conversation-workspace) { height: auto; }
+}
+.object-workspace, .conversation-workspace { flex: 1; min-height: 0; }
+.object-workspace { align-items: stretch; }
+.object-workspace .object-list { display: flex; flex-direction: column; }
+.object-workspace .object-scroll { flex: 1; min-height: 0; max-height: none; }
+.object-workspace .detail-column { container-type: inline-size; overflow: auto; overflow-wrap: anywhere; }
+.object-workspace .detail-properties { top: 0; }
+.object-workspace .source-line code { color: var(--muted); }
 
 @container (max-width: 840px) {
   .detail-column .issue-detail, .detail-column .ticket-detail { grid-template-columns: minmax(0, 1fr); }
   .detail-column .detail-properties { position: static; }
-  .detail-route .detail-main { padding: 22px; }
-  .detail-route .detail-properties { padding: 22px; }
 }
 @media (max-width: 900px) {
   :root { --page-padding-inline: 18px; }
