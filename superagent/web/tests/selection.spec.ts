@@ -57,6 +57,14 @@ test('Message selection emphasizes the title and preserves list separators', asy
   await checkSelection(page.getByLabel('最近消息').getByRole('link').nth(1))
 })
 
+async function expectBoardLinkFocus(back: Locator) {
+  await expect(back).toBeFocused()
+  await expect(back).toBeInViewport({ ratio: 1 })
+  await expect(back).toHaveCSS('outline-width', '2px')
+  await expect(back).toHaveCSS('outline-style', 'solid')
+  await expect(back).toHaveCSS('outline-offset', '-2px')
+}
+
 for (const name of ['Issue', 'Ticket']) {
   const view = name.toLowerCase()
   const recordURL = `**/apis/core/v1/${view}s/*`
@@ -80,13 +88,13 @@ for (const name of ['Issue', 'Ticket']) {
       await expect(board).toHaveCount(0)
       await expect(detail).toBeFocused()
       await page.keyboard.press('Tab')
-      await expect(back).toBeFocused()
+      await expectBoardLinkFocus(back)
       await expect(detail.getByText('正在读取 ' + name + '…')).toBeVisible()
     } finally {
       release.resolve()
     }
     await expect(detail.getByLabel('基础信息').getByRole('heading', { level: 2 }).first()).toBeVisible()
-    await expect(back).toBeFocused()
+    await expectBoardLinkFocus(back)
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(boardURL)
     await expect(card).toBeFocused()
@@ -103,7 +111,7 @@ for (const name of ['Issue', 'Ticket']) {
     await expect(detail.getByRole('alert')).toContainText('404')
     await page.keyboard.press('Tab')
     const back = detail.getByRole('link', { name: '返回看板' })
-    await expect(back).toBeFocused()
+    await expectBoardLinkFocus(back)
     const refresh = page.getByRole('button', { name: '刷新', exact: true })
     await refresh.press('Enter')
     await expect(detail.getByLabel('基础信息').getByRole('heading', { level: 2 }).first()).toBeVisible()
