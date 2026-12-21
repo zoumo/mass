@@ -1,3 +1,4 @@
+import { PageSize } from './Pagination'
 import { useState, type ReactNode } from 'react'
 import { Activity, ChevronDown, CircleDot, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -73,7 +74,7 @@ function ActivityFacts({ row }: { row: Event }) {
 }
 
 type Category = keyof typeof categories
-type ActivityRead = { data?: Event[]; error?: string }
+type ActivityRead = ReturnType<typeof usePages<Event>>
 const activityPath = (id: string, filter: Category) =>
   'issues/' + encodeURIComponent(id) + '/activity?' + new URLSearchParams({ filter, limit: '10' })
 
@@ -142,10 +143,15 @@ function IssueFlow({ id, title, filter, activity }: { id: string; title: string;
     if (!group.rows.length) return '暂无' + group.name + '活动记录'
     return ''
   }).filter(Boolean).join('。')
-  if (!sample.length && groups.every(group => group.rows && !group.error)) return null
+  const unique = new Map(sample.map(row => [row.id, row]))
+  const loaded = [...(activity.data || []), ...(messages.data?.items || []), ...(tickets.data?.items || [])]
+  loaded.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  for (const row of loaded) unique.set(row.id, row)
+  if (!unique.size && !activity.next && groups.every(group => group.rows && !group.error)) return null
   const issue: FlowNode = { kind:'issue', label:title }
-  return <PerspectiveFlow title="Issue 活动流程" lanes={sample.map(row => issueLane(row,issue))}
-    description={'每类取最近 10 条，展示最近的投递、退回和最多两项 Ticket 动作。更早的记录可在活动流中翻页。' + (sample.length ? states : '')}
+  return <PerspectiveFlow title="Issue 活动流程" scope={id + '/' + filter} source={activity}
+    lanes={[...unique.values()].map(row => issueLane(row,issue))}
+    description={'优先展示近期投递、退回和 Ticket 动作，再按时间倒序展示其余活动。' + (unique.size ? states : '')}
     empty={states || '暂无活动记录'}/>
 }
 
@@ -176,13 +182,14 @@ function IssueSidebar({ id, issue, tickets }: {
 }) {
   return <aside className="detail-sidebar" aria-label="Issue 侧栏">
     <SessionAction bindingId={issue.sessionBindingId} issueId={id}/>
-    {(tickets.data?.length !== 0 || tickets.error || tickets.next) && <section className="panel issue-subtasks" aria-label="Ticket 子任务">
+    {(tickets.data?.length !== 0 || tickets.error || tickets.next) && <section className="panel paged-panel nested-page issue-subtasks" aria-label="Ticket 子任务">
       <header className="panel-heading"><h2>Ticket 子任务</h2>
+        <PageSize name="Ticket 子任务" page={tickets.pagination}/>
         {tickets.data && <span>{tickets.next && '已加载 '}{tickets.data.length}</span>}
       </header>
       {tickets.error && <ReadError message={tickets.error} stale={!!tickets.data}/>}
       {!tickets.data && !tickets.error && <p className="empty" role="status">正在读取 Ticket…</p>}
-      <ul>{tickets.data?.map(ticket => <li key={ticket.id}>
+      <ul className="page-body" key={tickets.path}>{tickets.data?.map(ticket => <li key={ticket.id}>
         <a href={viewHref('ticket', ticket.id, { issueId: id })}>
           <span><strong title={ticket.title}>{ticket.title || ticket.id}</strong>{ticket.title && <small>{ticket.id}</small>}</span>
           <StatusToken compact status={ticket.status}/>
@@ -213,8 +220,9 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
   const sidebar = t && <IssueSidebar id={id} issue={t} tickets={tickets}/>
   const body = t && !propertiesOnly && <>
     <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity}/>
-    <section className="panel" aria-label="活动流">
+    <section className="panel paged-panel" aria-label="活动流">
       <header className="panel-heading"><div className="panel-title"><Activity size={17}/><h2>最近活动</h2></div>
+        <PageSize name="最近活动" page={activity.pagination}/>
         <nav aria-label="筛选活动" className="issue-filters">
           {(Object.keys(categories) as (keyof typeof categories)[]).map(key =>
             <a key={key} aria-current={key===filter ? 'true' : undefined} href={viewHref('issue',id,key==='all'?{}:{ filter:key })}>{categories[key]}</a>)}
@@ -223,7 +231,7 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
       {activity.error && <ReadError message={activity.error} stale={!!activity.data}/>}
       {!activity.data && !activity.error && <p className="empty" role="status">正在读取活动…</p>}
       {activity.data?.length === 0 && !activity.error && <p className="empty">暂无{filter==='all' ? '' : categories[filter]}活动记录</p>}
-      <ol className="issue-feed">{activity.data?.map(row => <ActivityRow key={row.id} row={row} issueId={id}/>)}</ol>
+      <ol className="issue-feed page-body" key={activity.path}>{activity.data?.map(row => <ActivityRow key={row.id} row={row} issueId={id}/>)}</ol>
       {activity.next && <Button variant="ghost" className="load-more" disabled={activity.loading} onClick={activity.more}>加载更多活动</Button>}
     </section>
   </>

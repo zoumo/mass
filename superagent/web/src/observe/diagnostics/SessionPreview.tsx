@@ -1,5 +1,6 @@
+import { PageSize, useDisplayPage } from '../Pagination'
 import { useEffect, useRef, useState } from 'react'
-import { readObserver } from '../observer'
+import { readObserver, savedCount, saveCount } from '../observer'
 import { MarkdownBody, MarkdownText } from '../StructuredContent'
 import { eventSource, type PreviewItem } from '../session-chat/protocol'
 import { liveConnected, liveEnded, measureView, observerRequest } from '../telemetry'
@@ -70,7 +71,8 @@ export default function SessionPreview({ sessionBindingId }: { sessionBindingId:
   const refresh = useRef<(append?: boolean) => void>(() => {})
   useEffect(() => {
     let stopped = false
-    let pageCount = 1,
+    let cursors = new Set<string>()
+    let pageCount = savedCount(path),
       continuation = ''
     let historyRequest: AbortController | undefined, stream: AbortController | undefined
     let retry: ReturnType<typeof setTimeout>, hint: ReturnType<typeof setTimeout> | undefined
@@ -81,6 +83,7 @@ export default function SessionPreview({ sessionBindingId }: { sessionBindingId:
       historyRequest = controller
       const { signal } = controller
       let cursor = append ? continuation : ''
+      const seen = new Set(append ? cursors : [])
       const rows: Item[] = []
       setBusy(true)
       try {
@@ -96,11 +99,17 @@ export default function SessionPreview({ sessionBindingId }: { sessionBindingId:
             cursor = page.nextCursor || ''
             at = page.observedAt
             if (!cursor) break
+            if (seen.has(cursor)) throw new Error('分页游标重复')
+            seen.add(cursor)
           }
         })
         if (signal.aborted) return
         setHistory((previous) => (append ? [...previous, ...rows] : rows))
-        if (append) pageCount++
+        if (append) {
+          pageCount++
+          saveCount(path, pageCount)
+        }
+        cursors = seen
         continuation = cursor
         setNext(cursor)
         setObserved(at)
@@ -193,16 +202,20 @@ export default function SessionPreview({ sessionBindingId }: { sessionBindingId:
       window.removeEventListener('offline', disconnect)
     }
   }, [path])
+  const page = useDisplayPage(path, 50, history.length, {
+    next, loading: busy, error: error ? '读取失败' : undefined, more: () => refresh.current(true),
+  })
   return (
     <>
-      <section aria-label="Session 历史">
+      <section className="paged-panel nested-page" aria-label="Session 历史">
         <h2>Session 历史</h2>
+        <PageSize name="Session 历史" page={page.pagination}/>
         {observed && <p>读取时间 {observed}</p>}
         {error && <p role="status">无法读取历史。当前显示上次成功读取的记录。</p>}
         {observed && !history.length && <p>此 Session 暂无已保存的事件。</p>}
-        <Events events={history} />
-        {next && (
-          <button disabled={busy} onClick={() => refresh.current(true)}>
+        <div className="page-body" key={page.pagination.size}><Events events={history.slice(0, page.shown)} /></div>
+        {page.hasMore && (
+          <button disabled={busy || page.busy} onClick={page.more}>
             加载更多 Session 历史
           </button>
         )}

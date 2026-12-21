@@ -1,3 +1,4 @@
+import { PageSize } from '../Pagination'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '../../components/ui/button'
@@ -181,12 +182,13 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
           </Button>
         ))}
       </nav>
-      <section className="panel diag-table-panel">
+      <section className="panel paged-panel diag-table-panel">
         <div className="panel-heading">
           {kind === 'messages' ? (
             <ListSearch key={scope + ':' + filter} page="message" title={viewLabel(kind)} value={threadId}
               commit={value => open(kind, value, 'threadId')}/>
           ) : <h2>{viewLabel(kind)}</h2>}
+          <PageSize name={viewLabel(kind)} page={list.pagination}/>
           {filter && !threadId && <button onClick={() => open(kind)}>清除筛选</button>}
         </div>
         {list.error && (
@@ -195,7 +197,7 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
             {list.data && ' · 快照已过时'}
           </p>
         )}
-        <div className="diag-scroll">
+        <div className="diag-scroll page-body" key={list.path}>
           <table>
             <thead>
               <tr>

@@ -29,10 +29,6 @@
   flex-wrap: wrap;
   gap: 4px;
 }
-.diag-table-panel {
-  min-width: 0;
-  overflow: hidden;
-}
 .diag-table-panel .panel-heading:has(.list-search) {
   flex-wrap: wrap;
 }

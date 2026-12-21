@@ -1,3 +1,4 @@
+import { PageSize } from './Pagination'
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -33,8 +34,15 @@ function sessionLabel(ticket: Ticket, sessionBindingId: string) {
   return sessionBindingId === ticket.currentSessionBindingId ? '当前会话' : '历史会话'
 }
 
+function orderedBindings(ticket: Ticket, bindings: SessionBinding[] = []) {
+  const rows = new Map<string, SessionBinding | undefined>()
+  if (ticket.currentSessionBindingId) rows.set(ticket.currentSessionBindingId, undefined)
+  for (const binding of bindings) rows.set(binding.id, binding)
+  return rows
+}
+
 function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
-  ticket: Ticket; issueTitle?: string; sessionBindings: SessionBinding[]; events: InternalEvent[]
+  ticket: Ticket; issueTitle?: string; sessionBindings: ReturnType<typeof usePages<SessionBinding>>; events: ReturnType<typeof usePages<InternalEvent>>
 }) {
   const current: FlowNode = { kind: 'ticket', label: ticket.title || ticket.id }
   const issue: FlowNode = { kind: 'issue', label: issueTitle || ticket.issueId, href: viewHref('issue', ticket.issueId) }
@@ -43,17 +51,18 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
     edges: ['创建', '当前状态'], detail: <p>创建于 {formatTime(ticket.createdAt)}</p>,
   }]
   const sessionNode = (id: string): FlowNode => ({ kind: 'session', label: sessionLabel(ticket, id), href: recordLink('session-bindings', id) })
-  for (const binding of sessionBindings) {
-    lanes.push({ id: binding.id, nodes: [current, sessionNode(binding.id)], edges: ['启动'],
-      detail: <p>{formatTime(binding.createdAt)} · {stateLabel(binding.state)}</p> })
+  for (const [id, binding] of orderedBindings(ticket, sessionBindings.data)) {
+    lanes.push({ id, nodes: [current, sessionNode(id)], edges: ['启动'],
+      detail: binding && <p>{formatTime(binding.createdAt)} · {stateLabel(binding.state)}</p> })
   }
-  for (const event of events) {
+  for (const event of events.data || []) {
     if (event.kind === 'ticket_reply') {
       lanes.push({ id: event.event_id, nodes: [current, {kind:'reply', label:'回复', href:recordLink('internal-events', event.event_id)}, issue],
         edges: ['提交', '通知'], detail: <EventFacts event={event}/> })
     }
   }
-  return <PerspectiveFlow title="Ticket 进展流程" lanes={lanes}/>
+  return <PerspectiveFlow title="Ticket 进展流程" lanes={lanes} scope={ticket.id}
+    source={sessionBindings.next ? sessionBindings : events}/>
 }
 
 function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow }) {
@@ -73,17 +82,14 @@ function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow
 
 function TicketSessions({ ticket, bindings }: { ticket: Ticket; bindings: ReturnType<typeof usePages<SessionBinding>> }) {
   const current = ticket.currentSessionBindingId
-  const rows = new Map(bindings.data?.map(binding => [binding.id, binding]))
-  const ordered = [...rows.keys()].filter(id => id !== current)
-  if (current) ordered.unshift(current)
-  if (!ordered.length && !bindings.error && !bindings.next) {
+  const rows = orderedBindings(ticket, bindings.data)
+  if (!rows.size && !bindings.error && !bindings.next) {
     return bindings.loading ? <p role="status">正在读取会话…</p> : null
   }
-  return <section className="panel ticket-sessions" aria-label="执行会话">
-    <header className="panel-heading"><h2>执行会话</h2></header>
+  return <section className="panel paged-panel nested-page ticket-sessions" aria-label="执行会话">
+    <header className="panel-heading"><h2>执行会话</h2><PageSize name="执行会话" page={bindings.pagination}/></header>
     {bindings.error && <p role="alert" className="read-error">会话记录读取失败 · {bindings.error}{bindings.data && ' · 快照已过时'}</p>}
-    <ul>{ordered.map(id => {
-      const binding = rows.get(id)
+    <ul className="page-body" key={bindings.path}>{[...rows].map(([id, binding]) => {
       const live = ticket.ticketSession?.sessionBindingId === id && id === current ? ticket.ticketSession.state : undefined
       const bindingState = binding?.state && binding.state !== 'unknown' ? '绑定' + stateLabel(binding.state) : ''
       const state = live && live !== 'unknown' ? stateLabel(live) : bindingState
@@ -119,11 +125,11 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   const sidebar = ticket && <TicketSidebar ticket={ticket} issue={issue.data}/>
   const body = ticket && !propertiesOnly && <>
     <TicketSessions ticket={ticket} bindings={sessionBindings}/>
-    <TicketFlow events={events} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings.data || []}/>
-    {(events.length > 0 || internalEvents.next || internalEvents.error || !internalEvents.data) && <section className="panel" aria-label="进展记录">
-      <div className="panel-heading"><h2>进展记录</h2></div>
+    <TicketFlow events={internalEvents} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings}/>
+    {(events.length > 0 || internalEvents.next || internalEvents.error || !internalEvents.data) && <section className="panel paged-panel" aria-label="进展记录">
+      <div className="panel-heading"><h2>进展记录</h2><PageSize name="进展记录" page={internalEvents.pagination}/></div>
       {!internalEvents.data && !internalEvents.error && <p className="empty" role="status">正在读取进展…</p>}
-      <ol className="ticket-events">{events.map(e => <li key={e.event_id}>
+      <ol className="ticket-events page-body" key={internalEvents.path}>{events.map(e => <li key={e.event_id}>
         <time dateTime={e.createdAt} title={e.createdAt}>{formatTime(e.createdAt)}</time>
         <button type="button" aria-expanded={expanded === e.event_id} onClick={() => setExpanded(expanded === e.event_id ? '' : e.event_id)}>
           {eventAction(e.kind, e.sender.kind)}<ChevronRight size={15}/></button>

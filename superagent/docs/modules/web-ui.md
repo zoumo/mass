@@ -19,7 +19,12 @@ The [workspace](../../web/src/observe/observe.css) owns outer spacing.
 Use 24 px above the content and a 4 px spacing scale with 16 px between
 modules. In Message and Issue or Ticket details, keep a 24 px bottom
 inset and subtract the height of any global alert from the available space.
-Size detail cards to their content and scroll each long pane independently.
+Center the workspace inside the main column. Cap its outer width at
+1,680 px and its single-screen content height at 1,080 px, excluding
+the two 24 px insets. Keep the pane limits in [Resizable panes](#resizable-panes)
+at every screen size. Size ordinary cards to their content up to 1,080 px
+and scroll long content inside the card. Keep board lanes independently
+scrollable with at least 260 px for the board viewport.
 Keep filters, errors, pagination and bottom actions reachable in short
 windows. Allow the page to scroll when panes stack.
 
@@ -28,6 +33,50 @@ windows. Allow the page to scroll when panes stack.
 | Above 900 px | 28 px | 300 px |
 | 651–900 px | 18 px | 280 px |
 | Up to 650 px | 16 px | Up to 280 px, limited by the available width |
+
+### Paginated cards
+
+Use the recent Router messages card as the interaction model. Keep the
+heading and a collection-specific page size control accessible. Scroll
+the body independently and keep the load action within reach. Reserve
+space for the scrollbar. Appending a page, including the last one, may
+move a card edge or a neighboring card by at most 1 CSS pixel.
+
+| Card | Outer height |
+| --- | --- |
+| Issue activity, Ticket progress, recent Router messages, Message path and diagnostic table | `clamp(280px, 52dvh, 560px)` |
+| Issue, Ticket and Router flows | `clamp(240px, 38dvh, 420px)` |
+| Subtasks, execution Sessions, expanded routing events and saved diagnostic history | `clamp(260px, 42dvh, 384px)` |
+
+Allow the heading controls to wrap. Keep at least 96 px for the body,
+allowing the card itself to scroll when the controls need more space.
+Message and Sessions lists use the available pane height on desktop.
+
+Offer 20, 50 and 100 rows. Also offer 6 for Message path Ticket references
+and channel receipts, and 10 for Issue activity. Use those smaller sizes
+by default. Start subtasks, recent Messages and diagnostic tables at 50,
+manual board collections at 100 and other lists at 20. Send the selected
+`limit` with every cursor read. On a size change, start the affected list
+at its first page. Retain the selection, filters and return path. Restore
+each query's size and loaded pages on history navigation. Keep loaded
+rows and a retry action after an append failure. Keep the automatic board
+scan and contextual Session lookup rules.
+
+Count flow lanes individually. Show three initially and offer 10, 20, 50
+and 100 as well. Reveal loaded lanes first, then follow source cursors
+until the requested batch is full, the source ends or a read fails.
+For Issue activity, lead with representative deliveries, returns and
+Ticket actions. Fill the remaining places from the activity feed, using
+each activity ID once. For Ticket progress, include creation, Sessions
+with the current binding first, and replies. Skip other events when
+counting lanes. A Router message can contribute several lanes. A selected
+message limits the diagram to its own lanes.
+
+In diagnostics, page saved Session events for display in batches of
+20, 50 (default) or 100 over fixed 50-event history reads. Keep live
+previews synchronized separately. In the Session transcript, prepend
+whole protocol pages and preserve grouped records, expanded state,
+the reading anchor and the live synchronization checkpoint.
 
 ### Scrollbars
 

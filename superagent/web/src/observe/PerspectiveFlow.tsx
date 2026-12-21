@@ -1,5 +1,7 @@
+import { PageSize, useDisplayPage } from './Pagination'
 import { Fragment, useState, type ReactNode } from 'react'
 import { ArrowRight, Boxes, ChevronDown, CircleDot, CircuitBoard, FileText, GitBranch, Mail, Milestone, Play, Workflow } from 'lucide-react'
+import type { Continuation } from './Pagination'
 import './perspective-flow.css'
 
 export type FlowNode = {
@@ -29,23 +31,27 @@ function LaneDetails({ children }: { children: ReactNode }) {
   </details>
 }
 
-export default function PerspectiveFlow({ title, description, lanes, empty }: {
-  title: string; description?: string; lanes: FlowLane[]; empty?: string
+export default function PerspectiveFlow({ title, description, lanes, empty, scope, source }: {
+  title: string; description?: string; lanes: FlowLane[]; empty?: string; scope: string; source?: Continuation
 }) {
-  const [all, setAll] = useState(false)
-  const visible = all ? lanes : lanes.slice(0, 3)
-  return <section className="panel perspective-flow" aria-label={title}>
-    <header className="panel-heading"><div className="panel-title"><Workflow size={17}/><h2>{title}</h2></div></header>
-    {description && <p className="flow-description">{description}</p>}
-    {visible.length ? <ul className="flow-canvas">{visible.map(lane => <li key={lane.id} data-flow-id={lane.id}>
-      <div className="flow-route">{lane.nodes.map((node, index) => <Fragment key={index}>
-        {index > 0 && <span className="flow-edge"><span>{lane.edges[index - 1]}</span><ArrowRight size={14} aria-hidden="true"/></span>}
-        <Node node={node}/>
-      </Fragment>)}</div>
-      {lane.detail && <LaneDetails>{lane.detail}</LaneDetails>}
-    </li>)}</ul> : <p className="empty">{empty || '暂无流程记录'}</p>}
-    {lanes.length > 3 && <button className="flow-more" type="button" aria-expanded={all} onClick={() => setAll(!all)}>
-      {all ? '收起流程' : '再看 ' + (lanes.length - visible.length) + ' 条流程'}<ChevronDown size={14}/>
+  const page = useDisplayPage(title + scope, 3, lanes.length, source)
+  const visible = lanes.slice(0, page.shown)
+  return <section className="panel paged-panel perspective-flow" aria-label={title}>
+    <header className="panel-heading"><div className="panel-title"><Workflow size={17}/><h2>{title}</h2></div>
+      <PageSize name={title} page={page.pagination}/>
+    </header>
+    <div className="page-body" key={scope + '/' + page.pagination.size}>
+      {description && <p className="flow-description">{description}</p>}
+      {visible.length ? <ul className="flow-canvas">{visible.map(lane => <li key={lane.id} data-flow-id={lane.id}>
+        <div className="flow-route">{lane.nodes.map((node, index) => <Fragment key={index}>
+          {index > 0 && <span className="flow-edge"><span>{lane.edges[index - 1]}</span><ArrowRight size={14} aria-hidden="true"/></span>}
+          <Node node={node}/>
+        </Fragment>)}</div>
+        {lane.detail && <LaneDetails>{lane.detail}</LaneDetails>}
+      </li>)}</ul> : <p className="empty">{empty || '暂无流程记录'}</p>}
+    </div>
+    {page.hasMore && <button className="flow-more" type="button" disabled={page.busy} onClick={page.more}>
+      {source?.error ? '重试加载流程' : '再看更多流程'}<ChevronDown size={14}/>
     </button>}
   </section>
 }

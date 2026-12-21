@@ -1,3 +1,4 @@
+import { PageSize } from './Pagination'
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ArrowDownRight, ArrowRight, CheckCheck, CircuitBoard, CornerDownRight, FileCheck2, GitBranch, Layers, Mail, Route, X } from 'lucide-react'
 import { eventStatusLabel, messageBody, routeRequestDeliveryLabel, routingResultLabel, sourceLabel, stateLabel, type WorkbenchRow } from '../workbench'
@@ -120,52 +121,59 @@ export default function MessagePath({ message }: { message: MessageRecord }) {
   const routing = message.routing
   const result = routingResultLabel(routing) + (routing?.state === 'ignored' ? ' · ' + (markdownPreview(routing.ignoreReason) || '原因未记录') : '')
   const delivery = routing?.requestStatus && routeRequestDeliveryLabel(routing.requestStatus)
-  return <section className="panel path-panel" aria-label="消息路径">
+  return <section className="panel paged-panel path-panel" aria-label="消息路径">
     <div className="panel-heading"><div className="panel-title"><GitBranch size={17}/><h2>消息路径</h2></div>
       {routing && <span className={'path-result state-' + routing.state}>{result}</span>}</div>
-    {delivery && <p className="path-muted path-current-delivery">Internal Event 投递 · {delivery}</p>}
-    <div className="path-canvas">
-      {batches[0]?.sender !== inletSender && inlet}
-      {batches.map((batch, index) => <div className="path-batch" key={batch.targets[0].event_id}>
-        <div className="path-sender">{index === 0 && batch.sender === inletSender ? inlet :
-          batch.sender === 'router' ? node('router', 'Router') : node('core', 'Core')}</div>
-        <ol className="path-branches">{batch.targets.map(row => {
-          const issueID = row.recipient.issue_id
-          const refs = issueID && latestTarget.get(issueID) === row.event_id && ticketsByIssue.get(issueID)
-          const back = returnByOrigin.get(row.event_id)
-          return <li key={row.event_id} data-target-event={row.event_id}>
-            <div className="path-leg">{edge(row)}{issueID && node('issue', row.issueTitle || issueID, issueID)}</div>
-            {back && returned(back)}
-            {refs && references(refs)}
-          </li>
-        })}</ol>
-      </div>)}
-      {rows.filter(row => row.returnedEventId && !targets.some(target => target.event_id === row.returnedEventId)).map(row =>
-        <div className="path-leg" key={row.event_id}>{row.sender.issue_id && node('issue', row.issueTitle || row.sender.issue_id, row.sender.issue_id)}{returned(row)}</div>)}
-      <PageStatus page={internalEvents} name="路由事件"/>
-      {internalEvents.data?.length === 0 && !internalEvents.next && !internalEvents.error && <p className="path-muted">暂无路由事件记录</p>}
-      {internalEvents.data && !internalEvents.next && !internalEvents.error && referenceOnly.length > 0 && <section className="path-unmatched"><h3>引用 · 缺少对应 Issue 事件记录</h3>
-        {referenceOnly.map(([id, items]) => <div key={id}>{node('issue', items[0].issueTitle || id, id)}{references(items)}</div>)}</section>}
-      <PageStatus page={tickets} name="Ticket 引用"/>
-      {tickets.data?.length === 0 && !tickets.error && !tickets.next && <p className="path-muted">尚无 Ticket 引用本消息</p>}
+    <div className="path-sizes">
+      <PageSize prefix name="路由事件" page={internalEvents.pagination}/>
+      <PageSize prefix name="Ticket 引用" page={tickets.pagination}/>
+      <PageSize prefix name="渠道回执" page={replies.pagination}/>
     </div>
-    <div className="path-tools"><button onClick={e => toggle(e, 'core')} aria-controls="path-selection" aria-expanded={selected?.kind === 'core'}><CheckCheck size={16}/>Core 接收记录</button></div>
-    {selected && <section id="path-selection" className="path-selection" role="region" aria-label="路径详情" tabIndex={-1} ref={detail}
-      onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
-      <div className="path-detail-title"><h3>{{ core: 'Core 接收记录', channel: '来源渠道', router: 'Router 处理记录', ticket: 'Ticket 引用', issue: '目标 Issue', event: '事件详情' }[selected.kind]}</h3>
-        <button onClick={close} aria-label="收起路径详情"><X size={17}/></button></div>
-      {selected.kind === 'event' && <InternalEventDetail id={selected.id}/>}
-      {selected.kind === 'core' && <Fields fields={[['消息 ID', message.id], ['渠道消息 ID', message.sourceMessageId], ['接收状态', stateLabel(message.acceptance)], ['登记时间', message.receivedAt], ['Thread', message.threadId], ['Trace', <TraceLinks associations={message.traceAssociations} at={message.receivedAt}/>]]}/>}
-      {selected.kind === 'channel' && <Fields fields={[['渠道', source], ['渠道消息 ID', message.sourceMessageId], ['原文', messageBody(message)]]}/>}
-      {selected.kind === 'router' && <><Fields fields={[['本消息路由状态', result], ['Internal Event 投递', delivery]]}/>
-        <a className="path-link" href={viewHref('router', message.id)}>查看 Router<ArrowRight size={14}/></a></>}
-      {(selected.kind === 'issue' || selected.kind === 'ticket') && <ObjectDetail kind={selected.kind} id={selected.id} messageID={message.id} references={ticketsByIssue.get(selected.id)} incomplete={Boolean(tickets.next || !tickets.data || tickets.error)}/>}
-    </section>}
-    {(replies.data?.length || replies.next || replies.error) ? <section className="path-outbox"><h3><ArrowDownRight size={16}/>渠道回执 · {source}</h3>
-      {replies.data?.map(row => <details key={row.id}><summary><span>{row.authorKind === 'router' ? 'Router' : 'Issue · ' + row.authorId} · {markdownPreview(row.preview)}</span><b>{row.status === 'sent' ? '渠道已发送' : '渠道 · ' + stateLabel(row.status)}</b></summary>
-        <Fields fields={[['Outbox ID', row.id], ['任务 ID', row.receipt?.taskId], ['错误码', row.receipt?.errorCode], ['允许重试时间', row.receipt?.retryAt], ['Trace', <TraceLinks associations={row.traceAssociations} at={row.createdAt}/>]]}/>
-        <a className="path-link" href={observerHome + '?view=outbox&id=' + encodeURIComponent(row.id)}>查看渠道回执<ArrowRight size={14}/></a>
-      </details>)}<PageStatus page={replies} name="渠道回执"/></section> : null}
+    <div className="page-body">
+      {delivery && <p className="path-muted path-current-delivery">Internal Event 投递 · {delivery}</p>}
+      <div className="path-canvas">
+        {batches[0]?.sender !== inletSender && inlet}
+        {batches.map((batch, index) => <div className="path-batch" key={batch.targets[0].event_id}>
+          <div className="path-sender">{index === 0 && batch.sender === inletSender ? inlet :
+            batch.sender === 'router' ? node('router', 'Router') : node('core', 'Core')}</div>
+          <ol className="path-branches">{batch.targets.map(row => {
+            const issueID = row.recipient.issue_id
+            const refs = issueID && latestTarget.get(issueID) === row.event_id && ticketsByIssue.get(issueID)
+            const back = returnByOrigin.get(row.event_id)
+            return <li key={row.event_id} data-target-event={row.event_id}>
+              <div className="path-leg">{edge(row)}{issueID && node('issue', row.issueTitle || issueID, issueID)}</div>
+              {back && returned(back)}
+              {refs && references(refs)}
+            </li>
+          })}</ol>
+        </div>)}
+        {rows.filter(row => row.returnedEventId && !targets.some(target => target.event_id === row.returnedEventId)).map(row =>
+          <div className="path-leg" key={row.event_id}>{row.sender.issue_id && node('issue', row.issueTitle || row.sender.issue_id, row.sender.issue_id)}{returned(row)}</div>)}
+        <PageStatus page={internalEvents} name="路由事件"/>
+        {internalEvents.data?.length === 0 && !internalEvents.next && !internalEvents.error && <p className="path-muted">暂无路由事件记录</p>}
+        {internalEvents.data && !internalEvents.next && !internalEvents.error && referenceOnly.length > 0 && <section className="path-unmatched"><h3>引用 · 缺少对应 Issue 事件记录</h3>
+          {referenceOnly.map(([id, items]) => <div key={id}>{node('issue', items[0].issueTitle || id, id)}{references(items)}</div>)}</section>}
+        <PageStatus page={tickets} name="Ticket 引用"/>
+        {tickets.data?.length === 0 && !tickets.error && !tickets.next && <p className="path-muted">尚无 Ticket 引用本消息</p>}
+      </div>
+      <div className="path-tools"><button onClick={e => toggle(e, 'core')} aria-controls="path-selection" aria-expanded={selected?.kind === 'core'}><CheckCheck size={16}/>Core 接收记录</button></div>
+      {selected && <section id="path-selection" className="path-selection" role="region" aria-label="路径详情" tabIndex={-1} ref={detail}
+        onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
+        <div className="path-detail-title"><h3>{{ core: 'Core 接收记录', channel: '来源渠道', router: 'Router 处理记录', ticket: 'Ticket 引用', issue: '目标 Issue', event: '事件详情' }[selected.kind]}</h3>
+          <button onClick={close} aria-label="收起路径详情"><X size={17}/></button></div>
+        {selected.kind === 'event' && <InternalEventDetail id={selected.id}/>}
+        {selected.kind === 'core' && <Fields fields={[['消息 ID', message.id], ['渠道消息 ID', message.sourceMessageId], ['接收状态', stateLabel(message.acceptance)], ['登记时间', message.receivedAt], ['Thread', message.threadId], ['Trace', <TraceLinks associations={message.traceAssociations} at={message.receivedAt}/>]]}/>}
+        {selected.kind === 'channel' && <Fields fields={[['渠道', source], ['渠道消息 ID', message.sourceMessageId], ['原文', messageBody(message)]]}/>}
+        {selected.kind === 'router' && <><Fields fields={[['本消息路由状态', result], ['Internal Event 投递', delivery]]}/>
+          <a className="path-link" href={viewHref('router', message.id)}>查看 Router<ArrowRight size={14}/></a></>}
+        {(selected.kind === 'issue' || selected.kind === 'ticket') && <ObjectDetail kind={selected.kind} id={selected.id} messageID={message.id} references={ticketsByIssue.get(selected.id)} incomplete={Boolean(tickets.next || !tickets.data || tickets.error)}/>}
+      </section>}
+      {(replies.data?.length || replies.next || replies.error) ? <section className="path-outbox"><h3><ArrowDownRight size={16}/>渠道回执 · {source}</h3>
+        {replies.data?.map(row => <details key={row.id}><summary><span>{row.authorKind === 'router' ? 'Router' : 'Issue · ' + row.authorId} · {markdownPreview(row.preview)}</span><b>{row.status === 'sent' ? '渠道已发送' : '渠道 · ' + stateLabel(row.status)}</b></summary>
+          <Fields fields={[['Outbox ID', row.id], ['任务 ID', row.receipt?.taskId], ['错误码', row.receipt?.errorCode], ['允许重试时间', row.receipt?.retryAt], ['Trace', <TraceLinks associations={row.traceAssociations} at={row.createdAt}/>]]}/>
+          <a className="path-link" href={observerHome + '?view=outbox&id=' + encodeURIComponent(row.id)}>查看渠道回执<ArrowRight size={14}/></a>
+        </details>)}<PageStatus page={replies} name="渠道回执"/></section> : null}
+    </div>
   </section>
 }
 
