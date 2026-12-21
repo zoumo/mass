@@ -164,13 +164,14 @@ export default function BoardView({ query }: ViewProps) {
     const changed = previousFilter.current.term !== term || previousFilter.current.kind !== kind
     previousFilter.current = { term, kind }
     const position: BoardPosition | undefined = history.state?.observerBoard
-    if (!changed && position?.path === currentPath()) {
+    const returning = !changed && position?.path === currentPath()
+    const card = returning ? container.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(position.card)}"]`) : null
+    if (position && card) {
       restoreScroll(container, position)
       // The user may already be typing or navigating the board while the lists load.
       if (container.closest('.board-viewport:focus-within')) return
-      const card = container.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(position.card)}"]`)
-      card?.focus({ preventScroll: true })
-      card?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      card.focus({ preventScroll: true })
+      card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       return
     }
     if (legacy) return
@@ -179,7 +180,7 @@ export default function BoardView({ query }: ViewProps) {
       savedScroll.current = null
       return
     }
-    if (!changed && container.scrollLeft !== 0) return
+    if (!changed && !returning && container.scrollLeft !== 0) return
     if (changed) container.querySelectorAll('.lane-items').forEach(lane => { lane.scrollTop = 0 })
     const first = container.querySelector('.lane-card')?.closest('.board-lane')
     if (!first) return
@@ -201,7 +202,7 @@ export default function BoardView({ query }: ViewProps) {
     if (nextKind === 'all') url.searchParams.delete('kind')
     else url.searchParams.set('kind', nextKind)
     if (url.href === location.href) return
-    history.replaceState(history.state, '', url)
+    history.replaceState({ ...history.state, observerBoard: undefined }, '', url)
     window.dispatchEvent(new PopStateEvent('popstate'))
   }
 
