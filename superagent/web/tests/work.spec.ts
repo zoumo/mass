@@ -151,7 +151,7 @@ test('A reopened Ticket links both replies to one binding and retains shared MAS
  expect(savedTicket.currentSessionBindingId).toBe(currentSessionBindingId)
  await page.goto(`${endpoint}/console/ticket?id=${ticketId}`)
  const ticket = page.getByRole('article',{name:'当前 Ticket'})
- const currentSession = ticket.getByRole('link',{name:'查看当前会话'})
+ const currentSession = ticket.getByRole('link',{name:/当前会话/})
  for (const [index, eventId, bindingId] of [[0,currentReplyId,currentSessionBindingId],[1,originalReplyId,originalSessionBindingId]] as const) {
    await ticket.getByRole('button',{name:'Ticket 回复'}).nth(index).click()
    await expect(ticket.getByRole('link',{name:'查看事件'})).toHaveAttribute('href',new RegExp(eventId))

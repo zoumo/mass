@@ -357,15 +357,17 @@ test('Ticket pins the current binding once and loads earlier Sessions independen
     return route.fulfill({ json: cursor === 'older' ? { items: [current, first] } : { items: [previous], nextCursor: 'older' } })
   })
   await page.goto('/console/ticket?id=t-1')
-  const sessions = page.getByRole('region', { name: '执行会话' })
-  const links = sessions.getByRole('link')
+  const flow = page.getByRole('region', { name: 'Ticket 进展流程' })
+  const links = flow.getByRole('link', { name: /会话/ })
   await expect(links).toHaveCount(2)
-  await expect(links.first()).toContainText('运行中')
+  await expect(page.getByRole('region', { name: '执行会话' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '打开 Session' })).toHaveAttribute('href', /sessions\?id=now/)
   await expect(links.first()).toHaveAttribute('href', /view=session-bindings&id=now&mode=records/)
-  await sessions.getByRole('button', { name: '加载更早会话' }).click()
-  await expect(links).toHaveText([/当前会话.*Build 3/, /历史会话.*Build 2/, /历史会话.*Build 1/])
+  await flow.getByRole('button', { name: '再看更多流程' }).click()
+  await expect(links).toHaveText([/当前会话/, /历史会话/, /历史会话/])
+  await expect(links.nth(1)).toHaveAttribute('href', /view=session-bindings&id=previous&mode=records/)
   await expect(links.last()).toHaveAttribute('href', /view=session-bindings&id=first&mode=records/)
-  await expect(sessions.getByRole('button')).toHaveCount(0)
+  await expect(flow.getByRole('button', { name: '再看更多流程' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '进展记录' })).toHaveCount(0)
 })
 
@@ -427,6 +429,10 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
     const trace = { phase: 'creation', traceId: 'a'.repeat(32) }
     await page.route('**/apis/core/v1/issues/parent', route => route.fulfill({ json: {
       ...issue, workspace, sessionBindingId: 'issue-binding',
+      pullRequests: [{ id: 'pr-1', canonicalUrl: 'https://github.com/example/project/pull/42' }],
+    } }))
+    await page.route('**/apis/core/v1/session-bindings/issue-binding?trace=true', route => route.fulfill({ json: {
+      id: 'issue-binding', createdAt: issue.createdAt, traceAssociations: [trace],
     } }))
     await page.route('**/apis/core/v1/tickets/t-1?*', route => route.fulfill({ json: {
       ...tickets[0], currentSessionBindingId: 'ticket-binding', traceAssociations: [trace],
@@ -462,14 +468,34 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
         group: 'issue', returnTo: source.pathname + source.search,
       }))
       expect(await open.evaluate(node => node.offsetWidth / node.parentElement!.clientWidth)).toBeGreaterThan(0.85)
-      await expect(cards.last().getByRole('link', { name: '查看 Metrics' })).toBeVisible()
+      const metrics = cards.last().getByRole('link', { name: '查看 Metrics' })
+      const traceLink = cards.last().getByRole('link', { name: /查看 Trace/ })
+      await expect(metrics).toBeVisible()
+      await expect(traceLink).toHaveText('Trace')
+      await expect(traceLink).toHaveAttribute('href', '/console/trace?' + new URLSearchParams({
+        id: trace.traceId, at: issue.createdAt, issueId: 'parent', ...(!isIssue && { ticketId: 't-1' }),
+        returnTo: source.pathname + source.search,
+      }))
       if (isIssue) {
         await expectSubtasks(cards.nth(1), tickets.length)
-        await expect(sidebar.getByRole('link', { name: /查看 Trace/ })).toHaveCount(0)
+        await cards.last().locator('summary').click()
+        await expect(cards.last().getByRole('link', { name: 'example/project #42' })).toBeVisible()
       } else {
         await expect(overview.getByRole('region', { name: '执行配置' })).toContainText('ticket-model')
-        await expect(cards.last().getByRole('link', { name: /查看 Trace/ })).toHaveAttribute('href', /trace\?id=a{32}/)
+        const parent = cards.last().getByRole('link', { name: '父 Issue · Release' })
+        await expect(parent).toHaveText('父 Issue')
+        await expect(parent).toHaveAttribute('title', issue.title)
       }
+      const rows = cards.last().locator('a, summary')
+      await expect(rows).toHaveCount(isIssue ? 5 : 4)
+      const layouts = await rows.evaluateAll(nodes => nodes.map(node => ({
+        left: node.getBoundingClientRect().left, width: node.clientWidth, height: node.clientHeight,
+        icons: Array.from(node.querySelectorAll('svg'), icon => icon.getBoundingClientRect().left),
+        font: getComputedStyle(node).font, color: getComputedStyle(node).color,
+      })))
+      expect(layouts[0].height).toBe(35)
+      expect(layouts[0].icons).toHaveLength(2)
+      for (const row of layouts) expect(row).toEqual(layouts[0])
       expect(await overview.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
     }
     await checkCards()
@@ -491,7 +517,8 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
     } }))
     await page.goto(path)
     await expect(page.getByRole('button', { name: '打开 Session' })).toBeDisabled()
-    if (name === 'Ticket') await expect(page.getByRole('link', { name: /查看历史会话/ })).toBeVisible()
+    await expect(page.getByLabel(name + ' 侧栏').getByRole('link', { name: /查看 Trace/ })).toHaveCount(0)
+    if (name === 'Ticket') await expect(page.getByRole('link', { name: /历史会话/ })).toBeVisible()
     await expect(page.locator('a[href*="/console/sessions?"]')).toHaveCount(0)
   })
 }

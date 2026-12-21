@@ -20,6 +20,12 @@
 .trace-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .trace-copy { position: relative; display: inline-grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 6px; }
 .trace-copy:is(:hover, :focus-visible) { color: var(--text); background: var(--panel-raised); }
+.trace-resource { position: relative; }
+.trace-resource .trace-copy { position: absolute; top: 50%; right: 32px; transform: translateY(-50%); color: var(--muted); }
+.trace-resource:is(:hover, :focus-within) .link-resource { background: var(--panel-raised); }
+@media (hover: hover) and (pointer: fine) {
+  .trace-resource:not(:hover, :focus-within) .trace-copy { opacity: 0; pointer-events: none; }
+}
 .trace-unavailable { color: var(--muted); font-size: 11px; }
 .trace-overview { display: grid; gap: 12px; padding: 16px; }
 .trace-overview-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

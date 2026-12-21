@@ -123,10 +123,8 @@ summary::-webkit-details-marker { display: none }
 .session-action { display: grid; padding: var(--space-3); }
 .related-resources { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 8px 8px; }
 .related-resources h2 { margin: 0 -8px 6px; padding: 13px 16px; border-bottom: 1px solid var(--line); }
-.related-resources > :is(dl, .trace-links) { padding: 4px 9px; align-items: center; }
 .detail-sidebar h2 { font-size: 14px; font-weight: 620; }
-.related-resources dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); }
-.related-resources dt, .object-overview dt { color: var(--muted); }
+.object-overview dt { color: var(--muted); }
 .mobile-properties-link, .object-back, .mobile-back, .properties-back { padding: 4px; border-radius: 6px; color: var(--muted); }
 .object-subpage { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); max-width: 720px; margin-inline: auto; }
 .mobile-properties-link { display: none; }

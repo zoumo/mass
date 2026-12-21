@@ -34,6 +34,7 @@
   color: var(--text);
   font-size: 13px;
 }
+:is(.link-resource, .resource-toggle) > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :is(.link-resource, .resource-toggle) > svg { color: var(--muted); }
 :is(.link-resource, .resource-toggle) > svg:last-child { margin-left: auto; }
 details[open] > .resource-toggle > svg:last-child { transform: rotate(90deg); }

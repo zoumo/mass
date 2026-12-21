@@ -5,10 +5,10 @@ import { Button } from '../components/ui/button'
 import { formatTime, eventStatusLabel, stateLabel, type WorkbenchRow } from '../workbench'
 import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { useFlowPages, usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { useFlowPages, useRecord, viewHref, type ViewProps } from './observer'
 import { currentPath, recordViewHref } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
-import { TraceLinks, type TraceAssociation } from './TraceLinks'
+import { TraceLinks, TraceResource, type TraceAssociation } from './TraceLinks'
 import './ticket.css'
 
 type Participant = { kind: string; issue_id?: string; ticket_id?: string }
@@ -24,7 +24,7 @@ type InternalEvent = EventContent & {
 }
 type Ticket = WorkbenchRow & { id: string; title: string; issueId: string; createdAt: string }
 type SessionBinding = WorkbenchRow & {
-  id: string; name?: string; state: string
+  id: string; state: string
 }
 
 function recordLink(view: string, id: string) {
@@ -71,46 +71,18 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
 
 function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow }) {
   const { id, issueId } = ticket
+  const parentTitle = issue?.title || issueId
   return <aside className="detail-sidebar" aria-label="Ticket 侧栏">
     <SessionAction bindingId={ticket.currentSessionBindingId} issueId={issueId} ticketId={id}/>
     <section className="panel related-resources">
       <h2>关联资源</h2>
-      {issueId && <dl><dt>父 Issue</dt><dd><WorkbenchLink kind="issue" variant="object" href={viewHref('issue', issueId)}>{issue?.title || issueId}</WorkbenchLink></dd></dl>}
+      {issueId && <WorkbenchLink kind="issue" variant="resource" href={viewHref('issue', issueId)}
+        label={`父 Issue · ${parentTitle}`} title={parentTitle}>父 Issue</WorkbenchLink>}
       <WorkbenchLink kind="record" variant="resource" label="查看完整记录" href={recordViewHref('tickets', id, { mode: 'records', returnTo: viewHref('ticket', id) })}>完整记录</WorkbenchLink>
       <WorkbenchLink kind="metrics" variant="resource" label="查看 Metrics" href={viewHref('metrics', '', { issueId, ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>Metrics</WorkbenchLink>
-      {!!ticket.traceAssociations?.length && <TraceLinks associations={ticket.traceAssociations} at={ticket.createdAt}
-        context={{ issueId, ticketId: id, returnTo: currentPath() }}/>}
+      <TraceResource record={ticket} context={{ issueId, ticketId: id, returnTo: currentPath() }}/>
     </section>
   </aside>
-}
-
-function TicketSessions({ ticket, bindings }: { ticket: Ticket; bindings: ReturnType<typeof usePages<SessionBinding>> }) {
-  const current = ticket.currentSessionBindingId
-  const rows = orderedBindings(ticket, bindings.data)
-  if (!rows.size && !bindings.error && !bindings.next) {
-    return bindings.loading ? <p role="status">正在读取会话…</p> : null
-  }
-  return <section className="panel paged-panel nested-page ticket-sessions" aria-label="执行会话">
-    <header className="panel-heading"><h2>执行会话</h2></header>
-    {bindings.error && <p role="alert" className="read-error">会话记录读取失败 · {bindings.error}{bindings.data && ' · 快照已过时'}</p>}
-    <ul className="page-body" key={bindings.path}>{[...rows].map(([id, binding]) => {
-      const live = ticket.ticketSession?.sessionBindingId === id && id === current ? ticket.ticketSession.state : undefined
-      const bindingState = binding?.state && binding.state !== 'unknown' ? '绑定' + stateLabel(binding.state) : ''
-      const state = live && live !== 'unknown' ? stateLabel(live) : bindingState
-      const name = sessionLabel(ticket, id)
-      return <li key={id}>
-        <a href={recordLink('session-bindings', id)}>
-          <span className="sr-only">查看{name}</span>
-          <strong aria-hidden="true">{name}</strong>
-          <code title={id}>{binding?.name || id}</code>
-          {state && <span>{state}</span>}
-          {binding?.createdAt && <time dateTime={binding.createdAt}>{formatTime(binding.createdAt)}</time>}
-          <ChevronRight size={15}/>
-        </a>
-      </li>
-    })}</ul>
-    {bindings.next && <Button className="load-more" variant="ghost" onClick={bindings.more} disabled={bindings.loading}>加载更早会话</Button>}
-  </section>
 }
 
 function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string; propertiesOnly: boolean }) {
@@ -130,7 +102,9 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   const progress = latest && { action: eventAction(latest.kind, latest.sender.kind), createdAt: latest.createdAt }
   const sidebar = ticket && <TicketSidebar ticket={ticket} issue={issue.data}/>
   const body = ticket && !propertiesOnly && <>
-    <TicketSessions ticket={ticket} bindings={sessionBindings}/>
+    {sessionBindings.error && <p role="alert" className="read-error">
+      会话记录读取失败 · {sessionBindings.error}{sessionBindings.data && ' · 快照已过时'}
+    </p>}
     <TicketFlow events={internalEvents} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings}/>
     {(events.length > 0 || internalEvents.next || internalEvents.error || !internalEvents.data) && <section className="panel paged-panel" aria-label="进展记录">
       <div className="panel-heading"><h2>进展记录</h2></div>
