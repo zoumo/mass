@@ -540,7 +540,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, "revoked", old.State)
 				require.Equal(t, "pending", current.State)
-				checkAuthority := func(token string, expected string) {
+				checkAuthority := func(token, expected string) {
 					t.Helper()
 					candidate, err := store.authenticateRole(ctx, "Bearer "+token)
 					require.NoError(t, err)
