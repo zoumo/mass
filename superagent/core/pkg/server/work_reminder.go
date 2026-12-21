@@ -42,15 +42,13 @@ func awaitingDispatch(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBindi
 }
 
 type ticketWatch struct {
-	eventID       string
-	spec          resource.SessionSpec
-	sub           *client.Subscription
-	mu            sync.Mutex
-	timer         *time.Timer
-	timerDone     chan struct{}
-	timerDoneOnce *sync.Once
-	gen           uint64
-	closed        bool
+	eventID string
+	spec    resource.SessionSpec
+	sub     *client.Subscription
+	mu      sync.Mutex
+	timer   *time.Timer
+	gen     uint64
+	closed  bool
 }
 
 func (s *Server) prepareTicketWatch(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) *ticketWatch {
@@ -68,91 +66,64 @@ func (s *Server) prepareTicketWatch(ctx context.Context, b sessionpkg.SessionBin
 
 func (w *ticketWatch) close() {
 	if w != nil {
-		w.mu.Lock()
-		w.closed = true
-		w.gen++
-		if w.timer != nil {
-			w.timer.Stop()
-			w.timer = nil
-		}
-		if w.timerDoneOnce != nil {
-			w.timerDoneOnce.Do(func() { close(w.timerDone) })
-			w.timerDone = nil
-			w.timerDoneOnce = nil
-		}
-		w.mu.Unlock()
+		w.closeIfCurrent(nil)
 	}
-	if w != nil && w.sub != nil {
+}
+
+// A callback may retire only its own generation. Dispatch and shutdown
+// own the entire watch and close it unconditionally.
+func (w *ticketWatch) closeIfCurrent(gen *uint64) bool {
+	w.mu.Lock()
+	if w.closed || (gen != nil && *gen != w.gen) {
+		w.mu.Unlock()
+		return false
+	}
+	w.closed = true
+	w.cancelTimerLocked()
+	w.mu.Unlock()
+	if w.sub != nil {
 		_ = w.sub.Close()
 	}
+	return true
 }
 
 func (w *ticketWatch) cancelTimer() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.cancelTimerLocked()
+}
+
+func (w *ticketWatch) cancelTimerLocked() {
+	w.gen++
 	if w.timer != nil {
 		w.timer.Stop()
 		w.timer = nil
 	}
-	if w.timerDoneOnce != nil {
-		w.timerDoneOnce.Do(func() { close(w.timerDone) })
-		w.timerDone = nil
-		w.timerDoneOnce = nil
-	}
-	w.gen++
 }
 
 func (w *ticketWatch) startTimer(delay time.Duration, callback func(uint64)) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.closed || w.timer != nil || w.timerDone != nil {
+	if w.closed || w.timer != nil {
 		return false
 	}
+	w.startTimerLocked(delay, callback)
+	return true
+}
+
+func (w *ticketWatch) startTimerLocked(delay time.Duration, callback func(uint64)) {
+	w.gen++
 	gen := w.gen
-	done := make(chan struct{})
-	doneOnce := &sync.Once{}
-	w.timerDone = done
-	w.timerDoneOnce = doneOnce
 	w.timer = time.AfterFunc(delay, func() {
 		w.mu.Lock()
 		if w.gen != gen {
-			w.mu.Unlock()
-			doneOnce.Do(func() { close(done) })
-			w.mu.Lock()
-			if w.timerDone == done {
-				w.timerDone = nil
-				w.timerDoneOnce = nil
-			}
 			w.mu.Unlock()
 			return
 		}
 		w.timer = nil
 		w.mu.Unlock()
-		defer func() {
-			doneOnce.Do(func() { close(done) })
-			w.mu.Lock()
-			if w.timerDone == done {
-				w.timerDone = nil
-				w.timerDoneOnce = nil
-			}
-			w.mu.Unlock()
-		}()
 		callback(gen)
 	})
-	return true
-}
-
-func (w *ticketWatch) waitTimer(ctx context.Context) {
-	w.mu.Lock()
-	done := w.timerDone
-	w.mu.Unlock()
-	if done == nil {
-		return
-	}
-	select {
-	case <-done:
-	case <-ctx.Done():
-	}
 }
 
 func cancelsTicketIdleTimer(event events.SessionEvent) bool {
@@ -174,13 +145,16 @@ func (s *Server) stopTicketWatch(bindingID string) {
 	}
 }
 
-func (s *Server) stopTicketWatchIfCurrent(bindingID string, w *ticketWatch) {
-	s.ticketWatches.CompareAndDelete(bindingID, w)
-	w.close()
+func (s *Server) stopTicketWatchIfCurrent(bindingID string, w *ticketWatch, gen uint64) {
+	if w.closeIfCurrent(&gen) {
+		s.ticketWatches.CompareAndDelete(bindingID, w)
+	}
 }
 
 func (s *Server) startTicketWatch(life context.Context, b sessionpkg.SessionBinding, w *ticketWatch, settled bool) {
-	if !settled || life.Err() != nil {
+	// A snapshot cannot establish continuous idleness across a subscription
+	// gap. Leave the binding available for the next observation scan.
+	if !settled || life.Err() != nil || w.sub == nil {
 		w.close()
 		return
 	}
@@ -189,14 +163,10 @@ func (s *Server) startTicketWatch(life context.Context, b sessionpkg.SessionBind
 		defer s.ticketWatches.CompareAndDelete(b.ID, w)
 		defer w.close()
 		for life.Err() == nil {
-			if w.sub != nil && w.sub.Err() != nil {
+			if w.sub.Err() != nil {
 				return
 			}
 			if s.checkTicketIdle(life, b, w) {
-				return
-			}
-			if w.sub == nil {
-				w.waitTimer(life)
 				return
 			}
 			for {
@@ -234,14 +204,16 @@ func (s *Server) checkTicketIdle(life context.Context, b sessionpkg.SessionBindi
 		w.cancelTimer()
 		return false
 	}
-	if w.sub != nil && w.sub.Err() != nil {
+	if w.sub.Err() != nil {
 		return true
 	}
 	delay := s.config.IdleReminderDelay
 	if delay <= 0 {
 		delay = defaultIdleReminderDelay
 	}
-	w.startTimer(delay, func(gen uint64) {
+	version := session.Metadata.ResourceVersion
+	var recheck func(uint64)
+	recheck = func(gen uint64) {
 		if life.Err() != nil {
 			return
 		}
@@ -250,29 +222,34 @@ func (s *Server) checkTicketIdle(life context.Context, b sessionpkg.SessionBindi
 		var current resource.Session
 		massClient, getErr := s.massClient()
 		if getErr != nil {
-			w.close()
+			s.stopTicketWatchIfCurrent(b.ID, w, gen)
 			return
 		}
 		defer func() { _ = massClient.Close() }()
-		if getErr = massClient.GetSession(checkCtx, bindingSessionRef(b), &current); getErr != nil {
-			w.close()
+		getErr = massClient.GetSession(checkCtx, bindingSessionRef(b), &current)
+		if getErr != nil || terminalTicketIdleEligibility(b, w.spec, current) {
+			s.stopTicketWatchIfCurrent(b.ID, w, gen)
 			return
 		}
-		if terminalTicketIdleEligibility(b, w.spec, current) {
-			s.stopTicketWatchIfCurrent(b.ID, w)
-			return
-		}
-		if current.Status.State != events.Idle || w.sub != nil && w.sub.Err() != nil {
+		if current.Status.State != events.Idle || w.sub.Err() != nil {
 			return
 		}
 		var queueErr error
 		w.withCurrent(gen, func() {
+			// A busy/idle transition may still be queued on the subscription.
+			// Require a full interval from the latest observed revision.
+			if current.Metadata.ResourceVersion != version {
+				version = current.Metadata.ResourceVersion
+				w.startTimerLocked(delay, recheck)
+				return
+			}
 			queueErr = s.store.queueIdleReminder(checkCtx, b, w.eventID)
 		})
 		if queueErr != nil {
-			w.close()
+			s.stopTicketWatchIfCurrent(b.ID, w, gen)
 		}
-	})
+	}
+	w.startTimer(delay, recheck)
 	return false
 }
 

@@ -21,7 +21,7 @@ func EventFixture(t *testing.T, endpoint string) (*Fixture, string) {
 	token := f.SeedToken("admin.token", strings.Repeat("O", 48))
 	cwd, err := filepath.EvalSymlinks(f.Dir)
 	require.NoError(t, err)
-	WriteFile(t, f.Config, FixedListen(t, string(saved))+"massd:\n  endpoint: "+endpoint+"\n"+fmt.Sprintf(FixtureSessions, cwd))
+	WriteFile(t, f.Config, FixedListen(t, string(saved))+"idleReminderDelay: 20ms\nmassd:\n  endpoint: "+endpoint+"\n"+fmt.Sprintf(FixtureSessions, cwd))
 	return f, token
 }
 

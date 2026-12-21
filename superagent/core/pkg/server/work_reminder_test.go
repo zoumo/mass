@@ -72,7 +72,7 @@ func TestTerminalIdleRecheckReleasesWatcherForRecovery(t *testing.T) {
 
 	session.Spec.Archived = true
 	require.True(t, terminalTicketIdleEligibility(binding, spec, session))
-	server.stopTicketWatchIfCurrent(binding.ID, watch)
+	server.stopTicketWatchIfCurrent(binding.ID, watch, watch.gen)
 	_, live := server.ticketWatches.Load(binding.ID)
 	require.False(t, live)
 
@@ -167,4 +167,45 @@ func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
 	}
 	count(1)
 	require.False(t, store.writerReleased(ctx, b))
+}
+
+func TestTicketWatchRearmWhileCallbackFinishes(t *testing.T) {
+	w := &ticketWatch{}
+	defer w.close()
+	started := make(chan uint64)
+	release := make(chan struct{})
+	defer close(release)
+	require.True(t, w.startTimer(0, func(gen uint64) {
+		started <- gen
+		<-release
+	}))
+	first := <-started
+	require.True(t, w.startTimer(0, func(gen uint64) { started <- gen }))
+	require.Greater(t, <-started, first)
+}
+
+func TestTicketWatchStaleTerminalCallback(t *testing.T) {
+	s := &Server{}
+	w := &ticketWatch{}
+	defer w.close()
+	s.ticketWatches.Store("binding", w)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
+	require.True(t, w.startTimer(0, func(gen uint64) {
+		close(started)
+		<-release
+		s.stopTicketWatchIfCurrent("binding", w, gen)
+		close(done)
+	}))
+	<-started
+	w.cancelTimer()
+	require.True(t, w.startTimer(time.Hour, func(uint64) {}))
+	close(release)
+	<-done
+	got, live := s.ticketWatches.Load("binding")
+	require.True(t, live)
+	require.Same(t, w, got)
+	require.NotNil(t, w.timer)
+	require.False(t, w.closed)
 }

@@ -131,9 +131,6 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
-	raw, err := os.ReadFile(f.Config)
-	require.NoError(t, err)
-	corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 	gate := t.TempDir()
 	const stage = "ticket_before_rpc"
 	release := filepath.Join(gate, "release")
@@ -258,9 +255,6 @@ func TestSharedTurnIdleReminderAfterLateReceipt(t *testing.T) {
 			peer := newNativeSubmitPeer(t)
 			endpoint, massd := startEventTestMassd(t, peer)
 			fixture, _ := corefixture.EventFixture(t, endpoint)
-			raw, err := os.ReadFile(fixture.Config)
-			require.NoError(t, err)
-			corefixture.WriteFile(t, fixture.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 			process := fixture.Start()
 			issue, owner := startReminderIssue(t, fixture, process, peer)
 			work, binding, call := startReminderWorker(t, fixture, process, peer, issue)
@@ -306,9 +300,6 @@ func TestReminderAfterNewDispatchAndRestart(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	fixture, _ := corefixture.EventFixture(t, endpoint)
-	raw, err := os.ReadFile(fixture.Config)
-	require.NoError(t, err)
-	corefixture.WriteFile(t, fixture.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 	process := fixture.Start()
 	issue, _ := startReminderIssue(t, fixture, process, peer)
 	work, binding, first := startReminderWorker(t, fixture, process, peer, issue)
@@ -343,9 +334,6 @@ func TestReplyReminderNativeBurstBeforeReceipt(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
-	raw, err := os.ReadFile(f.Config)
-	require.NoError(t, err)
-	corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 	p := f.Start()
 	issue, _ := startReminderIssue(t, f, p, peer)
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
@@ -389,9 +377,6 @@ func TestReplyReminderTicketIdleWhenSubscriptionSetupFails(t *testing.T) {
 		return method == "session/subscribe" && dropSubscription.CompareAndSwap(false, true)
 	}, func() { droppedResponse.Store(true) })
 	f, _ := corefixture.EventFixture(t, proxy)
-	raw, err := os.ReadFile(f.Config)
-	require.NoError(t, err)
-	corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 	p := f.Start()
 	issue, _ := startReminderIssue(t, f, p, peer)
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
@@ -416,9 +401,6 @@ func TestReplyReminderAfterCrashAndDuplicate(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
-	raw, err := os.ReadFile(f.Config)
-	require.NoError(t, err)
-	corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 	gate := t.TempDir()
 	release := filepath.Join(gate, "release")
 	corefixture.WriteFile(t, release, "")
@@ -461,9 +443,6 @@ func TestReplyReminderObservationGaps(t *testing.T) {
 		return false
 	}, func() {})
 	f, _ := corefixture.EventFixture(t, proxy)
-	raw, err := os.ReadFile(f.Config)
-	require.NoError(t, err)
-	corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 	p := f.Start()
 	issue, _ := startReminderIssue(t, f, p, peer)
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
@@ -506,9 +485,6 @@ func TestTicketReplyReminderReplyAndCancellationFences(t *testing.T) {
 			peer := newNativeSubmitPeer(t)
 			endpoint, massd := startEventTestMassd(t, peer)
 			f, _ := corefixture.EventFixture(t, endpoint)
-			raw, err := os.ReadFile(f.Config)
-			require.NoError(t, err)
-			corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 			gate := t.TempDir()
 			stage := "ticket_before_rpc"
 			release := filepath.Join(gate, "release")
@@ -659,9 +635,6 @@ func TestObservationOfflineIdleAndLateReply(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
-	raw, err := os.ReadFile(f.Config)
-	require.NoError(t, err)
-	corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 	p := f.Start()
 	issue, owner := startReminderIssue(t, f, p, peer)
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
@@ -917,9 +890,6 @@ func TestReminderRecoveryWithCommittedInputHistory(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
-	raw, err := os.ReadFile(f.Config)
-	require.NoError(t, err)
-	corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 	gate := t.TempDir()
 	release := filepath.Join(gate, "release")
 	corefixture.WriteFile(t, release, "")
@@ -953,9 +923,6 @@ func TestObservationRecoveryRunningThenBlock(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
-	raw, err := os.ReadFile(f.Config)
-	require.NoError(t, err)
-	corefixture.WriteFile(t, f.Config, string(raw)+"\nidleReminderDelay: 20ms\n")
 	p := f.Start()
 	issue, owner := startReminderIssue(t, f, p, peer)
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
@@ -1129,4 +1096,59 @@ func TestTicketReopenDrainsLateStop(t *testing.T) {
 	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
 	requireBlockedCodexHandoff(t, p, old, ticketpkg.WorkReceipt{SessionBinding: func() *sessionpkg.SessionBinding { b := corefixture.TicketBinding(pending); return &b }(), NotificationEventID: pending.StartEventID})
 	peer.quiet(t, 250*time.Millisecond)
+}
+
+func TestReplyReminderRestartsAfterSubscriptionGap(t *testing.T) {
+	t.Parallel()
+	peer := newNativeSubmitPeer(t)
+	endpoint, massd := startEventTestMassd(t, peer)
+	var allow atomic.Bool
+	var dropped atomic.Int32
+	recovered := make(chan time.Time, 1)
+	proxy := corefixture.ProxyRPC(t, endpoint, func(method string, _ func()) bool {
+		if method != "session/subscribe" {
+			return false
+		}
+		if !allow.Load() {
+			return true
+		}
+		select {
+		case recovered <- time.Now():
+		default:
+		}
+		return false
+	}, func() { dropped.Add(1) })
+	f, _ := corefixture.EventFixture(t, proxy)
+	p := f.Start()
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, b, first := startReminderWorker(t, f, p, peer, issue)
+	sub := watchNative(t, massd, b)
+	first.answer <- nativeSubmitAnswer{workID: "gap", endBeforeReply: true}
+	nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
+	corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+	require.Positive(t, dropped.Load())
+	first.active()
+	nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
+	first.idle()
+	nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
+
+	// Keep the gap open through another recovery scan while the Session is idle.
+	peer.quiet(t, 100*time.Millisecond)
+	require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
+	before := dropped.Load()
+	require.Eventually(t, func() bool { return dropped.Load() > before }, 4*time.Second, 10*time.Millisecond)
+	peer.quiet(t, 100*time.Millisecond)
+	require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
+	allow.Store(true)
+	select {
+	case since := <-recovered:
+		peer.quiet(t, time.Until(since.Add(20*time.Millisecond)))
+	case <-time.After(4 * time.Second):
+		t.Fatal("Core did not resume observation")
+	}
+	observed := waitReminder(t, p, &b)
+	reminder := checkReminderCall(t, peer, b, observed)
+	reminder.answer <- nativeSubmitAnswer{workID: "reminder", complete: true}
+	corefixture.WaitWorkEvent(t, p, observed.ReminderEventID, "sent")
+	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 }
