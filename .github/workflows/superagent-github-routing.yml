@@ -86,6 +86,22 @@ jobs:
               LC_ALL=C sort
           }
 
+          label_history() {
+            gh api --paginate --slurp "$api_root/events?per_page=100" |
+              jq -r '
+                (add // [])
+                | any(
+                    (.event == "labeled" or .event == "unlabeled") and
+                    .label != null and
+                    .label.name != null and
+                    (
+                      (.label.name | ascii_downcase) == "mass-agent/needs-triage" or
+                      (.label.name | ascii_downcase) == "mass-agent/follow-up"
+                    )
+                  )
+              '
+          }
+
           newest_label() {
             local present
             present=$(printf '%s\n' "$1" | cut -f2)
@@ -125,11 +141,16 @@ jobs:
           labels=$(mutex_labels)
           added_default=false
           if [ "$is_new_issue" = true ] && [ -z "$labels" ]; then
-            gh api \
-              --method POST \
-              "$api_root/labels" \
-              -f 'labels[]=mass-agent/needs-triage' >/dev/null
-            added_default=true
+            if ! history=$(label_history); then
+              exit 1
+            fi
+            if [ "$history" != "true" ]; then
+              gh api \
+                --method POST \
+                "$api_root/labels" \
+                -f 'labels[]=mass-agent/needs-triage' >/dev/null
+              added_default=true
+            fi
           fi
 
           attempts=0
@@ -177,6 +198,12 @@ jobs:
             loser_name=${loser#*$'\t'}
             delete_label "$loser_actual" "$loser_name"
           done
+
+          remaining=$(mutex_labels)
+          remaining_count=$(printf '%s\n' "$remaining" | awk 'NF { count++ } END { print count + 0 }')
+          if [ "$remaining_count" -le 1 ]; then
+            exit 0
+          fi
 
           echo "::error title=Label routing did not converge::Mutually exclusive labels still conflict on $REPOSITORY#$OBJECT_NUMBER." >&2
           exit 1
