@@ -134,6 +134,20 @@ test('board return without the Navigation API keeps the original link and select
   expect(await page.evaluate(() => 'navigation' in window && window.navigation)).toBeUndefined()
 })
 
+async function returnWithTicketsPending(page: Page, interact: () => Promise<void>) {
+  const release = Promise.withResolvers<void>()
+  await page.route('**/apis/core/v1/tickets?*', async route => {
+    await release.promise
+    await route.fallback()
+  }, { times: 1 })
+  try {
+    await page.getByRole('link', { name: '返回看板' }).click()
+    await interact()
+  } finally {
+    release.resolve()
+  }
+}
+
 test('slow board return keeps the newly focused Issue in view when Tickets arrive', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   const filters = await openBoard(page)
@@ -142,57 +156,68 @@ test('slow board return keeps the newly focused Issue in view when Tickets arriv
   const active = board.getByRole('region', { name: '进行中' }).getByRole('link')
   await completed.click()
   await expect(page).toHaveURL('/console/ticket?id=mass-t42')
-  const release = Promise.withResolvers<void>()
-  await page.route('**/apis/core/v1/tickets?*', async route => {
-    await release.promise
-    await route.fallback()
-  }, { times: 1 })
-  try {
-    await page.getByRole('link', { name: '返回看板' }).click()
+  await returnWithTicketsPending(page, async () => {
     await expect(active).toBeInViewport({ ratio: 1 })
     await filters.getByRole('radio', { name: '全部' }).press('Tab')
     await expect(active).toBeFocused()
     await expect(completed).toHaveCount(0)
-  } finally {
-    release.resolve()
-  }
+  })
   await expect(active).toContainText('1/2')
   await expect(active).toBeFocused()
   await expect(active).toBeInViewport({ ratio: 1 })
 })
 
+for (const [width, control] of [[320, 'search'], [390, 'search'], [320, 'type']] as const) {
+  test(`slow board return reveals the completed Ticket with ${control} focused at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 })
+    const filters = await openBoard(page)
+    const input = filters.getByRole('searchbox')
+    const kind = filters.getByRole('radio', { name: 'Ticket' })
+    await input.fill(ticket.id)
+    await kind.check()
+    const card = page.getByLabel('Issue 与 Ticket 看板').getByRole('link')
+    await expect(card).toBeInViewport({ ratio: 1 })
+    await card.click()
+    const focused = control === 'search' ? input : kind
+    await returnWithTicketsPending(page, async () => {
+      await focused.focus()
+      await expect(card).toHaveCount(0)
+    })
+    await expect(filters.getByRole('status')).toHaveText('1 / 4 项')
+    await expect(focused).toBeFocused()
+    await expect(card).toHaveAttribute('href', '/console/ticket?id=mass-t42')
+    await expect(card).toBeInViewport({ ratio: 1 })
+  })
+}
+
 for (const composing of [false, true]) {
-  test(`slow board return respects ${composing ? 'IME composition' : 'search focus'} before cards load`, async ({ page }) => {
+  test(`slow board return respects ${composing ? 'IME composition' : 'search edits'} before cards load`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
     const filters = await openBoard(page, '/console/board?search=Deploy')
     const input = filters.getByRole('searchbox')
     const card = page.getByRole('link', { name: /Deploy/ })
     await card.click()
     await expect(page).toHaveURL('/console/ticket?id=mass-t43')
-    const release = Promise.withResolvers<void>()
-    await page.route('**/apis/core/v1/tickets?*', async route => {
-      await release.promise
-      await route.fallback()
-    }, { times: 1 })
-    try {
-      await page.getByRole('link', { name: '返回看板' }).click()
+    await returnWithTicketsPending(page, async () => {
       await input.focus()
-      if (composing) {
-        await input.dispatchEvent('compositionstart')
-        await input.fill('fa')
-      }
+      if (composing) await input.dispatchEvent('compositionstart')
+      await input.fill('fa')
       await expect(card).toHaveCount(0)
-    } finally {
-      release.resolve()
-    }
+    })
     await expect(filters.getByRole('status')).toHaveText('1 / 4 项')
-    await expect(card).toBeVisible()
     await expect(input).toBeFocused()
-    await expect(input).toHaveValue(composing ? 'fa' : 'Deploy')
+    await expect(input).toHaveValue('fa')
     if (composing) {
+      await expect(card).toBeInViewport({ ratio: 1 })
       await input.fill('发布')
       await input.dispatchEvent('compositionend', { data: '发布' })
       await expect(filters.getByRole('status')).toHaveText('3 / 4 项')
+      await expect(page.getByRole('region', { name: '进行中' }).getByRole('link')).toBeInViewport({ ratio: 1 })
+    } else {
+      await expect(card).toHaveCount(0)
+      await expect(page.getByRole('link', { name: /Fallback/ })).toBeInViewport({ ratio: 1 })
     }
+    await expect(input).toBeFocused()
   })
 }
 
@@ -245,7 +270,7 @@ test('Watchdog opens an independent Issue after clearing board filters', async (
   await expect(card).not.toBeFocused()
 })
 
-test('board reveals the remaining lane when the selected Issue leaves the filter', async ({ page }) => {
+async function checkRemainingLane(page: Page, focusSearch: boolean) {
   await page.setViewportSize({ width: 320, height: 640 })
   const active = { ...issue, title: 'Alpha active' }
   const blocked = { ...issue, id: 'mass-i21', title: 'Alpha blocked', status: 'blocked' }
@@ -257,11 +282,26 @@ test('board reveals the remaining lane when the selected Issue leaves the filter
   await cards.getByText(active.title).click()
   await expect(page).toHaveURL('/console/issue?id=mass-i20')
   active.status = 'completed'
-  await page.getByRole('link', { name: '返回看板' }).click()
+  const input = page.getByRole('searchbox')
+  if (focusSearch) {
+    await returnWithTicketsPending(page, () => input.focus())
+  } else {
+    await page.getByRole('link', { name: '返回看板' }).click()
+  }
   await expect(page).toHaveURL(path)
+  await expect(page.getByRole('search').getByRole('status')).toHaveText('1 / 1 项')
   await expect(cards).toHaveCount(1)
   await expect(cards).toContainText(blocked.title)
   await expect(cards).toBeInViewport({ ratio: 1 })
+  if (focusSearch) await expect(input).toBeFocused()
+}
+
+test('board reveals the remaining lane when the selected Issue leaves the filter', async ({ page }) => {
+  await checkRemainingLane(page, false)
+})
+
+test('slow board return reveals the remaining lane while search keeps focus', async ({ page }) => {
+  await checkRemainingLane(page, true)
 })
 
 test('a failed poll keeps the filtered snapshot until parent titles refresh', async ({ page }) => {
