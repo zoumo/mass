@@ -78,28 +78,17 @@ jobs:
                 | ($actual | ascii_downcase) as $name
                 | select(
                     $name == "mass-agent/needs-triage" or
-                    $name == "mass-agent/needs-info" or
                     $name == "mass-agent/follow-up"
                   )
                 | [$actual, $name]
                 | @tsv
-              '
-          }
-
-          count_labels() {
-            awk 'NF { count++ } END { print count + 0 }'
-          }
-
-          mutex_set() {
-            printf '%s\n' "$1" |
-              awk -F'\t' 'NF { print $2 }' |
+              ' |
               LC_ALL=C sort
           }
 
           newest_label() {
-            local labels="$1"
             local present
-            present=$(printf '%s\n' "$labels" | cut -f2)
+            present=$(printf '%s\n' "$1" | cut -f2)
 
             gh api --paginate --slurp "$api_root/events?per_page=100" |
               jq -r --arg present "$present" '
@@ -108,18 +97,9 @@ jobs:
                 | map(select(.event == "labeled" and .label != null and .label.name != null))
                 | sort_by([(.created_at // ""), (.id // 0)])
                 | reverse
-                | map(
-                    (.label.name | ascii_downcase) as $name
-                    | select(
-                        (
-                          $name == "mass-agent/needs-triage" or
-                          $name == "mass-agent/needs-info" or
-                          $name == "mass-agent/follow-up"
-                        ) and
-                        (($present_labels | index($name)) != null)
-                      )
-                    | $name
-                  )
+                | map(.label.name | ascii_downcase)
+                | map(select(. == "mass-agent/needs-triage" or . == "mass-agent/follow-up"))
+                | map(select(. as $name | (($present_labels | index($name)) != null)))
                 | .[0] // empty
               '
           }
@@ -144,8 +124,7 @@ jobs:
 
           labels=$(mutex_labels)
           added_default=false
-          if [ "$is_new_issue" = true ] &&
-            [ "$(printf '%s\n' "$labels" | count_labels)" -eq 0 ]; then
+          if [ "$is_new_issue" = true ] && [ -z "$labels" ]; then
             gh api \
               --method POST \
               "$api_root/labels" \
@@ -157,14 +136,14 @@ jobs:
           while [ "$attempts" -lt 10 ]; do
             attempts=$((attempts + 1))
             labels=$(mutex_labels)
-            count=$(printf '%s\n' "$labels" | count_labels)
+            count=$(printf '%s\n' "$labels" | awk 'NF { count++ } END { print count + 0 }')
 
             if [ "$added_default" = true ]; then
               triage_actual=$(printf '%s\n' "$labels" |
                 awk -F'\t' '$2 == "mass-agent/needs-triage" { print $1; exit }')
               if [ -z "$triage_actual" ]; then
                 added_default=false
-              elif [ "$count" -gt 1 ]; then
+              elif [ "$count" -eq 2 ]; then
                 delete_label "$triage_actual" "mass-agent/needs-triage"
                 added_default=false
                 continue
@@ -182,26 +161,20 @@ jobs:
             fi
 
             final_labels=$(mutex_labels)
-            if [ "$(mutex_set "$labels")" != "$(mutex_set "$final_labels")" ]; then
+            if [ "$labels" != "$final_labels" ]; then
               continue
             fi
             labels=$final_labels
 
-            loser_actual=
-            loser_name=
-            while IFS=$'\t' read -r actual canonical; do
-              if [ -n "$actual" ] && [ "$canonical" != "$winner" ]; then
-                loser_actual=$actual
-                loser_name=$canonical
-                break
-              fi
-            done <<< "$labels"
-
-            if [ -z "$loser_actual" ]; then
+            loser=$(printf '%s\n' "$labels" |
+              awk -F'\t' -v winner="$winner" '$2 != winner { print $0; exit }')
+            if [ -z "$loser" ]; then
               echo "::error title=Label routing needs manual review::Cannot select a mutually exclusive label to remove for $REPOSITORY#$OBJECT_NUMBER." >&2
               exit 1
             fi
 
+            loser_actual=${loser%%$'\t'*}
+            loser_name=${loser#*$'\t'}
             delete_label "$loser_actual" "$loser_name"
           done
 
