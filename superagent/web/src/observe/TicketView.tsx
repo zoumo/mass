@@ -9,7 +9,7 @@ import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow
 import { usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { currentPath, recordViewHref } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
-import { TraceLinks, type TraceAssociation } from './TraceLinks'
+import { TraceLinks, TraceResource, type TraceAssociation } from './TraceLinks'
 import './ticket.css'
 
 type Participant = { kind: string; issue_id?: string; ticket_id?: string }
@@ -72,15 +72,16 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
 
 function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow }) {
   const { id, issueId } = ticket
+  const parentTitle = issue?.title || issueId
   return <aside className="detail-sidebar" aria-label="Ticket 侧栏">
     <SessionAction bindingId={ticket.currentSessionBindingId} issueId={issueId} ticketId={id}/>
     <section className="panel related-resources">
       <h2>关联资源</h2>
-      {issueId && <dl><dt>父 Issue</dt><dd><WorkbenchLink kind="issue" variant="object" href={viewHref('issue', issueId)}>{issue?.title || issueId}</WorkbenchLink></dd></dl>}
+      {issueId && <WorkbenchLink kind="issue" variant="resource" href={viewHref('issue', issueId)}
+        label={`父 Issue · ${parentTitle}`} title={parentTitle}>父 Issue</WorkbenchLink>}
       <WorkbenchLink kind="record" variant="resource" label="查看完整记录" href={recordViewHref('tickets', id, { mode: 'records', returnTo: viewHref('ticket', id) })}>完整记录</WorkbenchLink>
       <WorkbenchLink kind="metrics" variant="resource" label="查看 Metrics" href={viewHref('metrics', '', { issueId, ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>Metrics</WorkbenchLink>
-      {!!ticket.traceAssociations?.length && <TraceLinks associations={ticket.traceAssociations} at={ticket.createdAt}
-        context={{ issueId, ticketId: id, returnTo: currentPath() }}/>}
+      <TraceResource record={ticket} context={{ issueId, ticketId: id, returnTo: currentPath() }}/>
     </section>
   </aside>
 }

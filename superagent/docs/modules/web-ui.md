@@ -190,8 +190,8 @@ Reserve `--wb-link` and persistent underlines for links within prose.
 
 | Context | Presentation |
 | --- | --- |
-| Object references | Pair the type-colored icon with a `--wb-text` title. Use this for Router targets, parent Issues and Session owners. In a flow, make the linked node a single target and keep the type color on its icon and type label. |
-| Related resources | Use a 35 px row with a leading icon, a label and a trailing right chevron. Make the entire row clickable. For an expandable group, rotate the chevron down when open and expose the expanded state. |
+| Object references | Pair the type-colored icon with a `--wb-text` title. Use this for Router targets and Session owners. In a flow, make the linked node a single target and keep the type color on its icon and type label. |
+| Related resources | Use the same 35 px row for every resource, including the parent Issue and expanded pull requests. Align the 14 px icons, 13 px medium labels and trailing arrows. Make the entire row clickable. Use a right chevron for navigation, rotate it down for an open group and use an up-right arrow for external targets. |
 | Activity and event details | Show destinations such as Ticket, Session and Event record side by side. Use a 14 px icon, a 6 px gap, a 12 px medium `--wb-muted` label, a 6 px radius and a minimum height of 28 px. Wrap the group in narrow panes so each destination stays directly accessible. |
 | Back navigation | Pair a left arrow with the destination in muted text. Restore the source filters, scroll position and focus on return. |
 | External resources | Show a short label such as `zoumo/mass #203` and an up-right arrow. Underline the label on hover. Keep the full URL in the link target. |
@@ -337,9 +337,18 @@ Stack sidebar cards with 16 px gaps.
    to its contents up to `clamp(260px, 42dvh, 384px)` and scroll the list
    inside it. Link each ID, status and two-line title to Ticket details.
    One Tab from Open Session focuses the first Ticket. Enter opens it.
-3. **Related resources** include Metrics, channel receipts and registered
-   pull requests for Issues, or Metrics, the parent Issue, full record and
-   available Traces for Tickets.
+3. **Related resources** include channel receipts and registered pull
+   requests for Issues, and the parent Issue and full record for Tickets.
+   Use the short label “父 Issue” and expose the parent title or ID on
+   hover and in the accessible name. Place subscription details below
+   the pull request link, aligned with its label.
+   Place Trace directly below Metrics using the same 35 px resource row,
+   with an icon, a plain label and a trailing chevron. Link to the saved
+   creation Trace of the Issue's current Session binding or the Ticket
+   itself. Omit the row when that Trace is unavailable. Expose the source
+   and full ID on hover and in the accessible name. Show a separate copy
+   button on hover, keyboard focus and touch screens. Keep event Trace IDs
+   inline with their own activity records.
 
 ### Trace and Metrics
 
