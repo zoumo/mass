@@ -11,20 +11,35 @@ through the Core APIs.
 
 | Property | Model invariant | Implementation anchors | Replay |
 | --- | --- | --- | --- |
-| One business settlement per logical event | `AtMostOneSettlement` | `finishInternalBatch`, `changeOutbox`, `enqueueOutboxFailure` | `TestIssueTicketDeliveryInternalEventReplay`, `TestIssueTicketDeliveryOutboxReplay` |
-| Retry does not repeat an irreversible effect | `NoDuplicateSideEffect` | `admitInternalBatch`, `finishInternalBatch`, `changeOutbox` | `TestBindingRecoveryRestart`, `TestIssueTicketDeliveryOutboxReplay` |
-| Participant, outbox and delivery order remain traceable | `TraceableOrder` | `selectInternalBatch`, `admitInternalBatch`, `listOutboxDelivery` | `TestIssueTicketDeliveryInternalEventReplay`, process replay suite |
-| A late reply cannot close a newer Ticket generation | `LateReplyGenerationSafe` | `ticketForBinding`, `currentBoundTicket`, `awaitingDispatch` | `TestIssueTicketLateReplyRejectsRevokedBinding` |
-| Reference expansion failure preserves the raw event and leaves it unsettled | `ReferenceFailurePreserved` | `loadStructuredTriggerMessage`, `loadInlineRefs`, `selectInternalBatch` | `TestIssueTicketReferenceExpansionFailurePreservesEvent` |
-| Confirmed delivery is never reopened by an old unknown receipt | `ConfirmedNotResent` | `changeOutbox` expected-state and receipt checks | `TestIssueTicketDeliveryOutboxReplay` |
+| One business settlement per logical event | `AtMostOneSettlement` | `server.finishInternalBatch`, `delivery.ChangeOutbox` | `TestIssueTicketDeliveryInternalEventReplay`, `TestIssueTicketDeliveryOutboxReplay` |
+| Retry does not repeat an irreversible effect | `NoDuplicateSideEffect` | `server.admitInternalBatch`, `delivery.enqueueOutboxFailure` | `TestBindingRecoveryRestart`, `TestIssueTicketDeliveryOutboxReplay` |
+| Participant, Outbox and delivery order remain traceable | `TraceableOrder` | `server.selectInternalBatch`, `delivery.Reply`, `delivery.ListOutboxDelivery`, `delivery.ChangeOutbox` | Both delivery replays above |
+| A late reply cannot close newer Ticket work | `LateReplyGenerationSafe` | `ticket.Reply`, `ticket.CurrentBound`, `server.awaitingDispatch` | `TestIssueTicketLateReplyGeneration` |
+| Failed expansion preserves the raw event and leaves it unsettled | `ReferenceFailurePreserved` | `server.selectInternalBatch`, `loadStructuredTriggerMessage` | `TestIssueTicketReferenceExpansionFailurePreservesEvent` |
+| Confirmed delivery survives a stale unknown receipt | `ConfirmedNotResent` | `delivery.ChangeOutbox` | `TestIssueTicketDeliveryOutboxReplay` |
 
 ## Fault controls
 
-`checks.json` maps every fault to one model counterexample and one Go mutation.
-The controls cover duplicate settlement, late-generation reply admission, stale
-unknown receipt, implicit retry replay, wrong attempt settlement and reference
-expansion failure. Mutation source paths are explicit so store and process
-replays can use different Go packages while sharing one overlay mechanism.
+Each entry in `checks.json` pairs a TLC counterexample with a Go overlay on
+the production owner and a specific failure message.
+
+- `duplicate` overwrites a delivered outcome. `wrongAttempt` writes before
+  the real receipt. `wrongTarget` writes a sibling row sharing the attempt
+  when only the first event is passed to settlement.
+- Two Router requests carry distinct trigger message IDs. The replay uses
+  the event IDs as reply operation IDs and follows the resulting Outbox IDs
+  through polling and settlement. `wrongMessage` substitutes the other
+  message on confirmation. `lostReceipt` admits a stale unknown result.
+- `duplicateNotification` repeats a permanent failure notification for one
+  Outbox. `retryReplay` omits the deferral of A when B is admitted, allowing
+  A to be submitted again after restart.
+- `lateReply` removes the dispatch predicate while keeping the binding check.
+  A replies after B is queued and before B is admitted. After B is sent,
+  replaying A's operation must leave B waiting until its own reply arrives.
+  The test also checks rejection of a retired binding.
+- `referenceExpansionFailure` suppresses the selection error. `rawLoss`
+  commits deletion despite that error. The normal replay compares persisted
+  event and message data, repairs the message and delivers the same event.
 
 ## Running
 
