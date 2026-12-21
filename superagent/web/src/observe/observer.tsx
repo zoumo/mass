@@ -153,7 +153,7 @@ export function useRecord<T>(path: string, keepDataOnError?: (status?: number) =
   return state.path === path ? state : { path, loading: true, data: undefined, error: undefined }
 }
 
-type Pages<T> = ReadState<T[]> & { next?: string, count: number }
+type Pages<T> = ReadState<T[]> & { next?: string, count: number, cursors?: ReadonlySet<string> }
 function savedCount(path: string): number {
   return history.state?.observerPages?.[path] || 1
 }
@@ -162,10 +162,15 @@ export function usePages<T>(path: string, autoPageLimit?: number) {
   const { revision, online, view } = useRefresh()
   const [state, set] = useState<Pages<T>>({ path, loading: true, count: 0 })
   const scope = useReadScope(path, online, autoPageLimit)
-  function readPage(cursor: string, signal: AbortSignal, parent?: Context) {
+  async function readPage(cursor: string, cursors: Set<string>, signal: AbortSignal, parent?: Context) {
     const url = new URL(path, location.origin + '/')
     if (cursor) url.searchParams.set('cursor', cursor)
-    return readObserver<Page<T>>(url.pathname.slice(1) + url.search, signal, parent)
+    const page = await readObserver<Page<T>>(url.pathname.slice(1) + url.search, signal, parent)
+    if (page.nextCursor) {
+      if (cursors.has(page.nextCursor)) throw new Error('分页游标重复')
+      cursors.add(page.nextCursor)
+    }
+    return page
   }
   useEffect(() => {
     const request = scope.current
@@ -177,20 +182,15 @@ export function usePages<T>(path: string, autoPageLimit?: number) {
       const items: T[] = []
       let next = '', count = 0
       const desired = autoPageLimit ?? savedCount(path)
-      const cursors = autoPageLimit === undefined ? undefined : new Set<string>()
+      const cursors = new Set<string>()
       do {
-        const page = await readPage(next, signal, parent)
+        const page = await readPage(next, cursors, signal, parent)
         items.push(...page.items)
         next = page.nextCursor || ''
         count++
-        // Publish only a complete automatic scan. A failed refresh keeps the previous snapshot.
-        if (cursors && next) {
-          if (cursors.has(next)) throw new Error('分页游标重复')
-          if (count >= desired) throw new Error('分页超出上限')
-          cursors.add(next)
-        }
+        if (autoPageLimit !== undefined && next && count >= desired) throw new Error('分页超出上限')
       } while (next && count < desired)
-      if (!signal.aborted) set({ path, data: items, next, count, loading: false })
+      if (!signal.aborted) set({ path, data: items, next, count, cursors, loading: false })
     }).catch(reason => {
       if (!signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
     }).finally(() => { request.busy = false })
@@ -203,11 +203,12 @@ export function usePages<T>(path: string, autoPageLimit?: number) {
     const { signal } = request
     set(old => ({ ...old, loading: true }))
     try {
-      const page = await measureView(view, signal, parent => readPage(cursor, signal, parent))
+      const cursors = new Set(state.cursors)
+      const page = await measureView(view, signal, parent => readPage(cursor, cursors, signal, parent))
       if (signal.aborted) return
       const count = state.count + 1
       history.replaceState({ ...history.state, observerPages: { ...history.state?.observerPages, [path]: count } }, '')
-      set({ path, data: [...state.data || [], ...page.items], next: page.nextCursor, count, loading: false })
+      set({ path, data: [...state.data || [], ...page.items], next: page.nextCursor, count, cursors, loading: false })
     } catch (reason) {
       if (!signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
     } finally {
