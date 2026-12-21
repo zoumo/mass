@@ -1,0 +1,69 @@
+superagent/web/tests/router-messages.spec.ts
+  s_fc910a0d27956a::t_be3300bf0a1a5c 40,43,48
+superagent/web/src/observe/sessions-workspace.css
+  s_fc910a0d27956a::t_be3300bf0a1a5c 2,17,59
+superagent/web/src/observe/PerspectiveFlow.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,4,34-35,37-54
+superagent/web/src/observe/diagnostics/SessionPreview.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,3,74-75,86,102-103,108-112,205-207,210,212,216-218
+superagent/web/src/observe/message-path.css
+  s_fc910a0d27956a::t_be3300bf0a1a5c 2
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,185,191,200
+superagent/docs/modules/web-ui.md
+  s_fc910a0d27956a::t_be3300bf0a1a5c 22-27,37-79
+  s_fc910a0d27956a::t_20c0e544c46dc7 80
+superagent/web/src/observe/board.css
+  s_fc910a0d27956a::t_be3300bf0a1a5c 82
+superagent/web/src/observe/observe.css
+  s_fc910a0d27956a::t_be3300bf0a1a5c 66,90-92,227-228,230,234-255,263
+superagent/web/src/observe/MessagePath.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,124,127-175
+superagent/web/src/observe/RouterView.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,60-61,65,118-119,129,187-188,190-194,199
+superagent/web/tests/perspective-chain.spec.ts
+  s_fc910a0d27956a::t_be3300bf0a1a5c 77,81
+superagent/web/src/observe/TicketView.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,37-43,45,54-56,58,64-65,85-86,89-90,92,128-130,132
+superagent/web/src/observe/perspective-flow.css
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,22
+superagent/web/src/observe/BoardView.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,234,237-238,240,242
+superagent/web/src/observe/router.css
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1-2,24,50
+superagent/web/src/observe/IssueView.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,77,146-150,152-154,185,187,192,223,225,234
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,90,97,135
+superagent/web/src/observe/observer.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,100,115,200-201,205-246,248,250-255,271,284,288,301-302,309-310
+superagent/web/tests/bento-bounds.spec.ts
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1-271
+superagent/web/src/observe/Pagination.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1-44
+superagent/web/tests/issue-navigation.spec.ts
+  s_fc910a0d27956a::t_be3300bf0a1a5c 45
+superagent/web/src/observe/MessageView.tsx
+  s_fc910a0d27956a::t_be3300bf0a1a5c 1,26-27,29,32,34,61
+superagent/web/tests/workspace-height.spec.ts
+  s_fc910a0d27956a::t_be3300bf0a1a5c 55,84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "c812ba21e88786d651476f25109db5b50a72ae8c",
+  "prompts": {},
+  "sessions": {
+    "s_fc910a0d27956a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29931-24bc-7763-8540-ea9b33887be1",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_be3300bf0a1a5c": 12
+  }
+}
