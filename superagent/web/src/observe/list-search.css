@@ -1,0 +1,58 @@
+.list-search {
+  --search-size: 30px;
+  display: grid;
+  gap: 8px;
+  flex: none;
+  min-width: 0;
+  color: var(--wb-muted);
+  font-size: 13px;
+}
+.object-list > .list-search { padding: 14px; border-bottom: 1px solid var(--wb-line) }
+.list-search-heading, .list-search form, .list-search button { display: flex; align-items: center; min-width: 0 }
+.list-search-heading { gap: 4px }
+.list-search-heading h2 { flex: none; font-size: 14px; font-weight: 650; color: var(--wb-text) }
+.list-search button {
+  justify-content: center;
+  flex: none;
+  width: var(--search-size);
+  height: var(--search-size);
+  border-radius: 6px;
+}
+.list-search button:hover { background: var(--wb-panel-raised); color: var(--wb-text) }
+.list-search button:focus-visible { outline-offset: -2px }
+.list-search svg { flex: none }
+.list-search .list-search-toggle {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: var(--search-size);
+  margin-left: auto;
+  padding-inline: 8px;
+  gap: 6px;
+}
+.list-search-toggle span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.list-search[data-active=true] .list-search-toggle, .list-search-toggle[aria-expanded=true] {
+  background: var(--wb-selected);
+  color: var(--wb-accent);
+}
+.list-search form { background: var(--wb-canvas); border: 1px solid var(--wb-line); border-radius: var(--radius-sm) }
+.list-search form:hover { border-color: var(--wb-control-border) }
+.list-search[data-active=true] form { border-color: var(--wb-accent) }
+.list-search form:focus-within { outline: 2px solid var(--wb-focus); outline-offset: 1px }
+.list-search form:focus-within button[type=submit] { color: var(--wb-accent) }
+.list-search input {
+  flex: 1;
+  min-width: 0;
+  height: var(--search-size);
+  padding-inline: 2px;
+  outline: none;
+  color: var(--wb-text);
+  text-overflow: ellipsis;
+}
+.list-search input::-webkit-search-cancel-button { display: none }
+.list-search-empty { display: grid; justify-items: center; gap: 8px; padding: 24px 8px; color: var(--wb-muted); font-size: 13px }
+
+@media (max-width: 650px) {
+  .list-search { --search-size: 36px }
+  .list-search input { font-size: 16px }
+  .list-search input::placeholder { font-size: 12px }
+}
