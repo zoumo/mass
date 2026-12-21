@@ -100,9 +100,8 @@ for (const [size, width, height] of [
     await expect(issueView.locator('.issue-feed > li').first()).toBeVisible()
     await page.evaluate(() => scrollTo(0, 0))
     await capture('issue')
-    await issueView.getByRole('link', { name: '所属 Ticket' }).click()
-    await page
-      .getByRole('complementary')
+    await issueView
+      .getByRole('region', { name: 'Ticket 子任务' })
       .getByRole('link', { name: new RegExp(ticket.title) })
       .click()
     const ticketView = page.getByRole('article', { name: '当前 Ticket' })
@@ -124,7 +123,7 @@ for (const [size, width, height] of [
 }
 
 for (const width of [1380, 390]) {
-  test(`each primary tab opens its own populated flow at ${width}px`, async ({ page, request }, info) => {
+  test(`navigation and board cards open populated flows at ${width}px`, async ({ page, request }, info) => {
     const endpoint = await fixtureOrigin(request, 'message-path-fixture')
     await page.setViewportSize({ width, height: width === 390 ? 844 : 920 })
     await page.goto(endpoint + '/console/')
@@ -135,14 +134,20 @@ for (const width of [1380, 390]) {
       ['Issue', 'Issue 活动流程'],
       ['Ticket', 'Ticket 进展流程'],
     ]) {
-      await tabs.getByRole('link', { name: tab, exact: true }).click()
-      await expect(page).toHaveURL(`${endpoint}/console/${tab.toLowerCase()}`)
-      await expect(tabs.getByRole('link', { name: tab, exact: true })).toHaveAttribute('aria-current', 'page')
+      const detail = tab === 'Issue' || tab === 'Ticket'
+      const link = tabs.getByRole('link', { name: detail ? '看板' : tab, exact: true })
+      await link.click()
+      if (detail) {
+        const card = page.getByLabel('Issue 与 Ticket 看板').getByRole('link', { name: new RegExp('^' + tab) }).first()
+        const href = await card.getAttribute('href')
+        await card.click()
+        await expect(page).toHaveURL(endpoint + href)
+      } else {
+        await expect(page).toHaveURL(`${endpoint}/console/${tab.toLowerCase()}`)
+      }
+      await expect(link).toHaveAttribute('aria-current', 'page')
       if (tab === 'Message' && width === 390) {
         await page.getByRole('complementary', { name: '最近消息' }).getByRole('link').first().click()
-      }
-      if (tab === 'Issue' || tab === 'Ticket') {
-        await page.getByRole('complementary', { name: '最近的 ' + tab }).getByRole('link').first().click()
       }
       const graph = page.getByRole('region', { name: region, exact: true })
       await expect(graph).toBeVisible()
