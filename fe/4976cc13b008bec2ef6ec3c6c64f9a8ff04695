@@ -1,0 +1,66 @@
+superagent/web/tests/outbox.spec.ts
+  s_58e1125e20f3e7::t_a466e22f179c0d 17,20
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_58e1125e20f3e7::t_a466e22f179c0d 10,48,50
+superagent/web/src/observe/structured-content.css
+  s_58e1125e20f3e7::t_a466e22f179c0d 1-9
+superagent/web/src/observe/MessagePath.tsx
+  s_58e1125e20f3e7::t_a466e22f179c0d 5-6,121,165,178
+superagent/web/src/observe/IssueView.tsx
+  s_58e1125e20f3e7::t_a466e22f179c0d 5-7,48,50,88,103,160,162
+superagent/web/package.json
+  s_58e1125e20f3e7::t_a466e22f179c0d 31-33,35-36,41
+superagent/web/src/observe/diagnostics/SessionPreview.tsx
+  s_58e1125e20f3e7::t_a466e22f179c0d 3-4,7,11-43,51-53,121,130,132-135,147
+superagent/docs/modules/web-ui.md
+  s_58e1125e20f3e7::t_a466e22f179c0d 116-139
+superagent/web/src/observe/diagnostics/diagnostics.css
+  s_58e1125e20f3e7::t_a466e22f179c0d 144
+superagent/web/src/observe/diagnostics/ChannelEvidence.tsx
+  s_58e1125e20f3e7::t_a466e22f179c0d 2,41
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_58e1125e20f3e7::t_a466e22f179c0d 4,10-11,133,195-197
+superagent/web/src/observe/StructuredContent.tsx
+  s_58e1125e20f3e7::t_a466e22f179c0d 2-4,6,13-35
+superagent/web/src/observe/issue.css
+  s_58e1125e20f3e7::t_a466e22f179c0d 11,29
+superagent/web/src/workbench.ts
+  s_58e1125e20f3e7::t_a466e22f179c0d 2,186
+superagent/web/src/observe/MessageView.tsx
+  s_58e1125e20f3e7::t_a466e22f179c0d 98,122,129
+superagent/web/src/observe/RouterView.tsx
+  s_58e1125e20f3e7::t_a466e22f179c0d 2-3,42,70,88,93,110,142-144
+superagent/web/src/observe/diagnostics/RecordDetail.tsx
+  s_58e1125e20f3e7::t_a466e22f179c0d 7-8,72-73,144
+superagent/web/src/observe/router.css
+  s_58e1125e20f3e7::t_a466e22f179c0d 30-32,49-50
+superagent/web/src/observe/markdownPreview.ts
+  s_58e1125e20f3e7::t_a466e22f179c0d 1-63
+superagent/web/src/observe/session-chat/protocol.ts
+  s_58e1125e20f3e7::t_a466e22f179c0d 288,340-343
+superagent/web/src/observe/ticket.css
+  s_58e1125e20f3e7::t_a466e22f179c0d 15
+superagent/web/tests/content-markdown.spec.ts
+  s_58e1125e20f3e7::t_a466e22f179c0d 1-145
+superagent/web/package-lock.json
+  s_58e1125e20f3e7::t_bcbd167ce2d6ee 26-28,30-31,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "fe4976cc13b008bec2ef6ec3c6c64f9a8ff04695",
+  "prompts": {},
+  "sessions": {
+    "s_58e1125e20f3e7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29955-33ea-7e63-bdc8-5cfb59858309",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a466e22f179c0d": 9
+  }
+}
