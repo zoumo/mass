@@ -140,11 +140,19 @@ binding by ID. Give each pane a clear scrolling boundary.
 | Center | Only the selected title in the header. Keep the transcript, feedback and permitted chat controls below it. |
 | Right | Owner links, binding and archive state, IDs, namespace, name, last activity, Session details, receipts and the event stream toggle when available. |
 
+When opened from an Issue or Ticket, read pages in sequence until the list
+contains the selected binding or reaches the end. If the link omits a binding
+ID, stop at the first matching page. On a failed read or repeated cursor,
+keep the loaded rows, show an alert and pause automatic paging until the
+reader retries or the list refreshes.
+
 Above 1180 px, give the summary a 260 px track and the conversation at least
 320 px. The list starts at 390 px when space allows. Drag the divider or
 focus it and press Left or Right to change the preferred width by 16 px.
 Shift increases the step to 40 px. Home and End select 280 px and 560 px.
-Remember the preference across reloads.
+Save the width on pointer release or keyboard adjustment. If the pointer
+action is canceled or the reader leaves Sessions mid-drag, restore the
+previous cursor and text selection settings and keep the saved preference.
 
 At 821–1180 px, move the summary below the conversation. At 820 px or less,
 stack the list, conversation and summary in that order, hide the divider
@@ -171,6 +179,9 @@ From the repository root, run `git diff --check` and
 - Exercise [Trace and Metrics navigation](../../web/tests/observability-navigation.spec.ts).
   Jump from a tool span to its parent, query a different Trace, and follow
   a source link. Select a sample, hover over another and reload.
-- Resize the Sessions list by pointer and keyboard, reload and cross both
-  breakpoints. Check the title and summary for current, historical and
-  unavailable bindings. Verify that only eligible bindings offer chat controls.
+- Check Sessions paging after a failed request and a repeated cursor. Verify
+  recovery on manual retry and on the next poll.
+- Resize the Sessions list by pointer and keyboard, interrupt a drag, reload
+  and cross both breakpoints. Check the title and summary for current,
+  historical and unavailable bindings. Verify that only eligible bindings
+  offer chat controls.
