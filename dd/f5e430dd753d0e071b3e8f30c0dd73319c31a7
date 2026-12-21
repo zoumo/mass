@@ -1,0 +1,30 @@
+superagent/web/src/observe/observer.tsx
+  s_91724017d32204::t_6191ccf4c92bc9 308-310,313-325,327-330,332-334
+superagent/web/src/observe/RouterView.tsx
+  s_91724017d32204::t_6191ccf4c92bc9 175,198
+superagent/web/tests/bento-bounds.spec.ts
+  s_91724017d32204::t_5e2a8a93e1cd57 1,524,536-622
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "ddf5e430dd753d0e071b3e8f30c0dd73319c31a7",
+  "prompts": {},
+  "sessions": {
+    "s_91724017d32204": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29998-3c58-7f50-9c82-f1df898015df",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5c5f529fb648fc": 9,
+    "t_5e2a8a93e1cd57": 9,
+    "t_6191ccf4c92bc9": 9,
+    "t_90a0f5b9470a94": 9,
+    "t_9ab8fcb013d2aa": 9
+  }
+}
