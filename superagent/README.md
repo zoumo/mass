@@ -60,9 +60,6 @@ After `/readyz` succeeds, read a previously accepted receipt by
 `sourceMessageId` with the original Source and Account ID. If two Core
 installations share `massd`, give them distinct `sessions.namespace` values.
 
-To mirror Issues and Tickets to Multica, see the
-[Superagent exporter](docs/modules/exporter.md).
-
 For a fresh Trigger database or a restart, follow the
 [Trigger data path instructions](docs/modules/triggers.md#replace-deployed-triggers).
 
@@ -347,7 +344,6 @@ different `rootDir` for each deployment under the same OS user.
 | `core.dataDir` | `data` |
 | `core.sessions.router.workspace` | `router-workspace` |
 | `triggers.github.stateFile` | `trigger-state/github.sqlite` |
-| `exporter.stateFile` | `exporter-state/state.sqlite` |
 
 Each explicit path overrides only its own default. For example, set
 `core.dataDir: /mnt/core` to move Core state without changing the Router
@@ -357,42 +353,12 @@ to `--config`, even when that path is a symlink. These paths accept `~` or
 after symlink resolution. Explicit paths may point outside the root.
 
 Before starting Core, Compose checks the configured paths and creates missing
-directories with mode `0700`. It prepares GitHub and exporter paths only when
-their sections are present. DWS still stores state beside its YAML, and
+directories with mode `0700`. It prepares the GitHub Trigger path only when its
+section is present. DWS still stores state beside its YAML, and
 standalone commands keep their existing defaults.
 
 If you use an older deployment's state, follow the
 [Compose upgrade and rollback steps](../docs/upgrading.md#preserve-compose-state-when-upgrading).
-
-### Export from Compose
-
-Omit `exporter` to run the stack without Multica access or exporter state.
-To enable continuous sync, uncomment the `exporter` section in the
-[Compose example](compose.example.yaml) and replace the workspace. Set a
-project only if you want to place new cards in it.
-Sign in to the intended server with the Multica CLI as the Compose user.
-See the [exporter guide](docs/modules/exporter.md) for target selection, filters, and
-the requirements for enabling reply notes.
-
-Compose supplies the ready Core endpoint and its private admin token file.
-Do not set `coreEndpoint` or `operatorTokenFile` under `exporter`. Set
-`core.listen` to a fixed host and port to keep the same queue across restarts.
-A dynamic port works for the current run. If the endpoint changes on restart,
-the exporter refuses to rebind the existing queue. Restore the original
-endpoint to resume that queue.
-
-The default state file is `<rootDir>/exporter-state/state.sqlite`. Keep the state
-file and its SQLite sidecars separate from Core and Trigger storage and
-credentials. An explicit relative
-`multica.binary` path such as `./bin/multica` is relative to the YAML file.
-A bare command name uses `PATH`.
-
-The exporter starts after the stack is ready. The Compose ready record does
-not confirm that Multica is reachable or that sync has finished. Check the
-`exporter` logs for sync results. Retriable failures follow the continuous
-exporter's retry behavior. If the exporter exits, Compose logs the error
-and keeps Core and the Triggers running. Compose cancels the exporter and
-waits for it to stop on shutdown or when Core exits.
 
 ## Start Superagent Web
 
