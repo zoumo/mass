@@ -16,7 +16,7 @@ regions fixed as data grows. Append rows or events within their pane.
 
 | Reader's task | Layout | Narrow reading order |
 | --- | --- | --- |
-| Browse Issues or Tickets | Keep rows in one list. Give the selected detail the remaining width and place properties beside the body. | Move properties below the body first. At the [list breakpoint](#issue-and-ticket-details), switch between list and detail. |
+| Browse Issues or Tickets | Use the full width for the list. Open a [detail](#issue-and-ticket-details) with the body beside its properties. | Stack properties below the body and offer a shortcut to the properties page. |
 | Follow a Session | Place the conversation between a resizable list and a compact summary. | Move the summary below the conversation first, then stack all three panes in source order. |
 | Inspect telemetry | Give the Trace waterfall more space than span details. Place comparable Metrics plots side by side with sample values below each plot. | Keep source context and query controls above the results. Move span details below the waterfall. Stack Metrics plots in one column. |
 | Compare states | The board is the exception to area-based priority. Keep four equal lanes for peer states. Omit hero panels and extra summary cards. | Preserve lane order and scroll sideways. |
@@ -97,8 +97,7 @@ from its properties page.
 The [workspace](../../web/src/observe/observe.css) owns the outer padding.
 Components own their internal spacing and scrolling.
 Use a 4 px spacing scale. The default gap between modules and between a
-local toolbar and its results is 16 px. The Issue and Ticket workspaces
-use a 20 px gap between list and detail.
+local toolbar and its results is 16 px.
 
 | Viewport width | Rail | Top padding | Padding per side | Board lane |
 | --- | ---: | ---: | ---: | ---: |
@@ -172,33 +171,35 @@ record and filter context across deep links and browser navigation.
 
 ### Issue and Ticket details
 
-On viewports wider than 760 px, keep the scrollable list beside the detail,
-including when a link selects a record by ID. At 760 px or less, show one
-at a time. Focus the detail when it opens and provide a link back to the
-list. On return, restore the loaded pages and scroll position, then focus
-the selected row.
+Open `/console/issue` or `/console/ticket` from the rail to browse a
+full-width list. Use `issueId` to limit Tickets to one Issue. Selecting a
+row or opening a board card sets `id` and focuses the detail. Load only the
+selected object and its related records. The list link retains the Issue
+filter. On return, restore the loaded pages, scroll position and row focus.
 
-Fill the viewport between 24 px top and bottom insets. Give any global
-alert space above the panes. Scroll the list and detail independently.
-Align the list, overview card and content-sized properties panel at the top
-for both the default selection and explicit IDs. Put the ID beside the
-type and status in the overview. Use the rail for board navigation and
-keep copy and parent links in the overview.
+Fill the viewport between 24 px top and bottom insets, allowing space for
+global alerts. Align the overview and properties at the top. Give properties
+260–300 px and use the remaining width for the body. Keep properties visible
+as the body scrolls and scroll long property groups within the available
+height. At a detail width of 840 px or less, stack properties below the body.
+The properties shortcut opens a separate page with a link back to the
+original detail and its filters.
 
-Follow the metadata with the title and summary. Keep the Issue activity and
-Ticket progress diagrams available from both lists and deep links. Let
-readers inspect deliveries, returns and replies, follow related records
-and load earlier Ticket Sessions.
+Place the type, ID, status and copy action above the title and summary or
+latest progress. Group attributes, Session links, related resources and
+observability links in the sidebar. Include the parent Issue and execution
+profile for a Ticket. Show loading and read errors for pending or missing
+records.
 
-Show populated properties and links to Sessions and Metrics beside the body.
-When the **detail column** is 840 px wide or narrower, stack properties below
-the body. The separate properties page always links back to the original
-detail with its filters. Show loading or error feedback until a record is
-available, then offer its actions.
+Load Issue subtasks in pages of 50 before the activity diagram and timeline.
+While a cursor remains, label the count as the number loaded and offer the
+next page. Show the total after the last page arrives. Keep activity filters
+in the URL and allow readers to inspect deliveries, returns and replies.
 
-Load Issue subtasks in pages of 50. While a cursor remains, label the count
-as the number loaded and offer the next page. Show the total after the
-last page arrives.
+List a Ticket's current Session first, even when its binding falls outside
+the loaded history. Link each binding to its record and allow earlier
+Sessions to load independently of the progress timeline. Follow the Sessions
+with the progress diagram and expandable events.
 
 ### Issue conversations
 

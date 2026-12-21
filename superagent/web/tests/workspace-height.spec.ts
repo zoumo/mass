@@ -18,26 +18,32 @@ async function checkPanes(page: Page, panes: Locator[]) {
 }
 
 for (const name of ['Issue', 'Ticket']) {
-  test(`${name} aligns the overview and properties with the list on selection and resize`, async ({ page }) => {
+  test(`${name} fills the workspace with its list or its two detail columns on resize`, async ({ page }) => {
     await page.goto('/console/' + name.toLowerCase())
     const list = page.getByLabel('最近的 ' + name)
     const detail = page.getByRole('region', { name: name + ' 详情', exact: true })
     const overview = detail.locator('.detail-body, .ticket-overview')
     const properties = detail.getByLabel(name + ' 属性', { exact: true })
-    const selected = list.locator('a[aria-current="true"]')
-    await expect(selected).toBeVisible()
-    const href = await selected.evaluate((link: HTMLAnchorElement) => link.href)
-    for (const url of [page.url(), href]) {
-      if (url === href) await selected.click()
-      await expect(page).toHaveURL(url)
-      await expect(properties).toBeVisible()
-      await checkPanes(page, [list, detail])
-      for (const panel of [overview, properties]) {
-        expect(await panel.evaluate(node => node.getBoundingClientRect().top)).toBe(24)
-      }
-      await expect(overview.locator('.source-line code')).toHaveText(new URL(href).searchParams.get('id')!)
-      await expect(overview.getByRole('button', { name: '复制链接' })).toBeInViewport()
+    const first = list.getByRole('link').first()
+    await expect(first).toBeVisible()
+    await expect(detail).toHaveCount(0)
+    await checkPanes(page, [list])
+    const width = await list.evaluate(node => node.clientWidth)
+    const href = await first.evaluate((link: HTMLAnchorElement) => link.href)
+    await first.click()
+    await expect(page).toHaveURL(href)
+    await expect(list).toHaveCount(0)
+    await expect(properties).toBeVisible()
+    await checkPanes(page, [detail])
+    for (const panel of [overview, properties]) {
+      expect(await panel.evaluate(node => node.getBoundingClientRect().top)).toBe(24)
     }
+    const sidebar = await properties.evaluate(node => node.getBoundingClientRect().width)
+    expect(sidebar).toBeGreaterThanOrEqual(260)
+    expect(sidebar).toBeLessThanOrEqual(300)
+    expect(await overview.evaluate(node => node.clientWidth)).toBeGreaterThan(width - sidebar - 20)
+    await expect(overview.locator('.source-line code')).toHaveText(new URL(href).searchParams.get('id')!)
+    await expect(overview.getByRole('button', { name: '复制链接' })).toBeInViewport()
   })
 }
 

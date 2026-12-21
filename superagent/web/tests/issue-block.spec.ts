@@ -36,7 +36,10 @@ test('Issue block changes agree across MCP, CLI, HTTP and the refreshed observer
     expect(changes.updatedThrough).toBeTruthy()
     since = changes.updatedThrough
     await page.getByRole('button', {name:'刷新', exact:true}).click()
+    await expect(detail.getByText(label, {exact:true}).first()).toBeVisible()
+    await page.getByRole('link', {name:'返回 Issue 列表'}).click()
     await expect(list).toContainText(label)
+    await list.click()
     await expect(detail.getByText(label, {exact:true}).first()).toBeVisible()
     if (text) await expect(explanation.getByTestId('structured-content')).toHaveText(text)
     else await expect(explanation).toHaveCount(0)

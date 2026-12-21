@@ -14,7 +14,7 @@ test('Ticket shows structured status and reply provenance before explicit accept
   await ticket.getByRole('button',{name:'Ticket 回复'}).click()
   await expect(ticket.locator('.ticket-event-detail')).toContainText('Archive review in progress')
   const sessionHref = '/console/?view=session-bindings&id=' + blocked.currentSessionBindingId + '&mode=records'
-  await expect(ticket.getByRole('link', {name:'查看当前会话 →'})).toHaveAttribute('href', sessionHref)
+  await expect(ticket.getByRole('link', {name:'查看当前会话'})).toHaveAttribute('href', sessionHref)
   await expect(ticket.getByRole('link', {name:'查看关联会话'})).toHaveAttribute('href', sessionHref)
   await ticket.getByRole('button', {name:'启动 Ticket Session'}).click()
   await expect(ticket.locator('.ticket-event-detail')).toContainText('Session 已受理')
@@ -42,7 +42,7 @@ test('Ticket shows structured status and reply provenance before explicit accept
 test('narrow Ticket list restores focus and history to the selected row', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/console/ticket')
-  await page.getByRole('link', { name: '返回 Ticket 列表' }).click()
+  await expect(page.getByRole('article', { name: '当前 Ticket' })).toHaveCount(0)
   const listURL = page.url()
   const row = page.getByRole('complementary', { name: '最近的 Ticket' }).getByRole('link').nth(1)
   await expect(row).toBeVisible()
