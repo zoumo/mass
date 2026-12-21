@@ -107,11 +107,32 @@ and [status labels](../../web/src/observe/WorkItemPresentation.tsx).
 - Pair status text with an icon or marker. Use `--wb-issue` and `--wb-ticket`
   for type. Use warning, danger, success and muted status colors for active,
   blocked, completed and canceled work respectively.
-- Use `--wb-link` for links, `--wb-panel-raised` on hover, `--wb-selected`
-  across the selected item and `--wb-focus` on all four sides of keyboard
-  focus. Keep small text contrast at 4.5:1 or higher in each state.
-- Use links for navigation and buttons for actions. Announce pending states
-  with `role="status"` and failures with `role="alert"`. Identify stale data.
+- Use `--wb-panel-raised` on hover and `--wb-selected` across the selected
+  item. Show a 2 px `--wb-focus` ring on all four sides of the keyboard
+  target. Keep small text contrast at 4.5:1 or higher in each state.
+- Use `<a href>` for navigation and buttons for actions such as copying
+  and loading more. Announce pending states with `role="status"` and failures
+  with `role="alert"`. Identify stale data.
+
+### Lightweight links
+
+Pair a small icon with a neutral label. Give both one transparent,
+borderless hit area. On hover, highlight the whole target and use
+`--wb-text` for its label. Keep the destination clear on touch screens.
+Reserve `--wb-link` and persistent underlines for links within prose.
+
+| Context | Presentation |
+| --- | --- |
+| Object references | Pair the type-colored icon with a `--wb-text` title. Use this for Router targets, parent Issues and Session owners. In a flow, make the linked node a single target and keep the type color on its icon and type label. |
+| Related resources | Use a 35 px row with a leading icon, a label and a trailing right chevron. Make the entire row clickable. For an expandable group, rotate the chevron down when open and expose the expanded state. |
+| Activity and event details | Show destinations such as Ticket, Session and Event record side by side. Use a 14 px icon, a 6 px gap, a 12 px medium `--wb-muted` label, a 6 px radius and a minimum height of 28 px. Wrap the group in narrow panes so each destination stays directly accessible. |
+| Back navigation | Pair a left arrow with the destination in muted text. Restore the source filters, scroll position and focus on return. |
+| External resources | Show a short label such as `zoumo/mass #203` and an up-right arrow. Underline the label on hover. Keep the full URL in the link target. |
+| Trace IDs | Show long IDs in 12 px monospace with both ends visible, for example `8f23a1…c920`. Include the full ID in the accessible name and expose it on hover and focus. A separate copy button copies the complete value. Keep raw records intact. |
+| Prose and Markdown | Use a 1 px underline with a 3 px offset. Increase its thickness to 2 px on hover. Apply this to both user and agent messages, descriptions and routing explanations. |
+
+Use right arrows for flow direction. Name each destination once within
+an action group. Keep copy and expand controls outside navigation links.
 
 ## Markdown and source text
 
@@ -347,6 +368,10 @@ After [preparing the environment](../../../docs/development.md), run
   within the message.
 - Exercise both [search patterns](#search) with IME input, keyboard
   navigation, no matches, clearing, refresh and browser history.
+- Check [lightweight links](#lightweight-links) in both themes. At 320 px,
+  reach every activity link by touch and keyboard. Follow a Router target,
+  return to the same row, expand a resource group and copy a full Trace ID
+  independently of opening its detail. Verify underlines in chat and prose.
 - Open a [board card](../../web/tests/object-workspace.spec.ts), retry a
   failed read, load the 51st subtask and follow properties and Session links.
   Verify return paths, focus and scroll restoration.
