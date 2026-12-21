@@ -2,11 +2,11 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { StatusToken, TypeLabel } from './WorkItemPresentation'
-import { formatTime, type WorkItemKind } from '../workbench'
+import { formatTime, type WorkbenchRow, type WorkItemKind } from '../workbench'
 import CopyLink from './CopyLink'
-import { currentPath } from './ObjectContext'
-import { ObjectAvatar } from './SessionAvatar'
-import { sessionChatHref, usePages, viewHref } from './observer'
+import { contextHref, currentPath } from './ObjectContext'
+import ExecutionProfileFields from './ExecutionProfileFields'
+import { consoleRoute, usePages, viewHref } from './observer'
 
 type ObjectRow = { id: string; title: string; status: string; createdAt: string; updatedAt?: string }
 type Props = {
@@ -27,17 +27,41 @@ export function ObjectListLink({ view, scope = '' }: { view: WorkItemKind; scope
   }}><ArrowLeft size={15}/>列表</a>
 }
 
-export function ObjectHeading({ view, id, status, scope = '', filter = '' }: {
-  view: WorkItemKind; id: string; status?: string; scope?: string; filter?: string
+export function ObjectOverview({ view, id, record, workspace = record.workspace, scope = '', filter = '', propertiesOnly, children }: {
+  view: WorkItemKind; id: string; record: WorkbenchRow; workspace?: unknown; scope?: string; filter?: string
+  propertiesOnly: boolean; children: ReactNode
 }) {
   const filters = { issueId: scope, filter }
-  return <div className="source-line">
-    <ObjectListLink view={view} scope={scope}/>
-    <ObjectAvatar kind={view} href={sessionChatHref(view, id)}
-      title={view === 'issue' ? '与 Issue Session 对话' : '与当前 Ticket Session 对话'}/>
-    <TypeLabel kind={view}/><code>{id}</code><StatusToken compact status={status}/>
-    <a className="mobile-properties-link" href={viewHref(view, id, { ...filters, panel: 'properties', returnTo: currentPath() })}>查看属性与观测</a>
-    <CopyLink href={viewHref(view, id, filters)}/>
+  const updated = record.updatedAt || record.createdAt
+  const shortcut = view === 'issue' ? '会话与子任务' : '会话与资源'
+  return <section className="panel object-overview" aria-label="基础信息">
+    <div className="source-line">
+      {!propertiesOnly && <ObjectListLink view={view} scope={scope}/>}
+      <TypeLabel kind={view}/><code>{id}</code><StatusToken compact status={record.status}/>
+      {!propertiesOnly && <a className="mobile-properties-link" href={viewHref(view, id, {
+        ...filters, panel: 'properties', returnTo: currentPath(),
+      })}>{shortcut}</a>}
+      <CopyLink href={viewHref(view, id, filters)}/>
+    </div>
+    <h2>{record.title || id}</h2>
+    {!propertiesOnly && children}
+    <dl className="object-meta">
+      {typeof workspace === 'string' && workspace && <div><dt>项目</dt><dd>{workspace}</dd></div>}
+      {updated && <div><dt>最近活动</dt><dd><time dateTime={updated}>{formatTime(updated)}</time></dd></div>}
+    </dl>
+    {view === 'ticket' && record.executionProfile && <section aria-label="执行配置">
+      <dl className="object-profile"><ExecutionProfileFields profile={record.executionProfile}/></dl>
+    </section>}
+  </section>
+}
+
+export function SessionAction({ bindingId, issueId, ticketId = '' }: {
+  bindingId?: string; issueId: string; ticketId?: string
+}) {
+  return <div className="panel session-action">
+    {bindingId
+      ? <Button asChild size="lg" className="w-full"><a href={contextHref('sessions', bindingId, { issueId, ticketId, group: 'issue' }, currentPath())}>打开 Session</a></Button>
+      : <Button size="lg" disabled title="暂无绑定的 Session">打开 Session</Button>}
   </div>
 }
 
@@ -68,9 +92,10 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
   }, [id, propertiesOnly, listReady, path])
 
   if (id && propertiesOnly) {
-    const returnTo = query.get('returnTo')
-    const detailHref = returnTo === viewHref(view) || returnTo?.startsWith(viewHref(view) + '?')
-      ? returnTo
+    const target = consoleRoute(query.get('returnTo'))
+    const detailHref = target?.pathname === viewHref(view)
+      && target.searchParams.get('id') === id && target.searchParams.get('panel') !== 'properties'
+      ? target.pathname + target.search
       : viewHref(view, id, { issueId: scope, filter: query.get('filter') || '' })
     return <section className="object-subpage" aria-label={name + ' 属性与观测'}>
       <a className="properties-back" href={detailHref}><ArrowLeft size={16}/>返回 {name} 详情</a>

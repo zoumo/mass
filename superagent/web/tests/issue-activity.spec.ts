@@ -93,8 +93,9 @@ test('Issue activity opens source facts, pages both categories and restores the 
   await page.evaluate(() => window.scrollTo(0,0))
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
   await page.screenshot({path:info.outputPath('issue-ticket-narrow.png'),animations:'disabled'})
-  await detail.getByRole('link',{name:'查看 Session'}).click()
-  await expect(page.getByRole('dialog')).toContainText('MASS Session')
+  await detail.getByRole('link', { name: '会话与子任务' }).click()
+  await page.getByRole('link', { name: '打开 Session' }).click()
+  await expect(page.getByLabel('Session 摘要')).toContainText(issue.sessionBindingId)
   expect([...methods]).toEqual(['GET'])
 })
 

@@ -16,7 +16,7 @@ regions fixed as data grows. Append rows or events within their pane.
 
 | Reader's task | Layout | Narrow reading order |
 | --- | --- | --- |
-| Browse Issues or Tickets | Use the full width for the list. Open a [detail](#issue-and-ticket-details) with the body beside its properties. | Stack properties below the body and offer a shortcut to the properties page. |
+| Browse Issues or Tickets | Use the full width for the list. Open a [detail](#issue-and-ticket-details) with a wide body and a narrow sidebar. | Stack the sidebar below the body. Give the overview a shortcut to the Session and related records. |
 | Read Messages | Keep the Thread filter and count with the list. Show the selected message and its path together. | Switch between the list and detail at 760 px. |
 | Follow a Session | Place the conversation between a resizable list and a compact summary. | Move the summary below the conversation first, then stack all three panes in source order. |
 | Inspect telemetry | Give the Trace waterfall more space than span details. Place comparable Metrics plots side by side with sample values below each plot. | Keep source context and query controls above the results. Move span details below the waterfall. Stack Metrics plots in one column. |
@@ -41,7 +41,7 @@ takes its actual height and gap inside those insets. Align the visible
 panes and the first detail card at the top. Keep the bottom edges of
 full-height panes aligned as the window grows or shrinks.
 
-Keep short lists full height and size cards and properties to their content.
+Keep short lists full height and size detail cards to their content.
 Scroll long lists and details independently.
 Keep filters, errors, pagination and bottom actions reachable even in a
 short window. When panes stack, allow page scrolling in reading order.
@@ -114,8 +114,9 @@ views. While paused and online, readers can refresh once and stay paused.
 
 Require return links to stay on the same origin and target the console
 root or a known console view. Preserve the source query. If the destination
-is invalid, hide the link in Sessions and return to the object's detail
-from its properties page.
+is invalid, hide the link in Sessions. On a properties page, accept only a
+detail for the same view and ID. For a list, another object or a properties
+page, reopen the current detail with its original `filter` or `issueId` scope.
 
 Open Issue activity in the Issue detail. Bookmarks for
 `/console/issue-conversation` open `/console/issue?id=…` for the same Issue
@@ -218,32 +219,36 @@ retains the Issue filter. On return, restore the loaded pages, scroll
 position and row focus.
 
 Apply the [viewport rules](#viewport-height-and-scrolling). Align the
-overview and properties at the top. Give properties
-260–300 px and use the remaining width for the body. Keep properties visible
-as the body scrolls and scroll long property groups within the available
-height. At a detail width of 840 px or less, stack properties below the body.
-The properties shortcut opens a separate page with a link back to the
-original detail and its filters.
+overview and sidebar at the top. Give the sidebar 260–300 px and use the
+remaining width for the body. Keep the sidebar visible as the body scrolls
+and let the group scroll within short windows. At a detail width of 840 px
+or less, stack the sidebar below the body. The shortcut in the heading
+opens `panel=properties` with a compact overview, the same sidebar actions
+and a link back to the original detail.
 
-Place the type, ID, status and copy action above the title and summary or
-latest progress. Start the heading with the link back to the list, followed
-by the avatar that opens the same chat as the link in the Sessions card.
-Use the same three rounded cards in the sidebar and on the
-separate properties page. Stack them in a transparent grid with 16 px gaps.
+Start the overview with the list link, type, ID, status and copy action.
+Follow the title and summary or latest progress with the project, last
+activity and, for Tickets, the execution profile. Let long values wrap.
 
-1. In **Properties**, show the project, latest activity and Ticket execution
-   profile when available.
-2. In **Sessions**, link to chat and Session records.
-3. In **Related resources**, link to the parent or children, related records,
-   Metrics and available Traces.
+Stack rounded cards in a transparent sidebar grid with 16 px gaps.
 
-Keep the three cards together as one scrollable group on short desktop
-screens. Show loading and read errors for pending or missing records.
+1. Give the first card a single full-width **Open Session** link styled as
+   a button. Open `/console/sessions` with the Issue's `sessionBindingId` or
+   the Ticket's `currentSessionBindingId` as `id`. Include `issueId`, the
+   applicable `ticketId`, `group=issue` and the source path and query as
+   `returnTo`. Disable the button when the current binding is absent.
+2. For an Issue, show its subtasks next. Link each title to the scoped
+   Ticket detail and keep the ID and status visible. Limit long titles to
+   two lines and scroll the list inside the card. Load 50 rows per page.
+   Show the loaded count and a paging action while a cursor remains, then
+   show the total. Omit the card for an empty result.
+3. End with **Related resources**. Include the filtered Ticket list for an
+   Issue or the parent Issue for a Ticket, related records, Metrics and
+   available Ticket Traces.
 
-Load Issue subtasks in pages of 50 before the activity diagram and timeline.
-While a cursor remains, label the count as the number loaded and offer the
-next page. Show the total after the last page arrives. Keep activity filters
-in the URL and allow readers to inspect deliveries, returns and replies.
+Keep the Issue flow and activity timeline in the body. Preserve activity
+filters in the URL and link to Traces on the events that provide them.
+Show loading and read errors for pending or missing records.
 
 List a Ticket's current Session first, even when its binding falls outside
 the loaded history. Link each binding to its record and allow earlier
@@ -344,7 +349,9 @@ bash scripts/test-superagent-web.sh workspace-height.spec.ts selection.spec.ts s
 - Navigate by keyboard through the rail, lists and record links. Check focus,
   current selection and contrast. In the [object workspace](../../web/tests/object-workspace.spec.ts),
   load the 51st subtask and verify the total. Open the 51st Ticket from a
-  filtered list and return. Check the properties link, filters and read errors.
+  filtered list and return. Check filters and read errors. Open the
+  current Session from both details and return. Verify the disabled action
+  without a binding and follow a saved properties link back to its detail.
 - Exercise [Trace and Metrics navigation](../../web/tests/observability-navigation.spec.ts).
   Jump from a tool span to its parent, query a different Trace, and follow
   a source link. Select a sample, hover over another and reload.

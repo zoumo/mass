@@ -1,13 +1,11 @@
 import { useState } from 'react'
 import { ChevronRight, Clock3 } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { StatusToken } from './WorkItemPresentation'
 import { formatTime, eventStatusLabel, stateLabel, type WorkbenchRow } from '../workbench'
-import ExecutionProfileFields from './ExecutionProfileFields'
-import ObjectWorkspace, { ObjectHeading, ObjectListLink } from './ObjectWorkspace'
+import ObjectWorkspace, { ObjectListLink, ObjectOverview, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { observerHome, sessionChatHref, usePages, useRecord, viewHref, type ViewProps } from './observer'
-import { contextHref, currentPath } from './ObjectContext'
+import { observerHome, usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { currentPath } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import StructuredContent from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
@@ -59,32 +57,11 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
   return <PerspectiveFlow title="Ticket 进展流程" lanes={lanes}/>
 }
 
-function TicketProperties({ ticket, issue, propertiesOnly }: {
-  ticket: Ticket; issue?: WorkbenchRow; propertiesOnly: boolean
-}) {
+function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow }) {
   const { id, issueId } = ticket
-  const workspace = ticket.workspace || issue?.workspace
-  const updated = ticket.updatedAt || ticket.createdAt
-  return <aside className="detail-properties" aria-label="Ticket 属性">
-    <section className="panel">
-      <h2>属性</h2>
-      <dl>
-        {propertiesOnly && ticket.status && <><dt>状态</dt><dd><StatusToken compact status={ticket.status}/></dd></>}
-        {typeof workspace === 'string' && workspace && <><dt>项目</dt><dd>{workspace}</dd></>}
-        {updated && <><dt>最近活动</dt><dd>{formatTime(updated)}</dd></>}
-      </dl>
-      {ticket.executionProfile && <section aria-labelledby="ticket-profile">
-        <h3 id="ticket-profile">执行配置</h3>
-        <dl><ExecutionProfileFields profile={ticket.executionProfile}/></dl>
-      </section>}
-    </section>
-    <section className="panel">
-      <h2>会话</h2>
-      <a href={sessionChatHref('ticket', id)}>打开 Ticket Session →</a>
-      <a href={contextHref('sessions', '', { issueId, ticketId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>
-      {propertiesOnly && ticket.currentSessionBindingId && <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>查看当前会话 →</a>}
-    </section>
-    <section className="panel">
+  return <aside className="detail-sidebar" aria-label="Ticket 侧栏">
+    <SessionAction bindingId={ticket.currentSessionBindingId} issueId={issueId} ticketId={id}/>
+    <section className="panel related-resources">
       <h2>关联资源</h2>
       {issueId && <dl><dt>父 Issue</dt><dd><a href={viewHref('issue', issueId)}>{issue?.title || issueId}</a></dd></dl>}
       <a href={recordLink('tickets', id)}>查看完整记录 →</a>
@@ -139,21 +116,21 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   </>
   const error = record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>
   const parentError = issue.error && <p role="alert" className="read-error">父 Issue · {issue.error}{issue.data && ' · 快照已过时'}</p>
-  const properties = <TicketProperties ticket={ticket} issue={issue.data} propertiesOnly={propertiesOnly}/>
-  if (propertiesOnly) return <div className="object-properties-page">{error}{parentError}{properties}</div>
   const events = internalEvents.data || []
   const latest = events[0]
+  const overview = <ObjectOverview view="ticket" id={id} record={ticket} scope={scope}
+    workspace={ticket.workspace || issue.data?.workspace} propertiesOnly={propertiesOnly}>
+    {ticket.statusContent && <StructuredContent content={ticket.statusContent}/>}
+    {latest && <div className="ticket-latest"><Clock3 size={15}/><span>最近进展</span>
+      <strong>{eventAction(latest.kind, latest.sender.kind)}</strong><time dateTime={latest.createdAt}>{formatTime(latest.createdAt)}</time></div>}
+  </ObjectOverview>
+  const sidebar = <TicketSidebar ticket={ticket} issue={issue.data}/>
+  if (propertiesOnly) return <>{error}{parentError}{overview}{sidebar}</>
   return <article aria-label="当前 Ticket" className="ticket-detail">
     <div className="detail-main">
     {error}
     {parentError}
-    <section className="panel ticket-overview">
-      <ObjectHeading view="ticket" id={id} status={ticket.status} scope={scope}/>
-      <h2>{ticket.title || id}</h2>
-      {ticket.statusContent && <StructuredContent content={ticket.statusContent}/>}
-      {latest && <div className="ticket-latest"><Clock3 size={15}/><span>最近进展</span>
-        <strong>{eventAction(latest.kind, latest.sender.kind)}</strong><time dateTime={latest.createdAt}>{formatTime(latest.createdAt)}</time></div>}
-    </section>
+    {overview}
     <TicketSessions ticket={ticket} bindings={sessionBindings}/>
     <TicketFlow events={events} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings.data || []}/>
     {(events.length > 0 || internalEvents.next || internalEvents.error || !internalEvents.data) && <section className="panel" aria-label="进展记录">
@@ -176,7 +153,7 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
       {internalEvents.next && <Button variant="ghost" onClick={internalEvents.more} disabled={internalEvents.loading}>加载更早事件</Button>}
     </section>}
     </div>
-    {properties}
+    {sidebar}
   </article>
 }
 export default function TicketView({ query }: ViewProps) {

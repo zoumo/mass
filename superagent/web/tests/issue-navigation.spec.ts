@@ -36,10 +36,8 @@ test('Sessions and standalone chat return to the same Issue', async ({ page }) =
   const owner = page.getByRole('link', { name: '返回所属对象' })
   await expect(owner).toHaveAttribute('href', detail)
   await owner.click()
-  const sidebar = page.getByLabel('Issue 属性', { exact: true })
-  await expect(sidebar.getByRole('link', { name: '打开 Issue Session' })).toHaveAttribute('href', '/console/?chat=issue&id=mass-i1')
-  await page.getByRole('link', { name: '与 Issue Session 对话', exact: true }).click()
-  await expect(page).toHaveURL(routing + '/console/?chat=issue&id=mass-i1')
+  await expect(page).toHaveURL(routing + detail)
+  await page.goto('/console/?chat=issue&id=mass-i1')
   const back = page.getByRole('link', { name: '返回', exact: true })
   await expect(back).toHaveAttribute('href', detail)
   await back.click()
@@ -47,18 +45,40 @@ test('Sessions and standalone chat return to the same Issue', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'Observer routing Issue', exact: true })).toBeVisible()
 })
 
-test('Ticket heading avatar and sidebar open the same chat and return to the Ticket', async ({ page }) => {
+test('standalone Ticket chat returns to its Ticket', async ({ page }) => {
   await page.goto('/console/ticket')
   await page.getByRole('link', { name: /Review blocked build/ }).click()
-  const avatar = page.getByRole('link', { name: '与当前 Ticket Session 对话', exact: true })
-  await expect(avatar).toBeVisible()
   const ticketURL = new URL(page.url())
-  const chat = '/console/?chat=ticket&id=' + ticketURL.searchParams.get('id')
-  const sidebar = page.getByLabel('Ticket 属性', { exact: true })
-  await expect(sidebar.getByRole('link', { name: '打开 Ticket Session' })).toHaveAttribute('href', chat)
-  await avatar.click()
-  await expect(page).toHaveURL(routing + chat)
+  await page.goto('/console/?chat=ticket&id=' + ticketURL.searchParams.get('id'))
   await page.getByRole('link', { name: '返回', exact: true }).click()
   await expect(page).toHaveURL(ticketURL.href)
   await expect(page.getByRole('heading', { name: 'Review blocked build', exact: true })).toBeVisible()
 })
+
+for (const view of ['issue', 'ticket']) {
+  test(`${view} opens its current binding in Sessions and returns with filters`, async ({ page, request }) => {
+    const isIssue = view === 'issue'
+    const title = isIssue ? 'Observer routing Issue' : 'Review blocked build'
+    const { items } = await (await request.get('/apis/core/v1/' + view + 's')).json()
+    const { id } = items.find((item: { title: string }) => item.title === title)
+    const record = await (await request.get('/apis/core/v1/' + view + 's/' + id)).json()
+    const binding = isIssue ? record.sessionBindingId : record.currentSessionBindingId
+    expect(binding).toBeTruthy()
+    const issueId = isIssue ? id : record.issueId
+    const source = '/console/' + view + '?id=' + id + (isIssue ? '&filter=ticket' : '&issueId=' + issueId)
+    await page.goto(source)
+    const open = page.getByRole('link', { name: '打开 Session', exact: true })
+    await open.click()
+    const target = new URL(page.url())
+    expect(target.pathname).toBe('/console/sessions')
+    expect(Object.fromEntries(target.searchParams)).toEqual({
+      id: binding, issueId, ...(!isIssue && { ticketId: id }), group: 'issue', returnTo: source,
+    })
+    await expect(page.getByLabel('Session 列表').locator('.sessions-row[aria-current=true]')).toContainText(title)
+    await expect(page.getByLabel('Session 摘要').getByText(binding, { exact: true })).toBeVisible()
+    await page.getByRole('link', { name: '返回所属对象' }).click()
+    await expect(page).toHaveURL(routing + source)
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    await expect(page.locator('a[href*="chat="]')).toHaveCount(0)
+  })
+}
