@@ -103,6 +103,62 @@ test('board keeps IME drafts local and restores the filtered URL across refresh 
   await expect(filters.getByRole('radio', { name: 'Ticket' })).toBeChecked()
 })
 
+test('board return follows the advertised filter after editing the previous history entry', async ({ page }) => {
+  const original = '/console/board?filter=all&search=Deploy&kind=ticket'
+  const filters = await openBoard(page, original)
+  const input = filters.getByRole('searchbox')
+  const card = page.getByRole('link', { name: /Deploy/ })
+  await card.click()
+  await expect(page).toHaveURL('/console/ticket?id=mass-t43')
+  await page.goBack()
+  await expect(card).toBeFocused()
+  await input.fill('Build')
+  await expect(card).toHaveCount(0)
+  await page.goForward()
+  const back = page.getByRole('link', { name: '返回看板' })
+  await expect(back).toHaveAttribute('href', original)
+  await back.click()
+  await expect(page).toHaveURL(original)
+  await expect(input).toHaveValue('Deploy')
+  await expect(filters.getByRole('radio', { name: 'Ticket' })).toBeChecked()
+  await expect(card).toBeFocused()
+})
+
+for (const composing of [false, true]) {
+  test(`slow board return respects ${composing ? 'IME composition' : 'search focus'} before cards load`, async ({ page }) => {
+    const filters = await openBoard(page, '/console/board?search=Deploy')
+    const input = filters.getByRole('searchbox')
+    const card = page.getByRole('link', { name: /Deploy/ })
+    await card.click()
+    await expect(page).toHaveURL('/console/ticket?id=mass-t43')
+    const release = Promise.withResolvers<void>()
+    await page.route('**/apis/core/v1/tickets?*', async route => {
+      await release.promise
+      await route.fallback()
+    }, { times: 1 })
+    try {
+      await page.getByRole('link', { name: '返回看板' }).click()
+      await input.focus()
+      if (composing) {
+        await input.dispatchEvent('compositionstart')
+        await input.fill('fa')
+      }
+      await expect(card).toHaveCount(0)
+    } finally {
+      release.resolve()
+    }
+    await expect(filters.getByRole('status')).toHaveText('1 / 4 项')
+    await expect(card).toBeVisible()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue(composing ? 'fa' : 'Deploy')
+    if (composing) {
+      await input.fill('发布')
+      await input.dispatchEvent('compositionend', { data: '发布' })
+      await expect(filters.getByRole('status')).toHaveText('3 / 4 项')
+    }
+  })
+}
+
 test('a failed poll keeps the filtered snapshot until parent titles refresh', async ({ page }) => {
   await page.clock.install()
   const filters = await openBoard(page)

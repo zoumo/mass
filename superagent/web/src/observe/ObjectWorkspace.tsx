@@ -21,10 +21,16 @@ const names = { issue: 'Issue', ticket: 'Ticket' }
 function BoardLink() {
   const href = boardReturnHref()
   return <a className="object-back" href={href} aria-label="返回看板" onClick={event => {
-    if (history.state?.observerPrevious === href && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      event.preventDefault()
-      history.back()
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || history.state?.observerPrevious !== href) return
+    // Editing filters after Back can replace the previous entry while the detail keeps its original href.
+    const { navigation } = window as Window & {
+      navigation?: { currentEntry: NavigationHistoryEntry | null; entries(): NavigationHistoryEntry[] }
     }
+    if (!navigation?.currentEntry) return
+    const previous = navigation.entries()[navigation.currentEntry.index - 1]
+    if (previous?.url !== event.currentTarget.href) return
+    event.preventDefault()
+    history.back()
   }}><ArrowLeft size={15}/>看板</a>
 }
 

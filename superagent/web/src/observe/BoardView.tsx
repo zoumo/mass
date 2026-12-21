@@ -166,6 +166,8 @@ export default function BoardView({ query }: ViewProps) {
     const position: BoardPosition | undefined = history.state?.observerBoard
     if (!changed && position?.path === currentPath()) {
       restoreScroll(container, position)
+      // The user may already be typing or navigating the board while the lists load.
+      if (container.closest('.board-viewport:focus-within')) return
       const card = container.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(position.card)}"]`)
       card?.focus({ preventScroll: true })
       card?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
