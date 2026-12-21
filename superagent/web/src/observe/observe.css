@@ -32,6 +32,20 @@ input, textarea { accent-color: var(--wb-accent) }
 input::placeholder, textarea::placeholder { color: var(--faint) }
 [data-slot="button"][aria-pressed="true"] { color: var(--text); background: var(--wb-selected) }
 :focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 3px }
+
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  @supports (scrollbar-color: auto) {
+    :root { scrollbar-color: var(--line) transparent; }
+    * { scrollbar-width: thin; }
+  }
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    :is(.nav-rail, .sc-popover, .issue-subtasks ul, pre)::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  }
+}
+
 .panel-heading, .panel-title { display: flex; align-items: center }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-width: 0; overflow-wrap: anywhere }
 .split-view { display: grid; grid-template-columns: minmax(255px, 31%) minmax(0, 1fr); gap: 20px; align-items: start }
@@ -40,7 +54,7 @@ input::placeholder, textarea::placeholder { color: var(--faint) }
 .panel-title h2, .panel-title > span { font-size: 14px; font-weight: 600; color: var(--text) }
 .panel-title svg { flex-shrink: 0 }
 .message-layout .object-list { display: flex; flex-direction: column; overflow: auto }
-.object-scroll { overflow: auto; max-height: max(320px, calc(100dvh - 325px)); scrollbar-color: var(--line) transparent; scrollbar-width: thin; overscroll-behavior: contain }
+.object-scroll { overflow: auto; max-height: max(320px, calc(100dvh - 325px)); overscroll-behavior: contain }
 /* Keep one row usable when filters and alerts need most of a short pane. */
 .message-layout .object-scroll { flex: 1; min-height: 6rem; max-height: none; overscroll-behavior: auto }
 .message-row { display: block; padding: 13px 18px 12px; border-bottom: 1px solid var(--line-soft); position: relative }
@@ -136,7 +150,7 @@ body { background: var(--canvas); color: var(--text); }
   font-size: 14px;
   line-height: 1.55;
   display: grid;
-  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   min-height: 100dvh;
   background: var(--canvas);
 }
@@ -145,13 +159,18 @@ body { background: var(--canvas); color: var(--text); }
   top: 0;
   height: 100dvh;
   overflow-y: auto;
-  scrollbar-width: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 18px;
-  padding: 16px 8px 12px;
+  min-width: var(--rail-width);
+  width: max-content;
+  padding: 16px 2px 12px;
   background: var(--wb-rail);
+}
+/* Reserve space when the rail's links and tools can outgrow a short window. */
+@media (max-height: 640px) {
+  .nav-rail { scrollbar-gutter: stable; }
 }
 .rail-brand { display: grid; place-items: center; }
 .rail-links, .rail-tools { display: grid; gap: 7px; width: 100%; }
@@ -166,6 +185,7 @@ body { background: var(--canvas); color: var(--text); }
   color: var(--faint);
   text-decoration: none;
 }
+.rail-item:focus-visible { outline-offset: -2px; }
 .rail-item:disabled { opacity: .45; }
 .rail-paused { font-size: 11px; line-height: 1.2; color: var(--amber); }
 .rail-item:hover:not(:disabled, [aria-current]) { color: var(--text); background: var(--panel-raised); }
@@ -267,5 +287,4 @@ body { background: var(--canvas); color: var(--text); }
 }
 @media (max-width: 650px) {
   :root { --page-padding-inline: 16px; --rail-width: 48px; }
-  .nav-rail { padding-inline: 5px; }
 }

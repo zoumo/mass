@@ -55,6 +55,32 @@ and a sibling `.detail-column`. Set `.has-selection` when the narrow view
 shows the detail. Let the shell account for padding and alerts. Add the
 route to the [browser layout checks](../../web/tests/workspace-height.spec.ts).
 
+### Scrollbars
+
+Use the [shared scrollbar styles](../../web/src/observe/observe.css) on
+both axes. Let each container set its own overflow and scroll boundaries.
+Use a `var(--line)` thumb on a transparent track. With forced colors or
+a system contrast preference, let the browser choose the colors and size.
+
+| Context | Native width | WebKit fallback width and height |
+| --- | --- | --- |
+| Standard — page, panels, board, lanes, dialogs and transcripts | `thin` | 8 px |
+| Compact — navigation rail, popovers, subtask lists and code blocks | `thin` | 6 px |
+
+The browser resolves `thin` for the platform and controls when overlay
+scrollbars appear. Use the pixel sizes only in browsers that support
+WebKit scrollbar styling and lack `scrollbar-color`.
+
+Treat the [rail widths](#navigation-and-spacing) as minimums. At viewport
+heights of 640 px or less, reserve a gutter for classic scrollbars.
+Allow the rail to grow so each 38 × 38 px control and its focus ring
+stay fully visible.
+
+Check short and overflowing content in a narrow, low window. Tab to the
+last rail control and back. Scroll the board horizontally and a lane
+vertically to both ends. Check that the page and adjacent lanes stay
+in place and that wide code scrolls inside its container.
+
 ### Optional statistics grid
 
 Use a grid of summary cards when readers need to compare a few statistics
