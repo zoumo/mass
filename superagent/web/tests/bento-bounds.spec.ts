@@ -14,7 +14,7 @@ async function reachEnd(list: Locator) {
   expect(await list.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
 }
 
-test('Bento activity and flow share cursors, retry and restore individual batch sizes', async ({ page }, info) => {
+test('Bento activity and flow share reads but retry and advance independently', async ({ page }, info) => {
   const at = '2026-01-01T00:00:00Z'
   const rows = Array.from({ length: 43 }, (_, index) => ({
     id: 'event-' + index, at, title: 'Long title '.repeat(20), kind: 'ticket_reply', ticketId: 't',
@@ -69,7 +69,8 @@ test('Bento activity and flow share cursors, retry and restore individual batch 
   await info.attach('bounds', { body: JSON.stringify(measurements), contentType: 'application/json' })
   const before = [await bounds(flow), await bounds(feed)]
   await flow.getByRole('combobox').selectOption('20')
-  await expect(feed.getByRole('alert')).toContainText('503')
+  await expect(flow.getByRole('alert')).toContainText('503')
+  await expect(feed.getByRole('alert')).toHaveCount(0)
   await expect(items).toHaveCount(10)
   await flow.getByRole('button', { name: /重试/ }).click()
   await expect(lanes).toHaveCount(20)
@@ -78,7 +79,13 @@ test('Bento activity and flow share cursors, retry and restore individual batch 
   await expect(lanes).toHaveCount(40)
   await flow.getByRole('button', { name: /再看/ }).click()
   await expect(lanes).toHaveCount(43)
-  await expect(items).toHaveCount(43)
+  await expect(items).toHaveCount(10)
+  const cached = [...reads]
+  for (const count of [20, 30, 40, 43]) {
+    await feed.getByRole('button', { name: /加载更多/ }).click()
+    await expect(items).toHaveCount(count)
+  }
+  expect(reads).toEqual(cached)
   await expect(feed.getByRole('combobox')).toHaveValue('10')
   await expect(flow.getByRole('combobox')).toHaveValue('20')
   await expect(feed.getByRole('button', { name: /加载更多/ })).toHaveCount(0)
@@ -175,7 +182,8 @@ test('Bento Ticket follows both sources and skips events without reply lanes', a
   await expect(flow.locator('.flow-reply')).toHaveCount(1)
   await expect(flow.locator('.flow-session')).toHaveCount(3)
   await expect(sessions.getByRole('link').first()).toContainText('当前会话')
-  await expect(events.locator('li')).toHaveCount(2)
+  await expect(events.locator('li')).toHaveCount(1)
+  await expect(sessions.getByRole('link')).toHaveCount(2)
   expect(await Promise.all([sessions, flow, events].map(bounds))).toEqual(before)
   await sessions.getByRole('combobox').selectOption('50')
   await events.getByRole('combobox').selectOption('100')
@@ -358,7 +366,7 @@ test('Bento Issue waits for delayed activity and restores independent windows af
   await expect(feed).toHaveCount(20)
   await expect(lanes).toHaveCount(50)
   await expect(flow).toHaveValue('50')
-  expect(reads.slice(5)).toEqual(['20/0', '20/20', '20/40'])
+  expect(reads.slice(5)).toEqual(['20/0'])
   await page.reload()
   await expect(lanes).toHaveCount(50)
   await expect(feed).toHaveCount(20)
@@ -367,7 +375,7 @@ test('Bento Issue waits for delayed activity and restores independent windows af
   await flow.selectOption('3')
   await expect(lanes).toHaveCount(3)
   await expect(feed).toHaveCount(40)
-  expect(reads.slice(8)).toEqual(['20/0', '20/20', '20/40'])
+  expect(reads.slice(6)).toEqual(['20/0', '20/20', '20/40'])
 })
 
 test('Bento Trace keeps the last Span inside the waterfall on tall screens', async ({ page }) => {
@@ -473,9 +481,149 @@ test('Bento Router restores the flow when the recent message limit changes', asy
   await page.getByLabel('最近路由消息每页条数').selectOption('20')
   await expect(page.locator('.router-row')).toHaveCount(20)
   await expect(lanes).toHaveCount(50)
-  expect(reads).toEqual(['50/0', '20/0', '20/20', '20/40'])
+  expect(reads).toEqual(['50/0', '20/0'])
   await page.goBack()
   await expect(page.locator('.router-row')).toHaveCount(50)
   await expect(lanes).toHaveCount(50)
   await expect(page.getByLabel('最近路由消息每页条数')).toHaveValue('50')
+})
+
+function laneIds(flow: Locator) {
+  return flow.locator('[data-flow-id]').evaluateAll(rows => rows.map(row => row.getAttribute('data-flow-id')!))
+}
+
+test('Bento Ticket keeps both continuations and an expanded reply across a smaller progress page', async ({ page }) => {
+  const reads: string[] = []
+  await page.route('**/tickets/task?*', route => route.fulfill({ json: {
+    id: 'task', title: 'Build', createdAt: at, status: 'active', currentSessionBindingId: 's0',
+  } }))
+  await page.route(/\/(session-bindings|internal-events)\?/, route => {
+    const url = new URL(route.request().url())
+    const sessions = url.pathname.endsWith('/session-bindings')
+    const start = Number(url.searchParams.get('cursor'))
+    const limit = Number(url.searchParams.get('limit'))
+    reads.push([sessions ? 'sessions' : 'events', limit, start].join('/'))
+    const rows = Array.from({ length: 60 }, (_, i) => sessions
+      ? { id: 's' + i, createdAt: at, state: 'ready' }
+      : { event_id: 'r' + i, kind: 'ticket_reply', createdAt: at, sender: { kind: 'ticket' }, recipient: { kind: 'issue' } })
+    const end = start + limit
+    return route.fulfill({ json: { items: rows.slice(start, end), nextCursor: end < rows.length ? String(end) : '' } })
+  })
+  await page.goto('/console/ticket?id=task')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const flow = page.locator('.perspective-flow')
+  const sessions = page.locator('.ticket-sessions li')
+  const events = page.locator('.ticket-events > li')
+  const eventSize = page.getByLabel('进展记录每页条数')
+  const reply = flow.locator('[data-flow-id=r23] details')
+  await expect(flow.locator('li')).toHaveCount(3)
+  await eventSize.selectOption('50')
+  await expect(events).toHaveCount(50)
+  await flow.getByRole('combobox').selectOption('50')
+  await expect(flow.locator('.flow-reply')).toHaveCount(29)
+  const before = await laneIds(flow)
+  expect(before.slice(0, 2)).toEqual(['task', 's0'])
+  await reply.locator('summary').click()
+  await expect(reply).toHaveAttribute('open', '')
+  expect(reads).toHaveLength(3)
+  await eventSize.selectOption('20')
+  await expect(events).toHaveCount(20)
+  await expect(sessions).toHaveCount(20)
+  await expect(reply).toHaveAttribute('open', '')
+  expect(await laneIds(flow)).toEqual(before)
+  expect(reads.slice(3)).toEqual(['events/20/0'])
+  await flow.locator('.flow-more').click()
+  await expect(flow.locator('[data-flow-id]')).toHaveCount(100)
+  expect((await laneIds(flow)).slice(0, 50)).toEqual(before)
+  await expect(reply).toHaveAttribute('open', '')
+  await expect(sessions).toHaveCount(20)
+  await expect(events).toHaveCount(20)
+  await flow.locator('.flow-more').click()
+  await expect(flow.locator('[data-flow-id]')).toHaveCount(121)
+  expect(new Set(await laneIds(flow)).size).toBe(121)
+  await expect(flow.locator('.flow-more')).toHaveCount(0)
+  expect(reads.slice(4)).toEqual(['sessions/20/20', 'sessions/20/40', 'events/50/50'])
+  await flow.getByRole('combobox').selectOption('20')
+  await flow.getByRole('combobox').selectOption('50')
+  await expect(reply).toHaveAttribute('open', '')
+  await page.reload()
+  await expect(flow.locator('[data-flow-id]')).toHaveCount(50)
+  expect(await laneIds(flow)).toEqual(before)
+  await expect(sessions).toHaveCount(20)
+  await expect(events).toHaveCount(20)
+  expect(reads.slice(7).sort()).toEqual(['events/20/0', 'events/20/20', 'sessions/20/0'])
+  await expect(flow.locator('.flow-more')).toHaveCount(1)
+})
+
+test('Bento Issue preserves representative lanes across out-of-order times, resizing and refresh', async ({ page }) => {
+  const reads: string[] = []
+  const rows = Array.from({ length: 90 }, (_, i) => ({
+    id: 'e' + i, seq: 1000 - i, at: new Date(Date.parse(at) + (i % 3) * 1000).toISOString(),
+    title: 'Row ' + i, ticketId: 'task', eventId: 'event' + i, sender_kind: 'ticket',
+    kind: i < 80 ? (i === 1 ? 'ticket_created' : 'ticket_reply') : (i === 81 ? 'route_request' : 'routed_message'),
+  }))
+  await page.route('**/issues/mixed', route => route.fulfill({ json: { id: 'mixed', title: 'Mixed', status: 'active', createdAt: at } }))
+  await page.route('**/tickets?*', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/internal-events/*', route => route.fulfill({ json: { internal_info: 'Delivery details' } }))
+  await page.route('**/issues/mixed/activity?*', route => {
+    const query = new URL(route.request().url()).searchParams
+    const start = Number(query.get('cursor'))
+    const limit = Number(query.get('limit'))
+    const end = start + limit
+    const filter = query.get('filter')
+    const source = filter === 'message' ? rows.slice(80) : filter === 'ticket' ? rows.slice(0, 80) : rows
+    if (filter === 'all') reads.push(limit + '/' + start)
+    return route.fulfill({ json: { items: source.slice(start, end), nextCursor: end < source.length ? String(end) : '' } })
+  })
+  await page.clock.install()
+  await page.goto('/console/issue?id=mixed')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const flow = page.locator('.perspective-flow')
+  const size = flow.getByRole('combobox')
+  const expanded = flow.locator('[data-flow-id=e89] details')
+  await size.selectOption('20')
+  await expect(flow.locator('[data-flow-id]')).toHaveCount(20)
+  let previous = await laneIds(flow)
+  expect(previous.slice(0, 4)).toEqual(['e80', 'e81', 'e0', 'e1'])
+  expect(previous[19]).toBe('e89')
+  await expanded.locator('summary').click()
+  await expect(expanded).toHaveAttribute('open', '')
+  expect(reads).toEqual(['10/0'])
+  for (const count of [40, 60, 80, 90]) {
+    await flow.locator('.flow-more').click()
+    await expect(flow.locator('[data-flow-id]')).toHaveCount(count)
+    const ids = await laneIds(flow)
+    expect(ids.slice(0, previous.length)).toEqual(previous)
+    expect(new Set(ids).size).toBe(count)
+    await expect(expanded).toHaveAttribute('open', '')
+    previous = ids
+  }
+  await expect(page.locator('.issue-feed > li')).toHaveCount(10)
+  await page.getByLabel('最近活动每页条数').selectOption('20')
+  await expect(page.locator('.issue-feed > li')).toHaveCount(20)
+  expect(await laneIds(flow)).toEqual(previous)
+  await expect(expanded).toHaveAttribute('open', '')
+  expect(reads.slice(-2)).toEqual(['10/80', '20/0'])
+  await size.selectOption('3')
+  await expect(flow.locator('[data-flow-id]')).toHaveCount(3)
+  await size.selectOption('20')
+  await expect(expanded).toHaveAttribute('open', '')
+  await page.getByRole('link', { name: '消息', exact: true }).click()
+  await expect(flow.locator('.flow-ticket')).toHaveCount(0)
+  await expect(flow.locator('details[open]')).toHaveCount(0)
+  await page.goBack()
+  await expect(flow.locator('[data-flow-id]')).toHaveCount(20)
+  expect(await laneIds(flow)).toEqual(previous.slice(0, 20))
+  await expanded.locator('summary').click()
+  rows[0] = { ...rows[0], id: 'fresh' }
+  rows[2].title = 'Updated on poll'
+  await page.getByRole('button', { name: '恢复自动刷新' }).click()
+  await page.clock.fastForward(5000)
+  await expect(flow.locator('[data-flow-id=e2]')).toContainText('Updated on poll')
+  expect(await laneIds(flow)).toEqual(previous.slice(0, 20))
+  await expect(expanded).toHaveAttribute('open', '')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(flow.locator('[data-flow-id=fresh]')).toHaveCount(1)
+  await expect(flow.locator('[data-flow-id=e0]')).toHaveCount(0)
 })

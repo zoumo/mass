@@ -78,12 +78,23 @@ and 100 as well. Reveal loaded lanes first, then follow source cursors
 until the requested batch is full, the source ends or a read fails.
 Wait for all contributing first pages before fetching more. After two
 successive pages yield no new lanes, leave further reads to the next
-click. A list and its diagram share cursor reads. When the list size
-changes, restore the diagram's requested lane count with the new query
-and keep the list on page one. Reveal cached pages before reading again.
-For Issue activity, lead with representative deliveries, returns and
-Ticket actions. Fill the remaining places from the activity feed, using
-each activity ID once. For Ticket progress, include creation, Sessions
+click.
+
+Each list and diagram owns its visible range and continuation. Reuse
+matching reads. A list size change restarts that list alone. Keep the
+diagram's accumulated rows, order and expanded details across list
+changes and appends. A diagram size change adjusts its visible range.
+Use stable identities within each object and filter. Update existing
+details in place on a poll and append new identities at the end.
+On history restoration, follow the cursor for the missing visible
+identities before filling the window with other rows.
+Retry a failed read from its cursor. A manual refresh starts a fresh
+snapshot after a successful read.
+
+For Issue activity, choose representative deliveries, returns and
+Ticket actions once per snapshot. Use descending server `seq` for the
+remaining records in each batch. Include each activity ID once.
+For Ticket progress, include creation, Sessions
 with the current binding first, and replies. Append new lanes after
 those already displayed, even when older Sessions arrive after replies.
 Count each lane once and skip events other than replies. A Router

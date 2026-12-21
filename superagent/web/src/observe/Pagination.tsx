@@ -19,10 +19,10 @@ export type Continuation = { path?: string; next?: string; loading: boolean; err
 export function useDisplayPage(key: string, initial: number, count: number, source?: Continuation) {
   const batch = useBatch(key, initial)
   const { online } = useRefresh()
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState(batch.shown > initial)
   const path = source?.path
   const progress = useRef({ count: -1, stalled: 0 })
-  // Restore an explicit expansion when the source query changes. A default
+  // Restore an explicit expansion when the flow snapshot changes. A default
   // preview never initiates extra reads, even if it contains very few lanes.
   useEffect(() => {
     progress.current = { count: -1, stalled: 0 }

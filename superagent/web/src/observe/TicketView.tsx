@@ -6,7 +6,7 @@ import { Button } from '../components/ui/button'
 import { formatTime, eventStatusLabel, stateLabel, type WorkbenchRow } from '../workbench'
 import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { useFlowPages, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { currentPath, recordViewHref } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
@@ -43,31 +43,32 @@ function orderedBindings(ticket: Ticket, bindings: SessionBinding[] = []) {
 }
 
 function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
-  ticket: Ticket; issueTitle?: string; sessionBindings: ReturnType<typeof usePages<SessionBinding>>; events: ReturnType<typeof usePages<InternalEvent>>
+  ticket: Ticket; issueTitle?: string; sessionBindings: ReturnType<typeof useFlowPages<SessionBinding>>; events: ReturnType<typeof useFlowPages<InternalEvent>>
 }) {
   const sessions = sessionBindings.flow
   const progress = events.flow
   const current: FlowNode = { kind: 'ticket', label: ticket.title || ticket.id }
   const issue: FlowNode = { kind: 'issue', label: issueTitle || ticket.issueId, href: viewHref('issue', ticket.issueId) }
   const lanes: FlowLane[] = [{
-    id: ticket.id, nodes: [issue, current, { kind: 'state', label: stateLabel(ticket.status) }],
+    id: ticket.id, identity: 'ticket/' + ticket.id, nodes: [issue, current, { kind: 'state', label: stateLabel(ticket.status) }],
     edges: ['创建', '当前状态'], detail: <p>创建于 {formatTime(ticket.createdAt)}</p>,
   }]
   const sessionNode = (id: string): FlowNode => ({ kind: 'session', label: sessionLabel(ticket, id), href: recordLink('session-bindings', id) })
   for (const [id, binding] of orderedBindings(ticket, sessions.data)) {
-    lanes.push({ id, nodes: [current, sessionNode(id)], edges: ['启动'],
+    lanes.push({ id, identity: 'session/' + id, nodes: [current, sessionNode(id)], edges: ['启动'],
       detail: binding && <p>{formatTime(binding.createdAt)} · {stateLabel(binding.state)}</p> })
   }
   for (const event of progress.data || []) {
     if (event.kind === 'ticket_reply') {
-      lanes.push({ id: event.event_id, nodes: [current, {kind:'reply', label:'回复', href:recordLink('internal-events', event.event_id)}, issue],
+      lanes.push({ id: event.event_id, identity: 'reply/' + event.event_id, nodes: [current, {kind:'reply', label:'回复', href:recordLink('internal-events', event.event_id)}, issue],
         edges: ['提交', '通知'], detail: <EventFacts event={event}/> })
     }
   }
-  const source = sessions.next ? sessions : progress
+  const source = sessions.next && !(progress.next && progress.error) ? sessions : progress
   return <PerspectiveFlow title="Ticket 进展流程" lanes={lanes} scope={ticket.id}
     pinned={ticket.currentSessionBindingId ? 2 : 1}
-    source={{ ...source, path: sessions.path + '/' + progress.path, loading: sessions.loading || progress.loading }}/>
+    continuationFor={id => id.startsWith('reply/') ? progress : sessions}
+    source={{ ...source, path: sessions.path + '/' + progress.path, loading: sessions.loading || progress.loading || sessions.snapshot !== progress.snapshot }}/>
 }
 
 function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow }) {
@@ -119,8 +120,8 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   const ticket = record.data
   const issue = useRecord<WorkbenchRow>(ticket?.issueId ? 'issues/' + encodeURIComponent(ticket.issueId) : '')
   const params = new URLSearchParams({ ticketId: id, order: 'newest', limit: '20', trace: 'true' })
-  const sessionBindings = usePages<SessionBinding>(propertiesOnly ? '' : 'session-bindings?' + params + '&preview=true')
-  const internalEvents = usePages<InternalEvent>(propertiesOnly ? '' : 'internal-events?' + params)
+  const sessionBindings = useFlowPages<SessionBinding>(propertiesOnly ? '' : 'session-bindings?' + params + '&preview=true', row => row.id)
+  const internalEvents = useFlowPages<InternalEvent>(propertiesOnly ? '' : 'internal-events?' + params, row => row.event_id)
   const [expanded, setExpanded] = useState('')
   const notice = ticket ? <>
     {record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>}

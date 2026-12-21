@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, GitBranch, List, Undo2 } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { formatTime, messageTitle, eventStatusLabel, routeRequestDeliveryLabel, routingResultLabel, sourceLabel, type Page, type RoutingStatus } from '../workbench'
-import { observerHome, navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { observerHome, navigate, useFlowPages, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import { recordViewHref } from './ObjectContext'
 import './router.css'
@@ -122,7 +122,7 @@ function routerLanes(row: RouterMessage, limit: string): FlowLane[] {
   return lanes
 }
 
-function RouterFlow({ list, selected, limit }: { list: ReturnType<typeof usePages<RouterMessage>>; selected?: RouterMessage; limit: string }) {
+function RouterFlow({ list, selected, limit }: { list: ReturnType<typeof useFlowPages<RouterMessage>>; selected?: RouterMessage; limit: string }) {
   const messages = list.flow.data || []
   const shown = selected ? [selected] : messages
   const totals = new Map<string, number>()
@@ -133,7 +133,7 @@ function RouterFlow({ list, selected, limit }: { list: ReturnType<typeof usePage
   const counts = Array.from(totals, ([label, total]) => label + ' ' + total)
   const scope = selected ? '当前消息' : '按最近活动排序'
   return <div className="router-flow" data-testid="router-flow"><PerspectiveFlow title="Router 处理流程"
-    scope={selected?.id || 'all'} source={selected ? undefined : list.flow}
+    scope={selected ? 'message/' + selected.id : 'all'} source={selected ? undefined : list.flow}
     description={['已载入 ' + messages.length + ' 条消息', ...counts, scope].join(' · ')}
     lanes={shown.flatMap(row => routerLanes(row, limit))}/></div>
 }
@@ -168,7 +168,7 @@ export default function RouterView({ query }: ViewProps) {
   const selected = query.get('id') || ''
   const copyHref = viewHref('router', selected, { limit: value })
   const path = 'messages?view=router&limit=' + limit
-  const list = usePages<RouterMessage>(path)
+  const list = useFlowPages<RouterMessage>(path, row => row.id)
   const onPage = list.data?.find(row => row.id === selected)
   const selectedRecord = useRecord<Page<RouterMessage>>(selected && (list.data || list.error) && !onPage ? 'messages?view=router&includeDirect=true&messageId=' + encodeURIComponent(selected) : '')
   const scroll = useRef<HTMLDivElement>(null)
@@ -189,7 +189,7 @@ export default function RouterView({ query }: ViewProps) {
     navigate(viewHref('router', id === selected ? '' : id, { limit }))
   }
   const flowSelection = selected ? rows.find(row => row.id === selected) : undefined
-  const showFlow = selected ? Boolean(flowSelection) : Boolean(list.data?.length)
+  const showFlow = selected ? Boolean(flowSelection) : Boolean(list.flow.data?.length)
   return <div className="router-workspace">
     {showFlow && <RouterFlow list={list} selected={flowSelection} limit={limit}/>}
     <section className="panel paged-panel router-panel" aria-label="最近路由消息">
