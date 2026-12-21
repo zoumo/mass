@@ -12,16 +12,19 @@ type Parent = Pick<Item, 'id' | 'title'>
 type WorkItem = Item & { type: 'issue' | 'ticket'; parent?: Parent }
 type TicketStats = { total: number; completed: number }
 
-type BoardScroll = Pick<BoardPosition, 'left' | 'tops'>
+type BoardScroll = Pick<BoardPosition, 'left' | 'viewportTop' | 'tops'>
 
 function readScroll(container: HTMLDivElement): BoardScroll {
   return {
     left: container.scrollLeft,
+    viewportTop: container.closest('.board-viewport')?.scrollTop,
     tops: Array.from(container.querySelectorAll('.lane-items, .board-column-items'), lane => lane.scrollTop),
   }
 }
 
 function restoreScroll(container: HTMLDivElement, scroll: BoardScroll) {
+  const viewport = container.closest('.board-viewport')
+  if (viewport) viewport.scrollTop = scroll.viewportTop ?? 0
   container.scrollLeft = scroll.left
   container.querySelectorAll('.lane-items, .board-column-items').forEach((lane, index) => {
     lane.scrollTop = scroll.tops[index] || 0

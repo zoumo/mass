@@ -81,12 +81,14 @@
   gap: var(--space-4);
   flex: 1;
   min-height: 260px;
+  overflow-y: auto;
 }
 
 .board-lanes {
   display: flex;
   flex: 1;
-  min-height: 0;
+  /* Reserve 48px for the header and 200px for a three-line Ticket with its parent. */
+  min-height: 248px;
   gap: 14px;
   overflow-x: auto;
   overflow-y: hidden;
@@ -146,6 +148,8 @@
 }
 
 .lane-card {
+  /* Keep fractional card edges inside the scrollport after pixel rounding. */
+  scroll-margin-block: 1px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
