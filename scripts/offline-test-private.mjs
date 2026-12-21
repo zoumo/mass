@@ -36,44 +36,6 @@ const privateGoTests = [
     privateAccess: 'Seed the private run and lane and control the observation and owner transitions.',
     moveWhen: 'A public RuntimeSession fixture controls the same observation and ownership transitions with durable state readback.',
   })),
-  ...[
-    {
-      test: 'TestExporterShutdownDistinguishesUnsentAndUnknownWrites',
-      privateAccess: 'Seed the Core store. Arm the CLI fault on a claimed SQLite intent and check its phase and retry time after SIGTERM.',
-      moveWhen: 'A public fixture can cancel the CLI during preflight or after a write and verify retry or marker recovery after restart.',
-    },
-    {
-      test: 'TestExporterProcessRedactsMulticaWritePayloads',
-      privateAccess: 'Seed the Core store with exact synthetic credentials and runtime text. Read the recorded arguments and stdin from the CLI peer.',
-      moveWhen: 'Public Core writes can seed the same Issue, Ticket, and Reply inputs for verification at the CLI boundary.',
-    },
-    {
-      test: 'TestExporterProcessReplyRejectionKeepsProgress',
-      privateAccess: 'Add a Reply through the Core store and make the private candidate retry due after the CLI rejects the note.',
-      moveWhen: 'Public Core setup and a controlled retry clock allow the CLI peer and Core metadata to prove that rejection preserves Reply progress.',
-    },
-    {
-      test: 'TestExporterProcessWorkspacePlacement',
-      privateAccess: 'Seed Core records in SQLite and make retries due while the CLI peer changes card visibility and project placement.',
-      moveWhen: 'Public Core setup and retry controls let the CLI peer verify workspace resolution, card placement, and recovery.',
-    },
-    {
-      test: 'TestExporterProcessAmbiguous404KeepsBinding',
-      privateAccess: 'Add Replies in the Core store and make retries due while the CLI peer hides and restores a bound card.',
-      moveWhen: 'Public Core writes and retry controls reproduce the same 404 and verify card identity and Reply progress.',
-    },
-    {
-      test: 'TestExporterProcessRecovery',
-      privateAccess: 'Seed and patch Core records in SQLite, create a Multica card with an old source key, and make candidate retries due for receipt-loss recovery.',
-      moveWhen: 'A public fixture can supply the same Core changes, existing card, and retry timing while the CLI peer injects receipt loss.',
-    },
-  ].map(entry => ({
-    package: 'superagent/exporter/pkg/exporter',
-    level: 'Component Integration Testing',
-    configuration: 'go-race',
-    module: 'Superagent Exporter',
-    ...entry,
-  })),
   {
     package: 'superagent/core/pkg/server',
     test: 'TestCUAHTTPPTYShutdownCancelsAdmittedStart',
