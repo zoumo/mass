@@ -11,9 +11,9 @@ prepare_fixture_runner() {
 
 if [ "${1:-}" = --fixture ]; then
   fixture_name=${2:?missing Go fixture name}
-  # The fixture stays up across the serial Playwright suite, which took over
-  # eight minutes in CI. Keep a backstop for a runner that fails to stop it.
-  fixture_args=(-test.run "^${fixture_name}$" -test.count=1 -test.v -test.timeout=15m)
+  # The serial Playwright suite took about 17 minutes in CI with 218 tests.
+  # Keep a backstop below the 35-minute job limit if the runner fails to stop it.
+  fixture_args=(-test.run "^${fixture_name}$" -test.count=1 -test.v -test.timeout=30m)
   if [ -n "${SUPERAGENT_BROWSER_FIXTURE:-}" ]; then
     exec "$SUPERAGENT_BROWSER_FIXTURE" "${fixture_args[@]}"
   fi
