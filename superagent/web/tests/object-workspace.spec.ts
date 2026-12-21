@@ -11,7 +11,8 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/apis/core/v1/issues/parent/activity?*', route => route.fulfill({ json: { items: [] } }))
   await page.route('**/apis/core/v1/tickets?*', route => {
     const query = new URL(route.request().url()).searchParams
-    expect(query.get('issueId')).toBe(issue.id)
+    if (!query.has('issueId')) expect(query.get('limit')).toBe('100')
+    else expect(query.get('issueId')).toBe(issue.id)
     const json = query.get('cursor') === 'last'
       ? { items: tickets.slice(50) }
       : { items: tickets.slice(0, 50), nextCursor: 'last' }
@@ -87,15 +88,14 @@ test('Issue subtasks distinguish a partial page from the total and survive a pro
 })
 
 for (const width of [1440, 390]) {
-  test(`scoped Ticket list retains the last page and reading position at ${width}px`, async ({ page }) => {
+  test(`board restores a paginated Ticket, filters and scroll position at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
-    await page.goto('/console/ticket?issueId=parent')
-    const listURL = page.url()
-    const list = page.getByLabel('最近的 Ticket')
-    await list.getByRole('button', { name: '加载更多' }).click()
-    const last = list.getByRole('link', { name: /Task 51/ })
+    await page.goto('/console/board?search=Task&filter=all&completed=0')
+    const boardURL = page.url()
+    const board = page.getByLabel('Issue 与 Ticket 看板')
+    const last = board.getByRole('link', { name: /Task 51/ })
     await last.scrollIntoViewIfNeeded()
-    const position = () => list.locator('.object-scroll').evaluate(node => node.scrollTop)
+    const position = () => last.evaluate(node => node.parentElement!.scrollTop)
     await last.focus()
     const before = await position()
     expect(before).toBeGreaterThan(0)
@@ -103,17 +103,23 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('heading', { name: 'Task 51' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Ticket 进展流程' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Ticket 详情' })).toBeFocused()
-    await expect(list).toHaveCount(0)
+    await expect(board).toHaveCount(0)
     await page.keyboard.press('Tab')
-    const back = page.getByRole('link', { name: '返回 Ticket 列表' })
+    const back = page.getByRole('link', { name: '返回看板' })
     await expect(back).toBeFocused()
     await expect(back).toHaveCSS('outline-style', 'solid')
     if (width === 390) await page.keyboard.press('Enter')
     else await page.goBack()
-    await expect(page).toHaveURL(listURL)
+    await expect(page).toHaveURL(boardURL)
+    await expect(last).toBeFocused()
+    await expect(last).toBeInViewport()
+    await expect.poll(position).toBe(before)
+    await page.goForward()
+    await expect(page.getByRole('heading', { name: 'Task 51' })).toBeVisible()
+    await page.getByLabel('主导航').getByRole('link', { name: '看板' }).click()
+    await expect(page).toHaveURL(boardURL)
     await expect(last).toBeFocused()
     await expect.poll(position).toBe(before)
-    await expect(list.getByRole('link', { name: '清除 Issue 筛选' })).toHaveAttribute('href', '/console/ticket')
   })
 }
 
@@ -145,6 +151,9 @@ test('board and parent links open standalone details without unrelated list read
   await page.getByLabel('Ticket 侧栏', { exact: true }).getByRole('link', { name: 'Release' }).click()
   await expect(subtasks.getByRole('link')).toHaveCount(1)
   expect(lists).toEqual(['/apis/core/v1/tickets?parent', '/apis/core/v1/tickets?parent'])
+  await page.getByRole('link', { name: '返回看板' }).click()
+  await expect(card).toBeFocused()
+  await expect(card).toBeInViewport()
 })
 
 test('Issue and Ticket share the resized sidebar and stack it in narrow detail views', async ({ page }) => {
@@ -283,7 +292,7 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/console/' + view + '?id=' + id)
     const overview = page.getByRole('region', { name: '基础信息' })
-    const back = overview.getByRole('link', { name: '返回 ' + name + ' 列表' })
+    const back = overview.getByRole('link', { name: '返回看板' })
     const copy = overview.getByRole('button', { name: '复制链接' })
     const identity = overview.getByText(id, { exact: true })
     await expect(overview.getByLabel('状态说明')).toContainText('Status update')

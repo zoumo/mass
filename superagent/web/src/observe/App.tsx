@@ -1,7 +1,7 @@
 import PaneResizer from './PaneResizer'
 import { lazy, Suspense, useEffect, useState, type ComponentType, type MouseEvent } from 'react'
 import { Activity, BarChart3, Boxes, CircleDot, GitBranch, ListTree, Mail, MessagesSquare, Pause, Play, Radio, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react'
-import { RefreshContext, consoleRoute, navigate, observerHome, observerView, perspectives, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
+import { RefreshContext, boardReturnHref, consoleRoute, navigate, navigationViews, observerHome, observerView, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
 import MessageView from './MessageView'
 import RouterView from './RouterView'
 import IssueView from './IssueView'
@@ -42,6 +42,7 @@ function ObserverApp({ route }: { route: URL }) {
   const query = route.searchParams
   const view = observerView(route)
   const diagnostics = view === 'diagnostics'
+  const detail = view === 'issue' || view === 'ticket'
   const boardPrototype = view === 'board' && query.get('prototype') !== 'legacy'
   const { component: View, title } = diagnostics ? { component: Diagnostics, title: '诊断' } : views[view]
   const [paused, setPaused] = useState(() => sessionStorage.getItem('observer-paused') === 'true')
@@ -84,11 +85,11 @@ function ObserverApp({ route }: { route: URL }) {
   }
   return (
     <RefreshContext.Provider value={{ revision, online, view }}>
-      <div className={'observer' + (query.get('id') && (view === 'issue' || view === 'ticket') ? ' detail-mode' : '') + (boardPrototype ? ' prototype-mode' : '')} onClick={follow}>
+      <div className={'observer' + (detail ? ' detail-mode' : '') + (boardPrototype ? ' prototype-mode' : '')} onClick={follow}>
         <aside className="nav-rail" aria-label="主导航">
           <a className="rail-brand" href={observerHome} aria-label="Superagent Web 首页"><span className="brand-mark"><Activity size={17} /><i /><i /></span></a>
           <nav className="rail-links" aria-label="观察视角">
-            {perspectives.map(name => <RailItem key={name} name={name} view={view} diagnostics={diagnostics} />)}
+            {navigationViews.map(name => <RailItem key={name} name={name} view={view} />)}
           </nav>
           <div className="rail-tools">
             <button
@@ -130,7 +131,11 @@ function ObserverApp({ route }: { route: URL }) {
   )
 }
 
-function RailItem({ name, view, diagnostics }: { name: Perspective; view: Perspective | 'diagnostics'; diagnostics: boolean }) {
+function RailItem({ name, view }: { name: typeof navigationViews[number]; view: Perspective | 'diagnostics' }) {
+  const fromDetail = name === 'board' && (view === 'issue' || view === 'ticket')
   const NavIcon = views[name].icon
-  return <a className="rail-item" title={views[name].title} href={viewHref(name)} aria-current={!diagnostics && name === view ? 'page' : undefined}><NavIcon size={17}/><span className="rail-label">{views[name].title}</span></a>
+  return <a className="rail-item" title={views[name].title} href={fromDetail ? boardReturnHref() : viewHref(name)}
+    aria-current={fromDetail || name === view ? 'page' : undefined}>
+    <NavIcon size={17}/><span className="rail-label">{views[name].title}</span>
+  </a>
 }

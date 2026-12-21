@@ -190,7 +190,6 @@ function IssueSidebar({ id, issue, tickets }: {
     </section>}
     <nav className="panel related-resources" aria-label="Issue 关联记录">
       <h2>关联资源</h2>
-      <a href={viewHref('ticket', '', { issueId: id })}>所属 Ticket →</a>
       <a href={recordHref('outbox', { issueId: id })}>渠道回执 →</a>
       {!!issue.pullRequests?.length && <details className="issue-acceptance"><summary>登记的拉取请求（{issue.pullRequests.length}）</summary>
         <ul>{issue.pullRequests.map(pr => <li className="issue-links" key={pr.id}>

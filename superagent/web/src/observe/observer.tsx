@@ -3,7 +3,8 @@ import type { Context } from '@opentelemetry/api'
 import type { WorkbenchRow, Page } from '../workbench'
 import { measureView, observerRequest } from './telemetry'
 
-export const perspectives = ['board', 'sessions', 'router', 'message', 'trace', 'metrics', 'issue', 'ticket', 'watchdog'] as const
+export const navigationViews = ['board', 'sessions', 'router', 'message', 'trace', 'metrics', 'watchdog'] as const
+const perspectives = [...navigationViews, 'issue', 'ticket'] as const
 export type Perspective = typeof perspectives[number]
 const defaultPerspective = 'board'
 export const observerHome = import.meta.env.BASE_URL
@@ -25,10 +26,15 @@ export function consoleRoute(href: string | null) {
   if (!href) return null
   const url = URL.parse(href, location.origin)
   if (!url || url.origin !== location.origin) return null
+  const id = url.searchParams.get('id')
   if (url.pathname === observerHome + 'issue-conversation') {
-    return new URL(viewHref('issue', url.searchParams.get('id') || ''), location.origin)
+    return new URL(viewHref('issue', id || ''), location.origin)
   }
-  return url.pathname === observerHome || perspectiveFromPath(url.pathname) ? url : null
+  const view = perspectiveFromPath(url.pathname)
+  if (!id && (view === 'issue' || view === 'ticket')) {
+    return new URL(viewHref(view, '', { issueId: url.searchParams.get('issueId') || '' }), location.origin)
+  }
+  return url.pathname === observerHome || view ? url : null
 }
 
 export function observerView(url: URL): Perspective | 'diagnostics' {
@@ -40,11 +46,18 @@ export function observerView(url: URL): Perspective | 'diagnostics' {
   return defaultPerspective
 }
 
-export function viewHref(view: Perspective, id = '', filters: Record<string, string> = {}) {
+export function viewHref(view: Perspective, id = '', filters: Record<string, string> = {}): string {
+  if (!id && (view === 'issue' || view === 'ticket')) {
+    return view === 'ticket' && filters.issueId ? viewHref('issue', filters.issueId) : observerHome + 'board'
+  }
   const query = new URLSearchParams()
   if (id) query.set('id', id)
   for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value)
   return observerHome + view + (query.size ? '?' + query : '')
+}
+
+export function boardReturnHref(): string {
+  return history.state?.observerBoard?.path || viewHref('board')
 }
 
 export type WorkbenchFilter = 'current' | 'all' | 'blocked'
