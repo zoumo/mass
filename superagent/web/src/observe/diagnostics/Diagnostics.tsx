@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { StatusToken } from '../WorkItemPresentation'
 import { stateLabel, eventStatusLabel } from '../../workbench'
 import { eventAction } from '../EventFacts'
+import ListSearch, { ListSearchEmpty } from '../ListSearch'
 import { observerHome, navigate, observerView, usePages, useRecord, useRefresh, viewHref } from '../observer'
 import RecordDetail from './RecordDetail'
 import { TraceLinks } from '../TraceLinks'
@@ -133,8 +134,7 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
   const recordPath = id && kind + '/' + encodeURIComponent(id)
   const detail = useRecord<DiagnosticRow>(recordPath ? recordPath + '?trace=true' : '')
   const status = useRecord<StackStatus>('status')
-  const [draft, setDraft] = useState(filter)
-  useEffect(() => setDraft(scope === 'threadId' ? filter : ''), [scope, filter])
+  const threadId = kind === 'messages' && scope === 'threadId' ? filter : ''
   const rows = list.data || []
   const cols = columns(kind)
   const open: OpenCollection = (view, filterId, key, selected) => {
@@ -182,27 +182,12 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
       </nav>
       <section className="panel diag-table-panel">
         <div className="panel-heading">
-          <h2>{viewLabel(kind)}</h2>
-          {filter && <button onClick={() => open(kind)}>清除筛选</button>}
+          {kind === 'messages' ? (
+            <ListSearch key={scope + ':' + filter} page="message" title={viewLabel(kind)} value={threadId}
+              commit={value => open(kind, value, 'threadId')}/>
+          ) : <h2>{viewLabel(kind)}</h2>}
+          {filter && !threadId && <button onClick={() => open(kind)}>清除筛选</button>}
         </div>
-        {kind === 'messages' && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              open(kind, draft.trim(), 'threadId')
-            }}
-          >
-            <input
-              aria-label="按线程 ID 筛选"
-              placeholder="输入完整线程 ID"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <Button variant="outline" size="sm">
-              筛选
-            </Button>
-          </form>
-        )}
         {list.error && (
           <p className="read-error" role="alert">
             {list.error}
@@ -235,7 +220,9 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
             </tbody>
           </table>
         </div>
-        {list.data && rows.length === 0 && <p className="empty">暂无{viewLabel(kind)}记录。</p>}
+        {list.data && rows.length === 0 && (threadId
+          ? !list.error && !list.loading && !list.next && <ListSearchEmpty>没有匹配的消息</ListSearchEmpty>
+          : <p className="empty">暂无{viewLabel(kind)}记录。</p>)}
         <footer>
           {list.data
             ? '显示 ' + rows.length + ' 条' + viewLabel(kind)

@@ -55,7 +55,7 @@
 .waterfall-axis, .waterfall-row { display: grid; grid-template-columns: var(--operations) minmax(0, 1fr); }
 .waterfall-axis { padding: 9px 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
 .waterfall-axis > div { display: flex; justify-content: space-between; gap: 5px; font: 11px ui-monospace, monospace; }
-.waterfall-rows { position: relative; overflow: auto; max-height: 65vh; scrollbar-color: var(--line) transparent; }
+.waterfall-rows { position: relative; overflow: auto; max-height: 65vh; }
 .waterfall-row { min-height: 38px; border-bottom: 1px solid var(--line-soft); }
 .waterfall-row:hover { background: var(--panel-raised); }
 .waterfall-row[data-selected=true] { background: var(--wb-selected); }
@@ -75,7 +75,7 @@
 .span-details dd { overflow-wrap: anywhere; }
 .metric-note { font-size: 12px; margin: 0 3px; }
 @media (max-width: 900px) {
-  .tab-inner { overflow-x: auto; gap: 16px; scrollbar-width: none; }
+  .tab-inner { overflow-x: auto; gap: 16px; }
   .tab-inner a { flex: 0 0 auto; }
   .waterfall-layout { grid-template-columns: minmax(0, 1fr); }
   .waterfall-layout > .pane-resizer { display: none; }

@@ -87,30 +87,32 @@ function ObserverApp({ route }: { route: URL }) {
     <RefreshContext.Provider value={{ revision, online, view }}>
       <div className={'observer' + (detail ? ' detail-mode' : '') + (boardPrototype ? ' prototype-mode' : '')} onClick={follow}>
         <aside className="nav-rail" aria-label="主导航">
-          <a className="rail-brand" href={observerHome} aria-label="Superagent Web 首页"><span className="brand-mark"><Activity size={17} /><i /><i /></span></a>
-          <nav className="rail-links" aria-label="观察视角">
-            {navigationViews.map(name => <RailItem key={name} name={name} view={view} />)}
-          </nav>
-          <div className="rail-tools">
-            <button
-              type="button"
-              className="rail-item"
-              title={pauseLabel}
-              aria-label={pauseLabel}
-              onClick={() => {
-                sessionStorage.setItem('observer-paused', String(!paused))
-                setPaused(!paused)
-              }}
-            >
-              {paused ? <><Play size={16}/><span className="rail-paused">已暂停</span></> : <Pause size={16}/>}
-              <span className="rail-label">{pauseLabel}</span>
-            </button>
-            <button type="button" className="rail-item" title="刷新" aria-label="刷新" onClick={refresh} disabled={!online}>
-              <RefreshCw size={16}/><span className="rail-label">刷新</span>
-            </button>
-            <a className="rail-item" title="诊断" href={observerHome + '?view=internal-events'} aria-current={diagnostics ? 'page' : undefined}>
-              <Activity size={16}/><span className="rail-label">诊断</span>
-            </a>
+          <div className="rail-scroll">
+            <a className="rail-brand" href={observerHome} aria-label="Superagent Web 首页"><span className="brand-mark"><Activity size={17} /><i /><i /></span></a>
+            <nav className="rail-links" aria-label="观察视角">
+              {navigationViews.map(name => <RailItem key={name} name={name} view={view} />)}
+            </nav>
+            <div className="rail-tools">
+              <button
+                type="button"
+                className="rail-item"
+                title={pauseLabel}
+                aria-label={pauseLabel}
+                onClick={() => {
+                  sessionStorage.setItem('observer-paused', String(!paused))
+                  setPaused(!paused)
+                }}
+              >
+                {paused ? <><Play size={16}/><span className="rail-paused">已暂停</span></> : <Pause size={16}/>}
+                <span className="rail-label">{pauseLabel}</span>
+              </button>
+              <button type="button" className="rail-item" title="刷新" aria-label="刷新" onClick={refresh} disabled={!online}>
+                <RefreshCw size={16}/><span className="rail-label">刷新</span>
+              </button>
+              <a className="rail-item" title="诊断" href={observerHome + '?view=internal-events'} aria-current={diagnostics ? 'page' : undefined}>
+                <Activity size={16}/><span className="rail-label">诊断</span>
+              </a>
+            </div>
           </div>
         </aside>
         <PaneResizer pane="navigation" label="调整主导航宽度" side="left" min={56} initial={56} max={240}/>

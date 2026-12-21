@@ -40,7 +40,7 @@
 .sc-scenarios { display: flex; flex-wrap: wrap; gap: 7px }
 .sc-scenarios button:first-child { width: 100% }
 .sc-scenarios small { color: var(--muted) }
-.sc-viewport { position: relative; min-height: 0; overflow: auto; scrollbar-color: var(--line) transparent; scrollbar-width: thin; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; overflow-anchor: none }
+.sc-viewport { position: relative; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; overflow-anchor: none }
 .sc-viewport:focus-visible { outline-offset: -2px }
 .sc-scroll-body { min-height: 100%; padding-block: 28px 22px }
 .sc-stream-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 15px }
