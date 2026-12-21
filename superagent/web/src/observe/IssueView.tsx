@@ -173,22 +173,22 @@ type IssueRecord = WorkbenchRow & {
 function IssueProperties({ id, issue, propertiesOnly }: { id: string; issue: IssueRecord; propertiesOnly: boolean }) {
   const updated = issue.updatedAt || issue.createdAt
   const workspace = typeof issue.workspace === 'string' && issue.workspace
-  return <aside className="panel detail-properties" aria-label="Issue 属性">
-    {(propertiesOnly || workspace || updated) && <section>
+  return <aside className="detail-properties" aria-label="Issue 属性">
+    <section className="panel">
       <h2>属性</h2>
       <dl>
-        {propertiesOnly && issue.status && <><dt>状态</dt><dd><StatusToken compact status={issue.status}/></dd></>}
+        {(propertiesOnly || !workspace && !updated) && issue.status && <><dt>状态</dt><dd><StatusToken compact status={issue.status}/></dd></>}
         {workspace && <><dt>项目</dt><dd>{workspace}</dd></>}
         {updated && <><dt>最近活动</dt><dd>{formatTime(updated)}</dd></>}
       </dl>
-    </section>}
-    <section>
+    </section>
+    <section className="panel">
       <h2>会话</h2>
       <a href={sessionChatHref('issue', id)}>打开 Issue Session →</a>
       <a href={contextHref('sessions', '', { issueId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>
       {issue.sessionBindingId && <a href={recordHref('session-bindings', { id: issue.sessionBindingId })}>查看 Session 记录 →</a>}
     </section>
-    <nav aria-label="Issue 关联记录">
+    <nav className="panel" aria-label="Issue 关联记录">
       <h2>关联资源</h2>
       <a href={viewHref('ticket', '', { issueId: id })}>所属 Ticket →</a>
       <a href={recordHref('outbox', { issueId: id })}>渠道回执 →</a>
@@ -197,11 +197,10 @@ function IssueProperties({ id, issue, propertiesOnly }: { id: string; issue: Iss
           <a href={pr.canonicalUrl}>{pr.canonicalUrl}</a>
           <span>{pr.subscriptionId ? '已订阅 · ' + pr.subscriptionId : '已退订'}</span>
         </li>)}</ul></details>}
-    </nav>
-    <section>
-      <h2>观测</h2>
       <a href={viewHref('metrics', '', { issueId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>
-    </section>
+      {!!issue.traceAssociations?.length && <TraceLinks associations={issue.traceAssociations} at={issue.createdAt}
+        context={{ issueId: id, returnTo: currentPath() }}/>}
+    </nav>
   </aside>
 }
 

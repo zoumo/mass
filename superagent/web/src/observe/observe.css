@@ -86,9 +86,15 @@ summary::-webkit-details-marker { display: none }
   gap: var(--space-4);
   align-items: start;
 }
-.detail-properties { padding: var(--space-4); font-size: 13px; }
-.detail-properties > * { display: grid; gap: var(--space-2); }
-.detail-properties > * + * { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.detail-properties {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  gap: var(--space-4);
+  font-size: 13px;
+}
+.detail-properties > .panel { display: grid; gap: var(--space-2); padding: var(--space-4); }
+.detail-properties h3 { font-weight: 600; margin: var(--space-1) 0 var(--space-2); }
 .detail-properties h2 { font-size: 14px; font-weight: 620; }
 .detail-properties dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px var(--space-3); }
 .detail-properties dt { color: var(--muted); }
@@ -107,7 +113,6 @@ summary::-webkit-details-marker { display: none }
   .message-layout .detail-column, .message-layout.has-selection .object-list { display: none }
   .message-layout.has-selection .detail-column { display: block }
   .object-subpage { min-height: calc(100dvh - 180px); align-content: start; }
-  .object-subpage .detail-properties { position: static; min-height: calc(100dvh - 230px); border-radius: 10px; }
   .message-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Page foundation. Keep layout responsibilities at the shell boundary. */

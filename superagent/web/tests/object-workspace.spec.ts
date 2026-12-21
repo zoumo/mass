@@ -83,14 +83,19 @@ for (const width of [1440, 390]) {
     const last = list.getByRole('link', { name: /Task 51/ })
     await last.scrollIntoViewIfNeeded()
     const position = () => list.locator('.object-scroll').evaluate(node => node.scrollTop)
+    await last.focus()
     const before = await position()
     expect(before).toBeGreaterThan(0)
-    await last.click()
+    await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { name: 'Task 51' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Ticket 进展流程' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Ticket 详情' })).toBeFocused()
     await expect(list).toHaveCount(0)
-    if (width === 390) await page.getByRole('link', { name: '返回 Ticket 列表' }).click()
+    await page.keyboard.press('Tab')
+    const back = page.getByRole('link', { name: '返回 Ticket 列表' })
+    await expect(back).toBeFocused()
+    await expect(back).toHaveCSS('outline-style', 'solid')
+    if (width === 390) await page.keyboard.press('Enter')
     else await page.goBack()
     await expect(page).toHaveURL(listURL)
     await expect(last).toBeFocused()
@@ -179,3 +184,46 @@ test('Ticket pins the current binding once and loads earlier Sessions independen
   await expect(sessions.getByRole('button')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '进展记录' })).toHaveCount(0)
 })
+
+for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/console/ticket?id=t-1']]) {
+  test(`${name} groups properties, Sessions and resources into three cards on both pages`, async ({ page }) => {
+    const trace = { phase: 'delivery', traceId: 'a'.repeat(32) }
+    await page.route('**/apis/core/v1/tickets/t-1?*', route => route.fulfill({ json: {
+      ...tickets[0], executionProfile: { runtimeRef: 'agent', model: 'ticket-model' }, traceAssociations: [trace],
+    } }))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(path)
+    const detail = page.getByRole('region', { name: name + ' 详情', exact: true })
+    const group = page.getByLabel(name + ' 属性', { exact: true })
+    const cards = group.locator(':scope > *')
+    const checkCards = async () => {
+      await expect(group).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(group).toHaveCSS('border-width', '0px')
+      await expect(cards).toHaveCount(3)
+      await expect(group.getByRole('heading', { level: 2 })).toHaveText(['属性', '会话', '关联资源'])
+      const gaps = await cards.evaluateAll(nodes => nodes.slice(1).map((node, i) =>
+        node.getBoundingClientRect().top - nodes[i].getBoundingClientRect().bottom))
+      expect(gaps).toEqual([16, 16])
+      for (const card of await cards.all()) {
+        await expect(card).toHaveCSS('border-radius', '12px')
+        await expect(card).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      }
+      await expect(cards.nth(1).getByRole('link', { name: '在 Sessions 中查看' })).toBeVisible()
+      await expect(cards.last().getByRole('link', { name: '查看 Metrics' })).toBeVisible()
+      if (name === 'Ticket') {
+        await expect(cards.first().getByRole('region', { name: '执行配置' })).toContainText('ticket-model')
+        await expect(cards.last().getByRole('link', { name: /查看 Trace/ })).toHaveAttribute('href', /trace\?id=a{32}/)
+      }
+    }
+    await checkCards()
+    await expect(detail).not.toBeFocused()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await detail.getByRole('link', { name: '查看属性与观测' }).click()
+    await expect(page.getByRole('link', { name: '返回 ' + name + ' 详情' })).toBeVisible()
+    await checkCards()
+    await page.getByRole('link', { name: '返回 ' + name + ' 详情' }).click()
+    await page.reload()
+    await expect(group).toBeVisible()
+    await expect(detail).not.toBeFocused()
+  })
+}

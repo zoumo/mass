@@ -211,9 +211,11 @@ record and filter context across deep links and browser navigation.
 
 Open `/console/issue` or `/console/ticket` from the rail to browse a
 full-width list. Use `issueId` to limit Tickets to one Issue. Selecting a
-row or opening a board card sets `id` and focuses the detail. Load only the
-selected object and its related records. The list link retains the Issue
-filter. On return, restore the loaded pages, scroll position and row focus.
+row or opening a board card sets `id`. Move focus from a list row to the
+detail when it opens. Leave focus with the browser on a direct load or
+reload. Load only the selected object and its related records. The list link
+retains the Issue filter. On return, restore the loaded pages, scroll
+position and row focus.
 
 Apply the [viewport rules](#viewport-height-and-scrolling). Align the
 overview and properties at the top. Give properties
@@ -224,12 +226,19 @@ The properties shortcut opens a separate page with a link back to the
 original detail and its filters.
 
 Place the type, ID, status and copy action above the title and summary or
-latest progress. The avatar in the heading and the Session link in the
-sidebar both open the active object's chat. Group attributes, Session
-links, related resources and observability links in the sidebar.
-Include the parent Issue and execution
-profile for a Ticket. Show loading and read errors for pending or missing
-records.
+latest progress. Start the heading with the link back to the list, followed
+by the avatar that opens the same chat as the link in the Sessions card.
+Use the same three rounded cards in the sidebar and on the
+separate properties page. Stack them in a transparent grid with 16 px gaps.
+
+1. In **Properties**, show the project, latest activity and Ticket execution
+   profile when available.
+2. In **Sessions**, link to chat and Session records.
+3. In **Related resources**, link to the parent or children, related records,
+   Metrics and available Traces.
+
+Keep the three cards together as one scrollable group on short desktop
+screens. Show loading and read errors for pending or missing records.
 
 Load Issue subtasks in pages of 50 before the activity diagram and timeline.
 While a cursor remains, label the count as the number loaded and offer the
