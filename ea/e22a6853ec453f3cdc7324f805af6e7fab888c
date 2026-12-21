@@ -1,0 +1,54 @@
+superagent/docs/modules/web-ui.md
+  s_91724017d32204::t_25aee444dba248 59-61,202-203,334-336,349-360
+  s_91724017d32204::t_7f5eb8e77b8031 69
+superagent/web/src/observe/links.css
+  s_91724017d32204::t_25aee444dba248 37
+superagent/web/tests/bento-bounds.spec.ts
+  s_91724017d32204::t_7f5eb8e77b8031 133,137,192,194,198,582,599-601,603,609,615
+  s_91724017d32204::t_25aee444dba248 74,179,185-186,373
+superagent/web/src/observe/perspective-flow.css
+  s_91724017d32204::t_25aee444dba248 2
+superagent/web/src/observe/observe.css
+  s_91724017d32204::t_25aee444dba248 127
+superagent/web/tests/object-workspace.spec.ts
+  s_91724017d32204::t_25aee444dba248 360-361,363-364,366-368,370,432-435,471-478,481-482,485-487,489-498,520-521
+superagent/web/tests/work.spec.ts
+  s_91724017d32204::t_25aee444dba248 154
+superagent/web/tests/ticket-view.spec.ts
+  s_91724017d32204::t_25aee444dba248 17
+superagent/web/src/observe/IssueView.tsx
+  s_91724017d32204::t_25aee444dba248 3,14,191-193,214-215,219-221,225
+superagent/web/src/observe/TraceLinks.tsx
+  s_91724017d32204::t_25aee444dba248 4,13,24-45,50
+superagent/web/src/observe/WorkbenchLink.tsx
+  s_91724017d32204::t_25aee444dba248 3-4,11-12,21,24,26-27,30
+superagent/web/src/observe/issue.css
+  s_91724017d32204::t_25aee444dba248 1
+superagent/web/src/observe/TicketView.tsx
+  s_91724017d32204::t_7f5eb8e77b8031 8
+  s_91724017d32204::t_25aee444dba248 11,27,74,79-80,83,105-107
+superagent/web/tests/workbench.spec.ts
+  s_91724017d32204::t_25aee444dba248 72
+superagent/web/src/observe/observability.css
+  s_91724017d32204::t_25aee444dba248 23-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "eae22a6853ec453f3cdc7324f805af6e7fab888c",
+  "prompts": {},
+  "sessions": {
+    "s_91724017d32204": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29998-3c58-7f50-9c82-f1df898015df",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_25aee444dba248": 6,
+    "t_7f5eb8e77b8031": 6
+  }
+}
