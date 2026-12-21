@@ -3,7 +3,7 @@ import { Activity, ChevronDown, CircleDot, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { StatusToken } from './WorkItemPresentation'
 import { formatTime, eventStatusLabel, messageBody, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
-import ObjectWorkspace, { ObjectListLink, ObjectOverview, SessionAction } from './ObjectWorkspace'
+import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { observerHome, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
@@ -210,18 +210,12 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
   const t = issue.data
   const error = issue.error && <ReadError message={issue.error} stale={!!t}/>
   const loading = !t && !error && <p className="panel empty" role="status">正在读取 Issue…</p>
-  if (!t) return <>{!propertiesOnly && <ObjectListLink view="issue"/>}{error}{loading}</>
-  const overview = <ObjectOverview view="issue" id={id} record={t} propertiesOnly={propertiesOnly}
-    filter={filter === 'all' ? '' : filter}>
+  const summary = t && <>
     {t.summary && <section aria-label="当前摘要"><StructuredContent content={t.summary}/></section>}
     {t.statusContent && <section aria-label="状态说明"><h3>状态说明</h3><StructuredContent content={t.statusContent}/></section>}
-  </ObjectOverview>
-  const sidebar = <IssueSidebar id={id} issue={t} tickets={tickets}/>
-  if (propertiesOnly) return <>{error}{overview}{sidebar}</>
-  return <article aria-label="当前 Issue" className="issue-detail">
-    <div className="detail-main">
-    {error}
-    {overview}
+  </>
+  const sidebar = t && <IssueSidebar id={id} issue={t} tickets={tickets}/>
+  const body = t && !propertiesOnly && <>
     <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity}/>
     <section className="panel" aria-label="活动流">
       <header className="panel-heading"><div className="panel-title"><Activity size={17}/><h2>最近活动</h2></div>
@@ -236,9 +230,11 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
       <ol className="issue-feed">{activity.data?.map(row => <ActivityRow key={row.id} row={row} issueId={id}/>)}</ol>
       {activity.next && <Button variant="ghost" className="load-more" disabled={activity.loading} onClick={activity.more}>加载更多活动</Button>}
     </section>
-    </div>
-    {sidebar}
-  </article>
+  </>
+  return <ObjectDetail view="issue" id={id} record={t} propertiesOnly={propertiesOnly}
+    filter={filter === 'all' ? '' : filter} notice={error || loading} summary={summary} sidebar={sidebar}>
+    {body}
+  </ObjectDetail>
 }
 
 export default function IssueView({ query }: ViewProps) {

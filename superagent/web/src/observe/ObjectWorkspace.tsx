@@ -17,7 +17,7 @@ type Props = {
 
 const names = { issue: 'Issue', ticket: 'Ticket' }
 
-export function ObjectListLink({ view, scope = '' }: { view: WorkItemKind; scope?: string }) {
+function ObjectListLink({ view, scope = '' }: { view: WorkItemKind; scope?: string }) {
   const href = viewHref(view, '', { issueId: scope })
   return <a className="object-back" href={href} aria-label={'返回 ' + names[view] + ' 列表'} onClick={event => {
     if (history.state?.observerPrevious === href && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
@@ -27,32 +27,46 @@ export function ObjectListLink({ view, scope = '' }: { view: WorkItemKind; scope
   }}><ArrowLeft size={15}/>列表</a>
 }
 
-export function ObjectOverview({ view, id, record, workspace = record.workspace, scope = '', filter = '', propertiesOnly, children }: {
-  view: WorkItemKind; id: string; record: WorkbenchRow; workspace?: unknown; scope?: string; filter?: string
-  propertiesOnly: boolean; children: ReactNode
+export function ObjectDetail({ view, id, record, workspace = record?.workspace, scope = '', filter = '',
+  propertiesOnly, notice, summary, sidebar, children }: {
+  view: WorkItemKind; id: string; record?: WorkbenchRow; workspace?: unknown; scope?: string; filter?: string
+  propertiesOnly: boolean; notice: ReactNode; summary: ReactNode; sidebar: ReactNode; children: ReactNode
 }) {
   const filters = { issueId: scope, filter }
-  const updated = record.updatedAt || record.createdAt
+  const updated = record?.updatedAt || record?.createdAt
   const shortcut = view === 'issue' ? '会话与子任务' : '会话与资源'
-  return <section className="panel object-overview" aria-label="基础信息">
-    <div className="source-line">
+  // Keep the focused list link mounted while the record loads or retries.
+  const overview = <section className={record && 'panel object-overview'} aria-label={record && '基础信息'}>
+    <div className={record && 'source-line'}>
       {!propertiesOnly && <ObjectListLink view={view} scope={scope}/>}
-      <TypeLabel kind={view}/><code>{id}</code><StatusToken compact status={record.status}/>
-      {!propertiesOnly && <a className="mobile-properties-link" href={viewHref(view, id, {
-        ...filters, panel: 'properties', returnTo: currentPath(),
-      })}>{shortcut}</a>}
-      <CopyLink href={viewHref(view, id, filters)}/>
+      {record && <>
+        <TypeLabel kind={view}/><code>{id}</code><StatusToken compact status={record.status}/>
+        {!propertiesOnly && <a className="mobile-properties-link" href={viewHref(view, id, {
+          ...filters, panel: 'properties', returnTo: currentPath(),
+        })}>{shortcut}</a>}
+        <CopyLink href={viewHref(view, id, filters)}/>
+      </>}
     </div>
-    <h2>{record.title || id}</h2>
-    {!propertiesOnly && children}
-    <dl className="object-meta">
+    {record && <h2>{record.title || id}</h2>}
+    {!propertiesOnly && summary}
+    {record && <dl className="object-meta">
       {typeof workspace === 'string' && workspace && <div><dt>项目</dt><dd>{workspace}</dd></div>}
       {updated && <div><dt>最近活动</dt><dd><time dateTime={updated}>{formatTime(updated)}</time></dd></div>}
-    </dl>
-    {view === 'ticket' && record.executionProfile && <section aria-label="执行配置">
+    </dl>}
+    {view === 'ticket' && record?.executionProfile && <section aria-label="执行配置">
       <dl className="object-profile"><ExecutionProfileFields profile={record.executionProfile}/></dl>
     </section>}
   </section>
+  if (propertiesOnly) return <>{notice}{record && overview}{sidebar}</>
+  return <article aria-label={record && '当前 ' + names[view]} className={record && view + '-detail'}>
+    <div className={record && 'detail-main'}>
+      {record && notice}
+      {overview}
+      {!record && notice}
+      {children}
+    </div>
+    {sidebar}
+  </article>
 }
 
 export function SessionAction({ bindingId, issueId, ticketId = '' }: {
