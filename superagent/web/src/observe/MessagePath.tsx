@@ -1,5 +1,4 @@
 import WorkbenchLink from './WorkbenchLink'
-import { PageSize } from './Pagination'
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ArrowDownRight, ArrowRight, CheckCheck, CircuitBoard, CornerDownRight, FileCheck2, GitBranch, Layers, Mail, Route, X } from 'lucide-react'
 import { eventStatusLabel, messageBody, routeRequestDeliveryLabel, routingResultLabel, sourceLabel, stateLabel, type WorkbenchRow } from '../workbench'
@@ -125,11 +124,6 @@ export default function MessagePath({ message }: { message: MessageRecord }) {
   return <section className="panel paged-panel path-panel" aria-label="消息路径">
     <div className="panel-heading"><div className="panel-title"><GitBranch size={17}/><h2>消息路径</h2></div>
       {routing && <span className={'path-result state-' + routing.state}>{result}</span>}</div>
-    <div className="path-sizes">
-      <PageSize prefix name="路由事件" page={internalEvents.pagination}/>
-      <PageSize prefix name="Ticket 引用" page={tickets.pagination}/>
-      <PageSize prefix name="渠道回执" page={replies.pagination}/>
-    </div>
     <div className="page-body">
       {delivery && <p className="path-muted path-current-delivery">Internal Event 投递 · {delivery}</p>}
       <div className="path-canvas">

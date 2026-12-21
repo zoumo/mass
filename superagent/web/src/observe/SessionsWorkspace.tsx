@@ -1,5 +1,4 @@
 import WorkbenchLink from './WorkbenchLink'
-import { PageSize } from './Pagination'
 import PaneResizer from './PaneResizer'
 import { useEffect, type ReactNode } from 'react'
 import { ArrowLeft, History, MessagesSquare } from 'lucide-react'
@@ -88,7 +87,6 @@ export default function SessionsWorkspace({ query }: ViewProps) {
         {(Object.keys(roleLabels) as Role[]).map(value => <a key={value} aria-current={value === role || undefined}
           href={viewHref('sessions', id, { ...filters, role: value })}>{roleLabels[value]}</a>)}
       </nav>
-      <PageSize name="Session 列表" page={bindings.pagination}/>
       <label className="sessions-group"><input type="checkbox" checked={Boolean(group)}
         onChange={event => navigate(viewHref('sessions', id, { ...filters, group: event.target.checked ? 'issue' : '' }))}/> 按 Issue 分组</label>
       {bindings.error && <p className="sc-error" role="alert">无法读取 Session 列表 · {bindings.error}</p>}

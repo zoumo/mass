@@ -1,5 +1,4 @@
 import WorkbenchLink from './WorkbenchLink'
-import { PageSize } from './Pagination'
 import PaneResizer from './PaneResizer'
 import CopyLink from './CopyLink'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -59,7 +58,6 @@ function Messages({ query }: ViewProps) {
   const listHref = viewHref('message', '', { threadId })
   return <div className={'split-view message-layout' + (requested ? ' has-selection' : '')}>
     <aside className="panel object-list" aria-label="最近消息">
-      <PageSize name="最近消息" page={list.pagination}/>
       <ListSearch page="message" value={threadId}
         commit={value => navigate(viewHref('message', '', { threadId: value }))}/>
       {list.error && <p role="alert" className="read-error">{list.error}{list.data && ' · 快照已过时'}</p>}

@@ -139,7 +139,7 @@ export function useObserverLocation() {
   return new URL(useSyncExternalStore(listenLocation, () => location.href))
 }
 
-export const RefreshContext = createContext<{ revision: number; online: boolean; view: Perspective | 'diagnostics' }>({
+export const RefreshContext = createContext<{ revision: number; manualRevision?: number; online: boolean; view: Perspective | 'diagnostics' }>({
   revision: 0,
   online: true,
   view: defaultPerspective,
@@ -165,14 +165,14 @@ function errorText(reason: unknown) {
 
 // Each scope owns its in-flight read. A background refresh cannot interrupt a
 // slow page or an explicit "load more", while navigation/offline cancels both.
-function useReadScope(path: string, online: boolean, autoPageLimit?: number) {
+function useReadScope(path: string, online: boolean, generation?: number) {
   const scope = useRef<{ signal: AbortSignal, busy: boolean } | null>(null)
   useEffect(() => {
     if (!path || !online) { scope.current = null; return }
     const controller = new AbortController()
     scope.current = { signal: controller.signal, busy: false }
     return () => controller.abort()
-  }, [path, online, autoPageLimit])
+  }, [path, online, generation])
   return scope
 }
 
@@ -197,7 +197,10 @@ export function useRecord<T>(path: string, keepDataOnError?: (status?: number) =
   return state.path === path ? state : { path, loading: true, data: undefined, error: undefined }
 }
 
-type Pages<T> = ReadState<T[]> & { collection: string; next?: string; ends: number[]; cursors?: ReadonlySet<string> }
+type PageBoundary = { end: number; next?: string }
+type Pages<T> = ReadState<T[]> & {
+  next?: string; boundaries: PageBoundary[]; flowError?: string; snapshot: number; cursors?: ReadonlySet<string>
+}
 export function savedCount(path: string): number {
   return history.state?.observerPages?.[path] || 1
 }
@@ -210,53 +213,17 @@ function firstPage(path: string) {
   return {
     observerPages: { ...history.state?.observerPages, [path]: 1 },
     observerScroll: { ...history.state?.observerScroll, [path]: 0 },
-    observerListPages: { ...history.state?.observerListPages, [path]: 1 },
   }
-}
-
-// Keep each collection's size and expansion in the same history entry as its cursors.
-export function useBatch(key: string, initial: number) {
-  const [, render] = useReducer(value => value + 1, 0)
-  const saved = history.state?.observerBatches?.[key]
-  const size: number = saved?.size ?? initial
-  const shown: number = saved?.shown ?? size
-  function save(size: number, shown: number, resetPath?: string) {
-    const observerBatches = { ...history.state?.observerBatches, [key]: { size, shown } }
-    history.replaceState({ ...history.state, observerBatches, ...(resetPath && firstPage(resetPath)) }, '')
-    render()
-  }
-  return { size, shown, save }
 }
 
 // Bound each complete collection read even if Core keeps returning distinct cursors.
 export const maxCollectionPages = 1000
 
-export function usePages<T>(source: string, autoPageLimit?: number) {
-  const query = new URL(source, location.origin + '/')
-  const initial = Number(query.searchParams.get('limit'))
-  query.searchParams.delete('limit')
-  const collection = query.pathname + query.search
-  const batch = useBatch(source, initial)
-  function sizedPath(size: number) {
-    if (!source || autoPageLimit !== undefined || size === initial) return source
-    const url = new URL(source, location.origin + '/')
-    url.searchParams.set('limit', String(size))
-    return url.pathname.slice(1) + url.search
-  }
-  const path = sizedPath(batch.size)
-  const pagination = {
-    size: batch.size, initial,
-    change: (size: number) => batch.save(size, size, sizedPath(size)),
-  }
-  const { revision, online, view } = useRefresh()
-  const [state, set] = useState<Pages<T>>({ path, collection, loading: true, ends: [] })
+export function usePages<T>(path: string, autoPageLimit?: number) {
+  const { revision, manualRevision = 0, online, view } = useRefresh()
+  const empty: Pages<T> = { path, loading: true, boundaries: [], snapshot: manualRevision }
+  const [state, set] = useState(empty)
   const scope = useReadScope(path, online, autoPageLimit)
-  function pendingPage(old: Pages<T>): Pages<T> {
-    if (old.path === path) return { ...old, loading: true }
-    // A size change can retain rows, but cursors belong to the exact query.
-    const data = old.collection === collection ? old.data : undefined
-    return { path, collection, data, loading: true, ends: [] }
-  }
   async function readPage(cursor: string, cursors: Set<string>, signal: AbortSignal, parent?: Context) {
     const url = new URL(path, location.origin + '/')
     if (cursor) url.searchParams.set('cursor', cursor)
@@ -272,32 +239,26 @@ export function usePages<T>(source: string, autoPageLimit?: number) {
     if (!request || request.busy) return
     request.busy = true
     const { signal } = request
-    set(pendingPage)
+    set(old => old.path === path ? { ...old, loading: true } : empty)
     measureView(view, signal, async parent => {
       const items: T[] = []
+      const boundaries: PageBoundary[] = []
       let next = ''
-      const ends: number[] = []
-      const desired = autoPageLimit ?? savedCount(path)
+      const desired = autoPageLimit ?? Math.max(savedCount(path), savedCount('flow/' + path))
       const cursors = new Set<string>()
       do {
         const page = await readPage(next, cursors, signal, parent)
         items.push(...page.items)
         next = page.nextCursor || ''
-        ends.push(items.length)
-        if (autoPageLimit !== undefined && next && ends.length >= desired) throw new Error('分页超出上限')
-      } while (next && ends.length < desired)
-      if (!signal.aborted) set({ path, collection, data: items, next, ends, cursors, loading: false })
+        boundaries.push({ end: items.length, next })
+        if (autoPageLimit !== undefined && next && boundaries.length >= desired) throw new Error('分页超出上限')
+      } while (next && boundaries.length < desired)
+      if (!signal.aborted) set({ path, data: items, next, boundaries, snapshot: manualRevision, cursors, loading: false })
     }).catch(reason => {
       if (!signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
     }).finally(() => { request.busy = false })
-  }, [path, collection, revision, online, scope, view, autoPageLimit])
-  // A list size change resets only that list. A diagram can still need
-  // more source pages, which the list can later reveal without another read.
-  const visiblePages: number | undefined = autoPageLimit === undefined ? history.state?.observerListPages?.[path] : undefined
-  function reveal(count: number) {
-    history.replaceState({ ...history.state, observerListPages: { ...history.state?.observerListPages, [path]: count } }, '')
-  }
-  async function append(forList: boolean) {
+  }, [path, revision, online, scope, view, autoPageLimit])
+  async function append(forFlow: boolean) {
     const request = scope.current
     const cursor = state.next
     if (!online || !cursor || !request || request.signal.aborted || state.loading || request.busy) return
@@ -309,25 +270,38 @@ export function usePages<T>(source: string, autoPageLimit?: number) {
       const page = await measureView(view, signal, parent => readPage(cursor, cursors, signal, parent))
       if (signal.aborted) return
       const data = [...state.data || [], ...page.items]
-      const ends = [...state.ends, data.length]
-      saveCount(path, ends.length)
-      if (forList && visiblePages !== undefined) reveal(ends.length)
-      set({ path, collection, data, next: page.nextCursor, ends, cursors, loading: false })
+      const boundaries = [...state.boundaries, { end: data.length, next: page.nextCursor }]
+      saveCount(forFlow ? 'flow/' + path : path, boundaries.length)
+      set({ path, data, next: page.nextCursor, boundaries, cursors, snapshot: state.snapshot, loading: false })
     } catch (reason) {
-      if (!signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
+      const field = forFlow ? 'flowError' : 'error'
+      if (!signal.aborted) set(old => ({ ...old, loading: false, [field]: errorText(reason) }))
     } finally {
       request.busy = false
     }
   }
-  const current = state.path === path ? state : pendingPage(state)
-  const flow = { ...current, more: () => append(false) }
-  if (visiblePages !== undefined && visiblePages < current.ends.length) {
-    const data = current.data?.slice(0, current.ends[visiblePages - 1])
-    const next = Array.from(current.cursors || [])[visiblePages - 1]
-    return { ...current, data, next, pagination, flow, more() {
-      reveal(visiblePages + 1)
-      set(old => ({ ...old }))
-    } }
+  const current = state.path === path ? state : empty
+  return { ...current, more: () => append(false), moreForFlow: () => append(true) }
+}
+
+// A fixed query has a single cursor chain. A diagram may read ahead while
+// the list reveals those same pages one at a time, including short pages.
+export function useFlowPages<T>(path: string) {
+  const pages = usePages<T>(path)
+  const [, render] = useReducer(value => value + 1, 0)
+  const count = savedCount(path)
+  const boundary = count < pages.boundaries.length ? pages.boundaries[count - 1] : undefined
+  const flow = {
+    ...pages, path: path + '/' + pages.snapshot, error: pages.flowError, more: pages.moreForFlow,
   }
-  return { ...current, more: () => append(true), pagination, flow }
+  return {
+    ...pages, flow,
+    data: boundary ? pages.data?.slice(0, boundary.end) : pages.data,
+    next: boundary ? boundary.next : pages.next,
+    async more() {
+      if (!boundary) return pages.more()
+      saveCount(path, count + 1)
+      render()
+    },
+  }
 }

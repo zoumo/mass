@@ -1,4 +1,3 @@
-import { PageSize } from './Pagination'
 import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react'
 import { Layers3, Search, Ticket } from 'lucide-react'
 import { formatTime, type WorkbenchRow } from '../workbench'
@@ -231,12 +230,10 @@ export default function BoardView({ query }: ViewProps) {
       <div className="board-filters" aria-label="看板筛选">{[['current','当前工作'],['all','全部状态'],['attention','需要关注']].map(([value,label]) => <a key={value} href={viewHref('board', '', { prototype: 'legacy', filter: value === 'current' ? '' : value, search, completed: showCompleted ? '1' : '0' })} aria-current={mode === value ? 'true' : undefined}>{label}</a>)}<label><input type="checkbox" checked={showCompleted} onChange={event => setQuery({ completed: event.target.checked ? '1' : '0' })}/> 显示已完成和已取消</label></div>
     </section>
     <div ref={board} onClick={rememberCard} className="board-columns">{columns.filter(column => column.items.length > 0).map(column => <section className="board-column" key={column.status} aria-labelledby={'board-column-' + column.status}><header><h2 id={'board-column-' + column.status}><StatusToken compact status={column.status}/></h2><span>{column.items.length}</span></header><div className="board-column-items">{column.items.map(item => { const stats = item.type === 'issue' ? ticketStats.get(item.id) : undefined; return <Card key={item.type + '-' + item.id} item={item} ticketCount={stats?.total} completedTickets={stats?.completed}/> })}</div></section>)}</div>
-    <div className="board-pagination" aria-label="加载更多看板记录">
-      <PageSize prefix name="Issue" page={issues.pagination}/>
+    {(issues.next || tickets.next) && <div className="board-pagination" aria-label="加载更多看板记录">
       {issues.next && <button type="button" disabled={issues.loading} onClick={() => void issues.more()}>加载更多 Issue</button>}
-      <PageSize prefix name="Ticket" page={tickets.pagination}/>
       {tickets.next && <button type="button" disabled={tickets.loading} onClick={() => void tickets.more()}>加载更多 Ticket</button>}
-    </div>
+    </div>}
     {(issues.error || tickets.error) && <p className="read-error" role="alert">看板读取失败 · {issues.error || tickets.error}</p>}
     {!issues.data && !tickets.data && !issues.error && !tickets.error && <p className="panel empty">正在读取看板…</p>}
   </div>

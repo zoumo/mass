@@ -249,9 +249,6 @@ body { background: var(--canvas); color: var(--text); }
   scrollbar-gutter: stable;
   overscroll-behavior: auto;
 }
-.page-size { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.page-size select { color: var(--text); background: var(--canvas); border: 1px solid var(--wb-control-border); border-radius: 6px; padding: 4px 8px; }
-.object-list > .page-size { align-self: flex-end; margin: 8px 16px 0; }
 .panel { background: var(--panel); border-color: var(--line); border-radius: var(--radius-md); }
 .detail-mode .workspace,
 .prototype-mode .workspace { padding-top: var(--page-padding-block); padding-bottom: var(--page-padding-block); }

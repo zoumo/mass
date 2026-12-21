@@ -1,3 +1,5 @@
+.page-size { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.page-size select { color: var(--text); background: var(--canvas); border: 1px solid var(--wb-control-border); border-radius: 6px; padding: 4px 8px; }
 .router-panel .list-footer, .router-original button { display: inline-flex; align-items: center; gap: 6px }
 .router-muted, .router-time, .router-facts dt { color: var(--muted); font-size: 12px }
 .router-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(82px, .32fr) minmax(0, 1.05fr) minmax(110px, .45fr); gap: 18px; padding: 13px 20px; align-items: start }

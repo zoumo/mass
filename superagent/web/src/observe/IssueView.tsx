@@ -1,5 +1,4 @@
 import WorkbenchLink from './WorkbenchLink'
-import { PageSize } from './Pagination'
 import { useState, type ReactNode } from 'react'
 import { Activity, ChevronDown, ChevronRight, CircleDot, GitPullRequest, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -9,14 +8,14 @@ import { MarkdownBody, MarkdownText } from './StructuredContent'
 import { markdownPreview } from './markdownPreview'
 import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { maxCollectionPages, observerHome, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
+import { maxCollectionPages, observerHome, useFlowPages, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import { TraceLinks, TraceResource, type TraceAssociation } from './TraceLinks'
 import './issue.css'
 
 type Event = EventContent & {
-  id: string; kind: string; at: string; traceAssociations?: TraceAssociation[]
+  id: string; seq?: number; kind: string; at: string; traceAssociations?: TraceAssociation[]
   sender_kind: string; sender_id: string; receiver_kind: string; receiver_id: string
   title?: string; ticketId?: string; messageId?: string; sessionBindingId?: string
   eventId: string; returnedEventId?: string; summary?: string; status?: string
@@ -75,7 +74,7 @@ function ActivityFacts({ row }: { row: Event }) {
 }
 
 type Category = keyof typeof categories
-type ActivityRead = ReturnType<typeof usePages<Event>>['flow']
+type ActivityRead = ReturnType<typeof useFlowPages<Event>>['flow']
 const activityPath = (id: string, filter: Category) =>
   'issues/' + encodeURIComponent(id) + '/activity?' + new URLSearchParams({ filter, limit: '10' })
 
@@ -145,15 +144,15 @@ function IssueFlow({ id, title, filter, activity }: { id: string; title: string;
     return ''
   }).filter(Boolean).join('。')
   const unique = new Map(sample.map(row => [row.id, row]))
-  const loaded = [...(activity.data || []), ...(messages.data?.items || []), ...(tickets.data?.items || [])]
-  loaded.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  const loaded = [...(messages.data?.items || []), ...(tickets.data?.items || []), ...(activity.data || [])]
+  loaded.sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0))
   for (const row of loaded) unique.set(row.id, row)
   if (!unique.size && !activity.loading && !activity.next && groups.every(group => group.rows && !group.error)) return null
   const issue: FlowNode = { kind:'issue', label:title }
   return <PerspectiveFlow title="Issue 活动流程" scope={id + '/' + filter}
     source={{ ...activity, loading: activity.loading || (filter === 'all' && (messages.loading || tickets.loading)) }}
     lanes={[...unique.values()].map(row => issueLane(row,issue))}
-    description={'优先展示近期投递、退回和 Ticket 动作，再按时间倒序展示其余活动。' + (unique.size ? states : '')}
+    description={'优先展示近期投递、退回和 Ticket 动作，再按读取顺序追加其余活动。' + (unique.size ? states : '')}
     empty={states || '暂无活动记录'}/>
 }
 
@@ -230,7 +229,7 @@ function IssueSidebar({ id, issue, tickets }: {
 
 function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof typeof categories; propertiesOnly: boolean}) {
   const issue = useRecord<IssueRecord>('issues/' + encodeURIComponent(id))
-  const activity = usePages<Event>(propertiesOnly ? '' : activityPath(id,filter))
+  const activity = useFlowPages<Event>(propertiesOnly ? '' : activityPath(id,filter))
   const tickets = usePages<WorkbenchRow>('tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }), maxCollectionPages)
   const t = issue.data
   const error = issue.error && <ReadError message={issue.error} stale={!!t}/>
@@ -240,7 +239,6 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
     <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity.flow}/>
     <section className="panel paged-panel" aria-label="活动流">
       <header className="panel-heading"><div className="panel-title"><Activity size={17}/><h2>最近活动</h2></div>
-        <PageSize name="最近活动" page={activity.pagination}/>
         <nav aria-label="筛选活动" className="issue-filters">
           {(Object.keys(categories) as (keyof typeof categories)[]).map(key =>
             <a key={key} aria-current={key===filter ? 'true' : undefined} href={viewHref('issue',id,key==='all'?{}:{ filter:key })}>{categories[key]}</a>)}
