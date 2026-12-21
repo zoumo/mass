@@ -149,7 +149,7 @@ Select a scenario with `mise run test:system-integration -- SCENARIO` or
 its scenarios. Use the guides to prepare the authorized Agent, model, Trigger,
 channel, or deployment and verify the result.
 [massd acceptance guide](../massd/docs/acceptance.md) and
-[Superagent release validation](../superagent/docs/acceptance.md).
+[Superagent release validation](../superagent/docs/operations/acceptance.md).
 
 ## Read the case reports
 
@@ -203,7 +203,7 @@ Superagent's controlled Trigger workload. It writes workload reports,
 candidate digests, and logs under `.cache/ci/performance.*`. Use
 `mise run test:report -- REPORT_DIR performance` to check the saved results.
 See the [massd performance guide](../massd/docs/performance.md) and the
-[Superagent performance guide](../superagent/docs/performance.md) for
+[Superagent performance guide](../superagent/docs/operations/performance.md) for
 workload settings and evidence.
 
 ## Task reference
@@ -250,5 +250,5 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run superagent:build` | Build `bin/superagent` with embedded Web assets |
 | `mise run superagent:web:check` | Build Web assets and run the Playwright browser suite |
 | `mise run superagent:openapi` | Print the generated Superagent OpenAPI specification to stdout |
-| `mise run superagent:openapi:check` | Diff generated OpenAPI against `superagent/core/docs/openapi.json` |
+| `mise run superagent:openapi:check` | Diff generated OpenAPI against `superagent/docs/api/openapi.json` |
 | `mise run superagent:check` | Run Superagent lint, Go tests, vet, Web build/Playwright, OpenAPI check, and formatting check |

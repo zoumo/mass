@@ -10,7 +10,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/scheduledtask"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -60,9 +62,9 @@ func TestScheduledTaskOperatorHTTPAndCLI(t *testing.T) {
 	call(http.MethodHead, taskPath+"/trigger-messages", nil, http.StatusOK)
 	require.JSONEq(t, `{"items":[]}`, string(call(http.MethodGet, tasks+"?ownerType=issue&ownerId=missing", nil, http.StatusOK)))
 
-	trigger := func(operationID string) core.Receipt {
+	trigger := func(operationID string) model.Receipt {
 		t.Helper()
-		var receipt core.Receipt
+		var receipt model.Receipt
 		body := map[string]string{"operationId": operationID}
 		require.NoError(t, json.Unmarshal(call(http.MethodPost, taskPath+"/trigger", body, http.StatusOK), &receipt))
 		return receipt
@@ -92,7 +94,7 @@ func TestScheduledTaskOperatorHTTPAndCLI(t *testing.T) {
 		require.NoError(t, err, string(output))
 		return output
 	}
-	var cliTrigger core.Receipt
+	var cliTrigger model.Receipt
 	require.NoError(t, json.Unmarshal(invokeCLI("trigger", task.ID, "--operation-id", "from-cli"), &cliTrigger))
 	require.Equal(t, first.ThreadID, cliTrigger.ThreadID)
 	require.NotEqual(t, first.MessageID, cliTrigger.MessageID)
@@ -103,7 +105,7 @@ func TestScheduledTaskOperatorHTTPAndCLI(t *testing.T) {
 	global := messages + "?scheduledTaskId=" + url.QueryEscape(task.ID)
 	page := call(http.MethodGet, nested+"?limit=1", nil, http.StatusOK)
 	require.JSONEq(t, string(page), string(call(http.MethodGet, global+"&limit=1", nil, http.StatusOK)))
-	var history core.Page
+	var history model.Page
 	require.NoError(t, json.Unmarshal(page, &history))
 	require.Len(t, history.Items, 1)
 	require.Contains(t, string(history.Items[0]), "Check the release.")
@@ -128,7 +130,7 @@ func TestScheduledTaskRequestValidationMatchesOpenAPI(t *testing.T) {
 	f.SeedToken("admin.token", token)
 	p := f.Start()
 
-	doc := core.OpenAPI()
+	doc := coreserver.OpenAPI()
 	const tasks = "/apis/core/v1/scheduled-tasks"
 	post := doc.Paths[tasks].Post.RequestBody.Content["application/json"].Schema
 	createSchema := doc.Components.Schemas.SchemaFromRef(post.Ref)
@@ -162,7 +164,7 @@ func TestScheduledTaskRequestValidationMatchesOpenAPI(t *testing.T) {
 	t.Run("unknown create content field", func(t *testing.T) {
 		call(t, http.MethodPost, tasks, `{"operationId":"create","schedule":{"type":"interval","every":"24h"},"content":[{"type":"text","text":"Check the release.","extra":true}]}`, http.StatusBadRequest)
 	})
-	var task core.ScheduledTask
+	var task scheduledtask.ScheduledTask
 	data := call(t, http.MethodPost, tasks, `{"operationId":"create","schedule":{"type":"interval","every":"24h"},"content":[{"type":"text","text":"Check the release."}]}`, http.StatusOK)
 	require.NoError(t, json.Unmarshal(data, &task))
 	path := tasks + "/" + task.ID
@@ -177,7 +179,7 @@ func TestScheduledTaskRequestValidationMatchesOpenAPI(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { call(t, http.MethodPatch, path, body, http.StatusBadRequest) })
 	}
-	var updated core.ScheduledTask
+	var updated scheduledtask.ScheduledTask
 	data = call(t, http.MethodPatch, path, `{"expectedRevision":1,"status":"paused","content":[{"type":"text","text":"Check again."}]}`, http.StatusOK)
 	require.NoError(t, json.Unmarshal(data, &updated))
 	require.Equal(t, 2, updated.Revision)

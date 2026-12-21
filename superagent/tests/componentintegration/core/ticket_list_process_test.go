@@ -8,7 +8,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -38,19 +40,19 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	foreignBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	foreign := startRoleMCP(t, f, foreignBinding)
 
-	create := func(c *roleMCPClient, op string) core.Ticket {
+	create := func(c *roleMCPClient, op string) ticketpkg.Ticket {
 		t.Helper()
-		return mcpWork[core.WorkReceipt](t, c, "create_ticket", corefixture.TicketInput(f.Dir, op)).Ticket
+		return mcpWork[ticketpkg.WorkReceipt](t, c, "create_ticket", corefixture.TicketInput(f.Dir, op)).Ticket
 	}
 	first := create(issue, "first-pending")
 	active := create(issue, "active")
-	started := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("start-active", active))
+	started := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("start-active", active))
 	active, activeEvent := started.Ticket, started.NotificationEventID
 	blocked := block(t, issue, create(issue, "blocked"), "block", "Await approval")
 	completed := create(issue, "completed")
-	completed = mcpWork[core.WorkReceipt](t, issue, "complete_ticket", acceptance("complete", completed, activeEvent)).Ticket
+	completed = mcpWork[ticketpkg.WorkReceipt](t, issue, "complete_ticket", acceptance("complete", completed, activeEvent)).Ticket
 	canceled := create(issue, "canceled")
-	canceled = mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", canceled)).Ticket
+	canceled = mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", canceled)).Ticket
 	second := create(issue, "second-pending")
 	foreignTicket := create(foreign, "foreign-pending")
 
@@ -81,11 +83,11 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 		{"completed", []string{completed.ID}},
 		{"canceled", []string{canceled.ID}},
 	}
-	list := func(c *roleMCPClient, status string, limit int, cursor string) core.Page {
+	list := func(c *roleMCPClient, status string, limit int, cursor string) model.Page {
 		t.Helper()
-		return mcpWork[core.Page](t, c, "list_tickets", map[string]any{"status": status, "limit": limit, "cursor": cursor})
+		return mcpWork[model.Page](t, c, "list_tickets", map[string]any{"status": status, "limit": limit, "cursor": cursor})
 	}
-	assertItems := func(page core.Page, ids ...string) {
+	assertItems := func(page model.Page, ids ...string) {
 		t.Helper()
 		require.Len(t, page.Items, len(ids))
 		for i, id := range ids {
@@ -102,7 +104,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 			"ticketId": first.ID,
 		})
 	}
-	baseline := map[string]core.Page{}
+	baseline := map[string]model.Page{}
 	for _, c := range cases {
 		baseline[c.status] = list(issue, c.status, 50, "")
 		assertItems(baseline[c.status], c.ids...)
@@ -129,7 +131,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	require.Equal(t, currentCoreSchemaVersion, version)
 
 	p = f.Start()
-	for _, original := range []core.SessionBinding{binding, foreignBinding, routerBinding} {
+	for _, original := range []sessionpkg.SessionBinding{binding, foreignBinding, routerBinding} {
 		ready := corefixture.WaitBinding(t, p, original.Role, original.OwnerID, "ready")
 		require.Equal(t, original.ID, ready.ID)
 	}
@@ -161,7 +163,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	for _, c := range cases[2:] {
 		require.Equal(t, baseline[c.status], list(issue, c.status, 50, ""))
 	}
-	for status, previous := range map[string]core.Page{"": all, "pending": filtered} {
+	for status, previous := range map[string]model.Page{"": all, "pending": filtered} {
 		next := list(issue, status, 50, previous.NextCursor)
 		require.Equal(t, baseline[status].Items[1:], next.Items)
 		require.Empty(t, next.NextCursor)

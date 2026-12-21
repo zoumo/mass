@@ -11,7 +11,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -25,8 +29,8 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 	p := f.Start()
 	binding, _ := workBoundaryIssue(t, f, p)
 	issue := startRoleMCP(t, f, binding)
-	read := func() core.Issue { return mcpWork[core.Issue](t, issue, "get_issue", struct{}{}) }
-	original := mcpWork[core.Issue](t, issue, "update_issue_summary", map[string]any{"operationId": "summary", "expectedRevision": 1, "summary": corefixture.MarkdownReply("Design reviewed")})
+	read := func() issuepkg.Issue { return mcpWork[issuepkg.Issue](t, issue, "get_issue", struct{}{}) }
+	original := mcpWork[issuepkg.Issue](t, issue, "update_issue_summary", map[string]any{"operationId": "summary", "expectedRevision": 1, "summary": corefixture.MarkdownReply("Design reviewed")})
 	const tool = "update_issue_block"
 	for _, field := range []string{"operationId", "expectedRevision", "reason"} {
 		incomplete := issueBlockArgs("missing", original.Revision, nil)
@@ -47,7 +51,7 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 	require.Empty(t, corefixture.WorkEvents(t, p, "issue_blocked"))
 	_, err = db.ExecContext(t.Context(), "DROP TRIGGER reject_block")
 	require.NoError(t, err)
-	blocked := mcpWork[core.Issue](t, issue, tool, request)
+	blocked := mcpWork[issuepkg.Issue](t, issue, tool, request)
 	require.Equal(t, "blocked", blocked.Status)
 	require.Equal(t, reason, *blocked.StatusContent)
 	require.Equal(t, original.Revision+1, blocked.Revision)
@@ -61,7 +65,7 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 		require.Equal(t, blocked, read())
 	}
 	remaining := corefixture.MarkdownReply("Confirm implementation")
-	revised := mcpWork[core.Issue](t, issue, tool, issueBlockArgs("narrow", blocked.Revision, remaining))
+	revised := mcpWork[issuepkg.Issue](t, issue, tool, issueBlockArgs("narrow", blocked.Revision, remaining))
 	require.Equal(t, "blocked", revised.Status)
 	require.Equal(t, remaining, *revised.StatusContent)
 	p.Stop(t, false)
@@ -70,18 +74,18 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 	require.Equal(t, revised, read())
 	confirmed := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("implementation-approved"))
 	corefixture.WaitDelivered(t, p, confirmed.MessageID, "issue", binding.OwnerID)
-	require.Equal(t, blocked, mcpWork[core.Issue](t, issue, tool, request))
+	require.Equal(t, blocked, mcpWork[issuepkg.Issue](t, issue, tool, request))
 	require.Equal(t, revised, read())
 	current := revised
 	for _, id := range []string{"clear", "clear-again"} {
-		cleared := mcpWork[core.Issue](t, issue, tool, issueBlockArgs(id, current.Revision, nil))
+		cleared := mcpWork[issuepkg.Issue](t, issue, tool, issueBlockArgs(id, current.Revision, nil))
 		require.Equal(t, "active", cleared.Status)
 		require.Nil(t, cleared.StatusContent)
 		require.Equal(t, current.Revision+1, cleared.Revision)
 		require.Equal(t, original.Summary, cleared.Summary)
 		current = cleared
 	}
-	require.Equal(t, blocked, mcpWork[core.Issue](t, issue, tool, request))
+	require.Equal(t, blocked, mcpWork[issuepkg.Issue](t, issue, tool, request))
 	require.Equal(t, current, read())
 	history := internalRows(t, f, "kind IN ('issue_blocked','issue_unblocked')")
 	require.Len(t, history, 4)
@@ -89,8 +93,8 @@ func TestIssueBlockPersistsUntilExplicitClear(t *testing.T) {
 		require.Equal(t, want, history[i].Kind)
 		require.Empty(t, history[i].Status)
 	}
-	for i, want := range []core.StructuredContent{reason, remaining} {
-		var content core.StructuredContent
+	for i, want := range []model.StructuredContent{reason, remaining} {
+		var content model.StructuredContent
 		require.NoError(t, json.Unmarshal(history[i].Content, &content))
 		require.Equal(t, want, content)
 	}
@@ -111,7 +115,7 @@ func TestIssueBlockConcurrentDecisions(t *testing.T) {
 	}
 	wg.Wait()
 	require.ElementsMatch(t, []int{200, 409}, codes)
-	current := corefixture.RoleWork[core.Issue](t, p, token, "get_issue", struct{}{})
+	current := corefixture.RoleWork[issuepkg.Issue](t, p, token, "get_issue", struct{}{})
 	require.Equal(t, 2, current.Revision)
 	require.Equal(t, "blocked", current.Status)
 	require.Len(t, corefixture.WorkEvents(t, p, "issue_blocked"), 1)
@@ -127,42 +131,42 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	input := corefixture.TriggerInput("consultation")
 	source := corefixture.SubmitTriggerInput(t, p, f, input)
 	route := corefixture.NewRoute("consultation", f.Dir, source)
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 	id := decision.Targets[0].IssueID
 	binding := corefixture.WaitBinding(t, p, "issue", id, "ready")
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", id)
 	issue := startRoleMCP(t, f, binding)
-	read := func() core.Issue { return mcpWork[core.Issue](t, issue, "get_issue", struct{}{}) }
+	read := func() issuepkg.Issue { return mcpWork[issuepkg.Issue](t, issue, "get_issue", struct{}{}) }
 	require.Equal(t, route.Targets[0].Create.Title, read().Title)
 	tools := string(issue.call("tools/list", struct{}{})["result"])
 	require.NotContains(t, tools, `"update_issue"`)
 	for _, name := range []string{"retitle_issue", "update_issue_summary", "update_issue_block", "complete_issue", "cancel_issue", "reopen_issue"} {
 		require.Contains(t, tools, name)
 	}
-	renamed := mcpWork[core.Issue](t, issue, "retitle_issue", map[string]any{"operationId": "title", "expectedRevision": 1, "title": "Review"})
+	renamed := mcpWork[issuepkg.Issue](t, issue, "retitle_issue", map[string]any{"operationId": "title", "expectedRevision": 1, "title": "Review"})
 	require.Equal(t, "Review", renamed.Title)
 	summary := map[string]any{"operationId": "choices", "expectedRevision": renamed.Revision}
 	mcpWorkError(t, issue, "update_issue_summary", "invalid_argument", summary)
-	summary["summary"] = core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"Pick","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`)}
-	choices := mcpWork[core.Issue](t, issue, "update_issue_summary", summary)
+	summary["summary"] = model.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"Pick","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`)}
+	choices := mcpWork[issuepkg.Issue](t, issue, "update_issue_summary", summary)
 	require.Equal(t, summary["summary"], *read().Summary)
 	replacement := corefixture.MarkdownReply("Chosen")
 	update := map[string]any{"operationId": "replace", "expectedRevision": choices.Revision, "summary": replacement}
-	replaced := mcpWork[core.Issue](t, issue, "update_issue_summary", update)
+	replaced := mcpWork[issuepkg.Issue](t, issue, "update_issue_summary", update)
 	require.Equal(t, replacement, *read().Summary)
-	visible := mcpWork[core.Issue](t, router, "get_issue", map[string]string{"issueId": id})
+	visible := mcpWork[issuepkg.Issue](t, router, "get_issue", map[string]string{"issueId": id})
 	require.Equal(t, replacement, *visible.Summary)
 	require.Empty(t, visible.SessionBindingID)
 	clearSummary := map[string]any{"operationId": "clear", "expectedRevision": replaced.Revision, "summary": nil}
-	cleared := mcpWork[core.Issue](t, issue, "update_issue_summary", clearSummary)
+	cleared := mcpWork[issuepkg.Issue](t, issue, "update_issue_summary", clearSummary)
 	require.Nil(t, read().Summary)
-	blocked := mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("wait", cleared.Revision, corefixture.MarkdownReply("Confirm scope")))
+	blocked := mcpWork[issuepkg.Issue](t, issue, "update_issue_block", issueBlockArgs("wait", cleared.Revision, corefixture.MarkdownReply("Confirm scope")))
 	complete := corefixture.CompleteIssue("done", blocked.Revision, source.MessageID)
 	invalid := corefixture.CompleteIssue("bad", blocked.Revision, "missing")
 	mcpWorkError(t, issue, "complete_issue", "not_found", invalid)
 	delete(invalid, "refs")
 	mcpWorkError(t, issue, "complete_issue", "invalid_argument", invalid)
-	done := mcpWork[core.Issue](t, issue, "complete_issue", complete)
+	done := mcpWork[issuepkg.Issue](t, issue, "complete_issue", complete)
 	require.Equal(t, "completed", done.Status)
 	require.Equal(t, complete["content"], *done.StatusContent)
 	waitIssueArchive(t, boundary, p, binding)
@@ -173,24 +177,24 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	follow.Message.ThreadID = input.Message.ThreadID
 	received := corefixture.SubmitTriggerInput(t, p, f, follow)
 	corefixture.WaitDelivered(t, p, received.MessageID, "issue", id)
-	reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{OperationID: "answer", MessageID: received.MessageID, Content: corefixture.MarkdownReply("Answered")})
+	reply := mcpWork[delivery.OutboxItem](t, issue, "reply_trigger_message", delivery.ReplyRequest{OperationID: "answer", MessageID: received.MessageID, Content: corefixture.MarkdownReply("Answered")})
 	require.Equal(t, received.MessageID, reply.MessageID)
 	require.Equal(t, done, read())
 	for _, reason := range []any{nil, replacement} {
 		mcpWorkError(t, issue, "update_issue_block", "failed_precondition", issueBlockArgs("late-block", done.Revision, reason))
 	}
-	require.Equal(t, done, mcpWork[core.Issue](t, issue, "complete_issue", complete))
+	require.Equal(t, done, mcpWork[issuepkg.Issue](t, issue, "complete_issue", complete))
 	mcpWorkError(t, issue, "retitle_issue", "failed_precondition", map[string]any{"operationId": "late", "expectedRevision": done.Revision, "title": "Late"})
-	opened := mcpWork[core.Issue](t, issue, "reopen_issue", corefixture.ReopenIssue("resume", done.Revision))
+	opened := mcpWork[issuepkg.Issue](t, issue, "reopen_issue", corefixture.ReopenIssue("resume", done.Revision))
 	require.Nil(t, opened.StatusContent)
 	require.Equal(t, "active", opened.Status)
 	require.Greater(t, opened.Revision, done.Revision)
-	require.Equal(t, done, mcpWork[core.Issue](t, issue, "complete_issue", complete))
+	require.Equal(t, done, mcpWork[issuepkg.Issue](t, issue, "complete_issue", complete))
 	require.Equal(t, opened, read())
 	history := mcpWork[struct {
 		Events []struct {
 			Kind    string
-			Content *core.StructuredContent
+			Content *model.StructuredContent
 			Refs    []map[string]string
 		}
 	}](t, issue, "list_internal_events", map[string]int{"limit": 20})
@@ -218,7 +222,7 @@ func TestExecutionTemplateClaudeRoleTools(t *testing.T) {
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", issue.OwnerID)
 	request := corefixture.TicketInput(workspace, "role-tools")
 	request.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, corefixture.RoleToken(t, f, issue), "create_ticket", request)
+	ticket := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, corefixture.RoleToken(t, f, issue), "create_ticket", request)
 	corefixture.WaitWorkEvent(t, p, ticket.SessionBinding.StartEventID, "sent")
 	// The native MCP client calls its first tool after Core publishes readiness.
 	// The work receipt can arrive before the client records that call.

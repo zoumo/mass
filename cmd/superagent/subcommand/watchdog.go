@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func newWatchdog() *cobra.Command {
@@ -31,10 +31,10 @@ func newWatchdog() *cobra.Command {
 			query := url.Values{"timeout": {timeout.String()}}
 			// Core can still be settling the Session after the round times out.
 			requestTimeout := time.Until(time.Now().Add(timeout).Add(10 * time.Second))
-			return operator.requestWithTimeout(cmd, http.MethodPost, core.WatchdogCheckPath+"?"+query.Encode(), nil, requestTimeout)
+			return operator.requestWithTimeout(cmd, http.MethodPost, coreserver.WatchdogCheckPath+"?"+query.Encode(), nil, requestTimeout)
 		},
 	}
 	operator.addFlags(cmd.Flags())
-	cmd.Flags().DurationVar(&timeout, "timeout", core.WatchdogDefaultTimeout, "Time limit for a Watchdog check")
+	cmd.Flags().DurationVar(&timeout, "timeout", coreserver.WatchdogDefaultTimeout, "Time limit for a Watchdog check")
 	return cmd
 }
