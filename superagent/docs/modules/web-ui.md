@@ -18,7 +18,7 @@ regions fixed as data grows. Append rows or events within their pane.
 | --- | --- | --- |
 | Browse Issues or Tickets | Keep rows in one list. Give the selected detail the remaining width and place properties beside the body. | Move properties below the body first. At the [list breakpoint](#issue-and-ticket-details), switch between list and detail. |
 | Follow a Session | Place the conversation between a resizable list and a compact summary. | Move the summary below the conversation first, then stack all three panes in source order. |
-| Inspect telemetry | Give the Trace waterfall more space than span details. Place comparable Metrics plots side by side with sample values below each plot. | Keep the query first. Move span details below the waterfall. Stack Metrics plots in one column. |
+| Inspect telemetry | Give the Trace waterfall more space than span details. Place comparable Metrics plots side by side with sample values below each plot. | Keep source context and query controls above the results. Move span details below the waterfall. Stack Metrics plots in one column. |
 | Compare states | The board is the exception to area-based priority. Keep four equal lanes for peer states. Omit hero panels and extra summary cards. | Preserve lane order and scroll sideways. |
 
 Align adjacent regions along the top. Let the workspace set a common row
@@ -31,6 +31,30 @@ tighter spacing within them. Match corner radii across peers and reduce
 them inside a panel. Sessions uses a 12 px radius for panels and 8 px for rows.
 Use whitespace and subtle dividers between groups, with at most one outer
 border per module.
+
+### Optional statistics grid
+
+Use a grid of summary cards when readers need to compare a few statistics
+of different importance. Keep the existing Metrics plots and four equal
+board lanes in their own layouts. Choose each card's size by priority
+(columns × rows).
+
+- **1×1** — Give a supporting count just a short label and value.
+- **2×1** — Give a secondary metric room for one comparison or a short trend.
+- **2×2** — Reserve the largest area for the primary metric, its trend and
+  the context needed to interpret it.
+
+For example, a failure overview can group four cards in two rows.
+
+```text
+| Failure rate 2×2        | Latency 2×1             |
+|                         | Calls 1×1  | Errors 1×1 |
+```
+
+Use a shared column width `w`, row height `h` and gap `g` within the grid.
+A two-column card spans `2w + g`. A two-row card spans `2h + g`.
+When the grid no longer fits, stack cards in priority order, reset both
+spans to one and let the content determine each card's height.
 
 ### Sizing a Sessions workspace
 
@@ -226,6 +250,11 @@ From the repository root, run `git diff --check` and
 [board scrolling](../../web/tests/board.spec.ts) and
 [Sessions layout and access](../../web/tests/sessions-workspace.spec.ts).
 
+- For an [optional statistics grid](#optional-statistics-grid), measure
+  each two-cell span against two single cells plus one gap. Check that
+  1×1 cards show only a label and value. At 390 px, verify that the primary
+  metric appears first, labels and values fit, and the grid needs no
+  horizontal scrolling.
 - At 1440 × 900 with the default list width, compare the Sessions pane
   bounds with the [sizing example](#sizing-a-sessions-workspace). Check
   that all three share top and bottom edges. Scroll the transcript and
