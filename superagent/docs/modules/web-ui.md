@@ -282,8 +282,10 @@ reader retries or the list refreshes.
 Render sent user messages and Agent replies with Streamdown and its CJK
 plugin. Support headings, emphasis, lists, code and GFM tables in both
 live messages and history. Combine adjacent text chunks per reply and
-replace them with the final message. Use static Markdown for completed
-messages and history.
+replace them with the final message. Keep closed CJK emphasis intact
+while streaming. Render completed, interrupted and cancelled replies
+and history as static Markdown. Open console links in the current tab
+and isolate external links with `noopener noreferrer`.
 Preserve the exact source in the original-text view and keep media and
 tool blocks separate. Disable raw HTML, Markdown images and unsafe links.
 

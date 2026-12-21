@@ -853,6 +853,91 @@ test('History retries failed pages from the last accepted checkpoint and stops o
   ])
 })
 
+test('Session chat preserves Chinese emphasis at the streaming tail and settles interrupted chunks', async ({ page }) => {
+  const id = 'markdown-tail'
+  const saved = [message(id, 1)]
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, saved)
+  const send = await mockSessionStream(page)
+  await page.goto('/console/?chat=issue&id=' + id)
+  await expect(page.locator('.sc-prompt')).toBeVisible()
+  const chunk = (number: number, messageId: string, text: string) => ({
+    ...message(id, number), type: 'agent.message_chunk', payload: { messageId, content: [{ type: 'text', text }] },
+  })
+  const replies = page.locator('.sc-response')
+  const first = replies.first().locator('.markdown-text')
+  await send(chunk(2, 'first', '已完成**“核'))
+  await send(chunk(3, 'first', '对”**工作。'))
+  await expect(first.locator('strong')).toHaveText('“核对”')
+  await expect(first).toHaveText('已完成“核对”工作。')
+  const final = { ...chunk(4, 'first', '已完成**“核对”**工作。'), type: 'agent.message' }
+  saved.push(final)
+  await send(final)
+  await expect(replies.first()).toHaveAttribute('data-event-ids', /markdown-tail-4/)
+  await expect(first).toHaveText('已完成“核对”工作。')
+
+  const text = '请**“核对”**以下~~旧项~~。'
+  await send(chunk(5, 'second', text))
+  const second = replies.nth(1)
+  await expect(second.locator('del')).toHaveText('旧项')
+  await expect(second.locator('.markdown-text')).toHaveText('请“核对”以下旧项。')
+  await send(chunk(6, 'third', '**待'))
+  await send(chunk(7, 'third', '确认'))
+  const third = replies.nth(2)
+  await expect(third.locator('strong')).toHaveText('待确认')
+  await send({ ...message(id, 8), type: 'session.state_update',
+    payload: { previousState: 'running', state: 'idle', stopReason: 'interrupted' } })
+  await expect(page.getByText('已中断', { exact: true })).toBeVisible()
+  await second.getByText('查看原文').click()
+  await expect(second.locator('pre')).toHaveJSProperty('textContent', text)
+  await second.getByText('查看原文').click()
+  await expect(second.locator('.markdown-text')).toHaveText('请“核对”以下旧项。')
+  await expect(third.locator('.markdown-text')).toHaveText('**待确认')
+  await send({ ...message(id, 9), type: 'session.state_update', payload: { state: 'running' } })
+  await send(chunk(10, 'next', '**新回复'))
+  await expect(replies.last().locator('strong')).toHaveText('新回复')
+  await expect(third.locator('.markdown-text')).toHaveText('**待确认')
+  await send(chunk(11, 'next', '**\n\n请*「检查」*以下***“结果”***并~~“删除”~~旧项。\n'))
+  await expect(replies.last().locator('.markdown-text p')).toHaveText(['新回复', '请「检查」以下“结果”并“删除”旧项。'])
+  await expect(replies.last().locator('em')).toHaveText(['「检查」', '“结果”'])
+  await expect(replies.last().locator('del')).toHaveText('“删除”')
+  await send(chunk(12, 'mixed', '请**“核对”**结果。 *待确认'))
+  await expect(replies.last().locator('em')).toHaveText('待确认')
+  await expect(replies.last().locator('.markdown-text')).toHaveText('请“核对”结果。 待确认')
+  await send({ ...message(id, 13), type: 'session.state_update', _meta: { codex: { sourceThreadId: 'child' } },
+    payload: { state: 'idle', stopReason: 'interrupted' } })
+  await expect(page.getByText('已中断', { exact: true })).toHaveCount(2)
+  await expect(replies.last().locator('em')).toHaveText('待确认')
+  await send({ ...message(id, 14), type: 'session.state_update', payload: { state: 'idle', stopReason: 'cancelled' } })
+  await expect(replies.last().locator('.markdown-text')).toHaveText('请“核对”结果。 *待确认')
+})
+
+test('Session Markdown links navigate in the current console tab and protect external links', async ({ page, context }) => {
+  const id = 'markdown-links'
+  const text = '[看板](/console/board) [外部](https://example.invalid/guide)'
+  const saved = ['user.message', 'agent.message'].map((type, index) => ({
+    ...message(id, index), type, payload: { messageId: String(index), content: [{ type: 'text', text }] },
+  }))
+  await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace`, route => route.fulfill({ json: {
+    id, name: id, namespace: 'fixture', role: 'issue', ownerId: id, ownerTitle: id,
+    sessionId: id, sessionUid: id, state: 'ready', current: true,
+  } }))
+  await mockSavedHistory(page, id, saved)
+  await mockSessionStream(page)
+  await page.goto('/console/sessions?id=' + id)
+  for (const row of [page.locator('.sc-prompt'), page.locator('.sc-response')]) {
+    const external = row.getByRole('link', { name: '外部' })
+    await expect(external).toHaveAttribute('target', '_blank')
+    await expect(external).toHaveAttribute('rel', /noopener/)
+    await expect(external).toHaveAttribute('rel', /noreferrer/)
+    await row.getByRole('link', { name: '看板' }).click()
+    await expect(page).toHaveURL('/console/board')
+    expect(context.pages()).toHaveLength(1)
+    await page.goBack()
+    await expect(page).toHaveURL('/console/sessions?id=' + id)
+  }
+})
+
 test('Session chat renders Chinese GFM for both roles and settles incomplete streaming markup', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 480 })
   const id = 'chinese-markdown'
