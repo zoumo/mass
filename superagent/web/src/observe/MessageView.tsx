@@ -78,13 +78,13 @@ function Messages({ query }: ViewProps) {
       </div>
       {list.data && <div className="list-footer">已显示 {list.data.length} 条消息</div>}
     </aside>
-    <section className="detail-column" aria-label="消息详情">
+    <section key={displayed} className="detail-column" aria-label="消息详情">
       {requested && <a className="mobile-back" href={listHref} onClick={event => {
         const prev = history.state?.observerPrevious
         if (prev === listHref) { event.preventDefault(); history.back() }
       }}><ArrowLeft size={17}/>返回消息列表</a>}
       {detail.error && <p role="alert" className="read-error">{detail.error}{detail.data && ' · 快照已过时'}</p>}
-      {detail.data ? <MessageDetail key={detail.data.id} row={detail.data} threadId={threadId}/> :
+      {detail.data ? <MessageDetail row={detail.data} threadId={threadId}/> :
         <div className="empty panel">{displayed ? detail.error ? '无法显示此消息' : '正在读取消息详情…' : '从列表选择一条消息'}</div>}
     </section>
   </div>

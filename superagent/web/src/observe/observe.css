@@ -39,8 +39,10 @@ input::placeholder, textarea::placeholder { color: var(--faint) }
 .panel-title { gap: 9px; color: var(--muted) }
 .panel-title h2, .panel-title > span { font-size: 14px; font-weight: 600; color: var(--text) }
 .panel-title svg { flex-shrink: 0 }
-.object-list { overflow: hidden }
+.message-layout .object-list { display: flex; flex-direction: column; overflow: auto }
 .object-scroll { overflow: auto; max-height: max(320px, calc(100dvh - 325px)); scrollbar-color: var(--line) transparent; scrollbar-width: thin; overscroll-behavior: contain }
+/* Keep one row usable when filters and alerts need most of a short pane. */
+.message-layout .object-scroll { flex: 1; min-height: 6rem; max-height: none; overscroll-behavior: auto }
 .message-row { display: block; padding: 13px 18px 12px; border-bottom: 1px solid var(--line-soft); position: relative }
 .message-row:hover { background: var(--panel-raised) }
 .message-row:focus-visible { outline-offset: -3px }
@@ -101,7 +103,6 @@ summary::-webkit-details-marker { display: none }
   .split-view { grid-template-columns: minmax(0,1fr) }
   .message-layout .detail-column, .message-layout.has-selection .object-list { display: none }
   .message-layout.has-selection .detail-column { display: block }
-  .message-layout .object-scroll { max-height: calc(100dvh - 270px); min-height: 160px }
   .object-subpage { min-height: calc(100dvh - 180px); align-content: start; }
   .object-subpage .detail-properties { position: static; min-height: calc(100dvh - 230px); border-radius: 10px; }
   .message-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -176,7 +177,7 @@ body { background: var(--canvas); color: var(--text); }
 .detail-mode .workspace,
 .prototype-mode .workspace { padding-top: var(--page-padding-block); padding-bottom: var(--page-padding-block); }
 
-.workspace:has(> .object-workspace, > .conversation-workspace) {
+.workspace:has(> .message-layout, > .conversation-workspace) {
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -185,11 +186,10 @@ body { background: var(--canvas); color: var(--text); }
 @media (max-width: 850px) {
   .workspace:has(> .conversation-workspace) { height: auto; }
 }
-.object-workspace, .conversation-workspace { flex: 1; min-height: 0; }
-.object-workspace { align-items: stretch; }
-.object-workspace .object-list { display: flex; flex-direction: column; }
-.object-workspace .object-scroll { flex: 1; min-height: 0; max-height: none; }
-.object-workspace .detail-column { container-type: inline-size; overflow: auto; overflow-wrap: anywhere; }
+.message-layout, .conversation-workspace { flex: 1; min-height: 0; }
+.message-layout { align-items: stretch; }
+.message-layout .detail-column { overflow: auto; overflow-wrap: anywhere; }
+.object-workspace .detail-column { container-type: inline-size; }
 .object-workspace .detail-properties { top: 0; }
 .object-workspace .source-line code { color: var(--muted); }
 
