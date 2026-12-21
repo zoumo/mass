@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bot } from 'lucide-react'
 import { readObserver, useRefresh } from './observer'
 import './session-avatar.css'
@@ -15,7 +15,6 @@ type AvatarStatus = { ref: string; bindingId: string; state: SessionState }
 type Snapshot = { scope: string; statuses: Map<string, AvatarStatus>; expires: number }
 const freshnessMs = 10000
 
-export const SessionAvatars = createContext(new Map<string, AvatarStatus>())
 export const bindingAvatarRef = (id: string) => id ? 'binding/' + id : ''
 export const sessionStateLabel = (state: SessionState = 'unknown') => labels[state]
 
@@ -66,6 +65,12 @@ export function useSessionAvatars(refs: string[]) {
   if (valid) return snapshot.statuses
   return new Map([...(snapshot?.statuses || [])].map(([ref, status]): [string, AvatarStatus] =>
     [ref, { ...status, state: 'unknown' }]))
+}
+
+export function ObjectAvatar({ kind, href, title }: { kind: 'issue' | 'ticket'; href: string; title: string }) {
+  return <a className="object-avatar-link" data-actor={kind} href={href} title={title} aria-label={title}>
+    <SessionAvatar className="object-avatar"/>
+  </a>
 }
 
 export function SessionAvatar({ className, state = 'unknown' }: { className: string; state?: SessionState }) {

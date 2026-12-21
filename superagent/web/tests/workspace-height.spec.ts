@@ -10,7 +10,7 @@ async function checkPanes(page: Page, panes: Locator[], width = 1440) {
       await expect(pane).toBeVisible()
       const bounds = await pane.evaluate(node => {
         const { top, bottom } = node.getBoundingClientRect()
-        const rows = node.querySelector(':scope > :is(.object-scroll, .conversation-issues, .conversation-scroll)')
+        const rows = node.querySelector(':scope > .object-scroll')
         const contentEnd = rows && (rows.nextElementSibling || rows).getBoundingClientRect().bottom
         return { top, bottom: innerHeight - bottom, unused: contentEnd ? bottom - contentEnd : 0 }
       })
@@ -169,49 +169,3 @@ for (const [view, listName, detailName] of [
     await expect(detail).toBeHidden()
   })
 }
-
-test('Issue conversation panes fill the viewport and keep the timeline controls visible', async ({ page, context }) => {
-  await page.goto('/console/issue-conversation')
-  const timeline = page.getByRole('region', { name: '群聊时间线' })
-  const latest = timeline.getByRole('button', { name: '跳到最新' })
-  await expect(latest).toBeVisible()
-  const issues = page.getByLabel('Issues', { exact: true })
-  const group = page.getByLabel('群组信息')
-  await expect(group.getByRole('link', { name: /^Review blocked build/ })).toBeVisible()
-  await checkPanes(page, [issues, timeline, group])
-  await expect(latest).toBeInViewport()
-
-  await extendList(page, 'issues')
-  await extendList(page, 'tickets')
-  await page.getByRole('button', { name: '刷新', exact: true }).click()
-  await expect(issues.getByText('Extra row 19')).toBeVisible()
-  await expect(group.getByText('Extra row 19')).toBeVisible()
-  await checkPanes(page, [issues, timeline, group])
-  await page.setViewportSize({ width: 1440, height: 600 })
-  const rows = issues.getByRole('list')
-  const messages = timeline.getByLabel('会话记录')
-  const position = await scrollToEnd(rows)
-  const end = await scrollToEnd(messages)
-  await scrollToEnd(group)
-  await expect(group.getByRole('link', { name: /查看 Issue 记录/ })).toBeInViewport()
-  await expect(rows).toHaveJSProperty('scrollTop', position)
-  await expect(messages).toHaveJSProperty('scrollTop', end)
-  await expect(latest).toBeInViewport()
-
-  await context.setOffline(true)
-  const alert = page.getByRole('alert').filter({ hasText: '浏览器已离线' })
-  await expect(alert).toBeInViewport()
-  expect(await timeline.evaluate(node => innerHeight - node.getBoundingClientRect().bottom)).toBe(24)
-  await expect(latest).toBeInViewport()
-})
-
-test('stacked conversation keeps the timeline footer outside the message scroller', async ({ page }) => {
-  await page.goto('/console/issue-conversation')
-  const timeline = page.getByRole('region', { name: '群聊时间线' })
-  await expect(timeline.getByRole('button', { name: '跳到最新' })).toBeVisible()
-  for (const width of [780, 390]) {
-    await page.setViewportSize({ width, height: 844 })
-    expect(await timeline.evaluate(node => node.scrollHeight - node.clientHeight)).toBe(0)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-  }
-})

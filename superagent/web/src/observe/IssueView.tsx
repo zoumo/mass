@@ -5,7 +5,7 @@ import { Button } from '../components/ui/button'
 import { StatusToken, TypeLabel } from './WorkItemPresentation'
 import { formatTime, eventStatusLabel, messageBody, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
 import ObjectWorkspace from './ObjectWorkspace'
-import { ObjectAvatar } from './ConversationCard'
+import { ObjectAvatar } from './SessionAvatar'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { observerHome, sessionChatHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { contextHref, currentPath } from './ObjectContext'
@@ -204,7 +204,7 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
     {error}
     {loading}
     {t && <section className="panel detail-body">
-      <div className="source-line"><ObjectAvatar kind="issue" label="Issue" href={sessionChatHref('issue', id)} title="与 Issue Session 对话"/>
+      <div className="source-line"><ObjectAvatar kind="issue" href={sessionChatHref('issue', id)} title="与 Issue Session 对话"/>
         <TypeLabel kind="issue"/><code>{id}</code><StatusToken compact status={t.status}/>
         <CopyLink href={viewHref('issue', id, {filter: filter==='all' ? '' : filter})}/></div>
       <h2 tabIndex={-1}>{t.title || id}</h2>

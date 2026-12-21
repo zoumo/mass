@@ -7,9 +7,9 @@ export function traceHref(id: string, at = '', span = '', context: TraceContext 
   return viewHref('trace', id, { at, span, ...context, ...state })
 }
 
-export function TraceLink({ id, at, span, compact, context }: { id: string; at?: string; span?: string; compact?: boolean; context?: TraceContext }) {
-  return <a className="trace-link" href={traceHref(id, at, span, context)} aria-label={compact ? '查看 Trace' : `查看 Trace ${id}`}>
-    {compact ? 'Trace' : <code>{id}</code>}
+export function TraceLink({ id, at, span, context }: { id: string; at?: string; span?: string; context?: TraceContext }) {
+  return <a className="trace-link" href={traceHref(id, at, span, context)} aria-label={`查看 Trace ${id}`}>
+    <code>{id}</code>
   </a>
 }
 

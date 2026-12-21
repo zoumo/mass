@@ -121,8 +121,7 @@ function TraceWorkspace({
 export function sourceObjectHref(view: 'issue' | 'ticket', id: string, returnTo?: string, issueId = '') {
   const source = returnTo && URL.parse(returnTo, location.origin)
   if (source && source.origin === location.origin && source.searchParams.get('id') === id) {
-    const route = perspectiveFromPath(source.pathname)
-    if (route === view || (view === 'issue' && route === 'issue-conversation')) {
+    if (perspectiveFromPath(source.pathname) === view) {
       return source.pathname + source.search + source.hash
     }
   }

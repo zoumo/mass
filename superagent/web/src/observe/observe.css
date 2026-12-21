@@ -175,17 +175,13 @@ body { background: var(--canvas); color: var(--text); }
 .detail-mode .workspace,
 .prototype-mode .workspace { padding-top: var(--page-padding-block); padding-bottom: var(--page-padding-block); }
 
-.workspace:has(> .message-layout, > .conversation-workspace) {
+.workspace:has(> .message-layout) {
   display: flex;
   flex-direction: column;
   height: 100dvh;
   padding-bottom: var(--page-padding-block);
 }
-@media (max-width: 850px) {
-  .workspace:has(> .conversation-workspace) { height: auto; }
-}
-.message-layout, .conversation-workspace { flex: 1; min-height: 0; }
-.message-layout { align-items: stretch; }
+.message-layout { flex: 1; min-height: 0; align-items: stretch; }
 .message-layout .detail-column { overflow: auto; overflow-wrap: anywhere; }
 .object-workspace .detail-column { container-type: inline-size; }
 .object-workspace .detail-properties { top: 0; }

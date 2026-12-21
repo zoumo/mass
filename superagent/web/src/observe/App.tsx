@@ -4,7 +4,6 @@ import { RefreshContext, consoleRoute, navigate, observerHome, observerView, per
 import MessageView from './MessageView'
 import RouterView from './RouterView'
 import IssueView from './IssueView'
-import IssueConversation from './IssueConversation'
 import TicketView from './TicketView'
 import Diagnostics from './diagnostics/Diagnostics'
 import TraceView from './TraceView'
@@ -17,7 +16,6 @@ const SessionsWorkspace = lazy(() => import('./SessionsWorkspace'))
 
 const views = {
   board: { title: '看板', icon: Boxes, component: BoardView },
-  'issue-conversation': { title: 'Issue 会话', icon: MessagesSquare, component: IssueConversation },
   sessions: { title: 'Sessions', icon: MessagesSquare, component: SessionsWorkspace },
   message: { title: 'Message', icon: Mail, component: MessageView },
   router: { title: 'Router', icon: GitBranch, component: RouterView },

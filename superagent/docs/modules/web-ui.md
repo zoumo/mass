@@ -18,7 +18,6 @@ regions fixed as data grows. Append rows or events within their pane.
 | --- | --- | --- |
 | Browse Issues or Tickets | Keep rows in one list. Give the selected detail the remaining width and place properties beside the body. | Move properties below the body first. At the [list breakpoint](#issue-and-ticket-details), switch between list and detail. |
 | Read Messages | Keep the Thread filter and count with the list. Show the selected message and its path together. | Switch between the list and detail at 760 px. |
-| Follow an Issue conversation | Place the timeline between the Issue list and group information or message details. | Move context below the timeline, then move the list above it. |
 | Follow a Session | Place the conversation between a resizable list and a compact summary. | Move the summary below the conversation first, then stack all three panes in source order. |
 | Inspect telemetry | Give the Trace waterfall more space than span details. Place comparable Metrics plots side by side with sample values below each plot. | Keep source context and query controls above the results. Move span details below the waterfall. Stack Metrics plots in one column. |
 | Compare states | The board is the exception to area-based priority. Keep four equal lanes for peer states. Omit hero panels and extra summary cards. | Preserve lane order and scroll sideways. |
@@ -36,14 +35,14 @@ border per module.
 
 ### Viewport height and scrolling
 
-In Message, Issue, Ticket and Issue conversations, let the workspace fill
+In Message, Issue and Ticket, let the workspace fill
 the dynamic viewport with 24 px of space above and below. A global alert
 takes its actual height and gap inside those insets. Align the visible
 panes and the first detail card at the top. Keep the bottom edges of
 full-height panes aligned as the window grows or shrinks.
 
 Keep short lists full height and size cards and properties to their content.
-Scroll long lists, details, timelines and conversation context independently.
+Scroll long lists and details independently.
 Keep filters, errors, pagination and bottom actions reachable even in a
 short window. When panes stack, allow page scrolling in reading order.
 When showing one pane at a time, give the visible pane the full available
@@ -118,6 +117,11 @@ root or a known console view. Preserve the source query. If the destination
 is invalid, hide the link in Sessions and return to the object's detail
 from its properties page.
 
+Open Issue activity in the Issue detail. Bookmarks for
+`/console/issue-conversation` open `/console/issue?id=…` for the same Issue
+or the Issue list when the ID is absent. The back link in a standalone
+chat opens the Issue or Ticket that owns the Session.
+
 The [workspace](../../web/src/observe/observe.css) owns the outer padding.
 Components own their internal spacing and scrolling.
 Use a 4 px spacing scale. The default gap between modules and between a
@@ -158,7 +162,7 @@ canvas (`--wb-canvas`, `#101012`). Place neutral cards and panels
 - In Sessions, select Ticket and a session, then move the pointer away.
   Check that each current link exposes `aria-current`, retains its fill and
   text emphasis, and keeps its original dimensions and edges. Repeat on
-  the Ticket and Issue conversation lists. Tab back to each link and verify
+  the Ticket list. Tab back to each link and verify
   that the focus outline is visible on all four sides, even at a scroll boundary.
 - Use links for navigation and buttons for actions. Keep disabled actions
   visibly distinct and inoperable. Announce pending states with `role="status"`
@@ -231,14 +235,6 @@ Load Issue subtasks in pages of 50. While a cursor remains, label the count
 as the number loaded and offer the next page. Show the total after the
 last page arrives.
 
-### Issue conversations
-
-Above 850 px, apply the [viewport rules](#viewport-height-and-scrolling)
-to all three panes. Keep search, pagination and
-the jump to the latest message accessible as the viewport changes.
-At 850 px or less, place context below the timeline. At 610 px or less,
-move the Issue list above the timeline and scroll its rows horizontally.
-
 ### Trace and Metrics
 
 Show the query and source context before the results. Restore the original
@@ -307,7 +303,7 @@ bash scripts/test-superagent-web.sh workspace-height.spec.ts selection.spec.ts s
   --grep 'workspace-height\.spec\.ts|selection\.spec\.ts|Live tool revisions'
 ```
 
-- In Message, Issue, Ticket and Issue conversations, wait for the selected
+- In Message, Issue and Ticket, wait for the selected
   content to load. Shrink and enlarge the window with short and overflowing
   content. Check the 24 px insets, aligned top edges and page dimensions.
   Scroll each pane to the end and verify that adjacent panes stay put.

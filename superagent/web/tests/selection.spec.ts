@@ -17,14 +17,14 @@ function appearance(surface: Locator) {
   })
 }
 
-async function checkSelection(link: Locator, surface = link) {
+async function checkSelection(link: Locator) {
   const page = link.page()
   await expect(link).toBeVisible()
-  const normal = await appearance(surface)
+  const normal = await appearance(link)
   await link.click()
   await page.mouse.move(0, 0)
   await expect(link).toHaveAttribute('aria-current', 'true')
-  const selected = await appearance(surface)
+  const selected = await appearance(link)
   expect(selected.fill).not.toBe(normal.fill)
   expect(selected.edges).toEqual(normal.edges)
   expect(selected.shadow).toBe(normal.shadow)
@@ -55,10 +55,4 @@ test('Sessions distinguishes the Ticket filter and current row from keyboard foc
 test('Ticket selection preserves the list separators', async ({ page }) => {
   await page.goto('/console/ticket')
   await checkSelection(page.getByLabel('最近的 Ticket').getByRole('link').nth(1))
-})
-
-test('Issue conversation highlights the whole current row', async ({ page }) => {
-  await page.goto('/console/issue-conversation')
-  const row = page.getByLabel('Issues', { exact: true }).getByRole('listitem').filter({ hasText: 'Archived sample Issue' })
-  await checkSelection(row.getByRole('link', { name: /Archived sample Issue/ }), row)
 })
