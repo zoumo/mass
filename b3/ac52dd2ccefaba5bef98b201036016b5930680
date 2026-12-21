@@ -1,0 +1,25 @@
+superagent/web/tests/sessions-workspace.spec.ts
+  s_a3e33fde237d8d::t_5c0c5e2b85f284 186,190-192
+  s_a3e33fde237d8d::t_950e616f725208 189,193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "b3ac52dd2ccefaba5bef98b201036016b5930680",
+  "prompts": {},
+  "sessions": {
+    "s_a3e33fde237d8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29831-11ac-7882-8798-592aba4ab526",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5c0c5e2b85f284": 3,
+    "t_74bef990d60818": 3,
+    "t_950e616f725208": 3
+  }
+}
