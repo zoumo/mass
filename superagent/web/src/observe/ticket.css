@@ -1,8 +1,9 @@
-.ticket-latest, .ticket-events button { display: flex; align-items: center; gap: 7px; }
+.ticket-events button { display: flex; align-items: center; gap: 7px; }
 .ticket-detail .detail-main a { color: var(--link); }
 .ticket-detail .detail-main a:hover { text-decoration: underline; }
-.ticket-latest { flex-wrap: wrap; font-size: 13px; margin-top: var(--space-1); }
-.ticket-latest > span, .ticket-latest time, .ticket-detail .panel-heading span { color: var(--muted); font-size: 12px; }
+.ticket-latest { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: 13px; }
+.ticket-latest > span { color: var(--muted); }
+.ticket-latest time, .ticket-detail .panel-heading span { color: var(--muted); font-size: 12px; }
 .ticket-events { padding: 8px 20px 16px 34px; }
 .ticket-events > li { position: relative; border-left: 1px solid var(--line); padding: 9px 0 10px 15px; }
 .ticket-events > li::before { content: ''; width: 8px; height: 8px; position: absolute; left: -4.5px; top: 17px; background: var(--teal); border-radius: 50%; }

@@ -226,9 +226,26 @@ or less, stack the sidebar below the body. The shortcut in the heading
 opens `panel=properties` with a compact overview, the same sidebar actions
 and a link back to the original detail.
 
-Start the overview with the list link, type, ID, status and copy action.
-Follow the title and summary or latest progress with the project, last
-activity and, for Tickets, the execution profile. Let long values wrap.
+Keep the list link in place during loading, errors and retries so that
+keyboard users can press Enter even as the record arrives. Preserve focus
+if the user has moved to another control. Group the type, ID and status
+after the list link and align the copy action to the right. Give the title
+its own line.
+
+Below the title, align two columns of fields. Pair project with last
+activity, using the creation time when the update time is absent. For a
+Ticket, pair runtime with model on the next row and give reasoning effort
+its own row when present. Reserve four Chinese characters for each muted
+label and wrap long values under the start of the value. At an overview
+content width of 520 px or less, put actions above the identity row and
+stack the fields in one column. Allow long IDs to wrap.
+
+Use one subtle divider before the overview text when present. Give the
+Issue summary and status explanation separate paragraphs. Follow the
+Ticket status explanation with the latest progress action. Show the
+event time beside the action only when its formatted value differs from
+the last activity time. Both use local time to the minute. Omit empty
+fields and sections.
 
 Stack rounded cards in a transparent sidebar grid with 16 px gaps.
 

@@ -185,6 +185,40 @@ test('long Issue details keep the sidebar pinned and scroll long subtasks indepe
   }
 })
 
+test('Ticket compares progress and activity at display precision and falls back to creation time', async ({ page }) => {
+  const overview = page.getByRole('region', { name: '基础信息' })
+  const progress = { event_id: 'reply', kind: 'ticket_reply', sender: { kind: 'ticket' }, recipient: { kind: 'issue' },
+    createdAt: '2026-01-01T08:00:59+08:00' }
+  await page.route('**/apis/core/v1/internal-events?*', route => route.fulfill({ json: { items: [progress] } }))
+  await page.goto('/console/ticket?id=t-1')
+  await expect(overview.getByText('Ticket 回复')).toBeVisible()
+  await expect(overview.locator('time')).toHaveAttribute('datetime', issue.createdAt)
+
+  const updatedAt = '2026-01-01T00:01:00Z'
+  await page.route('**/apis/core/v1/tickets/t-1?*', route => route.fulfill({ json: {
+    ...tickets[0], updatedAt, statusContent: { type: 'markdown', data: { text: 'Review complete' } },
+  } }))
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(overview.getByLabel('状态说明')).toHaveText('Review complete')
+  await expect(overview.locator('time')).toHaveCount(2)
+  await expect(overview.locator('dd time')).toHaveAttribute('datetime', updatedAt)
+  await expect(overview.locator('time').last()).toHaveAttribute('datetime', progress.createdAt)
+  await expect(overview.getByText('最近进展')).toBeVisible()
+})
+
+test('empty status and optional Ticket fields leave no divider or blank field rows', async ({ page }) => {
+  await page.route('**/apis/core/v1/tickets/t-1?*', route => route.fulfill({ json: {
+    ...tickets[0], statusContent: { type: 'markdown', data: { text: '   ' } },
+    executionProfile: { runtimeRef: 'agent', model: '' },
+  } }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/console/ticket?id=t-1')
+  const overview = page.getByRole('region', { name: '基础信息' })
+  await expect(overview.getByText('agent')).toBeVisible()
+  await expect(overview.locator('dt:visible')).toHaveText(['最近活动', '运行时'])
+  await expect(overview.locator('.object-summary')).toHaveCount(0)
+})
+
 test('Ticket pins the current binding once and loads earlier Sessions independently of events', async ({ page }) => {
   const current = { id: 'now', name: 'Build 3', state: 'ready', createdAt: issue.createdAt }
   const previous = { id: 'previous', name: 'Build 2', state: 'dormant', createdAt: issue.createdAt }
@@ -210,6 +244,58 @@ test('Ticket pins the current binding once and loads earlier Sessions independen
 })
 
 for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/console/ticket?id=t-1']]) {
+  test(`${name} aligns long overview fields and keeps keyboard actions together on narrow screens`, async ({ page }) => {
+    const view = name.toLowerCase()
+    const id = view.repeat(28)
+    const workspace = 'project'.repeat(26)
+    const record = {
+      ...issue, id, workspace, title: 'LongTitle'.repeat(15),
+      statusContent: { type: 'markdown', data: { text: 'Status update' } },
+      ...name === 'Issue' ? { summary: { type: 'markdown', data: { text: 'Summary' } } }
+        : { issueId: issue.id, executionProfile: { runtimeRef: 'agent', model: 'model'.repeat(36), effort: 'medium' } },
+    }
+    await page.route(url => url.pathname === `/apis/core/v1/${view}s/${id}`, route => route.fulfill({ json: record }))
+    await page.route('**/apis/core/v1/issues/*/activity?*', route => route.fulfill({ json: { items: [] } }))
+    await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: [] } }))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/console/' + view + '?id=' + id)
+    const overview = page.getByRole('region', { name: '基础信息' })
+    const back = overview.getByRole('link', { name: '返回 ' + name + ' 列表' })
+    const copy = overview.getByRole('button', { name: '复制链接' })
+    const identity = overview.getByText(id, { exact: true })
+    await expect(overview.getByLabel('状态说明')).toContainText('Status update')
+    if (name === 'Issue') await expect(overview.getByLabel('当前摘要')).toHaveText('Summary')
+    const positions = () => overview.locator('dd').evaluateAll(nodes => nodes.map(node => {
+      const { x, y } = node.getBoundingClientRect()
+      return { x, y }
+    }))
+    const [project, activity, runtime, model, effort] = await positions()
+    expect(project.y).toBe(activity.y)
+    expect(project.x).toBeLessThan(activity.x)
+    if (name === 'Ticket') {
+      expect(runtime.y).toBe(model.y)
+      expect(runtime.y).toBeGreaterThan(project.y)
+      expect(effort.y).toBeGreaterThan(model.y)
+      expect([runtime.x, model.x, effort.x]).toEqual([project.x, activity.x, project.x])
+    }
+    await back.press('Tab')
+    await expect(copy).toBeFocused()
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      await back.press('Tab')
+      await expect(overview.getByRole('link', { name: /会话与/ })).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(copy).toBeFocused()
+      const action = await copy.boundingBox()
+      const list = await back.boundingBox()
+      expect(Math.abs(action!.y + action!.height / 2 - list!.y - list!.height / 2)).toBeLessThan(1)
+      expect((await identity.boundingBox())!.y).toBeGreaterThanOrEqual(action!.y + action!.height)
+      const fields = await positions()
+      expect(new Set(fields.map(field => field.x)).size).toBe(1)
+      expect(await overview.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
+    }
+  })
+
   test(`${name} keeps metadata in the overview and a single Session action first`, async ({ page }) => {
     const workspace = 'release/project'
     const trace = { phase: 'creation', traceId: 'a'.repeat(32) }

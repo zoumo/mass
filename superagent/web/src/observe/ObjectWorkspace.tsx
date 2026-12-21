@@ -6,6 +6,7 @@ import { formatTime, type WorkbenchRow, type WorkItemKind } from '../workbench'
 import CopyLink from './CopyLink'
 import { contextHref, currentPath } from './ObjectContext'
 import ExecutionProfileFields from './ExecutionProfileFields'
+import StructuredContent, { type StructuredBody } from './StructuredContent'
 import { consoleRoute, usePages, viewHref } from './observer'
 
 type ObjectRow = { id: string; title: string; status: string; createdAt: string; updatedAt?: string }
@@ -27,20 +28,34 @@ function ObjectListLink({ view, scope = '' }: { view: WorkItemKind; scope?: stri
   }}><ArrowLeft size={15}/>列表</a>
 }
 
+function visibleContent(body?: StructuredBody) {
+  if (!body) return
+  if (body.type === 'markdown') return body.data.text.trim() ? body : undefined
+  return body.data.prompt.trim() || body.data.options.length ? body : undefined
+}
+
 export function ObjectDetail({ view, id, record, workspace = record?.workspace, scope = '', filter = '',
-  propertiesOnly, notice, summary, sidebar, children }: {
+  propertiesOnly, notice, progress, sidebar, children }: {
   view: WorkItemKind; id: string; record?: WorkbenchRow; workspace?: unknown; scope?: string; filter?: string
-  propertiesOnly: boolean; notice: ReactNode; summary: ReactNode; sidebar: ReactNode; children: ReactNode
+  propertiesOnly: boolean; notice: ReactNode; sidebar: ReactNode; children: ReactNode
+  progress?: { action: string; createdAt: string }
 }) {
   const filters = { issueId: scope, filter }
+  const project = typeof workspace === 'string' && workspace.trim()
   const updated = record?.updatedAt || record?.createdAt
+  const activityTime = updated && formatTime(updated)
+  const progressTime = progress?.createdAt && formatTime(progress.createdAt)
+  const summary = view === 'issue' && visibleContent(record?.summary)
+  const status = visibleContent(record?.statusContent)
   const shortcut = view === 'issue' ? '会话与子任务' : '会话与资源'
   // Keep the focused list link mounted while the record loads or retries.
   const overview = <section className={record && 'panel object-overview'} aria-label={record && '基础信息'}>
     <div className={record && 'source-line'}>
       {!propertiesOnly && <ObjectListLink view={view} scope={scope}/>}
       {record && <>
-        <TypeLabel kind={view}/><code>{id}</code><StatusToken compact status={record.status}/>
+        <div className="object-identity">
+          <TypeLabel kind={view}/><code>{id}</code><StatusToken compact status={record.status}/>
+        </div>
         {!propertiesOnly && <a className="mobile-properties-link" href={viewHref(view, id, {
           ...filters, panel: 'properties', returnTo: currentPath(),
         })}>{shortcut}</a>}
@@ -48,14 +63,24 @@ export function ObjectDetail({ view, id, record, workspace = record?.workspace, 
       </>}
     </div>
     {record && <h2>{record.title || id}</h2>}
-    {!propertiesOnly && summary}
-    {record && <dl className="object-meta">
-      {typeof workspace === 'string' && workspace && <div><dt>项目</dt><dd>{workspace}</dd></div>}
-      {updated && <div><dt>最近活动</dt><dd><time dateTime={updated}>{formatTime(updated)}</time></dd></div>}
+    {record && (project || updated) && <dl className="object-fields">
+      {project && <><dt>项目</dt><dd>{project}</dd></>}
+      {updated && <><dt>最近活动</dt><dd><time dateTime={updated} title={updated}>{activityTime}</time></dd></>}
     </dl>}
     {view === 'ticket' && record?.executionProfile && <section aria-label="执行配置">
-      <dl className="object-profile"><ExecutionProfileFields profile={record.executionProfile}/></dl>
+      <dl className="object-fields"><ExecutionProfileFields profile={record.executionProfile}/></dl>
     </section>}
+    {record && !propertiesOnly && (summary || status || progress) && <div className="object-summary">
+      {summary && <section aria-label="当前摘要"><StructuredContent content={summary}/></section>}
+      {status && <section aria-label="状态说明">
+        {view === 'issue' && <h3>状态说明</h3>}
+        <StructuredContent content={status}/>
+      </section>}
+      {progress && <div className="ticket-latest">
+        <span>最近进展</span><strong>{progress.action}</strong>
+        {progressTime && progressTime !== activityTime && <time dateTime={progress.createdAt} title={progress.createdAt}>{progressTime}</time>}
+      </div>}
+    </div>}
   </section>
   if (propertiesOnly) return <>{notice}{record && overview}{sidebar}</>
   return <article aria-label={record && '当前 ' + names[view]} className={record && view + '-detail'}>
