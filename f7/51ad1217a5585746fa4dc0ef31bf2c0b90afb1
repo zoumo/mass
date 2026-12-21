@@ -1,0 +1,152 @@
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_bc8d4f820c3358::t_0acc9388d07b04 1,107-116,118,128,130-135,169
+  s_310cd7c47ff3a4::t_5aa81d8d35b26a 168,170-171,550-564,566-581,583-596,598-612,657-665
+superagent/web/src/observe/TicketView.tsx
+  s_02e9c2fcade210::t_98799b624b8137 3,5,67,91
+superagent/web/tests/sessions-workspace.spec.ts
+  s_310cd7c47ff3a4::t_01b2fab28d2ffe 85,199-200,205-209,303
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_02e9c2fcade210::t_ff2a2c62e83271 4,63
+superagent/web/src/observe/conversation-card.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 1-4,25,44,46-47,50-51,56,60,63,65-66,72,75,77-78,88,106,118
+superagent/web/src/observe/conversation.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 21-22,29,33,36-37,40,54,56,58,64,69,71
+superagent/web/src/observe/IssueView.tsx
+  s_02e9c2fcade210::t_98799b624b8137 5-6,177,195,216
+superagent/web/src/observe/workbench-tokens.css
+  s_02e9c2fcade210::t_0c8bafca6a86e4 1-3,5-7,10-17,19-30,34,36,38-39,41,44-45,61-62,64,66-67,69,72-77,135
+  s_02e9c2fcade210::t_ff2a2c62e83271 4
+  s_02e9c2fcade210::t_3af8e79dcc36d0 18,42
+superagent/web/src/observe/BoardView.tsx
+  s_bc8d4f820c3358::t_149ab36035c2c2 90,92
+  s_02e9c2fcade210::t_0c8bafca6a86e4 2-3,5,24,36-37,153
+  s_bc8d4f820c3358::t_5e1d590aa85ed5 11-18,32-35,38-45,50-67,69,110,118-122,139-142
+  s_bc8d4f820c3358::t_b0f397a5043da8 1,123-138
+superagent/web/src/observe/App.tsx
+  s_bc8d4f820c3358::t_fe3435599f0b81 46,88
+  s_02e9c2fcade210::t_0a5612e1bd2c68 91,93
+  s_bc8d4f820c3358::t_51aaacb3c87b82 2-3,19-29,47,51,94-100,106-126
+superagent/web/tests/observer.spec.ts
+  s_bc8d4f820c3358::t_af1404e3fca0c1 148
+superagent/web/src/observe/router.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 6,8,10,12,17-19,21,24-25,29-30,32,34-35,41,58
+  s_02e9c2fcade210::t_cea5aec4295744 4
+superagent/web/src/observe/board.css
+  s_02e9c2fcade210::t_0c8bafca6a86e4 18,20,24-25,44-45,49,54-55,95,114,122,125-131,141,153-162,164,169,176
+  s_bc8d4f820c3358::t_5e1d590aa85ed5 79-86,89-93,96,98-106,109,111-113,116,118-121,123-124,133-134,138-139,144-152,163,165-166,168,170-174,178-179
+  s_02e9c2fcade210::t_65dfdbdc6f8192 29,56,58-59
+  s_bc8d4f820c3358::t_66c2b474c3bc2a 94,167
+  s_02e9c2fcade210::t_3af8e79dcc36d0 115,175
+superagent/web/src/observe/IssueConversation.tsx
+  s_02e9c2fcade210::t_ff2a2c62e83271 5,353
+  s_02e9c2fcade210::t_98799b624b8137 4,152,374
+superagent/web/src/observe/ticket.css
+  s_02e9c2fcade210::t_98799b624b8137 5-6,11-12,17
+superagent/web/src/observe/perspective-flow.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 3,5,7,10,13-20,23-24
+  s_02e9c2fcade210::t_ff2a2c62e83271 9,12
+superagent/web/src/observe/observability.css
+  s_02e9c2fcade210::t_cea5aec4295744 11
+  s_02e9c2fcade210::t_5717c30fbfc4bc 14,16,29-30,32,52-55,63-64
+superagent/web/src/observe/structured-content.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 9,21
+superagent/web/src/observe/session-chat/session-chat.css
+  s_02e9c2fcade210::t_9020ca62258ce4 2,24-25,33-34,36,43,50,55-56,58-60,64,69,71,73-76,78,81,85-86,92,99,101,103,108-113,129,136-137,142-143,145,150,153-156,161,170,183,185-186,188,191
+  s_bc8d4f820c3358::t_0acc9388d07b04 4-21,23,173-176
+  s_02e9c2fcade210::t_ff2a2c62e83271 94
+  s_02e9c2fcade210::t_cea5aec4295744 147-148
+  s_bc8d4f820c3358::t_af1404e3fca0c1 165-166,168
+superagent/web/src/observe/observe.css
+  s_02e9c2fcade210::t_cea5aec4295744 48-50
+  s_02e9c2fcade210::t_65dfdbdc6f8192 51,67,192,198,217
+  s_02e9c2fcade210::t_78277185d5ce30 8-18,23,31-33,43-45,47,53-54,62,68,81,90,93,144,160-161,186-187,205,216
+  s_bc8d4f820c3358::t_d5a03181f67a40 173
+  s_bc8d4f820c3358::t_51aaacb3c87b82 35,134-138,147-149,159,183,220
+superagent/web/src/observe/ObjectWorkspace.tsx
+  s_02e9c2fcade210::t_98799b624b8137 4-5,79
+superagent/web/src/observe/watchdog.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 4,10-11
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_310cd7c47ff3a4::t_d23666634173f9 1,8,170,188-201,203-211,214-217,219-223,226-246
+  s_02e9c2fcade210::t_0a5612e1bd2c68 15-31,139-158,160-162
+  s_02e9c2fcade210::t_ff2a2c62e83271 159
+superagent/web/src/observe/sessions-workspace.css
+  s_02e9c2fcade210::t_98799b624b8137 21-22
+  s_310cd7c47ff3a4::t_ad1f314398d4cc 25,63-67
+  s_310cd7c47ff3a4::t_59a5a100fc1f00 1-6,37-39,41-62,68,73
+  s_02e9c2fcade210::t_3af8e79dcc36d0 9-10,14-15,17-18,23
+  s_02e9c2fcade210::t_ff2a2c62e83271 32-33
+  s_bc8d4f820c3358::t_af1404e3fca0c1 70
+  s_02e9c2fcade210::t_65dfdbdc6f8192 34
+superagent/web/src/observe/issue.css
+  s_02e9c2fcade210::t_98799b624b8137 1,3,7-8,11,15,19,21,23,32
+  s_02e9c2fcade210::t_ff2a2c62e83271 14
+superagent/web/src/observe/message-path.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 4,11,15-19,23-24,40,44-45,48
+  s_02e9c2fcade210::t_ff2a2c62e83271 13-14,22
+superagent/web/src/observe/diagnostics/RecordDetail.tsx
+  s_02e9c2fcade210::t_ff2a2c62e83271 4,57-59
+superagent/web/src/observe/MessagePath.tsx
+  s_02e9c2fcade210::t_ff2a2c62e83271 4,187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "f751ad1217a5585746fa4dc0ef31bf2c0b90afb1",
+  "prompts": {},
+  "sessions": {
+    "s_02e9c2fcade210": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a297e8-a845-7983-8a13-7651128812a5",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_310cd7c47ff3a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a297fe-1b0d-7ab2-94b7-19fb3b01b290",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_bc8d4f820c3358": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29697-e2e4-7ae1-b80d-585ad285ca40",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01b2fab28d2ffe": 3,
+    "t_0a5612e1bd2c68": 3,
+    "t_0acc9388d07b04": 22,
+    "t_0c8bafca6a86e4": 1,
+    "t_149ab36035c2c2": 24,
+    "t_2a92714b9dad46": 20,
+    "t_3af8e79dcc36d0": 2,
+    "t_51aaacb3c87b82": 22,
+    "t_5717c30fbfc4bc": 1,
+    "t_59a5a100fc1f00": 1,
+    "t_5aa81d8d35b26a": 1,
+    "t_5e1d590aa85ed5": 23,
+    "t_65dfdbdc6f8192": 1,
+    "t_66c2b474c3bc2a": 18,
+    "t_6dbd7a3f3f626d": 21,
+    "t_78277185d5ce30": 1,
+    "t_9020ca62258ce4": 1,
+    "t_98799b624b8137": 1,
+    "t_ad1f314398d4cc": 2,
+    "t_af1404e3fca0c1": 22,
+    "t_b0f397a5043da8": 23,
+    "t_c84e2850fcb6f6": 20,
+    "t_cea5aec4295744": 4,
+    "t_d23666634173f9": 1,
+    "t_d5a03181f67a40": 19,
+    "t_fe3435599f0b81": 21,
+    "t_ff2a2c62e83271": 1
+  }
+}
