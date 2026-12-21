@@ -1,11 +1,12 @@
 import PaneResizer from './PaneResizer'
 import CopyLink from './CopyLink'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, ChevronDown, Clock3, Inbox, ListFilter, Mail } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Clock3, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { formatTime, messageBody, messageText, messageTitle, sourceLabel, stateLabel } from '../workbench'
 import { observerHome, navigate, usePages, useRecord, viewHref, type MessageRecord, type ViewProps } from './observer'
 import { StatusToken } from './WorkItemPresentation'
+import ListSearch, { ListSearchEmpty } from './ListSearch'
 import MessagePath from './MessagePath'
 import { MarkdownBody } from './StructuredContent'
 import { contextFromRecord, ObjectContextBreadcrumb, type ContextRecord } from './ObjectContext'
@@ -18,8 +19,6 @@ export default function MessageView({ query }: ViewProps) {
 function Messages({ query }: ViewProps) {
   const threadId = query.get('threadId') || ''
   const requested = query.get('id') || ''
-  const [draft, setDraft] = useState(threadId)
-  const [filterOpen, setFilterOpen] = useState(Boolean(threadId))
   const [lastSelected, setLastSelected] = useState('')
   const params = new URLSearchParams({ limit: '50', preview: 'true', order: 'newest' })
   if (threadId) params.set('threadId', threadId)
@@ -58,13 +57,8 @@ function Messages({ query }: ViewProps) {
   const listHref = viewHref('message', '', { threadId })
   return <div className={'split-view message-layout' + (requested ? ' has-selection' : '')}>
     <aside className="panel object-list" aria-label="最近消息">
-      <div className="panel-heading"><div className="panel-title"><Inbox size={17}/><h2>最近消息</h2></div>
-        <Button variant="ghost" size="icon-sm" title="按线程 ID 筛选" aria-label="按线程 ID 筛选" aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)}><ListFilter/></Button>
-      </div>
-      {filterOpen && <form className="thread-form" onSubmit={event => { event.preventDefault(); navigate(viewHref('message', '', { threadId: draft.trim() })) }}>
-        <label htmlFor="thread-id">Thread 筛选</label><div><input id="thread-id" aria-label="按线程 ID 筛选" value={draft} placeholder="输入完整线程 ID" onChange={e => setDraft(e.target.value)}/><Button variant="outline" size="sm">筛选</Button></div>
-        {threadId && <a href={viewHref('message')}>清除筛选</a>}
-      </form>}
+      <ListSearch page="message" value={threadId}
+        commit={value => navigate(viewHref('message', '', { threadId: value }))}/>
       {list.error && <p role="alert" className="read-error">{list.error}{list.data && ' · 快照已过时'}</p>}
       <div className="object-scroll" ref={listRef} onScroll={event => {
         if (event.currentTarget.clientHeight) history.replaceState({ ...history.state, observerScroll: { ...history.state?.observerScroll, [path]: event.currentTarget.scrollTop } }, '')
@@ -80,7 +74,8 @@ function Messages({ query }: ViewProps) {
           <StatusToken compact status={row.acceptance}/>
         </a>)}
         {!list.data && !list.error && <p className="empty">正在读取消息…</p>}
-        {list.data?.length === 0 && <p className="empty">当前范围暂无消息</p>}
+        {list.data?.length === 0 && !list.next && !list.loading && !list.error &&
+          <ListSearchEmpty>{threadId ? '没有匹配的消息' : '当前范围暂无消息'}</ListSearchEmpty>}
         {list.next && <Button className="load-more" variant="ghost" onClick={list.more} disabled={list.loading}>加载更多<ChevronDown/></Button>}
       </div>
       {list.data && <div className="list-footer">已显示 {list.data.length} 条消息</div>}

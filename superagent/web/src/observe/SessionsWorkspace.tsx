@@ -1,6 +1,6 @@
 import PaneResizer from './PaneResizer'
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { History, MessagesSquare, Search } from 'lucide-react'
+import { useEffect, type ReactNode } from 'react'
+import { History, MessagesSquare } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { consoleRoute, navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { Chat } from './session-chat/SessionChat'
@@ -9,6 +9,7 @@ import { bindingAvatarRef, SessionAvatar, sessionStateLabel, useSessionAvatars }
 import { contextHref } from './ObjectContext'
 import { TypeLabel } from './WorkItemPresentation'
 import { stateLabel } from '../workbench'
+import ListSearch, { ListSearchEmpty } from './ListSearch'
 import './sessions-workspace.css'
 
 const roleLabels = { router: 'Router', issue: 'Issue', ticket: 'Ticket' }
@@ -77,10 +78,9 @@ export default function SessionsWorkspace({ query }: ViewProps) {
 
   return <div className="sessions-workspace">
     <aside className="panel sessions-list" aria-label="Session 列表">
-      <h2>所有会话</h2>
-      {returnTo && <a className="sessions-return" href={returnTo}>返回所属对象</a>}
-      <SessionSearch key={search} value={search}
+      <ListSearch page="sessions" key={search} value={search}
         commit={value => navigate(viewHref('sessions', id, { ...filters, search: value }))}/>
+      {returnTo && <a className="sessions-return" href={returnTo}>返回所属对象</a>}
       <nav className="sessions-roles" aria-label="角色筛选">
         <a href={viewHref('sessions', id, { ...filters, role: '' })} aria-current={!role || undefined}>全部</a>
         {(Object.keys(roleLabels) as Role[]).map(value => <a key={value} aria-current={value === role || undefined}
@@ -90,7 +90,8 @@ export default function SessionsWorkspace({ query }: ViewProps) {
         onChange={event => navigate(viewHref('sessions', id, { ...filters, group: event.target.checked ? 'issue' : '' }))}/> 按 Issue 分组</label>
       {bindings.error && <p className="sc-error" role="alert">无法读取 Session 列表 · {bindings.error}</p>}
       {!bindings.data && bindings.loading && <p className="sc-subtle" role="status">正在读取会话…</p>}
-      {bindings.data && visible.size === 0 && !bindings.next && !bindings.loading && <p className="sc-subtle">没有匹配的 Session。</p>}
+      {bindings.data && visible.size === 0 && !bindings.next && !bindings.loading && !bindings.error &&
+        <ListSearchEmpty>没有匹配的 Session。</ListSearchEmpty>}
       <div className="sessions-rows">
         {[...groups].map(([key, rows]) => <section key={key}>
           {group && <h3>{rows[0].issueId
@@ -134,19 +135,6 @@ export default function SessionsWorkspace({ query }: ViewProps) {
     </aside>
     <SelectedSession key={id} id={id} returnTo={returnTo} filters={{ issueId, ticketId }}/>
   </div>
-}
-
-function SessionSearch({ value, commit }: { value: string; commit: (value: string) => void }) {
-  const [draft, setDraft] = useState(value)
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    commit(draft.trim())
-  }
-  return <form className="sessions-search" role="search" onSubmit={submit}>
-    <input type="search" aria-label="搜索 Session 名称或 ID" placeholder="搜索名称或 ID" value={draft}
-      onChange={event => setDraft(event.target.value)}/>
-    <Button type="submit" variant="ghost" size="icon-sm" aria-label="搜索"><Search size={16}/></Button>
-  </form>
 }
 
 function SelectedSession({ id, returnTo, filters }: { id: string; returnTo: string; filters: Record<string, string> }) {
