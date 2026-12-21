@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react'
 import { Layers3, Search, Ticket } from 'lucide-react'
 import { formatTime, type WorkbenchRow } from '../workbench'
-import { navigate, usePages, viewHref, type ViewProps } from './observer'
+import { navigate, usePages, viewHref, type BoardPosition, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
 import { StatusToken, TypeLabel } from './WorkItemPresentation'
 import BoardSearch from './BoardSearch'
@@ -12,8 +12,7 @@ type Parent = Pick<Item, 'id' | 'title'>
 type WorkItem = Item & { type: 'issue' | 'ticket'; parent?: Parent }
 type TicketStats = { total: number; completed: number }
 
-type BoardScroll = { left: number; tops: number[] }
-type BoardPosition = BoardScroll & { path: string; card: string }
+type BoardScroll = Pick<BoardPosition, 'left' | 'tops'>
 
 function readScroll(container: HTMLDivElement): BoardScroll {
   return {
@@ -165,11 +164,11 @@ export default function BoardView({ query }: ViewProps) {
     previousFilter.current = { term, kind }
     const position: BoardPosition | undefined = history.state?.observerBoard
     const returning = !changed && position?.path === currentPath()
+    // The user may already be typing or navigating the board while the lists load.
+    if (returning && container.closest('.board-viewport:focus-within')) return
     const card = returning ? container.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(position.card)}"]`) : null
     if (position && card) {
       restoreScroll(container, position)
-      // The user may already be typing or navigating the board while the lists load.
-      if (container.closest('.board-viewport:focus-within')) return
       card.focus({ preventScroll: true })
       card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       return

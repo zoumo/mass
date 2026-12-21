@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing })
@@ -39,7 +39,27 @@ test('Ticket shows structured status and reply provenance before explicit accept
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })
 
-test('narrow board restores focus and history to the selected Ticket', async ({ page }) => {
+test('the same Ticket retains the filtered board through its full record', async ({ page }) => {
+  const path = '/console/board?search=Review+blocked+build&kind=ticket'
+  await page.goto(path)
+  const card = page.getByLabel('Issue 与 Ticket 看板').getByRole('link')
+  await expect(card).toContainText('Review blocked build')
+  const ticketPath = await card.getAttribute('href')
+  await card.click()
+  await page.getByRole('link', { name: '查看完整记录' }).click()
+  await page.getByRole('dialog').getByRole('link', { name: '在Ticket视角打开' }).click()
+  await expect(page).toHaveURL(routing + ticketPath)
+  const back = page.getByRole('link', { name: '返回看板' })
+  const rail = page.getByLabel('主导航').getByRole('link', { name: '看板', exact: true })
+  await expect(back).toHaveAttribute('href', path)
+  await expect(rail).toHaveAttribute('href', path)
+  await back.click()
+  await expect(page).toHaveURL(path)
+  await expect(card).toBeFocused()
+  await expect(card).toBeInViewport()
+})
+
+async function checkTicketHistory(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/console/board')
   await expect(page.getByRole('article', { name: '当前 Ticket' })).toHaveCount(0)
@@ -54,4 +74,13 @@ test('narrow board restores focus and history to the selected Ticket', async ({ 
   await expect(card).toBeFocused()
   await page.goForward()
   await expect(page).toHaveURL(new URL(href!, boardURL).href)
+}
+
+test('narrow board restores focus and history to the selected Ticket', async ({ page }) => {
+  await checkTicketHistory(page)
+})
+
+test('narrow board preserves Forward without the Navigation API', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }))
+  await checkTicketHistory(page)
 })
