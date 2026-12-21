@@ -115,6 +115,7 @@ export function navigate(href: string, resetPage?: string) {
   if (resetPage) Object.assign(next, firstPage(resetPage))
   // Keep the card position within the detail chain and its explicit return paths.
   const destination = workspace(target)
+  if (destination !== 'router') delete next.observerRouterFlowLimit
   const detail = destination === 'issue' || destination === 'ticket'
   if (!detail && !target.searchParams.get('returnTo') && href !== next.observerBoard?.path) delete next.observerBoard
   history.pushState(next, '', href)
@@ -163,10 +164,24 @@ function errorText(reason: unknown) {
   return reason instanceof TypeError ? '无法连接 Core' : reason instanceof Error ? reason.message : '读取失败'
 }
 
+type ReadScope = {
+  signal: AbortSignal
+  busy: boolean
+  manualRevision?: number
+  pendingRefresh?: () => void
+}
+
+function finishPageRead(request: ReadScope) {
+  request.busy = false
+  const refresh = request.pendingRefresh
+  request.pendingRefresh = undefined
+  if (!request.signal.aborted) refresh?.()
+}
+
 // Each scope owns its in-flight read. A background refresh cannot interrupt a
 // slow page or an explicit "load more", while navigation/offline cancels both.
 function useReadScope(path: string, online: boolean, generation?: number) {
-  const scope = useRef<{ signal: AbortSignal, busy: boolean } | null>(null)
+  const scope = useRef<ReadScope | null>(null)
   useEffect(() => {
     if (!path || !online) { scope.current = null; return }
     const controller = new AbortController()
@@ -234,9 +249,15 @@ export function usePages<T>(path: string, autoPageLimit?: number) {
     }
     return page
   }
-  useEffect(() => {
+  useEffect(function refreshPages() {
     const request = scope.current
-    if (!request || request.busy) return
+    if (!request) return
+    if (request.busy) {
+      // Coalesce explicit refreshes without cancelling a continuation or queuing polls.
+      if (request.manualRevision !== manualRevision) request.pendingRefresh = refreshPages
+      return
+    }
+    request.manualRevision = manualRevision
     request.busy = true
     const { signal } = request
     set(old => old.path === path ? { ...old, loading: true } : empty)
@@ -256,8 +277,8 @@ export function usePages<T>(path: string, autoPageLimit?: number) {
       if (!signal.aborted) set({ path, data: items, next, boundaries, snapshot: manualRevision, cursors, loading: false })
     }).catch(reason => {
       if (!signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
-    }).finally(() => { request.busy = false })
-  }, [path, revision, online, scope, view, autoPageLimit])
+    }).finally(() => finishPageRead(request))
+  }, [path, revision, manualRevision, online, scope, view, autoPageLimit])
   async function append(forFlow: boolean) {
     const request = scope.current
     const cursor = state.next
@@ -277,7 +298,7 @@ export function usePages<T>(path: string, autoPageLimit?: number) {
       const field = forFlow ? 'flowError' : 'error'
       if (!signal.aborted) set(old => ({ ...old, loading: false, [field]: errorText(reason) }))
     } finally {
-      request.busy = false
+      finishPageRead(request)
     }
   }
   const current = state.path === path ? state : empty

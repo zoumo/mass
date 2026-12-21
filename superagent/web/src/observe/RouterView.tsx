@@ -167,7 +167,11 @@ export default function RouterView({ query }: ViewProps) {
   const copyHref = viewHref('router', selected, { limit: value })
   const path = 'messages?view=router&limit=' + limit
   // Keep the diagram on its original cursor chain when the list changes limit.
-  const [flowPath] = useState(path)
+  const flowLimit = history.state?.observerRouterFlowLimit || limit
+  const flowPath = 'messages?view=router&limit=' + flowLimit
+  useLayoutEffect(() => {
+    history.replaceState({ ...history.state, observerRouterFlowLimit: flowLimit }, '')
+  }, [flowLimit])
   const shared = useFlowPages<RouterMessage>(flowPath)
   const resized = usePages<RouterMessage>(path === flowPath ? '' : path)
   const list = path === flowPath ? shared : resized
