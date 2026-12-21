@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -8,60 +9,83 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
-	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 )
 
-// TestServiceEventStoreRevisionReplay exercises the service-owned persistence
-// path through a real file EventStore, including live admission, projection,
-// restart and replay deduplication.
 func TestServiceEventStoreRevisionReplay(t *testing.T) {
 	const session = "service-revision-replay"
 	dir := t.TempDir()
-	stores, err := massdtest.OpenFileStores(dir, false)
+	history, err := eventfile.Open(dir, false)
 	require.NoError(t, err)
+	defer history.Close()
+	svc := NewWithOptions(nil, history, nil, Options{})
+	defer svc.Shutdown(context.Background())
+	l := &lane{
+		session: resource.Session{
+			Metadata: resource.Metadata{Namespace: "default", Name: "revision"},
+			Status:   resource.SessionStatus{SessionID: session},
+		},
+		source: events.NewSource(),
+		queue:  newDeliveryQueue(laneRetentionCapacity),
+		done:   make(chan struct{}),
+	}
+	svc.mu.Lock()
+	owned, err := svc.sessionBroadcastLocked(l.session)
+	svc.mu.Unlock()
+	require.NoError(t, err)
+	sub, err := owned.broadcast.Subscribe()
+	require.NoError(t, err)
+	defer sub.Close()
 
-	first := serviceHistoryFact(t, session, 1)
-	second := serviceHistoryFact(t, session, 2)
-	live, err := stores.Events.AppendLive(session, []events.SessionEvent{first, second})
-	require.NoError(t, err)
-	require.Len(t, live, 2, "live stream duplicate")
-	require.NoError(t, stores.Events.FlushHistory(session))
-	awaitServiceProjection(t, stores.Events, session, second.EventID)
-	page, err := stores.Events.ListHistory(session, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 2, "history duplicate")
-	require.Equal(t, &second.EventID, page.SyncedEventID, "snapshot latest")
-	require.NoError(t, stores.Close())
+	fact := func(item string, timestamp int64) events.SessionEvent {
+		e, err := events.NewEvent(events.EventBase{
+			EventID: uuid.NewString(), Namespace: "default", SessionName: "revision", SessionID: session,
+			Time: time.Unix(timestamp, 0).UTC(), ItemID: item,
+		}, events.AgentMessage{MessageID: item, Content: []events.ContentBlock{events.Text("revision")}}, l.source)
+		require.NoError(t, err)
+		return e
+	}
+	first, second, revision := fact("a", 2), fact("b", 3), fact("a", 1)
+	push := func(batch ...events.SessionEvent) {
+		for _, e := range batch {
+			l.queue.push(svc.admitDeliveryLocked(l, events.StreamItem{Event: e}))
+		}
+	}
+	push(first, first, second)
+	l.queue.push(delivery{barrier: make(chan struct{})})
+	push(revision, first, second)
+	l.queue.close()
+	go svc.process(t.Context(), &runBinding{}, l)
+	awaitBatch(t, l.done)
+	require.NoError(t, l.err)
+	var delivered []string
+	for len(sub.Events()) > 0 {
+		id := awaitBatch(t, sub.Events()).EventID
+		require.NotContains(t, delivered, id, "duplicate live delivery %s", id)
+		delivered = append(delivered, id)
+	}
+	require.Equal(t, []string{first.EventID, second.EventID, revision.EventID}, delivered)
 
-	reopened, err := massdtest.OpenFileStores(dir, false)
+	checkSnapshot := func(st *eventfile.Store) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			got, err := st.GetSyncProgress(session)
+			return err == nil && got != nil && *got == revision.EventID
+		}, 5*time.Second, 5*time.Millisecond)
+		page, err := st.ListHistory(session, store.HistoryQuery{})
+		require.NoError(t, err)
+		require.Len(t, page.Events, 2)
+		require.Equal(t, revision.EventID, page.Events[0].EventID)
+		require.Equal(t, second.EventID, page.Events[1].EventID)
+		require.Equal(t, &revision.EventID, page.SyncedEventID)
+	}
+	require.NoError(t, history.FlushHistory(session))
+	checkSnapshot(history)
+	require.NoError(t, history.Close())
+	reopened, err := eventfile.Open(dir, false)
 	require.NoError(t, err)
 	defer reopened.Close()
-	live, err = reopened.Events.AppendLive(session, []events.SessionEvent{second})
-	require.NoError(t, err)
-	require.Empty(t, live, "replay reapplied event")
-	require.NoError(t, reopened.Events.FlushHistory(session))
-	awaitServiceProjection(t, reopened.Events, session, second.EventID)
-	page, err = reopened.Events.ListHistory(session, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 2, "restart history duplicate")
-	require.Equal(t, second.EventID, page.Events[len(page.Events)-1].EventID, "restart latest regressed")
-}
-
-func serviceHistoryFact(t *testing.T, session string, revision uint64) events.SessionEvent {
-	t.Helper()
-	event, err := events.NewEvent(events.EventBase{
-		EventID: uuid.NewString(), Namespace: "default", SessionName: "revision", SessionID: session,
-		Time: time.Unix(int64(revision), 0).UTC(), ItemID: "item-" + string(rune('0'+revision)),
-	}, events.AgentMessage{MessageID: "message", Content: []events.ContentBlock{events.Text("revision")}}, events.NewSource())
-	require.NoError(t, err)
-	return event
-}
-
-func awaitServiceProjection(t *testing.T, eventStore interface{ GetSyncProgress(string) (*string, error) }, session, eventID string) {
-	t.Helper()
-	require.Eventually(t, func() bool {
-		got, err := eventStore.GetSyncProgress(session)
-		return err == nil && got != nil && *got == eventID
-	}, 5*time.Second, 5*time.Millisecond)
+	checkSnapshot(reopened)
 }

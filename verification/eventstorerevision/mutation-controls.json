@@ -1,1 +1,11 @@
-{"controls":["lost_flush","duplicate_replay","revision_rollback","projection_ahead","old_state"]}
+{
+  "controls": [
+    "lost_flush",
+    "duplicate_replay",
+    "revision_rollback",
+    "projection_ahead",
+    "old_state",
+    "duplicate_snapshot",
+    "duplicate_live"
+  ]
+}

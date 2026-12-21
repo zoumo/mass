@@ -7,7 +7,7 @@
       "file": "flush.go",
       "old": "session.durable = session.end",
       "new": "session.durable = walPosition{}",
-      "message": "lost flush",
+      "message": "flush lost committed WAL prefix",
       "replay": "eventstore"
     },
     "duplicate_replay": {
@@ -16,16 +16,16 @@
       "file": "wal.go",
       "old": "if ref.index != 0 && ref.index <= w.state.end {",
       "new": "if false {",
-      "message": "duplicate event ID",
+      "message": "replayed ID reached WAL insertion",
       "replay": "eventstore"
     },
     "revision_rollback": {
       "error": "Invariant HistoryMonotonic is violated",
       "test": "TestEventStoreRevisionReplay",
       "file": "live_projection.go",
-      "old": "id, last.id, last.position); err != nil {",
-      "new": "id, last.id, last.position-min(uint64(len(rows)-1), uint64(1))); err != nil {",
-      "message": "revision rollback",
+      "old": "ON CONFLICT(session_id,type,item_id) DO UPDATE SET\n\t\t\tevent_id=excluded.event_id,payload=excluded.payload,latest_position=excluded.latest_position",
+      "new": "ON CONFLICT(session_id,type,item_id) DO NOTHING",
+      "message": "same-key revision rolled back",
       "replay": "eventstore"
     },
     "projection_ahead": {
@@ -34,17 +34,35 @@
       "file": "live_projection.go",
       "old": "id, last.id, last.position); err != nil {",
       "new": "id, last.id, last.position+1); err != nil {",
-      "message": "event SQL",
+      "message": "projection checkpoint ahead of durable WAL",
       "replay": "eventstore"
     },
     "old_state": {
       "error": "Invariant LatestDoesNotRevert is violated",
+      "test": "TestStateObservationIsBoundToItsOriginalSource",
+      "file": "state_handler.go",
+      "old": "if !h.current(r, observation.source) {",
+      "new": "if false {",
+      "message": "foreign state persisted",
+      "replay": "service"
+    },
+    "duplicate_snapshot": {
+      "error": "Invariant SnapshotAtMostOnce is violated",
       "test": "TestEventStoreRevisionReplay",
-      "file": "live_projection.go",
-      "old": "id, last.id, last.position",
-      "new": "id, rows[0].id, last.position",
-      "message": "old state overwrite",
+      "file": "replica.go",
+      "old": "snap.payloads = append(snap.payloads, payload)",
+      "new": "snap.payloads = append(snap.payloads, payload, payload)",
+      "message": "duplicate snapshot delivery",
       "replay": "eventstore"
+    },
+    "duplicate_live": {
+      "error": "Invariant LiveAtMostOnce is violated",
+      "test": "TestServiceEventStoreRevisionReplay",
+      "file": "service.go",
+      "old": "delete(publishFacts, e.EventID)",
+      "new": "",
+      "message": "duplicate live delivery",
+      "replay": "service"
     }
   },
   "replays": [
@@ -52,7 +70,13 @@
       "name": "eventstore",
       "package": "./massd/pkg/eventstore/file",
       "tests": [
-        "TestEventStoreRevisionReplay"
+        "TestEventStoreRevisionReplay",
+        "TestRevisionCrashWithLaggingProjection",
+        "TestHistoryRevisionsPreservePositionAndWAL",
+        "TestHistoryDescendingSnapshotAndCatchUp",
+        "TestSlowFlushDoesNotBlockProjectionSettlement",
+        "TestLiveAppendFlushFailurePreservesDurablePrefix",
+        "TestReopenAfterLossOfUnflushedTail"
       ]
     },
     {
@@ -63,7 +87,9 @@
         "TestStateObservationIsBoundToItsOriginalSource",
         "TestObservationLossCannotOverwriteCloseOrReplacement",
         "TestStateObservationConflictRechecksSourceBeforeRetry",
-        "TestStateProjectionLateSourceCannotDisplacePendingIdle"
+        "TestStateProjectionLateSourceCannotDisplacePendingIdle",
+        "TestHistorySurvivesKillBeforePublication",
+        "TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs"
       ]
     }
   ],

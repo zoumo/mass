@@ -1,27 +1,127 @@
------------------------------- MODULE EventStoreRevision ------------------------------
+------------------------- MODULE EventStoreRevision -------------------------
 EXTENDS Naturals, FiniteSets, Sequences
 CONSTANT Fault
-VARIABLES phase, nextID, durable, pending, crashDurable, history, applied, snapshot, live, latest, observedLatest
-EventIDs == {1, 2, 3}
-vars == <<phase, nextID, durable, pending, crashDurable, history, applied, snapshot, live, latest, observedLatest>>
-SeqSet(s) == IF Len(s) = 0 THEN {} ELSE {s[i] : i \in 1..Len(s)}
-SeqAppend(s, x) == s \o <<x>>
-LatestOfSet(s) == IF 3 \in s THEN 3 ELSE IF 2 \in s THEN 2 ELSE IF 1 \in s THEN 1 ELSE 0
-RollbackHistory(s) == IF 2 \in s THEN <<2, 1>> ELSE IF 1 \in s THEN <<1>> ELSE <<>>
-OrderedDurable(s) == (IF 1 \in s THEN <<1>> ELSE <<>>) \o (IF 2 \in s THEN <<2>> ELSE <<>>) \o (IF 3 \in s THEN <<3>> ELSE <<>>)
-Init == /\ phase = "running" /\ nextID = 1 /\ durable = {} /\ pending = {} /\ crashDurable = {} /\ history = <<>> /\ applied = <<>> /\ snapshot = {} /\ live = {} /\ latest = 0 /\ observedLatest = 0
-AppendFact == /\ phase = "running" /\ nextID <= 3 /\ pending' = pending \cup {nextID} /\ nextID' = nextID + 1 /\ UNCHANGED <<phase, durable, crashDurable, history, applied, snapshot, live, latest, observedLatest>>
-Flush == /\ phase = "running" /\ durable' = durable \cup pending /\ pending' = {} /\ UNCHANGED <<phase, nextID, crashDurable, history, applied, snapshot, live, latest, observedLatest>>
-Crash == /\ phase = "running" /\ phase' = "crashed" /\ crashDurable' = (IF Fault = "lost_flush" THEN {} ELSE durable) /\ pending' = {} /\ UNCHANGED <<nextID, durable, history, applied, snapshot, live, latest, observedLatest>>
-Recover == /\ phase = "crashed" /\ phase' = "running" /\ durable' = crashDurable /\ pending' = {} /\ UNCHANGED <<nextID, crashDurable, history, applied, snapshot, live, latest, observedLatest>>
-Project == /\ phase = "running" /\ applied' = (IF Fault = "duplicate_replay" THEN SeqAppend(OrderedDurable(durable), 1) ELSE OrderedDurable(durable)) /\ history' = (IF Fault = "revision_rollback" THEN RollbackHistory(durable) ELSE OrderedDurable(durable)) /\ snapshot' = (IF (Fault = "old_state") /\ (observedLatest > 0) THEN {1} ELSE IF Fault = "projection_ahead" THEN snapshot \cup pending ELSE durable) /\ live' = durable /\ latest' = (IF (Fault = "old_state") /\ (observedLatest > 0) THEN 0 ELSE LatestOfSet(durable)) /\ observedLatest' = (IF latest' > observedLatest THEN latest' ELSE observedLatest) /\ UNCHANGED <<phase, nextID, durable, pending, crashDurable>>
-Read == /\ phase = "running" /\ UNCHANGED vars
+VARIABLES running, wal, durable, flushed, checkpoint, history, snapshot,
+          readAt, live, currentSource, savedSource
+
+vars == <<running, wal, durable, flushed, checkpoint, history, snapshot,
+          readAt, live, currentSource, savedSource>>
+
+\* A2 has an earlier timestamp than A1. Only WAL order determines recency.
+Facts == <<"A1", "B1", "A2">>
+Key(id) == IF id = "B1" THEN "B" ELSE "A"
+SeqSet(s) == {s[i] : i \in DOMAIN s}
+Unique(s) == Len(s) = Cardinality(SeqSet(s))
+Prefix(n) == SubSeq(Facts, 1, n)
+
+\* Independent oracle for the first position and latest version of each key.
+Expected(n) == IF n = 3 THEN <<"A2", "B1">> ELSE Prefix(n)
+
+Upsert(rows, id) ==
+    LET matches == {i \in DOMAIN rows : Key(rows[i]) = Key(id)}
+    IN IF matches = {} THEN Append(rows, id)
+       ELSE IF Fault = "revision_rollback" THEN rows
+       ELSE [rows EXCEPT ![CHOOSE i \in matches : TRUE] = id]
+
+LastCandidate == IF Len(wal) < Len(Facts) THEN Len(wal) + 1 ELSE Len(Facts)
+
+Init ==
+    /\ running = TRUE
+    /\ wal = <<>>
+    /\ durable = 0
+    /\ flushed = 0
+    /\ checkpoint = 0
+    /\ history = <<>>
+    /\ snapshot = <<>>
+    /\ readAt = 0
+    /\ live = <<>>
+    /\ currentSource = 1
+    /\ savedSource = 1
+
+\* A batch contains two copies of a fresh ID, or retries an existing ID.
+\* Only a new WAL write issues a receipt, consumed once before flush.
+AppendFact ==
+    /\ running
+    /\ \E i \in 1..LastCandidate :
+        LET id == Facts[i]
+            retry == id \in SeqSet(wal)
+            \* A retained ID absent from this subscription predates recovery.
+            replay == retry /\ id \notin SeqSet(live)
+        IN /\ wal' = IF ~retry \/ (replay /\ Fault = "duplicate_replay")
+                     THEN Append(wal, id) ELSE wal
+           /\ live' = IF retry THEN live
+                      ELSE IF Fault = "duplicate_live" THEN live \o <<id, id>>
+                      ELSE Append(live, id)
+    /\ UNCHANGED <<running, durable, flushed, checkpoint, history, snapshot,
+                   readAt, currentSource, savedSource>>
+
+Flush ==
+    /\ running
+    /\ flushed' = Len(wal)
+    /\ durable' = IF Fault = "lost_flush" THEN durable ELSE Len(wal)
+    /\ UNCHANGED <<running, wal, checkpoint, history, snapshot, readAt,
+                   live, currentSource, savedSource>>
+
+Crash ==
+    /\ running
+    /\ running' = FALSE
+    /\ wal' = SubSeq(wal, 1, durable)
+    /\ live' = <<>>
+    /\ UNCHANGED <<durable, flushed, checkpoint, history, snapshot, readAt,
+                   currentSource, savedSource>>
+
+Recover ==
+    /\ ~running
+    /\ running' = TRUE
+    /\ UNCHANGED <<wal, durable, flushed, checkpoint, history, snapshot,
+                   readAt, live, currentSource, savedSource>>
+
+\* SQLite catches up one durable fact at a time, including after recovery.
+ProjectHistory ==
+    /\ checkpoint < durable
+    /\ history' = Upsert(history, wal[checkpoint + 1])
+    /\ checkpoint' = checkpoint + (IF Fault = "projection_ahead" THEN 2 ELSE 1)
+    /\ UNCHANGED <<currentSource, savedSource>>
+
+\* The replacement run has already saved its state when a late update arrives.
+ProjectState ==
+    /\ \/ /\ currentSource = 1
+          /\ currentSource' = 2
+          /\ savedSource' = 2
+       \/ /\ currentSource = 2
+          /\ currentSource' = currentSource
+          /\ savedSource' = IF Fault = "old_state" THEN 1 ELSE savedSource
+    /\ UNCHANGED <<checkpoint, history>>
+
+Project ==
+    /\ running
+    /\ (ProjectHistory \/ ProjectState)
+    /\ UNCHANGED <<running, wal, durable, flushed, snapshot, readAt, live>>
+
+Read ==
+    /\ running
+    /\ readAt' = checkpoint
+    /\ snapshot' = IF Fault = "duplicate_snapshot" /\ Len(history) > 0
+                   THEN Append(history, history[1]) ELSE history
+    /\ UNCHANGED <<running, wal, durable, flushed, checkpoint, history,
+                   live, currentSource, savedSource>>
+
 Next == AppendFact \/ Flush \/ Crash \/ Recover \/ Project \/ Read
-TypeOK == phase \in {"running", "crashed"} /\ nextID \in 1..4 /\ durable \subseteq EventIDs /\ pending \subseteq EventIDs /\ crashDurable \subseteq EventIDs /\ SeqSet(history) \subseteq EventIDs /\ SeqSet(applied) \subseteq EventIDs /\ snapshot \subseteq EventIDs /\ live \subseteq EventIDs /\ latest \in 0..3 /\ observedLatest \in 0..3
-DurableSurvivesCrash == phase = "running" \/ durable \subseteq crashDurable
-HistoryMonotonic == \A i \in 1..(Len(history)-1) : history[i] < history[i+1]
-ProjectionBounded == snapshot \subseteq durable /\ live \subseteq durable
-ReplayIdempotent == Len(applied) = Cardinality(SeqSet(applied))
-AtMostOnce == Len(history) = Cardinality(SeqSet(history)) /\ snapshot = SeqSet(history) /\ live = SeqSet(history)
-LatestDoesNotRevert == latest >= observedLatest /\ latest <= LatestOfSet(durable)
+
+TypeOK ==
+    /\ running \in BOOLEAN
+    /\ {durable, flushed, checkpoint, readAt} \subseteq 0..Len(Facts)
+    /\ {currentSource, savedSource} \subseteq {1, 2}
+    /\ \A s \in {wal, history, snapshot, live} : s \in Seq(SeqSet(Facts))
+
+DurableSurvivesCrash == running \/ wal = Prefix(flushed)
+ReplayIdempotent == Unique(wal) /\ wal = Prefix(Len(wal))
+ProjectionBounded == readAt <= checkpoint /\ checkpoint <= durable /\ durable <= Len(wal)
+HistoryMonotonic == history = Expected(checkpoint)
+HistoryAtMostOnce == Unique(history)
+SnapshotAtMostOnce == Unique(snapshot)
+LiveAtMostOnce == Unique(live)
+ReadConsistent == snapshot = Expected(readAt)
+LiveWritten == SeqSet(live) \subseteq SeqSet(wal)
+LatestDoesNotRevert == savedSource = currentSource
 =============================================================================
