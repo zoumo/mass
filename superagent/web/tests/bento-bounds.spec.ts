@@ -550,6 +550,11 @@ test('Bento Router restores the flow when the recent message limit changes', asy
   await advance(flow, 51)
   await expect(page.locator('.router-row')).toHaveCount(20)
   expect(reads.at(-1)).toBe('50/50')
+  const continued = await laneIds(flow)
+  await page.reload()
+  await expect(page.locator('.router-row')).toHaveCount(20)
+  await expect(lanes).toHaveCount(51)
+  expect(await laneIds(flow)).toEqual(continued)
   await page.goBack()
   await expect(page.locator('.router-row')).toHaveCount(50)
   expect((await laneIds(flow)).slice(0, 48)).toEqual(before)
@@ -684,4 +689,57 @@ test('Bento Issue preserves representative lanes across out-of-order times, appe
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(flow.locator('[data-flow-id=fresh]')).toHaveCount(1)
   await expect(flow.locator('[data-flow-id=e0]')).toHaveCount(0)
+})
+
+test('Bento Router replaces obsolete decisions and targets for a selected message', async ({ page }) => {
+  let target = ''
+  await page.route('**/trigger-messages?*', route => route.fulfill({ json: { items: [{
+    id: 'chosen', text: 'Chosen', activityAt: at, routing: { state: target ? 'routed' : 'pending' },
+    targets: target ? [{ id: target, issueId: target, status: 'sent', sender: 'router' }] : [],
+  }, { id: 'other', text: 'Other', activityAt: at, routing: { state: 'pending' }, targets: [] }] } }))
+  await page.route('**/internal-events?*', route => route.fulfill({ json: { items: [] } }))
+  await page.clock.install()
+  await page.goto('/console/router?id=chosen')
+  const flow = page.locator('.perspective-flow')
+  await expect(flow.locator('[data-flow-id=chosen-outcome]')).toBeVisible()
+  target = 'first'
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.locator('.router-row.expanded')).toContainText(target)
+  expect(await laneIds(flow)).toEqual([target])
+  target = 'second'
+  await page.getByRole('button', { name: '恢复自动刷新' }).click()
+  await page.clock.fastForward(5000)
+  await expect(page.locator('.router-row.expanded')).toContainText(target)
+  expect(await laneIds(flow)).toEqual([target])
+})
+
+test('Bento Ticket completes a manual refresh requested during a continuation', async ({ page }) => {
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let reads = 0
+  await page.route('**/tickets/task?*', route => route.fulfill({ json: {
+    id: 'task', title: 'Build', createdAt: at, status: 'active', currentSessionBindingId: 's0',
+  } }))
+  await page.route('**/internal-events?*', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/session-bindings?*', async route => {
+    const older = new URL(route.request().url()).searchParams.has('cursor')
+    if (older) {
+      started.resolve()
+      await release.promise
+    } else reads++
+    const items = (older ? ['s2', 's3', 's4', 's5'] : ['s0', 's1']).map(id => ({ id, createdAt: at, state: 'ready' }))
+    await route.fulfill({ json: { items, nextCursor: older ? '' : 'next' } })
+  })
+  await page.goto('/console/ticket?id=task')
+  const flow = page.locator('.perspective-flow')
+  await expect(flow.locator('li')).toHaveCount(3)
+  await flow.locator('.flow-more').click()
+  await started.promise
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  release.resolve()
+  await expect(flow.locator('li')).toHaveCount(6)
+  await expect(flow.locator('.flow-more')).toBeEnabled()
+  expect(reads).toBe(2)
+  await flow.locator('.flow-more').click()
+  await expect(flow.locator('li')).toHaveCount(7)
 })

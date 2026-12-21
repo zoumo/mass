@@ -47,7 +47,8 @@ function FlowSnapshot({ title, description, lanes, empty, scope, source, pinned 
   const snapshot = useRef<{ path?: string; rows: Map<string, FlowLane> } | null>(null)
   const previous = snapshot.current
   const reset = previous && !source?.loading && previous.path !== source?.path
-  const rows = new Map(reset ? undefined : previous?.rows)
+  // A selected Router message supplies its complete, current set of targets.
+  const rows = new Map(source && !reset ? previous?.rows : undefined)
   // Wait for the complete first preview. A poll updates details in place,
   // and a continuation contributes only previously unseen identities.
   if (!source?.loading) {

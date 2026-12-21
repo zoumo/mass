@@ -76,6 +76,8 @@ Message and Sessions lists use the available pane height on desktop.
 Keep the Router limit in the URL and on every continuation. Changing it
 starts the list on its first page and retains the selected message and
 the diagram. Restore the previous limit and scroll position on return.
+Keep the diagram's original read size and continuation across navigation
+and reloads, even when the list uses a different size.
 Keep filters, loaded rows and retry actions on read failure. Preserve the
 automatic board scan and contextual Session lookup rules.
 
@@ -87,7 +89,8 @@ Keep the diagram's order and expanded details across appends. Use stable
 identities within each object and filter. Update existing details in
 place on a poll and append new identities at the end. Retry a failed
 read from its cursor. A manual refresh starts a fresh snapshot after a
-successful read.
+successful read. If a manual refresh arrives during a continuation,
+finish the continuation first and apply the latest refresh to all sources.
 
 For Issue activity, choose representative deliveries, returns and
 Ticket actions once per snapshot. Use descending server `seq` for the
@@ -97,7 +100,8 @@ first, and replies. Append new lanes after
 those already displayed, even when older Sessions arrive after replies.
 Count each lane once and skip events other than replies. A Router
 message can contribute several lanes. A selected message limits the
-diagram to its own lanes.
+diagram to its own lanes. On each update, replace obsolete outcomes and
+targets with the selected message's current routing result.
 
 In diagnostics, show each saved Session history page in full using the
 protocol's fixed 50-event reads. Keep live previews synchronized
