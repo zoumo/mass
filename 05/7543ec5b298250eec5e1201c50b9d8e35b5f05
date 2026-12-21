@@ -1,0 +1,51 @@
+superagent/web/src/observe/TicketView.tsx
+  s_04d3f06d47a9e0::t_aa5eab04bbe2f8 109
+  s_04d3f06d47a9e0::t_24bc67e66fb7cc 86
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_04d3f06d47a9e0::t_c51321d381607a 1,36,64
+  s_04d3f06d47a9e0::t_11164d2f36fd2e 32-35,37-63,65-76,101-102,128,131,140-142
+  s_04d3f06d47a9e0::t_168a6c42787c49 149,199-223
+superagent/web/src/observe/sessions-workspace.css
+  s_04d3f06d47a9e0::t_7cd55d6f3c4f30 3-6,15,20,23-24,33
+  s_04d3f06d47a9e0::t_9990b7033bb086 1,36-46
+superagent/web/src/observe/IssueView.tsx
+  s_04d3f06d47a9e0::t_422029ad19f711 190
+  s_04d3f06d47a9e0::t_0c8678e98d1bb4 210
+superagent/web/src/observe/session-chat/session-chat.css
+  s_04d3f06d47a9e0::t_638850b4403752 204-216
+  s_04d3f06d47a9e0::t_bffb1e374581b5 176-177,182-203
+  s_04d3f06d47a9e0::t_d7a46d6d634e03 8,153,155
+  s_04d3f06d47a9e0::t_1b9561b62fdfe5 217
+  s_04d3f06d47a9e0::t_e43cb4239f20ea 179-180
+  s_04d3f06d47a9e0::t_1d962fc4d08e49 181
+  s_04d3f06d47a9e0::t_81d11e176cdbad 178
+superagent/web/src/observe/ObjectWorkspace.tsx
+  s_04d3f06d47a9e0::t_eca8e5f7cbef64 65-68
+  s_625170961063e1::t_91a632dfa4c111 64
+superagent/web/src/observe/workbench-tokens.css
+  s_04d3f06d47a9e0::t_253575d562ff9a 3-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "057543ec5b298250eec5e1201c50b9d8e35b5f05",
+  "prompts": {},
+  "sessions": {
+    "s_04d3f06d47a9e0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293ad-56a4-7202-8ac3-1cca3a022327",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_625170961063e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a292e2-a716-7c32-ad38-8cbeb582e312",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
