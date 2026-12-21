@@ -77,6 +77,7 @@
 }
 
 .board-viewport {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -185,4 +186,143 @@
 
 @media (max-width: 900px) {
   .board-lane { flex-basis: min(280px, 100%); }
+}
+
+.board-filter {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 14px;
+  color: var(--wb-muted);
+  font-size: 13px;
+}
+
+.board-filter-field,
+.board-filter-kinds {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  background: var(--wb-panel);
+  border-radius: var(--radius-sm);
+}
+
+.board-filter-field {
+  position: relative;
+  flex: 0 1 300px;
+  min-width: 0;
+  --field-border: var(--wb-line);
+  box-shadow: inset 0 0 0 1px var(--field-border);
+}
+
+.board-filter-field > svg { position: absolute; left: var(--space-3); pointer-events: none; }
+.board-filter-field:hover { --field-border: var(--wb-control-border); }
+.board-filter-field:has(input:not(:placeholder-shown)) { color: var(--wb-accent); --field-border: currentColor; }
+.board-filter-field:has(input:focus) { outline: 2px solid var(--wb-focus); outline-offset: -1px; }
+
+.board-filter-field input {
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  padding-inline: 36px var(--space-1);
+  color: var(--wb-text);
+  outline: none;
+  text-overflow: ellipsis;
+}
+
+.board-filter-field input::-webkit-search-cancel-button { display: none; }
+.board-filter-field button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 100%;
+  color: var(--wb-muted);
+  border-radius: 6px;
+}
+
+.board-filter-field button:hover,
+.board-filter-kinds label:hover {
+  background: var(--wb-panel-raised);
+  color: var(--wb-text);
+}
+
+.board-filter-kinds {
+  flex: none;
+  padding: 2px;
+  box-shadow: inset 0 0 0 1px var(--wb-line-soft);
+}
+
+.board-filter-kinds label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding-inline: var(--space-3);
+  border-radius: 6px;
+  font-weight: 550;
+}
+
+.board-filter-kinds input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.board-filter-kinds label:has(:focus-visible) { outline: 2px solid var(--wb-focus); outline-offset: -1px; }
+.board-filter-kinds label:has(:checked) { background: var(--wb-selected); color: var(--wb-text); }
+.board-filter-kinds [data-kind="issue"]:has(:checked) { color: var(--wb-issue); }
+.board-filter-kinds [data-kind="ticket"]:has(:checked) { color: var(--wb-ticket); }
+.board-filter-count {
+  flex: none;
+  white-space: nowrap;
+  color: var(--wb-accent);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.board-filter-count span { color: var(--wb-muted); }
+.board-filter-count:empty { display: none; }
+
+@media (max-width: 900px) {
+  .board-filter-field { flex-basis: 280px; }
+}
+
+@media (max-width: 650px) {
+  .board-filter { gap: var(--space-2); font-size: 12px; }
+  .board-filter-field, .board-filter-kinds { height: 36px; }
+  .board-filter-field button { flex-basis: 36px; }
+  .board-filter-field > svg { left: var(--space-2); }
+  .board-filter-field input { padding-inline-start: 28px; font-size: 16px; }
+  .board-filter-field input::placeholder { font-size: 12px; }
+  .board-filter-kinds label { padding-inline: var(--space-2); }
+  .board-filter-count {
+    min-width: 24px;
+    padding: 2px 4px;
+    text-align: center;
+    background: var(--wb-selected);
+    border-radius: 6px;
+  }
+  .board-filter-count span { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+@media (max-width: 440px) {
+  .board-filter-field:has(button) > svg { display: none; }
+  .board-filter-field:has(button) input { padding-inline-start: var(--space-2); }
+  .board-filter-kinds label { padding-inline: 6px; }
+}
+
+@media (max-width: 380px) {
+  .board-filter-count { position: absolute; width: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+.board-filter-empty {
+  position: absolute;
+  top: 50%;
+  align-self: center;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--wb-panel);
+  color: var(--wb-muted);
+  pointer-events: none;
 }

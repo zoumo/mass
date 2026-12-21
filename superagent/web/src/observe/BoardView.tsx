@@ -4,6 +4,7 @@ import { formatTime, type WorkbenchRow } from '../workbench'
 import { navigate, usePages, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
 import { StatusToken, TypeLabel } from './WorkItemPresentation'
+import BoardSearch from './BoardSearch'
 import './board.css'
 
 type Item = WorkbenchRow & { id: string; title: string; status: string; createdAt: string; updatedAt?: string; issueId?: string }
@@ -11,22 +12,30 @@ type Parent = Pick<Item, 'id' | 'title'>
 type WorkItem = Item & { type: 'issue' | 'ticket'; parent?: Parent }
 type TicketStats = { total: number; completed: number }
 
-type BoardPosition = {
-  path: string
-  card: string
-  left: number
-  tops: number[]
+type BoardScroll = { left: number; tops: number[] }
+type BoardPosition = BoardScroll & { path: string; card: string }
+
+function readScroll(container: HTMLDivElement): BoardScroll {
+  return {
+    left: container.scrollLeft,
+    tops: Array.from(container.querySelectorAll('.lane-items, .board-column-items'), lane => lane.scrollTop),
+  }
+}
+
+function restoreScroll(container: HTMLDivElement, scroll: BoardScroll) {
+  container.scrollLeft = scroll.left
+  container.querySelectorAll('.lane-items, .board-column-items').forEach((lane, index) => {
+    lane.scrollTop = scroll.tops[index] || 0
+  })
 }
 
 function rememberCard(event: MouseEvent<HTMLDivElement>) {
   const card = (event.target as Element).closest('a')
   if (!card || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-  const container = event.currentTarget
   const observerBoard: BoardPosition = {
     path: currentPath(),
     card: card.pathname + card.search,
-    left: container.scrollLeft,
-    tops: Array.from(container.querySelectorAll('.lane-items, .board-column-items'), lane => lane.scrollTop),
+    ...readScroll(event.currentTarget),
   }
   // navigate copies this entry into the detail, including subsequent parent and Session visits.
   history.replaceState({ ...history.state, observerBoard }, '')
@@ -100,82 +109,106 @@ export default function BoardView({ query }: ViewProps) {
   const mode = query.get('filter') || 'current'
   const search = query.get('search') || ''
   const legacy = query.get('prototype') === 'legacy'
+  const rawKind = query.get('kind')
+  const kind = !legacy && (rawKind === 'issue' || rawKind === 'ticket') ? rawKind : 'all'
+  const term = search.trim().toLowerCase()
+  const filtered = Boolean(term) || kind !== 'all'
   const autoPageLimit = legacy ? undefined : maxBoardPages
   const issues = usePages<Item>('issues?limit=100&order=newest&preview=true', autoPageLimit)
   const tickets = usePages<Item>('tickets?limit=100&order=newest&preview=true', autoPageLimit)
-  const issueRows = issues.data || []
-  const ticketRows = tickets.data || []
-  const issueById = new Map(issueRows.map(issue => [issue.id, issue]))
-  const parentForTicket = (ticket: Item): Parent | undefined => {
-    if (!ticket.issueId) return undefined
-    const title = typeof ticket.issueTitle === 'string' ? ticket.issueTitle : ticket.issueId
-    return issueById.get(ticket.issueId) || { id: ticket.issueId, title }
-  }
-  const items = useMemo(() => {
-    const lower = search.trim().toLocaleLowerCase()
-    const matches = (item: WorkItem) => !lower || [item.title, item.id, item.parent?.title, item.parent?.id].filter(Boolean).some(value => String(value).toLocaleLowerCase().includes(lower))
-    const allowed = (item: WorkItem) => {
-      if (!lanes.some(lane => lane.status === item.status)) return false
-      if (mode === 'all') return true
-      if (mode === 'attention') return item.status === 'blocked' || (item.type === 'issue' && item.status === 'active')
-      return showCompleted || !['completed', 'canceled'].includes(item.status)
+  // Resolve parents and progress against complete snapshots, even when a filter hides them.
+  const { items, ticketStats } = useMemo(() => {
+    const issueRows = issues.data || []
+    const ticketRows = tickets.data || []
+    const issueById = new Map(issueRows.map(issue => [issue.id, issue]))
+    const ticketStats = new Map<string, TicketStats>()
+    const items: WorkItem[] = issueRows.map(issue => ({ ...issue, type: 'issue' }))
+    for (const ticket of ticketRows) {
+      let parent: Parent | undefined
+      if (ticket.issueId) {
+        const title = typeof ticket.issueTitle === 'string' ? ticket.issueTitle : ticket.issueId
+        parent = issueById.get(ticket.issueId) || { id: ticket.issueId, title }
+        const stats = ticketStats.get(ticket.issueId) || { total: 0, completed: 0 }
+        stats.total++
+        if (ticket.status === 'completed') stats.completed++
+        ticketStats.set(ticket.issueId, stats)
+      }
+      items.push({ ...ticket, type: 'ticket', parent })
     }
-    const visibleIssues = issueRows.filter(issue => {
-      const item = { ...issue, type: 'issue' as const }
-      return allowed(item) && matches(item)
-    })
-    const visibleTickets = ticketRows.filter(ticket => {
-      const parent = parentForTicket(ticket)
-      const item = { ...ticket, type: 'ticket' as const, parent }
-      return allowed(item) && matches(item)
-    })
-    return { issues: visibleIssues.map(issue => ({ ...issue, type: 'issue' as const })), tickets: visibleTickets.map(ticket => ({
-      ...ticket,
-      type: 'ticket' as const,
-      parent: parentForTicket(ticket),
-    })) }
-  }, [issueRows, ticketRows, issueById, mode, search, showCompleted])
-  const ticketStats = new Map<string, TicketStats>()
-  for (const ticket of ticketRows) {
-    if (!ticket.issueId) continue
-    const current = ticketStats.get(ticket.issueId) || { total: 0, completed: 0 }
-    current.total += 1
-    if (ticket.status === 'completed') current.completed += 1
-    ticketStats.set(ticket.issueId, current)
-  }
-  const visibleItems = [...items.issues, ...items.tickets]
+    return { items, ticketStats }
+  }, [issues.data, tickets.data])
+
+  const candidates = items.filter(item => {
+    if (!lanes.some(lane => lane.status === item.status)) return false
+    if (mode === 'all') return true
+    if (mode === 'attention') return item.status === 'blocked' || (item.type === 'issue' && item.status === 'active')
+    return showCompleted || !['completed', 'canceled'].includes(item.status)
+  })
+  const visibleItems = candidates.filter(item => {
+    if (kind !== 'all' && item.type !== kind) return false
+    return !term || [item.title, item.id, item.parent?.title, item.parent?.id]
+      .some(value => value?.toLowerCase().includes(term))
+  })
   const columns = lanes.map(lane => ({
     ...lane,
     items: visibleItems.filter(item => item.status === lane.status),
   }))
   const board = useRef<HTMLDivElement>(null)
   const ready = Boolean(issues.data && tickets.data)
+  const savedScroll = useRef<BoardScroll | null>(null)
+  const previousFilter = useRef({ term, kind })
   useLayoutEffect(() => {
-    // Position the initial view once, without moving the board on polling updates.
+    // Reposition on entry and filter edits only. Polling must leave the reader in place.
     const container = board.current
     if (!ready || !container) return
+    const changed = previousFilter.current.term !== term || previousFilter.current.kind !== kind
+    previousFilter.current = { term, kind }
     const position: BoardPosition | undefined = history.state?.observerBoard
-    if (position?.path === currentPath()) {
-      container.scrollLeft = position.left
-      container.querySelectorAll('.lane-items, .board-column-items').forEach((lane, index) => {
-        lane.scrollTop = position.tops[index] || 0
-      })
+    if (!changed && position?.path === currentPath()) {
+      restoreScroll(container, position)
       const card = container.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(position.card)}"]`)
       card?.focus({ preventScroll: true })
       card?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       return
     }
-    if (container.scrollLeft !== 0) return
+    if (legacy) return
+    if (!filtered && savedScroll.current) {
+      restoreScroll(container, savedScroll.current)
+      savedScroll.current = null
+      return
+    }
+    if (!changed && container.scrollLeft !== 0) return
+    if (changed) container.querySelectorAll('.lane-items').forEach(lane => { lane.scrollTop = 0 })
     const first = container.querySelector('.lane-card')?.closest('.board-lane')
     if (!first) return
     const lane = first.getBoundingClientRect()
     const viewport = container.getBoundingClientRect()
-    if (lane.right > viewport.right) container.scrollLeft = lane.left - viewport.left
-  }, [ready, legacy])
+    if (lane.left < viewport.left || lane.right > viewport.right) {
+      container.scrollLeft += lane.left - viewport.left
+    }
+  }, [ready, legacy, term, kind, filtered])
+
+  function updateSearch(value: string, nextKind: 'all' | WorkItem['type']) {
+    const container = board.current
+    if (container && !filtered && (value.trim() || nextKind !== 'all')) {
+      savedScroll.current = readScroll(container)
+    }
+    const url = new URL(location.href)
+    if (value) url.searchParams.set('search', value)
+    else url.searchParams.delete('search')
+    if (nextKind === 'all') url.searchParams.delete('kind')
+    else url.searchParams.set('kind', nextKind)
+    if (url.href === location.href) return
+    history.replaceState(history.state, '', url)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
 
   if (!legacy) {
     const failures = [issues.error && `Issue ${issues.error}`, tickets.error && `Ticket ${tickets.error}`].filter(Boolean)
+    const count = filtered && ready && !failures.length ? visibleItems.length : undefined
     return <div className="board-viewport">
+      <BoardSearch search={search} kind={kind} count={count} total={candidates.length} onChange={updateSearch}/>
+      {count === 0 && <p className="board-filter-empty" role="status">没有匹配的工作项</p>}
       {failures.length > 0 && <p className="read-error" role="alert">
         看板读取失败 · {failures.join('、')} · {ready ? '失败项保留上次数据' : '数据不完整'}
       </p>}
@@ -191,9 +224,10 @@ export default function BoardView({ query }: ViewProps) {
     for (const [key, value] of Object.entries(next)) value ? nextQuery.set(key, value) : nextQuery.delete(key)
     navigate(viewHref('board') + (nextQuery.size ? '?' + nextQuery : ''))
   }
+  const issueCount = visibleItems.filter(item => item.type === 'issue').length
   return <div className="board" aria-label="Issue 与 Ticket 看板">
     <section className="panel board-toolbar">
-      <div className="board-toolbar-main"><div className="board-search"><Search size={16}/><input aria-label="搜索 Issue 或 Ticket" value={search} onChange={event => setQuery({ search: event.target.value })} placeholder="搜索 Issue 或 Ticket"/></div><span className="board-count">{items.issues.length} 个 Issue · {items.tickets.length} 个 Ticket</span></div>
+      <div className="board-toolbar-main"><div className="board-search"><Search size={16}/><input aria-label="搜索 Issue 或 Ticket" value={search} onChange={event => setQuery({ search: event.target.value })} placeholder="搜索 Issue 或 Ticket"/></div><span className="board-count">{issueCount} 个 Issue · {visibleItems.length - issueCount} 个 Ticket</span></div>
       <div className="board-filters" aria-label="看板筛选">{[['current','当前工作'],['all','全部状态'],['attention','需要关注']].map(([value,label]) => <a key={value} href={viewHref('board', '', { filter: value === 'current' ? '' : value, search, completed: showCompleted ? '1' : '0' })} aria-current={mode === value ? 'true' : undefined}>{label}</a>)}<label><input type="checkbox" checked={showCompleted} onChange={event => setQuery({ completed: event.target.checked ? '1' : '0' })}/> 显示已完成和已取消</label></div>
     </section>
     <div ref={board} onClick={rememberCard} className="board-columns">{columns.filter(column => column.items.length > 0).map(column => <section className="board-column" key={column.status} aria-labelledby={'board-column-' + column.status}><header><h2 id={'board-column-' + column.status}><StatusToken compact status={column.status}/></h2><span>{column.items.length}</span></header><div className="board-column-items">{column.items.map(item => { const stats = item.type === 'issue' ? ticketStats.get(item.id) : undefined; return <Card key={item.type + '-' + item.id} item={item} ticketCount={stats?.total} completedTickets={stats?.completed}/> })}</div></section>)}</div>
