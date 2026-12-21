@@ -1,0 +1,175 @@
+superagent/web/src/observe/watchdog.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 4,10-11
+superagent/web/src/observe/conversation-card.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 1-4,25,44,46-47,50-51,56,60,63,65-66,72,75,77-78,88,106,118
+superagent/web/src/observe/sessions-workspace.css
+  s_02e9c2fcade210::t_3af8e79dcc36d0 9-10,14-15,17-18,23
+  s_310cd7c47ff3a4::t_ad1f314398d4cc 25,63-67
+  s_02e9c2fcade210::t_98799b624b8137 21-22
+  s_04d3f06d47a9e0::t_7cd55d6f3c4f30 8,11,29,35-36,71
+  s_bc8d4f820c3358::t_af1404e3fca0c1 70
+  s_310cd7c47ff3a4::t_59a5a100fc1f00 1-6,37-39,41-62,68,73
+  s_02e9c2fcade210::t_ff2a2c62e83271 32-33
+  s_02e9c2fcade210::t_65dfdbdc6f8192 34
+superagent/web/src/observe/observe.css
+  s_04d3f06d47a9e0::t_1945cdbd3ce0ca 209
+  s_bc8d4f820c3358::t_bfa5fc7088dbee 106,108-121,123,125,128-133,139-143,145-146,150-158,162-171,176-177,179-182,184-185,212,214,218,221-222
+  s_04d3f06d47a9e0::t_6301eec32d8542 178,188-191,193-197,199-204,206-208,213,215
+  s_04d3f06d47a9e0::t_462a2c922aad09 210-211
+  s_02e9c2fcade210::t_78277185d5ce30 8-18,23,31-33,43-45,47,53-54,62,68,81,90,93,144,160-161,186-187,205,216
+  s_04d3f06d47a9e0::t_f8d1f1f1c97164 107,122,124
+  s_bc8d4f820c3358::t_667d5eff143c9f 172,174
+  s_02e9c2fcade210::t_65dfdbdc6f8192 51,67,192,198,217
+  s_bc8d4f820c3358::t_51aaacb3c87b82 35,134-138,147-149,159,183,220
+  s_bc8d4f820c3358::t_f35f45dcaeb09f 219
+  s_bc8d4f820c3358::t_a7ba9766fe9d61 126-127
+  s_bc8d4f820c3358::t_d5a03181f67a40 173
+  s_02e9c2fcade210::t_1d02d1e69ad27f 48-50
+  s_bc8d4f820c3358::t_0c7c4cb56ba79a 175
+superagent/web/src/observe/message-path.css
+  s_02e9c2fcade210::t_ff2a2c62e83271 13-14,22
+  s_02e9c2fcade210::t_5717c30fbfc4bc 4,11,15-19,23-24,40,44-45,48
+superagent/web/src/observe/perspective-flow.css
+  s_02e9c2fcade210::t_ff2a2c62e83271 9,12
+  s_02e9c2fcade210::t_5717c30fbfc4bc 3,5,7,10,13-20,23-24
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_04d3f06d47a9e0::t_c51321d381607a 53,81
+  s_04d3f06d47a9e0::t_168a6c42787c49 225
+  s_02e9c2fcade210::t_0a5612e1bd2c68 15-31,142-158,160-162,224
+  s_02e9c2fcade210::t_ff2a2c62e83271 159
+  s_04d3f06d47a9e0::t_11164d2f36fd2e 49-52,54-80,82-93,118-119,167-169
+  s_310cd7c47ff3a4::t_d23666634173f9 170,188-201,203-211,214-217,219-223,226-246
+  s_310cd7c47ff3a4::t_fcabe29af78d5e 1,8,139-141
+superagent/web/src/observe/observability.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 14,16,29-30,32,52-55,63-64
+  s_02e9c2fcade210::t_cea5aec4295744 11
+superagent/web/tests/sessions-workspace.spec.ts
+  s_310cd7c47ff3a4::t_01b2fab28d2ffe 85,199-200,205-209,303
+superagent/web/src/observe/MessagePath.tsx
+  s_02e9c2fcade210::t_ff2a2c62e83271 4,187
+superagent/web/src/observe/board.css
+  s_bc8d4f820c3358::t_94c5271a4bf7d9 177,180
+  s_02e9c2fcade210::t_3af8e79dcc36d0 115,175
+  s_02e9c2fcade210::t_0c8bafca6a86e4 44-45,49,54-55,95,114,122,125-131,141,153-162,164,169,176
+  s_bc8d4f820c3358::t_5e1d590aa85ed5 79-86,89-93,96,98-106,109,111-113,116,118-121,123-124,133-134,138-139,144-152,163,165-166,168,170-174,178-179
+  s_bc8d4f820c3358::t_dbb9417fd30246 78,87-88,97,107
+  s_02e9c2fcade210::t_65dfdbdc6f8192 29,56,58-59
+  s_04d3f06d47a9e0::t_e699d325edaccc 33-35,37-43,46-48,50-53,57,60
+  s_bc8d4f820c3358::t_25f0805fc6aaca 108,110,117,132,142
+  s_bc8d4f820c3358::t_540a187bfb4282 61-77
+  s_bc8d4f820c3358::t_3e0d30e6425755 135-137,140
+  s_04d3f06d47a9e0::t_097515ac7bc9b6 36
+  s_bc8d4f820c3358::t_66c2b474c3bc2a 94,167
+  s_bc8d4f820c3358::t_516d3a1616d96c 143
+superagent/web/src/observe/TicketView.tsx
+  s_02e9c2fcade210::t_98799b624b8137 3,5,91
+  s_04d3f06d47a9e0::t_aa5eab04bbe2f8 110
+  s_04d3f06d47a9e0::t_24bc67e66fb7cc 87
+  s_02e9c2fcade210::t_6fd64fda9eb70e 67
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_02e9c2fcade210::t_ff2a2c62e83271 4,63
+superagent/web/src/observe/router.css
+  s_02e9c2fcade210::t_cea5aec4295744 4
+  s_02e9c2fcade210::t_5717c30fbfc4bc 6,8,10,12,17-19,21,24-25,29-30,32,34-35,41,58
+superagent/web/src/observe/diagnostics/RecordDetail.tsx
+  s_02e9c2fcade210::t_ff2a2c62e83271 4,57-59
+superagent/web/tests/observer.spec.ts
+  s_bc8d4f820c3358::t_af1404e3fca0c1 148
+superagent/web/src/observe/IssueView.tsx
+  s_04d3f06d47a9e0::t_422029ad19f711 191
+  s_02e9c2fcade210::t_98799b624b8137 5-6,195
+  s_02e9c2fcade210::t_7184b2326444c5 177,211,216
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_bc8d4f820c3358::t_0acc9388d07b04 1,107-116,118,128,130-135,169
+  s_310cd7c47ff3a4::t_5aa81d8d35b26a 168,170-171,550-564,566-581,583-596,598-612,657-665
+superagent/web/src/observe/structured-content.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 9,21
+superagent/web/src/observe/workbench-tokens.css
+  s_02e9c2fcade210::t_3af8e79dcc36d0 42
+  s_02e9c2fcade210::t_ff2a2c62e83271 4
+  s_02e9c2fcade210::t_0c8bafca6a86e4 1-3,5-7,10-30,34,36,38-39,41
+superagent/web/src/observe/ticket.css
+  s_02e9c2fcade210::t_98799b624b8137 5-6,11-12,17
+superagent/web/src/observe/conversation.css
+  s_02e9c2fcade210::t_5717c30fbfc4bc 21-22,29,33,36-37,40,54,56,58,64,69,71
+superagent/web/src/observe/IssueConversation.tsx
+  s_02e9c2fcade210::t_ff2a2c62e83271 5,353
+  s_02e9c2fcade210::t_98799b624b8137 4,152,374
+superagent/web/src/observe/ObjectWorkspace.tsx
+  s_02e9c2fcade210::t_98799b624b8137 4-5,79
+  s_04d3f06d47a9e0::t_eca8e5f7cbef64 66-69
+  s_02e9c2fcade210::t_a9fe60d52a9c63 70
+superagent/web/src/observe/issue.css
+  s_02e9c2fcade210::t_98799b624b8137 1,3,7-8,11,15,19,21,23
+  s_02e9c2fcade210::t_ff2a2c62e83271 14
+  s_02e9c2fcade210::t_6f32dec2546cba 32
+superagent/web/src/observe/App.tsx
+  s_bc8d4f820c3358::t_fe3435599f0b81 46,88
+  s_02e9c2fcade210::t_0a5612e1bd2c68 91,93
+  s_bc8d4f820c3358::t_51aaacb3c87b82 2-3,19-29,47,51,94-100,106-114,116-126
+  s_04d3f06d47a9e0::t_8e984a57a01c20 127-128,133,135
+  s_bc8d4f820c3358::t_cb65aef4318f04 89-90,92,134,136
+  s_bc8d4f820c3358::t_2ab4e9b90e5d5a 137
+superagent/web/src/observe/session-chat/session-chat.css
+  s_02e9c2fcade210::t_cea5aec4295744 147-148
+  s_bc8d4f820c3358::t_af1404e3fca0c1 165-166
+  s_04d3f06d47a9e0::t_bffb1e374581b5 190
+  s_04d3f06d47a9e0::t_1b9561b62fdfe5 207
+  s_04d3f06d47a9e0::t_1d962fc4d08e49 193
+  s_04d3f06d47a9e0::t_638850b4403752 194-206
+  s_02e9c2fcade210::t_ff2a2c62e83271 94
+  s_04d3f06d47a9e0::t_e43cb4239f20ea 192
+  s_04d3f06d47a9e0::t_d7a46d6d634e03 22
+  s_02e9c2fcade210::t_9020ca62258ce4 2,24-25,33-34,36,43,50,55-56,58-60,64,69,71,73-76,78,81,85-86,92,99,101,103,108-113,129,136-137,142-143,145,150,153-156,161,183,185-186,188,191
+  s_bc8d4f820c3358::t_0acc9388d07b04 4-21,23,176
+  s_bc8d4f820c3358::t_01f73a5c75d469 173-175
+superagent/web/src/observe/BoardView.tsx
+  s_bc8d4f820c3358::t_4babb0412c542e 68
+  s_02e9c2fcade210::t_0c8bafca6a86e4 5,36-37,153
+  s_bc8d4f820c3358::t_b0f397a5043da8 123-138
+  s_bc8d4f820c3358::t_149ab36035c2c2 90
+  s_bc8d4f820c3358::t_812f745fd674f2 46-49,70
+  s_04d3f06d47a9e0::t_bc5a5bf9f0998d 151
+  s_bc8d4f820c3358::t_5e1d590aa85ed5 32-35,38-45,50-67,69,110,118-122,139-142
+  s_02e9c2fcade210::t_0a8685a80e07c7 1-3,11-18,24,71,73,92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "f141a69c8aed9c8dd21ac4ba17d53eef270b328b",
+  "prompts": {},
+  "sessions": {
+    "s_02e9c2fcade210": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a297e8-a845-7983-8a13-7651128812a5",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_04d3f06d47a9e0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293ad-56a4-7202-8ac3-1cca3a022327",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_310cd7c47ff3a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a297fe-1b0d-7ab2-94b7-19fb3b01b290",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_bc8d4f820c3358": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29697-e2e4-7ae1-b80d-585ad285ca40",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
