@@ -1,9 +1,57 @@
-# Superagent Web UI and UX standard
+# Superagent Web UI and UX standard — Bento Grid 2.0
 
 The console opens at `/console/` on the Issue and Ticket board. Use this
 standard when building or reviewing a console view. See
 [local development](../../README.md#develop-the-web-locally) for startup and
 [Core API](../api/core.md#session-chat) for Session access rules.
+
+## Bento Grid 2.0 layout
+
+Bento Grid 2.0 is the console's name for its adaptation of
+[Setproduct's bento grid guide](https://www.setproduct.com/blog/bento-grid-layout-design-guide).
+Start a new view by naming the reader's main task. Give it the largest area
+and reserve smaller regions for selection and context. Add a pane only
+when the reader needs it alongside the main task. Keep the number of
+regions fixed as data grows. Append rows or events within their pane.
+
+| Reader's task | Layout | Narrow reading order |
+| --- | --- | --- |
+| Browse Issues or Tickets | Keep rows in one list. Give the selected detail the remaining width and place properties beside the body. | Move properties below the body first. At the [list breakpoint](#issue-and-ticket-details), switch between list and detail. |
+| Follow a Session | Place the conversation between a resizable list and a compact summary. | Move the summary below the conversation first, then stack all three panes in source order. |
+| Inspect telemetry | Give the Trace waterfall more space than span details. Place comparable Metrics plots side by side with sample values below each plot. | Keep the query first. Move span details below the waterfall. Stack Metrics plots in one column. |
+| Compare states | The board is the exception to area-based priority. Keep four equal lanes for peer states. Omit hero panels and extra summary cards. | Preserve lane order and scroll sideways. |
+
+Align adjacent regions along the top. Let the workspace set a common row
+height for full-height panes and lanes. Let detail sections grow with their
+content. Scroll long lists, transcripts and waterfall rows inside their
+regions. Keep visual, DOM and keyboard order consistent as panes stack.
+
+Use the [workspace spacing](#navigation-and-spacing) between modules and
+tighter spacing within them. Match corner radii across peers and reduce
+them inside a panel. Sessions uses a 12 px radius for panels and 8 px for rows.
+Use whitespace and subtle dividers between groups, with at most one outer
+border per module.
+
+### Sizing a Sessions workspace
+
+With the default list width, subtract the rail and both side paddings first.
+At 1440 × 900 px that leaves `1440 - 56 - 2 × 28 = 1328 px` across and
+`900 - 2 × 24 = 852 px` high.
+
+```text
+1440 px viewport
+| List 390      |10| Conversation 668         |10| Summary 250 |
+
+390 px viewport
+| List         310 |
+| Conversation 310 |
+| Summary      310 |
+```
+
+The divider takes 10 px. The [Sessions grid](../../web/src/observe/sessions-workspace.css)
+includes the 10 px left margin in the 260 px summary track. The conversation gets
+`1328 - 390 - 10 - 260 = 668 px`. At 390 px, each pane gets the full
+`390 - 48 - 2 × 16 = 310 px` workspace width.
 
 ## Navigation and spacing
 
@@ -23,8 +71,10 @@ is invalid, hide the link in Sessions and return to the object's detail
 from its properties page.
 
 The [workspace](../../web/src/observe/observe.css) owns the outer padding.
-Components own their internal spacing and scrolling. Use a 4 px spacing scale
-and allow 16 px between modules and between a local toolbar and its results.
+Components own their internal spacing and scrolling.
+Use a 4 px spacing scale. The default gap between modules and between a
+local toolbar and its results is 16 px. The Issue and Ticket workspaces
+use a 20 px gap between list and detail.
 
 | Viewport width | Rail | Top padding | Padding per side | Board lane |
 | --- | ---: | ---: | ---: | ---: |
@@ -38,8 +88,6 @@ Use the shared [color tokens](../../web/src/observe/workbench-tokens.css).
 In the default dark palette, the rail (`--wb-rail`, `#0a0a0d`) frames the
 canvas (`--wb-canvas`, `#101012`). Place neutral cards and panels
 (`--wb-panel`, `#17171a`) on the canvas or a lane (`--wb-lane`, `#1b1b1d`).
-Separate groups with space and subtle dividers. Limit each module to one
-outer border.
 
 - Use `--wb-text` for primary content and `--wb-muted` or `--wb-faint` for
   secondary content. Aim for 15–16 px semibold module headings, 13–14 px
@@ -77,7 +125,7 @@ its last complete snapshot.
 If none exists, mark the data incomplete and show a dash for unknown empty
 counts. Clear the alert when both reads succeed.
 
-Set the gap between lanes to 14 px. Scroll the board horizontally and each
+Use a 14 px lane radius and a 14 px gap. Scroll the board horizontally and each
 card list vertically. Keep the 48 px lane headers in view. Once both collections
 have complete snapshots, bring the first nonempty lane into view only
 if it is clipped or off screen. Keep the initial position if all lanes are
@@ -135,7 +183,8 @@ parent into view at the current zoom. A query for a different Trace ID
 derives its source from the new Trace's events. At viewport widths up to
 900 px, place span details below the waterfall.
 
-On Metrics, clicking the plot or moving the sample slider by keyboard saves
+At viewport widths up to 820 px, [Metrics plots](../../web/src/observe/performance.css)
+stack in a single column. Clicking a plot or moving the sample slider by keyboard saves
 the timestamp in the URL. Hovering previews the nearest sample while keeping
 the saved timestamp. Reloading restores the saved sample if it is available.
 
@@ -177,9 +226,16 @@ From the repository root, run `git diff --check` and
 [board scrolling](../../web/tests/board.spec.ts) and
 [Sessions layout and access](../../web/tests/sessions-workspace.spec.ts).
 
-- Check the rail, padding and scroll boundaries at 1440 × 900, 1024 × 768
-  and 390 × 844. Verify that long titles and IDs stay inside their panels.
+- At 1440 × 900 with the default list width, compare the Sessions pane
+  bounds with the [sizing example](#sizing-a-sessions-workspace). Check
+  that all three share top and bottom edges. Scroll the transcript and
+  verify that the list and summary stay put.
+- At 1024 × 768 and 390 × 844, check rail width, padding and scroll
+  boundaries. Tab through each view and compare focus order with the
+  [layout table](#bento-grid-20-layout). Check that long titles and IDs stay
+  inside their panels and the page fits the viewport width.
 - Exercise two long lanes, empty lanes and a late response from one collection.
+  Verify that all four lanes stay equal in width as the board scrolls sideways.
   Check initial positioning, scroll manually, then wait for fresh data.
   Verify card destinations, parent links in details, counts and time fallbacks.
 - Navigate by keyboard through the rail, lists and record links. Check focus,
