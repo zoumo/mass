@@ -134,6 +134,33 @@ test('board return without the Navigation API keeps the original link and select
   expect(await page.evaluate(() => 'navigation' in window && window.navigation)).toBeUndefined()
 })
 
+test('slow board return keeps the newly focused Issue in view when Tickets arrive', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const filters = await openBoard(page)
+  const board = page.getByLabel('Issue 与 Ticket 看板')
+  const completed = board.locator('a[href="/console/ticket?id=mass-t42"]')
+  const active = board.getByRole('region', { name: '进行中' }).getByRole('link')
+  await completed.click()
+  await expect(page).toHaveURL('/console/ticket?id=mass-t42')
+  const release = Promise.withResolvers<void>()
+  await page.route('**/apis/core/v1/tickets?*', async route => {
+    await release.promise
+    await route.fallback()
+  }, { times: 1 })
+  try {
+    await page.getByRole('link', { name: '返回看板' }).click()
+    await expect(active).toBeInViewport({ ratio: 1 })
+    await filters.getByRole('radio', { name: '全部' }).press('Tab')
+    await expect(active).toBeFocused()
+    await expect(completed).toHaveCount(0)
+  } finally {
+    release.resolve()
+  }
+  await expect(active).toContainText('1/2')
+  await expect(active).toBeFocused()
+  await expect(active).toBeInViewport({ ratio: 1 })
+})
+
 for (const composing of [false, true]) {
   test(`slow board return respects ${composing ? 'IME composition' : 'search focus'} before cards load`, async ({ page }) => {
     const filters = await openBoard(page, '/console/board?search=Deploy')

@@ -18,22 +18,6 @@ type Props = {
 
 const names = { issue: 'Issue', ticket: 'Ticket' }
 
-function BoardLink() {
-  const href = boardReturnHref()
-  return <a className="object-back" href={href} aria-label="返回看板" onClick={event => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || history.state?.observerPrevious !== href) return
-    // Editing filters after Back can replace the previous entry while the detail keeps its original href.
-    const { navigation } = window as Window & {
-      navigation?: { currentEntry: NavigationHistoryEntry | null; entries(): NavigationHistoryEntry[] }
-    }
-    if (!navigation?.currentEntry) return
-    const previous = navigation.entries()[navigation.currentEntry.index - 1]
-    if (previous?.url !== event.currentTarget.href) return
-    event.preventDefault()
-    history.back()
-  }}><ArrowLeft size={15}/>看板</a>
-}
-
 function visibleContent(body?: StructuredBody) {
   if (!body) return
   if (body.type === 'markdown') return body.data.text.trim() ? body : undefined
@@ -57,7 +41,7 @@ export function ObjectDetail({ view, id, record, workspace = record?.workspace, 
   // Keep the focused board link mounted while the record loads or retries.
   const overview = <section className={record && 'panel object-overview'} aria-label={record && '基础信息'}>
     <div className={record && 'source-line'}>
-      {!propertiesOnly && <BoardLink/>}
+      {!propertiesOnly && <a className="object-back" href={boardReturnHref()} aria-label="返回看板"><ArrowLeft size={15}/>看板</a>}
       {record && <>
         <div className="object-identity">
           <TypeLabel kind={view}/><code>{id}</code><StatusToken compact status={record.status}/>

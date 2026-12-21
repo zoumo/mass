@@ -56,6 +56,9 @@ export function viewHref(view: Perspective, id = '', filters: Record<string, str
   return observerHome + view + (query.size ? '?' + query : '')
 }
 
+export type BoardPosition = { path: string; card: string; left: number; tops: number[] }
+let pendingBoardReturn: BoardPosition | undefined
+
 export function boardReturnHref(): string {
   return history.state?.observerBoard?.path || viewHref('board')
 }
@@ -97,6 +100,11 @@ export function workbenchHref(view: Perspective, state: WorkbenchFilterState, id
 export function navigate(href: string) {
   const current = location.pathname + location.search
   if (href === current) return
+  if (href === history.state?.observerBoard?.path && href === history.state.observerPrevious) {
+    pendingBoardReturn = history.state.observerBoard
+    history.back()
+    return
+  }
   const target = new URL(href, location.origin)
   const previous = new URL(current, location.origin)
   const workspace = (url: URL) => {
@@ -114,8 +122,17 @@ export function navigate(href: string) {
 }
 
 const listenLocation = (onChange: () => void) => {
-  window.addEventListener('popstate', onChange)
-  return () => window.removeEventListener('popstate', onChange)
+  function onPopState() {
+    const board = pendingBoardReturn
+    pendingBoardReturn = undefined
+    // Back preserves Forward. Reconcile filter edits before React reads the restored entry.
+    if (board && (location.pathname + location.search !== board.path || !history.state?.observerBoard)) {
+      history.replaceState({ ...history.state, observerBoard: board }, '', board.path)
+    }
+    onChange()
+  }
+  window.addEventListener('popstate', onPopState)
+  return () => window.removeEventListener('popstate', onPopState)
 }
 export function useObserverLocation() {
   return new URL(useSyncExternalStore(listenLocation, () => location.href))

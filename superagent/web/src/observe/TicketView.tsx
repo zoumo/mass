@@ -4,8 +4,8 @@ import { Button } from '../components/ui/button'
 import { formatTime, eventStatusLabel, stateLabel, type WorkbenchRow } from '../workbench'
 import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { observerHome, usePages, useRecord, viewHref, type ViewProps } from './observer'
-import { currentPath } from './ObjectContext'
+import { usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { currentPath, recordViewHref } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './ticket.css'
@@ -27,7 +27,7 @@ type SessionBinding = WorkbenchRow & {
 }
 
 function recordLink(view: string, id: string) {
-  return observerHome + '?' + new URLSearchParams({ view, id, mode: 'records' })
+  return recordViewHref(view, id, { mode: 'records' })
 }
 function sessionLabel(ticket: Ticket, sessionBindingId: string) {
   return sessionBindingId === ticket.currentSessionBindingId ? '当前会话' : '历史会话'
@@ -63,7 +63,7 @@ function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow
     <section className="panel related-resources">
       <h2>关联资源</h2>
       {issueId && <dl><dt>父 Issue</dt><dd><a href={viewHref('issue', issueId)}>{issue?.title || issueId}</a></dd></dl>}
-      <a href={recordLink('tickets', id)}>查看完整记录 →</a>
+      <a href={recordViewHref('tickets', id, { mode: 'records', returnTo: viewHref('ticket', id) })}>查看完整记录 →</a>
       <a href={viewHref('metrics', '', { issueId, ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>
       {!!ticket.traceAssociations?.length && <TraceLinks associations={ticket.traceAssociations} at={ticket.createdAt}
         context={{ issueId, ticketId: id, returnTo: currentPath() }}/>}
