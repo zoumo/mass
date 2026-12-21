@@ -57,7 +57,6 @@ paths when you upgrade to a release that supports `rootDir`.
    | `core.dataDir` | `superagent-core-data/` next to the YAML |
    | `core.sessions.router.workspace` | `router-workspace/` inside the previous Core data directory |
    | `triggers.github.stateFile` | `trigger-state/github.sqlite` next to the YAML |
-   | `exporter.stateFile` | `exporter-state/state.sqlite` next to the YAML |
 
    For the Router, use the original absolute workspace string. A different
    path to the same directory does not preserve the Router binding.
@@ -73,7 +72,7 @@ locations before returning to the previous layout.
 
 ## Cut over to Issues
 
-Core schema 41, exporter state 4, GitHub queue 7 and DWS queue 6 require a fresh cutover from
+Core schema 41, GitHub queue 7 and DWS queue 6 require a fresh cutover from
 earlier layouts. Use the matching binaries and role clients together.
 Core schema 41 reserves one current binding per role and owner. Each Session UID
 has a unique binding and credential across restarts and reopenings. Replacement
@@ -92,11 +91,11 @@ on each `trigger_message` ref whose original content the recipient needs
 immediately. Check the delivered blocks and retrieve missing content with
 `get_trigger_message`. See [Selecting original Messages](../superagent/docs/architecture/role-mcp.md#selecting-original-messages).
 
-1. Pause intake and stop the old Trigger, exporter and Core owners. Record
+1. Pause intake and stop the old Trigger and Core owners. Record
    pending inputs, Outbox receipts, scheduled tasks and unconfirmed remote
    writes. Preserve the entire old directories including SQLite sidecars,
    credentials, configuration and binaries.
-2. Select a new empty Core `dataDir` and exporter `stateFile`. Isolate Trigger
+2. Select a new empty Core `dataDir`. Isolate Trigger
    state with new database paths to keep queued payloads with their original Core. Use a distinct `sessions.namespace` if sharing standalone MASS.
    Retain the old deployment for historical reads and rollback.
 3. Start Core. Check `/readyz`, `core.schemaVersion` in `/status`, Router
@@ -155,14 +154,15 @@ client endpoints and start the previous binaries with their original
 configuration and directories. Keep the new deployment's directories for
 reconciliation.
 
-## Upgrade the Superagent exporter
+## Remove the Superagent exporter
 
-Follow [Cut over to Issues](#cut-over-to-issues). Start with a new exporter
-state file. Verify workspace and silent note support, then check parent and
-child card IDs in Core metadata. Check `lastPublishedReplyId` against the
-Ticket's `ticket_reply` history. Restart with the same state file and verify
-that already confirmed notes appear once. Preserve earlier cards and resolve
-any uncertain remote writes against their original deployment.
+The standalone `superagent-exporter` binary, `superagent/exporter` module, and
+Compose `exporter` section have been removed. Before upgrading, remove any
+`exporter` section from your Compose YAML; Compose rejects unknown top-level
+sections. Stop any external `superagent-exporter` processes or service units.
+If you need to retain prior sync records, archive the existing
+`exporter-state/state.sqlite` file and its SQLite sidecars. Core's change list
+and `/meta/{namespace}` HTTP APIs remain unchanged.
 
 ## `massd` upgrades
 
