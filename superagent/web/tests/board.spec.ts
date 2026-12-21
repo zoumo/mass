@@ -77,7 +77,7 @@ test('the board keeps four fixed lanes and scrolls long lists independently', as
 })
 
 test('returning after a board load failure restores the selected card and both scrolled lanes', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 620 })
+  await page.setViewportSize({ width: 390, height: 300 })
   const issues = Array.from({ length: 12 }, (_, i) => ({ ...issue, id: 'i-' + i }))
   const tickets = Array.from({ length: 12 }, (_, i) => ({ ...ticket, id: 't-' + i }))
   await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items: issues } }))
@@ -93,11 +93,13 @@ test('returning after a board load failure restores the selected card and both s
   await card.scrollIntoViewIfNeeded()
   const offsets = () => board.evaluate(node => [
     node.scrollLeft, ...Array.from(node.querySelectorAll('.lane-items'), lane => lane.scrollTop),
+    node.closest('.board-viewport')!.scrollTop,
   ])
   const before = await offsets()
   expect(before[0]).toBeGreaterThan(0)
   expect(before[2]).toBe(300)
   expect(before[3]).toBeGreaterThan(0)
+  expect(before.at(-1)).toBeGreaterThan(0)
   await card.click()
   await expect(page.getByRole('alert')).toContainText('503')
   await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ status: 503 }), { times: 1 })

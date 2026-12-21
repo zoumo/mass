@@ -56,7 +56,7 @@ export function viewHref(view: Perspective, id = '', filters: Record<string, str
   return observerHome + view + (query.size ? '?' + query : '')
 }
 
-export type BoardPosition = { path: string; card: string; left: number; tops: number[] }
+export type BoardPosition = { path: string; card: string; left: number; viewportTop?: number; tops: number[] }
 let pendingBoardReturn: BoardPosition | undefined
 
 export function boardReturnHref(): string {

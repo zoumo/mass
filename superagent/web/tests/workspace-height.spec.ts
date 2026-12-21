@@ -256,3 +256,54 @@ for (const view of ['board', 'message']) {
     await expect(rows.nth(3)).toBeInViewport({ ratio: 0.99 })
   })
 }
+
+async function expectCardFocus(card: Locator) {
+  await expect(card).toBeFocused()
+  await expect(card).toHaveCSS('outline-style', 'solid')
+  await expect(card).toHaveCSS('outline-width', '2px')
+  await expect(card).toHaveCSS('outline-offset', '-2px')
+  await expect(card).toBeInViewport({ ratio: 1 })
+}
+
+for (const [width, height] of [[320, 300], [390, 300], [390, 320], [390, 340]]) {
+  test(`board keeps wrapped Tickets and the offline notice visible at ${width} × ${height}`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height })
+    const titles = ['Task', '核对发布配置'.repeat(4), '检查子任务的状态和依赖'.repeat(6)]
+    const tickets = Array.from({ length: 12 }, (_, index) => ({
+      id: 'task-' + index, issueId: 'parent', status: 'active', title: titles[index % 3],
+      createdAt: '2026-01-01T00:00:00Z',
+    }))
+    await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items: [] } }))
+    await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: tickets } }))
+    await page.goto('/console/board')
+    const cards = page.getByLabel('Issue 与 Ticket 看板').getByRole('link')
+    const alert = page.getByRole('alert').filter({ hasText: '浏览器已离线' })
+    await page.getByRole('radio', { name: '全部' }).focus()
+    for (const index of [0, 1, 2]) {
+      await page.keyboard.press('Tab')
+      const card = cards.nth(index)
+      await expectCardFocus(card)
+      const lines = await card.locator('strong').evaluate(title =>
+        Math.round(title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight)))
+      expect(lines).toBe(index + 1)
+      await expect(card.locator('time')).toBeVisible()
+      await expect(card).toContainText('属于 parent')
+      await context.setOffline(true)
+      await expect(alert).toBeInViewport({ ratio: 1 })
+      await expectCardFocus(card)
+      await context.setOffline(false)
+      await expect(alert).toHaveCount(0)
+      await expectCardFocus(card)
+    }
+    await page.keyboard.press('Tab')
+    for (const index of [2, 1, 0]) {
+      await page.keyboard.press('Shift+Tab')
+      await expectCardFocus(cards.nth(index))
+    }
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.getByRole('radio', { name: '全部' })).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.getByRole('searchbox')).toBeFocused()
+    await expect(page.getByRole('search')).toBeInViewport({ ratio: 1 })
+  })
+}
