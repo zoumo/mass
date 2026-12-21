@@ -1,0 +1,34 @@
+superagent/web/src/observe/IssueView.tsx
+  s_10eafb676fae31::t_3e31b0767412e7 174-176,178-189,195-196,198-201,205-207,224-225,227-229,233-234,250
+superagent/web/tests/object-workspace.spec.ts
+  s_10eafb676fae31::t_3de09ff554b8b7 1-82
+superagent/web/src/observe/ObjectWorkspace.tsx
+  s_10eafb676fae31::t_513bf698f086cf 46,54-55,57,59,61-64,66,86
+superagent/web/src/observe/observe.css
+  s_10eafb676fae31::t_ae9161eba42d1a 95-99,178,215-217,221-223
+superagent/web/src/observe/TicketView.tsx
+  s_10eafb676fae31::t_7ad96823d8f998 64-67,69-80,89-90,93-99,105,127,152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "4198b182a545c8d54769ea84f92e6051cfc13168",
+  "prompts": {},
+  "sessions": {
+    "s_10eafb676fae31": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29819-0520-7b83-9cb4-3d0aa849bdd5",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3de09ff554b8b7": 4,
+    "t_3e31b0767412e7": 4,
+    "t_513bf698f086cf": 4,
+    "t_7ad96823d8f998": 4,
+    "t_ae9161eba42d1a": 4
+  }
+}
