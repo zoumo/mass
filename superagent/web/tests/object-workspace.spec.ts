@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 
 const issue = { id: 'parent', title: 'Release', status: 'active', createdAt: '2026-01-01T00:00:00Z' }
 const tickets = Array.from({ length: 51 }, (_, index) => ({
@@ -67,24 +67,111 @@ for (const path of ['/console/issue?id=parent&filter=ticket', '/console/ticket?i
   })
 }
 
-test('Issue subtasks distinguish a partial page from the total and survive a properties round trip', async ({ page }) => {
+async function expectSubtasks(card: Locator, count: number) {
+  await expect(card.locator('header span')).toHaveText(String(count))
+  await expect(card.getByRole('link')).toHaveCount(count)
+  await expect(card.getByRole('combobox')).toHaveCount(0)
+  await expect(card.getByRole('button')).toHaveCount(0)
+  await expect(card).not.toContainText(/已加载|每页|加载更多/)
+}
+
+test('Issue subtasks load the complete collection and survive a properties round trip', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  const rows = Array.from({ length: 107 }, (_, i) => ({ ...tickets[0], id: 't-' + (i + 1), title: 'Task ' + (i + 1) }))
+  const reads: number[] = []
+  const lastPage = Promise.withResolvers<void>()
+  await page.route('**/apis/core/v1/tickets?*', async route => {
+    const query = new URL(route.request().url()).searchParams
+    expect(query.get('issueId')).toBe('parent')
+    expect(query.get('limit')).toBe('50')
+    const start = Number(query.get('cursor'))
+    reads.push(start)
+    if (start === 100) await lastPage.promise
+    const end = start + 50
+    return route.fulfill({ json: { items: rows.slice(start, end), nextCursor: end < rows.length ? String(end) : '' } })
+  })
   await page.goto('/console/issue?id=parent&filter=ticket')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
   const detailURL = page.url()
   const subtasks = page.getByRole('region', { name: 'Ticket 子任务' })
-  await expect(subtasks.locator('header span')).toHaveText('已加载 50')
-  const more = subtasks.getByRole('button', { name: '加载更多子任务' })
-  await more.click()
-  await expect(subtasks.locator('header span')).toHaveText('51')
-  await expect(more).toHaveCount(0)
+  try {
+    await expect.poll(() => reads).toEqual([0, 50, 100])
+    await expect(subtasks.getByRole('status')).toContainText('正在读取')
+    await expect(subtasks.locator('header span, a, select, button')).toHaveCount(0)
+  } finally {
+    lastPage.resolve()
+  }
+  await expectSubtasks(subtasks, rows.length)
+  const last = subtasks.getByRole('link').last()
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).toBeInViewport()
+  expect(await subtasks.getByRole('list').evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+  expect((await subtasks.boundingBox())!.height).toBeLessThanOrEqual(384)
   await page.getByRole('link', { name: '会话与子任务' }).click()
   await expect(page.getByLabel('基础信息').getByText('最近活动')).toBeVisible()
-  await expect(subtasks.getByRole('link')).toHaveCount(51)
+  await expectSubtasks(subtasks, rows.length)
   await expect(subtasks.getByRole('link').first()).toBeInViewport()
   await page.getByRole('link', { name: '返回 Issue 详情' }).click()
   await expect(page).toHaveURL(detailURL)
-  await expect(subtasks.getByRole('link')).toHaveCount(51)
-  await expect(subtasks.getByRole('link', { name: /Task 51/ })).toHaveAttribute('href', '/console/ticket?id=t-51&issueId=parent')
+  await expectSubtasks(subtasks, rows.length)
+  await expect(last).toHaveAttribute('href', '/console/ticket?id=t-107&issueId=parent')
+})
+
+test('Issue subtasks shrink to fit and retain the same controls at 14 and 50 Tickets', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  let count = 1
+  await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: tickets.slice(0, count) } }))
+  await page.goto('/console/issue?id=parent')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const card = page.getByRole('region', { name: 'Ticket 子任务' })
+  await expectSubtasks(card, count)
+  const short = (await card.boundingBox())!.height
+  expect(short).toBeLessThan(260)
+  for (count of [14, 50]) {
+    await page.getByRole('button', { name: '刷新', exact: true }).click()
+    await expectSubtasks(card, count)
+    const height = (await card.boundingBox())!.height
+    console.log('Issue subtasks', { short, count, height })
+    expect(height).toBeGreaterThan(short)
+    expect(height).toBeLessThanOrEqual(384)
+    await expect(page.getByLabel('最近活动每页条数')).toBeVisible()
+  }
+  count = 0
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(card).toHaveCount(0)
+})
+
+test('Issue subtasks retry a failed continuation and reject repeated cursors without publishing partial totals', async ({ page }) => {
+  let attempt = 0
+  const reads: string[] = []
+  await page.route('**/apis/core/v1/tickets?*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    reads.push(cursor || 'first')
+    if (!cursor) {
+      attempt++
+      if (attempt === 4) return route.fulfill({ json: { items: tickets.slice(0, 1) } })
+      return route.fulfill({ json: { items: tickets.slice(0, 50), nextCursor: 'last' } })
+    }
+    if (attempt === 1) return route.fulfill({ status: 503 })
+    return route.fulfill({ json: { items: tickets.slice(50), nextCursor: attempt === 3 ? 'last' : '' } })
+  })
+  await page.goto('/console/issue?id=parent')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const card = page.getByRole('region', { name: 'Ticket 子任务' })
+  const refresh = page.getByRole('button', { name: '刷新', exact: true })
+  await expect(card.getByRole('alert')).toContainText('503')
+  await expect(card.locator('header span, a, select, button')).toHaveCount(0)
+  await refresh.click()
+  await expectSubtasks(card, 51)
+  await refresh.click()
+  await expect(card.getByRole('alert')).toContainText('分页游标重复')
+  await expect(card.getByRole('alert')).toContainText('快照已过时')
+  await expect(card.locator('header span')).toHaveCount(0)
+  await expect(card.getByRole('link')).toHaveCount(51)
+  await refresh.click()
+  await expectSubtasks(card, 1)
+  await expect(card.getByRole('alert')).toHaveCount(0)
+  expect(reads).toEqual(['first', 'last', 'first', 'last', 'first', 'last', 'first'])
 })
 
 for (const width of [1440, 390]) {
@@ -377,7 +464,7 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
       expect(await open.evaluate(node => node.offsetWidth / node.parentElement!.clientWidth)).toBeGreaterThan(0.85)
       await expect(cards.last().getByRole('link', { name: '查看 Metrics' })).toBeVisible()
       if (isIssue) {
-        await expect(cards.nth(1).getByRole('listitem')).toHaveCount(50)
+        await expectSubtasks(cards.nth(1), tickets.length)
         await expect(sidebar.getByRole('link', { name: /查看 Trace/ })).toHaveCount(0)
       } else {
         await expect(overview.getByRole('region', { name: '执行配置' })).toContainText('ticket-model')

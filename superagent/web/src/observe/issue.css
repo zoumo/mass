@@ -28,6 +28,8 @@
 .issue-fact dt { color: var(--muted) }
 .issue-fact dd { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; font: inherit }
 .issue-fact pre { max-height: 280px; overflow: auto }
+.issue-subtasks { display: flex; flex-direction: column; max-height: clamp(260px, 42dvh, 384px); }
+.issue-subtasks > ul { overflow: auto; scrollbar-gutter: stable; }
 .issue-subtasks li + li { border-top: 1px solid var(--line-soft); }
 .issue-subtasks li a {
   display: grid;

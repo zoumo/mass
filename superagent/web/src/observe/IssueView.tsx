@@ -8,7 +8,7 @@ import { MarkdownBody, MarkdownText } from './StructuredContent'
 import { markdownPreview } from './markdownPreview'
 import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { observerHome, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
+import { maxCollectionPages, observerHome, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
@@ -183,20 +183,18 @@ function IssueSidebar({ id, issue, tickets }: {
 }) {
   return <aside className="detail-sidebar" aria-label="Issue 侧栏">
     <SessionAction bindingId={issue.sessionBindingId} issueId={id}/>
-    {(tickets.data?.length !== 0 || tickets.error || tickets.next) && <section className="panel paged-panel nested-page issue-subtasks" aria-label="Ticket 子任务">
+    {(tickets.data?.length !== 0 || tickets.error) && <section className="panel issue-subtasks" aria-label="Ticket 子任务">
       <header className="panel-heading"><h2>Ticket 子任务</h2>
-        <PageSize name="Ticket 子任务" page={tickets.pagination}/>
-        {tickets.data && <span>{tickets.next && '已加载 '}{tickets.data.length}</span>}
+        {tickets.data && !tickets.error && <span>{tickets.data.length}</span>}
       </header>
       {tickets.error && <ReadError message={tickets.error} stale={!!tickets.data}/>}
       {!tickets.data && !tickets.error && <p className="empty" role="status">正在读取 Ticket…</p>}
-      <ul className="page-body" key={tickets.path}>{tickets.data?.map(ticket => <li key={ticket.id}>
+      <ul>{tickets.data?.map(ticket => <li key={ticket.id}>
         <a href={viewHref('ticket', ticket.id, { issueId: id })}>
           <span><strong title={ticket.title}>{ticket.title || ticket.id}</strong>{ticket.title && <small>{ticket.id}</small>}</span>
           <StatusToken compact status={ticket.status}/>
         </a>
       </li>)}</ul>
-      {tickets.next && <Button variant="ghost" className="load-more" disabled={tickets.loading} onClick={tickets.more}>加载更多子任务</Button>}
     </section>}
     <nav className="panel related-resources" aria-label="Issue 关联记录">
       <h2>关联资源</h2>
@@ -214,7 +212,7 @@ function IssueSidebar({ id, issue, tickets }: {
 function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof typeof categories; propertiesOnly: boolean}) {
   const issue = useRecord<IssueRecord>('issues/' + encodeURIComponent(id))
   const activity = usePages<Event>(propertiesOnly ? '' : activityPath(id,filter))
-  const tickets = usePages<WorkbenchRow>('tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }))
+  const tickets = usePages<WorkbenchRow>('tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }), maxCollectionPages)
   const t = issue.data
   const error = issue.error && <ReadError message={issue.error} stale={!!t}/>
   const loading = !t && !error && <p className="panel empty" role="status">正在读取 Issue…</p>

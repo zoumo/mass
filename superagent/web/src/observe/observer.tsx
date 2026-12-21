@@ -228,6 +228,9 @@ export function useBatch(key: string, initial: number) {
   return { size, shown, save }
 }
 
+// Bound each complete collection read even if Core keeps returning distinct cursors.
+export const maxCollectionPages = 1000
+
 export function usePages<T>(source: string, autoPageLimit?: number) {
   const query = new URL(source, location.origin + '/')
   const initial = Number(query.searchParams.get('limit'))

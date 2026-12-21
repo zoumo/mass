@@ -34,9 +34,20 @@ windows. Allow the page to scroll when panes stack.
 | 651–900 px | 18 px | 280 px |
 | Up to 650 px | 16 px | Up to 280 px, limited by the available width |
 
+### Complete collections
+
+Choose the presentation for each component by how people use the
+collection. For a complete collection, follow every cursor automatically
+and publish the rows and total together after the final page. Show only
+the total beside the heading. Reject repeated cursors and stop with a
+read error if 1,000 pages still leave a continuation. On failure, flag
+any previous complete snapshot as stale and allow a refresh to retry.
+
 ### Paginated cards
 
-Use the recent Router messages card as the interaction model. Keep the
+For incremental browsing, follow the recent Router messages card.
+Keep the page size selector on single-page results and on the last page.
+Offer a load action only when more rows are available. Keep the
 heading and a collection-specific page size control accessible. Scroll
 the body independently and keep the load action within reach. Reserve
 space for the scrollbar. Appending a page, including the last one, may
@@ -46,7 +57,7 @@ move a card edge or a neighboring card by at most 1 CSS pixel.
 | --- | --- |
 | Issue activity, Ticket progress, recent Router messages, Message path and diagnostic table | `clamp(280px, 52dvh, 560px)` |
 | Issue, Ticket and Router flows | `clamp(240px, 38dvh, 420px)` |
-| Subtasks, execution Sessions, expanded routing events and saved diagnostic history | `clamp(260px, 42dvh, 384px)` |
+| Execution Sessions, expanded routing events and saved diagnostic history | `clamp(260px, 42dvh, 384px)` |
 
 Allow the heading controls to wrap. Keep at least 96 px for the body,
 allowing the card itself to scroll when the controls need more space.
@@ -54,7 +65,7 @@ Message and Sessions lists use the available pane height on desktop.
 
 Offer 20, 50 and 100 rows. Also offer 6 for Message path Ticket references
 and channel receipts, and 10 for Issue activity. Use those smaller sizes
-by default. Start subtasks, recent Messages and diagnostic tables at 50,
+by default. Start recent Messages and diagnostic tables at 50,
 manual board collections at 100 and other lists at 20. Send the selected
 `limit` with every cursor read. On a size change, start the affected list
 at its first page. Retain the selection, filters and return path. Restore
@@ -300,9 +311,11 @@ Stack sidebar cards with 16 px gaps.
    `currentSessionBindingId` as `id`. Include `issueId`, any `ticketId`,
    `group=issue` and the source path and query as `returnTo`. Disable the
    action when the current binding is absent.
-2. **Issue subtasks** link directly to Ticket details. Show ID, status
-   and up to two title lines. Scroll within the card. Load 50 at a time,
-   showing the loaded count until the total is known. Omit empty results.
+2. **Issue subtasks** always show the complete collection. Read 50
+   Tickets per request automatically. Omit empty results. Fit the card
+   to its contents up to `clamp(260px, 42dvh, 384px)` and scroll the list
+   inside it. Link each ID, status and two-line title to Ticket details.
+   One Tab from Open Session focuses the first Ticket. Enter opens it.
 3. **Related resources** include Metrics, channel receipts and registered
    pull requests for Issues, or Metrics, the parent Issue, full record and
    available Traces for Tickets.
@@ -404,7 +417,8 @@ After [preparing the environment](../../../docs/development.md), run
 - Exercise both [search patterns](#search) with IME input, keyboard
   navigation, no matches, clearing, refresh and browser history.
 - Open a [board card](../../web/tests/object-workspace.spec.ts), retry a
-  failed read, load the 51st subtask and follow properties and Session links.
+  failed read and verify the total and final link across multiple pages
+  of subtasks. Follow properties and Session links.
   Verify return paths, focus and scroll restoration.
 - Check [Session paging and access](../../web/tests/sessions-workspace.spec.ts)
   for current, historical and unavailable bindings. Check Message receipt
