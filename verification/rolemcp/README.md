@@ -18,7 +18,7 @@ python3 verification/check.py rolemcp
 | `PathIsolation` | path 决定的 role 必须等于认证 binding 的 role | `superagent/core/pkg/mcp_http.go` 的 `serveMCP` | `path` 使 role mismatch admission 失效，`TestMCPRoleEndpointReplay` 应报告跨 role 请求被接受 |
 | `CredentialIsolation` | credential 只能指向当前 binding，且 Session 身份必须仍有效 | `roles.go` 的 `authenticateRole`、`checkRoleSession`、`execution.go` 的 `checkBinding` | `stale` 放宽 archived Session 身份校验，`TestMCPRoleEndpointReplay` 接受 closed Session credential |
 | `BindingToolIsolation` | tool 必须属于当前 endpoint catalog | `mcp_http.go` 的 `prepareMCPTool`、`roleTools` | `tools` 放宽 catalog 检查，`TestMCPRoleEndpointReplay` 接受跨 role tool call |
-| `IdentityConsistency` | thread、Session 和 work 观察值与 binding snapshot 一致 | `roles.go` 的 `checkRoleSession`、`execution.go` 的 `sameBinding`、`mcp.go` 的 binding identity | `thread` 破坏 discovery identity，`TestMCPRoleEndpointReplay` 检查错误 `_meta.threadId` 不替换 binding identity |
+| `IdentityConsistency` | thread、Session 和 work 观察值与 binding snapshot 一致 | `roles.go` 的 `checkRoleSession`、`execution.go` 的 `sameBinding`、`mcp.go` 的 binding identity | `thread` 将 foreign `_meta.threadId` 写入 discovery identity，`TestMCPRoleEndpointReplay` 检查服务端 binding identity 不被客户端 metadata 污染 |
 | `SingleOwner` | recovery/replacement 只保留一个 owner | `execution.go` 的 `replaceSession`、`session_recovery.go` 的 `checkPreparation` | `double` 清除 successor 的前继 binding，`TestClaudeRouterReplacementRespectsInputAndOwnership` 检查并发 replacement 只生成一个 successor，并保留前继链 |
 | `NoOldRoleDelivery` | closing/recovery 后旧 role 不再活跃或接收投递 | `mcp_http.go` 的 inactive binding admission gate、`execution.go` 的 dispatch recheck | `late` 放宽 `mcpRequest` 的状态门，`TestMCPRoleEndpointReplay` 让 retired binding 的迟到 discovery 被接受 |
 
@@ -37,7 +37,7 @@ GOWORK=off GOPROXY=off GOMAXPROCS=2 GOFLAGS=-mod=mod go test -race -count=1 ./su
 
 ## 未覆盖边界
 
-- TLC 只覆盖有限的单 Router、单 Issue、单 Ticket 和两代 binding 交错。`PublishReplacement` 和 `LateRequest` 分别抽象 successor 发布和旧 role 迟到请求，不证明任意数量 role、并发请求或无限恢复队列。
+- TLC 只覆盖有限的单 Router、单 Issue、单 Ticket 和两代 binding 交错。`PublishReplacement` 抽象 successor 发布，`LateRequest` 与 `DispatchLate` 分别抽象旧 credential 在 closing 期间排队和 dispatch，不证明任意数量 role、并发请求或无限恢复队列。
 - 模型不执行 TLS、反向代理、HTTP body 限制、JSON-RPC 解码、MCP protocol version 和真实 bearer 文件读取。
 - 模型把 MASS Session 的网络调用抽象为 identity observation，未证明 massd、Core 和 Agent runtime 的实现等价。当前 Core 不把客户端 `_meta.threadId` 当作授权凭据，回放验证它不会覆盖服务端 binding identity。
 - `thread` mutation 改动服务端 binding identity projection，用来证明错误客户端 metadata 不会替换服务端身份。它不声称 Core 当前已经把 `_meta.threadId` 作为独立授权字段校验。

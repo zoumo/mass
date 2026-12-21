@@ -57,8 +57,8 @@
       "test": "TestMCPRoleEndpointReplay",
       "file": "mcp.go",
       "old": "\"id\": b.ID, \"role\": b.Role, \"ownerId\": b.OwnerID, \"state\": b.State,",
-      "new": "\"id\": b.ID, \"role\": \"router\", \"ownerId\": b.OwnerID, \"state\": b.State,",
-      "message": "params._meta.threadId replaced binding identity"
+      "new": "\"id\": b.ID, \"role\": b.Role, \"threadId\": \"foreign-thread\", \"ownerId\": b.OwnerID, \"state\": b.State,",
+      "message": "foreign _meta.threadId leaked into binding identity"
     },
     "double": {
       "error": "Invariant SingleOwner is violated",
