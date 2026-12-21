@@ -4,11 +4,13 @@ on:
   issues:
     types:
       - opened
+      - labeled
   pull_request_target:
     types:
       - opened
       - reopened
       - ready_for_review
+      - labeled
 
 permissions:
   issues: write
@@ -16,7 +18,7 @@ permissions:
 
 jobs:
   assign-new-issue:
-    if: github.event_name == 'issues'
+    if: github.event_name == 'issues' && github.event.action == 'opened'
     runs-on: ubuntu-latest
     steps:
       - name: Assign issue to zoumo-bot
@@ -29,9 +31,180 @@ jobs:
             --repo "$REPOSITORY" \
             --add-assignee zoumo-bot
 
+  route-labels:
+    needs: assign-new-issue
+    if: >-
+      !cancelled() &&
+      (
+        (
+          github.event_name == 'issues' &&
+          github.event.action == 'opened' &&
+          needs.assign-new-issue.result == 'success'
+        ) ||
+        (
+          github.event.action == 'labeled' &&
+          (
+            github.event_name == 'issues' ||
+            github.event_name == 'pull_request_target'
+          )
+        )
+      )
+    concurrency:
+      group: superagent-label-routing-${{ github.repository }}-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    steps:
+      - name: Route issue and pull request labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          OBJECT_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+        run: |
+          set -euo pipefail
+
+          api_root="repos/$REPOSITORY/issues/$OBJECT_NUMBER"
+          is_new_issue=false
+          if [ "$EVENT_NAME" = "issues" ] && [ "$EVENT_ACTION" = "opened" ]; then
+            is_new_issue=true
+          fi
+
+          mutex_labels() {
+            gh api --paginate --slurp "$api_root/labels?per_page=100" |
+              jq -r '
+                (add // [])[]
+                | .name as $actual
+                | ($actual | ascii_downcase) as $name
+                | select(
+                    $name == "mass-agent/needs-triage" or
+                    $name == "mass-agent/needs-info" or
+                    $name == "mass-agent/follow-up"
+                  )
+                | [$actual, $name]
+                | @tsv
+              '
+          }
+
+          count_labels() {
+            awk 'NF { count++ } END { print count + 0 }'
+          }
+
+          newest_label() {
+            local labels="$1"
+            local present
+            present=$(printf '%s\n' "$labels" | cut -f2)
+
+            gh api --paginate --slurp "$api_root/events?per_page=100" |
+              jq -r --arg present "$present" '
+                ($present | split("\n")) as $present_labels
+                | (add // [])
+                | map(select(.event == "labeled" and .label != null and .label.name != null))
+                | sort_by([(.created_at // ""), (.id // 0)])
+                | reverse
+                | map(
+                    (.label.name | ascii_downcase) as $name
+                    | select(
+                        (
+                          $name == "mass-agent/needs-triage" or
+                          $name == "mass-agent/needs-info" or
+                          $name == "mass-agent/follow-up"
+                        ) and
+                        (($present_labels | index($name)) != null)
+                      )
+                    | $name
+                  )
+                | .[0] // empty
+              '
+          }
+
+          delete_label() {
+            local actual="$1"
+            local name="$2"
+            local encoded after
+
+            encoded=$(jq -rn --arg label "$actual" '$label | @uri')
+            if gh api --method DELETE "$api_root/labels/$encoded" >/dev/null; then
+              return 0
+            fi
+
+            after=$(mutex_labels)
+            if printf '%s\n' "$after" |
+              awk -F'\t' -v name="$name" '$2 == name { found=1 } END { exit !found }'; then
+              echo "::error title=Label routing failed::Could not remove $name from $REPOSITORY#$OBJECT_NUMBER." >&2
+              return 1
+            fi
+          }
+
+          labels=$(mutex_labels)
+          added_default=false
+          if [ "$is_new_issue" = true ] &&
+            [ "$(printf '%s\n' "$labels" | count_labels)" -eq 0 ]; then
+            gh api \
+              --method POST \
+              "$api_root/labels" \
+              -f 'labels[]=mass-agent/needs-triage' >/dev/null
+            added_default=true
+          fi
+
+          attempts=0
+          while [ "$attempts" -lt 10 ]; do
+            attempts=$((attempts + 1))
+            labels=$(mutex_labels)
+            count=$(printf '%s\n' "$labels" | count_labels)
+
+            if [ "$added_default" = true ]; then
+              triage_actual=$(printf '%s\n' "$labels" |
+                awk -F'\t' '$2 == "mass-agent/needs-triage" { print $1; exit }')
+              if [ -z "$triage_actual" ]; then
+                added_default=false
+              elif [ "$count" -gt 1 ]; then
+                delete_label "$triage_actual" "mass-agent/needs-triage"
+                added_default=false
+                continue
+              fi
+            fi
+
+            if [ "$count" -le 1 ]; then
+              exit 0
+            fi
+
+            winner=$(newest_label "$labels")
+            if [ -z "$winner" ]; then
+              echo "::error title=Label routing needs manual review::Cannot determine the newest current mutually exclusive label for $REPOSITORY#$OBJECT_NUMBER." >&2
+              exit 1
+            fi
+
+            loser_actual=
+            loser_name=
+            while IFS=$'\t' read -r actual canonical; do
+              if [ -n "$actual" ] && [ "$canonical" != "$winner" ]; then
+                loser_actual=$actual
+                loser_name=$canonical
+                break
+              fi
+            done <<< "$labels"
+
+            if [ -z "$loser_actual" ]; then
+              echo "::error title=Label routing needs manual review::Cannot select a mutually exclusive label to remove for $REPOSITORY#$OBJECT_NUMBER." >&2
+              exit 1
+            fi
+
+            delete_label "$loser_actual" "$loser_name"
+          done
+
+          echo "::error title=Label routing did not converge::Mutually exclusive labels still conflict on $REPOSITORY#$OBJECT_NUMBER." >&2
+          exit 1
+
   request-pr-review:
     if: >-
       github.event_name == 'pull_request_target' &&
+      (
+        github.event.action == 'opened' ||
+        github.event.action == 'reopened' ||
+        github.event.action == 'ready_for_review'
+      ) &&
       github.event.pull_request.user.login != 'zoumo-bot'
     runs-on: ubuntu-latest
     steps:
