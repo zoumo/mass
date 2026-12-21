@@ -20,7 +20,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -38,15 +40,15 @@ func TestObserveCoreResourceCLI(t *testing.T) {
 		return out
 	}
 	var status struct {
-		Core     core.CoreStatus      `json:"core"`
-		Massd    core.ComponentStatus `json:"massd"`
-		Triggers core.TriggerStatuses `json:"triggers"`
+		Core     coreserver.CoreStatus    `json:"core"`
+		Massd    corehttp.ComponentStatus `json:"massd"`
+		Triggers corehttp.TriggerStatuses `json:"triggers"`
 	}
 	require.NoError(t, json.Unmarshal(run("status"), &status))
 	require.Equal(t, "ready", status.Core.Status)
 	require.Equal(t, "ready", status.Massd.Status)
 	require.Equal(t, "not_managed", status.Triggers.GitHub.Status)
-	var messages core.Page
+	var messages model.Page
 	require.NoError(t, json.Unmarshal(run("trigger-messages", "--thread-id", message.Message.ThreadID, "--limit", "1"), &messages))
 	require.Len(t, messages.Items, 1)
 	require.Contains(t, string(messages.Items[0]), "cli-resource")
@@ -62,7 +64,7 @@ func TestObserveCoreResourceCLI(t *testing.T) {
 func errorCode(t *testing.T, status int, b []byte, wantStatus int, code string) {
 	t.Helper()
 	var result struct {
-		Error core.Error `json:"error"`
+		Error model.Error `json:"error"`
 	}
 	if json.Unmarshal(b, &result) != nil || status != wantStatus || result.Error.Code != code {
 		t.Fatalf("want %d/%s, got %d %s", wantStatus, code, status, b)
@@ -115,7 +117,7 @@ func TestPublicIngressDurability(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("detail %s", b)
 	}
-	var m core.Message
+	var m model.Message
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +157,7 @@ func TestPublicAdmissionKeepsTriggerMetadataOpaque(t *testing.T) {
 	r.Message.Meta = json.RawMessage(`{"addressed":"broadcast","sender":"source-specific"}`)
 	r.Message.Content[0].Text.Text = "Original group message\n\nGroup instructions"
 	accepted := corefixture.SubmitTriggerInput(t, p, f, r)
-	message := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+accepted.MessageID)
+	message := corefixture.ReadRecord[model.Message](t, p, "trigger-messages/"+accepted.MessageID)
 	require.Equal(t, r.Message.SourceMessageID, message.SourceMessageID)
 	require.Equal(t, r.Message.Content, message.Content)
 	require.JSONEq(t, string(r.Message.Meta), string(message.TriggerMeta))
@@ -248,7 +250,7 @@ func TestPublicStablePagination(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("list %s", b)
 	}
-	var first core.Page
+	var first model.Page
 	if err := json.Unmarshal(b, &first); err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +262,7 @@ func TestPublicStablePagination(t *testing.T) {
 	result := first
 	for {
 		for _, b := range result.Items {
-			var m core.Message
+			var m model.Message
 			if err := json.Unmarshal(b, &m); err != nil {
 				t.Fatal(err)
 			}
@@ -279,7 +281,7 @@ func TestPublicStablePagination(t *testing.T) {
 		if status != 200 {
 			t.Fatalf("cursor %s", b)
 		}
-		result = core.Page{}
+		result = model.Page{}
 		if err := json.Unmarshal(b, &result); err != nil {
 			t.Fatal(err)
 		}
@@ -467,7 +469,7 @@ func TestPublicOptionalReplyAddress(t *testing.T) {
 	r.ReplyTarget = nil
 	receipt := corefixture.SubmitTriggerInput(t, p, f, r)
 	status, b := corefixture.Request(t, "GET", p.Endpoint, "/apis/core/v1/trigger-messages/"+receipt.MessageID, "", nil)
-	var m core.Message
+	var m model.Message
 	if status != 200 || json.Unmarshal(b, &m) != nil || len(m.ReplyTarget) != 0 {
 		t.Fatalf("reply address was required or fabricated: %s", b)
 	}
@@ -492,12 +494,12 @@ func TestConfigDefaultAndExplicitListen(t *testing.T) {
 		t.Fatal(err)
 	}
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(b), "listen: 127.0.0.1:0\n", "", 1))
-	c, err := core.LoadConfig(f.Config)
+	c, err := coreserver.LoadConfig(f.Config)
 	if err != nil || c.Listen != "127.0.0.1:24370" {
 		t.Fatalf("default listen %s %v", c.Listen, err)
 	}
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(b), "listen: 127.0.0.1:0", "listen: 0.0.0.0:0", 1))
-	c, err = core.LoadConfig(f.Config)
+	c, err = coreserver.LoadConfig(f.Config)
 	if err != nil || c.Listen != "0.0.0.0:0" {
 		t.Fatalf("explicit bind refused %s %v", c.Listen, err)
 	}
@@ -560,7 +562,7 @@ func TestPublicSpecialDataPathAndCLIError(t *testing.T) {
 		t.Fatal("invalid read CLI succeeded")
 	}
 	var result struct {
-		Error core.Error `json:"error"`
+		Error model.Error `json:"error"`
 	}
 	if json.Unmarshal(out, &result) != nil || result.Error.Code != "invalid_argument" {
 		t.Fatalf("CLI lost structured error: %s", out)

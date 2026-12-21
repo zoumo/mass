@@ -11,21 +11,22 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 type issueEvent struct {
-	Refs       []core.EventReference `json:"refs"`
-	ID         string                `json:"id"`
-	Kind       string                `json:"kind"`
-	At         string                `json:"at"`
-	TicketID   string                `json:"ticketId"`
-	MessageID  string                `json:"messageId"`
-	SenderKind string                `json:"sender_kind"`
-	Title      string                `json:"title"`
-	Summary    string                `json:"summary"`
-	Status     string                `json:"status"`
+	Refs       []ticketpkg.EventReference `json:"refs"`
+	ID         string                     `json:"id"`
+	Kind       string                     `json:"kind"`
+	At         string                     `json:"at"`
+	TicketID   string                     `json:"ticketId"`
+	MessageID  string                     `json:"messageId"`
+	SenderKind string                     `json:"sender_kind"`
+	Title      string                     `json:"title"`
+	Summary    string                     `json:"summary"`
+	Status     string                     `json:"status"`
 }
 
 func issueActivityPath(t *testing.T, query string) string {
@@ -41,7 +42,7 @@ func issueEvents(t *testing.T, p *corefixture.Process, query string) ([]issueEve
 	t.Helper()
 	status, body := corefixture.Request(t, http.MethodGet, p.Endpoint, issueActivityPath(t, query), "", nil)
 	require.Equal(t, http.StatusOK, status, "%s", body)
-	var got core.Page
+	var got model.Page
 	require.NoError(t, json.Unmarshal(body, &got))
 	var rows []issueEvent
 	for _, raw := range got.Items {
@@ -161,11 +162,11 @@ func TestObserverIssueActivitySavedActions(t *testing.T) {
 	agent := corefixture.RoleCall(t, p, token, "get_internal_event", map[string]string{"event_id": eventID})
 	require.NotContains(t, string(agent), route.Reason)
 	require.NotContains(t, string(agent), "internal_info")
-	created := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", corefixture.TicketInput(f.Dir, "activity-saved"))
-	held := corefixture.RoleWork[core.WorkReceipt](t, p, token, "block_ticket", corefixture.TicketLifecycle("hold", created.Ticket))
-	resolved := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", corefixture.StartRequest("resolve", held.Ticket))
-	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, token, "cancel_ticket", corefixture.TicketLifecycle("cancel", resolved.Ticket))
-	corefixture.RoleWork[core.WorkReceipt](t, p, token, "reopen_ticket", reopenRequest("reopen", canceled.Ticket))
+	created := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "create_ticket", corefixture.TicketInput(f.Dir, "activity-saved"))
+	held := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "block_ticket", corefixture.TicketLifecycle("hold", created.Ticket))
+	resolved := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "send_to_ticket", corefixture.StartRequest("resolve", held.Ticket))
+	canceled := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "cancel_ticket", corefixture.TicketLifecycle("cancel", resolved.Ticket))
+	corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "reopen_ticket", reopenRequest("reopen", canceled.Ticket))
 	got, _ := issueEvents(t, p, "issueId="+issue.OwnerID+"&filter=ticket")
 	kinds := []string{}
 	for _, event := range got {

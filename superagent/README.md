@@ -45,7 +45,7 @@ Use a fixed Core listen port or stable `externalURL` for the role MCP endpoints.
 When MASS runs on another host, set an HTTPS `externalURL` that the MASS host
 can reach. The MASS host must be able to read the Session workspaces and
 `<dataDir>/mcp-files` at the absolute paths Core puts in the Session spec.
-See the [Session preparation contract](docs/role-mcp.md#session-configuration-and-preparation).
+See the [Session preparation contract](docs/architecture/role-mcp.md#session-configuration-and-preparation).
 
 Core resource reads need no login. Keep the Core listener within a network
 boundary for trusted readers. When `listen` uses a wildcard, use a
@@ -61,10 +61,10 @@ After `/readyz` succeeds, read a previously accepted receipt by
 installations share `massd`, give them distinct `sessions.namespace` values.
 
 To mirror Issues and Tickets to Multica, see the
-[Superagent exporter](exporter/docs/README.md).
+[Superagent exporter](docs/modules/exporter.md).
 
 For a fresh Trigger database or a restart, follow the
-[Trigger data path instructions](triggers/docs/README.md#replace-deployed-triggers).
+[Trigger data path instructions](docs/modules/triggers.md#replace-deployed-triggers).
 
 `storageMaxPages` limits the main SQLite database. Leave room for WAL and
 other filesystem overhead. When the budget runs out, ingestion returns
@@ -169,7 +169,7 @@ and WSS across hosts. Loopback can use HTTP and WS. For a private Relay CA,
 set `caFile` to the PEM certificate and configure the target to trust the CA.
 Relative file paths start at the Core or Compose YAML directory.
 
-Core injects one [Role MCP](docs/role-mcp.md#role-mcp-and-source-scope) per Session.
+Core injects one [Role MCP](docs/architecture/role-mcp.md#role-mcp-and-source-scope) per Session.
 Forward `/apis/mcp/router`, `/apis/mcp/issue`, and `/apis/mcp/ticket` to Core.
 Check Runtime defaults and native client configuration for conflicting services
 before [upgrading](../docs/upgrading.md#migrate-cua-and-existing-sessionbindings). With CUA enabled, Core injects the `cua-mcp` HTTP
@@ -190,7 +190,7 @@ tasks and triggering from a local script or CLI, use the Core admin token
 and connect directly to Core. Independent schedules produce Router events.
 Events remain pending while the Router is unavailable.
 
-See the [scheduled task API](core/docs/API.md#scheduled-tasks) for schedule modes,
+See the [scheduled task API](docs/api/core.md#scheduled-tasks) for schedule modes,
 Operator commands and history queries.
 
 Core parses five-field cron expressions with [robfig/cron v3](https://github.com/robfig/cron).
@@ -247,7 +247,7 @@ When moving the MASS data between owners, stop Core and MASS before the
 handoff. Keep the same MASS metadata and recovery material. After restarting
 Core, compare the Session IDs, resource UIDs, and specs against the saved
 bindings. Reconcile any uncertain input before manually resubmitting it.
-See [operator reconciliation](core/docs/API.md#operator-reconciliation).
+See [operator reconciliation](docs/api/core.md#operator-reconciliation).
 
 ### Accessing embedded MASS with massctl
 
@@ -313,7 +313,7 @@ with an empty snapshot after a restart.
    Keep `core` and the Trigger sections you want to run. Each DWS subscription
    needs a match rule.
 2. For GitHub, set one token source under `triggers.github.auth`. For DWS, put
-   `dws` on `PATH` and log in. See the [Trigger guide](triggers/docs/README.md).
+   `dws` on `PATH` and log in. See the [Trigger guide](docs/modules/triggers.md).
    Compose waits for Core readiness and reads
    `<core.dataDir>/credentials/triggers.token` for each Trigger subprocess.
 3. Start Compose from the repository root.
@@ -371,7 +371,7 @@ To enable continuous sync, uncomment the `exporter` section in the
 [Compose example](compose.example.yaml) and replace the workspace. Set a
 project only if you want to place new cards in it.
 Sign in to the intended server with the Multica CLI as the Compose user.
-See the [exporter guide](exporter/docs/README.md) for target selection, filters, and
+See the [exporter guide](docs/modules/exporter.md) for target selection, filters, and
 the requirements for enabling reply notes.
 
 Compose supplies the ready Core endpoint and its private admin token file.
@@ -455,20 +455,20 @@ bin/superagent observe tickets mass-i1-t1
 bin/superagent observe internal-events --ticket-id mass-i1-t1
 ```
 
-See [the Core API](core/docs/API.md) for the HTTP resource contract and
-[Role MCP and orchestration](docs/role-mcp.md) for Role/CUA MCP, routing,
+See [the Core API](docs/api/core.md) for the HTTP resource contract and
+[Role MCP and orchestration](docs/architecture/role-mcp.md) for Role/CUA MCP, routing,
 Ticket lifecycle and replies, Internal Events, and Trigger Outbox rules.
 
 - Use `inspect-session-binding` before `recover-input` to reconcile an uncertain
   dispatch, settle a retired binding, or replace a Session.
-  See [operator reconciliation](core/docs/API.md#operator-reconciliation).
-- To trace a record across Core and MASS, see [local telemetry](telemetry/README.md).
+  See [operator reconciliation](docs/api/core.md#operator-reconciliation).
+- To trace a record across Core and MASS, see [local telemetry](docs/operations/telemetry.md).
 
 ## Checks
 
 Run `mise run superagent:test` for the offline Core and Trigger process tests. They
 use synthetic peers and do not call live models or channel accounts.
-See the [Core component integration inventory](docs/core-component-integration.md)
+See the [Core component integration inventory](docs/architecture/core-component-integration.md)
 for dispatch, recovery, and Outbox fault cases.
 Run `mise run superagent:check` for the full checks, including Playwright in Chrome
 against Core processes that embed the Web. Use `mise run superagent:web:check` to
@@ -477,12 +477,12 @@ contract as JSON on stdout. See the [development guide](../docs/development.md)
 for prerequisite setup.
 
 For real external interfaces and release candidates, follow the
-[system integration and acceptance guide](docs/acceptance.md).
+[system integration and acceptance guide](docs/operations/acceptance.md).
 
-Use the [Trigger dispatch performance guide](docs/performance.md) to measure
+Use the [Trigger dispatch performance guide](docs/operations/performance.md) to measure
 an offline Core candidate under steady load, pressure, and recovery.
 
 ## Architecture decisions
 
 - [ADR 0001: Use one MASS RPC boundary in both deployment modes](docs/adr/0001-use-one-mass-rpc-boundary.md) — The in-process unified MASS RPC boundary decision remains active; embedded MASS is now mounted by default using the generated `admin.token` (see [Running MASS inside Core](#running-mass-inside-core) and [Accessing embedded MASS with massctl](#accessing-embedded-mass-with-massctl)).
-- [ADR 0002: Settle Session input with acceptance evidence](docs/adr/0002-settle-session-input-with-evidence.md) — Core marks delivery `sent` only with acceptance evidence. See [delivery after recovery](docs/role-mcp.md#delivery-after-recovery) for same-binding retries and Operator reconciliation.
+- [ADR 0002: Settle Session input with acceptance evidence](docs/adr/0002-settle-session-input-with-evidence.md) — Core marks delivery `sent` only with acceptance evidence. See [delivery after recovery](docs/architecture/role-mcp.md#delivery-after-recovery) for same-binding retries and Operator reconciliation.

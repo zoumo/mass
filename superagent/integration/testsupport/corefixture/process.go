@@ -21,7 +21,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
@@ -222,22 +223,22 @@ func FixtureThreadID(conversation string) string {
 	return "dws:" + strings.ReplaceAll(url.PathEscape(conversation), ":", "%3A")
 }
 
-func SetTriggerConversation(req *core.SubmitTriggerMessageRequest, conversation string) {
+func SetTriggerConversation(req *model.SubmitTriggerMessageRequest, conversation string) {
 	req.Message.ThreadID = FixtureThreadID(conversation)
 	req.ReplyTarget = json.RawMessage(fmt.Sprintf(`{"type":"dws","conversationId":%q,"messageId":%q,"actorId":"sender-1"}`, conversation, req.Message.SourceMessageID))
 }
 
-func TriggerInput(id string) core.SubmitTriggerMessageRequest {
-	req := core.SubmitTriggerMessageRequest{OperationID: "op-" + id, Message: core.TriggerMessage{
+func TriggerInput(id string) model.SubmitTriggerMessageRequest {
+	req := model.SubmitTriggerMessageRequest{OperationID: "op-" + id, Message: model.TriggerMessage{
 		RoutingPolicy: "direct", SourceMessageID: id, Content: []events.ContentBlock{events.Text("Original input " + id)},
 	}}
 	SetTriggerConversation(&req, fixtureConversation)
 	return req
 }
 
-var TriggerSource = core.Source{Source: "dws", AccountID: "account-1"}
+var TriggerSource = delivery.Source{Source: "dws", AccountID: "account-1"}
 
-func SetTriggerHeaders(req *http.Request, source core.Source) {
+func SetTriggerHeaders(req *http.Request, source delivery.Source) {
 	if source.Source != "" {
 		req.Header.Set(triggeridentity.SourceHeader, source.Source)
 	}
@@ -246,7 +247,7 @@ func SetTriggerHeaders(req *http.Request, source core.Source) {
 	}
 }
 
-func Request(t *testing.T, method, endpoint, path, token string, body any, sources ...core.Source) (int, []byte) {
+func Request(t *testing.T, method, endpoint, path, token string, body any, sources ...delivery.Source) (int, []byte) {
 	t.Helper()
 	var b []byte
 	if body != nil {
@@ -284,26 +285,26 @@ func Request(t *testing.T, method, endpoint, path, token string, body any, sourc
 	return r.StatusCode, b
 }
 
-func SubmitTriggerInput(t *testing.T, p *Process, f *Fixture, r core.SubmitTriggerMessageRequest) core.Receipt {
+func SubmitTriggerInput(t *testing.T, p *Process, f *Fixture, r model.SubmitTriggerMessageRequest) model.Receipt {
 	t.Helper()
 	status, b := Request(t, "POST", p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, r)
 	if status != 200 {
 		t.Fatalf("submit %d: %s", status, b)
 	}
-	var receipt core.Receipt
+	var receipt model.Receipt
 	if err := json.Unmarshal(b, &receipt); err != nil {
 		t.Fatal(err)
 	}
 	return receipt
 }
 
-func Page(t *testing.T, p *Process, kind string) core.Page {
+func Page(t *testing.T, p *Process, kind string) model.Page {
 	t.Helper()
 	status, b := Request(t, "GET", p.Endpoint, "/apis/core/v1/"+kind, "", nil)
 	if status != 200 {
 		t.Fatalf("query %d %s", status, b)
 	}
-	var result core.Page
+	var result model.Page
 	if err := json.Unmarshal(b, &result); err != nil {
 		t.Fatal(err)
 	}

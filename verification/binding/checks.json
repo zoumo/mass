@@ -1,6 +1,6 @@
 {
   "model": "Binding.tla",
-  "package": "./superagent/core/pkg",
+  "package": "./superagent/core/pkg/server",
   "tests": [
     "TestBindingRecoveryRestart",
     "TestTicketPreviousBindingWithoutClose",
@@ -20,7 +20,7 @@
       "test": "TestTicketPreviousBindingWithoutClose",
       "file": "execution.go",
       "old": "b.StartEventID, b.State, b.LastError, b.NextAttemptAt = eventID, \"pending\", \"\", \"\"",
-      "new": "if b.Close == nil { return b, problem(\"failed_precondition\",\"historical close required\") }",
+      "new": "if b.Close == nil { return b, model.Problem(\"failed_precondition\",\"historical close required\") }",
       "message": "historical close required"
     },
     "replay": {
@@ -34,15 +34,17 @@
     "drop": {
       "error": "Temporal properties were violated",
       "test": "TestBindingRecoveryRestart",
+      "source_package": "./superagent/core/pkg/delivery",
       "file": "internal_event_store.go",
-      "old": "func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {",
-      "new": "func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {\n\tif _, err := tx.ExecContext(ctx, \"UPDATE internal_events SET delivery_status='superseded' WHERE delivery_status='pending'\"); err != nil { return err }",
+      "old": "func RecoverInternalEvents(ctx context.Context, tx *sql.Tx) error {",
+      "new": "func RecoverInternalEvents(ctx context.Context, tx *sql.Tx) error {\n\tif _, err := tx.ExecContext(ctx, \"UPDATE internal_events SET delivery_status='superseded' WHERE delivery_status='pending'\"); err != nil { return err }",
       "message": "new input B lost"
     },
     "idleReply": {
       "error": "Invariant SafeReplacement is violated",
       "test": "TestTicketWriterReleaseAfterIdleAndReply",
-      "file": "runtime_release.go",
+      "source_package": "./superagent/core/pkg/session",
+      "file": "release.go",
       "old": "b.RuntimeType != \"claude\" ||",
       "new": "false ||",
       "message": "shared writer still has workspace access"

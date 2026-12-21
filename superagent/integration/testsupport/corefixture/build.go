@@ -52,7 +52,7 @@ func (a *artifact) executable(t *testing.T, name, pkg string, flags ...string) s
 		a.path = filepath.Join(buildDir, filepath.Base(name))
 		args := []string{"build"}
 		if a == &coreGatesBuild {
-			args = []string{"run", module + "superagent/integration/testsupport/corefixture/testdata/corebuild"}
+			args = []string{"run", module + "superagent/tests/testdata/corebuild"}
 		}
 		args = append(args, "-o", a.path)
 		args = append(args, flags...)
@@ -116,7 +116,7 @@ func BuildNativeLifecyclePeer(t *testing.T) string {
 func BuildClaudeMCPPeer(t *testing.T, dir string) string {
 	t.Helper()
 	launcher := filepath.Join(dir, "claude-with-mcp")
-	source := claudeBuild.executable(t, "claude-mcp-peer", "superagent/core/pkg/testdata/claude-mcp-peer")
+	source := claudeBuild.executable(t, "claude-mcp-peer", "superagent/tests/testdata/claude-mcp-peer")
 	require.NoError(t, testpeer.InstallBinary(source, launcher))
 	return launcher
 }

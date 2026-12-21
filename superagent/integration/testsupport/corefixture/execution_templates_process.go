@@ -1,10 +1,10 @@
 package corefixture
 
 import (
-	"github.com/zoumo/mass/superagent/core/pkg"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 var (
-	TicketModel = core.ExecutionProfile{RuntimeRef: "agent", Model: "ticket-model", Effort: "medium"}
-	ReviewModel = core.ExecutionProfile{RuntimeRef: "agent", Model: "review-model"}
+	TicketModel = sessionpkg.ExecutionProfile{RuntimeRef: "agent", Model: "ticket-model", Effort: "medium"}
+	ReviewModel = sessionpkg.ExecutionProfile{RuntimeRef: "agent", Model: "review-model"}
 )
