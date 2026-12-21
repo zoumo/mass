@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import { ChevronDown } from 'lucide-react'
 import './structured-content.css'
@@ -13,8 +13,8 @@ export function MarkdownText({ text, testId }: { text: string; testId?: string }
   </div>
 }
 
-export function MarkdownBody({ text, fallback, originalLabel = '查看原文', testId }: {
-  text: string; fallback?: string; originalLabel?: string; testId?: string
+export function MarkdownBody({ text, fallback, originalLabel = '查看原文', testId, children }: {
+  text: string; fallback?: string; originalLabel?: string; testId?: string; children?: ReactNode
 }) {
   const [original, setOriginal] = useState(false)
   return <div className="markdown-body">
@@ -22,7 +22,7 @@ export function MarkdownBody({ text, fallback, originalLabel = '查看原文', t
       <span>{originalLabel}</span><ChevronDown size={14} aria-hidden="true"/>
     </button>
     {original ? <pre className="markdown-source" data-testid={testId} tabIndex={0}>{text || fallback}</pre>
-      : text ? <MarkdownText text={text} testId={testId}/> : <p data-testid={testId}>{fallback}</p>}
+      : text ? children ?? <MarkdownText text={text} testId={testId}/> : <p data-testid={testId}>{fallback}</p>}
   </div>
 }
 

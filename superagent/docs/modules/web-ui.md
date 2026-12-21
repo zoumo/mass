@@ -277,6 +277,24 @@ ID, stop at the first matching page. On a failed read or repeated cursor,
 keep the loaded rows, show an alert and pause automatic paging until the
 reader retries or the list refreshes.
 
+### Chat messages
+
+Render sent user messages and Agent replies with Streamdown and its CJK
+plugin. Support headings, emphasis, lists, code and GFM tables in both
+live messages and history. Combine adjacent text chunks per reply and
+replace them with the final message. Keep closed CJK emphasis intact
+while streaming. Render completed, interrupted and cancelled replies
+and history as static Markdown. Open console links in the current tab
+and isolate external links with `noopener noreferrer`.
+Preserve the exact source in the original-text view and keep media and
+tool blocks separate. Disable raw HTML, Markdown images and unsafe links.
+
+Right-align sent user bubbles and size them to their content. As the
+panes resize, cap each bubble, including padding and borders, at two
+thirds of the available transcript width. Apply this limit only to sent
+messages. Wrap long strings, JSON, inline and fenced code, and original
+text. Allow wide tables to scroll horizontally within the message.
+
 ### Sizing a Sessions workspace
 
 At 1440 × 900 px with default widths, the workspace is 1328 × 852 px.
@@ -300,8 +318,9 @@ After [preparing the environment](../../../docs/development.md), run
   reload and check saved widths after shrinking and enlarging the window.
 - At 320 px height, check rail labels at 135 and 136 px, tab through the
   last control and back, and check forced colors. Scroll both axes to their
-  limits. Verify that adjacent lanes and panes stay put and that wide code
-  scrolls inside its container.
+  limits. Verify that adjacent lanes and panes stay put. In Sessions,
+  drag the dividers and check that code wraps and wide tables scroll
+  within the message.
 - Exercise both [search patterns](#search) with IME input, keyboard
   navigation, no matches, clearing, refresh and browser history.
 - Open a [board card](../../web/tests/object-workspace.spec.ts), retry a

@@ -471,6 +471,83 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
   }
 })
 
+test('Dormant Session history wraps sent Markdown at two thirds of the transcript and scrolls only wide tables', async ({ page, request }) => {
+  const archived = (await entries(request)).find(entry => entry.state === 'dormant')!
+  const rows = ['列表', '提示', '焦点', '历史', '返回']
+  const answer = [
+    '复测结果', '', '| 原阻塞项 | 复测结论 |', '|---|---|',
+    ...rows.map(item => `| ${item} | **通过** |`),
+  ].join('\n')
+  const wide = Array.from({ length: 10 }, (_, i) => '检查项' + i)
+  const token = 'longInput'.repeat(50)
+  const json = JSON.stringify({ ticket: { id: token }, events: [] })
+  const question = [
+    '# Ticket Session 输入', '', '```json', json, '```', '',
+    '请**“核对”**以下内容', '', '- ' + token, '- `' + token + '`', '',
+    wide.join('|'), wide.map(() => '---').join('|'), wide.join('|'),
+  ].join('\n')
+  const events = [
+    { id: 'short', type: 'user.message', text: '收到' },
+    { id: 'a', type: 'agent.message', text: answer },
+    { id: 'q', type: 'user.message', text: question },
+  ].map(item => ({ ...item, itemId: item.id, messageId: item.id, at: archived.activityAt }))
+  await page.route(`**${bindingPath(archived.id)}/history?*`, route => route.fulfill({ json: { events } }))
+  await page.goto(sessionHref(archived.id))
+  const reply = page.locator('.sc-response')
+  await expect(reply.getByRole('columnheader')).toHaveText(['原阻塞项', '复测结论'])
+  await expect(reply.locator('tbody tr')).toHaveCount(5)
+  await expect(reply.locator('td:first-child')).toHaveText(rows)
+  await expect(reply.locator('td strong')).toHaveText(rows.map(() => '通过'))
+  await reply.getByText('查看原文').click()
+  await expect(reply.locator('pre')).toHaveJSProperty('textContent', answer)
+  await reply.getByText('查看原文').click()
+
+  const prompt = page.locator('.sc-prompt').filter({ hasText: 'Ticket Session 输入' })
+  await expect(prompt.getByRole('heading', { name: 'Ticket Session 输入', level: 1 })).toBeVisible()
+  await expect(prompt.locator('pre code.language-json')).toHaveJSProperty('textContent', json + '\n')
+  await expect(prompt.locator('strong')).toHaveText('“核对”')
+  await expect(prompt.getByRole('listitem')).toHaveText([token, token])
+  await expect(prompt.locator('li code')).toHaveText(token)
+  await expect(prompt.getByRole('columnheader')).toHaveText(wide)
+
+  async function checkBubbles() {
+    const bounds = await page.locator('.sc-transcript').evaluate(node => {
+      const transcript = node.getBoundingClientRect()
+      const [long, short] = Array.from(node.querySelectorAll('.sc-prompt'), el => el.getBoundingClientRect())
+      return { limit: transcript.width * 2 / 3, long: long.width, short: short.width,
+        right: [transcript.right - long.right, transcript.right - short.right] }
+    })
+    expect(bounds.long).toBeCloseTo(bounds.limit, 1)
+    expect(bounds.short).toBeLessThan(bounds.limit)
+    expect(bounds.right).toEqual([0, 0])
+    const containers = page.locator('html, .sessions-detail, .sc-viewport, .sc-prompt, .sc-response, .sc-prompt pre, .sc-prompt li')
+    expect(await containers.evaluateAll(nodes => nodes.every(node => node.scrollWidth === node.clientWidth))).toBe(true)
+  }
+
+  for (const width of [1440, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await checkBubbles()
+    expect(await prompt.getByRole('table').locator('..').evaluate(node => {
+      node.scrollLeft = node.scrollWidth
+      return node.scrollLeft
+    })).toBeGreaterThan(0)
+    await prompt.getByText('查看原文').click()
+    await expect(prompt.locator('pre')).toHaveJSProperty('textContent', question)
+    await checkBubbles()
+    await prompt.getByText('查看原文').click()
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const handle = page.getByRole('separator', { name: '调整 Session 列表宽度' })
+  await handle.hover()
+  await page.mouse.down()
+  const box = (await handle.boundingBox())!
+  await page.mouse.move(box.x + 175, box.y + 20, { steps: 4 })
+  await expect(handle).toHaveAttribute('aria-valuenow', '560')
+  await checkBubbles()
+  await page.mouse.up()
+})
+
 test('A dormant binding retains its verified transcript without subscribing or sending', async ({ page, request }) => {
   const archived = (await entries(request)).find(entry => entry.ownerTitle === 'Canceled sample validation')!
   expect(archived).toMatchObject({ current: true, state: 'dormant' })

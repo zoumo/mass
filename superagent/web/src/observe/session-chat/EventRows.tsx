@@ -1,4 +1,7 @@
 import { useState, type ReactNode } from 'react'
+import { cjk } from '@streamdown/cjk'
+import { defaultUrlTransform } from 'react-markdown'
+import { Streamdown, type Components, type StreamdownProps } from 'streamdown/core'
 import {
   Activity, ArrowRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
   MessageSquareDashed, Radio, ShieldQuestion, SlidersHorizontal, SquareTerminal, Terminal, UserRound, Workflow, type LucideIcon,
@@ -124,8 +127,38 @@ function safeURL(value: unknown) {
   }
 }
 
-function Content({ value, textMode = 'plain', appendText = false }: {
-  value: unknown; textMode?: 'plain' | 'markdown' | 'message'; appendText?: boolean
+const chatPlugins = { cjk }
+const chatComponents: Components = {
+  a: ({ href, title, target, rel, children }) => {
+    const local = href && URL.parse(href, location.href)?.origin === location.origin
+    return <a href={href} title={title} target={local ? undefined : target} rel={rel}>{children}</a>
+  },
+  strong: 'strong', pre: 'pre', code: 'code',
+  table: ({ children }) => <div className="sc-table-scroll"><table>{children}</table></div>,
+}
+
+// Remend controls both single and double underscores with its italic option.
+const emphasisOptions: Record<string, 'italic' | 'bold' | 'boldItalic' | 'strikethrough'> = {
+  '*': 'italic', '**': 'bold', '***': 'boldItalic', '_': 'italic', '__': 'italic', '___': 'boldItalic',
+  '~': 'strikethrough', '~~': 'strikethrough',
+}
+
+function streamingOptions(body: string) {
+  // Remend can reopen a closing marker between punctuation and a word.
+  // Leave paired markers to the CJK plugin and keep other completions active.
+  const trimmed = body.trimEnd()
+  const line = trimmed.slice(trimmed.lastIndexOf('\n') + 1)
+  const options: StreamdownProps['remend'] = {}
+  for (const match of line.matchAll(/[^\s\p{L}\p{N}*_~](\*{1,3}|_{1,3}|~~?)(?=[\p{L}\p{N}])/gu)) {
+    const marker = match[1]
+    const option = emphasisOptions[marker]
+    if (options[option] === undefined && line.indexOf(marker) < match.index) options[option] = false
+  }
+  return options
+}
+
+function Content({ value, textMode = 'plain', appendText = false, streaming = false }: {
+  value: unknown; textMode?: 'plain' | 'markdown' | 'message'; appendText?: boolean; streaming?: boolean
 }) {
   const blocks: Record<string, unknown>[] = []
   for (const block of list(value)) {
@@ -140,7 +173,14 @@ function Content({ value, textMode = 'plain', appendText = false }: {
     const mimeType = text(block.mimeType)
     if (block.type === 'text') {
       const body = text(block.text)
-      if (textMode === 'message') return <MarkdownBody key={index} text={body}/>
+      if (textMode === 'message') return <MarkdownBody key={index} text={body}>
+        <Streamdown className="markdown-text" plugins={chatPlugins} components={chatComponents}
+          mode={streaming ? 'streaming' : 'static'} isAnimating={streaming} controls={false}
+          remend={streaming ? streamingOptions(body) : undefined}
+          skipHtml disallowedElements={['img']} urlTransform={defaultUrlTransform}>
+          {body}
+        </Streamdown>
+      </MarkdownBody>
       if (textMode === 'markdown') return <MarkdownText key={index} text={body}/>
       return <span className="sc-text" key={index}>{body}</span>
     }
@@ -360,11 +400,20 @@ function threadPath(group: SessionEvent[]) {
 function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, string>) {
   const turns: Turn[] = []
   const current = new Map<string, Turn>()
+  const streaming = new Map<SessionEvent, string>()
   for (const group of conversationRows(events, targets)) {
     const first = group[0]
     const { type, payload } = first
     const source = eventSource(first)
     const key = JSON.stringify([first.sessionId, source])
+    const notice = type === 'session.error' || (type === 'session.state_update' &&
+      (payload.error || ['cancelled', 'interrupted'].includes(text(payload.stopReason))))
+    const stopped = type === 'session.state_update' && (payload.stopReason || payload.state === 'idle' || payload.state === 'offline')
+    if (!first.replay && (notice || stopped)) {
+      for (const [chunk, thread] of streaming) {
+        if (chunk.sessionId === first.sessionId && (!source || thread === key)) streaming.delete(chunk)
+      }
+    }
     if (type === 'user.message') {
       const turn = { key: recordKey(first), prompt: first, parts: [], threadPath: threadPath(group) }
       if (source) current.delete(JSON.stringify([first.sessionId, null]))
@@ -374,10 +423,11 @@ function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, strin
     }
     let part: TranscriptPart
     if (type.startsWith('agent.thinking') || type.startsWith('agent.tool_')) part = { kind: 'activity', groups: [group] }
-    else if (type.startsWith('agent.message')) part = { kind: 'message', group }
-    else if (type === 'session.interaction_requested') part = { kind: 'interaction', group }
-    else if (type === 'session.error' || (type === 'session.state_update' &&
-      (payload.error || ['cancelled', 'interrupted'].includes(text(payload.stopReason))))) part = { kind: 'notice', group }
+    else if (type.startsWith('agent.message')) {
+      if (!first.replay && group.every(event => event.type === 'agent.message_chunk')) streaming.set(first, key)
+      part = { kind: 'message', group }
+    } else if (type === 'session.interaction_requested') part = { kind: 'interaction', group }
+    else if (notice) part = { kind: 'notice', group }
     else continue
 
     let turn = current.get(key)
@@ -391,13 +441,15 @@ function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, strin
     if (part.kind === 'activity' && previous?.kind === 'activity') previous.groups.push(group)
     else turn.parts.push(part)
   }
-  return turns
+  return { turns, streaming }
 }
 
-function MessageContent({ group, thinking = false }: { group: SessionEvent[]; thinking?: boolean }) {
+function MessageContent({ group, thinking = false, streaming = false }: {
+  group: SessionEvent[]; thinking?: boolean; streaming?: boolean
+}) {
   const complete = group.filter(event => !event.type.endsWith('_chunk')).at(-1)
   const content = complete ? complete.payload.content : group.flatMap(event => list(event.payload.content))
-  return <Content value={content} appendText={!complete} textMode={thinking ? 'markdown' : 'message'}/>
+  return <Content value={content} appendText={!complete} streaming={streaming} textMode={thinking ? 'markdown' : 'message'}/>
 }
 
 function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
@@ -437,7 +489,7 @@ function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
 export function Conversation({ events, targets, running, ...reply }: ReplyProps & {
   events: SessionEvent[]; targets: WeakMap<SessionEvent, string>; running: boolean
 }) {
-  const turns = transcript(events, targets)
+  const { turns, streaming } = transcript(events, targets)
   return <>
     <ol className="sc-transcript">
       {turns.map(turn => <li className="sc-turn" key={turn.key}>
@@ -453,7 +505,7 @@ export function Conversation({ events, targets, running, ...reply }: ReplyProps 
             const event = part.group[0]
             if (part.kind === 'message') return <div className="sc-response" key={recordKey(part.group.find(item => item.type === 'agent.message_chunk') ?? event)}
               data-event-id={event.eventId} data-event-ids={part.group.map(event => event.eventId).join(' ')}>
-              <MessageContent group={part.group}/>
+              <MessageContent group={part.group} streaming={streaming.has(event)}/>
             </div>
             if (part.kind === 'interaction') return <div className="sc-interaction-card" key={event.eventId} data-event-id={event.eventId}>
               <InteractionEvent event={event} {...reply}/>
