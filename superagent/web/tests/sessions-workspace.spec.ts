@@ -471,6 +471,47 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
   }
 })
 
+test('Dormant Session history renders five GFM rows and confines wide tables and code to the message', async ({ page, request }) => {
+  const archived = (await entries(request)).find(entry => entry.state === 'dormant')!
+  const rows = ['列表', '提示', '焦点', '历史', '返回']
+  const answer = [
+    '复测结果', '', '| 原阻塞项 | 复测结论 |', '|---|---|',
+    ...rows.map(item => `| ${item} | **通过** |`),
+  ].join('\n')
+  const wide = Array.from({ length: 10 }, (_, i) => '检查项' + i)
+  const question = [wide.join('|'), wide.map(() => '---').join('|'), wide.join('|'),
+    '', '```', 'console.log(12345);'.repeat(12), '```'].join('\n')
+  const events = [
+    { id: 'a', type: 'agent.message', text: answer },
+    { id: 'q', type: 'user.message', text: question },
+  ].map(item => ({ ...item, itemId: item.id, messageId: item.id, at: archived.activityAt }))
+  await page.route(`**${bindingPath(archived.id)}/history?*`, route => route.fulfill({ json: { events } }))
+  await page.goto(sessionHref(archived.id))
+  const reply = page.locator('.sc-response')
+  await expect(reply.getByRole('columnheader')).toHaveText(['原阻塞项', '复测结论'])
+  await expect(reply.locator('tbody tr')).toHaveCount(5)
+  await expect(reply.locator('td:first-child')).toHaveText(rows)
+  await expect(reply.locator('td strong')).toHaveText(rows.map(() => '通过'))
+  await reply.getByText('查看原文').click()
+  await expect(reply.locator('pre')).toHaveJSProperty('textContent', answer)
+  await reply.getByText('查看原文').click()
+
+  for (const width of [1440, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    if (width === 1440) await page.getByRole('separator', { name: '调整 Session 列表宽度' }).press('End')
+    const prompt = page.locator('.sc-prompt')
+    for (const block of [prompt.getByRole('table').locator('..'), prompt.locator('pre')]) {
+      expect(await block.evaluate(node => {
+        node.scrollLeft = node.scrollWidth
+        return node.scrollLeft
+      })).toBeGreaterThan(0)
+    }
+    for (const element of ['html', '.sessions-detail', '.sc-viewport', '.sc-prompt', '.sc-response']) {
+      expect(await page.locator(element).evaluate(node => node.scrollWidth - node.clientWidth), element).toBe(0)
+    }
+  }
+})
+
 test('A dormant binding retains its verified transcript without subscribing or sending', async ({ page, request }) => {
   const archived = (await entries(request)).find(entry => entry.ownerTitle === 'Canceled sample validation')!
   expect(archived).toMatchObject({ current: true, state: 'dormant' })

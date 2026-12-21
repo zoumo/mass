@@ -58,6 +58,11 @@
 .sc-speaker { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 630 }
 .sc-speaker > span { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 7px; background: var(--panel-raised); color: var(--wb-accent) }
 .sc-response { font-size: 15px; line-height: 1.8; color: var(--text) }
+.sc-transcript .markdown-text pre { white-space: pre; overflow-x: auto }
+.markdown-text .sc-table-scroll { overflow-x: auto }
+.sc-table-scroll table { width: 100%; font-size: .93em; line-height: 1.6 }
+.sc-table-scroll :is(th, td) { min-width: 6em; padding: 6px 10px; border: 1px solid var(--line); text-align: start; vertical-align: top }
+.sc-table-scroll th { background: var(--panel-raised); font-weight: 650 }
 .sc-activity { width: fit-content; max-width: 100%; color: var(--muted); font-size: 12px }
 .sc-activity[open] { width: 100% }
 .sc-activity > summary, .sc-step > summary { display: flex; align-items: center; gap: 7px; list-style: none; width: fit-content; max-width: 100%; color: inherit; min-height: 28px; border-radius: 6px }

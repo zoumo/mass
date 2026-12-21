@@ -1,4 +1,7 @@
 import { useState, type ReactNode } from 'react'
+import { cjk } from '@streamdown/cjk'
+import { defaultUrlTransform } from 'react-markdown'
+import { Streamdown, type Components } from 'streamdown/core'
 import {
   Activity, ArrowRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
   MessageSquareDashed, Radio, ShieldQuestion, SlidersHorizontal, SquareTerminal, Terminal, UserRound, Workflow, type LucideIcon,
@@ -124,6 +127,12 @@ function safeURL(value: unknown) {
   }
 }
 
+const chatPlugins = { cjk }
+const chatComponents: Components = {
+  a: 'a', strong: 'strong', pre: 'pre', code: 'code',
+  table: ({ children }) => <div className="sc-table-scroll"><table>{children}</table></div>,
+}
+
 function Content({ value, textMode = 'plain', appendText = false }: {
   value: unknown; textMode?: 'plain' | 'markdown' | 'message'; appendText?: boolean
 }) {
@@ -140,7 +149,13 @@ function Content({ value, textMode = 'plain', appendText = false }: {
     const mimeType = text(block.mimeType)
     if (block.type === 'text') {
       const body = text(block.text)
-      if (textMode === 'message') return <MarkdownBody key={index} text={body}/>
+      if (textMode === 'message') return <MarkdownBody key={index} text={body}>
+        <Streamdown className="markdown-text" plugins={chatPlugins} components={chatComponents}
+          mode={appendText ? 'streaming' : 'static'} isAnimating={appendText} controls={false}
+          skipHtml disallowedElements={['img']} urlTransform={defaultUrlTransform}>
+          {body}
+        </Streamdown>
+      </MarkdownBody>
       if (textMode === 'markdown') return <MarkdownText key={index} text={body}/>
       return <span className="sc-text" key={index}>{body}</span>
     }

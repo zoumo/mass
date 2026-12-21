@@ -277,6 +277,15 @@ ID, stop at the first matching page. On a failed read or repeated cursor,
 keep the loaded rows, show an alert and pause automatic paging until the
 reader retries or the list refreshes.
 
+### Chat messages
+
+Render user and Agent text with Streamdown and its CJK plugin, including
+GFM tables. Combine adjacent text chunks per reply and replace them with
+the final message. Use static Markdown for completed messages and history.
+Preserve the exact source in the original-text view and keep media and
+tool blocks separate. Disable raw HTML, Markdown images and unsafe links.
+Keep horizontal scrolling inside wide tables and code blocks.
+
 ### Sizing a Sessions workspace
 
 At 1440 × 900 px with default widths, the workspace is 1328 × 852 px.

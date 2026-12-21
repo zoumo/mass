@@ -853,6 +853,72 @@ test('History retries failed pages from the last accepted checkpoint and stops o
   ])
 })
 
+test('Session chat renders Chinese GFM for both roles and settles incomplete streaming markup', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 480 })
+  const id = 'chinese-markdown'
+  const intro = '请**“核对”**以下~~旧项~~。\n\n'
+  const table = '| 原阻塞项 | 复测结论 |\n|---|---|\n| `列表` | 复测中 |'
+  const links = [
+    '[说明](https://example.invalid/guide) [相对链接](/console/)',
+    '[脚本](javascript:alert) [数据](data:text/html,unsafe) [本地](file:///tmp/example)',
+    '![外部图片](https://markdown-image.invalid/test.png) <b>标签</b>',
+  ].join('\n')
+  const body = intro + table + '\n\n' + links + '\n\n**待确认'
+  const event = (number: number, type: string, text: string) => ({
+    ...message(id, number), type,
+    payload: { messageId: type === 'user.message' ? 'question' : 'answer', content: [{ type: 'text', text }] },
+  })
+  const saved = [event(1, 'user.message', body)]
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, saved)
+  const send = await mockSessionStream(page)
+  const images = await trackMarkdownImages(page)
+  await page.goto('/console/?chat=issue&id=' + id)
+  const prompt = page.locator('.sc-prompt')
+  const reply = page.locator('.sc-response')
+  await expect(prompt.locator('strong')).toHaveText(['“核对”'])
+  await expect(prompt.getByRole('columnheader')).toHaveText(['原阻塞项', '复测结论'])
+
+  const header = body.indexOf('复测结论')
+  const separator = body.indexOf('|---|') + 3
+  await send(event(2, 'agent.message_chunk', body.slice(0, header)))
+  await expect(reply.locator('strong')).toHaveText('“核对”')
+  await send(event(3, 'agent.message_chunk', body.slice(header, separator)))
+  await expect(reply).toContainText('复测结论')
+  await expect(reply.getByRole('table')).toHaveCount(0)
+  const rest = event(4, 'agent.message_chunk', body.slice(separator))
+  await send(rest)
+  await send(rest)
+  await expect(reply.locator('strong')).toHaveText(['“核对”', '待确认'])
+  for (const row of [prompt, reply]) {
+    await expect(row.locator('del')).toHaveText('旧项')
+    await expect(row.locator('td code')).toHaveText('列表')
+    await expect(row.getByRole('cell')).toHaveText(['列表', '复测中'])
+    await expect(row.locator('b, img, script')).toHaveCount(0)
+    await expect(row.getByRole('link')).toHaveText(['说明', '相对链接'])
+    await expect(row.getByRole('link', { name: '相对链接' })).toHaveAttribute('href', '/console/')
+  }
+  const viewport = page.locator('.sc-viewport')
+  expect(await viewport.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+  expect(await viewport.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2)
+  await viewport.evaluate(node => {
+    node.scrollTop = 0
+    node.dispatchEvent(new Event('scroll'))
+  })
+  await prompt.locator('strong').evaluate(node => window.getSelection()!.selectAllChildren(node))
+  const final = event(5, 'agent.message', body.replace('复测中', '通过'))
+  saved.push(final)
+  await send(final)
+  await expect(reply.getByRole('cell')).toHaveText(['列表', '通过'])
+  await expect(reply.locator('strong')).toHaveText(['“核对”'])
+  await expect(reply).toContainText('**待确认')
+  await expect(reply).toHaveCount(1)
+  await expect(reply.getByRole('link')).toHaveCount(2)
+  expect(await viewport.evaluate(node => node.scrollTop)).toBe(0)
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('“核对”')
+  expect(images).toEqual([])
+})
+
 test('Session chat renders message bodies, assembles a split fence, and keeps originals and diagnostics', async ({ page }) => {
   const sessionId = 'markdown'
   const textBlock = (text: string) => ({ type: 'text', text })
