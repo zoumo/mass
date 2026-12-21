@@ -1,7 +1,7 @@
 import WorkbenchLink from './WorkbenchLink'
 import { PageSize } from './Pagination'
 import { useState, type ReactNode } from 'react'
-import { Activity, ArrowUpRight, ChevronDown, ChevronRight, CircleDot, GitPullRequest, Mail } from 'lucide-react'
+import { Activity, ChevronDown, ChevronRight, CircleDot, GitPullRequest, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { StatusToken } from './WorkItemPresentation'
 import { formatTime, eventStatusLabel, messageBody, messageText, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
@@ -12,7 +12,7 @@ import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow
 import { maxCollectionPages, observerHome, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
-import { TraceLinks, type TraceAssociation } from './TraceLinks'
+import { TraceLinks, TraceResource, type TraceAssociation } from './TraceLinks'
 import './issue.css'
 
 type Event = EventContent & {
@@ -189,6 +189,9 @@ function pullRequestLabel(href: string, id: string) {
 function IssueSidebar({ id, issue, tickets }: {
   id: string; issue: IssueRecord; tickets: ReturnType<typeof usePages<WorkbenchRow>>
 }) {
+  const binding = useRecord<WorkbenchRow>(issue.sessionBindingId
+    ? 'session-bindings/' + encodeURIComponent(issue.sessionBindingId) + '?trace=true'
+    : '')
   return <aside className="detail-sidebar" aria-label="Issue 侧栏">
     <SessionAction bindingId={issue.sessionBindingId} issueId={id}/>
     {(tickets.data?.length !== 0 || tickets.error) && <section className="panel issue-subtasks" aria-label="Ticket 子任务">
@@ -209,16 +212,18 @@ function IssueSidebar({ id, issue, tickets }: {
       <WorkbenchLink kind="outbox" variant="resource" href={recordHref('outbox', { issueId: id })}>渠道回执</WorkbenchLink>
       {!!issue.pullRequests?.length && <details className="issue-acceptance">
         <summary className="resource-toggle">
-          <GitPullRequest size={14} aria-hidden="true"/>登记的拉取请求（{issue.pullRequests.length}）
+          <GitPullRequest size={14} aria-hidden="true"/>
+          <span>登记的拉取请求（{issue.pullRequests.length}）</span>
           <ChevronRight size={14} aria-hidden="true"/>
         </summary>
         <ul>{issue.pullRequests.map(pr => <li key={pr.id}>
-          <a className="external-link" href={pr.canonicalUrl} title={pr.canonicalUrl}>
-            {pullRequestLabel(pr.canonicalUrl, pr.id)}<ArrowUpRight size={14} aria-hidden="true"/>
-          </a>
+          <WorkbenchLink kind="pullRequest" variant="resource" href={pr.canonicalUrl} title={pr.canonicalUrl}>
+            {pullRequestLabel(pr.canonicalUrl, pr.id)}
+          </WorkbenchLink>
           <span>{pr.subscriptionId ? '已订阅 · ' + pr.subscriptionId : '已退订'}</span>
         </li>)}</ul></details>}
       <WorkbenchLink kind="metrics" variant="resource" label="查看 Metrics" href={viewHref('metrics', '', { issueId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>Metrics</WorkbenchLink>
+      <TraceResource record={binding.data} context={{ issueId: id, returnTo: currentPath() }}/>
     </nav>
   </aside>
 }

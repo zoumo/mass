@@ -1,6 +1,4 @@
-.issue-acceptance li { display: grid; padding-inline-start: 16px; overflow-wrap: anywhere; }
-.issue-acceptance li > span { padding: 0 7px 6px; color: var(--muted); font-size: 11px; }
-.issue-acceptance .external-link { width: fit-content; }
+.issue-acceptance li > span { display: block; padding: 0 9px 6px 33px; overflow-wrap: anywhere; color: var(--muted); font-size: 11px; }
 .issue-filters { display: flex; gap: 2px; padding: 2px; background: var(--canvas); border: 1px solid var(--line); border-radius: 7px; }
 .issue-filters a { color: var(--muted); padding: 3px 10px; border: 1px solid transparent; border-radius: 5px; font-size: 12px }
 .issue-filters a:hover { color: var(--text); background: var(--panel-raised) }
