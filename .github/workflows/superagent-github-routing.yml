@@ -38,8 +38,7 @@ jobs:
       (
         (
           github.event_name == 'issues' &&
-          github.event.action == 'opened' &&
-          needs.assign-new-issue.result == 'success'
+          github.event.action == 'opened'
         ) ||
         (
           github.event.action == 'labeled' &&
@@ -89,6 +88,12 @@ jobs:
 
           count_labels() {
             awk 'NF { count++ } END { print count + 0 }'
+          }
+
+          mutex_set() {
+            printf '%s\n' "$1" |
+              awk -F'\t' 'NF { print $2 }' |
+              LC_ALL=C sort
           }
 
           newest_label() {
@@ -175,6 +180,12 @@ jobs:
               echo "::error title=Label routing needs manual review::Cannot determine the newest current mutually exclusive label for $REPOSITORY#$OBJECT_NUMBER." >&2
               exit 1
             fi
+
+            final_labels=$(mutex_labels)
+            if [ "$(mutex_set "$labels")" != "$(mutex_set "$final_labels")" ]; then
+              continue
+            fi
+            labels=$final_labels
 
             loser_actual=
             loser_name=
