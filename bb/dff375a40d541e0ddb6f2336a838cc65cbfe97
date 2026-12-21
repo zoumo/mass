@@ -1,0 +1,22 @@
+verification/eventstorerevision/EventStoreRevision.tla
+  s_50410b73549e3c::t_1d216c95d84f97 61,68-69,118-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "bbdff375a40d541e0ddb6f2336a838cc65cbfe97",
+  "prompts": {},
+  "sessions": {
+    "s_50410b73549e3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29992-c1f5-7b71-a64e-6ec420423c0b",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1d216c95d84f97": 2
+  }
+}
