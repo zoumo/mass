@@ -6,7 +6,7 @@ import { formatTime, type WorkItemKind } from '../workbench'
 import CopyLink from './CopyLink'
 import { currentPath } from './ObjectContext'
 import { ObjectAvatar } from './SessionAvatar'
-import { sessionChatHref, usePages, viewHref } from './observer'
+import { consoleRoute, sessionChatHref, usePages, viewHref } from './observer'
 
 type ObjectRow = { id: string; title: string; status: string; createdAt: string; updatedAt?: string }
 type Props = {
@@ -68,9 +68,10 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
   }, [id, propertiesOnly, listReady, path])
 
   if (id && propertiesOnly) {
-    const returnTo = query.get('returnTo')
-    const detailHref = returnTo === viewHref(view) || returnTo?.startsWith(viewHref(view) + '?')
-      ? returnTo
+    const target = consoleRoute(query.get('returnTo'))
+    const detailHref = target?.pathname === viewHref(view)
+      && target.searchParams.get('id') === id && target.searchParams.get('panel') !== 'properties'
+      ? target.pathname + target.search
       : viewHref(view, id, { issueId: scope, filter: query.get('filter') || '' })
     return <section className="object-subpage" aria-label={name + ' 属性与观测'}>
       <a className="properties-back" href={detailHref}><ArrowLeft size={16}/>返回 {name} 详情</a>

@@ -45,13 +45,26 @@ test('Sessions returns to filtered Console routes and hides invalid destinations
   await expect(page.getByLabel('筛选活动').getByText('Ticket')).toHaveAttribute('aria-current', 'true')
 })
 
-test('property links fall back to the filtered object detail for external destinations', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  for (const path of ['/console/issue?id=parent&filter=ticket', '/console/ticket?id=t-1&issueId=parent']) {
-    await page.goto(path + '&panel=properties&returnTo=' + encodeURIComponent('https://example.org' + path))
-    await expect(page.getByRole('link', { name: /返回 (Issue|Ticket) 详情/ })).toHaveAttribute('href', path)
-  }
-})
+for (const path of ['/console/issue?id=parent&filter=ticket', '/console/ticket?id=t-1&issueId=parent']) {
+  test(`properties return to the same filtered detail at ${path}`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const { pathname, search } = new URL(path, baseURL)
+    const otherView = pathname === '/console/issue' ? '/console/ticket' : '/console/issue'
+    const open = (returnTo: string) => page.goto(path + '&panel=properties&returnTo=' + encodeURIComponent(returnTo))
+    const back = page.getByRole('link', { name: /返回 (Issue|Ticket) 详情/ })
+    for (const invalid of [
+      pathname, pathname + '?id=other', path + '&panel=properties',
+      otherView + search, 'https://example.org' + path,
+    ]) {
+      await open(invalid)
+      await expect(back).toHaveAttribute('href', path)
+    }
+    const detail = new URL(path + '&returnTo=%2Fconsole%2Fboard', baseURL)
+    await open(detail.href)
+    await back.click()
+    await expect(page).toHaveURL(detail.href)
+  })
+}
 
 test('Issue subtasks distinguish a partial page from the total and survive a properties round trip', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
