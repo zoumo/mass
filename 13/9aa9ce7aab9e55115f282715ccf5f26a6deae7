@@ -1,0 +1,26 @@
+superagent/docs/modules/web-ui.md
+  s_10eafb676fae31::t_e95d81c681803e 21,35-49,52-58
+  s_10eafb676fae31::t_5c8278f9d84dba 253-254
+  s_10eafb676fae31::t_6b1984076ab7b4 50-51,255-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "139aa9ce7aab9e55115f282715ccf5f26a6deae7",
+  "prompts": {},
+  "sessions": {
+    "s_10eafb676fae31": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29819-0520-7b83-9cb4-3d0aa849bdd5",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5c8278f9d84dba": 10,
+    "t_6b1984076ab7b4": 10,
+    "t_e95d81c681803e": 10
+  }
+}
