@@ -856,7 +856,7 @@ test('History retries failed pages from the last accepted checkpoint and stops o
 test('Session chat renders Chinese GFM for both roles and settles incomplete streaming markup', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 480 })
   const id = 'chinese-markdown'
-  const intro = '请**“核对”**以下~~旧项~~。\n\n'
+  const intro = '# 复测\n\n请**“核对”**以下~~旧项~~。\n\n- 列表\n- 历史\n\n```json\n{"ok":true}\n```\n\n'
   const table = '| 原阻塞项 | 复测结论 |\n|---|---|\n| `列表` | 复测中 |'
   const links = [
     '[说明](https://example.invalid/guide) [相对链接](/console/)',
@@ -868,12 +868,23 @@ test('Session chat renders Chinese GFM for both roles and settles incomplete str
     ...message(id, number), type,
     payload: { messageId: type === 'user.message' ? 'question' : 'answer', content: [{ type: 'text', text }] },
   })
-  const saved = [event(1, 'user.message', body)]
+  const saved: ReturnType<typeof event>[] = []
   await mockIssueBinding(page, id)
   await mockSavedHistory(page, id, saved)
   const send = await mockSessionStream(page)
   const images = await trackMarkdownImages(page)
+  await page.route(`**/session-bindings/${id}/chat`, route => {
+    const { text } = route.request().postDataJSON()
+    saved.push(event(1, 'user.message', text))
+    return route.fulfill({ json: { result: 'applied' } })
+  })
   await page.goto('/console/?chat=issue&id=' + id)
+  const editor = page.getByRole('textbox', { name: '消息' })
+  await editor.fill(body)
+  const editorWidth = await editor.evaluate(node => node.clientWidth)
+  await page.getByRole('button', { name: '发送' }).click()
+  await expect(editor).toHaveValue('')
+  await send(saved[0])
   const prompt = page.locator('.sc-prompt')
   const reply = page.locator('.sc-response')
   await expect(prompt.locator('strong')).toHaveText(['“核对”'])
@@ -891,6 +902,9 @@ test('Session chat renders Chinese GFM for both roles and settles incomplete str
   await send(rest)
   await expect(reply.locator('strong')).toHaveText(['“核对”', '待确认'])
   for (const row of [prompt, reply]) {
+    await expect(row.getByRole('heading', { name: '复测', level: 1 })).toBeVisible()
+    await expect(row.getByRole('listitem')).toHaveText(['列表', '历史'])
+    await expect(row.locator('pre code.language-json')).toHaveText('{"ok":true}')
     await expect(row.locator('del')).toHaveText('旧项')
     await expect(row.locator('td code')).toHaveText('列表')
     await expect(row.getByRole('cell')).toHaveText(['列表', '复测中'])
@@ -916,6 +930,10 @@ test('Session chat renders Chinese GFM for both roles and settles incomplete str
   await expect(reply.getByRole('link')).toHaveCount(2)
   expect(await viewport.evaluate(node => node.scrollTop)).toBe(0)
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('“核对”')
+  expect(await editor.evaluate(node => node.clientWidth)).toBe(editorWidth)
+  await page.reload()
+  await expect(prompt.getByRole('cell')).toHaveText(['列表', '复测中'])
+  await expect(reply.getByRole('cell')).toHaveText(['列表', '通过'])
   expect(images).toEqual([])
 })
 

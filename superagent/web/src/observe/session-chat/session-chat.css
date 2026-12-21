@@ -53,12 +53,23 @@
 .sc-transcript { gap: 36px }
 .sc-thread { color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
 .sc-turn:has(.sc-thread) { padding-inline-start: 14px; border-inline-start: 2px solid var(--line) }
-.sc-prompt { justify-self: end; width: fit-content; max-width: 85%; padding: 11px 16px; border-radius: 17px 17px 5px 17px; background: var(--wb-selected); color: var(--text); font-size: 15px }
+.sc-prompt {
+  justify-self: end;
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: 0;
+  max-width: calc(100% * 2 / 3);
+  padding: 11px 16px;
+  border-radius: 17px 17px 5px 17px;
+  background: var(--wb-selected);
+  color: var(--text);
+  font-size: 15px;
+}
 .sc-reply { display: grid; gap: 12px; min-width: 0 }
 .sc-speaker { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 630 }
 .sc-speaker > span { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 7px; background: var(--panel-raised); color: var(--wb-accent) }
 .sc-response { font-size: 15px; line-height: 1.8; color: var(--text) }
-.sc-transcript .markdown-text pre { white-space: pre; overflow-x: auto }
+.sc-transcript .markdown-body :is(pre, code) { white-space: pre-wrap; overflow-wrap: anywhere }
 .markdown-text .sc-table-scroll { overflow-x: auto }
 .sc-table-scroll table { width: 100%; font-size: .93em; line-height: 1.6 }
 .sc-table-scroll :is(th, td) { min-width: 6em; padding: 6px 10px; border: 1px solid var(--line); text-align: start; vertical-align: top }
@@ -200,7 +211,7 @@
 /* Keep every transcript row and composer inside the session panel. */
 .sc-main, .sc-chat, .sc-chat-header, .sc-viewport, .sc-scroll-body, .sc-width,
 .sc-transcript, .sc-turn, .sc-reply, .sc-response, .sc-event-card, .sc-event-body,
-.sc-thread, .sc-prompt, .sc-activity, .sc-step, .sc-composer { min-width: 0; max-width: 100%; box-sizing: border-box }
+.sc-thread, .sc-activity, .sc-step, .sc-composer { min-width: 0; max-width: 100%; box-sizing: border-box }
 .sc-main { overflow-x: hidden }
 .sc-width { width: min(100%, 740px); padding-inline: 24px }
 .sc-viewport { overflow-x: hidden; overflow-y: auto }

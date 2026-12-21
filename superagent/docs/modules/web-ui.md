@@ -279,12 +279,19 @@ reader retries or the list refreshes.
 
 ### Chat messages
 
-Render user and Agent text with Streamdown and its CJK plugin, including
-GFM tables. Combine adjacent text chunks per reply and replace them with
-the final message. Use static Markdown for completed messages and history.
+Render sent user messages and Agent replies with Streamdown and its CJK
+plugin. Support headings, emphasis, lists, code and GFM tables in both
+live messages and history. Combine adjacent text chunks per reply and
+replace them with the final message. Use static Markdown for completed
+messages and history.
 Preserve the exact source in the original-text view and keep media and
 tool blocks separate. Disable raw HTML, Markdown images and unsafe links.
-Keep horizontal scrolling inside wide tables and code blocks.
+
+Right-align sent user bubbles and size them to their content. As the
+panes resize, cap each bubble, including padding and borders, at two
+thirds of the available transcript width. Apply this limit only to sent
+messages. Wrap long strings, JSON, inline and fenced code, and original
+text. Allow wide tables to scroll horizontally within the message.
 
 ### Sizing a Sessions workspace
 
@@ -309,8 +316,9 @@ After [preparing the environment](../../../docs/development.md), run
   reload and check saved widths after shrinking and enlarging the window.
 - At 320 px height, check rail labels at 135 and 136 px, tab through the
   last control and back, and check forced colors. Scroll both axes to their
-  limits. Verify that adjacent lanes and panes stay put and that wide code
-  scrolls inside its container.
+  limits. Verify that adjacent lanes and panes stay put. In Sessions,
+  drag the dividers and check that code wraps and wide tables scroll
+  within the message.
 - Exercise both [search patterns](#search) with IME input, keyboard
   navigation, no matches, clearing, refresh and browser history.
 - Open a [board card](../../web/tests/object-workspace.spec.ts), retry a
