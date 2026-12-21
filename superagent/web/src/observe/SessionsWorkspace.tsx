@@ -104,9 +104,9 @@ export default function SessionsWorkspace({ query }: ViewProps) {
   const contextTargetVisible = !issueId && !ticketId
     || [...visible.values()].some(binding => !id || binding.id === id)
   useEffect(() => {
-    if ((!issueId && !ticketId) || !bindings.data || bindings.loading || contextTargetVisible || !bindings.next) return
+    if (!bindings.data || bindings.loading || bindings.error || contextTargetVisible || !bindings.next) return
     void bindings.more()
-  }, [bindings.data, bindings.loading, bindings.next, bindings.more, contextTargetVisible, issueId, ticketId])
+  }, [bindings.data, bindings.loading, bindings.error, bindings.next, bindings.more, contextTargetVisible])
   const statuses = useSessionAvatars([...visible.keys()].map(bindingAvatarRef))
   for (const binding of visible.values()) {
     const key = group ? binding.issueId || binding.role : ''

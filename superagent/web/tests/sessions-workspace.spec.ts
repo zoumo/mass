@@ -3,7 +3,7 @@ import { audit, routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing })
 
-type Entry = { id: string; role: string; name: string; ownerTitle: string; issueId: string; issueTitle: string;
+type Entry = { id: string; role: string; name: string; ownerId: string; ownerTitle: string; issueId: string; issueTitle: string;
   sessionId: string; sessionUid: string; state: string; current: boolean; activityAt: string }
 const collection = '/apis/core/v1/session-bindings'
 const bindingPath = (id: string) => `${collection}/${encodeURIComponent(id)}`
@@ -62,6 +62,59 @@ test('Sessions lists roles and Issue ownership with activity ordering, server fi
   await expect(sidebar.getByRole('heading', { name: '全局 Router' })).toBeVisible()
   await expect(sidebar.getByRole('listitem')).toHaveCount(1)
   await expect(sidebar.getByRole('listitem')).toContainText(router.sessionId)
+})
+
+test('Issue Sessions stops at a failed page and resumes the search on explicit retry', async ({ page, request }) => {
+  const issue = (await entries(request)).find(entry => entry.current && entry.role === 'issue')!
+  const others = Array.from({ length: 20 }, (_, i) => ({ ...issue, id: 'other-' + i, issueId: 'other' }))
+  const cursors: (string | null)[] = []
+  let unavailable = true
+  await page.route(`**${collection}?*`, route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    cursors.push(cursor)
+    if (!cursor) return route.fulfill({ json: { items: others, nextCursor: 'second' } })
+    if (unavailable && cursors.length <= 4) return route.fulfill({ status: 503 })
+    if (cursor === 'second') return route.fulfill({ json: { items: [], nextCursor: 'third' } })
+    return route.fulfill({ json: { items: [issue], nextCursor: 'fourth' } })
+  })
+  await page.goto('/console/sessions?' + new URLSearchParams({ issueId: issue.issueId }))
+  const sidebar = page.getByRole('complementary', { name: 'Session 列表' })
+  await expect(sidebar.getByRole('alert')).toContainText('503')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const more = sidebar.getByRole('button', { name: '加载更多会话' })
+  await expect(more).toBeEnabled()
+  expect(cursors).toEqual([null, 'second'])
+
+  unavailable = false
+  await more.click()
+  await expect(sidebar.getByRole('listitem')).toContainText(issue.ownerTitle)
+  await expect(sidebar.getByRole('alert')).toHaveCount(0)
+  expect(cursors).toEqual([null, 'second', 'second', 'third'])
+})
+
+test('Ticket Sessions stops a cursor cycle and finds the selected binding on the next poll', async ({ page, request }) => {
+  await page.clock.install()
+  const ticket = (await entries(request)).find(entry => entry.current && entry.role === 'ticket')!
+  const cursors: (string | null)[] = []
+  let cycle = true
+  await page.route(`**${collection}?*`, route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    cursors.push(cursor)
+    if (!cursor) return route.fulfill({ json: { items: [{ ...ticket, id: 'earlier' }], nextCursor: 'a' } })
+    if (cursor === 'a') return route.fulfill({ json: { items: [], nextCursor: 'b' } })
+    if (cycle && cursors.length <= 3) return route.fulfill({ json: { items: [], nextCursor: 'a' } })
+    return route.fulfill({ json: { items: [ticket] } })
+  })
+  await page.goto(sessionHref(ticket.id) + '&ticketId=' + encodeURIComponent(ticket.ownerId))
+  const sidebar = page.getByRole('complementary', { name: 'Session 列表' })
+  await expect(sidebar.getByRole('alert')).toContainText('分页游标重复')
+  expect(cursors).toEqual([null, 'a', 'b'])
+
+  cycle = false
+  await page.clock.fastForward(5000)
+  await expect(sidebar.locator('a[aria-current="true"].sessions-row')).toContainText(ticket.ownerTitle)
+  await expect(sidebar.getByRole('alert')).toHaveCount(0)
+  expect(cursors).toEqual([null, 'a', 'b', null, 'a', 'b'])
 })
 
 test('Sessions remembers keyboard resizing and stacks all panes on a narrow screen', async ({ page }) => {
