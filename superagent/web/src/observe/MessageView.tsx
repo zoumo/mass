@@ -1,9 +1,11 @@
+import PaneResizer from './PaneResizer'
 import CopyLink from './CopyLink'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Clock3, Inbox, ListFilter, Mail } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Clock3, Inbox, ListFilter, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { formatTime, messageBody, messageText, messageTitle, sourceLabel, stateLabel } from '../workbench'
 import { observerHome, navigate, usePages, useRecord, viewHref, type MessageRecord, type ViewProps } from './observer'
+import { StatusToken } from './WorkItemPresentation'
 import MessagePath from './MessagePath'
 import { MarkdownBody } from './StructuredContent'
 import { contextFromRecord, ObjectContextBreadcrumb, type ContextRecord } from './ObjectContext'
@@ -68,9 +70,14 @@ function Messages({ query }: ViewProps) {
         if (event.currentTarget.clientHeight) history.replaceState({ ...history.state, observerScroll: { ...history.state?.observerScroll, [path]: event.currentTarget.scrollTop } }, '')
       }}>
         {list.data?.map(row => <a href={viewHref('message', row.id, { threadId })} key={row.id} className="message-row" aria-current={id === row.id ? 'true' : undefined}>
-          <span className="row-meta"><span><i/>{sourceLabel(row.source)}</span><time dateTime={row.receivedAt}>{formatTime(row.receivedAt)}</time></span>
-          <span className="row-title">{messageTitle(row)}</span>
-          <span className="row-bottom">{row.id}<ChevronRight size={14}/></span>
+          <span className="row-body" title={row.id}>
+            <strong className="row-title">{messageTitle(row)}</strong>
+            <span className="row-meta">
+              <span className="workbench-type">{sourceLabel(row.source)}</span>
+              <time dateTime={row.receivedAt}>{formatTime(row.receivedAt)}</time>
+            </span>
+          </span>
+          <StatusToken compact status={row.acceptance}/>
         </a>)}
         {!list.data && !list.error && <p className="empty">正在读取消息…</p>}
         {list.data?.length === 0 && <p className="empty">当前范围暂无消息</p>}
@@ -78,6 +85,7 @@ function Messages({ query }: ViewProps) {
       </div>
       {list.data && <div className="list-footer">已显示 {list.data.length} 条消息</div>}
     </aside>
+    <PaneResizer pane="message-list" label="调整消息列表宽度" side="left" min={260} initial={320} max={560}/>
     <section key={displayed} className="detail-column" aria-label="消息详情">
       {requested && <a className="mobile-back" href={listHref} onClick={event => {
         const prev = history.state?.observerPrevious

@@ -1,3 +1,4 @@
+import PaneResizer from './PaneResizer'
 import { lazy, Suspense, useEffect, useState, type ComponentType, type MouseEvent } from 'react'
 import { Activity, BarChart3, Boxes, CircleDot, GitBranch, ListTree, Mail, MessagesSquare, Pause, Play, Radio, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { RefreshContext, boardReturnHref, consoleRoute, navigate, navigationViews, observerHome, observerView, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
@@ -102,15 +103,17 @@ function ObserverApp({ route }: { route: URL }) {
               }}
             >
               {paused ? <><Play size={16}/><span className="rail-paused">已暂停</span></> : <Pause size={16}/>}
+              <span className="rail-label">{pauseLabel}</span>
             </button>
             <button type="button" className="rail-item" title="刷新" aria-label="刷新" onClick={refresh} disabled={!online}>
-              <RefreshCw size={16}/>
+              <RefreshCw size={16}/><span className="rail-label">刷新</span>
             </button>
             <a className="rail-item" title="诊断" href={observerHome + '?view=internal-events'} aria-current={diagnostics ? 'page' : undefined}>
-              <Activity size={16}/>
+              <Activity size={16}/><span className="rail-label">诊断</span>
             </a>
           </div>
         </aside>
+        <PaneResizer pane="navigation" label="调整主导航宽度" side="left" min={56} initial={56} max={240}/>
         <div className="main-column">
           <main className="workspace">
             <h1 className="sr-only">{title}</h1>
@@ -131,5 +134,8 @@ function ObserverApp({ route }: { route: URL }) {
 function RailItem({ name, view }: { name: typeof navigationViews[number]; view: Perspective | 'diagnostics' }) {
   const fromDetail = name === 'board' && (view === 'issue' || view === 'ticket')
   const NavIcon = views[name].icon
-  return <a className="rail-item" title={views[name].title} href={fromDetail ? boardReturnHref() : viewHref(name)} aria-current={fromDetail || name === view ? 'page' : undefined}><NavIcon size={17}/></a>
+  return <a className="rail-item" title={views[name].title} href={fromDetail ? boardReturnHref() : viewHref(name)}
+    aria-current={fromDetail || name === view ? 'page' : undefined}>
+    <NavIcon size={17}/><span className="rail-label">{views[name].title}</span>
+  </a>
 }

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties, type FormEvent, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import PaneResizer from './PaneResizer'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { History, MessagesSquare, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { consoleRoute, navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
@@ -50,57 +51,6 @@ export default function SessionsWorkspace({ query }: ViewProps) {
   const ticketId = query.get('ticketId') || ''
   const source = consoleRoute(query.get('returnTo'))
   const returnTo = source ? source.pathname + source.search + source.hash : ''
-  const [listWidth, setListWidth] = useState(() => {
-    const stored = Number(localStorage.getItem('superagent-sessions-list-width'))
-    return Number.isFinite(stored) && stored >= 280 && stored <= 560 ? stored : 390
-  })
-  const [resizeStart, setResizeStart] = useState<{ pointerId: number; x: number; width: number }>()
-  useLayoutEffect(() => {
-    if (!resizeStart) return
-    const { pointerId, x, width: initialWidth } = resizeStart
-    const { style } = document.body
-    const { userSelect, cursor } = style
-    style.userSelect = 'none'
-    style.cursor = 'col-resize'
-    let width = initialWidth
-    function move(event: PointerEvent) {
-      if (event.pointerId !== pointerId) return
-      width = Math.min(560, Math.max(280, initialWidth + event.clientX - x))
-      setListWidth(width)
-    }
-    function finish(event: PointerEvent) {
-      if (event.pointerId !== pointerId) return
-      setResizeStart(undefined)
-      if (event.type === 'pointerup') localStorage.setItem('superagent-sessions-list-width', String(width))
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', finish)
-    window.addEventListener('pointercancel', finish)
-    return () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', finish)
-      window.removeEventListener('pointercancel', finish)
-      style.userSelect = userSelect
-      style.cursor = cursor
-    }
-  }, [resizeStart])
-  function startResize(event: ReactPointerEvent<HTMLButtonElement>) {
-    event.preventDefault()
-    if (!resizeStart) setResizeStart({ pointerId: event.pointerId, x: event.clientX, width: listWidth })
-  }
-  function resizeWithKeyboard(event: ReactKeyboardEvent<HTMLButtonElement>) {
-    const step = event.shiftKey ? 40 : 16
-    let width = listWidth
-    if (event.key === 'ArrowLeft') width -= step
-    else if (event.key === 'ArrowRight') width += step
-    else if (event.key === 'Home') width = 280
-    else if (event.key === 'End') width = 560
-    else return
-    event.preventDefault()
-    const next = Math.min(560, Math.max(280, width))
-    setListWidth(next)
-    localStorage.setItem('superagent-sessions-list-width', String(next))
-  }
   const filters = { role, search, group, issueId, ticketId, returnTo }
   const path = new URLSearchParams({ view: 'workspace', limit: '20' })
   if (role) path.set('role', role)
@@ -125,8 +75,7 @@ export default function SessionsWorkspace({ query }: ViewProps) {
     groups.set(key, rows)
   }
 
-  return <div className={'sessions-workspace' + (resizeStart ? ' is-resizing' : '')}
-    style={{ '--sessions-list-width': `${listWidth}px` } as CSSProperties}>
+  return <div className="sessions-workspace">
     <aside className="panel sessions-list" aria-label="Session 列表">
       <h2>所有会话</h2>
       {returnTo && <a className="sessions-return" href={returnTo}>返回所属对象</a>}
@@ -161,9 +110,9 @@ export default function SessionsWorkspace({ query }: ViewProps) {
                 aria-label={`${description} ${roleLabels[binding.role]} · ${status} ${ownership} ${timestamp}`}
                 href={viewHref('sessions', binding.id, filters)}>
                 <SessionAvatar className="sc-avatar" state={workState}/>
-                <span className="sessions-row-body">
-                  <strong>{title}</strong>
-                  <span className="sessions-row-meta">
+                <span className="row-body">
+                  <strong className="row-title">{title}</strong>
+                  <span className="row-meta">
                     {binding.role === 'router'
                       ? <span className="workbench-type">{roleLabels.router}</span>
                       : <TypeLabel kind={binding.role}/>}
@@ -183,9 +132,6 @@ export default function SessionsWorkspace({ query }: ViewProps) {
       </div>
       {bindings.next && <Button size="sm" variant="ghost" disabled={bindings.loading} onClick={() => void bindings.more()}>加载更多会话</Button>}
     </aside>
-    <button className="sessions-resizer" type="button" aria-label="调整 Session 列表宽度"
-      aria-valuemin={280} aria-valuemax={560} aria-valuenow={Math.round(listWidth)}
-      onPointerDown={startResize} onKeyDown={resizeWithKeyboard}/>
     <SelectedSession key={id} id={id} returnTo={returnTo} filters={{ issueId, ticketId }}/>
   </div>
 }
@@ -209,7 +155,9 @@ function SelectedSession({ id, returnTo, filters }: { id: string; returnTo: stri
 
   function panels(chat: ReactNode, streamToggle?: ReactNode, details?: ReactNode) {
     return <>
+      <PaneResizer pane="sessions-list" label="调整 Session 列表宽度" side="left" min={280} initial={390} max={560}/>
       <section className="panel sessions-detail" aria-label="所选 Session">{chat}</section>
+      <PaneResizer pane="sessions-summary" label="调整会话摘要宽度" side="right" min={220} initial={260} max={420}/>
       <aside className="panel session-summary" aria-label="Session 摘要">
         {binding ? <>
           <div className="session-summary-heading"><h2>{roleLabels[binding.role]} Session</h2>{streamToggle}</div>

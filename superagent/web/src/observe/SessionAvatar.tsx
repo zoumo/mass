@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Bot } from 'lucide-react'
 import { readObserver, useRefresh } from './observer'
-import './session-avatar.css'
 
 const labels = {
   running: '工作中',

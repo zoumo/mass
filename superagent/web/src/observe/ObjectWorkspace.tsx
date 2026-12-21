@@ -1,3 +1,4 @@
+import PaneResizer from './PaneResizer'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -89,6 +90,7 @@ export function ObjectDetail({ view, id, record, workspace = record?.workspace, 
       {!record && notice}
       {children}
     </div>
+    {record && <PaneResizer pane="object-sidebar" label={'调整 ' + names[view] + ' 侧栏宽度'} side="right" min={220} initial={280} max={420}/>}
     {sidebar}
   </article>
 }
