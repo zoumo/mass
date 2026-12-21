@@ -23,6 +23,13 @@ export function perspectiveFromPath(path: string): Perspective | undefined {
   return perspectives.find(view => path === observerHome + view)
 }
 
+export function consoleRoute(href: string | null) {
+  if (!href) return null
+  const url = URL.parse(href, location.origin)
+  if (!url || url.origin !== location.origin) return null
+  return url.pathname === observerHome || perspectiveFromPath(url.pathname) ? url : null
+}
+
 export function observerView(url: URL): Perspective | 'diagnostics' {
   const fromPath = perspectiveFromPath(url.pathname)
   if (fromPath) return fromPath

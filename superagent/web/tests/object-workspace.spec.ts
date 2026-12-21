@@ -25,6 +25,34 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/apis/core/v1/session-bindings?*', route => route.fulfill({ json: { items: [] } }))
 })
 
+test('Sessions returns to filtered Console routes and hides invalid destinations', async ({ page, baseURL }) => {
+  const open = async (returnTo: string) => {
+    await page.goto('/console/sessions?' + new URLSearchParams({ returnTo }))
+    await expect(page.getByLabel('Session 列表', { exact: true })).toBeVisible()
+  }
+  const back = page.getByRole('link', { name: '返回所属对象' })
+  for (const invalid of ['https://example.org/console/issue', '//example.org/console/', '/console/unknown', '/outside', 'http://[']) {
+    await open(invalid)
+    await expect(back).toHaveCount(0)
+  }
+  const record = '/console/?view=internal-events&id=event'
+  await open(record)
+  await expect(back).toHaveAttribute('href', record)
+  const detail = new URL('/console/issue?id=parent&filter=ticket', baseURL)
+  await open(detail.href)
+  await back.click()
+  await expect(page).toHaveURL(detail.href)
+  await expect(page.getByLabel('筛选活动').getByText('Ticket')).toHaveAttribute('aria-current', 'true')
+})
+
+test('property links fall back to the filtered object detail for external destinations', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const path of ['/console/issue?id=parent&filter=ticket', '/console/ticket?id=t-1&issueId=parent']) {
+    await page.goto(path + '&panel=properties&returnTo=' + encodeURIComponent('https://example.org' + path))
+    await expect(page.getByRole('link', { name: /返回 (Issue|Ticket) 详情/ })).toHaveAttribute('href', path)
+  }
+})
+
 test('Issue subtasks distinguish a partial page from the total and survive a properties round trip', async ({ page }) => {
   await page.goto('/console/issue?id=parent&filter=ticket')
   const detailURL = page.url()

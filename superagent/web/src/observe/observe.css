@@ -160,6 +160,7 @@ body { background: var(--canvas); color: var(--text); }
   text-decoration: none;
 }
 .rail-item:disabled { opacity: .45; }
+.rail-paused { font-size: 11px; line-height: 1.2; color: var(--amber); }
 .rail-item:hover:not(:disabled, [aria-current]) { color: var(--text); background: var(--panel-raised); }
 .rail-item[aria-current='page'] { color: var(--text); background: var(--wb-selected); }
 .main-column { min-width: 0; min-height: 100dvh; overflow: hidden; }

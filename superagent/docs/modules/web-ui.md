@@ -13,6 +13,15 @@ the page heading available to assistive technology. Start the visible content
 directly in the workspace, without a full-width header. Put local titles,
 filters and actions beside the content they affect.
 
+Keep manual refresh and pause or resume controls in the rail on every
+observer view, including the board. Show a visible pause indicator across
+views. While paused and online, readers can refresh once and stay paused.
+
+Require return links to stay on the same origin and target the console
+root or a known console view. Preserve the source query. If the destination
+is invalid, hide the link in Sessions and return to the object's detail
+from its properties page.
+
 The [workspace](../../web/src/observe/observe.css) owns the outer padding.
 Components own their internal spacing and scrolling. Use a 4 px spacing scale
 and allow 16 px between modules and between a local toolbar and its results.
@@ -62,8 +71,9 @@ controls and manual pagination on the list pages.
 On entry and refresh, follow each collection's cursors in sequence. Replace
 its snapshot only after the last page so lane counts, parent titles and
 Ticket progress include later pages. A failed read, repeated cursor or
-unfinished scan after 1,000 pages stops that collection until the next poll.
-Name the affected collection in an alert and keep its last complete snapshot.
+unfinished scan after 1,000 pages stops that collection until the next
+manual refresh or poll. Name the affected collection in an alert and keep
+its last complete snapshot.
 If none exists, mark the data incomplete and show a dash for unknown empty
 counts. Clear the alert when both reads succeed.
 
@@ -114,7 +124,7 @@ last page arrives.
 ### Trace and Metrics
 
 Show the query and source context before the results. Restore the original
-filters when a return URL matches the console origin, object type and ID.
+filters when a valid return URL also matches the object type and ID.
 Otherwise link directly to the known Issue or Ticket. Distinguish empty,
 partial and unavailable results.
 

@@ -4,6 +4,38 @@ const createdAt = '2026-12-01T12:00:00Z'
 const issue = { id: 'i-1', title: 'Check the release', status: 'blocked', createdAt }
 const ticket = { id: 't-1', title: 'Build the app', status: 'completed', issueId: issue.id, createdAt }
 
+test('the board can refresh and resume polling after a paused Sessions visit and a failed read', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.clock.install()
+  let reads = 0
+  await page.route('**/apis/core/v1/session-bindings?*', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/apis/core/v1/issues?*', route => {
+    reads++
+    if (reads === 1) return route.fulfill({ status: 503 })
+    return route.fulfill({ json: { items: [{ ...issue, title: reads === 2 ? 'Manual refresh' : 'Polling resumed' }] } })
+  })
+  await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: [] } }))
+  await page.goto('/console/sessions')
+  await expect(page.getByLabel('Session 列表', { exact: true })).toBeVisible()
+  const rail = page.getByLabel('主导航')
+  await rail.getByRole('button', { name: '暂停自动刷新' }).click()
+  await rail.getByRole('link', { name: '看板', exact: true }).click()
+  const board = page.getByLabel('Issue 与 Ticket 看板')
+  await expect(page.getByRole('alert')).toContainText('503')
+  await page.clock.fastForward(11000)
+  expect(reads).toBe(1)
+  await expect(rail.getByText('已暂停')).toBeInViewport()
+  await rail.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(board.getByText('Manual refresh')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(board.getByRole('region')).toHaveCount(4)
+  await expect(page.getByRole('main').getByRole('button')).toHaveCount(0)
+  await rail.getByRole('button', { name: '恢复自动刷新' }).click()
+  await expect(rail.getByText('已暂停')).toHaveCount(0)
+  await page.clock.fastForward(5000)
+  await expect(board.getByText('Polling resumed')).toBeVisible()
+})
+
 test('the board keeps four fixed lanes and scrolls long lists independently', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 900 })
   const issues = Array.from({ length: 12 }, (_, i) => ({ ...issue, id: 'i-' + (i + 1) }))

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType, type MouseEvent } from 'react'
 import { Activity, BarChart3, Boxes, CircleDot, GitBranch, ListTree, Mail, MessagesSquare, Pause, Play, Radio, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react'
-import { RefreshContext, navigate, observerHome, observerView, perspectiveFromPath, perspectives, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
+import { RefreshContext, consoleRoute, navigate, observerHome, observerView, perspectives, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
 import MessageView from './MessageView'
 import RouterView from './RouterView'
 import IssueView from './IssueView'
@@ -78,8 +78,8 @@ function ObserverApp({ route }: { route: URL }) {
       link.hasAttribute('download')
     )
       return
-    const url = new URL(link.href)
-    if (url.origin !== location.origin || (url.pathname !== observerHome && !perspectiveFromPath(url.pathname))) return
+    const url = consoleRoute(link.href)
+    if (!url) return
     event.preventDefault()
     navigate(url.pathname + url.search)
   }
@@ -92,23 +92,21 @@ function ObserverApp({ route }: { route: URL }) {
             {perspectives.map(name => <RailItem key={name} name={name} view={view} diagnostics={diagnostics} />)}
           </nav>
           <div className="rail-tools">
-            {!boardPrototype && <>
-              <button
-                type="button"
-                className="rail-item"
-                title={pauseLabel}
-                aria-label={pauseLabel}
-                onClick={() => {
-                  sessionStorage.setItem('observer-paused', String(!paused))
-                  setPaused(!paused)
-                }}
-              >
-                {paused ? <Play size={16}/> : <Pause size={16}/>}
-              </button>
-              <button type="button" className="rail-item" title="刷新" aria-label="刷新" onClick={refresh} disabled={!online}>
-                <RefreshCw size={16}/>
-              </button>
-            </>}
+            <button
+              type="button"
+              className="rail-item"
+              title={pauseLabel}
+              aria-label={pauseLabel}
+              onClick={() => {
+                sessionStorage.setItem('observer-paused', String(!paused))
+                setPaused(!paused)
+              }}
+            >
+              {paused ? <><Play size={16}/><span className="rail-paused">已暂停</span></> : <Pause size={16}/>}
+            </button>
+            <button type="button" className="rail-item" title="刷新" aria-label="刷新" onClick={refresh} disabled={!online}>
+              <RefreshCw size={16}/>
+            </button>
             <a className="rail-item" title="诊断" href={observerHome + '?view=internal-events'} aria-current={diagnostics ? 'page' : undefined}>
               <Activity size={16}/>
             </a>

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties, type FormEvent, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { MessagesSquare, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { consoleRoute, navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { Chat } from './session-chat/SessionChat'
 import { canOpenChat, type SessionWorkspaceEntry } from './session-chat/protocol'
 import { bindingAvatarRef, SessionAvatar, sessionStateLabel, useSessionAvatars } from './SessionAvatar'
@@ -45,7 +45,8 @@ export default function SessionsWorkspace({ query }: ViewProps) {
   const group = query.get('group') === 'issue' ? 'issue' : ''
   const issueId = query.get('issueId') || ''
   const ticketId = query.get('ticketId') || ''
-  const returnTo = query.get('returnTo') || ''
+  const source = consoleRoute(query.get('returnTo'))
+  const returnTo = source ? source.pathname + source.search + source.hash : ''
   const [listWidth, setListWidth] = useState(() => {
     const stored = Number(localStorage.getItem('superagent-sessions-list-width'))
     return Number.isFinite(stored) && stored >= 280 && stored <= 560 ? stored : 390
