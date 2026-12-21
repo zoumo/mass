@@ -417,6 +417,9 @@ configs, see [Upgrading MASS](../docs/upgrading.md#superagent-core-upgrades).
 
 ### Develop the Web locally
 
+Follow the [Superagent Web UI and UX standard](docs/modules/web-ui.md) for
+layout, interaction, accessibility, and browser acceptance criteria.
+
 Start Core on `127.0.0.1:24370`. You can use a Go-only build for the Vite
 workflow.
 
