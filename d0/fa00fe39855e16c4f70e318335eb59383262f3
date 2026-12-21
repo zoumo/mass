@@ -1,0 +1,59 @@
+superagent/web/src/observe/PerspectiveFlow.tsx
+  s_91724017d32204::t_cf6f371d063851 1,26-28,41,43-45,70-75,79,82,110-112
+  s_91724017d32204::t_07f39f15c27db1 67-69
+superagent/web/src/observe/BoardView.tsx
+  s_91724017d32204::t_2afe8f59f9382a 233,236
+superagent/web/src/observe/diagnostics/SessionPreview.tsx
+  s_91724017d32204::t_2afe8f59f9382a 211-213
+superagent/web/tests/object-workspace.spec.ts
+  s_91724017d32204::t_26ac6cb940ab4a 137
+superagent/web/src/observe/RouterView.tsx
+  s_91724017d32204::t_0d5a751da195d0 173,194,196
+  s_91724017d32204::t_2afe8f59f9382a 199-200,202,204-207
+  s_91724017d32204::t_4ac64740131ab2 169-172
+superagent/web/src/observe/observer.tsx
+  s_91724017d32204::t_0d5a751da195d0 301
+  s_91724017d32204::t_07f39f15c27db1 200-203,222,224-225,227-228,230,232,242,245,247,250,253-256,260-261,263-264,269-270,272-275,277-278,283-284,287-295,297-300,302
+  s_91724017d32204::t_5ffd6f78ba06d7 1,303-305
+superagent/docs/modules/web-ui.md
+  s_91724017d32204::t_07f39f15c27db1 94-95,102-103
+  s_91724017d32204::t_cf6f371d063851 46,48-54,66-89,101
+superagent/web/src/observe/TicketView.tsx
+  s_91724017d32204::t_2afe8f59f9382a 94,121-122,136
+superagent/web/tests/bento-bounds.spec.ts
+  s_91724017d32204::t_8125a57518c5e5 3-6,259-260
+  s_91724017d32204::t_07f39f15c27db1 89,91
+  s_91724017d32204::t_26ac6cb940ab4a 21-29,77-79,84-85,93,101,110,136,138-139,149,152-153,185-186,193-198,219,221-222,227,232-247,269,271-286,291-320,322-329,332-342,344,346-348,352-354,356,383,398,416,419,421-426,428-429,431,433-435,508,511-515,538-544,547-548,550-552,555,563,586-592,599-602,605-606,609-612,614-617,620,644-645,651-652,665,669,674-675,682
+  s_91724017d32204::t_46380b2a21359e 330-331,343
+  s_91724017d32204::t_31284ea6cac819 661-663
+superagent/web/src/observe/router.css
+  s_91724017d32204::t_07f39f15c27db1 1-2
+superagent/web/src/observe/IssueView.tsx
+  s_91724017d32204::t_59ea6bcacde862 227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "d0fa00fe39855e16c4f70e318335eb59383262f3",
+  "prompts": {},
+  "sessions": {
+    "s_91724017d32204": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29998-3c58-7f50-9c82-f1df898015df",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_07f39f15c27db1": 5,
+    "t_0d5a751da195d0": 5,
+    "t_26ac6cb940ab4a": 5,
+    "t_2afe8f59f9382a": 5,
+    "t_31284ea6cac819": 5,
+    "t_46380b2a21359e": 5,
+    "t_8125a57518c5e5": 5,
+    "t_cf6f371d063851": 5
+  }
+}
