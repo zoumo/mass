@@ -1,0 +1,29 @@
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_a3e33fde237d8d::t_d4e4e5db405f1a 107,109
+superagent/web/src/observe/observer.tsx
+  s_a3e33fde237d8d::t_d4e4e5db405f1a 156,165,168-173,185,187,191,193,206-207,211
+superagent/web/tests/sessions-workspace.spec.ts
+  s_a3e33fde237d8d::t_3fdaca044a2fda 67-114,116-119
+  s_a3e33fde237d8d::t_64f60d98587a59 6,115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "7d9ddba3a5d901ba03df3ca6860f29181b902ee4",
+  "prompts": {},
+  "sessions": {
+    "s_a3e33fde237d8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29831-11ac-7882-8798-592aba4ab526",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3fdaca044a2fda": 1,
+    "t_64f60d98587a59": 1,
+    "t_d4e4e5db405f1a": 1
+  }
+}
