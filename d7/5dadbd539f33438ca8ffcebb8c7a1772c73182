@@ -1,0 +1,22 @@
+superagent/core/pkg/server/execution_test.go
+  s_4a2bf3d6549cc4::t_5be673d6c80c0a 543
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "d75dadbd539f33438ca8ffcebb8c7a1772c73182",
+  "prompts": {},
+  "sessions": {
+    "s_4a2bf3d6549cc4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a299d8-d908-7923-8fb8-329f87eb5439",
+        "model": "group/free-worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5be673d6c80c0a": 6
+  }
+}

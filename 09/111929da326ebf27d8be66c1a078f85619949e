@@ -1,0 +1,798 @@
+superagent/exporter/tests/component/exporter/config_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-34
+superagent/core/pkg/server/session_chat_writer_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-90
+superagent/triggers/internal/githubent/repository_delete.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-88
+verification/githubtrigger/checks.json
+  s_19c7fdef15383f::t_91ef84a3f02449 1-53
+superagent/core/pkg/server/internal_event_recovery.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-637
+superagent/core/pkg/session/evidence.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-51
+scripts/offline-test-levels.mjs
+  s_19c7fdef15383f::t_91ef84a3f02449 8-10,13
+superagent/core/pkg/server/execution.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-1106
+superagent/core/pkg/server/internal_event_dispatch.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-593
+superagent/triggers/internal/githubent/ratelimit_update.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-229
+superagent/core/pkg/server/mcp_http.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-328
+superagent/triggers/internal/dwsqueueent/generate.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-3
+scripts/test-superagent-go.sh
+  s_19c7fdef15383f::t_91ef84a3f02449 14-15,18
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 23-28,32,34,44-45,53,55,60,107,116,134,137,170,172,177,197,220,234,244,250,268,285,296,339,406,435,462,548,556,606,617,629,654,656,661,712-713,716,742,760,777,786,805,835,851,863,877,883,887
+superagent/core/tests/component/core/observer_hosts_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-49
+superagent/core/pkg/server/trace_associations.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-108
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 21-22,80,83,121,125,204,304,316,361,384-385,639-640,664,671
+superagent/triggers/internal/githubent/tx.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-216
+superagent/core/pkg/server/internal_event_query_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-93
+superagent/core/pkg/scheduledtask/mutation.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-151
+superagent/tests/componentintegration/performance/triggers/trigger_performance_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-228
+superagent/core/pkg/server/outbox_channel_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-115
+superagent/triggers/pkg/dws/dws_queue.go
+  s_19c7fdef15383f::t_91ef84a3f02449 17-18
+superagent/tests/componentintegration/core/issue_archive_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 14-19,23,25-31,33,35-36,44,77,81,84,86,96,109-110,114-115,121,138-139,147-148,150,154-156,168,174,177,185,215,223,238,247,251,261,263-264,284,289,296,301
+docs/upgrading.md
+  s_19c7fdef15383f::t_91ef84a3f02449 93,391,411,469,483,514,521
+superagent/core/pkg/model/identity.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-27
+superagent/tests/componentintegration/core/operator_recovery_idempotency_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 14,41,43,92-93,113
+superagent/core/pkg/server/runtime_release.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-124
+superagent/core/pkg/delivery/internal_event_markdown.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-284
+.mise/tasks/superagent/test/perf
+  s_19c7fdef15383f::t_91ef84a3f02449 6
+superagent/core/pkg/http/http_web.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-68
+superagent/core/pkg/server/observer_router.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-72
+superagent/triggers/internal/githubent/ratelimit_query.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-527
+superagent/tests/componentintegration/core/ticket_markdown_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 14-15,31,58,78,92,116-117,119,144,146,171,184-185,187-189,197,201,203,205,210,214,226-227,231,235-236,241,256,261,283,290
+superagent/exporter/pkg/exporter/candidate_lock_darwin.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-4
+superagent/tests/system/core/fixture_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-11
+.mise/tasks/test/acceptance
+  s_19c7fdef15383f::t_91ef84a3f02449 34,36
+superagent/core/pkg/server/core_config.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-267
+superagent/tests/componentintegration/core/issue_guidance_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 8-11,29,43,45,49,54,57-58,62,67,69,74,76,94-95,106,110,119
+superagent/core/pkg/server/work_reminder.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-271
+superagent/core/pkg/routing/route.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-387
+superagent/core/pkg/ticket/mutation.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-317
+superagent/docs/operations/telemetry.md
+  s_19c7fdef15383f::t_91ef84a3f02449 1-256
+superagent/core/pkg/server/cua_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-686
+superagent/core/pkg/server/session_title.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-122
+superagent/core/pkg/server/roles.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-271
+superagent/core/pkg/storage/schema/0028-query-indexes.sql
+  s_19c7fdef15383f::t_91ef84a3f02449 1-6
+superagent/core/pkg/observer/observer_telemetry.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-287
+superagent/core/pkg/delivery/internal_event_query.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-141
+superagent/core/pkg/server/internal_event_evidence.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-154
+superagent/core/pkg/server/redaction_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-442
+superagent/integration/testsupport/corefixture/observer_issue_conversation.go
+  s_19c7fdef15383f::t_91ef84a3f02449 7-9,12,23-24,26-27,46,61
+superagent/core/pkg/mcp/mcp_tools.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-132
+superagent/README.md
+  s_19c7fdef15383f::t_91ef84a3f02449 48,64,67,172,193,250,316,374,458-459,464-465,471,480,482,488
+superagent/tests/componentintegration/core/process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 23-25,43-45,51,67,120,160,253,265,284,472,497,502,565
+superagent/tests/componentintegration/core/pull_request_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 12-16,37,42,47,50,73,84-85,97,100,122,142,144-145,158,160,163,176,183,190,200-201,223,226
+superagent/core/pkg/server/execution_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-623
+superagent/core/pkg/session/watchdog_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-17
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 24-28,44,46,100,197,199,231,233,265,339-341,484,486,505,509,520-522
+superagent/core/pkg/server/observer_queries.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-151
+cmd/superagent/subcommand/compose_config.go
+  s_19c7fdef15383f::t_91ef84a3f02449 13,127
+superagent/core/pkg/server/cua_http.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-105
+superagent/core/pkg/delivery/outbox_quote.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-26
+superagent/core/pkg/server/outbox_channel.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-132
+cmd/superagent/subcommand/triggers.go
+  s_19c7fdef15383f::t_91ef84a3f02449 19,28,34,59,69,74
+superagent/core/pkg/issue/service.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-197
+cmd/superagent/subcommand/telemetry.go
+  s_19c7fdef15383f::t_91ef84a3f02449 11,15,37
+superagent/core/pkg/observer/observer_telemetry_filter.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-111
+superagent/core/pkg/ticket/service.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-215
+superagent/core/pkg/server/observer_routing.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-30
+superagent/core/pkg/ticket/session.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-82
+superagent/core/pkg/ticket/reference_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-45
+cmd/superagent/subcommand/compose_paths.go
+  s_19c7fdef15383f::t_91ef84a3f02449 183,198
+superagent/exporter/pkg/exporter/candidate_state.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-69
+superagent/exporter/pkg/exporter/process_cli_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-270
+superagent/core/pkg/server/observer_performance.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-155
+superagent/exporter/pkg/exporter/process_shutdown_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-189
+superagent/tests/componentintegration/compose/compose_exporter_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 21,233
+superagent/tests/componentintegration/core/sessions_defaults_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 16-18,50,58,73
+superagent/tests/componentintegration/core/ticket_rotation_archive_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 16-17,68,71,75,79-81,83,117,122
+superagent/tests/system/core/ticket_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-301
+superagent/tests/testdata/claude-mcp-peer/main.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-277
+superagent/core/pkg/delivery/internal_event_markdown_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-116
+superagent/core/pkg/server/http_status_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-22
+superagent/integration/testsupport/corefixture/pull_request_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 11-12,22-23,28,30,32
+superagent/tests/componentintegration/core/work_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 12-15,32,37,50-51,54-55,58,60,63,74,85,110,112,117,141,144,147,150,156-158
+superagent/core/pkg/ticket/model.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-80
+superagent/core/pkg/server/credentials.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-203
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 25-27,89,111,314,338,392,401,410,443,454,457,461,469
+superagent/integration/testsupport/corefixture/process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 24-25,226,231-232,239,241,250,288,294,301,307
+superagent/tests/system/core/issue_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-111
+superagent/triggers/internal/githubent/pending/pending.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-79
+superagent/core/pkg/ticket/create.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-77
+superagent/triggers/internal/dwsqueueent/predicate/predicate.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-10
+superagent/triggers/internal/githubent/pending_delete.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-88
+superagent/triggers/internal/githubent/repository.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-193
+superagent/core/pkg/server/http_session_binding.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-123
+superagent/docs/architecture/role-mcp.md
+  s_19c7fdef15383f::t_91ef84a3f02449 1-582
+superagent/tests/componentintegration/core/issue_lifecycle_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 14-18,32-33,54,68,77,81,88,96-97,118,134,139,146,150-151,155,157,161,163,169,180,186,188,192,197,225
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 16-21,25,27,30,32,36,41,43,93,101-103,120,125,127,157,163,171,182,209,214-215,220,226,246,256,259,266,287,289-290,298,303,308,328,331,338,345,349,354,356,360,377,379-381,383,387-388,390,397,400,402,405,418-419,461,474,476,479,498,503,505,525-526,535
+superagent/tests/componentintegration/core/session_chat_cancel_boundary_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 15-16,41,45,132,138,142,196,198,202,208,212
+superagent/tests/componentintegration/core/trigger_message_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 15-17,27,31,36-41,51,54,57,72,84-85,89-90,94,98,116,146,163,187,193,213,241,244,250-252
+superagent/triggers/internal/githubent/generate.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-3
+superagent/triggers/internal/githubent/pending_query.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-527
+superagent/triggers/internal/githubent/ratelimit_create.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-194
+superagent/triggers/internal/githubent/ratelimit_delete.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-88
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 20-21,242,244,249,251,256,258,386,388,390,476
+verification/githubtrigger/README.md
+  s_19c7fdef15383f::t_91ef84a3f02449 1-54
+scripts/offline-test-private.mjs
+  s_19c7fdef15383f::t_91ef84a3f02449 71,78,87,96,105
+superagent/core/pkg/server/http_resource_meta.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-108
+superagent/core/pkg/storage/schema.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-54
+superagent/core/pkg/server/observer_observability_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-93
+superagent/core/pkg/server/http_message_contract.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-279
+superagent/triggers/pkg/github/component.go
+  s_19c7fdef15383f::t_91ef84a3f02449 20-29,35,44
+superagent/triggers/internal/githubent/runtime.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-51
+superagent/tests/testdata/claude-mcp-peer/system.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-292
+superagent/triggers/internal/githubent/ratelimit/where.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-123
+superagent/triggers/internal/githubent/schema/rate_limit.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-23
+superagent/triggers/tests/componentintegration/dws/process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 30
+superagent/triggers/tests/testdata/dws-fixture/main.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-365
+superagent/docs/operations/performance.md
+  s_19c7fdef15383f::t_91ef84a3f02449 1-55
+superagent/exporter/pkg/exporter/candidate_lock_linux.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-5
+superagent/core/pkg/server/observer_session.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-343
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 22-23,47,146,157,175,177
+superagent/core/pkg/server/cua_pty.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-230
+superagent/core/pkg/server/observer_session_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-57
+superagent/tests/componentintegration/core/observer_issue_activity_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 14-15,20-29,45,165-169
+superagent/core/pkg/server/work_observation.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-69
+superagent/core/pkg/server/cua_http_desktop_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-322
+superagent/core/pkg/http/status_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-21
+superagent/core/pkg/server/constants.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-3
+superagent/core/pkg/model/time.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-19
+superagent/core/pkg/server/session_archive.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-132
+superagent/core/pkg/server/telemetry_query_config.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-171
+superagent/exporter/pkg/exporter/core.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-225
+superagent/core/pkg/server/operator_recovery_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-116
+superagent/exporter/pkg/exporter/process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-759
+superagent/tests/componentintegration/core/outbox_delivery_index_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 14-15,22-24,58,67,69,73,77,81,85,105,110,114,116,148-153,161,165,175,180,183,186
+superagent/triggers/internal/dwsqueueent/submission/submission.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-74
+superagent/core/pkg/observer/metric_query_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-21
+superagent/tests/componentintegration/core/pull_request_atomic_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 12-13,25,64-65,70-71,81,83,92-93,116,135-136,186,189,194
+superagent/triggers/internal/dwsqueueent/tx.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-210
+superagent/triggers/internal/dwsqueueent/submission_update.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-347
+superagent/core/pkg/server/http_access_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-111
+superagent/exporter/pkg/exporter/candidate_queue_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-359
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 32,137,484,490,494,511,542,567,582-583,1020-1021
+superagent/core/pkg/delivery/internal_event_store.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-359
+superagent/core/pkg/storage/schema/outbox-delivery-indexes.sql
+  s_19c7fdef15383f::t_91ef84a3f02449 1-3
+superagent/docs/adr/0002-settle-session-input-with-evidence.md
+  s_19c7fdef15383f::t_91ef84a3f02449 24-25
+superagent/core/pkg/server/http_core_projections.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-127
+superagent/tests/testdata/corebuild/faults/faults.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-58
+superagent/triggers/internal/githubent/hook/hook.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-223
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 25-30,35,40,58,66,71,80,99,118,127,129,161,167,185,190,192,194,277,305-306,308-309,312,327-328,333-334,337,341,365,383,398,400,407,416-417,420,424,432-433,451,453,456-458,474,507,513,516-517,520-522,583,605,617,634,652,658,741,752,757,762,798-800,802-803,815,822,834,843,863,890,892,897,900,902-904,906,918-920,923,929,932-933,940,951
+scripts/test-superagent-web.sh
+  s_19c7fdef15383f::t_91ef84a3f02449 44
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 19-23,69,75,88,93,95,97,99,102,109,116,118,121,125,128-129,131-132,137-138,143,149,155
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 18-19,34,43,69,72,97,107
+superagent/core/pkg/server/http_access.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-249
+superagent/triggers/internal/githubent/ent.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-612
+massd/README.md
+  s_19c7fdef15383f::t_91ef84a3f02449 100
+superagent/core/pkg/server/http_resource_meta_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-210
+superagent/docs/modules/triggers.md
+  s_19c7fdef15383f::t_91ef84a3f02449 1-277
+verification/githubtrigger/GitHubTrigger.cfg
+  s_19c7fdef15383f::t_91ef84a3f02449 1-4
+superagent/core/pkg/server/observer_session_status.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-160
+docs/AGENTS.md
+  s_19c7fdef15383f::t_91ef84a3f02449 27,46
+superagent/integration/testsupport/corefixture/trigger_pressure_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 25-26,41-42,109,133,206
+superagent/integration/testsupport/corefixture/execution_templates_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 4,8-9
+superagent/exporter/pkg/exporter/candidate_intent.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-82
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 21-23,75,124,174,178,223,225,233,295,297,322,356,490,492,522,743-744,768,784
+superagent/core/pkg/server/work_stop_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-158
+superagent/tests/componentintegration/core/http_status_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 18-19,87,92-95
+superagent/tests/componentintegration/core/massd_mount_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 30-31,54,177,234
+superagent/triggers/internal/dwsqueueent/submission_delete.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-88
+scripts/build-offline-ci.sh
+  s_19c7fdef15383f::t_91ef84a3f02449 35,42,45
+superagent/core/pkg/server/http_status.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-128
+superagent/core/pkg/scheduledtask/persistence.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-123
+cmd/superagent/subcommand/compose.go
+  s_19c7fdef15383f::t_91ef84a3f02449 28-29,68
+superagent/tests/componentintegration/core/outbox_multi_author_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 10,34,44,47-48,51,53,89,98-99
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 22-25,32,38,40-48,51,53,57,64,68,76,103,121,123,165,246-247,316,470,473,480,488,491,497,503,511,530,533,549,576,578,587-588,596,633,640,646,689-690,699,709,711-712,715,918,933,965,968,990,992,1045,1060,1062,1068
+superagent/core/pkg/mcp/admission_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-43
+superagent/core/pkg/server/core_queries.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-429
+superagent/core/pkg/server/watchdog.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-286
+superagent/core/pkg/scheduledtask/trigger.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-59
+superagent/tests/componentintegration/core/http_scheduled_tasks_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 13-15,65,67,97,108,133,167,182
+superagent/tests/componentintegration/core/scheduled_task_routing_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 14-16,30,32,38,41,45,63,67-68,75
+cmd/superagent-exporter/main.go
+  s_19c7fdef15383f::t_91ef84a3f02449 11
+superagent/core/pkg/issue/mutation.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-294
+superagent/core/pkg/delivery/outbox.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-117
+README.md
+  s_19c7fdef15383f::t_91ef84a3f02449 131,172
+superagent/core/tests/component/core/execution_templates_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-90
+superagent/core/pkg/delivery/outbox_channel.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-195
+superagent/core/pkg/issue/pull_request.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-174
+superagent/core/pkg/server/work.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-163
+superagent/core/pkg/server/http_telemetry.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-98
+superagent/core/pkg/server/mcp_telemetry.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-85
+superagent/core/pkg/delivery/internal_event_dispatch.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-495
+superagent/integration/testsupport/watchdogfixture/watchdog.go
+  s_19c7fdef15383f::t_91ef84a3f02449 22-24,57,64,67,77,111,174,188,191
+cmd/superagent/subcommand/watchdog.go
+  s_19c7fdef15383f::t_91ef84a3f02449 14,34,38
+superagent/core/pkg/observer/observer_metric_query.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-143
+superagent/core/tests/component/core/remote_computer_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-83
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 20-23,44,46,52,57,79,85,93,95,97-99,103,106-107,125-126,131,133-134,141,145-147,151,153-154,161,166,172,175-176,181,192,201,225-226,232-233,235,251,253,265,311,314,340-341
+superagent/triggers/internal/dwsqueueent/ent.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-608
+superagent/core/pkg/model/time_helpers.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-11
+superagent/core/pkg/scheduledtask/schedule.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-404
+superagent/triggers/internal/dwsqueueent/runtime/runtime.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-10
+superagent/triggers/internal/dwsqueueent/submission_query.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-527
+superagent/core/pkg/server/mcp_http_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-285
+superagent/core/pkg/delivery/types.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-110
+superagent/core/pkg/server/http_api_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-188
+superagent/core/pkg/server/updated_at_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-298
+superagent/core/pkg/mcp/mcp_admission.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-148
+superagent/core/pkg/delivery/constants.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-33
+superagent/core/pkg/server/ticket_refs_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-98
+cmd/superagent/subcommand/compose_exporter.go
+  s_19c7fdef15383f::t_91ef84a3f02449 16-17,81,134
+superagent/docs/api/core.md
+  s_19c7fdef15383f::t_91ef84a3f02449 1-542
+superagent/tests/componentintegration/core/ticket_list_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 11-13,43,45,49,53,55,86,88,90,107,134,166
+superagent/triggers/internal/githubent/ratelimit/ratelimit.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-47
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 17-19,107-108,211,214,221,226-227
+superagent/core/pkg/server/internal_event_markdown.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-285
+verification/githubtrigger/GitHubTrigger.tla
+  s_19c7fdef15383f::t_91ef84a3f02449 1-278
+superagent/core/pkg/storage/store.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-428
+superagent/core/pkg/server/issue_session_recovery_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-47
+superagent/core/pkg/server/watchdog_evidence.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-141
+superagent/core/pkg/issue/archive.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-28
+superagent/core/pkg/server/operator_binding.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-74
+superagent/core/tests/component/core/session_title_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-260
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 27-30,34,85,87,111,176,224,262,264,310,591,598,603,638-639
+superagent/core/pkg/server/scheduledtask_http.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-224
+superagent/core/pkg/session/model_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-25
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 22-25,304,309,340,342-343,346-347,351,393,416-417,424,429,436-437,446,464,489-491,496,514,521
+superagent/triggers/internal/githubent/pending_update.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-329
+superagent/triggers/internal/githubent/ratelimit.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-103
+superagent/triggers/internal/githubent/schema/repository.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-37
+superagent/core/pkg/model/model_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-63
+superagent/core/pkg/server/mcp_query.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-224
+superagent/core/pkg/mcp/mcp.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-54
+superagent/docs/modules/exporter.md
+  s_19c7fdef15383f::t_91ef84a3f02449 1-110
+superagent/exporter/pkg/exporter/candidate_queue.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-408
+superagent/triggers/tests/componentintegration/dws/egress_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 21,29-32,104,118,120,407
+verification/issueticketdelivery/Delivery.tla
+  s_19c7fdef15383f::t_91ef84a3f02449 2,5-9,11-12,14-15,18-45,47-126,129-132,137-139,141-143,146-155,157-160,162-163,165
+superagent/triggers/internal/dwsqueueent/submission.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-152
+superagent/core/pkg/model/role_trace.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-15
+superagent/core/pkg/server/server.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-407
+superagent/tests/componentintegration/core/execution_templates_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 19-20,24,57,142,183,201,218,225,249-250,258,263-264,278,284,327,330,334,336,341,343,345,354,356-357,361,374
+superagent/core/pkg/server/record_persistence.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-183
+superagent/exporter/pkg/exporter/discovery_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-183
+superagent/triggers/internal/githubent/runtime/runtime.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-10
+AGENTS.md
+  s_19c7fdef15383f::t_91ef84a3f02449 3
+superagent/core/pkg/model/model.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-202
+superagent/core/pkg/server/ticket_adapter.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-62
+superagent/core/pkg/ticket/reply.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-91
+superagent/core/pkg/server/telemetry.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-227
+superagent/core/pkg/delivery/internal_event_evidence.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-158
+superagent/core/pkg/delivery/service.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-229
+superagent/core/pkg/server/http_massd.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-58
+superagent/tests/componentintegration/core/observer_router_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 16-17,99,149,157,164
+superagent/exporter/pkg/exporter/main_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-20
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 21-22,26,55,64,167,169,174,203,205,214,216,356,408,410,415,451,459,469,490,529,532,547,552,567,608,621
+superagent/core/pkg/storage/schema/exporter-query-indexes.sql
+  s_19c7fdef15383f::t_91ef84a3f02449 1-2
+docs/development.md
+  s_19c7fdef15383f::t_91ef84a3f02449 152,206,253
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 30,293,504,508,517,520,542,544
+verification/issueticketdelivery/README.md
+  s_19c7fdef15383f::t_91ef84a3f02449 14-19,23-42
+cmd/superagent/subcommand/trigger_components.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-75
+superagent/docs/architecture/core-component-integration.md
+  s_19c7fdef15383f::t_91ef84a3f02449 1-102
+superagent/tests/componentintegration/core/mcp_fixture_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 9-10,13,15,17,24
+superagent/core/pkg/issue/model.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-51
+superagent/triggers/pkg/dws/inspect.go
+  s_19c7fdef15383f::t_91ef84a3f02449 11-12
+superagent/core/pkg/server/observer_sessions.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-121
+cmd/superagent/subcommand/compose_triggers.go
+  s_19c7fdef15383f::t_91ef84a3f02449 21-22,30-31,42,66,76,98,104,109,123,136-146,154,164
+superagent/tests/componentintegration/core/observer_issue_conversation_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 12-15,51,72-73,150,159,169,178,180,183,185,187,238-239
+superagent/core/pkg/server/observer_issue_conversation.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-185
+superagent/core/pkg/server/cua_http_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-239
+superagent/core/pkg/session/dispatch.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-89
+superagent/docs/api/openapi.json
+  s_19c7fdef15383f::t_91ef84a3f02449 1-12759
+superagent/core/pkg/server/remote_computer.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-188
+superagent/core/pkg/server/work_lifecycle.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-71
+superagent/core/pkg/issue/storage.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-81
+superagent/triggers/pkg/github/verification_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-535
+verification/README.md
+  s_19c7fdef15383f::t_91ef84a3f02449 48,54-56,59,78
+superagent/core/pkg/session/watchdog.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-66
+superagent/triggers/internal/dwsqueueent/schema/submission.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-38
+superagent/core/pkg/server/http_api.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-166
+superagent/core/pkg/server/mcp_http_logs.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-180
+superagent/core/pkg/server/config.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-15
+superagent/core/pkg/server/observer_traces.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-93
+superagent/core/pkg/server/runtime_release_ticket_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-189
+superagent/tests/componentintegration/compose/runtime_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 23,107
+superagent/tests/componentintegration/core/credentials_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 15,87,90,98
+superagent/core/pkg/server/session_chat.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-564
+superagent/tests/testdata/claude-mcp-peer/note.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-90
+superagent/integration/testsupport/corefixture/work_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 10-11,21-22,54,59-60,62
+superagent/core/pkg/server/observer_performance_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-151
+superagent/integration/testsupport/corefixture/work_lifecycle_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 10-11,14-15,18-19,22,33,40-41,47,49,51
+superagent/triggers/internal/dwsqueueent/client.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-335
+superagent/core/pkg/server/session_recovery.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-128
+superagent/triggers/internal/dwsqueueent/runtime.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-9
+mise.toml
+  s_19c7fdef15383f::t_91ef84a3f02449 169,174,183,224
+superagent/exporter/pkg/exporter/run.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-157
+superagent/tests/system/browserfixture/issue_block_browser_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 8-9,27,52
+superagent/triggers/internal/githubent/repository_query.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-527
+superagent/integration/testsupport/corefixture/work_reminder_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 9,12
+superagent/core/pkg/server/watchdog_evidence_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-62
+superagent/core/pkg/session/model.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-180
+superagent/tests/system/browserfixture/outbox_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 10-12,23,27,42,46,48
+superagent/triggers/pkg/dws/component.go
+  s_19c7fdef15383f::t_91ef84a3f02449 20-29,35,37
+superagent/core/pkg/redaction/redaction.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-111
+superagent/core/pkg/model/trigger.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-113
+superagent/core/tests/component/core/runtimes_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-46
+cmd/superagent/subcommand/scheduled_tasks.go
+  s_19c7fdef15383f::t_91ef84a3f02449 10,14
+superagent/core/pkg/server/http_core_read_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-130
+superagent/triggers/internal/githubent/mutation.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-1873
+superagent/core/pkg/storage/schema/0028-trace-associations.sql
+  s_19c7fdef15383f::t_91ef84a3f02449 1-10
+superagent/docs/operations/acceptance.md
+  s_19c7fdef15383f::t_91ef84a3f02449 1-207
+superagent/triggers/internal/githubent/repository_update.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-565
+superagent/core/pkg/server/session_chat_handoff_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-271
+superagent/exporter/pkg/exporter/discovery.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-193
+superagent/integration/testsupport/corefixture/build.go
+  s_19c7fdef15383f::t_91ef84a3f02449 55,119
+superagent/core/pkg/issue/pull_request_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-26
+cmd/superagent/subcommand/compose_exporter_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 11,64
+superagent/core/tests/component/core/sessions_defaults_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-74
+superagent/core/pkg/storage/schema_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-41
+superagent/core/tests/component/core/trigger_message_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-31
+superagent/triggers/internal/githubent/pending.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-149
+superagent/core/pkg/routing/route_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-71
+superagent/core/tests/component/core/fixture_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-11
+verification/issueticketdelivery/checks.json
+  s_19c7fdef15383f::t_91ef84a3f02449 6,11-12,30,32-36,43,53,58-88,93,95-96,98-118,123-126
+superagent/triggers/internal/dwsqueueent/mutation.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-597
+superagent/docs/modules/exporter-config.example.json
+  s_19c7fdef15383f::t_91ef84a3f02449 1-13
+superagent/integration/testsupport/corefixture/mcp_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 16,32-34,43,47,195,228
+superagent/core/pkg/server/internal_event_store.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-325
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 15-18,51,55,79,83,89,91,96,105,117,120,127,154-155,157,176
+superagent/triggers/internal/githubent/client.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-621
+superagent/core/pkg/server/internal_event_query.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-140
+superagent/triggers/pkg/github/store.go
+  s_19c7fdef15383f::t_91ef84a3f02449 18-22
+cmd/superagent/subcommand/root.go
+  s_19c7fdef15383f::t_91ef84a3f02449 24-25,33,35,56,59,61,95,112,118,121,171,185,190,195,202,214,257
+superagent/tests/componentintegration/core/observer_telemetry_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 30,39,43,45,179-180,278,327
+superagent/core/pkg/server/outbox_quote.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-4
+superagent/tests/componentintegration/core/outbox_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 15-18,45,74,78-82,98,101,104,117,119-120,122,126,132,160,165-166,175,177-178,209,322-326,330,340,342,346,349,363,396-397,399,401,403,409,411,445
+superagent/core/pkg/server/massd.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-140
+superagent/core/pkg/server/work_reminder_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-77
+superagent/exporter/pkg/exporter/reconcile.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-451
+superagent/core/pkg/storage/schema/0041.sql
+  s_19c7fdef15383f::t_91ef84a3f02449 1-133
+superagent/core/pkg/server/http_core_read.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-362
+superagent/triggers/internal/githubent/schema/pending.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-34
+superagent/triggers/internal/githubent/pending/where.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-393
+superagent/core/pkg/server/scheduledtask_runtime.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-163
+superagent/core/pkg/routing/admission.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-205
+.mise/tasks/test/system-integration
+  s_19c7fdef15383f::t_91ef84a3f02449 48,64
+superagent/core/pkg/server/binding_recovery_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-213
+superagent/core/pkg/routing/types.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-210
+superagent/core/pkg/http/status.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-31
+superagent/core/pkg/server/http_messages.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-243
+superagent/exporter/pkg/exporter/config.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-164
+cmd/superagent/subcommand/compose_status.go
+  s_19c7fdef15383f::t_91ef84a3f02449 15,95-96,98,116,118,121,123,130,158,164-166,170,172,177,194,198,216
+superagent/core/pkg/server/session_dispatch.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-95
+superagent/integration/testsupport/corefixture/outbox_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 11-13,18,23,26,31,36,40,45,49,57,60-63,68-69
+superagent/core/pkg/session/dispatch_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-35
+superagent/core/pkg/scheduledtask/domain.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-162
+superagent/triggers/internal/githubent/repository/where.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-548
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 33-34,58,62,66,102-103,756
+superagent/core/pkg/ticket/storage.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-149
+cmd/superagent/subcommand/recovery.go
+  s_19c7fdef15383f::t_91ef84a3f02449 20-21,37,59,100,106,111,114,118,123,126,128,130,136,138,159,164,169
+superagent/core/pkg/scheduledtask/schedule_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-177
+superagent/tests/componentintegration/compose/telemetry_query_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 175
+superagent/integration/testsupport/corefixture/routing_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 32-34,582,586,592,594,618,633-645,648-649,661,668,671,678
+superagent/core/pkg/server/issueticket_delivery_replay_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-421
+superagent/core/pkg/server/work_stop.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-214
+superagent/integration/testsupport/corefixture/scheduled_task_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 10,18-19,21,26-27,34,36,38
+superagent/tests/componentintegration/core/issue_list_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 14-15,42,80,83,92,111,123,126
+superagent/core/pkg/session/release.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-23
+superagent/tests/componentintegration/core/recovery_fixture_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 24,29
+superagent/tests/testdata/corebuild/main.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-175
+superagent/triggers/internal/githubent/pending_create.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-265
+superagent/triggers/pkg/dws/config_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 22-23
+superagent/tests/componentintegration/compose/compose_status_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 17-18,36-39
+verification/binding/checks.json
+  s_19c7fdef15383f::t_91ef84a3f02449 3,23,37,39-40,46-47
+superagent/core/pkg/server/json_helpers.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-36
+superagent/core/pkg/server/core_store.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-224
+superagent/integration/testsupport/corefixture/internal_event_process.go
+  s_19c7fdef15383f::t_91ef84a3f02449 6,21-31
+superagent/tests/componentintegration/core/trigger_outbox_process_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 13-14,21-22,30-31,36,40,44,56,77,84,87-88,93,108,128,180,204,217
+superagent/triggers/internal/dwsqueueent/hook/hook.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-199
+superagent/triggers/internal/githubent/repository/repository.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-123
+superagent/integration/testsupport/watchdogfixture/watchdog_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 18,51,61
+superagent/triggers/internal/githubent/predicate/predicate.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-16
+superagent/core/pkg/server/http_watchdog.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-69
+superagent/triggers/internal/githubent/repository_create.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-369
+superagent/core/pkg/server/role_trace.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-71
+superagent/triggers/internal/dwsqueueent/submission_create.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-252
+superagent/triggers/internal/dwsqueueent/submission/where.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-403
+superagent/core/pkg/server/mcp_endpoints_test.go
+  s_19c7fdef15383f::t_91ef84a3f02449 1-252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "09111929da326ebf27d8be66c1a078f85619949e",
+  "prompts": {},
+  "sessions": {
+    "s_19c7fdef15383f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2998d-a88f-7a20-afff-a92b3e917665",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_91ef84a3f02449": 2
+  }
+}

@@ -1,0 +1,23 @@
+docs/directory-layout.md
+  s_ad74fc745868b8::t_c536a42b56a08f 19-21
+docs/upgrading.md
+  s_ad74fc745868b8::t_4d0816784bd9ca 75,94,98,157,159-165
+superagent/README.md
+  s_ad74fc745868b8::t_5e8b270367f258 356-357
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "cf3a038d7aaf64ff63df0a0065ef117b240367cf",
+  "prompts": {},
+  "sessions": {
+    "s_ad74fc745868b8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2998c-dd9f-7390-96c0-aa769284b589",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}

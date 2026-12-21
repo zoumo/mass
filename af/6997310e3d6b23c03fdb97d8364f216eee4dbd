@@ -1,0 +1,25 @@
+cmd/superagent/subcommand/compose.go
+  s_91724017d32204::t_f5401cf50e41a8 215,247
+cmd/superagent/subcommand/compose_test.go
+  s_91724017d32204::t_cb461ef9b4e8a9 21-22,57,132,150,152-154,166-168,236,312-388
+cmd/superagent/subcommand/compose_triggers.go
+  s_91724017d32204::t_da5a7e9cd742af 275-299
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_91724017d32204::t_187df8533d9eca 628-694,1034
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "af6997310e3d6b23c03fdb97d8364f216eee4dbd",
+  "prompts": {},
+  "sessions": {
+    "s_91724017d32204": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29998-3c58-7f50-9c82-f1df898015df",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
