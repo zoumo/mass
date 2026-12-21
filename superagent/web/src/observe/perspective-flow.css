@@ -11,7 +11,8 @@
 .flow-node svg, .flow-edge svg { flex: none; }
 .perspective-flow .flow-message { color: var(--wb-message); }
 .perspective-flow .flow-core { color: var(--muted); }
-.perspective-flow .flow-router { color: var(--link); }
+.perspective-flow .flow-router { color: var(--wb-accent); }
+a.flow-node:is(:hover, :focus-visible) { background: var(--wb-selected); border-color: var(--faint); }
 .perspective-flow .flow-issue { color: var(--wb-issue); }
 .perspective-flow .flow-ticket, .perspective-flow .flow-session { color: var(--wb-ticket); }
 .perspective-flow .flow-reply { color: var(--wb-warning); }
@@ -21,7 +22,8 @@
 .flow-detail summary, .flow-more { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .flow-detail[open] summary svg { transform: rotate(180deg); }
 .flow-detail > div { padding: 8px 12px 8px 14px; margin-top: 6px; background: var(--canvas); overflow-wrap: anywhere; }
-.flow-more { margin: 9px 18px; font-size: 12px; color: var(--link); }
+.flow-more { margin: 9px 18px; font-size: 12px; color: var(--muted); border-radius: 6px; }
+.flow-more:hover { color: var(--text); background: var(--panel-raised); }
 @media (max-width: 760px) {
  .flow-canvas { padding-inline: 14px; }
  .flow-route { align-items: flex-start; flex-direction: column; gap: 1px; }

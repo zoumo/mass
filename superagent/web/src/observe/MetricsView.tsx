@@ -1,3 +1,4 @@
+import WorkbenchLink from './WorkbenchLink'
 import { useEffect, useState } from 'react'
 import { Button } from '../components/ui/button'
 import { sourceObjectHref } from './TraceView'
@@ -118,8 +119,8 @@ function MetricsObject({ issueId, ticketId, returnTo }: { issueId: string; ticke
   const issue = useRecord<WorkbenchRow>(issueId ? 'issues/' + encodeURIComponent(issueId) : '')
   const ticket = useRecord<WorkbenchRow>(ticketId ? 'tickets/' + encodeURIComponent(ticketId) : '')
   return <span className="metrics-object-links">
-    {issueId && <a href={sourceObjectHref('issue', issueId, returnTo)}>Issue · {issue.data?.title || issueId}</a>}
-    {ticketId && <a href={sourceObjectHref('ticket', ticketId, returnTo, issueId)}>Ticket · {ticket.data?.title || ticketId}</a>}
+    {issueId && <WorkbenchLink kind="issue" variant="object" href={sourceObjectHref('issue', issueId, returnTo)}>Issue · {issue.data?.title || issueId}</WorkbenchLink>}
+    {ticketId && <WorkbenchLink kind="ticket" variant="object" href={sourceObjectHref('ticket', ticketId, returnTo, issueId)}>Ticket · {ticket.data?.title || ticketId}</WorkbenchLink>}
   </span>
 }
 

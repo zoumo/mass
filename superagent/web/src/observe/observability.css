@@ -11,11 +11,15 @@
   color: var(--text); background: var(--canvas); border: 1px solid var(--wb-control-border); border-radius: 6px; min-height: 33px; padding: 4px 8px;
 }
 .observable-query input { width: min(320px, 75vw); font: 13px ui-monospace, monospace; }
-.observable-query a, .observable-actions a { color: var(--link); }
 .trace-links { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 7px; row-gap: 3px; max-width: 100%; color: var(--muted); font-size: 11px; }
-.trace-link { display: inline-block; color: var(--link); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
-.trace-link:hover, .observable-actions a:hover { color: var(--text); }
-.trace-link code { font-family: ui-monospace, monospace; }
+.trace-reference { display: inline-flex; align-items: center; max-width: 100%; gap: 3px; vertical-align: middle; color: var(--muted); }
+.trace-link { min-width: 0; overflow-wrap: anywhere; padding: 4px 2px; border-radius: 4px; }
+.trace-link code, .trace-link:focus-visible::after { font: 12px ui-monospace, monospace; }
+.trace-link:focus-visible code { display: none; }
+.trace-link:focus-visible::after { content: attr(title); }
+.trace-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.trace-copy { position: relative; display: inline-grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 6px; }
+.trace-copy:is(:hover, :focus-visible) { color: var(--text); background: var(--panel-raised); }
 .trace-unavailable { color: var(--muted); font-size: 11px; }
 .trace-overview { display: grid; gap: 12px; padding: 16px; }
 .trace-overview-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -29,7 +33,6 @@
 .trace-overview-facts dd[data-status=失败] { color: var(--wb-danger); }
 .trace-overview-facts dd[data-status=成功] { color: var(--wb-success); }
 .trace-source-links, .metrics-object-links { display: inline-flex; flex-wrap: wrap; gap: 6px 10px; }
-.trace-source-links a, .metrics-object-links a, .span-evidence a { color: var(--link); }
 .trace-source-empty, .metrics-object-empty { color: var(--muted); }
 .trace-overview > small { color: var(--muted); }
 .span-evidence { display: grid; gap: 6px; padding-top: 3px; border-top: 1px solid var(--line); font-size: 12px; }
@@ -39,7 +42,7 @@
 .issue-row-traces { padding: 0 15px 8px 38px; }
 .path-edge-trace { min-width: 0; }
 .path-edge-trace .trace-links { display: flex; justify-content: center; }
-.path-edge-trace .trace-link { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path-edge-trace .trace-link { max-width: 7rem; }
 .waterfall-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 12px 16px; }
 .waterfall-summary > div { display: flex; flex-wrap: wrap; gap: 10px; margin-right: auto; }
 .waterfall-summary > div > span, .waterfall-summary label { color: var(--muted); }

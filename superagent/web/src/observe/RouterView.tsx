@@ -1,10 +1,11 @@
+import WorkbenchLink from './WorkbenchLink'
 import { PageSize } from './Pagination'
 import CopyLink from './CopyLink'
 import { MarkdownText } from './StructuredContent'
 import { markdownPreview } from './markdownPreview'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, ChevronDown, ChevronRight, GitBranch, List, Undo2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, GitBranch, List, Undo2 } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { formatTime, messageTitle, eventStatusLabel, routeRequestDeliveryLabel, routingResultLabel, sourceLabel, type Page, type RoutingStatus } from '../workbench'
 import { observerHome, navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
@@ -30,7 +31,7 @@ function activity(kind: string, returned?: string, sender?: string) {
 }
 
 function IssueLink({ id, title }: { id: string; title?: string }) {
-  return <a className="router-issue" href={viewHref('issue', id)}>{title || id}<ArrowUpRight size={12}/></a>
+  return <WorkbenchLink kind="issue" variant="object" href={viewHref('issue', id)}>{title || id}</WorkbenchLink>
 }
 
 function EventFacts({ row }: { row: InternalEvent }) {
@@ -58,7 +59,13 @@ function OriginalRoutingEvent({ id }: { id: string }) {
 function RouterHistory({ message, copyHref }: { message: RouterMessage; copyHref: string }) {
   const list = usePages<InternalEvent>('internal-events?' + new URLSearchParams({ messageId: message.id, limit: '20', trace: 'true' }))
   return <section className="router-history paged-panel nested-page" aria-label="路由事件记录">
-    <div className="router-history-heading"><h3>路由事件记录</h3><PageSize name="路由事件记录" page={list.pagination}/><a href={viewHref('metrics', '', { metric: 'mcp_rate', role: 'router' })}>Router 指标</a><CopyLink href={copyHref}/><a href={viewHref('message', message.id, { threadId: '' })}>查看消息路径<ArrowUpRight size={14}/></a></div>
+    <div className="router-history-heading">
+      <h3>路由事件记录</h3>
+      <PageSize name="路由事件记录" page={list.pagination}/>
+      <WorkbenchLink kind="metrics" href={viewHref('metrics', '', { metric: 'mcp_rate', role: 'router' })}>Router 指标</WorkbenchLink>
+      <CopyLink href={copyHref}/>
+      <WorkbenchLink kind="path" label="查看消息路径" href={viewHref('message', message.id, { threadId: '' })}>消息路径</WorkbenchLink>
+    </div>
     {list.error && <p role="alert" className="read-error">{list.error}{list.data && ' · 快照已过时'}</p>}
     {!list.data && !list.error && <p className="empty">正在读取事件…</p>}
     {list.data?.length === 0 && <p className="empty">事件记录缺失</p>}
@@ -68,7 +75,7 @@ function RouterHistory({ message, copyHref }: { message: RouterMessage; copyHref
       const issue = row.issueId && <IssueLink id={row.issueId} title={title}/>
       const label = (kind: string) => kind === 'issue' ? issue || 'Issue' : kind === 'router' ? 'Router' : kind === 'core' ? 'Core' : kind
       return <li key={row.event_id}>
-        <div className="router-event"><strong>{row.kind === 'routed_message' && (row.returned || row.status === 'superseded') ? '历史' + action : action}</strong><span>{label(row.sender.kind)} → {label(row.recipient.kind)}</span><span className="router-status">状态 · {eventStatusLabel(row.status)}{row.returned && ' · 已退回'}</span><span className="router-status">类型 · {row.kind}</span>{row.internal_info && <span className="router-status">摘要 · {markdownPreview(row.internal_info)}</span>}<a className="router-event-link" href={recordViewHref('internal-events', row.event_id, { messageId: message.id })}>查看事件</a></div>
+        <div className="router-event"><strong>{row.kind === 'routed_message' && (row.returned || row.status === 'superseded') ? '历史' + action : action}</strong><span>{label(row.sender.kind)} → {label(row.recipient.kind)}</span><span className="router-status">状态 · {eventStatusLabel(row.status)}{row.returned && ' · 已退回'}</span><span className="router-status">类型 · {row.kind}</span>{row.internal_info && <span className="router-status">摘要 · {markdownPreview(row.internal_info)}</span>}<WorkbenchLink kind="event" label="查看事件记录" href={recordViewHref('internal-events', row.event_id, { messageId: message.id })}>事件记录</WorkbenchLink></div>
         <EventFacts row={row}/>
         {row.returnedEventId && <OriginalRoutingEvent id={row.returnedEventId}/>}
       </li>
@@ -87,7 +94,7 @@ function routerLanes(row: RouterMessage, limit: string): FlowLane[] {
   function evidence(id: string, reason?: string) {
     return <div className="router-flow-evidence">
       {reason && <MarkdownText text={reason}/>}
-      <a href={observerHome + '?' + new URLSearchParams({ view: 'internal-events', id })}>事件记录 · {id}<ArrowUpRight size={13}/></a>
+      <WorkbenchLink kind="event" href={observerHome + '?' + new URLSearchParams({ view: 'internal-events', id })}>事件记录 · {id}</WorkbenchLink>
     </div>
   }
   function edge(action: string, reason?: string) {

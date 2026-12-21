@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { Check, Copy, CircleAlert } from 'lucide-react'
 import { viewHref } from './observer'
 
 export type TraceAssociation = { traceId: string; phase: string }
@@ -8,9 +10,26 @@ export function traceHref(id: string, at = '', span = '', context: TraceContext 
 }
 
 export function TraceLink({ id, at, span, context }: { id: string; at?: string; span?: string; context?: TraceContext }) {
-  return <a className="trace-link" href={traceHref(id, at, span, context)} aria-label={`查看 Trace ${id}`}>
-    <code>{id}</code>
-  </a>
+  const [result, setResult] = useState('')
+  const Icon = result === '已复制' ? Check : result === '复制失败' ? CircleAlert : Copy
+  const short = id.length > 12 ? id.slice(0, 6) + '…' + id.slice(-4) : id
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(id)
+      setResult('已复制')
+    } catch {
+      setResult('复制失败')
+    }
+  }
+  return <span className="trace-reference">
+    <a className="trace-link" href={traceHref(id, at, span, context)} aria-label={`查看 Trace ${id}`} title={id}>
+      <code>{short}</code>
+    </a>
+    <button className="trace-copy" type="button" onClick={copy} onBlur={() => setResult('')} title={result || '复制 Trace ID'}>
+      <Icon size={14} aria-hidden="true"/>
+      <span className="sr-only" aria-live="polite">{result || '复制 Trace ID'}</span>
+    </button>
+  </span>
 }
 
 export function TraceLinks({ associations, at, label = true, context }: { associations?: TraceAssociation[]; at?: string; label?: boolean; context?: TraceContext }) {

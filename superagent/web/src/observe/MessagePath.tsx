@@ -1,3 +1,4 @@
+import WorkbenchLink from './WorkbenchLink'
 import { PageSize } from './Pagination'
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ArrowDownRight, ArrowRight, CheckCheck, CircuitBoard, CornerDownRight, FileCheck2, GitBranch, Layers, Mail, Route, X } from 'lucide-react'
@@ -165,13 +166,13 @@ export default function MessagePath({ message }: { message: MessageRecord }) {
         {selected.kind === 'core' && <Fields fields={[['消息 ID', message.id], ['渠道消息 ID', message.sourceMessageId], ['接收状态', stateLabel(message.acceptance)], ['登记时间', message.receivedAt], ['Thread', message.threadId], ['Trace', <TraceLinks associations={message.traceAssociations} at={message.receivedAt}/>]]}/>}
         {selected.kind === 'channel' && <Fields fields={[['渠道', source], ['渠道消息 ID', message.sourceMessageId], ['原文', messageBody(message)]]}/>}
         {selected.kind === 'router' && <><Fields fields={[['本消息路由状态', result], ['Internal Event 投递', delivery]]}/>
-          <a className="path-link" href={viewHref('router', message.id)}>查看 Router<ArrowRight size={14}/></a></>}
+          <WorkbenchLink kind="router" label="查看 Router" href={viewHref('router', message.id)}>Router</WorkbenchLink></>}
         {(selected.kind === 'issue' || selected.kind === 'ticket') && <ObjectDetail kind={selected.kind} id={selected.id} messageID={message.id} references={ticketsByIssue.get(selected.id)} incomplete={Boolean(tickets.next || !tickets.data || tickets.error)}/>}
       </section>}
       {(replies.data?.length || replies.next || replies.error) ? <section className="path-outbox"><h3><ArrowDownRight size={16}/>渠道回执 · {source}</h3>
         {replies.data?.map(row => <details key={row.id}><summary><span>{row.authorKind === 'router' ? 'Router' : 'Issue · ' + row.authorId} · {markdownPreview(row.preview)}</span><b>{row.status === 'sent' ? '渠道已发送' : '渠道 · ' + stateLabel(row.status)}</b></summary>
           <Fields fields={[['Outbox ID', row.id], ['任务 ID', row.receipt?.taskId], ['错误码', row.receipt?.errorCode], ['允许重试时间', row.receipt?.retryAt], ['Trace', <TraceLinks associations={row.traceAssociations} at={row.createdAt}/>]]}/>
-          <a className="path-link" href={observerHome + '?view=outbox&id=' + encodeURIComponent(row.id)}>查看渠道回执<ArrowRight size={14}/></a>
+          <WorkbenchLink kind="outbox" label="查看渠道回执" href={observerHome + '?view=outbox&id=' + encodeURIComponent(row.id)}>渠道回执</WorkbenchLink>
         </details>)}<PageStatus page={replies} name="渠道回执"/></section> : null}
     </div>
   </section>
@@ -196,6 +197,6 @@ function ObjectDetail({ kind, id, messageID, references = [], incomplete }: {
   return <>{read.error && <p className="path-error">{read.error}{row && ' · 快照已过时'}</p>}
     {row ? <><Fields fields={[['名称', row.title], ['ID', id], ['状态', <StatusToken compact status={row.status}/>], ...(kind === 'ticket'
       ? [['所属 Issue', row.issueId], ['引用消息', messageID]] as [string, ReactNode][]
-      : [['引用本消息的 Ticket', references.length ? references.map(ticket => <p key={ticket.id}><a href={viewHref('ticket', ticket.id)}>{ticket.title}</a></p>) : incomplete ? '正在核对当前范围' : '暂无引用']] as [string, ReactNode][])]}/>
-      <a className="path-link" href={viewHref(kind, id)}>查看此 {kind === 'issue' ? 'Issue' : 'Ticket'}<ArrowRight size={14}/></a></> : !read.error && <p className="path-muted">正在读取记录…</p>}</>
+      : [['引用本消息的 Ticket', references.length ? references.map(ticket => <p key={ticket.id}><WorkbenchLink kind="ticket" variant="object" href={viewHref('ticket', ticket.id)}>{ticket.title}</WorkbenchLink></p>) : incomplete ? '正在核对当前范围' : '暂无引用']] as [string, ReactNode][])]}/>
+      <WorkbenchLink kind={kind} label={kind === 'issue' ? '查看此 Issue' : '查看此 Ticket'} href={viewHref(kind, id)}>{kind === 'issue' ? 'Issue' : 'Ticket'}</WorkbenchLink></> : !read.error && <p className="path-muted">正在读取记录…</p>}</>
 }

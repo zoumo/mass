@@ -1,6 +1,4 @@
-.ticket-events button { display: flex; align-items: center; gap: 7px; }
-.ticket-detail .detail-main a { color: var(--link); }
-.ticket-detail .detail-main a:hover { text-decoration: underline; }
+.ticket-events > li > button { display: flex; align-items: center; gap: 7px; }
 .ticket-latest { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: 13px; }
 .ticket-latest > span { color: var(--muted); }
 .ticket-latest time, .ticket-detail .panel-heading span { color: var(--muted); font-size: 12px; }
@@ -8,17 +6,17 @@
 .ticket-events > li { position: relative; border-left: 1px solid var(--line); padding: 9px 0 10px 15px; }
 .ticket-events > li::before { content: ''; width: 8px; height: 8px; position: absolute; left: -4.5px; top: 17px; background: var(--teal); border-radius: 50%; }
 .ticket-events time { display: block; font-size: 12px; color: var(--muted); }
-.ticket-events button { font-weight: 550; text-align: left; }
-.ticket-events button[aria-expanded=true] svg { transform: rotate(90deg); }
-.ticket-events button svg { flex-shrink: 0; }
+.ticket-events > li > button { font-weight: 550; text-align: left; }
+.ticket-events > li > button[aria-expanded=true] svg { transform: rotate(90deg); }
+.ticket-events > li > button svg { flex-shrink: 0; }
 .ticket-event-detail { background: var(--canvas); border-radius: var(--radius-sm); padding: 8px 12px; margin-top: 8px; white-space: pre-wrap; color: var(--text); }
-.ticket-event-detail > a { margin-inline-end: 1em; }
+.ticket-event-detail .link-group { margin-top: 6px; }
 .ticket-sessions li + li { border-top: 1px solid var(--line-soft); }
-.ticket-sessions li a { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4); }
+.ticket-sessions li a { position: relative; display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4); }
 .ticket-sessions li a:hover { background: var(--panel-raised); text-decoration: none; }
 .ticket-sessions strong { font-weight: 550; }
 .ticket-sessions code { flex: 1; color: var(--text); font-size: 12px; }
-.ticket-sessions :is(span, time, svg) { color: var(--muted); font-size: 12px; }
+.ticket-sessions li > a > :is(span, time, svg) { color: var(--muted); font-size: 12px; }
 @container (max-width: 540px) {
   .ticket-sessions li a { gap: var(--space-1) var(--space-2); }
   .ticket-sessions code { flex-basis: 100%; }

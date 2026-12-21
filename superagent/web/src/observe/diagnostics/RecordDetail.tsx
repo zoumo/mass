@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Button } from '../../components/ui/button'
+import WorkbenchLink from '../WorkbenchLink'
 import EventFacts, { eventAction } from '../EventFacts'
 import { StatusToken } from '../WorkItemPresentation'
 import { TraceLink } from '../TraceLinks'
@@ -11,26 +10,6 @@ import ChannelEvidence from './ChannelEvidence'
 import { identity, replyLabel, type RecordProps, type Kind } from './records'
 import { contextFromRecord, currentPath, contextHref, ObjectContextBreadcrumb } from '../ObjectContext'
 
-function TraceID({ traceId, phase, at }: { traceId: string; phase: string; at?: string }) {
-  const [result, setResult] = useState('')
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(traceId)
-      setResult('已复制')
-    } catch {
-      setResult('复制失败')
-    }
-  }
-  return (
-    <li>
-      {phase} · <TraceLink id={traceId} at={at}/>
-      <Button type="button" variant="ghost" size="sm" onClick={copy}>
-        <span aria-live="polite">{result || '复制 Trace ID'}</span>
-      </Button>
-    </li>
-  )
-}
-
 export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
   const showRecord = (view: Kind, id: string) => navigate(view, '', undefined, id)
   const showThread = (threadId: string) => showRecord('threads', threadId)
@@ -39,12 +18,12 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
   const filter: Record<string, string> = {}
   if (detail.threadId) filter.threadId = String(detail.threadId)
   else if (detail.messageId) filter.messageId = String(detail.messageId)
-  const contextLinks = <div className="record-context-links">
-    {context.issueId && <a href={contextHref('issue', context.issueId, filter, currentPath())}>在 Issue 视角打开</a>}
-    {context.ticketId && <a href={contextHref('ticket', context.ticketId, { ...filter, issueId: context.issueId || '' }, currentPath())}>在 Ticket 视角打开</a>}
-    {context.sessionBindingId && <a href={contextHref('sessions', context.sessionBindingId, {
+  const contextLinks = <div className="link-group">
+    {context.issueId && <WorkbenchLink kind="issue" label="在 Issue 视角打开" href={contextHref('issue', context.issueId, filter, currentPath())}>Issue</WorkbenchLink>}
+    {context.ticketId && <WorkbenchLink kind="ticket" label="在 Ticket 视角打开" href={contextHref('ticket', context.ticketId, { ...filter, issueId: context.issueId || '' }, currentPath())}>Ticket</WorkbenchLink>}
+    {context.sessionBindingId && <WorkbenchLink kind="session" label="在 Sessions 中打开" href={contextHref('sessions', context.sessionBindingId, {
       ...filter, issueId: context.issueId || '', ticketId: context.ticketId || '',
-    }, currentPath())}>在 Sessions 中打开</a>}
+    }, currentPath())}>Sessions</WorkbenchLink>}
   </div>
   return (
     <>
@@ -88,7 +67,9 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           <h2>关联 Trace</h2>
           <ul>
             {detail.traceAssociations.map((association) => (
-              <TraceID key={association.phase + '/' + association.traceId} {...association} at={detail.createdAt || detail.receivedAt} />
+              <li key={association.phase + '/' + association.traceId}>
+                {association.phase} · <TraceLink id={association.traceId} at={detail.createdAt || detail.receivedAt}/>
+              </li>
             ))}
           </ul>
         </section>

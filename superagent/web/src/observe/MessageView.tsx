@@ -1,3 +1,4 @@
+import WorkbenchLink from './WorkbenchLink'
 import { PageSize } from './Pagination'
 import PaneResizer from './PaneResizer'
 import CopyLink from './CopyLink'
@@ -132,8 +133,8 @@ function MessageDetail({ row, threadId }: { row: MessageRecord, threadId: string
         </dl>
         <MarkdownBody text={messageText(row)} fallback={messageBody(row) || '渠道未提供正文。'}
           originalLabel="查看全文" testId="message-body"/>
-        <div className="issue-links"><a href={observerHome + '?' + new URLSearchParams({view:'messages',mode:'records',id:row.id, ...(threadId ? { threadId } : {})})}>完整记录</a>
-          {row.threadId && <a href={observerHome + '?' + new URLSearchParams({view:'threads',id:row.threadId, ...(threadId ? { threadId } : {})})}>查看线程</a>}</div>
+        <div className="link-group"><WorkbenchLink kind="record" href={observerHome + '?' + new URLSearchParams({view:'messages',mode:'records',id:row.id, ...(threadId ? { threadId } : {})})}>完整记录</WorkbenchLink>
+          {row.threadId && <WorkbenchLink kind="thread" label="查看线程" href={observerHome + '?' + new URLSearchParams({view:'threads',id:row.threadId, ...(threadId ? { threadId } : {})})}>线程</WorkbenchLink>}</div>
       </div>
     </div>
     <MessagePath message={row}/>

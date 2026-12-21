@@ -1,3 +1,4 @@
+import WorkbenchLink from './WorkbenchLink'
 import { PageSize } from './Pagination'
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
@@ -75,9 +76,9 @@ function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow
     <SessionAction bindingId={ticket.currentSessionBindingId} issueId={issueId} ticketId={id}/>
     <section className="panel related-resources">
       <h2>关联资源</h2>
-      {issueId && <dl><dt>父 Issue</dt><dd><a href={viewHref('issue', issueId)}>{issue?.title || issueId}</a></dd></dl>}
-      <a href={recordViewHref('tickets', id, { mode: 'records', returnTo: viewHref('ticket', id) })}>查看完整记录 →</a>
-      <a href={viewHref('metrics', '', { issueId, ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>
+      {issueId && <dl><dt>父 Issue</dt><dd><WorkbenchLink kind="issue" variant="object" href={viewHref('issue', issueId)}>{issue?.title || issueId}</WorkbenchLink></dd></dl>}
+      <WorkbenchLink kind="record" variant="resource" label="查看完整记录" href={recordViewHref('tickets', id, { mode: 'records', returnTo: viewHref('ticket', id) })}>完整记录</WorkbenchLink>
+      <WorkbenchLink kind="metrics" variant="resource" label="查看 Metrics" href={viewHref('metrics', '', { issueId, ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>Metrics</WorkbenchLink>
       {!!ticket.traceAssociations?.length && <TraceLinks associations={ticket.traceAssociations} at={ticket.createdAt}
         context={{ issueId, ticketId: id, returnTo: currentPath() }}/>}
     </section>
@@ -97,9 +98,11 @@ function TicketSessions({ ticket, bindings }: { ticket: Ticket; bindings: Return
       const live = ticket.ticketSession?.sessionBindingId === id && id === current ? ticket.ticketSession.state : undefined
       const bindingState = binding?.state && binding.state !== 'unknown' ? '绑定' + stateLabel(binding.state) : ''
       const state = live && live !== 'unknown' ? stateLabel(live) : bindingState
+      const name = sessionLabel(ticket, id)
       return <li key={id}>
         <a href={recordLink('session-bindings', id)}>
-          <strong>查看{sessionLabel(ticket, id)}</strong>
+          <span className="sr-only">查看{name}</span>
+          <strong aria-hidden="true">{name}</strong>
           <code title={id}>{binding?.name || id}</code>
           {state && <span>{state}</span>}
           {binding?.createdAt && <time dateTime={binding.createdAt}>{formatTime(binding.createdAt)}</time>}
@@ -141,8 +144,10 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
           <p>{participantName(e.sender)} → {participantName(e.recipient)}</p>
           {e.status && <p>{eventStatusLabel(e.status)}</p>}
           <EventFacts event={e}/>
-          {e.sessionBindingId && <a href={recordLink('session-bindings',e.sessionBindingId)}>查看关联会话</a>}
-          <a href={recordLink('internal-events', e.event_id)}>查看事件</a>
+          <div className="link-group">
+            {e.sessionBindingId && <WorkbenchLink kind="session" label="查看关联会话" href={recordLink('session-bindings', e.sessionBindingId)}>关联会话</WorkbenchLink>}
+            <WorkbenchLink kind="event" label="查看事件记录" href={recordLink('internal-events', e.event_id)}>事件记录</WorkbenchLink>
+          </div>
         </div>}
         {!!e.traceAssociations?.length && <div><TraceLinks associations={e.traceAssociations} at={e.createdAt} context={{ issueId: ticket.issueId, ticketId: id, returnTo: currentPath() }}/></div>}
       </li>)}</ol>

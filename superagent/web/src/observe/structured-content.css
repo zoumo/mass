@@ -13,7 +13,8 @@
 .markdown-text :is(ol, ul), .structured-content > ol { padding-inline-start: 1.5em; }
 .markdown-text ol, .structured-content > ol { list-style: decimal; }
 .markdown-text ul { list-style: disc; }
-.markdown-text a { text-decoration: underline; }
+.markdown-text a[href] { color: var(--wb-link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.markdown-text a[href]:hover { text-decoration-thickness: 2px; }
 .markdown-text :not(pre) > code { background: var(--panel-raised); color: var(--text); border-radius: 4px; padding: .13em .35em; font-size: .86em; }
 .markdown-text blockquote {
   border-inline-start: 2px solid var(--line);

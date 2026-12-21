@@ -1,7 +1,8 @@
+import WorkbenchLink from './WorkbenchLink'
 import { PageSize } from './Pagination'
 import PaneResizer from './PaneResizer'
 import { useEffect, type ReactNode } from 'react'
-import { History, MessagesSquare } from 'lucide-react'
+import { ArrowLeft, History, MessagesSquare } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { consoleRoute, navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { Chat } from './session-chat/SessionChat'
@@ -81,7 +82,7 @@ export default function SessionsWorkspace({ query }: ViewProps) {
     <aside className="panel sessions-list" aria-label="Session 列表">
       <ListSearch page="sessions" key={search} value={search}
         commit={value => navigate(viewHref('sessions', id, { ...filters, search: value }))}/>
-      {returnTo && <a className="sessions-return" href={returnTo}>返回所属对象</a>}
+      {returnTo && <a className="sessions-return" href={returnTo}><ArrowLeft size={14} aria-hidden="true"/>返回所属对象</a>}
       <nav className="sessions-roles" aria-label="角色筛选">
         <a href={viewHref('sessions', id, { ...filters, role: '' })} aria-current={!role || undefined}>全部</a>
         {(Object.keys(roleLabels) as Role[]).map(value => <a key={value} aria-current={value === role || undefined}
@@ -187,12 +188,10 @@ function SessionSummary({ binding, filters, returnTo }: {
   const ticketId = binding.role === 'ticket' && binding.ownerId
   return <dl>
     {issueId && <div><dt>Issue</dt><dd>
-      <a href={contextHref('issue', issueId, filters, returnTo)}>
-        {binding.issueTitle || (binding.role === 'issue' && binding.ownerTitle) || issueId}
-      </a>
+      <WorkbenchLink kind="issue" variant="object" href={contextHref('issue', issueId, filters, returnTo)}>{binding.issueTitle || (binding.role === 'issue' && binding.ownerTitle) || issueId}</WorkbenchLink>
     </dd></div>}
     {ticketId && <div><dt>Ticket</dt><dd>
-      <a href={contextHref('ticket', ticketId, { ...filters, issueId }, returnTo)}>{binding.ownerTitle || ticketId}</a>
+      <WorkbenchLink kind="ticket" variant="object" href={contextHref('ticket', ticketId, { ...filters, issueId }, returnTo)}>{binding.ownerTitle || ticketId}</WorkbenchLink>
     </dd></div>}
     <div><dt>绑定状态</dt><dd>{archiveLabel(binding)} · {stateLabel(binding.state)}</dd></div>
     <div><dt>绑定 ID</dt><dd><code>{binding.id}</code></dd></div>
