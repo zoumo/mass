@@ -21,6 +21,13 @@ export default function PaneResizer({ pane, label, side, min, initial, max }: Pr
   const [limit, setLimit] = useState(max)
   const width = Math.min(preferred, limit)
   const [drag, setDrag] = useState<{ pointerId: number; x: number; width: number }>()
+  const latestPreferred = useRef(preferred)
+
+  function updatePreferred(next: number) {
+    // Pointerup can arrive before React commits the last pointermove.
+    latestPreferred.current = next
+    setPreferred(next)
+  }
 
   // Grid can shrink the saved column when the window or the other pane changes.
   useLayoutEffect(() => {
@@ -56,11 +63,11 @@ export default function PaneResizer({ pane, label, side, min, initial, max }: Pr
   const move = useEffectEvent((event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.pointerId) return
     const next = drag.width + direction * (event.clientX - drag.x)
-    setPreferred(Math.max(min, Math.min(limit, Math.round(next))))
+    updatePreferred(Math.max(min, Math.min(limit, Math.round(next))))
   })
   const finish = useEffectEvent((event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.pointerId) return
-    if (event.type === 'pointerup') localStorage.setItem(key, String(preferred))
+    if (event.type === 'pointerup') localStorage.setItem(key, String(latestPreferred.current))
     setDrag(undefined)
   })
 
@@ -93,7 +100,7 @@ export default function PaneResizer({ pane, label, side, min, initial, max }: Pr
     else return
     event.preventDefault()
     next = Math.max(min, Math.min(limit, next))
-    setPreferred(next)
+    updatePreferred(next)
     localStorage.setItem(key, String(next))
   }
 
