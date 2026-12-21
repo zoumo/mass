@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { routing } from './endpoints.mjs'
+import { main, routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing })
 
@@ -9,7 +9,7 @@ function appearance(surface: Locator) {
     const { width, height } = element.getBoundingClientRect()
     return {
       fill: style.backgroundColor,
-      text: getComputedStyle(element.querySelector('strong') ?? element).color,
+      text: getComputedStyle(element.querySelector('strong, .row-title') ?? element).color,
       edges: [style.borderTop, style.borderRight, style.borderBottom, style.borderLeft],
       shadow: style.boxShadow,
       size: [width, height],
@@ -52,7 +52,20 @@ test('Sessions distinguishes the Ticket filter and current row from keyboard foc
   expect(overhang).toBeLessThanOrEqual(0)
 })
 
-test('Ticket selection preserves the list separators', async ({ page }) => {
+test('Message selection emphasizes the title and preserves list separators', async ({ page }) => {
+  await page.goto(main + '/console/message')
+  await checkSelection(page.getByLabel('最近消息').getByRole('link').nth(1))
+})
+
+test('Ticket list restores keyboard focus and preserves row separators on return', async ({ page }) => {
   await page.goto('/console/ticket')
-  await checkSelection(page.getByLabel('最近的 Ticket').getByRole('link').nth(1))
+  const list = page.getByLabel('最近的 Ticket')
+  const row = list.getByRole('link').nth(1)
+  const before = await appearance(row)
+  await row.press('Enter')
+  await expect(list).toHaveCount(0)
+  await page.getByRole('link', { name: '返回 Ticket 列表' }).press('Enter')
+  await expect(row).toBeFocused()
+  await expect(row).not.toHaveCSS('outline-width', '0px')
+  expect(await appearance(row)).toEqual(before)
 })

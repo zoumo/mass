@@ -141,6 +141,9 @@ for (const width of [1380, 390]) {
       if (tab === 'Message' && width === 390) {
         await page.getByRole('complementary', { name: '最近消息' }).getByRole('link').first().click()
       }
+      if (tab === 'Issue' || tab === 'Ticket') {
+        await page.getByRole('complementary', { name: '最近的 ' + tab }).getByRole('link').first().click()
+      }
       const graph = page.getByRole('region', { name: region, exact: true })
       await expect(graph).toBeVisible()
       const businessArea =

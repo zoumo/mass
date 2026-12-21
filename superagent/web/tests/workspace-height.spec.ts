@@ -104,50 +104,55 @@ test('Message keeps filtered rows, read errors and the footer reachable at low h
 })
 
 for (const name of ['Issue', 'Ticket']) {
-  test(`${name} aligns the overview and properties with the list on selection and resize`, async ({ page }) => {
+  test(`${name} fills the workspace with its list or its two detail columns on resize`, async ({ page }) => {
     await page.goto('/console/' + name.toLowerCase())
     const list = page.getByLabel('最近的 ' + name)
     const detail = page.getByRole('region', { name: name + ' 详情', exact: true })
     const overview = detail.locator('.detail-body, .ticket-overview')
     const properties = detail.getByLabel(name + ' 属性', { exact: true })
-    const selected = list.locator('a[aria-current="true"]')
-    await expect(selected).toBeVisible()
-    const href = await selected.evaluate((link: HTMLAnchorElement) => link.href)
-    for (const explicit of [false, true]) {
-      if (explicit) {
-        await selected.click()
-        await expect(page).toHaveURL(href)
-      }
-      await expect(properties).toBeVisible()
-      await checkPanes(page, [list, detail])
-      for (const panel of [overview, properties]) {
-        expect(await panel.evaluate(node => node.getBoundingClientRect().top)).toBe(24)
-      }
-      await expect(overview.locator('.source-line code')).toHaveText(new URL(href).searchParams.get('id')!)
-      await expect(overview.getByRole('button', { name: '复制链接' })).toBeInViewport()
-    }
-
+    const first = list.getByRole('link').first()
+    await expect(first).toBeVisible()
+    await expect(detail).toHaveCount(0)
+    await checkPanes(page, [list])
+    const width = await list.evaluate(node => node.clientWidth)
     await extendList(page, name.toLowerCase() + 's')
     await page.getByRole('button', { name: '刷新', exact: true }).click()
     const last = list.getByRole('link', { name: /Extra row 19/ })
     await expect(last).toBeVisible()
-    await checkPanes(page, [list, detail])
+    await checkPanes(page, [list])
     await page.setViewportSize({ width: 1440, height: 420 })
-    const rows = list.locator('.object-scroll')
-    const position = await scrollToEnd(rows)
+    await scrollToEnd(list.locator('.object-scroll'))
     await expect(last).toBeInViewport()
-    await expect(detail).toHaveJSProperty('scrollTop', 0)
-    await scrollToEnd(detail)
-    await expect(rows).toHaveJSProperty('scrollTop', position)
     await expect(list.getByRole('heading')).toBeInViewport()
+    expect(await page.evaluate(() => scrollY)).toBe(0)
+
+    await first.scrollIntoViewIfNeeded()
+    const href = await first.evaluate((link: HTMLAnchorElement) => link.href)
+    await first.click()
+    await expect(page).toHaveURL(href)
+    await expect(list).toHaveCount(0)
+    await expect(properties).toBeVisible()
+    await checkPanes(page, [detail])
+    for (const panel of [overview, properties]) {
+      expect(await panel.evaluate(node => node.getBoundingClientRect().top)).toBe(24)
+    }
+    const sidebar = await properties.evaluate(node => node.getBoundingClientRect().width)
+    expect(sidebar).toBeGreaterThanOrEqual(260)
+    expect(sidebar).toBeLessThanOrEqual(300)
+    expect(await overview.evaluate(node => node.clientWidth)).toBeGreaterThan(width - sidebar - 20)
+    await expect(overview.locator('.source-line code')).toHaveText(new URL(href).searchParams.get('id')!)
+    await expect(overview.getByRole('button', { name: '复制链接' })).toBeInViewport()
+    await page.setViewportSize({ width: 1440, height: 420 })
+    await scrollToEnd(detail)
+    await expect(properties).toBeInViewport()
     expect(await page.evaluate(() => scrollY)).toBe(0)
   })
 }
 
 for (const [view, listName, detailName] of [
   ['message', '最近消息', '消息详情'],
-  ['issue?list=1', '最近的 Issue', 'Issue 详情'],
-  ['ticket?list=1', '最近的 Ticket', 'Ticket 详情'],
+  ['issue', '最近的 Issue', 'Issue 详情'],
+  ['ticket', '最近的 Ticket', 'Ticket 详情'],
 ]) {
   test(`${view} shows one pane at a time and returns to the selected row on mobile`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -164,7 +169,7 @@ for (const [view, listName, detailName] of [
     await checkPanes(page, [detail], 390)
     await detail.getByRole('link', { name: /^返回.*列表/ }).click()
     await expect(row).toBeFocused()
-    await expect(row).toHaveAttribute('aria-current', 'true')
+    if (view === 'message') await expect(row).toHaveAttribute('aria-current', 'true')
     await expect(row).toBeInViewport()
     await expect(detail).toBeHidden()
   })

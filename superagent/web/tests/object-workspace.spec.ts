@@ -54,6 +54,7 @@ test('property links fall back to the filtered object detail for external destin
 })
 
 test('Issue subtasks distinguish a partial page from the total and survive a properties round trip', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/console/issue?id=parent&filter=ticket')
   const detailURL = page.url()
   const subtasks = page.getByRole('region', { name: 'Ticket 子任务' })
@@ -87,16 +88,14 @@ for (const width of [1440, 390]) {
     await last.click()
     await expect(page.getByRole('heading', { name: 'Task 51' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Ticket 进展流程' })).toBeVisible()
-    if (width === 390) {
-      await expect(page.getByRole('region', { name: 'Ticket 详情' })).toBeFocused()
-      await page.getByRole('link', { name: '返回 Ticket 列表' }).click()
-    } else {
-      await expect(last).toBeInViewport()
-      await page.goBack()
-    }
+    await expect(page.getByRole('region', { name: 'Ticket 详情' })).toBeFocused()
+    await expect(list).toHaveCount(0)
+    if (width === 390) await page.getByRole('link', { name: '返回 Ticket 列表' }).click()
+    else await page.goBack()
     await expect(page).toHaveURL(listURL)
     await expect(last).toBeFocused()
     await expect.poll(position).toBe(before)
+    await expect(list.getByRole('link', { name: '清除 Issue 筛选' })).toHaveAttribute('href', '/console/ticket')
   })
 }
 
@@ -107,4 +106,76 @@ test('Issue properties report missing records and keep the filtered return path'
   await expect(panel.getByRole('alert')).toContainText('404')
   await expect(panel.getByRole('link')).toHaveCount(1)
   await expect(panel.getByRole('link', { name: '返回 Issue 详情' })).toHaveAttribute('href', '/console/issue?id=parent&filter=message')
+})
+
+test('board and parent links open standalone details without unrelated list reads', async ({ page }) => {
+  await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: tickets.slice(0, 1) } }))
+  await page.goto('/console/')
+  const card = page.getByRole('link', { name: /Issue.*Release/ })
+  await expect(card).toBeVisible()
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const lists: string[] = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (/\/v1\/(issues|tickets)$/.test(url.pathname)) lists.push(url.pathname + '?' + url.searchParams.get('issueId'))
+  })
+
+  await card.click()
+  const subtasks = page.getByRole('region', { name: 'Ticket 子任务' })
+  await subtasks.getByRole('link', { name: /Task 1/ }).click()
+  await expect(page.getByRole('heading', { name: 'Task 1' })).toBeVisible()
+  await page.getByLabel('Ticket 属性', { exact: true }).getByRole('link', { name: 'Release' }).click()
+  await expect(subtasks.getByRole('link')).toHaveCount(1)
+  expect(lists).toEqual(['/apis/core/v1/tickets?parent', '/apis/core/v1/tickets?parent'])
+})
+
+test('long Issue details keep independently scrollable properties in view and stack them on narrow screens', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 600 })
+  const workspace = 'long-project-path/'.repeat(100)
+  await page.route('**/apis/core/v1/issues/parent', route => route.fulfill({ json: { ...issue, workspace } }))
+  await page.goto('/console/issue?id=parent')
+  const detail = page.getByRole('region', { name: 'Issue 详情', exact: true })
+  const properties = page.getByLabel('Issue 属性', { exact: true })
+  const metrics = properties.getByRole('link', { name: '查看 Metrics' })
+  await expect(properties).toContainText(workspace)
+  await expect(metrics).not.toBeInViewport()
+  const top = () => properties.evaluate(node => node.getBoundingClientRect().top)
+  const initialTop = await top()
+  await detail.getByRole('button', { name: '加载更多子任务' }).scrollIntoViewIfNeeded()
+  expect(await detail.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+  // At the end of a scroll, the sticky edge may land on a fractional pixel.
+  expect(Math.abs(await top() - initialTop)).toBeLessThan(1)
+  await metrics.scrollIntoViewIfNeeded()
+  await expect(metrics).toBeInViewport()
+  expect(await properties.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const feed = detail.getByRole('region', { name: '活动流', exact: true })
+  expect(await properties.evaluate(node => node.getBoundingClientRect().top))
+    .toBeGreaterThan(await feed.evaluate(node => node.getBoundingClientRect().bottom))
+  expect(await detail.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
+})
+
+test('Ticket pins the current binding once and loads earlier Sessions independently of events', async ({ page }) => {
+  const current = { id: 'now', name: 'Build 3', state: 'ready', createdAt: issue.createdAt }
+  const previous = { id: 'previous', name: 'Build 2', state: 'dormant', createdAt: issue.createdAt }
+  const first = { id: 'first', name: 'Build 1', state: 'revoked', createdAt: issue.createdAt }
+  await page.route('**/apis/core/v1/tickets/t-1?*', route => route.fulfill({ json: {
+    ...tickets[0], currentSessionBindingId: current.id, ticketSession: { sessionBindingId: current.id, state: 'running' },
+  } }))
+  await page.route('**/apis/core/v1/session-bindings?*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    return route.fulfill({ json: cursor === 'older' ? { items: [current, first] } : { items: [previous], nextCursor: 'older' } })
+  })
+  await page.goto('/console/ticket?id=t-1')
+  const sessions = page.getByRole('region', { name: '执行会话' })
+  const links = sessions.getByRole('link')
+  await expect(links).toHaveCount(2)
+  await expect(links.first()).toContainText('运行中')
+  await expect(links.first()).toHaveAttribute('href', /view=session-bindings&id=now&mode=records/)
+  await sessions.getByRole('button', { name: '加载更早会话' }).click()
+  await expect(links).toHaveText([/当前会话.*Build 3/, /历史会话.*Build 2/, /历史会话.*Build 1/])
+  await expect(links.last()).toHaveAttribute('href', /view=session-bindings&id=first&mode=records/)
+  await expect(sessions.getByRole('button')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '进展记录' })).toHaveCount(0)
 })

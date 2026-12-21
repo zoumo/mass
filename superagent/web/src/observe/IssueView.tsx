@@ -1,11 +1,9 @@
-import CopyLink from './CopyLink'
 import { useState, type ReactNode } from 'react'
 import { Activity, ChevronDown, CircleDot, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { StatusToken, TypeLabel } from './WorkItemPresentation'
+import { StatusToken } from './WorkItemPresentation'
 import { formatTime, eventStatusLabel, messageBody, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
-import ObjectWorkspace from './ObjectWorkspace'
-import { ObjectAvatar } from './SessionAvatar'
+import ObjectWorkspace, { ObjectHeading, ObjectListLink } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { observerHome, sessionChatHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { contextHref, currentPath } from './ObjectContext'
@@ -143,6 +141,7 @@ function IssueFlow({ id, title, filter, activity }: { id: string; title: string;
     if (!group.rows.length) return '暂无' + group.name + '活动记录'
     return ''
   }).filter(Boolean).join('。')
+  if (!sample.length && groups.every(group => group.rows && !group.error)) return null
   const issue: FlowNode = { kind:'issue', label:title }
   return <PerspectiveFlow title="Issue 活动流程" lanes={sample.map(row => issueLane(row,issue))}
     description={'每类取最近 10 条，展示最近的投递、退回和最多两项 Ticket 动作。更早的记录可在活动流中翻页。' + (sample.length ? states : '')}
@@ -162,7 +161,7 @@ function ActivityRow({ row, issueId }: { row: Event; issueId: string }) {
         {row.summary && <p>{row.summary}</p>}
       </div><ChevronDown size={16} className="issue-chevron"/>
     </summary>
-    <div className="issue-row-traces"><TraceLinks associations={row.traceAssociations} at={row.at} context={{ issueId, ticketId: row.ticketId, returnTo: currentPath() }}/></div>
+    {!!row.traceAssociations?.length && <div className="issue-row-traces"><TraceLinks associations={row.traceAssociations} at={row.at} context={{ issueId, ticketId: row.ticketId, returnTo: currentPath() }}/></div>}
     {open && <div className="issue-row-facts">{isMessage ? <MessageFacts row={row}/> : <ActivityFacts row={row}/>}</div>}
   </details></li>
 }
@@ -171,22 +170,38 @@ type IssueRecord = WorkbenchRow & {
   pullRequests?: { id: string; canonicalUrl: string; subscriptionId?: string }[]
 }
 
-function IssueProperties({ id, issue }: { id: string; issue: IssueRecord }) {
+function IssueProperties({ id, issue, propertiesOnly }: { id: string; issue: IssueRecord; propertiesOnly: boolean }) {
   const updated = issue.updatedAt || issue.createdAt
+  const workspace = typeof issue.workspace === 'string' && issue.workspace
   return <aside className="panel detail-properties" aria-label="Issue 属性">
-    <h2>属性与观测</h2>
-    <dl>
-      {issue.status && <><dt>状态</dt><dd><StatusToken compact status={issue.status}/></dd></>}
-      {typeof issue.workspace === 'string' && issue.workspace && <><dt>项目</dt><dd>{issue.workspace}</dd></>}
-      {updated && <><dt>最近活动</dt><dd>{formatTime(updated)}</dd></>}
-    </dl>
-    <div className="detail-property-links">
+    {(propertiesOnly || workspace || updated) && <section>
+      <h2>属性</h2>
+      <dl>
+        {propertiesOnly && issue.status && <><dt>状态</dt><dd><StatusToken compact status={issue.status}/></dd></>}
+        {workspace && <><dt>项目</dt><dd>{workspace}</dd></>}
+        {updated && <><dt>最近活动</dt><dd>{formatTime(updated)}</dd></>}
+      </dl>
+    </section>}
+    <section>
+      <h2>会话</h2>
       <a href={sessionChatHref('issue', id)}>打开 Issue Session →</a>
       <a href={contextHref('sessions', '', { issueId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>
+      {issue.sessionBindingId && <a href={recordHref('session-bindings', { id: issue.sessionBindingId })}>查看 Session 记录 →</a>}
+    </section>
+    <nav aria-label="Issue 关联记录">
+      <h2>关联资源</h2>
+      <a href={viewHref('ticket', '', { issueId: id })}>所属 Ticket →</a>
+      <a href={recordHref('outbox', { issueId: id })}>渠道回执 →</a>
+      {!!issue.pullRequests?.length && <details className="issue-acceptance"><summary>登记的拉取请求（{issue.pullRequests.length}）</summary>
+        <ul>{issue.pullRequests.map(pr => <li className="issue-links" key={pr.id}>
+          <a href={pr.canonicalUrl}>{pr.canonicalUrl}</a>
+          <span>{pr.subscriptionId ? '已订阅 · ' + pr.subscriptionId : '已退订'}</span>
+        </li>)}</ul></details>}
+    </nav>
+    <section>
+      <h2>观测</h2>
       <a href={viewHref('metrics', '', { issueId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>
-      {issue.sessionBindingId && <a href={recordHref('session-bindings', { id: issue.sessionBindingId })}>执行日志 →</a>}
-      {issue.pullRequests?.map(pr => <a key={pr.id} href={pr.canonicalUrl}>外部 PR →</a>)}
-    </div>
+    </section>
   </aside>
 }
 
@@ -197,42 +212,33 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
   const t = issue.data
   const error = issue.error && <ReadError message={issue.error} stale={!!t}/>
   const loading = !t && !error && <p className="panel empty" role="status">正在读取 Issue…</p>
-  const properties = t && <IssueProperties id={id} issue={t}/>
+  const properties = t && <IssueProperties id={id} issue={t} propertiesOnly={propertiesOnly}/>
   if (propertiesOnly) return <div className="object-properties-page">{error}{loading}{properties}</div>
-  return <article aria-label="当前 Issue" className="message-detail issue-detail">
+  if (!t) return <><ObjectListLink view="issue"/>{error}{loading}</>
+  return <article aria-label="当前 Issue" className="issue-detail">
     <div className="detail-main">
     {error}
-    {loading}
-    {t && <section className="panel detail-body">
-      <div className="source-line"><ObjectAvatar kind="issue" href={sessionChatHref('issue', id)} title="与 Issue Session 对话"/>
-        <TypeLabel kind="issue"/><code>{id}</code><StatusToken compact status={t.status}/>
-        <CopyLink href={viewHref('issue', id, {filter: filter==='all' ? '' : filter})}/></div>
-      <h2 tabIndex={-1}>{t.title || id}</h2>
-      {t.summary && <section aria-label="当前摘要"><h3>摘要</h3><StructuredContent content={t.summary}/></section>}
+    <section className="panel detail-body">
+      <ObjectHeading view="issue" id={id} status={t.status} filter={filter === 'all' ? '' : filter}/>
+      <h2>{t.title || id}</h2>
+      {t.summary && <section aria-label="当前摘要"><StructuredContent content={t.summary}/></section>}
       {t.statusContent && <section aria-label="状态说明"><h3>状态说明</h3><StructuredContent content={t.statusContent}/></section>}
-      <nav className="issue-links" aria-label="Issue 关联记录">
-        <a href={viewHref('ticket','',{ issueId:id })}>所属 Ticket →</a>
-        <a className="mobile-properties-link" href={viewHref('issue', id, { filter: filter === 'all' ? '' : filter, panel: 'properties', returnTo: currentPath() })}>查看属性与观测 →</a>
-        {t.sessionBindingId && <a href={recordHref('session-bindings',{id:t.sessionBindingId})}>查看 Session →</a>}
-        <a href={recordHref('outbox',{issueId:id})}>渠道回执 →</a>
-      </nav>
-      {!!t.pullRequests?.length && <details className="issue-acceptance"><summary>登记的拉取请求（{t.pullRequests.length}）</summary>
-        <ul>{t.pullRequests.map(pr => <li className="issue-links" key={pr.id}>
-          <a href={pr.canonicalUrl}>{pr.canonicalUrl}</a>
-          <span>{pr.subscriptionId ? '已订阅 · ' + pr.subscriptionId : '已退订'}</span>
-        </li>)}</ul></details>}
-    </section>}
-    <IssueFlow id={id} title={t?.title || id} filter={filter} activity={activity}/>
-    <section className="panel issue-subtasks" aria-label="Ticket 子任务">
+    </section>
+    {(tickets.data?.length !== 0 || tickets.error || tickets.next) && <section className="panel issue-subtasks" aria-label="Ticket 子任务">
       <header className="panel-heading"><h2>Ticket 子任务</h2>
         {tickets.data && <span>{tickets.next && '已加载 '}{tickets.data.length}</span>}
       </header>
       {tickets.error && <ReadError message={tickets.error} stale={!!tickets.data}/>}
-      {!tickets.data && !tickets.error && <p className="empty">正在读取 Ticket…</p>}
-      <ul>{tickets.data?.map(ticket => <li key={ticket.id}><a href={viewHref('ticket', ticket.id, { issueId: id })}><span><strong>{ticket.title || ticket.id}</strong><small>{ticket.id}</small></span><StatusToken compact status={ticket.status}/></a></li>)}</ul>
+      {!tickets.data && !tickets.error && <p className="empty" role="status">正在读取 Ticket…</p>}
+      <ul>{tickets.data?.map(ticket => <li key={ticket.id}>
+        <a href={viewHref('ticket', ticket.id, { issueId: id })}>
+          <span><strong>{ticket.title || ticket.id}</strong>{ticket.title && <small>{ticket.id}</small>}</span>
+          <StatusToken compact status={ticket.status}/>
+        </a>
+      </li>)}</ul>
       {tickets.next && <Button variant="ghost" className="load-more" disabled={tickets.loading} onClick={tickets.more}>加载更多子任务</Button>}
-      {tickets.data?.length === 0 && !tickets.next && !tickets.error && <p className="empty">暂无 Ticket 子任务</p>}
-    </section>
+    </section>}
+    <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity}/>
     <section className="panel" aria-label="活动流">
       <header className="panel-heading"><div className="panel-title"><Activity size={17}/><h2>最近活动</h2></div>
         <nav aria-label="筛选活动" className="issue-filters">
@@ -241,7 +247,7 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
         </nav>
       </header>
       {activity.error && <ReadError message={activity.error} stale={!!activity.data}/>}
-      {!activity.data && !activity.error && <p className="empty">正在读取活动…</p>}
+      {!activity.data && !activity.error && <p className="empty" role="status">正在读取活动…</p>}
       {activity.data?.length === 0 && !activity.error && <p className="empty">暂无{filter==='all' ? '' : categories[filter]}活动记录</p>}
       <ol className="issue-feed">{activity.data?.map(row => <ActivityRow key={row.id} row={row} issueId={id}/>)}</ol>
       {activity.next && <Button variant="ghost" className="load-more" disabled={activity.loading} onClick={activity.more}>加载更多活动</Button>}
