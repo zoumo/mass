@@ -57,18 +57,60 @@ test('Message selection emphasizes the title and preserves list separators', asy
   await checkSelection(page.getByLabel('最近消息').getByRole('link').nth(1))
 })
 
-test('Ticket list restores keyboard focus and preserves row separators on return', async ({ page }) => {
-  await page.goto('/console/ticket')
-  const list = page.getByLabel('最近的 Ticket')
-  const row = list.getByRole('link').nth(1)
-  const before = await appearance(row)
-  await row.press('Enter')
-  await expect(list).toHaveCount(0)
-  await page.getByRole('link', { name: '返回 Ticket 列表' }).press('Enter')
-  await expect(row).toBeFocused()
-  await expect(row).not.toHaveCSS('outline-width', '0px')
-  expect(await appearance(row)).toEqual(before)
-})
+for (const name of ['Issue', 'Ticket']) {
+  const view = name.toLowerCase()
+  const recordURL = `**/apis/core/v1/${view}s/*`
+
+  test(`${name} keeps focus on the list link through detail loading and restores the row on Enter`, async ({ page }) => {
+    await page.goto('/console/' + view)
+    const listURL = page.url()
+    const list = page.getByLabel('最近的 ' + name)
+    const row = list.getByRole('link').nth(1)
+    const before = await appearance(row)
+    const release = Promise.withResolvers<void>()
+    await page.route(recordURL, async route => {
+      await release.promise
+      await route.continue()
+    })
+
+    const detail = page.getByRole('region', { name: name + ' 详情', exact: true })
+    const back = detail.getByRole('link', { name: '返回 ' + name + ' 列表' })
+    try {
+      await row.press('Enter')
+      await expect(list).toHaveCount(0)
+      await expect(detail).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(back).toBeFocused()
+      await expect(detail.getByText('正在读取 ' + name + '…')).toBeVisible()
+    } finally {
+      release.resolve()
+    }
+    await expect(detail.getByLabel('基础信息').getByRole('heading', { level: 2 }).first()).toBeVisible()
+    await expect(back).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(listURL)
+    await expect(row).toBeFocused()
+    await expect(row).not.toHaveCSS('outline-width', '0px')
+    expect(await appearance(row)).toEqual(before)
+  })
+
+  test(`${name} keeps the list link on error and leaves focus on Refresh after retry`, async ({ page }) => {
+    await page.goto('/console/' + view)
+    await page.getByRole('button', { name: '暂停自动刷新' }).click()
+    await page.route(recordURL, route => route.fulfill({ status: 404 }), { times: 1 })
+    await page.getByLabel('最近的 ' + name).getByRole('link').nth(1).press('Enter')
+    const detail = page.getByRole('region', { name: name + ' 详情', exact: true })
+    await expect(detail.getByRole('alert')).toContainText('404')
+    await page.keyboard.press('Tab')
+    const back = detail.getByRole('link', { name: '返回 ' + name + ' 列表' })
+    await expect(back).toBeFocused()
+    const refresh = page.getByRole('button', { name: '刷新', exact: true })
+    await refresh.press('Enter')
+    await expect(detail.getByLabel('基础信息').getByRole('heading', { level: 2 }).first()).toBeVisible()
+    await expect(refresh).toBeFocused()
+    await expect(back).toBeVisible()
+  })
+}
 
 test('Issue subtasks show keyboard focus and open the scoped Ticket', async ({ page }) => {
   await page.goto('/console/issue?id=mass-i1')

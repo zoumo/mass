@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ChevronRight, Clock3 } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { formatTime, eventStatusLabel, stateLabel, type WorkbenchRow } from '../workbench'
-import ObjectWorkspace, { ObjectListLink, ObjectOverview, SessionAction } from './ObjectWorkspace'
+import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { observerHome, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
@@ -110,27 +110,19 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   const sessionBindings = usePages<SessionBinding>(propertiesOnly ? '' : 'session-bindings?' + params + '&preview=true')
   const internalEvents = usePages<InternalEvent>(propertiesOnly ? '' : 'internal-events?' + params)
   const [expanded, setExpanded] = useState('')
-  if (!ticket) return <>
-    {!propertiesOnly && <ObjectListLink view="ticket" scope={scope}/>}
-    <p className="panel empty" role={record.error ? 'alert' : 'status'}>{record.error || '正在读取 Ticket…'}</p>
-  </>
-  const error = record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>
-  const parentError = issue.error && <p role="alert" className="read-error">父 Issue · {issue.error}{issue.data && ' · 快照已过时'}</p>
+  const notice = ticket ? <>
+    {record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>}
+    {issue.error && <p role="alert" className="read-error">父 Issue · {issue.error}{issue.data && ' · 快照已过时'}</p>}
+  </> : <p className="panel empty" role={record.error ? 'alert' : 'status'}>{record.error || '正在读取 Ticket…'}</p>
   const events = internalEvents.data || []
   const latest = events[0]
-  const overview = <ObjectOverview view="ticket" id={id} record={ticket} scope={scope}
-    workspace={ticket.workspace || issue.data?.workspace} propertiesOnly={propertiesOnly}>
+  const summary = ticket && <>
     {ticket.statusContent && <StructuredContent content={ticket.statusContent}/>}
     {latest && <div className="ticket-latest"><Clock3 size={15}/><span>最近进展</span>
       <strong>{eventAction(latest.kind, latest.sender.kind)}</strong><time dateTime={latest.createdAt}>{formatTime(latest.createdAt)}</time></div>}
-  </ObjectOverview>
-  const sidebar = <TicketSidebar ticket={ticket} issue={issue.data}/>
-  if (propertiesOnly) return <>{error}{parentError}{overview}{sidebar}</>
-  return <article aria-label="当前 Ticket" className="ticket-detail">
-    <div className="detail-main">
-    {error}
-    {parentError}
-    {overview}
+  </>
+  const sidebar = ticket && <TicketSidebar ticket={ticket} issue={issue.data}/>
+  const body = ticket && !propertiesOnly && <>
     <TicketSessions ticket={ticket} bindings={sessionBindings}/>
     <TicketFlow events={events} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings.data || []}/>
     {(events.length > 0 || internalEvents.next || internalEvents.error || !internalEvents.data) && <section className="panel" aria-label="进展记录">
@@ -152,9 +144,11 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
       {internalEvents.error && <p role="alert" className="read-error">指令投递记录读取失败 · {internalEvents.error}{internalEvents.data && ' · 快照已过时'}</p>}
       {internalEvents.next && <Button variant="ghost" onClick={internalEvents.more} disabled={internalEvents.loading}>加载更早事件</Button>}
     </section>}
-    </div>
-    {sidebar}
-  </article>
+  </>
+  return <ObjectDetail view="ticket" id={id} record={ticket} scope={scope} propertiesOnly={propertiesOnly}
+    workspace={ticket?.workspace || issue.data?.workspace} notice={notice} summary={summary} sidebar={sidebar}>
+    {body}
+  </ObjectDetail>
 }
 export default function TicketView({ query }: ViewProps) {
   return <ObjectWorkspace view="ticket" query={query}>{(id, propertiesOnly) => <TicketDetail key={id + '/' + propertiesOnly} id={id} scope={query.get('issueId') || ''} propertiesOnly={propertiesOnly}/>}</ObjectWorkspace>
