@@ -1,3 +1,17 @@
+.object-avatar-link { flex: none; border-radius: 9px; }
+.object-avatar-link[data-actor=issue] { --actor: var(--wb-issue); }
+.object-avatar-link[data-actor=ticket] { --actor: var(--wb-ticket); }
+.object-avatar {
+  display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 9px;
+  color: var(--actor);
+  background: color-mix(in srgb, var(--actor) 12%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--actor) 25%, var(--panel));
+}
+.object-avatar-link:hover .object-avatar, .object-avatar-link:focus-visible .object-avatar {
+  border-color: var(--actor);
+  background: color-mix(in srgb, var(--actor) 22%, var(--panel));
+}
+
 .session-work-avatar {
   position: relative;
 }

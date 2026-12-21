@@ -15,8 +15,3 @@
 .markdown-source-toggle { display: flex; align-items: center; gap: 6px; margin-block-end: .4em; color: var(--muted); font-size: 12px; cursor: pointer; }
 .markdown-source-toggle[aria-pressed="true"] svg { transform: rotate(180deg); }
 .markdown-body > pre.markdown-source { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-
-.structured-option-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-.structured-option-buttons button { max-width: 100%; height: auto; min-height: 28px; white-space: normal; }
-.structured-option-buttons button[aria-pressed="true"] { border-color: var(--wb-focus); }
-.structured-option-preview output { display: block; margin-top: 7px; color: var(--muted); font-size: 11px; }

@@ -9,7 +9,7 @@ import ObjectWorkspace from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { observerHome, sessionChatHref, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { contextHref, currentPath } from './ObjectContext'
-import { ObjectAvatar } from './ConversationCard'
+import { ObjectAvatar } from './SessionAvatar'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import StructuredContent from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
@@ -103,7 +103,7 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
     <div className="detail-main">
     {error}
     <section className="panel ticket-overview">
-      <div className="source-line"><ObjectAvatar kind="ticket" label="Ticket" href={sessionChatHref('ticket', id)} title="与当前 Ticket Session 对话"/>
+      <div className="source-line"><ObjectAvatar kind="ticket" href={sessionChatHref('ticket', id)} title="与当前 Ticket Session 对话"/>
         <TypeLabel kind="ticket"/><code>{id}</code><StatusToken compact status={ticket.status}/>
         <a href={viewHref('issue', ticket.issueId)}>{issue.data?.title || ticket.issueId}<ChevronRight size={14}/></a></div>
       <div className="observable-actions"><CopyLink href={viewHref('ticket',id,{issueId:scope})}/></div>

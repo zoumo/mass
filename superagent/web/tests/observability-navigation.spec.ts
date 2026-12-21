@@ -82,6 +82,41 @@ test('Trace restores the source filter and a new query uses its own event contex
   await expect(page.getByRole('navigation', { name: '筛选活动' }).getByText('Ticket')).toHaveAttribute('aria-current', 'true')
 })
 
+test('Trace links from Issue activity and old bookmarks return to the source Issue', async ({ page }) => {
+  await serveTraces(page)
+  const issueFeed = (url: URL) => url.pathname.endsWith('/issues/mass-i1/activity') && url.searchParams.get('filter') === 'all'
+  await page.route(issueFeed, async route => {
+    const response = await route.fetch()
+    const result = await response.json()
+    result.items[0].traceAssociations = [{ traceId, phase: 'enqueue' }, { traceId, phase: 'dispatch' }]
+    await route.fulfill({ response, json: result })
+  }, { times: 1 })
+  const detail = '/console/issue?id=mass-i1'
+  await page.goto(detail)
+  const activity = page.getByRole('region', { name: '活动流', exact: true })
+  await activity.locator('summary').first().click()
+  const link = activity.getByRole('link', { name: '查看 Trace ' + traceId })
+  await link.click()
+  await expect(page.getByRole('region', { name: 'Trace 瀑布图' })).toBeVisible()
+  await page.getByRole('button', { name: /reply_issue/ }).click()
+  const span = page.getByRole('complementary', { name: 'Span 详情' })
+  await expect(span).toContainText('610 µs')
+  await span.getByRole('button', { name: '跳转父 Span' }).click()
+  await expect(span).toContainText('root request')
+  await page.reload()
+  await expect(page.getByText('2 spans', { exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(activity).toBeVisible()
+
+  const returnTo = '/console/issue-conversation?id=mass-i1&event=reply'
+  await page.goto('/console/trace?' + new URLSearchParams({ id: traceId, issueId: 'mass-i1', returnTo }))
+  const issue = page.getByRole('region', { name: 'Trace 概览' }).getByRole('link', { name: 'Issue · mass-i1' })
+  await expect(issue).toHaveAttribute('href', detail)
+  await issue.click()
+  await expect(page).toHaveURL(routing + detail)
+  await expect(activity).toBeVisible()
+})
+
 test('Metrics opens the matching source directly and ignores unrelated or external targets', async ({ page }) => {
   const ticketPath = '/console/ticket?id=mass-i1-t1&issueId=mass-i1&filter=current'
   const context = page.getByRole('region', { name: 'Metrics 上下文' })

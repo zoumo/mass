@@ -56,7 +56,7 @@ export default function SessionChat({ query }: ViewProps) {
   return <RefreshContext.Provider value={{
     revision,
     online: navigator.onLine,
-    view: role === 'ticket' ? 'ticket' : 'issue-conversation',
+    view: role,
   }}>
     <SessionChatRecords query={query} demo={demo} role={role} onAvailable={setAvailable}/>
   </RefreshContext.Provider>
@@ -77,7 +77,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
   const binding = useRecord<Binding>(bindingID ? 'session-bindings/' + encodeURIComponent(bindingID) : '')
   const [demoIndex, setDemoIndex] = useState(0)
   const target = demo ? demoBindings[demoIndex] : binding.data
-  const back = demo ? viewHref('issue-conversation') : viewHref(role === 'issue' ? 'issue-conversation' : 'ticket', ownerID)
+  const back = demo ? viewHref('issue') : viewHref(role, ownerID)
   const title = demo ? demoIndex === 0 ? '发布评审' : '检查 README' : owner.data?.title || target?.name
   const issueID = role === 'issue' ? ownerID : owner.data?.issueId
   const issueTitle = role === 'issue' ? title : owner.data?.issueTitle || parentIssue.data?.title || issueID

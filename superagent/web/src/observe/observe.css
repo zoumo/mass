@@ -46,7 +46,6 @@ input::placeholder, textarea::placeholder { color: var(--faint) }
 .message-row:focus-visible { outline-offset: -3px }
 .message-row[aria-current] { background: var(--wb-selected) }
 .message-row[aria-current],
-.conversation-issues li[data-selected=true],
 .sessions-row[aria-current=true] { box-shadow: inset 2px 0 var(--wb-accent) }
 .row-meta, .row-meta > span:not(.workbench-status), .row-bottom, .source-line, .message-meta, .message-meta span, .acceptance { display: flex; align-items: center }
 .row-meta, .row-bottom { justify-content: space-between; gap: 10px; color: var(--muted); font-size: 11px }
@@ -176,17 +175,13 @@ body { background: var(--canvas); color: var(--text); }
 .detail-mode .workspace,
 .prototype-mode .workspace { padding-top: var(--page-padding-block); padding-bottom: var(--page-padding-block); }
 
-.workspace:has(> .object-workspace, > .conversation-workspace) {
+.workspace:has(> .object-workspace) {
   display: flex;
   flex-direction: column;
   height: 100dvh;
   padding-bottom: var(--page-padding-block);
 }
-@media (max-width: 850px) {
-  .workspace:has(> .conversation-workspace) { height: auto; }
-}
-.object-workspace, .conversation-workspace { flex: 1; min-height: 0; }
-.object-workspace { align-items: stretch; }
+.object-workspace { flex: 1; min-height: 0; align-items: stretch; }
 .object-workspace .object-list { display: flex; flex-direction: column; }
 .object-workspace .object-scroll { flex: 1; min-height: 0; max-height: none; }
 .object-workspace .detail-column { container-type: inline-size; overflow: auto; overflow-wrap: anywhere; }

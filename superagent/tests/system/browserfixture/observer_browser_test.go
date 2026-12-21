@@ -131,7 +131,6 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	mux := http.NewServeMux()
 	pathCore := seedMessagePathObserver(t, mux)
 	seedIssueBlockObserver(t, mux)
-	conversation := corefixture.SeedIssueConversation(t, 22)
 	rebound := seedObserverSessionReuse(t)
 	for signal, endpoint := range telemetryEndpoints {
 		mux.HandleFunc("GET /web-telemetry-"+signal, func(w http.ResponseWriter, _ *http.Request) {
@@ -142,17 +141,6 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	mux.HandleFunc("GET /message-path-fixture", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": pathCore})
-	})
-	mux.HandleFunc("GET /issue-conversation-fixture", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": conversation.Process.Endpoint})
-	})
-	mux.HandleFunc("POST /issue-conversation-fixture/reply", func(w http.ResponseWriter, r *http.Request) {
-		if err := corefixture.PostReply(r.Context(), conversation.Process, conversation.TicketToken, conversation.Reply); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /session-reuse-fixture", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

@@ -94,6 +94,11 @@ root or a known console view. Preserve the source query. If the destination
 is invalid, hide the link in Sessions and return to the object's detail
 from its properties page.
 
+Open Issue activity in the Issue detail. Bookmarks for
+`/console/issue-conversation` open `/console/issue?id=…` for the same Issue
+or the Issue list when the ID is absent. The back link in a standalone
+chat opens the Issue or Ticket that owns the Session.
+
 The [workspace](../../web/src/observe/observe.css) owns the outer padding.
 Components own their internal spacing and scrolling.
 Use a 4 px spacing scale. The default gap between modules and between a
@@ -199,15 +204,6 @@ available, then offer its actions.
 Load Issue subtasks in pages of 50. While a cursor remains, label the count
 as the number loaded and offer the next page. Show the total after the
 last page arrives.
-
-### Issue conversations
-
-Above 850 px, size the Issue list, timeline and group information or message
-detail to the same available height, with the same 24 px insets and space
-for alerts. Scroll each pane independently. Keep search, pagination and
-the jump to the latest message accessible as the viewport changes.
-At 850 px or less, place context below the timeline. At 610 px or less,
-move the Issue list above the timeline and scroll its rows horizontally.
 
 ### Trace and Metrics
 

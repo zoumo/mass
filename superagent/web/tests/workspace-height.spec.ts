@@ -40,31 +40,3 @@ for (const name of ['Issue', 'Ticket']) {
     }
   })
 }
-
-test('Issue conversation panes fill the viewport and keep the timeline controls visible', async ({ page, context }) => {
-  await page.goto('/console/issue-conversation')
-  const timeline = page.getByRole('region', { name: '群聊时间线' })
-  const latest = timeline.getByRole('button', { name: '跳到最新' })
-  await expect(latest).toBeVisible()
-  const issues = page.getByLabel('Issues', { exact: true })
-  const group = page.getByLabel('群组信息')
-  await checkPanes(page, [issues, timeline, group])
-  await expect(latest).toBeInViewport()
-
-  await context.setOffline(true)
-  const alert = page.getByRole('alert').filter({ hasText: '浏览器已离线' })
-  await expect(alert).toBeInViewport()
-  expect(await timeline.evaluate(node => innerHeight - node.getBoundingClientRect().bottom)).toBe(24)
-  await expect(latest).toBeInViewport()
-})
-
-test('stacked conversation keeps the timeline footer outside the message scroller', async ({ page }) => {
-  await page.goto('/console/issue-conversation')
-  const timeline = page.getByRole('region', { name: '群聊时间线' })
-  await expect(timeline.getByRole('button', { name: '跳到最新' })).toBeVisible()
-  for (const width of [780, 390]) {
-    await page.setViewportSize({ width, height: 844 })
-    expect(await timeline.evaluate(node => node.scrollHeight - node.clientHeight)).toBe(0)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-  }
-})
