@@ -1,0 +1,41 @@
+massd/pkg/eventstore/file/eventstore_revision_replay_test.go
+  s_4a2bf3d6549cc4::t_e5752f3cd2b3ac 1-132
+massd/pkg/service/eventstore_revision_replay_test.go
+  s_4a2bf3d6549cc4::t_026258fa085df6 1-91
+superagent/core/pkg/server/issueticket_delivery_replay_test.go
+  s_4a2bf3d6549cc4::t_740af351e6b8bd 1-421
+verification/eventstorerevision/EventStoreRevision.cfg
+  s_4a2bf3d6549cc4::t_8fa2e6f949807c 1-15
+verification/eventstorerevision/EventStoreRevision.tla
+  s_4a2bf3d6549cc4::t_03056c6b8c1745 1-134
+verification/eventstorerevision/README.md
+  s_4a2bf3d6549cc4::t_1f24c9efcd2ab7 1-35
+verification/eventstorerevision/checks.json
+  s_4a2bf3d6549cc4::t_8ba166a3929a59 1-100
+verification/eventstorerevision/mutation-controls.json
+  s_4a2bf3d6549cc4::t_05bd10c9af37bc 1-11
+verification/issueticketdelivery/Delivery.cfg
+  s_4a2bf3d6549cc4::t_9fa2feec17c3aa 1-4
+verification/issueticketdelivery/Delivery.tla
+  s_4a2bf3d6549cc4::t_02c8d941403a8a 1-166
+verification/issueticketdelivery/README.md
+  s_4a2bf3d6549cc4::t_3a2e8c4d13d481 1-66
+verification/issueticketdelivery/checks.json
+  s_4a2bf3d6549cc4::t_476ebe55b658de 1-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "015c5f0689cb405d6ef781874794fbbb5b1a75eb",
+  "prompts": {},
+  "sessions": {
+    "s_4a2bf3d6549cc4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a299d8-d908-7923-8fb8-329f87eb5439",
+        "model": "group/free-worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
