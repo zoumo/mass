@@ -1,0 +1,82 @@
+superagent/web/src/observe/diagnostics/ChannelEvidence.tsx
+  s_58e1125e20f3e7::t_3711f0ff1f0606 2,41
+superagent/web/src/observe/IssueView.tsx
+  s_58e1125e20f3e7::t_3711f0ff1f0606 5-7,48,50,88,103,160,162
+superagent/web/src/workbench.ts
+  s_58e1125e20f3e7::t_666d6a49ffd42b 2
+  s_58e1125e20f3e7::t_2adf26e564ab45 186
+superagent/web/package.json
+  s_58e1125e20f3e7::t_2cd92fbaf392ce 31-33,35-36,41
+superagent/web/src/observe/diagnostics/RecordDetail.tsx
+  s_58e1125e20f3e7::t_3711f0ff1f0606 7-8,72-73,144
+superagent/web/src/observe/issue.css
+  s_58e1125e20f3e7::t_3711f0ff1f0606 11,29
+superagent/web/package-lock.json
+  s_58e1125e20f3e7::t_2f03dc51e92b55 26-28,30-31,36
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_58e1125e20f3e7::t_3711f0ff1f0606 10,48,50
+superagent/web/src/observe/MessageView.tsx
+  s_58e1125e20f3e7::t_2adf26e564ab45 98,122,129
+superagent/web/src/observe/MessagePath.tsx
+  s_58e1125e20f3e7::t_3711f0ff1f0606 5-6,121,165,178
+superagent/web/src/observe/StructuredContent.tsx
+  s_58e1125e20f3e7::t_666d6a49ffd42b 2-4,12-26
+superagent/web/src/observe/diagnostics/diagnostics.css
+  s_58e1125e20f3e7::t_3711f0ff1f0606 144
+superagent/web/src/observe/ticket.css
+  s_58e1125e20f3e7::t_3711f0ff1f0606 15
+superagent/web/src/observe/RouterView.tsx
+  s_58e1125e20f3e7::t_8d53d1b3902fbd 2-3,42,70,88,93,110,142-144
+superagent/web/src/observe/markdownPreview.ts
+  s_58e1125e20f3e7::t_666d6a49ffd42b 1-21,24-28,30-35,37,43
+  s_58e1125e20f3e7::t_2adf26e564ab45 22-23,29,36,38-42
+superagent/docs/modules/web-ui.md
+  s_58e1125e20f3e7::t_961de7691cfc15 116-137
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_58e1125e20f3e7::t_2adf26e564ab45 193-195
+superagent/web/src/observe/router.css
+  s_58e1125e20f3e7::t_8d53d1b3902fbd 30-32,49-50
+superagent/web/tests/outbox.spec.ts
+  s_58e1125e20f3e7::t_8b472253dba212 17,20
+superagent/web/src/observe/structured-content.css
+  s_58e1125e20f3e7::t_666d6a49ffd42b 1-9
+superagent/web/tests/content-markdown.spec.ts
+  s_58e1125e20f3e7::t_03cc264aa051b8 46,48-65,67-79,82-83
+  s_58e1125e20f3e7::t_207d6e91269302 1-45,84-133,142
+  s_58e1125e20f3e7::t_f2fd0fadd5a9dd 47,66,80-81,134-141
+superagent/web/src/observe/diagnostics/SessionPreview.tsx
+  s_58e1125e20f3e7::t_f2fd0fadd5a9dd 9,17-22,25,31,33-36,38,58
+  s_58e1125e20f3e7::t_aa2e41a4cf8725 3,6-8,10,14-16,23-24,26-30,32,37,40-43,48-49,57,59,127,136,138-141
+  s_58e1125e20f3e7::t_64bc0563d28062 39,44-47
+  s_58e1125e20f3e7::t_2adf26e564ab45 153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "a3a98a1968d1089b70a8fa3d050a11f659515f31",
+  "prompts": {},
+  "sessions": {
+    "s_58e1125e20f3e7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29955-33ea-7e63-bdc8-5cfb59858309",
+        "model": "group/super-flora"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_03cc264aa051b8": 9,
+    "t_207d6e91269302": 9,
+    "t_2adf26e564ab45": 9,
+    "t_2cd92fbaf392ce": 9,
+    "t_3711f0ff1f0606": 9,
+    "t_64bc0563d28062": 9,
+    "t_666d6a49ffd42b": 9,
+    "t_8b472253dba212": 9,
+    "t_8d53d1b3902fbd": 9,
+    "t_961de7691cfc15": 9,
+    "t_aa2e41a4cf8725": 9,
+    "t_f2fd0fadd5a9dd": 9
+  }
+}
