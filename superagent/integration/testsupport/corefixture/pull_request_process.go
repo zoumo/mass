@@ -8,7 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
 const (
@@ -18,17 +19,17 @@ const (
 	InternalPR   = "https://review.example.invalid/code/Repo%2FSDK?change=42&next=a%2fb&utm_source=identity#review%2Fversion"
 )
 
-func PRMessage(id, resourceURL, body string) core.SubmitTriggerMessageRequest {
-	return core.SubmitTriggerMessageRequest{OperationID: "op-" + id, Message: core.TriggerMessage{
+func PRMessage(id, resourceURL, body string) model.SubmitTriggerMessageRequest {
+	return model.SubmitTriggerMessageRequest{OperationID: "op-" + id, Message: model.TriggerMessage{
 		RoutingPolicy: "direct", SourceMessageID: id, ThreadID: resourceURL, Content: []events.ContentBlock{events.Text(body)},
 	}}
 }
 
-func AcceptPRMessage(t *testing.T, p *Process, token, source string, input core.SubmitTriggerMessageRequest) core.Receipt {
+func AcceptPRMessage(t *testing.T, p *Process, token, source string, input model.SubmitTriggerMessageRequest) model.Receipt {
 	t.Helper()
-	status, data := Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", token, input, core.Source{Source: source, AccountID: source + "-account"})
+	status, data := Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", token, input, delivery.Source{Source: source, AccountID: source + "-account"})
 	require.Equal(t, http.StatusOK, status, string(data))
-	var receipt core.Receipt
+	var receipt model.Receipt
 	require.NoError(t, json.Unmarshal(data, &receipt))
 	return receipt
 }

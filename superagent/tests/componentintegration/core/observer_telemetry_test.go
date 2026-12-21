@@ -27,7 +27,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/zoumo/mass/internal/otlpexport"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -36,13 +36,13 @@ const (
 	observerAPI         = "/apis/core/v1/telemetry/"
 )
 
-func startObserverTelemetryCore(t *testing.T, options core.TelemetryOptions) string {
+func startObserverTelemetryCore(t *testing.T, options coreserver.TelemetryOptions) string {
 	t.Helper()
 	f := corefixture.New(t)
 	f.ExecutionWithUnavailableMassd()
-	cfg, err := core.LoadConfig(f.Config)
+	cfg, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, options)
+	server, err := coreserver.StartWithContext(t.Context(), cfg, options)
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()
@@ -176,8 +176,8 @@ func TestObserverTelemetryGateway(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, traces.Shutdown(context.Background())) })
 	signal := observerSignal(t, upstream.URL+"/collector/v1/traces", otlpexport.HTTPProtobuf, time.Second)
 	signal.TLS = upstream.Client().Transport.(*http.Transport).TLSClientConfig
-	endpoint := startObserverTelemetryCore(t, core.TelemetryOptions{Traces: traces, OTLP: otlpexport.Config{Traces: signal}})
-	disabled := startObserverTelemetryCore(t, core.TelemetryOptions{})
+	endpoint := startObserverTelemetryCore(t, coreserver.TelemetryOptions{Traces: traces, OTLP: otlpexport.Config{Traces: signal}})
+	disabled := startObserverTelemetryCore(t, coreserver.TelemetryOptions{})
 	requireObserverCapabilities(t, disabled, false, false)
 	requireObserverCapabilities(t, endpoint, true, false)
 	path := observerAPI + "traces"
@@ -275,7 +275,7 @@ func TestObserverMetricsThroughGRPC(t *testing.T) {
 		server.Stop()
 		require.NoError(t, <-done)
 	})
-	endpoint := startObserverTelemetryCore(t, core.TelemetryOptions{OTLP: otlpexport.Config{
+	endpoint := startObserverTelemetryCore(t, coreserver.TelemetryOptions{OTLP: otlpexport.Config{
 		Metrics: observerSignal(t, "http://"+listener.Addr().String(), otlpexport.GRPC, time.Second),
 	}})
 	requireObserverCapabilities(t, endpoint, false, true)
@@ -324,7 +324,7 @@ func TestTelemetryGatewayBoundsConcurrencyAndTime(t *testing.T) {
 		exited <- struct{}{}
 	}))
 	t.Cleanup(upstream.Close)
-	endpoint := startObserverTelemetryCore(t, core.TelemetryOptions{OTLP: otlpexport.Config{
+	endpoint := startObserverTelemetryCore(t, coreserver.TelemetryOptions{OTLP: otlpexport.Config{
 		Traces: observerSignal(t, upstream.URL, otlpexport.HTTPProtobuf, 2*time.Second),
 	}})
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)

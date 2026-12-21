@@ -56,14 +56,12 @@ def replay(folder, package, tests, mutation=None, label="Go"):
         edited.write_text(body.replace(old, mutation["new"]))
         overlay = folder / "overlay.json"
         overlay.write_text(json.dumps({"Replace": {str(source): str(edited)}}))
-        args.append(f"-overlay={overlay}")
         # Process replays build Core in a child `go` invocation. GOFLAGS carries
         # the overlay through both the outer test build and those child builds.
-        if "componentintegration" in package:
-            if env is None:
-                env = os.environ.copy()
-            flags = env.get("GOFLAGS", "").strip()
-            env["GOFLAGS"] = f"{flags} -overlay={overlay}".strip()
+        if env is None:
+            env = os.environ.copy()
+        flags = env.get("GOFLAGS", "").strip()
+        env["GOFLAGS"] = f"{flags} -overlay={overlay}".strip()
     code, output = run([*args, package], folder / "go.log", env=env)
     if mutation:
         passed = (code == 1 and mutation["message"] in output

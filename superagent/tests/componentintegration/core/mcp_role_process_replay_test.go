@@ -9,7 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -67,7 +68,7 @@ func replayInputTexts(inputs []runtime.Input) []string {
 	return texts
 }
 
-func replayMCPMessage(t *testing.T, client *roleMCPClient, messageID string) core.Message {
+func replayMCPMessage(t *testing.T, client *roleMCPClient, messageID string) model.Message {
 	t.Helper()
 	response := client.call("tools/call", map[string]any{
 		"name":      "get_trigger_message",
@@ -79,7 +80,7 @@ func replayMCPMessage(t *testing.T, client *roleMCPClient, messageID string) cor
 	}
 	require.NoError(t, json.Unmarshal(response["result"], &result))
 	require.False(t, result.IsError, string(result.StructuredContent))
-	var message core.Message
+	var message model.Message
 	require.NoError(t, json.Unmarshal(result.StructuredContent, &message))
 	return message
 }
@@ -90,7 +91,7 @@ func replayMCPStale(t *testing.T, client *roleMCPClient, method, failure string)
 	raw, ok := response["error"]
 	require.True(t, ok, failure)
 	var reply struct {
-		Data core.Error `json:"data"`
+		Data model.Error `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &reply), failure)
 	require.Equal(t, "stale_binding", reply.Data.Code, failure)
@@ -116,7 +117,7 @@ func TestMCPRoleProcessReplay(t *testing.T) {
 	request := corefixture.TicketInput(f.Dir, "role-replay-ticket")
 	request.Content = corefixture.WorkContent("Verify role MCP identity.")
 	request.Refs = corefixture.MessageRefs(source.MessageID)
-	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", request)
+	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", request)
 	require.NotNil(t, work.SessionBinding)
 	old := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	oldMCP := startRoleMCP(t, f, old)
@@ -124,7 +125,7 @@ func TestMCPRoleProcessReplay(t *testing.T) {
 
 	require.Equal(t, threadID, sourceMessageThread(t, issue, source.MessageID).ThreadID, "Issue work inherited the wrong threadId")
 	require.Equal(t, threadID, replayMCPMessage(t, oldMCP, source.MessageID).ThreadID, "Ticket binding and threadId diverged")
-	ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
+	ticket := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+work.Ticket.ID)
 	require.Equal(t, old.ID, ticket.CurrentSessionBindingID, "Ticket work owner and binding ID diverged")
 	require.Equal(t, issueBinding.OwnerID, ticket.IssueID, "Ticket work owner escaped its Issue")
 	require.Equal(t, old.OwnerID, ticket.ID, "Ticket binding ownerId does not match the work item")
@@ -146,15 +147,15 @@ func TestMCPRoleProcessReplay(t *testing.T) {
 	require.Contains(t, replayInputTexts(oldInputs)[0], work.SessionBinding.StartEventID, "initial Ticket work omitted its dispatch event")
 	require.Contains(t, replayInputTexts(oldInputs)[0], source.MessageID, "initial Ticket work did not preserve the granted thread source")
 
-	canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("role-replay-cancel", ticket))
+	canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("role-replay-cancel", ticket))
 	require.Equal(t, "canceled", canceled.Ticket.Status, "Ticket cancellation did not retire the current binding")
 	corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
 	replayMCPStale(t, oldMCP, "server/discover", "retired binding late discovery accepted")
 	mcpWorkError(t, oldMCP, "get_ticket", "stale_binding", struct{}{})
-	mcpWorkError(t, oldMCP, "reply_issue", "stale_binding", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("late")})
+	mcpWorkError(t, oldMCP, "reply_issue", "stale_binding", ticketpkg.ReplyIssueRequest{Content: corefixture.MarkdownReply("late")})
 }
 
-func sourceMessageThread(t *testing.T, client *roleMCPClient, messageID string) core.Message {
+func sourceMessageThread(t *testing.T, client *roleMCPClient, messageID string) model.Message {
 	t.Helper()
 	return replayMCPMessage(t, client, messageID)
 }

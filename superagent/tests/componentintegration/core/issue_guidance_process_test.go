@@ -5,7 +5,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -23,7 +26,7 @@ func TestIssueGuidance(t *testing.T) {
 			f, _ := corefixture.EventFixture(t, corefixture.NewRouteBoundary(t).URL)
 			p := f.Start()
 			router := corefixture.WaitBinding(t, p, "router", "", "ready")
-			submit := func(id, text, quote string) core.Receipt {
+			submit := func(id, text, quote string) model.Receipt {
 				t.Helper()
 				input := corefixture.TriggerInput(id)
 				input.Message.Content[0].Text.Text = text
@@ -37,40 +40,40 @@ func TestIssueGuidance(t *testing.T) {
 			owner := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
 			corefixture.WaitDelivered(t, p, first.MessageID, "issue", owner.OwnerID)
 			issue := startRoleMCP(t, f, owner)
-			read := func() core.Issue { return mcpWork[core.Issue](t, issue, "get_issue", struct{}{}) }
+			read := func() issuepkg.Issue { return mcpWork[issuepkg.Issue](t, issue, "get_issue", struct{}{}) }
 			initial := read()
-			start := func(id, task string, refs ...core.EventReference) core.WorkReceipt {
+			start := func(id, task string, refs ...ticketpkg.EventReference) ticketpkg.WorkReceipt {
 				t.Helper()
 				request := corefixture.TicketInput(f.Dir, id)
 				request.Title, request.Content, request.Refs = task, corefixture.WorkContent(task), refs
-				work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", request)
+				work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", request)
 				corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
 				t.Logf("create_ticket %s: %s", work.Ticket.ID, task)
 				return work
 			}
-			accept := func(work core.WorkReceipt, result string) core.EventReference {
+			accept := func(work ticketpkg.WorkReceipt, result string) ticketpkg.EventReference {
 				t.Helper()
 				binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
-				reply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, binding), "reply_issue",
-					core.ReplyIssueRequest{OperationID: "review-" + work.Ticket.ID, Content: corefixture.MarkdownReply(result)})
+				reply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, binding), "reply_issue",
+					ticketpkg.ReplyIssueRequest{OperationID: "review-" + work.Ticket.ID, Content: corefixture.MarkdownReply(result)})
 				corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
 				request := acceptance("accept-"+work.Ticket.ID, work.Ticket, reply.EventID)
 				request.Content = corefixture.WorkContent(result)
-				done := mcpWork[core.WorkReceipt](t, issue, "complete_ticket", request)
+				done := mcpWork[ticketpkg.WorkReceipt](t, issue, "complete_ticket", request)
 				require.Equal(t, "completed", done.Ticket.Status)
 				t.Logf("reply_issue %s: %s, complete_ticket %s", reply.EventID, result, work.Ticket.ID)
 				return request.Refs[0]
 			}
-			send := func(message core.Receipt, text string) string {
+			send := func(message model.Receipt, text string) string {
 				t.Helper()
-				reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
+				reply := mcpWork[delivery.OutboxItem](t, issue, "reply_trigger_message", delivery.ReplyRequest{
 					OperationID: "reply-" + message.MessageID, MessageID: message.MessageID, Content: corefixture.MarkdownReply(text),
 				})
 				require.Equal(t, "pending", reply.Status)
 				sent := corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(reply, "sent", ""))
-				history := mcpWork[struct{ Replies []core.OutboxItem }](t, issue, "get_trigger_message",
+				history := mcpWork[struct{ Replies []delivery.OutboxItem }](t, issue, "get_trigger_message",
 					map[string]any{"messageId": message.MessageID, "include": []string{"replies"}})
-				require.Equal(t, []core.OutboxItem{sent}, history.Replies)
+				require.Equal(t, []delivery.OutboxItem{sent}, history.Replies)
 				require.Equal(t, "sent", sent.Status)
 				require.Equal(t, corefixture.MarkdownReply(text), sent.Content)
 				t.Logf("reply_trigger_message %s pending -> sent: %s", message.MessageID, text)
@@ -88,8 +91,8 @@ func TestIssueGuidance(t *testing.T) {
 			case "design_only":
 				send(first, "Reviewed design B v2 uses seven tables.")
 				request := corefixture.CompleteIssue("deliver", read().Revision, first.MessageID)
-				request["refs"] = []core.EventReference{evidence}
-				done := mcpWork[core.Issue](t, issue, "complete_issue", request)
+				request["refs"] = []ticketpkg.EventReference{evidence}
+				done := mcpWork[issuepkg.Issue](t, issue, "complete_issue", request)
 				require.Equal(t, "completed", done.Status)
 				require.Equal(t, done, read())
 				return
@@ -100,11 +103,11 @@ func TestIssueGuidance(t *testing.T) {
 				return
 			}
 
-			decide := func(source core.Receipt, question, id, answer string) core.Receipt {
+			decide := func(source model.Receipt, question, id, answer string) model.Receipt {
 				t.Helper()
 				quote := send(source, question)
 				reason := corefixture.MarkdownReply(question + " See " + source.MessageID)
-				blocked := mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("wait-"+id, read().Revision, reason))
+				blocked := mcpWork[issuepkg.Issue](t, issue, "update_issue_block", issueBlockArgs("wait-"+id, read().Revision, reason))
 				require.Equal(t, "blocked", blocked.Status)
 				require.Equal(t, &reason, blocked.StatusContent)
 				t.Logf("update_issue_block %s r%d blocked", owner.OwnerID, blocked.Revision)
@@ -113,7 +116,7 @@ func TestIssueGuidance(t *testing.T) {
 				corefixture.WaitDelivered(t, p, next.MessageID, "issue", owner.OwnerID)
 				current := read()
 				require.Equal(t, blocked, current)
-				active := mcpWork[core.Issue](t, issue, "update_issue_block", issueBlockArgs("clear-"+id, current.Revision, nil))
+				active := mcpWork[issuepkg.Issue](t, issue, "update_issue_block", issueBlockArgs("clear-"+id, current.Revision, nil))
 				require.Equal(t, "active", active.Status)
 				require.Nil(t, active.StatusContent)
 				require.Equal(t, initial.SessionBindingID, active.SessionBindingID)

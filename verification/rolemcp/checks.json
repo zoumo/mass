@@ -1,10 +1,10 @@
 {
   "model": "RoleMCP.tla",
-  "package": "./superagent/core/pkg",
+  "package": "./superagent/core/pkg/server",
   "replays": [
     {
       "name": "endpoint",
-      "package": "./superagent/core/pkg",
+      "package": "./superagent/core/pkg/server",
       "tests": [
         "TestMCPRoleEndpointReplay",
         "TestBindingRecoveryRestart",
@@ -55,6 +55,7 @@
       "error": "Invariant IdentityConsistency is violated",
       "replay": "endpoint",
       "test": "TestMCPRoleEndpointReplay",
+      "source_package": "./superagent/core/pkg/mcp",
       "file": "mcp.go",
       "old": "\"id\": b.ID, \"role\": b.Role, \"ownerId\": b.OwnerID, \"state\": b.State,",
       "new": "\"id\": b.ID, \"role\": b.Role, \"threadId\": \"foreign-thread\", \"ownerId\": b.OwnerID, \"state\": b.State,",
@@ -67,7 +68,7 @@
       "file": "execution.go",
       "old": "b.PreviousSessionBindingID = previous.ID",
       "new": "b.PreviousSessionBindingID = \"\"",
-      "message": "expected:"
+      "message": "successor lost previous binding"
     },
     "late": {
       "error": "Invariant NoOldRoleDelivery is violated",

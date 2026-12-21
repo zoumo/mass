@@ -9,7 +9,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -26,12 +29,12 @@ func mcpWork[T any](t *testing.T, c *roleMCPClient, name string, request any) T 
 	return out.Result
 }
 
-func mcpWorkError(t *testing.T, c *roleMCPClient, name, want string, request any) core.Error {
+func mcpWorkError(t *testing.T, c *roleMCPClient, name, want string, request any) model.Error {
 	t.Helper()
 	response := c.call("tools/call", map[string]any{"name": name, "arguments": request})
 	if raw := response["error"]; len(raw) != 0 {
 		var out struct {
-			Error core.Error `json:"data"`
+			Error model.Error `json:"data"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &out))
 		require.Equal(t, want, out.Error.Code, "%s", raw)
@@ -44,20 +47,20 @@ func mcpWorkError(t *testing.T, c *roleMCPClient, name, want string, request any
 	return e
 }
 
-func reopenRequest(op string, t core.Ticket) core.TicketRequest {
-	return core.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision}
+func reopenRequest(op string, t ticketpkg.Ticket) ticketpkg.TicketRequest {
+	return ticketpkg.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision}
 }
 
-func acceptance(op string, t core.Ticket, event string) core.TicketRequest {
-	return core.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision, Content: corefixture.WorkContent("Reviewed the checks"), Refs: []core.EventReference{{Kind: "internal_event", ID: event}}}
+func acceptance(op string, t ticketpkg.Ticket, event string) ticketpkg.TicketRequest {
+	return ticketpkg.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision, Content: corefixture.WorkContent("Reviewed the checks"), Refs: []ticketpkg.EventReference{{Kind: "internal_event", ID: event}}}
 }
 
-func block(t *testing.T, issue *roleMCPClient, ticket core.Ticket, op, reason string) core.Ticket {
+func block(t *testing.T, issue *roleMCPClient, ticket ticketpkg.Ticket, op, reason string) ticketpkg.Ticket {
 	t.Helper()
-	return mcpWork[core.WorkReceipt](t, issue, "block_ticket", core.TicketRequest{OperationID: op, TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Content: corefixture.WorkContent(reason)}).Ticket
+	return mcpWork[ticketpkg.WorkReceipt](t, issue, "block_ticket", ticketpkg.TicketRequest{OperationID: op, TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Content: corefixture.WorkContent(reason)}).Ticket
 }
 
-func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, router *roleMCPClient, name string) (core.SessionBinding, core.Receipt) {
+func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, router *roleMCPClient, name string) (sessionpkg.SessionBinding, model.Receipt) {
 	t.Helper()
 	msg := corefixture.TriggerInput(name)
 	msg.Message.ThreadID, msg.ReplyTarget = corefixture.FixtureThreadID(name), nil
@@ -68,7 +71,7 @@ func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Proces
 	start.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	route := corefixture.NewRoute(name, f.Dir, source)
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 	summary := mcpListIssuesFixture(t, router, decision.Targets[0].IssueID)
 	require.Equal(t, route.Targets[0].Create.Title, summary.Title)
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
@@ -79,7 +82,7 @@ func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Proces
 	return issue, source
 }
 
-func workBoundaryIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process) (core.SessionBinding, string) {
+func workBoundaryIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process) (sessionpkg.SessionBinding, string) {
 	t.Helper()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("work-boundary"))
@@ -104,14 +107,14 @@ func TestTicketCompleteFencesUnclaimedStart(t *testing.T) {
 	_, token := workBoundaryIssue(t, f, p)
 	create := corefixture.TicketInput(f.Dir, "create-active")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
+	work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "create_ticket", create)
 	waitWorkGate(t, gate, "ticket_before_claim")
-	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", core.TicketRequest{
+	updated := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "update-before-claim", TicketID: work.Ticket.ID, ExpectedRevision: work.Ticket.Revision,
 		Content: corefixture.WorkContent("An update before the first Ticket Session claim"),
 	})
 	complete := acceptance("complete", updated.Ticket, work.NotificationEventID)
-	done := corefixture.RoleWork[core.WorkReceipt](t, p, token, "complete_ticket", complete)
+	done := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "complete_ticket", complete)
 	require.Nil(t, done.SessionBinding.Stop)
 	require.Equal(t, "dormant", done.SessionBinding.State)
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
@@ -135,23 +138,23 @@ func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
 	owner, token := workBoundaryIssue(t, f, p)
 	create := corefixture.TicketInput(f.Dir, "create-stop")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
+	work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "create_ticket", create)
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 	complete := acceptance("complete-stop", work.Ticket, work.NotificationEventID)
-	receipt := corefixture.RoleWork[core.WorkReceipt](t, p, token, "complete_ticket", complete)
+	receipt := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "complete_ticket", complete)
 	require.Equal(t, "requested", receipt.SessionBinding.Stop.Status)
 	waitWorkGate(t, gate, "stop_before_rpc")
-	require.Equal(t, "dispatching", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop.Status)
+	require.Equal(t, "dispatching", corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop.Status)
 	p.Stop(t, true)
 	p = f.Start()
-	stop := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop
+	stop := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop
 	require.Equal(t, "unknown", stop.Status)
 
 	require.Equal(t, "core_stopped_before_stop_settlement", stop.ObservationGap)
 	require.Nil(t, stop.Receipt)
 	corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
-	require.Equal(t, receipt, corefixture.RoleWork[core.WorkReceipt](t, p, token, "complete_ticket", complete))
-	require.Equal(t, receipt.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+receipt.Ticket.ID))
-	require.Equal(t, stop, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop)
+	require.Equal(t, receipt, corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "complete_ticket", complete))
+	require.Equal(t, receipt.Ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+receipt.Ticket.ID))
+	require.Equal(t, stop, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop)
 	t.Log("restart retained the Ticket acceptance and the original unresolved stop")
 }

@@ -10,8 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/zoumo/mass/superagent/exporter/pkg"
-	"github.com/zoumo/mass/superagent/triggers/pkg"
+	"github.com/zoumo/mass/superagent/exporter/pkg/exporter"
 )
 
 type composeConfig struct {
@@ -125,7 +124,7 @@ func decodeComposeTriggers(node *yaml.Node) (map[string][]byte, error) {
 	sections := make(map[string][]byte, len(node.Content)/2)
 	for i := 0; i < len(node.Content); i += 2 {
 		key, value := node.Content[i], node.Content[i+1]
-		if key.Value != triggers.GitHub && key.Value != triggers.DWS {
+		if key.Value != triggerGitHub && key.Value != triggerDWS {
 			return nil, fmt.Errorf("unknown triggers configuration section at line %d", key.Line)
 		}
 		data, err := encodeComposeSection(value, "triggers."+key.Value+" configuration")

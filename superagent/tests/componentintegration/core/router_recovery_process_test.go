@@ -18,7 +18,9 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -70,7 +72,7 @@ func TestRouterClosingSettlesAndResumesSameBinding(t *testing.T) {
 	}, time.Second, time.Millisecond)
 	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("during-closing"))
 	require.Eventually(t, func() bool {
-		current := corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+original.ID)
+		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
 		return current.State == "pending" && current.LastError == "session_prepare_readiness_unavailable"
 	}, 10*time.Second, 25*time.Millisecond)
 	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
@@ -119,7 +121,7 @@ func TestRouterPreparationRetriesUnavailableResume(t *testing.T) {
 	stopRouterRuntime(t, mass, original)
 	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-during-outage"))
 	require.Eventually(t, func() bool {
-		current := corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+original.ID)
+		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
 		return current.State == "pending" && current.LastError == "session_prepare_resume_conflict:"+runtime.ResumeReasonRuntimeUnavailable
 	}, 10*time.Second, 50*time.Millisecond)
 	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
@@ -169,11 +171,11 @@ func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
 	}
 	corefixture.WaitRouteStatus(t, process, decided.EventID, "pending")
 	token := corefixture.RoleToken(t, fixture, original)
-	page := corefixture.RoleWork[core.Page](t, process, token, "list_trigger_messages", map[string]string{"threadId": decided.ThreadID})
+	page := corefixture.RoleWork[model.Page](t, process, token, "list_trigger_messages", map[string]string{"threadId": decided.ThreadID})
 	require.True(t, slices.ContainsFunc(page.Items, func(item json.RawMessage) bool {
 		return strings.Contains(string(item), fmt.Sprintf(`"id":%q`, decided.MessageID))
 	}))
-	decision := corefixture.Decide(t, process, token, core.RouteRequest{
+	decision := corefixture.Decide(t, process, token, routing.RouteRequest{
 		OperationID: "router-decided-before-delivery", Reason: "Already decided from source history",
 		MessageIDs: []string{decided.MessageID}, RequestEventIDs: map[string]string{decided.MessageID: decided.EventID},
 	})
@@ -218,9 +220,9 @@ func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) 
 	ref := resource.SessionRef{Namespace: binding.Namespace, Name: binding.Name}
 	var original resource.Session
 	require.NoError(t, mass.GetSession(t.Context(), ref, &original))
-	require.Empty(t, corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+binding.ID).SessionID)
+	require.Empty(t, corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+binding.ID).SessionID)
 	require.NoFileExists(t, filepath.Join(project, original.Status.SessionID+".jsonl"))
-	stopRouterRuntime(t, mass, core.SessionBinding{ExecutionProfile: binding.ExecutionProfile, SessionID: original.Status.SessionID})
+	stopRouterRuntime(t, mass, sessionpkg.SessionBinding{ExecutionProfile: binding.ExecutionProfile, SessionID: original.Status.SessionID})
 	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-before-first-ready"))
 	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
 	holdReads.Store(false)
@@ -228,7 +230,7 @@ func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) 
 	require.Equal(t, binding.Generation+1, replacement.Generation)
 	require.Equal(t, binding.ID, replacement.PreviousSessionBindingID)
 	require.NotEqual(t, original.Status.SessionID, replacement.SessionID)
-	retired := corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+binding.ID)
+	retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+binding.ID)
 	require.Equal(t, "revoked", retired.State)
 	require.Equal(t, original.Metadata.UID, retired.SessionUID)
 	require.Equal(t, original.Status.SessionID, retired.SessionID)
@@ -290,9 +292,9 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 			holdResume.Store(true)
 			corefixture.WriteFile(t, fixture.Config, restartConfig)
 			process = fixture.Start()
-			var waitingBinding core.SessionBinding
+			var waitingBinding sessionpkg.SessionBinding
 			require.Eventually(t, func() bool {
-				waitingBinding = corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+original.ID)
+				waitingBinding = corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
 				return waitingBinding.LastError != "" || waitingBinding.State == "revoked"
 			}, 8*time.Second, 50*time.Millisecond)
 			require.Equal(t, "pending", waitingBinding.State)
@@ -317,7 +319,7 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 				require.Equal(t, original.Generation+1, ready.Generation)
 				require.NotEqual(t, original.SessionID, ready.SessionID)
 				require.Len(t, corefixture.Bindings(t, process), 2)
-				retired := corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+original.ID)
+				retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
 				require.Equal(t, "revoked", retired.State)
 				require.False(t, retired.DisableNativeEvents)
 				require.NotNil(t, retired.Close)
@@ -351,7 +353,7 @@ func TestRouterDecidedDuringUnsettledDispatchSurvivesRestart(t *testing.T) {
 	decodeInternalBatch(t, call, source.EventID)
 	call.answer <- nativeSubmitAnswer{complete: true}
 	waitWorkGate(t, gate, stage)
-	corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), core.RouteRequest{
+	corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), routing.RouteRequest{
 		OperationID: "decide-in-flight", Reason: "No action required",
 		MessageIDs: []string{source.MessageID}, RequestEventIDs: map[string]string{source.MessageID: source.EventID},
 	})
@@ -485,9 +487,9 @@ func TestRouterPersistentFailureBacksOffAcrossRestart(t *testing.T) {
 	path := f.SeedToken("massd-router.token", token)
 	corefixture.WriteFile(t, f.Config, config+fmt.Sprintf("massd:\n  endpoint: %s\n  tokenFile: %s\n", proxy, path))
 	p = f.Start()
-	var current core.SessionBinding
+	var current sessionpkg.SessionBinding
 	require.Eventually(t, func() bool {
-		current = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+old.ID)
+		current = corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 		return strings.Contains(current.LastError, "operator_review_required")
 	}, 18*time.Second, 50*time.Millisecond)
 	require.Equal(t, "pending", current.State)
@@ -517,7 +519,7 @@ func routerClaudeFixture(t *testing.T, endpoint, workspace string) (*corefixture
 	return fixture, operatorFile
 }
 
-func stopRouterRuntime(t *testing.T, mass *client.Client, binding core.SessionBinding) {
+func stopRouterRuntime(t *testing.T, mass *client.Client, binding sessionpkg.SessionBinding) {
 	t.Helper()
 	var stopped resource.Runtime
 	require.NoError(t, mass.StopRuntime(t.Context(), binding.RuntimeRef, &stopped))
@@ -738,8 +740,8 @@ func testArchivedRouterRecoveryDeadline(t *testing.T, scenario string) {
 	require.Equal(t, resource.SessionReasonOwnerReleased, archived.Status.Reason)
 	failReads.Store(scenario == "first-read-outage")
 	p = f.Start()
-	read := func() core.SessionBinding {
-		return corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID)
+	read := func() sessionpkg.SessionBinding {
+		return corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID)
 	}
 	if !failReads.Load() {
 		require.Eventually(t, func() bool { return read().LastError == "session_archived" }, 5*time.Second, 50*time.Millisecond)
@@ -763,7 +765,7 @@ func testArchivedRouterRecoveryDeadline(t *testing.T, scenario string) {
 	submitted := time.Now()
 	input := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("after-long-archive"))
 	failReads.Store(false)
-	var pending core.SessionBinding
+	var pending sessionpkg.SessionBinding
 	require.Eventually(t, func() bool {
 		pending = read()
 		return pending.State == "revoked" || pending.Recovery != nil && pending.Recovery.Resume != nil && pending.Recovery.Resume.Classification == "temporarily_unavailable"
@@ -779,7 +781,7 @@ func testArchivedRouterRecoveryDeadline(t *testing.T, scenario string) {
 	unavailable.Store(scenario == "capacity-timeout")
 	p = f.Start()
 	if scenario == "capacity-timeout" {
-		var retired core.SessionBinding
+		var retired sessionpkg.SessionBinding
 		require.Eventually(t, func() bool {
 			retired = read()
 			return retired.State == "revoked"

@@ -14,7 +14,9 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -102,8 +104,8 @@ func TestTraceAssociationsRestartEvent(t *testing.T) {
 	f := corefixture.New(t)
 	config := f.ExecutionWithUnavailableMassd()
 	p := f.Start(env...)
-	inputs := []core.SubmitTriggerMessageRequest{corefixture.TriggerInput("durable-first"), corefixture.TriggerInput("durable-second")}
-	var receipts []core.Receipt
+	inputs := []model.SubmitTriggerMessageRequest{corefixture.TriggerInput("durable-first"), corefixture.TriggerInput("durable-second")}
+	var receipts []model.Receipt
 	for _, record := range inputs {
 		receipts = append(receipts, corefixture.SubmitTriggerInput(t, p, f, record))
 	}
@@ -206,23 +208,23 @@ func TestTraceAssociationsSingleEventParent(t *testing.T) {
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("single-trace"))
 	waitInternalEvent(t, f, source.EventID, "sent")
 	route := struct {
-		core.RouteRequest
+		routing.RouteRequest
 		TriggerEventID string `json:"triggerEventId"`
 	}{corefixture.NewRoute("single-trace", f.Dir, source), source.EventID}
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 	target := decision.Targets[0]
 	internalEvent := target.EventIDs[source.MessageID]
 	waitInternalEvent(t, f, internalEvent, "sent")
 
 	issue := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "issue", target.IssueID, "ready"))
 	create := struct {
-		core.CreateTicketRequest
+		ticketpkg.CreateTicketRequest
 		TriggerEventID string `json:"triggerEventId,omitempty"`
 	}{corefixture.TicketInput(f.Dir, "ticket-trace"), source.EventID}
 	mcpWorkError(t, issue, "create_ticket", "not_found", create)
 	create.TriggerEventID = internalEvent
-	created := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
-	replay := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create.CreateTicketRequest)
+	created := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create)
+	replay := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create.CreateTicketRequest)
 	require.Equal(t, created, replay, "trace metadata does not change the operation's business digest")
 	p.Stop(t, false)
 

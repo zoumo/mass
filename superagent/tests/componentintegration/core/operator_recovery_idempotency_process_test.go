@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -38,9 +38,9 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 			"operationId": id, "mode": mode, "acceptPossibleDuplicate": true, "reconciliation": note, "stopRuntime": mode == "replace",
 		})
 	}
-	recoverInput := func(id, mode string) core.Recovery {
+	recoverInput := func(id, mode string) sessionpkg.Recovery {
 		t.Helper()
-		var receipt core.Recovery
+		var receipt sessionpkg.Recovery
 		deadline := time.Now().Add(5 * time.Second)
 		for {
 			status, data := request(t, id, mode, "reviewed")
@@ -89,8 +89,8 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 		require.Equal(t, "automatic", ready.Recovery.Mode)
 	}
 	second := deferInput("second")
-	current := func() *core.Recovery {
-		return corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+router.ID).Recovery
+	current := func() *sessionpkg.Recovery {
+		return corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+router.ID).Recovery
 	}
 	automatic := current()
 	attempts := func() string {
@@ -110,7 +110,7 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 				t.Parallel()
 				status, data := request(t, op, "retry", "reviewed")
 				require.Equal(t, http.StatusOK, status, "%s", data)
-				var receipt core.Recovery
+				var receipt sessionpkg.Recovery
 				require.NoError(t, json.Unmarshal(data, &receipt))
 				require.Equal(t, original, receipt)
 			})

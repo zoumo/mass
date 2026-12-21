@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
-	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
 
 type Component struct {
@@ -18,12 +17,22 @@ type Component struct {
 	token  string
 }
 
+// Descriptor contains the configuration bindings Compose uses to isolate the
+// GitHub child process. It contains no credential values.
+type Descriptor struct {
+	Source                         string
+	CoreTokenEnv, UpstreamTokenEnv string
+	StatusListen, DatabasePath     string
+	UpstreamTokenFile              string
+	FeedbackPath                   string
+}
+
 func Load(path string, section io.Reader, coreEndpoint string) (Component, error) {
 	c, err := loadGitHubConfig(path, section, coreEndpoint)
 	return Component{config: c}, err
 }
 
-func (c Component) Describe() trigger.Descriptor {
+func (c Component) Describe() Descriptor {
 	g := c.config
 	var tokenEnv, tokenFile string
 	if g.Auth.TokenEnv != nil {
@@ -32,7 +41,7 @@ func (c Component) Describe() trigger.Descriptor {
 	if g.Auth.TokenFile != nil {
 		tokenFile = *g.Auth.TokenFile
 	}
-	return trigger.Descriptor{
+	return Descriptor{
 		Source:       githubSource,
 		CoreTokenEnv: coreTokenEnv, UpstreamTokenEnv: tokenEnv,
 		UpstreamTokenFile: tokenFile,

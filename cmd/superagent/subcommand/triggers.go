@@ -11,13 +11,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zoumo/mass/superagent/triggers/pkg"
 	"github.com/zoumo/mass/superagent/triggers/pkg/dws"
 )
 
 func newTriggers() *cobra.Command {
 	command := &cobra.Command{Use: "triggers", Short: "Run and inspect Superagent triggers"}
-	for _, kind := range []string{triggers.GitHub, triggers.DWS} {
+	for _, kind := range []string{triggerGitHub, triggerDWS} {
 		trigger := &cobra.Command{Use: kind}
 		trigger.AddCommand(newTriggerConfigCommand(kind, "check"), newTriggerConfigCommand(kind, "serve"))
 		var endpoint string
@@ -26,13 +25,13 @@ func newTriggers() *cobra.Command {
 			Short: "Read the local trigger status",
 			Args:  cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
-				return triggers.Status(cmd.Context(), kind, endpoint, cmd.OutOrStdout())
+				return triggerStatus(cmd.Context(), kind, endpoint, cmd.OutOrStdout())
 			},
 		}
 		status.Flags().StringVar(&endpoint, "endpoint", "", "Local trigger status origin")
 		_ = status.MarkFlagRequired("endpoint")
 		trigger.AddCommand(status)
-		if kind == triggers.DWS {
+		if kind == triggerDWS {
 			trigger.AddCommand(dwsEvidenceCommands()...)
 		}
 		command.AddCommand(trigger)
@@ -57,7 +56,7 @@ func newTriggerConfigCommand(kind, action string) *cobra.Command {
 			var upstreamToken string
 			if cmd.Flags().Changed("compose-core-endpoint") {
 				section = cmd.InOrStdin()
-				if kind == triggers.GitHub {
+				if kind == triggerGitHub {
 					input := bufio.NewReader(section)
 					line, err := input.ReadString('\n')
 					if err != nil || len(line) <= 1 {
@@ -67,12 +66,12 @@ func newTriggerConfigCommand(kind, action string) *cobra.Command {
 					section = input
 				}
 			}
-			component, err := triggers.Load(kind, path, section, coreEndpoint)
+			component, _, err := loadTrigger(kind, path, section, coreEndpoint)
 			if err != nil {
 				return err
 			}
 			if upstreamToken != "" {
-				component = component.WithUpstreamToken(upstreamToken)
+				component = bindTriggerToken(component, upstreamToken)
 			}
 			if action == "check" {
 				return component.Check(ctx, cmd.OutOrStdout())
