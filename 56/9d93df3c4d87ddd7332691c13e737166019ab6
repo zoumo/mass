@@ -1,0 +1,44 @@
+verification/eventstorerevision/mutation-controls.json
+  s_50410b73549e3c::t_23077422f8edb3 1-11
+verification/eventstorerevision/EventStoreRevision.tla
+  s_50410b73549e3c::t_94079bf6579f34 1,4-108,110-122
+  s_50410b73549e3c::t_519cea92f1ab3f 123-126
+massd/pkg/service/eventstore_revision_replay_test.go
+  s_50410b73549e3c::t_3deaa1a39d2b93 4,12-13,20,22-36,38,40,42-69,71-87,89-90
+massd/pkg/eventstore/file/eventstore_revision_replay_test.go
+  s_50410b73549e3c::t_7ceeb1dbf15f97 70,96
+  s_50410b73549e3c::t_d6b7fc894eea19 4-5,15-24,30,32-36,38,40-42,44-45,47-48,50-62,64,66-67,72-84,86-93,97-131
+verification/eventstorerevision/README.md
+  s_50410b73549e3c::t_f5e84ad5536068 1,3,7,10-33,35
+verification/eventstorerevision/EventStoreRevision.cfg
+  s_50410b73549e3c::t_2b45c9780e1f0c 4-13
+  s_50410b73549e3c::t_644376f2fea59f 14-15
+verification/eventstorerevision/checks.json
+  s_50410b73549e3c::t_23077422f8edb3 10,19,26-28,37,42-50,52-55,57-65,73-79,90-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "569d93df3c4d87ddd7332691c13e737166019ab6",
+  "prompts": {},
+  "sessions": {
+    "s_50410b73549e3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29992-c1f5-7b71-a64e-6ec420423c0b",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0b9a7ace022025": 1,
+    "t_23077422f8edb3": 1,
+    "t_2b45c9780e1f0c": 1,
+    "t_3deaa1a39d2b93": 1,
+    "t_7ceeb1dbf15f97": 1,
+    "t_94079bf6579f34": 1,
+    "t_d6b7fc894eea19": 1,
+    "t_f5e84ad5536068": 1
+  }
+}
