@@ -1,5 +1,4 @@
 import WorkbenchLink from './WorkbenchLink'
-import { PageSize } from './Pagination'
 import { useState, type ReactNode } from 'react'
 import { Activity, ArrowUpRight, ChevronDown, ChevronRight, CircleDot, GitPullRequest, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -225,7 +224,7 @@ function IssueSidebar({ id, issue, tickets }: {
 
 function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof typeof categories; propertiesOnly: boolean}) {
   const issue = useRecord<IssueRecord>('issues/' + encodeURIComponent(id))
-  const activity = useFlowPages<Event>(propertiesOnly ? '' : activityPath(id,filter), row => row.id)
+  const activity = useFlowPages<Event>(propertiesOnly ? '' : activityPath(id,filter))
   const tickets = usePages<WorkbenchRow>('tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }), maxCollectionPages)
   const t = issue.data
   const error = issue.error && <ReadError message={issue.error} stale={!!t}/>
@@ -235,7 +234,6 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
     <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity.flow}/>
     <section className="panel paged-panel" aria-label="活动流">
       <header className="panel-heading"><div className="panel-title"><Activity size={17}/><h2>最近活动</h2></div>
-        <PageSize name="最近活动" page={activity.pagination}/>
         <nav aria-label="筛选活动" className="issue-filters">
           {(Object.keys(categories) as (keyof typeof categories)[]).map(key =>
             <a key={key} aria-current={key===filter ? 'true' : undefined} href={viewHref('issue',id,key==='all'?{}:{ filter:key })}>{categories[key]}</a>)}

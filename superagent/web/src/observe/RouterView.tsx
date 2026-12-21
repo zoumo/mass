@@ -1,5 +1,4 @@
 import WorkbenchLink from './WorkbenchLink'
-import { PageSize } from './Pagination'
 import CopyLink from './CopyLink'
 import { MarkdownText } from './StructuredContent'
 import { markdownPreview } from './markdownPreview'
@@ -61,7 +60,6 @@ function RouterHistory({ message, copyHref }: { message: RouterMessage; copyHref
   return <section className="router-history paged-panel nested-page" aria-label="路由事件记录">
     <div className="router-history-heading">
       <h3>路由事件记录</h3>
-      <PageSize name="路由事件记录" page={list.pagination}/>
       <WorkbenchLink kind="metrics" href={viewHref('metrics', '', { metric: 'mcp_rate', role: 'router' })}>Router 指标</WorkbenchLink>
       <CopyLink href={copyHref}/>
       <WorkbenchLink kind="path" label="查看消息路径" href={viewHref('message', message.id, { threadId: '' })}>消息路径</WorkbenchLink>
@@ -168,7 +166,11 @@ export default function RouterView({ query }: ViewProps) {
   const selected = query.get('id') || ''
   const copyHref = viewHref('router', selected, { limit: value })
   const path = 'messages?view=router&limit=' + limit
-  const list = useFlowPages<RouterMessage>(path, row => row.id)
+  // Keep the diagram on its original cursor chain when the list changes limit.
+  const [flowPath] = useState(path)
+  const shared = useFlowPages<RouterMessage>(flowPath)
+  const resized = usePages<RouterMessage>(path === flowPath ? '' : path)
+  const list = path === flowPath ? shared : resized
   const onPage = list.data?.find(row => row.id === selected)
   const selectedRecord = useRecord<Page<RouterMessage>>(selected && (list.data || list.error) && !onPage ? 'messages?view=router&includeDirect=true&messageId=' + encodeURIComponent(selected) : '')
   const scroll = useRef<HTMLDivElement>(null)
@@ -189,16 +191,20 @@ export default function RouterView({ query }: ViewProps) {
     navigate(viewHref('router', id === selected ? '' : id, { limit }))
   }
   const flowSelection = selected ? rows.find(row => row.id === selected) : undefined
-  const showFlow = selected ? Boolean(flowSelection) : Boolean(list.flow.data?.length)
+  const showFlow = selected ? Boolean(flowSelection) : Boolean(shared.flow.data?.length)
   return <div className="router-workspace">
-    {showFlow && <RouterFlow list={list} selected={flowSelection} limit={limit}/>}
+    {showFlow && <RouterFlow list={shared} selected={flowSelection} limit={limit}/>}
     <section className="panel paged-panel router-panel" aria-label="最近路由消息">
     <header className="panel-heading"><div className="panel-title"><GitBranch size={17}/><h2>最近路由消息</h2></div>
-      <PageSize name="最近路由消息" page={{ ...list.pagination, change: size => {
+      <label className="page-size">每页<select aria-label="最近路由消息每页条数" value={limit} onChange={event => {
+        const size = event.target.value
         const params = new URLSearchParams(query)
-        params.set('limit', String(size))
+        params.set('limit', size)
         navigate(viewHref('router') + '?' + params, 'messages?view=router&limit=' + size)
-      } }}/></header>
+      }}>
+        {[20, 50, 100].map(size => <option key={size} value={size}>{size} 条</option>)}
+      </select></label>
+    </header>
     <div className="router-columns router-grid" aria-hidden="true"><span>消息</span><span>当前结果</span><span>目标与理由</span><span>最近活动</span></div>
     {list.error && <p role="alert" className="read-error">{list.error}{list.data && ' · 快照已过时'}</p>}
     {selectedRecord.error && <p role="alert" className="read-error">{selectedRecord.error}{selectedRecord.data && ' · 快照已过时'}</p>}

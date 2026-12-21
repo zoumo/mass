@@ -1,4 +1,3 @@
-import { PageSize, useDisplayPage } from '../Pagination'
 import { useEffect, useRef, useState } from 'react'
 import { readObserver, savedCount, saveCount } from '../observer'
 import { MarkdownBody, MarkdownText } from '../StructuredContent'
@@ -202,20 +201,16 @@ export default function SessionPreview({ sessionBindingId }: { sessionBindingId:
       window.removeEventListener('offline', disconnect)
     }
   }, [path])
-  const page = useDisplayPage(path, 50, history.length, {
-    next, loading: busy, error: error ? '读取失败' : undefined, more: () => refresh.current(true),
-  })
   return (
     <>
       <section className="paged-panel nested-page" aria-label="Session 历史">
         <h2>Session 历史</h2>
-        <PageSize name="Session 历史" page={page.pagination}/>
         {observed && <p>读取时间 {observed}</p>}
         {error && <p role="status">无法读取历史。当前显示上次成功读取的记录。</p>}
         {observed && !history.length && <p>此 Session 暂无已保存的事件。</p>}
-        <div className="page-body" key={page.pagination.size}><Events events={history.slice(0, page.shown)} /></div>
-        {page.hasMore && (
-          <button disabled={busy || page.busy} onClick={page.more}>
+        <div className="page-body"><Events events={history} /></div>
+        {next && (
+          <button disabled={busy} onClick={() => refresh.current(true)}>
             加载更多 Session 历史
           </button>
         )}

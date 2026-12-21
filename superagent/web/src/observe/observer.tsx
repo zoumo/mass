@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, useContext, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { Context } from '@opentelemetry/api'
 import type { WorkbenchRow, Page } from '../workbench'
 import { measureView, observerRequest } from './telemetry'
@@ -197,7 +197,10 @@ export function useRecord<T>(path: string, keepDataOnError?: (status?: number) =
   return state.path === path ? state : { path, loading: true, data: undefined, error: undefined }
 }
 
-type Pages<T> = ReadState<T[]> & { collection: string; next?: string; count: number; snapshot: number; cursors?: ReadonlySet<string> }
+type PageBoundary = { end: number; next?: string }
+type Pages<T> = ReadState<T[]> & {
+  next?: string; boundaries: PageBoundary[]; flowError?: string; snapshot: number; cursors?: ReadonlySet<string>
+}
 export function savedCount(path: string): number {
   return history.state?.observerPages?.[path] || 1
 }
@@ -213,77 +216,20 @@ function firstPage(path: string) {
   }
 }
 
-// Keep each collection's size and expansion in the same history entry as its cursors.
-export function useBatch(key: string, initial: number) {
-  const [, render] = useReducer(value => value + 1, 0)
-  const saved = history.state?.observerBatches?.[key]
-  const size: number = saved?.size ?? initial
-  const shown: number = saved?.shown ?? size
-  function save(size: number, shown: number, resetPath?: string) {
-    const observerBatches = { ...history.state?.observerBatches, [key]: { size, shown } }
-    history.replaceState({ ...history.state, observerBatches, ...(resetPath && firstPage(resetPath)) }, '')
-    render()
-  }
-  return { size, shown, save }
-}
-
 // Bound each complete collection read even if Core keeps returning distinct cursors.
 export const maxCollectionPages = 1000
 
-export function usePages<T>(source: string, autoPageLimit?: number) {
-  return useCollection<T>(source, autoPageLimit).list
-}
-
-function useCollection<T>(source: string, autoPageLimit?: number, withFlow = false) {
-  const query = new URL(source, location.origin + '/')
-  const initial = Number(query.searchParams.get('limit'))
-  query.searchParams.delete('limit')
-  const collection = query.pathname + query.search
-  const batch = useBatch(source, initial)
-  function sizedPath(size: number) {
-    if (!source || autoPageLimit !== undefined || size === initial) return source
-    const url = new URL(source, location.origin + '/')
-    url.searchParams.set('limit', String(size))
-    return url.pathname.slice(1) + url.search
-  }
-  const path = sizedPath(batch.size)
-  const pagination = {
-    size: batch.size, initial,
-    change: (size: number) => batch.save(size, size, sizedPath(size)),
-  }
+export function usePages<T>(path: string, autoPageLimit?: number) {
   const { revision, manualRevision = 0, online, view } = useRefresh()
-  const [state, set] = useState<Pages<T>>({ path, collection, loading: true, count: 0, snapshot: manualRevision })
+  const empty: Pages<T> = { path, loading: true, boundaries: [], snapshot: manualRevision }
+  const [state, set] = useState(empty)
   const scope = useReadScope(path, online, autoPageLimit)
-  function pendingPage(old: Pages<T>): Pages<T> {
-    if (old.path === path) return { ...old, loading: true }
-    // A size change can retain rows, but cursors belong to the exact query.
-    const data = old.collection === collection ? old.data : undefined
-    return { path, collection, data, loading: true, count: 0, snapshot: manualRevision }
-  }
-  // List and diagram own separate cursors. Identical continuation reads in
-  // the same poll can share a response, including an in-flight request.
-  const continuationScope = useReadScope(withFlow ? collection : '', online)
-  const pages = useMemo(() => new Map<string, Promise<Page<T>>>(), [collection, revision, online])
-  async function readPage(queryPath: string, cursor: string, cursors: Set<string>, signal: AbortSignal, parent?: Context) {
-    const url = new URL(queryPath, location.origin + '/')
+  async function readPage(cursor: string, cursors: Set<string>, signal: AbortSignal, parent?: Context) {
+    const url = new URL(path, location.origin + '/')
     if (cursor) url.searchParams.set('cursor', cursor)
-    const endpoint = url.pathname.slice(1) + url.search
-    let read = pages.get(endpoint)
-    if (!read) {
-      const shared = cursor && continuationScope.current
-      read = readObserver<Page<T>>(endpoint, shared ? shared.signal : signal, parent)
-      if (shared) {
-        pages.set(endpoint, read)
-        read.catch(() => pages.delete(endpoint))
-      }
-    }
-    const page = await read
-    signal.throwIfAborted()
+    const page = await readObserver<Page<T>>(url.pathname.slice(1) + url.search, signal, parent)
     if (page.nextCursor) {
-      if (cursors.has(page.nextCursor)) {
-        pages.delete(endpoint)
-        throw new Error('分页游标重复')
-      }
+      if (cursors.has(page.nextCursor)) throw new Error('分页游标重复')
       cursors.add(page.nextCursor)
     }
     return page
@@ -293,100 +239,69 @@ function useCollection<T>(source: string, autoPageLimit?: number, withFlow = fal
     if (!request || request.busy) return
     request.busy = true
     const { signal } = request
-    set(pendingPage)
+    set(old => old.path === path ? { ...old, loading: true } : empty)
     measureView(view, signal, async parent => {
       const items: T[] = []
+      const boundaries: PageBoundary[] = []
       let next = ''
-      let count = 0
-      const desired = autoPageLimit ?? savedCount(path)
+      const desired = autoPageLimit ?? Math.max(savedCount(path), savedCount('flow/' + path))
       const cursors = new Set<string>()
       do {
-        const page = await readPage(path, next, cursors, signal, parent)
+        const page = await readPage(next, cursors, signal, parent)
         items.push(...page.items)
         next = page.nextCursor || ''
-        count++
-        if (autoPageLimit !== undefined && next && count >= desired) throw new Error('分页超出上限')
-      } while (next && count < desired)
-      if (!signal.aborted) set({ path, collection, data: items, next, count, snapshot: manualRevision, cursors, loading: false })
+        boundaries.push({ end: items.length, next })
+        if (autoPageLimit !== undefined && next && boundaries.length >= desired) throw new Error('分页超出上限')
+      } while (next && boundaries.length < desired)
+      if (!signal.aborted) set({ path, data: items, next, boundaries, snapshot: manualRevision, cursors, loading: false })
     }).catch(reason => {
       if (!signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
     }).finally(() => { request.busy = false })
-  }, [path, collection, revision, online, scope, view, autoPageLimit])
-  async function append(current: Pages<T>, signal: AbortSignal) {
-    const cursors = new Set(current.cursors)
-    const page = await measureView(view, signal, parent => readPage(current.path, current.next!, cursors, signal, parent))
-    signal.throwIfAborted()
-    return { items: page.items, next: page.nextCursor, cursors }
-  }
-  async function more() {
+  }, [path, revision, online, scope, view, autoPageLimit])
+  async function append(forFlow: boolean) {
     const request = scope.current
-    if (!online || !state.next || !request || request.signal.aborted || state.loading || request.busy) return
+    const cursor = state.next
+    if (!online || !cursor || !request || request.signal.aborted || state.loading || request.busy) return
     request.busy = true
     const { signal } = request
     set(old => ({ ...old, loading: true }))
     try {
-      const { items, next, cursors } = await append(state, signal)
+      const cursors = new Set(state.cursors)
+      const page = await measureView(view, signal, parent => readPage(cursor, cursors, signal, parent))
       if (signal.aborted) return
-      const count = state.count + 1
-      saveCount(path, count)
-      set({ ...state, data: [...state.data || [], ...items], next, cursors, count, loading: false, error: undefined })
+      const data = [...state.data || [], ...page.items]
+      const boundaries = [...state.boundaries, { end: data.length, next: page.nextCursor }]
+      saveCount(forFlow ? 'flow/' + path : path, boundaries.length)
+      set({ path, data, next: page.nextCursor, boundaries, cursors, snapshot: state.snapshot, loading: false })
     } catch (reason) {
-      if (!signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
+      const field = forFlow ? 'flowError' : 'error'
+      if (!signal.aborted) set(old => ({ ...old, loading: false, [field]: errorText(reason) }))
     } finally {
       request.busy = false
     }
   }
-  const current = state.path === path ? state : pendingPage(state)
-  return { list: { ...current, more, pagination }, append }
+  const current = state.path === path ? state : empty
+  return { ...current, more: () => append(false), moreForFlow: () => append(true) }
 }
 
-// A flow starts with the list's first successful read. A longer list can
-// extend the same traversal, but a resize cannot replace an existing prefix.
-export function useFlowPages<T>(source: string, identity: (row: T) => string) {
-  const { list, append } = useCollection<T>(source, undefined, true)
-  const { online } = useRefresh()
-  const [saved, set] = useState<Pages<T>>()
-  const current = saved?.collection === list.collection ? saved : undefined
-  const snapshot = current?.snapshot ?? list.snapshot
-  const scope = useReadScope(list.collection, online, snapshot)
-  useEffect(() => {
-    if (!online) set(old => old?.loading ? { ...old, loading: false } : old)
-  }, [online])
-  function merge(previous: T[], incoming: T[]) {
-    const rows = new Map(previous.map(row => [identity(row), row]))
-    for (const row of incoming) rows.set(identity(row), row)
-    return [...rows.values()]
+// A fixed query has a single cursor chain. A diagram may read ahead while
+// the list reveals those same pages one at a time, including short pages.
+export function useFlowPages<T>(path: string) {
+  const pages = usePages<T>(path)
+  const [, render] = useReducer(value => value + 1, 0)
+  const count = savedCount(path)
+  const boundary = count < pages.boundaries.length ? pages.boundaries[count - 1] : undefined
+  const flow = {
+    ...pages, path: path + '/' + pages.snapshot, error: pages.flowError, more: pages.moreForFlow,
   }
-  useLayoutEffect(() => {
-    if (!list.data || list.error || list.loading) return
-    const { data, path, collection, snapshot, count, next, cursors } = list
-    const incoming = { data, path, collection, snapshot, count, next, cursors, loading: false }
-    set(old => {
-      if (!old?.data || old.collection !== collection || old.snapshot !== snapshot) return incoming
-      if (!old.loading && !old.error && data.length > old.data.length &&
-          old.data.every((row, i) => identity(row) === identity(data[i]))) return incoming
-      return { ...old, data: merge(old.data, data) }
-    })
-  }, [list.data, list.collection, list.snapshot, list.loading, list.error])
-  async function more() {
-    const request = scope.current
-    if (!online || !current?.next || !request || request.busy || current.loading || request.signal.aborted) return
-    request.busy = true
-    const { signal } = request
-    set({ ...current, loading: true })
-    try {
-      const { items, next, cursors } = await append(current, signal)
-      if (signal.aborted) return
-      set(old => {
-        if (!old?.data || old.snapshot !== current.snapshot) return old
-        return { ...old, data: merge(old.data, items), next, cursors, loading: false, error: undefined }
-      })
-    } catch (reason) {
-      if (!signal.aborted) set(old => old && { ...old, loading: false, error: errorText(reason) })
-    } finally {
-      request.busy = false
-    }
+  return {
+    ...pages, flow,
+    data: boundary ? pages.data?.slice(0, boundary.end) : pages.data,
+    next: boundary ? boundary.next : pages.next,
+    async more() {
+      if (!boundary) return pages.more()
+      saveCount(path, count + 1)
+      render()
+    },
   }
-  const flow = { ...(current ?? list), path: list.collection + '/' + snapshot, more }
-  return { ...list, flow }
 }

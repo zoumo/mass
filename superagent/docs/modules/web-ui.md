@@ -43,15 +43,15 @@ the total beside the heading. Reject repeated cursors and stop with a
 read error if 1,000 pages still leave a continuation. On failure, flag
 any previous complete snapshot as stale and allow a refresh to retry.
 
-### Paginated cards
+### Incremental browsing
 
-For incremental browsing, follow the recent Router messages card.
-Keep the page size selector on single-page results and on the last page.
-Offer a load action only when more rows are available. Keep the
-heading and a collection-specific page size control accessible. Scroll
-the body independently and keep the load action within reach. Reserve
-space for the scrollbar. Appending a page, including the last one, may
-move a card edge or a neighboring card by at most 1 CSS pixel.
+Use a fixed batch by default. Offer a page size selector only when the
+task calls for one. The recent Router messages list is the sole current
+example. Keep the heading accessible, scroll the body independently
+and place a manual load action at the bottom when more rows are
+available. Reserve space for the scrollbar. Appending a page, including
+the last one, may move a card edge or a neighboring card by at most
+1 CSS pixel.
 
 | Card | Outer height |
 | --- | --- |
@@ -63,47 +63,44 @@ Allow the heading controls to wrap. Keep at least 96 px for the body,
 allowing the card itself to scroll when the controls need more space.
 Message and Sessions lists use the available pane height on desktop.
 
-Offer 20, 50 and 100 rows. Also offer 6 for Message path Ticket references
-and channel receipts, and 10 for Issue activity. Use those smaller sizes
-by default. Start recent Messages and diagnostic tables at 50,
-manual board collections at 100 and other lists at 20. Send the selected
-`limit` with every cursor read. On a size change, start the affected list
-at its first page. Retain the selection, filters and return path. Restore
-each query's size and loaded pages on history navigation. Keep loaded
-rows and a retry action after an append failure. Keep the automatic board
-scan and contextual Session lookup rules.
+| Collection | Rows per read |
+| --- | ---: |
+| All Sessions, execution Sessions, Ticket progress and routing events | 20 |
+| Recent Messages and diagnostic tables | 50 |
+| Issue activity | 10 |
+| Message path Ticket references and channel receipts | 6 |
+| Manual board Issues and Tickets | 100 each |
+| Recent Router messages | 20 by default, with 50 and 100 available |
 
-Count flow lanes individually. Show three initially and offer 10, 20, 50
-and 100 as well. Reveal loaded lanes first, then follow source cursors
-until the requested batch is full, the source ends or a read fails.
-Wait for all contributing first pages before fetching more. After two
-successive pages yield no new lanes, leave further reads to the next
-click.
+Keep the Router limit in the URL and on every continuation. Changing it
+starts the list on its first page and retains the selected message and
+the diagram. Restore the previous limit and scroll position on return.
+Keep filters, loaded rows and retry actions on read failure. Preserve the
+automatic board scan and contextual Session lookup rules.
 
-Each list and diagram owns its visible range and continuation. Reuse
-matching reads. A list size change restarts that list alone. Keep the
-diagram's accumulated rows, order and expanded details across list
-changes and appends. A diagram size change adjusts its visible range.
-Use stable identities within each object and filter. Update existing
-details in place on a poll and append new identities at the end.
-On history restoration, follow the cursor for the missing visible
-identities before filling the window with other rows.
-Retry a failed read from its cursor. A manual refresh starts a fresh
-snapshot after a successful read.
+Show three flow lanes initially. Each click reveals up to three more.
+Use loaded rows first and read at most one additional source page per
+click. A sparse page can leave another manual continuation. Keep the
+list and diagram visible ranges independent while sharing matching reads.
+Keep the diagram's order and expanded details across appends. Use stable
+identities within each object and filter. Update existing details in
+place on a poll and append new identities at the end. Retry a failed
+read from its cursor. A manual refresh starts a fresh snapshot after a
+successful read.
 
 For Issue activity, choose representative deliveries, returns and
 Ticket actions once per snapshot. Use descending server `seq` for the
 remaining records in each batch. Include each activity ID once.
-For Ticket progress, include creation, Sessions
-with the current binding first, and replies. Append new lanes after
+For Ticket progress, include creation, Sessions with the current binding
+first, and replies. Append new lanes after
 those already displayed, even when older Sessions arrive after replies.
 Count each lane once and skip events other than replies. A Router
 message can contribute several lanes. A selected message limits the
 diagram to its own lanes.
 
-In diagnostics, page saved Session events for display in batches of
-20, 50 (default) or 100 over fixed 50-event history reads. Keep live
-previews synchronized separately. In the Session transcript, prepend
+In diagnostics, show each saved Session history page in full using the
+protocol's fixed 50-event reads. Keep live previews synchronized
+separately. In the Session transcript, prepend
 whole protocol pages and preserve grouped records, expanded state,
 the reading anchor and the live synchronization checkpoint.
 

@@ -1,5 +1,4 @@
 import WorkbenchLink from './WorkbenchLink'
-import { PageSize } from './Pagination'
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -67,7 +66,6 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
   const source = sessions.next && !(progress.next && progress.error) ? sessions : progress
   return <PerspectiveFlow title="Ticket 进展流程" lanes={lanes} scope={ticket.id}
     pinned={ticket.currentSessionBindingId ? 2 : 1}
-    continuationFor={id => id.startsWith('reply/') ? progress : sessions}
     source={{ ...source, path: sessions.path + '/' + progress.path, loading: sessions.loading || progress.loading || sessions.snapshot !== progress.snapshot }}/>
 }
 
@@ -93,7 +91,7 @@ function TicketSessions({ ticket, bindings }: { ticket: Ticket; bindings: Return
     return bindings.loading ? <p role="status">正在读取会话…</p> : null
   }
   return <section className="panel paged-panel nested-page ticket-sessions" aria-label="执行会话">
-    <header className="panel-heading"><h2>执行会话</h2><PageSize name="执行会话" page={bindings.pagination}/></header>
+    <header className="panel-heading"><h2>执行会话</h2></header>
     {bindings.error && <p role="alert" className="read-error">会话记录读取失败 · {bindings.error}{bindings.data && ' · 快照已过时'}</p>}
     <ul className="page-body" key={bindings.path}>{[...rows].map(([id, binding]) => {
       const live = ticket.ticketSession?.sessionBindingId === id && id === current ? ticket.ticketSession.state : undefined
@@ -120,8 +118,8 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   const ticket = record.data
   const issue = useRecord<WorkbenchRow>(ticket?.issueId ? 'issues/' + encodeURIComponent(ticket.issueId) : '')
   const params = new URLSearchParams({ ticketId: id, order: 'newest', limit: '20', trace: 'true' })
-  const sessionBindings = useFlowPages<SessionBinding>(propertiesOnly ? '' : 'session-bindings?' + params + '&preview=true', row => row.id)
-  const internalEvents = useFlowPages<InternalEvent>(propertiesOnly ? '' : 'internal-events?' + params, row => row.event_id)
+  const sessionBindings = useFlowPages<SessionBinding>(propertiesOnly ? '' : 'session-bindings?' + params + '&preview=true')
+  const internalEvents = useFlowPages<InternalEvent>(propertiesOnly ? '' : 'internal-events?' + params)
   const [expanded, setExpanded] = useState('')
   const notice = ticket ? <>
     {record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>}
@@ -135,7 +133,7 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
     <TicketSessions ticket={ticket} bindings={sessionBindings}/>
     <TicketFlow events={internalEvents} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings}/>
     {(events.length > 0 || internalEvents.next || internalEvents.error || !internalEvents.data) && <section className="panel paged-panel" aria-label="进展记录">
-      <div className="panel-heading"><h2>进展记录</h2><PageSize name="进展记录" page={internalEvents.pagination}/></div>
+      <div className="panel-heading"><h2>进展记录</h2></div>
       {!internalEvents.data && !internalEvents.error && <p className="empty" role="status">正在读取进展…</p>}
       <ol className="ticket-events page-body" key={internalEvents.path}>{events.map(e => <li key={e.event_id}>
         <time dateTime={e.createdAt} title={e.createdAt}>{formatTime(e.createdAt)}</time>

@@ -1,5 +1,4 @@
 import WorkbenchLink from '../WorkbenchLink'
-import { PageSize } from '../Pagination'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '../../components/ui/button'
@@ -190,7 +189,6 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
             <ListSearch key={scope + ':' + filter} page="message" title={viewLabel(kind)} value={threadId}
               commit={value => open(kind, value, 'threadId')}/>
           ) : <h2>{viewLabel(kind)}</h2>}
-          <PageSize name={viewLabel(kind)} page={list.pagination}/>
           {filter && !threadId && <button onClick={() => open(kind)}>清除筛选</button>}
         </div>
         {list.error && (

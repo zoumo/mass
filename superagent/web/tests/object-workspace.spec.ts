@@ -134,7 +134,7 @@ test('Issue subtasks shrink to fit and retain the same controls at 14 and 50 Tic
     console.log('Issue subtasks', { short, count, height })
     expect(height).toBeGreaterThan(short)
     expect(height).toBeLessThanOrEqual(384)
-    await expect(page.getByLabel('最近活动每页条数')).toBeVisible()
+    await expect(page.getByLabel(/每页条数/)).toHaveCount(0)
   }
   count = 0
   await page.getByRole('button', { name: '刷新', exact: true }).click()

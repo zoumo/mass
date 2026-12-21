@@ -1,7 +1,6 @@
-import { PageSize, useDisplayPage } from './Pagination'
+import { useRefresh } from './observer'
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Boxes, ChevronDown, CircleDot, CircuitBoard, FileText, GitBranch, Mail, Milestone, Play, Workflow } from 'lucide-react'
-import type { Continuation } from './Pagination'
 import './perspective-flow.css'
 
 export type FlowNode = {
@@ -24,9 +23,11 @@ function Node({ node }: { node: FlowNode }) {
     <span className={style} title={node.label}>{label}</span>
 }
 
+type Continuation = { path: string; next?: string; loading: boolean; error?: string; more: () => void }
+const batch = 3
+
 type FlowProps = {
   title: string; description?: string; lanes: FlowLane[]; empty?: string; scope: string; source?: Continuation; pinned?: number
-  continuationFor?: (id: string) => Continuation | undefined
 }
 
 export default function PerspectiveFlow(props: FlowProps) {
@@ -37,8 +38,11 @@ function laneKey(lane: FlowLane) {
   return lane.identity ?? lane.id
 }
 
-function FlowSnapshot({ title, description, lanes, empty, scope, source, continuationFor, pinned = 0 }: FlowProps) {
+function FlowSnapshot({ title, description, lanes, empty, scope, source, pinned = 0 }: FlowProps) {
   const key = title + scope
+  const { online } = useRefresh()
+  const saved: string[] = history.state?.observerFlowIds?.[key] || []
+  const [shown, setShown] = useState(() => Math.max(batch, saved.length))
   const [expanded, setExpanded] = useState(() => new Set<string>())
   const snapshot = useRef<{ path?: string; rows: Map<string, FlowLane> } | null>(null)
   const previous = snapshot.current
@@ -53,7 +57,6 @@ function FlowSnapshot({ title, description, lanes, empty, scope, source, continu
   if (!source?.loading) {
     for (const lane of lanes.slice(0, pinned)) ordered.set(laneKey(lane), lane)
   }
-  const saved: string[] = history.state?.observerLaneOrder?.[key] || []
   if (!reset) {
     for (const id of saved) {
       const lane = rows.get(id)
@@ -61,22 +64,22 @@ function FlowSnapshot({ title, description, lanes, empty, scope, source, continu
     }
   }
   for (const [id, lane] of rows) ordered.set(id, lane)
-  // Restoring a page may need one specific source even when the other
-  // source already supplies enough rows to fill the window.
-  const missing = reset ? undefined : saved.find(id => !ordered.has(id))
-  const restore = missing && continuationFor?.(missing)
-  const read = restore ? { ...restore, path: source?.path, loading: !!source?.loading } : source
-  const restoring = missing && read?.next && !read.error
-  const available = restoring ? saved.filter(id => ordered.has(id)).length : ordered.size
-  const page = useDisplayPage(key, 3, available, read)
-  const visible = Array.from(ordered.values()).slice(0, page.shown)
+  // Keep the last successful window while a continuation is pending or failed.
+  const limit = source?.loading || source?.error ? saved.length : shown
+  const visible = Array.from(ordered.values()).slice(0, limit)
+  const more = ordered.size > shown || source?.next
+  function showMore() {
+    const target = visible.length + batch
+    setShown(target)
+    if (target > ordered.size && source?.next) source.more()
+  }
   useLayoutEffect(() => {
     if (source?.loading) return
     snapshot.current = { path: source?.path, rows: ordered }
-    if ((page.busy || read?.error) && !reset) return
+    if (source?.error) return
     const ids = visible.map(laneKey)
     if (saved.length === ids.length && ids.every((id, i) => saved[i] === id)) return
-    history.replaceState({ ...history.state, observerLaneOrder: { ...history.state?.observerLaneOrder, [key]: ids } }, '')
+    history.replaceState({ ...history.state, observerFlowIds: { ...history.state?.observerFlowIds, [key]: ids } }, '')
   })
   function toggle(id: string, open: boolean) {
     setExpanded(old => {
@@ -89,7 +92,6 @@ function FlowSnapshot({ title, description, lanes, empty, scope, source, continu
   }
   return <section className="panel paged-panel perspective-flow" aria-label={title}>
     <header className="panel-heading"><div className="panel-title"><Workflow size={17}/><h2>{title}</h2></div>
-      <PageSize name={title} page={page.pagination}/>
     </header>
     <div className="page-body">
       {description && <p className="flow-description">{description}</p>}
@@ -105,9 +107,9 @@ function FlowSnapshot({ title, description, lanes, empty, scope, source, continu
         </details>}
       </li>)}</ul> : <p className="empty">{empty || '暂无流程记录'}</p>}
     </div>
-    {read?.error && <p className="read-error" role="alert">{read.error}</p>}
-    {page.hasMore && <button className="flow-more" type="button" disabled={page.busy} onClick={page.more}>
-      {read?.error ? '重试加载流程' : '再看更多流程'}<ChevronDown size={14}/>
+    {source?.error && <p className="read-error" role="alert">{source.error}</p>}
+    {more && <button className="flow-more" type="button" disabled={source?.loading || (!online && ordered.size <= shown)} onClick={showMore}>
+      {source?.error ? '重试加载流程' : '再看更多流程'}<ChevronDown size={14}/>
     </button>}
   </section>
 }
