@@ -22,18 +22,23 @@
 .sessions-roles a[aria-current=true], .sessions-row[aria-current=true] { color: var(--wb-accent); background: var(--wb-selected) }
 .sessions-row:focus-visible { outline-offset: -3px }
 .sessions-group { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted) }
-.sessions-rows { position: relative; height: min(62dvh, 620px); overflow: auto; min-height: 0 }
+.sessions-rows { position: relative; height: min(62dvh, 620px); overflow: auto; min-height: 0; container-type: inline-size }
 .sessions-rows h3 { padding: 9px 4px; color: var(--muted); font-size: 12px }
-.sessions-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 8px 6px; border: 1px solid transparent; border-radius: 8px }
-.sessions-row-body, .sessions-row-meta { display: grid; min-width: 0; gap: 3px }
+.sessions-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 6px; border: 1px solid transparent; border-radius: 8px }
+.sessions-row-body { display: grid; min-width: 0; gap: 4px }
 .sessions-row-body strong { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
-.sessions-row-body > span, .sessions-row-meta { color: var(--muted); font-size: 11px }
-.sessions-row-body > span { overflow-wrap: anywhere }
-.sessions-row [data-role=issue] { color: var(--wb-issue) }
-.sessions-row [data-role=ticket] { color: var(--wb-ticket) }
-.sessions-row:has([data-work-state=running], [data-work-state=requires_action]) .sessions-state { color: var(--wb-warning) }
-.sessions-row-meta { text-align: end; align-items: end }
-.session-unread-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--teal); }
+.sessions-row-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; color: var(--faint); font-size: 11px }
+.sessions-row-meta .workbench-type { padding: 2px 5px }
+.sessions-row-meta time { white-space: nowrap; font-variant-numeric: tabular-nums }
+@container (max-width: 300px) {
+  .sessions-row-meta time span { display: none }
+}
+.sessions-state { display: inline-flex; align-items: center; gap: 5px; color: var(--wb-muted-status); font-size: 12px; font-weight: 600; white-space: nowrap }
+.sessions-state:not([data-state=history])::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+.sessions-state[data-state=idle] { color: var(--wb-success) }
+.sessions-state:is([data-state=running], [data-state=requires_action]) { color: var(--wb-warning) }
+.sessions-state[data-state=offline] { color: var(--wb-danger) }
+.sessions-state[data-state=history] { color: var(--muted); font-weight: 500 }
 .sessions-detail { min-width: 0; overflow: auto }
 .sessions-detail .sc-chat { height: calc(var(--sessions-height) - 2px) }
 .sessions-detail .sc-chat-title { white-space: normal; overflow-wrap: anywhere }

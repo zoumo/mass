@@ -53,15 +53,49 @@ test('Sessions lists roles and Issue ownership with activity ordering, server fi
   await search.press('Enter')
   await expect(sidebar.getByRole('heading', { name: `Issue · ${ticket.issueTitle}`, exact: true })).toBeVisible()
   await expect(sidebar.getByRole('listitem')).toHaveCount(1)
-  await expect(sidebar.getByRole('listitem')).toContainText(ticket.issueId)
-  await expect(sidebar.getByRole('listitem')).toContainText(ticket.name)
+  await expect(sidebar.getByRole('link', { name: ticket.issueId })).toBeVisible()
+  await expect(sidebar.getByRole('link', { name: ticket.name })).toBeVisible()
   await search.fill(router.sessionId)
   await search.press('Enter')
   await expect(sidebar.getByText('没有匹配的 Session。')).toBeVisible()
   await sidebar.getByRole('link', { name: 'Router', exact: true }).click()
   await expect(sidebar.getByRole('heading', { name: '全局 Router' })).toBeVisible()
   await expect(sidebar.getByRole('listitem')).toHaveCount(1)
-  await expect(sidebar.getByRole('listitem')).toContainText(router.sessionId)
+  await expect(sidebar.getByRole('link', { name: router.sessionId })).toBeVisible()
+})
+
+test('Session rows keep role and date below the title and status centered at the right', async ({ page, request }) => {
+  const bindings = await entries(request)
+  const issue = bindings.find(entry => entry.current && entry.role === 'issue')!
+  const ticket = bindings.find(entry => entry.current && entry.role === 'ticket')!
+  const items = [
+    { ...issue, ownerTitle: '确认消息列表长标题和状态的显示位置'.repeat(3) },
+    { ...ticket, ownerTitle: 'LongSessionTitle'.repeat(6), current: false, state: 'dormant' },
+  ]
+  await page.route('**/apis/core/v1/session-bindings?*', route => route.fulfill({ json: { items } }))
+  await page.route('**/apis/core/v1/session-avatar-statuses?*', route => route.fulfill({
+    json: [{ ref: 'binding/' + issue.id, bindingId: issue.id, state: 'requires_action' }],
+  }))
+  await page.goto('/console/sessions')
+  await page.getByRole('button', { name: '调整 Session 列表宽度' }).press('Home')
+  const list = page.getByRole('complementary', { name: 'Session 列表' })
+  await expect(list).toHaveCSS('width', '280px')
+  for (const [role, status, ownership] of [['Issue', '等待操作', '当前会话'], ['Ticket', '已休眠', '历史会话']]) {
+    const row = list.getByRole('link', { name: new RegExp(`${role} · ${status} ${ownership}`) })
+    const badge = row.getByText(role, { exact: true })
+    await expect(badge).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    const [link, title, type, date, state] = await Promise.all([
+      row, row.locator('strong'), badge, row.locator('time'), row.getByText(status, { exact: true }),
+    ].map(async locator => (await locator.boundingBox())!))
+    expect(type.y).toBeGreaterThanOrEqual(title.y + title.height)
+    expect(date.x).toBeGreaterThan(type.x + type.width)
+    expect(Math.abs(date.y + date.height / 2 - type.y - type.height / 2)).toBeLessThan(1)
+    expect(date.height).toBeLessThan(type.height * 1.5)
+    expect(date.x + date.width).toBeLessThan(state.x)
+    expect(title.x + title.width).toBeLessThan(state.x)
+    expect(state.x + state.width).toBeLessThanOrEqual(link.x + link.width)
+    expect(Math.abs(state.y + state.height / 2 - link.y - link.height / 2)).toBeLessThan(1)
+  }
 })
 
 test('Issue Sessions stops at a failed page and resumes the search on explicit retry', async ({ page, request }) => {

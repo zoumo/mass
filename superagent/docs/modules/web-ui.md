@@ -285,6 +285,18 @@ binding by ID. Give each pane a clear scrolling boundary.
 | Center | Only the selected title in the header. Keep the transcript, feedback and permitted chat controls below it. |
 | Right | Owner links, binding and archive state, IDs, namespace, name, last activity, Session details, receipts and the event stream toggle when available. |
 
+Keep the avatar on the left and allow up to two lines for the title. Below
+it, pair a tinted Ticket, Issue or Router badge with a muted activity date.
+Hide the clock when space is tight and keep the date on one line. Include
+the full timestamp in the tooltip and accessible link name.
+
+Center the status vertically at the right edge. For current bindings, pair
+a single colored dot with the observed work state. For historical bindings,
+use a muted history icon and the binding state. Name the binding as current
+or historical for screen readers. Reserve the full-row fill and
+`aria-current` for the selected link and keep keyboard focus visible on all
+four sides.
+
 When opened from an Issue or Ticket, read pages in sequence until the list
 contains the selected binding or reaches the end. If the link omits a binding
 ID, stop at the first matching page. On a failed read or repeated cursor,
