@@ -1,0 +1,29 @@
+superagent/web/tests/observability-navigation.spec.ts
+  s_3f099aa536c039::t_c7130af708dbae 2,4-5,46,49-51,69,86,90
+  s_3f099aa536c039::t_f33aa799bcac47 1,3,6-45,47-48,52-68,70-85,87-89,91-125
+superagent/web/src/observe/TraceView.tsx
+  s_3f099aa536c039::t_7ea19db7a2c592 1,8,59,68,71,100-101,117,121-132,135-136,148,154,160,191,203,207,228
+superagent/web/src/observe/MetricsView.tsx
+  s_3f099aa536c039::t_7ea19db7a2c592 3,54,121-122,189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "995d16e79843bb08f5fee41cbe50e680781a5faa",
+  "prompts": {},
+  "sessions": {
+    "s_3f099aa536c039": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29831-1528-74d1-998c-81d5a8d7d98a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7ea19db7a2c592": 1,
+    "t_c7130af708dbae": 1,
+    "t_f33aa799bcac47": 1
+  }
+}
