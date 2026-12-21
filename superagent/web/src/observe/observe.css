@@ -220,7 +220,7 @@ body { background: var(--canvas); color: var(--text); }
 .object-overview .source-line > a { flex-shrink: 0; }
 .object-identity { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .object-identity code { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
-.object-overview .source-line button { margin-inline-start: auto; }
+.object-overview .source-line button { margin-inline-start: auto; transition-property: color, background-color, box-shadow; }
 .object-overview .source-line .object-back { color: var(--muted); margin: 0 var(--space-1) 0 0; }
 .object-fields {
   display: grid;
@@ -246,7 +246,9 @@ body { background: var(--canvas); color: var(--text); }
   .object-overview .source-line { flex-wrap: wrap; }
   .object-identity { order: 1; flex-basis: 100%; }
 }
-@container (max-width: 240px) {
+@container (max-width: 256px) {
+  .object-overview .source-line { column-gap: var(--space-1); }
+  .object-overview .source-line .object-back { gap: var(--space-1); margin: 0; }
   .object-overview .source-line button { padding-inline: var(--space-1); font-size: 12px; }
   .object-overview .source-line button svg { display: none; }
 }
