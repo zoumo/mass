@@ -5,7 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -23,7 +24,7 @@ func seedIssueBlockObserver(t *testing.T, mux *http.ServeMux) {
 	token := corefixture.RoleToken(t, f, binding)
 	// Keep the Issue Session available for the post-completion MCP replay
 	// while its channel reply awaits delivery.
-	corefixture.RoleWork[core.OutboxItem](t, p, token, "reply_trigger_message", core.ReplyRequest{
+	corefixture.RoleWork[delivery.OutboxItem](t, p, token, "reply_trigger_message", delivery.ReplyRequest{
 		OperationID: "acknowledge", MessageID: message.MessageID, Content: corefixture.MarkdownReply("Review started"),
 	})
 
@@ -48,7 +49,7 @@ func seedIssueBlockObserver(t *testing.T, mux *http.ServeMux) {
 		if stage == "finish" {
 			tool = "complete_issue"
 		}
-		var receipt, current core.Issue
+		var receipt, current issuepkg.Issue
 		if err := callMessagePathTool(r.Context(), p, token, tool, args, &receipt); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

@@ -10,15 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	t.Parallel()
 	boundary, f := corefixture.NewRouteBoundary(t), corefixture.New(t)
-	consumer := core.Source{Source: "synthetic", AccountID: "account-test"}
-	other := core.Source{Source: "another", AccountID: "account-other"}
+	consumer := delivery.Source{Source: "synthetic", AccountID: "account-test"}
+	other := delivery.Source{Source: "another", AccountID: "account-other"}
 
 	f.ConfigureExecution(boundary.URL)
 	clock, advance := outboxClock(t, f)
@@ -26,21 +27,21 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	routerToken := corefixture.RoleToken(t, f, router)
 	const thread = "opaque/Ticket-42"
-	newInput := func(id, text string) core.SubmitTriggerMessageRequest {
-		return core.SubmitTriggerMessageRequest{OperationID: id, Message: core.TriggerMessage{
+	newInput := func(id, text string) model.SubmitTriggerMessageRequest {
+		return model.SubmitTriggerMessageRequest{OperationID: id, Message: model.TriggerMessage{
 			RoutingPolicy: "direct", SourceMessageID: id, ThreadID: thread, Content: []events.ContentBlock{events.Text(text)},
 		}}
 	}
 	const ingress = "/apis/core/v1/trigger-messages"
-	submit := func(input core.SubmitTriggerMessageRequest) core.Receipt {
+	submit := func(input model.SubmitTriggerMessageRequest) model.Receipt {
 		t.Helper()
 		status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, ingress, f.Token, input, consumer)
 		require.Equal(t, http.StatusOK, status, string(raw))
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.Unmarshal(raw, &receipt))
 		return receipt
 	}
-	rejectSubmit := func(source core.Source, input core.SubmitTriggerMessageRequest, status int, code string) {
+	rejectSubmit := func(source delivery.Source, input model.SubmitTriggerMessageRequest, status int, code string) {
 		t.Helper()
 		got, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, ingress, f.Token, input, source)
 		errorCode(t, got, raw, status, code)
@@ -52,7 +53,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	receiptPath := ingress + "?sourceMessageId=question-origin"
 	status, raw := corefixture.Request(t, http.MethodGet, p.Endpoint, receiptPath, f.Token, nil, consumer)
 	require.Equal(t, http.StatusOK, status, string(raw))
-	var receipt core.Receipt
+	var receipt model.Receipt
 	require.NoError(t, json.Unmarshal(raw, &receipt))
 	require.Equal(t, message, receipt)
 	status, raw = corefixture.Request(t, http.MethodGet, p.Endpoint, receiptPath, f.Token, nil, other)
@@ -73,23 +74,23 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	}
 
 	noTarget := submit(newInput("no-target", "Informational only"))
-	status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "reply_trigger_message", routerToken, core.ReplyRequest{
+	status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "reply_trigger_message", routerToken, delivery.ReplyRequest{
 		OperationID: "unreplyable", MessageID: noTarget.MessageID, Content: corefixture.MarkdownReply("Missing target"),
 	})
 	errorCode(t, status, raw, http.StatusConflict, "failed_precondition")
 	decision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("structured-outbox", f.Dir, message))
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	role := corefixture.RoleToken(t, f, issue)
-	reply := core.ReplyRequest{
+	reply := delivery.ReplyRequest{
 		OperationID: "ask-target", MessageID: message.MessageID, Content: corefixture.MarkdownReply("Which target?"),
 	}
-	item := corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply)
-	require.Equal(t, item, corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply))
+	item := corefixture.RoleWork[delivery.OutboxItem](t, p, role, "reply_trigger_message", reply)
+	require.Equal(t, item, corefixture.RoleWork[delivery.OutboxItem](t, p, role, "reply_trigger_message", reply))
 	visible := corefixture.ListOutbox(t, p.Endpoint, f.Token, "", consumer).Items
 	require.Len(t, visible, 1)
 	require.NotContains(t, string(visible[0]), `"channel"`)
 	var pulled struct {
-		core.OutboxItem
+		delivery.OutboxItem
 		Source      string
 		AccountID   string
 		ReplyTarget json.RawMessage
@@ -104,7 +105,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	record.TaskID = "adapter:opaque:send:01"
 	detail := corefixture.ChannelOutboxPath + "/" + item.ID + "?view=delivery"
 	for _, test := range []struct {
-		source core.Source
+		source delivery.Source
 		status int
 		code   string
 	}{{other, http.StatusNotFound, "not_found"}} {
@@ -124,7 +125,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.NotContains(t, string(raw), `"accountId"`)
 	status, raw = corefixture.Request(t, http.MethodGet, p.Endpoint, detail+"&view=", "", nil)
 	errorCode(t, status, raw, http.StatusBadRequest, "invalid_argument")
-	agent := corefixture.RoleWork[core.Message](t, p, role, "get_trigger_message", map[string]string{"messageId": message.MessageID})
+	agent := corefixture.RoleWork[model.Message](t, p, role, "get_trigger_message", map[string]string{"messageId": message.MessageID})
 	require.Empty(t, agent.ReplyTarget)
 
 	answer := newInput("answer", "Use the east region.")
@@ -176,7 +177,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.Equal(t, item.ID, association.QuotedReply.OutboxID)
 	require.Equal(t, association, corefixture.ReadRecord[corefixture.QuotedReplyRecord](t, p, "trigger-messages/"+accepted.MessageID))
 	corefixture.WaitRouteStatus(t, p, accepted.EventID, "sent")
-	promptEvent := func(receipt core.Receipt) map[string]json.RawMessage {
+	promptEvent := func(receipt model.Receipt) map[string]json.RawMessage {
 		t.Helper()
 		boundary.Driver.Mu.Lock()
 		defer boundary.Driver.Mu.Unlock()
@@ -200,7 +201,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.Equal(t, "true", string(event["inline"]))
 
 	reply.OperationID = "ordinary-reply"
-	ordinary := corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply)
+	ordinary := corefixture.RoleWork[delivery.OutboxItem](t, p, role, "reply_trigger_message", reply)
 	sent = corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(ordinary, "sent", ""), consumer)
 	require.Nil(t, sent.Receipt)
 	quoted := newInput("ordinary-quote", strings.Repeat("Long answer. ", 200))
@@ -213,7 +214,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.NotContains(t, event, "inline")
 
 	reply.OperationID = "undeliverable"
-	permanent := corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply)
+	permanent := corefixture.RoleWork[delivery.OutboxItem](t, p, role, "reply_trigger_message", reply)
 	rejected := corefixture.OutboxResult(permanent, "permanent_failure", "recipient_missing")
 	require.Equal(t, "failed", corefixture.ResultOutbox(t, p, f.Token, rejected, consumer).Status)
 	require.Equal(t, "failed", corefixture.ResultOutbox(t, p, f.Token, rejected, consumer).Status)

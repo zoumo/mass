@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
@@ -26,10 +26,10 @@ import (
 const egressConversation = "CID:other-dm"
 
 type capturedOutboxCommand struct {
-	Expected  core.OutboxState `json:"expected"`
-	Outcome   string           `json:"outcome"`
-	TaskID    string           `json:"taskId"`
-	ErrorCode string           `json:"errorCode"`
+	Expected  delivery.OutboxState `json:"expected"`
+	Outcome   string               `json:"outcome"`
+	TaskID    string               `json:"taskId"`
+	ErrorCode string               `json:"errorCode"`
 }
 
 type egressFixture struct {
@@ -101,7 +101,7 @@ func (f *egressFixture) message(nativeID string) map[string]any {
 func (f *egressFixture) reply(nativeID, text string) string {
 	f.t.Helper()
 	m := f.message(nativeID)
-	reply := triggertest.CallRoleTool[core.OutboxItem](f.t, f.Endpoint+"/apis/mcp/router", f.RoleToken, "reply_trigger_message", map[string]any{
+	reply := triggertest.CallRoleTool[delivery.OutboxItem](f.t, f.Endpoint+"/apis/mcp/router", f.RoleToken, "reply_trigger_message", map[string]any{
 		"operationId": "reply-" + nativeID,
 		"messageId":   m["id"],
 		"content": map[string]any{
@@ -115,9 +115,9 @@ func (f *egressFixture) reply(nativeID, text string) string {
 	return reply.ID
 }
 
-func (f *egressFixture) outbox(id string) core.OutboxItem {
+func (f *egressFixture) outbox(id string) delivery.OutboxItem {
 	f.t.Helper()
-	var item core.OutboxItem
+	var item delivery.OutboxItem
 	if code := triggertest.Request(f.t, "GET", f.Endpoint, "/apis/core/v1/outbox-messages/"+id, "", nil, &item); code != http.StatusOK {
 		f.t.Fatalf("outbox readback: %d", code)
 	}
@@ -404,7 +404,7 @@ func TestEgressDWSAtomicSendDataReceipt(t *testing.T) {
 			_ = f.trigger(f.Endpoint)
 			const text = "**Plain reply**"
 			id := f.reply("ask", text)
-			var detail core.OutboxItem
+			var detail delivery.OutboxItem
 			triggertest.Wait(t, "atomic send reached sent or unknown", func() bool {
 				detail = f.outbox(id)
 				return detail.Status == "sent" || detail.Status == "failed"

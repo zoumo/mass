@@ -17,7 +17,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/zoumo/mass/internal/httpaddress"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 func newRecoverInput() *cobra.Command {
@@ -33,7 +34,7 @@ func newRecoverInput() *cobra.Command {
 		Use: "recover-input SESSION_BINDING_ID", Short: "Reconcile a local SessionBinding before retry, settlement or replacement",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			path := core.APIPrefix + "/session-bindings/" + url.PathEscape(args[0]) + "/recoveries"
+			path := coreserver.APIPrefix + "/session-bindings/" + url.PathEscape(args[0]) + "/recoveries"
 			return operator.request(cmd, http.MethodPost, path, req)
 		},
 	}
@@ -55,7 +56,7 @@ func newInspectBinding() *cobra.Command {
 		Use: "inspect-session-binding SESSION_BINDING_ID", Short: "Read a SessionBinding and its live massd evidence",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return operator.request(cmd, http.MethodGet, core.APIPrefix+"/session-bindings/"+url.PathEscape(args[0])+"/runtime-evidence", nil)
+			return operator.request(cmd, http.MethodGet, coreserver.APIPrefix+"/session-bindings/"+url.PathEscape(args[0])+"/runtime-evidence", nil)
 		},
 	}
 	operator.addFlags(cmd.Flags())
@@ -96,45 +97,45 @@ func (target *operatorTarget) requestWithTimeout(cmd *cobra.Command, method, pat
 			origin := &url.URL{Scheme: "http", Host: net.JoinHostPort(host, strconv.Itoa(int(port)))}
 			endpoint := childHTTPOrigin(origin.String(), host)
 			if endpoint == nil || port == 0 {
-				return &core.Error{Code: "invalid_argument", Message: "set --endpoint when Core uses a dynamic listen port"}
+				return &model.Error{Code: "invalid_argument", Message: "set --endpoint when Core uses a dynamic listen port"}
 			}
 			t.endpoint = endpoint.String()
 		}
 	}
 	if t.tokenFile == "" {
-		return &core.Error{Code: "invalid_argument", Message: "set --config or --operator-token-file"}
+		return &model.Error{Code: "invalid_argument", Message: "set --config or --operator-token-file"}
 	}
 	return operatorRequest(cmd.Context(), cmd.OutOrStdout(), t.endpoint, t.tokenFile, method, path, input, timeout)
 }
 
-func loadOperatorCoreConfig(path string) (core.Config, error) {
+func loadOperatorCoreConfig(path string) (coreserver.Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return core.Config{}, &core.Error{Code: "invalid_argument", Message: "cannot read YAML configuration"}
+		return coreserver.Config{}, &model.Error{Code: "invalid_argument", Message: "cannot read YAML configuration"}
 	}
 	var fields map[string]any
 	if err := yaml.Unmarshal(data, &fields); err != nil {
-		return core.Config{}, &core.Error{Code: "invalid_argument", Message: "cannot read YAML configuration"}
+		return coreserver.Config{}, &model.Error{Code: "invalid_argument", Message: "cannot read YAML configuration"}
 	}
 	if _, composed := fields["core"]; composed {
 		config, err := decodeComposeConfig(bytes.NewReader(data))
 		if err != nil {
-			return core.Config{}, err
+			return coreserver.Config{}, err
 		}
 		if _, err := config.resolvePaths(path); err != nil {
-			return core.Config{}, err
+			return coreserver.Config{}, err
 		}
-		return core.LoadComposeConfig(path, bytes.NewReader(config.core))
+		return coreserver.LoadComposeConfig(path, bytes.NewReader(config.core))
 	}
-	return core.LoadConfig(path)
+	return coreserver.LoadConfig(path)
 }
 
 func operatorRequest(ctx context.Context, out io.Writer, endpoint, tokenFile, method, path string, input any, timeout time.Duration) error {
 	u, err := httpaddress.ParseOrigin(endpoint)
 	if err != nil {
-		return &core.Error{Code: "invalid_argument", Message: "operator endpoint " + err.Error()}
+		return &model.Error{Code: "invalid_argument", Message: "operator endpoint " + err.Error()}
 	}
-	token, err := core.ReadOperatorToken(tokenFile)
+	token, err := coreserver.ReadOperatorToken(tokenFile)
 	if err != nil {
 		return err
 	}
@@ -155,17 +156,17 @@ func operatorRequest(ctx context.Context, out io.Writer, endpoint, tokenFile, me
 	c := &http.Client{Timeout: timeout, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := c.Do(request)
 	if err != nil {
-		return &core.Error{Code: "unavailable", Message: "operator response unavailable", Retryable: true}
+		return &model.Error{Code: "unavailable", Message: "operator response unavailable", Retryable: true}
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		var p struct {
-			Error *core.Error `json:"error"`
+			Error *model.Error `json:"error"`
 		}
 		if json.NewDecoder(response.Body).Decode(&p) == nil && p.Error != nil {
 			return p.Error
 		}
-		return &core.Error{Code: "unavailable", Message: "operator response unavailable; verify current state before retrying"}
+		return &model.Error{Code: "unavailable", Message: "operator response unavailable; verify current state before retrying"}
 	}
 	_, err = io.Copy(out, response.Body)
 	return err

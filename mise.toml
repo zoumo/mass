@@ -166,12 +166,12 @@ hide = true
 run = [
   { task = "massd:build:massctl" },
   { task = "superagent:build:embedded" },
-  "bash -o pipefail -c 'bin/superagent openapi | diff -u superagent/core/docs/openapi.json -'",
+  "bash -o pipefail -c 'bin/superagent openapi | diff -u superagent/docs/api/openapi.json -'",
 ]
 
 [tasks."superagent:lint"]
 description = "Lint Superagent packages and the fixture builder"
-run = "golangci-lint run ./superagent/... ./cmd/superagent/... ./superagent/integration/testsupport/corefixture/testdata/corebuild/..."
+run = "golangci-lint run ./superagent/... ./cmd/superagent/... ./superagent/tests/testdata/corebuild/..."
 
 [tasks."superagent:test"]
 description = "Run offline Superagent race tests with isolated Core binaries"
@@ -180,7 +180,7 @@ run = "bash scripts/test-superagent-go.sh \"\" -v -timeout=600s ./superagent/...
 [tasks."superagent:vet"]
 description = "Vet Superagent packages and the fixture builder offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
-run = "go vet ./superagent/... ./cmd/superagent/... ./superagent/integration/testsupport/corefixture/testdata/corebuild/..."
+run = "go vet ./superagent/... ./cmd/superagent/... ./superagent/tests/testdata/corebuild/..."
 
 [tasks."superagent:web:build"]
 description = "Install locked Web dependencies from cache and build Web assets"
@@ -221,7 +221,7 @@ spec=$(mktemp)
 trap 'rm -f "$spec"' EXIT
 trap 'exit 1' HUP INT TERM
 go run ./cmd/superagent openapi > "$spec"
-diff -u superagent/core/docs/openapi.json "$spec"
+diff -u superagent/docs/api/openapi.json "$spec"
 """
 
 [tasks."superagent:check"]

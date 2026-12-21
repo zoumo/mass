@@ -1,0 +1,53 @@
+{
+  "model": "GitHubTrigger.tla",
+  "package": "./superagent/triggers/pkg/github",
+  "tests": [
+    "TestGitHubTriggerAccountIsolationReplay",
+    "TestGitHubTriggerDeliveryRetryReplay",
+    "TestGitHubTriggerOutboxRestartReplay",
+    "TestGitHubTriggerRateLimitRecoveryReplay",
+    "TestGitHubTriggerCredentialBindingReplay"
+  ],
+  "mutations": {
+    "crossAccount": {
+      "error": "Invariant AccountIsolation is violated",
+      "test": "TestGitHubTriggerAccountIsolationReplay",
+      "file": "store.go",
+      "old": "s.entities.Pending.Query().Where(pending.AccountIDEQ(s.accountID), pending.RepositoryEQ(repository), pending.RejectionCodeEQ(\"\")).Order",
+      "new": "s.entities.Pending.Query().Where(pending.RepositoryEQ(repository), pending.RejectionCodeEQ(\"\")).Order",
+      "message": "account B read account A pending delivery"
+    },
+    "duplicateDelivery": {
+      "error": "Invariant NoDuplicateComment is violated",
+      "test": "TestGitHubTriggerOutboxRestartReplay",
+      "file": "outbox.go",
+      "old": "if evidence.Phase == githubOutboxUnknown {",
+      "new": "if false {",
+      "message": "outbox comment was posted again after restart"
+    },
+    "oldCredential": {
+      "error": "Invariant CredentialIsolation is violated",
+      "test": "TestGitHubTriggerCredentialBindingReplay",
+      "file": "run.go",
+      "old": "return t.store.checkOwner(t.config.AccountID)",
+      "new": "return nil",
+      "message": "old account credential wrote new account state"
+    },
+    "rateLimitDrop": {
+      "error": "Invariant RateLimitKeepsPending is violated",
+      "test": "TestGitHubTriggerRateLimitRecoveryReplay",
+      "file": "outbox.go",
+      "old": "if err := t.store.saveOutboxEvidence(item.ID, evidence); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tt.settleOutbox(settle, item, \"retryable_failure\", evidence.ErrorCode)",
+      "new": "t.settleOutbox(settle, item, \"retryable_failure\", evidence.ErrorCode)",
+      "message": "rate-limit retry evidence was dropped"
+    },
+    "wrongRepository": {
+      "error": "Invariant RepositoryBinding is violated",
+      "test": "TestGitHubTriggerDeliveryRetryReplay",
+      "file": "store.go",
+      "old": "pending.AccountIDEQ(s.accountID), pending.RepositoryEQ(repository), pending.IDEQ(sequence), pending.RejectionCodeEQ(\"\")",
+      "new": "pending.AccountIDEQ(s.accountID), pending.IDEQ(sequence), pending.RejectionCodeEQ(\"\")",
+      "message": "cross-repository delivery was accepted"
+    }
+  }
+}

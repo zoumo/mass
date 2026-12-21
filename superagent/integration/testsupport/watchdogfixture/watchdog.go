@@ -19,7 +19,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
 func BuildSuperagent(t *testing.T) string {
@@ -52,17 +54,17 @@ func StartCore(t *testing.T, external bool) (string, string, *sql.DB) {
 	return server.Endpoint(), config.AdminTokenPath(), db
 }
 
-func startCore(t *testing.T, external bool, logger *slog.Logger) (core.Config, *core.Server, <-chan error) {
+func startCore(t *testing.T, external bool, logger *slog.Logger) (coreserver.Config, *coreserver.Server, <-chan error) {
 	t.Helper()
 	dir := t.TempDir()
 	yaml := "dataDir: .\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n"
 	if external {
 		yaml += "massd: {endpoint: 'ws://127.0.0.1:1/jsonrpc'}\n"
 	}
-	config, err := core.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(yaml))
+	config, err := coreserver.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(yaml))
 	require.NoError(t, err)
 	config.HTTPLogger = logger
-	server, err := core.StartWithContext(t.Context(), config, core.TelemetryOptions{})
+	server, err := coreserver.StartWithContext(t.Context(), config, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	served := make(chan error, 1)
 	go func() {
@@ -72,7 +74,7 @@ func startCore(t *testing.T, external bool, logger *slog.Logger) (core.Config, *
 	return config, server, served
 }
 
-func stopCore(ctx context.Context, server *core.Server, served <-chan error) error {
+func stopCore(ctx context.Context, server *coreserver.Server, served <-chan error) error {
 	shutdownErr := server.Shutdown(ctx)
 	var serveErr error
 	select {
@@ -106,7 +108,7 @@ func SeedReplies(t *testing.T, db *sql.DB) {
 	for n := 1; n <= 10; n++ {
 		id := fmt.Sprintf("mass-i1-t%d", n)
 		binding, event := "binding-"+id, fmt.Sprintf("evt-%d", n)
-		ticket := core.Ticket{
+		ticket := ticketpkg.Ticket{
 			ID: id, IssueID: "mass-i1", Status: "active", Title: "Verify output", Template: "default", CurrentSessionBindingID: binding,
 			CreatedAt: at.Format(time.RFC3339Nano), UpdatedAt: at.Format(time.RFC3339Nano),
 		}
@@ -169,7 +171,7 @@ func Command(t *testing.T, binary, endpoint, tokenFile string, extra ...string) 
 	return exec.CommandContext(ctx, binary, args...)
 }
 
-func RunCLI(t *testing.T, binary, endpoint, tokenFile string, extra ...string) core.WatchdogResult {
+func RunCLI(t *testing.T, binary, endpoint, tokenFile string, extra ...string) sessionpkg.WatchdogResult {
 	t.Helper()
 	process := StartProcess(t, Command(t, binary, endpoint, tokenFile, extra...))
 	if err := process.Wait(150 * time.Second); err != nil {
@@ -183,10 +185,10 @@ func RunCLI(t *testing.T, binary, endpoint, tokenFile string, extra ...string) c
 	return DecodeResult(t, stdout)
 }
 
-func DecodeResult(t *testing.T, output []byte) core.WatchdogResult {
+func DecodeResult(t *testing.T, output []byte) sessionpkg.WatchdogResult {
 	t.Helper()
 	require.Equal(t, 1, bytes.Count(output, []byte{'\n'}), "%s", output)
-	var result core.WatchdogResult
+	var result sessionpkg.WatchdogResult
 	require.NoError(t, json.Unmarshal(output, &result), "%s", output)
 	return result
 }

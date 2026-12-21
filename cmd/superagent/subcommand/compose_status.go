@@ -12,8 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
-	"github.com/zoumo/mass/superagent/triggers/pkg"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 const (
@@ -93,10 +92,10 @@ func (s *composeStatusServer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.RLock()
-	github, githubEnabled := s.targets[triggers.GitHub]
-	dws, dwsEnabled := s.targets[triggers.DWS]
+	github, githubEnabled := s.targets[triggerGitHub]
+	dws, dwsEnabled := s.targets[triggerDWS]
 	s.mu.RUnlock()
-	var snapshot core.TriggerStatuses
+	var snapshot corehttp.TriggerStatuses
 	var probes sync.WaitGroup
 	probes.Go(func() { snapshot.GitHub = s.probe(r.Context(), github, githubEnabled, githubState) }) //nolint:contextcheck // closure inherits the request context
 	snapshot.DWS = s.probe(r.Context(), dws, dwsEnabled, dwsState)
@@ -114,21 +113,21 @@ func writeComposeStatus(w http.ResponseWriter, snapshot any) {
 	_, _ = w.Write(body)
 }
 
-func (s *composeStatusServer) probe(ctx context.Context, target triggerStatusTarget, enabled bool, normalize func(json.RawMessage, string) string) core.ComponentStatus {
+func (s *composeStatusServer) probe(ctx context.Context, target triggerStatusTarget, enabled bool, normalize func(json.RawMessage, string) string) corehttp.ComponentStatus {
 	if !enabled {
-		return core.ComponentStatus{Status: "disabled"}
+		return corehttp.ComponentStatus{Status: "disabled"}
 	}
 	if target.child == nil {
-		return core.ComponentStatus{Status: "starting"}
+		return corehttp.ComponentStatus{Status: "starting"}
 	}
-	unavailable := core.ComponentStatus{Status: "unavailable"}
+	unavailable := corehttp.ComponentStatus{Status: "unavailable"}
 	select {
 	case <-target.child.done:
 		return unavailable
 	default:
 	}
 	if target.endpoint == "" {
-		return core.ComponentStatus{Status: "starting"}
+		return corehttp.ComponentStatus{Status: "starting"}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.endpoint+"/status", http.NoBody)
 	if err != nil {
@@ -156,26 +155,26 @@ func (s *composeStatusServer) probe(ctx context.Context, target triggerStatusTar
 	default:
 	}
 	observedAt := time.Now().UTC()
-	return core.ComponentStatus{Status: state, ObservedAt: &observedAt}
+	return corehttp.ComponentStatus{Status: state, ObservedAt: &observedAt}
 }
 
 // Core treats the supervisor response as observations only. If the socket
 // closes or a snapshot cannot be decoded, configuration still identifies
 // which Triggers were supposed to run.
-func readComposeStatus(socket string, enabled []string) func(context.Context) core.TriggerStatuses {
-	fallback := core.TriggerStatuses{
-		GitHub: core.ComponentStatus{Status: "disabled"}, DWS: core.ComponentStatus{Status: "disabled"},
+func readComposeStatus(socket string, enabled []string) func(context.Context) corehttp.TriggerStatuses {
+	fallback := corehttp.TriggerStatuses{
+		GitHub: corehttp.ComponentStatus{Status: "disabled"}, DWS: corehttp.ComponentStatus{Status: "disabled"},
 	}
 	for _, kind := range enabled {
 		switch kind {
-		case triggers.GitHub:
+		case triggerGitHub:
 			fallback.GitHub.Status = "unavailable"
-		case triggers.DWS:
+		case triggerDWS:
 			fallback.DWS.Status = "unavailable"
 		}
 	}
 	client := composeStatusClient(socket)
-	return func(ctx context.Context) core.TriggerStatuses {
+	return func(ctx context.Context) corehttp.TriggerStatuses {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://compose/status", http.NoBody)
 		if err != nil {
 			return fallback
@@ -192,11 +191,11 @@ func readComposeStatus(socket string, enabled []string) func(context.Context) co
 		if err != nil || len(body) > 4096 {
 			return fallback
 		}
-		var statuses core.TriggerStatuses
+		var statuses corehttp.TriggerStatuses
 		if json.Unmarshal(body, &statuses) != nil {
 			return fallback
 		}
-		return core.TriggerStatuses{
+		return corehttp.TriggerStatuses{
 			GitHub: supervisedStatus(statuses.GitHub, fallback.GitHub), DWS: supervisedStatus(statuses.DWS, fallback.DWS),
 		}
 	}
@@ -214,7 +213,7 @@ func composeStatusClient(socket string) *http.Client {
 	}
 }
 
-func supervisedStatus(observation, fallback core.ComponentStatus) core.ComponentStatus {
+func supervisedStatus(observation, fallback corehttp.ComponentStatus) corehttp.ComponentStatus {
 	if fallback.Status == "disabled" {
 		return fallback
 	}

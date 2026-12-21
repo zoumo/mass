@@ -18,7 +18,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/exporter/pkg/mirror"
 )
 
@@ -230,7 +230,7 @@ VALUES(1,?,?,?,?,?)`, stamp, stamp, raw, exportIssue, "")
 
 func checkComposeExportMeta(t *testing.T, dir, endpoint string) {
 	t.Helper()
-	token, err := core.ReadOperatorToken(composeTokenPath(dir, "admin.token"))
+	token, err := coreserver.ReadOperatorToken(composeTokenPath(dir, "admin.token"))
 	require.NoError(t, err)
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+"/apis/core/v1/issues/"+exportIssue+"/meta/multica", http.NoBody)
 	require.NoError(t, err)

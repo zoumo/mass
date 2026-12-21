@@ -9,7 +9,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -45,7 +48,7 @@ func conversationPage(t *testing.T, p *corefixture.Process, query url.Values) ([
 	t.Helper()
 	status, body := corefixture.Request(t, http.MethodGet, p.Endpoint, issueConversationPath(query), "", nil)
 	require.Equal(t, http.StatusOK, status, "%s", body)
-	var result core.Page
+	var result model.Page
 	require.NoError(t, json.Unmarshal(body, &result))
 	rows := make([]conversationRow, 0, len(result.Items))
 	for _, raw := range result.Items {
@@ -66,8 +69,8 @@ func TestObserverIssueConversationIngress(t *testing.T) {
 
 	shared := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("shared", "shared:thread/%项目"))
 	route := corefixture.NewRoute("first", f.Dir, shared)
-	route.Targets = append(route.Targets, core.RouteTarget{
-		Create: &core.NewIssue{Title: "Issue second", Workspace: f.Dir}, MessageIDs: []string{shared.MessageID},
+	route.Targets = append(route.Targets, routing.RouteTarget{
+		Create: &routing.NewIssue{Title: "Issue second", Workspace: f.Dir}, MessageIDs: []string{shared.MessageID},
 	})
 	decision := corefixture.Decide(t, p, token, route)
 	issueA, issueB := decision.Targets[0].IssueID, decision.Targets[1].IssueID
@@ -144,7 +147,7 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
 	routerToken := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
-	createIssue := func(label string) (core.SessionBinding, core.Receipt) {
+	createIssue := func(label string) (sessionpkg.SessionBinding, model.Receipt) {
 		t.Helper()
 		message := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput(label, label))
 		route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute(label, f.Dir, message))
@@ -153,7 +156,7 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	issue, ingress := createIssue("dispatch")
 	other, _ := createIssue("other")
 	token := corefixture.RoleToken(t, f, issue)
-	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", corefixture.TicketInput(f.Dir, "dispatch")).Ticket
+	ticket := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "create_ticket", corefixture.TicketInput(f.Dir, "dispatch")).Ticket
 
 	rows, _ := conversationPage(t, p, url.Values{"issueId": {issue.OwnerID}, "filter": {"ticket_session_dispatch"}})
 	require.Empty(t, rows)
@@ -163,7 +166,7 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	issues, _ := conversationPage(t, p, url.Values{})
 	require.Equal(t, other.OwnerID, issues[0].ID, "creating a Ticket alone does not promote its Issue")
 
-	started := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", corefixture.StartRequest("start", ticket))
+	started := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "send_to_ticket", corefixture.StartRequest("start", ticket))
 	corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready")
 	before, cursor := conversationPage(t, p, url.Values{"issueId": {issue.OwnerID}, "limit": {"1"}})
 	require.Len(t, before, 1)
@@ -172,16 +175,16 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	issues, _ = conversationPage(t, p, url.Values{})
 	require.Equal(t, issue.OwnerID, issues[0].ID, "Ticket Session startup is a conversation message")
 
-	supplemented := corefixture.RoleWork[core.WorkReceipt](t, p, token, "supplement_ticket", core.TicketRequest{
+	supplemented := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "supplement_ticket", ticketpkg.TicketRequest{
 		OperationID: "supplement", TicketID: ticket.ID, ExpectedRevision: started.Ticket.Revision,
-		Content: &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Context for Ticket Session"}`)},
+		Content: &model.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Context for Ticket Session"}`)},
 		Refs:    corefixture.MessageRefs(ingress.MessageID),
 	})
-	continued := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", core.TicketRequest{
+	continued := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "continue", TicketID: ticket.ID, ExpectedRevision: supplemented.Ticket.Revision,
-		Content: &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue the current work"}`)},
+		Content: &model.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue the current work"}`)},
 	})
-	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "send_to_ticket", core.TicketRequest{
+	updated := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "goal", TicketID: ticket.ID, ExpectedRevision: continued.Ticket.Revision, Content: corefixture.WorkContent("Updated goal"),
 	})
 	remainder, end := conversationPage(t, p, url.Values{"issueId": {issue.OwnerID}, "cursor": {cursor}})
@@ -232,8 +235,8 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 func TestObserverIssueConversationReply(t *testing.T) {
 	f := corefixture.SeedIssueConversation(t, 0)
 	p := f.Process
-	reply := func() core.ReplyReceipt {
-		return corefixture.RoleWork[core.ReplyReceipt](t, p, f.TicketToken, "reply_issue", f.Reply)
+	reply := func() ticketpkg.ReplyReceipt {
+		return corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, f.TicketToken, "reply_issue", f.Reply)
 	}
 	sent := reply()
 	require.Equal(t, sent, reply())

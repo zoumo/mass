@@ -29,7 +29,9 @@ import (
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest/runtimefixture"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 // This is the controlled execution boundary. Core, SQLite, MASS client,
@@ -577,19 +579,19 @@ func (f *Fixture) SwitchMassd(config, endpoint string) {
 	WriteFile(f.t, f.Config, strings.Replace(config, UnavailableFixtureMassd, endpoint, 1))
 }
 
-func Bindings(t *testing.T, p *Process) []core.SessionBinding {
+func Bindings(t *testing.T, p *Process) []sessionpkg.SessionBinding {
 	t.Helper()
 	_, data := Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings", "", nil)
 	var page struct {
-		Items []core.SessionBinding `json:"items"`
+		Items []sessionpkg.SessionBinding `json:"items"`
 	}
 	require.NoError(t, json.Unmarshal(data, &page))
 	return page.Items
 }
 
-func WaitBinding(t *testing.T, p *Process, role, identity, state string) core.SessionBinding {
+func WaitBinding(t *testing.T, p *Process, role, identity, state string) sessionpkg.SessionBinding {
 	t.Helper()
-	var found core.SessionBinding
+	var found sessionpkg.SessionBinding
 	t.Cleanup(func() {
 		if t.Failed() && found.State != state {
 			t.Logf("last binding at failed readiness check: %+v", found)
@@ -613,7 +615,7 @@ func WaitBinding(t *testing.T, p *Process, role, identity, state string) core.Se
 	return found
 }
 
-func RoleToken(t *testing.T, f *Fixture, b core.SessionBinding) string {
+func RoleToken(t *testing.T, f *Fixture, b sessionpkg.SessionBinding) string {
 	t.Helper()
 	path := CapabilityPath(f, b)
 	data, err := os.ReadFile(path)
@@ -628,10 +630,22 @@ func RoleToken(t *testing.T, f *Fixture, b core.SessionBinding) string {
 	return token
 }
 
-func CapabilityPath(f *Fixture, b core.SessionBinding) string {
-	binding := resource.CredentialBinding{ID: b.ID, Generation: b.Generation}
-	return filepath.Join(f.Data, "mcp-files", binding.FileName(b.Namespace, b.Name))
+func CapabilityPath(f *Fixture, value any) string {
+	var id, namespace, name string
+	var generation int
+	switch b := value.(type) {
+	case sessionpkg.SessionBinding:
+		id, generation, namespace, name = b.ID, b.Generation, b.Namespace, b.Name
+	case *sessionpkg.SessionBinding:
+		id, generation, namespace, name = b.ID, b.Generation, b.Namespace, b.Name
+	default:
+		panic("unsupported session binding")
+	}
+	binding := resource.CredentialBinding{ID: id, Generation: generation}
+	return filepath.Join(f.Data, "mcp-files", binding.FileName(namespace, name))
 }
+
+func TicketBinding(b sessionpkg.SessionBinding) sessionpkg.SessionBinding { return b }
 
 func RoleCall(t *testing.T, p *Process, token, tool string, args any) json.RawMessage {
 	t.Helper()
@@ -644,24 +658,24 @@ func RoleCall(t *testing.T, p *Process, token, tool string, args any) json.RawMe
 	return result.Result
 }
 
-func NewRoute(op, workspace string, receipts ...core.Receipt) core.RouteRequest {
+func NewRoute(op, workspace string, receipts ...model.Receipt) routing.RouteRequest {
 	ids := make([]string, 0, len(receipts))
 	requests := map[string]string{}
 	for _, receipt := range receipts {
 		ids = append(ids, receipt.MessageID)
 		requests[receipt.MessageID] = receipt.EventID
 	}
-	return core.RouteRequest{OperationID: op, MessageIDs: ids, RequestEventIDs: requests, Reason: "independent requested work", Targets: []core.RouteTarget{{Create: &core.NewIssue{Title: "Issue " + op, Workspace: workspace}, MessageIDs: ids}}}
+	return routing.RouteRequest{OperationID: op, MessageIDs: ids, RequestEventIDs: requests, Reason: "independent requested work", Targets: []routing.RouteTarget{{Create: &routing.NewIssue{Title: "Issue " + op, Workspace: workspace}, MessageIDs: ids}}}
 }
 
-func Decide(t *testing.T, p *Process, token string, r core.RouteRequest) core.RouteDecision {
+func Decide(t *testing.T, p *Process, token string, r routing.RouteRequest) routing.RouteDecision {
 	t.Helper()
 	tool := "route_trigger_messages"
 	if len(r.Targets) == 0 {
 		tool = "ignore_trigger_messages"
 	}
 	data := RoleCall(t, p, token, tool, r)
-	var result core.RouteDecision
+	var result routing.RouteDecision
 	require.NoError(t, json.Unmarshal(data, &result))
 	return result
 }
