@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('observer-paused', 'true'))
@@ -521,7 +521,7 @@ test('Bento Ticket waits for both sources and pauses a sparse event stream', asy
   expect(cursors).toEqual([0, 1, 2, 3])
 })
 
-test('Bento Router restores the flow when the recent message limit changes', async ({ page }) => {
+async function mockRouterPages(page: Page) {
   const reads: string[] = []
   await page.route('**/trigger-messages?*', route => {
     const query = new URL(route.request().url()).searchParams
@@ -533,6 +533,93 @@ test('Bento Router restores the flow when the recent message limit changes', asy
     }))
     return route.fulfill({ json: { items, nextCursor: String(start + limit) } })
   })
+  return reads
+}
+
+for (const [limit, other, visible] of [[50, 20, 51], [20, 50, 30], [20, 50, 3]] as const) {
+  test(`Bento Router restores only cached pages consumed by ${visible} lanes at limit ${limit}`, async ({ page }) => {
+    const reads = await mockRouterPages(page)
+    await page.goto('/console/router?limit=' + limit)
+    const flow = page.locator('.perspective-flow')
+    const lanes = flow.locator('[data-flow-id]')
+    const rows = page.locator('.router-row')
+    const size = page.getByLabel('最近路由消息每页条数')
+    await expect(lanes).toHaveCount(3)
+    await page.getByRole('button', { name: '加载更多消息' }).click()
+    await expect(rows).toHaveCount(limit * 2)
+    await expect(lanes).toHaveCount(3)
+    await advance(flow, visible)
+    const ids = await laneIds(flow)
+    await expect(rows).toHaveCount(limit * 2)
+    const first = limit + '/0'
+    const second = limit + '/' + limit
+    expect(reads).toEqual([first, second])
+
+    await size.selectOption(String(other))
+    await expect(rows).toHaveCount(other)
+    await size.selectOption(String(limit))
+    await expect(rows).toHaveCount(limit)
+    expect(await laneIds(flow)).toEqual(ids)
+    expect(reads).toEqual([first, second, other + '/0'])
+
+    reads.length = 0
+    await page.reload()
+    await expect(rows).toHaveCount(limit)
+    await expect(lanes).toHaveCount(visible)
+    expect(await laneIds(flow)).toEqual(ids)
+    expect(reads).toEqual(visible > limit ? [first, second] : [first])
+  })
+}
+
+test('Bento Router shares sparse flow pages with the list and retries the same cursor', async ({ page }) => {
+  const reads: string[] = []
+  const message = { id: 'm', text: 'Message', activityAt: at, routing: { state: 'routed' },
+    targets: ['a', 'b', 'c'].map(id => ({ id, issueId: id, sender: 'router', status: 'sent' })) }
+  await page.route('**/internal-events?*', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/trigger-messages?*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor') || ''
+    reads.push(cursor)
+    if (!cursor) return route.fulfill({ json: { items: [], nextCursor: 'targets' } })
+    if (cursor === 'targets') return route.fulfill({ json: { items: [message], nextCursor: 'last' } })
+    if (reads.length === 3) return route.fulfill({ status: 503 })
+    return route.fulfill({ json: { items: [{ ...message, id: 'other', targets: [], routing: { state: 'pending' } }] } })
+  })
+  await page.goto('/console/router')
+  const flow = page.locator('.perspective-flow')
+  const more = flow.locator('.flow-more')
+  const rows = page.locator('.router-row')
+  await more.click()
+  await expect(flow.locator('li')).toHaveCount(3)
+  expect(reads).toEqual(['', 'targets'])
+  await flow.locator('summary').first().click()
+  await more.click()
+  await expect(flow.getByRole('alert')).toContainText('503')
+  await more.click()
+  await expect(flow.locator('li')).toHaveCount(4)
+  const ids = ['a', 'b', 'c', 'other-outcome']
+  expect(await laneIds(flow)).toEqual(ids)
+  await expect(rows).toHaveCount(0)
+  const load = page.getByRole('button', { name: '加载更多消息' })
+  await load.click()
+  await expect(rows).toHaveCount(1)
+  await load.click()
+  await expect(rows).toHaveCount(2)
+  await expect(flow.locator('details').first()).toHaveAttribute('open', '')
+  expect(reads).toEqual(['', 'targets', 'last', 'last'])
+  await rows.first().locator('.router-toggle').click()
+  await expect(flow.locator('li')).toHaveCount(3)
+  expect(await laneIds(flow)).toEqual(ids.slice(0, 3))
+  await page.goBack()
+  await expect(flow.locator('li')).toHaveCount(4)
+  expect(await laneIds(flow)).toEqual(ids)
+  await page.goForward()
+  await expect(flow.locator('li')).toHaveCount(3)
+  expect(await laneIds(flow)).toEqual(ids.slice(0, 3))
+  expect(reads).toHaveLength(4)
+})
+
+test('Bento Router restores the flow when the recent message limit changes', async ({ page }) => {
+  const reads = await mockRouterPages(page)
   await page.goto('/console/router?limit=50')
   const lanes = page.locator('[data-flow-id]')
   const flow = page.locator('.perspective-flow')
