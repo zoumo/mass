@@ -1,0 +1,92 @@
+superagent/web/src/observe/ticket.css
+  s_58e1125e20f3e7::t_3711f0ff1f0606 15
+superagent/web/src/observe/MessageView.tsx
+  s_58e1125e20f3e7::t_2adf26e564ab45 98,122,129
+superagent/web/tests/content-markdown.spec.ts
+  s_58e1125e20f3e7::t_03cc264aa051b8 46,48-65,67-79,82-83
+  s_58e1125e20f3e7::t_f2fd0fadd5a9dd 47,66,80-81,134-135,139-144
+  s_58e1125e20f3e7::t_207d6e91269302 1-45,84-133,145
+superagent/web/src/observe/diagnostics/SessionPreview.tsx
+  s_58e1125e20f3e7::t_aa2e41a4cf8725 3,11-12,14-15,17-21,23,31,34-37,42-43,51,53,121,130,132-135
+  s_58e1125e20f3e7::t_2adf26e564ab45 147
+  s_58e1125e20f3e7::t_f2fd0fadd5a9dd 13,24-25,32,52
+  s_58e1125e20f3e7::t_64bc0563d28062 33,38-41
+  s_58e1125e20f3e7::t_36f6216c68b144 4,7,16,22,26-30
+superagent/web/tests/outbox.spec.ts
+  s_58e1125e20f3e7::t_8b472253dba212 17,20
+superagent/web/src/observe/session-chat/protocol.ts
+  s_58e1125e20f3e7::t_36f6216c68b144 288,340-343
+superagent/web/src/observe/markdownPreview.ts
+  s_58e1125e20f3e7::t_666d6a49ffd42b 1-4,7-8,28-41,44-48,50-55,57,63
+  s_58e1125e20f3e7::t_65e1ceb5c00b5c 5,9-16,19,21-22,24-27,60
+  s_58e1125e20f3e7::t_2adf26e564ab45 42-43,49,56,58-59,61-62
+superagent/web/src/observe/structured-content.css
+  s_58e1125e20f3e7::t_666d6a49ffd42b 1-9
+superagent/web/src/observe/IssueView.tsx
+  s_58e1125e20f3e7::t_3711f0ff1f0606 5-7,48,50,88,103,160,162
+superagent/web/package.json
+  s_58e1125e20f3e7::t_2cd92fbaf392ce 31-33,35-36,41
+superagent/docs/modules/web-ui.md
+  s_58e1125e20f3e7::t_961de7691cfc15 116-121,124-135,139
+  s_58e1125e20f3e7::t_4ba9e2d886fd29 122-123,136-138
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_58e1125e20f3e7::t_3711f0ff1f0606 10,48,50
+superagent/web/src/observe/diagnostics/diagnostics.css
+  s_58e1125e20f3e7::t_3711f0ff1f0606 144
+superagent/web/src/observe/router.css
+  s_58e1125e20f3e7::t_8d53d1b3902fbd 30-32,49-50
+superagent/web/src/observe/StructuredContent.tsx
+  s_58e1125e20f3e7::t_666d6a49ffd42b 2-4,13,21,23-31,33-35
+  s_58e1125e20f3e7::t_65e1ceb5c00b5c 6,14-20,22,32
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_58e1125e20f3e7::t_2adf26e564ab45 195-197
+  s_58e1125e20f3e7::t_65e1ceb5c00b5c 4,10-11,133
+superagent/web/src/observe/MessagePath.tsx
+  s_58e1125e20f3e7::t_3711f0ff1f0606 5-6,121,165,178
+superagent/web/src/observe/diagnostics/RecordDetail.tsx
+  s_58e1125e20f3e7::t_3711f0ff1f0606 7-8,72-73,144
+superagent/web/src/workbench.ts
+  s_58e1125e20f3e7::t_2adf26e564ab45 186
+  s_58e1125e20f3e7::t_666d6a49ffd42b 2
+superagent/web/src/observe/diagnostics/ChannelEvidence.tsx
+  s_58e1125e20f3e7::t_3711f0ff1f0606 2,41
+superagent/web/package-lock.json
+  s_58e1125e20f3e7::t_2f03dc51e92b55 26-28,30-31,36
+superagent/web/src/observe/RouterView.tsx
+  s_58e1125e20f3e7::t_8d53d1b3902fbd 2-3,42,70,88,93,110,142-144
+superagent/web/src/observe/issue.css
+  s_58e1125e20f3e7::t_3711f0ff1f0606 11,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "4000b065fdd6d6206adea03a321972381c3837a8",
+  "prompts": {},
+  "sessions": {
+    "s_58e1125e20f3e7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29955-33ea-7e63-bdc8-5cfb59858309",
+        "model": "group/super-flora"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_03cc264aa051b8": 9,
+    "t_207d6e91269302": 9,
+    "t_2adf26e564ab45": 9,
+    "t_2cd92fbaf392ce": 9,
+    "t_36f6216c68b144": 9,
+    "t_3711f0ff1f0606": 9,
+    "t_4ba9e2d886fd29": 9,
+    "t_64bc0563d28062": 9,
+    "t_65e1ceb5c00b5c": 9,
+    "t_666d6a49ffd42b": 9,
+    "t_8b472253dba212": 9,
+    "t_8d53d1b3902fbd": 9,
+    "t_961de7691cfc15": 9,
+    "t_aa2e41a4cf8725": 9,
+    "t_f2fd0fadd5a9dd": 9
+  }
+}
