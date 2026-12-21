@@ -14,7 +14,7 @@
 .ticket-events button { font-weight: 550; text-align: left; }
 .ticket-events button[aria-expanded=true] svg { transform: rotate(90deg); }
 .ticket-events button svg { flex-shrink: 0; }
-.ticket-event-detail { border-left: 2px solid var(--teal); padding: 8px 12px; margin-top: 8px; white-space: pre-wrap; color: var(--text); }
+.ticket-event-detail { background: var(--canvas); padding: 8px 12px 8px 14px; margin-top: 8px; white-space: pre-wrap; color: var(--text); }
 .ticket-event-detail a, .ticket-sources a { margin-inline-end: 1em; }
 .ticket-sources { padding: 15px 20px; }
 .ticket-sources details[open] ul, .ticket-sources details[open] p { margin-top: 10px; }

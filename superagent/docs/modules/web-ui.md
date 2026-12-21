@@ -151,6 +151,15 @@ canvas (`--wb-canvas`, `#101012`). Place neutral cards and panels
   pointer leaves. Give keyboard focus a visible outline using `--wb-focus`.
   Keep small text at or above 4.5:1 contrast against its rendered background,
   including hover and selection.
+- Fill the entire current item with `--wb-selected` and emphasize its label
+  or icon. Never highlight a single edge of a filter, row, card or detail
+  panel with a border, inset shadow or decorative strip. Keep dividers,
+  flow connectors, block quotes and status indicators legible.
+- In Sessions, select Ticket and a session, then move the pointer away.
+  Check that each current link exposes `aria-current`, retains its fill and
+  text emphasis, and keeps its original dimensions and edges. Repeat on
+  the Ticket and Issue conversation lists. Tab back to each link and verify
+  that the focus outline is visible on all four sides, even at a scroll boundary.
 - Use links for navigation and buttons for actions. Keep disabled actions
   visibly distinct and inoperable. Announce pending states with `role="status"`
   and read failures with `role="alert"`. Identify stale results when a refresh
@@ -287,10 +296,16 @@ From the repository root, run `git diff --check` and
 [board scrolling](../../web/tests/board.spec.ts) and
 [Sessions layout and access](../../web/tests/sessions-workspace.spec.ts).
 
-After building the Web assets, run the [viewport checks](../../web/tests/workspace-height.spec.ts)
-alone from the repository root with
-`mise exec -- bash scripts/test-superagent-web.sh workspace-height.spec.ts`.
-The offline System Testing job runs this file with the full Playwright suite.
+After building the Web assets, run the [viewport](../../web/tests/workspace-height.spec.ts),
+[selection and focus](../../web/tests/selection.spec.ts) and
+[event card border](../../web/tests/session-chat.spec.ts) checks from the
+repository root. The offline System Testing job includes these checks in
+the full Playwright suite.
+
+```sh
+bash scripts/test-superagent-web.sh workspace-height.spec.ts selection.spec.ts session-chat.spec.ts \
+  --grep 'workspace-height\.spec\.ts|selection\.spec\.ts|Live tool revisions'
+```
 
 - In Message, Issue, Ticket and Issue conversations, wait for the selected
   content to load. Shrink and enlarge the window with short and overflowing

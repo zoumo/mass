@@ -47,9 +47,7 @@ input::placeholder, textarea::placeholder { color: var(--faint) }
 .message-row:hover { background: var(--panel-raised) }
 .message-row:focus-visible { outline-offset: -3px }
 .message-row[aria-current] { background: var(--wb-selected) }
-.message-row[aria-current],
-.conversation-issues li[data-selected=true],
-.sessions-row[aria-current=true] { box-shadow: inset 2px 0 var(--wb-accent) }
+.message-row[aria-current] .row-title { color: var(--wb-accent) }
 .row-meta, .row-meta > span:not(.workbench-status), .row-bottom, .source-line, .message-meta, .message-meta span, .acceptance { display: flex; align-items: center }
 .row-meta, .row-bottom { justify-content: space-between; gap: 10px; color: var(--muted); font-size: 11px }
 .row-meta > span:not(.workbench-status) { gap: 6px; font-weight: 650; letter-spacing: .035em }
