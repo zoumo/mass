@@ -1,0 +1,37 @@
+superagent/web/tests/object-workspace.spec.ts
+  s_82f60b7d82f174::t_9686d1df5e6e16 360-361,363-364,366-368,370,521
+superagent/web/tests/work.spec.ts
+  s_82f60b7d82f174::t_9686d1df5e6e16 154
+superagent/docs/modules/web-ui.md
+  s_82f60b7d82f174::t_4a856bad69d6f3 59-61,326-328
+superagent/web/tests/ticket-view.spec.ts
+  s_82f60b7d82f174::t_9686d1df5e6e16 17
+superagent/web/src/observe/TicketView.tsx
+  s_82f60b7d82f174::t_4a856bad69d6f3 28,106-108
+superagent/web/src/observe/perspective-flow.css
+  s_82f60b7d82f174::t_4a856bad69d6f3 2
+superagent/web/tests/bento-bounds.spec.ts
+  s_82f60b7d82f174::t_fe45f85e0cee05 42,168
+  s_82f60b7d82f174::t_9686d1df5e6e16 62,167,174-175,179,181-182,184,304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "e833e9e3b01d0a867bba65da56e579b374a84881",
+  "prompts": {},
+  "sessions": {
+    "s_82f60b7d82f174": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29999-d5a0-7ef3-af7d-6ed9cfc3a32a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4a856bad69d6f3": 13,
+    "t_9686d1df5e6e16": 13,
+    "t_fe45f85e0cee05": 13
+  }
+}
