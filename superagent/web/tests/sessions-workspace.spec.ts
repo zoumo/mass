@@ -248,6 +248,27 @@ test('Sessions restores text selection and cursor when navigating away during a 
   await page.mouse.up()
 })
 
+test('Sessions saves the last move when the pointer is released in the same turn', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/console/sessions')
+  const list = page.getByRole('complementary', { name: 'Session 列表' })
+  const resize = page.getByRole('separator', { name: '调整 Session 列表宽度' })
+  await resize.press('Home')
+  await expect(list).toHaveCSS('width', '280px')
+  await resize.dispatchEvent('pointerdown', { pointerId: 7, clientX: 400 })
+  await expect(page.locator('body')).toHaveCSS('user-select', 'none')
+  const saved = await page.evaluate(() => {
+    const pointer = { pointerId: 7, clientX: 480 }
+    window.dispatchEvent(new PointerEvent('pointermove', pointer))
+    window.dispatchEvent(new PointerEvent('pointerup', pointer))
+    return localStorage.getItem('superagent-sessions-list-width')
+  })
+  await expect(list).toHaveCSS('width', '360px')
+  expect.soft(saved).toBe('360')
+  await page.reload()
+  await expect(list).toHaveCSS('width', '360px')
+})
+
 test('Sessions ends a canceled drag and remembers the next completed drag', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/console/sessions')
@@ -264,6 +285,7 @@ test('Sessions ends a canceled drag and remembers the next completed drag', asyn
   await resize.dispatchEvent('pointercancel', { pointerId: 7 })
   await expect(body).toHaveCSS('user-select', 'text')
   await expect(body).toHaveCSS('cursor', 'default')
+  expect(await page.evaluate(() => localStorage.getItem('superagent-sessions-list-width'))).toBeNull()
   await resize.dispatchEvent('pointermove', { pointerId: 7, clientX: 440 })
   await expect(resize).toHaveAttribute('aria-valuenow', '410')
 
