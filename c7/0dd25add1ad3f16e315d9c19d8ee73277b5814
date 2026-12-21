@@ -1,0 +1,23 @@
+.github/workflows/superagent-github-routing.yml
+  s_16eb76fcb37e1f::t_1c3b52399956cb 7,13,21,34-199,203-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "c70dd25add1ad3f16e315d9c19d8ee73277b5814",
+  "prompts": {},
+  "sessions": {
+    "s_16eb76fcb37e1f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a299e3-cd98-7503-a244-90bd8cc57b18",
+        "model": "group/free-worker"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_05376a32c971cc": 2,
+    "t_1c3b52399956cb": 2
+  }
+}
