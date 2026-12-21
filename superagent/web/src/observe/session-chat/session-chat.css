@@ -86,27 +86,27 @@
   --event-border: var(--line);
   min-width: 0;
   padding: 10px 13px;
+  padding-inline-start: 15px;
   border: 1px solid var(--event-border);
-  border-inline-start: 3px solid var(--event-border);
   border-radius: 10px;
   background: var(--panel);
 }
 .sc-event-card[data-tone=user] { --event-accent: var(--wb-message); border-radius: 13px 13px 3px 13px }
 .sc-event-card[data-tone=reply] { --event-accent: #88b6ff; border-radius: 13px 13px 13px 3px }
 .sc-event-card[data-tone=reply-stream] { --event-accent: #7ee2fb; border-style: dashed }
-.sc-event-card[data-tone=thinking] { --event-accent: #c8a7ff; border-inline-start-style: double }
+.sc-event-card[data-tone=thinking] { --event-accent: #c8a7ff }
 .sc-event-card[data-tone=thinking-stream] { --event-accent: #e1a9fa; border-style: dashed }
 .sc-event-card[data-tone=tool-call] { --event-accent: var(--wb-warning) }
 .sc-event-card[data-tone=tool-stream] { --event-accent: #f5b190; border-style: dashed }
 .sc-event-card[data-tone=tool-result] { --event-accent: var(--wb-success) }
 .sc-event-card[data-tone=state] { --event-accent: #a7c5ec }
-.sc-event-card[data-tone=error] { --event-accent: var(--wb-danger); border-inline-start-color: var(--event-accent) }
+.sc-event-card[data-tone=error] { --event-accent: var(--wb-danger) }
 .sc-event-card[data-tone=info] { --event-accent: #a9c6eb }
 .sc-event-card[data-tone=config] { --event-accent: #aab6ff }
 .sc-event-card[data-tone=commands] { --event-accent: #8cdfeb }
 .sc-event-card[data-tone=usage] { --event-accent: #a6df91 }
-.sc-event-card[data-tone=interaction] { --event-accent: var(--wb-warning); border-inline-start-color: var(--event-accent) }
-.sc-event-card[data-tone=settled] { --event-accent: var(--wb-success); border-inline-start-style: double }
+.sc-event-card[data-tone=interaction] { --event-accent: var(--wb-warning) }
+.sc-event-card[data-tone=settled] { --event-accent: var(--wb-success) }
 .sc-event-card:is([data-status=running], [data-status=requires_action], [data-status=in_progress], [data-status=pending]) { --event-accent: var(--wb-warning) }
 .sc-event-card:is([data-status=completed], [data-status=answered]) { --event-accent: var(--wb-success) }
 .sc-event-card:is([data-status=failed], [data-status=declined], [data-status=blocked]) { --event-accent: var(--wb-danger) }

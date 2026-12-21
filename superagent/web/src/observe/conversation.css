@@ -21,6 +21,7 @@
 .conversation-issues li { display: flex; gap: 8px; padding: 5px 8px; align-items: center; border: 1px solid transparent; border-radius: 7px }
 .conversation-issues li:hover { background: var(--panel-raised) }
 .conversation-issues li[data-selected=true] { background: var(--wb-selected) }
+.conversation-issue-link[aria-current=true] strong { color: var(--wb-accent) }
 .conversation-issue-link { flex: 1; min-width: 0; padding-block: 5px }
 .conversation-issue-name { min-width: 0; flex: 1; display: grid }
 .conversation-issue-name strong, .conversation-issue-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }

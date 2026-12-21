@@ -20,7 +20,7 @@
 .flow-detail { margin-top: 5px; color: var(--muted); font-size: 12px; }
 .flow-detail summary, .flow-more { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .flow-detail[open] summary svg, .flow-more[aria-expanded=true] svg { transform: rotate(180deg); }
-.flow-detail > div { padding: 8px 12px; margin-top: 6px; border-left: 2px solid var(--line); background: var(--canvas); overflow-wrap: anywhere; }
+.flow-detail > div { padding: 8px 12px 8px 14px; margin-top: 6px; background: var(--canvas); overflow-wrap: anywhere; }
 .flow-more { margin: 9px 18px; font-size: 12px; color: var(--link); }
 @media (max-width: 760px) {
  .flow-canvas { padding-inline: 14px; }

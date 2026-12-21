@@ -39,7 +39,7 @@
 .router-full-reason { white-space: pre-wrap }
 .router-original { padding-top: 6px; font-size: 12px }
 .router-original button { color: var(--link); flex-wrap: wrap; text-align: left }
-.router-original .router-facts { padding-left: 12px; border-left: 2px solid var(--line) }
+.router-original .router-facts { padding-left: 14px }
 .router-panel .list-footer { width: 100% }
 @media (max-width: 760px) {
   .router-columns { display: none }

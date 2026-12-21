@@ -1132,7 +1132,13 @@ test('Live tool revisions keep the original step open and approval answers use t
     action: 'answer', interaction: 'approval-ref', answer: { outcome: 'selected', optionId: 'once' },
   }])
   await page.getByRole('button', { name: '查看事件流' }).click()
-  await expect(page.locator('.sc-event-card')).toHaveCount(6)
+  const cards = page.locator('.sc-event-card')
+  await expect(cards).toHaveCount(6)
+  const borders = await cards.evaluateAll(rows => rows.map(row => {
+    const style = getComputedStyle(row)
+    return [style.borderTop, style.borderRight, style.borderBottom, style.borderLeft]
+  }))
+  for (const sides of borders) expect(new Set(sides).size, sides.join(', ')).toBe(1)
   await expect(page.locator('[data-event-type="agent.tool_call"]')).toHaveAttribute('data-event-id', 'updated')
 })
 

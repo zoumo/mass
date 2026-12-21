@@ -47,13 +47,13 @@
 .path-tools, .path-selection, .path-outbox { padding: 12px clamp(14px, 3cqw, 25px); border-top: 1px solid var(--line); }
 .path-tools button, .path-outbox h3 { color: var(--text); font-weight: 550; }
 .path-detail-title { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-.path-detail-title h3 { font-size: 15px; font-weight: 600; }
+.path-detail-title h3 { color: var(--wb-accent); font-size: 15px; font-weight: 600; }
 .path-detail-title button { padding: 6px; }
 .path-fields { display: grid; gap: 6px; margin-top: 10px; font-size: 13px; }
 .path-fields div { display: grid; grid-template-columns: minmax(85px, 18%) minmax(0, 1fr); gap: 10px; }
 .path-fields dt { color: var(--muted); }
 .path-fields dd { white-space: pre-wrap; overflow-wrap: anywhere; }
-.path-selection { border-left: 3px solid var(--teal); }
+.path-selection { background: var(--wb-selected); padding-left: calc(clamp(14px, 3cqw, 25px) + 3px); }
 .path-selection:focus-visible { outline-offset: -3px; }
 .path-link { width: fit-content; margin-top: 12px; font-size: 13px; }
 .path-unmatched { border-top: 1px solid var(--line); padding-top: 14px; }

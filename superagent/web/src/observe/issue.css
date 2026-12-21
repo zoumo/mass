@@ -20,7 +20,7 @@
 .issue-row-text strong { font-weight: 640 }
 .issue-row-text small { display: inline-block; margin-left: 9px; font-size: 11px; color: var(--muted) }
 .issue-row-text p { color: var(--muted); font-size: 13px }
-.issue-row-facts { margin: 0 clamp(12px,3vw,48px) 14px; padding: 14px; border-left: 2px solid var(--line); background: var(--canvas); border-radius: 0 6px 6px 0; font-size: 13px }
+.issue-row-facts { margin: 0 clamp(12px,3vw,48px) 14px; padding: 14px 14px 14px 16px; background: var(--canvas); border-radius: 6px; font-size: 13px }
 .issue-row-facts dl { display: grid; gap: 6px; margin-bottom: 12px }
 .issue-fact { display: grid; grid-template-columns: minmax(75px,auto) minmax(0,1fr); gap: 12px }
 .issue-fact dt { color: var(--muted) }
