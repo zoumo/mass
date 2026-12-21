@@ -326,6 +326,52 @@ func TestGitHubLabelFilterMigrationContinuesAllowedPullPending(t *testing.T) {
 	require.Equal(t, []string{"legacy-pr"}, recorder.submitted())
 }
 
+func TestGitHubLabelFilterMigrationContinuesLegacyPullCommentPending(t *testing.T) {
+	const repo = "demo/project"
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "github.sqlite")
+	off := githubConfig{
+		AccountID: "1", DatabasePath: path,
+		Repositories: []githubRepository{{Repository: repo}},
+	}
+	on := off
+	on.LabelFilterEnabled = true
+
+	store, closeStore, err := openGitHubStore(ctx, off)
+	require.NoError(t, err)
+	payload := policyQueuedPayload(t, "legacy-pull-comment", githubObjectURL(repo, "pull", 42),
+		map[string]any{"objectType": "issue_comment", "number": 42},
+		&githubReplyTarget{
+			Version: 1, Kind: "discussion_comment", Repository: repo,
+			SubjectType: "pull_request", Number: 42, SubjectID: "7042",
+		})
+	_, err = store.db.ExecContext(ctx, `INSERT INTO github_pending (account_id, repository, message_id, payload)
+		VALUES ('1', ?, ?, ?)`, repo, "legacy-pull-comment", payload)
+	require.NoError(t, err)
+	closeStore()
+
+	now := time.Now().UTC().Truncate(time.Second)
+	server := newPolicyPullServer(t, repo, now.Add(-time.Hour))
+	coreServer, recorder := newPolicyCoreServer(t)
+	t.Cleanup(coreServer.Close)
+	core, err := coreclient.New(coreServer.URL, time.Second, strings.Repeat("x", 32), githubSource, "1")
+	require.NoError(t, err)
+
+	store, closeStore, err = openGitHubStore(ctx, on)
+	require.NoError(t, err)
+	t.Cleanup(closeStore)
+	trigger := githubTrigger{
+		config: on, store: store, core: core,
+		api: newGitHubAPI(server.URL, "fixture", time.Second), interval: time.Minute,
+		log: json.NewEncoder(io.Discard),
+	}
+	delivery, err := store.delivery(repo)
+	require.NoError(t, err)
+	require.NoError(t, trigger.deliver(ctx, repo, delivery))
+	require.Equal(t, []string{"legacy-pull-comment"}, recorder.submitted())
+	require.Zero(t, policyPendingCount(t, store, repo, ""))
+}
+
 func TestGitHubLabelFilterUnknownReceiptDoesNotReplayAfterRecovery(t *testing.T) {
 	const repo = "demo/project"
 	ctx := t.Context()
@@ -368,6 +414,10 @@ func TestGitHubLabelFilterUnknownReceiptDoesNotReplayAfterRecovery(t *testing.T)
 	require.NoError(t, trigger.deliver(ctx, repo, delivery))
 	require.EqualValues(t, 1, coreRequests.Load())
 	require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
+	unknown, err := store.loadGitHubObject(repo, object)
+	require.NoError(t, err)
+	require.Equal(t, "unknown", unknown.Policy.InFlight)
+	require.Equal(t, "core_receipt_unknown", unknown.Policy.LastError)
 
 	issue.set([]string{githubLabelFollowUp, githubLabelIgnore}, "OPEN", false)
 	delivery, err = store.delivery(repo)

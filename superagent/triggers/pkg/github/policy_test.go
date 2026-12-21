@@ -753,6 +753,32 @@ func policyObjectPayload(repo, collection string, number int, id string) ([]byte
 	})
 }
 
+func policyQueuedPayload(t *testing.T, id, threadID string, meta map[string]any, target *githubReplyTarget) []byte {
+	t.Helper()
+	var rawMeta json.RawMessage
+	if meta != nil {
+		var err error
+		rawMeta, err = json.Marshal(meta)
+		require.NoError(t, err)
+	}
+	var rawTarget json.RawMessage
+	if target != nil {
+		var err error
+		rawTarget, err = json.Marshal(target)
+		require.NoError(t, err)
+	}
+	payload, err := json.Marshal(coreclient.TriggerSubmission{
+		OperationID: id,
+		Message: coreclient.TriggerMessage{
+			RoutingPolicy: "router", SourceMessageID: id, ThreadID: threadID,
+			Content: []events.ContentBlock{events.Text(id)}, Meta: rawMeta,
+		},
+		ReplyTarget: rawTarget,
+	})
+	require.NoError(t, err)
+	return payload
+}
+
 func policySnapshotItem(key string, data []byte) githubObservation {
 	return githubObservation{Key: key, Data: data, UpdatedAt: time.Now().UTC()}
 }
@@ -832,6 +858,206 @@ func TestGitHubQueuedObjectRejectsConflictingMetadata(t *testing.T) {
 		submission("https://github.com/demo/project/issues/42?notification_referrer_id=1", "issue", 42))
 	require.True(t, ok)
 	require.Equal(t, githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 42}, object)
+}
+
+func TestGitHubQueuedObjectResolvesCommentEvidence(t *testing.T) {
+	const repo = "demo/project"
+	pullThread := githubObjectURL(repo, "pull", 30)
+	issueThread := githubObjectURL(repo, "issues", 42)
+	reply := func(subjectType string, number int) *githubReplyTarget {
+		return &githubReplyTarget{
+			Version: 1, Kind: "discussion_comment", Repository: repo,
+			SubjectType: subjectType, Number: number, SubjectID: "1",
+		}
+	}
+	pull := githubObjectID{Kind: githubObjectPullKind, Repository: repo, Number: 30}
+	issue := githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 42}
+	for _, tc := range []struct {
+		name     string
+		threadID string
+		meta     map[string]any
+		target   *githubReplyTarget
+		want     githubObjectID
+		ok       bool
+	}{
+		{
+			name: "pull issue comment", threadID: pullThread,
+			meta:   map[string]any{"objectType": "issue_comment", "number": 30},
+			target: reply("pull_request", 30), want: pull, ok: true,
+		},
+		{
+			name: "pull issue comment without reply target", threadID: pullThread,
+			meta: map[string]any{"objectType": "issue_comment", "number": 30},
+			want: pull, ok: true,
+		},
+		{
+			name: "issue issue comment", threadID: issueThread,
+			meta:   map[string]any{"objectType": "issue_comment", "number": 42},
+			target: reply("issue", 42), want: issue, ok: true,
+		},
+		{
+			name: "issue issue comment without reply target", threadID: issueThread,
+			meta: map[string]any{"objectType": "issue_comment", "number": 42},
+			want: issue, ok: true,
+		},
+		{
+			name: "pull review comment", threadID: pullThread,
+			meta:   map[string]any{"objectType": "review_comment", "number": 30},
+			target: reply("pull_request", 30), want: pull, ok: true,
+		},
+		{
+			name: "legacy parent URL", threadID: pullThread,
+			want: pull, ok: true,
+		},
+		{
+			name:   "legacy reply target without parent URL",
+			meta:   map[string]any{"objectType": "issue_comment", "number": 30},
+			target: reply("pull_request", 30), want: pull, ok: true,
+		},
+		{
+			name: "explicit pull metadata without parent URL",
+			meta: map[string]any{"objectType": "pull_request", "number": 30},
+			want: pull, ok: true,
+		},
+		{
+			name: "ambiguous issue comment without object evidence",
+			meta: map[string]any{"objectType": "issue_comment", "number": 30},
+		},
+		{
+			name: "explicit type conflicts with parent URL", threadID: pullThread,
+			meta:   map[string]any{"objectType": "issue", "number": 30},
+			target: reply("pull_request", 30),
+		},
+		{
+			name: "comment number conflicts with parent URL", threadID: pullThread,
+			meta:   map[string]any{"objectType": "issue_comment", "number": 31},
+			target: reply("pull_request", 30),
+		},
+		{
+			name: "reply target conflicts with parent URL", threadID: pullThread,
+			meta:   map[string]any{"objectType": "issue_comment", "number": 30},
+			target: reply("issue", 30),
+		},
+		{
+			name: "reply target repository conflicts", threadID: pullThread,
+			meta: map[string]any{"objectType": "issue_comment", "number": 30},
+			target: &githubReplyTarget{
+				Version: 1, Kind: "discussion_comment", Repository: "demo/other",
+				SubjectType: "pull_request", Number: 30, SubjectID: "1",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := policyQueuedPayload(t, "message", tc.threadID, tc.meta, tc.target)
+			object, ok := githubQueuedObject(repo, payload)
+			require.Equal(t, tc.ok, ok)
+			require.Equal(t, tc.want, object)
+		})
+	}
+}
+
+func TestGitHubLabelFilterDeliversPullIssueComment(t *testing.T) {
+	const repo = "demo/project"
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Second)
+	server := newPolicyPullServer(t, repo, now.Add(-time.Hour))
+	coreServer, recorder := newPolicyCoreServer(t)
+	t.Cleanup(coreServer.Close)
+	core, err := coreclient.New(coreServer.URL, time.Second, strings.Repeat("x", 32), githubSource, "1")
+	require.NoError(t, err)
+	config := githubConfig{
+		AccountID: "1", LabelFilterEnabled: true, DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+		Repositories: []githubRepository{{Repository: repo}},
+	}
+	store, closeStore, err := openGitHubStore(ctx, config)
+	require.NoError(t, err)
+	t.Cleanup(closeStore)
+	object := githubObjectID{Kind: githubObjectPullKind, Repository: repo, Number: 42}
+	watch := githubStreamState{Active: true}
+	err = store.commitGitHubObject(githubObjectCommit{
+		Repository: githubRepository{Repository: repo}, Object: object,
+		Policy: githubPolicyRecord{
+			Kind: object.Kind, Number: object.Number, State: githubPolicyFollow,
+			Admitted: true, EverFollowed: true,
+		},
+		Watch: &watch, EnabledAt: now.Add(-time.Hour),
+	})
+	require.NoError(t, err)
+	payload := policyQueuedPayload(t, "pull-comment-42", githubObjectURL(repo, "pull", 42),
+		map[string]any{"objectType": "issue_comment", "number": 42},
+		&githubReplyTarget{
+			Version: 1, Kind: "discussion_comment", Repository: repo,
+			SubjectType: "pull_request", Number: 42, SubjectID: "7042",
+		})
+	_, err = store.db.ExecContext(ctx, `INSERT INTO github_pending (account_id, repository, message_id, payload)
+		VALUES ('1', ?, ?, ?)`, repo, "pull-comment-42", payload)
+	require.NoError(t, err)
+	trigger := githubTrigger{
+		config: config, store: store, core: core,
+		api: newGitHubAPI(server.URL, "fixture", time.Second), interval: time.Minute,
+		log: json.NewEncoder(io.Discard),
+	}
+	delivery, err := store.delivery(repo)
+	require.NoError(t, err)
+	require.NoError(t, trigger.deliver(ctx, repo, delivery))
+	require.Equal(t, []string{"pull-comment-42"}, recorder.submitted())
+	require.Zero(t, policyPendingCount(t, store, repo, ""))
+	state, err := store.loadGitHubObject(repo, object)
+	require.NoError(t, err)
+	require.Equal(t, "accepted", state.Policy.InFlight)
+	require.Empty(t, state.Policy.LastError)
+	status, err := store.readStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "accepted", status.Repositories[repo].Objects[object.key()].InFlight)
+}
+
+func TestGitHubLabelFilterRejectsConflictAndClearsPendingInFlight(t *testing.T) {
+	const repo = "demo/project"
+	ctx := t.Context()
+	config := githubConfig{
+		AccountID: "1", LabelFilterEnabled: true, DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+		Repositories: []githubRepository{{Repository: repo}},
+	}
+	store, closeStore, err := openGitHubStore(ctx, config)
+	require.NoError(t, err)
+	t.Cleanup(closeStore)
+	object := githubObjectID{Kind: githubObjectPullKind, Repository: repo, Number: 30}
+	watch := githubStreamState{Active: true}
+	err = store.commitGitHubObject(githubObjectCommit{
+		Repository: githubRepository{Repository: repo}, Object: object,
+		Policy: githubPolicyRecord{
+			Kind: object.Kind, Number: object.Number, State: githubPolicyFollow,
+			Admitted: true, EverFollowed: true, InFlight: "pending",
+		},
+		Watch: &watch, EnabledAt: time.Now().UTC().Add(-time.Hour),
+	})
+	require.NoError(t, err)
+	payload := policyQueuedPayload(t, "conflicting-30", githubObjectURL(repo, "pull", 30),
+		map[string]any{"objectType": "issue", "number": 30},
+		&githubReplyTarget{
+			Version: 1, Kind: "discussion_comment", Repository: repo,
+			SubjectType: "pull_request", Number: 30, SubjectID: "7030",
+		})
+	_, err = store.db.ExecContext(ctx, `INSERT INTO github_pending (account_id, repository, message_id, payload)
+		VALUES ('1', ?, ?, ?)`, repo, "conflicting-30", payload)
+	require.NoError(t, err)
+	core, err := coreclient.New("http://127.0.0.1:1", time.Second, strings.Repeat("x", 32), githubSource, "1")
+	require.NoError(t, err)
+	trigger := githubTrigger{config: config, store: store, core: core, log: json.NewEncoder(io.Discard)}
+	delivery, err := store.delivery(repo)
+	require.NoError(t, err)
+	require.NoError(t, trigger.deliver(ctx, repo, delivery))
+	require.Equal(t, 1, policyPendingCount(t, store, repo, "github_object_unverified"))
+	require.Zero(t, policyPendingCount(t, store, repo, ""))
+	state, err := store.loadGitHubObject(repo, object)
+	require.NoError(t, err)
+	require.Equal(t, "rejected", state.Policy.InFlight)
+	require.Equal(t, "github_object_unverified", state.Policy.LastError)
+	status, err := store.readStatus(ctx)
+	require.NoError(t, err)
+	identity := status.Repositories[repo].Objects[object.key()]
+	require.Equal(t, "rejected", identity.InFlight)
+	require.Equal(t, "github_object_unverified", identity.LastError)
 }
 
 var _ = githubv4.Int(0)
