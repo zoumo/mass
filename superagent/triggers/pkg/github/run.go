@@ -715,7 +715,7 @@ func (t *githubTrigger) deliverFiltered(ctx context.Context, name string, curren
 		}
 		queue = append(queue, pendingObject{object: object, item: item})
 	}
-	if err := t.store.rejectPending(invalid, "github_object_unverified"); err != nil {
+	if err := t.store.rejectPending(name, invalid, "github_object_unverified"); err != nil {
 		return errors.New("cannot reject unidentified GitHub pending messages")
 	}
 	repo, ok := t.config.repository(name)

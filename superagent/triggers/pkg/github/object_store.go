@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
@@ -382,39 +383,73 @@ func githubQueuedObject(repo string, payload []byte) (githubObjectID, bool) {
 		return githubObjectID{}, false
 	}
 	fromThread, threadOK := githubObjectIDFromThread(repo, submission.Message.ThreadID)
-	fromMeta, metaOK := githubQueuedObjectFromMeta(repo, submission.Message.Meta)
-	if threadOK && metaOK && fromThread != fromMeta {
+	fromMeta := githubQueuedObjectMeta(submission.Message.Meta)
+	fromTarget, targetInvalid := githubQueuedObjectReplyTarget(repo, submission.ReplyTarget)
+	if targetInvalid {
 		return githubObjectID{}, false
 	}
+	var object githubObjectID
 	if threadOK {
-		return fromThread, true
+		object = fromThread
+	} else if metaObject, ok := fromMeta.object(repo); ok {
+		object = metaObject
+	} else if targetObject, ok := fromTarget.object(repo); ok {
+		object = targetObject
+	} else {
+		kind := fromMeta.Kind
+		if kind == "" {
+			kind = fromTarget.Kind
+		}
+		number := fromMeta.Number
+		if number == 0 {
+			number = fromTarget.Number
+		}
+		object = githubObjectID{Kind: kind, Repository: repo, Number: number}
 	}
-	if metaOK {
-		return fromMeta, true
+	if !object.valid() || !fromMeta.matches(object) || !fromTarget.matches(object) {
+		return githubObjectID{}, false
 	}
-	return githubObjectID{}, false
+	return object, true
 }
 
-func githubQueuedObjectFromMeta(repo string, rawMeta json.RawMessage) (githubObjectID, bool) {
-	if len(rawMeta) == 0 {
+type githubQueuedObjectEvidence struct {
+	Kind   string
+	Number int
+}
+
+func (e githubQueuedObjectEvidence) object(repo string) (githubObjectID, bool) {
+	if e.Kind == "" || e.Number <= 0 {
 		return githubObjectID{}, false
+	}
+	object := githubObjectID{Kind: e.Kind, Repository: repo, Number: e.Number}
+	return object, object.valid()
+}
+
+func (e githubQueuedObjectEvidence) matches(object githubObjectID) bool {
+	return (e.Kind == "" || e.Kind == object.Kind) && (e.Number == 0 || e.Number == object.Number)
+}
+
+func githubQueuedObjectMeta(rawMeta json.RawMessage) githubQueuedObjectEvidence {
+	if len(rawMeta) == 0 {
+		return githubQueuedObjectEvidence{}
 	}
 	var meta map[string]json.RawMessage
 	if json.Unmarshal(rawMeta, &meta) != nil {
-		return githubObjectID{}, false
+		return githubQueuedObjectEvidence{}
 	}
 	var objectType string
 	if json.Unmarshal(meta["objectType"], &objectType) != nil {
-		return githubObjectID{}, false
+		return githubQueuedObjectEvidence{}
 	}
 	var kind string
 	switch objectType {
-	case "issue", "issue_comment":
+	case "issue":
 		kind = githubObjectIssueKind
 	case "pull_request", "pull_request_ci", "review", "review_comment":
 		kind = githubObjectPullKind
+	case "issue_comment":
 	default:
-		return githubObjectID{}, false
+		return githubQueuedObjectEvidence{}
 	}
 	var number int
 	if raw := bytes.TrimSpace(meta["number"]); len(raw) > 0 {
@@ -425,8 +460,34 @@ func githubQueuedObjectFromMeta(repo string, rawMeta json.RawMessage) (githubObj
 			}
 		}
 	}
-	object := githubObjectID{Kind: kind, Repository: repo, Number: number}
-	return object, object.valid()
+	if number < 0 {
+		number = 0
+	}
+	return githubQueuedObjectEvidence{Kind: kind, Number: number}
+}
+
+func githubQueuedObjectReplyTarget(repo string, rawTarget json.RawMessage) (githubQueuedObjectEvidence, bool) {
+	if len(bytes.TrimSpace(rawTarget)) == 0 {
+		return githubQueuedObjectEvidence{}, false
+	}
+	var target githubReplyTarget
+	if json.Unmarshal(rawTarget, &target) != nil {
+		return githubQueuedObjectEvidence{}, false
+	}
+	if target.Repository != "" && !strings.EqualFold(target.Repository, repo) {
+		return githubQueuedObjectEvidence{}, true
+	}
+	var kind string
+	switch strings.ToLower(target.SubjectType) {
+	case "issue":
+		kind = githubObjectIssueKind
+	case "pull_request":
+		kind = githubObjectPullKind
+	}
+	if target.Number < 0 {
+		return githubQueuedObjectEvidence{}, true
+	}
+	return githubQueuedObjectEvidence{Kind: kind, Number: target.Number}, false
 }
 
 func (s githubStore) pendingItems(repository string) ([]githubPendingItem, error) {
@@ -448,7 +509,7 @@ func (s githubStore) pendingItems(repository string) ([]githubPendingItem, error
 	return items, rows.Err()
 }
 
-func (s githubStore) rejectPending(sequences []int64, code string) error {
+func (s githubStore) rejectPending(repo string, sequences []int64, code string) error {
 	if len(sequences) == 0 {
 		return nil
 	}
@@ -456,6 +517,80 @@ func (s githubStore) rejectPending(sequences []int64, code string) error {
 		for _, sequence := range sequences {
 			if _, err := tx.ExecContext(s.ctx, `UPDATE github_pending SET rejection_code = ?
 				WHERE account_id = ? AND sequence = ? AND rejection_code = ''`, code, s.accountID, sequence); err != nil {
+				return err
+			}
+		}
+		active := make(map[githubObjectID]bool)
+		rows, err := tx.QueryContext(s.ctx, `SELECT payload FROM github_pending
+			WHERE account_id = ? AND repository = ? AND rejection_code = ''`, s.accountID, repo)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var payload []byte
+			if err := rows.Scan(&payload); err != nil {
+				rows.Close()
+				return err
+			}
+			if object, ok := githubQueuedObject(repo, payload); ok {
+				active[object] = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+
+		type pendingPolicy struct {
+			object  githubObjectID
+			version uint64
+			policy  githubPolicyRecord
+		}
+		var pending []pendingPolicy
+		rows, err = tx.QueryContext(s.ctx, `SELECT scope, version, data FROM github_snapshots
+			WHERE account_id = ? AND repository = ? AND object_key = ? AND scope GLOB ?`,
+			s.accountID, repo, githubPolicySnapshotKey, githubObjectScopePrefix+"*")
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var scope string
+			var version uint64
+			var data []byte
+			if err := rows.Scan(&scope, &version, &data); err != nil {
+				rows.Close()
+				return err
+			}
+			object, ok := parseGitHubObjectScope(repo, scope)
+			if !ok || active[object] {
+				continue
+			}
+			var policy githubPolicyRecord
+			if json.Unmarshal(data, &policy) != nil || policy.InFlight != "pending" {
+				continue
+			}
+			pending = append(pending, pendingPolicy{object: object, version: version, policy: policy})
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, item := range pending {
+			item.policy.InFlight = "rejected"
+			item.policy.LastError = code
+			item.policy.Revision = item.version + 1
+			data, err := json.Marshal(item.policy)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(s.ctx, githubUpsertSnapshot, s.accountID, repo, item.object.scope(),
+				githubPolicySnapshotKey, item.policy.Revision, githubTimeValue(item.policy.CheckedAt), data); err != nil {
 				return err
 			}
 		}
