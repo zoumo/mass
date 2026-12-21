@@ -1,0 +1,37 @@
+verification/issueticketdelivery/Delivery.tla
+  s_1229c567c6f589::t_6bb8a84dc0110e 2,5-9,11-12,14-15,18-24,27-38,40-45,47-94,107,119-126,129-132,137-139,141-142,146-155,157-160,163,165
+  s_1229c567c6f589::t_66f28c277afaf7 25-26,39,95-106,108-118,143,162
+verification/issueticketdelivery/checks.json
+  s_1229c567c6f589::t_d6cc80a685057b 6,11-12,30,32-36,43,53,58-88,93,95-96,98-118,123-126
+verification/issueticketdelivery/README.md
+  s_1229c567c6f589::t_16ac2e8ed862fe 14-19,23-42
+superagent/core/pkg/server/issueticket_delivery_replay_test.go
+  s_1229c567c6f589::t_bb2c495d6e6488 11-12,339-341,351,363,377,387,393-394,396,399,405-406,408,410,414
+  s_1229c567c6f589::t_e940f8f106103c 71,74,77,79,83-87,144,146,169,174,185,192,248-268,270-278,283,292-293,297-305,307-333,335-338,342-350,352-362,364-376,378-386,388-392,395,397-398,400-404,407,409,411-413,415-420
+  s_1229c567c6f589::t_78df15a081654a 1-10,13-70,72-73,75-76,78,80-82,88-143,145,147-168,170-173,175-184,186-191,193-247,269,279-282,284-291,294-296,306,334,421
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "4fa3fd69d0f249f89792e564df890382a2b761e7",
+  "prompts": {},
+  "sessions": {
+    "s_1229c567c6f589": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29991-0ead-7da2-840f-da01e7bf3231",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_16ac2e8ed862fe": 1,
+    "t_66f28c277afaf7": 1,
+    "t_6bb8a84dc0110e": 1,
+    "t_78df15a081654a": 1,
+    "t_bb2c495d6e6488": 1,
+    "t_d6cc80a685057b": 1,
+    "t_e940f8f106103c": 1
+  }
+}
