@@ -1,5 +1,72 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { main, routing } from './endpoints.mjs'
+
+async function checkSearchWidths(page: Page, list: Locator, toggle: Locator, value: string) {
+  const input = list.getByRole('searchbox')
+  const clear = list.getByRole('button', { name: '清除搜索' })
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(toggle).toHaveText(value)
+    await expect(clear).toBeInViewport({ ratio: 1 })
+    expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+    await toggle.click()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue(value)
+    await expect(input).toHaveCSS('height', width === 1440 ? '30px' : '36px')
+    await expect(clear).toBeInViewport({ ratio: 1 })
+    expect(await input.evaluate(el => el.clientWidth)).toBeGreaterThan(120)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await input.press('Escape')
+    await expect(toggle).toBeFocused()
+  }
+}
+
+test('Diagnostic messages keep the Thread filter when closing a deep link and support narrow searches', async ({ page, request }) => {
+  const { items: [row] } = await (await request.get('/apis/core/v1/trigger-messages?limit=1')).json()
+  const query = new URLSearchParams({ view: 'messages', threadId: row.threadId, mode: 'records' })
+  await page.goto('/console/?' + query + '&id=' + encodeURIComponent(row.id))
+  await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(page).toHaveURL('/console/?' + query)
+  await expect(page.getByRole('heading', { name: '消息', exact: true })).toBeVisible()
+  const toggle = page.getByRole('button', { name: '按线程 ID 筛选' })
+  const input = page.getByRole('searchbox')
+  const clear = page.getByRole('button', { name: '清除搜索' })
+  await expect(toggle).toHaveText(row.threadId)
+  const missing = 'dws:missing/' + '长线程名'.repeat(16) + '?q=a+b#end'
+  await toggle.press('Enter')
+  await expect(input).toHaveValue(row.threadId)
+  await input.fill(missing)
+  await input.press('Enter')
+  await expect(toggle).toBeFocused()
+  await expect(page.getByText('没有匹配的消息')).toBeVisible()
+  query.set('threadId', missing)
+  await expect(page).toHaveURL('/console/?' + query)
+  await checkSearchWidths(page, page.locator('.diag-table-panel'), toggle, missing)
+  await clear.click()
+  await expect(page).toHaveURL('/console/?view=messages&mode=records')
+  await expect(toggle).toBeFocused()
+  await expect(page.getByRole('table').getByRole('button').first()).toBeVisible()
+})
+
+test('Diagnostic messages keep other scopes separate from the Thread search', async ({ page }) => {
+  const clearFilter = page.getByRole('button', { name: '清除筛选' })
+  const toggle = page.getByRole('button', { name: '按线程 ID 筛选' })
+  const href = '/console/?view=messages&issueId=mass-i1&mode=records'
+  await page.goto(href)
+  await toggle.click()
+  const input = page.getByRole('searchbox')
+  await expect(input).toHaveValue('')
+  await input.fill('draft')
+  await page.getByRole('button', { name: '清除搜索' }).click()
+  await expect(input).toBeFocused()
+  await expect(page).toHaveURL(href)
+  await clearFilter.click()
+  await expect(page).toHaveURL('/console/?view=messages&mode=records')
+  await page.goto('/console/?view=outbox&threadId=dws%3Atest')
+  await expect(toggle).toHaveCount(0)
+  await clearFilter.click()
+  await expect(page).toHaveURL('/console/?view=outbox')
+})
 
 test('Session search keeps IME drafts and restores applied filters on Escape and history navigation', async ({ page }) => {
   const filters = new URLSearchParams({
@@ -51,25 +118,10 @@ for (const [view, origin, key, label, min] of [
     const list = page.getByRole('complementary', { name: view === 'sessions' ? 'Session 列表' : '最近消息' })
     const toggle = list.getByRole('button', { name: label })
     const clear = list.getByRole('button', { name: '清除搜索' })
-    const input = list.getByRole('searchbox')
     await expect(list.getByText(/没有匹配的/)).toBeVisible()
     await page.getByRole('separator', { name: /调整.*列表宽度/ }).press('Home')
     await expect(list).toHaveCSS('width', min + 'px')
-    for (const width of [1280, 320, 390]) {
-      await page.setViewportSize({ width, height: 844 })
-      await expect(toggle).toHaveText(value)
-      await expect(clear).toBeInViewport({ ratio: 1 })
-      expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
-      await toggle.click()
-      await expect(input).toBeFocused()
-      await expect(input).toHaveValue(value)
-      await expect(input).toHaveCSS('height', width === 1280 ? '30px' : '36px')
-      await expect(clear).toBeInViewport({ ratio: 1 })
-      expect(await input.evaluate(el => el.clientWidth)).toBeGreaterThan(120)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-      await input.press('Escape')
-      await expect(toggle).toBeFocused()
-    }
+    await checkSearchWidths(page, list, toggle, value)
     await clear.click()
     await expect(toggle).toBeFocused()
     await expect(page).toHaveURL(href)
