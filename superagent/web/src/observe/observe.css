@@ -67,6 +67,7 @@ input::placeholder, textarea::placeholder { color: var(--faint) }
 .source-line { flex-wrap: wrap; gap: 10px; margin-bottom: 14px; font-size: 12px }
 .source-tag { padding: 2px 8px; color: var(--text); background: var(--panel-raised); border-radius: 5px; font-weight: 650 }
 .acceptance { color: var(--muted); gap: 4px }
+.detail-body > h2 { font-size: clamp(19px, 2vw, 27px); line-height: 1.45; letter-spacing: -.025em; font-weight: 630 }
 .message-meta { gap: 16px; flex-wrap: wrap; margin-block: 11px 22px; color: var(--muted); font-size: 12px }
 .message-meta span { gap: 6px }
 .message-meta svg { width: 14px; height: 14px }
