@@ -57,6 +57,8 @@ type Server struct {
 	listenAuthority              string
 }
 
+const defaultIdleReminderDelay = time.Minute
+
 // MassdMountPath is the Core HTTP prefix for the embedded MASS instance.
 const MassdMountPath = "/apis/massd"
 

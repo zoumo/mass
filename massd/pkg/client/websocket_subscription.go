@@ -57,11 +57,12 @@ type Subscription struct {
 	queueWait  time.Duration
 	queueSpace chan struct{}
 
-	mu       sync.Mutex
-	queue    chan events.SessionEvent
-	done     chan struct{}
-	terminal error
-	finished bool
+	mu               sync.Mutex
+	queue            chan events.SessionEvent
+	done             chan struct{}
+	terminal         error
+	finished         bool
+	cleanServerClose bool
 
 	closeOnce sync.Once
 	closeErr  error
@@ -222,6 +223,38 @@ func (s *Subscription) Err() error {
 	return s.terminal
 }
 
+// Unsubscribe asks the server to finish forwarding accepted events. A nil
+// result confirms a clean subscription/closed notification. The existing
+// Next consumer must still read through io.EOF to process the queued events.
+// On failure the caller should Close the observation.
+func (s *Subscription) Unsubscribe(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.Err(); err != nil {
+		return err
+	}
+	params := subscribeResult{SubscriptionID: s.id}
+	err := s.conn.Call(ctx, "session/unsubscribe", params, nil, s.stream.callOptions(ctx)...)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// The ordered closed notification precedes the reply. Its handler can
+	// release the connection before Call receives the reply.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cleanServerClose {
+		return nil
+	}
+	if s.terminal != nil {
+		return s.terminal
+	}
+	if err != nil {
+		return s.client.callError(ctx, s.stream, err)
+	}
+	return errors.New("session/unsubscribe returned without subscription/closed")
+}
+
 // Close releases only this observation's connection. It does not send any
 // Session close or cancel command.
 func (s *Subscription) Close() error {
@@ -345,7 +378,12 @@ func (s *Subscription) finish(err error) {
 }
 
 func (s *Subscription) finishFromServer(err error) {
-	s.finish(err)
+	s.mu.Lock()
+	if !s.finished {
+		s.cleanServerClose = errors.Is(err, io.EOF)
+		s.setFinishedLocked(err)
+	}
+	s.mu.Unlock()
 	go func() { _ = s.closeTransport() }()
 }
 

@@ -407,6 +407,7 @@ func TestClientBusinessSubscriptionPreservesBusinessOverflow(t *testing.T) {
 	require.ErrorAs(t, err, &operation)
 	require.Equal(t, "resource_exhausted", operation.Code)
 	require.Equal(t, "slow_subscriber", operation.Reason)
+	require.ErrorIs(t, sub.Unsubscribe(t.Context()), err)
 	require.Zero(t, fixture.api.cancelCount())
 }
 
@@ -577,4 +578,119 @@ func TestInProcessSlowChatSubscriptionTimesOutWithoutClosingOtherConnections(t *
 	require.Equal(t, third, nextClientSubscription(t, fast).EventID)
 	require.NoError(t, c.GetSession(ctx, ref, &found))
 	require.Equal(t, session.Status.State, found.Status.State)
+}
+
+func TestUnsubscribePreservesOrderedTail(t *testing.T) {
+	for _, mode := range []string{"websocket", "in-process"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newClientSubscriptionFixture(t)
+			var c *client.Client
+			if mode == "websocket" {
+				c = newTestClient(t, websocketURL(f.http), "test-token")
+			} else {
+				var err error
+				c, err = client.NewInProcess(f.transport.Connect, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 32})
+				require.NoError(t, err)
+			}
+			t.Cleanup(func() { require.NoError(t, c.Close()) })
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			sub, err := c.SubscribeBusiness(ctx, resource.SessionRef{SessionID: "observed"})
+			require.NoError(t, err)
+			tail := []events.SessionEvent{clientSubscriptionEvent(t, "first"), clientSubscriptionEvent(t, "second")}
+			for _, event := range tail {
+				require.NoError(t, f.broadcast.Publish(event))
+			}
+			require.NoError(t, sub.Unsubscribe(ctx))
+			for _, want := range tail {
+				got, err := sub.Next(ctx)
+				require.NoError(t, err)
+				require.Equal(t, want.EventID, got.EventID)
+			}
+			_, err = sub.Next(ctx)
+			require.ErrorIs(t, err, io.EOF)
+			require.NoError(t, sub.Close())
+			require.Zero(t, f.api.cancelCount())
+		})
+	}
+}
+
+func TestUnsubscribeRequiresServerClosure(t *testing.T) {
+	for _, mode := range []string{"local close", "timeout", "disconnect", "reply only", "remote error", "closed without reply"} {
+		t.Run(mode, func(t *testing.T) {
+			requested := make(chan struct{})
+			server := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
+				for {
+					var req struct {
+						ID     json.RawMessage `json:"id"`
+						Method string          `json:"method"`
+					}
+					if conn.ReadJSON(&req) != nil {
+						return
+					}
+					var result any
+					switch req.Method {
+					case "initialize":
+						result = map[string]any{"protocolVersion": rpcwire.Version, "serverInfo": map[string]string{"name": "mass", "version": "test"}}
+					case "session/subscribe":
+						result = map[string]string{"subscriptionId": "one"}
+					case "session/unsubscribe":
+						close(requested)
+						switch mode {
+						case "local close", "timeout":
+							_, _, _ = conn.ReadMessage()
+							return
+						case "disconnect":
+							return
+						case "remote error", "closed without reply":
+							params := map[string]any{"subscriptionId": "one"}
+							if mode == "remote error" {
+								params["error"] = map[string]string{"code": "unavailable", "reason": "lost", "message": "lost"}
+							}
+							_ = conn.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "subscription/closed", "params": params})
+							return
+						}
+					default:
+						return
+					}
+					if conn.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result}) != nil {
+						return
+					}
+				}
+			})
+			c := newTestClient(t, websocketURL(server), "")
+			t.Cleanup(func() { require.NoError(t, c.Close()) })
+			sub, err := c.SubscribeBusiness(t.Context(), resource.SessionRef{SessionID: "observed"})
+			require.NoError(t, err)
+			timeout := 3 * time.Second
+			if mode == "timeout" {
+				timeout = 250 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
+			defer cancel()
+			result := make(chan error, 1)
+			go func() { result <- sub.Unsubscribe(ctx) }()
+			select {
+			case <-requested:
+			case <-ctx.Done():
+				t.Fatal("missing unsubscribe request")
+			}
+			if mode == "local close" {
+				require.NoError(t, sub.Close())
+			}
+			err = <-result
+			switch mode {
+			case "closed without reply":
+				require.NoError(t, err)
+			case "timeout":
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			case "remote error":
+				var op *runtime.OperationError
+				require.ErrorAs(t, err, &op)
+				require.Equal(t, "lost", op.Reason)
+			default:
+				require.Error(t, err)
+			}
+		})
+	}
 }
