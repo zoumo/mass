@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -47,6 +48,7 @@ type ticketWatch struct {
 	sub     *client.Subscription
 	mu      sync.Mutex
 	timer   *time.Timer
+	drain   chan uint64
 	gen     uint64
 	closed  bool
 }
@@ -87,10 +89,11 @@ func (w *ticketWatch) closeIfCurrent(gen *uint64) bool {
 	return true
 }
 
-func (w *ticketWatch) cancelTimer() {
+func (w *ticketWatch) cancelTimer() (draining bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.cancelTimerLocked()
+	return w.drain != nil
 }
 
 func (w *ticketWatch) cancelTimerLocked() {
@@ -104,14 +107,9 @@ func (w *ticketWatch) cancelTimerLocked() {
 func (w *ticketWatch) startTimer(delay time.Duration, callback func(uint64)) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.closed || w.timer != nil {
+	if w.closed || w.timer != nil || w.drain != nil {
 		return false
 	}
-	w.startTimerLocked(delay, callback)
-	return true
-}
-
-func (w *ticketWatch) startTimerLocked(delay time.Duration, callback func(uint64)) {
 	w.gen++
 	gen := w.gen
 	w.timer = time.AfterFunc(delay, func() {
@@ -124,6 +122,7 @@ func (w *ticketWatch) startTimerLocked(delay time.Duration, callback func(uint64
 		w.mu.Unlock()
 		callback(gen)
 	})
+	return true
 }
 
 func cancelsTicketIdleTimer(event events.SessionEvent) bool {
@@ -163,24 +162,31 @@ func (s *Server) startTicketWatch(life context.Context, b sessionpkg.SessionBind
 		defer s.ticketWatches.CompareAndDelete(b.ID, w)
 		defer w.close()
 		for life.Err() == nil {
-			if w.sub.Err() != nil {
+			if w.sub.Err() != nil || s.checkTicketIdle(life, b, w) {
 				return
 			}
-			if s.checkTicketIdle(life, b, w) {
+			if !s.waitForTicketStateChange(life, b, w) {
 				return
-			}
-			for {
-				event, err := w.sub.Next(life)
-				if err != nil || event.SessionID != b.SessionID || event.SessionName != b.Name || event.Namespace != b.Namespace {
-					return
-				}
-				if cancelsTicketIdleTimer(event) {
-					w.cancelTimer()
-					break
-				}
 			}
 		}
 	})
+}
+
+// Keep a single reader through the final subscription/closed notification.
+func (s *Server) waitForTicketStateChange(life context.Context, b sessionpkg.SessionBinding, w *ticketWatch) bool {
+	for {
+		event, err := w.sub.Next(life)
+		if errors.Is(err, io.EOF) {
+			s.finishIdleReminder(life, b, w)
+			return false
+		}
+		if err != nil || event.SessionID != b.SessionID || event.SessionName != b.Name || event.Namespace != b.Namespace {
+			return false
+		}
+		if cancelsTicketIdleTimer(event) {
+			return !w.cancelTimer()
+		}
+	}
 }
 
 func terminalTicketIdleEligibility(b sessionpkg.SessionBinding, spec resource.SessionSpec, session resource.Session) bool {
@@ -211,9 +217,7 @@ func (s *Server) checkTicketIdle(life context.Context, b sessionpkg.SessionBindi
 	if delay <= 0 {
 		delay = defaultIdleReminderDelay
 	}
-	version := session.Metadata.ResourceVersion
-	var recheck func(uint64)
-	recheck = func(gen uint64) {
+	w.startTimer(delay, func(gen uint64) {
 		if life.Err() != nil {
 			return
 		}
@@ -234,23 +238,47 @@ func (s *Server) checkTicketIdle(life context.Context, b sessionpkg.SessionBindi
 		if current.Status.State != events.Idle || w.sub.Err() != nil {
 			return
 		}
-		var queueErr error
+		// Reserve this generation before ending its subscription. A live
+		// state change during the drain retires the watch for recovery.
+		var drain chan uint64
 		w.withCurrent(gen, func() {
-			// A busy/idle transition may still be queued on the subscription.
-			// Require a full interval from the latest observed revision.
-			if current.Metadata.ResourceVersion != version {
-				version = current.Metadata.ResourceVersion
-				w.startTimerLocked(delay, recheck)
-				return
-			}
-			queueErr = s.store.queueIdleReminder(checkCtx, b, w.eventID)
+			drain = make(chan uint64, 1)
+			w.drain = drain
 		})
-		if queueErr != nil {
-			s.stopTicketWatchIfCurrent(b.ID, w, gen)
+		if drain == nil {
+			return
 		}
-	}
-	w.startTimer(delay, recheck)
+		defer close(drain)
+		if err := w.sub.Unsubscribe(checkCtx); err != nil {
+			s.stopTicketWatchIfCurrent(b.ID, w, gen)
+			return
+		}
+		drain <- gen
+	})
 	return false
+}
+
+// Only the Next consumer can establish that all forwarded events were
+// processed. Local Close also returns EOF, so require server confirmation.
+func (s *Server) finishIdleReminder(life context.Context, b sessionpkg.SessionBinding, w *ticketWatch) {
+	w.mu.Lock()
+	drain := w.drain
+	w.mu.Unlock()
+	if drain == nil {
+		return
+	}
+	select {
+	case gen, ok := <-drain:
+		if ok {
+			w.withCurrent(gen, func() {
+				ctx, cancel := context.WithTimeout(life, 3*time.Second)
+				defer cancel()
+				// The watch exits after EOF. Failed writes are retried by the scan.
+				_ = s.store.queueIdleReminder(ctx, b, w.eventID)
+			})
+		}
+	case <-life.Done():
+	}
 }
 
 func (s *Store) queueIdleReminder(ctx context.Context, b sessionpkg.SessionBinding, eventID string) (retErr error) {

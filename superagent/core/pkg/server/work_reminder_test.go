@@ -2,6 +2,11 @@ package server
 
 import (
 	"encoding/json"
+	"io"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +17,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/transport"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
@@ -130,7 +136,8 @@ func TestTicketSubmissionReceipt(t *testing.T) {
 	}
 }
 
-func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
+func readyReminderTicket(t *testing.T) (*Server, sessionpkg.SessionBinding) {
+	t.Helper()
 	server, _ := startCoreResourceFixture(t)
 	ctx := t.Context()
 	store := server.store
@@ -149,6 +156,13 @@ func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
  VALUES('B','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent',
  '[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
 	require.NoError(t, err)
+	return server, b
+}
+
+func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
+	server, b := readyReminderTicket(t)
+	ctx := t.Context()
+	store := server.store
 	old := b
 	old.StartEventID = "A"
 	require.NoError(t, store.queueIdleReminder(ctx, old, "B"))
@@ -208,4 +222,115 @@ func TestTicketWatchStaleTerminalCallback(t *testing.T) {
 	require.Same(t, w, got)
 	require.NotNil(t, w.timer)
 	require.False(t, w.closed)
+}
+
+type idleUsageAPI struct {
+	transport.API
+	broadcast *events.EventBroadcast
+	reads     atomic.Int64
+}
+
+func (a *idleUsageAPI) SubscribeEvents(resource.SessionRef) (*events.Subscription, error) {
+	return a.broadcast.Subscribe()
+}
+
+func (a *idleUsageAPI) GetSession(resource.SessionRef) (resource.Session, error) {
+	// Model a newly committed context projection between every two snapshots.
+	used := a.reads.Add(1)
+	return resource.Session{
+		Metadata: resource.Metadata{Namespace: "default", Name: "ticket", UID: "uid", Generation: 1, ResourceVersion: strconv.FormatInt(used, 10)},
+		Status: resource.SessionStatus{
+			SessionID: "session", State: events.Idle, AppliedGeneration: 1,
+			ContextUsage: &resource.ContextUsage{
+				State: resource.ContextUsageAvailable, Freshness: resource.ContextUsageFresh,
+				ObservedAt: time.Now(), UsedTokens: &used,
+			},
+		},
+	}, nil
+}
+
+func idleUsageFixture(t *testing.T) (*Server, sessionpkg.SessionBinding, *idleUsageAPI, func() int) {
+	t.Helper()
+	s, b := readyReminderTicket(t)
+	b.Namespace, b.Name = "default", "ticket"
+	broadcast, err := events.NewBroadcast(b.Namespace, b.Name, b.SessionID, 32)
+	require.NoError(t, err)
+	api := &idleUsageAPI{broadcast: broadcast}
+	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "idle-usage"})
+	require.NoError(t, err)
+	httpServer := httptest.NewServer(rpc)
+	t.Cleanup(func() {
+		_ = broadcast.Close()
+		rpc.Shutdown()
+		httpServer.Close()
+	})
+	s.config.Massd = &MassdConfig{Endpoint: "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/jsonrpc"}
+	s.config.IdleReminderDelay = 50 * time.Millisecond
+	t.Cleanup(func() {
+		s.stopTicketWatch(b.ID)
+		s.ticketWatchGroup.Wait()
+	})
+	count := func() int {
+		var n int
+		require.NoError(t, s.store.database().QueryRowContext(t.Context(), "SELECT count(*) FROM internal_events WHERE kind='reply_reminder'").Scan(&n))
+		return n
+	}
+	return s, b, api, count
+}
+
+func TestTicketIdleReminderSurvivesContextUsageUpdates(t *testing.T) {
+	s, b, api, count := idleUsageFixture(t)
+	w := s.prepareTicketWatch(t.Context(), b, resource.SessionSpec{})
+	require.NotNil(t, w.sub)
+	w.eventID = b.StartEventID
+	s.startTicketWatch(t.Context(), b, w, true)
+	require.Eventually(t, func() bool {
+		return count() == 1 || api.reads.Load() >= 3
+	}, 3*time.Second, 5*time.Millisecond)
+	require.Equal(t, 1, count(), "expected one reminder at the first recheck, snapshots=%d", api.reads.Load())
+	time.Sleep(2 * s.config.IdleReminderDelay)
+	require.Equal(t, 1, count())
+}
+
+func TestTicketIdleReminderDrainsQueuedStateChanges(t *testing.T) {
+	s, b, api, count := idleUsageFixture(t)
+	ctx := t.Context()
+	w := s.prepareTicketWatch(ctx, b, resource.SessionSpec{})
+	require.NotNil(t, w.sub)
+	defer w.close()
+	w.eventID = b.StartEventID
+
+	// Pause the only reader. Both snapshots are idle, but the intervening
+	// state transitions must veto the first window even among usage updates.
+	used := int64(42)
+	usage := events.UsageUpdate{Context: &agent.ContextUsagePayload{
+		State: agent.ContextUsageAvailable, ObservedAt: time.Now().UTC(), UsedTokens: &used,
+	}}
+	source := events.NewSource()
+	require.False(t, s.checkTicketIdle(ctx, b, w))
+	for _, payload := range []events.Payload{
+		usage,
+		events.StateUpdate{PreviousState: agent.StateIdle, State: agent.StateRunning},
+		usage,
+		events.StateUpdate{PreviousState: agent.StateRunning, State: agent.StateIdle},
+		usage,
+	} {
+		event, err := events.NewEvent(events.EventBase{
+			EventID: uuid.NewString(), Namespace: b.Namespace, SessionName: b.Name, SessionID: b.SessionID, Time: time.Now().UTC(),
+		}, payload, source)
+		require.NoError(t, err)
+		require.NoError(t, api.broadcast.Publish(event))
+	}
+	require.Eventually(t, func() bool { return w.sub.Err() != nil }, 3*time.Second, time.Millisecond)
+	require.ErrorIs(t, w.sub.Err(), io.EOF)
+	require.False(t, s.waitForTicketStateChange(ctx, b, w))
+	require.Equal(t, 0, count())
+
+	require.Len(t, s.ticketObservationCandidates(ctx), 1)
+	started := time.Now()
+	s.resumeTicketObservation(ctx, ctx, b, resource.SessionSpec{})
+	require.Eventually(t, func() bool { return count() == 1 }, 3*time.Second, time.Millisecond)
+	require.GreaterOrEqual(t, time.Since(started), s.config.IdleReminderDelay)
+	s.ticketWatchGroup.Wait()
+	require.Equal(t, 1, count())
 }
