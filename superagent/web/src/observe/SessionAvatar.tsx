@@ -67,12 +67,6 @@ export function useSessionAvatars(refs: string[]) {
     [ref, { ...status, state: 'unknown' }]))
 }
 
-export function ObjectAvatar({ kind, href, title }: { kind: 'issue' | 'ticket'; href: string; title: string }) {
-  return <a className="object-avatar-link" data-actor={kind} href={href} title={title} aria-label={title}>
-    <SessionAvatar className="object-avatar"/>
-  </a>
-}
-
 export function SessionAvatar({ className, state = 'unknown' }: { className: string; state?: SessionState }) {
   return <span className={className + ' session-work-avatar'} data-work-state={state} title={sessionStateLabel(state)}>
     <Bot size={17} aria-hidden="true"/>

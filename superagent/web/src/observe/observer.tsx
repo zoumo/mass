@@ -16,7 +16,6 @@ export type MessageRecord = WorkbenchRow & {
 }
 
 export const sessionChatDemoHref = observerHome + '?prototype=session-chat'
-export const sessionChatHref = (role: 'issue' | 'ticket', id: string) => observerHome + '?' + new URLSearchParams({ chat: role, id })
 
 export function perspectiveFromPath(path: string): Perspective | undefined {
   return perspectives.find(view => path === observerHome + view)

@@ -1,6 +1,6 @@
 .ticket-latest, .ticket-events button { display: flex; align-items: center; gap: 7px; }
-.ticket-detail a { color: var(--link); }
-.ticket-detail a:hover { text-decoration: underline; }
+.ticket-detail .detail-main a { color: var(--link); }
+.ticket-detail .detail-main a:hover { text-decoration: underline; }
 .ticket-latest { flex-wrap: wrap; font-size: 13px; margin-top: var(--space-1); }
 .ticket-latest > span, .ticket-latest time, .ticket-detail .panel-heading span { color: var(--muted); font-size: 12px; }
 .ticket-events { padding: 8px 20px 16px 34px; }

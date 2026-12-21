@@ -3,10 +3,10 @@ import { Activity, ChevronDown, CircleDot, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { StatusToken } from './WorkItemPresentation'
 import { formatTime, eventStatusLabel, messageBody, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
-import ObjectWorkspace, { ObjectHeading, ObjectListLink } from './ObjectWorkspace'
+import ObjectWorkspace, { ObjectListLink, ObjectOverview, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { observerHome, sessionChatHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
-import { contextHref, currentPath } from './ObjectContext'
+import { observerHome, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
+import { currentPath } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import StructuredContent from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
@@ -170,25 +170,26 @@ type IssueRecord = WorkbenchRow & {
   pullRequests?: { id: string; canonicalUrl: string; subscriptionId?: string }[]
 }
 
-function IssueProperties({ id, issue, propertiesOnly }: { id: string; issue: IssueRecord; propertiesOnly: boolean }) {
-  const updated = issue.updatedAt || issue.createdAt
-  const workspace = typeof issue.workspace === 'string' && issue.workspace
-  return <aside className="detail-properties" aria-label="Issue 属性">
-    <section className="panel">
-      <h2>属性</h2>
-      <dl>
-        {(propertiesOnly || !workspace && !updated) && issue.status && <><dt>状态</dt><dd><StatusToken compact status={issue.status}/></dd></>}
-        {workspace && <><dt>项目</dt><dd>{workspace}</dd></>}
-        {updated && <><dt>最近活动</dt><dd>{formatTime(updated)}</dd></>}
-      </dl>
-    </section>
-    <section className="panel">
-      <h2>会话</h2>
-      <a href={sessionChatHref('issue', id)}>打开 Issue Session →</a>
-      <a href={contextHref('sessions', '', { issueId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>
-      {issue.sessionBindingId && <a href={recordHref('session-bindings', { id: issue.sessionBindingId })}>查看 Session 记录 →</a>}
-    </section>
-    <nav className="panel" aria-label="Issue 关联记录">
+function IssueSidebar({ id, issue, tickets }: {
+  id: string; issue: IssueRecord; tickets: ReturnType<typeof usePages<WorkbenchRow>>
+}) {
+  return <aside className="detail-sidebar" aria-label="Issue 侧栏">
+    <SessionAction bindingId={issue.sessionBindingId} issueId={id}/>
+    {(tickets.data?.length !== 0 || tickets.error || tickets.next) && <section className="panel issue-subtasks" aria-label="Ticket 子任务">
+      <header className="panel-heading"><h2>Ticket 子任务</h2>
+        {tickets.data && <span>{tickets.next && '已加载 '}{tickets.data.length}</span>}
+      </header>
+      {tickets.error && <ReadError message={tickets.error} stale={!!tickets.data}/>}
+      {!tickets.data && !tickets.error && <p className="empty" role="status">正在读取 Ticket…</p>}
+      <ul>{tickets.data?.map(ticket => <li key={ticket.id}>
+        <a href={viewHref('ticket', ticket.id, { issueId: id })}>
+          <span><strong title={ticket.title}>{ticket.title || ticket.id}</strong>{ticket.title && <small>{ticket.id}</small>}</span>
+          <StatusToken compact status={ticket.status}/>
+        </a>
+      </li>)}</ul>
+      {tickets.next && <Button variant="ghost" className="load-more" disabled={tickets.loading} onClick={tickets.more}>加载更多子任务</Button>}
+    </section>}
+    <nav className="panel related-resources" aria-label="Issue 关联记录">
       <h2>关联资源</h2>
       <a href={viewHref('ticket', '', { issueId: id })}>所属 Ticket →</a>
       <a href={recordHref('outbox', { issueId: id })}>渠道回执 →</a>
@@ -198,8 +199,6 @@ function IssueProperties({ id, issue, propertiesOnly }: { id: string; issue: Iss
           <span>{pr.subscriptionId ? '已订阅 · ' + pr.subscriptionId : '已退订'}</span>
         </li>)}</ul></details>}
       <a href={viewHref('metrics', '', { issueId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>
-      {!!issue.traceAssociations?.length && <TraceLinks associations={issue.traceAssociations} at={issue.createdAt}
-        context={{ issueId: id, returnTo: currentPath() }}/>}
     </nav>
   </aside>
 }
@@ -207,36 +206,22 @@ function IssueProperties({ id, issue, propertiesOnly }: { id: string; issue: Iss
 function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof typeof categories; propertiesOnly: boolean}) {
   const issue = useRecord<IssueRecord>('issues/' + encodeURIComponent(id))
   const activity = usePages<Event>(propertiesOnly ? '' : activityPath(id,filter))
-  const tickets = usePages<WorkbenchRow>(propertiesOnly ? '' : 'tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }))
+  const tickets = usePages<WorkbenchRow>('tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }))
   const t = issue.data
   const error = issue.error && <ReadError message={issue.error} stale={!!t}/>
   const loading = !t && !error && <p className="panel empty" role="status">正在读取 Issue…</p>
-  const properties = t && <IssueProperties id={id} issue={t} propertiesOnly={propertiesOnly}/>
-  if (propertiesOnly) return <div className="object-properties-page">{error}{loading}{properties}</div>
-  if (!t) return <><ObjectListLink view="issue"/>{error}{loading}</>
+  if (!t) return <>{!propertiesOnly && <ObjectListLink view="issue"/>}{error}{loading}</>
+  const overview = <ObjectOverview view="issue" id={id} record={t} propertiesOnly={propertiesOnly}
+    filter={filter === 'all' ? '' : filter}>
+    {t.summary && <section aria-label="当前摘要"><StructuredContent content={t.summary}/></section>}
+    {t.statusContent && <section aria-label="状态说明"><h3>状态说明</h3><StructuredContent content={t.statusContent}/></section>}
+  </ObjectOverview>
+  const sidebar = <IssueSidebar id={id} issue={t} tickets={tickets}/>
+  if (propertiesOnly) return <>{error}{overview}{sidebar}</>
   return <article aria-label="当前 Issue" className="issue-detail">
     <div className="detail-main">
     {error}
-    <section className="panel detail-body">
-      <ObjectHeading view="issue" id={id} status={t.status} filter={filter === 'all' ? '' : filter}/>
-      <h2>{t.title || id}</h2>
-      {t.summary && <section aria-label="当前摘要"><StructuredContent content={t.summary}/></section>}
-      {t.statusContent && <section aria-label="状态说明"><h3>状态说明</h3><StructuredContent content={t.statusContent}/></section>}
-    </section>
-    {(tickets.data?.length !== 0 || tickets.error || tickets.next) && <section className="panel issue-subtasks" aria-label="Ticket 子任务">
-      <header className="panel-heading"><h2>Ticket 子任务</h2>
-        {tickets.data && <span>{tickets.next && '已加载 '}{tickets.data.length}</span>}
-      </header>
-      {tickets.error && <ReadError message={tickets.error} stale={!!tickets.data}/>}
-      {!tickets.data && !tickets.error && <p className="empty" role="status">正在读取 Ticket…</p>}
-      <ul>{tickets.data?.map(ticket => <li key={ticket.id}>
-        <a href={viewHref('ticket', ticket.id, { issueId: id })}>
-          <span><strong>{ticket.title || ticket.id}</strong>{ticket.title && <small>{ticket.id}</small>}</span>
-          <StatusToken compact status={ticket.status}/>
-        </a>
-      </li>)}</ul>
-      {tickets.next && <Button variant="ghost" className="load-more" disabled={tickets.loading} onClick={tickets.more}>加载更多子任务</Button>}
-    </section>}
+    {overview}
     <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity}/>
     <section className="panel" aria-label="活动流">
       <header className="panel-heading"><div className="panel-title"><Activity size={17}/><h2>最近活动</h2></div>
@@ -252,7 +237,7 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
       {activity.next && <Button variant="ghost" className="load-more" disabled={activity.loading} onClick={activity.more}>加载更多活动</Button>}
     </section>
     </div>
-    {properties}
+    {sidebar}
   </article>
 }
 

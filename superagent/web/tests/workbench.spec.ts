@@ -71,7 +71,10 @@ test('Issue, Ticket and Trigger workspaces preserve cross-view links and explici
   await expect(ticket).toContainText('Reviewed the sample build log')
   await expect(ticket.locator('.ticket-event-detail a').first()).toHaveAttribute('href',/view=internal-events/)
   await ticket.getByRole('link', { name: 'Observer routing Issue', exact:true }).click()
-  await issue.getByRole('link', { name: '查看 Session' }).click()
+  await issue.getByRole('link', { name: '打开 Session' }).click()
+  const bindingId = new URL(page.url()).searchParams.get('id')!
+  await expect(page.getByLabel('Session 摘要')).toContainText(bindingId)
+  await page.goto(routingURL + '/console/?view=session-bindings&id=' + encodeURIComponent(bindingId))
   const binding = page.getByRole('dialog')
   await expect(binding).toContainText('MASS Session')
   await expect(binding.getByText('运行时', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('agent')
