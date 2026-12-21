@@ -17,6 +17,42 @@ async function seed(request: APIRequestContext) {
   return (await request.get('/apis/core/v1/trigger-messages/' + receipt.messageId)).json()
 }
 
+test('Message list keeps long subjects, source and time clear of the receipt when resized', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 })
+  const text = 'LongSubject'.repeat(10)
+  await page.route('**/apis/core/v1/trigger-messages?*', route => route.fulfill({ json: { items: [{
+    id: 'long-subject', content: [{ type: 'text', text }], acceptance: 'accepted',
+    source: 'dws', receivedAt: '2026-12-19T10:00:00Z',
+  }] } }))
+  await page.goto('/console/message')
+  const list = page.getByRole('complementary', { name: '最近消息' })
+  const resize = page.getByRole('separator', { name: '调整消息列表宽度' })
+  const row = list.getByRole('link', { name: /LongSubject/ })
+  await expect(list).toHaveCSS('width', '320px')
+  await resize.press('Home')
+  await expect(list).toHaveCSS('width', '260px')
+  const [link, title, source, time, status] = await Promise.all([
+    row, row.locator('strong'), row.getByText('DWS'), row.locator('time'), row.getByText('已接收'),
+  ].map(async locator => (await locator.boundingBox())!))
+  for (const meta of [source, time]) {
+    expect(meta.y).toBeGreaterThanOrEqual(title.y + title.height)
+    expect(meta.x + meta.width).toBeLessThan(status.x)
+  }
+  expect(title.x + title.width).toBeLessThan(status.x)
+  expect(Math.abs(status.y + status.height / 2 - link.y - link.height / 2)).toBeLessThan(2)
+  expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await resize.press('End')
+  await page.reload()
+  await expect(list).toHaveCSS('width', '560px')
+  await page.setViewportSize({ width: 770, height: 800 })
+  const detail = page.getByRole('region', { name: '消息详情' })
+  await expect(detail).toHaveCSS('width', '360px')
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect(resize).toBeHidden()
+  await page.setViewportSize({ width: 1360, height: 900 })
+  await expect(list).toHaveCSS('width', '560px')
+})
+
 test('Message entry reads the selected record, its full text and Core receipt', async ({ page, request, context }, testInfo) => {
   const record = await seed(request)
   const imageRequests = await trackMarkdownImages(page)

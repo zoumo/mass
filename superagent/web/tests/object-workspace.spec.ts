@@ -147,6 +147,29 @@ test('board and parent links open standalone details without unrelated list read
   expect(lists).toEqual(['/apis/core/v1/tickets?parent', '/apis/core/v1/tickets?parent'])
 })
 
+test('Issue and Ticket share the resized sidebar and stack it in narrow detail views', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/console/issue?id=parent')
+  const resize = page.getByRole('separator', { name: '调整 Issue 侧栏宽度' })
+  await resize.hover()
+  const box = (await resize.boundingBox())!
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 - 80, box.y + 30)
+  await page.mouse.up()
+  await expect(page.getByLabel('Issue 侧栏', { exact: true })).toHaveCSS('width', '360px')
+  await page.goto('/console/ticket?id=t-1')
+  const ticket = page.getByLabel('Ticket 侧栏', { exact: true })
+  await expect(ticket).toHaveCSS('width', '360px')
+  const handle = page.getByRole('separator', { name: '调整 Ticket 侧栏宽度' })
+  await handle.press('ArrowRight')
+  await expect(ticket).toHaveCSS('width', '344px')
+  await page.setViewportSize({ width: 900, height: 800 })
+  await expect(handle).toBeHidden()
+  await expect(ticket).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(ticket).toHaveCSS('width', '344px')
+})
+
 test('long Issue details keep the sidebar pinned and scroll long subtasks independently', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 420 })
   const workspace = 'long-project-path/'.repeat(200)
