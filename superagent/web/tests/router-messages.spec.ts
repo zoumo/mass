@@ -37,15 +37,15 @@ test('Router lists distinct Messages with a stable cursor while a new Message ar
   await page.getByRole('button', { name: '加载更多消息' }).click()
   await expect(rows).toHaveCount(40)
   expect(await rows.evaluateAll(items => items.map(el => el.getAttribute('data-message-id')))).toEqual(before.slice(0, 40).map(r => r.id))
-  await page.getByRole('combobox', { name: '每页' }).selectOption('50')
+  await page.getByRole('combobox', { name: '最近路由消息每页条数' }).selectOption('50')
   await expect(rows).toHaveCount(50)
   await expect(rows.first()).toHaveAttribute('data-message-id', messageId)
-  await page.getByRole('combobox', { name: '每页' }).selectOption('100')
+  await page.getByRole('combobox', { name: '最近路由消息每页条数' }).selectOption('100')
   await expect(rows).toHaveCount(before.length + 1)
   const tiedRows = rows.filter({ has: page.locator(`time[datetime="${tiedAt}"]`) })
   expect(await tiedRows.evaluateAll(items => items.map(el => el.getAttribute('data-message-id')))).toEqual(tiedIDs)
   await page.reload()
-  await expect(page.getByRole('combobox', { name: '每页' })).toHaveValue('100')
+  await expect(page.getByRole('combobox', { name: '最近路由消息每页条数' })).toHaveValue('100')
 })
 
 test('Router connects each target and return reason to its source event', async ({ page, request }, testInfo) => {

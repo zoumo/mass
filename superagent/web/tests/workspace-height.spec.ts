@@ -52,7 +52,7 @@ async function extendList(page: Page, collection: string) {
 
 test('Message fits short and long records and scrolls the list and detail independently', async ({ page }) => {
   await page.goto(main + '/console/message')
-  const list = page.getByLabel('最近消息')
+  const list = page.getByLabel('最近消息', { exact: true })
   const rows = list.locator('.object-scroll')
   const detail = page.getByRole('region', { name: '消息详情' })
   const receipt = detail.getByRole('button', { name: 'Core 接收记录' })
@@ -81,7 +81,7 @@ test('Message keeps filtered rows, read errors and the footer reachable at low h
   const response = await request.get(main + '/apis/core/v1/trigger-messages?limit=1')
   const { threadId } = (await response.json()).items[0]
   await page.goto(main + '/console/message')
-  const list = page.getByLabel('最近消息')
+  const list = page.getByLabel('最近消息', { exact: true })
   await list.getByRole('button', { name: '按线程 ID 筛选' }).click()
   await list.getByRole('searchbox').fill(threadId)
   await list.getByRole('button', { name: '筛选', exact: true }).click()

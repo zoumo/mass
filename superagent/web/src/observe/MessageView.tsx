@@ -1,3 +1,4 @@
+import { PageSize } from './Pagination'
 import PaneResizer from './PaneResizer'
 import CopyLink from './CopyLink'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -22,15 +23,15 @@ function Messages({ query }: ViewProps) {
   const [lastSelected, setLastSelected] = useState('')
   const params = new URLSearchParams({ limit: '50', preview: 'true', order: 'newest' })
   if (threadId) params.set('threadId', threadId)
-  const path = 'messages?' + params
-  const list = usePages<MessageRecord>(path)
+  const list = usePages<MessageRecord>('messages?' + params)
+  const path = list.path
   const listRef = useRef<HTMLDivElement>(null)
-  const restored = useRef(false)
+  const restored = useRef('')
   const previousSelection = useRef(requested)
   useLayoutEffect(() => {
-    if (restored.current || !list.data?.length || !listRef.current) return
+    if (restored.current === path || !list.data?.length || !listRef.current) return
     listRef.current.scrollTop = history.state?.observerScroll?.[path] || 0
-    restored.current = true
+    restored.current = path
   }, [path, list.data])
   useEffect(() => {
     if (requested) setLastSelected(requested)
@@ -57,6 +58,7 @@ function Messages({ query }: ViewProps) {
   const listHref = viewHref('message', '', { threadId })
   return <div className={'split-view message-layout' + (requested ? ' has-selection' : '')}>
     <aside className="panel object-list" aria-label="最近消息">
+      <PageSize name="最近消息" page={list.pagination}/>
       <ListSearch page="message" value={threadId}
         commit={value => navigate(viewHref('message', '', { threadId: value }))}/>
       {list.error && <p role="alert" className="read-error">{list.error}{list.data && ' · 快照已过时'}</p>}

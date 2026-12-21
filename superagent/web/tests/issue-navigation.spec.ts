@@ -42,7 +42,7 @@ test('old list entries resolve before rendering and preserve browser history', a
   const scoped = '/console/ticket?issueId=mass-i1'
   await page.goto(scoped)
   await expect(page).toHaveURL(routing + detail)
-  await expect(page.getByLabel('Ticket 子任务')).toBeVisible()
+  await expect(page.getByLabel('Ticket 子任务', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: '所属 Ticket' })).toHaveCount(0)
   await page.goBack()
   await expect(page).toHaveURL(routing + '/console/board')

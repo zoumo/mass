@@ -1,3 +1,4 @@
+import { PageSize } from './Pagination'
 import PaneResizer from './PaneResizer'
 import { useEffect, type ReactNode } from 'react'
 import { History, MessagesSquare } from 'lucide-react'
@@ -86,13 +87,14 @@ export default function SessionsWorkspace({ query }: ViewProps) {
         {(Object.keys(roleLabels) as Role[]).map(value => <a key={value} aria-current={value === role || undefined}
           href={viewHref('sessions', id, { ...filters, role: value })}>{roleLabels[value]}</a>)}
       </nav>
+      <PageSize name="Session 列表" page={bindings.pagination}/>
       <label className="sessions-group"><input type="checkbox" checked={Boolean(group)}
         onChange={event => navigate(viewHref('sessions', id, { ...filters, group: event.target.checked ? 'issue' : '' }))}/> 按 Issue 分组</label>
       {bindings.error && <p className="sc-error" role="alert">无法读取 Session 列表 · {bindings.error}</p>}
       {!bindings.data && bindings.loading && <p className="sc-subtle" role="status">正在读取会话…</p>}
       {bindings.data && visible.size === 0 && !bindings.next && !bindings.loading && !bindings.error &&
         <ListSearchEmpty>没有匹配的 Session。</ListSearchEmpty>}
-      <div className="sessions-rows">
+      <div className="sessions-rows" key={bindings.path}>
         {[...groups].map(([key, rows]) => <section key={key}>
           {group && <h3>{rows[0].issueId
             ? `Issue · ${rows[0].issueTitle || rows[0].issueId}` : key === 'router' ? '全局 Router' : '未找到所属 Issue'}</h3>}
@@ -130,8 +132,8 @@ export default function SessionsWorkspace({ query }: ViewProps) {
             </li>
           })}</ul>
         </section>)}
+        {bindings.next && <Button size="sm" variant="ghost" disabled={bindings.loading} onClick={bindings.more}>加载更多会话</Button>}
       </div>
-      {bindings.next && <Button size="sm" variant="ghost" disabled={bindings.loading} onClick={() => void bindings.more()}>加载更多会话</Button>}
     </aside>
     <SelectedSession key={id} id={id} returnTo={returnTo} filters={{ issueId, ticketId }}/>
   </div>

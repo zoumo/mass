@@ -1,3 +1,4 @@
+import { PageSize } from './Pagination'
 import CopyLink from './CopyLink'
 import { MarkdownText } from './StructuredContent'
 import { markdownPreview } from './markdownPreview'
@@ -56,12 +57,12 @@ function OriginalRoutingEvent({ id }: { id: string }) {
 
 function RouterHistory({ message, copyHref }: { message: RouterMessage; copyHref: string }) {
   const list = usePages<InternalEvent>('internal-events?' + new URLSearchParams({ messageId: message.id, limit: '20', trace: 'true' }))
-  return <section className="router-history" aria-label="路由事件记录">
-    <div className="router-history-heading"><h3>路由事件记录</h3><a href={viewHref('metrics', '', { metric: 'mcp_rate', role: 'router' })}>Router 指标</a><CopyLink href={copyHref}/><a href={viewHref('message', message.id, { threadId: '' })}>查看消息路径<ArrowUpRight size={14}/></a></div>
+  return <section className="router-history paged-panel nested-page" aria-label="路由事件记录">
+    <div className="router-history-heading"><h3>路由事件记录</h3><PageSize name="路由事件记录" page={list.pagination}/><a href={viewHref('metrics', '', { metric: 'mcp_rate', role: 'router' })}>Router 指标</a><CopyLink href={copyHref}/><a href={viewHref('message', message.id, { threadId: '' })}>查看消息路径<ArrowUpRight size={14}/></a></div>
     {list.error && <p role="alert" className="read-error">{list.error}{list.data && ' · 快照已过时'}</p>}
     {!list.data && !list.error && <p className="empty">正在读取事件…</p>}
     {list.data?.length === 0 && <p className="empty">事件记录缺失</p>}
-    <ol>{list.data?.map(row => {
+    <ol className="page-body" key={list.path}>{list.data?.map(row => {
       const action = activity(row.kind, row.returnedEventId, row.sender.kind)
       const title = message.targets.find(t => t.issueId === row.issueId)?.title || (message.activityIssueId === row.issueId ? message.activityIssueTitle : undefined)
       const issue = row.issueId && <IssueLink id={row.issueId} title={title}/>
@@ -114,7 +115,8 @@ function routerLanes(row: RouterMessage, limit: string): FlowLane[] {
   return lanes
 }
 
-function RouterFlow({ messages, selected, limit }: { messages: RouterMessage[]; selected?: RouterMessage; limit: string }) {
+function RouterFlow({ list, selected, limit }: { list: ReturnType<typeof usePages<RouterMessage>>; selected?: RouterMessage; limit: string }) {
+  const messages = list.data || []
   const shown = selected ? [selected] : messages
   const totals = new Map<string, number>()
   for (const row of messages) {
@@ -124,6 +126,7 @@ function RouterFlow({ messages, selected, limit }: { messages: RouterMessage[]; 
   const counts = Array.from(totals, ([label, total]) => label + ' ' + total)
   const scope = selected ? '当前消息' : '按最近活动排序'
   return <div className="router-flow" data-testid="router-flow"><PerspectiveFlow title="Router 处理流程"
+    scope={selected?.id || 'all'} source={selected ? undefined : list}
     description={['已载入 ' + messages.length + ' 条消息', ...counts, scope].join(' · ')}
     lanes={shown.flatMap(row => routerLanes(row, limit))}/></div>
 }
@@ -181,16 +184,19 @@ export default function RouterView({ query }: ViewProps) {
   const flowSelection = selected ? rows.find(row => row.id === selected) : undefined
   const showFlow = selected ? Boolean(flowSelection) : Boolean(list.data?.length)
   return <div className="router-workspace">
-    {showFlow && <RouterFlow messages={list.data || []} selected={flowSelection} limit={limit}/>}
-    <section className="panel router-panel" aria-label="最近路由消息">
+    {showFlow && <RouterFlow list={list} selected={flowSelection} limit={limit}/>}
+    <section className="panel paged-panel router-panel" aria-label="最近路由消息">
     <header className="panel-heading"><div className="panel-title"><GitBranch size={17}/><h2>最近路由消息</h2></div>
-      <label className="router-limit">每页<select value={limit} onChange={event => navigate(viewHref('router', selected, { limit: event.target.value }))}>
-        {[20, 50, 100].map(n => <option value={n} key={n}>{n} 条</option>)}</select></label></header>
+      <PageSize name="最近路由消息" page={{ ...list.pagination, change: size => {
+        const params = new URLSearchParams(query)
+        params.set('limit', String(size))
+        navigate(viewHref('router') + '?' + params, 'messages?view=router&limit=' + size)
+      } }}/></header>
     <div className="router-columns router-grid" aria-hidden="true"><span>消息</span><span>当前结果</span><span>目标与理由</span><span>最近活动</span></div>
     {list.error && <p role="alert" className="read-error">{list.error}{list.data && ' · 快照已过时'}</p>}
     {selectedRecord.error && <p role="alert" className="read-error">{selectedRecord.error}{selectedRecord.data && ' · 快照已过时'}</p>}
     {selectedRecord.data?.items.length === 0 && <p className="empty">此消息的 Router 记录缺失</p>}
-    <div className="object-scroll router-scroll" ref={scroll} onScroll={event => {
+    <div className="object-scroll page-body router-scroll" ref={scroll} onScroll={event => {
       history.replaceState({ ...history.state, observerScroll: { ...history.state?.observerScroll, [path]: event.currentTarget.scrollTop } }, '')
     }}>
       {!list.data && !list.error && <p className="empty">正在读取路由消息…</p>}

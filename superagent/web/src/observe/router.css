@@ -1,10 +1,7 @@
-.router-panel { overflow: hidden }
-.router-limit, .router-panel .list-footer, .router-issue, .router-history-heading a, .router-original button { display: inline-flex; align-items: center; gap: 6px }
-.router-limit, .router-muted, .router-time, .router-facts dt { color: var(--muted); font-size: 12px }
-.router-limit select { color: var(--text); background: var(--canvas); border: 1px solid var(--wb-control-border); border-radius: 6px; padding: 4px 8px }
+.router-panel .list-footer, .router-issue, .router-history-heading a, .router-original button { display: inline-flex; align-items: center; gap: 6px }
+.router-muted, .router-time, .router-facts dt { color: var(--muted); font-size: 12px }
 .router-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(82px, .32fr) minmax(0, 1.05fr) minmax(110px, .45fr); gap: 18px; padding: 13px 20px; align-items: start }
 .router-columns { padding-block: 7px; background: var(--panel); color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--line) }
-.router-scroll { max-height: max(320px, calc(100dvh - 368px)); scrollbar-gutter: stable }
 .router-row { border-bottom: 1px solid var(--line-soft) }
 .router-row:last-child { border-bottom: 0 }
 .router-row.expanded { background: var(--wb-selected) }
@@ -24,7 +21,7 @@
 .router-brief > span { color: var(--text) }
 .router-time time { color: var(--muted); font-variant-numeric: tabular-nums }
 .router-history { padding: 0 20px 18px clamp(20px, 3.3vw, 52px) }
-.router-history-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding-block: 12px }
+.router-history-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding-block: 12px }
 .router-history-heading h3 { font-weight: 600 }
 .router-history-heading a { color: var(--link); font-size: 12px }
 .router-history > ol { border-left: 1px solid var(--line); margin-left: 4px; padding-left: 17px }
@@ -48,10 +45,9 @@
   .router-history { padding-inline: 15px; padding-bottom: 12px }
   .router-history > ol { padding-left: 11px }
   .router-history > ol > li::before { left: -15px }
-  .router-scroll { max-height: max(290px, calc(100dvh - 285px)) }
 }
 
-.router-workspace { display: grid; gap: 16px; min-width: 0 }
+.router-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0 }
 .router-flow, .router-flow-evidence { min-width: 0; overflow-wrap: anywhere }
 .router-flow-evidence { display: grid; gap: 4px }
 .router-flow-evidence a { display: inline-flex; align-items: center; gap: 5px; width: fit-content; color: var(--link) }

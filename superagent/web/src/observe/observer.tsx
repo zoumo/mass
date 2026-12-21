@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, useContext, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { Context } from '@opentelemetry/api'
 import type { WorkbenchRow, Page } from '../workbench'
 import { measureView, observerRequest } from './telemetry'
@@ -97,7 +97,7 @@ export function workbenchHref(view: Perspective, state: WorkbenchFilterState, id
   return observerHome + view + (next.size ? '?' + next : '')
 }
 
-export function navigate(href: string) {
+export function navigate(href: string, resetPage?: string) {
   const current = location.pathname + location.search
   if (href === current) return
   if (href === history.state?.observerBoard?.path && href === history.state.observerPrevious) {
@@ -112,6 +112,7 @@ export function navigate(href: string) {
     return view === 'diagnostics' ? `diagnostics:${url.searchParams.get('view') || ''}` : view
   }
   const next = { ...history.state, observerPrevious: current }
+  if (resetPage) Object.assign(next, firstPage(resetPage))
   // Keep the card position within the detail chain and its explicit return paths.
   const destination = workspace(target)
   const detail = destination === 'issue' || destination === 'ticket'
@@ -196,15 +197,62 @@ export function useRecord<T>(path: string, keepDataOnError?: (status?: number) =
   return state.path === path ? state : { path, loading: true, data: undefined, error: undefined }
 }
 
-type Pages<T> = ReadState<T[]> & { next?: string, count: number, cursors?: ReadonlySet<string> }
-function savedCount(path: string): number {
+type Pages<T> = ReadState<T[]> & { collection: string; next?: string; count: number; cursors?: ReadonlySet<string> }
+export function savedCount(path: string): number {
   return history.state?.observerPages?.[path] || 1
 }
 
-export function usePages<T>(path: string, autoPageLimit?: number) {
+export function saveCount(path: string, count: number) {
+  history.replaceState({ ...history.state, observerPages: { ...history.state?.observerPages, [path]: count } }, '')
+}
+
+function firstPage(path: string) {
+  return {
+    observerPages: { ...history.state?.observerPages, [path]: 1 },
+    observerScroll: { ...history.state?.observerScroll, [path]: 0 },
+  }
+}
+
+// Keep each collection's size and expansion in the same history entry as its cursors.
+export function useBatch(key: string, initial: number) {
+  const [, render] = useReducer(value => value + 1, 0)
+  const saved = history.state?.observerBatches?.[key]
+  const size: number = saved?.size ?? initial
+  const shown: number = saved?.shown ?? size
+  function save(size: number, shown: number, resetPath?: string) {
+    const observerBatches = { ...history.state?.observerBatches, [key]: { size, shown } }
+    history.replaceState({ ...history.state, observerBatches, ...(resetPath && firstPage(resetPath)) }, '')
+    render()
+  }
+  return { size, shown, save }
+}
+
+export function usePages<T>(source: string, autoPageLimit?: number) {
+  const query = new URL(source, location.origin + '/')
+  const initial = Number(query.searchParams.get('limit'))
+  query.searchParams.delete('limit')
+  const collection = query.pathname + query.search
+  const batch = useBatch(source, initial)
+  function sizedPath(size: number) {
+    if (!source || autoPageLimit !== undefined || size === initial) return source
+    const url = new URL(source, location.origin + '/')
+    url.searchParams.set('limit', String(size))
+    return url.pathname.slice(1) + url.search
+  }
+  const path = sizedPath(batch.size)
+  const pagination = {
+    size: batch.size, initial,
+    change: (size: number) => batch.save(size, size, sizedPath(size)),
+  }
   const { revision, online, view } = useRefresh()
-  const [state, set] = useState<Pages<T>>({ path, loading: true, count: 0 })
+  const [state, set] = useState<Pages<T>>({ path, collection, loading: true, count: 0 })
   const scope = useReadScope(path, online, autoPageLimit)
+  function pendingPage(old: Pages<T>): Pages<T> {
+    if (old.path === path) return { ...old, loading: true }
+    // A size change can retain rows, but cursors belong to the exact query.
+    const data = old.collection === collection ? old.data : undefined
+    return { path, collection, data, loading: true, count: 0 }
+  }
   async function readPage(cursor: string, cursors: Set<string>, signal: AbortSignal, parent?: Context) {
     const url = new URL(path, location.origin + '/')
     if (cursor) url.searchParams.set('cursor', cursor)
@@ -220,7 +268,7 @@ export function usePages<T>(path: string, autoPageLimit?: number) {
     if (!request || request.busy) return
     request.busy = true
     const { signal } = request
-    set(old => old.path === path ? { ...old, loading: true } : { path, loading: true, count: 0 })
+    set(pendingPage)
     measureView(view, signal, async parent => {
       const items: T[] = []
       let next = '', count = 0
@@ -233,11 +281,11 @@ export function usePages<T>(path: string, autoPageLimit?: number) {
         count++
         if (autoPageLimit !== undefined && next && count >= desired) throw new Error('分页超出上限')
       } while (next && count < desired)
-      if (!signal.aborted) set({ path, data: items, next, count, cursors, loading: false })
+      if (!signal.aborted) set({ path, collection, data: items, next, count, cursors, loading: false })
     }).catch(reason => {
       if (!signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
     }).finally(() => { request.busy = false })
-  }, [path, revision, online, scope, view, autoPageLimit])
+  }, [path, collection, revision, online, scope, view, autoPageLimit])
   async function more() {
     const request = scope.current
     const cursor = state.next
@@ -250,14 +298,14 @@ export function usePages<T>(path: string, autoPageLimit?: number) {
       const page = await measureView(view, signal, parent => readPage(cursor, cursors, signal, parent))
       if (signal.aborted) return
       const count = state.count + 1
-      history.replaceState({ ...history.state, observerPages: { ...history.state?.observerPages, [path]: count } }, '')
-      set({ path, data: [...state.data || [], ...page.items], next: page.nextCursor, count, cursors, loading: false })
+      saveCount(path, count)
+      set({ path, collection, data: [...state.data || [], ...page.items], next: page.nextCursor, count, cursors, loading: false })
     } catch (reason) {
       if (!signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
     } finally {
       request.busy = false
     }
   }
-  const current = state.path === path ? state : { path, loading: true, count: 0, data: undefined, next: undefined, error: undefined }
-  return { ...current, more }
+  const current = state.path === path ? state : pendingPage(state)
+  return { ...current, more, pagination }
 }
