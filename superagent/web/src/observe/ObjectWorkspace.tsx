@@ -1,6 +1,6 @@
 import PaneResizer from './PaneResizer'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { StatusToken, TypeLabel } from './WorkItemPresentation'
 import { formatTime, type WorkbenchRow, type WorkItemKind } from '../workbench'
@@ -48,7 +48,7 @@ export function ObjectDetail({ view, id, record, workspace = record?.workspace, 
         </div>
         {!propertiesOnly && <a className="mobile-properties-link" href={viewHref(view, id, {
           ...filters, panel: 'properties', returnTo: currentPath(),
-        })}>{shortcut}</a>}
+        })}>{shortcut}<ChevronRight size={14} aria-hidden="true"/></a>}
         <CopyLink href={viewHref(view, id, filters)}/>
       </>}
     </div>

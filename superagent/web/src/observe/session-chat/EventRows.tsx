@@ -3,7 +3,7 @@ import { cjk } from '@streamdown/cjk'
 import { defaultUrlTransform } from 'react-markdown'
 import { Streamdown, type Components } from 'streamdown/core'
 import {
-  Activity, ArrowRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
+  Activity, ArrowRight, ArrowUpRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
   MessageSquareDashed, Radio, ShieldQuestion, SlidersHorizontal, SquareTerminal, Terminal, UserRound, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
@@ -165,7 +165,7 @@ function Content({ value, textMode = 'plain', appendText = false, streaming = fa
     if (block.type === 'audio' && audioTypes.includes(mimeType)) return <audio key={index} controls preload="none" src={`data:${mimeType};base64,${text(block.data)}`} />
     if (block.type === 'resource_link') {
       const href = safeURL(block.uri)
-      return <p key={index}>{href ? <a href={href} target="_blank" rel="noreferrer">{text(block.title || block.name)}</a> : <code>{text(block.name)} · {text(block.uri)}</code>}</p>
+      return <p key={index}>{href ? <a className="external-link" href={href} target="_blank" rel="noreferrer">{text(block.title || block.name)}<ArrowUpRight size={14} aria-hidden="true"/></a> : <code>{text(block.name)} · {text(block.uri)}</code>}</p>
     }
     if (block.type === 'resource') {
       const resource = record(block.resource)
@@ -203,7 +203,7 @@ function Interaction({ event, enabled, answered, outcome, answer }: {
       <details><summary>查看表单 Schema</summary><pre>{json(request.requestedSchema)}</pre></details>
       <textarea aria-label="表单 JSON" rows={3} value={form} disabled={disabled} onChange={event => setForm(event.target.value)}/>
     </>}
-    {request.kind === 'url' && <p>{url ? <a href={url} rel="noreferrer" target="_blank">打开外部流程 ↗</a> : <code>{text(request.url)}</code>}</p>}
+    {request.kind === 'url' && <p>{url ? <a className="external-link" href={url} rel="noreferrer" target="_blank">打开外部流程<ArrowUpRight size={14} aria-hidden="true"/></a> : <code>{text(request.url)}</code>}</p>}
     {(request.kind === 'form' || request.kind === 'url') && <div className="sc-actions">
       <Button size="sm" disabled={disabled} onClick={() => {
         try {

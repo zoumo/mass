@@ -155,7 +155,6 @@
 .sc-text { white-space: pre-wrap }
 .sc-viewport img { max-width: min(100%, 440px); max-height: 350px; object-fit: contain; border-radius: 6px }
 .sc-viewport audio { max-width: 100%; display: block; margin-top: 5px }
-.sc-viewport a { color: var(--link); text-decoration: underline }
 .sc-main pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); background: var(--canvas); padding: 7px 9px; border-radius: 6px; margin-top: 4px; font-size: 12px; max-height: 240px; overflow: auto }
 .sc-main pre:empty { display: none }
 .sc-main summary { color: var(--muted) }

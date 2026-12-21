@@ -21,7 +21,7 @@
   color-scheme: dark;
   --canvas: var(--wb-canvas); --panel: var(--wb-panel); --line: var(--wb-line); --text: var(--wb-text);
   --panel-raised: var(--wb-panel-raised); --faint: var(--wb-faint); --line-soft: var(--wb-line-soft);
-  --muted: var(--wb-muted); --teal: var(--wb-accent); --link: var(--wb-link); --amber: var(--wb-warning);
+  --muted: var(--wb-muted); --teal: var(--wb-accent); --amber: var(--wb-warning);
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
   background: var(--canvas); color: var(--text);
 }
@@ -121,12 +121,13 @@ summary::-webkit-details-marker { display: none }
   font-size: 13px;
 }
 .session-action { display: grid; padding: var(--space-3); }
-.related-resources { display: grid; gap: var(--space-2); padding: var(--space-4); }
+.related-resources { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 8px 8px; }
+.related-resources h2 { margin: 0 -8px 6px; padding: 13px 16px; border-bottom: 1px solid var(--line); }
+.related-resources > :is(dl, .trace-links) { padding: 4px 9px; align-items: center; }
 .detail-sidebar h2 { font-size: 14px; font-weight: 620; }
 .related-resources dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); }
 .related-resources dt, .object-overview dt { color: var(--muted); }
-.related-resources a, .mobile-properties-link, .object-workspace .panel-heading a { color: var(--link); }
-.related-resources a:hover, .object-back:hover, .mobile-properties-link:hover { text-decoration: underline; }
+.mobile-properties-link, .object-back, .mobile-back, .properties-back { padding: 4px; border-radius: 6px; color: var(--muted); }
 .object-subpage { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); max-width: 720px; margin-inline: auto; }
 .mobile-properties-link { display: none; }
 .object-back, .mobile-back, .properties-back { display: flex; align-items: center; gap: 7px; width: fit-content; margin-bottom: 12px; font-size: 13px; color: var(--muted) }
@@ -309,8 +310,9 @@ body { background: var(--canvas); color: var(--text); }
   .object-overview .source-line { flex-wrap: wrap; }
   .object-identity { order: 1; flex-basis: 100%; }
 }
-@container (max-width: 256px) {
+@container (max-width: 280px) {
   .object-overview .source-line { column-gap: var(--space-1); }
+  .object-overview .source-line > a { padding-inline: 0; }
   .object-overview .source-line .object-back { gap: var(--space-1); margin: 0; }
   .object-overview .source-line button { padding-inline: var(--space-1); font-size: 12px; }
   .object-overview .source-line button svg { display: none; }
@@ -319,7 +321,7 @@ body { background: var(--canvas); color: var(--text); }
   .detail-column .issue-detail, .detail-column .ticket-detail { grid-template-columns: minmax(0, 1fr); }
   .object-workspace .pane-resizer { display: none; }
   .detail-column .detail-sidebar { position: static; max-height: none; overflow: visible; }
-  .mobile-properties-link { display: inline; }
+  .mobile-properties-link { display: inline-flex; align-items: center; gap: 3px; }
 }
 @media (max-width: 900px) {
   :root { --page-padding-inline: 18px; }

@@ -108,7 +108,9 @@
 }
 
 .object-path a {
-  color: var(--wb-link);
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--wb-muted);
 }
 
 .object-path [aria-current='page'] {

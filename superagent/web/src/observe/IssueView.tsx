@@ -1,6 +1,7 @@
+import WorkbenchLink from './WorkbenchLink'
 import { PageSize } from './Pagination'
 import { useState, type ReactNode } from 'react'
-import { Activity, ChevronDown, CircleDot, Mail } from 'lucide-react'
+import { Activity, ArrowUpRight, ChevronDown, ChevronRight, CircleDot, GitPullRequest, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { StatusToken } from './WorkItemPresentation'
 import { formatTime, eventStatusLabel, messageBody, messageText, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
@@ -51,11 +52,11 @@ function MessageFacts({ row }: { row: Event }) {
         <Fact label="消息正文"><MarkdownBody text={messageText(message.data)} fallback={messageBody(message.data) || '未记录正文'}/></Fact></>}
     </dl>
     {(internalEvent.loading && !internalEvent.data || row.messageId && message.loading && !message.data) && <p>正在读取详情…</p>}
-    <div className="issue-links">
+    <div className="link-group">
       {row.messageId && (message.data || !message.loading || !online) &&
-        <a href={viewHref('message', row.messageId, { threadId: message.data?.threadId || '' })}>查看此消息 →</a>}
-      {row.returnedEventId && <a href={recordHref('internal-events',{ id: row.returnedEventId })}>查看原事件 →</a>}
-      <a href={recordHref('internal-events',{ id: row.eventId })}>事件记录 →</a>
+        <WorkbenchLink kind="message" label="查看此消息" href={viewHref('message', row.messageId, { threadId: message.data?.threadId || '' })}>消息</WorkbenchLink>}
+      {row.returnedEventId && <WorkbenchLink kind="event" label="查看原事件" href={recordHref('internal-events',{ id: row.returnedEventId })}>原事件</WorkbenchLink>}
+      <WorkbenchLink kind="event" href={recordHref('internal-events',{ id: row.eventId })}>事件记录</WorkbenchLink>
     </div>
   </>
 }
@@ -65,10 +66,10 @@ function ActivityFacts({ row }: { row: Event }) {
     <p>{row.sender_id} → {row.receiver_id}</p>
     {(row.kind === 'ticket_completed' || row.kind === 'issue_completed') && <strong>验收证据</strong>}
     <EventFacts event={row}/>
-    <div className="issue-links">
-      {row.ticketId && <a href={viewHref('ticket', row.ticketId)}>查看 Ticket →</a>}
-      {row.sessionBindingId && <a href={recordHref('session-bindings',{ id:row.sessionBindingId })}>查看 Session →</a>}
-      <a href={recordHref('internal-events',{ id: row.eventId })}>查看事件 →</a>
+    <div className="link-group">
+      {row.ticketId && <WorkbenchLink kind="ticket" label="查看 Ticket" href={viewHref('ticket', row.ticketId)}>Ticket</WorkbenchLink>}
+      {row.sessionBindingId && <WorkbenchLink kind="session" label="查看 Session" href={recordHref('session-bindings',{ id:row.sessionBindingId })}>Session</WorkbenchLink>}
+      <WorkbenchLink kind="event" label="查看事件记录" href={recordHref('internal-events',{ id: row.eventId })}>事件记录</WorkbenchLink>
     </div>
   </>
 }
@@ -177,6 +178,13 @@ type IssueRecord = WorkbenchRow & {
   pullRequests?: { id: string; canonicalUrl: string; subscriptionId?: string }[]
 }
 
+function pullRequestLabel(href: string, id: string) {
+  const url = URL.parse(href)
+  if (!url) return id
+  const pull = url.pathname.match(/^\/([^/]+\/[^/]+)\/pull\/(\d+)\/?$/)
+  return pull ? `${pull[1]} #${pull[2]}` : `${url.host} · ${id}`
+}
+
 function IssueSidebar({ id, issue, tickets }: {
   id: string; issue: IssueRecord; tickets: ReturnType<typeof usePages<WorkbenchRow>>
 }) {
@@ -199,13 +207,19 @@ function IssueSidebar({ id, issue, tickets }: {
     </section>}
     <nav className="panel related-resources" aria-label="Issue 关联记录">
       <h2>关联资源</h2>
-      <a href={recordHref('outbox', { issueId: id })}>渠道回执 →</a>
-      {!!issue.pullRequests?.length && <details className="issue-acceptance"><summary>登记的拉取请求（{issue.pullRequests.length}）</summary>
-        <ul>{issue.pullRequests.map(pr => <li className="issue-links" key={pr.id}>
-          <a href={pr.canonicalUrl}>{pr.canonicalUrl}</a>
+      <WorkbenchLink kind="outbox" variant="resource" href={recordHref('outbox', { issueId: id })}>渠道回执</WorkbenchLink>
+      {!!issue.pullRequests?.length && <details className="issue-acceptance">
+        <summary className="resource-toggle">
+          <GitPullRequest size={14} aria-hidden="true"/>登记的拉取请求（{issue.pullRequests.length}）
+          <ChevronRight size={14} aria-hidden="true"/>
+        </summary>
+        <ul>{issue.pullRequests.map(pr => <li key={pr.id}>
+          <a className="external-link" href={pr.canonicalUrl} title={pr.canonicalUrl}>
+            {pullRequestLabel(pr.canonicalUrl, pr.id)}<ArrowUpRight size={14} aria-hidden="true"/>
+          </a>
           <span>{pr.subscriptionId ? '已订阅 · ' + pr.subscriptionId : '已退订'}</span>
         </li>)}</ul></details>}
-      <a href={viewHref('metrics', '', { issueId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>
+      <WorkbenchLink kind="metrics" variant="resource" label="查看 Metrics" href={viewHref('metrics', '', { issueId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>Metrics</WorkbenchLink>
     </nav>
   </aside>
 }

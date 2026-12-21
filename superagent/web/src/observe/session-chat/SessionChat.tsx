@@ -1,3 +1,4 @@
+import WorkbenchLink from '../WorkbenchLink'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowUp, Bot, ChevronUp, FlaskConical, Info, List, LockKeyhole, MessageSquare, Square } from 'lucide-react'
 import { Button } from '../../components/ui/button'
@@ -121,7 +122,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
             <p className="panel sc-rebuilt" role="status">
               已在新的 Session 上恢复，可继续对话。
               {' '}原会话记录仍可查：
-              <a href={observerHome + '?' + new URLSearchParams({ view: 'session-bindings', id: target.previousSessionBindingId })}>查看原会话绑定</a>
+              <WorkbenchLink kind="session" label="查看原会话绑定" href={observerHome + '?' + new URLSearchParams({ view: 'session-bindings', id: target.previousSessionBindingId })}>原会话绑定</WorkbenchLink>
             </p>
           )}
           <Chat key={JSON.stringify([target.id, target.sessionId, target.sessionUid, target.namespace, target.name])}

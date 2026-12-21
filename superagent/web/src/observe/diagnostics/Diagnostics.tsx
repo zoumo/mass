@@ -1,3 +1,4 @@
+import WorkbenchLink from '../WorkbenchLink'
 import { PageSize } from '../Pagination'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
@@ -126,6 +127,7 @@ function Overview({ stack }: { stack: StackStatus }) {
 export default function Diagnostics({ query }: { query: URLSearchParams }) {
   const { online } = useRefresh()
   const kind: Kind = kinds.find(k => k === query.get('view')) || 'messages'
+  const workView = workViews[kind as keyof typeof workViews]
   const id = query.get('id') || ''
   const scope = (['threadId', 'issueId', 'messageId', 'ticketId'] as const).find((key) => query.has(key))
   const filter = scope ? query.get(scope) || '' : ''
@@ -267,8 +269,10 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
         )}
         {detail.data ? (
           <div className="record-detail" key={kind + '/' + id}>
-            {kind in workViews && (
-              <a href={viewHref(workViews[kind as keyof typeof workViews], id, { threadId })}>在{viewLabel(kind)}视角打开 →</a>
+            {workView && (
+              <WorkbenchLink kind={workView} label={`在${viewLabel(kind)}视角打开`} href={viewHref(workView, id, { threadId })}>
+                {viewLabel(kind)}
+              </WorkbenchLink>
             )}
             <RecordDetail kind={kind} detail={detail.data} navigate={open} />
           </div>

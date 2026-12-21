@@ -1,3 +1,4 @@
+import WorkbenchLink from './WorkbenchLink'
 import PaneResizer from './PaneResizer'
 import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
@@ -132,8 +133,8 @@ export function sourceObjectHref(view: 'issue' | 'ticket', id: string, returnTo?
 function TraceSource({ context }: { context: TraceContext }) {
   if (!context.issueId && !context.ticketId) return <span className="trace-source-empty">未记录来源对象</span>
   return <span className="trace-source-links">
-    {context.issueId && <a href={sourceObjectHref('issue', context.issueId, context.returnTo)}>Issue · {context.issueId}</a>}
-    {context.ticketId && <a href={sourceObjectHref('ticket', context.ticketId, context.returnTo, context.issueId)}>Ticket · {context.ticketId}</a>}
+    {context.issueId && <WorkbenchLink kind="issue" variant="object" href={sourceObjectHref('issue', context.issueId, context.returnTo)}>Issue · {context.issueId}</WorkbenchLink>}
+    {context.ticketId && <WorkbenchLink kind="ticket" variant="object" href={sourceObjectHref('ticket', context.ticketId, context.returnTo, context.issueId)}>Ticket · {context.ticketId}</WorkbenchLink>}
   </span>
 }
 
@@ -264,8 +265,8 @@ function Waterfall({
         <strong>{span.name}</strong>
         <dl>{Object.entries({ 'Span ID': span.id, '服务': span.service, '开始偏移': elapsed(span.offsetUs * 1000), '耗时': elapsed(span.durationUs * 1000), '角色': span.role, '调用方': span.callerId, '工具': span.tool, '动作': span.action, '结果': span.outcome || (span.status === 2 ? '错误' : undefined), '事件 ID': span.eventId }).map(([label, value]) => value && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         <div className="span-evidence">
-          {span.eventId && <a href={recordViewHref('internal-events', span.eventId, { mode: 'records', trace: 'true', issueId: source.issueId || '', ticketId: source.ticketId || '', returnTo: currentPath() })}>查看 Internal Event →</a>}
-          {source.messageId && <a href={viewHref('message', source.messageId, { returnTo: currentPath() })}>查看 Message →</a>}
+          {span.eventId && <WorkbenchLink kind="event" label="查看 Internal Event" href={recordViewHref('internal-events', span.eventId, { mode: 'records', trace: 'true', issueId: source.issueId || '', ticketId: source.ticketId || '', returnTo: currentPath() })}>Internal Event</WorkbenchLink>}
+          {source.messageId && <WorkbenchLink kind="message" label="查看 Message" href={viewHref('message', source.messageId, { returnTo: currentPath() })}>Message</WorkbenchLink>}
         </div>
         {eventRecord.error && <p className="trace-unavailable">事件上下文读取失败 · {eventRecord.error}</p>}
         {span.parentId && byID.has(span.parentId) && <Button variant="outline" size="sm" onClick={selectParent}>跳转父 Span</Button>}

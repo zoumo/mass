@@ -7,7 +7,6 @@
 }
 .sessions-list { display: flex; flex-direction: column; align-self: start; gap: 10px; padding: 14px; min-width: 0 }
 .sessions-list h2 { font-weight: 650 }
-.sessions-return { color: var(--link); font-size: 12px; text-decoration: underline; text-underline-offset: 3px }
 .sessions-roles { display: flex; flex-wrap: wrap; gap: 4px }
 .sessions-roles a { padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; font-size: 12px; color: var(--muted) }
 .sessions-roles a:hover, .sessions-row:hover { background: var(--panel-raised) }
@@ -44,7 +43,6 @@
 .session-summary dl div { display: grid; gap: 2px; min-width: 0 }
 .session-summary dt { color: var(--faint); font-size: 11px }
 .session-summary dd { margin: 0; color: var(--text); overflow-wrap: anywhere }
-.session-summary a { color: var(--link); text-decoration: underline; text-underline-offset: 3px }
 .session-summary details { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft) }
 .session-summary summary { font-weight: 600 }
 .session-summary pre { margin-top: 6px; padding: 8px; background: var(--canvas); white-space: pre-wrap; overflow-wrap: anywhere }

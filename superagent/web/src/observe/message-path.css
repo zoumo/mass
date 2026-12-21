@@ -3,7 +3,7 @@
 .path-result { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
 .path-result.state-pending { color: var(--amber); }
 .path-canvas { padding: clamp(14px, 3cqw, 25px); background: var(--panel) radial-gradient(circle, var(--line) .8px, transparent 1px) 0 0 / 16px 16px; }
-.path-trunk, .path-leg, .path-return, .path-references li, .path-outbox h3, .path-link, .path-tools button, .reference-edge { display: flex; align-items: center; gap: 8px; }
+.path-trunk, .path-leg, .path-return, .path-references li, .path-outbox h3, .path-tools button, .reference-edge { display: flex; align-items: center; gap: 8px; }
 .path-trunk, .path-leg { min-width: 0; }
 .path-trunk { gap: 3px; }
 .path-batch { display: flex; align-items: flex-start; }
@@ -14,23 +14,23 @@
 .path-node small { display: block; font-weight: 500; font-size: 11px; letter-spacing: .05em; color: var(--node-color); }
 .path-channel { --node-color: var(--wb-message); }
 .path-core { --node-color: var(--muted); }
-.path-router { --node-color: var(--link); }
+.path-router { --node-color: var(--wb-accent); }
 .path-issue { --node-color: var(--wb-issue); }
 .path-ticket { --node-color: var(--wb-ticket); }
 .path-edge { align-self: center; display: grid; justify-items: center; min-width: 60px; max-width: 100%; padding: 4px; color: var(--muted); font-size: 12px; line-height: 1.4; border: 1px solid transparent; border-radius: 5px; }
 .path-edge span { display: flex; align-items: center; gap: 4px; }
-.path-edge svg, .reference-edge svg, .path-return > svg { color: var(--link); flex-shrink: 0; }
+.path-edge svg, .reference-edge svg, .path-return > svg { color: var(--wb-accent); flex-shrink: 0; }
 .path-edge small { color: var(--muted); font-size: 11px; }
 .path-node:hover, .path-edge:hover, .reference-edge:hover { background: var(--wb-selected); }
 .path-node[aria-expanded=true], .path-edge[aria-expanded=true], .reference-edge[aria-expanded=true] { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); background: var(--wb-selected); }
 .path-branches { flex: 1; min-width: 0; padding-left: 11px; }
 .path-branches > li { position: relative; display: flex; align-items: flex-start; gap: 6px; flex-wrap: wrap; padding: 5px 0 5px 10px; }
-.path-branches > li::before { content: ""; position: absolute; left: -1px; width: 11px; top: 25px; border-top: 1px solid var(--link); }
-.path-branches > li::after { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; border-left: 1px solid var(--link); }
+.path-branches > li::before { content: ""; position: absolute; left: -1px; width: 11px; top: 25px; border-top: 1px solid var(--wb-accent); }
+.path-branches > li::after { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; border-left: 1px solid var(--wb-accent); }
 .path-branches > li:first-child::after { top: 25px; }
 .path-branches > li:last-child::after { bottom: calc(100% - 25px); }
 .path-sender { position: relative; }
-.path-sender::after { content: ""; position: absolute; width: 11px; border-top: 1px solid var(--link); top: 25px; right: -11px; }
+.path-sender::after { content: ""; position: absolute; width: 11px; border-top: 1px solid var(--wb-accent); top: 25px; right: -11px; }
 .path-leg { flex-shrink: 1; }
 .path-return { margin: 4px 0; }
 .path-references { display: grid; gap: 4px; margin: 0; padding: 2px 0; }
@@ -43,8 +43,8 @@
 .path-muted { color: var(--muted); }
 .path-current-delivery { margin: 0; padding: 8px clamp(14px, 3cqw, 25px); border-bottom: 1px solid var(--line); }
 .path-error { color: var(--wb-danger); }
-.path-more, .path-link, .path-fields a { color: var(--link); }
-.path-more:hover, .path-link:hover, .path-fields a:hover { text-decoration: underline; }
+.path-more { color: var(--muted); border-radius: 6px; }
+.path-more:hover { color: var(--text); background: var(--panel-raised); }
 .path-tools, .path-selection, .path-outbox { padding: 12px clamp(14px, 3cqw, 25px); border-top: 1px solid var(--line); }
 .path-tools button, .path-outbox h3 { color: var(--text); font-weight: 550; }
 .path-detail-title { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
@@ -56,7 +56,7 @@
 .path-fields dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 .path-selection { background: var(--wb-selected); padding-left: calc(clamp(14px, 3cqw, 25px) + 3px); }
 .path-selection:focus-visible { outline-offset: -3px; }
-.path-link { width: fit-content; margin-top: 12px; font-size: 13px; }
+.path-fields + .link-auxiliary { margin-top: 12px; }
 .path-unmatched { border-top: 1px solid var(--line); padding-top: 14px; }
 .path-unmatched h3 { margin-bottom: 9px; color: var(--muted); }
 .path-outbox details { margin-top: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
