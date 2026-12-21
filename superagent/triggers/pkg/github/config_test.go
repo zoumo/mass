@@ -121,6 +121,46 @@ func TestGitHubReplyConfiguration(t *testing.T) {
 	}
 }
 
+func TestGitHubLabelFilterConfiguration(t *testing.T) {
+	const auth = "auth: {tokenEnv: TEST_GITHUB_CREDENTIAL}\n"
+	const endpoint = "http://127.0.0.1:8080"
+	t.Setenv(coreEndpointEnv, endpoint)
+
+	for _, mode := range []string{"standalone", "compose"} {
+		t.Run(mode, func(t *testing.T) {
+			for _, tc := range []struct {
+				name, field string
+				enabled     bool
+				invalid     bool
+			}{
+				{name: "omitted", field: ""},
+				{name: "explicit false", field: "labelFilterEnabled: false\n"},
+				{name: "explicit true", field: "labelFilterEnabled: true\n", enabled: true},
+				{name: "quoted string", field: "labelFilterEnabled: \"true\"\n", invalid: true},
+				{name: "number", field: "labelFilterEnabled: 1\n", invalid: true},
+				{name: "sequence", field: "labelFilterEnabled: [true]\n", invalid: true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					path := filepath.Join(t.TempDir(), "config.yaml")
+					var section io.Reader
+					if mode == "standalone" {
+						triggertest.Write(t, path, []byte(auth+tc.field))
+					} else {
+						section = strings.NewReader(auth + tc.field)
+					}
+					config, err := loadGitHubConfig(path, section, endpoint)
+					if tc.invalid {
+						require.ErrorContains(t, err, "invalid configuration YAML")
+						return
+					}
+					require.NoError(t, err)
+					require.Equal(t, tc.enabled, config.LabelFilterEnabled)
+				})
+			}
+		})
+	}
+}
+
 func TestGitHubAuthRequiresExactlyOneSource(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "github.yaml")
 	const endpoint = "http://127.0.0.1:8080"

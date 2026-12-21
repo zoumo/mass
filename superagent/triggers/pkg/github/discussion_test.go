@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -68,7 +69,7 @@ func TestGitHubDiscussionReadbackJoinsInlineComments(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	adapter := newGitHubDiscussionTestTrigger(t, server, repo)
-	scope := saveGitHubDiscussionTestNotice(t, adapter.store, repo.Repository, githubNotice{ID: "10", Number: 42, Pull: true, UpdatedAt: now})
+	scope := saveGitHubDiscussionTestNotice(t, t.Context(), adapter.store, repo.Repository, githubNotice{ID: "10", Number: 42, Pull: true, UpdatedAt: now})
 	require.NoError(t, adapter.readBack(t.Context(), repo, scope))
 	items, err := adapter.store.scopeItems(repo.Repository, scope)
 	require.NoError(t, err)
@@ -208,8 +209,8 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 	require.NoError(t, err)
 	adapter.core = client
 	notice := githubNotice{ID: "10", Number: 42, Pull: true, UpdatedAt: now}
-	bigScope := saveGitHubDiscussionTestNotice(t, adapter.store, big.Repository, notice)
-	sideScope := saveGitHubDiscussionTestNotice(t, adapter.store, side.Repository, githubNotice{ID: "10", Number: 42, UpdatedAt: now})
+	bigScope := saveGitHubDiscussionTestNotice(t, t.Context(), adapter.store, big.Repository, notice)
+	sideScope := saveGitHubDiscussionTestNotice(t, t.Context(), adapter.store, side.Repository, githubNotice{ID: "10", Number: 42, UpdatedAt: now})
 	assertPartial := func() {
 		t.Helper()
 		items, err := adapter.store.scopeItems(big.Repository, bigScope)
@@ -240,7 +241,7 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 
 	newer.Store(true)
 	notice.UpdatedAt = now.Add(time.Minute)
-	saveGitHubDiscussionTestNotice(t, adapter.store, big.Repository, notice)
+	saveGitHubDiscussionTestNotice(t, t.Context(), adapter.store, big.Repository, notice)
 
 	poll := func() {
 		t.Helper()
@@ -340,7 +341,7 @@ func TestGitHubDiscussionReadbackBoundsAuthorLookups(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	adapter := newGitHubDiscussionTestTrigger(t, server, repo)
-	scope := saveGitHubDiscussionTestNotice(t, adapter.store, repo.Repository, githubNotice{ID: "77", Number: 42, UpdatedAt: now})
+	scope := saveGitHubDiscussionTestNotice(t, t.Context(), adapter.store, repo.Repository, githubNotice{ID: "77", Number: 42, UpdatedAt: now})
 
 	require.NoError(t, adapter.readBack(t.Context(), repo, scope))
 	require.EqualValues(t, githubDiscussionRequestsPerRound, calls.Load())
@@ -457,10 +458,10 @@ func newGitHubDiscussionTestTrigger(t *testing.T, server *httptest.Server, repos
 	return githubTrigger{config: config, api: newGitHubAPI(server.URL, "fixture", time.Second), store: store, interval: time.Minute, log: json.NewEncoder(io.Discard)}
 }
 
-func saveGitHubDiscussionTestNotice(t *testing.T, store githubStore, repository string, notice githubNotice) string {
+func saveGitHubDiscussionTestNotice(t *testing.T, ctx context.Context, store githubStore, repository string, notice githubNotice) string {
 	t.Helper()
 	require.NoError(t, triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
-		return store.saveGitHubNotice(t.Context(), tx, repository, notice.UpdatedAt.Add(-time.Hour), notice)
+		return store.saveGitHubNotice(ctx, tx, repository, notice.UpdatedAt.Add(-time.Hour), notice)
 	}))
 	return githubNoticePrefix + notice.ID
 }

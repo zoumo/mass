@@ -91,6 +91,14 @@ func readGitHubTrackedPR(ctx context.Context, api *githubAPI, repo string, strea
 	if err != nil {
 		return nil, nil, err
 	}
+	return readGitHubTrackedPRKnown(ctx, api, repo, stream, p)
+}
+
+func readGitHubTrackedPRKnown(ctx context.Context, api *githubAPI, repo string, stream *githubStreamState, p githubPull) ([]githubObservation, *githubPullRecord, error) {
+	var old githubPullRecord
+	if json.Unmarshal(stream.Items[githubTrackedPull].Data, &old) != nil || old.ID <= 0 || old.Number <= 0 {
+		return nil, nil, errors.New("invalid tracked GitHub pull snapshot")
+	}
 	pull := p.record(old)
 	if pull.UpdatedAt.Before(old.UpdatedAt) {
 		return nil, nil, errors.New("github_outdated_pull_detail")
