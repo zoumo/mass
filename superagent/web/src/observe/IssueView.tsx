@@ -74,7 +74,7 @@ function ActivityFacts({ row }: { row: Event }) {
 }
 
 type Category = keyof typeof categories
-type ActivityRead = ReturnType<typeof usePages<Event>>
+type ActivityRead = ReturnType<typeof usePages<Event>>['flow']
 const activityPath = (id: string, filter: Category) =>
   'issues/' + encodeURIComponent(id) + '/activity?' + new URLSearchParams({ filter, limit: '10' })
 
@@ -147,9 +147,10 @@ function IssueFlow({ id, title, filter, activity }: { id: string; title: string;
   const loaded = [...(activity.data || []), ...(messages.data?.items || []), ...(tickets.data?.items || [])]
   loaded.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   for (const row of loaded) unique.set(row.id, row)
-  if (!unique.size && !activity.next && groups.every(group => group.rows && !group.error)) return null
+  if (!unique.size && !activity.loading && !activity.next && groups.every(group => group.rows && !group.error)) return null
   const issue: FlowNode = { kind:'issue', label:title }
-  return <PerspectiveFlow title="Issue 活动流程" scope={id + '/' + filter} source={activity}
+  return <PerspectiveFlow title="Issue 活动流程" scope={id + '/' + filter}
+    source={{ ...activity, loading: activity.loading || (filter === 'all' && (messages.loading || tickets.loading)) }}
     lanes={[...unique.values()].map(row => issueLane(row,issue))}
     description={'优先展示近期投递、退回和 Ticket 动作，再按时间倒序展示其余活动。' + (unique.size ? states : '')}
     empty={states || '暂无活动记录'}/>
@@ -219,7 +220,7 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
   const loading = !t && !error && <p className="panel empty" role="status">正在读取 Issue…</p>
   const sidebar = t && <IssueSidebar id={id} issue={t} tickets={tickets}/>
   const body = t && !propertiesOnly && <>
-    <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity}/>
+    <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity.flow}/>
     <section className="panel paged-panel" aria-label="活动流">
       <header className="panel-heading"><div className="panel-title"><Activity size={17}/><h2>最近活动</h2></div>
         <PageSize name="最近活动" page={activity.pagination}/>

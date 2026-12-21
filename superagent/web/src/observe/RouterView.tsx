@@ -116,7 +116,7 @@ function routerLanes(row: RouterMessage, limit: string): FlowLane[] {
 }
 
 function RouterFlow({ list, selected, limit }: { list: ReturnType<typeof usePages<RouterMessage>>; selected?: RouterMessage; limit: string }) {
-  const messages = list.data || []
+  const messages = list.flow.data || []
   const shown = selected ? [selected] : messages
   const totals = new Map<string, number>()
   for (const row of messages) {
@@ -126,7 +126,7 @@ function RouterFlow({ list, selected, limit }: { list: ReturnType<typeof usePage
   const counts = Array.from(totals, ([label, total]) => label + ' ' + total)
   const scope = selected ? '当前消息' : '按最近活动排序'
   return <div className="router-flow" data-testid="router-flow"><PerspectiveFlow title="Router 处理流程"
-    scope={selected?.id || 'all'} source={selected ? undefined : list}
+    scope={selected?.id || 'all'} source={selected ? undefined : list.flow}
     description={['已载入 ' + messages.length + ' 条消息', ...counts, scope].join(' · ')}
     lanes={shown.flatMap(row => routerLanes(row, limit))}/></div>
 }

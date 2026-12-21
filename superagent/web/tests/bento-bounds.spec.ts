@@ -84,6 +84,7 @@ test('Bento activity and flow share cursors, retry and restore individual batch 
   await reachEnd(feed.locator('ol'))
   await feed.getByRole('combobox').selectOption('20')
   await expect(items).toHaveCount(20)
+  await expect(lanes).toHaveCount(43)
   await feed.getByRole('combobox').selectOption('10')
   await expect(items).toHaveCount(10)
   await feed.getByRole('link', { name: '消息', exact: true }).click()
@@ -91,6 +92,7 @@ test('Bento activity and flow share cursors, retry and restore individual batch 
   await page.goBack()
   await expect(items).toHaveCount(10)
   await expect(feed.getByRole('combobox')).toHaveValue('10')
+  await expect(lanes).toHaveCount(43)
 })
 
 test('Bento Router counts targets separately and keeps selected history scoped', async ({ page }) => {
@@ -268,4 +270,208 @@ test('Bento manual board, Sessions and diagnostic list send the selected page si
     await page.reload()
     await expect(input).toHaveValue(size)
   }
+})
+
+const at = '2026-01-01T00:00:00Z'
+
+for (const [sessions, replies, size] of [[40, 3, 3], [42, 20, 10]] as const) {
+  test('Bento Ticket keeps visible replies when adding sessions in batches of ' + size, async ({ page }) => {
+    await page.route('**/tickets/task?*', route => route.fulfill({ json: {
+      id: 'task', title: 'Build', createdAt: at, status: 'active', currentSessionBindingId: size === 10 ? 's0' : undefined,
+    } }))
+    await page.route('**/session-bindings?*', route => {
+      const query = new URL(route.request().url()).searchParams
+      const start = Number(query.get('cursor'))
+      const end = start + Number(query.get('limit'))
+      const rows = Array.from({ length: sessions }, (_, i) => ({ id: 's' + i, createdAt: at, state: 'ready' }))
+      return route.fulfill({ json: { items: rows.slice(start, end), nextCursor: end < sessions ? String(end) : '' } })
+    })
+    await page.route('**/internal-events?*', route => route.fulfill({ json: {
+      items: Array.from({ length: replies }, (_, i) => ({
+        event_id: 'r' + i, kind: 'ticket_reply', createdAt: at, sender: { kind: 'ticket' }, recipient: { kind: 'issue' },
+      })),
+    } }))
+    await page.goto('/console/ticket?id=task')
+    await page.getByRole('button', { name: '暂停自动刷新' }).click()
+    const flow = page.locator('.perspective-flow')
+    const lanes = flow.locator('[data-flow-id]')
+    await expect(page.locator('.ticket-sessions li')).toHaveCount(20)
+    await expect(lanes).toHaveCount(3)
+    if (size === 10) await flow.getByRole('combobox').selectOption('10')
+    const total = 1 + sessions + replies
+    let previous: string[] = []
+    for (let count = size; ; count = Math.min(count + size, total)) {
+      await expect(lanes).toHaveCount(count)
+      const ids = await lanes.evaluateAll(rows => rows.map(row => row.getAttribute('data-flow-id')!))
+      expect(ids.slice(0, 2)).toEqual(['task', 's0'])
+      expect(ids.slice(0, previous.length)).toEqual(previous)
+      expect(new Set(ids).size).toBe(count)
+      if (count === 24 || count === 40 || count === 50) {
+        await expect(flow.locator('.flow-reply')).toHaveCount(Math.min(count - 21, replies))
+      }
+      previous = ids
+      if (count === total) break
+      await flow.locator('.flow-more').click()
+    }
+    await expect(flow.locator('.flow-reply')).toHaveCount(replies)
+    await expect(flow.locator('.flow-more')).toHaveCount(0)
+    await page.reload()
+    await expect(lanes).toHaveCount(total)
+    expect(await lanes.evaluateAll(rows => rows.map(row => row.getAttribute('data-flow-id')))).toEqual(previous)
+  })
+}
+
+test('Bento Issue waits for delayed activity and restores independent windows after resizing', async ({ page }) => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const reads: string[] = []
+  await page.route('**/issues/slow', route => route.fulfill({ json: { id: 'slow', title: 'Slow', status: 'active', createdAt: at } }))
+  await page.route('**/issues/slow/activity?*', async route => {
+    const query = new URL(route.request().url()).searchParams
+    const start = Number(query.get('cursor'))
+    const limit = Number(query.get('limit'))
+    await gate
+    if (query.get('filter') !== 'all') return route.fulfill({ json: { items: [] } })
+    reads.push(limit + '/' + start)
+    const items = Array.from({ length: limit }, (_, i) => ({
+      id: 'e' + (start + i), kind: 'ticket_reply', at, ticketId: 't', title: 'Activity', sender_kind: 'ticket', eventId: 'e' + (start + i),
+    }))
+    return route.fulfill({ json: { items, nextCursor: String(start + limit) } })
+  })
+  await page.goto('/console/issue?id=slow')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const flow = page.locator('.perspective-flow select')
+  const lanes = page.locator('[data-flow-id]')
+  const feed = page.locator('.issue-feed > li')
+  await flow.selectOption('20')
+  await expect(flow).toHaveValue('20')
+  release()
+  await expect(lanes).toHaveCount(20)
+  expect(reads).toEqual(['10/0', '10/10'])
+  await flow.selectOption('50')
+  await expect(lanes).toHaveCount(50)
+  await page.getByLabel('最近活动每页条数').selectOption('20')
+  await expect(feed).toHaveCount(20)
+  await expect(lanes).toHaveCount(50)
+  await expect(flow).toHaveValue('50')
+  expect(reads.slice(5)).toEqual(['20/0', '20/20', '20/40'])
+  await page.reload()
+  await expect(lanes).toHaveCount(50)
+  await expect(feed).toHaveCount(20)
+  await page.getByRole('region', { name: '活动流', exact: true }).getByRole('button', { name: /加载更多/ }).click()
+  await expect(feed).toHaveCount(40)
+  await flow.selectOption('3')
+  await expect(lanes).toHaveCount(3)
+  await expect(feed).toHaveCount(40)
+  expect(reads.slice(8)).toEqual(['20/0', '20/20', '20/40'])
+})
+
+test('Bento Trace keeps the last Span inside the waterfall on tall screens', async ({ page }) => {
+  const traceId = 'a'.repeat(32)
+  const spans = Array.from({ length: 60 }, (_, i) => ({
+    id: (i + 1).toString(16).padStart(16, '0'), name: 'span' + i, service: 'core', offsetUs: i * 100, durationUs: 90, status: 0,
+  }))
+  await page.route('**/telemetry/traces/**', route => route.fulfill({ json: { traceId, startedAt: at, truncated: false, spans } }))
+  await page.setViewportSize({ width: 2560, height: 1800 })
+  await page.goto('/console/trace?id=' + traceId)
+  await page.getByRole('separator', { name: '调整 Span 面板宽度' }).press('End')
+  await expect(page.locator('.span-details')).toHaveCSS('width', '420px')
+  const last = page.locator('.waterfall-row').last()
+  await expect(last).toContainText('span59')
+  const positions = await page.locator('.waterfall-rows').evaluate(rows => {
+    rows.scrollTop = rows.scrollHeight
+    return [rows.parentElement!, rows, rows.lastElementChild!].map(node => node.getBoundingClientRect().bottom)
+  })
+  console.log('Trace bottoms', positions)
+  expect(positions[2]).toBeLessThanOrEqual(positions[0] + 1)
+  await last.locator('.span-name').click()
+  await expect(page.locator('.span-details')).toContainText('span59')
+})
+
+test('Bento Message path displays every Markdown paragraph in the routing reason', async ({ page }) => {
+  const row = { event_id: 'e', kind: 'routed_message', sender: { kind: 'router' }, recipient: { kind: 'issue', issue_id: 'i' },
+    internal_info: '**第一段** 这是路由说明，描述为什么把这个消息分配给这个任务。\n\n第二段\n\n第三段' }
+  await page.route('**/trigger-messages/m?*', route => route.fulfill({ json: { id: 'm', text: 'hi' } }))
+  await page.route('**/internal-events?*', route => route.fulfill({ json: { items: [row] } }))
+  await page.route('**/internal-events/e?*', route => route.fulfill({ json: row }))
+  await page.goto('/console/message?id=m')
+  await page.locator('[data-event-id=e]').click()
+  const paragraphs = page.locator('.path-fields dd:has(strong) p')
+  await expect(paragraphs).toHaveCount(3)
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    const rects = await paragraphs.evaluateAll(nodes => nodes.map(node => {
+      const { width, top, bottom } = node.getBoundingClientRect()
+      return { width, top, bottom }
+    }))
+    console.log('Message', width, rects)
+    for (const [index, rect] of rects.entries()) {
+      expect(rect.width).toBeGreaterThan(0)
+      if (index) expect(rect.top).toBeGreaterThanOrEqual(rects[index - 1].bottom)
+      await paragraphs.nth(index).scrollIntoViewIfNeeded()
+      await expect(paragraphs.nth(index)).toBeInViewport()
+    }
+  }
+})
+
+test('Bento Ticket waits for both sources and pauses a sparse event stream', async ({ page }) => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const cursors: number[] = []
+  await page.route('**/tickets/task?*', route => route.fulfill({ json: {
+    id: 'task', title: 'Build', createdAt: at, status: 'active', currentSessionBindingId: 's',
+  } }))
+  await page.route('**/session-bindings?*', async route => {
+    await gate
+    return route.fulfill({ json: { items: [{ id: 's', createdAt: at, state: 'ready' }] } })
+  })
+  await page.route('**/internal-events?*', route => {
+    const start = Number(new URL(route.request().url()).searchParams.get('cursor'))
+    cursors.push(start)
+    const reply = start === 3
+    const row = { event_id: 'e' + start, kind: reply ? 'ticket_reply' : 'ticket_created',
+      createdAt: at, sender: { kind: 'ticket' }, recipient: { kind: 'issue' } }
+    return route.fulfill({ json: { items: [row], nextCursor: reply ? '' : String(start + 1) } })
+  })
+  await page.goto('/console/ticket?id=task')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const flow = page.locator('.perspective-flow')
+  await expect(flow.locator('.flow-more')).toBeDisabled()
+  await flow.getByRole('combobox').selectOption('20')
+  expect(cursors).toEqual([0])
+  release()
+  await expect(flow.locator('.flow-more')).toBeEnabled()
+  expect(cursors).toEqual([0, 1, 2])
+  await flow.locator('.flow-more').click()
+  await expect(flow.locator('.flow-reply')).toHaveCount(1)
+  await expect(flow.locator('.flow-session')).toHaveCount(1)
+  await expect(flow.locator('.flow-more')).toHaveCount(0)
+  expect(cursors).toEqual([0, 1, 2, 3])
+})
+
+test('Bento Router restores the flow when the recent message limit changes', async ({ page }) => {
+  const reads: string[] = []
+  await page.route('**/trigger-messages?*', route => {
+    const query = new URL(route.request().url()).searchParams
+    const start = Number(query.get('cursor'))
+    const limit = Number(query.get('limit'))
+    reads.push(limit + '/' + start)
+    const items = Array.from({ length: limit }, (_, i) => ({
+      id: 'm' + (start + i), text: 'Message', targets: [], activityAt: at, routing: { state: 'pending' },
+    }))
+    return route.fulfill({ json: { items, nextCursor: String(start + limit) } })
+  })
+  await page.goto('/console/router?limit=50')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const lanes = page.locator('[data-flow-id]')
+  await page.getByLabel('Router 处理流程每页条数').selectOption('50')
+  await expect(lanes).toHaveCount(50)
+  await page.getByLabel('最近路由消息每页条数').selectOption('20')
+  await expect(page.locator('.router-row')).toHaveCount(20)
+  await expect(lanes).toHaveCount(50)
+  expect(reads).toEqual(['50/0', '20/0', '20/20', '20/40'])
+  await page.goBack()
+  await expect(page.locator('.router-row')).toHaveCount(50)
+  await expect(lanes).toHaveCount(50)
+  await expect(page.getByLabel('最近路由消息每页条数')).toHaveValue('50')
 })

@@ -65,12 +65,19 @@ scan and contextual Session lookup rules.
 Count flow lanes individually. Show three initially and offer 10, 20, 50
 and 100 as well. Reveal loaded lanes first, then follow source cursors
 until the requested batch is full, the source ends or a read fails.
+Wait for all contributing first pages before fetching more. After two
+successive pages yield no new lanes, leave further reads to the next
+click. A list and its diagram share cursor reads. When the list size
+changes, restore the diagram's requested lane count with the new query
+and keep the list on page one. Reveal cached pages before reading again.
 For Issue activity, lead with representative deliveries, returns and
 Ticket actions. Fill the remaining places from the activity feed, using
 each activity ID once. For Ticket progress, include creation, Sessions
-with the current binding first, and replies. Skip other events when
-counting lanes. A Router message can contribute several lanes. A selected
-message limits the diagram to its own lanes.
+with the current binding first, and replies. Append new lanes after
+those already displayed, even when older Sessions arrive after replies.
+Count each lane once and skip events other than replies. A Router
+message can contribute several lanes. A selected message limits the
+diagram to its own lanes.
 
 In diagnostics, page saved Session events for display in batches of
 20, 50 (default) or 100 over fixed 50-event history reads. Keep live
