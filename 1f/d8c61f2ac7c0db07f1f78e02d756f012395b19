@@ -1,0 +1,22 @@
+superagent/core/pkg/storage/store.go
+  s_625170961063e1::t_ad62371c446a06 183-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "1fd8c61f2ac7c0db07f1f78e02d756f012395b19",
+  "prompts": {},
+  "sessions": {
+    "s_625170961063e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a292e2-a716-7c32-ad38-8cbeb582e312",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ad62371c446a06": 47
+  }
+}

@@ -1,0 +1,40 @@
+superagent/core/pkg/ticket/service.go
+  s_625170961063e1::t_721467628e3475 88,175-191
+  s_625170961063e1::t_92ad80fe946734 192-193
+superagent/core/pkg/storage/store.go
+  s_625170961063e1::t_4789061940894c 287
+superagent/core/pkg/delivery/internal_event_store.go
+  s_625170961063e1::t_83934b39a692e0 281-283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "cd3a851830be8c8fdc441553548c1b90844dbb4b",
+  "prompts": {},
+  "sessions": {
+    "s_625170961063e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a292e2-a716-7c32-ad38-8cbeb582e312",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1520bc973842d5": 50,
+    "t_1b04eb29eaf17c": 50,
+    "t_3384b3ceed5211": 50,
+    "t_3934f451eb2a7f": 50,
+    "t_3e1bce7936abfc": 50,
+    "t_4789061940894c": 50,
+    "t_62e27fabf88a7e": 50,
+    "t_6bb579f6666208": 50,
+    "t_721467628e3475": 50,
+    "t_83934b39a692e0": 50,
+    "t_e4c3eb92e60671": 50,
+    "t_f00aa2ea25cd16": 50,
+    "t_f920ce50f1629f": 50,
+    "t_fea7bbca51b7e4": 50
+  }
+}

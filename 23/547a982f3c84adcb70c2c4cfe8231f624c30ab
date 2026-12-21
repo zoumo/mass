@@ -1,0 +1,38 @@
+superagent/integration/testsupport/corefixture/build.go
+  s_736f157c204cc1::t_dc8969ff0cc04e 55,119
+.mise/tasks/superagent/test/perf
+  s_736f157c204cc1::t_dc8969ff0cc04e 6
+scripts/build-offline-ci.sh
+  s_736f157c204cc1::t_dc8969ff0cc04e 35,45
+scripts/test-superagent-go.sh
+  s_736f157c204cc1::t_dc8969ff0cc04e 14,18
+superagent/docs/architecture/core-component-integration.md
+  s_736f157c204cc1::t_dc8969ff0cc04e 13,98
+scripts/test-superagent-web.sh
+  s_736f157c204cc1::t_dc8969ff0cc04e 44
+superagent/tests/testdata/corebuild/main.go
+  s_736f157c204cc1::t_dc8969ff0cc04e 1-164
+mise.toml
+  s_736f157c204cc1::t_dc8969ff0cc04e 174,183
+scripts/offline-test-levels.mjs
+  s_736f157c204cc1::t_dc8969ff0cc04e 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "23547a982f3c84adcb70c2c4cfe8231f624c30ab",
+  "prompts": {},
+  "sessions": {
+    "s_736f157c204cc1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29485-8f46-7470-a320-80b561ce8714",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_dc8969ff0cc04e": 1
+  }
+}

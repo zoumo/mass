@@ -1,0 +1,22 @@
+scripts/offline-test-levels.mjs
+  s_625170961063e1::t_9fcca055f3a3f1 9-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "d7c9c6be86acf76c92a80c90fb758fff78b146ab",
+  "prompts": {},
+  "sessions": {
+    "s_625170961063e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a292e2-a716-7c32-ad38-8cbeb582e312",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9fcca055f3a3f1": 47
+  }
+}
