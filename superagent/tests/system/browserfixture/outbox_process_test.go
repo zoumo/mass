@@ -7,7 +7,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -18,11 +20,11 @@ func seedObserverOutbox(t *testing.T, p *corefixture.Process, f *corefixture.Fix
 	m := corefixture.SubmitTriggerInput(t, p, f, source)
 	for _, outcome := range []string{"pending", "task", "unknown", "permanent_failure", "sent"} {
 		op := "browser-outbox-" + outcome
-		item := corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message", core.ReplyRequest{OperationID: op, Content: corefixture.MarkdownReply("Observer reply " + outcome), MessageID: m.MessageID})
+		item := corefixture.RoleWork[delivery.OutboxItem](t, p, routerToken, "reply_trigger_message", delivery.ReplyRequest{OperationID: op, Content: corefixture.MarkdownReply("Observer reply " + outcome), MessageID: m.MessageID})
 		if outcome == "pending" {
 			continue
 		}
-		var req core.OutboxCommand
+		var req coreserver.OutboxCommand
 		switch outcome {
 		case "task":
 			req = corefixture.OutboxResult(item, "pending", "")
@@ -37,12 +39,12 @@ func seedObserverOutbox(t *testing.T, p *corefixture.Process, f *corefixture.Fix
 		}
 		corefixture.ResultOutbox(t, p, f.Token, req)
 	}
-	corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message", core.ReplyRequest{
+	corefixture.RoleWork[delivery.OutboxItem](t, p, routerToken, "reply_trigger_message", delivery.ReplyRequest{
 		OperationID: "browser-outbox-markdown", MessageID: m.MessageID,
 		Content: corefixture.MarkdownReply("**Formatted reply**"),
 	})
-	corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message", core.ReplyRequest{
+	corefixture.RoleWork[delivery.OutboxItem](t, p, routerToken, "reply_trigger_message", delivery.ReplyRequest{
 		OperationID: "browser-outbox-options", MessageID: m.MessageID,
-		Content: core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Choose what to do.**\n\n![Do not fetch](https://example.invalid/outbox-image.png)\n\n<span data-marker=\"outbox-raw-html\">raw HTML</span>","options":[{"id":"pause","label":"Pause"},{"id":"continue","label":"Continue"}]}`)},
+		Content: model.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Choose what to do.**\n\n![Do not fetch](https://example.invalid/outbox-image.png)\n\n<span data-marker=\"outbox-raw-html\">raw HTML</span>","options":[{"id":"pause","label":"Pause"},{"id":"continue","label":"Continue"}]}`)},
 	})
 }

@@ -12,7 +12,9 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -22,21 +24,21 @@ func TestSharedTriggerIdentityContract(t *testing.T) {
 	const path = "/apis/core/v1/trigger-messages"
 	message := corefixture.TriggerInput("native-id")
 	message.Message.ThreadID = "unregistered/Thread%2F入口"
-	identity := core.Source{Source: "unregistered", AccountID: "account-a"}
+	identity := delivery.Source{Source: "unregistered", AccountID: "account-a"}
 
 	for _, tc := range []struct {
 		name, token, code string
-		identity          core.Source
+		identity          delivery.Source
 		status            int
 	}{
 		{"missing token", "", "unauthorized", identity, http.StatusUnauthorized},
 		{"wrong token", strings.Repeat("w", 48), "unauthorized", identity, http.StatusUnauthorized},
-		{"missing headers", f.Token, "invalid_argument", core.Source{}, http.StatusBadRequest},
-		{"missing account", f.Token, "invalid_argument", core.Source{Source: identity.Source}, http.StatusBadRequest},
-		{"missing source", f.Token, "invalid_argument", core.Source{AccountID: identity.AccountID}, http.StatusBadRequest},
-		{"invalid source", f.Token, "invalid_argument", core.Source{Source: "bad/source", AccountID: identity.AccountID}, http.StatusBadRequest},
-		{"invalid account", f.Token, "invalid_argument", core.Source{Source: identity.Source, AccountID: "bad,account"}, http.StatusBadRequest},
-		{"reserved source", f.Token, "forbidden", core.Source{Source: "core:scheduled-task", AccountID: identity.AccountID}, http.StatusForbidden},
+		{"missing headers", f.Token, "invalid_argument", delivery.Source{}, http.StatusBadRequest},
+		{"missing account", f.Token, "invalid_argument", delivery.Source{Source: identity.Source}, http.StatusBadRequest},
+		{"missing source", f.Token, "invalid_argument", delivery.Source{AccountID: identity.AccountID}, http.StatusBadRequest},
+		{"invalid source", f.Token, "invalid_argument", delivery.Source{Source: "bad/source", AccountID: identity.AccountID}, http.StatusBadRequest},
+		{"invalid account", f.Token, "invalid_argument", delivery.Source{Source: identity.Source, AccountID: "bad,account"}, http.StatusBadRequest},
+		{"reserved source", f.Token, "forbidden", delivery.Source{Source: "core:scheduled-task", AccountID: identity.AccountID}, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, path, tc.token, message, tc.identity)
@@ -46,13 +48,13 @@ func TestSharedTriggerIdentityContract(t *testing.T) {
 		})
 	}
 
-	receipts := make(map[core.Source]core.Receipt)
+	receipts := make(map[delivery.Source]model.Receipt)
 	for _, source := range []string{"unregistered", "another-source"} {
 		for _, account := range []string{"account-a", "account-b"} {
-			identity := core.Source{Source: source, AccountID: account}
+			identity := delivery.Source{Source: source, AccountID: account}
 			status, raw := corefixture.Request(t, http.MethodPost, p.Endpoint, path, f.Token, message, identity)
 			require.Equal(t, http.StatusOK, status, string(raw))
-			var receipt core.Receipt
+			var receipt model.Receipt
 			require.NoError(t, json.Unmarshal(raw, &receipt))
 			require.False(t, receipt.Duplicate)
 			require.Equal(t, message.Message.ThreadID, receipt.ThreadID)
@@ -67,7 +69,7 @@ func TestSharedTriggerIdentityContract(t *testing.T) {
 	for identity, original := range receipts {
 		status, raw := corefixture.Request(t, http.MethodGet, p.Endpoint, path+"?sourceMessageId=native-id", f.Token, nil, identity)
 		require.Equal(t, http.StatusOK, status, string(raw))
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.Unmarshal(raw, &receipt))
 		require.Equal(t, original, receipt)
 	}
@@ -79,21 +81,21 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	f := corefixture.New(t)
 	const thread = "opaque/Case%2f:入口"
 	const ingress = "/apis/core/v1/trigger-messages"
-	identity := func(source string) core.Source {
-		return core.Source{Source: source, AccountID: source + "-account"}
+	identity := func(source string) delivery.Source {
+		return delivery.Source{Source: source, AccountID: source + "-account"}
 	}
 	config := f.ExecutionWithUnavailableMassd()
 	p := f.Start()
-	newInput := func(op, id string, blocks ...events.ContentBlock) core.SubmitTriggerMessageRequest {
-		return core.SubmitTriggerMessageRequest{OperationID: op, Message: core.TriggerMessage{
+	newInput := func(op, id string, blocks ...events.ContentBlock) model.SubmitTriggerMessageRequest {
+		return model.SubmitTriggerMessageRequest{OperationID: op, Message: model.TriggerMessage{
 			RoutingPolicy: "direct", SourceMessageID: id, ThreadID: thread, Content: blocks,
 		}}
 	}
-	submit := func(source string, input core.SubmitTriggerMessageRequest) core.Receipt {
+	submit := func(source string, input model.SubmitTriggerMessageRequest) model.Receipt {
 		t.Helper()
 		status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, ingress, f.Token, input, identity(source))
 		require.Equal(t, http.StatusOK, status, string(data))
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.Unmarshal(data, &receipt))
 		return receipt
 	}
@@ -111,7 +113,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	second := submit("github", secondInput)
 	large := submit("antcode", largeInput)
 	require.NotEqual(t, first.MessageID, second.MessageID)
-	for _, receipt := range []core.Receipt{first, second, large} {
+	for _, receipt := range []model.Receipt{first, second, large} {
 		require.Equal(t, thread, receipt.ThreadID)
 		require.NotEmpty(t, receipt.EventID)
 	}
@@ -141,7 +143,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	} {
 		reject("custom", json.RawMessage(invalid), http.StatusBadRequest, "invalid_argument")
 	}
-	stored := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+first.MessageID)
+	stored := corefixture.ReadRecord[model.Message](t, p, "trigger-messages/"+first.MessageID)
 	require.Equal(t, "custom", stored.Source)
 	require.Equal(t, "custom-account", stored.AccountID)
 	require.JSONEq(t, string(firstInput.Message.Meta), string(stored.TriggerMeta))
@@ -158,7 +160,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	lookup := ingress + "?sourceMessageId=" + url.QueryEscape(firstInput.Message.SourceMessageID)
 	status, raw := corefixture.Request(t, http.MethodGet, p.Endpoint, lookup, f.Token, nil, identity("custom"))
 	require.Equal(t, http.StatusOK, status, string(raw))
-	var readback core.Receipt
+	var readback model.Receipt
 	require.NoError(t, json.Unmarshal(raw, &readback))
 	require.Equal(t, first, readback)
 	require.NotContains(t, string(raw), `"content"`)
@@ -182,13 +184,13 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	require.NotContains(t, string(raw), `"inReplyToOutboxId"`)
 	status, raw = corefixture.Request(t, http.MethodGet, p.Endpoint, ingress+"?view=router&messageId="+first.MessageID, "", nil)
 	require.Equal(t, http.StatusOK, status, string(raw))
-	var routedPage core.Page
+	var routedPage model.Page
 	require.NoError(t, json.Unmarshal(raw, &routedPage))
 	require.Len(t, routedPage.Items, 1)
 	require.Contains(t, string(routedPage.Items[0]), first.MessageID)
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	routerToken := corefixture.RoleToken(t, f, router)
-	for _, receipt := range []core.Receipt{first, second, large} {
+	for _, receipt := range []model.Receipt{first, second, large} {
 		corefixture.WaitRouteStatus(t, p, receipt.EventID, "sent")
 	}
 	inputWithEvent := func(session, eventID string) runtime.Input {
@@ -208,7 +210,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	batchText := batch.Content[0].Text.Text
 	batchEvents := decodeInternalBatch(t, nativeSubmitCall{text: batchText})
 	require.GreaterOrEqual(t, len(batchEvents), 3)
-	for index, receipt := range []core.Receipt{first, second, large} {
+	for index, receipt := range []model.Receipt{first, second, large} {
 		event := batchEvents[index]
 		require.Equal(t, receipt.EventID, event.ID)
 		require.Equal(t, "route_request", event.Kind)
@@ -236,18 +238,18 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	require.Len(t, issueEvent.Refs, 1)
 	require.JSONEq(t, fmt.Sprintf(`{"kind":"trigger_message","id":%q}`, first.MessageID), string(issueEvent.Refs[0]))
 	require.Contains(t, issueText, "\n## 消息 1\n\n"+firstBody)
-	ordinary := corefixture.RoleWork[core.Message](t, p, issueToken, "get_trigger_message", map[string]string{"messageId": first.MessageID})
+	ordinary := corefixture.RoleWork[model.Message](t, p, issueToken, "get_trigger_message", map[string]string{"messageId": first.MessageID})
 	require.Equal(t, firstInput.Message.Content, ordinary.Content)
 	require.Empty(t, ordinary.TriggerMeta)
-	full := corefixture.RoleWork[core.Message](t, p, routerToken, "get_trigger_message", map[string]string{"messageId": large.MessageID})
+	full := corefixture.RoleWork[model.Message](t, p, routerToken, "get_trigger_message", map[string]string{"messageId": large.MessageID})
 	require.Equal(t, largeInput.Message.Content, full.Content)
 	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "get_trigger_message", issueToken, map[string]string{"messageId": large.MessageID})
 	errorCode(t, status, body, http.StatusNotFound, "not_found")
 
 	follow := submit("dws", newInput("follow", "after-subscription", events.Text("A follow-on request.")))
-	delivery := corefixture.WaitRouteStatus(t, p, follow.EventID, "sent")
-	require.Equal(t, issueID, delivery.Recipient.IssueID)
-	returned := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", core.DeclineMessageRequest{EventID: follow.EventID, Reason: "needs reassignment"})
+	routeDelivery := corefixture.WaitRouteStatus(t, p, follow.EventID, "sent")
+	require.Equal(t, issueID, routeDelivery.Recipient.IssueID)
+	returned := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", routing.DeclineMessageRequest{EventID: follow.EventID, Reason: "needs reassignment"})
 	returnedID := readReturnID(t, returned)
 	corefixture.WaitRouteStatus(t, p, returnedID, "sent")
 	returnedBatch := inputWithEvent(router.SessionID, returnedID)

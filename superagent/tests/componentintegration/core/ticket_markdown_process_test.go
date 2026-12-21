@@ -11,7 +11,8 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -27,7 +28,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	process := fixture.Start()
 	router := corefixture.WaitBinding(t, process, "router", "", "ready")
 	issueBinding, initial := nativeWorkIssue(t, fixture, process, peer, startRoleMCP(t, fixture, router), "ticket-prompt-media")
-	submitMedia := func(suffix string, withText bool) core.Receipt {
+	submitMedia := func(suffix string, withText bool) model.Receipt {
 		t.Helper()
 		input := corefixture.TriggerInput(suffix)
 		input.Message.ThreadID, input.ReplyTarget = corefixture.FixtureThreadID("ticket-prompt-media"), nil
@@ -54,7 +55,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	}
 	issue := startRoleMCP(t, fixture, issueBinding)
 	holdCreate.Store(true)
-	old := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	old := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create)
 	corefixture.WaitBinding(t, process, "ticket", old.SessionBinding.ID, "pending")
 	process.Stop(t, false)
 	holdCreate.Store(false)
@@ -74,7 +75,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	restarted := corefixture.WaitBinding(t, process, "ticket", oldBinding.ID, "ready")
 	require.Equal(t, oldBinding.SessionUID, restarted.SessionUID)
 	issue = startRoleMCP(t, fixture, issueBinding)
-	resume := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", core.TicketRequest{
+	resume := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "markdown-resume", TicketID: old.Ticket.ID, ExpectedRevision: old.Ticket.Revision, Content: corefixture.WorkContent("Resume"), Refs: create.Refs,
 	})
 	resumed := peer.next(t, "turn/start")
@@ -88,7 +89,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	corefixture.WaitWorkEvent(t, process, resume.NotificationEventID, "sent")
 
 	create.OperationID = "markdown-prompt"
-	current := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	current := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create)
 	binding := corefixture.WaitBinding(t, process, "ticket", current.SessionBinding.ID, "ready")
 	call := peer.next(t, "turn/start")
 	require.Equal(t, binding.SessionID, call.session)
@@ -112,10 +113,10 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	call.accept()
 	corefixture.WaitWorkEvent(t, process, event.ID, "sent")
 
-	options := &core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"Choose the evidence format","options":[{"id":"capture","label":"Capture"},{"id":"log","label":"Log"}]}`)}
-	supplement := mcpWork[core.WorkReceipt](t, issue, "supplement_ticket", core.TicketRequest{
+	options := &model.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"Choose the evidence format","options":[{"id":"capture","label":"Capture"},{"id":"log","label":"Log"}]}`)}
+	supplement := mcpWork[ticketpkg.WorkReceipt](t, issue, "supplement_ticket", ticketpkg.TicketRequest{
 		OperationID: "native-supplement", TicketID: current.Ticket.ID, ExpectedRevision: current.Ticket.Revision,
-		Content: options, Refs: []core.EventReference{
+		Content: options, Refs: []ticketpkg.EventReference{
 			{Kind: "trigger_message", ID: mixed.MessageID, Inline: true},
 			{Kind: "trigger_message", ID: media.MessageID, Inline: true},
 		},
@@ -140,9 +141,9 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	plain.Content = corefixture.WorkContent("Check this constraint: Original input mixed")
 	plain.Refs = corefixture.MessageRefs(initial.MessageID, mixed.MessageID)
 	assertRejectedRefsAliases(t, process, issue, "create_ticket", plain, mixed.MessageID, mixed.EventID)
-	started := mcpWork[core.WorkReceipt](t, issue, "create_ticket", plain)
+	started := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", plain)
 	worker := corefixture.WaitBinding(t, process, "ticket", started.SessionBinding.ID, "ready")
-	checkPlain := func(method, session, id string, content *core.StructuredContent, refs []core.EventReference, quotes int) {
+	checkPlain := func(method, session, id string, content *model.StructuredContent, refs []ticketpkg.EventReference, quotes int) {
 		t.Helper()
 		input := peer.next(t, method)
 		require.Equal(t, session, input.session)
@@ -167,7 +168,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	checkPlain("turn/start", worker.SessionID, started.NotificationEventID, plain.Content, plain.Refs, 1)
 	update := corefixture.TicketLifecycle("Revise the plan.", started.Ticket)
 	update.Refs = corefixture.MessageRefs(initial.MessageID, mixed.MessageID)
-	update.Refs = append(update.Refs, core.EventReference{Kind: "internal_event", ID: started.NotificationEventID})
+	update.Refs = append(update.Refs, ticketpkg.EventReference{Kind: "internal_event", ID: started.NotificationEventID})
 	assertRejectedRefsAliases(t, process, issue, "send_to_ticket", update, mixed.MessageID, mixed.EventID)
 	before := corefixture.WorkEvents(t, process, "ticket_session_update")
 	for _, fields := range []string{`"inline":false,"Inline":true`, `"inline":null,"Inline":true`, `"Inline":true`} {
@@ -180,12 +181,12 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 		})
 	}
 	require.Equal(t, before, corefixture.WorkEvents(t, process, "ticket_session_update"))
-	require.Equal(t, started.Ticket, corefixture.ReadRecord[core.Ticket](t, process, "tickets/"+update.TicketID))
-	updated := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", update)
+	require.Equal(t, started.Ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, process, "tickets/"+update.TicketID))
+	updated := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", update)
 	checkPlain("turn/start", worker.SessionID, updated.NotificationEventID, update.Content, update.Refs, 0)
-	require.Equal(t, updated, mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", update))
-	require.Equal(t, updated, mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", struct {
-		core.TicketRequest
+	require.Equal(t, updated, mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", update))
+	require.Equal(t, updated, mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", struct {
+		ticketpkg.TicketRequest
 		TriggerEventID string `json:"triggerEventId"`
 	}{update, mixed.EventID}))
 	update.Refs[1].Inline = true
@@ -193,24 +194,24 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	background := corefixture.TicketLifecycle("Extra context", updated.Ticket)
 	background.Refs = corefixture.MessageRefs(mixed.MessageID)
 	assertRejectedRefsAliases(t, process, issue, "supplement_ticket", background, mixed.MessageID, mixed.EventID)
-	extra := mcpWork[core.WorkReceipt](t, issue, "supplement_ticket", background)
+	extra := mcpWork[ticketpkg.WorkReceipt](t, issue, "supplement_ticket", background)
 	checkPlain("thread/inject_items", worker.SessionID, extra.NotificationEventID, background.Content, background.Refs, 0)
 
 	ticket := startRoleMCP(t, fixture, worker)
-	msg := mcpWork[core.Message](t, ticket, "get_trigger_message", map[string]string{"messageId": mixed.MessageID})
+	msg := mcpWork[model.Message](t, ticket, "get_trigger_message", map[string]string{"messageId": mixed.MessageID})
 	require.Len(t, msg.Content, 2)
-	reply := core.ReplyIssueRequest{OperationID: "default-reply", Content: corefixture.MarkdownReply("Verified."), Refs: corefixture.MessageRefs(initial.MessageID, mixed.MessageID)}
+	reply := ticketpkg.ReplyIssueRequest{OperationID: "default-reply", Content: corefixture.MarkdownReply("Verified."), Refs: corefixture.MessageRefs(initial.MessageID, mixed.MessageID)}
 	assertRejectedRefsAliases(t, process, ticket, "reply_issue", reply, mixed.MessageID, started.NotificationEventID)
-	replyReceipt := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", reply)
+	replyReceipt := mcpWork[ticketpkg.ReplyReceipt](t, ticket, "reply_issue", reply)
 	checkPlain("turn/start", issueBinding.SessionID, replyReceipt.EventID, &reply.Content, reply.Refs, 0)
 	reply.Refs[1].Inline = true
 	mcpWorkError(t, ticket, "reply_issue", "conflict", reply)
 	reply.OperationID = "selected-reply"
-	reply.Refs = append(reply.Refs, core.EventReference{Kind: "trigger_message", ID: media.MessageID, Inline: true})
+	reply.Refs = append(reply.Refs, ticketpkg.EventReference{Kind: "trigger_message", ID: media.MessageID, Inline: true})
 	mcpWorkError(t, ticket, "reply_issue", "not_found", reply)
 	require.Len(t, corefixture.WorkEvents(t, process, "ticket_reply"), 1)
 	reply.Refs = reply.Refs[:2]
-	selectedReply := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", reply)
+	selectedReply := mcpWork[ticketpkg.ReplyReceipt](t, ticket, "reply_issue", reply)
 	selected := peer.next(t, "turn/start")
 	require.Equal(t, issueBinding.SessionID, selected.session)
 	assertPublicRefs(t, decodeInternalBatch(t, selected, selectedReply.EventID)[0], corefixture.MessageRefs(initial.MessageID, mixed.MessageID))
@@ -222,22 +223,22 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	selected.accept()
 	corefixture.WaitWorkEvent(t, process, selectedReply.EventID, "sent")
 
-	pending := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(fixture.Dir, "pending-reopen"))
-	canceled := mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("defer", pending.Ticket))
+	pending := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(fixture.Dir, "pending-reopen"))
+	canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("defer", pending.Ticket))
 	reopen := corefixture.TicketLifecycle("Recheck.", canceled.Ticket)
 	reopen.Refs = corefixture.MessageRefs(mixed.MessageID)
 	assertRejectedRefsAliases(t, process, issue, "reopen_ticket", reopen, mixed.MessageID, mixed.EventID)
-	plainReopen := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", reopen)
+	plainReopen := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", reopen)
 	plainBinding := corefixture.WaitBinding(t, process, "ticket", plainReopen.SessionBinding.ID, "ready")
 	checkPlain("turn/start", plainBinding.SessionID, plainReopen.NotificationEventID, reopen.Content, reopen.Refs, 0)
 
-	pending = mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(fixture.Dir, "pending-selected"))
-	canceled = mcpWork[core.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("defer-selected", pending.Ticket))
+	pending = mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(fixture.Dir, "pending-selected"))
+	canceled = mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("defer-selected", pending.Ticket))
 	reopen = corefixture.TicketLifecycle("Recheck with evidence.", canceled.Ticket)
 	reopen.Refs = corefixture.MessageRefs(media.MessageID, mixed.MessageID, mixed.MessageID)
 	reopen.Refs[1].Inline = true
 	reopen.Refs[2].Inline = true
-	reopened := mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", reopen)
+	reopened := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", reopen)
 	reopenedInput := peer.next(t, "turn/start")
 	expectedRefs := corefixture.MessageRefs(media.MessageID, mixed.MessageID, mixed.MessageID)
 	assertPublicRefs(t, decodeInternalBatch(t, reopenedInput, reopened.NotificationEventID)[0], expectedRefs)
@@ -252,12 +253,12 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	activity, _ := issueEvents(t, process, "issueId="+issueBinding.OwnerID+"&filter=ticket")
 	require.NotEmpty(t, activity)
 	require.Equal(t, expectedRefs, activity[0].Refs)
-	require.Equal(t, reopened, mcpWork[core.WorkReceipt](t, issue, "reopen_ticket", reopen))
+	require.Equal(t, reopened, mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", reopen))
 	reopen.Refs[1].Inline = false
 	mcpWorkError(t, issue, "reopen_ticket", "conflict", reopen)
 }
 
-func assertPublicRefs(t *testing.T, event corefixture.InternalEvent, refs []core.EventReference) {
+func assertPublicRefs(t *testing.T, event corefixture.InternalEvent, refs []ticketpkg.EventReference) {
 	t.Helper()
 	want, err := json.Marshal(refs)
 	require.NoError(t, err)
@@ -279,13 +280,13 @@ func assertRejectedRefsAliases(t *testing.T, process *corefixture.Process, calle
 	prefix := strings.TrimSuffix(string(raw), "}")
 	plain := `,"refs":[{"kind":"trigger_message","id":"` + messageID + `","inline":false}]`
 	alias := `,"rEfs":[{"kind":"trigger_message","id":"` + messageID + `","inline":true}]`
-	before := corefixture.ReadRecord[core.Page](t, process, "internal-events?limit=200")
+	before := corefixture.ReadRecord[model.Page](t, process, "internal-events?limit=200")
 	for _, trace := range []string{"", `,"triggerEventId":"` + triggerID + `"`} {
 		for _, refs := range []string{plain + alias, alias + plain, alias} {
 			args := json.RawMessage(prefix + refs + trace + "}")
 			mcpWorkError(t, caller, tool, "invalid_argument", args)
 		}
 	}
-	after := corefixture.ReadRecord[core.Page](t, process, "internal-events?limit=200")
+	after := corefixture.ReadRecord[model.Page](t, process, "internal-events?limit=200")
 	require.Len(t, after.Items, len(before.Items))
 }

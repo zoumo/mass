@@ -22,7 +22,8 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 const (
@@ -37,8 +38,8 @@ type DispatchPressure struct {
 	fixture   *Fixture
 	Process   *Process
 	boundary  *RouteBoundary
-	router    core.SessionBinding
-	issue     core.SessionBinding
+	router    sessionpkg.SessionBinding
+	issue     sessionpkg.SessionBinding
 	Pressured atomic.Bool
 	Rejected  atomic.Int64
 	Cleaned   bool
@@ -105,7 +106,7 @@ type PressureMessage struct {
 	sourceID string
 	Started  time.Time
 	Admitted time.Time
-	receipt  core.Receipt
+	receipt  model.Receipt
 	Sent     time.Time
 }
 
@@ -129,7 +130,7 @@ func (test *DispatchPressure) Burst(prefix, thread, payload string, concurrency 
 
 func (test *DispatchPressure) submit(ctx context.Context, id, thread, payload string) (PressureMessage, error) {
 	message := PressureMessage{sourceID: id, Started: time.Now()}
-	body, err := json.Marshal(core.SubmitTriggerMessageRequest{OperationID: id, Message: core.TriggerMessage{
+	body, err := json.Marshal(model.SubmitTriggerMessageRequest{OperationID: id, Message: model.TriggerMessage{
 		RoutingPolicy: "direct", SourceMessageID: id, ThreadID: thread, Content: []events.ContentBlock{events.Text(payload)},
 	}})
 	if err != nil {
@@ -202,7 +203,7 @@ func (test *DispatchPressure) verifyReceipt(message PressureMessage) {
 	path := pressureIngress + "?sourceMessageId=" + url.QueryEscape(message.sourceID)
 	code, raw := Request(test.T, http.MethodGet, test.Process.Endpoint, path, test.fixture.Token, nil, TriggerSource)
 	require.Equal(test.T, http.StatusOK, code, "%s", raw)
-	var receipt core.Receipt
+	var receipt model.Receipt
 	require.NoError(test.T, json.Unmarshal(raw, &receipt))
 	require.Equal(test.T, message.receipt, receipt)
 }

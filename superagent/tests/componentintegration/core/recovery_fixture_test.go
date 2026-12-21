@@ -21,12 +21,12 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
 type recoveryFactory struct {
 	codex.Factory
-	missing atomic.Pointer[core.SessionBinding]
+	missing atomic.Pointer[sessionpkg.SessionBinding]
 }
 
 func (factory *recoveryFactory) New(name string, config runtime.Config) (runtime.Core, error) {

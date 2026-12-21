@@ -1,0 +1,154 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strconv"
+
+	"github.com/zoumo/agent-sdk-go/agent"
+
+	"github.com/zoumo/mass/massd/pkg/client"
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+)
+
+// The attempt belongs to the actual Session, independent of the logical
+// participant. Store a digest, not another copy of the Session input.
+type eventAttempt struct {
+	ID             string `json:"id"`
+	BindingID      string `json:"bindingId"`
+	SessionID      string `json:"sessionId"`
+	SessionUID     string `json:"sessionUid"`
+	Method         string `json:"method"`
+	InputHash      string `json:"inputHash"`
+	StartedAt      string `json:"startedAt"`
+	DeferredBy     string `json:"deferredBy,omitempty"`
+	Outcome        string `json:"outcome,omitempty"`
+	ObservationGap string `json:"observationGap,omitempty"`
+}
+
+func (a eventAttempt) belongsTo(b sessionpkg.SessionBinding) bool {
+	return a.BindingID == b.ID && a.SessionID == b.SessionID && a.SessionUID == b.SessionUID
+}
+
+func inputHash(content []events.ContentBlock) string {
+	raw, err := json.Marshal(content)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func deliveryStatus(outcome, gap string) string {
+	switch {
+	case outcome == "delivered":
+		return "sent"
+	case outcome == "pending" || outcome == "blocked" && gap == "":
+		return "pending"
+	default:
+		// Includes calls interrupted before any receipt was persisted.
+		return "dispatching"
+	}
+}
+
+type unresolvedInput struct {
+	event *internalEvent
+	index int
+}
+
+// Only a matching committed user input on the verified Session can settle
+// a lost response. A failed history read leaves the attempt unresolved.
+// With no match, ADR 0002 permits same-Session replay with stable event IDs.
+func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, batch internalEventBatch) (bool, error) {
+	pending := make(map[string][]unresolvedInput)
+	for i := range batch.items {
+		item := &batch.items[i]
+		if item.deliveryStatus != "dispatching" {
+			continue
+		}
+		var attempts []eventAttempt
+		if err := json.Unmarshal([]byte(item.attempts), &attempts); err != nil {
+			return false, storageError()
+		}
+		for index, prev := range attempts {
+			if deliveryStatus(prev.Outcome, prev.ObservationGap) != "dispatching" {
+				continue
+			}
+			if prev.ID == "" || prev.InputHash == "" || !prev.belongsTo(b) {
+				return false, model.Problem("stale_binding", "unconfirmed input belongs to a different Session")
+			}
+			// Identical retries share one piece of evidence. Attribute it
+			// once, to the earliest unresolved attempt for this event.
+			matches := pending[prev.InputHash]
+			if len(matches) > 0 && matches[len(matches)-1].event == item {
+				continue
+			}
+			pending[prev.InputHash] = append(matches, unresolvedInput{item, index})
+		}
+	}
+	if len(pending) == 0 {
+		return false, nil
+	}
+	q := store.HistoryQuery{Types: []string{string(agent.EventUserMessage)}, Order: store.HistoryOrderDesc, Limit: 100}
+	for {
+		page, err := readSessionHistoryPage(ctx, c, resource.SessionRef{SessionID: b.SessionID}, q)
+		if err != nil {
+			return false, err
+		}
+		for _, e := range page.Events {
+			msg, ok := e.Payload().(events.UserMessage)
+			if !ok {
+				continue
+			}
+			hash := inputHash(msg.Content)
+			if matches := pending[hash]; len(matches) > 0 {
+				return true, s.confirmHistoryInput(ctx, b, matches)
+			}
+		}
+		if page.Next == "" {
+			return false, nil
+		}
+		q.After = page.Next
+	}
+}
+
+func (s *Store) confirmHistoryInput(ctx context.Context, b sessionpkg.SessionBinding, matches []unresolvedInput) error {
+	tx, err := s.beginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := checkBinding(ctx, tx, b); err != nil {
+		return err
+	}
+	var delivered string
+	for _, match := range matches {
+		item := match.event
+		path := "$[" + strconv.Itoa(match.index) + "].confirmedBy"
+		// Fence receipts and retries that changed the ledger during History.
+		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,?,'history')
+ WHERE event_id=? AND delivery_status='dispatching' AND attempts=?`, model.Now(), path, item.ID, item.attempts)
+		if err != nil {
+			return err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed == 1 {
+			delivered = item.ID
+		}
+	}
+	if delivered != "" && b.Role == "issue" {
+		if err := scheduleFollowupArchive(ctx, tx, b.ID, delivered); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

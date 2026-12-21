@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
 const exporterTestTarget = "multica: {workspace: fixture-workspace, project: Sample Project}"
@@ -61,7 +61,7 @@ func TestComposeExporterConfig(t *testing.T) {
 func TestComposeExporterPaths(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "stack.yaml")
-	source, err := core.LoadComposeConfig(path, strings.NewReader(`dataDir: ./core-state
+	source, err := coreserver.LoadComposeConfig(path, strings.NewReader(`dataDir: ./core-state
 sessions:
   router: {workspace: ./work}
 massd: {endpoint: ws://127.0.0.1:1/jsonrpc, tokenFile: ./external.token}

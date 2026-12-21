@@ -17,14 +17,24 @@ import (
 
 type Component struct{ config dwsConfig }
 
+// Descriptor contains the configuration bindings Compose uses to isolate the
+// DWS child process. It contains no credential values.
+type Descriptor struct {
+	Source                         string
+	CoreTokenEnv, UpstreamTokenEnv string
+	StatusListen, DatabasePath     string
+	UpstreamTokenFile              string
+	FeedbackPath                   string
+}
+
 func Load(path string, section io.Reader, coreEndpoint string) (Component, error) {
 	c, err := loadDWSConfig(path, section, coreEndpoint)
 	return Component{config: c}, err
 }
 
-func (c Component) Describe() trigger.Descriptor {
+func (c Component) Describe() Descriptor {
 	d := c.config
-	return trigger.Descriptor{
+	return Descriptor{
 		Source:       d.Source,
 		CoreTokenEnv: coreTokenEnv, StatusListen: d.Listen, DatabasePath: d.DatabasePath,
 		FeedbackPath: d.feedbackPath(),

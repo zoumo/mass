@@ -24,11 +24,14 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding core.SessionBinding, f *corefixture.Fixture, endpoint string) resource.Session {
+func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding sessionpkg.SessionBinding, f *corefixture.Fixture, endpoint string) resource.Session {
 	t.Helper()
 	var session resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
@@ -79,9 +82,9 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 
 	// Initialize the Router binding with the old config. Core has never sent a
 	// create for it, so the first process can adopt the new config in place.
-	c, err := core.LoadConfig(f.Config)
+	c, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
-	store, err := core.OpenStore(t.Context(), c, core.TelemetryOptions{})
+	store, err := coreserver.OpenStore(t.Context(), c, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
@@ -105,7 +108,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	for _, template := range []string{"default", "review"} {
 		request := corefixture.TicketInput(f.Dir, "make-remote-"+template)
 		request.Template, request.Content = template, corefixture.WorkContent("Verify")
-		work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", request)
+		work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", request)
 		require.NotNil(t, work.SessionBinding)
 		binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 		readRemoteComputerSession(t, massd, peer, binding, f, p.Endpoint)
@@ -170,7 +173,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	route := corefixture.NewRoute("hold-for-remote-replacement", f.Dir, source)
 	route.Targets[0].Create, route.Targets[0].IssueID = nil, issueBinding.OwnerID
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 	heldEvent := decision.Targets[0].EventIDs[source.MessageID]
 	require.NotEmpty(t, heldEvent)
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, heldEvent, "pending").SentAt)
@@ -218,7 +221,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 
 // Seed the original spec and identity together. MASS creates a real Session
 // with the older wire configuration while the test uses a controlled native peer.
-func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.Client, binding core.SessionBinding, original resource.Session, edit func(*resource.SessionSpec)) resource.Session {
+func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.Client, binding sessionpkg.SessionBinding, original resource.Session, edit func(*resource.SessionSpec)) resource.Session {
 	t.Helper()
 	spec := original.Spec
 	oldPath := corefixture.CapabilityPath(f, binding)
@@ -256,9 +259,9 @@ func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.C
 	return legacy
 }
 
-func seedInterruptedRecovery(t *testing.T, f *corefixture.Fixture, binding core.SessionBinding, recovery core.RecoveryRequest) {
+func seedInterruptedRecovery(t *testing.T, f *corefixture.Fixture, binding sessionpkg.SessionBinding, recovery sessionpkg.RecoveryRequest) {
 	t.Helper()
-	pending, err := json.Marshal(core.Recovery{
+	pending, err := json.Marshal(sessionpkg.Recovery{
 		RecoveryRequest: recovery, ID: recovery.OperationID, Status: "reconciling",
 		SessionID: binding.SessionID, SessionUID: binding.SessionUID, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
 	})
@@ -304,7 +307,7 @@ func TestInterruptedRetryAfterMCPChange(t *testing.T) {
 	reject(retry.OperationID, "retry", "configuration changed")
 	p.Stop(t, true)
 	p = f.Start()
-	current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+router.ID)
+	current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+router.ID)
 	require.NotNil(t, current.Recovery)
 	require.Equal(t, retry, current.Recovery.RecoveryRequest)
 	require.Equal(t, "blocked", current.Recovery.Status)
@@ -585,19 +588,19 @@ func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
 	router := startRoleMCP(t, f, routerBinding)
 	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-cua"))
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
-	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages",
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages",
 		corefixture.NewRoute("claude-cua", workspace, source))
 	issueBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	issue := startRoleMCP(t, f, issueBinding)
 	corefixture.WaitDelivered(t, p, source.MessageID, "issue", decision.Targets[0].IssueID)
 	create := corefixture.TicketInput(workspace, "claude-cua-ticket")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create)
 	opened := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 
 	const wantComputers = `{"computers":[{"computer_id":"machine-01","name":"Online One","online":true}]}`
-	fingerprint := func(binding core.SessionBinding) string {
+	fingerprint := func(binding sessionpkg.SessionBinding) string {
 		sum := sha256.Sum256([]byte("Bearer " + corefixture.RoleToken(t, f, binding)))
 		return hex.EncodeToString(sum[:])
 	}
@@ -632,8 +635,8 @@ func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
 
 	var released resource.Session
 	require.NoError(t, c.CloseSession(t.Context(), resource.SessionRef{SessionID: opened.SessionID}, &released))
-	ticket := mcpWork[core.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": work.Ticket.ID})
-	update := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", core.TicketRequest{
+	ticket := mcpWork[ticketpkg.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": work.Ticket.ID})
+	update := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "claude-cua-resume", TicketID: ticket.ID, ExpectedRevision: ticket.Revision,
 		Content: corefixture.WorkContent("Continue after closing the Session."),
 	})

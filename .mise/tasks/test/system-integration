@@ -45,7 +45,7 @@ case ${1:-} in
     shift
     if [[ ${1:-} == --help || ${1:-} == -h ]]; then
       echo 'Set SUPERAGENT_WATCHDOG_REAL_CLAUDE to the Claude Code executable and supply authorized Claude credentials.'
-      echo 'Set SUPERAGENT_CORE to reuse a Superagent binary. See superagent/docs/acceptance.md#watchdog-with-real-claude-code.'
+      echo 'Set SUPERAGENT_CORE to reuse a Superagent binary. See superagent/docs/operations/acceptance.md#watchdog-with-real-claude-code.'
       exit 0
     fi
     if [[ ! ${SUPERAGENT_WATCHDOG_REAL_CLAUDE:-} =~ [^[:space:]] ]]; then
@@ -61,7 +61,7 @@ case ${1:-} in
       usage >&2
       exit 2
     fi
-    echo 'Manual scenario. Open superagent/docs/acceptance.md#system-integration-testing to select a Trigger and verify its receipts.'
+    echo 'Manual scenario. Open superagent/docs/operations/acceptance.md#system-integration-testing to select a Trigger and verify its receipts.'
     ;;
   *)
     usage >&2

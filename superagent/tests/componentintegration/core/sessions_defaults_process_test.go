@@ -13,7 +13,9 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/routing"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -45,7 +47,7 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 			corefixture.WaitDelivered(t, p, message.MessageID, "router", "")
 			router := startRoleMCPAt(t, f, routerBinding, p.Endpoint)
 			route := corefixture.NewRoute("defaults", f.Dir, message)
-			decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
+			decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
 			issueID := decision.Targets[0].IssueID
 			issueBinding := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
 			assertDefaultSession(t, massd, issueBinding, "codex", f.Dir)
@@ -53,7 +55,7 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 			require.Equal(t, []map[string]string{{"name": "default", "description": ""}}, queryTemplates(t, issue))
 			ticketRequest := corefixture.TicketInput(f.Dir, "default-ticket")
 			ticketRequest.Content = corefixture.WorkContent("Run the checks and record exact output.")
-			work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", ticketRequest)
+			work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", ticketRequest)
 			require.NotNil(t, work.SessionBinding)
 			ticketBinding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 			assertDefaultSession(t, massd, ticketBinding, "codex", f.Dir)
@@ -68,7 +70,7 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 	}
 }
 
-func assertDefaultSession(t *testing.T, massd *client.Client, binding core.SessionBinding, runtimeName, workspace string) {
+func assertDefaultSession(t *testing.T, massd *client.Client, binding sessionpkg.SessionBinding, runtimeName, workspace string) {
 	t.Helper()
 	var session struct {
 		Spec struct {

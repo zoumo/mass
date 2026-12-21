@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
-func PostReply(ctx context.Context, p *Process, token string, reply core.ReplyIssueRequest) error {
+func PostReply(ctx context.Context, p *Process, token string, reply ticketpkg.ReplyIssueRequest) error {
 	req, err := NewMCPToolRequest(ctx, p.Endpoint, token, "reply_issue", reply)
 	if err != nil {
 		return err

@@ -22,7 +22,9 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/core/pkg"
+	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -84,7 +86,7 @@ func (a *observerBrowserAudit) pollOutbox(ctx context.Context, endpoint, token, 
 				continue
 			}
 			var page struct {
-				Items []core.OutboxItem
+				Items []delivery.OutboxItem
 			}
 			err = json.NewDecoder(resp.Body).Decode(&page)
 			_ = resp.Body.Close()
@@ -106,7 +108,7 @@ func (a *observerBrowserAudit) pollOutbox(ctx context.Context, endpoint, token, 
 
 // These controls live on a separate loopback listener in the Go fixture.
 // Browser traffic is observed through the production Core listener.
-func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding, router core.SessionBinding, roleToken string, telemetryEndpoints map[string]string) string {
+func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding, router sessionpkg.SessionBinding, roleToken string, telemetryEndpoints map[string]string) string {
 	t.Helper()
 	var sentID string
 	for _, row := range corefixture.Page(t, p, "outbox-messages?preview=true").Items {
@@ -309,7 +311,7 @@ func serveNativeChatFixture(t *testing.T, mux *http.ServeMux) {
 	token := corefixture.RoleToken(t, f, issue)
 	create := corefixture.TicketInput(f.Dir, "native-disabled")
 	create.Template, create.Content = "review", corefixture.WorkContent("Review")
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
+	work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "create_ticket", create)
 	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 
@@ -333,7 +335,7 @@ func serveNativeChatFixture(t *testing.T, mux *http.ServeMux) {
 	})
 }
 
-func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, binding core.SessionBinding, wantDisabled bool, trigger, role string) error {
+func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, binding sessionpkg.SessionBinding, wantDisabled bool, trigger, role string) error {
 	session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
 	if err != nil {
 		return err
@@ -387,7 +389,7 @@ func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, bi
 	return send(events.StateUpdate{State: events.RequiresAction})
 }
 
-func emitObserverMessage(ctx context.Context, driver *corefixture.RouteDriver, binding core.SessionBinding, text string, stored bool) error {
+func emitObserverMessage(ctx context.Context, driver *corefixture.RouteDriver, binding sessionpkg.SessionBinding, text string, stored bool) error {
 	message := events.MessagePayload{MessageID: uuid.NewString(), Content: []events.ContentBlock{events.Text(text)}}
 	var payload events.Payload = events.MessageChunk(message)
 	if stored {
@@ -396,7 +398,7 @@ func emitObserverMessage(ctx context.Context, driver *corefixture.RouteDriver, b
 	return emitObserverEvent(ctx, driver, binding, message.MessageID, payload)
 }
 
-func storeObserverMessage(t *testing.T, p *corefixture.Process, driver *corefixture.RouteDriver, binding core.SessionBinding, text string) {
+func storeObserverMessage(t *testing.T, p *corefixture.Process, driver *corefixture.RouteDriver, binding sessionpkg.SessionBinding, text string) {
 	t.Helper()
 	require.NoError(t, emitObserverMessage(t.Context(), driver, binding, text, true))
 	require.Eventually(t, func() bool {
@@ -405,7 +407,7 @@ func storeObserverMessage(t *testing.T, p *corefixture.Process, driver *corefixt
 	}, 5*time.Second, 25*time.Millisecond)
 }
 
-func emitObserverEvent(ctx context.Context, driver *corefixture.RouteDriver, binding core.SessionBinding, itemID string, payload events.Payload) error {
+func emitObserverEvent(ctx context.Context, driver *corefixture.RouteDriver, binding sessionpkg.SessionBinding, itemID string, payload events.Payload) error {
 	driverID := binding.Namespace + "/" + binding.Name
 	driver.Mu.Lock()
 	source := driver.Sources[driverID]
@@ -438,7 +440,7 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	issueToken := corefixture.RoleToken(t, f, issue)
 	create := corefixture.TicketInput(f.Dir, "reuse-ticket-session")
 	create.Title, create.Content = "Resume the sample Ticket Session", corefixture.WorkContent("Resume")
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
+	work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	original := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, original.StartEventID, "sent")
 	state := events.Idle
@@ -449,14 +451,14 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	}, 5*time.Second, 25*time.Millisecond)
 	const stored = "Session history recorded before Ticket reopen"
 	storeObserverMessage(t, p, boundary.Driver, original, stored)
-	oldReply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, original), "reply_issue", core.ReplyIssueRequest{
+	oldReply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, original), "reply_issue", ticketpkg.ReplyIssueRequest{
 		OperationID: "before-reuse", Content: corefixture.MarkdownReply("Reply before Session reuse"),
 	})
-	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "cancel_ticket", corefixture.TicketLifecycle("cancel-reuse", work.Ticket))
+	canceled := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "cancel_ticket", corefixture.TicketLifecycle("cancel-reuse", work.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", original.ID)
 	settled := corefixture.RecoverRoleBinding(t, p, operatorFile, corefixture.RecoveryFor("settle-reuse", "settle", original.ID))
 	require.True(t, settled.Close.Reusable)
-	started := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "reopen_ticket", corefixture.StartRequest("start-reuse", canceled.Ticket))
+	started := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "reopen_ticket", corefixture.StartRequest("start-reuse", canceled.Ticket))
 	current := corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready")
 	require.Equal(t, original.ID, current.ID)
 	require.Equal(t, original.SessionID, current.SessionID)
@@ -464,7 +466,7 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	corefixture.WaitWorkEvent(t, p, current.StartEventID, "sent")
 	const continued = "Session history recorded only after Ticket reopen"
 	storeObserverMessage(t, p, boundary.Driver, current, continued)
-	newReply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, current), "reply_issue", core.ReplyIssueRequest{
+	newReply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, current), "reply_issue", ticketpkg.ReplyIssueRequest{
 		OperationID: "after-reuse", Content: corefixture.MarkdownReply("Reply after Session reuse"),
 	})
 	return map[string]string{

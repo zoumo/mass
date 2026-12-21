@@ -21,7 +21,11 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/zoumo/mass/superagent/core/pkg"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
@@ -37,9 +41,9 @@ func TestCoreTelemetryHTTP(t *testing.T) {
 		require.NoError(t, metrics.Shutdown(context.Background()))
 	})
 	f.ExecutionWithUnavailableMassd()
-	cfg, err := core.LoadConfig(f.Config)
+	cfg, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, core.TelemetryOptions{Traces: traces, Metrics: metrics})
+	server, err := coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()
@@ -93,7 +97,7 @@ func TestCoreTelemetryHTTP(t *testing.T) {
 	for _, sampled := range []string{"01", "00"} {
 		response = request(http.MethodPost, "/apis/core/v1/trigger-messages?ignored="+secret, server.Endpoint(), "00-"+traceID+"-"+parent+"-"+sampled, body)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var receipt core.Receipt
+		var receipt model.Receipt
 		require.NoError(t, json.NewDecoder(response.Body).Decode(&receipt))
 		require.NoError(t, response.Body.Close())
 		require.Equal(t, sampled == "00", receipt.Duplicate)
@@ -190,9 +194,9 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		require.NoError(t, traces.Shutdown(context.Background()))
 		require.NoError(t, metrics.Shutdown(context.Background()))
 	})
-	cfg, err := core.LoadConfig(f.Config)
+	cfg, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, core.TelemetryOptions{Traces: traces, Metrics: metrics})
+	server, err := coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()
@@ -224,9 +228,9 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	rejection := corefixture.DecodeMCPResponse(t, rejectedBody, "1")
 	require.NotNil(t, rejection.Error)
 	require.Equal(t, mcp.CodeHeaderMismatch, rejection.Error.Code)
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", start)
+	work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", start)
 	require.Equal(t, start.Title, work.Ticket.Title)
-	retried := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", start)
+	retried := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", start)
 	require.Equal(t, work.Ticket.ID, retried.Ticket.ID)
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	ticketToken := corefixture.RoleToken(t, f, ticketBinding)
@@ -258,7 +262,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		}},
 	} {
 		identity := discoverMCP(t, p.Endpoint, check.token)
-		var binding core.SessionBinding
+		var binding sessionpkg.SessionBinding
 		require.NoError(t, json.Unmarshal(identity, &binding))
 		require.Equal(t, check.role, binding.Role)
 		req, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, check.token, "tools/list", -9007199254740993, nil)
@@ -332,9 +336,9 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	response := corefixture.DecodeMCPResponse(t, body, "2")
 	require.Nil(t, response.Error)
 	var result struct {
-		ResultType        string     `json:"resultType"`
-		StructuredContent core.Issue `json:"structuredContent"`
-		IsError           *bool      `json:"isError"`
+		ResultType        string         `json:"resultType"`
+		StructuredContent issuepkg.Issue `json:"structuredContent"`
+		IsError           *bool          `json:"isError"`
 		Content           []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
@@ -477,9 +481,9 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 		require.NoError(t, traces.Shutdown(context.Background()))
 		require.NoError(t, metrics.Shutdown(context.Background()))
 	})
-	cfg, err := core.LoadConfig(f.Config)
+	cfg, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
-	server, err := core.StartWithContext(t.Context(), cfg, core.TelemetryOptions{Traces: traces, Metrics: metrics})
+	server, err := coreserver.StartWithContext(t.Context(), cfg, coreserver.TelemetryOptions{Traces: traces, Metrics: metrics})
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve() }()
@@ -498,11 +502,11 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 	issueEvent := corefixture.WaitDelivered(t, p, message.MessageID, "issue", issueID)
 	start := corefixture.TicketInput(f.Dir, "usage-ticket")
 	start.Content = corefixture.WorkContent("Run the checks and record exact output.")
-	created := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", start)
+	created := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", start)
 	ticket := created.Ticket
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", created.SessionBinding.ID, "ready")
 	ticketToken := corefixture.RoleToken(t, f, ticketBinding)
-	target := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", corefixture.TicketInput(f.Dir, "history-target"))
+	target := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "create_ticket", corefixture.TicketInput(f.Dir, "history-target"))
 	for _, token := range []string{issueToken, ticketToken, corefixture.RoleToken(t, f, router)} {
 		corefixture.RoleCall(t, p, token, "list_internal_events", map[string]string{"ticketId": target.Ticket.ID})
 	}
@@ -513,9 +517,9 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 		"operationId": "issue-edit", "ticketId": ticket.ID, "expectedRevision": ticket.Revision,
 		"content": corefixture.MarkdownReply("Additional context"), "triggerEventId": issueEvent,
 	}
-	issueEdit := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "supplement_ticket", issueArgs)
-	corefixture.RoleWork[core.ReplyReceipt](t, p, ticketToken, "reply_issue", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("Verified")})
-	require.Equal(t, issueEdit, corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "supplement_ticket", issueArgs))
+	issueEdit := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "supplement_ticket", issueArgs)
+	corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, ticketToken, "reply_issue", ticketpkg.ReplyIssueRequest{Content: corefixture.MarkdownReply("Verified")})
+	require.Equal(t, issueEdit, corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, issueToken, "supplement_ticket", issueArgs))
 	issueArgs["operationId"] = "stale-edit"
 	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "supplement_ticket", issueToken, issueArgs)
 	errorCode(t, status, body, http.StatusConflict, "conflict")
