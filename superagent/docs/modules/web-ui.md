@@ -87,18 +87,47 @@ radius and 8 px between rows. Present the following information in order.
 Keep row titles, status and timestamps aligned across lists. Keep search,
 filters and pagination near the rows they affect. Preserve the selected
 record and filter context across deep links and browser navigation.
-On small screens, let readers open a detail and return to the list.
 
-Lead Issue and Ticket details with the object path, title and summary, then
-show activity and related records. Put populated properties and links to
-Sessions, Trace or Metrics alongside the body. At 900 px or less, stack the
-dedicated detail layout. Keep a return path from the properties view.
+### Issue and Ticket details
 
-On Trace and Metrics, show the query and source context before the results.
-Give overview values enough room to scan, then show the waterfall and selected
-span or the time series and sample values. Reduce columns as space narrows.
-Distinguish empty, partial and unavailable data. Keep record links and the
-route back to the source object available when the source is known.
+On viewports wider than 760 px, keep the scrollable list beside the detail,
+including when a link selects a record by ID. At 760 px or less, show one
+at a time. Focus the detail when it opens and provide a link back to the
+list. On return, restore the loaded pages and scroll position, then focus
+the selected row.
+
+Lead with the object path, title and summary. Keep the Issue activity and
+Ticket progress diagrams available from both lists and deep links. Let
+readers inspect deliveries, returns and replies, follow related records
+and load earlier Ticket Sessions.
+
+Show populated properties and links to Sessions and Metrics beside the body.
+When the **detail column** is 840 px wide or narrower, stack properties below
+the body. The separate properties page always links back to the original
+detail with its filters. Show loading or error feedback until a record is
+available, then offer its actions.
+
+Load Issue subtasks in pages of 50. While a cursor remains, label the count
+as the number loaded and offer the next page. Show the total after the
+last page arrives.
+
+### Trace and Metrics
+
+Show the query and source context before the results. Restore the original
+filters when a return URL matches the console origin, object type and ID.
+Otherwise link directly to the known Issue or Ticket. Distinguish empty,
+partial and unavailable results.
+
+Keep the selected span, MCP tool filter, zoom and collapsed branches in the
+Trace URL. Reuse the loaded Trace when these controls change. Jumping to a
+parent clears the tool filter, expands the tree and brings the selected
+parent into view at the current zoom. A query for a different Trace ID
+derives its source from the new Trace's events. At viewport widths up to
+900 px, place span details below the waterfall.
+
+On Metrics, clicking the plot or moving the sample slider by keyboard saves
+the timestamp in the URL. Hovering previews the nearest sample while keeping
+the saved timestamp. Reloading restores the saved sample if it is available.
 
 ## Sessions
 
@@ -136,7 +165,12 @@ From the repository root, run `git diff --check` and
   Check initial positioning, scroll manually, then wait for fresh data.
   Verify card destinations, parent links in details, counts and time fallbacks.
 - Navigate by keyboard through the rail, lists and record links. Check focus,
-  current selection, contrast and the return path after filtering or paging.
+  current selection and contrast. In the [object workspace](../../web/tests/object-workspace.spec.ts),
+  load the 51st subtask and verify the total. Open the 51st Ticket from a
+  filtered list and return. Check the properties link, filters and read errors.
+- Exercise [Trace and Metrics navigation](../../web/tests/observability-navigation.spec.ts).
+  Jump from a tool span to its parent, query a different Trace, and follow
+  a source link. Select a sample, hover over another and reload.
 - Resize the Sessions list by pointer and keyboard, reload and cross both
   breakpoints. Check the title and summary for current, historical and
   unavailable bindings. Verify that only eligible bindings offer chat controls.
