@@ -65,32 +65,29 @@ function TicketProperties({ ticket, issue, propertiesOnly }: {
   const { id, issueId } = ticket
   const workspace = ticket.workspace || issue?.workspace
   const updated = ticket.updatedAt || ticket.createdAt
-  return <aside className="panel detail-properties" aria-label="Ticket 属性">
-    <section>
+  return <aside className="detail-properties" aria-label="Ticket 属性">
+    <section className="panel">
       <h2>属性</h2>
       <dl>
         {propertiesOnly && ticket.status && <><dt>状态</dt><dd><StatusToken compact status={ticket.status}/></dd></>}
         {typeof workspace === 'string' && workspace && <><dt>项目</dt><dd>{workspace}</dd></>}
         {updated && <><dt>最近活动</dt><dd>{formatTime(updated)}</dd></>}
       </dl>
+      {ticket.executionProfile && <section aria-labelledby="ticket-profile">
+        <h3 id="ticket-profile">执行配置</h3>
+        <dl><ExecutionProfileFields profile={ticket.executionProfile}/></dl>
+      </section>}
     </section>
-    {ticket.executionProfile && <section aria-labelledby="ticket-profile">
-      <h2 id="ticket-profile">执行配置</h2>
-      <dl><ExecutionProfileFields profile={ticket.executionProfile}/></dl>
-    </section>}
-    <section>
+    <section className="panel">
       <h2>会话</h2>
       <a href={sessionChatHref('ticket', id)}>打开 Ticket Session →</a>
       <a href={contextHref('sessions', '', { issueId, ticketId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>
       {propertiesOnly && ticket.currentSessionBindingId && <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>查看当前会话 →</a>}
     </section>
-    <section>
+    <section className="panel">
       <h2>关联资源</h2>
       {issueId && <dl><dt>父 Issue</dt><dd><a href={viewHref('issue', issueId)}>{issue?.title || issueId}</a></dd></dl>}
       <a href={recordLink('tickets', id)}>查看完整记录 →</a>
-    </section>
-    <section>
-      <h2>观测</h2>
       <a href={viewHref('metrics', '', { issueId, ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>
       {!!ticket.traceAssociations?.length && <TraceLinks associations={ticket.traceAssociations} at={ticket.createdAt}
         context={{ issueId, ticketId: id, returnTo: currentPath() }}/>}

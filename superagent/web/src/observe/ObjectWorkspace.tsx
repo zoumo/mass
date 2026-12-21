@@ -49,12 +49,12 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
   const list = usePages<ObjectRow>(id ? '' : path)
   const scroll = useRef<HTMLDivElement>(null)
   const details = useRef<HTMLElement>(null)
-  const previous = useRef('')
+  const previous = useRef(id)
   const listReady = !!list.data
   useLayoutEffect(() => {
     if (id) {
+      if (id !== previous.current) details.current?.focus({ preventScroll: true })
       previous.current = id
-      if (history.state?.observerPrevious) details.current?.focus({ preventScroll: true })
     } else if (listReady && scroll.current) {
       scroll.current.scrollTop = history.state?.observerScroll?.[path] || 0
       const row = Array.from(scroll.current.querySelectorAll<HTMLAnchorElement>('.message-row'))
@@ -78,12 +78,18 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
     {children(id, false)}
   </section>
 
+  function rememberPosition() {
+    const node = scroll.current
+    if (!node?.clientHeight) return
+    const observerScroll = { ...history.state?.observerScroll, [path]: node.scrollTop }
+    history.replaceState({ ...history.state, observerScroll }, '')
+  }
+
   return <aside className="object-workspace panel object-list" aria-label={'最近的 ' + name}>
     <header className="panel-heading"><h2>最近的 {name}</h2>{scope && <a href={viewHref(view)}>清除 Issue 筛选</a>}</header>
     {list.error && <p className="read-error" role="alert">{list.error}{list.data && ' · 快照已过时'}</p>}
-    <div className="object-scroll" ref={scroll} onScroll={e => {
-      if (e.currentTarget.clientHeight) history.replaceState({ ...history.state, observerScroll: { ...history.state?.observerScroll, [path]: e.currentTarget.scrollTop } }, '')
-    }}>
+    {/* A row can open before the browser dispatches its final scroll event. */}
+    <div className="object-scroll" ref={scroll} onScroll={rememberPosition} onClick={rememberPosition}>
       {list.data?.map(row => <a key={row.id} className="message-row" href={viewHref(view, row.id, { issueId: scope })}>
         <StatusToken compact status={row.status}/>
         <strong className="row-title">{row.title || row.id}</strong>
