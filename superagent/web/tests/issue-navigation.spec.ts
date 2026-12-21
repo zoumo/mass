@@ -6,7 +6,7 @@ test.use({ baseURL: routing })
 const bookmark = '/console/issue-conversation'
 const detail = '/console/issue?id=mass-i1'
 
-test('Issue conversation bookmarks open the Issue or list and replace the history entry', async ({ page }) => {
+test('Issue conversation bookmarks open the Issue or board and replace the history entry', async ({ page }) => {
   await page.goto('/console/message')
   await page.goto(bookmark + '?search=archived&id=mass-i1&filter=ticket_reply&event=reply')
   await expect(page).toHaveURL(routing + detail)
@@ -16,12 +16,13 @@ test('Issue conversation bookmarks open the Issue or list and replace the histor
   await expect(page).toHaveURL(routing + '/console/message')
 
   await page.goto(bookmark + '?search=archived')
-  await expect(page).toHaveURL(routing + '/console/issue')
-  await expect(page.getByLabel('最近的 Issue')).toBeVisible()
+  await expect(page).toHaveURL(routing + '/console/board')
+  await expect(page.getByLabel('Issue 与 Ticket 看板')).toBeVisible()
   const views = page.getByRole('navigation', { name: '观察视角' })
   await expect(views.getByRole('link', { name: 'Issue 会话', exact: true })).toHaveCount(0)
-  await expect(views.getByRole('link', { name: 'Issue', exact: true })).toHaveAttribute('aria-current', 'page')
-  for (const name of ['Sessions', 'Message', 'Router', 'Issue', 'Ticket', 'Trace', 'Metrics', 'Watchdog']) {
+  await expect(views.getByRole('link', { name: /^(Issue|Ticket)$/ })).toHaveCount(0)
+  await expect(views.getByRole('link', { name: '看板' })).toHaveAttribute('aria-current', 'page')
+  for (const name of ['Sessions', 'Message', 'Router', 'Trace', 'Metrics', 'Watchdog']) {
     await expect(views.getByRole('link', { name, exact: true })).toHaveAttribute('href', '/console/' + name.toLowerCase())
   }
   await expect(page.getByRole('link', { name: '诊断', exact: true })).toBeVisible()
@@ -29,6 +30,30 @@ test('Issue conversation bookmarks open the Issue or list and replace the histor
   await page.getByRole('link', { name: 'Superagent Web 首页' }).click()
   await expect(page).toHaveURL(routing + '/console/')
   await expect(page.getByRole('heading', { name: '看板', exact: true })).toBeVisible()
+})
+
+test('old list entries resolve before rendering and preserve browser history', async ({ page }) => {
+  for (const path of ['/console/issue', '/console/ticket?id=', bookmark]) {
+    await page.goto(path)
+    await expect(page).toHaveURL(routing + '/console/board')
+    await expect(page.getByLabel('Issue 与 Ticket 看板')).toBeVisible()
+  }
+
+  const scoped = '/console/ticket?issueId=mass-i1'
+  await page.goto(scoped)
+  await expect(page).toHaveURL(routing + detail)
+  await expect(page.getByLabel('Ticket 子任务')).toBeVisible()
+  await expect(page.getByRole('link', { name: '所属 Ticket' })).toHaveCount(0)
+  await page.goBack()
+  await expect(page).toHaveURL(routing + '/console/board')
+  await page.goForward()
+  await expect(page).toHaveURL(routing + detail)
+
+  await page.goto('/console/sessions?' + new URLSearchParams({ returnTo: scoped }))
+  const back = page.getByRole('link', { name: '返回所属对象' })
+  await expect(back).toHaveAttribute('href', detail)
+  await back.click()
+  await expect(page).toHaveURL(routing + detail)
 })
 
 test('Sessions and standalone chat return to the same Issue', async ({ page }) => {
@@ -46,7 +71,7 @@ test('Sessions and standalone chat return to the same Issue', async ({ page }) =
 })
 
 test('standalone Ticket chat returns to its Ticket', async ({ page }) => {
-  await page.goto('/console/ticket')
+  await page.goto('/console/board')
   await page.getByRole('link', { name: /Review blocked build/ }).click()
   const ticketURL = new URL(page.url())
   await page.goto('/console/?chat=ticket&id=' + ticketURL.searchParams.get('id'))

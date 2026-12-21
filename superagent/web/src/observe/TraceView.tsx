@@ -1,3 +1,4 @@
+import PaneResizer from './PaneResizer'
 import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -257,6 +258,7 @@ function Waterfall({
           })}
         </div>
       </section>
+      <PaneResizer pane="span-details" label="调整 Span 面板宽度" side="right" min={220} initial={300} max={420}/>
       <aside className="panel span-details" aria-label="Span 详情">
         <header><h2>Span 详情</h2><CopyLink href={stateLink({ span: span.id })}/></header>
         <strong>{span.name}</strong>

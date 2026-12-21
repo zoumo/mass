@@ -44,7 +44,13 @@
 .waterfall-summary > div { display: flex; flex-wrap: wrap; gap: 10px; margin-right: auto; }
 .waterfall-summary > div > span, .waterfall-summary label { color: var(--muted); }
 .waterfall-summary select { margin-left: 8px; }
-.waterfall-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 25%); align-items: start; gap: 14px; }
+.waterfall-layout {
+  --min-main: 400px;
+  display: grid;
+  grid-template-columns: minmax(var(--min-main), 1fr) 14px var(--span-details-width);
+  align-items: start;
+  row-gap: 14px;
+}
 .waterfall { --operations: minmax(170px, 42%); overflow: hidden; }
 .waterfall-axis, .waterfall-row { display: grid; grid-template-columns: var(--operations) minmax(0, 1fr); }
 .waterfall-axis { padding: 9px 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
@@ -72,6 +78,7 @@
   .tab-inner { overflow-x: auto; gap: 16px; }
   .tab-inner a { flex: 0 0 auto; }
   .waterfall-layout { grid-template-columns: minmax(0, 1fr); }
+  .waterfall-layout > .pane-resizer { display: none; }
   .waterfall-rows { max-height: 55vh; }
   .trace-overview-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react'
 import { Layers3, Search, Ticket } from 'lucide-react'
 import { formatTime, type WorkbenchRow } from '../workbench'
 import { navigate, usePages, viewHref, type ViewProps } from './observer'
+import { currentPath } from './ObjectContext'
 import { StatusToken, TypeLabel } from './WorkItemPresentation'
 import './board.css'
 
@@ -9,6 +10,27 @@ type Item = WorkbenchRow & { id: string; title: string; status: string; createdA
 type Parent = Pick<Item, 'id' | 'title'>
 type WorkItem = Item & { type: 'issue' | 'ticket'; parent?: Parent }
 type TicketStats = { total: number; completed: number }
+
+type BoardPosition = {
+  path: string
+  card: string
+  left: number
+  tops: number[]
+}
+
+function rememberCard(event: MouseEvent<HTMLDivElement>) {
+  const card = (event.target as Element).closest('a')
+  if (!card || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  const container = event.currentTarget
+  const observerBoard: BoardPosition = {
+    path: currentPath(),
+    card: card.pathname + card.search,
+    left: container.scrollLeft,
+    tops: Array.from(container.querySelectorAll('.lane-items, .board-column-items'), lane => lane.scrollTop),
+  }
+  // navigate copies this entry into the detail, including subsequent parent and Session visits.
+  history.replaceState({ ...history.state, observerBoard }, '')
+}
 
 // Bound each poll even if Core keeps returning distinct cursors without a final page.
 const maxBoardPages = 1000
@@ -131,7 +153,19 @@ export default function BoardView({ query }: ViewProps) {
   useLayoutEffect(() => {
     // Position the initial view once, without moving the board on polling updates.
     const container = board.current
-    if (!ready || !container || container.scrollLeft !== 0) return
+    if (!ready || !container) return
+    const position: BoardPosition | undefined = history.state?.observerBoard
+    if (position?.path === currentPath()) {
+      container.scrollLeft = position.left
+      container.querySelectorAll('.lane-items, .board-column-items').forEach((lane, index) => {
+        lane.scrollTop = position.tops[index] || 0
+      })
+      const card = container.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(position.card)}"]`)
+      card?.focus({ preventScroll: true })
+      card?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      return
+    }
+    if (container.scrollLeft !== 0) return
     const first = container.querySelector('.lane-card')?.closest('.board-lane')
     if (!first) return
     const lane = first.getBoundingClientRect()
@@ -145,7 +179,7 @@ export default function BoardView({ query }: ViewProps) {
       {failures.length > 0 && <p className="read-error" role="alert">
         看板读取失败 · {failures.join('、')} · {ready ? '失败项保留上次数据' : '数据不完整'}
       </p>}
-      <div ref={board} className="board-lanes" aria-label="Issue 与 Ticket 看板">
+      <div ref={board} onClick={rememberCard} className="board-lanes" aria-label="Issue 与 Ticket 看板">
         {columns.map(column => <Lane key={column.status} {...column} ticketStats={ticketStats}
           incomplete={!ready && failures.length > 0}/>)}
       </div>
@@ -162,7 +196,7 @@ export default function BoardView({ query }: ViewProps) {
       <div className="board-toolbar-main"><div className="board-search"><Search size={16}/><input aria-label="搜索 Issue 或 Ticket" value={search} onChange={event => setQuery({ search: event.target.value })} placeholder="搜索 Issue 或 Ticket"/></div><span className="board-count">{items.issues.length} 个 Issue · {items.tickets.length} 个 Ticket</span></div>
       <div className="board-filters" aria-label="看板筛选">{[['current','当前工作'],['all','全部状态'],['attention','需要关注']].map(([value,label]) => <a key={value} href={viewHref('board', '', { filter: value === 'current' ? '' : value, search, completed: showCompleted ? '1' : '0' })} aria-current={mode === value ? 'true' : undefined}>{label}</a>)}<label><input type="checkbox" checked={showCompleted} onChange={event => setQuery({ completed: event.target.checked ? '1' : '0' })}/> 显示已完成和已取消</label></div>
     </section>
-    <div className="board-columns">{columns.filter(column => column.items.length > 0).map(column => <section className="board-column" key={column.status} aria-labelledby={'board-column-' + column.status}><header><h2 id={'board-column-' + column.status}><StatusToken compact status={column.status}/></h2><span>{column.items.length}</span></header><div className="board-column-items">{column.items.map(item => { const stats = item.type === 'issue' ? ticketStats.get(item.id) : undefined; return <Card key={item.type + '-' + item.id} item={item} ticketCount={stats?.total} completedTickets={stats?.completed}/> })}</div></section>)}</div>
+    <div ref={board} onClick={rememberCard} className="board-columns">{columns.filter(column => column.items.length > 0).map(column => <section className="board-column" key={column.status} aria-labelledby={'board-column-' + column.status}><header><h2 id={'board-column-' + column.status}><StatusToken compact status={column.status}/></h2><span>{column.items.length}</span></header><div className="board-column-items">{column.items.map(item => { const stats = item.type === 'issue' ? ticketStats.get(item.id) : undefined; return <Card key={item.type + '-' + item.id} item={item} ticketCount={stats?.total} completedTickets={stats?.completed}/> })}</div></section>)}</div>
     {(issues.next || tickets.next) && <div className="board-pagination" aria-label="加载更多看板记录">
       {issues.next && <button type="button" disabled={issues.loading} onClick={() => void issues.more()}>加载更多 Issue</button>}
       {tickets.next && <button type="button" disabled={tickets.loading} onClick={() => void tickets.more()}>加载更多 Ticket</button>}

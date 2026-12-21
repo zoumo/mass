@@ -31,6 +31,24 @@ async function serveTraces(page: Page) {
   return requests
 }
 
+test('Span details resize independently and stack below the waterfall', async ({ page }) => {
+  await serveTraces(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/console/trace?id=' + traceId)
+  const resize = page.getByRole('separator', { name: '调整 Span 面板宽度' })
+  const details = page.getByRole('complementary', { name: 'Span 详情' })
+  await resize.press('End')
+  await page.reload()
+  await expect(details).toHaveCSS('width', '420px')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(resize).toBeHidden()
+  const waterfall = (await page.getByLabel('Trace 瀑布图').boundingBox())!
+  expect((await details.boundingBox())!.y).toBeGreaterThan(waterfall.y + waterfall.height)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await resize.press('Home')
+  await expect(details).toHaveCSS('width', '220px')
+})
+
 test('Trace restores waterfall controls and reveals a filtered parent without extra reads', async ({ page }) => {
   const requests = await serveTraces(page)
   await page.goto('/console/trace?' + new URLSearchParams({ id: traceId, at: anchor }))

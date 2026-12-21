@@ -77,7 +77,7 @@ test('Session rows keep role and date below the title and status centered at the
     json: [{ ref: 'binding/' + issue.id, bindingId: issue.id, state: 'requires_action' }],
   }))
   await page.goto('/console/sessions')
-  await page.getByRole('button', { name: '调整 Session 列表宽度' }).press('Home')
+  await page.getByRole('separator', { name: '调整 Session 列表宽度' }).press('Home')
   const list = page.getByRole('complementary', { name: 'Session 列表' })
   await expect(list).toHaveCSS('width', '280px')
   for (const [role, status, ownership] of [['Issue', '等待操作', '当前会话'], ['Ticket', '已休眠', '历史会话']]) {
@@ -151,10 +151,78 @@ test('Ticket Sessions stops a cursor cycle and finds the selected binding on the
   expect(cursors).toEqual([null, 'a', 'b', null, 'a', 'b'])
 })
 
+test('Navigation and Session panes share the available width and restore saved sizes', async ({ page }) => {
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await page.addInitScript(() => {
+    const key = 'superagent-sessions-list-width'
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, '315')
+  })
+  await page.goto('/console/sessions')
+  const nav = page.getByLabel('主导航', { exact: true })
+  const active = nav.getByRole('link', { name: 'Sessions', exact: true })
+  const rail = page.getByRole('separator', { name: '调整主导航宽度' })
+  const left = page.getByRole('separator', { name: '调整 Session 列表宽度' })
+  const right = page.getByRole('separator', { name: '调整会话摘要宽度' })
+  const list = page.getByLabel('Session 列表', { exact: true })
+  const summary = page.getByLabel('Session 摘要', { exact: true })
+  const chat = page.getByLabel('所选 Session', { exact: true })
+  await expect(list).toHaveCSS('width', '315px')
+  await expect(nav).toHaveCSS('width', '56px')
+  await expect(active.getByText('Sessions')).toBeHidden()
+  await rail.hover()
+  await page.mouse.down()
+  await page.mouse.move(136, 120)
+  await page.mouse.up()
+  await expect(nav).toHaveCSS('width', '136px')
+  await expect(active.getByText('Sessions')).toBeVisible()
+  await expect(active.locator('svg')).toBeVisible()
+  await expect(active).toHaveAttribute('aria-current', 'page')
+  await expect(active).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(active.getByText('Sessions')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await page.setViewportSize({ width: 1680, height: 320 })
+  const pause = nav.getByRole('button', { name: '暂停自动刷新' })
+  await pause.focus()
+  await expect(pause.getByText('暂停自动刷新')).toBeInViewport({ ratio: 1 })
+  await expect(nav).toHaveCSS('width', '136px')
+  await rail.press('Home')
+  await pause.focus()
+  await expect(pause).toHaveCSS('width', '38px')
+  await expect(pause).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await rail.press('End')
+  await expect(nav).toHaveCSS('width', '240px')
+  await expect(left).toHaveCSS('cursor', 'col-resize')
+  expect(await left.evaluate(el => getComputedStyle(el, '::after').backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+  await left.press('End')
+  await expect(left).toHaveCSS('outline-style', 'solid')
+  await right.press('Shift+ArrowLeft')
+  await expect(summary).toHaveCSS('width', '300px')
+  await right.press('End')
+  await expect(summary).toHaveCSS('width', '420px')
+  await page.reload()
+  await expect(nav).toHaveCSS('width', '240px')
+  await expect(list).toHaveCSS('width', '560px')
+  await expect(summary).toHaveCSS('width', '420px')
+  await page.setViewportSize({ width: 1300, height: 900 })
+  await expect(chat).toHaveCSS('width', '350px')
+  await expect(right).toHaveAttribute('aria-valuemax', String(await summary.evaluate(el => el.getBoundingClientRect().width)))
+  await page.setViewportSize({ width: 925, height: 900 })
+  await expect(right).toBeHidden()
+  await expect(left).toBeVisible()
+  expect(await chat.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(350)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('separator')).toHaveCount(0)
+  await expect(active.getByText('Sessions')).toBeHidden()
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await expect(list).toHaveCSS('width', '560px')
+  await expect(summary).toHaveCSS('width', '420px')
+  await expect(nav).toHaveCSS('width', '240px')
+})
+
 test('Sessions restores text selection and cursor when navigating away during a drag', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/console/sessions')
-  const resize = page.getByRole('button', { name: '调整 Session 列表宽度' })
+  const resize = page.getByRole('separator', { name: '调整 Session 列表宽度' })
   const body = page.locator('body')
   await resize.hover()
   const box = (await resize.boundingBox())!
@@ -173,7 +241,7 @@ test('Sessions restores text selection and cursor when navigating away during a 
 test('Sessions ends a canceled drag and remembers the next completed drag', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/console/sessions')
-  const resize = page.getByRole('button', { name: '调整 Session 列表宽度' })
+  const resize = page.getByRole('separator', { name: '调整 Session 列表宽度' })
   const body = page.locator('body')
   await body.evaluate(element => {
     element.style.userSelect = 'text'
@@ -204,7 +272,7 @@ test('Sessions remembers keyboard resizing and stacks all panes on a narrow scre
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/console/sessions')
   const list = page.getByRole('complementary', { name: 'Session 列表' })
-  const resize = page.getByRole('button', { name: '调整 Session 列表宽度' })
+  const resize = page.getByRole('separator', { name: '调整 Session 列表宽度' })
   await expect(list).toHaveCSS('width', '390px')
   await resize.press('End')
   await expect(list).toHaveCSS('width', '560px')
@@ -230,7 +298,7 @@ test('Sessions remembers keyboard resizing and stacks all panes on a narrow scre
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
-test('one Router avatar follows observed work, expires, and uses a static neon ring for reduced motion', async ({ page, request }, testInfo) => {
+test('Router work status stays static, expires and follows refreshed activity', async ({ page, request }, testInfo) => {
   const router = (await entries(request)).find(entry => entry.role === 'router')!
   const before = await rpcCounts(request)
   const stateURL = `${audit}/avatar-router-state`
@@ -250,9 +318,9 @@ test('one Router avatar follows observed work, expires, and uses a static neon r
   }
   const row = page.getByRole('complementary', { name: 'Session 列表' }).getByRole('link', { name: /Router · .+ 当前会话/ })
   const avatar = row.locator('.session-work-avatar')
-  const ring = (element: HTMLElement) => {
+  const decoration = (element: HTMLElement) => {
     const style = getComputedStyle(element, '::after')
-    return { animation: style.animationName, fill: style.backgroundImage, transform: style.transform }
+    return { animation: style.animationName, fill: style.backgroundImage }
   }
 
   await page.clock.install()
@@ -260,29 +328,20 @@ test('one Router avatar follows observed work, expires, and uses a static neon r
   await page.getByRole('button', { name: '暂停自动刷新' }).click()
   try {
     await setState('running', '工作中')
-    const activeRing = await avatar.evaluate(ring)
-    expect(activeRing.fill).toContain('conic-gradient')
-    expect(activeRing.animation).not.toBe('none')
-    await expect.poll(async () => (await avatar.evaluate(ring)).transform).not.toBe(activeRing.transform)
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    await expect.poll(async () => avatar.evaluate(ring)).toMatchObject({ animation: 'none', fill: activeRing.fill, transform: 'none' })
-    await testInfo.attach('router-static-ring', { body: await row.screenshot(), contentType: 'image/png' })
+    await expect(avatar).toHaveAttribute('title', '工作中')
+    expect(await avatar.evaluate(decoration)).toEqual({ animation: 'none', fill: 'none' })
+    await testInfo.attach('router-working', { body: await row.screenshot(), contentType: 'image/png' })
 
     await page.clock.fastForward(10050)
     await expect(row.getByText('状态未知')).toBeVisible()
-    expect((await avatar.evaluate(ring)).fill).toBe('none')
     await setState('running', '工作中')
     await setState('requires_action', '等待操作')
-    expect((await avatar.evaluate(ring)).fill).toBe('none')
     await setState('idle', '空闲')
-    await page.emulateMedia({ reducedMotion: 'no-preference' })
     await setState('running', '工作中')
 
     await expect(row).toHaveAttribute('href', sessionHref(router.id) + '&role=router')
-    await expect(avatar).toHaveCSS('position', 'relative')
-    expect((await avatar.evaluate(ring)).fill).toBe(activeRing.fill)
+    expect(await avatar.evaluate(decoration)).toEqual({ animation: 'none', fill: 'none' })
     await setState('disconnected', '状态未知')
-    expect((await avatar.evaluate(ring)).fill).toBe('none')
     expect(workRequests.some(url => url.searchParams.has('ref', 'binding/' + router.id))).toBe(true)
     for (const url of workRequests) {
       const refs = url.searchParams.getAll('ref')
