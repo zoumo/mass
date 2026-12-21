@@ -82,7 +82,7 @@ test('one Router avatar follows observed work, expires, and uses a static neon r
     await page.getByRole('button', { name: '刷新', exact: true }).click()
     await expect(row.getByText(label, { exact: true })).toBeVisible()
   }
-  const row = page.getByRole('complementary', { name: 'Session 列表' }).getByRole('link', { name: /Router · 当前/ })
+  const row = page.getByRole('complementary', { name: 'Session 列表' }).getByRole('link', { name: /Router · .+ 当前会话/ })
   const avatar = row.locator('.session-work-avatar')
   const ring = (element: HTMLElement) => {
     const style = getComputedStyle(element, '::after')
@@ -196,10 +196,17 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
   const issue = bindings.find(entry => entry.current && entry.ownerTitle === 'Observer routing Issue')!
   const ticket = bindings.find(entry => entry.current && entry.state === 'ready' && entry.role === 'ticket' && entry.issueId === issue.issueId)!
   const detail = page.getByRole('region', { name: '所选 Session' })
+  const header = detail.locator('.sc-chat-header')
+  const summary = page.getByRole('complementary', { name: 'Session 摘要' })
   for (const binding of [issue, ticket]) {
     const check = page.waitForResponse(response => new URL(response.url()).pathname === bindingPath(binding.id) + '/chat/history')
     await page.goto(sessionHref(binding.id))
     expect((await check).ok()).toBeTruthy()
+    await expect(header).toHaveText(binding.ownerTitle)
+    await expect(header.getByRole('heading', { name: binding.ownerTitle, exact: true })).toBeVisible()
+    await expect(header.locator('a, button, .sc-avatar')).toHaveCount(0)
+    await expect(summary.getByRole('link', { name: binding.ownerTitle, exact: true })).toBeVisible()
+    await expect(summary.getByRole('button', { name: '查看事件流' })).toBeVisible()
     const composer = detail.getByRole('textbox', { name: '消息' })
     await expect(composer).toBeVisible()
     await expect(detail.getByRole('button', { name: '取消工作' })).toBeVisible()
@@ -293,7 +300,7 @@ test('Reopening keeps a single Session and its history after refresh', async ({ 
   await expect(detail.getByText(continuedHistory)).toBeVisible()
   await page.reload()
   const sidebar = page.getByRole('complementary', { name: 'Session 列表' })
-  await expect(sidebar.getByRole('link', { name: /Ticket · 当前/ })).toHaveCount(1)
+  await expect(sidebar.getByRole('link', { name: /Ticket · .+ 当前会话/ })).toHaveCount(1)
   await expect(detail.getByText(retainedHistory)).toBeVisible()
   await expect(detail.getByText(continuedHistory)).toBeVisible()
 })

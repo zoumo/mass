@@ -1,18 +1,34 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { MessagesSquare, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { Chat } from './session-chat/SessionChat'
 import { canOpenChat, type SessionWorkspaceEntry } from './session-chat/protocol'
 import { bindingAvatarRef, SessionAvatar, sessionStateLabel, useSessionAvatars } from './SessionAvatar'
-import { contextHref, ObjectContextBreadcrumb } from './ObjectContext'
-import { StatusToken } from './WorkItemPresentation'
+import { contextHref } from './ObjectContext'
 import { stateLabel } from '../workbench'
 import './sessions-workspace.css'
 
 const roleLabels = { router: 'Router', issue: 'Issue', ticket: 'Ticket' }
 type Role = keyof typeof roleLabels
 const titleOf = (binding: SessionWorkspaceEntry) => binding.ownerTitle || binding.name || binding.id
+
+function sessionIdentifiers(binding: SessionWorkspaceEntry) {
+  const fields = [
+    ['Issue ID', binding.issueId],
+    ['会话名称', binding.name],
+    binding.sessionId ? ['Session ID', binding.sessionId] : ['绑定 ID', binding.id],
+  ]
+  const seen = new Set([titleOf(binding)])
+  const identifiers: string[] = []
+  for (const [label, value] of fields) {
+    if (!value || seen.has(value)) continue
+    seen.add(value)
+    identifiers.push(`${label} ${value}`)
+  }
+  return identifiers.join(' · ')
+}
+
 function archiveLabel(binding: SessionWorkspaceEntry) {
   const owner = binding.current ? '当前' : '历史'
   if (binding.lastError === 'session_archived') return owner + ' · 已归档'
@@ -30,6 +46,51 @@ export default function SessionsWorkspace({ query }: ViewProps) {
   const issueId = query.get('issueId') || ''
   const ticketId = query.get('ticketId') || ''
   const returnTo = query.get('returnTo') || ''
+  const [listWidth, setListWidth] = useState(() => {
+    const stored = Number(localStorage.getItem('superagent-sessions-list-width'))
+    return Number.isFinite(stored) && stored >= 280 && stored <= 560 ? stored : 390
+  })
+  const resizeStart = useRef<{ x: number; width: number } | undefined>(undefined)
+  const resizing = Boolean(resizeStart.current)
+  useEffect(() => {
+    function move(event: PointerEvent) {
+      if (!resizeStart.current) return
+      const width = Math.min(560, Math.max(280, resizeStart.current.width + event.clientX - resizeStart.current.x))
+      setListWidth(width)
+    }
+    function finish() {
+      if (!resizeStart.current) return
+      localStorage.setItem('superagent-sessions-list-width', String(listWidth))
+      resizeStart.current = undefined
+      document.body.style.removeProperty('user-select')
+      document.body.style.removeProperty('cursor')
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', finish)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', finish)
+    }
+  }, [listWidth])
+  function startResize(event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault()
+    resizeStart.current = { x: event.clientX, width: listWidth }
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = 'col-resize'
+  }
+  function resizeWithKeyboard(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    const step = event.shiftKey ? 40 : 16
+    let width = listWidth
+    if (event.key === 'ArrowLeft') width -= step
+    else if (event.key === 'ArrowRight') width += step
+    else if (event.key === 'Home') width = 280
+    else if (event.key === 'End') width = 560
+    else return
+    event.preventDefault()
+    const next = Math.min(560, Math.max(280, width))
+    setListWidth(next)
+    localStorage.setItem('superagent-sessions-list-width', String(next))
+  }
   const filters = { role, search, group, issueId, ticketId, returnTo }
   const path = new URLSearchParams({ view: 'workspace', limit: '20' })
   if (role) path.set('role', role)
@@ -54,7 +115,8 @@ export default function SessionsWorkspace({ query }: ViewProps) {
     groups.set(key, rows)
   }
 
-  return <div className="sessions-workspace">
+  return <div className={'sessions-workspace' + (resizing ? ' is-resizing' : '')}
+    style={{ '--sessions-list-width': `${listWidth}px` } as CSSProperties}>
     <aside className="panel sessions-list" aria-label="Session 列表">
       <h2>所有会话</h2>
       {returnTo && <a className="sessions-return" href={returnTo}>返回所属对象</a>}
@@ -74,37 +136,38 @@ export default function SessionsWorkspace({ query }: ViewProps) {
         {[...groups].map(([key, rows]) => <section key={key}>
           {group && <h3>{rows[0].issueId
             ? `Issue · ${rows[0].issueTitle || rows[0].issueId}` : key === 'router' ? '全局 Router' : '未找到所属 Issue'}</h3>}
-          <ul>{rows.map(binding => <li key={binding.id}>
-            <a className="sessions-row" aria-current={binding.id === id ? 'true' : undefined}
-              href={viewHref('sessions', binding.id, filters)}>
-              <SessionAvatar className="sc-avatar" state={statuses.get(bindingAvatarRef(binding.id))?.state}/>
-              <span className="sessions-row-body">
-                <strong>{titleOf(binding)}</strong>
-                <span><code>{binding.name || binding.id}</code>{binding.sessionId && binding.sessionId !== binding.name && <> · <code>{binding.sessionId}</code></>}</span>
-                <span>{roleLabels[binding.role]} Session</span>
-                {binding.role === 'ticket' && <span>所属 Ticket · {binding.ownerId}{binding.issueId && <> · Issue {binding.issueId}</>}</span>}
-                {binding.role === 'issue' && binding.issueId && <span>所属 Issue · {binding.issueId}</span>}
-                {binding.role === 'router' && <span>系统观测 · Router</span>}
-              </span>
-              <span className="sessions-row-meta">
-                <span>{roleLabels[binding.role]} · {archiveLabel(binding)}</span>
-                {binding.current
-                  ? <span className="session-live-status">{sessionStateLabel(statuses.get(bindingAvatarRef(binding.id))?.state)}</span>
-                  : <StatusToken compact status={binding.state || 'unknown'}/>}
-                <time dateTime={binding.activityAt} title="Core 最近记录时间">{time.format(new Date(binding.activityAt))}</time>
-              </span>
-            </a>
-          </li>)}</ul>
+          <ul>{rows.map(binding => {
+            const title = titleOf(binding)
+            const identifiers = sessionIdentifiers(binding)
+            return <li key={binding.id}>
+              <a className="sessions-row" aria-current={binding.id === id ? 'true' : undefined}
+                title={identifiers ? `${title} · ${identifiers}` : title}
+                href={viewHref('sessions', binding.id, filters)}>
+                <SessionAvatar className="sc-avatar" state={statuses.get(bindingAvatarRef(binding.id))?.state}/>
+                <span className="sessions-row-body">
+                  <strong>{title}</strong>
+                  {identifiers && <span className="sr-only">{identifiers}</span>}
+                  <span>
+                    <span data-role={binding.role}>{roleLabels[binding.role]}</span> · {binding.current
+                      ? <span className="sessions-state">{sessionStateLabel(statuses.get(bindingAvatarRef(binding.id))?.state)}</span>
+                      : stateLabel(binding.state)}
+                  </span>
+                </span>
+                <span className="sessions-row-meta">
+                  {binding.current && <span className="session-unread-dot" aria-label="当前会话"/>}
+                  <time dateTime={binding.activityAt} title="Core 最近记录时间">{time.format(new Date(binding.activityAt))}</time>
+                </span>
+              </a>
+            </li>
+          })}</ul>
         </section>)}
       </div>
       {bindings.next && <Button size="sm" variant="ghost" disabled={bindings.loading} onClick={() => void bindings.more()}>加载更多会话</Button>}
     </aside>
-    <section className="panel sessions-detail" aria-label="所选 Session">
-      {id ? <SelectedSession key={id} id={id} returnTo={returnTo} filters={{ issueId, ticketId }}/> : <div className="sc-empty">
-        <MessagesSquare size={24}/><strong>选择一个 Session 查看对话</strong>
-        <p>浏览 Router、Issue 或 Ticket 的独立会话。</p>
-      </div>}
-    </section>
+    <button className="sessions-resizer" type="button" aria-label="调整 Session 列表宽度"
+      aria-valuemin={280} aria-valuemax={560} aria-valuenow={Math.round(listWidth)}
+      onPointerDown={startResize} onKeyDown={resizeWithKeyboard}/>
+    <SelectedSession key={id} id={id} returnTo={returnTo} filters={{ issueId, ticketId }}/>
   </div>
 }
 
@@ -122,35 +185,63 @@ function SessionSearch({ value, commit }: { value: string; commit: (value: strin
 }
 
 function SelectedSession({ id, returnTo, filters }: { id: string; returnTo: string; filters: Record<string, string> }) {
-  const entry = useRecord<SessionWorkspaceEntry>(`session-bindings/${encodeURIComponent(id)}?view=workspace`, keepBindingOnError)
-  const binding = entry.data
-  if ((!binding && entry.error) || (binding && (binding.id !== id || !Object.hasOwn(roleLabels, binding.role)))) {
-    return <p className="sc-unavailable" role="status">不可查看 · 无法确认 Session 绑定 <code>{id}</code>。</p>
+  const entry = useRecord<SessionWorkspaceEntry>(id ? `session-bindings/${encodeURIComponent(id)}?view=workspace` : '', keepBindingOnError)
+  const binding = entry.data?.id === id && Object.hasOwn(roleLabels, entry.data.role) ? entry.data : undefined
+
+  function panels(chat: ReactNode, streamToggle?: ReactNode, details?: ReactNode) {
+    return <>
+      <section className="panel sessions-detail" aria-label="所选 Session">{chat}</section>
+      <aside className="panel session-summary" aria-label="Session 摘要">
+        {binding ? <>
+          <div className="session-summary-heading"><h2>{roleLabels[binding.role]} Session</h2>{streamToggle}</div>
+          <SessionSummary binding={binding} filters={filters} returnTo={returnTo}/>
+          {details}
+        </> : <p className="sc-subtle">选择 Session 后显示关联信息。</p>}
+      </aside>
+    </>
   }
-  if (!binding) return <p className="sc-unavailable" role="status">正在读取 Session 绑定…</p>
+
+  if (!id) return panels(<div className="sc-empty">
+    <MessagesSquare size={24}/><strong>选择一个 Session 查看对话</strong>
+    <p>浏览 Router、Issue 或 Ticket 的独立会话。</p>
+  </div>)
+  if (!binding) return panels(<p className="sc-unavailable" role="status">
+    {entry.error || entry.data ? <>不可查看 · 无法确认 Session 绑定 <code>{id}</code>。</> : '正在读取 Session 绑定…'}
+  </p>)
+
   const access = !binding.current || binding.state === 'dormant' ? 'history' : binding.role === 'router' ? 'observe' : 'control'
   const identifiable = binding.sessionId && binding.sessionUid && binding.namespace && binding.name
-  const context = {
-    issueId: binding.issueId,
-    issueTitle: binding.issueTitle,
-    ticketId: binding.role === 'ticket' ? binding.ownerId : undefined,
-    ticketTitle: binding.role === 'ticket' ? binding.ownerTitle : undefined,
-    sessionBindingId: binding.id,
-    sessionTitle: titleOf(binding),
-    sessionRole: binding.role,
-  }
-  return <>
-    <div className="sessions-detail-context">
-      <ObjectContextBreadcrumb context={context} current={{ kind: 'session', id: binding.id, label: `${roleLabels[binding.role]} Session` }} filters={filters} returnTo={returnTo}/>
-      <span><code>{binding.id}</code> · {archiveLabel(binding)} · {stateLabel(binding.state)}</span>
-      {binding.role === 'issue' && binding.ownerId && <a href={contextHref('issue', binding.ownerId, {}, returnTo)}>打开 Issue 详情</a>}
-      {binding.role === 'ticket' && binding.ownerId && <a href={contextHref('ticket', binding.ownerId, { issueId: binding.issueId || '' }, returnTo)}>打开 Ticket 详情</a>}
-    </div>
-    {identifiable && (access !== 'control' || canOpenChat(binding))
-      ? <Chat key={JSON.stringify([binding.id, binding.sessionId, binding.sessionUid, binding.namespace, binding.name, access])}
-        binding={binding} title={titleOf(binding)} access={access} verified={!entry.error} embedded/>
-      : <p className="sc-unavailable" role="status">
+  if (!identifiable || (access === 'control' && !canOpenChat(binding))) {
+    return panels(<>
+      <header className="sc-chat-header sc-width"><div className="sc-chat-title"><h2>{titleOf(binding)}</h2></div></header>
+      <p className="sc-unavailable" role="status">
         {binding.current && binding.state === 'pending' ? '正在等待 Session 就绪…' : '不可查看 · Session 未就绪或身份未确认。'}
-      </p>}
-  </>
+      </p>
+    </>)
+  }
+  return <Chat key={JSON.stringify([binding.id, binding.sessionId, binding.sessionUid, binding.namespace, binding.name, access])}
+    binding={binding} title={titleOf(binding)} access={access} verified={!entry.error} renderWorkspace={panels}/>
+}
+
+function SessionSummary({ binding, filters, returnTo }: {
+  binding: SessionWorkspaceEntry; filters: Record<string, string>; returnTo: string
+}) {
+  const issueId = binding.role === 'issue' ? binding.ownerId || binding.issueId : binding.issueId
+  const ticketId = binding.role === 'ticket' && binding.ownerId
+  return <dl>
+    {issueId && <div><dt>Issue</dt><dd>
+      <a href={contextHref('issue', issueId, filters, returnTo)}>
+        {binding.issueTitle || (binding.role === 'issue' && binding.ownerTitle) || issueId}
+      </a>
+    </dd></div>}
+    {ticketId && <div><dt>Ticket</dt><dd>
+      <a href={contextHref('ticket', ticketId, { ...filters, issueId }, returnTo)}>{binding.ownerTitle || ticketId}</a>
+    </dd></div>}
+    <div><dt>绑定状态</dt><dd>{archiveLabel(binding)} · {stateLabel(binding.state)}</dd></div>
+    <div><dt>绑定 ID</dt><dd><code>{binding.id}</code></dd></div>
+    {binding.sessionId && <div><dt>Session ID</dt><dd><code>{binding.sessionId}</code></dd></div>}
+    {binding.namespace && <div><dt>命名空间</dt><dd>{binding.namespace}</dd></div>}
+    {binding.name && <div><dt>名称</dt><dd>{binding.name}</dd></div>}
+    {binding.activityAt && <div><dt>最近活动</dt><dd>{time.format(new Date(binding.activityAt))}</dd></div>}
+  </dl>
 }

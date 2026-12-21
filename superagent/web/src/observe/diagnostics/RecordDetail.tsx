@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button } from '../../components/ui/button'
 import EventFacts, { eventAction } from '../EventFacts'
+import { StatusToken } from '../WorkItemPresentation'
 import { TraceLink } from '../TraceLinks'
 import ExecutionProfileFields from '../ExecutionProfileFields'
 import StructuredContent from '../StructuredContent'
@@ -53,7 +54,9 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
         filters={filter}
         returnTo={currentPath()}/>}
       {contextLinks}
-      {kind !== 'session-bindings' && (detail.acceptance || detail.status || detail.state) && (
+      {(kind === 'issues' || kind === 'tickets') && detail.status ? (
+        <StatusToken compact status={detail.status}/>
+      ) : kind !== 'session-bindings' && (detail.acceptance || detail.status || detail.state) && (
         <span className="record-state">
           {kind === 'outbox'
             ? replyLabel(String(detail.status))

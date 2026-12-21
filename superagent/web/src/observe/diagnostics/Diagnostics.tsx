@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '../../components/ui/button'
+import { StatusToken } from '../WorkItemPresentation'
 import { stateLabel, eventStatusLabel } from '../../workbench'
 import { eventAction } from '../EventFacts'
 import { observerHome, navigate, observerView, usePages, useRecord, useRefresh, viewHref } from '../observer'
@@ -59,7 +60,7 @@ function columns(kind: Kind): Column[] {
       return [['来源', (r) => r.source]]
     case 'issues':
     case 'tickets':
-      return [['业务状态', (r) => stateLabel(r.status)]]
+      return [['业务状态', (r) => <StatusToken compact status={r.status}/>]]
     case 'outbox':
       return [['回复来源', r => r.authorKind === 'router' ? 'Router' : 'Issue · ' + r.authorId], ['发送状态', (r) => replyLabel(r.status)]]
     case 'session-bindings':

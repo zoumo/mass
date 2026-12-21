@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowUp, Bot, ChevronUp, FlaskConical, Info, List, LockKeyhole, MessageSquare, Square } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
@@ -104,18 +104,18 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
   } else if (bindingID && target?.state !== 'revoked') {
     unavailable = '正在等待 Session 就绪…'
   }
+  const navigation = <>
+    <a href={back} className="sc-back" aria-label="返回" title="返回"><ArrowLeft size={17}/></a>
+    {demo ? <nav className="sc-selector" aria-label="演示目标">
+      {demoBindings.map((entry, index) => <Button key={entry.id} size="sm" variant="ghost"
+        aria-label={targetLabel(entry.role)} aria-pressed={demoIndex === index}
+        onClick={() => setDemoIndex(index)}>{entry.role === 'issue' ? 'Issue' : 'Ticket'}</Button>)}
+    </nav> : import.meta.env.DEV && <a href={sessionChatDemoHref} className="sc-demo-link" aria-label="交互演示" title="交互演示">
+      <FlaskConical size={15}/>
+    </a>}
+  </>
   return <div className="observer sc-observer">
-    <header className="topbar">
-      <div className="shell top-inner">
-        <a href={back} className="brand"><ArrowLeft size={17}/> <strong>Superagent</strong><span className="brand-divider"/>Web</a>
-        {demo ? <nav className="sc-selector" aria-label="演示目标">
-          {demoBindings.map((entry, index) => <Button key={entry.id} size="sm" variant="ghost"
-            aria-label={targetLabel(entry.role)} aria-pressed={demoIndex === index}
-            onClick={() => setDemoIndex(index)}>{entry.role === 'issue' ? 'Issue' : 'Ticket'}</Button>)}
-        </nav> : import.meta.env.DEV && <div className="secondary"><a href={sessionChatDemoHref}><FlaskConical size={14}/> 交互演示</a></div>}
-      </div>
-    </header>
-    <main className="shell sc-main">
+    <main className="sc-main">
       {target && ready ? <>
           {role === 'issue' && target.previousSessionBindingId && (
             <p className="panel sc-rebuilt" role="status">
@@ -125,11 +125,14 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
             </p>
           )}
           <Chat key={JSON.stringify([target.id, target.sessionId, target.sessionUid, target.namespace, target.name])}
-            binding={target} title={title || target.name} demo={demo} path={path}/>
+            binding={target} navigation={navigation} title={title || target.name} demo={demo} path={path}/>
         </>
-        : <p className="panel sc-unavailable" role="status">{unavailable}
-          {blockedID && <> 绑定 ID <code>{blockedID}</code></>}
-        </p>}
+        : <div className="panel sc-unavailable">
+          {navigation}
+          <p role="status">{unavailable}
+            {blockedID && <> 绑定 ID <code>{blockedID}</code></>}
+          </p>
+        </div>}
     </main>
   </div>
 }
@@ -162,12 +165,13 @@ const receiptLabels: Record<string, string> = {
 }
 const actionLabels: Record<Action, string> = { prompt: '发送', cancel: '取消', answer: '回答' }
 
-export function Chat({ binding, title, demo = false, access = 'control', verified = true, embedded = false, path }: {
-  binding: Binding; title: string; demo?: boolean; access?: 'control' | 'observe' | 'history'; verified?: boolean; embedded?: boolean
+export function Chat({ binding, title, demo = false, access = 'control', verified = true, renderWorkspace, path, navigation }: {
+  navigation?: ReactNode
+  binding: Binding; title: string; demo?: boolean; access?: 'control' | 'observe' | 'history'; verified?: boolean
+  renderWorkspace?: (chat: ReactNode, streamToggle: ReactNode, details: ReactNode) => ReactNode
   path?: { issueID?: string; issueTitle?: string; ticketID?: string; ticketTitle?: string }
 }) {
   const readOnly = access !== 'control'
-  const Heading = embedded ? 'h2' : 'h1'
   const [connection, setConnection] = useState<'connecting' | 'ready' | 'ended'>('connecting')
   const [reason, setReason] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -543,61 +547,69 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     (result === 'controlAcknowledged' && ready && work === 'running' && cancelAcknowledgedAt === workStateKey))
   const reply = { answers, allowAnswer: !readOnly && ready, answer: (interaction: string, value: unknown) => void act('answer', value, interaction) }
 
-  return <section className="sc-chat" aria-label="Session 对话">
+  const streamToggle = <Button size="sm" variant="ghost" aria-pressed={raw} aria-label={raw ? '返回对话' : '查看事件流'} onClick={() => showStream(!raw)}>
+    {raw ? <MessageSquare size={15}/> : <List size={15}/>}<span>{raw ? '返回对话' : '事件流'}</span>
+  </Button>
+  const statusRows = <>
+    <div><dt>连接</dt><dd>{!verified ? '等待确认 Session 绑定' : access === 'history' ? '仅历史'
+      : <>{demo ? '演示' : 'massd'} · {ready ? '已订阅' : connection === 'connecting' ? '正在连接' : '已断开'}</>}</dd></div>
+    {access === 'control' && <div><dt>工作状态</dt><dd>{workLabel}</dd></div>}
+    {!demo && <div><dt>历史</dt><dd>{historyError || olderError ? '读取失败' : loading || loadingOlder ? '读取中' : next ? '还有更早记录' : historyLoaded ? '已读取' : '未读取'}</dd></div>}
+  </>
+  const lastReceipt = receipt && <details><summary>最近回执 · {actionLabels[receipt.action]}</summary>
+    <p>{receiptText}</p>
+    {!receipt.failed && <>{receipt.draft && <pre>{receipt.draft}</pre>}<pre>{json(receipt.value)}</pre></>}
+  </details>
+
+  const chat = <section className="sc-chat" aria-label="Session 对话">
       <header className="sc-chat-header sc-width">
-        <div className="sc-avatar"><Bot size={19}/></div>
-        <div className="sc-chat-title"><Heading>{title}</Heading><p>{targetLabel(binding.role)}</p></div>
-        {path && <nav className="sc-breadcrumb" aria-label="对象路径">
-          {path.issueID && <a href={viewHref('issue', path.issueID)}><small>Issue</small>{' '}{path.issueTitle || path.issueID}</a>}
-          {path.ticketID && <a href={viewHref('ticket', path.ticketID, path.issueID ? { issueId: path.issueID } : {})}><small>Ticket</small>{' '}{path.ticketTitle || path.ticketID}</a>}
-          <span aria-current="page"><small>Session</small><strong>{binding.name}</strong></span>
-        </nav>}
-        <div className="sc-header-actions">
-          <Button size="sm" variant="ghost" aria-pressed={raw} aria-label={raw ? '返回对话' : '查看事件流'} onClick={() => showStream(!raw)}>
-            {raw ? <MessageSquare size={15}/> : <List size={15}/>}<span>{raw ? '返回对话' : '事件流'}</span>
-          </Button>
-          {demo && <details className="sc-menu" name="session-chat-menu" ref={demoMenu}>
-            <summary aria-label="演示场景" title="演示场景"><FlaskConical size={16}/></summary>
-            <div className="sc-popover">
-              <h2>演示场景</h2>
-              <div className="sc-scenarios">
-                <Button size="sm" variant="outline" disabled={!ready || work !== 'idle'} onClick={() => {
-                  if (demoMenu.current) demoMenu.current.open = false
-                  showStream(true)
-                  demoClient?.publish()
-                }}>查看全部事件 <small>{Object.keys(eventLabels).length} 类</small></Button>
-                {Object.entries({ permission: '工具权限', form: 'Agent 提问', url: '外部流程' }).map(([kind, label]) =>
-                  <Button key={kind} size="sm" variant="outline" disabled={!ready || work !== 'idle'} onClick={() => {
+        {renderWorkspace ? <div className="sc-chat-title"><h2>{title}</h2></div> : <>
+          {navigation ?? <div className="sc-avatar"><Bot size={19}/></div>}
+          <div className="sc-chat-title"><h1>{title}</h1><p>{targetLabel(binding.role)}</p></div>
+          {path && <nav className="sc-breadcrumb" aria-label="对象路径">
+            {path.issueID && <a href={viewHref('issue', path.issueID)}><small>Issue</small>{' '}{path.issueTitle || path.issueID}</a>}
+            {path.ticketID && <a href={viewHref('ticket', path.ticketID, path.issueID ? { issueId: path.issueID } : {})}><small>Ticket</small>{' '}{path.ticketTitle || path.ticketID}</a>}
+            <span aria-current="page"><small>Session</small><strong>{binding.name}</strong></span>
+          </nav>}
+          <div className="sc-header-actions">
+            {streamToggle}
+            {demo && <details className="sc-menu" name="session-chat-menu" ref={demoMenu}>
+              <summary aria-label="演示场景" title="演示场景"><FlaskConical size={16}/></summary>
+              <div className="sc-popover">
+                <h2>演示场景</h2>
+                <div className="sc-scenarios">
+                  <Button size="sm" variant="outline" disabled={!ready || work !== 'idle'} onClick={() => {
                     if (demoMenu.current) demoMenu.current.open = false
-                    showStream(false)
-                    demoClient?.request(kind)
-                  }}>{label}</Button>)}
-                <Button size="sm" variant="ghost" disabled={!ready} onClick={() => {
-                  if (demoMenu.current) demoMenu.current.open = false
-                  demoClient?.disconnect()
-                }}>模拟断开连接</Button>
+                    showStream(true)
+                    demoClient?.publish()
+                  }}>查看全部事件 <small>{Object.keys(eventLabels).length} 类</small></Button>
+                  {Object.entries({ permission: '工具权限', form: 'Agent 提问', url: '外部流程' }).map(([kind, label]) =>
+                    <Button key={kind} size="sm" variant="outline" disabled={!ready || work !== 'idle'} onClick={() => {
+                      if (demoMenu.current) demoMenu.current.open = false
+                      showStream(false)
+                      demoClient?.request(kind)
+                    }}>{label}</Button>)}
+                  <Button size="sm" variant="ghost" disabled={!ready} onClick={() => {
+                    if (demoMenu.current) demoMenu.current.open = false
+                    demoClient?.disconnect()
+                  }}>模拟断开连接</Button>
+                </div>
               </div>
-            </div>
-          </details>}
-          <details className="sc-menu" name="session-chat-menu">
-            <summary aria-label="Session 详情" title="Session 详情"><Info size={16}/></summary>
-            <div className="sc-popover">
-              <h2>Session 详情</h2>
-              <dl>
-                <div><dt>名称</dt><dd><code>{binding.name}</code></dd></div>
-                <div><dt>Session ID</dt><dd><code>{binding.sessionId}</code></dd></div>
-                <div><dt>连接</dt><dd>{!verified ? '等待确认 Session 绑定' : access === 'history' ? '仅历史'
-                  : <>{demo ? '演示' : 'massd'} · {ready ? '已订阅' : connection === 'connecting' ? '正在连接' : '已断开'}</>}</dd></div>
-                {access === 'control' && <div><dt>工作状态</dt><dd>{workLabel}</dd></div>}
-                {!demo && <div><dt>历史</dt><dd>{historyError || olderError ? '读取失败' : loading || loadingOlder ? '读取中' : next ? '还有更早记录' : historyLoaded ? '已读取' : '未读取'}</dd></div>}
-              </dl>
-              {receipt && <details><summary>最近回执 · {actionLabels[receipt.action]}</summary>
-                <p>{receiptText}</p>
-                {!receipt.failed && <>{receipt.draft && <pre>{receipt.draft}</pre>}<pre>{json(receipt.value)}</pre></>}
-              </details>}
-            </div>
-          </details>
-        </div>
+            </details>}
+            <details className="sc-menu" name="session-chat-menu">
+              <summary aria-label="Session 详情" title="Session 详情"><Info size={16}/></summary>
+              <div className="sc-popover">
+                <h2>Session 详情</h2>
+                <dl>
+                  <div><dt>名称</dt><dd><code>{binding.name}</code></dd></div>
+                  <div><dt>Session ID</dt><dd><code>{binding.sessionId}</code></dd></div>
+                  {statusRows}
+                </dl>
+                {lastReceipt}
+              </div>
+            </details>
+          </div>
+        </>}
       </header>
       <div className="sc-viewport" ref={viewport} aria-label={raw ? '事件流' : '对话记录'} tabIndex={0} onScroll={event => {
         const node = event.currentTarget
@@ -642,4 +654,13 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
         <div className="sc-composer-hint">{demo && <span>原型演示</span>}<span>Enter 发送 · Shift + Enter 换行</span></div></>}
       </div>
   </section>
+
+  if (!renderWorkspace) return chat
+  return renderWorkspace(chat, streamToggle, <>
+    <details className="session-summary-details" open>
+      <summary aria-label="Session 详情">Session 详情</summary>
+      <dl>{statusRows}</dl>
+    </details>
+    {lastReceipt}
+  </>)
 }

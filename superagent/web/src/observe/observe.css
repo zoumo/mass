@@ -5,21 +5,22 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --color-background: #030711;
-  --color-foreground: #f5fbff;
-  --color-primary: #2dd4bf;
-  --color-primary-foreground: #031a18;
-  --color-secondary: #122439;
-  --color-secondary-foreground: #f5fbff;
-  --color-accent: #14283d;
-  --color-accent-foreground: #f5fbff;
-  --color-ring: #72e9da;
-  --color-input: #29415e;
-  --color-destructive: #fda4af;
+  --color-background: var(--wb-canvas);
+  --color-foreground: var(--wb-text);
+  --color-primary: var(--wb-accent);
+  --color-primary-foreground: var(--wb-rail);
+  --color-secondary: var(--wb-selected);
+  --color-secondary-foreground: var(--wb-text);
+  --color-accent: var(--wb-panel-raised);
+  --color-accent-foreground: var(--wb-text);
+  --color-ring: var(--wb-focus);
+  --color-input: var(--wb-line);
+  --color-destructive: var(--wb-destructive);
 }
 :root {
   color-scheme: dark;
   --canvas: var(--wb-canvas); --panel: var(--wb-panel); --line: var(--wb-line); --text: var(--wb-text);
+  --panel-raised: var(--wb-panel-raised); --faint: var(--wb-faint); --line-soft: var(--wb-line-soft);
   --muted: var(--wb-muted); --teal: var(--wb-accent); --link: var(--wb-link); --amber: var(--wb-warning);
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
   background: var(--canvas); color: var(--text);
@@ -27,41 +28,11 @@
 body { margin: 0; min-width: 0; background: var(--canvas); color: var(--text) }
 button, summary, a { cursor: pointer }
 button:disabled { cursor: default }
+input, textarea { accent-color: var(--wb-accent) }
+input::placeholder, textarea::placeholder { color: var(--faint) }
+[data-slot="button"][aria-pressed="true"] { color: var(--text); background: var(--wb-selected) }
 :focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 3px }
-.observer { min-height: 100dvh; font-size: 14px; line-height: 1.55 }
-.shell { width: min(1512px, 100%); padding-inline: clamp(16px, 3.5vw, 60px); margin-inline: auto }
-.topbar { border-bottom: 1px solid var(--line); background: #08111d }
-.top-inner, .brand, .secondary, .secondary a, .readonly, .workspace-heading, .workspace-title, .refresh-controls, .panel-heading, .panel-title, .tab-inner, .tab-inner a { display: flex; align-items: center }
-.top-inner { min-height: 62px; justify-content: space-between; gap: 8px }
-.brand { gap: 11px; color: var(--muted); font-size: 15px; white-space: nowrap }
-.brand strong { font-size: 19px; font-weight: 680; letter-spacing: -.04em; color: var(--text) }
-.brand-icon { background: var(--teal); color: #05201c; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px }
-.brand-icon svg { width: 21px }
-.brand-divider { width: 1px; height: 19px; background: #3a4c61; margin-inline: 3px }
-.secondary { gap: 18px; color: var(--muted); font-size: 12px }
-.secondary a, .readonly { gap: 6px }
-.secondary a:hover { color: var(--text) }
-.readonly { border-right: 1px solid var(--line); padding-right: 17px }
-.tabs { background: #07101b; border-bottom: 1px solid var(--line) }
-.tab-inner { gap: 28px; height: 47px }
-.tab-inner a { position: relative; gap: 8px; height: 100%; font-size: 14px; font-weight: 550; color: var(--muted) }
-.tab-inner a.system-tab { opacity: .68; font-size: 12px; font-weight: 500 }
-.tab-inner a.system-tab:hover, .tab-inner a.system-tab[aria-current] { opacity: 1 }
-[data-view=board], [data-view=message], [data-view=sessions], [data-view=diagnostics] { --object: var(--teal) }
-[data-view=router] { --object: #c4a8ff }
-[data-view=issue] { --object: #88dfa7 }
-[data-view=ticket] { --object: #a7bfdf }
-[data-view=watchdog] { --object: var(--amber) }
-.tab-inner a svg { color: var(--object) }
-.tab-inner a[aria-current] { color: var(--text) }
-.tab-inner a[aria-current]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 3px; background: var(--object); border-radius: 4px 4px 0 0 }
-.workspace { padding-bottom: 40px }
-.workspace-heading { min-height: 105px; justify-content: space-between; gap: 12px }
-.workspace-title { gap: 12px }
-.workspace-title h1 { font-size: clamp(24px, 2.5vw, 34px); font-weight: 640; letter-spacing: -.045em; line-height: 1.15 }
-.view-glyph { display: grid; place-items: center; border-radius: 10px; width: 40px; height: 40px; color: var(--object); border: 1px solid color-mix(in srgb, var(--object) 35%, transparent); background: color-mix(in srgb, var(--object) 8%, transparent) }
-.section-name { color: var(--muted); font-size: 14px; align-self: flex-end; padding-bottom: 2px }
-.refresh-controls { gap: 6px; color: var(--muted) }
+.panel-heading, .panel-title { display: flex; align-items: center }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-width: 0; overflow-wrap: anywhere }
 .split-view { display: grid; grid-template-columns: minmax(255px, 31%) minmax(0, 1fr); gap: 20px; align-items: start }
 .panel-heading { min-height: 53px; justify-content: space-between; gap: 8px; padding: 10px 18px; border-bottom: 1px solid var(--line) }
@@ -69,30 +40,32 @@ button:disabled { cursor: default }
 .panel-title h2, .panel-title > span { font-size: 14px; font-weight: 600; color: var(--text) }
 .panel-title svg { flex-shrink: 0 }
 .object-list { overflow: hidden }
-.object-scroll { overflow: auto; max-height: max(320px, calc(100dvh - 325px)); scrollbar-color: #324a60 transparent; scrollbar-width: thin; overscroll-behavior: contain }
-.message-row { display: block; padding: 13px 18px 12px; border-bottom: 1px solid #16283c; position: relative }
-.message-row:hover { background: #0b1b2a }
+.object-scroll { overflow: auto; max-height: max(320px, calc(100dvh - 325px)); scrollbar-color: var(--line) transparent; scrollbar-width: thin; overscroll-behavior: contain }
+.message-row { display: block; padding: 13px 18px 12px; border-bottom: 1px solid var(--line-soft); position: relative }
+.message-row:hover { background: var(--panel-raised) }
 .message-row:focus-visible { outline-offset: -3px }
-.message-row[aria-current] { background: #0a232c; box-shadow: inset 3px 0 var(--teal) }
-.row-meta, .row-meta > span, .row-bottom, .source-line, .message-meta, .message-meta span, .acceptance { display: flex; align-items: center }
+.message-row[aria-current] { background: var(--wb-selected) }
+.message-row[aria-current],
+.conversation-issues li[data-selected=true],
+.sessions-row[aria-current=true] { box-shadow: inset 2px 0 var(--wb-accent) }
+.row-meta, .row-meta > span:not(.workbench-status), .row-bottom, .source-line, .message-meta, .message-meta span, .acceptance { display: flex; align-items: center }
 .row-meta, .row-bottom { justify-content: space-between; gap: 10px; color: var(--muted); font-size: 11px }
-.row-meta > span { gap: 6px; font-weight: 650; letter-spacing: .035em }
-.row-meta i { background: #7890ad; width: 5px; height: 5px; border-radius: 50% }
+.row-meta > span:not(.workbench-status) { gap: 6px; font-weight: 650; letter-spacing: .035em }
+.row-meta i { background: var(--faint); width: 5px; height: 5px; border-radius: 50% }
 .message-row[aria-current] .row-meta i { background: var(--teal) }
 .row-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 5px 0; font-size: 14px; font-weight: 530; line-height: 1.5; overflow-wrap: anywhere }
-.row-bottom { color: #a0b2c6 }
 .row-bottom svg { opacity: .7 }
 .list-footer { padding: 10px 18px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line) }
 .load-more { width: 100%; margin-block: 4px }
 .thread-form { display: grid; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px }
 .thread-form div { display: flex; gap: 6px }
-.thread-form input { width: 0; flex: 1; min-width: 0; border: 1px solid #37516a; border-radius: 6px; padding: 3px 8px; color: var(--text); background: var(--canvas) }
+.thread-form input { width: 0; flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; color: var(--text); background: var(--canvas) }
 .thread-form a { color: var(--teal) }
 .detail-column, .message-detail { min-width: 0 }
 .message-detail { display: grid; gap: 18px }
 .detail-body { padding: clamp(16px, 2vw, 28px) }
-.source-line { gap: 10px; margin-bottom: 14px; font-size: 12px }
-.source-tag { padding: 2px 8px; color: #81e4d7; background: #10332f; border: 1px solid #20574d; border-radius: 5px; font-weight: 650 }
+.source-line { flex-wrap: wrap; gap: 10px; margin-bottom: 14px; font-size: 12px }
+.source-tag { padding: 2px 8px; color: var(--text); background: var(--panel-raised); border-radius: 5px; font-weight: 650 }
 .acceptance { color: var(--muted); gap: 4px }
 .detail-body > h2 { font-size: clamp(19px, 2vw, 27px); line-height: 1.45; letter-spacing: -.025em; font-weight: 630 }
 .message-meta { gap: 16px; flex-wrap: wrap; margin-block: 11px 22px; color: var(--muted); font-size: 12px }
@@ -105,7 +78,7 @@ button:disabled { cursor: default }
 summary::-webkit-details-marker { display: none }
 .empty { color: var(--muted) }
 .empty { padding: 24px 16px; font-size: 14px }
-.read-error { border: 1px solid #67354b; border-radius: 7px; padding: 10px 14px; color: #fda4af; display: flex; align-items: center; gap: 8px; margin-bottom: 12px }
+.read-error { border: 1px solid color-mix(in srgb, var(--wb-danger) 35%, transparent); border-radius: 7px; padding: 10px 14px; color: var(--wb-danger); display: flex; align-items: center; gap: 8px; margin-bottom: 12px }
 .detail-main { min-width: 0; display: grid; gap: 18px }
 .issue-detail, .ticket-detail { grid-template-columns: minmax(0, 1fr) 250px; align-items: start }
 .detail-properties { padding: 17px; position: sticky; top: 18px }
@@ -114,29 +87,13 @@ summary::-webkit-details-marker { display: none }
 .detail-properties dt { color: var(--muted); font-size: 11px }
 .detail-properties dd { margin: -5px 0 2px; overflow-wrap: anywhere }
 .detail-property-links { display: grid; gap: 8px; margin-top: 17px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px }
-.detail-property-links a { color: #80e5d8 }
+.detail-property-links a { color: var(--link) }
 .object-subpage { min-width: 0; display: grid; gap: 12px; max-width: 720px; margin-inline: auto; }
 .object-properties-page { min-width: 0; }
-.mobile-properties-link { color: #80e5d8; }
+.mobile-properties-link { color: var(--link); }
 @media (max-width: 1000px) { .issue-detail, .ticket-detail { grid-template-columns: minmax(0, 1fr) } .detail-properties { position: static } }
 .mobile-back { display: none }
 @media (max-width: 760px) {
-  .top-inner { min-height: 53px }
-  .brand { gap: 7px; font-size: 13px }
-  .brand strong { font-size: 16px }
-  .brand-icon { width: 26px; height: 26px }
-  .brand-divider { margin: 0 }
-  .secondary { gap: 12px; font-size: 12px }
-  .secondary a { gap: 3px }
-  .secondary .readonly { display: none }
-  .tab-inner { gap: 16px; justify-content: space-between; height: 44px; overflow-x: auto; scrollbar-width: thin }
-  .tab-inner a { flex-shrink: 0; font-size: 13px; gap: 5px }
-  .workspace-heading { min-height: 79px }
-  .view-glyph { width: 32px; height: 32px; border-radius: 8px }
-  .workspace-title { gap: 8px }
-  .section-name { display: none }
-  .refresh-controls { gap: 1px }
-  .refresh-controls button { font-size: 12px; padding-inline: 6px }
   .split-view { grid-template-columns: minmax(0,1fr) }
   .message-layout .detail-column, .message-layout.has-selection .object-list { display: none }
   .message-layout.has-selection .detail-column { display: block }
@@ -145,4 +102,121 @@ summary::-webkit-details-marker { display: none }
   .object-subpage { min-height: calc(100dvh - 180px); align-content: start; }
   .object-subpage .detail-properties { position: static; min-height: calc(100dvh - 230px); border-radius: 10px; }
   .message-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Page foundation. Keep layout responsibilities at the shell boundary. */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --page-padding-inline: 28px;
+  --page-padding-block: 24px;
+  --rail-width: 56px;
+}
+
+body { background: var(--canvas); color: var(--text); }
+.observer {
+  font-size: 14px;
+  line-height: 1.55;
+  display: grid;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+  min-height: 100dvh;
+  background: var(--canvas);
+}
+.nav-rail {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 8px 12px;
+  background: var(--wb-rail);
+}
+.rail-brand { display: grid; place-items: center; }
+.rail-links, .rail-tools { display: grid; gap: 7px; width: 100%; }
+.rail-tools { margin-top: auto; }
+.rail-item {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  margin-inline: auto;
+  border-radius: var(--radius-sm);
+  color: var(--faint);
+  text-decoration: none;
+}
+.rail-item:disabled { opacity: .45; }
+.rail-item:hover:not(:disabled, [aria-current]) { color: var(--text); background: var(--panel-raised); }
+.rail-item[aria-current='page'] { color: var(--text); background: var(--wb-selected); }
+.main-column { min-width: 0; min-height: 100dvh; overflow: hidden; }
+.workspace {
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  padding: var(--page-padding-block) var(--page-padding-inline) 40px;
+}
+.workspace > .read-error { margin-bottom: var(--space-4); }
+.panel { background: var(--panel); border-color: var(--line); border-radius: var(--radius-md); }
+.detail-mode .workspace,
+.prototype-mode .workspace { padding-top: var(--page-padding-block); padding-bottom: var(--page-padding-block); }
+
+.detail-route { width: 100%; }
+
+/* Dedicated object detail workspace. */
+.detail-route .issue-detail,
+.detail-route .ticket-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 292px;
+  gap: 0;
+  min-height: calc(100dvh - 2 * var(--page-padding-block));
+  background: var(--canvas);
+}
+.detail-route .detail-main { min-width: 0; padding: 24px 42px 42px; display: grid; gap: 18px; align-content: start; }
+.detail-route .detail-properties { min-width: 0; padding: 24px 20px; background: var(--panel); border: 0; border-radius: 0; position: static; }
+.detail-page-breadcrumb { display: flex; gap: 9px; align-items: center; color: var(--faint); font-size: 12px; }
+.detail-page-breadcrumb a { color: var(--muted); text-decoration: none; }
+.detail-page-breadcrumb strong { color: var(--text); font-weight: 500; }
+.detail-route .detail-body,
+.detail-route .ticket-overview { padding: 0 0 24px; border: 0; border-radius: 0; background: transparent; }
+.detail-route .detail-body h2,
+.detail-route .ticket-overview h2 { font-size: 28px; line-height: 1.25; letter-spacing: -.04em; margin: 18px 0 10px; }
+.detail-route .detail-body h3 { font-size: 14px; margin: 20px 0 0; color: var(--text); }
+.detail-route .source-line { margin-bottom: 0; }
+.detail-route .issue-links, .detail-route .ticket-links { gap: 8px 14px; }
+.detail-route .panel { border-radius: var(--radius-sm); }
+.detail-route .panel-heading { background: var(--panel); border-bottom-color: var(--line); }
+.detail-route .detail-properties h2 { font-size: 15px; margin: 0 0 18px; }
+.detail-route .detail-properties dl { gap: 15px; }
+.detail-route .detail-properties dt { color: var(--faint); font-size: 11px; }
+.detail-route .detail-properties dd { color: var(--muted); font-size: 12px; margin: -8px 0 0; }
+.detail-route .detail-property-links { gap: 11px; border-top-color: var(--line-soft); }
+.detail-route .detail-property-links a { display: block; color: var(--link); font-size: 11px; text-decoration: none; }
+.detail-route .detail-property-links a:hover { color: var(--text); }
+.detail-route .issue-row-facts { background: var(--canvas); border-left-color: var(--teal); }
+.detail-route .ticket-event-detail { border-left-color: var(--teal); background: var(--canvas); }
+.detail-route .legacy-flow { display: none; }
+.detail-route .perspective-flow .flow-canvas { background: var(--panel); background-image: none; padding: 6px 18px; }
+.detail-route .perspective-flow .flow-canvas > li + li { border-top: 1px solid var(--line-soft); }
+
+@media (max-width: 900px) {
+  :root { --page-padding-inline: 18px; }
+  .detail-route .issue-detail, .detail-route .ticket-detail { grid-template-columns: 1fr; }
+  .detail-route .detail-main { padding: 22px; }
+  .detail-route .detail-properties { padding: 22px; }
+}
+@media (max-width: 650px) {
+  :root { --page-padding-inline: 16px; --rail-width: 48px; }
+  .nav-rail { padding-inline: 5px; }
 }

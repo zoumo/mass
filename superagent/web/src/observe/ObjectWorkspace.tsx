@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { formatTime, stateLabel } from '../workbench'
+import { StatusToken } from './WorkItemPresentation'
+import { formatTime } from '../workbench'
 import { usePages, viewHref } from './observer'
 
 type ObjectRow = { id: string; title: string; status: string; createdAt: string; updatedAt?: string }
@@ -62,6 +63,11 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
       {children(detailId, true)}
     </section>
   }
+  if (requested) {
+    return <section ref={details} tabIndex={-1} className="detail-route" aria-label={name + ' 详情'}>
+      {children(requested, false)}
+    </section>
+  }
   return <div className={'split-view message-layout object-workspace' + (detailId ? ' has-selection' : '')}>
     <aside className="panel object-list" aria-label={'最近的 ' + name}>
       <header className="panel-heading"><h2>最近的 {name}</h2>{scope && <a href={viewHref(view)}>清除 Issue 筛选</a>}</header>
@@ -70,7 +76,7 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
         if (e.currentTarget.clientHeight) history.replaceState({ ...history.state, observerScroll: { ...history.state?.observerScroll, [path]: e.currentTarget.scrollTop } }, '')
       }}>
         {list.data?.map(row => <a key={row.id} className="message-row" href={viewHref(view, row.id, filters)} aria-current={row.id === id ? 'true' : undefined}>
-          <div className="row-meta"><span>{stateLabel(row.status)}</span><time>{formatTime(row.updatedAt || row.createdAt)}</time></div>
+          <div className="row-meta"><StatusToken compact status={row.status}/><time>{formatTime(row.updatedAt || row.createdAt)}</time></div>
           <div className="row-bottom"><strong className="row-title">{row.title || row.id}</strong><ChevronRight size={14}/></div>
         </a>)}
         {list.next && <Button className="load-more" variant="ghost" onClick={list.more} disabled={list.loading}>加载更多</Button>}

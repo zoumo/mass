@@ -1,7 +1,8 @@
 import CopyLink from './CopyLink'
 import { useState } from 'react'
-import { ChevronRight, CircleDot, Clock3 } from 'lucide-react'
+import { ChevronRight, Clock3 } from 'lucide-react'
 import { Button } from '../components/ui/button'
+import { StatusToken, TypeLabel } from './WorkItemPresentation'
 import { formatTime, eventStatusLabel, stateLabel, type WorkbenchRow } from '../workbench'
 import ExecutionProfileFields from './ExecutionProfileFields'
 import ObjectWorkspace from './ObjectWorkspace'
@@ -63,7 +64,7 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
 function TicketProperties({ id, ticket, issue, propertiesOnly = false }: { id: string; ticket?: Ticket; issue?: WorkbenchRow; propertiesOnly?: boolean }) {
   const detail = <aside className="panel detail-properties" aria-label="Ticket 属性">
     <h2>属性与观测</h2>
-    <dl><dt>状态</dt><dd>{stateLabel(ticket?.status)}</dd><dt>父 Issue</dt><dd>{issue?.title || ticket?.issueId || '未记录'}</dd><dt>项目</dt><dd>{typeof ticket?.workspace === 'string' ? ticket.workspace : typeof issue?.workspace === 'string' ? issue.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(ticket?.updatedAt || ticket?.createdAt)}</dd></dl>
+    <dl><dt>状态</dt><dd><StatusToken compact status={ticket?.status}/></dd><dt>父 Issue</dt><dd>{issue?.title || ticket?.issueId || '未记录'}</dd><dt>项目</dt><dd>{typeof ticket?.workspace === 'string' ? ticket.workspace : typeof issue?.workspace === 'string' ? issue.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(ticket?.updatedAt || ticket?.createdAt)}</dd></dl>
     <div className="detail-property-links"><a href={sessionChatHref('ticket', id)}>打开 Ticket Session →</a>{ticket?.issueId && <a href={contextHref('sessions', '', { issueId: ticket.issueId, ticketId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>}<a href={viewHref('metrics', '', { issueId: ticket?.issueId || '', ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>{ticket?.currentSessionBindingId && <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>执行日志 →</a>}</div>
   </aside>
   return propertiesOnly ? <div className="object-properties-page">{detail}</div> : detail
@@ -83,10 +84,11 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   const latest = events[0]
   return <article aria-label="当前 Ticket" className="ticket-detail">
     <div className="detail-main">
+    <div className="detail-page-breadcrumb"><a href={viewHref('board')}>看板</a><span>/</span><span>Ticket</span><span>/</span><strong>{id}</strong></div>
     {record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>}
     <section className="panel ticket-overview">
       <div className="source-line"><ObjectAvatar kind="ticket" label="Ticket" href={sessionChatHref('ticket', id)} title="与当前 Ticket Session 对话"/>
-        <span className="ticket-status"><CircleDot size={14}/>{stateLabel(ticket.status)}</span>
+        <TypeLabel kind="ticket"/><StatusToken compact status={ticket.status}/>
         <a href={viewHref('issue', ticket.issueId)}>{issue.data?.title || ticket.issueId}<ChevronRight size={14}/></a></div>
       <div className="observable-actions"><CopyLink href={viewHref('ticket',id,{issueId:scope})}/></div>
       <h2>{ticket.title}</h2>
@@ -105,7 +107,7 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
       <div className="panel-heading"><h2 id="ticket-profile">执行配置</h2></div>
       <dl><ExecutionProfileFields profile={ticket.executionProfile}/></dl>
     </section>}
-    <TicketFlow events={events} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings.data || []}/>
+    <div className="legacy-flow"><TicketFlow events={events} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings.data || []}/></div>
     <section className="panel"><div className="panel-heading"><h2>进展记录</h2></div>
       {sessionBindings.error && <p role="alert" className="read-error">会话记录读取失败 · {sessionBindings.error}</p>}
       {!sessionBindings.data && !sessionBindings.error && <p className="empty">正在读取进展…</p>}

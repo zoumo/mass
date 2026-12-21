@@ -2,7 +2,8 @@ import CopyLink from './CopyLink'
 import { useState, type ReactNode } from 'react'
 import { Activity, ChevronDown, CircleDot, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { formatTime, eventStatusLabel, messageBody, sourceLabel, stateLabel, type Page, type WorkbenchRow } from '../workbench'
+import { StatusToken, TypeLabel } from './WorkItemPresentation'
+import { formatTime, eventStatusLabel, messageBody, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
 import ObjectWorkspace from './ObjectWorkspace'
 import { ObjectAvatar } from './ConversationCard'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
@@ -173,7 +174,7 @@ type IssueRecord = WorkbenchRow & {
 function IssueProperties({ id, issue, propertiesOnly = false }: { id: string; issue?: IssueRecord; propertiesOnly?: boolean }) {
   const detail = <aside className="panel detail-properties" aria-label="Issue 属性">
     <h2>属性与观测</h2>
-    <dl><dt>状态</dt><dd>{stateLabel(issue?.status)}</dd><dt>负责人</dt><dd>{typeof issue?.actor === 'string' ? issue.actor : '未记录'}</dd><dt>项目</dt><dd>{typeof issue?.workspace === 'string' ? issue.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(issue?.updatedAt || issue?.createdAt)}</dd></dl>
+    <dl><dt>状态</dt><dd><StatusToken compact status={issue?.status}/></dd><dt>负责人</dt><dd>{typeof issue?.actor === 'string' ? issue.actor : '未记录'}</dd><dt>项目</dt><dd>{typeof issue?.workspace === 'string' ? issue.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(issue?.updatedAt || issue?.createdAt)}</dd></dl>
     <div className="detail-property-links"><a href={sessionChatHref('issue', id)}>打开 Issue Session →</a><a href={contextHref('sessions', '', { issueId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a><a href={viewHref('metrics', '', { issueId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>{issue?.sessionBindingId && <a href={recordHref('session-bindings', { id: issue.sessionBindingId })}>执行日志 →</a>}{issue?.pullRequests?.map(pr => <a key={pr.id} href={pr.canonicalUrl}>外部 PR →</a>)}</div>
   </aside>
   return propertiesOnly ? <div className="object-properties-page">{detail}</div> : detail
@@ -187,10 +188,11 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
   if (propertiesOnly) return <IssueProperties id={id} issue={t} propertiesOnly/>
   return <article aria-label="当前 Issue" className="message-detail issue-detail">
     <div className="detail-main">
+    <div className="detail-page-breadcrumb"><a href={viewHref('board')}>看板</a><span>/</span><span>Issue</span><span>/</span><strong>{id}</strong></div>
     {issue.error && <ReadError message={issue.error} stale={!!t}/>}
     {t ? <section className="panel detail-body">
       <div className="source-line"><ObjectAvatar kind="issue" label="Issue" href={sessionChatHref('issue', id)} title="与 Issue Session 对话"/>
-        <span className="source-tag">Issue</span><span>{stateLabel(t.status)}</span><CopyLink href={viewHref('issue', id, {filter: filter==='all' ? '' : filter})}/></div>
+        <TypeLabel kind="issue"/><StatusToken compact status={t.status}/><CopyLink href={viewHref('issue', id, {filter: filter==='all' ? '' : filter})}/></div>
       <h2 tabIndex={-1}>{t.title || id}</h2>
       {t.summary && <section aria-label="当前摘要"><h3>摘要</h3><StructuredContent content={t.summary}/></section>}
       {t.statusContent && <section aria-label="状态说明"><h3>状态说明</h3><StructuredContent content={t.statusContent}/></section>}
@@ -206,12 +208,12 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
           <span>{pr.subscriptionId ? '已订阅 · ' + pr.subscriptionId : '已退订'}</span>
         </li>)}</ul></details>}
     </section> : !issue.error && <p className="panel empty">正在读取 Issue…</p>}
-    <IssueFlow id={id} title={t?.title || id} filter={filter} activity={activity}/>
+    <div className="legacy-flow"><IssueFlow id={id} title={t?.title || id} filter={filter} activity={activity}/></div>
     <section className="panel issue-subtasks" aria-label="Ticket 子任务">
       <header className="panel-heading"><h2>Ticket 子任务</h2><span>{tickets.data?.length ?? '…'}</span></header>
       {tickets.error && <ReadError message={tickets.error} stale={!!tickets.data}/>}
       {!tickets.data && !tickets.error && <p className="empty">正在读取 Ticket…</p>}
-      <ul>{tickets.data?.map(ticket => <li key={ticket.id}><a href={viewHref('ticket', ticket.id, { issueId: id })}><span><strong>{ticket.title || ticket.id}</strong><small>{ticket.id}</small></span><span className="issue-subtask-state">{stateLabel(ticket.status)}</span></a></li>)}</ul>
+      <ul>{tickets.data?.map(ticket => <li key={ticket.id}><a href={viewHref('ticket', ticket.id, { issueId: id })}><span><strong>{ticket.title || ticket.id}</strong><small>{ticket.id}</small></span><StatusToken compact status={ticket.status}/></a></li>)}</ul>
       {tickets.data?.length === 0 && !tickets.error && <p className="empty">暂无 Ticket 子任务</p>}
     </section>
     <section className="panel" aria-label="活动流">

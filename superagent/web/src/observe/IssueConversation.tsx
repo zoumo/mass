@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, Hash, X } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { formatTime, eventStatusLabel, messageBody, messageText, routingResultLabel, sourceLabel, stateLabel, type Page, type WorkbenchRow } from '../workbench'
+import { StatusToken } from './WorkItemPresentation'
+import { formatTime, eventStatusLabel, messageBody, messageText, routingResultLabel, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
 import CopyLink from './CopyLink'
 import EventFacts, {type EventContent} from './EventFacts'
 import { MarkdownBody } from './StructuredContent'
@@ -148,7 +149,7 @@ function Conversation({ issueId, filter, eventId, href, timeline, groupTickets }
       <header className="conversation-group">
         <ObjectAvatar {...issueParticipant(issueId)}/>
         <div><h2>{issue.data?.title || issueId}</h2><code>{issueId}</code></div>
-        {issue.data?.status && <span className="conversation-status">{stateLabel(issue.data.status)}</span>}
+        {issue.data?.status && <StatusToken compact status={issue.data.status}/>}
       </header>
       <nav className="conversation-filters" aria-label="按消息类型筛选">
         {(Object.keys(labels) as Filter[]).map(kind =>
@@ -349,7 +350,7 @@ function TicketMessageDetails({ event }: { event: TicketMessage }) {
     <p>{eventStatusLabel(event.status)}</p>
     {ticket.error && <ReadError error={ticket.error} stale={!!ticket.data}/>}
     {binding.error && <ReadError error={binding.error} stale={!!binding.data}/>}
-    {ticket.data && <h3>Ticket 当前状态 · {stateLabel(ticket.data.status)}</h3>}
+    {ticket.data && <h3>Ticket 当前状态 · <StatusToken compact status={ticket.data.status}/></h3>}
     {ticket.data?.statusContent && <EventFacts event={{content: ticket.data.statusContent}}/>}
     <div className="conversation-links">
       <a href={viewHref('ticket', event.ticketId, linkContext(event.issueId, event.ticketId))}>查看 Ticket →</a>
@@ -370,7 +371,7 @@ function GroupInfo({ issueId, tickets }: { issueId: string; tickets: ReturnType<
       <ul className="conversation-references conversation-tickets">
         {tickets.data?.map(ticket => <li key={ticket.id} className="conversation-group-ticket">
           <ObjectAvatar {...ticketParticipant(ticket.id, ticket.title)}/>
-          <a href={viewHref('ticket', ticket.id)}><strong>{ticket.title}</strong><small>{stateLabel(ticket.status)}</small></a>
+          <a href={viewHref('ticket', ticket.id)}><strong>{ticket.title}</strong><StatusToken compact status={ticket.status}/></a>
         </li>)}
       </ul>
       {tickets.next && <Button size="sm" variant="ghost" disabled={!online || tickets.loading}

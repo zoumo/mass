@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ArrowDownRight, ArrowRight, CheckCheck, CircuitBoard, CornerDownRight, FileCheck2, GitBranch, Layers, Mail, Route, X } from 'lucide-react'
 import { eventStatusLabel, messageBody, routeRequestDeliveryLabel, routingResultLabel, sourceLabel, stateLabel, type WorkbenchRow } from '../workbench'
+import { StatusToken } from './WorkItemPresentation'
 import { observerHome, usePages, useRecord, viewHref, type MessageRecord } from './observer'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './message-path.css'
@@ -183,7 +184,7 @@ function ObjectDetail({ kind, id, messageID, references = [], incomplete }: {
   const read = useRecord<WorkbenchRow>((kind === 'issue' ? 'issues/' : 'tickets/') + encodeURIComponent(id))
   const row = read.data
   return <>{read.error && <p className="path-error">{read.error}{row && ' · 快照已过时'}</p>}
-    {row ? <><Fields fields={[['名称', row.title], ['ID', id], ['状态', stateLabel(row.status)], ...(kind === 'ticket'
+    {row ? <><Fields fields={[['名称', row.title], ['ID', id], ['状态', <StatusToken compact status={row.status}/>], ...(kind === 'ticket'
       ? [['所属 Issue', row.issueId], ['引用消息', messageID]] as [string, ReactNode][]
       : [['引用本消息的 Ticket', references.length ? references.map(ticket => <p key={ticket.id}><a href={viewHref('ticket', ticket.id)}>{ticket.title}</a></p>) : incomplete ? '正在核对当前范围' : '暂无引用']] as [string, ReactNode][])]}/>
       <a className="path-link" href={viewHref(kind, id)}>查看此 {kind === 'issue' ? 'Issue' : 'Ticket'}<ArrowRight size={14}/></a></> : !read.error && <p className="path-muted">正在读取记录…</p>}</>

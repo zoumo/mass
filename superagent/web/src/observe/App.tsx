@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType, type MouseEvent } from 'react'
-import { Activity, BarChart3, Boxes, CircleDot, GitBranch, ListTree, Mail, MessagesSquare, Pause, Play, Radio, RefreshCw, ScanLine, ShieldCheck, type LucideIcon } from 'lucide-react'
-import { Button } from '../components/ui/button'
-import { RefreshContext, navigate, observerHome, observerView, perspectives, perspectiveFromPath, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
+import { Activity, BarChart3, Boxes, CircleDot, GitBranch, ListTree, Mail, MessagesSquare, Pause, Play, Radio, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { RefreshContext, navigate, observerHome, observerView, perspectiveFromPath, useObserverLocation, viewHref, type Perspective, type ViewProps } from './observer'
 import MessageView from './MessageView'
 import RouterView from './RouterView'
 import IssueView from './IssueView'
@@ -12,23 +11,22 @@ import TraceView from './TraceView'
 import MetricsView from './MetricsView'
 import WatchdogView from './WatchdogView'
 import BoardView from './BoardView'
-import { ThemeToggle } from './WorkItemPresentation'
 
 const SessionChat = lazy(() => import('./session-chat/SessionChat'))
 const SessionsWorkspace = lazy(() => import('./SessionsWorkspace'))
 
 const views = {
-  board: { title: '看板', subtitle: 'Issue 与 Ticket', icon: Boxes, component: BoardView },
-  'issue-conversation': { title: 'Issue 会话', subtitle: '', icon: MessagesSquare, component: IssueConversation },
-  sessions: { title: 'Sessions', subtitle: '独立会话', icon: MessagesSquare, component: SessionsWorkspace },
-  message: { title: 'Message', subtitle: '消息', icon: Mail, component: MessageView },
-  router: { title: 'Router', subtitle: '路由', icon: GitBranch, component: RouterView },
-  issue: { title: 'Issue', subtitle: '端到端工作', icon: Boxes, component: IssueView },
-  ticket: { title: 'Ticket', subtitle: '事项', icon: CircleDot, component: TicketView },
-  trace: { title: 'Trace', subtitle: '调用链', icon: ListTree, component: TraceView },
-  metrics: { title: 'Metrics', subtitle: '', icon: BarChart3, component: MetricsView },
-  watchdog: { title: 'Watchdog', subtitle: '', icon: ShieldCheck, component: WatchdogView },
-} satisfies Record<Perspective, { title: string; subtitle: string; icon: LucideIcon; component: ComponentType<ViewProps> }>
+  board: { title: '看板', icon: Boxes, component: BoardView },
+  'issue-conversation': { title: 'Issue 会话', icon: MessagesSquare, component: IssueConversation },
+  sessions: { title: 'Sessions', icon: MessagesSquare, component: SessionsWorkspace },
+  message: { title: 'Message', icon: Mail, component: MessageView },
+  router: { title: 'Router', icon: GitBranch, component: RouterView },
+  issue: { title: 'Issue', icon: Boxes, component: IssueView },
+  ticket: { title: 'Ticket', icon: CircleDot, component: TicketView },
+  trace: { title: 'Trace', icon: ListTree, component: TraceView },
+  metrics: { title: 'Metrics', icon: BarChart3, component: MetricsView },
+  watchdog: { title: 'Watchdog', icon: ShieldCheck, component: WatchdogView },
+} satisfies Record<Perspective, { title: string; icon: LucideIcon; component: ComponentType<ViewProps> }>
 
 export default function App() {
   const route = useObserverLocation()
@@ -45,15 +43,12 @@ function ObserverApp({ route }: { route: URL }) {
   const query = route.searchParams
   const view = observerView(route)
   const diagnostics = view === 'diagnostics'
-  const {
-    component: View,
-    icon: Icon,
-    title,
-    subtitle,
-  } = diagnostics ? { component: Diagnostics, icon: Activity, title: '诊断', subtitle: '记录' } : views[view]
+  const boardPrototype = view === 'board' && query.get('prototype') !== 'legacy'
+  const { component: View, title } = diagnostics ? { component: Diagnostics, title: '诊断' } : views[view]
   const [paused, setPaused] = useState(() => sessionStorage.getItem('observer-paused') === 'true')
   const [online, setOnline] = useState(navigator.onLine)
   const [revision, setRevision] = useState(0)
+  const pauseLabel = paused ? '恢复自动刷新' : '暂停自动刷新'
   const refreshMs = !diagnostics && view === 'metrics' ? 30000 : 5000
   const refresh = () => setRevision((tick) => tick + 1)
   useEffect(() => {
@@ -90,85 +85,53 @@ function ObserverApp({ route }: { route: URL }) {
   }
   return (
     <RefreshContext.Provider value={{ revision, online, view }}>
-      <div className="observer" onClick={follow}>
-        <header className="topbar">
-          <div className="shell top-inner">
-            <a className="brand" href={observerHome} aria-label="Superagent Web 首页">
-              <span className="brand-icon">
-                <Activity />
-              </span>
-              <strong>Superagent</strong>
-              <span className="brand-divider" />
-              <span>Web</span>
-            </a>
-            <div className="secondary">
-              <ThemeToggle />
-              {view !== 'sessions' && <span className="readonly">
-                <ScanLine size={14} />
-                只读
-              </span>}
-              <a href={observerHome + '?view=internal-events'}>
-                <Activity size={16} />
-                诊断
-              </a>
-            </div>
-          </div>
-        </header>
-        <nav className="tabs" aria-label="观察视角">
-          <div className="shell tab-inner">
-            {perspectives.map((name) => {
-              const TabIcon = views[name].icon
-              return (
-                <a
-                  key={name}
-                  className={name === 'router' ? 'system-tab' : undefined}
-                  data-view={name}
-                  href={viewHref(name)}
-                  aria-current={!diagnostics && name === view ? 'page' : undefined}
-                >
-                  <TabIcon size={17} />
-                  {views[name].title}
-                </a>
-              )
-            })}
-          </div>
-        </nav>
-        <main className="shell workspace">
-          <div className="workspace-heading">
-            <div className="workspace-title">
-              <span className="view-glyph" data-view={view}>
-                <Icon size={22} />
-              </span>
-              <h1>{title}</h1>
-              {subtitle && <span className="section-name">{subtitle}</span>}
-            </div>
-            <div className="refresh-controls">
-              <Button
-                variant="ghost"
-                size="sm"
+      <div className={'observer' + (query.get('id') && (view === 'issue' || view === 'ticket') ? ' detail-mode' : '') + (boardPrototype ? ' prototype-mode' : '')} onClick={follow}>
+        <aside className="nav-rail" aria-label="主导航">
+          <a className="rail-brand" href={observerHome} aria-label="Superagent Web 首页"><span className="brand-mark"><Activity size={17} /><i /><i /></span></a>
+          <nav className="rail-links" aria-label="观察视角">
+            {(['board', 'sessions', 'router', 'message', 'trace', 'metrics', 'issue', 'ticket', 'issue-conversation'] as const).map(name => <RailItem key={name} name={name} view={view} diagnostics={diagnostics} />)}
+          </nav>
+          <div className="rail-tools">
+            {!boardPrototype && <>
+              <button
+                type="button"
+                className="rail-item"
+                title={pauseLabel}
+                aria-label={pauseLabel}
                 onClick={() => {
                   sessionStorage.setItem('observer-paused', String(!paused))
                   setPaused(!paused)
                 }}
               >
-                {paused ? <Play /> : <Pause />}
-                {paused ? '恢复自动刷新' : '暂停自动刷新'}
-              </Button>
-              <Button variant="outline" size="sm" onClick={refresh} disabled={!online}>
-                <RefreshCw />
-                刷新
-              </Button>
-            </div>
+                {paused ? <Play size={16}/> : <Pause size={16}/>}
+              </button>
+              <button type="button" className="rail-item" title="刷新" aria-label="刷新" onClick={refresh} disabled={!online}>
+                <RefreshCw size={16}/>
+              </button>
+            </>}
+            <a className="rail-item" title="诊断" href={observerHome + '?view=internal-events'} aria-current={diagnostics ? 'page' : undefined}>
+              <Activity size={16}/>
+            </a>
           </div>
-          {!online && !(diagnostics && query.get('id')) && (
-            <div className="read-error" role="alert">
-              <Radio size={16} />
-              浏览器已离线 · 快照已过时
-            </div>
-          )}
-          <Suspense fallback={null}><View query={query} /></Suspense>
-        </main>
+        </aside>
+        <div className="main-column">
+          <main className="workspace">
+            <h1 className="sr-only">{title}</h1>
+            {!online && !(diagnostics && query.get('id')) && (
+              <div className="read-error" role="alert">
+                <Radio size={16} />
+                浏览器已离线 · 快照已过时
+              </div>
+            )}
+            <Suspense fallback={null}><View query={query} /></Suspense>
+          </main>
+        </div>
       </div>
     </RefreshContext.Provider>
   )
+}
+
+function RailItem({ name, view, diagnostics }: { name: Perspective; view: Perspective | 'diagnostics'; diagnostics: boolean }) {
+  const NavIcon = views[name].icon
+  return <a className="rail-item" title={views[name].title} href={viewHref(name)} aria-current={!diagnostics && name === view ? 'page' : undefined}><NavIcon size={17}/></a>
 }

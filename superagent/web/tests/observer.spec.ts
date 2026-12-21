@@ -145,7 +145,7 @@ test('copies the persisted trace ID from a selected record', async ({ page, cont
 
 test('retired collections are absent from Superagent Web', async ({ page, request }) => {
  await page.goto('/console/')
- await page.getByText('诊断', { exact: true }).click()
+ await page.getByRole('link', { name: '诊断', exact: true }).click()
  await expect(page.getByRole('button', { name: '内部事件', exact: true })).toBeVisible()
  await expect(page.getByRole('button', { name: '渠道健康状态', exact: true })).toHaveCount(0)
  for (const collection of ['pull-requests', 'subscriptions', 'relations', 'routing-events', 'channel-health', 'events', 'decisions', 'deliveries', 'batches', 'attempts', 'recoveries']) {

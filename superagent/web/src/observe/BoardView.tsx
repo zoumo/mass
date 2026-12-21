@@ -1,29 +1,27 @@
-import { useMemo } from 'react'
-import { AlertTriangle, CheckCircle2, Clock3, Layers3, Search, Ticket, XCircle } from 'lucide-react'
-import { formatTime, stateLabel, type WorkbenchRow } from '../workbench'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { Layers3, Search, Ticket } from 'lucide-react'
+import { formatTime, type WorkbenchRow } from '../workbench'
 import { navigate, usePages, viewHref, type ViewProps } from './observer'
+import { StatusToken, TypeLabel } from './WorkItemPresentation'
 import './board.css'
 
 type Item = WorkbenchRow & { id: string; title: string; status: string; createdAt: string; updatedAt?: string; issueId?: string }
 type Parent = Pick<Item, 'id' | 'title'>
 type WorkItem = Item & { type: 'issue' | 'ticket'; parent?: Parent }
-const statusOrder = ['active', 'ready', 'pending', 'blocked', 'failed', 'completed', 'canceled']
-const statusIcon: Record<string, typeof Clock3> = { active: Clock3, ready: CheckCircle2, pending: Clock3, blocked: AlertTriangle, failed: AlertTriangle, completed: CheckCircle2, canceled: XCircle }
-const statusClass = (status: string) => status.replace(/[^a-z-]/g, '-')
-const typeLabel = (type: WorkItem['type']) => type === 'issue' ? 'Issue' : 'Ticket'
+type TicketStats = { total: number; completed: number }
 
-function StatusPill({ status }: { status: string }) {
-  const Icon = statusIcon[status] || Clock3
-  return <span className={'board-status board-status-' + statusClass(status)}><Icon size={13}/>{stateLabel(status)}</span>
-}
-function TypeTag({ type }: { type: WorkItem['type'] }) {
-  return <span className={'board-type board-type-' + type}>{typeLabel(type)}</span>
-}
+const lanes = [
+  { status: 'active', label: '进行中' },
+  { status: 'blocked', label: '已阻塞' },
+  { status: 'completed', label: '已完成' },
+  { status: 'canceled', label: '已取消' },
+]
+
 function Card({ item, ticketCount, completedTickets }: { item: WorkItem; ticketCount?: number; completedTickets?: number }) {
   const href = viewHref(item.type, item.id)
   const progress = item.type === 'issue' && ticketCount ? Math.round(((completedTickets || 0) / ticketCount) * 100) : 0
   return <a className={'board-card board-card-' + item.type} href={href} data-status={item.status}>
-    <div className="board-card-top"><TypeTag type={item.type}/><StatusPill status={item.status}/></div>
+    <div className="board-card-top"><TypeLabel kind={item.type}/><StatusToken compact status={item.status}/></div>
     <h3>{item.title || item.id}</h3>
     <div className="board-card-meta"><code>{item.id}</code><time dateTime={item.updatedAt || item.createdAt}>{formatTime(item.updatedAt || item.createdAt)}</time></div>
     {item.type === 'ticket' && item.parent && <p className="board-parent"><Layers3 size={14}/> {item.parent.title || item.parent.id}</p>}
@@ -31,8 +29,48 @@ function Card({ item, ticketCount, completedTickets }: { item: WorkItem; ticketC
   </a>
 }
 
+function LaneCard({ item, stats }: { item: WorkItem; stats?: TicketStats }) {
+  const timestamp = item.updatedAt || item.createdAt
+  return <a className="lane-card" href={viewHref(item.type, item.id)}>
+    <div className="board-card-top">
+      <TypeLabel kind={item.type}/>
+      <StatusToken compact status={item.status}/>
+    </div>
+    <span className="lane-card-id">{item.id.toUpperCase()}</span>
+    <strong className="lane-card-title">{item.title || item.id}</strong>
+    {item.parent && <span className="lane-card-parent">属于 {item.parent.title || item.parent.id}</span>}
+    <span className="lane-card-footer">
+      {stats
+        ? <span aria-label={`${stats.completed} 个 Ticket 已完成，共 ${stats.total} 个`}>{stats.completed}/{stats.total}</span>
+        : <time dateTime={timestamp}>{formatTime(timestamp)}</time>}
+    </span>
+  </a>
+}
+
+function Lane({ status, label, items, ticketStats }: {
+  status: string
+  label: string
+  items: WorkItem[]
+  ticketStats: Map<string, TicketStats>
+}) {
+  const heading = 'lane-' + status
+  return <section className="board-lane" aria-labelledby={heading}>
+    <header>
+      <h2 id={heading}><span className={'lane-marker lane-marker-' + status} aria-hidden="true"/>{label}</h2>
+      <span>{items.length}</span>
+    </header>
+    <div className="lane-items">
+      {items.map(item => <LaneCard
+        key={item.type + '-' + item.id}
+        item={item}
+        stats={item.type === 'issue' ? ticketStats.get(item.id) : undefined}
+      />)}
+    </div>
+  </section>
+}
+
 export default function BoardView({ query }: ViewProps) {
-  const showCompleted = query.get('completed') === '1'
+  const showCompleted = query.get('completed') !== '0'
   const mode = query.get('filter') || 'current'
   const search = query.get('search') || ''
   const issues = usePages<Item>('issues?limit=100&order=newest&preview=true')
@@ -49,10 +87,9 @@ export default function BoardView({ query }: ViewProps) {
     const lower = search.trim().toLocaleLowerCase()
     const matches = (item: WorkItem) => !lower || [item.title, item.id, item.parent?.title, item.parent?.id].filter(Boolean).some(value => String(value).toLocaleLowerCase().includes(lower))
     const allowed = (item: WorkItem) => {
+      if (!lanes.some(lane => lane.status === item.status)) return false
       if (mode === 'all') return true
-      if (mode === 'attention') return item.type === 'issue'
-        ? ['blocked', 'active', 'pending'].includes(item.status)
-        : ['blocked', 'failed'].includes(item.status)
+      if (mode === 'attention') return item.status === 'blocked' || (item.type === 'issue' && item.status === 'active')
       return showCompleted || !['completed', 'canceled'].includes(item.status)
     }
     const visibleIssues = issueRows.filter(issue => {
@@ -70,7 +107,7 @@ export default function BoardView({ query }: ViewProps) {
       parent: parentForTicket(ticket),
     })) }
   }, [issueRows, ticketRows, issueById, mode, search, showCompleted])
-  const ticketStats = new Map<string, { total: number; completed: number }>()
+  const ticketStats = new Map<string, TicketStats>()
   for (const ticket of ticketRows) {
     if (!ticket.issueId) continue
     const current = ticketStats.get(ticket.issueId) || { total: 0, completed: 0 }
@@ -78,7 +115,31 @@ export default function BoardView({ query }: ViewProps) {
     if (ticket.status === 'completed') current.completed += 1
     ticketStats.set(ticket.issueId, current)
   }
-  const columns = statusOrder.map(status => ({ status, items: [...items.issues, ...items.tickets].filter(item => item.status === status) })).filter(column => column.items.length || showCompleted || column.status === 'active')
+  const visibleItems = [...items.issues, ...items.tickets]
+  const columns = lanes.map(lane => ({
+    ...lane,
+    items: visibleItems.filter(item => item.status === lane.status),
+  }))
+  const board = useRef<HTMLDivElement>(null)
+  const legacy = query.get('prototype') === 'legacy'
+  const ready = Boolean(issues.data && tickets.data)
+  useLayoutEffect(() => {
+    // Position the initial view once, without moving the board on polling updates.
+    const container = board.current
+    if (!ready || !container || container.scrollLeft !== 0) return
+    const first = container.querySelector('.lane-card')?.closest('.board-lane')
+    if (!first) return
+    const lane = first.getBoundingClientRect()
+    const viewport = container.getBoundingClientRect()
+    if (lane.right > viewport.right) container.scrollLeft = lane.left - viewport.left
+  }, [ready, legacy])
+
+  if (!legacy) {
+    return <div ref={board} className="board-lanes" aria-label="Issue 与 Ticket 看板">
+      {columns.map(column => <Lane key={column.status} {...column} ticketStats={ticketStats}/>)}
+    </div>
+  }
+
   function setQuery(next: Record<string, string>) {
     const nextQuery = new URLSearchParams(query)
     for (const [key, value] of Object.entries(next)) value ? nextQuery.set(key, value) : nextQuery.delete(key)
@@ -87,9 +148,9 @@ export default function BoardView({ query }: ViewProps) {
   return <div className="board" aria-label="Issue 与 Ticket 看板">
     <section className="panel board-toolbar">
       <div className="board-toolbar-main"><div className="board-search"><Search size={16}/><input aria-label="搜索 Issue 或 Ticket" value={search} onChange={event => setQuery({ search: event.target.value })} placeholder="搜索 Issue 或 Ticket"/></div><span className="board-count">{items.issues.length} 个 Issue · {items.tickets.length} 个 Ticket</span></div>
-      <div className="board-filters" aria-label="看板筛选">{[['current','当前工作'],['all','全部状态'],['attention','需要关注']].map(([value,label]) => <a key={value} href={viewHref('board', '', { filter: value === 'current' ? '' : value, search, completed: showCompleted ? '1' : '' })} aria-current={mode === value ? 'true' : undefined}>{label}</a>)}<label><input type="checkbox" checked={showCompleted} onChange={event => setQuery({ completed: event.target.checked ? '1' : '' })}/> 显示已完成</label></div>
+      <div className="board-filters" aria-label="看板筛选">{[['current','当前工作'],['all','全部状态'],['attention','需要关注']].map(([value,label]) => <a key={value} href={viewHref('board', '', { filter: value === 'current' ? '' : value, search, completed: showCompleted ? '1' : '0' })} aria-current={mode === value ? 'true' : undefined}>{label}</a>)}<label><input type="checkbox" checked={showCompleted} onChange={event => setQuery({ completed: event.target.checked ? '1' : '0' })}/> 显示已完成和已取消</label></div>
     </section>
-    <div className="board-columns">{columns.map(column => <section className="board-column" key={column.status} aria-labelledby={'board-column-' + column.status}><header><h2 id={'board-column-' + column.status}><StatusPill status={column.status}/></h2><span>{column.items.length}</span></header><div className="board-column-items">{column.items.map(item => { const stats = item.type === 'issue' ? ticketStats.get(item.id) : undefined; return <Card key={item.type + '-' + item.id} item={item} ticketCount={stats?.total} completedTickets={stats?.completed}/> })}</div>{!column.items.length && <p className="board-empty">暂无工作项</p>}</section>)}</div>
+    <div className="board-columns">{columns.filter(column => column.items.length > 0).map(column => <section className="board-column" key={column.status} aria-labelledby={'board-column-' + column.status}><header><h2 id={'board-column-' + column.status}><StatusToken compact status={column.status}/></h2><span>{column.items.length}</span></header><div className="board-column-items">{column.items.map(item => { const stats = item.type === 'issue' ? ticketStats.get(item.id) : undefined; return <Card key={item.type + '-' + item.id} item={item} ticketCount={stats?.total} completedTickets={stats?.completed}/> })}</div></section>)}</div>
     {(issues.next || tickets.next) && <div className="board-pagination" aria-label="加载更多看板记录">
       {issues.next && <button type="button" disabled={issues.loading} onClick={() => void issues.more()}>加载更多 Issue</button>}
       {tickets.next && <button type="button" disabled={tickets.loading} onClick={() => void tickets.more()}>加载更多 Ticket</button>}
