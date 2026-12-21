@@ -117,6 +117,55 @@ test('Ticket Sessions stops a cursor cycle and finds the selected binding on the
   expect(cursors).toEqual([null, 'a', 'b', null, 'a', 'b'])
 })
 
+test('Sessions restores text selection and cursor when navigating away during a drag', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/console/sessions')
+  const resize = page.getByRole('button', { name: '调整 Session 列表宽度' })
+  const body = page.locator('body')
+  await resize.hover()
+  const box = (await resize.boundingBox())!
+  await page.mouse.down()
+  await page.mouse.move(box.x + 45, box.y + 50, { steps: 4 })
+  await expect(resize).toHaveAttribute('aria-valuenow', '430')
+  await expect(body).toHaveCSS('user-select', 'none')
+  await expect(body).toHaveCSS('cursor', 'col-resize')
+  await page.getByRole('link', { name: 'Metrics', exact: true }).press('Enter')
+  await expect(page).toHaveURL(/\/console\/metrics$/)
+  await expect(body).toHaveCSS('user-select', 'auto')
+  await expect(body).toHaveCSS('cursor', 'auto')
+  await page.mouse.up()
+})
+
+test('Sessions ends a canceled drag and remembers the next completed drag', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/console/sessions')
+  const resize = page.getByRole('button', { name: '调整 Session 列表宽度' })
+  const body = page.locator('body')
+  await body.evaluate(element => {
+    element.style.userSelect = 'text'
+    element.style.cursor = 'default'
+  })
+  await resize.dispatchEvent('pointerdown', { pointerId: 7, clientX: 400 })
+  await expect(body).toHaveCSS('user-select', 'none')
+  await resize.dispatchEvent('pointermove', { pointerId: 7, clientX: 420 })
+  await expect(resize).toHaveAttribute('aria-valuenow', '410')
+  await resize.dispatchEvent('pointercancel', { pointerId: 7 })
+  await expect(body).toHaveCSS('user-select', 'text')
+  await expect(body).toHaveCSS('cursor', 'default')
+  await resize.dispatchEvent('pointermove', { pointerId: 7, clientX: 440 })
+  await expect(resize).toHaveAttribute('aria-valuenow', '410')
+
+  await resize.hover()
+  const box = (await resize.boundingBox())!
+  await page.mouse.down()
+  await page.mouse.move(box.x + 45, box.y + 50, { steps: 4 })
+  await page.mouse.up()
+  await expect(body).toHaveCSS('user-select', 'text')
+  await expect(body).toHaveCSS('cursor', 'default')
+  await page.reload()
+  await expect(resize).toHaveAttribute('aria-valuenow', '450')
+})
+
 test('Sessions remembers keyboard resizing and stacks all panes on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/console/sessions')

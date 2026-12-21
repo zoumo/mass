@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useState, type CSSProperties, type FormEvent, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { MessagesSquare, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
@@ -50,33 +50,39 @@ export default function SessionsWorkspace({ query }: ViewProps) {
     const stored = Number(localStorage.getItem('superagent-sessions-list-width'))
     return Number.isFinite(stored) && stored >= 280 && stored <= 560 ? stored : 390
   })
-  const resizeStart = useRef<{ x: number; width: number } | undefined>(undefined)
-  const resizing = Boolean(resizeStart.current)
-  useEffect(() => {
+  const [resizeStart, setResizeStart] = useState<{ pointerId: number; x: number; width: number }>()
+  useLayoutEffect(() => {
+    if (!resizeStart) return
+    const { pointerId, x, width: initialWidth } = resizeStart
+    const { style } = document.body
+    const { userSelect, cursor } = style
+    style.userSelect = 'none'
+    style.cursor = 'col-resize'
+    let width = initialWidth
     function move(event: PointerEvent) {
-      if (!resizeStart.current) return
-      const width = Math.min(560, Math.max(280, resizeStart.current.width + event.clientX - resizeStart.current.x))
+      if (event.pointerId !== pointerId) return
+      width = Math.min(560, Math.max(280, initialWidth + event.clientX - x))
       setListWidth(width)
     }
-    function finish() {
-      if (!resizeStart.current) return
-      localStorage.setItem('superagent-sessions-list-width', String(listWidth))
-      resizeStart.current = undefined
-      document.body.style.removeProperty('user-select')
-      document.body.style.removeProperty('cursor')
+    function finish(event: PointerEvent) {
+      if (event.pointerId !== pointerId) return
+      setResizeStart(undefined)
+      if (event.type === 'pointerup') localStorage.setItem('superagent-sessions-list-width', String(width))
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
     return () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      style.userSelect = userSelect
+      style.cursor = cursor
     }
-  }, [listWidth])
+  }, [resizeStart])
   function startResize(event: ReactPointerEvent<HTMLButtonElement>) {
     event.preventDefault()
-    resizeStart.current = { x: event.clientX, width: listWidth }
-    document.body.style.userSelect = 'none'
-    document.body.style.cursor = 'col-resize'
+    if (!resizeStart) setResizeStart({ pointerId: event.pointerId, x: event.clientX, width: listWidth })
   }
   function resizeWithKeyboard(event: ReactKeyboardEvent<HTMLButtonElement>) {
     const step = event.shiftKey ? 40 : 16
@@ -115,7 +121,7 @@ export default function SessionsWorkspace({ query }: ViewProps) {
     groups.set(key, rows)
   }
 
-  return <div className={'sessions-workspace' + (resizing ? ' is-resizing' : '')}
+  return <div className={'sessions-workspace' + (resizeStart ? ' is-resizing' : '')}
     style={{ '--sessions-list-width': `${listWidth}px` } as CSSProperties}>
     <aside className="panel sessions-list" aria-label="Session 列表">
       <h2>所有会话</h2>
