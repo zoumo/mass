@@ -42,10 +42,14 @@ export function TraceResource({ record, context }: {
 }
 
 export function TraceLink({ id, at, span, context }: { id: string; at?: string; span?: string; context?: TraceContext }) {
+  const [expanded, setExpanded] = useState(false)
   const short = id.length > 12 ? id.slice(0, 6) + '…' + id.slice(-4) : id
-  return <span className="trace-reference">
-    <a className="trace-link" href={traceHref(id, at, span, context)} aria-label={`查看 Trace ${id}`} title={id}>
-      <code>{short}</code>
+  return <span className="trace-reference" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false)
+  }}>
+    <a className="trace-link" href={traceHref(id, at, span, context)} aria-label={`查看 Trace ${id}`} title={id}
+      onFocus={event => setExpanded(event.currentTarget.matches(':focus-visible'))}>
+      <code>{expanded ? id : short}</code>
     </a>
     <TraceCopy id={id}/>
   </span>

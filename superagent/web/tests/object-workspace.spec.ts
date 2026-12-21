@@ -522,3 +522,48 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
     await expect(page.locator('a[href*="/console/sessions?"]')).toHaveCount(0)
   })
 }
+
+for (const theme of ['b', 'c']) {
+  for (const width of [1440, 390]) {
+    test(`Trace ID copy after keyboard focus at ${width}px in theme ${theme}`, async ({ page, context }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await page.addInitScript(value => localStorage.setItem('superagent-web-theme', value), theme)
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+      const traceId = '0123456789abcdef0123456789abcdef'
+      await page.route('**/issues/parent/activity?*', route => route.fulfill({ json: { items: [{
+        id: 'activity', kind: 'ticket_reply', at: issue.createdAt, sender_kind: 'ticket',
+        traceAssociations: [{ traceId, phase: 'dispatch' }],
+      }] } }))
+      await page.goto('/console/issue?id=parent')
+      const feed = page.getByRole('region', { name: '活动流', exact: true })
+      const summary = feed.locator('summary').first()
+      await summary.click()
+      await summary.press('Tab')
+      const link = feed.getByRole('link', { name: '查看 Trace ' + traceId })
+      await expect(link).toBeFocused()
+      const copy = feed.getByRole('button', { name: '复制 Trace ID' })
+      await expect(link).toHaveText(traceId)
+      await expect(link).toBeInViewport({ ratio: 1 })
+      expect(await link.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+
+      async function expectCopied() {
+        await expect(feed.getByRole('button', { name: '已复制' })).toBeVisible()
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(traceId)
+      }
+
+      await copy.click()
+      await expectCopied()
+      await page.keyboard.press('Shift+Tab')
+      await expect(link).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(copy).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expectCopied()
+
+      await summary.focus()
+      await expect(link).toHaveText('012345…cdef')
+      await copy.click()
+      await expectCopied()
+    })
+  }
+}
