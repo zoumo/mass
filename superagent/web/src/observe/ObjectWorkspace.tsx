@@ -43,7 +43,7 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
   }, [])
   useLayoutEffect(() => {
     if (!wide && detailId && detailId !== previous.current) details.current?.focus({ preventScroll: true })
-    if (!wide && !detailId && previous.current) {
+    if (!detailId && previous.current) {
       if (!list.data) return
       const row = Array.from(scroll.current?.querySelectorAll<HTMLAnchorElement>('.message-row') || [])
         .find(link => new URL(link.href).searchParams.get('id') === previous.current)
@@ -51,21 +51,20 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
     }
     previous.current = detailId || ''
   }, [detailId, wide, list.data])
-  const restored = useRef('')
+  const listVisible = !propertiesOnly && (wide || !detailId)
+  const listReady = !!list.data
   useLayoutEffect(() => {
-    if (!list.data || !scroll.current || restored.current === path) return
+    if (!listVisible || !listReady || !scroll.current) return
     scroll.current.scrollTop = history.state?.observerScroll?.[path] || 0
-    restored.current = path
-  }, [list.data, path])
+  }, [listVisible, listReady, path])
   if (propertiesOnly && detailId) {
+    const returnTo = query.get('returnTo')
+    const detailHref = returnTo === viewHref(view) || returnTo?.startsWith(viewHref(view) + '?')
+      ? returnTo
+      : viewHref(view, detailId, { ...filters, filter: query.get('filter') || '' })
     return <section className="object-subpage" aria-label={name + ' 属性与观测'}>
-      <a className="mobile-back" href={query.get('returnTo') || viewHref(view, detailId, filters)}><ArrowLeft size={16}/>返回 {name} 详情</a>
+      <a className="properties-back" href={detailHref}><ArrowLeft size={16}/>返回 {name} 详情</a>
       {children(detailId, true)}
-    </section>
-  }
-  if (requested) {
-    return <section ref={details} tabIndex={-1} className="detail-route" aria-label={name + ' 详情'}>
-      {children(requested, false)}
     </section>
   }
   return <div className={'split-view message-layout object-workspace' + (detailId ? ' has-selection' : '')}>
@@ -84,7 +83,7 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
         {list.data?.length === 0 && <p className="empty">暂无 {name} 记录</p>}
       </div>
     </aside>
-    <section ref={details} tabIndex={-1} className="detail-column" aria-label={name + ' 详情'}>
+    <section ref={details} tabIndex={-1} className={'detail-column' + (requested ? ' detail-route' : '')} aria-label={name + ' 详情'}>
       {detailId && <a className="mobile-back" href={listHref} onClick={event => {
         if (history.state?.observerPrevious === listHref && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
           event.preventDefault()

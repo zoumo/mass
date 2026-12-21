@@ -61,13 +61,24 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
   return <PerspectiveFlow title="Ticket 进展流程" lanes={lanes}/>
 }
 
-function TicketProperties({ id, ticket, issue, propertiesOnly = false }: { id: string; ticket?: Ticket; issue?: WorkbenchRow; propertiesOnly?: boolean }) {
-  const detail = <aside className="panel detail-properties" aria-label="Ticket 属性">
+function TicketProperties({ id, ticket, issue }: { id: string; ticket: Ticket; issue?: WorkbenchRow }) {
+  const workspace = ticket.workspace || issue?.workspace
+  const updated = ticket.updatedAt || ticket.createdAt
+  return <aside className="panel detail-properties" aria-label="Ticket 属性">
     <h2>属性与观测</h2>
-    <dl><dt>状态</dt><dd><StatusToken compact status={ticket?.status}/></dd><dt>父 Issue</dt><dd>{issue?.title || ticket?.issueId || '未记录'}</dd><dt>项目</dt><dd>{typeof ticket?.workspace === 'string' ? ticket.workspace : typeof issue?.workspace === 'string' ? issue.workspace : '未记录'}</dd><dt>最近活动</dt><dd>{formatTime(ticket?.updatedAt || ticket?.createdAt)}</dd></dl>
-    <div className="detail-property-links"><a href={sessionChatHref('ticket', id)}>打开 Ticket Session →</a>{ticket?.issueId && <a href={contextHref('sessions', '', { issueId: ticket.issueId, ticketId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>}<a href={viewHref('metrics', '', { issueId: ticket?.issueId || '', ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>{ticket?.currentSessionBindingId && <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>执行日志 →</a>}</div>
+    <dl>
+      {ticket.status && <><dt>状态</dt><dd><StatusToken compact status={ticket.status}/></dd></>}
+      {ticket.issueId && <><dt>父 Issue</dt><dd>{issue?.title || ticket.issueId}</dd></>}
+      {typeof workspace === 'string' && workspace && <><dt>项目</dt><dd>{workspace}</dd></>}
+      {updated && <><dt>最近活动</dt><dd>{formatTime(updated)}</dd></>}
+    </dl>
+    <div className="detail-property-links">
+      <a href={sessionChatHref('ticket', id)}>打开 Ticket Session →</a>
+      {ticket.issueId && <a href={contextHref('sessions', '', { issueId: ticket.issueId, ticketId: id, group: 'issue' }, currentPath())}>在 Sessions 中查看 →</a>}
+      <a href={viewHref('metrics', '', { issueId: ticket.issueId, ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>查看 Metrics →</a>
+      {ticket.currentSessionBindingId && <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>执行日志 →</a>}
+    </div>
   </aside>
-  return propertiesOnly ? <div className="object-properties-page">{detail}</div> : detail
 }
 
 function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string; propertiesOnly: boolean }) {
@@ -75,17 +86,23 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   const ticket = record.data
   const issue = useRecord<WorkbenchRow>(ticket?.issueId ? 'issues/' + encodeURIComponent(ticket.issueId) : '')
   const params = new URLSearchParams({ ticketId: id, order: 'newest', limit: '20', trace: 'true' })
-  const sessionBindings = usePages<SessionBinding>('session-bindings?' + params + '&preview=true')
-  const internalEvents = usePages<InternalEvent>('internal-events?' + params)
+  const sessionBindings = usePages<SessionBinding>(propertiesOnly ? '' : 'session-bindings?' + params + '&preview=true')
+  const internalEvents = usePages<InternalEvent>(propertiesOnly ? '' : 'internal-events?' + params)
   const [expanded, setExpanded] = useState('')
   if (!ticket) return <p className="panel empty" role={record.error ? 'alert' : 'status'}>{record.error || '正在读取 Ticket…'}</p>
-  if (propertiesOnly) return <TicketProperties id={id} ticket={ticket} issue={issue.data} propertiesOnly/>
+  const error = record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>
+  const properties = <TicketProperties id={id} ticket={ticket} issue={issue.data}/>
+  if (propertiesOnly) return <div className="object-properties-page">
+    {error}
+    {issue.error && <p role="alert" className="read-error">父 Issue · {issue.error}{issue.data && ' · 快照已过时'}</p>}
+    {properties}
+  </div>
   const events = internalEvents.data || []
   const latest = events[0]
   return <article aria-label="当前 Ticket" className="ticket-detail">
     <div className="detail-main">
     <div className="detail-page-breadcrumb"><a href={viewHref('board')}>看板</a><span>/</span><span>Ticket</span><span>/</span><strong>{id}</strong></div>
-    {record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>}
+    {error}
     <section className="panel ticket-overview">
       <div className="source-line"><ObjectAvatar kind="ticket" label="Ticket" href={sessionChatHref('ticket', id)} title="与当前 Ticket Session 对话"/>
         <TypeLabel kind="ticket"/><StatusToken compact status={ticket.status}/>
@@ -107,7 +124,7 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
       <div className="panel-heading"><h2 id="ticket-profile">执行配置</h2></div>
       <dl><ExecutionProfileFields profile={ticket.executionProfile}/></dl>
     </section>}
-    <div className="legacy-flow"><TicketFlow events={events} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings.data || []}/></div>
+    <TicketFlow events={events} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings.data || []}/>
     <section className="panel"><div className="panel-heading"><h2>进展记录</h2></div>
       {sessionBindings.error && <p role="alert" className="read-error">会话记录读取失败 · {sessionBindings.error}</p>}
       {!sessionBindings.data && !sessionBindings.error && <p className="empty">正在读取进展…</p>}
@@ -132,7 +149,7 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
       <div className="ticket-links"><a href={recordLink('tickets', ticket.id)}>查看完整记录</a></div>
     </section>
     </div>
-    <TicketProperties id={id} ticket={ticket} issue={issue.data}/>
+    {properties}
   </article>
 }
 export default function TicketView({ query }: ViewProps) {
