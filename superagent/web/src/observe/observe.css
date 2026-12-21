@@ -215,23 +215,40 @@ body { background: var(--canvas); color: var(--text); }
   padding: var(--space-4);
   container-type: inline-size;
 }
-.object-overview > h2 { font-size: clamp(22px, 2vw, 26px); line-height: 1.35; font-weight: 620; letter-spacing: -.025em; }
-.object-overview .source-line { gap: var(--space-2); margin: 0; }
-.object-overview .source-line code { color: var(--muted); }
+.object-overview > h2 { font-size: clamp(22px, 2vw, 26px); line-height: 1.35; font-weight: 620; letter-spacing: -.025em; text-wrap: balance; }
+.object-overview .source-line { gap: var(--space-2); margin: 0; flex-wrap: nowrap; }
+.object-overview .source-line > a { flex-shrink: 0; }
+.object-identity { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.object-identity code { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .object-overview .source-line button { margin-inline-start: auto; }
 .object-overview .source-line .object-back { color: var(--muted); margin: 0 var(--space-1) 0 0; }
-.object-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
-.object-meta > div, .object-profile {
+.object-fields {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-1) var(--space-2);
-  font-size: 12px;
+  grid-template-columns: repeat(2, 4em minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  font-size: 13px;
+  line-height: 1.5;
 }
-.object-overview dt { white-space: nowrap; }
-.object-profile { grid-template-columns: repeat(3, auto minmax(0, max-content)); justify-content: start; }
-.object-profile dd { margin-right: var(--space-2); }
+.object-fields dt { white-space: nowrap; }
+.object-fields dt:has(+ dd:empty), .object-fields dd:empty { display: none; }
+.object-fields dd:empty + dt { grid-column: 1; }
+.object-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--line-soft);
+  padding-top: var(--space-3);
+}
+.object-summary > section > h3 { margin-bottom: var(--space-1); font-size: 12px; color: var(--muted); }
 @container (max-width: 520px) {
-  .object-profile { grid-template-columns: auto minmax(0, 1fr); }
+  .object-fields { grid-template-columns: 4em minmax(0, 1fr); }
+  .object-overview .source-line { flex-wrap: wrap; }
+  .object-identity { order: 1; flex-basis: 100%; }
+}
+@container (max-width: 240px) {
+  .object-overview .source-line button { padding-inline: var(--space-1); font-size: 12px; }
+  .object-overview .source-line button svg { display: none; }
 }
 @container (max-width: 840px) {
   .detail-column .issue-detail, .detail-column .ticket-detail { grid-template-columns: minmax(0, 1fr); }

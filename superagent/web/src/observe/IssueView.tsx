@@ -8,7 +8,6 @@ import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow
 import { observerHome, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
-import StructuredContent from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './issue.css'
 
@@ -210,10 +209,6 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
   const t = issue.data
   const error = issue.error && <ReadError message={issue.error} stale={!!t}/>
   const loading = !t && !error && <p className="panel empty" role="status">正在读取 Issue…</p>
-  const summary = t && <>
-    {t.summary && <section aria-label="当前摘要"><StructuredContent content={t.summary}/></section>}
-    {t.statusContent && <section aria-label="状态说明"><h3>状态说明</h3><StructuredContent content={t.statusContent}/></section>}
-  </>
   const sidebar = t && <IssueSidebar id={id} issue={t} tickets={tickets}/>
   const body = t && !propertiesOnly && <>
     <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity}/>
@@ -232,7 +227,7 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
     </section>
   </>
   return <ObjectDetail view="issue" id={id} record={t} propertiesOnly={propertiesOnly}
-    filter={filter === 'all' ? '' : filter} notice={error || loading} summary={summary} sidebar={sidebar}>
+    filter={filter === 'all' ? '' : filter} notice={error || loading} sidebar={sidebar}>
     {body}
   </ObjectDetail>
 }

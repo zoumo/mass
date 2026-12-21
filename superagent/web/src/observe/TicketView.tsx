@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronRight, Clock3 } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { formatTime, eventStatusLabel, stateLabel, type WorkbenchRow } from '../workbench'
 import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
@@ -7,7 +7,6 @@ import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow
 import { observerHome, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
 import EventFacts, { eventAction, type EventContent } from './EventFacts'
-import StructuredContent from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './ticket.css'
 
@@ -116,11 +115,7 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   </> : <p className="panel empty" role={record.error ? 'alert' : 'status'}>{record.error || '正在读取 Ticket…'}</p>
   const events = internalEvents.data || []
   const latest = events[0]
-  const summary = ticket && <>
-    {ticket.statusContent && <StructuredContent content={ticket.statusContent}/>}
-    {latest && <div className="ticket-latest"><Clock3 size={15}/><span>最近进展</span>
-      <strong>{eventAction(latest.kind, latest.sender.kind)}</strong><time dateTime={latest.createdAt}>{formatTime(latest.createdAt)}</time></div>}
-  </>
+  const progress = latest && { action: eventAction(latest.kind, latest.sender.kind), createdAt: latest.createdAt }
   const sidebar = ticket && <TicketSidebar ticket={ticket} issue={issue.data}/>
   const body = ticket && !propertiesOnly && <>
     <TicketSessions ticket={ticket} bindings={sessionBindings}/>
@@ -146,7 +141,7 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
     </section>}
   </>
   return <ObjectDetail view="ticket" id={id} record={ticket} scope={scope} propertiesOnly={propertiesOnly}
-    workspace={ticket?.workspace || issue.data?.workspace} notice={notice} summary={summary} sidebar={sidebar}>
+    workspace={ticket?.workspace || issue.data?.workspace} notice={notice} progress={progress} sidebar={sidebar}>
     {body}
   </ObjectDetail>
 }
