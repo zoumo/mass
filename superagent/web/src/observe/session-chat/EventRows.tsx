@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { cjk } from '@streamdown/cjk'
 import { defaultUrlTransform } from 'react-markdown'
-import { Streamdown, type Components, type StreamdownProps } from 'streamdown/core'
+import { parseMarkdownIntoBlocks, Streamdown, type Components, type StreamdownProps } from 'streamdown/core'
 import {
   Activity, ArrowRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
   MessageSquareDashed, Radio, ShieldQuestion, SlidersHorizontal, SquareTerminal, Terminal, UserRound, Workflow, type LucideIcon,
@@ -145,14 +145,13 @@ const emphasisOptions: Record<string, 'italic' | 'bold' | 'boldItalic' | 'strike
 
 function streamingOptions(body: string) {
   // Remend can reopen a closing marker between punctuation and a word.
-  // Leave paired markers to the CJK plugin and keep other completions active.
-  const trimmed = body.trimEnd()
-  const line = trimmed.slice(trimmed.lastIndexOf('\n') + 1)
+  // A pair can span soft breaks within the active Markdown block.
+  const block = parseMarkdownIntoBlocks(body).at(-1) ?? ''
   const options: StreamdownProps['remend'] = {}
-  for (const match of line.matchAll(/[^\s\p{L}\p{N}*_~](\*{1,3}|_{1,3}|~~?)(?=[\p{L}\p{N}])/gu)) {
+  for (const match of block.matchAll(/[^\s\p{L}\p{N}*_~](\*{1,3}|_{1,3}|~~?)(?=[\p{L}\p{N}])/gu)) {
     const marker = match[1]
     const option = emphasisOptions[marker]
-    if (options[option] === undefined && line.indexOf(marker) < match.index) options[option] = false
+    if (options[option] === undefined && block.indexOf(marker) < match.index) options[option] = false
   }
   return options
 }

@@ -912,6 +912,38 @@ test('Session chat preserves Chinese emphasis at the streaming tail and settles 
   await expect(replies.last().locator('.markdown-text')).toHaveText('请“核对”结果。 *待确认')
 })
 
+for (const role of ['issue', 'router']) {
+  test(`Session ${role} streams CJK emphasis across a soft break within one paragraph`, async ({ page }) => {
+    const id = 'soft-break-' + role
+    const router = role === 'router'
+    await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace`, route => route.fulfill({ json: {
+      id, name: id, namespace: 'fixture', role, ownerId: id, ownerTitle: id,
+      sessionId: id, sessionUid: id, state: 'ready', current: true,
+    } }))
+    if (router) {
+      await page.route(`**/session-bindings/${id}/history?*`, route => route.fulfill({ json: { events: [], resumeAfter: '0' } }))
+    } else await mockSavedHistory(page, id)
+    const send = await mockSessionStream(page, { observeId: router ? id : undefined })
+    await page.goto('/console/sessions?id=' + id)
+    await expect.poll(() => streamCount(page)).toBeGreaterThan(0)
+    const chunk = (number: number, text: string) => {
+      const event = message(id, number)
+      const type = 'agent.message_chunk'
+      const messageId = 'reply'
+      if (router) return sendFrame(page, { kind: 'preview', event: { id: event.eventId, at: event.time, type, messageId, text } })
+      return send({ ...event, type, payload: { messageId, content: [{ type: 'text', text }] } })
+    }
+    const reply = page.locator('.sc-response .markdown-text')
+    await chunk(1, '已完成**“核\n')
+    await chunk(2, '对”**工作。')
+    await expect(reply.locator('strong')).toHaveText('“核 对”')
+    await expect(reply).toHaveText('已完成“核 对”工作。')
+    await chunk(3, '\n \t\n进度：**待确认')
+    await expect(reply.locator('p')).toHaveText(['已完成“核 对”工作。', '进度：待确认'])
+    await expect(reply.locator('strong')).toHaveText(['“核 对”', '待确认'])
+  })
+}
+
 test('Session Markdown links navigate in the current console tab and protect external links', async ({ page, context }) => {
   const id = 'markdown-links'
   const text = '[看板](/console/board) [外部](https://example.invalid/guide)'
