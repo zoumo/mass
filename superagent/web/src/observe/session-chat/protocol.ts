@@ -285,7 +285,7 @@ export class SessionHistory {
   }
 }
 
-export function eventSource(event: SessionEvent) {
+export function eventSource(event: Pick<SessionEvent, '_meta'>) {
   const { codex, claude } = event._meta ?? {}
   if (codex?.sourceThreadId) return ['codex', codex.sourceThreadId]
   if (claude?.agentId || claude?.parentToolUseId) return ['claude', claude.agentId, claude.parentToolUseId]
@@ -337,7 +337,10 @@ export function conversationRows(events: SessionEvent[], targets?: WeakMap<Sessi
 }
 
 type Frame = { kind: 'connected'; state: string } | { kind: 'event'; event: SessionEvent } | { kind: 'heartbeat' }
-type PreviewItem = { id: string; at: string; type: string; itemId?: string; messageId?: string; toolCallId?: string; _meta?: SessionEvent['_meta']; text?: string; truncated?: boolean }
+export type PreviewItem = {
+  id: string; at: string; type: string; itemId?: string; messageId?: string; toolCallId?: string
+  _meta?: SessionEvent['_meta']; text?: string; truncated?: boolean; replayed?: boolean
+}
 type PreviewFrame = { kind: 'connected' | 'heartbeat' } | { kind: 'history_changed'; event?: PreviewItem } | { kind: 'preview'; event: PreviewItem }
 type HistoryOrder = 'asc' | 'desc'
 type HistoryPage = { events: SessionEvent[]; next?: string; resumeAfter?: string }

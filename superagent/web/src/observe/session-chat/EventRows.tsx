@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { cjk } from '@streamdown/cjk'
 import { defaultUrlTransform } from 'react-markdown'
-import { parseMarkdownIntoBlocks, Streamdown, type Components, type StreamdownProps } from 'streamdown/core'
+import { Streamdown, type Components } from 'streamdown/core'
 import {
   Activity, ArrowRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
   MessageSquareDashed, Radio, ShieldQuestion, SlidersHorizontal, SquareTerminal, Terminal, UserRound, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
-import { MarkdownBody, MarkdownText } from '../StructuredContent'
+import { MarkdownBody, MarkdownText, markdownElements } from '../StructuredContent'
+import { streamingOptions } from '../markdownPreview'
 import { conversationRows, eventLabels, eventSource, list, record, recordKey, text, workLabels, type SessionEvent } from './protocol'
 
 const clock = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hourCycle: 'h23' })
@@ -129,31 +130,8 @@ function safeURL(value: unknown) {
 
 const chatPlugins = { cjk }
 const chatComponents: Components = {
-  a: ({ href, title, target, rel, children }) => {
-    const local = href && URL.parse(href, location.href)?.origin === location.origin
-    return <a href={href} title={title} target={local ? undefined : target} rel={rel}>{children}</a>
-  },
-  strong: 'strong', pre: 'pre', code: 'code',
+  ...markdownElements,
   table: ({ children }) => <div className="sc-table-scroll"><table>{children}</table></div>,
-}
-
-// Remend controls both single and double underscores with its italic option.
-const emphasisOptions: Record<string, 'italic' | 'bold' | 'boldItalic' | 'strikethrough'> = {
-  '*': 'italic', '**': 'bold', '***': 'boldItalic', '_': 'italic', '__': 'italic', '___': 'boldItalic',
-  '~': 'strikethrough', '~~': 'strikethrough',
-}
-
-function streamingOptions(body: string) {
-  // Remend can reopen a closing marker between punctuation and a word.
-  // A pair can span soft breaks within the active Markdown block.
-  const block = parseMarkdownIntoBlocks(body).at(-1) ?? ''
-  const options: StreamdownProps['remend'] = {}
-  for (const match of block.matchAll(/[^\s\p{L}\p{N}*_~](\*{1,3}|_{1,3}|~~?)(?=[\p{L}\p{N}])/gu)) {
-    const marker = match[1]
-    const option = emphasisOptions[marker]
-    if (options[option] === undefined && block.indexOf(marker) < match.index) options[option] = false
-  }
-  return options
 }
 
 function Content({ value, textMode = 'plain', appendText = false, streaming = false }: {
@@ -214,8 +192,9 @@ function Interaction({ event, enabled, answered, outcome, answer }: {
       {outcome ? <small>{label(outcomeLabels, outcome)}</small>
         : event.payload.blocking !== false && <small>等待处理时暂停工作</small>}
     </div>
-    <p className="sc-event-title">{text(request.title || request.message) || '等待交互'}</p>
-    <Content value={request.content}/>
+    {(!!request.title || !request.message) && <p className="sc-event-title">{text(request.title) || '等待交互'}</p>}
+    {text(request.message) && request.message !== request.title && <MarkdownText text={text(request.message)}/>}
+    <Content value={request.content} textMode="markdown"/>
     {request.kind === 'permission' && <div className="sc-actions">
       {list(request.options).map(option => <Button key={text(option.optionId)} variant="outline" size="sm" disabled={disabled}
         onClick={() => answer({ outcome: 'selected', optionId: option.optionId })}>{text(option.name)}</Button>)}

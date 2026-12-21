@@ -1,4 +1,6 @@
 import CopyLink from './CopyLink'
+import { MarkdownText } from './StructuredContent'
+import { markdownPreview } from './markdownPreview'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUpRight, ChevronDown, ChevronRight, GitBranch, List, Undo2 } from 'lucide-react'
@@ -37,7 +39,7 @@ function EventFacts({ row }: { row: InternalEvent }) {
     <dt>登记时间</dt><dd><time dateTime={row.createdAt}>{row.createdAt}</time></dd>
     {row.sentAt && <><dt>Session 受理时间</dt><dd><time dateTime={row.sentAt}>{row.sentAt}</time></dd></>}
     {(row.kind === 'routed_message' || row.returnedEventId) && <>
-      <dt>{row.returnedEventId ? '退回理由' : row.sender.kind === 'core' ? '直投依据' : '分发理由'}</dt><dd className="router-full-reason">{row.internal_info || '原因未记录'}</dd>
+      <dt>{row.returnedEventId ? '退回理由' : row.sender.kind === 'core' ? '直投依据' : '分发理由'}</dt><dd>{row.internal_info ? <MarkdownText text={row.internal_info}/> : '原因未记录'}</dd>
     </>}
   </dl>
 }
@@ -65,7 +67,7 @@ function RouterHistory({ message, copyHref }: { message: RouterMessage; copyHref
       const issue = row.issueId && <IssueLink id={row.issueId} title={title}/>
       const label = (kind: string) => kind === 'issue' ? issue || 'Issue' : kind === 'router' ? 'Router' : kind === 'core' ? 'Core' : kind
       return <li key={row.event_id}>
-        <div className="router-event"><strong>{row.kind === 'routed_message' && (row.returned || row.status === 'superseded') ? '历史' + action : action}</strong><span>{label(row.sender.kind)} → {label(row.recipient.kind)}</span><span className="router-status">状态 · {eventStatusLabel(row.status)}{row.returned && ' · 已退回'}</span><span className="router-status">类型 · {row.kind}</span>{row.internal_info && <span className="router-status">摘要 · {row.internal_info}</span>}<a className="router-event-link" href={recordViewHref('internal-events', row.event_id, { messageId: message.id })}>查看事件</a></div>
+        <div className="router-event"><strong>{row.kind === 'routed_message' && (row.returned || row.status === 'superseded') ? '历史' + action : action}</strong><span>{label(row.sender.kind)} → {label(row.recipient.kind)}</span><span className="router-status">状态 · {eventStatusLabel(row.status)}{row.returned && ' · 已退回'}</span><span className="router-status">类型 · {row.kind}</span>{row.internal_info && <span className="router-status">摘要 · {markdownPreview(row.internal_info)}</span>}<a className="router-event-link" href={recordViewHref('internal-events', row.event_id, { messageId: message.id })}>查看事件</a></div>
         <EventFacts row={row}/>
         {row.returnedEventId && <OriginalRoutingEvent id={row.returnedEventId}/>}
       </li>
@@ -83,12 +85,12 @@ function routerLanes(row: RouterMessage, limit: string): FlowLane[] {
   const lanes: FlowLane[] = []
   function evidence(id: string, reason?: string) {
     return <div className="router-flow-evidence">
-      {reason && <p>{reason}</p>}
+      {reason && <MarkdownText text={reason}/>}
       <a href={observerHome + '?' + new URLSearchParams({ view: 'internal-events', id })}>事件记录 · {id}<ArrowUpRight size={13}/></a>
     </div>
   }
   function edge(action: string, reason?: string) {
-    const text = reason || '原因未记录'
+    const text = markdownPreview(reason) || '原因未记录'
     const chars = Array.from(text)
     return action + ' · ' + (chars.length > 24 ? chars.slice(0, 24).join('') + '…' : text)
   }
@@ -105,7 +107,7 @@ function routerLanes(row: RouterMessage, limit: string): FlowLane[] {
   }
   // A Message can be pending again while another branch still has an active target.
   if (!row.targets.length || state !== 'routed') {
-    const detail = state === 'ignored' ? ' · ' + (row.routing?.ignoreReason || '原因未记录') : state === 'routed' ? ' · 目标事件记录缺失' : ''
+    const detail = state === 'ignored' ? ' · ' + (markdownPreview(row.routing?.ignoreReason) || '原因未记录') : state === 'routed' ? ' · 目标事件记录缺失' : ''
     lanes.push({ id: row.id + '-outcome', nodes: [message, router, { kind: 'state', label: outcome + detail }], edges: ['进入路由', '当前结果'],
       detail: <div className="router-flow-evidence"><p>最后可核实活动 · {activity(row.activityKind, row.returnedEventId, row.activitySender)}登记 <time dateTime={row.activityAt}>{row.activityAt}</time></p>{evidence(row.activityId)}</div> })
   }
@@ -137,9 +139,9 @@ function RouterRow({ row, open, toggle, copyHref }: { row: RouterMessage; open: 
       <div><span className={'router-outcome ' + (state || '')}>{routingResultLabel(row.routing)}</span>
         {row.routing?.requestStatus && <p className="router-muted">{routeRequestDeliveryLabel(row.routing.requestStatus)}</p>}</div>
       <div className="router-reasons">
-        {state === 'ignored' && <span>{row.routing?.ignoreReason || '原因未记录'}</span>}
-        {row.returnedEventId && <div className="router-brief"><small>退回{row.activityIssueId && <> · <IssueLink id={row.activityIssueId} title={row.activityIssueTitle}/></>}</small><span>{row.activityReason || '原因未记录'}</span></div>}
-        {row.targets.map(target => <div key={target.id} className="router-brief"><IssueLink id={target.issueId} title={target.title}/><span>{target.reason || '原因未记录'}</span>
+        {state === 'ignored' && <span>{markdownPreview(row.routing?.ignoreReason) || '原因未记录'}</span>}
+        {row.returnedEventId && <div className="router-brief"><small>退回{row.activityIssueId && <> · <IssueLink id={row.activityIssueId} title={row.activityIssueTitle}/></>}</small><span>{markdownPreview(row.activityReason) || '原因未记录'}</span></div>}
+        {row.targets.map(target => <div key={target.id} className="router-brief"><IssueLink id={target.issueId} title={target.title}/><span>{markdownPreview(target.reason) || '原因未记录'}</span>
           <small>{state === 'pending' && '仍有效目标 · '}投递 · {eventStatusLabel(target.status)}</small></div>)}
         {!row.targets.length && state === 'routed' && <span className="router-muted">目标事件记录缺失</span>}
         {!row.targets.length && !row.returnedEventId && state === 'pending' && <span className="router-muted">等待 Router 选择目标</span>}

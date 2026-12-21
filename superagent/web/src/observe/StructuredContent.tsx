@@ -1,15 +1,38 @@
 import { useState, type ReactNode } from 'react'
-import Markdown from 'react-markdown'
+import { cjk } from '@streamdown/cjk'
+import { defaultUrlTransform } from 'react-markdown'
+import { Streamdown, type Components } from 'streamdown/core'
 import { ChevronDown } from 'lucide-react'
+import { streamingOptions } from './markdownPreview'
 import './structured-content.css'
 
 export type StructuredBody =
   | { type: 'markdown'; data: { text: string } }
   | { type: 'options'; data: { prompt: string; options: { id: string; label: string }[] } }
 
-export function MarkdownText({ text, testId }: { text: string; testId?: string }) {
-  return <div className="markdown-text" data-testid={testId}>
-    <Markdown skipHtml disallowedElements={['img']} unwrapDisallowed>{text}</Markdown>
+const plugins = { cjk }
+export const markdownElements: Components = {
+  a: ({ href, title, target, rel, children }) => {
+    const local = href && URL.parse(href, location.href)?.origin === location.origin
+    return <a href={href} title={title} target={local ? undefined : target} rel={rel}>{children}</a>
+  },
+  strong: 'strong', pre: 'pre', code: 'code',
+}
+const components: Components = {
+  ...markdownElements,
+  table: ({ children }) => <div className="markdown-table" tabIndex={0}><table>{children}</table></div>,
+}
+
+export function MarkdownText({ text, testId, streaming = false }: {
+  text: string; testId?: string; streaming?: boolean
+}) {
+  return <div className="markdown-content" data-testid={testId}>
+    <Streamdown className="markdown-text" plugins={plugins} components={components}
+      mode={streaming ? 'streaming' : 'static'} isAnimating={streaming} controls={false}
+      remend={streaming ? streamingOptions(text) : undefined}
+      skipHtml disallowedElements={['img']} urlTransform={defaultUrlTransform}>
+      {text}
+    </Streamdown>
   </div>
 }
 

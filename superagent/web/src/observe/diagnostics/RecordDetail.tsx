@@ -4,8 +4,8 @@ import EventFacts, { eventAction } from '../EventFacts'
 import { StatusToken } from '../WorkItemPresentation'
 import { TraceLink } from '../TraceLinks'
 import ExecutionProfileFields from '../ExecutionProfileFields'
-import StructuredContent from '../StructuredContent'
-import { eventStatusLabel, messageBody, stateLabel } from '../../workbench'
+import StructuredContent, { MarkdownBody, MarkdownText } from '../StructuredContent'
+import { eventStatusLabel, messageBody, messageText, stateLabel } from '../../workbench'
 import SessionEvidence from './SessionEvidence'
 import ChannelEvidence from './ChannelEvidence'
 import { identity, replyLabel, type RecordProps, type Kind } from './records'
@@ -69,7 +69,8 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
       {detail.reason && <p>{detail.reason}</p>}
       {detail.lastError && <p role="status">{detail.lastError}</p>}
       {kind === 'outbox' && detail.content && typeof detail.content !== 'string' && <StructuredContent content={detail.content} />}
-      {body && (
+      {kind === 'messages' && body && <MarkdownBody key={identity(detail)} text={messageText(detail)} fallback={body} testId="message-body"/>}
+      {kind !== 'messages' && body && (
         <pre className="body-text" data-testid="message-body">
           {body}
         </pre>
@@ -140,7 +141,7 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
       {kind === 'internal-events' && <>
         <h2>{eventAction(detail.kind, detail.sender?.kind)}</h2>
         <EventFacts event={{content:typeof detail.content === 'object' ? detail.content : undefined,refs:detail.refs}}/>
-        {typeof detail.internal_info === 'string' && <p>路由依据 · {detail.internal_info}</p>}
+        {typeof detail.internal_info === 'string' && <section><h2>路由依据</h2><MarkdownText text={detail.internal_info}/></section>}
       </>}
       {kind === 'tickets' && (
         <>

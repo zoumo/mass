@@ -1,10 +1,45 @@
 import { useEffect, useRef, useState } from 'react'
 import { readObserver } from '../observer'
+import { MarkdownBody, MarkdownText } from '../StructuredContent'
+import { eventSource, type PreviewItem } from '../session-chat/protocol'
 import { liveConnected, liveEnded, measureView, observerRequest } from '../telemetry'
 
-type Item = { id: string; at: string; type: string; text?: string; truncated?: boolean; replayed?: boolean }
+type Item = PreviewItem & { settled?: boolean }
 type HistoryPage = { events: Item[]; nextCursor?: string; observedAt: string }
 type Frame = { kind: string; event?: Item }
+
+const messages = new Set(['user.message', 'agent.message', 'agent.thinking'])
+const chunks = new Set(['agent.message_chunk', 'agent.thinking_chunk'])
+
+function messageKey(event: Item) {
+  if (!event.messageId) return
+  return JSON.stringify([event.type.replace(/_chunk$/, ''), event.messageId, eventSource(event)])
+}
+
+function updatePreview(rows: Item[], event: Item, saved: boolean) {
+  const key = messageKey(event)
+  if (saved) {
+    if (event.type === 'user.message' && !eventSource(event)) return rows.filter(row => !chunks.has(row.type) || !!eventSource(row))
+    return key ? rows.filter(row => messageKey(row) !== key) : rows
+  }
+  if (event.type === 'session.state_update' && (event.text === 'idle' || event.text === 'offline')) {
+    const thread = JSON.stringify(eventSource(event))
+    rows = rows.map(row => {
+      if (!chunks.has(row.type) || (thread && JSON.stringify(eventSource(row)) !== thread)) return row
+      return { ...row, settled: true }
+    })
+  }
+  const index = key && chunks.has(event.type) ? rows.findIndex(row => !row.settled && messageKey(row) === key) : -1
+  if (index < 0) return [...rows.filter(row => row.id !== event.id).slice(-19), event]
+  const previous = rows[index]
+  if (previous.truncated) return rows
+  // Bound each assembled preview even for a stream that never finishes.
+  const text = (previous.text ?? '') + (event.text ?? '')
+  const { read } = new TextEncoder().encodeInto(text, new Uint8Array(16 * 1024))
+  const next = rows.slice()
+  next[index] = { ...previous, text: text.slice(0, read), truncated: event.truncated || text.length > read }
+  return next
+}
 
 function Events({ events }: { events: Item[] }) {
   return (
@@ -13,7 +48,9 @@ function Events({ events }: { events: Item[] }) {
         <li key={e.id}>
           <time dateTime={e.at}>{e.at}</time> · {e.type}
           {e.replayed && ' · 回放'}
-          {e.text && <pre>{e.text}</pre>}
+          {e.text && messages.has(e.type) && <MarkdownBody text={e.text}/>}
+          {e.text && chunks.has(e.type) && <MarkdownText text={e.text} streaming={!e.settled}/>}
+          {e.text && !messages.has(e.type) && !chunks.has(e.type) && <pre>{e.text}</pre>}
           {e.truncated && '预览已截断'}
         </li>
       ))}
@@ -81,6 +118,7 @@ export default function SessionPreview({ sessionBindingId }: { sessionBindingId:
       setGap(true)
       setLive([])
     }
+    const recent = new Set<string>()
     function receive(frame: Frame) {
       if (frame.kind === 'connected') setConnection('实时连接')
       if ((frame.kind === 'connected' || frame.kind === 'history_changed') && !hint) {
@@ -89,9 +127,12 @@ export default function SessionPreview({ sessionBindingId }: { sessionBindingId:
           void read()
         }, 300)
       }
-      if (frame.kind === 'preview' && frame.event) {
+      if ((frame.kind === 'preview' || frame.kind === 'history_changed') && frame.event) {
         const event = frame.event
-        setLive((previous) => [...previous.filter((e) => e.id !== event.id).slice(-19), event])
+        if (recent.has(event.id)) return
+        recent.add(event.id)
+        if (recent.size > 20) recent.delete(recent.values().next().value!)
+        setLive(previous => updatePreview(previous, event, frame.kind === 'history_changed'))
       }
     }
     async function connect() {
@@ -103,6 +144,7 @@ export default function SessionPreview({ sessionBindingId }: { sessionBindingId:
       }
       stream = new AbortController()
       const { signal } = stream
+      recent.clear()
       setConnection('正在连接')
       let connected = false, failed = false
       try {
