@@ -64,6 +64,31 @@ test('Sessions lists roles and Issue ownership with activity ordering, server fi
   await expect(sidebar.getByRole('listitem')).toContainText(router.sessionId)
 })
 
+test('Sessions remembers keyboard resizing and stacks all panes on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/console/sessions')
+  const list = page.getByRole('complementary', { name: 'Session 列表' })
+  const resize = page.getByRole('button', { name: '调整 Session 列表宽度' })
+  await expect(list).toHaveCSS('width', '390px')
+  await resize.press('End')
+  await expect(list).toHaveCSS('width', '560px')
+  await resize.press('Home')
+  await expect(list).toHaveCSS('width', '280px')
+  await resize.press('ArrowRight')
+  await resize.press('Shift+ArrowRight')
+  await page.reload()
+  await expect(list).toHaveCSS('width', '336px')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(resize).toBeHidden()
+  const chat = page.getByRole('region', { name: '所选 Session' })
+  const summary = page.getByRole('complementary', { name: 'Session 摘要' })
+  const [left, center, right] = await Promise.all([list.boundingBox(), chat.boundingBox(), summary.boundingBox()])
+  expect(center!.y).toBeGreaterThanOrEqual(left!.y + left!.height)
+  expect(right!.y).toBeGreaterThanOrEqual(center!.y + center!.height)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
 test('one Router avatar follows observed work, expires, and uses a static neon ring for reduced motion', async ({ page, request }, testInfo) => {
   const router = (await entries(request)).find(entry => entry.role === 'router')!
   const before = await rpcCounts(request)
