@@ -11,14 +11,3 @@
 .ticket-events > li > button svg { flex-shrink: 0; }
 .ticket-event-detail { background: var(--canvas); border-radius: var(--radius-sm); padding: 8px 12px; margin-top: 8px; white-space: pre-wrap; color: var(--text); }
 .ticket-event-detail .link-group { margin-top: 6px; }
-.ticket-sessions li + li { border-top: 1px solid var(--line-soft); }
-.ticket-sessions li a { position: relative; display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4); }
-.ticket-sessions li a:hover { background: var(--panel-raised); text-decoration: none; }
-.ticket-sessions strong { font-weight: 550; }
-.ticket-sessions code { flex: 1; color: var(--text); font-size: 12px; }
-.ticket-sessions li > a > :is(span, time, svg) { color: var(--muted); font-size: 12px; }
-@container (max-width: 540px) {
-  .ticket-sessions li a { gap: var(--space-1) var(--space-2); }
-  .ticket-sessions code { flex-basis: 100%; }
-  .ticket-sessions svg { margin-left: auto; }
-}

@@ -56,8 +56,9 @@ move a card edge or a neighboring card by at most 1 CSS pixel.
 | Card | Outer height |
 | --- | --- |
 | Issue activity, Ticket progress, recent Router messages, Message path and diagnostic table | `clamp(280px, 52dvh, 560px)` |
-| Issue, Ticket and Router flows | `clamp(240px, 38dvh, 420px)` |
-| Execution Sessions, expanded routing events and saved diagnostic history | `clamp(260px, 42dvh, 384px)` |
+| Issue and Ticket flows | `clamp(420px, 60dvh, 640px)` |
+| Router flow | `clamp(240px, 38dvh, 420px)` |
+| Expanded routing events and saved diagnostic history | `clamp(260px, 42dvh, 384px)` |
 
 Allow the heading controls to wrap. Keep at least 96 px for the body,
 allowing the card itself to scroll when the controls need more space.
@@ -322,9 +323,9 @@ fields. Omit empty sections.
 Keep the Issue summary and status explanation separate. Preserve activity
 filters in the URL and link events to available Traces. Follow Ticket
 status with the latest action, showing its local time only if it differs
-from the last activity minute. List the current Session first, even when
-outside the loaded history. Page earlier Sessions independently of the
-progress timeline.
+from the last activity minute. Show current and historical Session records
+in the Ticket progress flow. Use the sidebar action to open the current
+conversation. Page earlier bindings independently of progress events.
 
 Stack sidebar cards with 16 px gaps.
 

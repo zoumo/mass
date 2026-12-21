@@ -14,7 +14,7 @@ test('Ticket shows structured status and reply provenance before explicit accept
   await ticket.getByRole('button',{name:'Ticket 回复'}).click()
   await expect(ticket.locator('.ticket-event-detail')).toContainText('Archive review in progress')
   const sessionHref = '/console/?view=session-bindings&id=' + blocked.currentSessionBindingId + '&mode=records'
-  await expect(ticket.getByRole('link', {name:'查看当前会话'})).toHaveAttribute('href', sessionHref)
+  await expect(ticket.getByRole('link', {name:/当前会话/})).toHaveAttribute('href', sessionHref)
   await expect(ticket.getByRole('link', {name:'查看关联会话'})).toHaveAttribute('href', sessionHref)
   await ticket.getByRole('button', {name:'启动 Ticket Session'}).click()
   await expect(ticket.locator('.ticket-event-detail')).toContainText('Session 已受理')
