@@ -1,12 +1,12 @@
 {
   "model": "RoleMCP.tla",
-  "package": "./superagent/core/pkg/server",
   "replays": [
     {
       "name": "endpoint",
       "package": "./superagent/core/pkg/server",
       "tests": [
         "TestMCPRoleEndpointReplay",
+        "TestMCPRoleReplacementReplay",
         "TestBindingRecoveryRestart",
         "TestClaudeRouterReplacementRespectsInputAndOwnership",
         "TestIssueArchiveIgnoresLateInputReceipts"
@@ -20,19 +20,7 @@
       ]
     }
   ],
-  "tests": [
-    "TestMCPRoleEndpointReplay"
-  ],
   "mutations": {
-    "stale": {
-      "error": "Invariant CredentialIsolation is violated",
-      "replay": "endpoint",
-      "test": "TestMCPRoleEndpointReplay",
-      "file": "roles.go",
-      "old": "if session.Spec.Archived || !previewSessionMatches(session, b) {",
-      "new": "if false {",
-      "message": "closed Session credential admitted by MCP"
-    },
     "path": {
       "error": "Invariant PathIsolation is violated",
       "replay": "endpoint",
@@ -40,44 +28,100 @@
       "file": "mcp_http.go",
       "old": "if endpoint.role == \"\" || binding.Role != endpoint.role {",
       "new": "if false {",
-      "message": "cross-role role/path request accepted"
+      "message": "foreign role entered MCP endpoint"
     },
     "tools": {
-      "error": "Invariant BindingToolIsolation is violated",
+      "error": "Invariant ToolAdmission is violated",
       "replay": "endpoint",
       "test": "TestMCPRoleEndpointReplay",
       "file": "mcp_http.go",
       "old": "if !slices.ContainsFunc(endpoint.tools, func(tool mcp.Tool) bool { return tool.Name == p.Name }) {",
       "new": "if p.Name == \"\" && !slices.ContainsFunc(endpoint.tools, func(tool mcp.Tool) bool { return tool.Name == p.Name }) {",
-      "message": "cross-role tool call admitted"
+      "message": "issue router tool reached business handler"
+    },
+    "catalog": {
+      "error": "Invariant CatalogIsolation is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleEndpointReplay",
+      "source_package": "./superagent/core/pkg/mcp",
+      "file": "mcp_tools.go",
+      "old": "if role == \"ticket\" {",
+      "new": "if role == \"ticket\" {\n tools = append(tools, tool(\"route_trigger_messages\",\"Route\",map[string]any{}))",
+      "message": "ticket catalog exposed router tool"
+    },
+    "scope": {
+      "error": "Invariant WorkIsolation is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleEndpointReplay",
+      "file": "mcp_query.go",
+      "old": "s.getScoped(ctx, collection, id, &b, nil)",
+      "new": "s.getScoped(ctx, collection, id, nil, nil)",
+      "message": "foreign ticket returned to unrelated issue"
     },
     "thread": {
-      "error": "Invariant IdentityConsistency is violated",
+      "error": "Invariant ThreadIsolation is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleEndpointReplay",
+      "file": "mcp_http.go",
+      "old": "mcppkg.BindingIdentity(b)",
+      "new": "func() map[string]any {\n identity := mcppkg.BindingIdentity(b)\n var params struct { Meta map[string]any `json:\"_meta\"` }\n if json.Unmarshal(*request.Params, &params) == nil {\n  if thread, ok := params.Meta[\"threadId\"].(string); ok { identity[\"threadId\"] = thread }\n }\n return identity\n}()",
+      "message": "client thread values propagated into binding identity"
+    },
+    "binding": {
+      "error": "Invariant BindingIdentity is violated",
       "replay": "endpoint",
       "test": "TestMCPRoleEndpointReplay",
       "source_package": "./superagent/core/pkg/mcp",
       "file": "mcp.go",
-      "old": "\"id\": b.ID, \"role\": b.Role, \"ownerId\": b.OwnerID, \"state\": b.State,",
-      "new": "\"id\": b.ID, \"role\": b.Role, \"threadId\": \"foreign-thread\", \"ownerId\": b.OwnerID, \"state\": b.State,",
-      "message": "foreign _meta.threadId leaked into binding identity"
+      "old": "\"id\": b.ID, \"role\": b.Role",
+      "new": "\"id\": b.OwnerID, \"role\": b.Role",
+      "message": "discovery returned wrong binding ID"
+    },
+    "work": {
+      "error": "Invariant WorkIdentity is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleEndpointReplay",
+      "source_package": "./superagent/core/pkg/mcp",
+      "file": "mcp.go",
+      "old": "\"ownerId\": b.OwnerID",
+      "new": "\"ownerId\": b.ID",
+      "message": "discovery returned wrong work ID"
+    },
+    "session": {
+      "error": "Invariant SessionIdentity is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleEndpointReplay",
+      "file": "observer_session.go",
+      "old": "session.Status.SessionID == b.SessionID && session.Metadata.UID == b.SessionUID",
+      "new": "session.Metadata.UID == b.SessionUID",
+      "message": "wrong session ID authorized issue read"
+    },
+    "stale": {
+      "error": "Invariant CredentialIsolation is violated",
+      "replay": "endpoint",
+      "test": "TestMCPRoleReplacementReplay",
+      "file": "roles.go",
+      "old": "b, err := readBinding(ctx, s.entClient().SessionBinding, sessionbinding.TokenEQ(token))",
+      "new": "b, err := readBinding(ctx, s.entClient().SessionBinding, sessionbinding.TokenEQ(token))\n if err == nil && b.State == \"revoked\" && b.Recovery != nil {\n  b, err = readBinding(ctx, s.entClient().SessionBinding, sessionbinding.BusinessIDEQ(b.Recovery.ReplacementSessionBindingID))\n }",
+      "message": "retired bearer discovered ready successor"
     },
     "double": {
       "error": "Invariant SingleOwner is violated",
       "replay": "endpoint",
-      "test": "TestClaudeRouterReplacementRespectsInputAndOwnership",
+      "test": "TestMCPRoleReplacementReplay",
       "file": "execution.go",
-      "old": "b.PreviousSessionBindingID = previous.ID",
-      "new": "b.PreviousSessionBindingID = \"\"",
-      "message": "successor lost previous binding"
+      "old": "current.State != \"ready\" || current.StartEventID",
+      "new": "(current.State != \"ready\" && !(current.Role == \"router\" && current.State == \"revoked\")) || current.StartEventID",
+      "message": "two router generations passed authorization together"
     },
     "late": {
       "error": "Invariant NoOldRoleDelivery is violated",
       "replay": "endpoint",
-      "test": "TestMCPRoleEndpointReplay",
-      "file": "mcp_http.go",
-      "old": "if b.State != \"ready\" && b.State != \"pending\" {",
-      "new": "if false {",
-      "message": "retired binding late discovery accepted"
+      "test": "TestMCPRoleReplacementReplay",
+      "file": "session_dispatch.go",
+      "old": "if err := admit(); err != nil {",
+      "new": "if err := admit(); false && err != nil {",
+      "message": "retired router session received queued event"
     }
   }
 }
