@@ -1,0 +1,26 @@
+superagent/integration/testsupport/corefixture/event_dispatch_native.go
+  s_c7b66c3352d0e4::t_677ca48736ce11 27
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_c7b66c3352d0e4::t_677ca48736ce11 96,387
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_c7b66c3352d0e4::t_677ca48736ce11 453
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "3a9245a40715c1304aeb9c39c5f07194e4531ba4",
+  "prompts": {},
+  "sessions": {
+    "s_c7b66c3352d0e4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29346-6cb3-72a0-a30c-ca6919a03236",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_677ca48736ce11": 9
+  }
+}
