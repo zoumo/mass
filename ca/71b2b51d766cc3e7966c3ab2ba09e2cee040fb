@@ -1,0 +1,44 @@
+superagent/web/tests/object-workspace.spec.ts
+  s_fc910a0d27956a::t_954902316c82e0 137
+superagent/web/src/observe/diagnostics/SessionPreview.tsx
+  s_fc910a0d27956a::t_954902316c82e0 211-213
+superagent/web/src/observe/router.css
+  s_fc910a0d27956a::t_954902316c82e0 1-2
+superagent/web/src/observe/IssueView.tsx
+  s_fc910a0d27956a::t_954902316c82e0 11,18,77,147-148,155,232
+superagent/web/src/observe/observer.tsx
+  s_fc910a0d27956a::t_954902316c82e0 142,168,175,200-203,222-225,242,245,247,253-256,260-261,273-275,277-278,283-305
+superagent/web/src/observe/App.tsx
+  s_fc910a0d27956a::t_954902316c82e0 51,88,110
+superagent/web/src/observe/PerspectiveFlow.tsx
+  s_fc910a0d27956a::t_954902316c82e0 1-2,11,26-27,29,31-41,43-55,57-62,66-75,77-92,96,98,103-107,110-111
+superagent/web/src/observe/TicketView.tsx
+  s_fc910a0d27956a::t_954902316c82e0 8,45,52,57,62,66,69,93-94,110
+superagent/web/src/observe/BoardView.tsx
+  s_fc910a0d27956a::t_954902316c82e0 233,236
+superagent/docs/modules/web-ui.md
+  s_fc910a0d27956a::t_954902316c82e0 46,48-54,67-96,102-104
+superagent/web/tests/bento-bounds.spec.ts
+  s_fc910a0d27956a::t_954902316c82e0 3-6,21-30,77-79,84-87,89,91,93-101,110,133,137-138,140-141,151,154-155,188-189,193,195-198,219,221-222,227,232-247,259-260,269,271-286,291-320,322-344,346-348,352-354,356,383,398,416,419,421-426,428-429,431,433-435,508,511-515,538-544,547-552,555,558-687
+superagent/web/src/observe/RouterView.tsx
+  s_fc910a0d27956a::t_954902316c82e0 10,123,134,169-173,194,196,199-200,202,204-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "ca71b2b51d766cc3e7966c3ab2ba09e2cee040fb",
+  "prompts": {},
+  "sessions": {
+    "s_fc910a0d27956a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29931-24bc-7763-8540-ea9b33887be1",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_954902316c82e0": 14
+  }
+}

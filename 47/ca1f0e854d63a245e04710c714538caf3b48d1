@@ -1,0 +1,58 @@
+superagent/web/src/observe/IssueView.tsx
+  s_91724017d32204::t_ad046213c93ed4 12,19,78,148-149,156,228
+superagent/web/src/observe/TicketView.tsx
+  s_91724017d32204::t_15d824991f189b 70
+  s_91724017d32204::t_81650326d27109 67,71
+  s_91724017d32204::t_ad046213c93ed4 9,46,53,58,63,123-124
+superagent/web/src/observe/App.tsx
+  s_91724017d32204::t_0d9d4a37239d36 51,88,110
+superagent/web/src/observe/observer.tsx
+  s_91724017d32204::t_81650326d27109 350-354,373,390
+  s_91724017d32204::t_745e3deee2460e 168,175,234-237,265,273,283-286,319,328,330-332,340,346,355-359,368,378,381-382
+  s_91724017d32204::t_0d9d4a37239d36 1,142,200,254-255,261,263-264,266-268,270-272,274-281,300,304,307-310,315-318,321,323,341-345,347-349,360-367,369-372,374-377,379-380,383-388,391
+superagent/web/src/observe/RouterView.tsx
+  s_91724017d32204::t_ad046213c93ed4 11,125,136,171,192
+superagent/docs/modules/web-ui.md
+  s_91724017d32204::t_aa3b1fefd8bdb9 89-90
+  s_91724017d32204::t_ccf9b182bf28e9 81-88,91-97
+superagent/web/src/observe/Pagination.tsx
+  s_91724017d32204::t_ccf9b182bf28e9 22,25
+superagent/web/tests/bento-bounds.spec.ts
+  s_91724017d32204::t_2f26b3a31fbd9d 490-543,545,556-577,579-616,618,626-629
+  s_91724017d32204::t_ccf9b182bf28e9 17,72-73,82-88,185-186,369,378,484
+  s_91724017d32204::t_15d824991f189b 546-555
+  s_91724017d32204::t_aa3b1fefd8bdb9 544
+  s_91724017d32204::t_58769442f7b24f 578,617,619-625
+superagent/web/src/observe/PerspectiveFlow.tsx
+  s_91724017d32204::t_1e99cb729fb3eb 2,12,27-28,32-39,43-44,46-51,53-59,63,74-75,78,80-89,94,96,101-105
+  s_91724017d32204::t_81650326d27109 42,45
+  s_91724017d32204::t_15d824991f189b 29,40,64-71,76-77,108,110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "47ca1f0e854d63a245e04710c714538caf3b48d1",
+  "prompts": {},
+  "sessions": {
+    "s_91724017d32204": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29998-3c58-7f50-9c82-f1df898015df",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d9d4a37239d36": 4,
+    "t_15d824991f189b": 4,
+    "t_1e99cb729fb3eb": 4,
+    "t_2f26b3a31fbd9d": 4,
+    "t_58769442f7b24f": 4,
+    "t_745e3deee2460e": 4,
+    "t_81650326d27109": 4,
+    "t_aa3b1fefd8bdb9": 4,
+    "t_ad046213c93ed4": 4,
+    "t_ccf9b182bf28e9": 4
+  }
+}

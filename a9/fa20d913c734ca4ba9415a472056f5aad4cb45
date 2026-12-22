@@ -1,0 +1,26 @@
+superagent/web/src/observe/main.tsx
+  s_1ad5291220a6f9::t_c8eac64aa089b2 12
+superagent/web/vite.config.ts
+  s_1ad5291220a6f9::t_c8eac64aa089b2 24-28,41,45,51
+superagent/web/package.json
+  s_1ad5291220a6f9::t_c8eac64aa089b2 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "a9fa20d913c734ca4ba9415a472056f5aad4cb45",
+  "prompts": {},
+  "sessions": {
+    "s_1ad5291220a6f9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29933-e254-7523-824c-f8fbdd4a6f39",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c8eac64aa089b2": 1
+  }
+}

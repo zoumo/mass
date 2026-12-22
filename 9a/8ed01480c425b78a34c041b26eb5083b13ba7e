@@ -1,0 +1,68 @@
+superagent/web/tests/ticket-view.spec.ts
+  s_4dc5de27f0d930::t_69e3eb2fce8a9e 37,42,44,52
+  s_4dc5de27f0d930::t_c5bc113c5fc89b 46-50,53-54,56
+superagent/web/tests/board.spec.ts
+  s_4dc5de27f0d930::t_dc5bde29819506 90-92
+  s_4dc5de27f0d930::t_569a37bb8023b7 79-89,93-112
+superagent/web/tests/message-entry.spec.ts
+  s_4dc5de27f0d930::t_69e3eb2fce8a9e 82-83
+superagent/web/src/observe/ObjectWorkspace.tsx
+  s_4dc5de27f0d930::t_0389d65b15e010 114
+  s_4dc5de27f0d930::t_878a28b08304a7 2,10,20-22,27,50,53,109,115,117-118,120,122,131
+superagent/web/src/observe/observe.css
+  s_4dc5de27f0d930::t_878a28b08304a7 195
+superagent/web/tests/issue-block.spec.ts
+  s_4dc5de27f0d930::t_69e3eb2fce8a9e 16,40-43
+superagent/web/tests/selection.spec.ts
+  s_4dc5de27f0d930::t_69e3eb2fce8a9e 64-65,67,77,80,97-98,101,105,128-129
+  s_4dc5de27f0d930::t_c5bc113c5fc89b 66,68-69,79,91-94
+superagent/web/tests/workbench.spec.ts
+  s_4dc5de27f0d930::t_69e3eb2fce8a9e 25,54-55,68,132,134-136
+  s_4dc5de27f0d930::t_c5bc113c5fc89b 130-131,133
+superagent/web/src/observe/BoardView.tsx
+  s_4dc5de27f0d930::t_0389d65b15e010 1,5,14-34,156-168,182,199
+superagent/web/tests/pull-requests.spec.ts
+  s_4dc5de27f0d930::t_69e3eb2fce8a9e 19-20,31
+superagent/web/tests/workspace-height.spec.ts
+  s_4dc5de27f0d930::t_5b821a434da799 107-110,114,117-118,121,123,126,130,137,162-163,167,170,178
+  s_4dc5de27f0d930::t_db1ce92c1f5379 125,127-128
+superagent/web/src/observe/observer.tsx
+  s_4dc5de27f0d930::t_878a28b08304a7 6-7,29,31,33-37,49-52,59-60
+  s_4dc5de27f0d930::t_4141530fedb582 61-62
+superagent/web/tests/issue-activity.spec.ts
+  s_4dc5de27f0d930::t_69e3eb2fce8a9e 140-141,143
+superagent/web/tests/issue-navigation.spec.ts
+  s_4dc5de27f0d930::t_69e3eb2fce8a9e 9,19-20,23-25,35-58,74
+superagent/web/src/observe/App.tsx
+  s_4dc5de27f0d930::t_878a28b08304a7 3,44,87,91,131-132,134
+superagent/web/tests/object-workspace.spec.ts
+  s_4dc5de27f0d930::t_5b821a434da799 14-15,91,93-96,98,106,108,113-120,154-156,272
+superagent/web/tests/perspective-chain.spec.ts
+  s_4dc5de27f0d930::t_69e3eb2fce8a9e 103-104,126,137-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "9a8ed01480c425b78a34c041b26eb5083b13ba7e",
+  "prompts": {},
+  "sessions": {
+    "s_4dc5de27f0d930": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29932-e0a9-7f82-97f1-017442f77a18",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0389d65b15e010": 1,
+    "t_569a37bb8023b7": 1,
+    "t_5b821a434da799": 1,
+    "t_69e3eb2fce8a9e": 1,
+    "t_878a28b08304a7": 1,
+    "t_c5bc113c5fc89b": 1,
+    "t_db1ce92c1f5379": 1,
+    "t_dc5bde29819506": 1
+  }
+}

@@ -1,0 +1,73 @@
+superagent/web/src/observe/sessions-workspace.css
+  s_ca700856fcb555::t_475fe3bcf6f110 26
+  s_ca700856fcb555::t_951a86305f394c 4-5,57,61-65,68
+superagent/web/tests/observability-navigation.spec.ts
+  s_ca700856fcb555::t_d027d2d78a6e78 38
+  s_ca700856fcb555::t_e113eb10728bab 34-37,39-51
+superagent/web/src/observe/ObjectWorkspace.tsx
+  s_ca700856fcb555::t_64077f26e23c3e 1,94
+superagent/web/src/observe/observability.css
+  s_ca700856fcb555::t_33dd6c3e61c3d2 48
+  s_ca700856fcb555::t_951a86305f394c 47,49-53,81
+superagent/web/tests/sessions-workspace.spec.ts
+  s_ca700856fcb555::t_4a0777f12c7a57 80,215,234,265,291,311,313,321-323,333
+  s_ca700856fcb555::t_e113eb10728bab 154,160-164,166-168,170-197,199-205,207-211
+  s_ca700856fcb555::t_d027d2d78a6e78 165
+  s_ca700856fcb555::t_3a48d419684ea0 155,198,206
+  s_ca700856fcb555::t_475fe3bcf6f110 156-159,169
+superagent/web/src/observe/App.tsx
+  s_ca700856fcb555::t_64077f26e23c3e 1,105,108,111,115,135
+superagent/web/src/observe/MessageView.tsx
+  s_ca700856fcb555::t_64077f26e23c3e 1,4,8,74-80
+  s_ca700856fcb555::t_475fe3bcf6f110 73
+  s_ca700856fcb555::t_d027d2d78a6e78 88
+superagent/web/tests/object-workspace.spec.ts
+  s_ca700856fcb555::t_e113eb10728bab 150-172
+superagent/web/src/observe/observe.css
+  s_ca700856fcb555::t_33dd6c3e61c3d2 164
+  s_ca700856fcb555::t_475fe3bcf6f110 67-68,80,131-132
+  s_ca700856fcb555::t_951a86305f394c 37-45,59-66,69-71,100-102,127,162-163,165-168,170,196-201,290
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_ca700856fcb555::t_475fe3bcf6f110 113-115
+  s_ca700856fcb555::t_64077f26e23c3e 1-2,78,158
+  s_ca700856fcb555::t_d027d2d78a6e78 160
+superagent/web/tests/message-entry.spec.ts
+  s_ca700856fcb555::t_e113eb10728bab 20-55
+superagent/web/src/observe/TraceView.tsx
+  s_ca700856fcb555::t_64077f26e23c3e 1
+  s_ca700856fcb555::t_d027d2d78a6e78 261
+superagent/web/src/observe/PaneResizer.tsx
+  s_ca700856fcb555::t_0e1f70fbae6503 49
+  s_ca700856fcb555::t_d027d2d78a6e78 22,42-45,50-52,54
+  s_ca700856fcb555::t_475fe3bcf6f110 103
+  s_ca700856fcb555::t_4a0777f12c7a57 1,30,41,56-66,73-78,80,84
+  s_ca700856fcb555::t_099029ee6dff64 2-21,23-29,31-40,46-48,53,55,67-72,79,81-83,85-102,104-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "f02dc6ecf23d9f1b118d6bab131484c4a0646ebc",
+  "prompts": {},
+  "sessions": {
+    "s_ca700856fcb555": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29933-0d2b-7cb2-b40d-7381aa1ca566",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_099029ee6dff64": 1,
+    "t_0e1f70fbae6503": 1,
+    "t_33dd6c3e61c3d2": 1,
+    "t_3a48d419684ea0": 1,
+    "t_475fe3bcf6f110": 1,
+    "t_4a0777f12c7a57": 1,
+    "t_64077f26e23c3e": 1,
+    "t_951a86305f394c": 1,
+    "t_d027d2d78a6e78": 1,
+    "t_e113eb10728bab": 1
+  }
+}

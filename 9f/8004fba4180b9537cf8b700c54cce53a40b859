@@ -1,0 +1,25 @@
+superagent/web/src/observe/PaneResizer.tsx
+  s_ca700856fcb555::t_5e613d2ba19430 24-30,66,70,103
+superagent/web/tests/sessions-workspace.spec.ts
+  s_ca700856fcb555::t_7952cce93cb241 251-271,288
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "9f8004fba4180b9537cf8b700c54cce53a40b859",
+  "prompts": {},
+  "sessions": {
+    "s_ca700856fcb555": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29933-0d2b-7cb2-b40d-7381aa1ca566",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5e613d2ba19430": 3,
+    "t_7952cce93cb241": 3
+  }
+}

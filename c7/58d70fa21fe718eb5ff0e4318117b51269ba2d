@@ -1,0 +1,42 @@
+superagent/web/src/observe/observe.css
+  s_82f60b7d82f174::t_34c00d54fe27a7 127
+superagent/web/src/observe/IssueView.tsx
+  s_82f60b7d82f174::t_34c00d54fe27a7 4,15,192-194,215-216,220-222,226
+superagent/web/src/observe/TicketView.tsx
+  s_82f60b7d82f174::t_34c00d54fe27a7 12,75,80-81,84
+superagent/web/src/observe/TraceLinks.tsx
+  s_82f60b7d82f174::t_34c00d54fe27a7 4,13,24-45,50
+superagent/web/tests/workbench.spec.ts
+  s_82f60b7d82f174::t_34c00d54fe27a7 72
+superagent/docs/modules/web-ui.md
+  s_82f60b7d82f174::t_34c00d54fe27a7 193-194,340-351
+superagent/web/tests/object-workspace.spec.ts
+  s_82f60b7d82f174::t_34c00d54fe27a7 430-433,469-476,479-480,483-485,487-496,518
+superagent/web/src/observe/issue.css
+  s_82f60b7d82f174::t_34c00d54fe27a7 1
+superagent/web/src/observe/observability.css
+  s_82f60b7d82f174::t_34c00d54fe27a7 23-28
+superagent/web/src/observe/links.css
+  s_82f60b7d82f174::t_34c00d54fe27a7 37
+superagent/web/src/observe/WorkbenchLink.tsx
+  s_82f60b7d82f174::t_34c00d54fe27a7 3-4,11-12,21,24,26-27,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "c758d70fa21fe718eb5ff0e4318117b51269ba2d",
+  "prompts": {},
+  "sessions": {
+    "s_82f60b7d82f174": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29999-d5a0-7ef3-af7d-6ed9cfc3a32a",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_34c00d54fe27a7": 11
+  }
+}

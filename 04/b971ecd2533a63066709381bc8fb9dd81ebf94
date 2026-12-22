@@ -1,0 +1,53 @@
+superagent/web/src/observe/IssueView.tsx
+  s_91724017d32204::t_2b4307113dfb42 77,150,152-153,223
+superagent/web/src/observe/TicketView.tsx
+  s_91724017d32204::t_f836ecbaa436d2 47-48,56,60
+  s_91724017d32204::t_2b4307113dfb42 66,68-69
+superagent/web/tests/bento-bounds.spec.ts
+  s_91724017d32204::t_f836ecbaa436d2 309-311,313,318-320
+  s_91724017d32204::t_df381c6cbb5cd1 87,95,415-476
+  s_91724017d32204::t_dc0acbe1f1dd05 274-308,312,314-317,321-414,477
+superagent/web/src/observe/RouterView.tsx
+  s_91724017d32204::t_2b4307113dfb42 119,129
+superagent/web/src/observe/message-path.css
+  s_91724017d32204::t_9e7dd1326cdf26 54,81
+superagent/web/src/observe/PerspectiveFlow.tsx
+  s_91724017d32204::t_f836ecbaa436d2 53,56
+  s_91724017d32204::t_046d5e02185094 2,34-35,37-52,54-55,57-59
+superagent/web/src/observe/observability.css
+  s_91724017d32204::t_9e7dd1326cdf26 54,56,58
+superagent/docs/modules/web-ui.md
+  s_91724017d32204::t_aa2f7f82dd08eb 68-72,76-80
+superagent/web/src/observe/observer.tsx
+  s_91724017d32204::t_9e7dd1326cdf26 200,213,249,255,275-276,283-286,291-292,294-297,308-312,320-329
+  s_91724017d32204::t_f836ecbaa436d2 293
+superagent/web/src/observe/Pagination.tsx
+  s_91724017d32204::t_131e12cd4468db 1,24,28,34-42,44,46
+  s_91724017d32204::t_2b4307113dfb42 15,22-23,25-26,29-33,43,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "04b971ecd2533a63066709381bc8fb9dd81ebf94",
+  "prompts": {},
+  "sessions": {
+    "s_91724017d32204": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29998-3c58-7f50-9c82-f1df898015df",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_046d5e02185094": 2,
+    "t_131e12cd4468db": 2,
+    "t_2b4307113dfb42": 2,
+    "t_9e7dd1326cdf26": 2,
+    "t_aa2f7f82dd08eb": 2,
+    "t_dc0acbe1f1dd05": 2,
+    "t_df381c6cbb5cd1": 2,
+    "t_f836ecbaa436d2": 2
+  }
+}

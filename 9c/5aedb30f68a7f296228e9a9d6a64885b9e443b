@@ -1,0 +1,24 @@
+superagent/web/tests/observer.spec.ts
+  s_fc910a0d27956a::t_fe681a30e19924 2,85-93,116
+scripts/test-superagent-web.sh
+  s_fc910a0d27956a::t_fe681a30e19924 14-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "9c5aedb30f68a7f296228e9a9d6a64885b9e443b",
+  "prompts": {},
+  "sessions": {
+    "s_fc910a0d27956a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29931-24bc-7763-8540-ea9b33887be1",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_fe681a30e19924": 19
+  }
+}

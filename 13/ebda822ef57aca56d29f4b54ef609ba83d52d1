@@ -1,0 +1,46 @@
+superagent/web/src/observe/PerspectiveFlow.tsx
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 2,34-35,37-59
+superagent/docs/modules/web-ui.md
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 37-45,48-50,60,68,79-83,87-91,314-318,420-421
+superagent/web/src/observe/IssueView.tsx
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 11,77,150,152-153,186,188,192,215,221
+superagent/web/src/observe/message-path.css
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 54,81
+superagent/web/src/observe/Pagination.tsx
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 1,15,22-26,28-44,46,48
+superagent/web/src/observe/observer.tsx
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 200,213,231-233,252,258,278-279,286-289,294-300,311-315,323-332
+superagent/web/src/observe/BoardView.tsx
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 5,113
+superagent/web/src/observe/issue.css
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 31-32
+superagent/web/src/observe/TicketView.tsx
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 47-48,56,60,66,68-69
+superagent/web/src/observe/RouterView.tsx
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 119,129
+superagent/web/tests/object-workspace.spec.ts
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 1,70-78,80-92,94,97-109,112,116-174,467
+superagent/web/src/observe/observability.css
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 54,56,58
+superagent/web/tests/bento-bounds.spec.ts
+  s_fc910a0d27956a::t_ac5b7b0631f7e7 82-85,91,99,278-481
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "13ebda822ef57aca56d29f4b54ef609ba83d52d1",
+  "prompts": {},
+  "sessions": {
+    "s_fc910a0d27956a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29931-24bc-7763-8540-ea9b33887be1",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ac5b7b0631f7e7": 13
+  }
+}

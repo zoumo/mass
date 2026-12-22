@@ -1,0 +1,119 @@
+superagent/web/src/observe/sessions-workspace.css
+  s_91724017d32204::t_546eb709850544 2,59
+  s_91724017d32204::t_6c63a3ee4dcc02 17
+superagent/web/src/observe/MessagePath.tsx
+  s_91724017d32204::t_320354f4c99ea5 124,127,131-132
+  s_91724017d32204::t_546eb709850544 128-130
+  s_91724017d32204::t_f1345759f51f2d 133-175
+  s_91724017d32204::t_275713e30b8329 1
+superagent/web/src/observe/RouterView.tsx
+  s_91724017d32204::t_320354f4c99ea5 60-61,65,118-119,187-188,190-194,199
+  s_91724017d32204::t_c34090ef2867f6 129
+  s_91724017d32204::t_275713e30b8329 1
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_91724017d32204::t_275713e30b8329 1
+  s_91724017d32204::t_320354f4c99ea5 185,191,200
+superagent/web/src/observe/MessageView.tsx
+  s_91724017d32204::t_275713e30b8329 1
+  s_91724017d32204::t_320354f4c99ea5 26-27,29,32,34,61
+superagent/web/src/observe/TicketView.tsx
+  s_91724017d32204::t_320354f4c99ea5 45,56,58,65,89-90,128-130,132
+  s_91724017d32204::t_275713e30b8329 1
+  s_91724017d32204::t_f1345759f51f2d 37-43,54-55,85-86,92
+  s_91724017d32204::t_c34090ef2867f6 64
+superagent/web/src/observe/IssueView.tsx
+  s_91724017d32204::t_17b6986f4f66c9 148,154
+  s_91724017d32204::t_c34090ef2867f6 152
+  s_91724017d32204::t_6c63a3ee4dcc02 146-147,149
+  s_91724017d32204::t_320354f4c99ea5 77,150,153,185,187,192,223,225,234
+  s_91724017d32204::t_275713e30b8329 1
+superagent/web/src/observe/Pagination.tsx
+  s_91724017d32204::t_f1345759f51f2d 7-8
+  s_91724017d32204::t_275713e30b8329 1-5,10-24,27,29-38,40-44
+  s_91724017d32204::t_546eb709850544 6,9
+  s_91724017d32204::t_c34090ef2867f6 25-26,28,39
+superagent/web/tests/router-messages.spec.ts
+  s_91724017d32204::t_546eb709850544 40,43,48
+superagent/web/src/observe/observer.tsx
+  s_91724017d32204::t_17b6986f4f66c9 200,250-255,271,309
+  s_91724017d32204::t_275713e30b8329 100,115,209-230,235-237,239-246,310
+  s_91724017d32204::t_c34090ef2867f6 1,231-234,238,248,284,288,302
+  s_91724017d32204::t_6c63a3ee4dcc02 201,205-208,301
+superagent/web/tests/perspective-chain.spec.ts
+  s_91724017d32204::t_546eb709850544 77,81
+superagent/web/src/observe/router.css
+  s_91724017d32204::t_546eb709850544 1-2,24,50
+superagent/web/src/observe/board.css
+  s_91724017d32204::t_546eb709850544 82
+superagent/web/tests/issue-navigation.spec.ts
+  s_91724017d32204::t_767cee51333a88 45
+superagent/web/src/observe/perspective-flow.css
+  s_91724017d32204::t_546eb709850544 1,22
+superagent/web/src/observe/PerspectiveFlow.tsx
+  s_91724017d32204::t_f1345759f51f2d 44-51
+  s_91724017d32204::t_275713e30b8329 1,4,34-35,37-43,52-54
+superagent/web/src/observe/diagnostics/SessionPreview.tsx
+  s_91724017d32204::t_17b6986f4f66c9 108-111
+  s_91724017d32204::t_320354f4c99ea5 205-207,210,212,216-218
+  s_91724017d32204::t_6c63a3ee4dcc02 3,75
+  s_91724017d32204::t_275713e30b8329 1
+  s_91724017d32204::t_f1345759f51f2d 74,86,102-103,112
+superagent/web/src/observe/BoardView.tsx
+  s_91724017d32204::t_f1345759f51f2d 234
+  s_91724017d32204::t_275713e30b8329 1
+  s_91724017d32204::t_546eb709850544 238,240
+  s_91724017d32204::t_320354f4c99ea5 237,242
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_91724017d32204::t_320354f4c99ea5 90,97
+  s_91724017d32204::t_f1345759f51f2d 135
+  s_91724017d32204::t_275713e30b8329 1
+superagent/web/src/observe/message-path.css
+  s_91724017d32204::t_546eb709850544 2
+superagent/web/src/observe/observe.css
+  s_91724017d32204::t_f1345759f51f2d 66,90-92
+  s_91724017d32204::t_546eb709850544 227-228,230,234-255,263
+superagent/web/tests/workspace-height.spec.ts
+  s_91724017d32204::t_767cee51333a88 55,84
+superagent/docs/modules/web-ui.md
+  s_91724017d32204::t_a9fae9a4d06407 22-27,37-79
+  s_91724017d32204::t_58ebf0865d3554 80
+superagent/web/tests/bento-bounds.spec.ts
+  s_91724017d32204::t_283ad8df71bd16 108-113,125-134
+  s_91724017d32204::t_6c63a3ee4dcc02 206-208,236
+  s_91724017d32204::t_c3e228395064c9 210-235,237-258,260-261,263-264,266-268,270-271
+  s_91724017d32204::t_c34090ef2867f6 259,262,265,269
+  s_91724017d32204::t_fe45c4e6c3ede7 139-205,209
+  s_91724017d32204::t_fbb4136d5f791c 1-10,12-67,69-107,114-124,135-138
+  s_91724017d32204::t_767cee51333a88 11,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "1f054226cca6889a195b752eca17188d4192554c",
+  "prompts": {},
+  "sessions": {
+    "s_91724017d32204": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29998-3c58-7f50-9c82-f1df898015df",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_17b6986f4f66c9": 1,
+    "t_275713e30b8329": 1,
+    "t_283ad8df71bd16": 1,
+    "t_320354f4c99ea5": 1,
+    "t_546eb709850544": 1,
+    "t_6c63a3ee4dcc02": 1,
+    "t_767cee51333a88": 1,
+    "t_a9fae9a4d06407": 1,
+    "t_c34090ef2867f6": 1,
+    "t_c3e228395064c9": 1,
+    "t_f1345759f51f2d": 1,
+    "t_fbb4136d5f791c": 1,
+    "t_fe45c4e6c3ede7": 1
+  }
+}
