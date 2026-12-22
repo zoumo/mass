@@ -1613,7 +1613,6 @@ test('Session usage control follows verified snapshots across refreshes and reco
   const input = page.getByRole('textbox', { name: '消息' })
   const box = (await control.boundingBox())!
   const field = (await input.boundingBox())!
-  // Measure the hover grace period independently of browser action latency.
   await page.clock.pauseAt(await page.evaluate(() => new Date(Date.now() + 1000).toISOString()))
   await page.mouse.move(box.x + 15, field.y + field.height / 2)
   await page.clock.fastForward(500)
