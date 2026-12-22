@@ -16,10 +16,9 @@ Go components use this shape where applicable.
 └── docs/      # component-owned documentation and ADRs
 ```
 
-`massd` and `superagent` are top-level product components. Superagent's Core,
-Triggers, and Exporter are modules inside the Superagent product area and keep
-their own `pkg`, `internal`, `tests`, and `docs` boundaries as they are
-reorganized.
+`massd` and `superagent` are top-level product components. Superagent's Core and
+Triggers are modules inside the Superagent product area and keep their own
+`pkg`, `internal`, `tests`, and `docs` boundaries as they are reorganized.
 
 The existing test-layer names remain meaningful and stable. They are
 `acceptance`, `component`, `componentintegration`, `performance`, `system`,

@@ -26,7 +26,6 @@ import (
 	"github.com/zoumo/mass/internal/otlpexport"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
-	"github.com/zoumo/mass/superagent/exporter/pkg/exporter"
 )
 
 const (
@@ -72,11 +71,6 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	triggers, err := prepareComposeTriggers(path, config.triggers, coreConfig)
 	if err != nil {
 		return err
-	}
-	if config.exporter != nil {
-		if err := prepareComposeExporter(config.exporter, path, coreConfig, triggers); err != nil {
-			return err
-		}
 	}
 	superagent, err := os.Executable()
 	if err != nil {
@@ -218,28 +212,7 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	}
 	startupComplete = true
 	logger := slog.New(slog.NewJSONHandler(diagnostics, nil))
-	var exporterExit <-chan error
-	if config.exporter != nil {
-		config.exporter.CoreEndpoint = coreEndpoint
-		exportCtx, cancel := context.WithCancel(ctx)
-		exit := make(chan error, 1)
-		done := make(chan struct{})
-		runner := exporter.Runner{
-			CLIEnvironment: sharedEnvironment,
-			DirectCore:     true,
-			Logger:         logger.With("component", "exporter"),
-		}
-		go func() {
-			defer close(done)
-			exit <- runner.Run(exportCtx, *config.exporter, false)
-		}()
-		defer func() {
-			cancel()
-			<-done
-		}()
-		exporterExit = exit
-	}
-	return observeCompose(ctx, logger, server, triggerChildren, exporterExit)
+	return observeCompose(ctx, logger, server, triggerChildren)
 }
 
 type composeStartup struct {
@@ -271,7 +244,7 @@ func runningComposeChildren(children []*childProcess) error {
 	return nil
 }
 
-func observeCompose(ctx context.Context, logger *slog.Logger, server *childProcess, triggers []*childProcess, exporterExit <-chan error) error {
+func observeCompose(ctx context.Context, logger *slog.Logger, server *childProcess, triggers []*childProcess) error {
 	exits := make(chan *childProcess, len(triggers))
 	for _, child := range triggers {
 		go func() {
@@ -285,11 +258,6 @@ func observeCompose(ctx context.Context, logger *slog.Logger, server *childProce
 			return nil
 		case <-server.done:
 			return server.unexpectedExit()
-		case err := <-exporterExit:
-			exporterExit = nil
-			if ctx.Err() == nil {
-				logger.Error("Exporter exited", "component", "exporter", "error", err)
-			}
 		case child := <-exits:
 			logger.Error("Trigger exited", "component", child.name, "error", child.unexpectedExit())
 		}
