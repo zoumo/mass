@@ -27,6 +27,9 @@ type rpcEndpoint struct {
 	serverVersion string
 	origins       map[string]struct{}
 	telemetry     *rpcTelemetry
+	externalSlots chan struct{}
+	messageBytes  int64
+	callSlots     chan struct{}
 
 	mu             sync.Mutex
 	closed         bool
@@ -56,6 +59,9 @@ func newRPCEndpoint(life context.Context, api API, opts Options) *rpcEndpoint {
 		serverVersion: version,
 		origins:       origins,
 		telemetry:     newRPCTelemetry(opts),
+		externalSlots: make(chan struct{}, opts.MaxWebSocketConnections),
+		messageBytes:  opts.MaxWebSocketMessageBytes,
+		callSlots:     make(chan struct{}, opts.MaxConcurrentRPCs),
 		conns:         map[*rpc2.Conn]rpcConnectionEntry{},
 	}
 }
@@ -69,6 +75,18 @@ func (s *rpcEndpoint) handle(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, &Error{Code: "permission_denied", Reason: "origin_not_allowed", Message: "Origin not allowed"})
 		return
 	}
+	select {
+	case s.externalSlots <- struct{}{}:
+	default:
+		fail(w, http.StatusServiceUnavailable, &Error{Code: "unavailable", Reason: "connection_limit", Message: "WebSocket connection limit reached"})
+		return
+	}
+	attached := false
+	defer func() {
+		if !attached {
+			<-s.externalSlots
+		}
+	}()
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: rpcHandshakeTimeout,
 		CheckOrigin:      func(*http.Request) bool { return true },
@@ -79,12 +97,13 @@ func (s *rpcEndpoint) handle(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	socket.SetReadLimit(s.messageBytes)
 	stream, err := rpcwire.NewStream(socket, rpcwire.RoleServer, s.writeTimeout)
 	if err != nil {
 		_ = socket.Close()
 		return
 	}
-	_ = s.attach(stream, true)
+	attached = s.attach(stream, true) == nil
 }
 
 //nolint:contextcheck // A WebSocket connection outlives the HTTP upgrade request.
@@ -112,6 +131,9 @@ func (s *rpcEndpoint) attach(stream *rpcwire.Stream, external bool) error {
 	s.mu.Unlock()
 	go func() {
 		<-connection.DisconnectNotify()
+		if external {
+			<-s.externalSlots
+		}
 		rpcConnection.disconnect()
 		cancel()
 		_ = rpcConnection.waitDrained(s.life)
@@ -298,11 +320,26 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		}
 		return true
 	}
-	dispatch := func(call func()) {
+	dispatch := func(call func()) bool {
+		limited := c.endpoint != nil && !isControlRPC(req.Method)
+		if limited {
+			select {
+			case c.endpoint.callSlots <- struct{}{}:
+			default:
+				reply(serviceErrorResponse(ctx, req.ID, &Error{
+					Code: "unavailable", Reason: "rpc_concurrency_limit", Message: "Too many concurrent requests; retry later",
+				}), false)
+				return false
+			}
+		}
 		go func() {
 			defer complete()
+			if limited {
+				defer func() { <-c.endpoint.callSlots }()
+			}
 			call()
 		}()
+		return true
 	}
 	if !admitted {
 		reply(serviceErrorResponse(ctx, req.ID, &Error{Code: "unavailable", Reason: "not_ready", Message: "API admission is closed"}), false)
@@ -333,7 +370,9 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 			reply(serviceErrorResponse(ctx, req.ID, subscriptionAlreadyActive()), false)
 			return
 		}
-		dispatch(func() { c.dispatchSubscribe(ctx, conn, req, ref, pending, subscription) })
+		if !dispatch(func() { c.dispatchSubscribe(ctx, conn, req, ref, pending, subscription) }) {
+			c.failSubscription(ctx, subscription)
+		}
 		return
 	}
 	if req.Method == "session/unsubscribe" {
@@ -358,6 +397,16 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		return
 	}
 	dispatch(func() { c.dispatchCall(ctx, conn, req, call) })
+}
+
+// Keep control operations available when ordinary calls are waiting for them.
+func isControlRPC(method string) bool {
+	switch method {
+	case "session/unsubscribe", "session/cancel", "session/cancelLoad", "session/answer", "session/close", "runtime/stop":
+		return true
+	default:
+		return false
+	}
 }
 
 // Admit and register under the endpoint lock so closing admission cannot miss
