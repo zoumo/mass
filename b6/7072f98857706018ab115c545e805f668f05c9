@@ -1,0 +1,74 @@
+superagent/docs/modules/triggers.md
+  s_abde333da2c38c::t_3bc61577cebea3 219-220
+superagent/core/pkg/observer/observer_telemetry.go
+  s_abde333da2c38c::t_3bc61577cebea3 21,32
+superagent/docs/api/core.md
+  s_abde333da2c38c::t_3bc61577cebea3 76-83
+superagent/docs/architecture/role-mcp.md
+  s_abde333da2c38c::t_3bc61577cebea3 100
+superagent/core/pkg/server/cua_http_test.go
+  s_abde333da2c38c::t_3bc61577cebea3 165-174
+superagent/core/pkg/server/outbox_channel.go
+  s_abde333da2c38c::t_3bc61577cebea3 46-50
+superagent/docs/api/openapi.json
+  s_abde333da2c38c::t_3bc61577cebea3 5561-5578,5672-5682,5755-5772,5822-5832,6015-6032,6117-6127,6212-6229,6338-6355,6432-6449,6491-6501,6641-6658,6761-6771,6942-6959,7112-7122,7259-7276,7376-7386,7516-7543,7680-7697,7783-7793,7882-7909,8016-8033,8127-8144,8203-8213,8312-8340,8447-8474,8607-8624,8720-8730,8800-8817,8863-8873,9034-9051,9161-9171,9259-9276,9334-9344,9357,9440-9467,9569-9586,9786-9802,9889-9899,9993-10010,10077-10087,10183-10210,10288-10305,10362-10379,10408-10418,10431,10482,10621-10638,10744-10754,10767,10818,10909-10928,10931,10989-10999,11091-11108,11170-11180,11247-11264,11308-11318,11462-11479,11589-11599,11684-11701,11810-11827,11942-11959,12029-12039,12237-12254,12444-12454,12589-12616,12701-12718,12768-12778,12823-12840,12869-12879,12953-12970,13269,13274-13291,13428,13433-13450,13587,13592-13609,13746,13751-13768
+  s_abde333da2c38c::t_5ad3c02feff220 9803
+superagent/core/pkg/server/http_limits_test.go
+  s_abde333da2c38c::t_5ad3c02feff220 1-100
+superagent/triggers/internal/coreclient/client_test.go
+  s_abde333da2c38c::t_3bc61577cebea3 4-5,7,24-44
+  s_abde333da2c38c::t_182fc81734d642 45
+superagent/triggers/pkg/github/delivery_test.go
+  s_abde333da2c38c::t_3bc61577cebea3 82-83
+superagent/triggers/internal/coreclient/client.go
+  s_abde333da2c38c::t_3bc61577cebea3 10,12,30-31,82-87,101-104,121-123,126-129,144-160
+  s_abde333da2c38c::t_ff869af98179f2 161
+superagent/core/pkg/server/http_limits.go
+  s_abde333da2c38c::t_5ad3c02feff220 1-57
+superagent/core/pkg/server/http_massd.go
+  s_abde333da2c38c::t_3bc61577cebea3 29,34
+superagent/core/pkg/server/internal_event_recovery.go
+  s_abde333da2c38c::t_3bc61577cebea3 34-38,40
+superagent/core/pkg/server/scheduledtask_http.go
+  s_abde333da2c38c::t_3bc61577cebea3 210,212
+superagent/core/pkg/http/limits.go
+  s_abde333da2c38c::t_5ad3c02feff220 1-6
+superagent/core/pkg/server/http_api.go
+  s_abde333da2c38c::t_3bc61577cebea3 29-31,62,80-91,139,174
+superagent/core/pkg/server/http_core_read.go
+  s_abde333da2c38c::t_3bc61577cebea3 259-260
+superagent/triggers/pkg/github/run.go
+  s_abde333da2c38c::t_3bc61577cebea3 648,753
+superagent/core/pkg/server/server.go
+  s_abde333da2c38c::t_3bc61577cebea3 335-337
+superagent/core/pkg/routing/admission.go
+  s_abde333da2c38c::t_3bc61577cebea3 8,35-37,39-40
+superagent/core/pkg/server/http_message_contract.go
+  s_abde333da2c38c::t_3bc61577cebea3 177
+superagent/core/pkg/server/http_telemetry.go
+  s_abde333da2c38c::t_3bc61577cebea3 77,79,88
+superagent/core/pkg/server/mcp_http.go
+  s_abde333da2c38c::t_3bc61577cebea3 19,25
+superagent/core/pkg/server/session_chat.go
+  s_abde333da2c38c::t_3bc61577cebea3 23,93,102,106,333-341,343
+superagent/tests/componentintegration/core/observer_telemetry_test.go
+  s_abde333da2c38c::t_3bc61577cebea3 27,196-204,206,208,213
+superagent/core/pkg/server/http_messages.go
+  s_abde333da2c38c::t_3bc61577cebea3 12,66-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "b67072f98857706018ab115c545e805f668f05c9",
+  "prompts": {},
+  "sessions": {
+    "s_abde333da2c38c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29be5-fa67-73b1-b552-56df33548eb7",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
