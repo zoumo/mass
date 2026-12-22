@@ -404,7 +404,10 @@ if (mode === 'performance') {
   // These reports track stage timings without a test execution inventory.
 } else if (job || aggregate) {
   const plan = existsSync(join(directory, 'test-plan.json')) ? json('test-plan.json') : undefined
-  if (!plan) problems.push('Missing shared test plan')
+  // Older layer reports saved only their selection. Older aggregates had a Go-only plan.
+  const legacyLayer = !plan && Object.hasOwn(testJobs, job) && !existsSync(join(directory, 'top-level.jsonl'))
+  const legacyAggregate = aggregate && !Object.hasOwn(plan, 'web') && !existsSync(join(directory, 'system/test-plan.json'))
+  if (!plan && !legacyLayer) problems.push('Missing shared test plan')
   if (aggregate) {
     for (const layer of Object.keys(testJobs)) {
       check(layer, () => readSelection(layer, plan, layer + '/'))
@@ -413,7 +416,7 @@ if (mode === 'performance') {
     check('Go race suite', () => readSelection(job, plan))
   }
   if (aggregate || job === 'system' || job === 'web') {
-    if (!plan?.web?.length) problems.push('Missing Playwright inventory')
+    if (!legacyLayer && !legacyAggregate && !plan?.web?.length) problems.push('Missing Playwright inventory')
     check('Playwright', () => readPlaywright(plan?.web))
   }
 } else {

@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
 import { dirname, join, resolve } from 'node:path'
 import { guardedOfflineTests, jobForLevel, packageLevel, root, testJobs, groups, selectGo } from './offline-test-levels.mjs'
@@ -97,10 +98,21 @@ export function planTests(inventory) {
 }
 
 function discoverWeb() {
-  // Loading session-chat.test.mjs executes node:test even during --list.
-  const listing = command('node_modules/.bin/playwright',
-    ['test', '--list', '--reporter=json', '^(?!.*session-chat[.]test[.]mjs$)'], { cwd: 'superagent/web' })
-  const { suites, errors } = JSON.parse(listing)
+  const directory = mkdtempSync(join(tmpdir(), 'mass-playwright-list-'))
+  const output = join(directory, 'inventory.json')
+  let listing
+  try {
+    // Playwright imports the same files as a run. Defer node:test bodies to execution.
+    command(process.execPath, ['--test-skip-pattern=.*', 'node_modules/.bin/playwright', 'test', '--list'], {
+      cwd: 'superagent/web',
+      env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_FILE: output },
+      stdio: ['ignore', 'ignore', 'inherit'],
+    })
+    listing = JSON.parse(readFileSync(output, 'utf8'))
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+  const { suites, errors } = listing
   function ids(suite) {
     return [
       ...(suite.specs ?? []).flatMap(spec => spec.tests.map(test => [spec.id, test.projectId])),

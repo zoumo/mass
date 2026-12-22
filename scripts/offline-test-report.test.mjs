@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { planTests } from './offline-ci-go.mjs'
@@ -56,7 +56,6 @@ for (const { name, testName, status, reason, expectedReason, exitCode } of scena
       ]
     })
     writeFileSync(join(directory, 'source-sha'), 'synthetic\n')
-    writeFileSync(join(directory, 'test-plan.json'), JSON.stringify({ 'component-integration': selection }))
     writeFileSync(join(directory, 'selection.json'), JSON.stringify(selection))
     writeFileSync(join(directory, 'go.jsonl'), events.map(event => JSON.stringify(event)).join('\n') + '\n')
 
@@ -83,7 +82,16 @@ const mixed = {
 }
 
 test('CI groups partition the local layers including private tests and guard-only packages', () => {
+  const additions = [
+    [coreIntegration, 'core-integration'],
+    [coreIntegration + '/newfeature', 'core-integration'],
+    ['massd/tests/componentintegration/newfeature', 'massd-integration'],
+    [trigger + '/newfeature', 'other-go'],
+    ['massd/tests/system/newfeature', 'other-go'],
+    ['superagent/core/pkg/newfeature', 'component'],
+  ]
   const packages = new Map(Object.entries({ ...required, ...mixed }))
+  for (const [pkg] of additions) packages.set(pkg, [...(packages.get(pkg) ?? []), 'TestNewBehavior'])
   for (const [pkg, guards] of Object.entries(guardedOfflineTests)) {
     packages.set(pkg, [...(packages.get(pkg) ?? []), ...Object.keys(guards)])
   }
@@ -104,6 +112,7 @@ test('CI groups partition the local layers including private tests and guard-onl
   }
   const expected = [...packages].flatMap(([pkg, tests]) => tests.map(name => pkg + ' ' + name))
   assert.deepEqual([...owners.keys()].sort(), expected.sort())
+  for (const [pkg, group] of additions) assert.equal(owners.get(pkg + ' TestNewBehavior'), group, pkg)
   for (const { package: pkg, test } of privateGoTests) {
     assert.equal(owners.get(pkg + ' TestOrdinary'), 'component')
     assert.equal(owners.get(pkg + ' ' + test), pkg.startsWith('massd/') ? 'massd-integration' : 'core-integration')
@@ -120,6 +129,7 @@ function reportFixture(context, group) {
   writeFileSync(join(directory, 'source-sha'), 'synthetic\n')
   return {
     write(name, value) {
+      mkdirSync(dirname(join(directory, name)), { recursive: true })
       writeFileSync(join(directory, name), typeof value === 'string' ? value : JSON.stringify(value))
     },
     run(error) {
@@ -132,12 +142,8 @@ function reportFixture(context, group) {
   }
 }
 
-test('mixed group reports both levels and rejects lost, repeated, failed and misselected tests', context => {
-  const report = reportFixture(context, 'other-go')
-  const selection = Object.entries(mixed).map(([pkg, tests]) => ({ package: pkg, tests }))
-  report.write('test-plan.json', { component: [], 'component-integration': selection.slice(0, 1), system: selection.slice(1) })
-  report.write('selection.json', selection)
-  const events = selection.flatMap(({ package: pkg, tests }) => {
+function passingEvents(selection) {
+  return selection.flatMap(({ package: pkg, tests }) => {
     const Package = root + pkg
     return [
       { Package, Action: 'start' },
@@ -145,6 +151,14 @@ test('mixed group reports both levels and rejects lost, repeated, failed and mis
       { Package, Action: 'pass' },
     ]
   })
+}
+
+test('mixed group reports both levels and rejects lost, repeated, failed and misselected tests', context => {
+  const report = reportFixture(context, 'other-go')
+  const selection = Object.entries(mixed).map(([pkg, tests]) => ({ package: pkg, tests }))
+  report.write('test-plan.json', { component: [], 'component-integration': selection.slice(0, 1), system: selection.slice(1) })
+  report.write('selection.json', selection)
+  const events = passingEvents(selection)
   const log = entries => report.write('go.jsonl', entries.map(entry => JSON.stringify(entry)).join('\n'))
   log(events)
   assert.deepEqual(new Set(report.run().map(row => row.level)), new Set([integration, system]))
@@ -160,8 +174,7 @@ test('mixed group reports both levels and rejects lost, repeated, failed and mis
   report.run(/selection differs from the shared test plan/)
 })
 
-test('Web group checks browser inventory and clean exit of both fixtures without Go race logs', context => {
-  const report = reportFixture(context, 'web')
+function writeBrowserReport(report) {
   const log = `=== RUN   TestObserverBrowserFixture
 observer browser fixture ready at http://localhost
 --- PASS: TestObserverBrowserFixture (1.00s)
@@ -174,6 +187,12 @@ routing browser fixture ready endpoint=http://localhost
   report.write('playwright.json', {
     suites: [{ specs: [spec] }], errors: [], stats: { expected: 1, unexpected: 0, skipped: 0, flaky: 0 },
   })
+  return log
+}
+
+test('Web group checks browser inventory and clean exit of both fixtures without Go race logs', context => {
+  const report = reportFixture(context, 'web')
+  const log = writeBrowserReport(report)
   report.write('test-plan.json', { web: [['case', '']] })
   assert.equal(report.run().length, 3)
   report.write('test-plan.json', { web: [['case', ''], ['missing', '']] })
@@ -183,4 +202,29 @@ routing browser fixture ready endpoint=http://localhost
   report.write('test-plan.json', { web: [['case', '']] })
   report.write('playwright.log', log.replace('--- PASS: TestRouting', '--- FAIL: TestRouting'))
   report.run(/TestRoutingObserverBrowserFixture: expected one fixture start, readiness, and clean exit/)
+})
+
+test('legacy local aggregates accept Go-only plans and still enforce browser and layer results', context => {
+  const report = reportFixture(context, 'offline')
+  const layers = {
+    component: { 'massd/tests/testsupport/recordingtest/audit': ['TestRecordingGate'] },
+    'component-integration': { ...required, [trigger]: mixed[trigger] },
+    system: Object.fromEntries(Object.entries(mixed).filter(([pkg]) => pkg !== trigger)),
+  }
+  const plan = {}
+  for (const [layer, packages] of Object.entries(layers)) {
+    const selection = Object.entries(packages).map(([pkg, tests]) => ({ package: pkg, tests }))
+    plan[layer] = selection
+    report.write(layer + '/selection.json', selection)
+    report.write(layer + '/go.jsonl', passingEvents(selection).map(event => JSON.stringify(event)).join('\n'))
+  }
+  report.write('test-plan.json', plan)
+  writeBrowserReport(report)
+  assert.ok(report.run().some(row => row.configuration === 'playwright'))
+  report.write('system/test-plan.json', { ...plan, web: [['case', '']] })
+  report.run(/Missing Playwright inventory/)
+  report.write('test-plan.json', { ...plan, web: [['case', '']] })
+  report.run()
+  report.write('system/selection.json', [])
+  report.run(/selection differs from the shared test plan/)
 })
