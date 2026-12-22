@@ -1,0 +1,26 @@
+superagent/web/tests/embedded-web.spec.ts
+  s_643611f7a0949b::t_6ab4cb1c9b46ed 183,219
+  s_643611f7a0949b::t_cc617bc7227f04 181-182
+  s_643611f7a0949b::t_7b1c4df700a0fe 206,209-210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "dca216486b8de9c0107309b9451a0e8bb38292da",
+  "prompts": {},
+  "sessions": {
+    "s_643611f7a0949b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29bc3-266b-7190-9391-d76bc23f1ed9",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6ab4cb1c9b46ed": 1,
+    "t_7b1c4df700a0fe": 1,
+    "t_cc617bc7227f04": 1
+  }
+}
