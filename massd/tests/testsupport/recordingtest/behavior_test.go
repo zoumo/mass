@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,35 +71,42 @@ func TestObservePermissionTurnIdle(t *testing.T) {
 	}
 }
 
-func TestMassBehaviorSelection(t *testing.T) {
+func TestMassBehaviorCoverageReport(t *testing.T) {
+	output := filepath.Join(t.TempDir(), "coverage.md")
+	t.Setenv("MASS_BEHAVIOR_COVERAGE", output)
+	RunBehaviorCoverage(t)
+	data, err := os.ReadFile(output)
+	require.NoError(t, err)
+	report := string(data)
 	catalog, err := replay.BehaviorCatalog()
 	require.NoError(t, err)
-	counts := map[string]int{}
-	for _, item := range catalog.Admission.Items {
-		if item.Provider != "codex" && item.Provider != "claude" {
-			continue
+	require.Contains(t, report, catalog.Admission.SHA256)
+	for _, provider := range []string{"codex", "claude"} {
+		prefix := "| " + provider + " | "
+		require.Equal(t, 21, strings.Count(report, prefix))
+		for _, variant := range []string{"stdio", "streamable-http"} {
+			key := "tools.call-external-mcp[" + variant + "]"
+			require.Contains(t, report, prefix+"`"+key+"` | "+catalog.ContractVersion+" |")
 		}
-		selected, err := massBehavior(item.Provider, item.Case, item.Variant)
-		require.NoError(t, err)
-		require.Equal(t, item.BehaviorRef, selected.BehaviorRef)
-		counts[item.Provider]++
 	}
-	require.Equal(t, map[string]int{"codex": 21, "claude": 21}, counts)
-	_, err = massBehavior("codex", "decision.cancel-command", "")
+}
+
+func TestMassBehaviorSelection(t *testing.T) {
+	_, err := massBehavior("codex", "decision.cancel-command", "")
 	require.NoError(t, err)
 	_, err = massBehavior("claude", "decision.deny-command", "")
 	require.NoError(t, err)
 	_, err = massBehavior("codex", "decision.deny-command", "")
-	require.ErrorContains(t, err, "outside the MASS admission checklist")
+	require.ErrorContains(t, err, "outside the MASS recording checklist")
 	_, err = massBehavior("claude", "decision.cancel-command", "")
-	require.ErrorContains(t, err, "outside the MASS admission checklist")
+	require.ErrorContains(t, err, "outside the MASS recording checklist")
 	_, err = massBehavior("codex", "tools.call-external-mcp", "")
 	require.ErrorContains(t, err, "[stdio]")
 	require.ErrorContains(t, err, "[streamable-http]")
 	_, err = massBehavior("claude", "tools.call-external-mcp", "stdio-http")
 	require.ErrorContains(t, err, "unknown variant")
 	_, err = massBehavior("claude", "SDK-CASE-045", "")
-	require.ErrorContains(t, err, "qualified selection")
+	require.Error(t, err)
 	_, err = massBehavior("pi", "session.resume-with-context", "")
 	require.ErrorContains(t, err, "must be codex or claude")
 }

@@ -48,7 +48,7 @@ type behaviorCoverage struct {
 	Provider         string            `json:"provider"`
 	Case             string            `json:"case"`
 	Variant          string            `json:"variant,omitempty"`
-	LegacyCase       string            `json:"legacyCase"`
+	ContractVersion  string            `json:"contractVersion"`
 	ProductOperation string            `json:"productOperation"`
 	NativeChecks     []string          `json:"nativeChecks"`
 	Assertions       map[string]string `json:"assertions"`
@@ -56,6 +56,19 @@ type behaviorCoverage struct {
 	Material         string            `json:"material,omitempty"`
 	ReplayStatus     string            `json:"replayStatus"`
 	Gap              string            `json:"gap,omitempty"`
+}
+
+// MASS exercises its product paths even when SDK admission treats them as optional.
+func supportsOperation(provider, key string) bool {
+	switch key {
+	case "decision.cancel-command":
+		return provider == "codex"
+	case "decision.deny-command":
+		return provider == "claude"
+	default:
+		_, ok := behaviorOperations[key]
+		return ok
+	}
 }
 
 func massBehavior(provider, selector, variant string) (replay.BehaviorSelection, error) {
@@ -66,8 +79,8 @@ func massBehavior(provider, selector, variant string) (replay.BehaviorSelection,
 	if err != nil {
 		return replay.BehaviorSelection{}, err
 	}
-	if _, ok := behaviorOperations[selection.BehaviorRef.String()]; !ok || !selection.Admission {
-		return replay.BehaviorSelection{}, fmt.Errorf("%s is outside the MASS admission checklist", selection.BehaviorRef)
+	if !supportsOperation(provider, selection.BehaviorRef.String()) {
+		return replay.BehaviorSelection{}, fmt.Errorf("%s is outside the MASS recording checklist", selection.BehaviorRef)
 	}
 	return selection, nil
 }
@@ -75,49 +88,48 @@ func massBehavior(provider, selector, variant string) (replay.BehaviorSelection,
 func RunBehaviorCoverage(t *testing.T) {
 	catalog, err := replay.BehaviorCatalog()
 	require.NoError(t, err)
-	rows := make([]behaviorCoverage, 0, 42)
-	seen := make(map[string]bool)
-	for _, item := range catalog.Admission.Items {
-		if item.Provider != "codex" && item.Provider != "claude" {
-			continue
-		}
-		selected, err := massBehavior(item.Provider, item.Case, item.Variant)
-		require.NoError(t, err)
-		key := selected.BehaviorRef.String()
-		seen[key] = true
-		operation := behaviorOperations[key]
-		row := behaviorCoverage{
-			Provider: item.Provider, Case: item.Case, Variant: item.Variant,
-			LegacyCase: selected.LegacyCase, ProductOperation: operation.public, NativeChecks: selected.ProviderChecks,
-			Assertions: selected.Assertions, ProductResult: operation.visible, ReplayStatus: "material-required",
-			Gap: "a MASS capture and replay have not been registered for this assertion set",
-		}
-		if key == "decision.allow-command" {
-			spec, err := selectedRecordingCase(item.Provider, "permission")
-			require.NoError(t, err)
-			row.Material, row.ReplayStatus, row.Gap = spec.materialID, "fixed-replay-gate", ""
-		}
-		if key == "conversation.follow-up" {
-			spec, err := selectedRecordingCase(item.Provider, "basic")
-			require.NoError(t, err)
-			row.Material, row.Gap = spec.materialID, "the fixed basic recording covers one turn"
-		}
-		path := filepath.Join(behaviorExportPath(t, selected), "index.json")
-		if _, err := os.Stat(path); err == nil {
-			var index behaviorExport
-			readJSON(t, path, &index)
-			require.True(t, replay.MatchesRecordedBehavior(selected, index.Plan.BehaviorIdentity), "recorded behavior or variant does not match")
-			var materials []string
-			for _, phase := range slices.Sorted(maps.Keys(index.Materials)) {
-				materials = append(materials, phase+"="+index.Materials[phase])
+	var rows []behaviorCoverage
+	keys := slices.Sorted(maps.Keys(behaviorOperations))
+	for _, provider := range []string{"codex", "claude"} {
+		for _, key := range keys {
+			if !supportsOperation(provider, key) {
+				continue
 			}
-			row.Material, row.ReplayStatus, row.Gap = strings.Join(materials, ", "), "registered-for-strict-replay", ""
-		} else {
-			require.ErrorIs(t, err, os.ErrNotExist)
+			selected, err := massBehavior(provider, key, "")
+			require.NoError(t, err)
+			operation := behaviorOperations[key]
+			row := behaviorCoverage{
+				Provider: provider, Case: selected.Case, Variant: selected.Variant,
+				ContractVersion: selected.ContractVersion, ProductOperation: operation.public, NativeChecks: selected.ProviderChecks,
+				Assertions: selected.Assertions, ProductResult: operation.visible, ReplayStatus: "material-required",
+				Gap: "a MASS capture and replay have not been registered for this assertion set",
+			}
+			if key == "decision.allow-command" {
+				spec, err := selectedRecordingCase(provider, "permission")
+				require.NoError(t, err)
+				row.Material, row.ReplayStatus, row.Gap = spec.materialID, "fixed-replay-gate", ""
+			}
+			if key == "conversation.follow-up" {
+				spec, err := selectedRecordingCase(provider, "basic")
+				require.NoError(t, err)
+				row.Material, row.Gap = spec.materialID, "the fixed basic recording covers one turn"
+			}
+			path := filepath.Join(behaviorExportPath(t, selected), "index.json")
+			if _, err := os.Stat(path); err == nil {
+				var index behaviorExport
+				readJSON(t, path, &index)
+				require.True(t, replay.MatchesRecordedBehavior(selected, index.Plan.BehaviorIdentity), "recorded behavior or variant does not match")
+				var materials []string
+				for _, phase := range slices.Sorted(maps.Keys(index.Materials)) {
+					materials = append(materials, phase+"="+index.Materials[phase])
+				}
+				row.Material, row.ReplayStatus, row.Gap = strings.Join(materials, ", "), "registered-for-strict-replay", ""
+			} else {
+				require.ErrorIs(t, err, os.ErrNotExist)
+			}
+			rows = append(rows, row)
 		}
-		rows = append(rows, row)
 	}
-	require.Equal(t, slices.Sorted(maps.Keys(behaviorOperations)), slices.Sorted(maps.Keys(seen)))
 	require.Len(t, rows, 42)
 	if output := os.Getenv("MASS_BEHAVIOR_COVERAGE"); output != "" {
 		root, err := massRoot()
@@ -141,8 +153,8 @@ func behaviorFromEnvironment(t *testing.T) replay.BehaviorSelection {
 
 func writeCoverage(out *os.File, catalog *replay.BehaviorCatalogSnapshot, rows []behaviorCoverage, sdkVersion string) error {
 	var report strings.Builder
-	fmt.Fprintf(&report, "# MASS behavior coverage\n\nSDK: `%s`. Admission: `%s` (`%s`).\n\n", sdkVersion, catalog.Admission.Version, catalog.Admission.SHA256)
-	report.WriteString("| Provider | Case and variant | Legacy ID | MASS operation | Native facts and shared assertions | MASS result | Material | Replay status and gaps |\n")
+	fmt.Fprintf(&report, "# MASS behavior coverage\n\nSDK: `%s`. SDK admission: `%s` (`%s`).\n\n", sdkVersion, catalog.Admission.Version, catalog.Admission.SHA256)
+	report.WriteString("| Provider | Case and variant | Contract version | MASS operation | Native facts and shared assertions | MASS result | Material | Replay status and gaps |\n")
 	report.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	escape := strings.NewReplacer("|", "\\|", "\n", " ")
 	for _, row := range rows {
@@ -152,7 +164,7 @@ func writeCoverage(out *os.File, catalog *replay.BehaviorCatalogSnapshot, rows [
 			checks = append(checks, id+": "+row.Assertions[id])
 		}
 		fmt.Fprintf(&report, "| %s | `%s` | %s | %s | %s | %s | %s | %s %s |\n",
-			row.Provider, key, row.LegacyCase, row.ProductOperation, escape.Replace(strings.Join(checks, ". ")),
+			row.Provider, key, row.ContractVersion, row.ProductOperation, escape.Replace(strings.Join(checks, ". ")),
 			row.ProductResult, row.Material, row.ReplayStatus, row.Gap)
 	}
 	_, err := out.WriteString(report.String())
