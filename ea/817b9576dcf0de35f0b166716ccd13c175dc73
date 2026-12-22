@@ -1,0 +1,34 @@
+docs/development.md
+  s_c7b66c3352d0e4::t_244e6e83580b96 69,72-85,170-172,184-185,191-193,195
+scripts/offline-test-levels.mjs
+  s_c7b66c3352d0e4::t_244e6e83580b96 8,48,86-111,113
+scripts/offline-test-report.test.mjs
+  s_c7b66c3352d0e4::t_244e6e83580b96 3,5,8-10,74-230
+scripts/run-offline-ci.sh
+  s_c7b66c3352d0e4::t_244e6e83580b96 23,43,47
+scripts/offline-test-report.mjs
+  s_c7b66c3352d0e4::t_244e6e83580b96 2,7,13,64,79,101,166,188-189,195-197,214,368,370-378,405-420,436,446-447,453-454
+.github/workflows/offline.yml
+  s_c7b66c3352d0e4::t_244e6e83580b96 136-140,153,157-159,161,165,167,170,175,179
+scripts/offline-ci-go.mjs
+  s_c7b66c3352d0e4::t_244e6e83580b96 2-4,6,28,82,92-96,100-128,144-145,159,161-168,200-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "ea817b9576dcf0de35f0b166716ccd13c175dc73",
+  "prompts": {},
+  "sessions": {
+    "s_c7b66c3352d0e4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29346-6cb3-72a0-a30c-ca6919a03236",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_244e6e83580b96": 9
+  }
+}
