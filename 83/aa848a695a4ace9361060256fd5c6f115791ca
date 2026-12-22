@@ -1,0 +1,45 @@
+superagent/triggers/pkg/github/discussion_scan.go
+  s_62fc3c3c1e53ea::t_caf0e9abdb8ddf 50
+  s_62fc3c3c1e53ea::t_28adea27ca01fe 51-55
+superagent/triggers/pkg/github/policy_switch_test.go
+  s_62fc3c3c1e53ea::t_6126c209f9f7d6 775-831
+superagent/triggers/pkg/github/config.go
+  s_62fc3c3c1e53ea::t_28adea27ca01fe 124-125,128-129,132-133
+superagent/triggers/pkg/github/config_test.go
+  s_62fc3c3c1e53ea::t_6126c209f9f7d6 148-156
+superagent/triggers/pkg/github/policy_test.go
+  s_62fc3c3c1e53ea::t_feb4ed2c3ee51f 407-426,431-472,652,690,696-758
+  s_62fc3c3c1e53ea::t_caf0e9abdb8ddf 691-693
+  s_62fc3c3c1e53ea::t_6126c209f9f7d6 641-651,653-689,694-695,759-763
+  s_62fc3c3c1e53ea::t_a9a0c8f84b1765 427-430
+superagent/triggers/pkg/github/run.go
+  s_62fc3c3c1e53ea::t_caf0e9abdb8ddf 229,376,422
+  s_62fc3c3c1e53ea::t_28adea27ca01fe 495-496
+superagent/triggers/pkg/github/object.go
+  s_62fc3c3c1e53ea::t_caf0e9abdb8ddf 270,310
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "83aa848a695a4ace9361060256fd5c6f115791ca",
+  "prompts": {},
+  "sessions": {
+    "s_62fc3c3c1e53ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a299e3-cb70-7281-a776-8e1bc74902d2",
+        "model": "group/free-worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_156e990bad2856": 6,
+    "t_28adea27ca01fe": 6,
+    "t_6126c209f9f7d6": 6,
+    "t_a9a0c8f84b1765": 6,
+    "t_caf0e9abdb8ddf": 6,
+    "t_d0cf5acb6700d7": 6,
+    "t_feb4ed2c3ee51f": 6
+  }
+}
