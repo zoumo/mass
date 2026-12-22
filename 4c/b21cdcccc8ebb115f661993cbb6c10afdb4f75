@@ -1,0 +1,31 @@
+harness/modules/runtime/design.md
+  s_3d3e13018eae0c::t_98fb6b8298c2eb 8,23
+  s_3d3e13018eae0c::t_2760fff6816a00 24
+massd/docs/recording.md
+  s_3d3e13018eae0c::t_98fb6b8298c2eb 45,113-118
+harness/log.md
+  s_3d3e13018eae0c::t_98fb6b8298c2eb 3-6
+massd/tests/testsupport/recordingtest/behavior.go
+  s_3d3e13018eae0c::t_98fb6b8298c2eb 51,61-73,82-83,91-98,100-128,130,156-157,167
+massd/tests/testsupport/recordingtest/behavior_test.go
+  s_3d3e13018eae0c::t_98fb6b8298c2eb 10,74-80,83-89,92-95,100,102,109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "4cb21cdcccc8ebb115f661993cbb6c10afdb4f75",
+  "prompts": {},
+  "sessions": {
+    "s_3d3e13018eae0c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29cd8-1723-7ea3-9e25-6b00dee3adfa",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_98fb6b8298c2eb": 4
+  }
+}
