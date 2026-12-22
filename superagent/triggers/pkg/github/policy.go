@@ -133,7 +133,14 @@ type githubPolicyRecovery struct {
 	ObjectReady bool      `json:"objectReady,omitempty"`
 	CIReady     bool      `json:"ciReady,omitempty"`
 	CIObserved  time.Time `json:"ciObserved,omitzero"`
+	CIHeadSHA   string    `json:"ciHeadSHA,omitempty"`
+	CIMergeSHA  string    `json:"ciMergeSHA,omitempty"`
 	CompletedAt time.Time `json:"completedAt,omitzero"`
+}
+
+func (r *githubPolicyRecovery) coversGitHubPull(pull githubPullRecord, started time.Time) bool {
+	return r != nil && r.CIReady && !r.CIObserved.IsZero() && started.After(r.CIObserved) &&
+		r.CIHeadSHA != "" && r.CIHeadSHA == pull.HeadSHA && r.CIMergeSHA == githubPRCIMergeSHA(pull)
 }
 
 type githubPolicyRecord struct {

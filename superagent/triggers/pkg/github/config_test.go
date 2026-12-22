@@ -136,7 +136,13 @@ func TestGitHubLabelFilterConfiguration(t *testing.T) {
 				{name: "omitted", field: ""},
 				{name: "explicit false", field: "labelFilterEnabled: false\n"},
 				{name: "explicit true", field: "labelFilterEnabled: true\n", enabled: true},
+				{name: "explicit upper true", field: "labelFilterEnabled: TRUE\n", enabled: true},
 				{name: "quoted string", field: "labelFilterEnabled: \"true\"\n", invalid: true},
+				{name: "null", field: "labelFilterEnabled: null\n", invalid: true},
+				{name: "quoted yes", field: "labelFilterEnabled: \"yes\"\n", invalid: true},
+				{name: "quoted off", field: "labelFilterEnabled: \"off\"\n", invalid: true},
+				{name: "unquoted yes", field: "labelFilterEnabled: yes\n", invalid: true},
+				{name: "unquoted off", field: "labelFilterEnabled: off\n", invalid: true},
 				{name: "number", field: "labelFilterEnabled: 1\n", invalid: true},
 				{name: "sequence", field: "labelFilterEnabled: [true]\n", invalid: true},
 			} {

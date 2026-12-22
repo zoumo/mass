@@ -172,6 +172,9 @@ func (s githubStore) saveGitHubNotice(ctx context.Context, tx *sql.Tx, repo stri
 	if err != nil || changed == 0 {
 		return err
 	}
+	if err := syncGitHubObjectSnapshotsToNotificationTx(ctx, tx, s.accountID, repo, scope, notice); err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `UPDATE github_streams SET active = 1,
 		next_attempt_at = CASE WHEN active = 0 THEN 0 ELSE next_attempt_at END WHERE account_id = ? AND repository = ? AND scope = ?`, s.accountID, repo, scope)
 	return err

@@ -337,6 +337,30 @@ func TestGitHubObservationVersion(t *testing.T) {
 	require.Equal(t, submission.OperationID, submission.Message.SourceMessageID)
 }
 
+func TestGitHubObservationIdentityIsStableAcrossStreams(t *testing.T) {
+	repo := githubRepository{Repository: "demo/project"}
+	thread := "https://github.com/demo/project/issues/42"
+	item := githubObservation{Key: "issue_comment/7", Kind: "comment_created", ThreadID: thread}
+	legacyNotification, err := item.submission(repo, "notification/17", 2)
+	require.NoError(t, err)
+	legacyObject, err := item.submission(repo, "object/issue/42", 2)
+	require.NoError(t, err)
+	require.NotEqual(t, legacyNotification.OperationID, legacyObject.OperationID)
+
+	notification, err := item.stableSubmission(repo, "notification/17", 2)
+	require.NoError(t, err)
+	object, err := item.stableSubmission(repo, "object/issue/42", 2)
+	require.NoError(t, err)
+	require.Equal(t, notification.OperationID, object.OperationID)
+
+	item.Kind = "notification_received"
+	notification, err = item.stableSubmission(repo, "notification/17", 2)
+	require.NoError(t, err)
+	other, err := item.stableSubmission(repo, "notification/18", 2)
+	require.NoError(t, err)
+	require.NotEqual(t, notification.OperationID, other.OperationID)
+}
+
 func TestGitHubAccountInput(t *testing.T) {
 	for _, value := range []string{"0", "01", "+1", "-1", " ", " 1", "1 ", "18446744073709551616"} {
 		require.False(t, validAccount(value))

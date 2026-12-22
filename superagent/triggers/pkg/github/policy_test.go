@@ -296,6 +296,19 @@ func (s *policyIssueState) addComment(body string, at time.Time) {
 	s.updated = at
 }
 
+func (s *policyIssueState) editComment(id int, body string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.comments {
+		if s.comments[i].id == id {
+			s.comments[i].body = body
+			s.comments[i].updatedAt = at
+			s.updated = at
+			return
+		}
+	}
+}
+
 func (s *policyIssueState) touch(at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -482,6 +495,81 @@ func TestGitHubIssueAdmissionBlockAndRecovery(t *testing.T) {
 	require.Equal(t, githubReasonLabelReadFailed, unverified.Policy.Reason)
 	require.NotNil(t, unverified.Policy.Recovery)
 	require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
+}
+
+func TestGitHubIssueRecoveryDetectsSameSecondChanges(t *testing.T) {
+	const repo = "demo/project"
+	for _, tc := range []struct {
+		name   string
+		change func(*policyIssueState, time.Time)
+		body   string
+		kind   string
+	}{
+		{
+			name: "new comment",
+			change: func(issue *policyIssueState, at time.Time) {
+				issue.addComment("same second comment", at)
+			},
+			body: "same second comment",
+			kind: "comment_created",
+		},
+		{
+			name: "edited comment",
+			change: func(issue *policyIssueState, at time.Time) {
+				issue.editComment(701, "same second edit", at)
+			},
+			body: "same second edit",
+			kind: "comment_edited",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			now := time.Now().UTC().Truncate(time.Second)
+			issue := &policyIssueState{
+				labels: []string{githubLabelFollowUp}, state: "OPEN", updated: now.Add(-time.Hour),
+			}
+			issue.addComment("baseline comment", now.Add(-time.Hour))
+			server := newPolicyIssueServer(t, issue)
+			config := githubConfig{
+				AccountID: "1", LabelFilterEnabled: true, DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+				Repositories: []githubRepository{{Repository: repo}},
+			}
+			store, closeStore, err := openGitHubStore(ctx, config)
+			require.NoError(t, err)
+			t.Cleanup(closeStore)
+			object := githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 42}
+			watch := githubStreamState{Active: true}
+			err = store.commitGitHubObject(githubObjectCommit{
+				Repository: githubRepository{Repository: repo}, Object: object,
+				Policy: githubPolicyRecord{
+					Kind: object.Kind, Number: object.Number, State: githubPolicyRecovering,
+					Admitted: true, EverFollowed: true,
+					Recovery: &githubPolicyRecovery{StartedAt: now.Add(-time.Minute)},
+				},
+				Watch: &watch, EnabledAt: now.Add(-2 * time.Hour),
+			})
+			require.NoError(t, err)
+			trigger := githubTrigger{
+				config: config, store: store, api: newGitHubAPI(server.URL, "fixture", time.Second),
+				interval: time.Minute, log: json.NewEncoder(io.Discard),
+			}
+			require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+			recovered, err := store.loadGitHubObject(repo, object)
+			require.NoError(t, err)
+			require.Equal(t, githubPolicyFollow, recovered.Policy.State)
+			require.NotNil(t, recovered.Policy.Recovery)
+			completedAt := recovered.Policy.Recovery.CompletedAt
+			require.False(t, completedAt.IsZero())
+
+			tc.change(issue, completedAt.Truncate(time.Second))
+			require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+			require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+			require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
+			submission := policyFirstPending(t, store, repo, "")
+			require.Equal(t, tc.kind, policySubmissionMeta(t, submission)["observation"])
+			require.Contains(t, policySubmissionText(submission), tc.body)
+		})
+	}
 }
 
 func TestGitHubDeliveryReadFailureIsIsolatedByObject(t *testing.T) {
