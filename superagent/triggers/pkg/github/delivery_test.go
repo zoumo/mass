@@ -79,6 +79,8 @@ func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 		rejected bool
 	}{
 		{"content conflict", 409, `{"error":{"code":"conflict","retryable":false}}`, "conflict", true},
+		{"too large", 413, `{"error":{"code":"request_too_large","retryable":false}}`, "request_too_large", true},
+		{"incomplete 413", 413, `{"error":{"code":"request_too_large"}}`, "core_response_unknown", false},
 		{"invalid submission", 400, `{"error":{"code":"invalid_argument","retryable":false}}`, "invalid_argument", true},
 		{"bad credential", 401, `{"error":{"code":"unauthorized","retryable":false}}`, "unauthorized", false},
 		{"forbidden", 403, `{"error":{"code":"forbidden","retryable":false}}`, "forbidden", false},

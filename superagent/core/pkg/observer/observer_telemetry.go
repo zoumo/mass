@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/zoumo/mass/internal/otlpexport"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -28,7 +29,7 @@ const (
 
 const (
 	OTLPContentType = "application/x-protobuf"
-	OTLPMaxRequest  = 1 << 20
+	OTLPMaxRequest  = corehttp.MaxRequestBytes
 	OTLPMaxResponse = 32 << 10
 	OTLPReadTimeout = 3 * time.Second
 )

@@ -174,6 +174,7 @@ func (s *Server) registerMessageResources(api *httpAPI) {
 	triggerPost.RequestBody = &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[model.SubmitTriggerMessageRequest]()))}
 	triggerPost.Parameters = triggerIdentityHeaders(true)
 	triggerPost.Security = bearerSecurity(triggerBearer)
+	triggerPost.Responses["413"] = api.coreError("Trigger submission exceeds 32 MiB")
 	triggerPost.Responses["409"] = api.coreError("Message identity or quoted reply conflicts with persisted state")
 	api.registerRaw(triggerPost, s.observeMessageHTTP(s.postTriggerMessage))
 

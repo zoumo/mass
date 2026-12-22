@@ -74,9 +74,9 @@ func (s *Server) registerTelemetryResources(api *httpAPI) {
 		{telemetryMetricsPath, "exportTelemetryMetrics", "Export OTLP Metrics"},
 	} {
 		wire := map[string]*huma.MediaType{observerpkg.OTLPContentType: {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}}
-		api.registerRaw(huma.Operation{
+		api.registerIndependent(huma.Operation{
 			Method: http.MethodPost, Path: signal.path, OperationID: signal.operation, Summary: signal.summary, Tags: []string{"Telemetry"},
-			Description: "Available when Core enables this signal. Accepts uncompressed Protobuf up to 1 MiB with a three-second read deadline and request rate limits.",
+			Description: "Available when Core enables this signal. Accepts uncompressed Protobuf up to 32 MiB with a three-second read deadline and request rate limits.",
 			RequestBody: &huma.RequestBody{Required: true, Content: wire},
 			Responses: map[string]*huma.Response{
 				"200": {Description: "OTLP export response", Content: wire},
@@ -85,7 +85,7 @@ func (s *Server) registerTelemetryResources(api *httpAPI) {
 				"404": {Description: "OTLP gateway disabled or invalid request target", Content: map[string]*huma.MediaType{
 					"text/plain": {Schema: &huma.Schema{Type: huma.TypeString}},
 				}},
-				"413": {Description: "OTLP request exceeds 1 MiB"},
+				"413": {Description: "OTLP request exceeds 32 MiB"},
 				"415": {Description: "Expected uncompressed application/x-protobuf"},
 				"429": {Description: "OTLP export rate or concurrency limit reached"},
 				"502": {Description: "OTLP backend failed, timed out or returned an oversized response"},

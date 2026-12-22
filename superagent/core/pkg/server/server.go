@@ -332,6 +332,9 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 
 func coreFailure(err error) (int, coreHTTPError) {
 	var e *model.Error
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return http.StatusRequestEntityTooLarge, coreHTTPError{Error: model.Problem("request_too_large", "Request exceeds the body limit")}
+	}
 	if !errors.As(err, &e) {
 		e = model.Problem("unavailable", "operation failed")
 	}

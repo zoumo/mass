@@ -1,7 +1,6 @@
 package server
 
 import (
-	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -208,9 +207,9 @@ func decodeScheduledTaskBody(w http.ResponseWriter, r *http.Request, input any) 
 	if err != nil || contentType != "application/json" {
 		return model.Problem("invalid_argument", "Content-Type must be application/json")
 	}
-	body, err := io.ReadAll(httpMaxBytesReader(w, r.Body, 1<<20))
+	body, err := readRequestBody(w, r, 1<<20)
 	if err != nil {
-		return model.Problem("invalid_argument", "scheduled task request exceeds the body limit or cannot be read")
+		return err
 	}
 	return decodeStrict(body, input)
 }

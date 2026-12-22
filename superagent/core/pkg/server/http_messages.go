@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
@@ -62,7 +63,8 @@ func (s *Server) postTriggerMessage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, model.Problem("invalid_argument", "Content-Type must be application/json"))
 		return
 	}
-	receipt, err := s.store.routingService.SubmitChannelMessage(r.Context(), source, r.Body)
+	body := httpMaxBytesReader(w, r.Body, corehttp.MaxRequestBytes)
+	receipt, err := s.store.routingService.SubmitChannelMessage(r.Context(), source, body)
 	if err != nil {
 		s.fail(w, err)
 		return

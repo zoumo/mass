@@ -24,6 +24,7 @@ import (
 	tracedata "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/zoumo/mass/internal/otlpexport"
@@ -192,16 +193,24 @@ func TestObserverTelemetryGateway(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, observerRequest(t, endpoint, http.MethodPost, path, observerContentType, nil, header).status)
 		require.Equal(t, http.StatusForbidden, observerRequest(t, endpoint, http.MethodGet, observerAPI+"capabilities", "", nil, header).status)
 	}
-	large := strings.Repeat("x", (1<<20)+1)
+	const limit = 32 << 20
+	// Pad a valid export with an unknown field, discarded by the gateway.
+	payload, err := io.ReadAll(browserTracePayload(t, 1))
+	require.NoError(t, err)
+	payload = protowire.AppendTag(payload, 100, protowire.BytesType)
+	remaining := limit - len(payload)
+	payload = protowire.AppendBytes(payload, make([]byte, remaining-protowire.SizeVarint(uint64(remaining))))
+	require.Len(t, payload, limit)
+	payload = append(payload, 0)
 	require.Equal(t, http.StatusRequestEntityTooLarge,
-		observerRequest(t, endpoint, http.MethodPost, path, observerContentType, strings.NewReader(large)).status)
+		observerRequest(t, endpoint, http.MethodPost, path, observerContentType, bytes.NewReader(payload)).status)
 	require.Equal(t, http.StatusRequestEntityTooLarge,
-		observerRequest(t, endpoint, http.MethodPost, path, observerContentType, io.LimitReader(strings.NewReader(large), int64(len(large)))).status)
+		observerRequest(t, endpoint, http.MethodPost, path, observerContentType, io.LimitReader(bytes.NewReader(payload), int64(len(payload)))).status)
 	require.Equal(t, http.StatusBadRequest,
 		observerRequest(t, endpoint, http.MethodPost, path, observerContentType, strings.NewReader("malformed")).status)
 	require.Empty(t, forwarded)
 
-	res := observerRequest(t, endpoint, http.MethodPost, path, observerContentType, browserTracePayload(t, 1),
+	res := observerRequest(t, endpoint, http.MethodPost, path, observerContentType, bytes.NewReader(payload[:limit]),
 		[2]string{"Authorization", "browser-auth"}, [2]string{"Cookie", "session=private"}, [2]string{"Origin", endpoint},
 		[2]string{"Traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}, [2]string{"X-Private", "discard"})
 	require.Equal(t, http.StatusOK, res.status)
