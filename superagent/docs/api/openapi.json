@@ -9990,24 +9990,6 @@
             },
             "description": "Resource not found"
           },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
-            "headers": {
-              "Retry-After": {
-                "description": "Delay in seconds",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
-          },
           "503": {
             "content": {
               "application/json": {
