@@ -1,0 +1,21 @@
+superagent/core/pkg/server/http_session_binding.go
+  s_abde333da2c38c::t_b0ed10e4fe8e9d 62-65,67-71
+superagent/core/pkg/server/http_limits_test.go
+  s_abde333da2c38c::t_b0ed10e4fe8e9d 19,46-51,53-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "6c87ed5673131d5e18437ad1467f3dceadc531a1",
+  "prompts": {},
+  "sessions": {
+    "s_abde333da2c38c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29be5-fa67-73b1-b552-56df33548eb7",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
