@@ -13,7 +13,7 @@ test('Issue block changes agree across MCP, CLI, HTTP and the refreshed observer
   const read = async (path: string) => (await request.get(api + path)).json()
   await page.goto(endpoint + '/console/issue?id=' + receipt.id)
   await page.getByRole('button', {name:'暂停自动刷新'}).click()
-  const list = page.getByLabel('最近的 Issue').getByRole('link', {name:receipt.title})
+  const card = page.locator(`.lane-card[href="/console/issue?id=${receipt.id}"]`)
   const detail = page.getByRole('article', {name:'当前 Issue'})
   const explanation = detail.getByLabel('状态说明')
   let since = receipt.createdAt
@@ -36,7 +36,11 @@ test('Issue block changes agree across MCP, CLI, HTTP and the refreshed observer
     expect(changes.updatedThrough).toBeTruthy()
     since = changes.updatedThrough
     await page.getByRole('button', {name:'刷新', exact:true}).click()
-    await expect(list).toContainText(label)
+    await expect(detail.getByText(label, {exact:true}).first()).toBeVisible()
+    await page.getByRole('link', {name:'返回看板'}).click()
+    await expect(card).toContainText(receipt.title)
+    await expect(card).toContainText(label)
+    await card.click()
     await expect(detail.getByText(label, {exact:true}).first()).toBeVisible()
     if (text) await expect(explanation.getByTestId('structured-content')).toHaveText(text)
     else await expect(explanation).toHaveCount(0)

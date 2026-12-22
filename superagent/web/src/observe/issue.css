@@ -1,31 +1,42 @@
-.issue-detail .source-tag { color: #a5eab9; background: #102d24; border-color: #28533c }
-.issue-acceptance { margin-block: 12px; color: #a5eab9 }
-.issue-links { overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px }
-.issue-links a, .issue-fact a { color: #80e5d8 }
-.issue-links a:hover, .issue-fact a:hover { text-decoration: underline }
+.issue-acceptance li > span { display: block; padding: 0 9px 6px 33px; overflow-wrap: anywhere; color: var(--muted); font-size: 11px; }
 .issue-filters { display: flex; gap: 2px; padding: 2px; background: var(--canvas); border: 1px solid var(--line); border-radius: 7px; }
 .issue-filters a { color: var(--muted); padding: 3px 10px; border: 1px solid transparent; border-radius: 5px; font-size: 12px }
-.issue-filters a[aria-current] { color: var(--text); background: #173144; border-color: #345468; font-weight: 650 }
-.issue-feed li + li { border-top: 1px solid var(--line) }
+.issue-filters a:hover { color: var(--text); background: var(--panel-raised) }
+.issue-filters a[aria-current] { color: var(--text); background: var(--wb-selected); font-weight: 650 }
+.issue-feed > li + li { border-top: 1px solid var(--line) }
 .issue-feed summary { display: grid; grid-template-columns: 18px minmax(0,1fr) 16px; align-items: start; gap: 12px; padding: 14px 19px; list-style: none }
-.issue-feed summary:hover { background: #0c1a2a }
+.issue-feed summary:hover { background: var(--panel-raised) }
 .issue-feed summary:focus-visible { outline-offset: -3px }
 .issue-feed summary > svg { margin-top: 3px }
-.issue-msg-icon { color: var(--teal) }
-.issue-ticket-icon { color: #a7bfdf }
+.issue-msg-icon { color: var(--wb-message) }
+.issue-ticket-icon { color: var(--wb-ticket) }
 .issue-chevron { color: var(--muted) }
 .issue-feed details[open] > summary .issue-chevron { transform: rotate(180deg) }
 .issue-row-meta { display: flex; gap: 12px; margin-bottom: 3px; color: var(--muted); font-size: 11px }
-.issue-row-object { margin-left: 9px; color: #d0dfef }
+.issue-row-object { margin-left: 9px; color: var(--text) }
 .issue-row-text strong { font-weight: 640 }
-.issue-row-text small { display: inline-block; margin-left: 9px; font-size: 11px; color: #c7d8e8 }
+.issue-row-text small { display: inline-block; margin-left: 9px; font-size: 11px; color: var(--muted) }
 .issue-row-text p { color: var(--muted); font-size: 13px }
-.issue-row-facts { margin: 0 clamp(12px,3vw,48px) 14px; padding: 14px; border-left: 2px solid var(--line); background: #0a1726; border-radius: 0 6px 6px 0; font-size: 13px }
+.issue-row-facts { margin: 0 clamp(12px,3vw,48px) 14px; padding: 14px; background: var(--canvas); border-radius: var(--radius-sm); font-size: 13px }
 .issue-row-facts dl { display: grid; gap: 6px; margin-bottom: 12px }
 .issue-fact { display: grid; grid-template-columns: minmax(75px,auto) minmax(0,1fr); gap: 12px }
 .issue-fact dt { color: var(--muted) }
-.issue-fact dd, .issue-fact pre { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; font: inherit }
+.issue-fact dd { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; font: inherit }
 .issue-fact pre { max-height: 280px; overflow: auto }
+.issue-subtasks { display: flex; flex-direction: column; max-height: clamp(260px, 42dvh, 384px); }
+.issue-subtasks > ul { overflow: auto; scrollbar-gutter: stable; }
+.issue-subtasks li + li { border-top: 1px solid var(--line-soft); }
+.issue-subtasks li a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+}
+.issue-subtasks li a:hover { background: var(--panel-raised); }
+.issue-subtasks li a:focus-visible { outline-offset: -3px; }
+.issue-subtasks li strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 550; }
+.issue-subtasks li small { display: block; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 760px) {
   .issue-feed summary { padding: 12px; gap: 8px }
   .issue-row-object { display: block; margin-left: 0 }

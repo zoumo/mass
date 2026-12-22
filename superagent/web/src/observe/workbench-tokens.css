@@ -1,0 +1,138 @@
+:root {
+  --wb-card-shadow: inset 0 0 0 1px rgb(255 255 255 / 5%), 0 1px 3px rgb(0 0 0 / 20%);
+  --wb-card-hover-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%), 0 2px 6px rgb(0 0 0 / 24%);
+  --wb-message: #70e5d3;
+  --wb-destructive: #b83248;
+}
+
+:root,
+:root[data-theme='c'] {
+  --wb-rail: #0a0a0d;
+  --wb-canvas: #101012;
+  --wb-lane: #1b1b1d;
+  --wb-panel: #17171a;
+  --wb-panel-raised: #242427;
+  --wb-selected: #2f2f33;
+  --wb-line: #343438;
+  --wb-line-soft: #252528;
+  --wb-control-border: #68686f;
+  --wb-text: #f5f5f6;
+  --wb-muted: #b6b6bf;
+  --wb-faint: #a1a1ab;
+  --wb-link: #bcbaff;
+  --wb-accent: #b0aaff;
+  --wb-issue: #c7b9ff;
+  --wb-ticket: #8cdbef;
+  --wb-success: #6dde99;
+  --wb-warning: #ffc158;
+  --wb-danger: #ff9090;
+  --wb-muted-status: #bebec6;
+  --wb-focus: #aba5ff;
+}
+
+:root[data-theme='b'] {
+  --wb-rail: #0b141f;
+  --wb-canvas: #07111f;
+  --wb-lane: #132640;
+  --wb-panel: #0d1b2e;
+  --wb-panel-raised: #192f4a;
+  --wb-selected: #203854;
+  --wb-line: #29496b;
+  --wb-line-soft: #1b314b;
+  --wb-control-border: #657b93;
+  --wb-text: #f3f7ff;
+  --wb-muted: #b7c8df;
+  --wb-faint: #a8bad3;
+  --wb-link: #9fc5ff;
+  --wb-accent: #7dd3fc;
+  --wb-issue: #d8b4fe;
+  --wb-ticket: #8dd3ff;
+  --wb-success: #9ae6b4;
+  --wb-warning: #fcd97b;
+  --wb-danger: #fda4af;
+  --wb-muted-status: #c1ccda;
+  --wb-focus: #bae6fd;
+}
+
+.workbench-status,
+.workbench-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  white-space: nowrap;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.15;
+  color: var(--wb-muted-status);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.workbench-status { border-radius: 999px; }
+.workbench-status-active, .workbench-status-warning { color: var(--wb-warning); }
+.workbench-status-success { color: var(--wb-success); }
+.workbench-status-danger { color: var(--wb-danger); }
+.workbench-type-issue { color: var(--wb-issue); }
+.workbench-type-ticket { color: var(--wb-ticket); }
+
+.object-path ol {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--wb-muted);
+  font-size: 12px;
+}
+
+.object-path li {
+  display: inline-flex;
+  align-items: center;
+}
+
+.object-path li + li::before {
+  content: '›';
+  padding-inline: 8px;
+  color: var(--wb-muted);
+}
+
+.object-path a,
+.object-path span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.object-path a {
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--wb-muted);
+}
+
+.object-path [aria-current='page'] {
+  color: var(--wb-text);
+  font-weight: 600;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 9px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+
+.theme-toggle:hover,
+.theme-toggle[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--wb-selected);
+}

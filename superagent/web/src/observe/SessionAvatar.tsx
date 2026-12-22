@@ -1,7 +1,6 @@
-import { createContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bot } from 'lucide-react'
 import { readObserver, useRefresh } from './observer'
-import './session-avatar.css'
 
 const labels = {
   running: '工作中',
@@ -15,7 +14,6 @@ type AvatarStatus = { ref: string; bindingId: string; state: SessionState }
 type Snapshot = { scope: string; statuses: Map<string, AvatarStatus>; expires: number }
 const freshnessMs = 10000
 
-export const SessionAvatars = createContext(new Map<string, AvatarStatus>())
 export const bindingAvatarRef = (id: string) => id ? 'binding/' + id : ''
 export const sessionStateLabel = (state: SessionState = 'unknown') => labels[state]
 

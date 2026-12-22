@@ -417,6 +417,10 @@ configs, see [Upgrading MASS](../docs/upgrading.md#superagent-core-upgrades).
 
 ### Develop the Web locally
 
+Use the [Bento Grid 2.0 layout guide](docs/modules/web-ui.md#bento-grid-20-layout)
+in the Superagent Web UI and UX standard to choose a page layout and check
+responsive behavior, interaction and accessibility.
+
 Start Core on `127.0.0.1:24370`. You can use a Go-only build for the Vite
 workflow.
 

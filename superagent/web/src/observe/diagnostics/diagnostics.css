@@ -29,25 +29,21 @@
   flex-wrap: wrap;
   gap: 4px;
 }
-.diag-table-panel {
-  min-width: 0;
-  overflow: hidden;
+.diag-table-panel .panel-heading:has(.list-search) {
+  flex-wrap: wrap;
 }
-.diag-table-panel form,
+.diag-table-panel .list-search {
+  flex: 1 1 200px;
+}
+.diag-table-panel .list-search form {
+  width: min(100%, 32rem);
+  margin-left: auto;
+}
 .diag-table-panel footer {
   display: flex;
   gap: 12px;
   align-items: center;
   padding: 12px 18px;
-}
-.diag-table-panel input {
-  min-width: 0;
-  background: var(--canvas);
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-.diag-table-panel footer {
   color: var(--muted);
   justify-content: space-between;
 }
@@ -69,14 +65,16 @@
 .diag-scroll td:first-child {
   max-width: 34rem;
 }
-.diag-scroll td button,
-.record-detail a,
-.record-detail button,
-.diag-table-panel .panel-heading button {
-  color: var(--teal);
+:is(.diag-scroll td, .record-detail, .diag-table-panel .panel-heading) > button:not([data-slot]) {
+  min-height: 28px;
+  padding: 4px 7px;
+  border-radius: 6px;
   text-align: start;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  color: var(--muted);
+}
+:is(.diag-scroll td, .record-detail, .diag-table-panel .panel-heading) > button:not([data-slot]):hover {
+  background: var(--panel-raised);
+  color: var(--text);
 }
 .diag-dialog {
   position: fixed;
@@ -140,8 +138,7 @@
   font-size: 13px;
   border-radius: 6px;
 }
-.record-detail ul,
-.record-detail ol {
+.record-detail :is(ul, ol):not(.markdown-text *) {
   padding-left: 18px;
   list-style: disc;
 }

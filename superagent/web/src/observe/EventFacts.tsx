@@ -1,3 +1,4 @@
+import WorkbenchLink from './WorkbenchLink'
 import { stateLabel } from '../workbench'
 import { observerHome, viewHref } from './observer'
 import StructuredContent, { type StructuredBody } from './StructuredContent'
@@ -28,12 +29,13 @@ export type EventContent = {
   refs?: { kind: string; id: string }[]
 }
 
-function refLink(kind: string, id: string) {
+function reference(kind: string, id: string) {
   switch (kind) {
-    case 'trigger_message': return viewHref('message', id)
-    case 'ticket': return viewHref('ticket', id)
-    case 'internal_event': return observerHome + '?' + new URLSearchParams({view: 'internal-events', id})
-    case 'outbox': return observerHome + '?' + new URLSearchParams({view: 'outbox', id})
+    case 'trigger_message': return <WorkbenchLink variant="object" kind="message" href={viewHref('message', id)}>{id}</WorkbenchLink>
+    case 'ticket': return <WorkbenchLink variant="object" kind="ticket" href={viewHref('ticket', id)}>{id}</WorkbenchLink>
+    case 'internal_event': return <WorkbenchLink kind="event" href={observerHome + '?' + new URLSearchParams({ view: 'internal-events', id })}>{id}</WorkbenchLink>
+    case 'outbox': return <WorkbenchLink kind="outbox" href={observerHome + '?' + new URLSearchParams({ view: 'outbox', id })}>{id}</WorkbenchLink>
+    default: return id
   }
 }
 
@@ -41,8 +43,7 @@ export default function EventFacts({ event }: { event: EventContent }) {
   return <>
     {event.content && <StructuredContent content={event.content}/>}
     {!!event.refs?.length && <ul>{event.refs.map(({kind, id}, index) => {
-      const href = refLink(kind, id)
-      return <li key={kind + '/' + id + '/' + index}>{kind === 'pull_request' ? 'PR' : kind} · {href ? <a href={href}>{id}</a> : id}</li>
+      return <li key={kind + '/' + id + '/' + index}>{kind === 'pull_request' ? 'PR' : kind} · {reference(kind, id)}</li>
     })}</ul>}
   </>
 }

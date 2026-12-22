@@ -1,11 +1,15 @@
+import WorkbenchLink from './WorkbenchLink'
 import CopyLink from './CopyLink'
+import { MarkdownText } from './StructuredContent'
+import { markdownPreview } from './markdownPreview'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, ChevronDown, ChevronRight, GitBranch, List, Undo2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, GitBranch, List, Undo2 } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { formatTime, messageTitle, eventStatusLabel, routeRequestDeliveryLabel, routingResultLabel, sourceLabel, type Page, type RoutingStatus } from '../workbench'
-import { observerHome, navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { observerHome, navigate, useFlowPages, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
+import { recordViewHref } from './ObjectContext'
 import './router.css'
 
 type RouterMessage = {
@@ -17,7 +21,7 @@ type RouterMessage = {
 type InternalEvent = {
   event_id: string; kind: string; status: string; createdAt: string; sentAt?: string
   sender: { kind: string }; recipient: { kind: string }; issueId?: string
-  returnedEventId?: string; returned: boolean; internal_info?: string; traceAssociations?: TraceAssociation[]
+  ticketId?: string; sessionBindingId?: string; returnedEventId?: string; returned: boolean; internal_info?: string; traceAssociations?: TraceAssociation[]
 }
 function activity(kind: string, returned?: string, sender?: string) {
   if (returned) return '退回'
@@ -26,7 +30,7 @@ function activity(kind: string, returned?: string, sender?: string) {
 }
 
 function IssueLink({ id, title }: { id: string; title?: string }) {
-  return <a className="router-issue" href={viewHref('issue', id)}>{title || id}<ArrowUpRight size={12}/></a>
+  return <WorkbenchLink kind="issue" variant="object" href={viewHref('issue', id)}>{title || id}</WorkbenchLink>
 }
 
 function EventFacts({ row }: { row: InternalEvent }) {
@@ -36,7 +40,7 @@ function EventFacts({ row }: { row: InternalEvent }) {
     <dt>登记时间</dt><dd><time dateTime={row.createdAt}>{row.createdAt}</time></dd>
     {row.sentAt && <><dt>Session 受理时间</dt><dd><time dateTime={row.sentAt}>{row.sentAt}</time></dd></>}
     {(row.kind === 'routed_message' || row.returnedEventId) && <>
-      <dt>{row.returnedEventId ? '退回理由' : row.sender.kind === 'core' ? '直投依据' : '分发理由'}</dt><dd className="router-full-reason">{row.internal_info || '原因未记录'}</dd>
+      <dt>{row.returnedEventId ? '退回理由' : row.sender.kind === 'core' ? '直投依据' : '分发理由'}</dt><dd>{row.internal_info ? <MarkdownText text={row.internal_info}/> : '原因未记录'}</dd>
     </>}
   </dl>
 }
@@ -53,18 +57,23 @@ function OriginalRoutingEvent({ id }: { id: string }) {
 
 function RouterHistory({ message, copyHref }: { message: RouterMessage; copyHref: string }) {
   const list = usePages<InternalEvent>('internal-events?' + new URLSearchParams({ messageId: message.id, limit: '20', trace: 'true' }))
-  return <section className="router-history" aria-label="路由事件记录">
-    <div className="router-history-heading"><h3>路由事件记录</h3><a href={viewHref('metrics', '', { metric: 'mcp_rate', role: 'router' })}>Router 指标</a><CopyLink href={copyHref}/><a href={viewHref('message', message.id)}>查看消息路径<ArrowUpRight size={14}/></a></div>
+  return <section className="router-history paged-panel nested-page" aria-label="路由事件记录">
+    <div className="router-history-heading">
+      <h3>路由事件记录</h3>
+      <WorkbenchLink kind="metrics" href={viewHref('metrics', '', { metric: 'mcp_rate', role: 'router' })}>Router 指标</WorkbenchLink>
+      <CopyLink href={copyHref}/>
+      <WorkbenchLink kind="path" label="查看消息路径" href={viewHref('message', message.id, { threadId: '' })}>消息路径</WorkbenchLink>
+    </div>
     {list.error && <p role="alert" className="read-error">{list.error}{list.data && ' · 快照已过时'}</p>}
     {!list.data && !list.error && <p className="empty">正在读取事件…</p>}
     {list.data?.length === 0 && <p className="empty">事件记录缺失</p>}
-    <ol>{list.data?.map(row => {
+    <ol className="page-body" key={list.path}>{list.data?.map(row => {
       const action = activity(row.kind, row.returnedEventId, row.sender.kind)
       const title = message.targets.find(t => t.issueId === row.issueId)?.title || (message.activityIssueId === row.issueId ? message.activityIssueTitle : undefined)
       const issue = row.issueId && <IssueLink id={row.issueId} title={title}/>
       const label = (kind: string) => kind === 'issue' ? issue || 'Issue' : kind === 'router' ? 'Router' : kind === 'core' ? 'Core' : kind
       return <li key={row.event_id}>
-        <div className="router-event"><strong>{row.kind === 'routed_message' && (row.returned || row.status === 'superseded') ? '历史' + action : action}</strong><span>{label(row.sender.kind)} → {label(row.recipient.kind)}</span><span className="router-status">投递 · {eventStatusLabel(row.status)}{row.returned && ' · 已退回'}</span></div>
+        <div className="router-event"><strong>{row.kind === 'routed_message' && (row.returned || row.status === 'superseded') ? '历史' + action : action}</strong><span>{label(row.sender.kind)} → {label(row.recipient.kind)}</span><span className="router-status">状态 · {eventStatusLabel(row.status)}{row.returned && ' · 已退回'}</span><span className="router-status">类型 · {row.kind}</span>{row.internal_info && <span className="router-status">摘要 · {markdownPreview(row.internal_info)}</span>}<WorkbenchLink kind="event" label="查看事件记录" href={recordViewHref('internal-events', row.event_id, { messageId: message.id })}>事件记录</WorkbenchLink></div>
         <EventFacts row={row}/>
         {row.returnedEventId && <OriginalRoutingEvent id={row.returnedEventId}/>}
       </li>
@@ -82,12 +91,12 @@ function routerLanes(row: RouterMessage, limit: string): FlowLane[] {
   const lanes: FlowLane[] = []
   function evidence(id: string, reason?: string) {
     return <div className="router-flow-evidence">
-      {reason && <p>{reason}</p>}
-      <a href={observerHome + '?' + new URLSearchParams({ view: 'internal-events', id })}>事件记录 · {id}<ArrowUpRight size={13}/></a>
+      {reason && <MarkdownText text={reason}/>}
+      <WorkbenchLink kind="event" href={observerHome + '?' + new URLSearchParams({ view: 'internal-events', id })}>事件记录 · {id}</WorkbenchLink>
     </div>
   }
   function edge(action: string, reason?: string) {
-    const text = reason || '原因未记录'
+    const text = markdownPreview(reason) || '原因未记录'
     const chars = Array.from(text)
     return action + ' · ' + (chars.length > 24 ? chars.slice(0, 24).join('') + '…' : text)
   }
@@ -104,14 +113,15 @@ function routerLanes(row: RouterMessage, limit: string): FlowLane[] {
   }
   // A Message can be pending again while another branch still has an active target.
   if (!row.targets.length || state !== 'routed') {
-    const detail = state === 'ignored' ? ' · ' + (row.routing?.ignoreReason || '原因未记录') : state === 'routed' ? ' · 目标事件记录缺失' : ''
+    const detail = state === 'ignored' ? ' · ' + (markdownPreview(row.routing?.ignoreReason) || '原因未记录') : state === 'routed' ? ' · 目标事件记录缺失' : ''
     lanes.push({ id: row.id + '-outcome', nodes: [message, router, { kind: 'state', label: outcome + detail }], edges: ['进入路由', '当前结果'],
       detail: <div className="router-flow-evidence"><p>最后可核实活动 · {activity(row.activityKind, row.returnedEventId, row.activitySender)}登记 <time dateTime={row.activityAt}>{row.activityAt}</time></p>{evidence(row.activityId)}</div> })
   }
   return lanes
 }
 
-function RouterFlow({ messages, selected, limit }: { messages: RouterMessage[]; selected?: RouterMessage; limit: string }) {
+function RouterFlow({ list, selected, limit }: { list: ReturnType<typeof useFlowPages<RouterMessage>>; selected?: RouterMessage; limit: string }) {
+  const messages = list.flow.data || []
   const shown = selected ? [selected] : messages
   const totals = new Map<string, number>()
   for (const row of messages) {
@@ -121,6 +131,7 @@ function RouterFlow({ messages, selected, limit }: { messages: RouterMessage[]; 
   const counts = Array.from(totals, ([label, total]) => label + ' ' + total)
   const scope = selected ? '当前消息' : '按最近活动排序'
   return <div className="router-flow" data-testid="router-flow"><PerspectiveFlow title="Router 处理流程"
+    scope={selected ? 'message/' + selected.id : 'all'} source={selected ? undefined : list.flow}
     description={['已载入 ' + messages.length + ' 条消息', ...counts, scope].join(' · ')}
     lanes={shown.flatMap(row => routerLanes(row, limit))}/></div>
 }
@@ -136,9 +147,9 @@ function RouterRow({ row, open, toggle, copyHref }: { row: RouterMessage; open: 
       <div><span className={'router-outcome ' + (state || '')}>{routingResultLabel(row.routing)}</span>
         {row.routing?.requestStatus && <p className="router-muted">{routeRequestDeliveryLabel(row.routing.requestStatus)}</p>}</div>
       <div className="router-reasons">
-        {state === 'ignored' && <span>{row.routing?.ignoreReason || '原因未记录'}</span>}
-        {row.returnedEventId && <div className="router-brief"><small>退回{row.activityIssueId && <> · <IssueLink id={row.activityIssueId} title={row.activityIssueTitle}/></>}</small><span>{row.activityReason || '原因未记录'}</span></div>}
-        {row.targets.map(target => <div key={target.id} className="router-brief"><IssueLink id={target.issueId} title={target.title}/><span>{target.reason || '原因未记录'}</span>
+        {state === 'ignored' && <span>{markdownPreview(row.routing?.ignoreReason) || '原因未记录'}</span>}
+        {row.returnedEventId && <div className="router-brief"><small>退回{row.activityIssueId && <> · <IssueLink id={row.activityIssueId} title={row.activityIssueTitle}/></>}</small><span>{markdownPreview(row.activityReason) || '原因未记录'}</span></div>}
+        {row.targets.map(target => <div key={target.id} className="router-brief"><IssueLink id={target.issueId} title={target.title}/><span>{markdownPreview(target.reason) || '原因未记录'}</span>
           <small>{state === 'pending' && '仍有效目标 · '}投递 · {eventStatusLabel(target.status)}</small></div>)}
         {!row.targets.length && state === 'routed' && <span className="router-muted">目标事件记录缺失</span>}
         {!row.targets.length && !row.returnedEventId && state === 'pending' && <span className="router-muted">等待 Router 选择目标</span>}
@@ -155,7 +166,15 @@ export default function RouterView({ query }: ViewProps) {
   const selected = query.get('id') || ''
   const copyHref = viewHref('router', selected, { limit: value })
   const path = 'messages?view=router&limit=' + limit
-  const list = usePages<RouterMessage>(path)
+  // Keep the diagram on its original cursor chain when the list changes limit.
+  const flowLimit = history.state?.observerRouterFlowLimit || limit
+  const flowPath = 'messages?view=router&limit=' + flowLimit
+  useLayoutEffect(() => {
+    history.replaceState({ ...history.state, observerRouterFlowLimit: flowLimit }, '')
+  }, [flowLimit])
+  const shared = useFlowPages<RouterMessage>(flowPath, 'independent')
+  const resized = usePages<RouterMessage>(path === flowPath ? '' : path)
+  const list = path === flowPath ? shared : resized
   const onPage = list.data?.find(row => row.id === selected)
   const selectedRecord = useRecord<Page<RouterMessage>>(selected && (list.data || list.error) && !onPage ? 'messages?view=router&includeDirect=true&messageId=' + encodeURIComponent(selected) : '')
   const scroll = useRef<HTMLDivElement>(null)
@@ -176,18 +195,25 @@ export default function RouterView({ query }: ViewProps) {
     navigate(viewHref('router', id === selected ? '' : id, { limit }))
   }
   const flowSelection = selected ? rows.find(row => row.id === selected) : undefined
-  const showFlow = selected ? Boolean(flowSelection) : Boolean(list.data?.length)
+  const showFlow = selected ? Boolean(flowSelection) : Boolean(shared.flow.data?.length || shared.flow.next)
   return <div className="router-workspace">
-    {showFlow && <RouterFlow messages={list.data || []} selected={flowSelection} limit={limit}/>}
-    <section className="panel router-panel" aria-label="最近路由消息">
+    {showFlow && <RouterFlow list={shared} selected={flowSelection} limit={limit}/>}
+    <section className="panel paged-panel router-panel" aria-label="最近路由消息">
     <header className="panel-heading"><div className="panel-title"><GitBranch size={17}/><h2>最近路由消息</h2></div>
-      <label className="router-limit">每页<select value={limit} onChange={event => navigate(viewHref('router', selected, { limit: event.target.value }))}>
-        {[20, 50, 100].map(n => <option value={n} key={n}>{n} 条</option>)}</select></label></header>
+      <label className="page-size">每页<select aria-label="最近路由消息每页条数" value={limit} onChange={event => {
+        const size = event.target.value
+        const params = new URLSearchParams(query)
+        params.set('limit', size)
+        navigate(viewHref('router') + '?' + params, 'messages?view=router&limit=' + size)
+      }}>
+        {[20, 50, 100].map(size => <option key={size} value={size}>{size} 条</option>)}
+      </select></label>
+    </header>
     <div className="router-columns router-grid" aria-hidden="true"><span>消息</span><span>当前结果</span><span>目标与理由</span><span>最近活动</span></div>
     {list.error && <p role="alert" className="read-error">{list.error}{list.data && ' · 快照已过时'}</p>}
     {selectedRecord.error && <p role="alert" className="read-error">{selectedRecord.error}{selectedRecord.data && ' · 快照已过时'}</p>}
     {selectedRecord.data?.items.length === 0 && <p className="empty">此消息的 Router 记录缺失</p>}
-    <div className="object-scroll router-scroll" ref={scroll} onScroll={event => {
+    <div className="object-scroll page-body router-scroll" ref={scroll} onScroll={event => {
       history.replaceState({ ...history.state, observerScroll: { ...history.state?.observerScroll, [path]: event.currentTarget.scrollTop } }, '')
     }}>
       {!list.data && !list.error && <p className="empty">正在读取路由消息…</p>}

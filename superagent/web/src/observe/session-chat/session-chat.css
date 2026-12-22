@@ -1,100 +1,132 @@
 /* Session chat shares the observer palette and gives the transcript its own reading width. */
-.sc-observer { background: #0a101a }
-.sc-observer .topbar { background: #0b121d; border-color: #202e42 }
-.sc-selector { display: flex; gap: 2px; padding: 3px; background: #101b2b; border: 1px solid #202e42; border-radius: 9px }
+.sc-selector { display: flex; gap: 2px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px }
 .sc-selector button { color: var(--muted) }
-.sc-selector button[aria-pressed=true] { background: #203047; color: var(--text) }
-.sc-main { width: 100%; padding: 0 }
-.sc-width { width: min(100% - 48px, 740px); margin-inline: auto; min-width: 0 }
-.sc-chat { display: grid; grid-template-rows: auto minmax(180px, 1fr) auto; height: max(470px, calc(100dvh - 63px)); overflow-wrap: anywhere }
-.sc-chat-header { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding-block: 18px 14px; border-bottom: 1px solid #233146 }
-.sc-avatar { display: grid; flex: none; place-items: center; width: 36px; height: 36px; background: #162c34; border: 1px solid #24454d; border-radius: 10px; color: #8ddbd1 }
+.sc-observer .sc-main {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 470px;
+  padding: var(--page-padding-block) var(--page-padding-inline);
+}
+.sc-main > .sc-chat { flex: 1; min-height: 0; }
+.sc-back, .sc-demo-link {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+}
+.sc-back:hover, .sc-demo-link:hover { color: var(--text); background: var(--panel-raised); }
+.sc-width { width: min(calc(100% - 48px), 740px); margin-inline: auto; min-width: 0 }
+.sc-chat { display: grid; grid-template-rows: auto minmax(180px, 1fr) auto; overflow-wrap: anywhere }
+.sc-chat-header { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding-block: 18px 14px; border-bottom: 1px solid var(--line-soft) }
+.sc-avatar { display: grid; flex: none; place-items: center; width: 36px; height: 36px; background: var(--panel-raised); border: 1px solid var(--line); border-radius: 10px; color: var(--wb-accent) }
 .sc-chat-title { flex: 1; min-width: 0 }
 .sc-chat-title :is(h1, h2) { font-size: 17px; font-weight: 650; line-height: 1.35 }
 .sc-chat-title p, .sc-subtle, .sc-stream-title span, .sc-popover { color: var(--muted); font-size: 12px }
 .sc-header-actions, .sc-actions { display: flex; align-items: center; gap: 7px }
 .sc-header-actions { flex: none; color: var(--muted); gap: 3px }
-.sc-header-actions button[aria-pressed=true] { background: #1c293b; color: var(--text) }
 .sc-menu > summary { display: grid; place-items: center; list-style: none; border-radius: 6px; width: 32px; height: 32px }
 .sc-menu > summary::-webkit-details-marker, .sc-activity > summary::-webkit-details-marker, .sc-step > summary::-webkit-details-marker { display: none }
-.sc-menu > summary:hover, .sc-menu[open] > summary { background: #1c293b; color: var(--text) }
-.sc-popover { position: absolute; inset: calc(100% + 8px) 0 auto auto; width: min(100%, 310px); max-height: 60vh; overflow: auto; background: #111c2c; border: 1px solid #2a3b52; border-radius: 12px; padding: 14px; box-shadow: 0 12px 32px #0007 }
+.sc-menu > summary:hover, .sc-menu[open] > summary { background: var(--wb-selected); color: var(--text) }
+.sc-popover { position: absolute; inset: calc(100% + 8px) 0 auto auto; width: min(100%, 310px); max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; box-shadow: 0 12px 32px #0007 }
 .sc-popover h2 { font-size: 14px; font-weight: 650; color: var(--text); margin-block-end: 10px }
-.sc-popover dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-top: 1px solid #26364b; padding: 7px 0 }
+.sc-popover dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-top: 1px solid var(--line-soft); padding: 7px 0 }
 .sc-popover dt { flex-shrink: 0 }
 .sc-popover dd { color: var(--text); text-align: right }
 .sc-popover p { margin-block: 5px }
 .sc-scenarios { display: flex; flex-wrap: wrap; gap: 7px }
 .sc-scenarios button:first-child { width: 100% }
 .sc-scenarios small { color: var(--muted) }
-.sc-viewport { min-height: 0; overflow: auto; scrollbar-color: #33445c transparent; scrollbar-width: thin; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; overflow-anchor: none }
+.sc-viewport { position: relative; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; overflow-anchor: none }
 .sc-viewport:focus-visible { outline-offset: -2px }
 .sc-scroll-body { min-height: 100%; padding-block: 28px 22px }
 .sc-stream-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 15px }
 .sc-stream-title h2 { font-size: 16px; font-weight: 650 }
 .sc-empty { min-height: 150px; display: grid; align-content: center; justify-items: center; gap: 8px; color: var(--muted); text-align: center }
 .sc-empty strong { font-size: 16px; color: var(--text) }
-.sc-empty svg { color: #8ddbd1 }
+.sc-empty svg { color: var(--wb-accent) }
 .sc-history-more { display: flex; justify-content: center; margin-block-end: 14px }
 .sc-transcript, .sc-turn { display: grid; gap: 22px; min-width: 0 }
 .sc-transcript { gap: 36px }
 .sc-thread { color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
-.sc-turn:has(.sc-thread) { padding-inline-start: 14px; border-inline-start: 2px solid #2a3b51 }
-.sc-prompt { justify-self: end; width: fit-content; max-width: 85%; padding: 11px 16px; border-radius: 17px 17px 5px 17px; background: #1e3543; color: #f1f9fd; font-size: 15px }
+.sc-turn:has(.sc-thread) { padding-inline-start: 14px; border-inline-start: 2px solid var(--line) }
+.sc-prompt {
+  justify-self: end;
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: 0;
+  max-width: calc(100% * 2 / 3);
+  padding: 11px 16px;
+  border-radius: 17px 17px 5px 17px;
+  background: var(--wb-selected);
+  color: var(--text);
+  font-size: 15px;
+}
 .sc-reply { display: grid; gap: 12px; min-width: 0 }
-.sc-speaker { display: flex; align-items: center; gap: 8px; color: #c0cedd; font-size: 12px; font-weight: 630 }
-.sc-speaker > span { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 7px; background: #132a31; color: #8ddbd1 }
-.sc-response { font-size: 15px; line-height: 1.8; color: #e8eff9 }
+.sc-speaker { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 630 }
+.sc-speaker > span { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 7px; background: var(--panel-raised); color: var(--wb-accent) }
+.sc-response { font-size: 15px; line-height: 1.8; color: var(--text) }
+.sc-transcript .markdown-body :is(pre, code) { white-space: pre-wrap; overflow-wrap: anywhere }
+.markdown-text .sc-table-scroll { overflow-x: auto }
+.sc-table-scroll table { width: 100%; font-size: .93em; line-height: 1.6 }
+.sc-table-scroll :is(th, td) { min-width: 6em; padding: 6px 10px; border: 1px solid var(--line); text-align: start; vertical-align: top }
+.sc-table-scroll th { background: var(--panel-raised); font-weight: 650 }
 .sc-activity { width: fit-content; max-width: 100%; color: var(--muted); font-size: 12px }
 .sc-activity[open] { width: 100% }
 .sc-activity > summary, .sc-step > summary { display: flex; align-items: center; gap: 7px; list-style: none; width: fit-content; max-width: 100%; color: inherit; min-height: 28px; border-radius: 6px }
-.sc-activity > summary { padding-inline: 6px 9px; background: #131e2d; border: 1px solid #233146 }
+.sc-activity > summary { padding-inline: 6px 9px; background: var(--panel-raised); border: 1px solid var(--line-soft) }
 .sc-activity > summary:hover, .sc-step > summary:hover { color: var(--text) }
 .sc-activity svg, .sc-step svg { flex-shrink: 0 }
 .sc-chevron { transition: transform .15s ease }
 .sc-activity[open] > summary .sc-chevron, .sc-step[open] > summary .sc-chevron { transform: rotate(90deg) }
-.sc-steps { margin: 6px 0 0 12px; padding-inline-start: 10px; border-inline-start: 1px solid #2a3b51 }
+.sc-steps { margin: 6px 0 0 12px; padding-inline-start: 10px; border-inline-start: 1px solid var(--line) }
 .sc-step-body { padding: 4px 0 8px 20px }
-.sc-tool-title { color: #d2deeb }
+.sc-tool-title { color: var(--text) }
 .sc-tool-status { color: var(--muted); font-size: 11px; white-space: nowrap }
-.sc-tool-status[data-status=in_progress] { color: #e3bf81 }
-.sc-tool-status:is([data-status=failed], [data-status=declined]) { color: #fda4af }
-.sc-running { display: flex; align-items: center; gap: 8px; margin-block-start: 16px; color: #b7c8da; font-size: 12px }
+.sc-tool-status:is([data-status=in_progress], [data-status=pending]) { color: var(--wb-warning) }
+.sc-tool-status[data-status=completed] { color: var(--wb-success) }
+.sc-tool-status:is([data-status=failed], [data-status=declined]) { color: var(--wb-danger) }
+.sc-running { display: flex; align-items: center; gap: 8px; margin-block-start: 16px; color: var(--muted); font-size: 12px }
 .sc-running span, .sc-status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none }
-.sc-running span { color: #71dace; animation: sc-pulse 1.5s ease-in-out infinite }
+.sc-running span { color: var(--wb-warning); animation: sc-pulse 1.5s ease-in-out infinite }
 @keyframes sc-pulse { 50% { opacity: .4 } }
 @media (prefers-reduced-motion: reduce) { .sc-running span { animation: none } }
-.sc-interaction-card { --event-accent: #edc98e; padding: 12px 15px; background: #171f29; border: 1px solid #413a32; border-radius: 10px }
+.sc-interaction-card { --event-accent: var(--wb-warning); padding: 12px 15px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px }
 .sc-event-only { text-align: center; padding: 24px 0 }
 .sc-events { display: grid; gap: 12px; padding-bottom: 10px }
 .sc-event-card {
-  --event-accent: #b2c5dc;
-  --event-border: color-mix(in srgb, var(--event-accent) 30%, var(--panel));
+  --event-accent: var(--muted);
+  --event-border: var(--line);
   min-width: 0;
   padding: 10px 13px;
+  padding-inline-start: 15px;
   border: 1px solid var(--event-border);
-  border-inline-start: 3px solid var(--event-border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--event-accent) 7%, var(--panel));
+  background: var(--panel);
 }
-.sc-event-card[data-tone=user] { --event-accent: #70e5d3; border-radius: 13px 13px 3px 13px }
+.sc-event-card[data-tone=user] { --event-accent: var(--wb-message); border-radius: 13px 13px 3px 13px }
 .sc-event-card[data-tone=reply] { --event-accent: #88b6ff; border-radius: 13px 13px 13px 3px }
 .sc-event-card[data-tone=reply-stream] { --event-accent: #7ee2fb; border-style: dashed }
-.sc-event-card[data-tone=thinking] { --event-accent: #c8a7ff; border-inline-start-style: double }
+.sc-event-card[data-tone=thinking] { --event-accent: #c8a7ff }
 .sc-event-card[data-tone=thinking-stream] { --event-accent: #e1a9fa; border-style: dashed }
-.sc-event-card[data-tone=tool-call] { --event-accent: #f6cb80 }
+.sc-event-card[data-tone=tool-call] { --event-accent: var(--wb-warning) }
 .sc-event-card[data-tone=tool-stream] { --event-accent: #f5b190; border-style: dashed }
-.sc-event-card[data-tone=tool-result] { --event-accent: #83deac }
+.sc-event-card[data-tone=tool-result] { --event-accent: var(--wb-success) }
 .sc-event-card[data-tone=state] { --event-accent: #a7c5ec }
-.sc-event-card:is([data-tone=state][data-status=running], [data-tone=state][data-status=requires_action]) { --event-accent: #f2cf76 }
-.sc-event-card[data-tone=error] { --event-accent: #fda4af; border-inline-start-color: var(--event-accent) }
+.sc-event-card[data-tone=error] { --event-accent: var(--wb-danger) }
 .sc-event-card[data-tone=info] { --event-accent: #a9c6eb }
 .sc-event-card[data-tone=config] { --event-accent: #aab6ff }
 .sc-event-card[data-tone=commands] { --event-accent: #8cdfeb }
 .sc-event-card[data-tone=usage] { --event-accent: #a6df91 }
-.sc-event-card[data-tone=interaction] { --event-accent: #ffcd78; border-inline-start-color: var(--event-accent) }
-.sc-event-card[data-tone=settled] { --event-accent: #91d9b4; border-inline-start-style: double }
-.sc-event-card:is([data-status=failed], [data-status=declined], [data-status=cancelled], [data-status=expired], [data-status=canceled]) { --event-accent: #f6a4ae }
+.sc-event-card[data-tone=interaction] { --event-accent: var(--wb-warning) }
+.sc-event-card[data-tone=settled] { --event-accent: var(--wb-success) }
+.sc-event-card:is([data-status=running], [data-status=requires_action], [data-status=in_progress], [data-status=pending]) { --event-accent: var(--wb-warning) }
+.sc-event-card:is([data-status=completed], [data-status=answered]) { --event-accent: var(--wb-success) }
+.sc-event-card:is([data-status=failed], [data-status=declined], [data-status=blocked]) { --event-accent: var(--wb-danger) }
+.sc-event-card:is([data-status=cancelled], [data-status=expired], [data-status=canceled]) { --event-accent: var(--wb-muted-status) }
 .sc-row-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--event-accent); font-size: 12px }
 .sc-row-heading time { margin-inline-start: auto }
 .sc-row-heading time, .sc-event-body time { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums }
@@ -110,58 +142,81 @@
 .sc-event-json code { margin-inline-start: 4px; color: var(--muted) }
 .sc-tool-section { margin-block: 7px }
 .sc-tool-section > small { display: block; margin-block-end: 3px }
-.sc-tool-log { padding: 6px 9px; border-radius: 5px; background: #050c16; color: var(--event-accent); font: 12px/1.55 ui-monospace, monospace }
+.sc-tool-log { padding: 6px 9px; border-radius: 5px; background: var(--canvas); color: var(--event-accent); font: 12px/1.55 ui-monospace, monospace }
 .sc-config-list, .sc-command-list { display: grid; gap: 4px }
 .sc-config-list > div, .sc-command-list > li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 9px; padding: 5px 8px; border-radius: 5px; background: color-mix(in srgb, var(--event-accent) 6%, transparent); font-size: 12px }
 .sc-config-list > div { justify-content: space-between }
 .sc-usage { display: grid; gap: 6px }
 .sc-usage-block { display: grid; gap: 4px; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--event-accent) 5%, transparent) }
 .sc-usage-block .sc-event-inline time { margin-inline-start: auto }
-.sc-usage progress { display: block; width: 100%; height: 6px; margin-block: 3px; border: 0; border-radius: 9px; overflow: hidden; background: #050c16; color: var(--event-accent); accent-color: var(--event-accent) }
-.sc-usage progress::-webkit-progress-bar { background: #050c16 }
+.sc-usage progress { display: block; width: 100%; height: 6px; margin-block: 3px; border: 0; border-radius: 9px; overflow: hidden; background: var(--canvas); color: var(--event-accent); accent-color: var(--event-accent) }
+.sc-usage progress::-webkit-progress-bar { background: var(--canvas) }
 .sc-usage progress::-webkit-progress-value { background: var(--event-accent) }
 .sc-text { white-space: pre-wrap }
 .sc-viewport img { max-width: min(100%, 440px); max-height: 350px; object-fit: contain; border-radius: 6px }
 .sc-viewport audio { max-width: 100%; display: block; margin-top: 5px }
-.sc-viewport a { color: var(--teal); text-decoration: underline }
-.sc-main pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #aec5dc; background: #050c16; padding: 7px 9px; border-radius: 6px; margin-top: 4px; font-size: 12px; max-height: 240px; overflow: auto }
+.sc-main pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); background: var(--canvas); padding: 7px 9px; border-radius: 6px; margin-top: 4px; font-size: 12px; max-height: 240px; overflow: auto }
 .sc-main pre:empty { display: none }
-.sc-main summary { color: #a9c0da }
+.sc-main summary { color: var(--muted) }
 .sc-dock { padding-block: 7px 15px }
-.sc-composer { padding: 10px 11px 9px; background: #141f2f; border: 1px solid #2b3b52; border-radius: 16px; box-shadow: 0 8px 22px #03071166 }
-.sc-composer:focus-within { border-color: #587a8e }
+.sc-composer { padding: 10px 11px 9px; background: var(--panel); border: 1px solid var(--wb-control-border); border-radius: 16px; box-shadow: 0 8px 22px rgb(0 0 0 / 28%) }
+.sc-composer:focus-within { outline: 2px solid var(--wb-focus); outline-offset: 2px }
 .sc-composer textarea { display: block; width: 100%; min-height: 45px; max-height: 22vh; padding: 4px 5px; border: 0; background: transparent; resize: vertical; font-size: 15px; outline: none }
-.sc-composer textarea::placeholder { color: #92a4b9 }
+.sc-composer textarea::placeholder { color: var(--faint) }
 .sc-composer-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block-start: 4px }
 .sc-status { display: inline-flex; align-items: center; gap: 7px; padding-inline-start: 5px; font-size: 12px; color: var(--muted) }
-.sc-status[data-state=running] { color: #8ddbd1 }
-.sc-status[data-state=requires_action] { color: #edc98e }
-.sc-status[data-state=ended] { color: #fda4af }
-.sc-composer .sc-cancel { background: #c63a50; color: #fff7f8 }
-.sc-composer .sc-cancel:hover:not(:disabled) { background: #ae2c42 }
-.sc-composer .sc-cancel:disabled { background: #673041; color: #ecd5dc }
-.sc-composer .sc-send { border-radius: 50%; background: #86ddd1; color: #09322f }
-.sc-composer .sc-send:hover:not(:disabled) { background: #a7eee4 }
+.sc-status[data-state=running] { color: var(--wb-warning) }
+.sc-status[data-state=requires_action] { color: var(--wb-warning) }
+.sc-status[data-state=ended] { color: var(--wb-danger) }
+.sc-composer .sc-send { border-radius: 50% }
 .sc-composer-hint { display: flex; justify-content: space-between; gap: 10px; padding: 6px 4px 0; font-size: 11px; color: var(--muted) }
 .sc-composer-hint span:last-child { margin-inline-start: auto }
 .sc-feedback { display: flex; align-items: center; justify-content: space-between; gap: 7px }
 .sc-dock > p { margin-block-end: 5px }
-.sc-interaction textarea { display: block; width: 100%; padding: 10px; background: #0a101a; border: 1px solid #2b3b52; border-radius: 8px; resize: vertical; max-height: 18vh }
+.sc-interaction textarea { display: block; width: 100%; padding: 10px; background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; resize: vertical; max-height: 18vh }
 .sc-interaction textarea, .sc-interaction .sc-actions { margin-top: 8px }
 .sc-interaction .sc-actions { flex-wrap: wrap }
 .sc-interaction small { color: var(--muted) }
-.sc-unavailable { width: min(100% - 48px, 740px); margin: 22px auto; padding: 14px 16px }
+.sc-unavailable, .sc-rebuilt { width: min(100%, 740px); margin-inline: auto; }
+.sc-unavailable { display: flex; align-items: center; gap: 8px; padding: 14px 16px; overflow-wrap: anywhere; }
 .sc-unavailable code { overflow-wrap: anywhere }
-.sc-rebuilt { width: min(100% - 48px, 740px); margin: 14px auto 0; padding: 10px 14px; font-size: 12px }
+.sc-rebuilt { padding: 10px 14px; font-size: 12px }
 .sc-rebuilt a { margin-inline-start: 6px }
-.sc-error { color: #fda4af; margin-block: 4px; font-size: 12px }
+.sc-error { color: var(--wb-danger); margin-block: 4px; font-size: 12px }
 @media (max-width: 560px) {
   .sc-width { width: calc(100% - 26px) }
-  .sc-observer .top-inner { padding-inline: 13px }
-  .sc-observer .brand { gap: 7px }
-  .sc-chat-header { padding-block: 11px }
+  .sc-chat-header { padding-block: 11px; gap: 6px; }
+  .sc-observer .sc-chat-header { flex-wrap: wrap; }
+  .sc-selector { order: 1; }
+  .sc-observer .sc-chat-title { flex-basis: 80px; }
   .sc-header-actions button { width: 32px; padding-inline: 0 }
   .sc-header-actions button > span { display: none }
   .sc-scroll-body { padding-block-start: 19px }
   .sc-dock { padding-block-end: max(9px, env(safe-area-inset-bottom)) }
 }
+.sc-breadcrumb { display: flex; align-items: center; gap: 5px; min-width: 0; margin-inline: auto 8px; color: var(--muted); font-size: 11px }
+.sc-breadcrumb::before { content: '›'; color: var(--faint); font-size: 16px }
+.sc-breadcrumb a, .sc-breadcrumb span { display: grid; min-width: 0; gap: 1px; padding: 4px 7px; border-radius: 6px; text-decoration: none; color: inherit }
+.sc-breadcrumb a:hover { background: var(--panel-raised); color: var(--text) }
+.sc-breadcrumb small { color: var(--faint); font-size: 11px }
+.sc-breadcrumb strong { font-weight: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.sc-breadcrumb span[aria-current=page] { color: var(--text); background: var(--wb-selected) }
+@media (max-width: 760px) { .sc-breadcrumb { display: none } }
+
+.sc-observer { display: block; min-height: 100dvh; background: var(--canvas); }
+.sc-breadcrumb { flex: 0 1 260px; width: 260px; min-width: 150px; margin-inline: auto 8px; }
+.sc-breadcrumb strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Keep every transcript row and composer inside the session panel. */
+.sc-main, .sc-chat, .sc-chat-header, .sc-viewport, .sc-scroll-body, .sc-width,
+.sc-transcript, .sc-turn, .sc-reply, .sc-response, .sc-event-card, .sc-event-body,
+.sc-thread, .sc-activity, .sc-step, .sc-composer { min-width: 0; max-width: 100%; box-sizing: border-box }
+.sc-main { overflow-x: hidden }
+.sc-width { width: min(100%, 740px); padding-inline: 24px }
+.sc-viewport { overflow-x: hidden; overflow-y: auto }
+.sc-prompt, .sc-response, .sc-thread, .sc-event-card, .sc-event-body, .sc-tool-log,
+.sc-main pre, .sc-event-json, .sc-composer textarea { overflow-wrap: anywhere; word-break: break-word }
+.sc-event-card { overflow: hidden }
+.sc-event-body > *, .sc-response > *, .sc-tool-section > * { max-width: 100% }
+.sc-composer textarea { min-width: 0; max-width: 100%; box-sizing: border-box }
+@media (max-width: 560px) { .sc-width { padding-inline: 13px } }

@@ -3,7 +3,7 @@ import { audit, routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing })
 
-type Entry = { id: string; role: string; name: string; ownerTitle: string; issueId: string; issueTitle: string;
+type Entry = { id: string; role: string; name: string; ownerId: string; ownerTitle: string; issueId: string; issueTitle: string;
   sessionId: string; sessionUid: string; state: string; current: boolean; activityAt: string }
 const collection = '/apis/core/v1/session-bindings'
 const bindingPath = (id: string) => `${collection}/${encodeURIComponent(id)}`
@@ -48,23 +48,289 @@ test('Sessions lists roles and Issue ownership with activity ordering, server fi
   await expect(sidebar.getByRole('listitem')).toHaveCount(4)
   await sidebar.getByRole('link', { name: 'Ticket', exact: true }).click()
   await sidebar.getByRole('checkbox', { name: '按 Issue 分组' }).check()
+  const toggle = sidebar.getByRole('button', { name: '搜索 Session 名称或 ID' })
   const search = sidebar.getByRole('searchbox', { name: '搜索 Session 名称或 ID' })
+  await expect(search).toBeHidden()
+  await toggle.press('Enter')
+  await expect(search).toBeFocused()
   await search.fill(ticket.ownerTitle.toUpperCase())
   await search.press('Enter')
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toHaveText(ticket.ownerTitle.toUpperCase())
   await expect(sidebar.getByRole('heading', { name: `Issue · ${ticket.issueTitle}`, exact: true })).toBeVisible()
   await expect(sidebar.getByRole('listitem')).toHaveCount(1)
-  await expect(sidebar.getByRole('listitem')).toContainText(ticket.issueId)
-  await expect(sidebar.getByRole('listitem')).toContainText(ticket.name)
+  await expect(sidebar.getByRole('link', { name: ticket.issueId })).toBeVisible()
+  await expect(sidebar.getByRole('link', { name: ticket.name })).toBeVisible()
+  await toggle.click()
   await search.fill(router.sessionId)
-  await search.press('Enter')
+  await sidebar.getByRole('button', { name: '搜索', exact: true }).click()
   await expect(sidebar.getByText('没有匹配的 Session。')).toBeVisible()
   await sidebar.getByRole('link', { name: 'Router', exact: true }).click()
   await expect(sidebar.getByRole('heading', { name: '全局 Router' })).toBeVisible()
   await expect(sidebar.getByRole('listitem')).toHaveCount(1)
-  await expect(sidebar.getByRole('listitem')).toContainText(router.sessionId)
+  await expect(sidebar.getByRole('link', { name: router.sessionId })).toBeVisible()
+  await sidebar.getByRole('button', { name: '清除搜索' }).click()
+  await expect(toggle).toBeFocused()
+  await expect(page).toHaveURL('/console/sessions?role=router&group=issue')
 })
 
-test('one Router avatar follows observed work, expires, and uses a static neon ring for reduced motion', async ({ page, request }, testInfo) => {
+test('Session rows keep role and date below the title and status centered at the right', async ({ page, request }) => {
+  const bindings = await entries(request)
+  const issue = bindings.find(entry => entry.current && entry.role === 'issue')!
+  const ticket = bindings.find(entry => entry.current && entry.role === 'ticket')!
+  const items = [
+    { ...issue, ownerTitle: '确认消息列表长标题和状态的显示位置'.repeat(3) },
+    { ...ticket, ownerTitle: 'LongSessionTitle'.repeat(6), current: false, state: 'dormant' },
+  ]
+  await page.route('**/apis/core/v1/session-bindings?*', route => route.fulfill({ json: { items } }))
+  await page.route('**/apis/core/v1/session-avatar-statuses?*', route => route.fulfill({
+    json: [{ ref: 'binding/' + issue.id, bindingId: issue.id, state: 'requires_action' }],
+  }))
+  await page.goto('/console/sessions')
+  await page.getByRole('separator', { name: '调整 Session 列表宽度' }).press('Home')
+  const list = page.getByRole('complementary', { name: 'Session 列表' })
+  await expect(list).toHaveCSS('width', '280px')
+  for (const [role, status, ownership] of [['Issue', '等待操作', '当前会话'], ['Ticket', '已休眠', '历史会话']]) {
+    const row = list.getByRole('link', { name: new RegExp(`${role} · ${status} ${ownership}`) })
+    const badge = row.getByText(role, { exact: true })
+    await expect(badge).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    const [link, title, type, date, state] = await Promise.all([
+      row, row.locator('strong'), badge, row.locator('time'), row.getByText(status, { exact: true }),
+    ].map(async locator => (await locator.boundingBox())!))
+    expect(type.y).toBeGreaterThanOrEqual(title.y + title.height)
+    expect(date.x).toBeGreaterThan(type.x + type.width)
+    expect(Math.abs(date.y + date.height / 2 - type.y - type.height / 2)).toBeLessThan(1)
+    expect(date.height).toBeLessThan(type.height * 1.5)
+    expect(date.x + date.width).toBeLessThan(state.x)
+    expect(title.x + title.width).toBeLessThan(state.x)
+    expect(state.x + state.width).toBeLessThanOrEqual(link.x + link.width)
+    expect(Math.abs(state.y + state.height / 2 - link.y - link.height / 2)).toBeLessThan(1)
+  }
+})
+
+test('Issue Sessions stops at a failed page and resumes the search on explicit retry', async ({ page, request }) => {
+  const issue = (await entries(request)).find(entry => entry.current && entry.role === 'issue')!
+  const others = Array.from({ length: 20 }, (_, i) => ({ ...issue, id: 'other-' + i, issueId: 'other' }))
+  const cursors: (string | null)[] = []
+  let unavailable = true
+  await page.route(`**${collection}?*`, route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    cursors.push(cursor)
+    if (!cursor) return route.fulfill({ json: { items: others, nextCursor: 'second' } })
+    if (unavailable && cursors.length <= 4) return route.fulfill({ status: 503 })
+    if (cursor === 'second') return route.fulfill({ json: { items: [], nextCursor: 'third' } })
+    return route.fulfill({ json: { items: [issue], nextCursor: 'fourth' } })
+  })
+  await page.goto('/console/sessions?' + new URLSearchParams({ issueId: issue.issueId }))
+  const sidebar = page.getByRole('complementary', { name: 'Session 列表' })
+  await expect(sidebar.getByRole('alert')).toContainText('503')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const more = sidebar.getByRole('button', { name: '加载更多会话' })
+  await expect(more).toBeEnabled()
+  expect(cursors).toEqual([null, 'second'])
+
+  unavailable = false
+  await more.click()
+  await expect(sidebar.getByRole('listitem')).toContainText(issue.ownerTitle)
+  await expect(sidebar.getByRole('alert')).toHaveCount(0)
+  expect(cursors).toEqual([null, 'second', 'second', 'third'])
+})
+
+test('Ticket Sessions stops a cursor cycle and finds the selected binding on the next poll', async ({ page, request }) => {
+  await page.clock.install()
+  const ticket = (await entries(request)).find(entry => entry.current && entry.role === 'ticket')!
+  const cursors: (string | null)[] = []
+  let cycle = true
+  await page.route(`**${collection}?*`, route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    cursors.push(cursor)
+    if (!cursor) return route.fulfill({ json: { items: [{ ...ticket, id: 'earlier' }], nextCursor: 'a' } })
+    if (cursor === 'a') return route.fulfill({ json: { items: [], nextCursor: 'b' } })
+    if (cycle && cursors.length <= 3) return route.fulfill({ json: { items: [], nextCursor: 'a' } })
+    return route.fulfill({ json: { items: [ticket] } })
+  })
+  await page.goto(sessionHref(ticket.id) + '&ticketId=' + encodeURIComponent(ticket.ownerId))
+  const sidebar = page.getByRole('complementary', { name: 'Session 列表' })
+  await expect(sidebar.getByRole('alert')).toContainText('分页游标重复')
+  expect(cursors).toEqual([null, 'a', 'b'])
+
+  cycle = false
+  await page.clock.fastForward(5000)
+  await expect(sidebar.locator('a[aria-current="true"].sessions-row')).toContainText(ticket.ownerTitle)
+  await expect(sidebar.getByRole('alert')).toHaveCount(0)
+  expect(cursors).toEqual([null, 'a', 'b', null, 'a', 'b'])
+})
+
+test('Navigation and Session panes share the available width and restore saved sizes', async ({ page }) => {
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await page.addInitScript(() => {
+    const key = 'superagent-sessions-list-width'
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, '315')
+  })
+  await page.goto('/console/sessions')
+  const nav = page.getByLabel('主导航', { exact: true })
+  const active = nav.getByRole('link', { name: 'Sessions', exact: true })
+  const rail = page.getByRole('separator', { name: '调整主导航宽度' })
+  const left = page.getByRole('separator', { name: '调整 Session 列表宽度' })
+  const right = page.getByRole('separator', { name: '调整会话摘要宽度' })
+  const list = page.getByLabel('Session 列表', { exact: true })
+  const summary = page.getByLabel('Session 摘要', { exact: true })
+  const chat = page.getByLabel('所选 Session', { exact: true })
+  await expect(list).toHaveCSS('width', '315px')
+  await expect(nav).toHaveCSS('width', '56px')
+  await expect(active.getByText('Sessions')).toBeHidden()
+  await rail.hover()
+  await page.mouse.down()
+  await page.mouse.move(136, 120)
+  await page.mouse.up()
+  await expect(nav).toHaveCSS('width', '136px')
+  await expect(active.getByText('Sessions')).toBeVisible()
+  await expect(active.locator('svg')).toBeVisible()
+  await expect(active).toHaveAttribute('aria-current', 'page')
+  await expect(active).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(active.getByText('Sessions')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await page.setViewportSize({ width: 1680, height: 320 })
+  const pause = nav.getByRole('button', { name: '暂停自动刷新' })
+  await pause.focus()
+  await expect(pause.getByText('暂停自动刷新')).toBeInViewport({ ratio: 1 })
+  await expect(nav).toHaveCSS('width', '136px')
+  await rail.press('Home')
+  await pause.focus()
+  await expect(pause).toHaveCSS('width', '38px')
+  await expect(pause).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await rail.press('End')
+  await expect(nav).toHaveCSS('width', '240px')
+  await expect(left).toHaveCSS('cursor', 'col-resize')
+  expect(await left.evaluate(el => getComputedStyle(el, '::after').backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+  await left.press('End')
+  await expect(left).toHaveCSS('outline-style', 'solid')
+  await right.press('Shift+ArrowLeft')
+  await expect(summary).toHaveCSS('width', '300px')
+  await right.press('End')
+  await expect(summary).toHaveCSS('width', '420px')
+  await page.reload()
+  await expect(nav).toHaveCSS('width', '240px')
+  await expect(list).toHaveCSS('width', '560px')
+  await expect(summary).toHaveCSS('width', '420px')
+  await page.setViewportSize({ width: 1300, height: 900 })
+  await expect(chat).toHaveCSS('width', '350px')
+  await expect(right).toHaveAttribute('aria-valuemax', String(await summary.evaluate(el => el.getBoundingClientRect().width)))
+  await page.setViewportSize({ width: 925, height: 900 })
+  await expect(right).toBeHidden()
+  await expect(left).toBeVisible()
+  expect(await chat.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(350)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('separator')).toHaveCount(0)
+  await expect(active.getByText('Sessions')).toBeHidden()
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await expect(list).toHaveCSS('width', '560px')
+  await expect(summary).toHaveCSS('width', '420px')
+  await expect(nav).toHaveCSS('width', '240px')
+})
+
+test('Sessions restores text selection and cursor when navigating away during a drag', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/console/sessions')
+  const resize = page.getByRole('separator', { name: '调整 Session 列表宽度' })
+  const body = page.locator('body')
+  await resize.hover()
+  const box = (await resize.boundingBox())!
+  await page.mouse.down()
+  await page.mouse.move(box.x + 45, box.y + 50, { steps: 4 })
+  await expect(resize).toHaveAttribute('aria-valuenow', '430')
+  await expect(body).toHaveCSS('user-select', 'none')
+  await expect(body).toHaveCSS('cursor', 'col-resize')
+  await page.getByRole('link', { name: 'Metrics', exact: true }).press('Enter')
+  await expect(page).toHaveURL(/\/console\/metrics$/)
+  await expect(body).toHaveCSS('user-select', 'auto')
+  await expect(body).toHaveCSS('cursor', 'auto')
+  await page.mouse.up()
+})
+
+test('Sessions saves the last move when the pointer is released in the same turn', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/console/sessions')
+  const list = page.getByRole('complementary', { name: 'Session 列表' })
+  const resize = page.getByRole('separator', { name: '调整 Session 列表宽度' })
+  await resize.press('Home')
+  await expect(list).toHaveCSS('width', '280px')
+  await resize.dispatchEvent('pointerdown', { pointerId: 7, clientX: 400 })
+  await expect(page.locator('body')).toHaveCSS('user-select', 'none')
+  const saved = await page.evaluate(() => {
+    const pointer = { pointerId: 7, clientX: 480 }
+    window.dispatchEvent(new PointerEvent('pointermove', pointer))
+    window.dispatchEvent(new PointerEvent('pointerup', pointer))
+    return localStorage.getItem('superagent-sessions-list-width')
+  })
+  await expect(list).toHaveCSS('width', '360px')
+  expect.soft(saved).toBe('360')
+  await page.reload()
+  await expect(list).toHaveCSS('width', '360px')
+})
+
+test('Sessions ends a canceled drag and remembers the next completed drag', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/console/sessions')
+  const resize = page.getByRole('separator', { name: '调整 Session 列表宽度' })
+  const body = page.locator('body')
+  await body.evaluate(element => {
+    element.style.userSelect = 'text'
+    element.style.cursor = 'default'
+  })
+  await resize.dispatchEvent('pointerdown', { pointerId: 7, clientX: 400 })
+  await expect(body).toHaveCSS('user-select', 'none')
+  await resize.dispatchEvent('pointermove', { pointerId: 7, clientX: 420 })
+  await expect(resize).toHaveAttribute('aria-valuenow', '410')
+  await resize.dispatchEvent('pointercancel', { pointerId: 7 })
+  await expect(body).toHaveCSS('user-select', 'text')
+  await expect(body).toHaveCSS('cursor', 'default')
+  expect(await page.evaluate(() => localStorage.getItem('superagent-sessions-list-width'))).toBeNull()
+  await resize.dispatchEvent('pointermove', { pointerId: 7, clientX: 440 })
+  await expect(resize).toHaveAttribute('aria-valuenow', '410')
+
+  await resize.hover()
+  const box = (await resize.boundingBox())!
+  await page.mouse.down()
+  await page.mouse.move(box.x + 45, box.y + 50, { steps: 4 })
+  await page.mouse.up()
+  await expect(body).toHaveCSS('user-select', 'text')
+  await expect(body).toHaveCSS('cursor', 'default')
+  await page.reload()
+  await expect(resize).toHaveAttribute('aria-valuenow', '450')
+})
+
+test('Sessions remembers keyboard resizing and stacks all panes on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/console/sessions')
+  const list = page.getByRole('complementary', { name: 'Session 列表' })
+  const resize = page.getByRole('separator', { name: '调整 Session 列表宽度' })
+  await expect(list).toHaveCSS('width', '390px')
+  await resize.press('End')
+  await expect(list).toHaveCSS('width', '560px')
+  await resize.press('Home')
+  await expect(list).toHaveCSS('width', '280px')
+  await resize.press('ArrowRight')
+  await resize.press('Shift+ArrowRight')
+  await page.reload()
+  await expect(list).toHaveCSS('width', '336px')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(resize).toBeHidden()
+  await expect(list.getByRole('listitem').first()).toBeInViewport()
+  const chat = page.getByRole('region', { name: '所选 Session' })
+  const summary = page.getByRole('complementary', { name: 'Session 摘要' })
+  const panes = await Promise.all([list.elementHandle(), chat.elementHandle(), summary.elementHandle()])
+  const [left, center, right] = await page.evaluate(elements => elements.map(element => {
+    const { y, height } = element.getBoundingClientRect()
+    return { y, height }
+  }), panes)
+  expect(center!.y).toBeGreaterThanOrEqual(left!.y + left!.height)
+  expect(right!.y).toBeGreaterThanOrEqual(center!.y + center!.height)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('Router work status stays static, expires and follows refreshed activity', async ({ page, request }, testInfo) => {
   const router = (await entries(request)).find(entry => entry.role === 'router')!
   const before = await rpcCounts(request)
   const stateURL = `${audit}/avatar-router-state`
@@ -82,11 +348,11 @@ test('one Router avatar follows observed work, expires, and uses a static neon r
     await page.getByRole('button', { name: '刷新', exact: true }).click()
     await expect(row.getByText(label, { exact: true })).toBeVisible()
   }
-  const row = page.getByRole('complementary', { name: 'Session 列表' }).getByRole('link', { name: /Router · 当前/ })
+  const row = page.getByRole('complementary', { name: 'Session 列表' }).getByRole('link', { name: /Router · .+ 当前会话/ })
   const avatar = row.locator('.session-work-avatar')
-  const ring = (element: HTMLElement) => {
+  const decoration = (element: HTMLElement) => {
     const style = getComputedStyle(element, '::after')
-    return { animation: style.animationName, fill: style.backgroundImage, transform: style.transform }
+    return { animation: style.animationName, fill: style.backgroundImage }
   }
 
   await page.clock.install()
@@ -94,38 +360,21 @@ test('one Router avatar follows observed work, expires, and uses a static neon r
   await page.getByRole('button', { name: '暂停自动刷新' }).click()
   try {
     await setState('running', '工作中')
-    const activeRing = await avatar.evaluate(ring)
-    expect(activeRing.fill).toContain('conic-gradient')
-    expect(activeRing.animation).not.toBe('none')
-    await expect.poll(async () => (await avatar.evaluate(ring)).transform).not.toBe(activeRing.transform)
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    await expect.poll(async () => avatar.evaluate(ring)).toMatchObject({ animation: 'none', fill: activeRing.fill, transform: 'none' })
-    await testInfo.attach('router-static-ring', { body: await row.screenshot(), contentType: 'image/png' })
+    await expect(avatar).toHaveAttribute('title', '工作中')
+    expect(await avatar.evaluate(decoration)).toEqual({ animation: 'none', fill: 'none' })
+    await testInfo.attach('router-working', { body: await row.screenshot(), contentType: 'image/png' })
 
     await page.clock.fastForward(10050)
     await expect(row.getByText('状态未知')).toBeVisible()
-    expect((await avatar.evaluate(ring)).fill).toBe('none')
     await setState('running', '工作中')
     await setState('requires_action', '等待操作')
-    expect((await avatar.evaluate(ring)).fill).toBe('none')
     await setState('idle', '空闲')
-    await page.emulateMedia({ reducedMotion: 'no-preference' })
     await setState('running', '工作中')
 
-    await page.goto('/console/issue-conversation')
-    const inlineRouter = page.getByRole('article').filter({ hasText: 'Original input observer-routing' })
-      .getByRole('link', { name: '查看 Router Session' })
-    await expect(inlineRouter).toHaveAttribute('href', sessionHref(router.id))
-    await expect(inlineRouter).toHaveAttribute('title', /工作中/)
-    await expect(inlineRouter.locator('.session-work-avatar')).toHaveCSS('position', 'relative')
-    expect((await inlineRouter.locator('.session-work-avatar').evaluate(ring)).fill).toBe(activeRing.fill)
-
-    expect((await request.post(`${stateURL}/disconnected`)).status()).toBe(204)
-    await page.getByRole('button', { name: '刷新', exact: true }).click()
-    await expect(inlineRouter).toHaveAttribute('title', /状态未知/)
-    expect((await inlineRouter.locator('.session-work-avatar').evaluate(ring)).fill).toBe('none')
-    const conversationRequests = workRequests.filter(url => url.searchParams.has('ref', 'router'))
-    expect(conversationRequests.length).toBeGreaterThan(0)
+    await expect(row).toHaveAttribute('href', sessionHref(router.id) + '&role=router')
+    expect(await avatar.evaluate(decoration)).toEqual({ animation: 'none', fill: 'none' })
+    await setState('disconnected', '状态未知')
+    expect(workRequests.some(url => url.searchParams.has('ref', 'binding/' + router.id))).toBe(true)
     for (const url of workRequests) {
       const refs = url.searchParams.getAll('ref')
       expect(refs).toHaveLength(new Set(refs).size)
@@ -196,10 +445,17 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
   const issue = bindings.find(entry => entry.current && entry.ownerTitle === 'Observer routing Issue')!
   const ticket = bindings.find(entry => entry.current && entry.state === 'ready' && entry.role === 'ticket' && entry.issueId === issue.issueId)!
   const detail = page.getByRole('region', { name: '所选 Session' })
+  const header = detail.locator('.sc-chat-header')
+  const summary = page.getByRole('complementary', { name: 'Session 摘要' })
   for (const binding of [issue, ticket]) {
     const check = page.waitForResponse(response => new URL(response.url()).pathname === bindingPath(binding.id) + '/chat/history')
     await page.goto(sessionHref(binding.id))
     expect((await check).ok()).toBeTruthy()
+    await expect(header).toHaveText(binding.ownerTitle)
+    await expect(header.getByRole('heading', { name: binding.ownerTitle, exact: true })).toBeVisible()
+    await expect(header.locator('a, button, .sc-avatar')).toHaveCount(0)
+    await expect(summary.getByRole('link', { name: binding.ownerTitle, exact: true })).toBeVisible()
+    await expect(summary.getByRole('button', { name: '查看事件流' })).toBeVisible()
     const composer = detail.getByRole('textbox', { name: '消息' })
     await expect(composer).toBeVisible()
     await expect(detail.getByRole('button', { name: '取消工作' })).toBeVisible()
@@ -213,6 +469,83 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
     expect((await sent.json()).result).toBe('applied')
     await expect(composer).toHaveValue('')
   }
+})
+
+test('Dormant Session history wraps sent Markdown at two thirds of the transcript and scrolls only wide tables', async ({ page, request }) => {
+  const archived = (await entries(request)).find(entry => entry.state === 'dormant')!
+  const rows = ['列表', '提示', '焦点', '历史', '返回']
+  const answer = [
+    '复测结果', '', '| 原阻塞项 | 复测结论 |', '|---|---|',
+    ...rows.map(item => `| ${item} | **通过** |`),
+  ].join('\n')
+  const wide = Array.from({ length: 10 }, (_, i) => '检查项' + i)
+  const token = 'longInput'.repeat(50)
+  const json = JSON.stringify({ ticket: { id: token }, events: [] })
+  const question = [
+    '# Ticket Session 输入', '', '```json', json, '```', '',
+    '请**“核对”**以下内容', '', '- ' + token, '- `' + token + '`', '',
+    wide.join('|'), wide.map(() => '---').join('|'), wide.join('|'),
+  ].join('\n')
+  const events = [
+    { id: 'short', type: 'user.message', text: '收到' },
+    { id: 'a', type: 'agent.message', text: answer },
+    { id: 'q', type: 'user.message', text: question },
+  ].map(item => ({ ...item, itemId: item.id, messageId: item.id, at: archived.activityAt }))
+  await page.route(`**${bindingPath(archived.id)}/history?*`, route => route.fulfill({ json: { events } }))
+  await page.goto(sessionHref(archived.id))
+  const reply = page.locator('.sc-response')
+  await expect(reply.getByRole('columnheader')).toHaveText(['原阻塞项', '复测结论'])
+  await expect(reply.locator('tbody tr')).toHaveCount(5)
+  await expect(reply.locator('td:first-child')).toHaveText(rows)
+  await expect(reply.locator('td strong')).toHaveText(rows.map(() => '通过'))
+  await reply.getByText('查看原文').click()
+  await expect(reply.locator('pre')).toHaveJSProperty('textContent', answer)
+  await reply.getByText('查看原文').click()
+
+  const prompt = page.locator('.sc-prompt').filter({ hasText: 'Ticket Session 输入' })
+  await expect(prompt.getByRole('heading', { name: 'Ticket Session 输入', level: 1 })).toBeVisible()
+  await expect(prompt.locator('pre code.language-json')).toHaveJSProperty('textContent', json + '\n')
+  await expect(prompt.locator('strong')).toHaveText('“核对”')
+  await expect(prompt.getByRole('listitem')).toHaveText([token, token])
+  await expect(prompt.locator('li code')).toHaveText(token)
+  await expect(prompt.getByRole('columnheader')).toHaveText(wide)
+
+  async function checkBubbles() {
+    const bounds = await page.locator('.sc-transcript').evaluate(node => {
+      const transcript = node.getBoundingClientRect()
+      const [long, short] = Array.from(node.querySelectorAll('.sc-prompt'), el => el.getBoundingClientRect())
+      return { limit: transcript.width * 2 / 3, long: long.width, short: short.width,
+        right: [transcript.right - long.right, transcript.right - short.right] }
+    })
+    expect(bounds.long).toBeCloseTo(bounds.limit, 1)
+    expect(bounds.short).toBeLessThan(bounds.limit)
+    expect(bounds.right).toEqual([0, 0])
+    const containers = page.locator('html, .sessions-detail, .sc-viewport, .sc-prompt, .sc-response, .sc-prompt pre, .sc-prompt li')
+    expect(await containers.evaluateAll(nodes => nodes.every(node => node.scrollWidth === node.clientWidth))).toBe(true)
+  }
+
+  for (const width of [1440, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await checkBubbles()
+    expect(await prompt.getByRole('table').locator('..').evaluate(node => {
+      node.scrollLeft = node.scrollWidth
+      return node.scrollLeft
+    })).toBeGreaterThan(0)
+    await prompt.getByText('查看原文').click()
+    await expect(prompt.locator('pre')).toHaveJSProperty('textContent', question)
+    await checkBubbles()
+    await prompt.getByText('查看原文').click()
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const handle = page.getByRole('separator', { name: '调整 Session 列表宽度' })
+  await handle.hover()
+  await page.mouse.down()
+  const box = (await handle.boundingBox())!
+  await page.mouse.move(box.x + 175, box.y + 20, { steps: 4 })
+  await expect(handle).toHaveAttribute('aria-valuenow', '560')
+  await checkBubbles()
+  await page.mouse.up()
 })
 
 test('A dormant binding retains its verified transcript without subscribing or sending', async ({ page, request }) => {
@@ -293,7 +626,7 @@ test('Reopening keeps a single Session and its history after refresh', async ({ 
   await expect(detail.getByText(continuedHistory)).toBeVisible()
   await page.reload()
   const sidebar = page.getByRole('complementary', { name: 'Session 列表' })
-  await expect(sidebar.getByRole('link', { name: /Ticket · 当前/ })).toHaveCount(1)
+  await expect(sidebar.getByRole('link', { name: /Ticket · .+ 当前会话/ })).toHaveCount(1)
   await expect(detail.getByText(retainedHistory)).toBeVisible()
   await expect(detail.getByText(continuedHistory)).toBeVisible()
 })

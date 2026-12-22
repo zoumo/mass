@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing })
@@ -14,7 +14,7 @@ test('Ticket shows structured status and reply provenance before explicit accept
   await ticket.getByRole('button',{name:'Ticket 回复'}).click()
   await expect(ticket.locator('.ticket-event-detail')).toContainText('Archive review in progress')
   const sessionHref = '/console/?view=session-bindings&id=' + blocked.currentSessionBindingId + '&mode=records'
-  await expect(ticket.getByRole('link', {name:'查看当前会话 →'})).toHaveAttribute('href', sessionHref)
+  await expect(ticket.getByRole('link', {name:/当前会话/})).toHaveAttribute('href', sessionHref)
   await expect(ticket.getByRole('link', {name:'查看关联会话'})).toHaveAttribute('href', sessionHref)
   await ticket.getByRole('button', {name:'启动 Ticket Session'}).click()
   await expect(ticket.locator('.ticket-event-detail')).toContainText('Session 已受理')
@@ -34,24 +34,53 @@ test('Ticket shows structured status and reply provenance before explicit accept
     expect(e).not.toHaveProperty('internal_info')
   }
   await page.setViewportSize({width:390,height:844})
-  await expect(page.getByRole('link',{name:'返回 Ticket 列表'})).toBeVisible()
+  await expect(page.getByRole('link',{name:'返回看板'})).toBeVisible()
   await page.screenshot({path:testInfo.outputPath('ticket-narrow.png'),fullPage:true})
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })
 
-test('narrow Ticket list restores focus and history to the selected row', async ({ page }) => {
+test('the same Ticket retains the filtered board through its full record', async ({ page }) => {
+  const path = '/console/board?search=Review+blocked+build&kind=ticket'
+  await page.goto(path)
+  const card = page.getByLabel('Issue 与 Ticket 看板').getByRole('link')
+  await expect(card).toContainText('Review blocked build')
+  const ticketPath = await card.getAttribute('href')
+  await card.click()
+  await page.getByRole('link', { name: '查看完整记录' }).click()
+  await page.getByRole('dialog').getByRole('link', { name: '在Ticket视角打开' }).click()
+  await expect(page).toHaveURL(routing + ticketPath)
+  const back = page.getByRole('link', { name: '返回看板' })
+  const rail = page.getByLabel('主导航').getByRole('link', { name: '看板', exact: true })
+  await expect(back).toHaveAttribute('href', path)
+  await expect(rail).toHaveAttribute('href', path)
+  await back.click()
+  await expect(page).toHaveURL(path)
+  await expect(card).toBeFocused()
+  await expect(card).toBeInViewport()
+})
+
+async function checkTicketHistory(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/console/ticket')
-  await page.getByRole('link', { name: '返回 Ticket 列表' }).click()
-  const listURL = page.url()
-  const row = page.getByRole('complementary', { name: '最近的 Ticket' }).getByRole('link').nth(1)
-  await expect(row).toBeVisible()
-  const href = await row.getAttribute('href')
-  await row.click()
+  await page.goto('/console/board')
+  await expect(page.getByRole('article', { name: '当前 Ticket' })).toHaveCount(0)
+  const boardURL = page.url()
+  const card = page.locator('.lane-card[href^="/console/ticket?"]').nth(1)
+  await expect(card).toBeVisible()
+  const href = await card.getAttribute('href')
+  await card.click()
   await expect(page.getByRole('region', { name: 'Ticket 详情' })).toBeFocused()
-  await page.getByRole('link', { name: '返回 Ticket 列表' }).click()
-  await expect(page).toHaveURL(listURL)
-  await expect(row).toBeFocused()
+  await page.getByRole('link', { name: '返回看板' }).click()
+  await expect(page).toHaveURL(boardURL)
+  await expect(card).toBeFocused()
   await page.goForward()
-  await expect(page).toHaveURL(new URL(href!, listURL).href)
+  await expect(page).toHaveURL(new URL(href!, boardURL).href)
+}
+
+test('narrow board restores focus and history to the selected Ticket', async ({ page }) => {
+  await checkTicketHistory(page)
+})
+
+test('narrow board preserves Forward without the Navigation API', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }))
+  await checkTicketHistory(page)
 })

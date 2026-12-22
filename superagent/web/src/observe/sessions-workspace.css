@@ -1,27 +1,64 @@
-.sessions-workspace { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 14px }
+.sessions-workspace {
+  --sessions-height: max(440px, var(--pane-height));
+  display: grid;
+  --min-main: 350px;
+  grid-template-columns: var(--sessions-list-width) 10px minmax(var(--min-main), 1fr) 10px var(--sessions-summary-width);
+  min-width: 0;
+}
 .sessions-list { display: flex; flex-direction: column; align-self: start; gap: 10px; padding: 14px; min-width: 0 }
 .sessions-list h2 { font-weight: 650 }
-.sessions-search { display: flex; align-items: center; gap: 4px; padding-inline: 8px 2px; border: 1px solid var(--line); border-radius: 7px }
-.sessions-search input { flex: 1; width: 0; min-width: 0; background: transparent; padding-block: 7px }
 .sessions-roles { display: flex; flex-wrap: wrap; gap: 4px }
 .sessions-roles a { padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; font-size: 12px; color: var(--muted) }
-.sessions-roles a:hover, .sessions-roles a[aria-current=true] { border-color: var(--line); color: var(--text); background: var(--color-secondary) }
+.sessions-roles a:hover, .sessions-row:hover { background: var(--panel-raised) }
+.sessions-roles a[aria-current=true], .sessions-row[aria-current=true] { color: var(--wb-accent); background: var(--wb-selected) }
+.sessions-row:focus-visible { outline-offset: -3px }
 .sessions-group { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted) }
-.sessions-rows { max-height: 62dvh; overflow: auto }
+.sessions-rows { position: relative; height: min(62dvh, 620px); overflow: auto; min-height: 80px; container-type: inline-size }
 .sessions-rows h3 { padding: 9px 4px; color: var(--muted); font-size: 12px }
-.sessions-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 8px 6px; border: 1px solid transparent; border-radius: 8px }
-.sessions-row:hover, .sessions-row[aria-current=true] { border-color: var(--line); background: var(--color-secondary) }
-.sessions-row-body, .sessions-row-meta { display: grid; min-width: 0; gap: 3px }
-.sessions-row-body strong { font-size: 13px; overflow-wrap: anywhere }
-.sessions-row-body > span, .sessions-row-meta { color: var(--muted); font-size: 11px }
-.sessions-row-body > span { overflow-wrap: anywhere }
-.sessions-row-meta { text-align: end }
-.sessions-detail { min-width: 0; overflow: hidden }
-.sessions-detail-context { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
-.sessions-detail-context a { color: var(--link); text-decoration: underline }
-.sessions-detail .sc-chat { height: max(440px, calc(100dvh - 255px)) }
+.sessions-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 6px; border: 1px solid transparent; border-radius: 8px }
+@container (max-width: 300px) {
+  .sessions-row .row-meta time span { display: none }
+}
+.sessions-state { display: inline-flex; align-items: center; gap: 5px; color: var(--wb-muted-status); font-size: 12px; font-weight: 600; white-space: nowrap }
+.sessions-state:not([data-state=history])::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+.sessions-state[data-state=idle] { color: var(--wb-success) }
+.sessions-state:is([data-state=running], [data-state=requires_action]) { color: var(--wb-warning) }
+.sessions-state[data-state=offline] { color: var(--wb-danger) }
+.sessions-state[data-state=history] { color: var(--muted); font-weight: 500 }
+.sessions-detail { min-width: 0; overflow: auto }
+.sessions-detail .sc-chat { height: calc(var(--sessions-height) - 2px) }
+.sessions-detail .sc-chat-title { white-space: normal; overflow-wrap: anywhere }
 .sc-readonly { display: flex; align-items: center; gap: 8px; padding-block: 8px }
+
+.session-summary {
+  min-width: 0;
+  max-height: var(--sessions-height);
+  overflow: auto;
+  padding: 14px 16px;
+  font-size: 12px;
+}
+.session-summary-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line-soft) }
+.session-summary-heading h2 { margin: 0; font-size: 15px; line-height: 1.4 }
+.session-summary dl { display: grid; gap: 12px; margin: 14px 0 0 }
+.session-summary dl div { display: grid; gap: 2px; min-width: 0 }
+.session-summary dt { color: var(--faint); font-size: 11px }
+.session-summary dd { margin: 0; color: var(--text); overflow-wrap: anywhere }
+.session-summary details { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft) }
+.session-summary summary { font-weight: 600 }
+.session-summary pre { margin-top: 6px; padding: 8px; background: var(--canvas); white-space: pre-wrap; overflow-wrap: anywhere }
+@media (width > 820px) {
+  .workspace:has(> .sessions-workspace) { container: sessions / inline-size; padding-bottom: var(--page-padding-block) }
+  .sessions-list { height: var(--sessions-height) }
+  .sessions-rows { flex: 1; height: auto }
+}
+@container sessions (max-width: 960px) {
+  .sessions-workspace { grid-template-columns: var(--sessions-list-width) 10px minmax(var(--min-main), 1fr) }
+  .sessions-detail + .pane-resizer { display: none }
+  .session-summary { grid-column: 3; margin: 10px 0 0 }
+}
 @media (max-width: 820px) {
-  .sessions-workspace { grid-template-columns: minmax(0, 1fr) }
+  .sessions-workspace { grid-template-columns: minmax(0, 1fr); gap: var(--space-4) }
+  .sessions-workspace > .pane-resizer { display: none }
   .sessions-rows { max-height: 30dvh }
+  .session-summary { grid-column: 1; margin: 0 }
 }

@@ -1,41 +1,41 @@
-import { useState } from 'react'
-import { Button } from '../../components/ui/button'
+import WorkbenchLink from '../WorkbenchLink'
 import EventFacts, { eventAction } from '../EventFacts'
+import { StatusToken } from '../WorkItemPresentation'
 import { TraceLink } from '../TraceLinks'
 import ExecutionProfileFields from '../ExecutionProfileFields'
-import StructuredContent from '../StructuredContent'
-import { eventStatusLabel, messageBody, stateLabel } from '../../workbench'
+import StructuredContent, { MarkdownBody, MarkdownText } from '../StructuredContent'
+import { eventStatusLabel, messageBody, messageText, stateLabel } from '../../workbench'
 import SessionEvidence from './SessionEvidence'
 import ChannelEvidence from './ChannelEvidence'
 import { identity, replyLabel, type RecordProps, type Kind } from './records'
-
-function TraceID({ traceId, phase, at }: { traceId: string; phase: string; at?: string }) {
-  const [result, setResult] = useState('')
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(traceId)
-      setResult('已复制')
-    } catch {
-      setResult('复制失败')
-    }
-  }
-  return (
-    <li>
-      {phase} · <TraceLink id={traceId} at={at}/>
-      <Button type="button" variant="ghost" size="sm" onClick={copy}>
-        <span aria-live="polite">{result || '复制 Trace ID'}</span>
-      </Button>
-    </li>
-  )
-}
+import { contextFromRecord, currentPath, contextHref, ObjectContextBreadcrumb } from '../ObjectContext'
 
 export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
   const showRecord = (view: Kind, id: string) => navigate(view, '', undefined, id)
   const showThread = (threadId: string) => showRecord('threads', threadId)
   const body = kind === 'messages' ? messageBody(detail) : detail.text
+  const context = contextFromRecord(detail)
+  const filter: Record<string, string> = {}
+  if (detail.threadId) filter.threadId = String(detail.threadId)
+  else if (detail.messageId) filter.messageId = String(detail.messageId)
+  const contextLinks = <div className="link-group">
+    {context.issueId && <WorkbenchLink kind="issue" label="在 Issue 视角打开" href={contextHref('issue', context.issueId, filter, currentPath())}>Issue</WorkbenchLink>}
+    {context.ticketId && <WorkbenchLink kind="ticket" label="在 Ticket 视角打开" href={contextHref('ticket', context.ticketId, { ...filter, issueId: context.issueId || '' }, currentPath())}>Ticket</WorkbenchLink>}
+    {context.sessionBindingId && <WorkbenchLink kind="session" label="在 Sessions 中打开" href={contextHref('sessions', context.sessionBindingId, {
+      ...filter, issueId: context.issueId || '', ticketId: context.ticketId || '',
+    }, currentPath())}>Sessions</WorkbenchLink>}
+  </div>
   return (
     <>
-      {kind !== 'session-bindings' && (detail.acceptance || detail.status || detail.state) && (
+      {(kind === 'messages' || kind === 'internal-events') && <ObjectContextBreadcrumb
+        context={context}
+        current={{ kind: kind === 'messages' ? 'message' : 'event', id: identity(detail), label: kind === 'messages' ? 'Message' : 'Internal Event' }}
+        filters={filter}
+        returnTo={currentPath()}/>}
+      {contextLinks}
+      {(kind === 'issues' || kind === 'tickets') && detail.status ? (
+        <StatusToken compact status={detail.status}/>
+      ) : kind !== 'session-bindings' && (detail.acceptance || detail.status || detail.state) && (
         <span className="record-state">
           {kind === 'outbox'
             ? replyLabel(String(detail.status))
@@ -48,7 +48,8 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
       {detail.reason && <p>{detail.reason}</p>}
       {detail.lastError && <p role="status">{detail.lastError}</p>}
       {kind === 'outbox' && detail.content && typeof detail.content !== 'string' && <StructuredContent content={detail.content} />}
-      {body && (
+      {kind === 'messages' && body && <MarkdownBody key={identity(detail)} text={messageText(detail)} fallback={body} testId="message-body"/>}
+      {kind !== 'messages' && body && (
         <pre className="body-text" data-testid="message-body">
           {body}
         </pre>
@@ -66,7 +67,9 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           <h2>关联 Trace</h2>
           <ul>
             {detail.traceAssociations.map((association) => (
-              <TraceID key={association.phase + '/' + association.traceId} {...association} at={detail.createdAt || detail.receivedAt} />
+              <li key={association.phase + '/' + association.traceId}>
+                {association.phase} · <TraceLink id={association.traceId} at={detail.createdAt || detail.receivedAt}/>
+              </li>
             ))}
           </ul>
         </section>
@@ -119,7 +122,7 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
       {kind === 'internal-events' && <>
         <h2>{eventAction(detail.kind, detail.sender?.kind)}</h2>
         <EventFacts event={{content:typeof detail.content === 'object' ? detail.content : undefined,refs:detail.refs}}/>
-        {typeof detail.internal_info === 'string' && <p>路由依据 · {detail.internal_info}</p>}
+        {typeof detail.internal_info === 'string' && <section><h2>路由依据</h2><MarkdownText text={detail.internal_info}/></section>}
       </>}
       {kind === 'tickets' && (
         <>

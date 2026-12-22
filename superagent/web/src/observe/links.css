@@ -1,0 +1,47 @@
+.workbench-link,
+.resource-toggle,
+.external-link,
+.sessions-return {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.workbench-link > span { min-width: 0; }
+:is(.workbench-link, .resource-toggle, .external-link, .sessions-return) > svg { flex: none; }
+.link-object { padding: 3px 5px; font-size: inherit; color: var(--text); }
+.link-object[data-kind="issue"] > svg { color: var(--wb-issue); }
+.link-object[data-kind="ticket"] > svg { color: var(--wb-ticket); }
+.link-object[data-kind="message"] > svg { color: var(--wb-message); }
+.link-resource, .resource-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 35px;
+  padding: 6px 9px;
+  gap: 10px;
+  color: var(--text);
+  font-size: 13px;
+}
+:is(.link-resource, .resource-toggle) > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:is(.link-resource, .resource-toggle) > svg { color: var(--muted); }
+:is(.link-resource, .resource-toggle) > svg:last-child { margin-left: auto; }
+details[open] > .resource-toggle > svg:last-child { transform: rotate(90deg); }
+
+:is(.workbench-link, .resource-toggle, .external-link, .sessions-return, .object-path a, .object-back, .mobile-back, .properties-back, .mobile-properties-link):is(:hover, :focus-visible) {
+  background: var(--panel-raised);
+  color: var(--text);
+}
+.external-link:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
+.link-group { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }

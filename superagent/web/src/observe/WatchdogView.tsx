@@ -1,5 +1,4 @@
-import { ArrowUpRight } from 'lucide-react'
-import { Button } from '../components/ui/button'
+import WorkbenchLink from './WorkbenchLink'
 import { formatTime } from '../workbench'
 import { useRecord, useRefresh, viewHref } from './observer'
 import './watchdog.css'
@@ -70,12 +69,8 @@ export default function WatchdogView() {
         {latest.recommendation && <div><dt>建议</dt><dd>{latest.recommendation}</dd></div>}
       </dl>
       {(latest.issueId || latest.ticketId) && <footer className="watchdog-links">
-        {latest.issueId && <Button asChild variant="outline" size="sm">
-          <a href={viewHref('issue', latest.issueId)}>查看 Issue <ArrowUpRight aria-hidden="true" /></a>
-        </Button>}
-        {latest.ticketId && <Button asChild variant="outline" size="sm">
-          <a href={viewHref('ticket', latest.ticketId)}>查看 Ticket <ArrowUpRight aria-hidden="true" /></a>
-        </Button>}
+        {latest.issueId && <WorkbenchLink kind="issue" label="查看 Issue" href={viewHref('issue', latest.issueId)}>Issue</WorkbenchLink>}
+        {latest.ticketId && <WorkbenchLink kind="ticket" label="查看 Ticket" href={viewHref('ticket', latest.ticketId)}>Ticket</WorkbenchLink>}
       </footer>}
     </section>}
   </>

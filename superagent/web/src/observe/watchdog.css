@@ -1,14 +1,14 @@
 .watchdog-check { max-width: 760px }
 .watchdog-status {
   color: var(--muted);
-  background: var(--color-secondary);
+  background: color-mix(in srgb, currentColor 10%, transparent);
   padding: 3px 10px;
   border-radius: 5px;
   font-size: 12px;
   font-weight: 600;
 }
-.watchdog-status[data-status=finding] { color: var(--amber); background: #302610 }
-.watchdog-status[data-status=incomplete] { color: var(--color-destructive); background: #371c2d }
+.watchdog-status[data-status=finding] { color: var(--amber) }
+.watchdog-status[data-status=incomplete] { color: var(--wb-danger) }
 .watchdog-facts { display: grid; gap: 16px; padding: 18px }
 .watchdog-facts > div { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 8px }
 .watchdog-facts dt { color: var(--muted) }

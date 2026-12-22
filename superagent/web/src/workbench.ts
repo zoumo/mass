@@ -1,4 +1,5 @@
 import type { TraceAssociation } from './observe/TraceLinks'
+import { markdownPreview } from './observe/markdownPreview'
 
 export type RoutingRelation = {
  id: string
@@ -34,6 +35,100 @@ export type WorkbenchRow = {
  [key: string]: unknown
 }
 export type Page<T = WorkbenchRow> = { items: T[]; nextCursor?: string }
+
+export type WorkItemKind = 'issue' | 'ticket'
+
+export type WorkItemParent = {
+  kind: 'issue'
+  id: string
+  title?: string
+}
+
+/**
+ * The display boundary shared by the Issue-first views.
+ * API records remain open-ended in WorkbenchRow, while views consume this
+ * stable projection for identity, hierarchy, status and recency.
+ */
+export type WorkItem = {
+  kind: WorkItemKind
+  id: string
+  title: string
+  status: string
+  parent?: WorkItemParent
+  createdAt?: string
+  updatedAt?: string
+  recentActivityAt?: string
+  recentActivitySummary?: string
+  sessionBindingId?: string
+}
+
+export function workItemFromRow(row: WorkbenchRow, kind: WorkItemKind): WorkItem | undefined {
+  if (typeof row.id !== 'string' || !row.id) return undefined
+  const parent = kind === 'ticket' && typeof row.issueId === 'string' && row.issueId
+    ? { kind: 'issue' as const, id: row.issueId, title: typeof row.issueTitle === 'string' ? row.issueTitle : undefined }
+    : undefined
+  const createdAt = typeof row.createdAt === 'string' ? row.createdAt : undefined
+  const updatedAt = typeof row.updatedAt === 'string' ? row.updatedAt : undefined
+  const recentActivityAt = updatedAt || (typeof row.lastMessageAt === 'string' ? row.lastMessageAt : createdAt)
+  return {
+    kind,
+    id: row.id,
+    title: typeof row.title === 'string' && row.title ? row.title : row.id,
+    status: typeof row.status === 'string' && row.status ? row.status : 'unknown',
+    parent,
+    createdAt,
+    updatedAt,
+    recentActivityAt,
+    recentActivitySummary: typeof row.recentActivitySummary === 'string'
+      ? row.recentActivitySummary
+      : typeof row.summary === 'string' ? row.summary : undefined,
+    sessionBindingId: typeof row.currentSessionBindingId === 'string'
+      ? row.currentSessionBindingId
+      : typeof row.sessionBindingId === 'string' ? row.sessionBindingId : undefined,
+  }
+}
+
+export type StatusTone = 'neutral' | 'active' | 'success' | 'warning' | 'danger' | 'muted'
+export type StatusTokenDefinition = { label: string; tone: StatusTone }
+
+const statusTokenDefinitions: Record<string, StatusTokenDefinition> = {
+  active: { label: '进行中', tone: 'active' },
+  running: { label: '运行中', tone: 'active' },
+  connecting: { label: '正在连接', tone: 'active' },
+  connected: { label: '已连接', tone: 'active' },
+  busy: { label: '忙碌', tone: 'active' },
+  completed: { label: '已完成', tone: 'success' },
+  accepted: { label: '已接收', tone: 'success' },
+  sent: { label: '已送达', tone: 'success' },
+  delivered: { label: '已投递', tone: 'success' },
+  observed: { label: '已观测', tone: 'success' },
+  ready: { label: '已就绪', tone: 'success' },
+  blocked: { label: '受阻', tone: 'danger' },
+  failed: { label: '失败', tone: 'danger' },
+  admission_failed: { label: '接收失败', tone: 'danger' },
+  permanent_failure: { label: '永久失败', tone: 'danger' },
+  canceled: { label: '已取消', tone: 'muted' },
+  stopped: { label: '已停止', tone: 'muted' },
+  disconnected: { label: '已断开', tone: 'muted' },
+  stale: { label: '已过期', tone: 'muted' },
+  ignored: { label: '已忽略', tone: 'muted' },
+  pending: { label: '待处理', tone: 'warning' },
+  waiting: { label: '等待接收', tone: 'warning' },
+  requested: { label: '已请求', tone: 'warning' },
+  reconciling: { label: '核对中', tone: 'warning' },
+  sending: { label: '发送中', tone: 'warning' },
+  preparing: { label: '准备中', tone: 'warning' },
+  unknown: { label: '未知', tone: 'neutral' },
+}
+
+export function statusToken(state?: string): StatusTokenDefinition & { key: string } {
+  const key = state && state.trim() ? state.trim() : 'unknown'
+  const known = statusTokenDefinitions[key]
+  return known ? { key, ...known } : { key, label: stateLabel(key), tone: 'neutral' }
+}
+
+export const workItemKindLabel = (kind: WorkItemKind) => kind === 'issue' ? 'Issue' : 'Ticket'
+
 const dateTime = new Intl.DateTimeFormat('zh-CN', {
  month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 })
@@ -88,7 +183,7 @@ export function eventStatusLabel(state?: string) {
 }
 
 export function messageTitle(row: WorkbenchRow) {
- const firstLine = messageBody(row).trim().split('\n')[0]
+ const firstLine = markdownPreview(messageBody(row).trim(), true)
  if (!firstLine) return '无正文消息'
  const subject = firstLine.split(/[。！？]|[.!?](?=\s|$)/, 1)[0]?.trim() || firstLine
  const characters = Array.from(subject)

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { fixtureTriggerHeaders, routing } from './endpoints.mjs'
+import { fixtureTriggerHeaders, main, routing } from './endpoints.mjs'
 
 test('Watchdog shows the latest read-only result and links to Issue and Ticket', async ({ page, request }) => {
  const tickets = await (await request.get(routing + '/apis/core/v1/tickets?limit=1')).json()
@@ -82,7 +82,15 @@ test('committed lists, full original text, Thread navigation and safe rendering'
  const bad: string[] = []
  page.on('pageerror', e => bad.push(e.message))
  const methods: string[] = []
- page.on('request', request => { if (request.url().includes('/v1/')) { methods.push(request.method()); expect(request.headers()['authorization']).toBeUndefined() } })
+ page.on('request', request => {
+  if (!request.url().includes('/v1/')) return
+  expect(request.headers()['authorization']).toBeUndefined()
+  if (request.url() === `${main}/apis/core/v1/telemetry/traces`) {
+   expect(request.method()).toBe('POST')
+   return
+  }
+  methods.push(request.method())
+ })
  await page.goto('/console/?view=messages&mode=records')
  await expect(page.getByText('核心服务已就绪', { exact: true })).toBeVisible()
  await expect(page.getByText('显示 50 条消息', { exact: false })).toBeVisible()
@@ -99,12 +107,13 @@ test('committed lists, full original text, Thread navigation and safe rendering'
  await page.getByRole('button', { name: /^查看线程 dws:/ }).click()
  await expect(page.getByRole('dialog')).toContainText('线程详情')
  await page.getByRole('button', { name: '查看线程消息' }).click()
- await expect(page.getByRole('textbox', { name: '按线程 ID 筛选' })).toHaveValue(/^dws:/)
+ await expect(page.getByRole('button', { name: '按线程 ID 筛选' })).toHaveText(/^dws:/)
  await expect(page.getByText('显示 50 条消息', { exact: false })).toBeVisible()
  await page.getByRole('button', { name: '加载更多' }).click()
  await expect(page.getByText('显示 56 条消息', { exact: false })).toBeVisible()
  await expect(page.getByRole('button', { name: '加载更多' })).toHaveCount(0)
  expect(bad).toEqual([])
+ expect(methods.length).toBeGreaterThan(0)
  expect(methods.every(method => method === 'GET')).toBeTruthy()
 })
 
@@ -145,7 +154,7 @@ test('copies the persisted trace ID from a selected record', async ({ page, cont
 
 test('retired collections are absent from Superagent Web', async ({ page, request }) => {
  await page.goto('/console/')
- await page.getByText('诊断', { exact: true }).click()
+ await page.getByRole('link', { name: '诊断', exact: true }).click()
  await expect(page.getByRole('button', { name: '内部事件', exact: true })).toBeVisible()
  await expect(page.getByRole('button', { name: '渠道健康状态', exact: true })).toHaveCount(0)
  for (const collection of ['pull-requests', 'subscriptions', 'relations', 'routing-events', 'channel-health', 'events', 'decisions', 'deliveries', 'batches', 'attempts', 'recoveries']) {
@@ -158,8 +167,9 @@ test('offline snapshot stays visible and reconnect gets fresh filtered pages and
  await page.goto('/console/?view=messages&mode=records')
  const { items } = await (await request.get('/apis/core/v1/trigger-messages?limit=100')).json()
  const { threadId } = items.find((row: { sourceMessageId: string }) => row.sourceMessageId === 'browser-54')
- const filter = page.getByRole('textbox', { name: '按线程 ID 筛选' })
- await filter.fill(threadId)
+ const filter = page.getByRole('button', { name: '按线程 ID 筛选' })
+ await filter.click()
+ await page.getByRole('searchbox', { name: '按线程 ID 筛选' }).fill(threadId)
  await page.getByRole('button', { name: '筛选', exact: true }).click()
  await page.getByRole('button', { name: '加载更多' }).click()
  await expect(page.getByText('显示 56 条消息')).toBeVisible()
@@ -178,7 +188,7 @@ test('offline snapshot stays visible and reconnect gets fresh filtered pages and
  await expect(page.getByRole('alert')).toHaveCount(0)
  await expect(page.getByTestId('message-body')).toHaveText('Browser row 54')
  await page.getByRole('button', { name: '关闭', exact: true }).click()
- await expect(filter).toHaveValue(threadId)
+ await expect(filter).toHaveText(threadId)
  await expect(page.getByText('显示 57 条消息')).toBeVisible()
  await expect(page.getByRole('button', { name: 'Committed while offline', exact: true })).toBeVisible()
  await expect(page.getByRole('button', { name: 'Unrelated Thread', exact: true })).toHaveCount(0)

@@ -17,6 +17,42 @@ async function seed(request: APIRequestContext) {
   return (await request.get('/apis/core/v1/trigger-messages/' + receipt.messageId)).json()
 }
 
+test('Message list keeps long subjects, source and time clear of the receipt when resized', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 })
+  const text = 'LongSubject'.repeat(10)
+  await page.route('**/apis/core/v1/trigger-messages?*', route => route.fulfill({ json: { items: [{
+    id: 'long-subject', content: [{ type: 'text', text }], acceptance: 'accepted',
+    source: 'dws', receivedAt: '2026-12-19T10:00:00Z',
+  }] } }))
+  await page.goto('/console/message')
+  const list = page.getByRole('complementary', { name: '最近消息' })
+  const resize = page.getByRole('separator', { name: '调整消息列表宽度' })
+  const row = list.getByRole('link', { name: /LongSubject/ })
+  await expect(list).toHaveCSS('width', '320px')
+  await resize.press('Home')
+  await expect(list).toHaveCSS('width', '260px')
+  const [link, title, source, time, status] = await Promise.all([
+    row, row.locator('strong'), row.getByText('DWS'), row.locator('time'), row.getByText('已接收'),
+  ].map(async locator => (await locator.boundingBox())!))
+  for (const meta of [source, time]) {
+    expect(meta.y).toBeGreaterThanOrEqual(title.y + title.height)
+    expect(meta.x + meta.width).toBeLessThan(status.x)
+  }
+  expect(title.x + title.width).toBeLessThan(status.x)
+  expect(Math.abs(status.y + status.height / 2 - link.y - link.height / 2)).toBeLessThan(2)
+  expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await resize.press('End')
+  await page.reload()
+  await expect(list).toHaveCSS('width', '560px')
+  await page.setViewportSize({ width: 770, height: 800 })
+  const detail = page.getByRole('region', { name: '消息详情' })
+  await expect(detail).toHaveCSS('width', '360px')
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect(resize).toBeHidden()
+  await page.setViewportSize({ width: 1360, height: 900 })
+  await expect(list).toHaveCSS('width', '560px')
+})
+
 test('Message entry reads the selected record, its full text and Core receipt', async ({ page, request, context }, testInfo) => {
   const record = await seed(request)
   const imageRequests = await trackMarkdownImages(page)
@@ -67,20 +103,29 @@ test('Message entry reads the selected record, its full text and Core receipt', 
   await context.setOffline(false)
   await fresh
   await expect(page.getByRole('alert')).toHaveCount(0)
-  await list.getByRole('button', { name: '按线程 ID 筛选' }).click()
-  await list.getByRole('textbox', { name: '按线程 ID 筛选' }).fill(record.threadId)
+  const toggle = list.getByRole('button', { name: '按线程 ID 筛选' })
+  const search = list.getByRole('searchbox', { name: '按线程 ID 筛选' })
+  await toggle.click()
+  await search.fill(record.threadId.slice(0, -1))
+  await search.press('Enter')
+  await expect(toggle).toBeFocused()
+  await expect(list.getByText('没有匹配的消息')).toBeVisible()
+  await toggle.click()
+  await search.fill(' ' + record.threadId + ' ')
   await list.getByRole('button', { name: '筛选', exact: true }).click()
+  await expect(toggle).toHaveText(record.threadId)
+  await expect(page).toHaveURL('/console/message?' + new URLSearchParams({ threadId: record.threadId }))
   await expect(list.getByRole('link', { name: /发布前检查/ })).toBeVisible()
   await expect(list.getByText('已显示 1 条消息', { exact: true })).toBeVisible()
-  await list.getByRole('link', { name: '清除筛选' }).click()
+  await list.getByRole('button', { name: '清除搜索' }).click()
   await list.getByRole('button', { name: '加载更多' }).click()
   await expect(list.getByRole('button', { name: '加载更多' })).toHaveCount(0)
   const last = list.locator('.message-row').last()
   await last.click()
   const href = page.url()
   const position = await list.locator('.object-scroll').evaluate(el => el.scrollTop)
-  await page.getByRole('link', { name: 'Issue', exact:true }).click()
-  await expect(page.getByRole('heading', { name: 'Issue', exact:true })).toBeVisible()
+  await page.getByRole('link', { name: '看板', exact:true }).click()
+  await expect(page.getByRole('heading', { name: '看板', exact:true })).toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL(href)
   await expect(last).toHaveAttribute('aria-current', 'true')

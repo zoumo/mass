@@ -1,10 +1,14 @@
 import { useState, type ReactNode } from 'react'
+import { cjk } from '@streamdown/cjk'
+import { defaultUrlTransform } from 'react-markdown'
+import { Streamdown, type Components } from 'streamdown/core'
 import {
-  Activity, ArrowRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
+  Activity, ArrowRight, ArrowUpRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
   MessageSquareDashed, Radio, ShieldQuestion, SlidersHorizontal, SquareTerminal, Terminal, UserRound, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
-import { MarkdownBody, MarkdownText } from '../StructuredContent'
+import { MarkdownBody, MarkdownText, markdownElements } from '../StructuredContent'
+import { streamingOptions } from '../markdownPreview'
 import { conversationRows, eventLabels, eventSource, list, record, recordKey, text, workLabels, type SessionEvent } from './protocol'
 
 const clock = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hourCycle: 'h23' })
@@ -124,8 +128,14 @@ function safeURL(value: unknown) {
   }
 }
 
-function Content({ value, textMode = 'plain', appendText = false }: {
-  value: unknown; textMode?: 'plain' | 'markdown' | 'message'; appendText?: boolean
+const chatPlugins = { cjk }
+const chatComponents: Components = {
+  ...markdownElements,
+  table: ({ children }) => <div className="sc-table-scroll"><table>{children}</table></div>,
+}
+
+function Content({ value, textMode = 'plain', appendText = false, streaming = false }: {
+  value: unknown; textMode?: 'plain' | 'markdown' | 'message'; appendText?: boolean; streaming?: boolean
 }) {
   const blocks: Record<string, unknown>[] = []
   for (const block of list(value)) {
@@ -140,7 +150,14 @@ function Content({ value, textMode = 'plain', appendText = false }: {
     const mimeType = text(block.mimeType)
     if (block.type === 'text') {
       const body = text(block.text)
-      if (textMode === 'message') return <MarkdownBody key={index} text={body}/>
+      if (textMode === 'message') return <MarkdownBody key={index} text={body}>
+        <Streamdown className="markdown-text" plugins={chatPlugins} components={chatComponents}
+          mode={streaming ? 'streaming' : 'static'} isAnimating={streaming} controls={false}
+          remend={streaming ? streamingOptions(body) : undefined}
+          skipHtml disallowedElements={['img']} urlTransform={defaultUrlTransform}>
+          {body}
+        </Streamdown>
+      </MarkdownBody>
       if (textMode === 'markdown') return <MarkdownText key={index} text={body}/>
       return <span className="sc-text" key={index}>{body}</span>
     }
@@ -148,7 +165,7 @@ function Content({ value, textMode = 'plain', appendText = false }: {
     if (block.type === 'audio' && audioTypes.includes(mimeType)) return <audio key={index} controls preload="none" src={`data:${mimeType};base64,${text(block.data)}`} />
     if (block.type === 'resource_link') {
       const href = safeURL(block.uri)
-      return <p key={index}>{href ? <a href={href} target="_blank" rel="noreferrer">{text(block.title || block.name)}</a> : <code>{text(block.name)} · {text(block.uri)}</code>}</p>
+      return <p key={index}>{href ? <a className="external-link" href={href} target="_blank" rel="noreferrer">{text(block.title || block.name)}<ArrowUpRight size={14} aria-hidden="true"/></a> : <code>{text(block.name)} · {text(block.uri)}</code>}</p>
     }
     if (block.type === 'resource') {
       const resource = record(block.resource)
@@ -175,8 +192,9 @@ function Interaction({ event, enabled, answered, outcome, answer }: {
       {outcome ? <small>{label(outcomeLabels, outcome)}</small>
         : event.payload.blocking !== false && <small>等待处理时暂停工作</small>}
     </div>
-    <p className="sc-event-title">{text(request.title || request.message) || '等待交互'}</p>
-    <Content value={request.content}/>
+    {(!!request.title || !request.message) && <p className="sc-event-title">{text(request.title) || '等待交互'}</p>}
+    {text(request.message) && request.message !== request.title && <MarkdownText text={text(request.message)}/>}
+    <Content value={request.content} textMode="markdown"/>
     {request.kind === 'permission' && <div className="sc-actions">
       {list(request.options).map(option => <Button key={text(option.optionId)} variant="outline" size="sm" disabled={disabled}
         onClick={() => answer({ outcome: 'selected', optionId: option.optionId })}>{text(option.name)}</Button>)}
@@ -185,7 +203,7 @@ function Interaction({ event, enabled, answered, outcome, answer }: {
       <details><summary>查看表单 Schema</summary><pre>{json(request.requestedSchema)}</pre></details>
       <textarea aria-label="表单 JSON" rows={3} value={form} disabled={disabled} onChange={event => setForm(event.target.value)}/>
     </>}
-    {request.kind === 'url' && <p>{url ? <a href={url} rel="noreferrer" target="_blank">打开外部流程 ↗</a> : <code>{text(request.url)}</code>}</p>}
+    {request.kind === 'url' && <p>{url ? <a className="external-link" href={url} rel="noreferrer" target="_blank">打开外部流程<ArrowUpRight size={14} aria-hidden="true"/></a> : <code>{text(request.url)}</code>}</p>}
     {(request.kind === 'form' || request.kind === 'url') && <div className="sc-actions">
       <Button size="sm" disabled={disabled} onClick={() => {
         try {
@@ -360,11 +378,20 @@ function threadPath(group: SessionEvent[]) {
 function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, string>) {
   const turns: Turn[] = []
   const current = new Map<string, Turn>()
+  const streaming = new Map<SessionEvent, string>()
   for (const group of conversationRows(events, targets)) {
     const first = group[0]
     const { type, payload } = first
     const source = eventSource(first)
     const key = JSON.stringify([first.sessionId, source])
+    const notice = type === 'session.error' || (type === 'session.state_update' &&
+      (payload.error || ['cancelled', 'interrupted'].includes(text(payload.stopReason))))
+    const stopped = type === 'session.state_update' && (payload.stopReason || payload.state === 'idle' || payload.state === 'offline')
+    if (!first.replay && (notice || stopped)) {
+      for (const [chunk, thread] of streaming) {
+        if (chunk.sessionId === first.sessionId && (!source || thread === key)) streaming.delete(chunk)
+      }
+    }
     if (type === 'user.message') {
       const turn = { key: recordKey(first), prompt: first, parts: [], threadPath: threadPath(group) }
       if (source) current.delete(JSON.stringify([first.sessionId, null]))
@@ -374,10 +401,11 @@ function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, strin
     }
     let part: TranscriptPart
     if (type.startsWith('agent.thinking') || type.startsWith('agent.tool_')) part = { kind: 'activity', groups: [group] }
-    else if (type.startsWith('agent.message')) part = { kind: 'message', group }
-    else if (type === 'session.interaction_requested') part = { kind: 'interaction', group }
-    else if (type === 'session.error' || (type === 'session.state_update' &&
-      (payload.error || ['cancelled', 'interrupted'].includes(text(payload.stopReason))))) part = { kind: 'notice', group }
+    else if (type.startsWith('agent.message')) {
+      if (!first.replay && group.every(event => event.type === 'agent.message_chunk')) streaming.set(first, key)
+      part = { kind: 'message', group }
+    } else if (type === 'session.interaction_requested') part = { kind: 'interaction', group }
+    else if (notice) part = { kind: 'notice', group }
     else continue
 
     let turn = current.get(key)
@@ -391,13 +419,15 @@ function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, strin
     if (part.kind === 'activity' && previous?.kind === 'activity') previous.groups.push(group)
     else turn.parts.push(part)
   }
-  return turns
+  return { turns, streaming }
 }
 
-function MessageContent({ group, thinking = false }: { group: SessionEvent[]; thinking?: boolean }) {
+function MessageContent({ group, thinking = false, streaming = false }: {
+  group: SessionEvent[]; thinking?: boolean; streaming?: boolean
+}) {
   const complete = group.filter(event => !event.type.endsWith('_chunk')).at(-1)
   const content = complete ? complete.payload.content : group.flatMap(event => list(event.payload.content))
-  return <Content value={content} appendText={!complete} textMode={thinking ? 'markdown' : 'message'}/>
+  return <Content value={content} appendText={!complete} streaming={streaming} textMode={thinking ? 'markdown' : 'message'}/>
 }
 
 function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
@@ -437,7 +467,7 @@ function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
 export function Conversation({ events, targets, running, ...reply }: ReplyProps & {
   events: SessionEvent[]; targets: WeakMap<SessionEvent, string>; running: boolean
 }) {
-  const turns = transcript(events, targets)
+  const { turns, streaming } = transcript(events, targets)
   return <>
     <ol className="sc-transcript">
       {turns.map(turn => <li className="sc-turn" key={turn.key}>
@@ -453,7 +483,7 @@ export function Conversation({ events, targets, running, ...reply }: ReplyProps 
             const event = part.group[0]
             if (part.kind === 'message') return <div className="sc-response" key={recordKey(part.group.find(item => item.type === 'agent.message_chunk') ?? event)}
               data-event-id={event.eventId} data-event-ids={part.group.map(event => event.eventId).join(' ')}>
-              <MessageContent group={part.group}/>
+              <MessageContent group={part.group} streaming={streaming.has(event)}/>
             </div>
             if (part.kind === 'interaction') return <div className="sc-interaction-card" key={event.eventId} data-event-id={event.eventId}>
               <InteractionEvent event={event} {...reply}/>

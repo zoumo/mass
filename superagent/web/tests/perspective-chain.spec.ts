@@ -74,11 +74,11 @@ for (const [size, width, height] of [
     const router = page.locator('article[data-message-id="' + msg.id + '"]')
     await expect(router.getByRole('button', { expanded: true })).toBeVisible()
     await expect(router).toContainText('发布准备与值班交接分别核对各自的检查项')
-    await page.getByRole('combobox').selectOption('50')
+    await page.getByRole('combobox', { name: '最近路由消息每页条数' }).selectOption('50')
     const routerURL = page.url()
     await verifyCopy(router)
     await page.reload()
-    await expect(page.getByRole('combobox')).toHaveValue('50')
+    await expect(page.getByRole('combobox', { name: '最近路由消息每页条数' })).toHaveValue('50')
     await expect(router.getByRole('heading', { name: '路由事件记录' })).toBeVisible()
     await router.locator('.router-toggle').scrollIntoViewIfNeeded()
     await capture('router')
@@ -100,9 +100,8 @@ for (const [size, width, height] of [
     await expect(issueView.locator('.issue-feed > li').first()).toBeVisible()
     await page.evaluate(() => scrollTo(0, 0))
     await capture('issue')
-    await issueView.getByRole('link', { name: '所属 Ticket' }).click()
-    await page
-      .getByRole('complementary')
+    await issueView
+      .getByRole('region', { name: 'Ticket 子任务' })
       .getByRole('link', { name: new RegExp(ticket.title) })
       .click()
     const ticketView = page.getByRole('article', { name: '当前 Ticket' })
@@ -124,7 +123,7 @@ for (const [size, width, height] of [
 }
 
 for (const width of [1380, 390]) {
-  test(`each primary tab opens its own populated flow at ${width}px`, async ({ page, request }, info) => {
+  test(`navigation and board cards open populated flows at ${width}px`, async ({ page, request }, info) => {
     const endpoint = await fixtureOrigin(request, 'message-path-fixture')
     await page.setViewportSize({ width, height: width === 390 ? 844 : 920 })
     await page.goto(endpoint + '/console/')
@@ -135,9 +134,18 @@ for (const width of [1380, 390]) {
       ['Issue', 'Issue 活动流程'],
       ['Ticket', 'Ticket 进展流程'],
     ]) {
-      await tabs.getByRole('link', { name: tab, exact: true }).click()
-      await expect(page).toHaveURL(`${endpoint}/console/${tab.toLowerCase()}`)
-      await expect(tabs.getByRole('link', { name: tab, exact: true })).toHaveAttribute('aria-current', 'page')
+      const detail = tab === 'Issue' || tab === 'Ticket'
+      const link = tabs.getByRole('link', { name: detail ? '看板' : tab, exact: true })
+      await link.click()
+      if (detail) {
+        const card = page.getByLabel('Issue 与 Ticket 看板').getByRole('link', { name: new RegExp('^' + tab) }).first()
+        const href = await card.getAttribute('href')
+        await card.click()
+        await expect(page).toHaveURL(endpoint + href)
+      } else {
+        await expect(page).toHaveURL(`${endpoint}/console/${tab.toLowerCase()}`)
+      }
+      await expect(link).toHaveAttribute('aria-current', 'page')
       if (tab === 'Message' && width === 390) {
         await page.getByRole('complementary', { name: '最近消息' }).getByRole('link').first().click()
       }
