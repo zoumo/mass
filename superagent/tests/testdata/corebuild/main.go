@@ -131,7 +131,7 @@ func instrument(name, source string) string {
 		source = strings.Replace(source, "\n\t\"time\"", "", 1)
 	case "scheduledtask_runtime":
 		clock("SCHEDULED_TASK", 3)
-		before("result = errors.Join(result, s.fireScheduledTask(", `faults.PauseAt("scheduled_task_before_fire")`)
+		before("if err := s.fireScheduledTask(", `faults.PauseAt("scheduled_task_before_fire")`)
 		source = instrumentCommit(name, source, "fireScheduledTask", "scheduled_task_")
 	case "outbox_channel":
 		clock("OUTBOX", 2)
