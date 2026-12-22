@@ -47,6 +47,12 @@ type githubDiscussionPages[T any] struct {
 	nodes []T
 }
 
+func (t *githubTrigger) discardGitHubDiscussionScanOnFailure(key githubDiscussionKey, err error) {
+	if err != nil && !errors.Is(err, errGitHubDiscussionYield) && !errors.Is(err, errGitHubCommentAuthorUnconfirmed) {
+		delete(t.discussions, key)
+	}
+}
+
 func (p *githubDiscussionPages[T]) read(ctx context.Context, budget *githubDiscussionBudget, readPage func(*githubv4.String) (githubConnection[T], error)) error {
 	for !p.done {
 		if err := budget.take(ctx); err != nil {

@@ -267,6 +267,7 @@ func (t *githubTrigger) readBackObject(ctx context.Context, repo githubRepositor
 	scan.object, scan.pull = observation, pullRecord
 	scan.policyRevision, scan.labels, scan.objectState, scan.pullOpen = state.Policy.Revision, labels, objectState, pullOpen
 	err = scan.readPages(ctx, &budget, t.api, repo.Repository)
+	t.discardGitHubDiscussionScanOnFailure(scanKey, err)
 	if errors.Is(err, errGitHubDiscussionYield) {
 		discussionState.NextAttemptAt = time.Now().UTC()
 		if t.api.pauseUntil.After(discussionState.NextAttemptAt) {
@@ -306,9 +307,7 @@ func (t *githubTrigger) readBackObject(ctx context.Context, repo githubRepositor
 			}
 			return nil
 		}
-		if !errors.Is(err, errGitHubCommentAuthorUnconfirmed) {
-			delete(t.discussions, scanKey)
-		}
+		t.discardGitHubDiscussionScanOnFailure(scanKey, err)
 		if ctx.Err() != nil {
 			return nil //nolint:nilerr // Cancellation ends polling normally.
 		}

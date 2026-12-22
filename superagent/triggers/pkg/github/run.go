@@ -226,9 +226,7 @@ func (t *githubTrigger) readBackDiscussionLegacy(ctx context.Context, repo githu
 			echoAccountID = t.config.AccountID
 		}
 		discussion, err = scan.discussion(ctx, &budget, t.api, repo.Repository, &stream, echoAccountID)
-		if err != nil && !errors.Is(err, errGitHubDiscussionYield) && !errors.Is(err, errGitHubCommentAuthorUnconfirmed) {
-			delete(t.discussions, key)
-		}
+		t.discardGitHubDiscussionScanOnFailure(key, err)
 	}
 	if ctx.Err() != nil {
 		if t.api.pauseUntil.After(started) {
@@ -375,6 +373,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	scan.object, scan.pull = observation, pullRecord
 	scan.policyRevision, scan.labels, scan.objectState, scan.pullOpen = state.Policy.Revision, labels, objectState, pullOpen
 	err = scan.readPages(ctx, &budget, t.api, repo.Repository)
+	t.discardGitHubDiscussionScanOnFailure(key, err)
 	if ctx.Err() != nil {
 		if t.api.pauseUntil.After(started) {
 			return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, ctx.Err())
@@ -420,9 +419,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 			}
 			return nil
 		}
-		if !errors.Is(err, errGitHubCommentAuthorUnconfirmed) {
-			delete(t.discussions, key)
-		}
+		t.discardGitHubDiscussionScanOnFailure(key, err)
 		if ctx.Err() != nil {
 			return nil //nolint:nilerr // Cancellation ends polling normally.
 		}
@@ -495,7 +492,8 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		fallbackKey := "event/" + notice.ID
 		fallbackRecord, hasFallback := state.Items[fallbackKey]
 		seenFallback := hasFallback && !fallbackRecord.UpdatedAt.Before(notice.UpdatedAt)
-		newerThreadVersion := hasFallback && fallbackRecord.UpdatedAt.Before(notice.UpdatedAt)
+		newerThreadVersion := hasFallback && fallbackRecord.UpdatedAt.Before(notice.UpdatedAt) &&
+			!next.coversGitHubRevision(notice.UpdatedAt)
 		labelsChanged := state.PolicyPresent && githubLabelsChanged(state.Policy.Labels, labels)
 		if labelsChanged {
 			next.markGitHubBaseline(checked, observations)

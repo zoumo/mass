@@ -404,6 +404,72 @@ func newPolicyIssueSetServer(t *testing.T, issues map[int]*policyIssueState) *ht
 	return server
 }
 
+func newPolicyPagedIssueServer(t *testing.T, issue *policyIssueState, failOnce string) (*httptest.Server, func() []string) {
+	t.Helper()
+	var failed atomic.Bool
+	var mu sync.Mutex
+	var cursors []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query, variables := githubDiscussionQuery(t, r)
+		if strings.Contains(query, "comments(") {
+			cursor, _ := variables["cursor"].(string)
+			mu.Lock()
+			cursors = append(cursors, cursor)
+			mu.Unlock()
+			if failOnce != "" && cursor == failOnce && failed.CompareAndSwap(false, true) {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			page := 0
+			if cursor != "" {
+				var err error
+				page, err = strconv.Atoi(cursor)
+				if err != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+			}
+			_, _, _, comments, _ := issue.snapshot()
+			var nodes []any
+			next := ""
+			if page < len(comments) {
+				comment := comments[page]
+				nodes = append(nodes, map[string]any{
+					"fullDatabaseId": strconv.Itoa(comment.id), "body": comment.body,
+					"url":       fmt.Sprintf("https://github.com/demo/project/issues/42#issuecomment-%d", comment.id),
+					"createdAt": comment.createdAt, "updatedAt": comment.updatedAt,
+					"author": map[string]any{"login": "reader", "__typename": "User", "databaseId": 2},
+				})
+				if page+1 < len(comments) {
+					next = strconv.Itoa(page + 1)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+				"issue": map[string]any{"comments": githubDiscussionPage(nodes, next)},
+			}}})
+			return
+		}
+		labels, state, _, _, updated := issue.snapshot()
+		labelNodes := make([]any, 0, len(labels))
+		for _, label := range labels {
+			labelNodes = append(labelNodes, map[string]any{"name": label})
+		}
+		labelConnection := map[string]any{"nodes": labelNodes, "pageInfo": map[string]any{"hasNextPage": false}}
+		issueFields := map[string]any{
+			"fullDatabaseId": "2042", "number": 42, "title": "Policy issue",
+			"body": "Current body", "state": state, "createdAt": updated.Add(-time.Hour), "updatedAt": updated,
+			"labels": labelConnection,
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": githubDiscussionSubject("issue", issueFields)})
+	}))
+	t.Cleanup(server.Close)
+	return server, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), cursors...)
+	}
+}
+
 func containsGitHubLabel(labels []string, expected string) bool {
 	for _, label := range labels {
 		if strings.EqualFold(label, expected) {
@@ -568,6 +634,129 @@ func TestGitHubIssueRecoveryDetectsSameSecondChanges(t *testing.T) {
 			submission := policyFirstPending(t, store, repo, "")
 			require.Equal(t, tc.kind, policySubmissionMeta(t, submission)["observation"])
 			require.Contains(t, policySubmissionText(submission), tc.body)
+		})
+	}
+}
+
+func TestGitHubIssueRecoveryRebuildsAfterPaginationFailure(t *testing.T) {
+	const repo = "demo/project"
+	for _, entry := range []string{"object", "notification"} {
+		t.Run(entry, func(t *testing.T) {
+			ctx := t.Context()
+			now := time.Now().UTC().Truncate(time.Second)
+			issue := &policyIssueState{
+				labels: []string{githubLabelFollowUp}, state: "OPEN", updated: now.Add(-time.Hour),
+			}
+			issue.addComment("first page original", now.Add(-2*time.Hour))
+			issue.addComment("second page", now.Add(-time.Hour))
+			server, readCursors := newPolicyPagedIssueServer(t, issue, "1")
+			config := githubConfig{
+				AccountID: "1", LabelFilterEnabled: true, DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+				Repositories: []githubRepository{{Repository: repo}},
+			}
+			store, closeStore, err := openGitHubStore(ctx, config)
+			require.NoError(t, err)
+			t.Cleanup(closeStore)
+			object := githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 42}
+			watch := githubStreamState{Active: true}
+			err = store.commitGitHubObject(githubObjectCommit{
+				Repository: githubRepository{Repository: repo}, Object: object,
+				Policy: githubPolicyRecord{
+					Kind: object.Kind, Number: object.Number, State: githubPolicyRecovering,
+					Admitted: true, EverFollowed: true, Labels: []string{githubLabelFollowUp},
+					Recovery: &githubPolicyRecovery{StartedAt: now.Add(-time.Minute)},
+				},
+				Watch: &watch, EnabledAt: now.Add(-2 * time.Hour),
+			})
+			require.NoError(t, err)
+			trigger := githubTrigger{
+				config: config, store: store, api: newGitHubAPI(server.URL, "fixture", time.Second),
+				interval: time.Minute, log: json.NewEncoder(io.Discard),
+			}
+			read := func() {
+				t.Helper()
+				if entry == "object" {
+					require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+					return
+				}
+				notice := githubNotice{ID: "7", Number: 42, UpdatedAt: now.Add(-10 * time.Minute)}
+				scope := saveGitHubDiscussionTestNotice(t, ctx, store, repo, notice)
+				require.NoError(t, trigger.readBack(ctx, githubRepository{Repository: repo}, scope))
+			}
+
+			read()
+			issue.editComment(701, "edited before recovery", now.Add(-30*time.Minute))
+			read()
+			require.Equal(t, []string{"", "1", "", "1"}, readCursors(), "retry resumed the failed scan instead of rebuilding it")
+			recovered, err := store.loadGitHubObject(repo, object)
+			require.NoError(t, err)
+			require.Equal(t, githubPolicyFollow, recovered.Policy.State)
+
+			require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+			require.Zero(t, policyPendingCount(t, store, repo, ""))
+		})
+	}
+}
+
+func TestGitHubIssueRecoveryResumesPaginationAfterBudgetYield(t *testing.T) {
+	const repo = "demo/project"
+	for _, entry := range []string{"object", "notification"} {
+		t.Run(entry, func(t *testing.T) {
+			ctx := t.Context()
+			now := time.Now().UTC().Truncate(time.Second)
+			issue := &policyIssueState{
+				labels: []string{githubLabelFollowUp}, state: "OPEN", updated: now.Add(-time.Hour),
+			}
+			for i := range 9 {
+				issue.addComment(fmt.Sprintf("comment %d", i), now.Add(-time.Hour).Add(time.Duration(i)*time.Second))
+			}
+			server, readCursors := newPolicyPagedIssueServer(t, issue, "")
+			config := githubConfig{
+				AccountID: "1", LabelFilterEnabled: true, DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+				Repositories: []githubRepository{{Repository: repo}},
+			}
+			store, closeStore, err := openGitHubStore(ctx, config)
+			require.NoError(t, err)
+			t.Cleanup(closeStore)
+			object := githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 42}
+			watch := githubStreamState{Active: true}
+			err = store.commitGitHubObject(githubObjectCommit{
+				Repository: githubRepository{Repository: repo}, Object: object,
+				Policy: githubPolicyRecord{
+					Kind: object.Kind, Number: object.Number, State: githubPolicyRecovering,
+					Admitted: true, EverFollowed: true, Labels: []string{githubLabelFollowUp},
+					Recovery: &githubPolicyRecovery{StartedAt: now.Add(-time.Minute)},
+				},
+				Watch: &watch, EnabledAt: now.Add(-2 * time.Hour),
+			})
+			require.NoError(t, err)
+			trigger := githubTrigger{
+				config: config, store: store, api: newGitHubAPI(server.URL, "fixture", time.Second),
+				interval: time.Minute, log: json.NewEncoder(io.Discard),
+			}
+			read := func() {
+				t.Helper()
+				if entry == "object" {
+					require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+					return
+				}
+				notice := githubNotice{ID: "7", Number: 42, UpdatedAt: now.Add(-10 * time.Minute)}
+				scope := saveGitHubDiscussionTestNotice(t, ctx, store, repo, notice)
+				require.NoError(t, trigger.readBack(ctx, githubRepository{Repository: repo}, scope))
+			}
+
+			read()
+			require.Equal(t, []string{"", "1", "2", "3", "4", "5", "6"}, readCursors())
+			recovering, err := store.loadGitHubObject(repo, object)
+			require.NoError(t, err)
+			require.Equal(t, githubPolicyRecovering, recovering.Policy.State)
+
+			read()
+			require.Equal(t, []string{"", "1", "2", "3", "4", "5", "6", "7", "8"}, readCursors())
+			recovered, err := store.loadGitHubObject(repo, object)
+			require.NoError(t, err)
+			require.Equal(t, githubPolicyFollow, recovered.Policy.State)
+			require.Zero(t, policyPendingCount(t, store, repo, ""))
 		})
 	}
 }
