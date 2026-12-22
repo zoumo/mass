@@ -450,7 +450,7 @@ func startStandaloneMassd(t *testing.T, binary, data string) (string, *client.Cl
 	corefixture.WriteFile(t, tokenFile, token)
 	corefixture.WriteFile(t, cfg, "{}")
 	command := exec.CommandContext(context.Background(), binary, "--config", cfg, "--data", data, "--listen", "127.0.0.1:0", "--token-file", tokenFile)
-	command.Env = []string{"HOME=" + dir, "PATH=" + dir}
+	command.Env = []string{"HOME=" + dir, "PATH=" + dir, corefixture.RaceEnv()}
 	stdout, err := command.StdoutPipe()
 	require.NoError(t, err)
 	var stderr bytes.Buffer

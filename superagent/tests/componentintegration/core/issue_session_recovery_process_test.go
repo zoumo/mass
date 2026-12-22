@@ -93,6 +93,7 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 		{name: "reopened-before-readback", reopenBeforeReadback: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			peer := newNativeSubmitPeer(t)
 			f, config, _ := embeddedProcessFixture(t, peer)
 			corefixture.WriteFile(t, f.Config, config)
@@ -383,6 +384,7 @@ func TestIssueSessionOwnerRetry(t *testing.T) {
 		{"unconfirmed", "outcome_unknown", "operation_unconfirmed", "outcome_unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			peer := newNativeSubmitPeer(t)
 			f, config, operator := embeddedProcessFixture(t, peer)
 			corefixture.WriteFile(t, f.Config, config)

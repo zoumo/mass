@@ -24,7 +24,7 @@ func StartNativeMASSD(t *testing.T, massd string, spec resource.RuntimeSpec) (st
 	WriteFile(t, config, "{}")
 	data := filepath.Join(dir, "massd")
 	cmd := exec.CommandContext(context.Background(), massd, "--listen", "127.0.0.1:0", "--config", config, "--data", data, "--session-idle-timeout", "0")
-	cmd.Env = []string{"HOME=" + dir, "PATH=" + dir}
+	cmd.Env = []string{"HOME=" + dir, "PATH=" + dir, RaceEnv()}
 	log, err := os.Create(filepath.Join(dir, "massd.log"))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, log.Close()) })
