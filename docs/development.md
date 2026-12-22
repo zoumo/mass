@@ -66,11 +66,23 @@ Formatting and regeneration write to the harness and require the
 
 Run `mise run test` for the offline Go race and Playwright suites.
 `mise run check` uses the same `test:offline` task and adds lint, vet, release
-builds, formatting, TypeSpec, and an OpenAPI check. GitHub Actions runs five jobs
+builds, formatting, TypeSpec, and an OpenAPI check. GitHub Actions runs seven jobs
 when a pull request opens, updates, or reopens. The `Build shared fixtures` job packages
 the release-built massd for the controlled smoke harness, Web assets, Go
-fixtures, and shared race test binaries. Component Testing, Component
-Integration Testing, and System Testing wait for that bundle. Package
+fixtures, shared race test binaries, and a single `test-plan.json`. Five
+independently rerunnable jobs wait for that bundle. A failure in one group
+lets the others finish.
+
+| Group key | Selection |
+| --- | --- |
+| `component` | Component tests and their offline guards |
+| `massd-integration` | massd component integration, including SDK probes and private Service tests |
+| `core-integration` | Superagent Core component integration, including private Core server tests |
+| `other-go` | Remaining component integration (Compose, Watchdog, Triggers) and all Go system tests |
+| `web` | Playwright system tests and both browser fixtures |
+
+The local layers and CI groups select from the same inventory. The mixed
+group reports each case under its original ISTQB level. Package
 discovery uses `go list -race`, and ordinary packages run with
 `go test -json -race -count=1`. The `Static checks and release builds` job runs
 independently and builds its own Web assets for the embedded Superagent release
@@ -155,8 +167,9 @@ channel, or deployment and verify the result.
 
 Each local gate run prints its directory under `.cache/ci/offline.*`. Use
 `mise run test:report -- REPORT_DIR` to rebuild its ISTQB summary. For a
-GitHub job artifact, append the job's layer key (`component`,
-`component-integration`, `system`, or `build`) to the same command. Use the
+GitHub artifact named `offline-reports-GROUP`, append its group key from the
+table above, `build`, or `static`. For a standalone local layer, append
+`component`, `component-integration`, or `system`. Use the
 source commit in `REPORT_DIR/source-sha` to rebuild a saved report.
 `cases.json` records the level, execution configuration, package or spec,
 case and subcase name, status, elapsed time, and verified skip reason when
@@ -168,13 +181,18 @@ cleanup, and timing evidence. GitHub Actions uploads the reports and
 available failure traces. The report fails for duplicate identities in a
 configuration, missing required cases, and unexpected skips. Each Go job also
 checks its observed test starts and package results against its selection.
+The Web report matches spec and project IDs from Playwright discovery and
+checks both fixtures for one start, readiness, and a clean exit.
 
 ```sh
 jq -r '.[] | select(.level == "System Testing") | [.configuration, .package, .test, .status] | @tsv' REPORT_DIR/cases.json
 ```
 
+To rerun one CI group locally, use a prepared bundle and a fresh report
+directory. For example, run
+`mise exec -- bash scripts/test-offline-layer.sh other-go .cache/ci/shared-bundle .cache/ci/other-go`.
 For a clean layer rerun, use the same `test:*` entry with its bundle and a new
-report directory. The `selection.json` file lists the packages and expected
+report directory. For Go runs, `selection.json` lists the packages and expected
 top-level tests for the job. Use the package and full test name from
 `cases.json` for a focused Go rerun. Follow the owning test guide for any
 fixture settings.
