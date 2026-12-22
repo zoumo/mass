@@ -97,7 +97,7 @@ Dormant and retired bindings cannot discover or execute tools.
 Channel tokens cannot authenticate as role bindings.
 
 Clients send `Content-Type: application/json` and
-`Accept: application/json, text/event-stream`. The request body limit is 1 MiB.
+`Accept: application/json, text/event-stream`. The request body limit is 32 MiB.
 Core accepts only MCP `2026-07-28`. Clients can call `server/discover`,
 `tools/list`, or `tools/call` without a handshake. Each request includes
 `MCP-Protocol-Version: 2026-07-28`, a `Mcp-Method` header matching the JSON-RPC

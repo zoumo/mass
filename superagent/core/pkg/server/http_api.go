@@ -26,8 +26,9 @@ const (
 )
 
 type httpAPI struct {
-	router *chi.Mux
-	huma   huma.API
+	router   *chi.Mux
+	inFlight chan struct{}
+	huma     huma.API
 }
 
 // OpenAPI returns the contract registered by the serving router without
@@ -58,7 +59,7 @@ func (s *Server) newHTTPAPI() *httpAPI {
 		roleBearer:     {Type: "http", Scheme: "bearer", Description: "MCP role capability"},
 		massdBearer:    {Type: "http", Scheme: "bearer", Description: "Core admin.token credential for embedded MASS"},
 	}
-	api := &httpAPI{router: router, huma: humachi.New(router.With(s.observeResourceHTTP), config)}
+	api := &httpAPI{router: router, inFlight: make(chan struct{}, httppkg.MaxConcurrentRequests), huma: humachi.New(router.With(s.observeResourceHTTP), config)}
 	s.registerMCP(api)
 	s.registerCUA(api)
 	s.registerMessageResources(api)
@@ -76,6 +77,18 @@ func (s *Server) newHTTPAPI() *httpAPI {
 // registerRaw pairs an operation with a handler that owns wire decoding,
 // credential checks or streaming. Its metadata also appears in offline export.
 func (api *httpAPI) registerRaw(operation huma.Operation, handler http.HandlerFunc) {
+	api.describeLimits(&operation)
+	api.registerIndependent(operation, func(w http.ResponseWriter, r *http.Request) {
+		if !api.admit(w, r) {
+			return
+		}
+		defer func() { <-api.inFlight }()
+		handler(w, r)
+	})
+}
+
+// Independent routes have their own admission or connection lifecycle.
+func (api *httpAPI) registerIndependent(operation huma.Operation, handler http.HandlerFunc) {
 	api.huma.OpenAPI().AddOperation(&operation)
 	api.router.MethodFunc(operation.Method, operation.Path, handler)
 }
@@ -123,7 +136,7 @@ func (s *Server) registerMCP(api *httpAPI) {
 			"404": jsonResponse("MCP method not found", wireResponse),
 			"405": {Description: "Only POST is supported"},
 			"409": api.coreError("Role binding is stale"),
-			"413": {Description: "Request too large"},
+			"413": {Description: "Request exceeds 32 MiB"},
 			"415": {Description: "Content-Type must be application/json"},
 			"503": api.coreError("Core unavailable"),
 		},
@@ -158,7 +171,7 @@ func (s *Server) registerCUA(api *httpAPI) {
 			"404": jsonResponse("CUA disabled or MCP method not found", &huma.Schema{OneOf: []*huma.Schema{wireResponse, coreError}}),
 			"405": {Description: "Only POST is supported"},
 			"409": api.coreError("Role binding is revoked"),
-			"413": {Description: "Request too large"},
+			"413": {Description: "Request exceeds 32 MiB"},
 			"415": {Description: "Content-Type must be application/json"},
 			"503": api.coreError("Core unavailable"),
 		},
