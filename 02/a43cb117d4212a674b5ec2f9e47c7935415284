@@ -1,0 +1,24 @@
+massd/pkg/transport/server.go
+  s_abde333da2c38c::t_e25775bc95145f 35-40,57-68
+massd/pkg/transport/rpc_limits_test.go
+  s_abde333da2c38c::t_e25775bc95145f 1-115
+massd/pkg/transport/rpc.go
+  s_abde333da2c38c::t_e25775bc95145f 30-32,62-64,78-89,100,106,134-136,323-334,337-339,342,373-375,402-409
+  s_abde333da2c38c::t_6779d6da72eefb 410-411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "02a43cb117d4212a674b5ec2f9e47c7935415284",
+  "prompts": {},
+  "sessions": {
+    "s_abde333da2c38c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29be5-fa67-73b1-b552-56df33548eb7",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
