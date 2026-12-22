@@ -1,0 +1,35 @@
+superagent/triggers/pkg/github/object.go
+  s_62fc3c3c1e53ea::t_446ceaebe8d4a6 667
+  s_62fc3c3c1e53ea::t_c276b090b88fca 222,321,374-376,435,601
+superagent/triggers/pkg/github/run.go
+  s_62fc3c3c1e53ea::t_c276b090b88fca 324,433
+superagent/triggers/pkg/github/policy_switch_test.go
+  s_62fc3c3c1e53ea::t_9944e49cffbec6 5,9-10,867-924,997-1076
+superagent/triggers/pkg/github/policy.go
+  s_62fc3c3c1e53ea::t_c276b090b88fca 262-264
+  s_62fc3c3c1e53ea::t_1efa21f0861aed 147-165
+superagent/triggers/pkg/github/object_store.go
+  s_62fc3c3c1e53ea::t_c276b090b88fca 32-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "0ad6aa90e65f0360149c0d48827fde1392ed0847",
+  "prompts": {},
+  "sessions": {
+    "s_62fc3c3c1e53ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a299e3-cb70-7281-a776-8e1bc74902d2",
+        "model": "group/free-worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1efa21f0861aed": 7,
+    "t_446ceaebe8d4a6": 7,
+    "t_9944e49cffbec6": 7,
+    "t_c276b090b88fca": 7
+  }
+}
