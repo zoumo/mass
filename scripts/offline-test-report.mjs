@@ -1,18 +1,18 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { join } from 'node:path'
 
 import {
   levels, root, core, corePerformance, replay, smoke, superagentSystem, browserFixturePackage, browserFixtures,
-  guardedOfflineTests, jobForLevel, packageLevel, integration, system, testJobs,
+  guardedOfflineTests, jobForLevel, packageLevel, integration, system, testJobs, groups, groupFor, selectGo, coreIntegration,
 } from './offline-test-levels.mjs'
 import { privateGoTests } from './offline-test-private.mjs'
 
 const [directory, mode = 'offline'] = process.argv.slice(2)
 const stageOnly = mode === 'build' || mode === 'static'
-const job = Object.hasOwn(testJobs, mode) ? mode : undefined
+const job = Object.hasOwn(testJobs, mode) || Object.hasOwn(groups, mode) ? mode : undefined
 const aggregate = mode === 'offline' && existsSync(join(directory, 'test-plan.json'))
 const scale = 'massd/pkg/eventstore/file'
-const coreIntegration = 'superagent/tests/componentintegration/core'
 const requiredGo = {
   [superagentSystem]: ['TestSystemTicketQuotedReply', 'TestSystemIssueDirectCompletion', 'TestSystemIssueMixedDelegation'],
   [coreIntegration]: ['TestCutoverTriggerTicketAcrossRestart', 'TestTriggerDispatchPressure'],
@@ -61,7 +61,7 @@ function goTerminal(log, test) {
   return log.match(new RegExp('--- (PASS|FAIL): ' + test + ' \\(([\\d.]+)s\\)'))
 }
 
-function readGo(file, configuration, required, selection, layer) {
+function readGo(file, configuration, required, selection, target) {
   const cases = new Map()
   const packageStarts = new Map()
   const completedPackages = new Set()
@@ -76,7 +76,7 @@ function readGo(file, configuration, required, selection, layer) {
       if (['pass', 'fail', 'skip'].includes(Action)) {
         if (completedPackages.has(pkg)) problems.push(`${pkg}: duplicate package completion`)
         completedPackages.add(pkg)
-        packages.push({ package: pkg, configuration, ...(layer && { job: layer }), status: Action, seconds: Elapsed,
+        packages.push({ package: pkg, configuration, ...(target && { job: target }), status: Action, seconds: Elapsed,
           secondsBeforeFirstTest: firstTests.get(pkg) })
       }
       if (Action === 'fail') problems.push(`${pkg}: Go package failed (see ${file})`)
@@ -98,9 +98,7 @@ function readGo(file, configuration, required, selection, layer) {
       if (observedGoCases.has(configuredIdentity)) problems.push(`${identity}: ran more than once in ${configuration}`)
       observedGoCases.add(configuredIdentity)
       const top = Test.split('/')[0]
-      const packageLayer = packageLevel(pkg)
-      const level = offlineGuard(pkg, top)?.job ? packageLayer : layer ? testJobs[layer] :
-        privateGoTests.find(entry => entry.package === pkg && entry.test === top)?.level ?? packageLayer
+      const level = privateGoTests.find(entry => entry.package === pkg && entry.test === top)?.level ?? packageLevel(pkg)
       const row = { configuration, level, package: pkg, test: Test, status: 'incomplete' }
       cases.set(identity, row)
       rows.push(row)
@@ -165,7 +163,7 @@ function readGo(file, configuration, required, selection, layer) {
   }
 }
 
-function readPlaywright() {
+function readPlaywright(planned) {
   const log = optionalLog('playwright.log')
   for (const [test, readyPattern] of Object.entries(browserFixtures)) {
     const starts = [...log.matchAll(new RegExp(`=== RUN\\s+${test}\\b`, 'g'))].length
@@ -187,11 +185,16 @@ function readPlaywright() {
   const report = json('playwright.json')
   if (hasSeconds(report.stats?.duration)) playwrightSeconds = report.stats.duration / 1000
   const seen = new Set()
+  const remaining = new Set(planned?.map(id => JSON.stringify(id)))
+  if (planned && remaining.size !== planned.length) problems.push('Duplicate planned Playwright case')
   function visit(suite, parents = []) {
     const titles = [...parents, suite.title].filter(Boolean)
     for (const spec of suite.specs ?? []) {
       for (const test of spec.tests) {
         const identity = `${test.projectName} ${spec.file} ${[...titles, spec.title].join(' > ')}`
+        if (planned && !remaining.delete(JSON.stringify([spec.id, test.projectId]))) {
+          problems.push(`${identity}: ran outside the Playwright plan`)
+        }
         const [result] = test.results
         const status = result?.status === 'passed' ? 'pass' : 'fail'
         if (seen.has(identity) || test.results.length !== 1 || status !== 'pass') {
@@ -208,6 +211,7 @@ function readPlaywright() {
   }
 
   for (const suite of report.suites) visit(suite)
+  for (const id of remaining) problems.push(`Missing planned Playwright case: ${id}`)
   if (!seen.size) problems.push('No Playwright cases reported')
   const { expected, unexpected, flaky, skipped } = report.stats ?? {}
   if (seen.size !== expected || unexpected !== 0 || flaky !== 0 || skipped !== 0) {
@@ -361,11 +365,17 @@ function appendTimingSummary(summary, timings) {
   }
 }
 
-function readLayer(layer, path = '') {
+function readSelection(target, plan, path = '') {
   const selection = json(path + 'selection.json')
-  const required = Object.fromEntries(Object.entries(requiredGo).map(([pkg, tests]) =>
-    [pkg, jobForLevel(packageLevel(pkg)) === layer ? tests : []]))
-  readGo(path + 'go.jsonl', 'go-race', required, selection, layer)
+  if (!selection.length) problems.push(`${target}: empty selection`)
+  if (plan && !isDeepStrictEqual(selection, selectGo(plan, target))) {
+    problems.push(`${target}: report selection differs from the shared test plan`)
+  }
+  const required = Object.fromEntries(Object.entries(requiredGo).filter(([pkg]) => {
+    const layer = jobForLevel(packageLevel(pkg))
+    return layer === target || groupFor(layer, pkg) === target
+  }))
+  readGo(path + 'go.jsonl', 'go-race', required, selection, target)
 }
 
 if (mode === 'performance') {
@@ -392,21 +402,30 @@ if (mode === 'performance') {
     { package: performancePackage, seconds: terminal ? Number(terminal[2]) : undefined })
 } else if (stageOnly) {
   // These reports track stage timings without a test execution inventory.
-} else if (job) {
-  check('Go race suite', () => readLayer(job))
-  if (job === 'system') check('Playwright', readPlaywright)
-} else if (aggregate) {
-  const plan = json('test-plan.json')
-  for (const layer of Object.keys(testJobs)) {
-    check(layer, () => {
-      const path = layer + '/'
-      if (JSON.stringify(json(path + 'selection.json')) !== JSON.stringify(plan[layer])) {
-        problems.push(`${layer}: report selection differs from the shared test plan`)
-      }
-      readLayer(layer, path)
-    })
+} else if (job || aggregate) {
+  const plan = existsSync(join(directory, 'test-plan.json')) ? json('test-plan.json') : undefined
+  // Older layer reports saved only their selection. Older aggregates had a Go-only plan.
+  const legacyLayer = !plan && Object.hasOwn(testJobs, job) && !existsSync(join(directory, 'top-level.jsonl'))
+  const layers = Object.keys(testJobs)
+  const legacyAggregate = aggregate && !Object.hasOwn(plan, 'web') &&
+    layers.every(layer => !existsSync(join(directory, layer, 'test-plan.json')))
+  if (!plan && !legacyLayer) problems.push('Missing shared test plan')
+  if (aggregate) {
+    for (const layer of layers) {
+      check(layer, () => {
+        if (!legacyAggregate && !isDeepStrictEqual(json(layer + '/test-plan.json'), plan)) {
+          problems.push(`${layer}: layer plan differs from the shared test plan`)
+        }
+      })
+      check(layer, () => readSelection(layer, plan, layer + '/'))
+    }
+  } else if (job !== 'web') {
+    check('Go race suite', () => readSelection(job, plan))
   }
-  check('Playwright', readPlaywright)
+  if (aggregate || job === 'system' || job === 'web') {
+    if (!legacyLayer && !legacyAggregate && !plan?.web?.length) problems.push('Missing Playwright inventory')
+    check('Playwright', () => readPlaywright(plan?.web))
+  }
 } else {
   check('Go race suite', () => readGo('go.jsonl', 'go-race', requiredGo))
   check('Playwright', readPlaywright)
@@ -421,7 +440,7 @@ writeJSON('timings.json', timings)
 
 const title = mode === 'build' ? 'Build shared fixtures' :
   mode === 'static' ? 'Static checks and release builds' :
-  mode === 'performance' ? 'Offline performance' : job ? testJobs[job] : 'Offline tests'
+  mode === 'performance' ? 'Offline performance' : job ? (groups[job] ?? testJobs[job]) : 'Offline tests'
 const summary = [`## ${title}`, '', `Commit \`${sourceSha}\`.`]
 if (!stageOnly) {
   summary.push('Counts include test and subtest identities.', '',
@@ -431,14 +450,15 @@ if (!stageOnly) {
       rows.filter(row => row.level === level && row.status === status).length)
     summary.push(`| ${level} | ${counts.join(' | ')} |`)
   }
-  summary.push('', '### Selected cases', '', '| Configuration | Case | Result | Seconds |',
-    '| --- | --- | --- | ---: |')
+  summary.push('', '### Selected cases', '', '| ISTQB level | Configuration | Case | Result | Seconds |',
+    '| --- | --- | --- | --- | ---: |')
   for (const row of rows.filter(row => row.configuration === 'playwright-fixture' ||
       mode === 'performance' || requiredGo[row.package]?.includes(row.test) ||
       row.status === 'skip' || row.status === 'incomplete' ||
       (row.status === 'fail' && !row.test.includes('/')))) {
     const note = row.skipReason ? ` (${row.skipReason})` : ''
-    summary.push(`| ${row.configuration} | ${row.test.replaceAll('|', '\\|')} | ${row.status}${note} | ${row.seconds ?? ''} |`)
+    const identity = [row.package, row.test].filter(Boolean).join(' · ')
+    summary.push(`| ${row.level} | ${row.configuration} | ${identity.replaceAll('|', '\\|')} | ${row.status}${note} | ${row.seconds ?? ''} |`)
   }
   summary.push('', 'Real Agents, models, external Triggers and channels, recording generation, and release acceptance are on demand.')
   summary.push('', 'See the job artifacts or local report directory for full identities, suite times, and logs.')

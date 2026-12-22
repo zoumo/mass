@@ -178,6 +178,9 @@ test('Web counts a live Session that connects before metrics startup', async ({ 
   let releaseSDK = () => {}
   const pending = new Promise<void>(resolve => { releaseSDK = resolve })
   const sdkAsset = endpoint + '/console/assets/telemetry_sdk-*.js'
+  // Advance one metrics export interval per connection state, keeping real HTTP reports.
+  const metricInterval = 5000
+  await page.clock.install()
   await page.route(sdkAsset, async route => {
     await pending
     await route.continue()
@@ -200,8 +203,11 @@ test('Web counts a live Session that connects before metrics startup', async ({ 
   let uploaded = false
   const connectedReport = nextReport().then(response => { uploaded = true; return response })
   const refresh = page.getByRole('button', { name: '刷新 Session 历史', exact: true })
+  let firstRefresh = true
   await expect.poll(async () => {
     if (!uploaded) await refresh.click()
+    if (firstRefresh && !uploaded) await page.clock.fastForward(metricInterval)
+    firstRefresh = false
     return uploaded
   }, { timeout: 12000, intervals: [200, 500, 1000] }).toBe(true)
   expect((await connectedReport).status()).toBe(200)
@@ -210,6 +216,7 @@ test('Web counts a live Session that connects before metrics startup', async ({ 
   const disconnectedReport = nextReport()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(live).toHaveCount(0)
+  await page.clock.fastForward(metricInterval)
   expect((await disconnectedReport).status()).toBe(200)
   expect(await reportedActive()).toBe(0)
 })
