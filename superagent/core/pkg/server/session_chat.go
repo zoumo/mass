@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"mime"
 	"net/http"
 	"reflect"
@@ -21,6 +20,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	massstore "github.com/zoumo/mass/massd/pkg/store"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -90,7 +90,7 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 		Parameters: []*huma.Param{bindingParam, queryString("cursor", "Opaque history cursor"), sessionHistoryOrder("Persistent append order")},
 		Responses:  responses(jsonResponse("Session chat history", api.schema(reflect.TypeFor[historyPage]()))),
 	}, s.readSessionChatHistory)
-	register(huma.Operation{
+	api.registerIndependent(huma.Operation{
 		Method: http.MethodGet, Path: path + "/live", OperationID: "streamSessionChat",
 		Summary: "Stream Issue or Ticket chat events", Tags: []string{"Core"},
 		Parameters: []*huma.Param{bindingParam},
@@ -99,11 +99,11 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 				"x-frame-schema": api.schema(reflect.TypeFor[sessionChatFrame]()),
 			}}},
 		}}),
-	}, s.streamSessionChat)
+	}, s.observeResourceHTTP(http.HandlerFunc(s.streamSessionChat)).ServeHTTP)
 	register(huma.Operation{
 		Method: http.MethodPost, Path: path, OperationID: "controlSessionChat",
 		Summary:     "Send, cancel or answer in an Issue or Ticket chat",
-		Description: "A prompt resumes a verified offline Session before sending the input.",
+		Description: "A prompt resumes a verified offline Session before sending the input. Commands accept up to 32 MiB.",
 		Tags:        []string{"Core"}, Parameters: []*huma.Param{bindingParam},
 		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[sessionChatCommand]()))},
 		Responses: responses(jsonResponse("MASS operation receipt", &huma.Schema{AnyOf: []*huma.Schema{
@@ -330,10 +330,17 @@ func (s *Server) streamSessionChat(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	decoder := json.NewDecoder(httpMaxBytesReader(w, r.Body, 1<<20))
-	decoder.DisallowUnknownFields()
+	if err != nil || mediaType != "application/json" {
+		s.fail(w, model.Problem("invalid_argument", "Expected a Session chat command as application/json"))
+		return
+	}
+	body, err := readRequestBody(w, r, corehttp.MaxRequestBytes)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	var command sessionChatCommand
-	if err != nil || mediaType != "application/json" || decoder.Decode(&command) != nil || decoder.Decode(new(any)) != io.EOF {
+	if decodeStrict(body, &command) != nil {
 		s.fail(w, model.Problem("invalid_argument", "Expected a Session chat command as application/json"))
 		return
 	}

@@ -347,6 +347,15 @@ type HistoryPage = { events: SessionEvent[]; next?: string; resumeAfter?: string
 
 export class SessionIdentityError extends Error {}
 
+export async function checkSessionRead(response: Response, message: string) {
+  if (response.ok) return
+  const body = response.status === 503 ? await response.json().catch(() => null) : null
+  if ([403, 404, 409].includes(response.status) || body?.error?.retryable === false) {
+    throw new SessionIdentityError(message)
+  }
+  throw new Error(message)
+}
+
 function historyQuery(order: HistoryOrder, cursor?: string) {
   const query = new URLSearchParams({ order })
   if (cursor) query.set('cursor', cursor)
@@ -463,14 +472,7 @@ export function readOnlySession(binding: Binding, live: boolean, onEvent: (event
     const query = new URLSearchParams({ view: 'workspace', sessionId: binding.sessionId!, sessionUid: binding.sessionUid! })
     history?.forEach((value, key) => query.set(key, value))
     const response = await fetch(`${path}/${view}?${query}`, { signal, credentials: 'omit', mode: 'same-origin', redirect: 'error' })
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}))
-      const message = '无法确认此绑定的 Session 历史。'
-      if ([403, 404, 409].includes(response.status) || (response.status === 503 && error.error?.retryable === false)) {
-        throw new SessionIdentityError(message)
-      }
-      throw new Error(message)
-    }
+    await checkSessionRead(response, '无法确认此绑定的 Session 历史。')
     return response
   }
   async function observe(frames: AsyncGenerator<PreviewFrame>) {

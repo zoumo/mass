@@ -452,13 +452,14 @@ test('Current Issue and Ticket keep the chat controls on exact binding links', a
     await page.goto(sessionHref(binding.id))
     expect((await check).ok()).toBeTruthy()
     await expect(header).toHaveText(binding.ownerTitle)
+    await expect(detail.getByText('正在处理', { exact: true })).toHaveCount(0)
     await expect(header.getByRole('heading', { name: binding.ownerTitle, exact: true })).toBeVisible()
     await expect(header.locator('a, button, .sc-avatar')).toHaveCount(0)
     await expect(summary.getByRole('link', { name: binding.ownerTitle, exact: true })).toBeVisible()
     await expect(summary.getByRole('button', { name: '查看事件流' })).toBeVisible()
     const composer = detail.getByRole('textbox', { name: '消息' })
     await expect(composer).toBeVisible()
-    await expect(detail.getByRole('button', { name: '取消工作' })).toBeVisible()
+    await expect(detail.getByRole('button', { name: '取消工作' })).toHaveCount(0)
     await expect(detail.getByRole('button', { name: '发送' })).toBeDisabled()
     await composer.fill(`Offline workspace prompt for ${binding.role}`)
     const receipt = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === bindingPath(binding.id) + '/chat')
@@ -546,6 +547,77 @@ test('Dormant Session history wraps sent Markdown at two thirds of the transcrip
   await expect(handle).toHaveAttribute('aria-valuenow', '560')
   await checkBubbles()
   await page.mouse.up()
+})
+
+test('Session usage control only reads the selected historical binding and supports retry', async ({ page, request }) => {
+  const archived = (await entries(request)).find(entry => entry.ownerTitle === 'Canceled sample validation')!
+  const calls: string[] = []
+  await page.clock.install()
+  await page.route('**/session-bindings/*/usage?*', route => {
+    calls.push(new URL(route.request().url()).pathname)
+    return route.fulfill({ status: calls.length === 1 ? 503 : 200, json: {
+      sessionId: archived.sessionId, sessionUid: archived.sessionUid,
+      contextUsage: { usedTokens: 553, windowTokens: 1000 },
+      tokenUsage: { totalTokens: 1054, cacheWriteTokens: 32 },
+    } })
+  })
+  await page.goto(sessionHref(archived.id))
+  const control = page.getByRole('button', { name: /Session 用量/ })
+  await expect(control).toHaveText('')
+  await expect(control.locator('svg')).toHaveCount(1)
+  await control.focus()
+  const bar = page.getByRole('group', { name: 'Session 用量' })
+  await expect(bar.getByRole('button', { name: '重试' })).toBeVisible()
+  await control.press('Tab')
+  await expect(bar.getByRole('button', { name: '重试' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('上次记录')
+  await expect(control).toBeFocused()
+  await expect(bar).toContainText('55.3%')
+  await expect(bar).toContainText('1,054')
+  await expect(bar).toContainText(/缓存读\s*—/)
+  await expect(bar).toContainText(/缓存写\s*32/)
+  await page.keyboard.press('Tab')
+  await expect(bar).toBeHidden()
+  await page.clock.fastForward(20_000)
+  expect(calls).toEqual(Array(2).fill(bindingPath(archived.id) + '/usage'))
+})
+
+test('Session usage discards a delayed response after selecting another binding', async ({ page, request }) => {
+  const bindings = await entries(request)
+  const archived = bindings.find(entry => entry.ownerTitle === 'Canceled sample validation')!
+  const issue = bindings.find(entry => entry.current && entry.ownerTitle === 'Observer routing Issue')!
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window)
+    window.fetch = (input, init) => String(input).includes('/usage?') ? fetch(input, { ...init, signal: undefined }) : fetch(input, init)
+  })
+  let release!: () => void
+  const slow = new Promise<void>(resolve => { release = resolve })
+  let started = false
+  await page.route('**/session-bindings/*/usage?*', async route => {
+    const url = new URL(route.request().url())
+    const previous = url.pathname === bindingPath(archived.id) + '/usage'
+    if (previous) {
+      started = true
+      await slow
+    }
+    await route.fulfill({ json: {
+      sessionId: url.searchParams.get('sessionId'), sessionUid: url.searchParams.get('sessionUid'),
+      tokenUsage: { totalTokens: previous ? 99 : 12 },
+    } })
+  })
+  await page.goto(sessionHref(archived.id))
+  await expect.poll(() => started).toBeTruthy()
+  await page.locator('.sessions-row').filter({ hasText: issue.ownerTitle }).first().click()
+  await page.getByRole('button', { name: /Session 用量/ }).hover()
+  const bar = page.getByRole('group', { name: 'Session 用量' })
+  await expect(bar).toContainText(/累计 tokens\s*12/)
+  const late = page.waitForResponse('**' + bindingPath(archived.id) + '/usage?*')
+  release()
+  await late
+  await page.getByRole('button', { name: '查看事件流' }).click()
+  await page.getByRole('button', { name: /Session 用量/ }).hover()
+  await expect(bar).toContainText(/累计 tokens\s*12/)
 })
 
 test('A dormant binding retains its verified transcript without subscribing or sending', async ({ page, request }) => {

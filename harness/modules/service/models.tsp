@@ -294,6 +294,12 @@ model SessionContextUsage extends AgentSDK.ContextUsage {
   freshness: "fresh" | "stale";
 }
 
+model SessionTokenUsage {
+  totalTokens: int64;
+  cacheReadTokens?: int64;
+  cacheWriteTokens?: int64;
+}
+
 model SessionStatus {
   historyLoad?: HistoryLoadStatus;
 
@@ -315,9 +321,10 @@ model SessionStatus {
   /** SDK Session.effectiveTools() 返回的本次工具配置。确认 close 后清除。 */
   effectiveTools?: AgentSDK.EffectiveTools;
 
-  /** 只保存主 Session 的上下文快照；turn、totals 和费用仅实时分发。
+  /** 只保存主 Session 的上下文快照。
    * 没有观测时省略，不从其他用量推导，也不显示为零。 */
   contextUsage?: SessionContextUsage;
+  tokenUsage?: SessionTokenUsage;
 
   reason?: Reason;
 }

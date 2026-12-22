@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	goruntime "runtime"
 	"strings"
@@ -32,9 +31,13 @@ func (s *Server) recoverBindingInput(w http.ResponseWriter, r *http.Request, id 
 	if !s.authorizeOperator(w, r) {
 		return
 	}
-	data, err := io.ReadAll(httpMaxBytesReader(w, r.Body, 8192))
+	data, err := readRequestBody(w, r, 8192)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	var input bindingRecoveryInput
-	if err != nil || decodeStrict(data, &input) != nil {
+	if decodeStrict(data, &input) != nil {
 		s.fail(w, model.Problem("invalid_argument", "invalid recovery request"))
 		return
 	}

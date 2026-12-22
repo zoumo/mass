@@ -79,14 +79,16 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	getter := dialRPC(t, server, rpcHeaders(""))
 	sendText(t, getter, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, getter).Error)
-	readSnapshot := func() *resource.ContextUsage {
+	readStatus := func() resource.SessionStatus {
 		sendCall(t, getter, "get", "session/get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
 		frame := readRPC(t, getter)
 		require.Nil(t, frame.Error)
 		var current resource.Session
 		require.NoError(t, json.Unmarshal(frame.Result, &current))
-		return current.Status.ContextUsage
+		return current.Status
 	}
+	readSnapshot := func() *resource.ContextUsage { return readStatus().ContextUsage }
+	require.Nil(t, readStatus().TokenUsage)
 
 	sample := peer.Next(t)
 	require.Equal(t, "get_context_usage", sample.Method)
@@ -129,6 +131,11 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.EqualValues(t, 10, turn.Turn.TotalTokens)
 	require.Nil(t, turn.Totals)
 	require.Nil(t, turn.Context)
+	require.Eventually(t, func() bool {
+		current, err := svc.GetSession(resource.SessionRef{SessionID: sessionID})
+		return err == nil && current.Status.TokenUsage != nil && current.Status.TokenUsage.TotalTokens == 10
+	}, 3*time.Second, 10*time.Millisecond)
+	require.Equal(t, int64(10), readStatus().TokenUsage.TotalTokens)
 	refresh := peer.Next(t)
 	require.Equal(t, "get_context_usage", refresh.Method)
 	refresh.Reject()
@@ -144,6 +151,11 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.Equal(t, new(int64(13)), totals.Totals.TotalTokens)
 	require.Nil(t, totals.Context)
 	require.Nil(t, totals.Turn)
+	require.Eventually(t, func() bool {
+		current, err := svc.GetSession(resource.SessionRef{SessionID: sessionID})
+		return err == nil && current.Status.TokenUsage != nil && current.Status.TokenUsage.TotalTokens == 13
+	}, 3*time.Second, 10*time.Millisecond)
+	require.Equal(t, &resource.TokenUsage{TotalTokens: 13, CacheReadTokens: new(int64(1)), CacheWriteTokens: new(int64(0))}, readStatus().TokenUsage)
 	beforeGet := peer.Trace()
 	require.Equal(t, snapshot, readSnapshot())
 	require.Equal(t, beforeGet, peer.Trace(), "session/get must not query Claude")

@@ -12,6 +12,11 @@ import (
 
 const sessionBindingPath = coreResourcePrefix + "session-bindings/{bindingId}"
 
+func (sessionContextUsage) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
+	schema.Nullable = true
+	return schema
+}
+
 func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 	statuses := huma.Operation{
 		Method: http.MethodGet, Path: coreResourcePrefix + "session-avatar-statuses", OperationID: "listSessionAvatarStatuses",
@@ -59,16 +64,30 @@ func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 			Extensions: map[string]any{"x-frame-schema": api.schema(reflect.TypeFor[sessionPreviewFrame]())},
 		}},
 	}}
-	for _, view := range []struct {
-		name      string
-		operation huma.Operation
-	}{{"history", history}, {"live", live}} {
-		handler := s.observeResourceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			s.previewSessionBinding(w, r, resourcePathValue(r, "bindingId"), view.name)
-		}))
-		api.registerRaw(view.operation, handler.ServeHTTP)
-		api.registerRaw(headOperation(view.operation), handler.ServeHTTP)
+	preview := func(view string) http.HandlerFunc {
+		return s.observeResourceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.previewSessionBinding(w, r, resourcePathValue(r, "bindingId"), view)
+		})).ServeHTTP
 	}
+	usage := huma.Operation{
+		Method: http.MethodGet, Path: sessionBindingPath + "/usage", OperationID: "getSessionBindingUsage",
+		Summary: "Read saved usage for a verified workspace Session", Tags: []string{"Core"},
+		Parameters: []*huma.Param{bindingParam},
+		Responses:  api.readResponses(api.schema(reflect.TypeFor[sessionBindingUsage]()), true),
+	}
+	for _, param := range workspaceIdentity {
+		required := *param
+		required.Required = true
+		usage.Parameters = append(usage.Parameters, &required)
+	}
+	readUsage := preview("usage")
+	api.registerRaw(usage, readUsage)
+	api.registerRaw(headOperation(usage), readUsage)
+	readHistory, streamLive := preview("history"), preview("live")
+	api.registerRaw(history, readHistory)
+	api.registerRaw(headOperation(history), readHistory)
+	api.registerIndependent(live, streamLive)
+	api.registerRaw(headOperation(live), streamLive)
 	s.registerSessionChatOperations(api, bindingParam)
 
 	access := "Requires a Core operator Bearer credential and a direct Core connection from a non-browser client."

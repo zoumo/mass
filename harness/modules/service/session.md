@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-18T12:50:59+08:00"
+  at: "2026-12-22T19:45:19+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -104,11 +104,24 @@ SessionStatus.state 使用 [SessionState](../../shared/states.tsp)。SessionQuer
 
 ### 上下文快照
 
-`SessionStatus.contextUsage` 只保存从内部 Session lane 收到的实时 `session.usage_update.context`。`turn`、`totals` 和费用只走复合事件订阅，不进入 Session 状态、EventStore 或 `session/history`。快照复用 MetaStore 的 Session 记录，不新增表。
+内部 Session lane 按接收顺序分别投影实时 `session.usage_update` 的上下文与累计用量。只有 `context` 更新 `SessionStatus.contextUsage`。原始事件继续实时转发，不进入 EventStore 或 `session/history`。
 
 快照以当前服务进程的本地绑定和 stream 状态核对归属。只有当前绑定已成功投影观测时才返回 `fresh`；close、stream EOF、服务重启或换绑后保留原读数和 `observedAt`，但只返回 `stale`。新绑定首次保存与旧值相同的读数也恢复为 `fresh` 并更新观测时间。`unknown` 作废旧读数，不携带 token、窗口、百分比或模型；没有观测时省略该字段，不显示为零。
 
 `session/get` 返回最近一次成功保存的快照和读取时计算的新鲜度，不调用 RuntimeCore 或 RuntimeSession、不启动 Runtime，也不查询原生 Agent。来源、绑定顺序和投影内部字段不暴露于 RPC。公开广播、Replay、旧绑定、子 Agent、`turn` 和 `totals` 都不能修改该快照。
+
+### 累计用量
+
+`SessionStatus.tokenUsage` 保存最近一次提交的非负 `totalTokens` 和可选 `cacheReadTokens`、`cacheWriteTokens`。缓存读写已包含在总计中。没有上报的字段省略，明确的零保留。沿用上下文的实时来源限制，采纳 SDK 已归属的 tree。每帧按顺序应用第一条匹配的规则。
+
+1. session 总量覆盖整组，允许下调，清除缺失明细。
+2. attachment 总量加上本次绑定开始前的固定累计值。当前绑定已报 session 总量后忽略 attachment。
+3. 当前绑定尚未报 token 总量时，累加结算回合的 token。仅记最近一个回合 ID，同帧有总量也记，连续重复不累加。
+4. 其他情况保留原值。仅有费用不算 token 总量。
+
+新建从零起算。恢复后历史缺失时从首次观测估算总计。相加时任一段缺失的缓存项保持缺失，直至原生全量校准。取消、丢失、非连续重复和崩溃前未提交的观测可能造成偏差。
+
+验收应覆盖恢复前 100、连接依次报 20 和 50 得 150，单轮 100 连续重复后重启再加 50 也得 150，同帧全量 180 与回合只取 180。旧来源、重试和队列合并不得重复累加，单独更新上下文不改变累计。
 
 ## Session 归档
 

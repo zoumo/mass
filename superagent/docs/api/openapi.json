@@ -3898,6 +3898,28 @@
         ],
         "type": "object"
       },
+      "SessionBindingUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "contextUsage": {
+            "$ref": "#/components/schemas/SessionContextUsage"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "sessionUid": {
+            "type": "string"
+          },
+          "tokenUsage": {
+            "$ref": "#/components/schemas/TokenUsage"
+          }
+        },
+        "required": [
+          "sessionId",
+          "sessionUid"
+        ],
+        "type": "object"
+      },
       "SessionChatCommand": {
         "additionalProperties": false,
         "properties": {
@@ -4011,6 +4033,26 @@
           "raw"
         ],
         "type": "object"
+      },
+      "SessionContextUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "usedTokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "windowTokens": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usedTokens"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
       },
       "SessionPreviewEvent": {
         "additionalProperties": false,
@@ -4655,6 +4697,27 @@
           "status",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "TokenUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "cacheReadTokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cacheWriteTokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalTokens": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "totalTokens"
         ],
         "type": "object"
       },
@@ -5558,6 +5621,24 @@
             },
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -5651,6 +5732,17 @@
           "403": {
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Resource query unavailable"
           }
@@ -5723,6 +5815,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -5771,6 +5881,17 @@
           },
           "404": {
             "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Resource query unavailable"
@@ -5954,6 +6075,24 @@
             },
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -6038,6 +6177,17 @@
           "403": {
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Resource query unavailable"
           }
@@ -6121,6 +6271,24 @@
               }
             },
             "description": "Resource not found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -6230,6 +6398,24 @@
             },
             "description": "JSON object exceeds 64 KiB"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -6306,6 +6492,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -6346,6 +6550,17 @@
           },
           "404": {
             "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Resource query unavailable"
@@ -6486,6 +6701,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -6587,6 +6820,17 @@
           },
           "404": {
             "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Resource query unavailable"
@@ -6758,6 +7002,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -6910,6 +7172,17 @@
           "404": {
             "description": "Resource not found"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Core unavailable"
           }
@@ -7046,6 +7319,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -7144,6 +7435,17 @@
           },
           "404": {
             "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Core unavailable"
@@ -7273,6 +7575,34 @@
               }
             },
             "description": "Expected state conflicts or record is ineligible for the requested update"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request exceeds the operation body limit"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -7410,6 +7740,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -7494,6 +7842,17 @@
           },
           "404": {
             "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Core unavailable"
@@ -7582,6 +7941,34 @@
               }
             },
             "description": "Request conflicts with the current task or operation"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request exceeds the operation body limit"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -7689,6 +8076,24 @@
             },
             "description": "Request conflicts with the current task or operation"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -7782,6 +8187,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -7839,6 +8262,17 @@
           },
           "404": {
             "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Core unavailable"
@@ -7937,6 +8371,34 @@
               }
             },
             "description": "Request conflicts with the current task or operation"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request exceeds the operation body limit"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -8044,6 +8506,34 @@
               }
             },
             "description": "Request conflicts with the current task or operation"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request exceeds the operation body limit"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -8177,6 +8667,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -8272,6 +8780,17 @@
           "404": {
             "description": "Resource not found"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Core unavailable"
           }
@@ -8341,6 +8860,24 @@
             },
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -8385,6 +8922,17 @@
           },
           "403": {
             "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Resource query unavailable"
@@ -8546,6 +9094,24 @@
             },
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -8655,6 +9221,17 @@
           "403": {
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Resource query unavailable"
           }
@@ -8742,6 +9319,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -8799,6 +9394,17 @@
           "404": {
             "description": "Resource not found"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Resource query unavailable"
           }
@@ -8811,7 +9417,7 @@
     },
     "/apis/core/v1/session-bindings/{bindingId}/chat": {
       "post": {
-        "description": "A prompt resumes a verified offline Session before sending the input.",
+        "description": "A prompt resumes a verified offline Session before sending the input. Commands accept up to 32 MiB.",
         "operationId": "controlSessionChat",
         "parameters": [
           {
@@ -8893,6 +9499,34 @@
               }
             },
             "description": "Session state or identity conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request exceeds the operation body limit"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -8994,6 +9628,24 @@
               }
             },
             "description": "Session state or identity conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -9194,6 +9846,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -9278,6 +9948,17 @@
           },
           "404": {
             "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Resource query unavailable"
@@ -9438,6 +10119,17 @@
           "404": {
             "description": "Resource not found"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Resource query unavailable"
           }
@@ -9533,6 +10225,34 @@
             },
             "description": "sessionpkg.Recovery conflicts with existing state or cannot be confirmed"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request exceeds the operation body limit"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -9610,6 +10330,24 @@
             },
             "description": "Operator access is disabled or the Session Binding does not exist"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -9629,6 +10367,176 @@
         "summary": "Read Session Binding runtime evidence",
         "tags": [
           "Operator"
+        ]
+      }
+    },
+    "/apis/core/v1/session-bindings/{bindingId}/usage": {
+      "get": {
+        "operationId": "getSessionBindingUsage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bindingId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionBindingUsage"
+                }
+              }
+            },
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read saved usage for a verified workspace Session",
+        "tags": [
+          "Core"
+        ]
+      },
+      "head": {
+        "operationId": "getSessionBindingUsageHead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bindingId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read saved usage for a verified workspace Session",
+        "tags": [
+          "Core"
         ]
       }
     },
@@ -9666,6 +10574,24 @@
             },
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -9694,6 +10620,17 @@
           "403": {
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Resource query unavailable"
           }
@@ -9706,7 +10643,7 @@
     },
     "/apis/core/v1/telemetry/metrics": {
       "post": {
-        "description": "Available when Core enables this signal. Accepts uncompressed Protobuf up to 1 MiB with a three-second read deadline and request rate limits.",
+        "description": "Available when Core enables this signal. Accepts uncompressed Protobuf up to 32 MiB with a three-second read deadline and request rate limits.",
         "operationId": "exportTelemetryMetrics",
         "requestBody": {
           "content": {
@@ -9757,7 +10694,7 @@
             "description": "OTLP gateway disabled or invalid request target"
           },
           "413": {
-            "description": "OTLP request exceeds 1 MiB"
+            "description": "OTLP request exceeds 32 MiB"
           },
           "415": {
             "description": "Expected uncompressed application/x-protobuf"
@@ -9896,6 +10833,24 @@
             },
             "description": "Performance query source is not configured"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -10001,6 +10956,17 @@
           "409": {
             "description": "Performance query source is not configured"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Resource query unavailable"
           }
@@ -10013,7 +10979,7 @@
     },
     "/apis/core/v1/telemetry/traces": {
       "post": {
-        "description": "Available when Core enables this signal. Accepts uncompressed Protobuf up to 1 MiB with a three-second read deadline and request rate limits.",
+        "description": "Available when Core enables this signal. Accepts uncompressed Protobuf up to 32 MiB with a three-second read deadline and request rate limits.",
         "operationId": "exportTelemetryTraces",
         "requestBody": {
           "content": {
@@ -10064,7 +11030,7 @@
             "description": "OTLP gateway disabled or invalid request target"
           },
           "413": {
-            "description": "OTLP request exceeds 1 MiB"
+            "description": "OTLP request exceeds 32 MiB"
           },
           "415": {
             "description": "Expected uncompressed application/x-protobuf"
@@ -10161,6 +11127,24 @@
             },
             "description": "Trace query source is not configured"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -10216,6 +11200,17 @@
           },
           "409": {
             "description": "Trace query source is not configured"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Resource query unavailable"
@@ -10308,6 +11303,24 @@
             },
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -10368,6 +11381,17 @@
           },
           "403": {
             "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Resource query unavailable"
@@ -10435,6 +11459,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -10477,6 +11519,17 @@
           },
           "404": {
             "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Resource query unavailable"
@@ -10621,6 +11674,24 @@
             },
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -10730,6 +11801,17 @@
           "403": {
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Resource query unavailable"
           }
@@ -10813,6 +11895,24 @@
               }
             },
             "description": "Resource not found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -10921,6 +12021,24 @@
               }
             },
             "description": "JSON object exceeds 64 KiB"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -11036,6 +12154,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11104,6 +12240,17 @@
           },
           "404": {
             "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Resource query unavailable"
@@ -11302,6 +12449,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11491,6 +12656,17 @@
           "404": {
             "description": "Resource not found"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Core unavailable"
           }
@@ -11625,6 +12801,34 @@
             },
             "description": "Message identity or quoted reply conflicts with persisted state"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Trigger submission exceeds 32 MiB"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11709,6 +12913,24 @@
             },
             "description": "Resource not found"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11758,6 +12980,17 @@
           "404": {
             "description": "Resource not found"
           },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Core unavailable"
           }
@@ -11802,6 +13035,24 @@
             },
             "description": "Request is outside the trusted Host or Origin boundary"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11829,6 +13080,17 @@
           },
           "403": {
             "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "description": "Resource query unavailable"
@@ -11903,6 +13165,24 @@
               }
             },
             "description": "Core is configured for external MASS"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -12201,10 +13481,28 @@
             "description": "Role binding is revoked"
           },
           "413": {
-            "description": "Request too large"
+            "description": "Request exceeds 32 MiB"
           },
           "415": {
             "description": "Content-Type must be application/json"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -12342,10 +13640,28 @@
             "description": "Role binding is stale"
           },
           "413": {
-            "description": "Request too large"
+            "description": "Request exceeds 32 MiB"
           },
           "415": {
             "description": "Content-Type must be application/json"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -12483,10 +13799,28 @@
             "description": "Role binding is stale"
           },
           "413": {
-            "description": "Request too large"
+            "description": "Request exceeds 32 MiB"
           },
           "415": {
             "description": "Content-Type must be application/json"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {
@@ -12624,10 +13958,28 @@
             "description": "Role binding is stale"
           },
           "413": {
-            "description": "Request too large"
+            "description": "Request exceeds 32 MiB"
           },
           "415": {
             "description": "Content-Type must be application/json"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
             "content": {

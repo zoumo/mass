@@ -73,6 +73,14 @@ credentials and raw storage/upstream errors redacted:
 - `invalid_argument` = 400, `unauthorized` = 401, `forbidden` = 403,
   `not_found` = 404
 - `conflict` / `failed_precondition` / `unsupported` / `stale_binding` = 409
+- `request_too_large` = 413. Trigger submissions, Session chat commands, Role MCP,
+  CUA MCP and OTLP exports accept up to 32 MiB each. Outbox updates (32 KiB),
+  recovery (8 KiB), metadata (64 KiB) and scheduled tasks (1 MiB) have smaller limits.
+  MCP and OTLP return status 413 without a Core error envelope.
+- `too_many_requests` = 429 with `retryable: true`. Wait for `Retry-After`
+  before retrying. Each Core instance accepts 256 concurrent business requests.
+  Probes, stack status, live chat streams, embedded massd and OTLP ingestion
+  operate independently.
 - `unavailable` = 503
 
 Missing or invalid identity fields return `invalid_argument`, a bad Trigger token
@@ -179,6 +187,19 @@ the verified Session events. If a newer binding reused the same MASS Session,
 Core does not expose that shared history as the older binding's transcript.
 `/live?view=workspace` accepts the same identity fields and streams only the
 current Router binding. Neither read starts or resumes a Session.
+
+Use `GET /apis/core/v1/session-bindings/{bindingId}/usage?sessionId=…&sessionUid=…`
+for the latest saved usage of a current or historical workspace Session.
+Core verifies the binding before and after one MASS Session read, without
+waking the agent or paging through history. Responses use `Cache-Control: no-store`.
+An unconfirmed identity or unavailable MASS Session returns HTTP 503.
+The response echoes `sessionId` and `sessionUid`. Optional `contextUsage` contains
+`usedTokens` and optional `windowTokens`. An explicit unknown observation
+returns `"contextUsage": null` to clear the previous value. When no context
+observation has been saved, Core omits the field.
+Optional `tokenUsage` contains `totalTokens` and optional `cacheReadTokens`
+and `cacheWriteTokens`. Totals can be estimated from reported turns.
+Missing counts are unavailable. Explicit zeros are preserved.
 
 Anyone able to reach Superagent Web can control the current Issue or Ticket
 Session through chat. Core verifies the current binding and MASS Session

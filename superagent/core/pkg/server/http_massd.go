@@ -26,12 +26,12 @@ func (s *Server) registerMassd(api *httpAPI) {
 		if probe.path == "/readyz" {
 			responses["503"] = jsonResponse("massd admission closed", errorSchema)
 		}
-		api.registerRaw(huma.Operation{
+		api.registerIndependent(huma.Operation{
 			Method: http.MethodGet, Path: MassdMountPath + probe.path, OperationID: probe.id,
 			Tags: []string{"massd"}, Summary: probe.summary, Description: exposure, Responses: responses,
 		}, s.serveMassd)
 	}
-	api.registerRaw(huma.Operation{
+	api.registerIndependent(huma.Operation{
 		Method: http.MethodGet, Path: MassdMountPath + rpcwire.WebSocketPath, OperationID: "connectMassd",
 		Tags: []string{"massd"}, Summary: "Upgrade to massd JSON-RPC over WebSocket", Description: exposure,
 		Security: bearerSecurity(massdBearer),

@@ -36,7 +36,7 @@ func isTrustedResourceRead(path string) bool {
 		return true
 	case "session-bindings":
 		_, view, _ := strings.Cut(suffix, "/")
-		return view == "" || view == "history" || view == "live" || view == "chat/history" || view == "chat/live"
+		return view == "" || view == "history" || view == "usage" || view == "live" || view == "chat/history" || view == "chat/live"
 	}
 	return false
 }
@@ -256,6 +256,8 @@ func registerCoreRecord[I any](s *Server, api *httpAPI, resourcePath, name strin
 
 func registerJSONRead[I, T any](s *Server, api *httpAPI, op huma.Operation, read func(context.Context, *I, bool) (T, error)) {
 	op.Method = http.MethodGet
+	api.describeLimits(&op)
+	op.Middlewares = append(op.Middlewares, api.limitRead)
 	op.SkipValidateParams = true // Existing readers validate input and return Core errors.
 	head := headOperation(op)
 	huma.Register(api.huma, op, func(ctx context.Context, input *I) (*coreReadResponse, error) {

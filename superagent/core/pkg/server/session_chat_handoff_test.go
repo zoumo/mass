@@ -36,6 +36,11 @@ type chatPeer struct {
 
 func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPeer) {
 	t.Helper()
+	return newChatHandoffSession(t, pause, offline, func(*resource.Session) {})
+}
+
+func newChatHandoffSession(t *testing.T, pause string, offline bool, configure func(*resource.Session)) (*Server, *chatPeer) {
+	t.Helper()
 	peer := &chatPeer{paused: make(chan struct{}), resume: make(chan struct{})}
 	ctx := t.Context()
 	config := testStoreConfig(t)
@@ -53,6 +58,7 @@ func newChatHandoff(t *testing.T, pause string, offline bool) (*Server, *chatPee
 	if offline {
 		session.Status.State = "offline"
 	}
+	configure(&session)
 	upgrader := websocket.Upgrader{}
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := upgrader.Upgrade(w, r, nil)
