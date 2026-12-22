@@ -1,0 +1,36 @@
+superagent/web/tests/session-chat.spec.ts
+  s_581be5b48e1657::t_f451675ec86107 1762,1774-1778
+  s_581be5b48e1657::t_c4b390cbe554ed 1727-1760,1763-1773,1779-1784,1786-1787
+  s_581be5b48e1657::t_3cd90c05043564 1761,1785
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_581be5b48e1657::t_9a6d9e617f659a 590,593
+  s_581be5b48e1657::t_3cd90c05043564 591-592
+superagent/docs/modules/web-ui.md
+  s_581be5b48e1657::t_3cd90c05043564 446-451
+massd/pkg/service/context_usage.go
+  s_581be5b48e1657::t_9a6d9e617f659a 108
+massd/pkg/service/service.go
+  s_581be5b48e1657::t_9a6d9e617f659a 1508,1510
+superagent/web/src/observe/session-chat/SessionUsage.tsx
+  s_581be5b48e1657::t_3cd90c05043564 145
+  s_581be5b48e1657::t_9a6d9e617f659a 12,39
+massd/pkg/service/context_usage_internal_test.go
+  s_581be5b48e1657::t_3cd90c05043564 246
+  s_581be5b48e1657::t_c4b390cbe554ed 233-245,247-280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "a689fc41486b62b0810b71a649ea4fffb67f405e",
+  "prompts": {},
+  "sessions": {
+    "s_581be5b48e1657": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d12-0feb-7d52-bf61-897cf4c8f9b8",
+        "model": "codex/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
