@@ -121,33 +121,16 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 }
 
 func validateGitHubLabelFilterYAML(raw []byte) error {
-	var document yaml.Node
-	if yaml.Unmarshal(raw, &document) != nil {
+	var fields map[string]any
+	if yaml.Unmarshal(raw, &fields) != nil {
 		return errors.New("invalid configuration YAML")
 	}
-	if len(document.Content) == 0 {
+	value, ok := fields["labelFilterEnabled"]
+	if !ok {
 		return nil
 	}
-	root := document.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Value != "labelFilterEnabled" {
-			continue
-		}
-		value := root.Content[i+1]
-		if value.Kind == yaml.AliasNode && value.Alias != nil {
-			value = value.Alias
-		}
-		if value.Kind != yaml.ScalarNode || value.Tag != "!!bool" {
-			return errors.New("invalid configuration YAML")
-		}
-		switch value.Value {
-		case "true", "True", "TRUE", "false", "False", "FALSE":
-		default:
-			return errors.New("invalid configuration YAML")
-		}
+	if _, ok := value.(bool); !ok {
+		return errors.New("invalid configuration YAML")
 	}
 	return nil
 }

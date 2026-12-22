@@ -772,6 +772,63 @@ func TestGitHubNotificationFallbackAdvancesWithSameThreadVersion(t *testing.T) {
 	require.Equal(t, 2, policyPendingCount(t, store, repo, ""), "same notification version was queued twice")
 }
 
+func TestGitHubNotificationFallbackSkipsDeliveredCommentRevision(t *testing.T) {
+	const repo = "demo/project"
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Second)
+	enabled := now.Add(-time.Hour)
+	issue := &policyIssueState{
+		labels: []string{githubLabelFollowUp}, state: "OPEN", updated: now.Add(-time.Minute),
+	}
+	issue.addComment("historical comment", enabled.Add(-time.Minute))
+	server := newPolicyIssueServer(t, issue)
+	config := githubConfig{
+		AccountID: "1", LabelFilterEnabled: true, DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+		Repositories: []githubRepository{{Repository: repo}},
+	}
+	store, closeStore, err := openGitHubStore(ctx, config)
+	require.NoError(t, err)
+	t.Cleanup(closeStore)
+	object := githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 42}
+	watch := githubStreamState{Active: true}
+	err = store.commitGitHubObject(githubObjectCommit{
+		Repository: githubRepository{Repository: repo}, Object: object,
+		Policy: githubPolicyRecord{
+			Kind: object.Kind, Number: object.Number, State: githubPolicyFollow,
+			Admitted: true, EverFollowed: true, Labels: []string{githubLabelFollowUp},
+		},
+		Watch: &watch, EnabledAt: enabled,
+	})
+	require.NoError(t, err)
+	trigger := githubTrigger{
+		config: config, store: store, api: newGitHubAPI(server.URL, "fixture", time.Second),
+		interval: time.Minute, log: json.NewEncoder(io.Discard),
+	}
+	notice := githubNotice{ID: "7", Number: 42, UpdatedAt: now}
+	readNotice := func() {
+		t.Helper()
+		scope := saveGitHubDiscussionTestNotice(t, ctx, store, repo, notice)
+		require.NoError(t, trigger.readBack(ctx, githubRepository{Repository: repo}, scope))
+	}
+
+	readNotice()
+	require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
+	require.Equal(t, "notification_received", policySubmissionMeta(t, policyFirstPending(t, store, repo, ""))["observation"])
+
+	commentAt := notice.UpdatedAt.Add(time.Second)
+	issue.addComment("object delivered comment", commentAt)
+	require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+	require.Equal(t, 2, policyPendingCount(t, store, repo, ""))
+
+	notice.UpdatedAt = commentAt
+	readNotice()
+	require.Equal(t, 2, policyPendingCount(t, store, repo, ""), "same-thread notification repeated an object-delivered comment")
+
+	notice.UpdatedAt = commentAt.Add(time.Second)
+	readNotice()
+	require.Equal(t, 3, policyPendingCount(t, store, repo, ""), "new thread version did not advance notification fallback")
+}
+
 func TestGitHubLabelOnlyNotificationDoesNotCreateFallback(t *testing.T) {
 	const repo = "demo/project"
 	ctx := t.Context()
