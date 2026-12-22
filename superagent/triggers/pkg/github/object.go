@@ -240,7 +240,7 @@ func (t *githubTrigger) readBackObject(ctx context.Context, repo githubRepositor
 		watch.NextAttemptAt = time.Time{}
 		err := t.store.commitGitHubObject(githubObjectCommit{
 			Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
-			Policy: next, Watch: &watch, SettlePending: true, RejectCode: "github_recovering",
+			Policy: next, Watch: &watch,
 			PauseUntil: t.api.pauseUntil,
 		})
 		if err != nil {
@@ -359,28 +359,16 @@ func (t *githubTrigger) readBackObject(ctx context.Context, repo githubRepositor
 		next.Recovery.ObjectReady = true
 		closedPull := object.Kind == githubObjectPullKind && !pullOpen
 		if object.Kind == githubObjectIssueKind || closedPull ||
-			next.Recovery.CIReady && started.After(next.Recovery.CIObserved) {
+			pullRecord != nil && next.Recovery.coversGitHubPull(*pullRecord, started) {
 			next.State = githubPolicyFollow
 			next.Reason = ""
 			next.Suspended = false
 			next.Recovery.ObjectReady = false
 			next.Recovery.CompletedAt = checked
-			settle = true
-			rejectCode = "github_recovered"
-		} else {
-			settle = true
-			rejectCode = "github_recovering"
 		}
 	case githubPolicyModeFollow:
 		observations = append(observations, observation)
 		observations = append(observations, discussion...)
-		if next.Recovery != nil && !next.Recovery.CompletedAt.IsZero() {
-			for i := range observations {
-				if !observations[i].At.After(next.Recovery.CompletedAt) {
-					observations[i] = stripGitHubObservationKind(observations[i])
-				}
-			}
-		}
 		next.recordGitHubEvents(observations)
 	}
 	watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
@@ -476,7 +464,7 @@ func (t *githubTrigger) readBackTrackedPR(ctx context.Context, repo githubReposi
 		watch.NextAttemptAt = time.Time{}
 		err := t.store.commitGitHubObject(githubObjectCommit{
 			Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
-			Policy: next, Watch: &watch, SettlePending: true, RejectCode: "github_recovering",
+			Policy: next, Watch: &watch,
 			PauseUntil: t.api.pauseUntil, EnabledAt: enabled,
 		})
 		if err != nil {
@@ -516,12 +504,15 @@ func (t *githubTrigger) readBackTrackedPR(ctx context.Context, repo githubReposi
 		if next.Recovery == nil {
 			next.Recovery = &githubPolicyRecovery{StartedAt: started}
 		}
+		if pullRecord == nil {
+			return errors.New("missing GitHub pull CI baseline")
+		}
 		next.Recovery.CIReady = true
 		next.Recovery.CIObserved = started
+		next.Recovery.CIHeadSHA = pullRecord.HeadSHA
+		next.Recovery.CIMergeSHA = githubPRCIMergeSHA(*pullRecord)
 		next.Recovery.ObjectReady = false
 		watchDue = true
-		settle = true
-		rejectCode = "github_recovering"
 	case githubPolicyModeSilentBaseline:
 		for i := range observations {
 			observations[i] = stripGitHubObservationKind(observations[i])
@@ -533,13 +524,6 @@ func (t *githubTrigger) readBackTrackedPR(ctx context.Context, repo githubReposi
 		settle = true
 		rejectCode = "github_object_unverified"
 	case githubPolicyModeFollow:
-		if next.Recovery != nil && !next.Recovery.CompletedAt.IsZero() {
-			for i := range observations {
-				if !observations[i].At.After(next.Recovery.CompletedAt) {
-					observations[i] = stripGitHubObservationKind(observations[i])
-				}
-			}
-		}
 		next.recordGitHubEvents(observations)
 	}
 	tracked := stream
@@ -608,9 +592,6 @@ func (t *githubTrigger) observeGitHubObjectPolicy(repo githubRepository, object 
 		commit.Watch = &watch
 	}
 	switch mode {
-	case githubPolicyModeRecover:
-		commit.SettlePending = true
-		commit.RejectCode = "github_recovering"
 	case githubPolicyModeBlocked:
 		commit.SettlePending = true
 		commit.RejectCode = githubObjectRejectCode(next)
@@ -682,8 +663,6 @@ func (t *githubTrigger) verifyGitHubObjectDelivery(ctx context.Context, repo git
 	case githubPolicyModeRecover:
 		watch.NextAttemptAt = time.Time{}
 		commit.Watch = &watch
-		commit.SettlePending = true
-		commit.RejectCode = "github_recovering"
 	case githubPolicyModeSilentBaseline:
 		watch.NextAttemptAt = time.Time{}
 		commit.Watch = &watch

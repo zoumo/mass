@@ -348,7 +348,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		watch.NextAttemptAt = time.Time{}
 		err := t.store.commitGitHubObject(githubObjectCommit{
 			Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
-			Policy: next, Watch: &watch, SettlePending: true, RejectCode: "github_recovering",
+			Policy: next, Watch: &watch,
 			PauseUntil: t.api.pauseUntil, EnabledAt: stream.EnabledAt,
 		})
 		if err != nil {
@@ -470,17 +470,12 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		next.Recovery.ObjectReady = true
 		closedPull := notice.Pull && !pullOpen
 		if object.Kind == githubObjectIssueKind || closedPull ||
-			next.Recovery.CIReady && started.After(next.Recovery.CIObserved) {
+			pullRecord != nil && next.Recovery.coversGitHubPull(*pullRecord, started) {
 			next.State = githubPolicyFollow
 			next.Reason = ""
 			next.Suspended = false
 			next.Recovery.ObjectReady = false
 			next.Recovery.CompletedAt = checked
-			settle = true
-			rejectCode = "github_recovered"
-		} else {
-			settle = true
-			rejectCode = "github_recovering"
 		}
 		next.markGitHubBaseline(checked, observations)
 	case githubPolicyModeFollow:
@@ -489,13 +484,6 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		}
 		observations = append(observations, observation)
 		observations = append(observations, discussion...)
-		if next.Recovery != nil && !next.Recovery.CompletedAt.IsZero() {
-			for i := range observations {
-				if !observations[i].At.After(next.Recovery.CompletedAt) {
-					observations[i] = stripGitHubObservationKind(observations[i])
-				}
-			}
-		}
 		next.recordGitHubEvents(observations)
 		hasChange := false
 		for _, item := range observations {
@@ -505,7 +493,9 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 			}
 		}
 		fallbackKey := "event/" + notice.ID
-		_, seenFallback := state.Items[fallbackKey]
+		fallbackRecord, hasFallback := state.Items[fallbackKey]
+		seenFallback := hasFallback && !fallbackRecord.UpdatedAt.Before(notice.UpdatedAt)
+		newerThreadVersion := hasFallback && fallbackRecord.UpdatedAt.Before(notice.UpdatedAt)
 		labelsChanged := state.PolicyPresent && githubLabelsChanged(state.Policy.Labels, labels)
 		if labelsChanged {
 			next.markGitHubBaseline(checked, observations)
@@ -513,7 +503,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		late := next.Recovery != nil && !next.Recovery.CompletedAt.IsZero() &&
 			!notice.UpdatedAt.After(next.Recovery.CompletedAt)
 		if !hasChange && !seenFallback && !late && echoAccountID == "" &&
-			!next.coversGitHubRevision(observation.UpdatedAt) && !labelsChanged {
+			(!next.coversGitHubRevision(observation.UpdatedAt) || newerThreadVersion) && !labelsChanged {
 			fallback := stripGitHubObservationKind(observation)
 			fallback.Key = fallbackKey
 			fallback.UpdatedAt, fallback.At = notice.UpdatedAt, notice.UpdatedAt

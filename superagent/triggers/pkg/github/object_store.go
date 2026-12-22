@@ -310,7 +310,7 @@ func (s githubStore) applyGitHubObjectScope(ctx context.Context, tx *sql.Tx, rep
 		version := scope.Stream.Items[item.Key].Version
 		if item.Kind != "" && !scope.Aux {
 			version++
-			submission, err := item.submission(repo, scope.Scope, version)
+			submission, err := item.stableSubmission(repo, scope.Scope, version)
 			if err != nil {
 				return 0, err
 			}

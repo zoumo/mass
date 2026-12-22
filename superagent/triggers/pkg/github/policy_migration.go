@@ -75,6 +75,9 @@ func configureGitHubPolicyFilterTx(ctx context.Context, tx *sql.Tx, account stri
 		if err != nil || !present {
 			return err
 		}
+		if err := syncGitHubNotificationStreamsFromObjectsTx(ctx, tx, account); err != nil {
+			return err
+		}
 		if marker.Mode == githubPolicySwitchDisabled {
 			return nil
 		}
@@ -194,6 +197,113 @@ func prepareGitHubPolicyReenableTx(ctx context.Context, tx *sql.Tx, account stri
 		if _, err := tx.ExecContext(ctx, `UPDATE github_streams SET active = 1, next_attempt_at = 0,
 			last_error = '', failures = 0 WHERE account_id = ? AND repository = ? AND scope = ?`,
 			account, row.repo, row.scope); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func syncGitHubNotificationStreamsFromObjectsTx(ctx context.Context, tx *sql.Tx, account string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT repository, scope FROM github_streams
+		WHERE account_id = ? AND scope GLOB ? ORDER BY repository, scope`,
+		account, githubNoticePrefix+"*")
+	if err != nil {
+		return err
+	}
+	type notificationRef struct {
+		repo  string
+		scope string
+	}
+	var streams []notificationRef
+	for rows.Next() {
+		var ref notificationRef
+		if err := rows.Scan(&ref.repo, &ref.scope); err != nil {
+			rows.Close()
+			return err
+		}
+		streams = append(streams, ref)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, stream := range streams {
+		var data []byte
+		err := tx.QueryRowContext(ctx, `SELECT data FROM github_snapshots
+			WHERE account_id = ? AND repository = ? AND scope = ? AND object_key = ?`,
+			account, stream.repo, stream.scope, githubNoticeKey).Scan(&data)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var notice githubNotice
+		if json.Unmarshal(data, &notice) != nil {
+			continue
+		}
+		if err := syncGitHubObjectSnapshotsToNotificationTx(ctx, tx, account, stream.repo, stream.scope, notice); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func syncGitHubObjectSnapshotsToNotificationTx(ctx context.Context, tx *sql.Tx, account, repo, scope string,
+	notice githubNotice,
+) error {
+	kind := githubObjectIssueKind
+	if notice.Pull {
+		kind = githubObjectPullKind
+	}
+	object := githubObjectID{Kind: kind, Repository: repo, Number: notice.Number}
+	if !object.valid() {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT object_key, version, updated_at, data FROM github_snapshots
+		WHERE account_id = ? AND repository = ? AND scope = ? AND object_key NOT IN (?, ?)`,
+		account, repo, object.scope(), githubPolicySnapshotKey, githubNoticeKey)
+	if err != nil {
+		return err
+	}
+	type snapshot struct {
+		key       string
+		version   uint64
+		updatedAt int64
+		data      []byte
+	}
+	var snapshots []snapshot
+	for rows.Next() {
+		var item snapshot
+		if err := rows.Scan(&item.key, &item.version, &item.updatedAt, &item.data); err != nil {
+			rows.Close()
+			return err
+		}
+		snapshots = append(snapshots, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, item := range snapshots {
+		_, err := tx.ExecContext(ctx, `INSERT INTO github_snapshots
+				(account_id, repository, scope, object_key, version, updated_at, data)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (account_id, repository, scope, object_key) DO UPDATE SET
+				version = max(github_snapshots.version, excluded.version),
+				updated_at = max(github_snapshots.updated_at, excluded.updated_at),
+				data = CASE
+					WHEN excluded.updated_at > github_snapshots.updated_at
+						OR (excluded.updated_at = github_snapshots.updated_at AND excluded.version > github_snapshots.version)
+					THEN excluded.data ELSE github_snapshots.data END`,
+			account, repo, scope, item.key, item.version, item.updatedAt, item.data)
+		if err != nil {
 			return err
 		}
 	}

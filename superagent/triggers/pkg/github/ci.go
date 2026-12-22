@@ -45,6 +45,13 @@ type githubCISignal struct {
 	Event      string `json:"event,omitempty"`
 }
 
+func githubPRCIMergeSHA(pull githubPullRecord) string {
+	if pull.MergeSHA == pull.HeadSHA {
+		return ""
+	}
+	return pull.MergeSHA
+}
+
 func (s githubStore) trackGitHubPull(ctx context.Context, tx *sql.Tx, repo string, pull githubPullRecord, enabled time.Time) error {
 	scope := githubTrackedPrefix + strconv.Itoa(pull.Number)
 	var previous []byte

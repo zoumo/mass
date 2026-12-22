@@ -250,6 +250,78 @@ func TestGitHubLabelFilterDisableRestoresLegacyDelivery(t *testing.T) {
 	require.Equal(t, githubPolicyBlocked, dormant.Policy.State)
 }
 
+func TestGitHubLabelFilterDisableInheritsObjectDiscussionProgress(t *testing.T) {
+	const repo = "demo/project"
+	for _, tc := range []struct {
+		name         string
+		noticeBefore bool
+	}{
+		{name: "existing notification stream", noticeBefore: true},
+		{name: "new notification stream after disable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			path := filepath.Join(t.TempDir(), "github.sqlite")
+			repository := githubRepository{Repository: repo, ReplyEnabled: new(true)}
+			on := githubConfig{
+				AccountID: "1", LabelFilterEnabled: true, DatabasePath: path,
+				Repositories: []githubRepository{repository},
+			}
+			off := on
+			off.LabelFilterEnabled = false
+			now := time.Now().UTC().Truncate(time.Second)
+			issue := &policyIssueState{
+				labels: []string{githubLabelFollowUp}, state: "OPEN", updated: now.Add(-time.Hour),
+			}
+			server := newPolicyIssueServer(t, issue)
+			store, closeStore, err := openGitHubStore(ctx, on)
+			require.NoError(t, err)
+			object := githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 42}
+			watch := githubStreamState{Active: true}
+			err = store.commitGitHubObject(githubObjectCommit{
+				Repository: repository, Object: object,
+				Policy: githubPolicyRecord{
+					Kind: object.Kind, Number: object.Number, State: githubPolicyFollow,
+					Admitted: true, EverFollowed: true, Labels: []string{githubLabelFollowUp},
+				},
+				Watch: &watch, EnabledAt: now.Add(-90 * time.Minute),
+			})
+			require.NoError(t, err)
+			trigger := githubTrigger{
+				config: on, store: store, api: newGitHubAPI(server.URL, "fixture", time.Second),
+				interval: time.Minute, log: json.NewEncoder(io.Discard),
+			}
+			require.NoError(t, trigger.readBackObject(ctx, repository, object.scope(), githubStreamState{}))
+			require.Zero(t, policyPendingCount(t, store, repo, ""))
+			notice := githubNotice{ID: "7", Number: 42, UpdatedAt: now.Add(-10 * time.Minute)}
+			if tc.noticeBefore {
+				saveGitHubDiscussionTestNotice(t, ctx, store, repo, notice)
+			}
+			issue.addComment("comment C", now)
+			require.NoError(t, trigger.readBackObject(ctx, repository, object.scope(), githubStreamState{}))
+			require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
+			closeStore()
+
+			store, closeStore, err = openGitHubStore(ctx, off)
+			require.NoError(t, err)
+			t.Cleanup(closeStore)
+			if !tc.noticeBefore {
+				notice.UpdatedAt = now
+				saveGitHubDiscussionTestNotice(t, ctx, store, repo, notice)
+			}
+			inherited, err := store.scopeItem(repo, githubNoticePrefix+notice.ID, "issue_comment/701")
+			require.NoError(t, err)
+			require.NotEmpty(t, inherited.Data)
+			trigger = githubTrigger{
+				config: off, store: store, api: newGitHubAPI(server.URL, "fixture", time.Second),
+				interval: time.Minute, log: json.NewEncoder(io.Discard),
+			}
+			require.NoError(t, trigger.readBack(ctx, repository, githubNoticePrefix+notice.ID))
+			require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
+		})
+	}
+}
+
 func TestGitHubLabelFilterRechecksPendingBeforeDelivery(t *testing.T) {
 	const repo = "demo/project"
 	ctx := t.Context()
@@ -370,6 +442,85 @@ func TestGitHubLabelFilterMigrationContinuesLegacyPullCommentPending(t *testing.
 	require.NoError(t, trigger.deliver(ctx, repo, delivery))
 	require.Equal(t, []string{"legacy-pull-comment"}, recorder.submitted())
 	require.Zero(t, policyPendingCount(t, store, repo, ""))
+}
+
+func TestGitHubLabelFilterReenableKeepsAllowedPending(t *testing.T) {
+	const repo = "demo/project"
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "github.sqlite")
+	now := time.Now().UTC().Truncate(time.Second)
+	issues := map[int]*policyIssueState{
+		42: {labels: []string{githubLabelFollowUp}, state: "OPEN", updated: now.Add(-time.Hour)},
+		43: {labels: []string{githubLabelFollowUp}, state: "OPEN", updated: now.Add(-time.Hour)},
+	}
+	server := newPolicyIssueSetServer(t, issues)
+	on := githubConfig{
+		AccountID: "1", LabelFilterEnabled: true, DatabasePath: path,
+		Repositories: []githubRepository{{Repository: repo}},
+	}
+	off := on
+	off.LabelFilterEnabled = false
+
+	store, closeStore, err := openGitHubStore(ctx, on)
+	require.NoError(t, err)
+	allowed := githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 42}
+	blocked := githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 43}
+	watch := githubStreamState{Active: true}
+	for _, object := range []githubObjectID{allowed, blocked} {
+		err = store.commitGitHubObject(githubObjectCommit{
+			Repository: githubRepository{Repository: repo}, Object: object,
+			Policy: githubPolicyRecord{
+				Kind: object.Kind, Number: object.Number, State: githubPolicyFollow,
+				Admitted: true, EverFollowed: true, Labels: []string{githubLabelFollowUp},
+			},
+			Watch: &watch, EnabledAt: now.Add(-2 * time.Hour),
+		})
+		require.NoError(t, err)
+	}
+	closeStore()
+
+	store, closeStore, err = openGitHubStore(ctx, off)
+	require.NoError(t, err)
+	insertLegacyPending(t, store, repo, "allowed-while-disabled", "issues", 42)
+	insertLegacyPending(t, store, repo, "blocked-while-disabled", "issues", 43)
+	closeStore()
+
+	issues[43].set([]string{githubLabelFollowUp, githubLabelIgnore}, "OPEN", false)
+	store, closeStore, err = openGitHubStore(ctx, on)
+	require.NoError(t, err)
+	t.Cleanup(closeStore)
+	coreServer, recorder := newPolicyCoreServer(t)
+	t.Cleanup(coreServer.Close)
+	core, err := coreclient.New(coreServer.URL, time.Second, strings.Repeat("x", 32), githubSource, "1")
+	require.NoError(t, err)
+	trigger := githubTrigger{
+		config: on, store: store, core: core,
+		api: newGitHubAPI(server.URL, "fixture", time.Second), interval: time.Minute,
+		log: json.NewEncoder(io.Discard),
+	}
+	delivery, err := store.delivery(repo)
+	require.NoError(t, err)
+	require.NoError(t, trigger.deliver(ctx, repo, delivery))
+	require.Empty(t, recorder.submitted())
+	require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
+	require.Equal(t, 1, policyPendingCount(t, store, repo, "github_ignore"))
+	recovering, err := store.loadGitHubObject(repo, allowed)
+	require.NoError(t, err)
+	require.Equal(t, githubPolicyRecovering, recovering.Policy.State)
+	rejected, err := store.loadGitHubObject(repo, blocked)
+	require.NoError(t, err)
+	require.Equal(t, githubPolicyBlocked, rejected.Policy.State)
+
+	require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, allowed.scope(), githubStreamState{}))
+	recovered, err := store.loadGitHubObject(repo, allowed)
+	require.NoError(t, err)
+	require.Equal(t, githubPolicyFollow, recovered.Policy.State)
+	delivery, err = store.delivery(repo)
+	require.NoError(t, err)
+	require.NoError(t, trigger.deliver(ctx, repo, delivery))
+	require.Equal(t, []string{"allowed-while-disabled"}, recorder.submitted())
+	require.Zero(t, policyPendingCount(t, store, repo, ""))
+	require.Equal(t, 1, policyPendingCount(t, store, repo, "github_ignore"))
 }
 
 func TestGitHubLabelFilterUnknownReceiptDoesNotReplayAfterRecovery(t *testing.T) {
@@ -584,6 +735,41 @@ func TestGitHubPullNotificationKeepsFallbackWhenFiltered(t *testing.T) {
 	require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
 	submission := policyFirstPending(t, store, repo, "")
 	require.Equal(t, "notification_received", policySubmissionMeta(t, submission)["observation"])
+}
+
+func TestGitHubNotificationFallbackAdvancesWithSameThreadVersion(t *testing.T) {
+	const repo = "demo/project"
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Second)
+	updated := now.Add(-3 * time.Hour)
+	server := newPolicyPullServer(t, repo, updated)
+	config := githubConfig{
+		AccountID: "1", LabelFilterEnabled: true, DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+		Repositories: []githubRepository{{Repository: repo}},
+	}
+	store, closeStore, err := openGitHubStore(ctx, config)
+	require.NoError(t, err)
+	t.Cleanup(closeStore)
+	trigger := githubTrigger{
+		config: config, store: store, api: newGitHubAPI(server.URL, "fixture", time.Second),
+		interval: time.Minute, log: json.NewEncoder(io.Discard),
+	}
+	readNotice := func(notice githubNotice) error {
+		scope := saveGitHubDiscussionTestNotice(t, ctx, store, repo, notice)
+		return trigger.readBack(ctx, githubRepository{Repository: repo}, scope)
+	}
+	notice := githubNotice{
+		ID: "7", Pull: true, Number: 42, Reason: "review_requested", UpdatedAt: now,
+	}
+	require.NoError(t, readNotice(notice))
+	require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
+	require.Equal(t, "notification_received", policySubmissionMeta(t, policyFirstPending(t, store, repo, ""))["observation"])
+
+	notice.UpdatedAt = notice.UpdatedAt.Add(time.Second)
+	require.NoError(t, readNotice(notice))
+	require.Equal(t, 2, policyPendingCount(t, store, repo, ""))
+	require.NoError(t, readNotice(notice))
+	require.Equal(t, 2, policyPendingCount(t, store, repo, ""), "same notification version was queued twice")
 }
 
 func TestGitHubLabelOnlyNotificationDoesNotCreateFallback(t *testing.T) {
