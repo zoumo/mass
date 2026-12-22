@@ -20,7 +20,7 @@ go env GOVERSION GOOS GOARCH CGO_ENABLED GOFLAGS GOEXPERIMENT GOAMD64 GOARM64 > 
 node --version > "$report/node-version"
 cmp "$bundle/go-env" "$report/go-env"
 cmp "$bundle/node-version" "$report/node-version"
-cp "$bundle"/fixture-builds.tsv "$bundle"/fixture-build-info.txt "$report/"
+cp "$bundle"/test-plan.json "$bundle"/top-level.jsonl "$bundle"/fixture-builds.tsv "$bundle"/fixture-build-info.txt "$report/"
 while IFS=$'\t' read -r path _; do
   if [[ "$path" == web-dist/* ]]; then
     test -f "$bundle/$path" && continue
@@ -40,11 +40,11 @@ export SUPERAGENT_CUTOVER_DWS="$MASS_OFFLINE_FIXTURES/testdws"
 export TRIGGER_TEST_RACE=1
 
 status=0
-if ! { time node scripts/offline-ci-go.mjs run "$bundle" "$job" "$report"; } 2>&1 | tee "$report/go-setup.log" >&2; then
+if [ "$job" != web ] && ! { time node scripts/offline-ci-go.mjs run "$bundle" "$job" "$report"; } 2>&1 | tee "$report/go-setup.log" >&2; then
   status=1
 fi
 
-if [ "$job" = system ]; then
+if [ "$job" = system ] || [ "$job" = web ]; then
   npm exec --offline --prefix superagent/web -- playwright --version > "$report/playwright-version"
   cmp "$bundle/playwright-version" "$report/playwright-version"
   export MASS_PLAYWRIGHT_CHROMIUM=${MASS_PLAYWRIGHT_CHROMIUM:-1}

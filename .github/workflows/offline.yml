@@ -133,9 +133,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {layer: component, name: Component Testing}
-          - {layer: component-integration, name: Component Integration Testing}
-          - {layer: system, name: System Testing}
+          - {group: component, name: Component Testing}
+          - {group: massd-integration, name: massd Component Integration Testing}
+          - {group: core-integration, name: Superagent Core Component Integration Testing}
+          - {group: other-go, name: Other Component Integration and Go System Testing}
+          - {group: web, name: Web System Testing}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -148,30 +150,32 @@ jobs:
         with:
           name: shared-offline-fixtures
           path: ${{ runner.temp }}/mass-offline-download
-      - name: Restore fixtures and prepare Go modules
+      - name: Restore fixtures
         run: |
           mkdir -p "$RUNNER_TEMP/mass-offline"
           tar -C "$RUNNER_TEMP/mass-offline" -xzf "$RUNNER_TEMP/mass-offline-download/mass-offline.tar.gz"
-          mise exec -- go mod download
+      - name: Prepare Go modules
+        if: matrix.group != 'web'
+        run: mise exec -- go mod download
       - name: Prepare Web dependencies and the locked Chromium
-        if: matrix.layer == 'system'
+        if: matrix.group == 'web'
         run: |
           mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
           mise exec -- npm exec --prefix superagent/web -- playwright install --with-deps --no-shell chromium
-      - name: Run the offline layer and verify the execution inventory
+      - name: Run the offline group and verify the execution inventory
         env:
-          LAYER: ${{ matrix.layer }}
+          GROUP: ${{ matrix.group }}
           MISE_OFFLINE: "true"
           NPM_CONFIG_OFFLINE: "true"
-        run: mise run "test:$LAYER" -- "$RUNNER_TEMP/mass-offline" "$PWD/.cache/ci/$LAYER"
+        run: mise exec -- bash scripts/test-offline-layer.sh "$GROUP" "$RUNNER_TEMP/mass-offline" "$PWD/.cache/ci/$GROUP"
       - name: Upload logs and case reports
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: offline-reports-${{ matrix.layer }}
+          name: offline-reports-${{ matrix.group }}
           overwrite: true
           include-hidden-files: true
           path: |
-            .cache/ci/${{ matrix.layer }}
+            .cache/ci/${{ matrix.group }}
             superagent/web/test-results/
             superagent/web/playwright-report/
