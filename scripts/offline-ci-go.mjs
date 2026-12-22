@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { dirname, join, resolve } from 'node:path'
-import { guardedOfflineTests, jobForLevel, packageLevel, root, testJobs } from './offline-test-levels.mjs'
+import { guardedOfflineTests, jobForLevel, packageLevel, root, testJobs, groups, selectGo } from './offline-test-levels.mjs'
 import { privateGoTests } from './offline-test-private.mjs'
 
 const [operation, fixtureDirectory, job, reportDirectory] = process.argv.slice(2)
@@ -23,7 +24,7 @@ function discoverTests() {
   return { listed, inventory }
 }
 
-function planTests(inventory) {
+export function planTests(inventory) {
   const plan = Object.fromEntries(Object.keys(testJobs).map(name => [name, []]))
   const privateByPackage = new Map()
   for (const entry of privateGoTests) {
@@ -77,7 +78,7 @@ function planTests(inventory) {
     if (binary) sharedBinaries.set(pkg, binary)
     for (const [owner, selected] of selections) {
       const filtered = !defaultJob || selected.length !== tests.length
-      plan[owner].push({ package: pkg, tests: selected.sort(), binary, ...(filtered && !binary && { filtered }) })
+      plan[owner].push({ package: pkg, tests: selected.sort(), ...(binary && { binary }), ...(filtered && !binary && { filtered }) })
     }
   }
 
@@ -87,7 +88,30 @@ function planTests(inventory) {
   for (const [name, selection] of Object.entries(plan)) {
     if (!selection.some(entry => entry.tests.length)) throw new Error(`Empty Go test selection for ${name}`)
   }
+  for (const group of Object.keys(groups)) {
+    if (group !== 'web' && !selectGo(plan, group).some(entry => entry.tests.length)) {
+      throw new Error(`Empty Go test group: ${group}`)
+    }
+  }
   return { plan, sharedBinaries }
+}
+
+function discoverWeb() {
+  // Loading session-chat.test.mjs executes node:test even during --list.
+  const listing = command('node_modules/.bin/playwright',
+    ['test', '--list', '--reporter=json', '^(?!.*session-chat[.]test[.]mjs$)'], { cwd: 'superagent/web' })
+  const { suites, errors } = JSON.parse(listing)
+  function ids(suite) {
+    return [
+      ...(suite.specs ?? []).flatMap(spec => spec.tests.map(test => [spec.id, test.projectId])),
+      ...(suite.suites ?? []).flatMap(ids),
+    ]
+  }
+  const web = suites.flatMap(ids)
+  if (errors.length || !web.length || new Set(web.map(id => JSON.stringify(id))).size !== web.length) {
+    throw new Error('Invalid Playwright inventory')
+  }
+  return web
 }
 
 function buildPlan(fixtures) {
@@ -105,6 +129,8 @@ function buildPlan(fixtures) {
   for (const [name, selection] of Object.entries(plan)) {
     console.log(`${name}: ${selection.reduce((n, entry) => n + entry.tests.length, 0)} top-level Go tests`)
   }
+  plan.web = discoverWeb()
+  console.log(`web: ${plan.web.length} Playwright cases`)
   writeFileSync(join(fixtures, 'test-plan.json'), JSON.stringify(plan, null, 2) + '\n')
 }
 
@@ -118,10 +144,16 @@ function runToLog(args, cwd, file) {
   })
 }
 
-async function runLayer(fixtures) {
-  if (!Object.hasOwn(testJobs, job)) throw new Error(`Unknown test job ${job}`)
+async function runGo(fixtures) {
   const report = resolve(reportDirectory)
-  const selection = JSON.parse(readFileSync(join(fixtures, 'test-plan.json'), 'utf8'))[job]
+  const { web, ...layers } = JSON.parse(readFileSync(join(fixtures, 'test-plan.json'), 'utf8'))
+  if (!web?.length) throw new Error('Missing Playwright inventory')
+  const inventory = readFileSync(join(fixtures, 'top-level.jsonl'), 'utf8')
+  if (!isDeepStrictEqual(layers, planTests(inventory).plan)) {
+    throw new Error('Shared test plan differs from discovered Go tests')
+  }
+  const selection = selectGo(layers, job)
+  if (!selection.length) throw new Error(`No Go packages for ${job}`)
   writeFileSync(join(report, 'selection.json'), JSON.stringify(selection, null, 2) + '\n')
   const ordinary = selection.filter(entry => !entry.binary && !entry.filtered)
   const filtered = selection.filter(entry => entry.binary || entry.filtered)
@@ -153,8 +185,15 @@ async function runLayer(fixtures) {
   if (!passed) process.exitCode = 1
 }
 
-if (operation === 'verify') {
-  planTests(discoverTests().inventory)
-} else if (operation === 'prepare') buildPlan(resolve(fixtureDirectory))
-else if (operation === 'run') await runLayer(resolve(fixtureDirectory))
-else throw new Error(`Unknown operation ${operation}`)
+if (import.meta.main) {
+  if (operation === 'verify') {
+    const { plan } = planTests(discoverTests().inventory)
+    for (const group of Object.keys(groups)) {
+      if (group === 'web') continue
+      const count = selectGo(plan, group).reduce((total, entry) => total + entry.tests.length, 0)
+      console.log(`${group}: ${count} top-level Go tests`)
+    }
+  } else if (operation === 'prepare') buildPlan(resolve(fixtureDirectory))
+  else if (operation === 'run') await runGo(resolve(fixtureDirectory))
+  else throw new Error(`Unknown operation ${operation}`)
+}
