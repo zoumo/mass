@@ -406,10 +406,17 @@ if (mode === 'performance') {
   const plan = existsSync(join(directory, 'test-plan.json')) ? json('test-plan.json') : undefined
   // Older layer reports saved only their selection. Older aggregates had a Go-only plan.
   const legacyLayer = !plan && Object.hasOwn(testJobs, job) && !existsSync(join(directory, 'top-level.jsonl'))
-  const legacyAggregate = aggregate && !Object.hasOwn(plan, 'web') && !existsSync(join(directory, 'system/test-plan.json'))
+  const layers = Object.keys(testJobs)
+  const legacyAggregate = aggregate && !Object.hasOwn(plan, 'web') &&
+    layers.every(layer => !existsSync(join(directory, layer, 'test-plan.json')))
   if (!plan && !legacyLayer) problems.push('Missing shared test plan')
   if (aggregate) {
-    for (const layer of Object.keys(testJobs)) {
+    for (const layer of layers) {
+      check(layer, () => {
+        if (!legacyAggregate && !isDeepStrictEqual(json(layer + '/test-plan.json'), plan)) {
+          problems.push(`${layer}: layer plan differs from the shared test plan`)
+        }
+      })
       check(layer, () => readSelection(layer, plan, layer + '/'))
     }
   } else if (job !== 'web') {

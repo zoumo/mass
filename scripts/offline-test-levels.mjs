@@ -55,7 +55,7 @@ const packageTrees = {
   'superagent/tests/componentintegration': integration,
   'superagent/triggers/tests/componentintegration': integration,
   'massd/tests/system': system,
-  [superagentSystem]: system,
+  'superagent/tests/system': system,
   'massd/tests/systemintegration': external,
   'superagent/tests/systemintegration': external,
   'massd/tests/acceptance': acceptance,
@@ -66,6 +66,8 @@ function packageLevel(pkg) {
   // The scheduled load driver is invoked by test:performance.
   const loadDriver = 'massd/tests/performance'
   if (pkg === loadDriver || pkg.startsWith(loadDriver + '/')) return undefined
+  // Browser fixtures run as component guards in Go and as system fixtures in Playwright.
+  if (pkg === browserFixturePackage) return component
   if (pkg === 'massd/examples/sdkprobe') return integration
   for (const [path, level] of Object.entries(packageTrees)) {
     if (pkg === path || pkg.startsWith(path + '/')) return level

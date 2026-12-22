@@ -7,7 +7,10 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { planTests } from './offline-ci-go.mjs'
 import { privateGoTests } from './offline-test-private.mjs'
-import { root, smoke, groups, selectGo, guardedOfflineTests, integration, system, replay, superagentSystem, coreIntegration } from './offline-test-levels.mjs'
+import {
+  root, smoke, groups, selectGo, guardedOfflineTests, integration, system, replay,
+  superagentSystem, coreIntegration, browserFixturePackage,
+} from './offline-test-levels.mjs'
 
 const reportScript = fileURLToPath(new URL('./offline-test-report.mjs', import.meta.url))
 const deploymentTest = 'TestOperatorAndEmbeddedMASSViaDeploymentAddress'
@@ -88,6 +91,7 @@ test('CI groups partition the local layers including private tests and guard-onl
     ['massd/tests/componentintegration/newfeature', 'massd-integration'],
     [trigger + '/newfeature', 'other-go'],
     ['massd/tests/system/newfeature', 'other-go'],
+    ['superagent/tests/system/newfeature', 'other-go'],
     ['superagent/core/pkg/newfeature', 'component'],
   ]
   const packages = new Map(Object.entries({ ...required, ...mixed }))
@@ -100,6 +104,8 @@ test('CI groups partition the local layers including private tests and guard-onl
   }
   const inventory = [...packages].map(([pkg, tests]) => JSON.stringify({ importPath: root + pkg, tests })).join('\n')
   const { plan } = planTests(inventory)
+  assert.ok(plan.system.some(entry => entry.package === 'superagent/tests/system/newfeature'))
+  assert.ok(plan.component.some(entry => entry.package === browserFixturePackage))
   const owners = new Map()
   for (const group of Object.keys(groups)) {
     for (const entry of selectGo(plan, group)) {
@@ -204,7 +210,7 @@ test('Web group checks browser inventory and clean exit of both fixtures without
   report.run(/TestRoutingObserverBrowserFixture: expected one fixture start, readiness, and clean exit/)
 })
 
-test('legacy local aggregates accept Go-only plans and still enforce browser and layer results', context => {
+test('local aggregates enforce shared plans and accept legacy Go-only reports', context => {
   const report = reportFixture(context, 'offline')
   const layers = {
     component: { 'massd/tests/testsupport/recordingtest/audit': ['TestRecordingGate'] },
@@ -221,10 +227,19 @@ test('legacy local aggregates accept Go-only plans and still enforce browser and
   report.write('test-plan.json', plan)
   writeBrowserReport(report)
   assert.ok(report.run().some(row => row.configuration === 'playwright'))
-  report.write('system/test-plan.json', { ...plan, web: [['case', '']] })
+  const shared = { ...plan, web: [['case', '']] }
+  report.write('component/test-plan.json', shared)
   report.run(/Missing Playwright inventory/)
-  report.write('test-plan.json', { ...plan, web: [['case', '']] })
+  report.write('test-plan.json', shared)
+  report.run(/system.*test-plan.json/)
+  for (const layer of Object.keys(plan)) report.write(layer + '/test-plan.json', shared)
   report.run()
+  report.write('component/test-plan.json', { ...shared, system: [] })
+  report.run(/component: layer plan differs from the shared test plan/)
+  report.write('component/test-plan.json', shared)
+  report.write('system/test-plan.json', { ...shared, web: [['other', '']] })
+  report.run(/system: layer plan differs from the shared test plan/)
+  report.write('system/test-plan.json', shared)
   report.write('system/selection.json', [])
   report.run(/selection differs from the shared test plan/)
 })
