@@ -1,0 +1,32 @@
+scripts/offline-test-report.mjs
+  s_4b350e43ad45bc::t_b3ae608f04471c 409-411,414
+  s_4b350e43ad45bc::t_334936e0390700 415-419
+scripts/build-offline-ci.sh
+  s_4b350e43ad45bc::t_b3ae608f04471c 13
+scripts/offline-test-report.test.mjs
+  s_4b350e43ad45bc::t_334936e0390700 10-13,213,231,234-235
+  s_4b350e43ad45bc::t_faf0454734c20e 94,107-108,230,233,237-242
+scripts/offline-test-levels.mjs
+  s_4b350e43ad45bc::t_b3ae608f04471c 58,69-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "c93fe128382bbae42108a289af3d56b68c338395",
+  "prompts": {},
+  "sessions": {
+    "s_4b350e43ad45bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c02-8315-7a43-90c4-5112ed061f69",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_334936e0390700": 1,
+    "t_b3ae608f04471c": 1,
+    "t_faf0454734c20e": 1
+  }
+}
