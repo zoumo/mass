@@ -58,10 +58,10 @@ func TestScheduledTaskScanDue(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 257, seen)
 
-	cancelled, cancel := context.WithCancel(ctx)
+	canceled, cancel := context.WithCancel(ctx)
 	defer cancel()
 	seen = 0
-	err = ScanDue(cancelled, db, cutoff, func(task DueTask) error {
+	err = ScanDue(canceled, db, cutoff, func(task DueTask) error {
 		seen++
 		require.Equal(t, "mass-st1", task.ID)
 		cancel()
