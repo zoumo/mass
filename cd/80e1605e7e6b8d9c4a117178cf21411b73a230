@@ -1,0 +1,24 @@
+go.mod
+  s_b39a6acceb5853::t_34ab66197e86d4 25
+go.sum
+  s_b39a6acceb5853::t_b4212a75425b69 166-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "cd80e1605e7e6b8d9c4a117178cf21411b73a230",
+  "prompts": {},
+  "sessions": {
+    "s_b39a6acceb5853": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29cda-fe1c-7810-abcb-597bc8de6f26",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_34ab66197e86d4": 8
+  }
+}
