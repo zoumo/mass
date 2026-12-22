@@ -69,6 +69,21 @@ type githubObservation struct {
 func (o githubObservation) submission(repo githubRepository, stream string, version uint64) (coreclient.TriggerSubmission, error) {
 	key := fmt.Sprintf("github:v8\n%s\n%s\n%s\n%s\n%d", repo.Repository, stream, o.Key, o.Kind, version)
 	id := fmt.Sprintf("github:%x", sha256.Sum256([]byte(key)))
+	return o.submissionWithID(repo, id, version)
+}
+
+func (o githubObservation) stableSubmission(repo githubRepository, stream string, version uint64) (coreclient.TriggerSubmission, error) {
+	if o.Kind != "notification_received" {
+		if object, ok := githubObjectIDFromThread(repo.Repository, o.ThreadID); ok {
+			stream = object.scope()
+		}
+	}
+	key := fmt.Sprintf("github:v8\n%s\n%s\n%s\n%s\n%d", repo.Repository, stream, o.Key, o.Kind, version)
+	id := fmt.Sprintf("github:%x", sha256.Sum256([]byte(key)))
+	return o.submissionWithID(repo, id, version)
+}
+
+func (o githubObservation) submissionWithID(repo githubRepository, id string, version uint64) (coreclient.TriggerSubmission, error) {
 	if o.Actor == "" {
 		o.Actor = "github-trigger"
 	}

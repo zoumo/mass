@@ -229,6 +229,80 @@ WHERE account_id = :account_id AND rejection_code <> '' ORDER BY repository, seq
 The row retains the original payload. The backlog counts messages still awaiting
 delivery. Authentication failures and unknown outcomes retry the same payload.
 
+### Filter GitHub delivery by label
+
+`labelFilterEnabled` defaults to `false`. Set it at the top level of the
+standalone GitHub configuration or under `triggers.github` in Compose; it reuses
+the existing `stateFile`. The value is a YAML boolean and is read at startup, so
+restart the Trigger after changing it. No environment variable or CLI flag
+overrides it.
+
+With the default `false`, the Trigger keeps the original notification and
+readback flow: it does not read labels, scan repositories, or treat `ignore` and
+`follow-up` specially. Existing queues, snapshots, and readback behavior are
+unchanged when upgrading with the switch off.
+
+With `labelFilterEnabled: true`, the Trigger only inspects two full GitHub label
+names, compared case-insensitively:
+
+| Label | Effect |
+| --- | --- |
+| `mass-agent/ignore` | Blocks delivery for an Issue or PR; takes priority over every other label. |
+| `mass-agent/follow-up` | Admits an open Issue. An Issue without it is blocked. |
+
+An unadmitted Issue is admitted only when it is open and carries
+`mass-agent/follow-up`. A PR follows unless it carries `mass-agent/ignore`.
+`mass-agent/needs-triage`, `mass-agent/needs-info`, and all other labels do not
+change the decision, and the Trigger never modifies labels.
+
+When the filter is enabled, each repository listed in `repos` is scanned for
+open Issues carrying `mass-agent/follow-up`, excluding pull requests. Omit
+`repos` (or set it to `[]`) to keep discovery notification-driven per
+repository. The first admission for an Issue submits its current context once:
+title, body, link, and a bounded summary of earlier discussion. Repeated scans,
+restarts, and notifications share that admission and do not replay history.
+
+Policy, label observations, snapshot cursors, and queue settlement are stored per
+object in the existing `github_snapshots` table and `github_pending` queue. When
+a label check confirms that an object is blocked, the Trigger settles that
+object's unsent queued messages in one transaction and keeps its snapshots,
+cursors, and Outbox evidence for auditing; other objects continue normally. If
+the label read fails, that object becomes `unverified` and its delivery is held
+without assuming the labels are absent.
+
+When an object that was followed before becomes allowed again, the Trigger
+first establishes a silent baseline from the current body, discussion, and, for
+PRs, head/review/CI state. Only changes after that baseline are delivered; the
+baseline does not send a summary or replay earlier events. Pending items settled
+while blocked or during recovery never become deliverable again, and a resubmit
+with the same fixed message identity is the only retry of an unknown delivery
+receipt.
+
+Notification fallback is sent only for an object revision not already covered
+by a delivered event or recovery baseline. A comment or other event that object
+reconciliation already delivered is not repeated as a notification-only message,
+and a label change alone does not create a fallback message.
+
+Switching at startup follows these transitions:
+
+- `false` to `true`: pending and tracked objects are rechecked before anything
+  is sent. Blocked items are settled, provably allowed items keep their queue
+  position, and legacy Issues without delivery evidence first build a silent
+  baseline instead of waking up in bulk.
+- `true` to `true`: persisted policy, cursors, and recovery state resume without
+  admitting blocked objects again.
+- `true` to `false`: the original flow resumes immediately. Items settled by a
+  confirmed label check stay settled; items held only as `unverified` continue
+  through the original queue without another label check.
+- `false` to `true` again: labels are read fresh and previously followed objects
+  go through the recovery baseline before new delivery.
+
+While the filter is enabled, the GitHub status response reports per-object
+`state` (`follow`, `blocked`, `recovering`, or `unverified`), the last
+successful `checkedAt`, `reason`, `inFlight` result, and `lastError` under
+`repositories.<owner/repo>.objects`. The stored object policies stay dormant and
+are omitted from the active status while the switch is off.
+
 The GitHub Trigger uses the parent URL as the Thread ID for new messages.
 Issue objects and comments use `https://github.com/{owner}/{repo}/issues/{number}`.
 PR messages use `https://github.com/{owner}/{repo}/pull/{number}`.

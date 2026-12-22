@@ -41,6 +41,35 @@ type githubPull struct {
 	HeadRepository       *githubRepositoryName
 }
 
+type githubLabel struct {
+	Name string
+}
+
+type githubIssueDetail struct {
+	githubIssue
+	Labels githubConnection[githubLabel] `graphql:"labels(first:100)" json:"labels"`
+}
+
+type githubPullDetail struct {
+	githubPull
+	Labels githubConnection[githubLabel] `graphql:"labels(first:100)" json:"labels"`
+}
+
+type githubIssueScan struct {
+	ID        githubDatabaseID `graphql:"fullDatabaseId" json:"fullDatabaseId"`
+	Number    int
+	State     string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Typename  string                        `graphql:"__typename" json:"__typename"`
+	Labels    githubConnection[githubLabel] `graphql:"labels(first:100)" json:"labels"`
+}
+
+type githubObjectStateLabels struct {
+	State  string
+	Labels githubConnection[githubLabel] `graphql:"labels(first:100)" json:"labels"`
+}
+
 type githubCommitOID struct {
 	OID string `graphql:"oid" json:"oid"`
 }
@@ -103,11 +132,7 @@ func readGitHubIssue(ctx context.Context, api *githubAPI, repo string, number in
 		return githubIssue{}, err
 	}
 	item := q.Repository.Issue
-	if item.ID <= 0 || item.Number != number || item.CreatedAt.IsZero() || item.UpdatedAt.Before(item.CreatedAt) ||
-		(item.State != "OPEN" && item.State != "CLOSED") {
-		return githubIssue{}, errors.New("github_invalid_issue_detail")
-	}
-	return item, nil
+	return item, validateGitHubIssue(item, number, "github_invalid_issue_detail")
 }
 
 func readGitHubPull(ctx context.Context, api *githubAPI, repo string, number int, expectedID int64) (githubPull, error) {
@@ -122,13 +147,177 @@ func readGitHubPull(ctx context.Context, api *githubAPI, repo string, number int
 		return githubPull{}, err
 	}
 	item := q.Repository.PullRequest
+	return item, validateGitHubPull(item, number, expectedID, "github_invalid_pull_detail")
+}
+
+func validateGitHubIssue(item githubIssue, number int, code string) error {
+	if item.ID <= 0 || item.Number != number || item.CreatedAt.IsZero() || item.UpdatedAt.Before(item.CreatedAt) ||
+		(item.State != "OPEN" && item.State != "CLOSED") {
+		return errors.New(code)
+	}
+	return nil
+}
+
+func validateGitHubPull(item githubPull, number int, expectedID int64, code string) error {
 	if item.ID <= 0 || item.Number != number || expectedID != 0 && int64(item.ID) != expectedID ||
 		item.CreatedAt.IsZero() || item.UpdatedAt.Before(item.CreatedAt) ||
 		(item.State != "OPEN" && item.State != "CLOSED" && item.State != "MERGED") ||
 		item.State == "OPEN" && (item.BaseRefOID == "" || item.HeadRefOID == "") {
-		return githubPull{}, errors.New("github_invalid_pull_detail")
+		return errors.New(code)
 	}
-	return item, nil
+	return nil
+}
+
+func readGitHubIssueForPolicy(ctx context.Context, api *githubAPI, repo string, number int) (githubIssue, []string, error) {
+	variables := githubRepositoryVariables(repo)
+	variables["number"] = githubv4.Int(number)
+	var q struct {
+		Repository struct {
+			Issue githubIssueDetail `graphql:"issue(number:$number)"`
+		} `graphql:"repository(owner:$owner,name:$name)"`
+	}
+	if err := api.query(ctx, &q, variables); err != nil {
+		return githubIssue{}, nil, err
+	}
+	item := q.Repository.Issue
+	if err := validateGitHubIssue(item.githubIssue, number, "github_invalid_issue_detail"); err != nil {
+		return githubIssue{}, nil, err
+	}
+	labels, err := readAllGitHubLabels(ctx, api, repo, number, false, item.Labels)
+	if err != nil {
+		return githubIssue{}, nil, err
+	}
+	names, err := githubLabelNames(githubConnection[githubLabel]{Nodes: labels})
+	if err != nil {
+		return githubIssue{}, nil, err
+	}
+	return item.githubIssue, names, nil
+}
+
+func readGitHubPullForPolicy(ctx context.Context, api *githubAPI, repo string, number int, expectedID int64) (githubPull, []string, error) {
+	variables := githubRepositoryVariables(repo)
+	variables["number"] = githubv4.Int(number)
+	var q struct {
+		Repository struct {
+			PullRequest githubPullDetail `graphql:"pullRequest(number:$number)"`
+		} `graphql:"repository(owner:$owner,name:$name)"`
+	}
+	if err := api.query(ctx, &q, variables); err != nil {
+		return githubPull{}, nil, err
+	}
+	item := q.Repository.PullRequest
+	if err := validateGitHubPull(item.githubPull, number, expectedID, "github_invalid_pull_detail"); err != nil {
+		return githubPull{}, nil, err
+	}
+	labels, err := readAllGitHubLabels(ctx, api, repo, number, true, item.Labels)
+	if err != nil {
+		return githubPull{}, nil, err
+	}
+	names, err := githubLabelNames(githubConnection[githubLabel]{Nodes: labels})
+	if err != nil {
+		return githubPull{}, nil, err
+	}
+	return item.githubPull, names, nil
+}
+
+func readGitHubObjectStateLabels(ctx context.Context, api *githubAPI, repo string, number int, pull bool) (string, []string, error) {
+	variables := githubRepositoryVariables(repo)
+	variables["number"] = githubv4.Int(number)
+	var state string
+	var first githubConnection[githubLabel]
+	if pull {
+		var q struct {
+			Repository struct {
+				PullRequest githubObjectStateLabels `graphql:"pullRequest(number:$number)"`
+			} `graphql:"repository(owner:$owner,name:$name)"`
+		}
+		if err := api.query(ctx, &q, variables); err != nil {
+			return "", nil, err
+		}
+		state, first = q.Repository.PullRequest.State, q.Repository.PullRequest.Labels
+	} else {
+		var q struct {
+			Repository struct {
+				Issue githubObjectStateLabels `graphql:"issue(number:$number)"`
+			} `graphql:"repository(owner:$owner,name:$name)"`
+		}
+		if err := api.query(ctx, &q, variables); err != nil {
+			return "", nil, err
+		}
+		state, first = q.Repository.Issue.State, q.Repository.Issue.Labels
+	}
+	if state == "" {
+		return "", nil, errors.New("github_invalid_object_state")
+	}
+	labels, err := readAllGitHubLabels(ctx, api, repo, number, pull, first)
+	if err != nil {
+		return "", nil, err
+	}
+	names, err := githubLabelNames(githubConnection[githubLabel]{Nodes: labels})
+	if err != nil {
+		return "", nil, err
+	}
+	return strings.ToLower(state), names, nil
+}
+
+func githubLabelNames(connection githubConnection[githubLabel]) ([]string, error) {
+	names := make([]string, 0, len(connection.Nodes))
+	for _, label := range connection.Nodes {
+		if label.Name == "" {
+			return nil, errors.New("github_invalid_label")
+		}
+		names = append(names, label.Name)
+	}
+	return names, nil
+}
+
+func readAllGitHubLabels(ctx context.Context, api *githubAPI, repo string, number int, pull bool,
+	first githubConnection[githubLabel],
+) ([]githubLabel, error) {
+	var pagination githubPagination
+	if err := pagination.advance(first.PageInfo, first.Nodes != nil); err != nil {
+		return nil, err
+	}
+	labels := append([]githubLabel(nil), first.Nodes...)
+	variables := githubRepositoryVariables(repo)
+	variables["number"] = githubv4.Int(number)
+	for !pagination.done {
+		variables["cursor"] = pagination.cursor
+		var page githubConnection[githubLabel]
+		if pull {
+			var q struct {
+				Repository struct {
+					PullRequest struct {
+						Labels githubConnection[githubLabel] `graphql:"labels(first:100,after:$cursor)"`
+					} `graphql:"pullRequest(number:$number)"`
+				} `graphql:"repository(owner:$owner,name:$name)"`
+			}
+			if err := api.query(ctx, &q, variables); err != nil {
+				return nil, err
+			}
+			page = q.Repository.PullRequest.Labels
+		} else {
+			var q struct {
+				Repository struct {
+					Issue struct {
+						Labels githubConnection[githubLabel] `graphql:"labels(first:100,after:$cursor)"`
+					} `graphql:"issue(number:$number)"`
+				} `graphql:"repository(owner:$owner,name:$name)"`
+			}
+			if err := api.query(ctx, &q, variables); err != nil {
+				return nil, err
+			}
+			page = q.Repository.Issue.Labels
+		}
+		if err := pagination.advance(page.PageInfo, page.Nodes != nil); err != nil {
+			return nil, err
+		}
+		labels = append(labels, page.Nodes...)
+	}
+	if _, err := githubLabelNames(githubConnection[githubLabel]{Nodes: labels}); err != nil {
+		return nil, err
+	}
+	return labels, nil
 }
 
 func githubObjectChanges(enabled, created time.Time, old, current githubObjectRecord) []string {

@@ -1,12 +1,15 @@
 package github
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
@@ -19,12 +22,13 @@ const (
 )
 
 type githubConfig struct {
-	AccountID    string             `yaml:"-"`
-	CoreEndpoint string             `yaml:"-"`
-	DatabasePath string             `yaml:"-"`
-	Auth         githubAuth         `yaml:"auth"`
-	PollSeconds  int                `yaml:"pollIntervalSeconds"`
-	Repositories []githubRepository `yaml:"repos"`
+	AccountID          string             `yaml:"-"`
+	CoreEndpoint       string             `yaml:"-"`
+	DatabasePath       string             `yaml:"-"`
+	LabelFilterEnabled bool               `yaml:"labelFilterEnabled"`
+	Auth               githubAuth         `yaml:"auth"`
+	PollSeconds        int                `yaml:"pollIntervalSeconds"`
+	Repositories       []githubRepository `yaml:"repos"`
 }
 
 type githubRepository struct {
@@ -42,8 +46,26 @@ var githubRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}
 func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (githubConfig, error) {
 	c := githubConfig{PollSeconds: 60}
 	var stateFile string
-	if section == nil {
-		if err := trigger.DecodeYAML(path, nil, &c); err != nil {
+	standalone := section == nil
+	var raw []byte
+	if standalone {
+		var err error
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return c, errors.New("cannot open configuration")
+		}
+	} else {
+		var err error
+		raw, err = io.ReadAll(section)
+		if err != nil {
+			return c, errors.New("invalid configuration YAML")
+		}
+	}
+	if err := validateGitHubLabelFilterYAML(raw); err != nil {
+		return c, err
+	}
+	if standalone {
+		if err := trigger.DecodeYAML(path, bytes.NewReader(raw), &c); err != nil {
 			return c, err
 		}
 	} else {
@@ -51,7 +73,7 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 			githubConfig `yaml:",inline"`
 			StateFile    string `yaml:"stateFile"`
 		}{githubConfig: c}
-		if err := trigger.DecodeYAML(path, section, &composed); err != nil {
+		if err := trigger.DecodeYAML(path, bytes.NewReader(raw), &composed); err != nil {
 			return c, err
 		}
 		c, stateFile = composed.githubConfig, composed.StateFile
@@ -70,7 +92,7 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 	if err := c.Auth.validate(filepath.Dir(absolutePath)); err != nil {
 		return c, err
 	}
-	if section == nil {
+	if standalone {
 		coreEndpoint = os.Getenv(coreEndpointEnv)
 	}
 	c.CoreEndpoint = coreEndpoint
@@ -96,6 +118,21 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 		seen[repo.Repository] = true
 	}
 	return c, nil
+}
+
+func validateGitHubLabelFilterYAML(raw []byte) error {
+	var fields map[string]any
+	if yaml.Unmarshal(raw, &fields) != nil {
+		return errors.New("invalid configuration YAML")
+	}
+	value, ok := fields["labelFilterEnabled"]
+	if !ok {
+		return nil
+	}
+	if _, ok := value.(bool); !ok {
+		return errors.New("invalid configuration YAML")
+	}
+	return nil
 }
 
 func validGitHubRepository(repo string) bool {
