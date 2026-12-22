@@ -10,6 +10,7 @@ if [ -n "$(ls -A "$bundle")" ]; then
   echo "Offline bundle directory must be empty: $bundle" >&2
   exit 1
 fi
+node --test scripts/offline-test-report.test.mjs
 fixtures="$bundle/fixtures"
 mkdir -p "$fixtures/mass-integration/fixtures"
 source_sha=$(git rev-parse HEAD)
