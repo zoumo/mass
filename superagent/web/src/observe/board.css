@@ -216,7 +216,12 @@
 .board-filter-field > svg { position: absolute; left: var(--space-3); pointer-events: none; }
 .board-filter-field:hover { --field-border: var(--wb-control-border); }
 .board-filter-field:has(input:not(:placeholder-shown)) { color: var(--wb-accent); --field-border: currentColor; }
-.board-filter-field:has(input:focus) { outline: 2px solid var(--wb-focus); outline-offset: -1px; }
+.board-filter-field:has(input:focus),
+.board-filter-field button:focus-visible,
+.board-filter-kinds label:has(:focus-visible) {
+  outline: 2px solid var(--wb-focus);
+  outline-offset: -2px;
+}
 
 .board-filter-field input {
   min-width: 0;
@@ -269,7 +274,6 @@
   cursor: pointer;
 }
 
-.board-filter-kinds label:has(:focus-visible) { outline: 2px solid var(--wb-focus); outline-offset: -1px; }
 .board-filter-kinds label:has(:checked) { background: var(--wb-selected); color: var(--wb-text); }
 .board-filter-kinds [data-kind="issue"]:has(:checked) { color: var(--wb-issue); }
 .board-filter-kinds [data-kind="ticket"]:has(:checked) { color: var(--wb-ticket); }

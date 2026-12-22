@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 const createdAt = '2026-12-01T12:00:00Z'
 const issue = { id: 'mass-i20', title: 'Release 发布', status: 'active', createdAt }
@@ -354,5 +354,44 @@ for (const width of [320, 390]) {
     await expect(input).toBeFocused()
     await expect(board).toHaveJSProperty('scrollLeft', 0)
     await expect(board.getByRole('link')).toHaveCount(4)
+  })
+}
+
+// Search and radio inputs draw their rings on the surrounding field or label.
+async function expectFilterFocus(control: Locator, ring = control.locator('..')) {
+  await expect(control).toBeFocused()
+  await expect(ring).toHaveCSS('outline-style', 'solid')
+  await expect(ring).toHaveCSS('outline-width', '2px')
+  await expect(ring).toHaveCSS('outline-offset', '-2px')
+  await expect(ring).toBeInViewport({ ratio: 1 })
+}
+
+for (const [width, height] of [[320, 300], [390, 300], [1440, 900]]) {
+  test(`board filter rings stay visible on keyboard return at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    const tickets = Array.from({ length: 8 }, (_, index) => ({
+      ...ticket, id: 'task-' + index, title: 'Task ' + index, status: 'active',
+    }))
+    await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items: [] } }))
+    await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: tickets } }))
+    const filters = page.getByRole('search', { name: '看板筛选' })
+    for (const query of ['', '?kind=ticket&search=Task']) {
+      await page.goto('/console/board' + query)
+      await page.getByLabel('Issue 与 Ticket 看板').getByRole('link').first().press('Shift+Tab')
+      const selected = filters.getByRole('radio', { name: query ? 'Ticket' : '全部' })
+      await expectFilterFocus(selected)
+      await page.keyboard.press('Shift+Tab')
+      if (query) {
+        const clear = filters.getByRole('button', { name: '清除搜索' })
+        await expectFilterFocus(clear, clear)
+        await page.keyboard.press('Shift+Tab')
+      }
+      await expectFilterFocus(filters.getByRole('searchbox'))
+      await selected.focus()
+      for (const name of query ? ['全部', 'Issue'] : ['Issue', 'Ticket']) {
+        await page.keyboard.press('ArrowRight')
+        await expectFilterFocus(filters.getByRole('radio', { name }))
+      }
+    }
   })
 }
