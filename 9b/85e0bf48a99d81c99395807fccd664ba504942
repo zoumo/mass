@@ -1,0 +1,53 @@
+superagent/triggers/pkg/github/object_store.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 313
+superagent/triggers/pkg/github/policy.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 136-137,141-143
+  s_bc0e28eb3f6eab::t_e9057bf9736824 144-145
+superagent/triggers/pkg/github/database_test.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 340-363
+superagent/triggers/pkg/github/policy_test.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 299-311,500-573
+  s_bc0e28eb3f6eab::t_d166a09bde3e10 574
+superagent/triggers/pkg/github/run.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 351,473,496-498,506
+superagent/triggers/pkg/github/state.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 72-86
+superagent/triggers/pkg/github/config_test.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 139,141-145
+superagent/triggers/pkg/github/object.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 243,362,467,507-509,512-513
+superagent/triggers/pkg/github/config.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 4,12-13,49-68,76,95,123-152
+  s_bc0e28eb3f6eab::t_7b826b1a2f53ec 153-154
+superagent/triggers/pkg/github/store.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 175-177
+superagent/triggers/pkg/github/ci.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 48-54
+superagent/triggers/pkg/github/policy_migration.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 78-80,206-311
+  s_bc0e28eb3f6eab::t_d5549309b78927 312
+superagent/triggers/pkg/github/policy_switch_test.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 253-324,447-525,740-773
+  s_bc0e28eb3f6eab::t_db892a648910e1 774
+superagent/triggers/pkg/github/policy_recovery_test.go
+  s_bc0e28eb3f6eab::t_d1324c95a02c0c 9,11,82-83,91-304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "9b85e0bf48a99d81c99395807fccd664ba504942",
+  "prompts": {},
+  "sessions": {
+    "s_bc0e28eb3f6eab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29b2c-8e69-7530-8784-3dde61d807ed",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d1324c95a02c0c": 1
+  }
+}
