@@ -38,18 +38,15 @@ func (s *Store) scanScheduledTasks(ctx context.Context) {
 }
 
 func (s *Store) fireDueScheduledTasks(ctx context.Context, cutoff time.Time) error {
-	candidates, err := scheduledtask.DueTasks(ctx, s.database(), cutoff)
-	if err != nil {
-		return err
-	}
-	var result error
-	for _, candidate := range candidates {
-		if ctx.Err() != nil {
-			break
+	var firstErr error
+	scanErr := scheduledtask.ScanDue(ctx, s.database(), cutoff, func(candidate scheduledtask.DueTask) error {
+		// Keep scanning past failed tasks, retaining only the first failure for this tick.
+		if err := s.fireScheduledTask(ctx, candidate); err != nil && firstErr == nil {
+			firstErr = err
 		}
-		result = errors.Join(result, s.fireScheduledTask(ctx, candidate))
-	}
-	return result
+		return nil
+	})
+	return errors.Join(firstErr, scanErr)
 }
 
 func (s *Store) fireScheduledTask(ctx context.Context, candidate scheduledtask.DueTask) (retErr error) {
