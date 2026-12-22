@@ -59,16 +59,16 @@ func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 			Extensions: map[string]any{"x-frame-schema": api.schema(reflect.TypeFor[sessionPreviewFrame]())},
 		}},
 	}}
-	for _, view := range []struct {
-		name      string
-		operation huma.Operation
-	}{{"history", history}, {"live", live}} {
-		handler := s.observeResourceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			s.previewSessionBinding(w, r, resourcePathValue(r, "bindingId"), view.name)
-		}))
-		api.registerRaw(view.operation, handler.ServeHTTP)
-		api.registerRaw(headOperation(view.operation), handler.ServeHTTP)
+	preview := func(view string) http.HandlerFunc {
+		return s.observeResourceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.previewSessionBinding(w, r, resourcePathValue(r, "bindingId"), view)
+		})).ServeHTTP
 	}
+	readHistory, streamLive := preview("history"), preview("live")
+	api.registerRaw(history, readHistory)
+	api.registerRaw(headOperation(history), readHistory)
+	api.registerIndependent(live, streamLive)
+	api.registerRaw(headOperation(live), streamLive)
 	s.registerSessionChatOperations(api, bindingParam)
 
 	access := "Requires a Core operator Bearer credential and a direct Core connection from a non-browser client."

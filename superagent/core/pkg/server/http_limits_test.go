@@ -16,6 +16,7 @@ import (
 
 func TestCoreSharedAdmission(t *testing.T) {
 	server, _ := startCoreResourceFixture(t)
+	server.observerLife = t.Context()
 	api := server.newHTTPAPI()
 	entered := make(chan struct{}, 256)
 	release := make(chan struct{})
@@ -42,8 +43,20 @@ func TestCoreSharedAdmission(t *testing.T) {
 			t.Fatal("256 requests did not enter")
 		}
 	}
+	const binding = coreResourcePrefix + "session-bindings/missing"
+	for _, path := range []string{binding + "/chat/live", binding + "/live"} {
+		w := request("GET", path)
+		require.Equal(t, 404, w.Code, path)
+		require.NotContains(t, w.Body.String(), "route not found")
+	}
 	for _, route := range []struct{ method, path string }{
-		{"GET", coreResourcePrefix + "threads"}, {"HEAD", coreResourcePrefix + "threads"}, {"POST", triggerMessagesPath}, {"POST", "/apis/mcp/router"},
+		{"GET", binding + "/history"},
+		{"HEAD", binding + "/history"},
+		{"HEAD", binding + "/live"},
+		{"GET", coreResourcePrefix + "threads"},
+		{"HEAD", coreResourcePrefix + "threads"},
+		{"POST", triggerMessagesPath},
+		{"POST", "/apis/mcp/router"},
 	} {
 		w := request(route.method, route.path)
 		require.Equal(t, 429, w.Code)
