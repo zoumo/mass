@@ -57,7 +57,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	query := r.URL.Query()
-	workspace := query.Get("view") == "workspace"
+	workspace := view == "usage" || query.Get("view") == "workspace"
 	var binding sessionpkg.SessionBinding
 	if json.Unmarshal(raw, &binding) != nil || binding.SessionID == "" || binding.SessionUID == "" {
 		const message = "Session identity has not been recorded"
@@ -91,8 +91,17 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 	setup, finish := context.WithTimeout(ctx, 3*time.Second)
 	defer finish()
 	ref := bindingSessionRef(binding)
-	if err := checkPreviewSession(setup, c, binding, ref, workspace); err != nil {
+	session, err := readPreviewSession(setup, c, binding, ref, workspace)
+	if err != nil {
 		s.fail(w, err)
+		return
+	}
+	if view == "usage" {
+		if err := s.store.requireWorkspaceHistoryIdentity(setup, binding, false); err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.write(w, http.StatusOK, projectSessionUsage(session))
 		return
 	}
 	if view == "live" {
@@ -101,7 +110,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 			s.fail(w, model.Problem("unavailable", "massd live observation unavailable"))
 			return
 		}
-		if identityErr := checkPreviewSession(setup, c, binding, ref, workspace); identityErr != nil {
+		if _, identityErr := readPreviewSession(setup, c, binding, ref, workspace); identityErr != nil {
 			if !workspace {
 				identityErr = model.Problem("unavailable", "massd live observation unavailable")
 			}
@@ -151,7 +160,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		rows = append(rows, projectPreviewEvent(event))
 	}
 	if workspace {
-		if err := checkPreviewSession(setup, c, binding, ref, true); err != nil {
+		if _, err := readPreviewSession(setup, c, binding, ref, true); err != nil {
 			s.fail(w, err)
 			return
 		}
@@ -165,19 +174,49 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 	})
 }
 
-func checkPreviewSession(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, ref resource.SessionRef, workspace bool) error {
+type sessionBindingUsage struct {
+	SessionID    string                `json:"sessionId"`
+	SessionUID   string                `json:"sessionUid"`
+	ContextUsage **sessionContextUsage `json:"contextUsage,omitempty"`
+	TokenUsage   *resource.TokenUsage  `json:"tokenUsage,omitempty"`
+}
+
+type sessionContextUsage struct {
+	UsedTokens   int64  `json:"usedTokens"`
+	WindowTokens *int64 `json:"windowTokens,omitempty"`
+}
+
+func projectSessionUsage(session resource.Session) sessionBindingUsage {
+	usage := sessionBindingUsage{
+		SessionID: session.Status.SessionID, SessionUID: session.Metadata.UID,
+		TokenUsage: session.Status.TokenUsage,
+	}
+	if snapshot := session.Status.ContextUsage; snapshot != nil {
+		switch snapshot.State {
+		case resource.ContextUsageUnknown:
+			usage.ContextUsage = new(*sessionContextUsage)
+		case resource.ContextUsageAvailable:
+			if snapshot.UsedTokens != nil {
+				usage.ContextUsage = new(&sessionContextUsage{UsedTokens: *snapshot.UsedTokens, WindowTokens: snapshot.WindowTokens})
+			}
+		}
+	}
+	return usage
+}
+
+func readPreviewSession(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, ref resource.SessionRef, workspace bool) (resource.Session, error) {
 	var session resource.Session
 	if err := c.GetSession(ctx, ref, &session); err == nil {
 		if previewSessionMatches(session, b) {
-			return nil
+			return session, nil
 		}
 		if workspace {
-			return workspaceHistoryIdentityError("MASS Session identity does not match the binding")
+			return resource.Session{}, workspaceHistoryIdentityError("MASS Session identity does not match the binding")
 		}
 	} else if workspace && errorCode(err) == "not_found" {
-		return workspaceHistoryIdentityError("MASS Session for this binding no longer exists")
+		return resource.Session{}, workspaceHistoryIdentityError("MASS Session for this binding no longer exists")
 	}
-	return model.Problem("unavailable", "massd Session unavailable or identity unconfirmed")
+	return resource.Session{}, model.Problem("unavailable", "massd Session unavailable or identity unconfirmed")
 }
 
 func previewSessionMatches(session resource.Session, b sessionpkg.SessionBinding) bool {

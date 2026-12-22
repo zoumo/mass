@@ -323,12 +323,15 @@
         "turn": {
           "turnId": "turn-1",
           "totalTokens": 900,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 80,
           "coverage": "main"
         },
         "totals": {
           "scope": "session",
           "coverage": "main",
           "totalTokens": 24000,
+          "cacheReadTokens": 1536,
           "cost": {
             "amount": 0.03,
             "currency": "USD"

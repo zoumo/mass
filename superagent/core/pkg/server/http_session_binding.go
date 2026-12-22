@@ -12,6 +12,11 @@ import (
 
 const sessionBindingPath = coreResourcePrefix + "session-bindings/{bindingId}"
 
+func (sessionContextUsage) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
+	schema.Nullable = true
+	return schema
+}
+
 func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 	statuses := huma.Operation{
 		Method: http.MethodGet, Path: coreResourcePrefix + "session-avatar-statuses", OperationID: "listSessionAvatarStatuses",
@@ -64,6 +69,20 @@ func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 			s.previewSessionBinding(w, r, resourcePathValue(r, "bindingId"), view)
 		})).ServeHTTP
 	}
+	usage := huma.Operation{
+		Method: http.MethodGet, Path: sessionBindingPath + "/usage", OperationID: "getSessionBindingUsage",
+		Summary: "Read saved usage for a verified workspace Session", Tags: []string{"Core"},
+		Parameters: []*huma.Param{bindingParam},
+		Responses:  api.readResponses(api.schema(reflect.TypeFor[sessionBindingUsage]()), true),
+	}
+	for _, param := range workspaceIdentity {
+		required := *param
+		required.Required = true
+		usage.Parameters = append(usage.Parameters, &required)
+	}
+	readUsage := preview("usage")
+	api.registerRaw(usage, readUsage)
+	api.registerRaw(headOperation(usage), readUsage)
 	readHistory, streamLive := preview("history"), preview("live")
 	api.registerRaw(history, readHistory)
 	api.registerRaw(headOperation(history), readHistory)

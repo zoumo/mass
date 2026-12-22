@@ -33,7 +33,8 @@ type contextObservation struct {
 	source       events.Source
 	bindingOrder uint64
 	sequence     uint64
-	payload      agent.ContextUsagePayload
+	context      *resource.ContextUsage
+	tokens       *resource.TokenUsage
 }
 
 func (s *Service) bindContextLocked(run *runBinding, l *lane) {
@@ -53,7 +54,8 @@ func (s *Service) bindContextLocked(run *runBinding, l *lane) {
 		s.contextBindings = map[string]contextBinding{}
 	}
 	l.contextBindingOrder = s.nextContextBindingOrder
-	l.contextSequence = 0
+	l.latestUsage = contextObservation{}
+	l.tokens = tokenAccumulator{base: l.session.Status.TokenUsage, current: l.session.Status.TokenUsage}
 	s.contextBindings[l.session.Status.SessionID] = contextBinding{
 		run:         run,
 		uid:         l.session.Metadata.UID,
@@ -72,6 +74,21 @@ func (s *Service) clearContextBindingLocked(l *lane) {
 	s.clearContextBinding(l.session.Status.SessionID, l.session.Metadata.UID, l.session.Spec.RuntimeRef, l.source, l.contextBindingOrder)
 }
 
+func (s *Service) detachUsageLocked(l *lane) func() {
+	if l == nil || l.contextBindingOrder == 0 {
+		return func() {}
+	}
+	latest, order, source := l.latestUsage, l.contextBindingOrder, l.source
+	session := l.session
+	l.contextBindingOrder = 0
+	return func() {
+		if latest.sequence != 0 {
+			s.projectContextUsage(latest)
+		}
+		s.clearContextBinding(session.Status.SessionID, session.Metadata.UID, session.Spec.RuntimeRef, source, order)
+	}
+}
+
 func (s *Service) clearContextBinding(sessionID, uid, runtimeName string, source events.Source, order uint64) {
 	s.contextCommitMu.Lock()
 	defer s.contextCommitMu.Unlock()
@@ -82,12 +99,14 @@ func (s *Service) clearContextBinding(sessionID, uid, runtimeName string, source
 		return
 	}
 	delete(s.contextBindings, sessionID)
+	delete(s.pendingUsage, sessionID)
 }
 
 // captureContextUsageLocked requires s.mu and runs before public publication.
 func (s *Service) captureContextUsageLocked(l *lane, e events.SessionEvent) {
 	usage, ok := e.Payload().(events.UsageUpdate)
-	if !ok || usage.Context == nil || e.Replay != nil || e.Validate() != nil {
+	if !ok || l.closing || l.releasing || e.Replay != nil || e.Validate() != nil || e.Namespace != l.session.Metadata.Namespace ||
+		e.SessionName != l.session.Metadata.Name || e.SessionID != l.session.Status.SessionID {
 		return
 	}
 	source := l.source
@@ -101,7 +120,11 @@ func (s *Service) captureContextUsageLocked(l *lane, e events.SessionEvent) {
 		s.contextMu.Unlock()
 		return
 	}
-	l.contextSequence++
+	tokensChanged := l.tokens.observe(usage)
+	if !tokensChanged && usage.Context == nil {
+		s.contextMu.Unlock()
+		return
+	}
 	observation := contextObservation{
 		uid:          l.session.Metadata.UID,
 		namespace:    l.session.Metadata.Namespace,
@@ -110,18 +133,25 @@ func (s *Service) captureContextUsageLocked(l *lane, e events.SessionEvent) {
 		runtimeName:  l.session.Spec.RuntimeRef,
 		source:       source,
 		bindingOrder: binding.order,
-		sequence:     l.contextSequence,
-		payload:      *usage.Context,
+		sequence:     l.latestUsage.sequence + 1,
+		context:      l.latestUsage.context,
+		tokens:       l.latestUsage.tokens,
 	}
-	queue := s.contextProjections
+	if usage.Context != nil {
+		observation.context = contextUsageSnapshot(*usage.Context)
+	}
+	if tokensChanged {
+		observation.tokens = l.tokens.current
+	}
+	l.latestUsage = observation
+	if s.pendingUsage == nil {
+		s.pendingUsage = make(map[string]contextObservation)
+	}
+	s.pendingUsage[e.SessionID] = observation
 	s.contextMu.Unlock()
-	if queue == nil {
-		return
-	}
 	select {
-	case queue <- observation:
+	case s.contextProjections <- struct{}{}:
 	default:
-		slog.Warn("context usage projection dropped", "reason", "queue_full", "session_id", observation.sessionID)
 	}
 }
 
@@ -130,17 +160,21 @@ func (s *Service) runContextProjection() {
 	for {
 		select {
 		case <-s.contextProjectionStop:
-			for {
-				select {
-				case observation := <-s.contextProjections:
-					s.projectContextUsage(observation)
-				default:
-					return
-				}
-			}
-		case observation := <-s.contextProjections:
-			s.projectContextUsage(observation)
+			s.flushUsage()
+			return
+		case <-s.contextProjections:
+			s.flushUsage()
 		}
+	}
+}
+
+func (s *Service) flushUsage() {
+	s.contextMu.Lock()
+	pending := s.pendingUsage
+	s.pendingUsage = nil
+	s.contextMu.Unlock()
+	for _, observation := range pending {
+		s.projectContextUsage(observation)
 	}
 }
 
@@ -158,7 +192,7 @@ func (s *Service) projectContextUsage(observation contextObservation) {
 			return
 		}
 		if r.Metadata.UID != observation.uid || r.Metadata.Namespace != observation.namespace ||
-			r.Metadata.Name != observation.sessionName || r.Status.SessionID != observation.sessionID {
+			r.Metadata.Name != observation.sessionName || r.Status.SessionID != observation.sessionID || r.Spec.RuntimeRef != observation.runtimeName {
 			slog.Warn("context usage projection session mismatch", "session_id", observation.sessionID)
 			return
 		}
@@ -167,7 +201,12 @@ func (s *Service) projectContextUsage(observation contextObservation) {
 			s.contextCommitMu.Unlock()
 			return
 		}
-		r.Status.ContextUsage = contextUsageSnapshot(observation.payload)
+		if observation.context != nil {
+			r.Status.ContextUsage = observation.context
+		}
+		if observation.tokens != nil {
+			r.Status.TokenUsage = observation.tokens
+		}
 		_, err = s.meta.UpdateSession(r)
 		switch {
 		case err == nil:
@@ -206,7 +245,7 @@ func (s *Service) recordContextObservationLocked(observation contextObservation)
 		return
 	}
 	binding.sequence = observation.sequence
-	binding.snapshot = contextUsageSnapshot(observation.payload)
+	binding.snapshot = observation.context
 	s.contextBindings[observation.sessionID] = binding
 }
 

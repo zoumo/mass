@@ -9,7 +9,7 @@ sources:
     title: 两条独立持久化路径
 generated:
   by: "codex"
-  at: "2026-12-17T19:20:23+08:00"
+  at: "2026-12-22T19:45:19+08:00"
 ---
 
 # 持久化承载
@@ -25,6 +25,8 @@ Runtime.spec 的 `tools` 保存 Session 工具默认值。Session.spec 保存显
 元数据数据库按权威数据备份和恢复，不能从事件文件重建。file 后端的提交协议须维护与 sqlite 后端相同的[条件写入和失败保证](../modules/metastore/design.md#写入查询与失败)。
 
 SQLite 权威库使用格式 4。`runtime` 和 `session` 表都包含 `NOT NULL` 的 `resource_version` 文本列，值与 payload 中的 `metadata.resourceVersion` 一致。同一次行写入维护版本列、查询列和完整资源 payload。`session` 表保留独立的 `archived` 布尔列、用于归档筛选的 `(archived, namespace, name)` 索引和用于全部列表的 `(namespace, name)` 唯一索引。
+
+两个后端在 Session payload 中保存可选的 `status.contextUsage` 和 [`status.tokenUsage`](../modules/service/session.md#累计用量)。旧记录缺省时不补零。异步投影按身份和绑定顺序提交绝对快照，冲突重试不重复累加。换绑或重启沿用最近提交值，连接基数和最近回合 ID 不持久化。
 
 文件和 SQLite 后端均将 `metadata.annotations` 保存到现有 Session payload。annotation 条件更新复用 `metadata.resourceVersion`，不增加列、索引或存储格式版本。
 

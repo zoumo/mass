@@ -200,7 +200,8 @@ type lane struct {
 	idleTimer           Timer
 	idleVersion         uint64
 	contextBindingOrder uint64 // protected by Service.mu
-	contextSequence     uint64 // protected by Service.mu
+	tokens              tokenAccumulator
+	latestUsage         contextObservation
 }
 type InteractionPolicy func(events.InteractionRequested) (map[string]any, bool)
 
@@ -235,7 +236,8 @@ type Service struct {
 	contextCommitMu           sync.Mutex
 	contextBindings           map[string]contextBinding
 	nextContextBindingOrder   uint64
-	contextProjections        chan contextObservation
+	contextProjections        chan struct{}
+	pendingUsage              map[string]contextObservation
 	contextProjectionStop     chan struct{}
 	contextProjectionDone     chan struct{}
 	contextProjectionStopOnce sync.Once
@@ -268,7 +270,7 @@ func NewWithOptions(meta metastore.MetaStore, history EventStore, registry *runt
 		clock:         clock,
 
 		contextBindings:       map[string]contextBinding{},
-		contextProjections:    make(chan contextObservation, queueCapacity),
+		contextProjections:    make(chan struct{}, 1),
 		contextProjectionStop: make(chan struct{}),
 		contextProjectionDone: make(chan struct{}),
 		stopHistoryRetry:      make(chan struct{}),
@@ -686,6 +688,8 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			abandoned = op.abandoned || run.stopping && !run.processExited
 			if !abandoned {
 				s.bindContextLocked(run, l)
+				zero := &resource.TokenUsage{CacheReadTokens: new(int64), CacheWriteTokens: new(int64)}
+				l.tokens = tokenAccumulator{base: zero, current: zero}
 			}
 			if retained := binding.blocked; retained != nil && retained.opening == op {
 				op.events = append(op.events, retained.entry.item)
@@ -955,7 +959,6 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		if businessOverload && queued+l.historyLookahead >= queueCapacity && !l.overloaded && !l.closing {
 			l.overloaded = true
 			l.closing = true
-			s.clearContextBindingLocked(l)
 			diagnostic, diagnosticErr := events.NewEvent(events.EventBase{
 				EventID: uuid.NewString(), Namespace: route.Namespace, SessionName: route.SessionName,
 				SessionID: route.SessionID, Time: time.Now(),
@@ -1502,8 +1505,9 @@ func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane)
 	if retained := l.binding.blocked; retained != nil && retained.owner == l {
 		retained.tryHandoffLocked(l)
 	}
-	s.clearContextBindingLocked(l)
+	flushUsage := s.detachUsageLocked(l)
 	s.mu.Unlock()
+	flushUsage()
 	ref := resource.SessionRef{SessionID: l.session.Status.SessionID}
 	if _, err := s.sessionStatus(ref, func(r *resource.Session) { r.Status.State = "closing" }); err != nil {
 		return err
