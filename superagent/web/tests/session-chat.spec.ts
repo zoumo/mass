@@ -321,6 +321,183 @@ test('Session chat distinguishes a failed read from an Issue with no binding', a
   await expect(page.getByRole('status')).toHaveText('当前没有 Session 绑定')
 })
 
+for (const touch of [false, true]) {
+  test.describe(touch ? 'Touch' : 'Mouse', () => {
+    test.use({ hasTouch: touch })
+    test('A second press on Send cannot cancel running work', async ({ page }) => {
+      const id = 'repeat-send'
+      await page.clock.install()
+      await mockIssueBinding(page, id)
+      await mockSavedHistory(page, id)
+      const emit = await mockSessionStream(page)
+      const commands: string[] = []
+      await page.route('**/session-bindings/repeat-send/chat', route => {
+        const { action } = route.request().postDataJSON()
+        commands.push(action)
+        return route.fulfill({ json: { result: action === 'cancel' ? 'controlAcknowledged' : 'applied' } })
+      })
+      await page.goto('/console/?chat=issue&id=' + id)
+      await expect.poll(() => streamCount(page)).toBe(1)
+      await emit({ ...message(id, 1), type: 'session.state_update', payload: { state: 'running' } })
+      const stop = page.getByRole('button', { name: '取消工作' })
+      await expect(stop).toBeEnabled()
+      await page.getByRole('textbox', { name: '消息' }).fill('继续')
+      const send = page.getByRole('button', { name: '发送' })
+      const box = (await send.boundingBox())!
+      const press = () => touch ? page.touchscreen.tap(box.x + 18, box.y + 18) : page.mouse.click(box.x + 18, box.y + 18)
+      await page.clock.pauseAt(await page.evaluate(() => new Date(Date.now() + 1000).toISOString()))
+      await press()
+      await expect(stop).toBeEnabled()
+      await page.clock.fastForward(touch ? 100 : 80)
+      await press()
+      await expect(stop).toBeEnabled()
+      expect(commands).toEqual(['prompt'])
+      await page.clock.fastForward(350)
+      await press()
+      await expect(stop).toBeDisabled()
+      await expect.poll(() => commands.slice()).toEqual(['prompt', 'cancel'])
+    })
+  })
+}
+
+test('Growing drafts keep processing visible without moving readers through history', async ({ page }) => {
+  const id = 'processing-scroll'
+  await page.setViewportSize({ width: 375, height: 760 })
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, messages(id, 1, 40))
+  const emit = await mockSessionStream(page)
+  await page.goto('/console/?chat=issue&id=' + id)
+  await expect(page.getByText(id + ' message 40')).toBeVisible()
+  await emit({ ...message(id, 41), type: 'session.state_update', payload: { state: 'running' } })
+  const status = page.getByText('正在处理', { exact: true })
+  const composer = page.getByRole('textbox', { name: '消息' })
+  const viewport = page.locator('.sc-viewport')
+  await expect(status).toBeInViewport({ ratio: 1 })
+  const draft = '长消息\n'.repeat(30)
+  await composer.fill(draft)
+  await expect(status).toBeInViewport({ ratio: 1 })
+  await composer.clear()
+  await viewport.evaluate(node => { node.scrollTop = 120 })
+  await expect(status).not.toBeInViewport()
+  await composer.fill(draft)
+  await expect.poll(() => viewport.evaluate(node => node.scrollTop)).toBe(120)
+  await expect(status).not.toBeInViewport()
+})
+
+test('Processing follows the latest reply and stays out of raw events', async ({ page }, info) => {
+  const id = 'processing'
+  await mockIssueBinding(page, id)
+  const prompt = message(id, 1)
+  prompt.payload.content[0].text = '帮我检查一下会话断线后，消息会不会重复。'
+  const saved = [prompt]
+  await mockSavedHistory(page, id, saved)
+  const emit = await mockSessionStream(page)
+  await page.goto('/console/?chat=issue&id=' + id)
+  await expect(page.getByText(prompt.payload.content[0].text)).toBeVisible()
+  await emit({ ...message(id, 2), type: 'session.state_update', payload: { state: 'running' } })
+  const status = page.getByText('正在处理', { exact: true })
+  await expect(status).toBeVisible()
+  const reply = { ...message(id, 3), type: 'agent.message' }
+  reply.payload.content[0].text = '我检查了历史消息和实时消息的合并逻辑。接下来会模拟断线重连，核对每条消息是否只出现一次。'
+  saved.push(reply)
+  await emit(reply)
+  const response = page.getByText(reply.payload.content[0].text)
+  await expect(response).toBeVisible()
+  const box = (await response.boundingBox())!
+  expect((await status.boundingBox())!.y).toBeGreaterThan(box.y + box.height)
+  await page.screenshot({ path: info.outputPath('processing.png') })
+  await page.getByRole('button', { name: '查看事件流' }).click()
+  await expect(status).toHaveCount(0)
+  await page.getByLabel('Session 详情', { exact: true }).click()
+  await expect(page.locator('.sc-popover').getByText('运行中', { exact: true })).toBeVisible()
+})
+
+test('The composer switches one button between Stop and Send without moving usage', async ({ page }, info) => {
+  const id = 'running-controls'
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id)
+  const emit = await mockSessionStream(page)
+  const receipt = Promise.withResolvers<void>()
+  const commands: string[] = []
+  await page.route('**/session-bindings/running-controls/chat', async route => {
+    const { action } = route.request().postDataJSON()
+    commands.push(action)
+    if (action === 'cancel') await receipt.promise
+    await route.fulfill({ json: { result: action === 'cancel' ? 'controlAcknowledged' : 'applied' } })
+  })
+  await page.route('**/session-bindings/running-controls/usage?*', route => route.fulfill({ json: {
+    sessionId: id, sessionUid: id, contextUsage: { usedTokens: 108528, windowTokens: 258400 },
+  } }))
+  await page.setViewportSize({ width: 375, height: 760 })
+  await page.goto('/console/?chat=issue&id=' + id)
+  const composer = page.getByRole('textbox', { name: '消息' })
+  const stop = page.getByRole('button', { name: '取消工作' })
+  const ring = page.getByRole('button', { name: /Session 用量/ })
+  const send = page.getByRole('button', { name: '发送' })
+  await expect(ring).toHaveAccessibleName(/42%/)
+  await expect(stop).toHaveCount(0)
+  await expect(send).toBeDisabled()
+  await expect(composer).toHaveCSS('resize', 'none')
+  const status = page.getByText('正在处理', { exact: true })
+  await expect(status).toHaveCount(0)
+  const primary = page.getByRole('button', { name: /^(发送|取消工作)$/ })
+  const positions = async () => Promise.all([ring.boundingBox(), primary.boundingBox()])
+  const idle = await positions()
+  await page.screenshot({ path: info.outputPath('idle.png') })
+  await composer.fill('开始')
+  await send.click()
+  await expect(composer).toHaveValue('')
+  await expect(stop).toHaveCount(0)
+  await emit({ ...message(id, 1), type: 'session.state_update', payload: { state: 'running' } })
+  await expect(stop).toBeEnabled()
+  await expect(send).toHaveCount(0)
+  await expect(status).toBeVisible()
+  await expect(page.getByText('开始对话')).toHaveCount(0)
+  await expect(stop).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  expect(await positions()).toEqual(idle)
+  await page.screenshot({ path: info.outputPath('running.png') })
+  await composer.press('Enter')
+  await composer.fill('  ')
+  await composer.press('Enter')
+  await expect(stop).toBeEnabled()
+  await composer.fill('继续')
+  await expect(status).toBeVisible()
+  await composer.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await expect(send).toBeEnabled()
+  await expect(stop).toHaveCount(0)
+  await expect(send).toHaveCSS('background-color', 'rgb(44, 104, 196)')
+  expect(await positions()).toEqual(idle)
+  await page.screenshot({ path: info.outputPath('draft.png') })
+  await composer.press('Shift+Enter')
+  await expect(composer).toHaveValue('继续\n')
+  await composer.fill('长消息\n'.repeat(30))
+  const size = await composer.evaluate(node => ({
+    height: node.clientHeight, content: node.scrollHeight, limit: Math.ceil(innerHeight * .22),
+  }))
+  expect(size.height).toBeGreaterThan(45)
+  expect(size.height).toBeLessThanOrEqual(size.limit)
+  expect(size.content).toBeGreaterThan(size.height)
+  await expect(send).toBeInViewport()
+  await composer.clear()
+  await expect(stop).toBeEnabled()
+  expect(commands).toEqual(['prompt'])
+  await composer.fill('继续')
+  await send.click()
+  await expect(composer).toHaveValue('')
+  await expect(stop).toBeEnabled()
+  await stop.press('Enter')
+  await expect(stop).toBeDisabled()
+  await expect.poll(() => commands.slice()).toEqual(['prompt', 'prompt', 'cancel'])
+  receipt.resolve()
+  await expect(page.getByRole('status').filter({ hasText: '已确认取消请求，等待状态更新' })).toBeVisible()
+  await expect(stop).toBeDisabled()
+  await emit({ ...message(id, 2), type: 'session.state_update', payload: { state: 'idle', previousState: 'running' } })
+  await expect(stop).toHaveCount(0)
+  await expect(send).toBeDisabled()
+  await expect(status).toHaveCount(0)
+  expect(await positions()).toEqual(idle)
+})
+
 test('History merges the opening snapshot with overlapping notifications and polls silent commits', async ({ page }) => {
   const id = 'opening'
   const committed = messages(id, 1, 16)
@@ -363,7 +540,7 @@ test('History merges the opening snapshot with overlapping notifications and pol
   committed.push(message(id, 18))
   await page.clock.fastForward(5000)
   await send({ ...message(id, 102), type: 'session.state_update', payload: { state: 'idle' } })
-  await expect(page.getByRole('button', { name: '取消工作' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '取消工作' })).toHaveCount(0)
   expect(calls).toHaveLength(2)
   await page.clock.fastForward(5000)
   await expectMessageIDs(page, id, 5, 18)
@@ -460,7 +637,7 @@ test('Reconnect drains more than two pages in order while an older page preserve
   await disconnectStream(page)
   committed.push(...messages(id, 25, 49))
   await page.getByRole('button', { name: '重新连接' }).click()
-  await expect(cancel).toBeDisabled()
+  await expect(cancel).toHaveCount(0)
   await expect.poll(() => calls.length).toBe(3)
   expect(calls[2]).toEqual(['asc', 'checkpoint-24'])
   const more = page.getByRole('button', { name: '加载更早记录' })
@@ -514,7 +691,8 @@ test('Workspace retains its history checkpoint while the binding refresh is temp
   const calls: ReturnType<typeof historyParameters>[] = []
   const commands: string[] = []
   let bindingStatus = 200
-  await page.clock.install()
+  await page.clock.install({ time: new Date('2026-12-01T12:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-12-01T12:00:01Z'))
   const sendEvent = await mockSessionStream(page)
   page.on('request', call => {
     if (call.method() === 'POST' && new URL(call.url()).pathname.endsWith(`/session-bindings/${id}/chat`)) commands.push(call.url())
@@ -550,14 +728,16 @@ test('Workspace retains its history checkpoint while the binding refresh is temp
   await composer.fill('Unsaved draft during revalidation')
   await expect(send).toBeEnabled()
   await sendEvent({ ...message(id, 100), type: 'session.state_update', payload: { state: 'running' } })
-  await expect(cancel).toBeEnabled()
+  await expect(detail.getByText('正在处理', { exact: true })).toBeVisible()
+  await expect(cancel).toHaveCount(0)
+  await expect(send).toBeEnabled()
 
   bindingStatus = 503
   await refresh.click()
   await expect(detail.getByRole('status').filter({ hasText: /无法确认 Session 绑定|正在重新确认 Session 绑定/ })).toBeVisible()
   await expectMessageIDs(page, id, 1, 12)
   await expect(send).toBeDisabled()
-  await expect(cancel).toBeDisabled()
+  await expect(cancel).toHaveCount(0)
   await composer.press('Enter')
   committed.push(...messages(id, 13, 37))
   expect(calls).toEqual([['desc', null], ['asc', '12']])
@@ -1343,6 +1523,243 @@ test('Live tool revisions keep the original step open and approval answers use t
   await expect(page.locator('[data-event-type="agent.tool_call"]')).toHaveAttribute('data-event-id', 'updated')
 })
 
+test.describe('Session usage on touch screens', () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 760 } })
+  test('high usage and the expanded panel leave Send available', async ({ page }, info) => {
+    const id = 'mobile-meter'
+    await mockIssueBinding(page, id)
+    await mockSavedHistory(page, id, messages(id, 1, 15))
+    const send = await mockSessionStream(page)
+    let usedTokens = 108528
+    await page.route('**/session-bindings/mobile-meter/usage?*', route => route.fulfill({ json: {
+      sessionId: id, sessionUid: id, contextUsage: { usedTokens, windowTokens: 258400 },
+      tokenUsage: { totalTokens: 1086420, cacheReadTokens: 834560, cacheWriteTokens: 38720 },
+    } }))
+    await page.route('**/session-bindings/mobile-meter/chat', route => route.fulfill({ json: { result: 'applied' } }))
+    await page.goto('/console/?chat=issue&id=' + id)
+    const control = page.getByRole('button', { name: /Session 用量/ })
+    const panel = page.getByRole('group', { name: 'Session 用量' })
+    await expect(control).toHaveAccessibleName(/42%/)
+    await expect(control).toHaveText('')
+    await expect(control).toHaveCSS('width', '44px')
+    await expect(control).toHaveCSS('height', '44px')
+    const ring = control.locator('svg')
+    await expect(ring).toHaveCount(1)
+    const color = await ring.evaluate(node => getComputedStyle(node).color)
+    await page.screenshot({ path: info.outputPath('mobile-closed.png') })
+    await control.tap()
+    await expect(panel).toBeInViewport({ ratio: 1 })
+    await expect(panel).toContainText('42%')
+    await expect(panel.locator('.lucide-coins')).toHaveCount(0)
+    await expect(panel).toContainText('1,086,420')
+    await page.screenshot({ path: info.outputPath('mobile.png') })
+    await page.getByRole('textbox', { name: '消息' }).tap()
+    await expect(panel).toBeHidden()
+    usedTokens = 239020
+    await send(usage(id, 1, {}))
+    await expect(control).toHaveAccessibleName(/92\.5%/)
+    await expect(control).toHaveText('')
+    await expect(ring).not.toHaveCSS('color', color)
+    await page.getByRole('textbox', { name: '消息' }).fill('继续')
+    await control.tap()
+    await expect(panel).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: info.outputPath('mobile-high.png') })
+    usedTokens = 284240
+    await send(usage(id, 2, {}))
+    await expect(panel).toContainText('110%')
+    await expect.poll(() => panel.locator('.sc-usage-track').evaluate(node => node.scrollWidth <= node.clientWidth)).toBeTruthy()
+    const submit = page.getByRole('button', { name: '发送' })
+    await expect(submit).toBeInViewport({ ratio: 1 })
+    await expect(submit).toHaveCSS('width', '44px')
+    await expect(submit).toHaveCSS('height', '44px')
+    const sent = page.waitForRequest(request => request.url().endsWith('/mobile-meter/chat') && request.method() === 'POST')
+    await submit.tap()
+    await sent
+    await expect(panel).toBeHidden()
+  })
+})
+
+test('Session usage control follows verified snapshots across refreshes and reconnects', async ({ page }, info) => {
+  const id = 'meter'
+  await page.clock.install()
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, messages(id, 1, 30))
+  const send = await mockSessionStream(page)
+  let reads = 0
+  let values: Record<string, unknown> = {
+    contextUsage: { usedTokens: 32768, windowTokens: 131072 },
+    tokenUsage: { totalTokens: 40681, cacheReadTokens: 8704 },
+  }
+  await page.route('**/session-bindings/meter/usage?sessionId=meter&sessionUid=meter', route => {
+    reads++
+    return route.fulfill({ json: { sessionId: id, sessionUid: id, ...values } })
+  })
+  await page.goto('/console/?chat=issue&id=meter')
+  const control = page.getByRole('button', { name: /Session 用量/ })
+  const bar = page.getByRole('group', { name: 'Session 用量' })
+  await expect(control).toHaveAccessibleName(/25%/)
+  await expect(control).toHaveText('')
+  await expect(control.locator('svg')).toHaveCount(1)
+  await expect(control).toHaveAccessibleDescription(/32,768.*131,072.*40,681.*8,704.*缓存写.*估算/)
+  await expect(bar).toBeHidden()
+  await expect(page.getByText('32,768', { exact: false })).toBeHidden()
+  await page.screenshot({ path: info.outputPath('desktop.png') })
+  await control.locator('svg').hover()
+  await expect(bar).toContainText('32,768 / 131,072')
+  await expect(bar).toContainText('25%')
+  await expect(bar).toContainText('40,681')
+  await expect(bar).toContainText('8,704')
+  await expect(bar).toContainText('—')
+  const input = page.getByRole('textbox', { name: '消息' })
+  const box = (await control.boundingBox())!
+  const field = (await input.boundingBox())!
+  await page.mouse.move(box.x + 15, field.y + field.height / 2)
+  await page.clock.fastForward(500)
+  await expect(bar).toBeVisible()
+  await bar.hover()
+  await page.clock.fastForward(500)
+  await expect(bar).toBeVisible()
+  await page.screenshot({ path: info.outputPath('desktop-focus.png') })
+  await page.mouse.move(10, 10)
+  await expect(bar).toBeHidden()
+  await control.hover({ position: { x: 3, y: 3 } })
+  await expect(bar).toBeVisible()
+  await page.mouse.click(box.x + 15, field.y + field.height / 2)
+  await expect(input).toBeFocused()
+  await expect(bar).toBeHidden()
+  await control.hover()
+  await page.keyboard.press('Escape')
+  await expect(bar).toBeHidden()
+  await page.mouse.move(10, 10)
+  await page.getByRole('textbox', { name: '消息' }).focus()
+  await page.keyboard.press('Tab')
+  await expect(control).toBeFocused()
+  await expect(bar).toBeVisible()
+  await control.press('Escape')
+  await expect(bar).toBeHidden()
+  await page.setViewportSize({ width: 375, height: 760 })
+  await expect(page.getByRole('textbox', { name: '消息' })).toBeInViewport()
+  await expect.poll(() => page.locator('.sc-viewport').evaluate(node => node.scrollHeight > node.clientHeight)).toBeTruthy()
+  await page.getByRole('button', { name: '查看事件流' }).click()
+  await expect(control).toBeInViewport()
+  expect(reads).toBe(1)
+  await send(usage(id, 1, { turn: { totalTokens: 99 } }))
+  await expect.poll(() => reads).toBe(2)
+  values = { contextUsage: { usedTokens: 0 }, tokenUsage: { totalTokens: 4587, cacheReadTokens: 1536, cacheWriteTokens: 0 } }
+  await page.clock.fastForward(10_000)
+  await control.hover()
+  await expect(bar).toContainText('0 tokens')
+  await expect(bar).not.toContainText('%')
+  await expect(bar).toContainText('4,587')
+  await expect(bar).toContainText('1,536')
+  await expect(bar).toContainText(/缓存写\s*0/)
+  await disconnectStream(page)
+  await expect(bar).toContainText('上次记录')
+  await page.keyboard.press('Escape')
+  await expect(bar).toBeHidden()
+  values = { contextUsage: null, tokenUsage: { totalTokens: 0 } }
+  await page.getByRole('button', { name: '重新连接' }).click()
+  await control.hover()
+  await expect(bar).toContainText(/上下文\s*未知/)
+  await expect(bar).toContainText(/累计 tokens\s*0/)
+  await expect(bar).not.toContainText('上次记录')
+  await page.reload()
+  await control.hover()
+  await expect(bar).toContainText(/上下文\s*未知/)
+  await expect(bar).toContainText(/累计 tokens\s*0/)
+  await expect.poll(() => streamCount(page)).toBe(1)
+  values = { sessionUid: 'other' }
+  await send(usage(id, 2, {}))
+  await expect(bar).toContainText('用量读取失败')
+  await expect(bar).not.toContainText('累计')
+  values = { contextUsage: null }
+  await page.reload()
+  await control.hover()
+  await expect(bar).toContainText(/上下文\s*未知/)
+  await expect(bar).toContainText(/累计 tokens\s*未上报/)
+  values = {}
+  await page.clock.fastForward(10_000)
+  await expect(bar).toContainText(/上下文\s*未上报/)
+  await page.reload()
+  await control.hover()
+  await expect(bar).toContainText(/上下文\s*未上报/)
+})
+
+for (const retryable of [true, false]) {
+  test(`Session usage handles Core 503 with retryable=${retryable}`, async ({ page }) => {
+    const id = 'meter-error'
+    await mockIssueBinding(page, id)
+    await mockSavedHistory(page, id)
+    const send = await mockSessionStream(page)
+    let failed = false
+    await page.route('**/session-bindings/meter-error/usage?*', route => failed
+      ? route.fulfill({ status: 503, json: { error: {
+        code: 'unavailable', retryable, message: retryable ? 'massd observation unavailable' : 'Session identity mismatch',
+      } } })
+      : route.fulfill({ json: {
+        sessionId: id, sessionUid: id, contextUsage: { usedTokens: 553 }, tokenUsage: { totalTokens: 1054 },
+      } }))
+    await page.goto('/console/?chat=issue&id=' + id)
+    await page.getByRole('button', { name: /Session 用量/ }).hover()
+    const bar = page.getByRole('group', { name: 'Session 用量' })
+    await expect(bar).toContainText('1,054')
+    await expect.poll(() => streamCount(page)).toBe(1)
+    failed = true
+    await send(usage(id, 1, {}))
+    if (retryable) {
+      await expect(bar).toContainText('上次记录 · 同步失败')
+      await expect(bar).toContainText('553 tokens')
+      await expect(bar).toContainText('1,054')
+    } else {
+      await expect(bar).toContainText('用量读取失败')
+      await expect(bar).not.toContainText('553')
+      await expect(bar).not.toContainText('1,054')
+    }
+    failed = false
+    await bar.getByRole('button', { name: '重试' }).click()
+    await expect(bar).not.toContainText('失败')
+    await expect(bar).toContainText('1,054')
+  })
+}
+
+test('Session usage merges pending notifications and ignores older transcript pages', async ({ page }) => {
+  const id = 'pending-meter'
+  await mockIssueBinding(page, id)
+  const send = await mockSessionStream(page)
+  await page.route(historyPath(id), route => {
+    const [order, cursor] = historyParameters(route.request().url())
+    return route.fulfill({ json: order === 'asc' ? { events: [] } : cursor
+      ? { events: [message(id, 1)] } : { events: [message(id, 2)], next: 'older', resumeAfter: '2' } })
+  })
+  let reads = 0
+  let release!: () => void
+  const slow = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/session-bindings/*/usage?*', async route => {
+    const count = ++reads
+    if (count === 1) await slow
+    await route.fulfill({ json: { sessionId: id, sessionUid: id, tokenUsage: { totalTokens: count } } })
+  })
+  await page.goto('/console/?chat=issue&id=' + id)
+  await expect.poll(() => reads).toBe(1)
+  await page.getByRole('button', { name: '查看事件流' }).click()
+  for (const number of [1, 2, 3]) await send(usage(id, number, { turn: { totalTokens: 42 } }))
+  await expect(page.locator('[data-event-type="session.usage_update"]')).toHaveCount(3)
+  expect(reads).toBe(1)
+  release()
+  const control = page.getByRole('button', { name: /Session 用量/ })
+  await control.hover()
+  const bar = page.getByRole('group', { name: 'Session 用量' })
+  await expect(bar).toContainText(/累计 tokens\s*2/)
+  await page.getByRole('button', { name: '加载更早记录' }).click()
+  await expect(page.getByRole('button', { name: '加载更早记录' })).toHaveCount(0)
+  expect(reads).toBe(2)
+  await control.hover()
+  await page.context().setOffline(true)
+  await expect(bar).toContainText('上次记录')
+  await page.context().setOffline(false)
+  await expect(bar).toContainText(/累计 tokens\s*3/)
+})
+
 test('Session usage keeps context, turn, and totals independent', async ({ page }) => {
   const events = [
     usage('usage', 1, {
@@ -1656,7 +2073,7 @@ for (const mode of ['enabled', 'disabled'] as const) {
     const reply = page.locator('.sc-response').getByText('Native fixture reply', { exact: true })
     await expect(reply).toHaveCount(1)
     await expect(page.getByRole('button', { name: 'Approve native fixture' })).toBeEnabled()
-    await expect(page.locator('.sc-status[data-state="requires_action"]')).toHaveText('等待交互')
+    await expect(page.getByLabel('对话记录').getByText('等待交互', { exact: true })).toBeVisible()
     await expect(page.getByText('fixture-native-extension', { exact: false })).toHaveCount(0)
     await page.getByRole('button', { name: '查看事件流' }).click()
     const native = page.locator('[data-native-event]')

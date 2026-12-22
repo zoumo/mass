@@ -413,6 +413,39 @@ ID, stop at the first matching page. On a failed read or repeated cursor,
 keep the loaded rows, show an alert and pause automatic paging until the
 reader retries or the list refreshes.
 
+### Session usage
+
+In the Sessions workspace and standalone chat, show only a context usage
+ring next to one primary button. With a nonblank draft, the button sends
+the message even during running work. With an empty or whitespace-only
+draft, show Stop while connected and running, and disabled Send otherwise.
+Disable Stop while cancellation is pending or acknowledged until the work
+state changes. Ignore pointer clicks on Stop for 350 ms after clicking
+or tapping Send to avoid accidental cancellation on a double tap.
+Enter in the editor never cancels work. Where supported,
+grow the editor with the draft up to 22% of the viewport height, then
+scroll the text inside the editor. While running, show three pulsing dots
+and “正在处理” at the end of the conversation, even before the first reply
+and while drafting another message. Remove the row when idle. Keep interaction
+and reconnection prompts in the conversation. Keep the keyboard hint right-aligned below the
+composer. In read-only views, place
+the ring beside the access notice. Context can shrink after compaction.
+Show the percentage inside the panel only for a positive window. At 90% or above the ring
+turns amber. Focus, tap or hover over the control to inspect context,
+cumulative tokens and cache reads and writes. Move into the panel to keep it
+open. Press Escape, tap outside or move away to close it. Cache counts are
+already included in the total. Missing counters differ from reported zeros.
+An omitted `contextUsage` means no context reading was reported. An explicit
+`null` means the context is unknown and clears any previous reading, even
+when the first response after a page reload contains `null`.
+Without native totals, estimates cover reported turns and may omit earlier
+activity. A later native reading can correct the estimate.
+
+Refresh the selected binding on usage notifications, reconnect, return to
+the tab and every ten seconds while visible and connected. History-only
+views read once and allow manual retry. Mark disconnected and historical
+readings as last recorded. Discard stale readings on identity mismatch.
+
 ### Chat messages
 
 Render sent user messages and Agent replies with Streamdown and its CJK

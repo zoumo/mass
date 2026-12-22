@@ -211,9 +211,10 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		stopIdleTimerLocked(l)
 		l.closing = true
 		l.releasing = true
-		s.clearContextBindingLocked(l)
 	}
+	flushUsage := s.detachUsageLocked(l)
 	s.mu.Unlock()
+	flushUsage()
 	if l == nil && pending == nil {
 		return s.closeWithoutHandle(ctx, ref, r, prior, true, false)
 	}
@@ -246,11 +247,12 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		if l != nil {
 			l.closing = true
 			l.releasing = true
-			s.clearContextBindingLocked(l)
 		}
+		flushUsage = s.detachUsageLocked(l)
 		interruptPending := mode == archiveForce && !pending.released && pending.binding != nil && pending.native.SessionID == id
 		hasDeliveryOwner := (pending.binding != nil && pending.binding.blocked != nil) || len(pending.events) != 0 || pending.processExited || pending.hasFailedResumeBinding()
 		s.mu.Unlock()
+		flushUsage()
 		if l == nil && hasDeliveryOwner {
 			finish = closetrace.Start(ctx, "pending_delivery")
 			l, err = s.settlePendingEvents(ctx, run, pending, key, r)

@@ -136,9 +136,10 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 		}
 		lane.err = errors.Join(lane.err, cause)
 		s.invalidateIdleLocked(lane)
-		s.clearContextBindingLocked(lane)
+		flushUsage := s.detachUsageLocked(lane)
 		native := runtime.SessionInfo{SessionID: lane.session.Status.SessionID, Source: lane.source}
 		s.mu.Unlock()
+		flushUsage()
 		s.failLoad(ctx, run, lane, "failed", cause)
 		go s.observationLost(run, lane, native)
 		return

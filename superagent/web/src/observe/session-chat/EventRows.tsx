@@ -496,7 +496,7 @@ export function Conversation({ events, targets, running, ...reply }: ReplyProps 
         </div>}
       </li>)}
     </ol>
-    {running && <div className="sc-running" role="status"><span aria-hidden="true"/>Agent 正在工作</div>}
+    {running && <div className="sc-running" role="status"><span aria-hidden="true"><i/><i/><i/></span>正在处理</div>}
     {!turns.length && !running && events.length > 0 && <p className="sc-subtle sc-event-only">暂无消息。可从顶部查看事件流。</p>}
   </>
 }

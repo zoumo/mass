@@ -383,15 +383,19 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 	run.stop.draining = true
 	run.signalHistoryChangedLocked()
 	lanes := make(map[string]*lane, len(run.lanes))
+	var usageDrains []func()
 
 	for id, l := range run.lanes {
 		l.closing = true
 		l.processExited = l.processExited || process != nil
 		stopIdleTimerLocked(l)
-		s.clearContextBindingLocked(l)
+		usageDrains = append(usageDrains, s.detachUsageLocked(l))
 		lanes[id] = l
 	}
 	s.mu.Unlock()
+	for _, drain := range usageDrains {
+		drain()
+	}
 	for id, l := range lanes {
 		if _, err = s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
 			if r.Status.State == "offline" || r.Status.State == "closing" {
@@ -907,10 +911,14 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 		}
 		return resource.SessionResumed{Session: r}, identityErr
 	}
-	priorContextUsage := contextUsageStale(r.Status.ContextUsage)
 	openingState := binding.openingState(native.Source)
 	r, err = s.sessionStatus(ref, func(r *resource.Session) {
-		r.Status = resource.SessionStatus{SessionID: r.Status.SessionID, State: openingState, AppliedGeneration: r.Metadata.Generation, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools), ContextUsage: priorContextUsage}
+		r.Status = resource.SessionStatus{
+			SessionID: r.Status.SessionID, State: openingState, AppliedGeneration: r.Metadata.Generation,
+			RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()),
+			EffectiveTools: new(native.EffectiveTools), ContextUsage: contextUsageStale(r.Status.ContextUsage),
+			TokenUsage: r.Status.TokenUsage,
+		}
 	})
 	if err != nil {
 		cleanupCtx := context.WithoutCancel(ctx)

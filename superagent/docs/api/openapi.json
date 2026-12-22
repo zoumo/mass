@@ -3898,6 +3898,28 @@
         ],
         "type": "object"
       },
+      "SessionBindingUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "contextUsage": {
+            "$ref": "#/components/schemas/SessionContextUsage"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "sessionUid": {
+            "type": "string"
+          },
+          "tokenUsage": {
+            "$ref": "#/components/schemas/TokenUsage"
+          }
+        },
+        "required": [
+          "sessionId",
+          "sessionUid"
+        ],
+        "type": "object"
+      },
       "SessionChatCommand": {
         "additionalProperties": false,
         "properties": {
@@ -4011,6 +4033,26 @@
           "raw"
         ],
         "type": "object"
+      },
+      "SessionContextUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "usedTokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "windowTokens": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usedTokens"
+        ],
+        "type": [
+          "object",
+          "null"
+        ]
       },
       "SessionPreviewEvent": {
         "additionalProperties": false,
@@ -4655,6 +4697,27 @@
           "status",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "TokenUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "cacheReadTokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cacheWriteTokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalTokens": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "totalTokens"
         ],
         "type": "object"
       },
@@ -10304,6 +10367,176 @@
         "summary": "Read Session Binding runtime evidence",
         "tags": [
           "Operator"
+        ]
+      }
+    },
+    "/apis/core/v1/session-bindings/{bindingId}/usage": {
+      "get": {
+        "operationId": "getSessionBindingUsage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bindingId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionBindingUsage"
+                }
+              }
+            },
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read saved usage for a verified workspace Session",
+        "tags": [
+          "Core"
+        ]
+      },
+      "head": {
+        "operationId": "getSessionBindingUsageHead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bindingId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read saved usage for a verified workspace Session",
+        "tags": [
+          "Core"
         ]
       }
     },

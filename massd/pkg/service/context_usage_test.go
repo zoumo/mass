@@ -477,12 +477,13 @@ func TestContextUsageConflictRevalidatesBothBackends(t *testing.T) {
 			svc, driver, ref := newContextUsageService(t, wrapped, history)
 			defer shutdownContextUsage(t, svc, true)
 			at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), nil, nil), driver.currentSource()))
+			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), tokenTurn("once", 100), nil), driver.currentSource()))
 			current := waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 				return usage.Freshness == resource.ContextUsageFresh
 			})
 			require.Equal(t, int64(120), *current.Status.ContextUsage.UsedTokens)
 			require.Equal(t, "competing-update", current.Status.Reason)
+			require.Equal(t, int64(100), current.Status.TokenUsage.TotalTokens)
 		})
 	}
 }
@@ -536,7 +537,13 @@ func TestContextUsageSlowProjectionDoesNotBlockBroadcast(t *testing.T) {
 	second := contextEvent(t, usagePayload(availableContext(240, at.Add(time.Minute)), nil, nil), source, nil)
 	require.NoError(t, driver.sendEvent(t, second))
 	readUsageEvent(t, sub, second.EventID)
+	for range 160 {
+		turn := contextEvent(t, usagePayload(nil, tokenTurn(newUUID(t), 1), nil), source, nil)
+		require.NoError(t, driver.sendEvent(t, turn))
+		readUsageEvent(t, sub, turn.EventID)
+	}
 	close(blocked.release)
+	waitTokens(t, svc, ref, 160)
 	waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 		return usage.UsedTokens != nil && *usage.UsedTokens == 240
 	})

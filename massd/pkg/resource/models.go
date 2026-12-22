@@ -92,6 +92,12 @@ const (
 	SessionReasonRecoveryMissing = "session_recovery_missing"
 )
 
+type TokenUsage struct {
+	TotalTokens      int64  `json:"totalTokens"`
+	CacheReadTokens  *int64 `json:"cacheReadTokens,omitempty"`
+	CacheWriteTokens *int64 `json:"cacheWriteTokens,omitempty"`
+}
+
 type SessionStatus struct {
 	HistoryLoad       *HistoryLoadStatus    `json:"historyLoad,omitempty"`
 	SessionID         string                `json:"sessionId"`
@@ -102,6 +108,7 @@ type SessionStatus struct {
 	Capabilities      *agent.Capabilities   `json:"capabilities,omitempty"`
 	EffectiveTools    *agent.EffectiveTools `json:"effectiveTools,omitempty"`
 	ContextUsage      *ContextUsage         `json:"contextUsage,omitempty"`
+	TokenUsage        *TokenUsage           `json:"tokenUsage,omitempty"`
 }
 
 // MarshalJSON gives the SDK tool result its public wire names. The standard

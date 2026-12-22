@@ -188,6 +188,19 @@ Core does not expose that shared history as the older binding's transcript.
 `/live?view=workspace` accepts the same identity fields and streams only the
 current Router binding. Neither read starts or resumes a Session.
 
+Use `GET /apis/core/v1/session-bindings/{bindingId}/usage?sessionId=…&sessionUid=…`
+for the latest saved usage of a current or historical workspace Session.
+Core verifies the binding before and after one MASS Session read, without
+waking the agent or paging through history. Responses use `Cache-Control: no-store`.
+An unconfirmed identity or unavailable MASS Session returns HTTP 503.
+The response echoes `sessionId` and `sessionUid`. Optional `contextUsage` contains
+`usedTokens` and optional `windowTokens`. An explicit unknown observation
+returns `"contextUsage": null` to clear the previous value. When no context
+observation has been saved, Core omits the field.
+Optional `tokenUsage` contains `totalTokens` and optional `cacheReadTokens`
+and `cacheWriteTokens`. Totals can be estimated from reported turns.
+Missing counts are unavailable. Explicit zeros are preserved.
+
 Anyone able to reach Superagent Web can control the current Issue or Ticket
 Session through chat. Core verifies the current binding and MASS Session
 identity through its configured MASS client on each request.

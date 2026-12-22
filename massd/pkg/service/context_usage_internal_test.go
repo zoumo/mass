@@ -50,7 +50,7 @@ func TestCaptureContextUsageRejectsReplayAndForeignSource(t *testing.T) {
 	l := newContextCaptureLane(source)
 	svc := &Service{
 		contextBindings:    map[string]contextBinding{},
-		contextProjections: make(chan contextObservation, 2),
+		contextProjections: make(chan struct{}, 1),
 	}
 	svc.bindContextLocked(&runBinding{}, l)
 
@@ -63,7 +63,7 @@ func TestCaptureContextUsageRejectsReplayAndForeignSource(t *testing.T) {
 
 	svc.captureContextUsageLocked(l, contextCaptureEvent(t, source, nil))
 	require.Len(t, svc.contextProjections, 1)
-	observation := <-svc.contextProjections
+	observation := svc.pendingUsage["native-1"]
 	require.Equal(t, "native-1", observation.sessionID)
 	require.Equal(t, source, observation.source)
 	require.Equal(t, uint64(1), observation.sequence)
@@ -112,8 +112,8 @@ func newFenceService(t *testing.T) (*Service, *lane, *fenceMetaStore, contextObs
 		source:       source,
 		bindingOrder: l.contextBindingOrder,
 		sequence:     1,
-		payload: agent.ContextUsagePayload{
-			State:      agent.ContextUsageAvailable,
+		context: &resource.ContextUsage{
+			State:      resource.ContextUsageAvailable,
 			ObservedAt: time.Now().UTC(),
 			UsedTokens: &used,
 		},
