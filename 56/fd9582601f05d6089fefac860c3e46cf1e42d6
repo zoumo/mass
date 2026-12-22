@@ -1,0 +1,19 @@
+superagent/web/tests/session-chat.spec.ts
+  s_581be5b48e1657::t_888cde8505e5f6 1616-1617,1624
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "56fd9582601f05d6089fefac860c3e46cf1e42d6",
+  "prompts": {},
+  "sessions": {
+    "s_581be5b48e1657": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d12-0feb-7d52-bf61-897cf4c8f9b8",
+        "model": "codex/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
