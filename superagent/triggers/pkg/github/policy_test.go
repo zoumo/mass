@@ -891,12 +891,12 @@ func TestGitHubQueuedObjectResolvesCommentEvidence(t *testing.T) {
 			want: pull, ok: true,
 		},
 		{
-			name: "issue issue comment", threadID: issueThread,
+			name: "issue comment", threadID: issueThread,
 			meta:   map[string]any{"objectType": "issue_comment", "number": 42},
 			target: reply("issue", 42), want: issue, ok: true,
 		},
 		{
-			name: "issue issue comment without reply target", threadID: issueThread,
+			name: "issue comment without reply target", threadID: issueThread,
 			meta: map[string]any{"objectType": "issue_comment", "number": 42},
 			want: issue, ok: true,
 		},
