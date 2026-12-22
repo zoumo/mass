@@ -1,0 +1,35 @@
+superagent/triggers/pkg/github/discussion_scan.go
+  s_bc0e28eb3f6eab::t_84fabd9038fb26 50-55
+superagent/triggers/pkg/github/policy_switch_test.go
+  s_bc0e28eb3f6eab::t_84fabd9038fb26 775-831
+superagent/triggers/pkg/github/run.go
+  s_bc0e28eb3f6eab::t_84fabd9038fb26 229,376,422,495-496
+superagent/triggers/pkg/github/config_test.go
+  s_bc0e28eb3f6eab::t_84fabd9038fb26 148-156
+superagent/triggers/pkg/github/config.go
+  s_bc0e28eb3f6eab::t_84fabd9038fb26 124-125,128-129,132-133
+superagent/triggers/pkg/github/policy_test.go
+  s_bc0e28eb3f6eab::t_84fabd9038fb26 407-472,641-762
+  s_bc0e28eb3f6eab::t_1030b70da638ea 763
+superagent/triggers/pkg/github/object.go
+  s_bc0e28eb3f6eab::t_84fabd9038fb26 270,310
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "83531104a4b3415d7f2600eada27bb07ce02e5a5",
+  "prompts": {},
+  "sessions": {
+    "s_bc0e28eb3f6eab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29b2c-8e69-7530-8784-3dde61d807ed",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_84fabd9038fb26": 2
+  }
+}
