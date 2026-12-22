@@ -1,0 +1,25 @@
+massd/tests/testsupport/massdtest/fixture/rpc.go
+  s_b39a6acceb5853::t_e145afd150c8f9 28-29,31-35
+massd/tests/componentintegration/claude_message_linkage_ticket17_test.go
+  s_b39a6acceb5853::t_e145afd150c8f9 54-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "6630d8809132658996ca8c016b78b0af878d29bc",
+  "prompts": {},
+  "sessions": {
+    "s_b39a6acceb5853": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29cda-fe1c-7810-abcb-597bc8de6f26",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_84234db65f291a": 13,
+    "t_e145afd150c8f9": 13
+  }
+}
