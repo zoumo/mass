@@ -2,9 +2,12 @@ package github
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -861,6 +864,64 @@ func TestGitHubLabelOnlyNotificationDoesNotCreateFallback(t *testing.T) {
 	require.Equal(t, 1, policyPendingCount(t, store, repo, ""), "ignored label update created a fallback")
 }
 
+func TestGitHubLabelOnlyRoundDoesNotCreateFallback(t *testing.T) {
+	const repo = "demo/project"
+	issue := &policyIssueState{
+		labels: []string{githubLabelFollowUp}, state: "OPEN",
+		updated: time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour),
+	}
+	store, trigger, server := newPolicyRoundTrigger(t, issue)
+	changed := time.Now().UTC().Truncate(time.Second).Add(time.Second)
+	issue.set([]string{githubLabelFollowUp, "mass-agent/needs-info"}, "OPEN", false)
+	issue.touch(changed)
+	server.notify(repo, 42, changed)
+
+	require.NoError(t, trigger.round(t.Context()))
+	require.Zero(t, policyPendingCount(t, store, repo, ""), "label-only round created a fallback")
+}
+
+func TestGitHubLabelChangeWithRealChangeStillDelivers(t *testing.T) {
+	const repo = "demo/project"
+	issue := &policyIssueState{
+		labels: []string{githubLabelFollowUp}, state: "OPEN",
+		updated: time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour),
+	}
+	store, trigger, server := newPolicyRoundTrigger(t, issue)
+	changed := time.Now().UTC().Truncate(time.Second).Add(time.Second)
+	issue.set([]string{githubLabelFollowUp, "mass-agent/needs-info"}, "OPEN", false)
+	issue.addComment("comment with label change", changed)
+	server.notify(repo, 42, changed)
+
+	require.NoError(t, trigger.round(t.Context()))
+	require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
+	submission := policyFirstPending(t, store, repo, "")
+	require.Equal(t, "comment_created", policySubmissionMeta(t, submission)["observation"])
+}
+
+func TestGitHubLabelOnlyRoundPreservesNewerNotification(t *testing.T) {
+	const repo = "demo/project"
+	issue := &policyIssueState{
+		labels: []string{githubLabelFollowUp}, state: "OPEN",
+		updated: time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour),
+	}
+	store, trigger, server := newPolicyRoundTrigger(t, issue)
+	changed := time.Now().UTC().Truncate(time.Second).Add(time.Second)
+	issue.set([]string{githubLabelFollowUp, "mass-agent/needs-info"}, "OPEN", false)
+	issue.touch(changed)
+	server.notify(repo, 42, changed)
+	require.NoError(t, trigger.round(t.Context()))
+	require.Zero(t, policyPendingCount(t, store, repo, ""))
+
+	newer := changed.Add(time.Minute)
+	issue.touch(newer)
+	server.notify(repo, 42, newer)
+	resetPolicyInboxPoll(t, store)
+	require.NoError(t, trigger.round(t.Context()))
+	require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
+	submission := policyFirstPending(t, store, repo, "")
+	require.Equal(t, "notification_received", policySubmissionMeta(t, submission)["observation"])
+}
+
 type policyCoreRecorder struct {
 	mu  sync.Mutex
 	ids []string
@@ -932,4 +993,84 @@ func countObjectStreams(t *testing.T, store githubStore) int {
 	require.NoError(t, store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM github_streams
 		WHERE account_id = '1' AND scope GLOB 'object/*'`).Scan(&count))
 	return count
+}
+
+type policyRoundServer struct {
+	server *httptest.Server
+	mu     sync.Mutex
+	items  []githubNotification
+}
+
+func newPolicyRoundServer(t *testing.T, issue *policyIssueState) *policyRoundServer {
+	t.Helper()
+	upstream := newPolicyIssueServer(t, issue)
+	target, err := url.Parse(upstream.URL)
+	require.NoError(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	fixture := &policyRoundServer{}
+	fixture.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/notifications" {
+			fixture.mu.Lock()
+			items := append([]githubNotification(nil), fixture.items...)
+			fixture.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Poll-Interval", "60")
+			_ = json.NewEncoder(w).Encode(items)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(fixture.server.Close)
+	return fixture
+}
+
+func (s *policyRoundServer) notify(repo string, number int, updated time.Time) {
+	var item githubNotification
+	item.ID = "7"
+	item.Reason = "subscribed"
+	item.UpdatedAt = updated
+	item.Repository.FullName = repo
+	item.Subject.Type = "Issue"
+	item.Subject.URL = fmt.Sprintf("https://api.github.com/repos/%s/issues/%d", repo, number)
+	s.mu.Lock()
+	s.items = []githubNotification{item}
+	s.mu.Unlock()
+}
+
+func newPolicyRoundTrigger(t *testing.T, issue *policyIssueState) (githubStore, githubTrigger, *policyRoundServer) {
+	t.Helper()
+	const repo = "demo/project"
+	ctx := t.Context()
+	githubServer := newPolicyRoundServer(t, issue)
+	config := githubConfig{
+		AccountID: "1", LabelFilterEnabled: true, DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+		Repositories: []githubRepository{{Repository: repo}},
+	}
+	store, closeStore, err := openGitHubStore(ctx, config)
+	require.NoError(t, err)
+	t.Cleanup(closeStore)
+	object := githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 42}
+	watch := githubStreamState{Active: true}
+	err = store.commitGitHubObject(githubObjectCommit{
+		Repository: githubRepository{Repository: repo}, Object: object,
+		Policy: githubPolicyRecord{
+			Kind: object.Kind, Number: object.Number, State: githubPolicyFollow,
+			Admitted: true, EverFollowed: true, Labels: []string{githubLabelFollowUp},
+		},
+		Watch: &watch, EnabledAt: time.Now().UTC().Add(-time.Hour),
+	})
+	require.NoError(t, err)
+	trigger := githubTrigger{
+		config: config, store: store, api: newGitHubAPI(githubServer.server.URL, "fixture", time.Second),
+		interval: time.Minute, log: json.NewEncoder(io.Discard), outboxNext: time.Now().Add(time.Hour),
+	}
+	require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+	return store, trigger, githubServer
+}
+
+func resetPolicyInboxPoll(t *testing.T, store githubStore) {
+	t.Helper()
+	_, err := store.db.ExecContext(t.Context(), `UPDATE github_streams SET next_attempt_at = 0
+		WHERE account_id = '1' AND repository = ? AND scope = ?`, githubInboxRepository, githubInboxScope)
+	require.NoError(t, err)
 }

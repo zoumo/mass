@@ -144,24 +144,25 @@ func (r *githubPolicyRecovery) coversGitHubPull(pull githubPullRecord, started t
 }
 
 type githubPolicyRecord struct {
-	Revision       uint64                `json:"revision"`
-	Kind           string                `json:"kind"`
-	Number         int                   `json:"number"`
-	Labels         []string              `json:"labels,omitempty"`
-	State          string                `json:"state"`
-	Reason         string                `json:"reason,omitempty"`
-	ReadStartedAt  time.Time             `json:"readStartedAt,omitzero"`
-	CheckedAt      time.Time             `json:"checkedAt,omitzero"`
-	LastAttemptAt  time.Time             `json:"lastAttemptAt,omitzero"`
-	LastEventAt    time.Time             `json:"lastEventAt,omitzero"`
-	LastError      string                `json:"lastError,omitempty"`
-	InFlight       string                `json:"inFlight,omitempty"`
-	Admitted       bool                  `json:"admitted,omitempty"`
-	EverFollowed   bool                  `json:"everFollowed,omitempty"`
-	Suspended      bool                  `json:"suspended,omitempty"`
-	BaselineNeeded bool                  `json:"baselineNeeded,omitempty"`
-	Legacy         bool                  `json:"legacy,omitempty"`
-	Recovery       *githubPolicyRecovery `json:"recovery,omitempty"`
+	Revision           uint64                `json:"revision"`
+	Kind               string                `json:"kind"`
+	Number             int                   `json:"number"`
+	Labels             []string              `json:"labels,omitempty"`
+	LabelChangePending bool                  `json:"labelChangePending,omitempty"`
+	State              string                `json:"state"`
+	Reason             string                `json:"reason,omitempty"`
+	ReadStartedAt      time.Time             `json:"readStartedAt,omitzero"`
+	CheckedAt          time.Time             `json:"checkedAt,omitzero"`
+	LastAttemptAt      time.Time             `json:"lastAttemptAt,omitzero"`
+	LastEventAt        time.Time             `json:"lastEventAt,omitzero"`
+	LastError          string                `json:"lastError,omitempty"`
+	InFlight           string                `json:"inFlight,omitempty"`
+	Admitted           bool                  `json:"admitted,omitempty"`
+	EverFollowed       bool                  `json:"everFollowed,omitempty"`
+	Suspended          bool                  `json:"suspended,omitempty"`
+	BaselineNeeded     bool                  `json:"baselineNeeded,omitempty"`
+	Legacy             bool                  `json:"legacy,omitempty"`
+	Recovery           *githubPolicyRecovery `json:"recovery,omitempty"`
 }
 
 func (p *githubPolicyRecord) recordGitHubEvents(observations []githubObservation) {
@@ -258,6 +259,9 @@ func applyGitHubPolicyObservation(current *githubPolicyRecord, observation githu
 		return next, githubPolicyModeUnverified
 	}
 	evaluation := evaluateGitHubPolicy(observation.Kind, observation.Labels)
+	if current != nil && githubLabelsChanged(current.Labels, observation.Labels) {
+		next.LabelChangePending = true
+	}
 	next.Labels = sortGitHubLabels(observation.Labels)
 	next.CheckedAt = observation.CheckedAt
 	next.ReadStartedAt = observation.ReadStartedAt
