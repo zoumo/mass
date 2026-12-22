@@ -1,0 +1,22 @@
+superagent/triggers/pkg/github/policy_test.go
+  s_62fc3c3c1e53ea::t_35af536e717838 894,899
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "3fc68e713f137dcc7cb24b2569c3ee08855bc495",
+  "prompts": {},
+  "sessions": {
+    "s_62fc3c3c1e53ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a299e3-cb70-7281-a776-8e1bc74902d2",
+        "model": "group/free-worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_35af536e717838": 4
+  }
+}
