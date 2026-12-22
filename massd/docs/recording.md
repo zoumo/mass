@@ -42,7 +42,7 @@ For Claude, use `MASS_RECORD_CLAUDE` and the appropriate `MASS_RECORD_CLAUDE_BAS
 
 Read the export index for recording provenance and inspect the artifact before sharing it. New exports use the existing `versions.testify` field for the Replay library version and `toolSHA256.testify` for the MASS stdio peer digest. The `testify` field in diagnostic reports gives the Replay library version. The recorder publishes only after strict replays and audit checks. If recording stops early, inspect `diagnosis.json` and the logs in the test's private scratch directory. Set `MASS_RECORD_DIAGNOSTICS` to choose a separate evidence directory. Preserve the previous export while diagnosing a failed recording.
 
-## Record an admission behavior
+## Record a MASS behavior
 
 Set `MASS_BEHAVIOR_PROVIDER` to `codex` or `claude`. Choose one behavior in
 `MASS_BEHAVIOR_CASE`. For a behavior with variants, use either a bracketed
@@ -110,6 +110,9 @@ and the last stage in `diagnosis.json`.
 To save a selected export's offline replay receipts, set
 `MASS_BEHAVIOR_REPLAY_EVIDENCE` to a new absolute directory.
 
-Set `MASS_BEHAVIOR_COVERAGE` to a fresh absolute file to write the admission
-coverage table during `mise run massd:test:replay`. A registered material
-still needs a passing replay for the current execution.
+Set `MASS_BEHAVIOR_COVERAGE` to a fresh absolute file to write the MASS
+coverage table during `mise run massd:test:replay`. The table identifies
+each behavior by provider, case, variant and contract version.
+The SDK admission version and digest describe
+the current policy. MASS keeps its optional regression paths in the table.
+A registered material still needs a passing replay for the current execution.

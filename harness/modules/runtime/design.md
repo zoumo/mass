@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Runtime 并管理实际运行资源�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-18T12:50:59+08:00"
+  at: "2026-12-22T16:26:54+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -19,6 +19,8 @@ sources:
 运行时模块封装不同 Agent 的类型配置、进程或连接、原生会话、恢复和事件来源。它只依赖共享值合同；不导入Service 模块的 Runtime、Session、Metadata、SessionRef、分页或状态模型。[^direction]
 
 [应用服务模块](../service/design.md)保存资源并编排运行；运行时模块管理实际运行资源。资源记录停止后仍存在，Runtime 所持的进程或连接则可以释放。
+
+运行时使用 SDK Session 中断前台执行。读取附着状态时可观察原生后台工作。后台取消是独立的可选能力，MASS 的会话中断只作用于前台。
 
 ## 接口
 
