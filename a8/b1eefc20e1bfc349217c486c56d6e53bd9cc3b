@@ -1,0 +1,19 @@
+superagent/core/pkg/scheduledtask/trigger_test.go
+  s_72e8cdaf4131d4::t_85e254c21bbe76 61,64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "a8b1eefc20e1bfc349217c486c56d6e53bd9cc3b",
+  "prompts": {},
+  "sessions": {
+    "s_72e8cdaf4131d4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29be6-7029-7910-89dd-cb2f7e225291",
+        "model": "group/coder"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
