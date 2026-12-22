@@ -32,6 +32,12 @@ type Options struct {
 	ServerVersion  string
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
+
+	// Zero selects the per-instance defaults. In-process connections share
+	// the RPC budget but do not consume WebSocket capacity.
+	MaxWebSocketConnections  int
+	MaxWebSocketMessageBytes int64
+	MaxConcurrentRPCs        int
 }
 type Server struct {
 	api     API
@@ -47,6 +53,18 @@ type Server struct {
 func New(api API, opts Options) (*Server, error) {
 	if strings.ContainsAny(opts.Token, " \t\r\n") || opts.WriteTimeout <= 0 {
 		return nil, Invalid()
+	}
+	if opts.MaxWebSocketConnections < 0 || opts.MaxWebSocketMessageBytes < 0 || opts.MaxConcurrentRPCs < 0 {
+		return nil, Invalid()
+	}
+	if opts.MaxWebSocketConnections == 0 {
+		opts.MaxWebSocketConnections = 4096
+	}
+	if opts.MaxWebSocketMessageBytes == 0 {
+		opts.MaxWebSocketMessageBytes = 128 << 20
+	}
+	if opts.MaxConcurrentRPCs == 0 {
+		opts.MaxConcurrentRPCs = 256
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{api: api, options: opts, life: ctx, stop: cancel}
