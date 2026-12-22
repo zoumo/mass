@@ -1,0 +1,30 @@
+superagent/triggers/pkg/github/policy_switch_test.go
+  s_bc0e28eb3f6eab::t_b4d71996033f81 5,9-10,867-924,997-1076
+superagent/triggers/pkg/github/policy.go
+  s_bc0e28eb3f6eab::t_b4d71996033f81 147-165,262-264
+superagent/triggers/pkg/github/run.go
+  s_bc0e28eb3f6eab::t_b4d71996033f81 324,433
+superagent/triggers/pkg/github/object.go
+  s_bc0e28eb3f6eab::t_b4d71996033f81 222,321,374-376,435,601,667
+superagent/triggers/pkg/github/object_store.go
+  s_bc0e28eb3f6eab::t_b4d71996033f81 32-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "799c5e6ecf2e8981246aad06a0fca6ba67840b92",
+  "prompts": {},
+  "sessions": {
+    "s_bc0e28eb3f6eab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29b2c-8e69-7530-8784-3dde61d807ed",
+        "model": "group/super-flora"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b4d71996033f81": 3
+  }
+}
