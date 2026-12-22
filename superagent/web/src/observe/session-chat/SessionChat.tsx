@@ -587,8 +587,10 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     {!receipt.failed && <>{receipt.draft && <pre>{receipt.draft}</pre>}<pre>{json(receipt.value)}</pre></>}
   </details>
 
-  const usageControl = !demo && <SessionUsage snapshot={usage.snapshot}
-    stale={!ready || !usage.online || work === 'offline' || access === 'history'} retry={() => usage.sync.current()}/>
+  const observingCurrentWork = work === 'idle' || work === 'running' || work === 'requires_action'
+  const usageStale = !ready || !usage.online || usage.snapshot.attempt !== attempt || access === 'history'
+    || work === 'offline' || work === 'unknown' || work === 'closing' || (access === 'observe' && !observingCurrentWork)
+  const usageControl = !demo && <SessionUsage snapshot={usage.snapshot} stale={usageStale} retry={() => usage.sync.current()}/>
   const chat = <section className="sc-chat" aria-label="Session 对话">
       <header className="sc-chat-header sc-width">
         {renderWorkspace ? <div className="sc-chat-title"><h2>{title}</h2></div> : <>

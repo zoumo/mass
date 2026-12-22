@@ -230,3 +230,51 @@ func TestSameContextUsageIdentity(t *testing.T) {
 	absentRead.UsedTokens = nil
 	require.False(t, sameContextUsage(base(), absentRead))
 }
+
+type usageReadBarrier struct {
+	metastore.MetaStore
+	entered, release chan struct{}
+}
+
+func (m *usageReadBarrier) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	if ref.SessionID == "other" {
+		close(m.entered)
+		<-m.release
+	}
+	return m.MetaStore.GetSession(ref)
+}
+
+func TestUsagePendingAtSessionProcessExit(t *testing.T) {
+	svc, run, owner, native := exitFixture(t, &exitFixtureDriver{})
+	backing := svc.meta
+	blocker := &usageReadBarrier{MetaStore: backing, entered: make(chan struct{}), release: make(chan struct{})}
+	svc.meta = blocker
+	t.Cleanup(func() { close(blocker.release) })
+	other := newContextCaptureLane(events.NewSource())
+	other.session.Status.SessionID = "other"
+	capture := func(l *lane) {
+		e, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), SessionID: l.session.Status.SessionID, Namespace: l.session.Metadata.Namespace, SessionName: l.session.Metadata.Name, Time: time.Now().UTC()},
+			events.UsageUpdate{Totals: &agent.TotalsPayload{Scope: agent.UsageScopeSession, Coverage: agent.UsageCoverageNative, TotalTokens: new(int64(123))}}, l.source)
+		require.NoError(t, err)
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		svc.bindContextLocked(run, l)
+		svc.captureContextUsageLocked(l, e)
+	}
+	capture(other)
+	select {
+	case <-blocker.entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("projection did not block on other Session")
+	}
+	capture(owner)
+	ref := resource.SessionRef{SessionID: native.SessionID}
+	saved, err := backing.GetSession(ref)
+	require.NoError(t, err)
+	require.Nil(t, saved.Status.TokenUsage, "the final usage must still be uncommitted")
+	svc.releaseExitedSession(t.Context(), run, owner, native.SessionID, native.Source)
+	saved, err = backing.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, "offline", string(saved.Status.State), "actual process-exit settlement must succeed")
+	require.Equal(t, &resource.TokenUsage{TotalTokens: 123}, saved.Status.TokenUsage, "successful process-exit settlement must drain accepted usage")
+}

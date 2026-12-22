@@ -105,7 +105,7 @@ func (s *Service) clearContextBinding(sessionID, uid, runtimeName string, source
 // captureContextUsageLocked requires s.mu and runs before public publication.
 func (s *Service) captureContextUsageLocked(l *lane, e events.SessionEvent) {
 	usage, ok := e.Payload().(events.UsageUpdate)
-	if !ok || e.Replay != nil || e.Validate() != nil || e.Namespace != l.session.Metadata.Namespace ||
+	if !ok || l.closing || l.releasing || e.Replay != nil || e.Validate() != nil || e.Namespace != l.session.Metadata.Namespace ||
 		e.SessionName != l.session.Metadata.Name || e.SessionID != l.session.Status.SessionID {
 		return
 	}

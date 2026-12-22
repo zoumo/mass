@@ -1724,6 +1724,67 @@ for (const retryable of [true, false]) {
   })
 }
 
+test('Router usage labels saved values until work and a fresh read are confirmed', async ({ page }) => {
+  const id = 'router-usage'
+  await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace`, route => route.fulfill({ json: {
+    id, name: id, namespace: 'fixture', role: 'router', ownerId: id, ownerTitle: id,
+    sessionId: id, sessionUid: id, state: 'ready', current: true,
+  } }))
+  let historyReads = 0
+  await page.route(`**/session-bindings/${id}/history?*`, route => {
+    historyReads++
+    return route.fulfill({ json: { events: [], resumeAfter: '0' } })
+  })
+  let reads = 0
+  let releaseRead = () => {}
+  const blockedRead = new Promise<void>(resolve => { releaseRead = resolve })
+  await page.route(`**/session-bindings/${id}/usage?*`, async route => {
+    const first = ++reads === 1
+    if (!first) await blockedRead
+    await route.fulfill({ json: { sessionId: id, sessionUid: id, tokenUsage: { totalTokens: first ? 4321 : 5678 } } })
+  })
+  await mockSessionStream(page, { observeId: id, manual: true })
+  await page.goto(`/console/sessions?id=${id}`)
+  await expect.poll(() => streamCount(page)).toBe(1)
+  await sendFrame(page, { kind: 'connected' })
+  await expect.poll(() => historyReads).toBeGreaterThan(0)
+  const control = page.getByRole('button', { name: /Session 用量/ })
+  const panel = page.getByRole('group', { name: 'Session 用量' })
+  await control.hover()
+  await expect(panel).toContainText('4,321')
+  await expect(panel).toContainText('上次记录')
+  let seq = 0
+  const state = (text: string) => sendFrame(page, { kind: 'preview', event: {
+    id: `state-${++seq}`, at: new Date(Date.now() + seq).toISOString(), type: 'session.state_update', text,
+  } })
+  await state('idle')
+  await expect(panel).toContainText('最近记录')
+  for (const unavailable of ['', 'offline', 'closing']) {
+    await state(unavailable)
+    await expect(panel).toContainText('上次记录')
+    await state('requires_action')
+    await expect(panel).not.toContainText('上次记录')
+  }
+  await disconnectStream(page)
+  await expect(panel).toContainText('上次记录')
+  await page.getByRole('button', { name: '重新连接' }).click()
+  await expect.poll(() => streamCount(page)).toBe(2)
+  await sendFrame(page, { kind: 'connected' })
+  await state('running')
+  await sendFrame(page, { kind: 'preview', event: {
+    id: 'reconnected-preview', at: new Date().toISOString(), type: 'agent.message_chunk',
+    messageId: 'reconnected', text: 'Reconnected Router response',
+  } })
+  await expect(page.getByText('Reconnected Router response')).toBeVisible()
+  await expect.poll(() => reads).toBeGreaterThan(1)
+  await control.hover()
+  await expect(panel).toContainText('4,321')
+  await expect(panel).toContainText('上次记录')
+  releaseRead()
+  await expect(panel).toContainText('5,678')
+  await expect(panel).toContainText('最近记录')
+})
+
 test('Session usage merges pending notifications and ignores older transcript pages', async ({ page }) => {
   const id = 'pending-meter'
   await mockIssueBinding(page, id)

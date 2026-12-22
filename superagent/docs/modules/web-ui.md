@@ -443,8 +443,12 @@ activity. A later native reading can correct the estimate.
 
 Refresh the selected binding on usage notifications, reconnect, return to
 the tab and every ten seconds while visible and connected. History-only
-views read once and allow manual retry. Mark disconnected and historical
-readings as last recorded. Discard stale readings on identity mismatch.
+views read once and allow manual retry. Label details as the latest saved
+record, not a live measurement. Use the previous-record label while
+disconnected, offline, closing, in an unknown state, showing history, or
+waiting for a new reading after reconnect. Read-only Router observation
+also needs a current idle, running, or requires-action state before showing
+the latest-record label. Discard stale readings on identity mismatch.
 
 ### Chat messages
 

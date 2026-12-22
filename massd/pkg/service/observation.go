@@ -103,7 +103,6 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 	l.processExited = true
 	l.releasing = true
 	s.invalidateIdleLocked(l)
-	s.clearContextBindingLocked(l)
 	s.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(ctx, releaseTimeout)

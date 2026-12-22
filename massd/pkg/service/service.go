@@ -959,7 +959,6 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		if businessOverload && queued+l.historyLookahead >= queueCapacity && !l.overloaded && !l.closing {
 			l.overloaded = true
 			l.closing = true
-			s.clearContextBindingLocked(l)
 			diagnostic, diagnosticErr := events.NewEvent(events.EventBase{
 				EventID: uuid.NewString(), Namespace: route.Namespace, SessionName: route.SessionName,
 				SessionID: route.SessionID, Time: time.Now(),
@@ -1506,8 +1505,9 @@ func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane)
 	if retained := l.binding.blocked; retained != nil && retained.owner == l {
 		retained.tryHandoffLocked(l)
 	}
-	s.clearContextBindingLocked(l)
+	flushUsage := s.detachUsageLocked(l)
 	s.mu.Unlock()
+	flushUsage()
 	ref := resource.SessionRef{SessionID: l.session.Status.SessionID}
 	if _, err := s.sessionStatus(ref, func(r *resource.Session) { r.Status.State = "closing" }); err != nil {
 		return err

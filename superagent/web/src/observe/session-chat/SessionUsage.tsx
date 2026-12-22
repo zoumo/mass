@@ -9,7 +9,7 @@ type Usage = {
   tokenUsage?: { totalTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number }
 }
 
-type Snapshot = { data?: Usage; failed?: boolean; invalid?: boolean }
+type Snapshot = { data?: Usage; attempt?: number; failed?: boolean; invalid?: boolean }
 
 export function useSessionUsage({ id, sessionId, sessionUid }: Binding, enabled: boolean, history: boolean, attempt: number) {
   const [snapshot, setSnapshot] = useState<Snapshot>({})
@@ -36,7 +36,7 @@ export function useSessionUsage({ id, sessionId, sessionUid }: Binding, enabled:
         await checkSessionRead(response, '无法确认此绑定的 Session 用量。')
         const data: Usage = await response.json()
         if (data.sessionId !== sessionId || data.sessionUid !== sessionUid) throw new SessionIdentityError()
-        if (!signal.aborted) setSnapshot({ data })
+        if (!signal.aborted) setSnapshot({ data, attempt })
       } catch (error) {
         if (!signal.aborted) setSnapshot(previous => error instanceof SessionIdentityError
           ? { failed: true } : { ...previous, failed: true })
@@ -142,7 +142,7 @@ export function SessionUsage({ snapshot, stale, retry }: { snapshot: Snapshot; s
     </button>
     <div hidden={!open} id={panelId} role="group" aria-label="Session 用量" className="sc-usage-panel">
       <div id={panelId + '-details'}>
-        {data && (stale || failed) && <div className="sc-usage-notice">上次记录{failed && ' · 同步失败'}</div>}
+        {data && <div className="sc-usage-notice">{stale || failed ? '上次记录' : '最近记录'}{failed && ' · 同步失败'}</div>}
         {snapshot.invalid ? '无法确认 Session 用量' : failed && !data ? '用量读取失败' : <>
           <div className="sc-usage-context">
             <div className="sc-usage-row">
