@@ -321,6 +321,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	}, "")
 	if mode == githubPolicyModeBlocked {
 		delete(t.discussions, key)
+		next.LabelChangePending = false
 		watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
 		notifyDone := githubNotificationCompleteStream(stream, started)
 		scopeWrite := githubObjectScopeWrite{
@@ -429,6 +430,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	checked = time.Now().UTC()
 	next.CheckedAt = checked
 	next.LastAttemptAt = checked
+	labelsChanged := state.consumeGitHubLabelChange(labels, &next)
 	observations := make([]githubObservation, 0, 1+len(discussion))
 	settle := false
 	rejectCode := ""
@@ -494,7 +496,6 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		seenFallback := hasFallback && !fallbackRecord.UpdatedAt.Before(notice.UpdatedAt)
 		newerThreadVersion := hasFallback && fallbackRecord.UpdatedAt.Before(notice.UpdatedAt) &&
 			!next.coversGitHubRevision(notice.UpdatedAt)
-		labelsChanged := state.PolicyPresent && githubLabelsChanged(state.Policy.Labels, labels)
 		if labelsChanged {
 			next.markGitHubBaseline(checked, observations)
 		}

@@ -29,6 +29,13 @@ type githubObjectState struct {
 	Items         map[string]githubRecord
 }
 
+func (s githubObjectState) consumeGitHubLabelChange(labels []string, next *githubPolicyRecord) bool {
+	changed := s.PolicyPresent &&
+		(s.Policy.LabelChangePending || githubLabelsChanged(s.Policy.Labels, labels))
+	next.LabelChangePending = false
+	return changed
+}
+
 type githubObjectScopeWrite struct {
 	Repository   string
 	Scope        string

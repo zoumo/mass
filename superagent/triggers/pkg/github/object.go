@@ -219,6 +219,7 @@ func (t *githubTrigger) readBackObject(ctx context.Context, repo githubRepositor
 	if mode == githubPolicyModeBlocked {
 		delete(t.discussions, scanKey)
 		blockedObservation := stripGitHubObservationKind(observation)
+		next.LabelChangePending = false
 		watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
 		scopeWrite := githubObjectScopeWrite{
 			Repository: repo.Repository, Scope: object.scope(), Stream: watch,
@@ -317,6 +318,7 @@ func (t *githubTrigger) readBackObject(ctx context.Context, repo githubRepositor
 	checked = time.Now().UTC()
 	next.CheckedAt = checked
 	next.LastAttemptAt = checked
+	labelsChanged := state.consumeGitHubLabelChange(labels, &next)
 	observations := make([]githubObservation, 0, 1+len(discussion))
 	settle := false
 	rejectCode := ""
@@ -369,6 +371,9 @@ func (t *githubTrigger) readBackObject(ctx context.Context, repo githubRepositor
 		observations = append(observations, observation)
 		observations = append(observations, discussion...)
 		next.recordGitHubEvents(observations)
+		if labelsChanged {
+			next.markGitHubBaseline(checked, observations)
+		}
 	}
 	watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
 	scopeWrite := githubObjectScopeWrite{
@@ -427,6 +432,7 @@ func (t *githubTrigger) readBackTrackedPR(ctx context.Context, repo githubReposi
 	}, "")
 	if mode == githubPolicyModeBlocked {
 		watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
+		next.LabelChangePending = false
 		pullData, err := json.Marshal(pullRecord)
 		if err != nil {
 			return err
@@ -592,6 +598,7 @@ func (t *githubTrigger) observeGitHubObjectPolicy(repo githubRepository, object 
 	}
 	switch mode {
 	case githubPolicyModeBlocked:
+		next.LabelChangePending = false
 		commit.SettlePending = true
 		commit.RejectCode = githubObjectRejectCode(next)
 	}
@@ -657,6 +664,7 @@ func (t *githubTrigger) verifyGitHubObjectDelivery(ctx context.Context, repo git
 	}
 	switch mode {
 	case githubPolicyModeBlocked:
+		next.LabelChangePending = false
 		commit.SettlePending = true
 		commit.RejectCode = githubObjectRejectCode(next)
 	case githubPolicyModeRecover:
