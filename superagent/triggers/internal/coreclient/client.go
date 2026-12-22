@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
@@ -25,6 +27,8 @@ type Client struct {
 	source   string
 	account  string
 	http     *http.Client
+	retryMu  sync.Mutex
+	retryAt  time.Time
 }
 type Receipt struct {
 	Status     string `json:"status"`
@@ -75,6 +79,12 @@ func (c *Client) Patch(ctx context.Context, path string, payload any) (data []by
 }
 
 func (c *Client) Request(ctx context.Context, method, path string, body io.Reader, limit int64) (data []byte, code string, retry bool) {
+	c.retryMu.Lock()
+	coolingDown := time.Now().Before(c.retryAt)
+	c.retryMu.Unlock()
+	if coolingDown {
+		return nil, "too_many_requests", true
+	}
 	req, err := http.NewRequestWithContext(ctx, method, c.endpoint+path, body)
 	if err != nil {
 		return nil, "invalid_request", false
@@ -88,6 +98,10 @@ func (c *Client) Request(ctx context.Context, method, path string, body io.Reade
 		return nil, "core_unreachable_or_outcome_unknown", true
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusTooManyRequests {
+		c.deferRequests(res.Header.Get("Retry-After"))
+		return nil, "too_many_requests", true
+	}
 	data, err = io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil || int64(len(data)) > limit {
 		return nil, "core_response_unknown", true
@@ -104,8 +118,15 @@ func (c *Client) Request(ctx context.Context, method, path string, body io.Reade
 	if json.Unmarshal(data, &failure) != nil || failure.Error.Code == "" {
 		return nil, "core_response_unknown", true
 	}
+	if res.StatusCode == http.StatusRequestEntityTooLarge && failure.Error.Code != "request_too_large" {
+		return nil, "core_response_unknown", true
+	}
 	// Only expose reviewed codes, never upstream text, request bodies or credentials.
 	switch failure.Error.Code {
+	case "request_too_large":
+		if res.StatusCode != http.StatusRequestEntityTooLarge || failure.Error.Retryable == nil || *failure.Error.Retryable {
+			return nil, "core_response_unknown", true
+		}
 	case "invalid_argument", "conflict":
 		// These codes can retire a submitted message. Require a complete,
 		// consistent Core response before treating one as definitive.
@@ -119,4 +140,22 @@ func (c *Client) Request(ctx context.Context, method, path string, body io.Reade
 		return nil, "core_response_unknown", true
 	}
 	return nil, failure.Error.Code, failure.Error.Retryable != nil && *failure.Error.Retryable || failure.Error.Code == "outcome_unknown"
+}
+
+// All workers sharing this Core client observe the longest outstanding delay.
+// Return control to their own retry loops so shutdown and queue processing continue.
+func (c *Client) deferRequests(value string) {
+	until, err := http.ParseTime(value)
+	if err != nil {
+		seconds, err := strconv.ParseUint(value, 10, 32)
+		if err != nil {
+			return
+		}
+		until = time.Now().Add(time.Duration(seconds) * time.Second)
+	}
+	c.retryMu.Lock()
+	defer c.retryMu.Unlock()
+	if until.After(c.retryAt) {
+		c.retryAt = until
+	}
 }

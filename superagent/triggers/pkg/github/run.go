@@ -645,7 +645,7 @@ func (t *githubTrigger) deliverLegacy(ctx context.Context, name string, current 
 		}
 		// Core admits these fixed-identity GitHub submissions by content.
 		// All other failures may affect the endpoint, credentials, or receipt.
-		rejected := !result.Retry && (result.Code == "conflict" || result.Code == "invalid_argument")
+		rejected := !result.Retry && (result.Code == "conflict" || result.Code == "invalid_argument" || result.Code == "request_too_large")
 		if result.Code != "" && !rejected {
 			current.LastDeliveryError = result.Code
 			current.DeliveryFailures++
@@ -750,7 +750,7 @@ func (t *githubTrigger) deliverFiltered(ctx context.Context, name string, curren
 		}
 		// Core admits these fixed-identity GitHub submissions by content.
 		// All other failures may affect the endpoint, credentials, or receipt.
-		rejected := !result.Retry && (result.Code == "conflict" || result.Code == "invalid_argument")
+		rejected := !result.Retry && (result.Code == "conflict" || result.Code == "invalid_argument" || result.Code == "request_too_large")
 		if result.Code != "" && !rejected {
 			current.LastDeliveryError = result.Code
 			current.DeliveryFailures++

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 	"unicode/utf8"
@@ -31,13 +32,12 @@ func (s *Service) SubmitTriggerMessage(ctx context.Context, source delivery.Sour
 }
 
 func (s *Service) SubmitChannelMessage(ctx context.Context, source delivery.Source, body io.Reader) (model.Receipt, error) {
-	var raw json.RawMessage
-	decoder := json.NewDecoder(body)
-	if err := decoder.Decode(&raw); err != nil || !utf8.Valid(raw) {
-		return model.Receipt{}, model.Problem("invalid_argument", "invalid submitMessage JSON")
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return model.Receipt{}, errors.Join(model.Problem("invalid_argument", "Cannot read submission"), err)
 	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return model.Receipt{}, model.Problem("invalid_argument", "exactly one JSON value is required")
+	if !utf8.Valid(raw) {
+		return model.Receipt{}, model.Problem("invalid_argument", "invalid submitMessage JSON")
 	}
 	var request model.SubmitTriggerMessageRequest
 	if err := model.DecodeSubmitTriggerMessage(raw, &request); err != nil {

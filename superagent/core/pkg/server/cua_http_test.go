@@ -162,9 +162,16 @@ func TestCUAHTTPModernAdmission(t *testing.T) {
 		require.Equal(t, http.StatusOK, encodedStatus, "%s", encoded)
 		require.JSONEq(t, string(expected), string(encoded))
 	})
-	req := request("issue", "tools/call", "pty_start", strings.Repeat(" ", mcpMaxRequestBytes+1))
-	status, _, _ = sendCUA(t, req)
-	require.Equal(t, http.StatusRequestEntityTooLarge, status)
+	const limit = 32 << 20
+	padded := discover + strings.Repeat(" ", limit+1-len(discover))
+	for _, path := range []string{mcppkg.CUAPath, "/apis/mcp/issue"} {
+		for _, tc := range []struct{ size, status int }{{limit, http.StatusOK}, {limit + 1, http.StatusRequestEntityTooLarge}} {
+			req := request("issue", "server/discover", "", padded[:tc.size])
+			req.URL.Path = path
+			status, _, body = sendCUA(t, req)
+			require.Equal(t, tc.status, status, "%s: %s", path, body)
+		}
+	}
 	require.Empty(t, fixture.started)
 	require.Zero(t, cuaBindingCount(server))
 }

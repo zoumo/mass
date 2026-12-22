@@ -73,6 +73,14 @@ credentials and raw storage/upstream errors redacted:
 - `invalid_argument` = 400, `unauthorized` = 401, `forbidden` = 403,
   `not_found` = 404
 - `conflict` / `failed_precondition` / `unsupported` / `stale_binding` = 409
+- `request_too_large` = 413. Trigger submissions, Session chat commands, Role MCP,
+  CUA MCP and OTLP exports accept up to 32 MiB each. Outbox updates (32 KiB),
+  recovery (8 KiB), metadata (64 KiB) and scheduled tasks (1 MiB) have smaller limits.
+  MCP and OTLP return status 413 without a Core error envelope.
+- `too_many_requests` = 429 with `retryable: true`. Wait for `Retry-After`
+  before retrying. Each Core instance accepts 256 concurrent business requests.
+  Probes, stack status, live chat streams, embedded massd and OTLP ingestion
+  operate independently.
 - `unavailable` = 503
 
 Missing or invalid identity fields return `invalid_argument`, a bad Trigger token

@@ -16,12 +16,13 @@ import (
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"go.opentelemetry.io/otel/trace"
 
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
-const mcpMaxRequestBytes = 1 << 20
+const mcpMaxRequestBytes = corehttp.MaxRequestBytes
 
 type roleMCP struct {
 	role, name, path, operationID string

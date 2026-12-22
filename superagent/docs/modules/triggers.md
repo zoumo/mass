@@ -216,8 +216,8 @@ SELECT outbox_id, comment_id, comment_url FROM github_outbox_evidence
 WHERE account_id = :account_id AND phase = 'sent';
 ```
 
-If Core rejects a submission with a non-retryable `conflict` or
-`invalid_argument`, the Trigger logs `github_message_rejected` and continues
+If Core rejects a submission with a non-retryable `conflict`,
+`request_too_large` or `invalid_argument`, the Trigger logs `github_message_rejected` and continues
 with the next message from that repository. To inspect retained rejections in
 the GitHub state database, run:
 
