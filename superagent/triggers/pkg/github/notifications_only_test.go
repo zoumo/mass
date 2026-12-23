@@ -159,6 +159,64 @@ func TestGitHubRejectedPullNotificationStopsTrackedCI(t *testing.T) {
 	}
 }
 
+func TestGitHubLegacyNotificationDeliversDistinctReopens(t *testing.T) {
+	repo := githubRepository{Repository: "demo/project"}
+	ctx := t.Context()
+	started := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
+	var step atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		query, _ := githubDiscussionQuery(t, request)
+		current := step.Load()
+		fields := githubDiscussionIssueFixture(started)
+		fields["updatedAt"] = started.Add(time.Duration(current) * time.Second)
+		if current%2 != 0 {
+			fields["state"] = "CLOSED"
+		}
+		if strings.Contains(query, "comments(") {
+			if current%2 != 0 {
+				t.Error("closed Issue read discussion")
+			}
+			fields = map[string]any{"comments": githubDiscussionPage([]any{}, "")}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": githubDiscussionSubject("issue", fields)})
+	}))
+	t.Cleanup(upstream.Close)
+	trigger := newGitHubDiscussionTestTrigger(t, upstream, repo)
+	coreServer, recorder := newPolicyCoreServer(t)
+	t.Cleanup(coreServer.Close)
+	core, err := coreclient.New(coreServer.URL, time.Second, strings.Repeat("x", 32), githubSource, trigger.config.AccountID)
+	require.NoError(t, err)
+	trigger.core = core
+
+	for index, observation := range []string{"opened", "", "reopened", "", "reopened"} {
+		step.Store(int32(index))
+		notice := githubNotice{ID: "7", Number: 42, UpdatedAt: started.Add(time.Duration(index) * time.Second)}
+		scope := saveGitHubDiscussionTestNotice(t, ctx, trigger.store, repo.Repository, notice)
+		require.NoError(t, trigger.readBack(ctx, repo, scope))
+		stream, err := trigger.store.stream(repo.Repository, scope)
+		require.NoError(t, err)
+		require.False(t, stream.Active, "notification version should be consumed")
+		delivery, err := trigger.store.delivery(repo.Repository)
+		require.NoError(t, err)
+		if observation == "" {
+			require.Zero(t, delivery.Backlog, "closed Issue should not queue a Message")
+			continue
+		}
+		require.Equal(t, 1, delivery.Backlog)
+		item, err := trigger.store.pendingHead(repo.Repository)
+		require.NoError(t, err)
+		var submission coreclient.TriggerSubmission
+		require.NoError(t, json.Unmarshal(item.payload, &submission))
+		var meta struct{ Observation string }
+		require.NoError(t, json.Unmarshal(submission.Message.Meta, &meta))
+		require.Equal(t, observation, meta.Observation)
+		require.NoError(t, trigger.deliver(ctx, repo.Repository, delivery))
+	}
+	ids := recorder.submitted()
+	require.Len(t, ids, 3)
+	require.NotEqual(t, ids[1], ids[2], "each reopen needs its own SourceMessageID")
+}
+
 func TestGitHubMigratedPendingIssueRetriesWithoutNotification(t *testing.T) {
 	const repo = "demo/project"
 	ctx := t.Context()
