@@ -25,10 +25,14 @@ func RPCEndpoint(serverURL string) string {
 	return endpoint
 }
 
-// newHTTPClient binds WebSocket JSON-RPC client cleanup to the current test.
-func NewRPCClient(t *testing.T, serverURL, token string) *client.Client {
+// NewRPCClient binds WebSocket JSON-RPC client cleanup to the current test.
+func NewRPCClient(t *testing.T, serverURL, token string, subscriptionQueueCapacity ...int) *client.Client {
 	t.Helper()
-	c, err := client.New(RPCEndpoint(serverURL), token, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
+	queueCapacity := 8
+	if len(subscriptionQueueCapacity) > 0 {
+		queueCapacity = subscriptionQueueCapacity[0]
+	}
+	c, err := client.New(RPCEndpoint(serverURL), token, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: queueCapacity})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if err := c.Close(); err != nil {

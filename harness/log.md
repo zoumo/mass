@@ -4,6 +4,8 @@
 
 - **v0.3.48** [Session 累计用量](modules/service/session.md#累计用量)增加可选的 `status.tokenUsage`，保留总计和缓存读写明细。缺少原生总量时按结算回合估算。
 
+- [Runtime](modules/runtime/design.md) 明确前台中断与可选后台取消的边界。
+
 ## 2026-12-18
 
 - **v0.3.47** [ADR-0008](adr/0008-session-uncertainty.md) 将原生前台跟踪与中断选址留在 SDK。删除跨层工作关联和取消目标，保留消息来源、交互与后台控制。Core schema 40 按业务派发与回复决定提醒。

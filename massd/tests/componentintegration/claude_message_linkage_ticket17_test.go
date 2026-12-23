@@ -51,7 +51,11 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			t.Cleanup(h.Shutdown)
 			server := httptest.NewServer(h)
 			t.Cleanup(server.Close)
-			c := fixture.NewRPCClient(t, server.URL, "")
+			queueCapacity := 8
+			if mode == "saturation" {
+				queueCapacity = 128
+			}
+			c := fixture.NewRPCClient(t, server.URL, "", queueCapacity)
 			evidence := filepath.Join(t.TempDir(), "inputs.jsonl")
 			config := t.TempDir()
 			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}}})
