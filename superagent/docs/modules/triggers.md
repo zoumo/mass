@@ -290,9 +290,10 @@ and a label change alone does not create a fallback message.
 Switching at startup follows these transitions:
 
 - `false` to `true`: pending and tracked objects are rechecked before anything
-  is sent. Blocked items are settled, provably allowed items keep their queue
-  position, and legacy Issues without delivery evidence first build a silent
-  baseline instead of waking up in bulk.
+  is sent. Blocked items are settled and provably allowed items keep their queue
+  position. If a queued legacy Issue lacks a snapshot, its pending work can
+  establish the silent baseline without a new notification or a recurring
+  scan. A baseline sends no new messages; retry uses the original queued payload.
 - `true` to `true`: persisted policy, cursors, and recovery state resume without
   admitting blocked objects again.
 - `true` to `false`: the original flow resumes immediately. Items settled by a

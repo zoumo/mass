@@ -158,6 +158,15 @@ type githubPolicyRecord struct {
 	Recovery           *githubPolicyRecovery `json:"recovery,omitempty"`
 }
 
+func (p *githubPolicyRecord) sameDiscussionPolicy(other githubPolicyRecord) bool {
+	sameRecovery := p.Recovery == other.Recovery ||
+		(p.Recovery != nil && other.Recovery != nil && *p.Recovery == *other.Recovery)
+	return p.State == other.State && p.Reason == other.Reason && p.Admitted == other.Admitted &&
+		p.EverFollowed == other.EverFollowed && p.Suspended == other.Suspended &&
+		p.BaselineNeeded == other.BaselineNeeded && p.LabelChangePending == other.LabelChangePending &&
+		p.LastEventAt.Equal(other.LastEventAt) && sameRecovery && !githubLabelsChanged(p.Labels, other.Labels)
+}
+
 func (p *githubPolicyRecord) recordGitHubEvents(observations []githubObservation) {
 	for _, item := range observations {
 		if item.Kind == "" {

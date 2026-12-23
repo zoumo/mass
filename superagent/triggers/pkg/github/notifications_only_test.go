@@ -158,3 +158,97 @@ func TestGitHubRejectedPullNotificationStopsTrackedCI(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubMigratedPendingIssueRetriesWithoutNotification(t *testing.T) {
+	const repo = "demo/project"
+	ctx := t.Context()
+	config := githubConfig{
+		AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+		Repositories: []githubRepository{{Repository: repo}},
+	}
+	store, closeStore, err := openGitHubStore(ctx, config)
+	require.NoError(t, err)
+	insertLegacyPending(t, store, repo, "first", "issues", 42)
+	insertLegacyPending(t, store, repo, "second", "issues", 42)
+	insertLegacyPending(t, store, repo, "blocked", "issues", 43)
+	insertLegacyPending(t, store, repo, "temporary-failure", "issues", 44)
+	closeStore()
+
+	config.LabelFilterEnabled = true
+	store, closeStore, err = openGitHubStore(ctx, config)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if closeStore != nil {
+			closeStore()
+		}
+	})
+	var unavailable atomic.Bool
+	unavailable.Store(true)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet && request.URL.Path == "/notifications" {
+			_, _ = io.WriteString(w, `[]`)
+			return
+		}
+		query, variables := githubDiscussionQuery(t, request)
+		number, _ := variables["number"].(float64)
+		if !strings.Contains(query, "issue(number:") || number < 42 || number > 44 {
+			t.Errorf("unexpected GitHub read without a notification: %s %v", query, variables)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if number == 44 && unavailable.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		labels := []any{map[string]string{"name": githubLabelFollowUp}}
+		if number == 43 {
+			labels = append(labels, map[string]string{"name": githubLabelIgnore})
+		}
+		fields := map[string]any{
+			"state": "OPEN", "labels": githubDiscussionPage(labels, ""),
+		}
+		switch {
+		case strings.Contains(query, "comments("):
+			if number == 43 {
+				t.Error("blocked Issue read discussion")
+			}
+			comment := githubDiscussionInlineFixture(501, time.Now().UTC().Add(-time.Hour))
+			comment["url"] = githubObjectURL(repo, "issues", int(number)) + "#issuecomment-501"
+			fields = map[string]any{"comments": githubDiscussionPage([]any{comment}, "")}
+		case strings.Contains(query, "updatedAt"):
+			fields = githubDiscussionIssueFixture(time.Now().UTC().Add(-time.Hour))
+			fields["number"], fields["labels"] = number, githubDiscussionPage(labels, "")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": githubDiscussionSubject("issue", fields)})
+	}))
+	t.Cleanup(upstream.Close)
+	coreServer, recorder := newPolicyCoreServer(t)
+	t.Cleanup(coreServer.Close)
+	core, err := coreclient.New(coreServer.URL, time.Second, strings.Repeat("x", 32), githubSource, "1")
+	require.NoError(t, err)
+	trigger := githubTrigger{
+		config: config, store: store, core: core, api: newGitHubAPI(upstream.URL, "fixture", time.Second),
+		interval: time.Second, log: json.NewEncoder(io.Discard), outboxNext: time.Now().Add(time.Hour),
+	}
+	require.NoError(t, trigger.round(ctx))
+	require.Equal(t, []string{"first", "second"}, recorder.submitted(), "verified legacy items retain their original delivery identities and order")
+	require.Equal(t, 1, policyPendingCount(t, store, repo, "github_ignore"))
+	require.Equal(t, 1, policyPendingCount(t, store, repo, ""), "failed label reads retain pending work")
+	allowed, err := store.loadGitHubObject(repo, githubObjectID{Kind: githubObjectIssueKind, Repository: repo, Number: 42})
+	require.NoError(t, err)
+	require.False(t, allowed.Policy.BaselineNeeded)
+	require.Contains(t, allowed.Items, "issue_comment/501", "pending recovery records its baseline without a new Message")
+	require.False(t, allowed.Stream.Active, "pending recovery must not create a periodic readback")
+
+	closeStore()
+	store, closeStore, err = openGitHubStore(ctx, config)
+	require.NoError(t, err)
+	trigger.store = store
+	unavailable.Store(false)
+	_, err = store.db.ExecContext(ctx, `UPDATE github_streams SET next_attempt_at = 0
+		WHERE account_id = '1' AND repository = ? AND scope = 'object/issue/44'`, repo)
+	require.NoError(t, err)
+	require.NoError(t, trigger.round(ctx))
+	require.Equal(t, []string{"first", "second", "temporary-failure"}, recorder.submitted())
+	require.Zero(t, policyPendingCount(t, store, repo, ""))
+}
