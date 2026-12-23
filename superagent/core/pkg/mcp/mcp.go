@@ -18,9 +18,18 @@ func ObjectSchema(props map[string]any, required ...string) map[string]any {
 func StringSchema() map[string]any { return map[string]any{"type": "string", "minLength": 1} }
 
 const (
-	CUAPath     = "/apis/mcp/cua"
-	BindingMeta = "mass.dev/session-binding"
+	CUAPath             = "/apis/mcp/cua"
+	BindingMeta         = "mass.dev/session-binding"
+	BridgeServerName    = "mass-superagent"
+	BridgeFileName      = "mcp-bridge.json"
+	BridgeTokenFileName = "mcp-bridge.token"
 )
+
+// BridgeConfig locates the running Core Code Mode MCP endpoint and bearer token.
+type BridgeConfig struct {
+	CoreURL   string `json:"coreURL"`
+	TokenFile string `json:"tokenFile"`
+}
 
 func BindingIdentity(b sessionpkg.SessionBinding) map[string]any {
 	identity := map[string]any{

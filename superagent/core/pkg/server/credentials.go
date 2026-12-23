@@ -5,33 +5,50 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 
+	"github.com/zoumo/mass/internal/httpaddress"
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
 const (
-	credentialsDir   = "credentials"
-	adminTokenFile   = "admin.token"
-	triggerTokenFile = "triggers.token"
+	credentialsDir     = "credentials"
+	adminTokenFile     = "admin.token"
+	triggerTokenFile   = "triggers.token"
+	mcpBridgeTokenFile = mcppkg.BridgeTokenFileName
 )
 
 type instanceCredentials struct {
-	adminToken   string
-	triggerToken string
-	triggerHash  [32]byte
+	adminToken     string
+	triggerToken   string
+	triggerHash    [32]byte
+	mcpBridgeToken string
 }
 
 // AdminTokenPath locates the instance admin token without initializing Core.
 func (c Config) AdminTokenPath() string {
 	return filepath.Join(c.DataDir, credentialsDir, adminTokenFile)
+}
+
+// MCPBridgeTokenPath locates the Code Mode MCP bridge token file.
+func (c Config) MCPBridgeTokenPath() string {
+	return filepath.Join(c.DataDir, credentialsDir, mcpBridgeTokenFile)
+}
+
+// MCPBridgeConfigPath locates the dynamic Code Mode MCP discovery file.
+func (c Config) MCPBridgeConfigPath() string {
+	return filepath.Join(c.DataDir, mcppkg.BridgeFileName)
 }
 
 func (c Config) credentialsPath() string { return filepath.Join(c.DataDir, credentialsDir) }
@@ -64,7 +81,11 @@ func (c Config) CheckUpstreamToken(token, triggerToken string) error {
 			return err
 		}
 	}
-	if token == triggerToken || token == admin || token == external.token || strings.HasPrefix(token, roleTokenPrefix+"_") {
+	bridge, err := readCredential(c.MCPBridgeTokenPath(), mcpBridgeTokenFile, true)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if token == triggerToken || token == admin || (bridge != "" && token == bridge) || token == external.token || strings.HasPrefix(token, roleTokenPrefix+"_") {
 		return errors.New("native service credentials must be distinct from Core credentials")
 	}
 	return nil
@@ -99,6 +120,7 @@ func (c Config) loadCredentials(create bool) (instanceCredentials, error) {
 	}{
 		{adminTokenFile, &credentials.adminToken},
 		{triggerTokenFile, &credentials.triggerToken},
+		{mcpBridgeTokenFile, &credentials.mcpBridgeToken},
 	} {
 		path := filepath.Join(dir, file.name)
 		token, err := readCredential(path, file.name, true)
@@ -116,8 +138,10 @@ func (c Config) loadCredentials(create bool) (instanceCredentials, error) {
 		}
 		*file.value = token
 	}
-	if credentials.adminToken == credentials.triggerToken {
-		return instanceCredentials{}, model.Problem("invalid_argument", "admin.token and triggers.token must contain distinct tokens")
+	if credentials.adminToken == credentials.triggerToken ||
+		credentials.adminToken == credentials.mcpBridgeToken ||
+		credentials.triggerToken == credentials.mcpBridgeToken {
+		return instanceCredentials{}, model.Problem("invalid_argument", "admin.token, triggers.token, and mcp-bridge.token must contain distinct tokens")
 	}
 	credentials.triggerHash = sha256.Sum256([]byte(credentials.triggerToken))
 	return credentials, nil
@@ -191,13 +215,83 @@ func createCredential(path string) (string, error) {
 }
 
 func syncCredentialDirectory(path string) error {
+	return syncDirectory(path, "Core credentials directory")
+}
+
+func syncDirectory(path, label string) error {
 	dir, err := os.Open(path)
 	if err == nil {
 		defer dir.Close()
 		err = dir.Sync()
 	}
 	if err != nil {
-		return model.Problem("unavailable", "cannot sync Core credentials directory")
+		return model.Problem("unavailable", "cannot sync "+label)
 	}
 	return nil
+}
+
+func originFromHostPort(host, port string) *url.URL {
+	ip := net.ParseIP(host)
+	if host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+		if ip != nil && ip.To4() == nil {
+			host = "::1"
+		}
+	}
+	return &url.URL{Scheme: "http", Host: net.JoinHostPort(host, port)}
+}
+
+func (c Config) mcpBridgeOrigin(listenerAddr net.Addr) (string, error) {
+	if c.ExternalURL != "" {
+		u, err := httpaddress.ParseOrigin(c.ExternalURL)
+		if err != nil {
+			return "", model.Problem("invalid_argument", "externalURL "+err.Error())
+		}
+		return u.String(), nil
+	}
+	if listenerAddr == nil {
+		return "", model.Problem("unavailable", "Core listener address is unavailable")
+	}
+	host, port, err := net.SplitHostPort(listenerAddr.String())
+	if err != nil {
+		return "", model.Problem("unavailable", "Core listener address is invalid")
+	}
+	return originFromHostPort(host, port).String(), nil
+}
+
+func (c Config) writeMCPBridgeConfig(listenerAddr net.Addr) error {
+	coreURL, err := c.mcpBridgeOrigin(listenerAddr)
+	if err != nil {
+		return err
+	}
+	tokenFile, err := filepath.Abs(c.MCPBridgeTokenPath())
+	if err != nil {
+		return model.Problem("unavailable", "cannot resolve MCP bridge token path")
+	}
+	payload, err := json.Marshal(mcppkg.BridgeConfig{CoreURL: coreURL, TokenFile: tokenFile})
+	if err != nil {
+		return model.Problem("unavailable", "cannot encode MCP bridge configuration")
+	}
+	target := c.MCPBridgeConfigPath()
+	dir := filepath.Dir(target)
+	failure := model.Problem("unavailable", "cannot write "+mcppkg.BridgeFileName)
+	temp, err := os.CreateTemp(dir, ".mcp-bridge-*")
+	if err != nil {
+		return failure
+	}
+	defer func() { _ = os.Remove(temp.Name()) }()
+	if err := temp.Chmod(0o600); err != nil {
+		_ = temp.Close()
+		return failure
+	}
+	_, writeErr := temp.Write(append(payload, '\n'))
+	syncErr := temp.Sync()
+	closeErr := temp.Close()
+	if errors.Join(writeErr, syncErr, closeErr) != nil {
+		return failure
+	}
+	if err := os.Rename(temp.Name(), target); err != nil {
+		return failure
+	}
+	return syncDirectory(dir, "Core data directory")
 }

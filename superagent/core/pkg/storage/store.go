@@ -140,7 +140,7 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 	if err != nil {
 		return nil, model.Problem("unavailable", "cannot inspect data directory")
 	}
-	allowed := map[string]bool{".core.lock": true, "core.sqlite": true, "core.sqlite-wal": true, "core.sqlite-shm": true}
+	allowed := map[string]bool{".core.lock": true, "core.sqlite": true, "core.sqlite-wal": true, "core.sqlite-shm": true, "mcp-bridge.json": true}
 	workspace, relativeWorkspace := c.RouterWorkspace, ""
 	if rel, relErr := filepath.Rel(c.DataDir, workspace); relErr == nil && rel != "." && filepath.IsLocal(rel) {
 		relativeWorkspace = rel
