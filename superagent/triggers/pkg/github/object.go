@@ -118,6 +118,9 @@ func (t *githubTrigger) recordGitHubObjectReadFailure(repo githubRepository, obj
 	}
 	policy, _ := applyGitHubPolicyObservation(githubPolicyFromState(state), observation, readErr.Error())
 	stream := githubWatchStream(state.Stream, started, finished, t.interval, readErr, true)
+	if t.api.pauseUntil.After(stream.NextAttemptAt) {
+		stream.NextAttemptAt = t.api.pauseUntil
+	}
 	watch := stream
 	err := t.store.commitGitHubObject(githubObjectCommit{
 		Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
@@ -287,6 +290,18 @@ func (t *githubTrigger) verifyGitHubObjectDelivery(ctx context.Context, repo git
 	state, err := t.store.loadGitHubObject(repo.Repository, object)
 	if err != nil {
 		return githubPolicyRecord{}, errors.New("cannot read GitHub object policy")
+	}
+	if hasPending && state.Policy.BaselineNeeded {
+		if err := t.reconcileGitHubDiscussion(ctx, repo, object, object.scope(), state.Stream, githubNotice{Number: object.Number}); err != nil {
+			return githubPolicyRecord{}, err
+		}
+		state, err = t.store.loadGitHubObject(repo.Repository, object)
+		if err != nil {
+			return githubPolicyRecord{}, errors.New("cannot reload GitHub object policy")
+		}
+		if state.Policy.BaselineNeeded || ctx.Err() != nil {
+			return state.Policy, errGitHubDeliveryDeferred
+		}
 	}
 	started := time.Now().UTC()
 	labels, objectState, err := t.readGitHubObjectLabels(ctx, repo.Repository, object)

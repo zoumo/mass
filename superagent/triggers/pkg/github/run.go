@@ -252,7 +252,6 @@ func (t *githubTrigger) readBackDiscussionLegacy(ctx context.Context, repo githu
 }
 
 func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo githubRepository, scope string, stream githubStreamState) error {
-	started := time.Now().UTC()
 	stored, err := t.store.scopeItem(repo.Repository, scope, githubNoticeKey)
 	if err != nil {
 		return errors.New("cannot read GitHub readback snapshots")
@@ -269,14 +268,28 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	if !object.valid() {
 		return errors.New("invalid saved GitHub notification object")
 	}
+	return t.reconcileGitHubDiscussion(ctx, repo, object, scope, stream, notice)
+}
+
+func (t *githubTrigger) reconcileGitHubDiscussion(ctx context.Context, repo githubRepository, object githubObjectID,
+	scope string, stream githubStreamState, notice githubNotice,
+) error {
+	started := time.Now().UTC()
+	fromNotice := notice.ID != ""
 	state, err := t.store.loadGitHubObject(repo.Repository, object)
 	if err != nil {
 		return errors.New("cannot read GitHub object state")
 	}
+	if !fromNotice && (!state.Policy.BaselineNeeded || object.Kind != githubObjectIssueKind) {
+		return nil
+	}
 	key := githubDiscussionKey{repository: repo.Repository, scope: scope}
 	scan := t.discussions[key]
-	reuse := scan != nil && scan.notice.Number == notice.Number && scan.notice.Pull == notice.Pull &&
-		scan.object.Key != "" && scan.policyRevision == state.Policy.Revision
+	if scan != nil && (scan.notice.Number != notice.Number || scan.notice.Pull != notice.Pull ||
+		!scan.policy.sameDiscussionPolicy(state.Policy)) {
+		scan = nil
+	}
+	reuse := scan != nil && scan.policy.Revision == state.Policy.Revision
 	var observation githubObservation
 	var pullRecord *githubPullRecord
 	var labels []string
@@ -286,7 +299,6 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		observation, pullRecord = scan.object, scan.pull
 		labels, objectState = scan.labels, scan.objectState
 	} else {
-		scan = nil
 		if err := budget.take(ctx); err != nil {
 			return nil //nolint:nilerr // A yielded budget stops this poll cycle.
 		}
@@ -301,7 +313,13 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 			if err := t.recordGitHubObjectReadFailure(repo, object, state, started, err); err != nil {
 				return err
 			}
+			if !fromNotice {
+				return nil
+			}
 			return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, err)
+		}
+		if scan != nil && githubLabelsChanged(scan.labels, labels) {
+			scan = nil
 		}
 	}
 	checked := time.Now().UTC()
@@ -311,6 +329,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	}, "")
 	if mode == githubPolicyModeBlocked {
 		delete(t.discussions, key)
+		delete(t.discussions, githubDiscussionKey{repository: repo.Repository, scope: object.scope()})
 		next.LabelChangePending = false
 		watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
 		notifyDone := githubNotificationCompleteStream(stream, started)
@@ -319,19 +338,22 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 			Observations: []githubObservation{stripGitHubObservationKind(observation)},
 		}
 		scopeWrite.Stream.Items = state.Items
-		notificationWrite := githubObjectScopeWrite{
-			Repository: repo.Repository, Scope: scope, Stream: notifyDone, Aux: true,
+		scopes := []githubObjectScopeWrite{scopeWrite}
+		if fromNotice {
+			scopes = append(scopes, githubObjectScopeWrite{
+				Repository: repo.Repository, Scope: scope, Stream: notifyDone, Aux: true,
+			})
 		}
 		err := t.store.commitGitHubObject(githubObjectCommit{
 			Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
-			Policy: next, Watch: &watch, Scopes: []githubObjectScopeWrite{scopeWrite, notificationWrite},
+			Policy: next, Watch: &watch, Scopes: scopes,
 			SettlePending: true, RejectCode: githubObjectRejectCode(next),
 			StopTracking: notice.Pull,
 			PauseUntil:   t.api.pauseUntil, EnabledAt: stream.EnabledAt,
 		})
 		return ignoredGitHubObjectConflict(err)
 	}
-	if mode == githubPolicyModeRecover && (state.Policy.State != githubPolicyRecovering || pullRecord != nil && !reuse) {
+	if mode == githubPolicyModeRecover && (state.Policy.State != githubPolicyRecovering || pullRecord != nil && scan == nil) {
 		delete(t.discussions, key)
 		scan = nil
 		watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
@@ -363,7 +385,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		newerNotice = notice.UpdatedAt.After(scan.notice.UpdatedAt)
 	}
 	scan.object, scan.pull = observation, pullRecord
-	scan.policyRevision, scan.labels, scan.objectState = state.Policy.Revision, labels, objectState
+	scan.policy, scan.labels, scan.objectState = state.Policy, labels, objectState
 	err = scan.readPages(ctx, &budget, t.api, repo.Repository)
 	t.discardGitHubDiscussionScanOnFailure(key, err)
 	if ctx.Err() != nil {
@@ -388,8 +410,8 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	discussionState := state.Stream
 	discussionState.EnabledAt = stream.EnabledAt
 	discussionState.Items = state.Items
-	protect := repo.repliesEnabled()
-	if !protect {
+	protect := fromNotice && repo.repliesEnabled()
+	if fromNotice && !protect {
 		protect, err = t.store.outboxObjectDiscussion(repo.Repository, object)
 		if err != nil {
 			return errors.New("cannot read GitHub Outbox object evidence")
@@ -423,8 +445,6 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	next.LastAttemptAt = checked
 	labelsChanged := state.consumeGitHubLabelChange(labels, &next)
 	observations := make([]githubObservation, 0, 1+len(discussion))
-	settle := false
-	rejectCode := ""
 	switch mode {
 	case githubPolicyModeAdmit:
 		for i := range discussion {
@@ -444,8 +464,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		}
 		next.BaselineNeeded = false
 		next.Suspended = false
-		settle = true
-		rejectCode = "github_object_unverified"
+		delete(t.discussions, githubDiscussionKey{repository: repo.Repository, scope: object.scope()})
 		observations = append(observations, discussion...)
 		next.markGitHubBaseline(checked, observations)
 	case githubPolicyModeRecover:
@@ -503,14 +522,24 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		}
 		next.recordGitHubEvents(observations)
 	}
-	for i := range observations {
-		observations[i] = observations[i].withNoticeContext(notice)
-	}
 	watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
+	if fromNotice {
+		for i := range observations {
+			observations[i] = observations[i].withNoticeContext(notice)
+		}
+	}
 	scopeWrite := githubObjectScopeWrite{
 		Repository: repo.Repository, Scope: object.scope(), Stream: watch, Observations: observations,
 	}
 	scopeWrite.Stream.Items = state.Items
+	commit := githubObjectCommit{
+		Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
+		Policy: next, Watch: &watch, Scopes: []githubObjectScopeWrite{scopeWrite}, TrackPull: pullRecord,
+		PauseUntil: t.api.pauseUntil, EnabledAt: stream.EnabledAt,
+	}
+	if !fromNotice {
+		return ignoredGitHubObjectConflict(t.store.commitGitHubObject(commit))
+	}
 	notifyDone := githubNotificationCompleteStream(stream, started)
 	if newerNotice {
 		notifyDone.Active = true
@@ -530,12 +559,8 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	for _, item := range observations {
 		notificationWrite.Observations = append(notificationWrite.Observations, stripGitHubObservationKind(item))
 	}
-	err = t.store.commitGitHubObject(githubObjectCommit{
-		Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
-		Policy: next, Watch: &watch, Scopes: []githubObjectScopeWrite{scopeWrite, notificationWrite},
-		SettlePending: settle, RejectCode: rejectCode, TrackPull: pullRecord,
-		PauseUntil: t.api.pauseUntil, EnabledAt: stream.EnabledAt,
-	})
+	commit.Scopes = append(commit.Scopes, notificationWrite)
+	err = t.store.commitGitHubObject(commit)
 	if errors.Is(err, errGitHubObjectConflict) || errors.Is(err, errGitHubObjectStale) {
 		return nil
 	}

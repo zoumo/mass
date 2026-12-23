@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -125,6 +126,8 @@ type trackedCIUpstream struct {
 	labels                []any
 	limit                 bool
 	discussionUnavailable bool
+	commentPages          int
+	commentAt             time.Time
 }
 
 func (s *trackedCIUpstream) push(head, merge string) {
@@ -146,6 +149,76 @@ func trackedCISuite(run, workflow, event string, number, attempt int, status, co
 
 const trackedCITestScope = "tracked/42"
 
+func TestGitHubTrackedCIDoesNotStarveDiscussionPagination(t *testing.T) {
+	for _, scenario := range []string{"unchanged policy", "ignore added", "recovering"} {
+		t.Run(scenario, func(t *testing.T) {
+			fixture := newTrackedCIFixture(t)
+			fixture.trigger.interval = time.Second
+			head := strings.Repeat("a", 40)
+			fixture.readNotice()
+			fixture.deliver()
+			fixture.poll("pull", head)
+
+			if scenario == "recovering" {
+				fixture.update(func(state *trackedCIUpstream) {
+					state.labels = []any{map[string]string{"name": githubLabelIgnore}}
+				})
+				fixture.poll("pull")
+				fixture.update(func(state *trackedCIUpstream) { state.labels = nil })
+			}
+			pages := githubDiscussionRequestsPerRound + 3
+			fixture.update(func(state *trackedCIUpstream) {
+				state.commentPages = pages
+				state.commentAt = time.Now().UTC()
+			})
+			scope := fixture.readNotice()
+			require.Empty(t, fixture.pending(), "the first page batch must not publish partial discussion")
+			if scenario == "ignore added" {
+				fixture.update(func(state *trackedCIUpstream) {
+					state.labels = []any{map[string]string{"name": githubLabelIgnore}}
+				})
+				fixture.poll("pull")
+			} else {
+				fixture.poll("pull", head)
+			}
+			if scenario == "unchanged policy" {
+				insertLegacyPending(t, fixture.trigger.store, fixture.repo.Repository, "already-queued", "pull", 42)
+				fixture.deliver()
+				require.Empty(t, fixture.pending(), "a queue receipt may also advance the stored policy version")
+			}
+			for range 3 {
+				require.NoError(t, fixture.trigger.pollReadbacks(t.Context(), "discussion", githubNoticePrefix))
+				if scenario != "ignore added" {
+					fixture.poll("pull", head)
+				}
+			}
+			notice, err := fixture.trigger.store.stream(fixture.repo.Repository, scope)
+			require.NoError(t, err)
+			fixture.mu.Lock()
+			cursors := append([]string(nil), fixture.commentCursors...)
+			fixture.mu.Unlock()
+			if scenario == "ignore added" {
+				require.Len(t, cursors, githubDiscussionRequestsPerRound-1)
+				require.Empty(t, fixture.pending())
+				require.Equal(t, githubReasonIgnore, fixture.policy().Reason)
+			} else {
+				require.Len(t, cursors, pages, "discussion cursors after successful CI polls: %v", cursors)
+				require.Empty(t, cursors[0])
+				for page := 1; page < pages; page++ {
+					require.Equal(t, strconv.Itoa(page), cursors[page])
+				}
+				if scenario == "recovering" {
+					require.Empty(t, fixture.pending(), "a completed recovery baseline must stay silent")
+					require.Equal(t, githubPolicyFollow, fixture.policy().State)
+				} else {
+					require.Len(t, fixture.pending(), pages)
+				}
+			}
+			require.False(t, notice.Active)
+		})
+	}
+}
+
 type trackedCIFixture struct {
 	t               *testing.T
 	repo            githubRepository
@@ -155,6 +228,7 @@ type trackedCIFixture struct {
 	mu              sync.Mutex
 	upstream        trackedCIUpstream
 	requests        []string
+	commentCursors  []string
 	coreIDs         []string
 	coreUnavailable bool
 }
@@ -232,6 +306,18 @@ func (f *trackedCIFixture) serveUpstream(w http.ResponseWriter, request *http.Re
 			field = "reviewThreads"
 		case strings.Contains(query, "reviews("):
 			field = "reviews"
+		case state.commentPages > 0:
+			cursor, _ := variables["cursor"].(string)
+			f.commentCursors = append(f.commentCursors, cursor)
+			index, _ := strconv.Atoi(cursor)
+			next := ""
+			if index+1 < state.commentPages {
+				next = strconv.Itoa(index + 1)
+			}
+			id := 80 + index
+			comment := githubDiscussionInlineFixture(id, state.commentAt)
+			comment["url"] = githubObjectURL(f.repo.Repository, "pull", 42) + "#issuecomment-" + strconv.Itoa(id)
+			page = githubDiscussionPage([]any{comment}, next)
 		}
 		subject = githubDiscussionSubject("pullRequest", map[string]any{field: page})
 	}

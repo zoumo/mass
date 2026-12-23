@@ -29,16 +29,16 @@ func (b *githubDiscussionBudget) take(ctx context.Context) error {
 type githubDiscussionKey struct{ repository, scope string }
 
 type githubDiscussionScan struct {
-	notice         githubNotice
-	object         githubObservation
-	pull           *githubPullRecord
-	policyRevision uint64
-	labels         []string
-	objectState    string
-	main           githubDiscussionPages[githubDiscussionComment]
-	reviews        githubDiscussionPages[githubReview]
-	inline         githubInlineScan
-	authorIDs      map[int64]uint64
+	notice      githubNotice
+	object      githubObservation
+	pull        *githubPullRecord
+	policy      githubPolicyRecord
+	labels      []string
+	objectState string
+	main        githubDiscussionPages[githubDiscussionComment]
+	reviews     githubDiscussionPages[githubReview]
+	inline      githubInlineScan
+	authorIDs   map[int64]uint64
 }
 
 type githubDiscussionPages[T any] struct {
