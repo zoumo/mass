@@ -233,7 +233,125 @@ type trackedCIFixture struct {
 	coreUnavailable bool
 }
 
+func TestGitHubTrackedCIFirstNoticeSurvivesDiscussionFailure(t *testing.T) {
+	for _, filter := range []bool{false, true} {
+		t.Run("filter="+strconv.FormatBool(filter), func(t *testing.T) {
+			fixture := newTrackedCIFixtureWithFilter(t, filter)
+			head := strings.Repeat("a", 40)
+			fixture.update(func(state *trackedCIUpstream) { state.discussionUnavailable = true })
+			scope := fixture.readNotice()
+			fixture.poll("pull", head)
+			require.True(t, fixture.tracked().Active)
+			fixture.restart()
+			fixture.update(func(state *trackedCIUpstream) {
+				state.suites[head] = []any{trackedCISuite("during", "test", "pull_request", 1, 1, "COMPLETED", "SUCCESS", head)}
+			})
+			fixture.poll("pull", head)
+			require.Equal(t, []string{"during/1/success"}, fixture.pendingRuns())
+			fixture.deliver()
+			require.Len(t, fixture.submitted(), 1)
+			notice, err := fixture.trigger.store.stream(fixture.repo.Repository, scope)
+			require.NoError(t, err)
+			require.True(t, notice.Active)
+			require.Equal(t, "github_http_503", notice.LastError)
+			fixture.update(func(state *trackedCIUpstream) { state.discussionUnavailable = false })
+			require.NoError(t, fixture.trigger.readBack(t.Context(), fixture.repo, scope))
+			require.Len(t, fixture.pending(), 1)
+			require.Equal(t, "notification_received", policySubmissionMeta(t, fixture.pending()[0])["observation"])
+			fixture.poll("pull", head)
+			require.Len(t, fixture.pending(), 1, "discussion retry must not replay CI")
+		})
+	}
+}
+
+func TestGitHubTrackedCIQueuedDeliveryAtTerminal(t *testing.T) {
+	for _, filter := range []bool{false, true} {
+		for _, terminal := range []struct {
+			name, state, rejection string
+		}{
+			{"closed", "CLOSED", "github_pull_closed"},
+			{"merged", "MERGED", "github_pull_closed"},
+			{"ignore takes priority", "CLOSED", "github_ignore"},
+		} {
+			if !filter && terminal.rejection == "github_ignore" {
+				continue
+			}
+			for _, entry := range []string{"poll", "notification", "delivery"} {
+				t.Run("filter="+strconv.FormatBool(filter)+"/"+terminal.name+"/"+entry, func(t *testing.T) {
+					fixture := newTrackedCIFixtureWithFilter(t, filter)
+					head := strings.Repeat("a", 40)
+					fixture.readNotice()
+					fixture.deliver()
+					fixture.poll("pull", head)
+					if filter {
+						insertLegacyPending(t, fixture.trigger.store, fixture.repo.Repository, "discussion", "pull", 42)
+					}
+					fixture.update(func(state *trackedCIUpstream) {
+						state.suites[head] = []any{trackedCISuite("queued", "test", "pull_request", 1, 1, "COMPLETED", "SUCCESS", head)}
+					})
+					fixture.poll("pull", head)
+					if !filter {
+						insertLegacyPending(t, fixture.trigger.store, fixture.repo.Repository, "discussion", "pull", 42)
+					}
+					queued := fixture.pending()
+					require.Len(t, queued, 2)
+					ci := queued[0]
+					if filter {
+						ci = queued[1]
+					}
+					ciID := ci.Message.SourceMessageID
+					require.Equal(t, "actions_completed", policySubmissionMeta(t, ci)["observation"])
+					fixture.update(func(state *trackedCIUpstream) {
+						state.state = terminal.state
+						if terminal.rejection == "github_ignore" {
+							state.labels = []any{map[string]string{"name": githubLabelIgnore}}
+						}
+					})
+					fixture.setCoreUnavailable(true)
+					switch entry {
+					case "poll":
+						fixture.poll("pull")
+					case "notification":
+						fixture.readNotice()
+					case "delivery":
+						fixture.deliver()
+						if !filter {
+							require.True(t, fixture.tracked().Active, "filter off does not check GitHub before delivery")
+							fixture.poll("pull")
+						}
+					}
+					require.False(t, fixture.tracked().Active)
+					fixture.poll()
+					if entry != "delivery" {
+						fixture.deliver()
+					}
+					fixture.restart()
+					fixture.setCoreUnavailable(false)
+					fixture.deliver()
+					ids := fixture.submitted()[1:]
+					if terminal.rejection == "github_ignore" {
+						require.Empty(t, ids)
+						require.Equal(t, 2, policyPendingCount(t, fixture.trigger.store, fixture.repo.Repository, terminal.rejection))
+					} else if filter {
+						require.Equal(t, []string{ciID, ciID}, ids)
+						require.Equal(t, 1, policyPendingCount(t, fixture.trigger.store, fixture.repo.Repository, terminal.rejection))
+					} else {
+						require.Equal(t, []string{ciID, ciID, "discussion"}, ids)
+					}
+					require.Empty(t, fixture.pending())
+				})
+			}
+		}
+	}
+}
+
 func newTrackedCIFixture(t *testing.T) *trackedCIFixture {
+	t.Helper()
+	return newTrackedCIFixtureWithFilter(t, true)
+}
+
+func newTrackedCIFixtureWithFilter(t *testing.T, filter bool) *trackedCIFixture {
+	t.Helper()
 	now := time.Now().UTC().Truncate(time.Second)
 	fixture := &trackedCIFixture{
 		t: t, repo: githubRepository{Repository: "demo/project"}, noticeVersion: now,
@@ -246,7 +364,7 @@ func newTrackedCIFixture(t *testing.T) *trackedCIFixture {
 	core, err := coreclient.New(coreServer.URL, time.Second, strings.Repeat("x", 32), githubSource, "1")
 	require.NoError(t, err)
 	config := githubConfig{
-		AccountID: "1", LabelFilterEnabled: true, DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+		AccountID: "1", LabelFilterEnabled: filter, DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
 		Repositories: []githubRepository{fixture.repo},
 	}
 	fixture.trigger = githubTrigger{
@@ -287,7 +405,9 @@ func (f *trackedCIFixture) serveUpstream(w http.ResponseWriter, request *http.Re
 		pull := githubDiscussionPullFixture(state.updated)
 		pull["createdAt"] = state.updated.Add(-time.Hour)
 		pull["state"], pull["headRefOid"] = state.state, state.head
-		pull["labels"] = labels
+		if strings.Contains(query, "labels(") {
+			pull["labels"] = labels
+		}
 		if state.merge != "" {
 			pull["mergeable"] = "MERGEABLE"
 			pull["potentialMergeCommit"] = map[string]string{"oid": state.merge}

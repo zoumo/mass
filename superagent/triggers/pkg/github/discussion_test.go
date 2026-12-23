@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/shurcooL/githubv4"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
@@ -126,6 +127,11 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 		cursor, _ := variables["cursor"].(string)
 		var data map[string]any
 		switch {
+		case strings.Contains(query, "checkSuites("):
+			assert.Equal(t, strings.Repeat("b", 40), variables["oid"])
+			data = map[string]any{"repository": map[string]any{
+				"object": map[string]any{"oid": variables["oid"], "checkSuites": githubDiscussionPage([]any{}, "")},
+			}}
 		case strings.Contains(query, "node(id:"):
 			attempt := continuationCalls.Add(1)
 			if variables["id"] != "long-thread" || (cursor != "inline-first" && cursor != "inline-next") {
@@ -224,7 +230,12 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 	}
 
 	require.NoError(t, adapter.round(ctx))
-	require.EqualValues(t, 8, bigCalls.Load())
+	const ciRequests int32 = 2
+	require.EqualValues(t, githubDiscussionRequestsPerRound, bigCalls.Load()-ciRequests)
+	tracked, err := adapter.store.stream(big.Repository, "tracked/42")
+	require.NoError(t, err)
+	require.False(t, tracked.LastSuccessAt.IsZero(), "CI already baselines while discussion is incomplete")
+	require.Empty(t, tracked.LastError)
 	require.Zero(t, continuationCalls.Load())
 	assertPartial()
 	state, err := adapter.store.stream(side.Repository, sideScope)
@@ -248,7 +259,7 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 		require.NoError(t, adapter.pollReadbacks(ctx, "discussion", githubNoticePrefix))
 	}
 	poll()
-	require.EqualValues(t, 9, bigCalls.Load())
+	require.EqualValues(t, 9, bigCalls.Load()-ciRequests)
 	assertPartial()
 	state, err = adapter.store.stream(big.Repository, bigScope)
 	require.NoError(t, err)
@@ -257,12 +268,12 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 	require.NoError(t, err)
 	require.True(t, pause.After(time.Now().Add(time.Minute)))
 	poll()
-	require.EqualValues(t, 9, bigCalls.Load())
+	require.EqualValues(t, 9, bigCalls.Load()-ciRequests)
 
 	adapter.api.pauseUntil, state.NextAttemptAt = time.Time{}, time.Time{}
 	require.NoError(t, adapter.store.savePoll(big.Repository, bigScope, state, time.Time{}))
 	poll()
-	require.EqualValues(t, 10, bigCalls.Load())
+	require.EqualValues(t, 10, bigCalls.Load()-ciRequests)
 	assertPartial()
 	state, err = adapter.store.stream(big.Repository, bigScope)
 	require.NoError(t, err)
@@ -271,7 +282,7 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 	state.NextAttemptAt = time.Time{}
 	require.NoError(t, adapter.store.savePoll(big.Repository, bigScope, state, time.Time{}))
 	poll()
-	require.EqualValues(t, 12, bigCalls.Load())
+	require.EqualValues(t, 12, bigCalls.Load()-ciRequests)
 	require.EqualValues(t, 4, continuationCalls.Load())
 	first := githubDiscussionQueued(t, adapter.store, big.Repository)
 	require.Len(t, first, 9)
@@ -289,17 +300,17 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 	require.Empty(t, state.LastError)
 
 	poll()
-	require.EqualValues(t, 20, bigCalls.Load())
+	require.EqualValues(t, 20, bigCalls.Load()-ciRequests)
 	require.Equal(t, first, githubDiscussionQueued(t, adapter.store, big.Repository))
 	poll()
-	require.EqualValues(t, 22, bigCalls.Load())
+	require.EqualValues(t, 22, bigCalls.Load()-ciRequests)
 	complete := githubDiscussionQueued(t, adapter.store, big.Repository)
 	require.Len(t, complete, len(first)+1)
 	require.Equal(t, first, complete[:len(first)])
 	require.Equal(t, "99", complete[len(first)]["objectId"])
 	require.Equal(t, notice.UpdatedAt.Format(time.RFC3339), complete[len(first)]["notificationUpdatedAt"])
 	poll()
-	require.EqualValues(t, 22, bigCalls.Load())
+	require.EqualValues(t, 22, bigCalls.Load()-ciRequests)
 }
 
 func TestGitHubDiscussionReadbackBoundsAuthorLookups(t *testing.T) {

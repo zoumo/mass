@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/shurcooL/githubv4"
+
+	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
 
 const (
@@ -43,6 +45,12 @@ type githubCISignal struct {
 	URL        string `json:"url,omitempty"`
 	Attempt    int    `json:"attempt"`
 	Event      string `json:"event,omitempty"`
+}
+
+func (s githubStore) registerGitHubPull(repo string, pull githubPullRecord, enabled time.Time) error {
+	return triggerdb.Transaction(s.db, func(tx *sql.Tx) error {
+		return s.trackGitHubPull(s.ctx, tx, repo, pull, enabled)
+	})
 }
 
 func (s githubStore) trackGitHubPull(ctx context.Context, tx *sql.Tx, repo string, pull githubPullRecord, enabled time.Time) error {
