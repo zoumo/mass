@@ -5,9 +5,9 @@ auth:
   # ghUser: your-github-login
   # tokenEnv: GITHUB_TRIGGER_TOKEN
 pollIntervalSeconds: 60
-# Default false keeps the original notification and readback behavior.
-# When true, only mass-agent/follow-up (open Issues) and mass-agent/ignore
-# (Issues and PRs) affect delivery. Restart to apply changes.
+# Notifications discover Issues and PRs regardless of this setting.
+# When true, require mass-agent/follow-up on open Issues and block
+# mass-agent/ignore on Issues and PRs. Restart to apply changes.
 labelFilterEnabled: false
 # Optional. Omit repos or set it to [] to accept notifications from
 # every repository accessible to the GitHub account without enabling replies.

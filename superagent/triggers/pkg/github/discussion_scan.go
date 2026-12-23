@@ -35,7 +35,6 @@ type githubDiscussionScan struct {
 	policyRevision uint64
 	labels         []string
 	objectState    string
-	pullOpen       bool
 	main           githubDiscussionPages[githubDiscussionComment]
 	reviews        githubDiscussionPages[githubReview]
 	inline         githubInlineScan

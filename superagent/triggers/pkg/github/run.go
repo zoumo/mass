@@ -83,18 +83,8 @@ func (t *githubTrigger) round(ctx context.Context) error {
 	if err := t.pollNotifications(ctx); err != nil {
 		return err
 	}
-	if t.config.LabelFilterEnabled {
-		if err := t.pollIssueScans(ctx); err != nil {
-			return err
-		}
-	}
 	if err := t.pollReadbacks(ctx, "discussion", githubNoticePrefix); err != nil {
 		return err
-	}
-	if t.config.LabelFilterEnabled {
-		if err := t.pollReadbacks(ctx, "discussion", githubObjectScopePrefix); err != nil {
-			return err
-		}
 	}
 	if err := t.pollReadbacks(ctx, "ci", githubTrackedPrefix); err != nil {
 		return err
@@ -127,13 +117,10 @@ func (t *githubTrigger) readBack(ctx context.Context, repo githubRepository, sco
 	if err != nil {
 		return errors.New("cannot read GitHub readback state")
 	}
-	if strings.HasPrefix(scope, githubObjectScopePrefix) {
-		if !t.config.LabelFilterEnabled {
+	if strings.HasPrefix(scope, githubNoticePrefix) {
+		if !stream.Active {
 			return nil
 		}
-		return t.readBackObject(ctx, repo, scope, stream)
-	}
-	if strings.HasPrefix(scope, githubNoticePrefix) {
 		return t.readBackDiscussion(ctx, repo, scope, stream)
 	}
 	stream.Items, err = t.store.scopeItems(repo.Repository, scope)
@@ -197,6 +184,11 @@ func (t *githubTrigger) readBackDiscussionLegacy(ctx context.Context, repo githu
 		if err = budget.take(ctx); err == nil {
 			object, pull, readErr := readGitHubNotifiedObject(ctx, t.api, repo, scan.notice, stream.EnabledAt, previous)
 			if readErr == nil {
+				if object.Meta["state"] != "open" {
+					delete(t.discussions, key)
+					return t.commitReadback(repo, scope, stream, started, time.Time{},
+						[]githubObservation{stripGitHubObservationKind(object)}, pull)
+				}
 				scan.object, scan.pull = object, pull
 			} else {
 				delete(t.discussions, key)
@@ -289,17 +281,16 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	var pullRecord *githubPullRecord
 	var labels []string
 	var objectState string
-	var pullOpen bool
 	budget := githubDiscussionBudget(githubDiscussionRequestsPerRound)
 	if reuse {
 		observation, pullRecord = scan.object, scan.pull
-		labels, objectState, pullOpen = scan.labels, scan.objectState, scan.pullOpen
+		labels, objectState = scan.labels, scan.objectState
 	} else {
+		scan = nil
 		if err := budget.take(ctx); err != nil {
 			return nil //nolint:nilerr // A yielded budget stops this poll cycle.
 		}
-		var pull *githubPull
-		observation, pull, pullRecord, labels, objectState, err = t.readGitHubObjectDetail(
+		observation, pullRecord, labels, objectState, err = t.readGitHubObjectDetail(
 			ctx, repo, object, state.Items[githubObjectKey], stream.EnabledAt,
 		)
 		if ctx.Err() != nil {
@@ -312,7 +303,6 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 			}
 			return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, err)
 		}
-		pullOpen = pull != nil && strings.EqualFold(pull.State, "open")
 	}
 	checked := time.Now().UTC()
 	next, mode := applyGitHubPolicyObservation(githubPolicyFromState(state), githubPolicyObservation{
@@ -336,7 +326,8 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 			Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
 			Policy: next, Watch: &watch, Scopes: []githubObjectScopeWrite{scopeWrite, notificationWrite},
 			SettlePending: true, RejectCode: githubObjectRejectCode(next),
-			PauseUntil: t.api.pauseUntil, EnabledAt: stream.EnabledAt,
+			StopTracking: notice.Pull,
+			PauseUntil:   t.api.pauseUntil, EnabledAt: stream.EnabledAt,
 		})
 		return ignoredGitHubObjectConflict(err)
 	}
@@ -372,7 +363,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		newerNotice = notice.UpdatedAt.After(scan.notice.UpdatedAt)
 	}
 	scan.object, scan.pull = observation, pullRecord
-	scan.policyRevision, scan.labels, scan.objectState, scan.pullOpen = state.Policy.Revision, labels, objectState, pullOpen
+	scan.policyRevision, scan.labels, scan.objectState = state.Policy.Revision, labels, objectState
 	err = scan.readPages(ctx, &budget, t.api, repo.Repository)
 	t.discardGitHubDiscussionScanOnFailure(key, err)
 	if ctx.Err() != nil {
@@ -467,8 +458,7 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 			next.Recovery = &githubPolicyRecovery{StartedAt: started}
 		}
 		next.Recovery.ObjectReady = true
-		closedPull := notice.Pull && !pullOpen
-		if object.Kind == githubObjectIssueKind || closedPull ||
+		if object.Kind == githubObjectIssueKind ||
 			pullRecord != nil && next.Recovery.coversGitHubPull(*pullRecord, started) {
 			next.State = githubPolicyFollow
 			next.Reason = ""
@@ -530,12 +520,16 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	}
 	scopeWrite.Stream.Items = state.Items
 	notifyDone := githubNotificationCompleteStream(stream, started)
+	if next.State == githubPolicyRecovering {
+		notifyDone.Active = true
+		notifyDone.NextAttemptAt = checked.Add(t.interval)
+	}
 	if newerNotice {
 		notifyDone.Active = true
 		notifyDone.NextAttemptAt = time.Now().UTC()
-		if t.api.pauseUntil.After(notifyDone.NextAttemptAt) {
-			notifyDone.NextAttemptAt = t.api.pauseUntil
-		}
+	}
+	if notifyDone.Active && t.api.pauseUntil.After(notifyDone.NextAttemptAt) {
+		notifyDone.NextAttemptAt = t.api.pauseUntil
 	}
 	notificationItems, err := t.store.scopeItems(repo.Repository, scope)
 	if err != nil {

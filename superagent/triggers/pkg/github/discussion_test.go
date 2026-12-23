@@ -63,7 +63,7 @@ func TestGitHubDiscussionReadbackJoinsInlineComments(t *testing.T) {
 		case strings.Contains(query, "reviews("):
 			data = githubDiscussionSubject("pullRequest", map[string]any{"reviews": githubDiscussionPage([]any{}, "")})
 		default:
-			data = githubDiscussionSubject("pullRequest", githubDiscussionObjectFixture(now, "CLOSED"))
+			data = githubDiscussionSubject("pullRequest", githubDiscussionPullFixture(now))
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	}))
@@ -115,7 +115,7 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 			if count := bigCalls.Load(); count != githubDiscussionRequestsPerRound {
 				t.Errorf("side repository did not run after bounded big readback: %d", count)
 			}
-			fields := githubDiscussionObjectFixture(now, "CLOSED")
+			fields := githubDiscussionIssueFixture(now)
 			if strings.Contains(query, "comments(") {
 				fields = map[string]any{"comments": githubDiscussionPage([]any{}, "")}
 			}
@@ -178,7 +178,7 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 			}
 			data = githubDiscussionSubject("pullRequest", map[string]any{"comments": githubDiscussionPage(nodes, nextCursor)})
 		default:
-			data = githubDiscussionSubject("pullRequest", githubDiscussionObjectFixture(now.Add(-2*time.Hour), "CLOSED"))
+			data = githubDiscussionSubject("pullRequest", githubDiscussionPullFixture(now.Add(-2*time.Hour)))
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	}))
@@ -326,7 +326,7 @@ func TestGitHubDiscussionReadbackBoundsAuthorLookups(t *testing.T) {
 			return
 		}
 		query, _ := githubDiscussionQuery(t, r)
-		fields := githubDiscussionObjectFixture(now.Add(-2*time.Hour), "CLOSED")
+		fields := githubDiscussionIssueFixture(now.Add(-2 * time.Hour))
 		if strings.Contains(query, "comments(") {
 			comments := make([]any, 0, len(lookups))
 			for id := 1; id <= len(lookups); id++ {
@@ -445,8 +445,17 @@ func githubDiscussionInlineFixture(id int, at time.Time) map[string]any {
 	}
 }
 
-func githubDiscussionObjectFixture(at time.Time, state string) map[string]any {
-	return map[string]any{"fullDatabaseId": "555", "number": 42, "state": state, "createdAt": at, "updatedAt": at, "title": "Fixture"}
+func githubDiscussionIssueFixture(at time.Time) map[string]any {
+	return map[string]any{
+		"fullDatabaseId": "555", "number": 42, "state": "OPEN", "createdAt": at, "updatedAt": at, "title": "Fixture",
+	}
+}
+
+func githubDiscussionPullFixture(at time.Time) map[string]any {
+	fields := githubDiscussionIssueFixture(at)
+	fields["baseRefOid"] = strings.Repeat("a", 40)
+	fields["headRefOid"] = strings.Repeat("b", 40)
+	return fields
 }
 
 func newGitHubDiscussionTestTrigger(t *testing.T, server *httptest.Server, repositories ...githubRepository) githubTrigger {

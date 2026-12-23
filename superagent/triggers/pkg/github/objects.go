@@ -55,16 +55,6 @@ type githubPullDetail struct {
 	Labels githubConnection[githubLabel] `graphql:"labels(first:100)" json:"labels"`
 }
 
-type githubIssueScan struct {
-	ID        githubDatabaseID `graphql:"fullDatabaseId" json:"fullDatabaseId"`
-	Number    int
-	State     string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Typename  string                        `graphql:"__typename" json:"__typename"`
-	Labels    githubConnection[githubLabel] `graphql:"labels(first:100)" json:"labels"`
-}
-
 type githubObjectStateLabels struct {
 	State  string
 	Labels githubConnection[githubLabel] `graphql:"labels(first:100)" json:"labels"`
