@@ -117,10 +117,10 @@ func (t *githubTrigger) readBack(ctx context.Context, repo githubRepository, sco
 	if err != nil {
 		return errors.New("cannot read GitHub readback state")
 	}
+	if !stream.Active {
+		return nil
+	}
 	if strings.HasPrefix(scope, githubNoticePrefix) {
-		if !stream.Active {
-			return nil
-		}
 		return t.readBackDiscussion(ctx, repo, scope, stream)
 	}
 	stream.Items, err = t.store.scopeItems(repo.Repository, scope)
@@ -331,14 +331,14 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 		})
 		return ignoredGitHubObjectConflict(err)
 	}
-	if mode == githubPolicyModeRecover && (!state.PolicyPresent || state.Policy.State != githubPolicyRecovering) {
+	if mode == githubPolicyModeRecover && (state.Policy.State != githubPolicyRecovering || pullRecord != nil && !reuse) {
 		delete(t.discussions, key)
 		scan = nil
 		watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
 		watch.NextAttemptAt = time.Time{}
 		err := t.store.commitGitHubObject(githubObjectCommit{
 			Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
-			Policy: next, Watch: &watch,
+			Policy: next, Watch: &watch, TrackPull: pullRecord,
 			PauseUntil: t.api.pauseUntil, EnabledAt: stream.EnabledAt,
 		})
 		if err != nil {
@@ -454,18 +454,10 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 			discussion[i] = stripGitHubObservationKind(discussion[i])
 		}
 		observations = append(observations, discussion...)
-		if next.Recovery == nil {
-			next.Recovery = &githubPolicyRecovery{StartedAt: started}
-		}
-		next.Recovery.ObjectReady = true
-		if object.Kind == githubObjectIssueKind ||
-			pullRecord != nil && next.Recovery.coversGitHubPull(*pullRecord, started) {
-			next.State = githubPolicyFollow
-			next.Reason = ""
-			next.Suspended = false
-			next.Recovery.ObjectReady = false
-			next.Recovery.CompletedAt = checked
-		}
+		next.State = githubPolicyFollow
+		next.Reason = ""
+		next.Suspended = false
+		next.Recovery.CompletedAt = checked
 		next.markGitHubBaseline(checked, observations)
 	case githubPolicyModeFollow:
 		if observation.Kind != "" && len(state.Items[githubObjectKey].Data) == 0 {
@@ -520,10 +512,6 @@ func (t *githubTrigger) readBackDiscussionFiltered(ctx context.Context, repo git
 	}
 	scopeWrite.Stream.Items = state.Items
 	notifyDone := githubNotificationCompleteStream(stream, started)
-	if next.State == githubPolicyRecovering {
-		notifyDone.Active = true
-		notifyDone.NextAttemptAt = checked.Add(t.interval)
-	}
 	if newerNotice {
 		notifyDone.Active = true
 		notifyDone.NextAttemptAt = time.Now().UTC()
@@ -687,16 +675,24 @@ func (t *githubTrigger) deliverFiltered(ctx context.Context, name string, curren
 	type pendingObject struct {
 		object githubObjectID
 		item   githubPendingItem
+		isCI   bool
 	}
 	var queue []pendingObject
 	var invalid []int64
 	for _, item := range items {
-		object, ok := githubQueuedObject(name, item.payload)
+		var submission coreclient.TriggerSubmission
+		if json.Unmarshal(item.payload, &submission) != nil {
+			invalid = append(invalid, item.sequence)
+			continue
+		}
+		object, ok := githubSubmissionObject(name, submission)
 		if !ok {
 			invalid = append(invalid, item.sequence)
 			continue
 		}
-		queue = append(queue, pendingObject{object: object, item: item})
+		queue = append(queue, pendingObject{
+			object: object, item: item, isCI: object.Kind == githubObjectPullKind && githubQueuedCI(submission.Message.Meta),
+		})
 	}
 	if err := t.store.rejectPending(name, invalid, "github_object_unverified"); err != nil {
 		return errors.New("cannot reject unidentified GitHub pending messages")
@@ -718,8 +714,7 @@ func (t *githubTrigger) deliverFiltered(ctx context.Context, name string, curren
 		if deferred[queued.object] {
 			continue
 		}
-		if !t.githubObjectDeliveryDue(repo, queued.object) {
-			deferred[queued.object] = true
+		if !t.githubObjectDeliveryDue(repo, queued.object, queued.isCI) {
 			continue
 		}
 		policy, err := t.verifyGitHubObjectDelivery(ctx, repo, queued.object, true)
@@ -730,7 +725,10 @@ func (t *githubTrigger) deliverFiltered(ctx context.Context, name string, curren
 		if err != nil {
 			return err
 		}
-		if policy.BaselineNeeded || policy.State != githubPolicyFollow {
+		if policy.State == githubPolicyRecovering && !queued.isCI {
+			continue
+		}
+		if policy.BaselineNeeded || (policy.State != githubPolicyFollow && policy.State != githubPolicyRecovering) {
 			deferred[queued.object] = true
 			continue
 		}
@@ -790,12 +788,12 @@ func (t *githubTrigger) deliverFiltered(ctx context.Context, name string, curren
 	return nil
 }
 
-func (t *githubTrigger) githubObjectDeliveryDue(repo githubRepository, object githubObjectID) bool {
+func (t *githubTrigger) githubObjectDeliveryDue(repo githubRepository, object githubObjectID, isCI bool) bool {
 	state, err := t.store.loadGitHubObject(repo.Repository, object)
 	if err != nil || !state.PolicyPresent {
 		return true
 	}
-	if state.Policy.State == githubPolicyFollow && !state.Policy.BaselineNeeded {
+	if !state.Policy.BaselineNeeded && (state.Policy.State == githubPolicyFollow || isCI && state.Policy.State == githubPolicyRecovering) {
 		return true
 	}
 	return state.Stream.NextAttemptAt.IsZero() || !time.Now().UTC().Before(state.Stream.NextAttemptAt)

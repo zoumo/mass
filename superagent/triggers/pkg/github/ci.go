@@ -45,13 +45,6 @@ type githubCISignal struct {
 	Event      string `json:"event,omitempty"`
 }
 
-func githubPRCIMergeSHA(pull githubPullRecord) string {
-	if pull.MergeSHA == pull.HeadSHA {
-		return ""
-	}
-	return pull.MergeSHA
-}
-
 func (s githubStore) trackGitHubPull(ctx context.Context, tx *sql.Tx, repo string, pull githubPullRecord, enabled time.Time) error {
 	scope := githubTrackedPrefix + strconv.Itoa(pull.Number)
 	var previous []byte
@@ -183,7 +176,8 @@ type githubWorkflowRun struct {
 	Event        string
 	URL          string
 	RunAttempt   int
-	Workflow     *struct{ Name string }
+	RunNumber    int
+	Workflow     struct{ ID, Name string }
 }
 
 type githubCheckSuite struct {
@@ -236,43 +230,54 @@ func readGitHubCIRevision(ctx context.Context, api *githubAPI, repo, sha string,
 }
 
 func githubActionSignals(ctx context.Context, api *githubAPI, suites []githubCheckSuite, pull githubPullRecord) ([]githubCISignal, int, error) {
-	byID := make(map[string]githubCISignal)
+	type workflowContext struct {
+		workflowID string
+		event      string
+	}
+	latest := make(map[workflowContext]githubCheckSuite)
+	linkedRuns := make(map[string]bool)
 	unknown := make(map[string]bool)
 	for _, suite := range suites {
 		run := suite.WorkflowRun
 		if run == nil {
 			continue
 		}
-		if run.ID == "" || suite.ID == "" || suite.Status == "" || run.RunAttempt <= 0 {
+		if run.ID == "" || suite.ID == "" || suite.Status == "" || run.RunAttempt <= 0 ||
+			run.RunNumber <= 0 || run.Workflow.ID == "" || run.Event == "" {
 			return nil, 0, errors.New("github_invalid_workflow_run")
 		}
 		linked, missing, err := githubSuiteMatchesPull(ctx, api, suite, pull)
 		if err != nil {
 			return nil, 0, err
 		}
-		prior, seen := byID[run.ID]
 		if !linked {
-			if !seen && missing {
+			if !linkedRuns[run.ID] && missing {
 				unknown[run.ID] = true
 			}
 			continue
 		}
-		if !seen || run.RunAttempt > prior.Attempt {
-			name := run.DisplayTitle
-			if run.Workflow != nil && run.Workflow.Name != "" {
-				name = run.Workflow.Name
-			}
-			byID[run.ID] = githubCISignal{
-				ID: run.ID, Name: name, Status: strings.ToLower(suite.Status),
-				Conclusion: strings.ToLower(suite.Conclusion), URL: run.URL, Attempt: run.RunAttempt, Event: run.Event,
-			}
+		linkedRuns[run.ID] = true
+		contextKey := workflowContext{workflowID: run.Workflow.ID, event: run.Event}
+		prior := latest[contextKey].WorkflowRun
+		if prior == nil || run.RunNumber > prior.RunNumber ||
+			run.RunNumber == prior.RunNumber && run.RunAttempt > prior.RunAttempt {
+			latest[contextKey] = suite
 		}
 		delete(unknown, run.ID)
 	}
-	out := make([]githubCISignal, 0, len(byID))
-	for _, id := range slices.Sorted(maps.Keys(byID)) {
-		out = append(out, byID[id])
+	out := make([]githubCISignal, 0, len(latest))
+	for suite := range maps.Values(latest) {
+		run := suite.WorkflowRun
+		name := run.Workflow.Name
+		if name == "" {
+			name = run.DisplayTitle
+		}
+		out = append(out, githubCISignal{
+			ID: run.ID, Name: name, Status: strings.ToLower(suite.Status),
+			Conclusion: strings.ToLower(suite.Conclusion), URL: run.URL, Attempt: run.RunAttempt, Event: run.Event,
+		})
 	}
+	slices.SortFunc(out, func(left, right githubCISignal) int { return strings.Compare(left.ID, right.ID) })
 	return out, len(unknown), nil
 }
 
