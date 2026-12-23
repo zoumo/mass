@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
 const (
@@ -60,7 +62,7 @@ func (o githubObjectID) key() string {
 
 func (o githubObjectID) valid() bool {
 	return (o.Kind == githubObjectIssueKind || o.Kind == githubObjectPullKind) &&
-		validGitHubRepository(o.Repository) && o.Number > 0
+		triggeridentity.ValidGitHubRepository(o.Repository) && o.Number > 0
 }
 
 func parseGitHubObjectScope(repository, scope string) (githubObjectID, bool) {

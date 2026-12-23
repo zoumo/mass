@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
 func (s *Service) SubmitTriggerMessage(ctx context.Context, source delivery.Source, request model.SubmitTriggerMessageRequest) (model.Receipt, error) {
@@ -192,12 +193,14 @@ func decodeEntityJSON[T any](body []byte, err error) (T, error) {
 
 func UpsertThread(ctx context.Context, tx *sql.Tx, threadID, source, policy, createdAt, lastMessageAt string) (string, error) {
 	var effective string
+	upgradeGitHubIssue := source == triggeridentity.GitHubSource && policy == "direct" && triggeridentity.IsCanonicalGitHubIssueThread(threadID)
 	err := tx.QueryRowContext(ctx, `INSERT INTO threads(id,source,native_id,routing_policy,created_at,last_message_at)
  VALUES(?,?,?,nullif(?,''),?,?) ON CONFLICT(id) DO UPDATE SET
  source=CASE WHEN threads.source='' THEN excluded.source ELSE threads.source END,
- routing_policy=coalesce(threads.routing_policy,excluded.routing_policy),
+ routing_policy=CASE WHEN ? AND threads.source=excluded.source AND threads.routing_policy='router'
+                     THEN excluded.routing_policy ELSE coalesce(threads.routing_policy,excluded.routing_policy) END,
  last_message_at=coalesce(nullif(excluded.last_message_at,''),threads.last_message_at)
- RETURNING coalesce(routing_policy,'router')`, threadID, source, threadID, policy, createdAt, lastMessageAt).Scan(&effective)
+ RETURNING coalesce(routing_policy,'router')`, threadID, source, threadID, policy, createdAt, lastMessageAt, upgradeGitHubIssue).Scan(&effective)
 	if err != nil {
 		return "", storageError()
 	}

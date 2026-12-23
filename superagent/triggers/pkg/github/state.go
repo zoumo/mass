@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
@@ -103,6 +104,8 @@ func (o githubObservation) submissionWithID(repo githubRepository, id string, ve
 		policy = "direct"
 		prURL = o.ThreadID
 		content = append(content, trigger.WebLink(prURL))
+	} else if triggeridentity.IsCanonicalGitHubIssueThread(o.ThreadID) {
+		policy = "direct"
 	}
 	if o.URL != "" && o.URL != prURL {
 		content = append(content, trigger.WebLink(o.URL))

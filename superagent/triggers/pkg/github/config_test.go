@@ -56,6 +56,8 @@ func TestGitHubConfigAndOptionalContext(t *testing.T) {
 		"accountId: old-alias\n",
 		"repositories: []\n",
 		"repos: [{repository: example/demo}]\n",
+		"routingPolicy: router\n",
+		"repos: [{repo: example/demo, routingPolicy: router}]\n",
 		"githubEndpoint: http://127.0.0.1:1\n",
 		"databasePath: /unused/path\n",
 		"stateFile: ./relative.sqlite\n",

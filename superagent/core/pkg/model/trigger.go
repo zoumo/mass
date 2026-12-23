@@ -15,7 +15,7 @@ import (
 
 // TriggerMessage is the channel input shared by all Trigger adapters.
 type TriggerMessage struct {
-	RoutingPolicy   string                `json:"routingPolicy,omitempty" enum:"direct,router" doc:"Declare the Thread policy. Direct sends to all subscribers, falling back to Router when empty. The first explicit declaration wins."`
+	RoutingPolicy   string                `json:"routingPolicy,omitempty" enum:"direct,router" doc:"Declare the Thread policy. Direct sends to all subscribers, falling back to Router when empty. The first explicit declaration wins, except that github may upgrade its canonical Issue Threads from router to direct."`
 	SourceMessageID string                `json:"sourceMessageId"`
 	ThreadID        string                `json:"threadId"`
 	Content         []events.ContentBlock `json:"content"`
