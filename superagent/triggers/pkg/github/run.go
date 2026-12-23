@@ -186,6 +186,7 @@ func (t *githubTrigger) readBackDiscussionLegacy(ctx context.Context, repo githu
 			if readErr == nil {
 				if object.Meta["state"] != "open" {
 					delete(t.discussions, key)
+					stream.Items = map[string]githubRecord{githubObjectKey: previous}
 					return t.commitReadback(repo, scope, stream, started, time.Time{},
 						[]githubObservation{stripGitHubObservationKind(object)}, pull)
 				}
