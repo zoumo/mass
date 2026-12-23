@@ -91,15 +91,6 @@ func configureGitHubPolicyFilterTx(ctx context.Context, tx *sql.Tx, account stri
 	if err != nil {
 		return err
 	}
-	for _, repo := range c.Repositories {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO github_streams
-				(account_id, repository, scope, kind, active, enabled_at, next_attempt_at)
-			VALUES (?, ?, ?, 'parent', 1, ?, 0) ON CONFLICT DO NOTHING`,
-			account, repo.Repository, githubIssueScanScope, githubTimeValue(now)); err != nil {
-			return err
-		}
-	}
-
 	marker, version, present, err := readGitHubPolicyMarkerTx(ctx, tx, account)
 	if err != nil {
 		return err
@@ -126,14 +117,6 @@ func configureGitHubPolicyFilterTx(ctx context.Context, tx *sql.Tx, account stri
 	}
 	if err := prepareGitHubPolicyReenableTx(ctx, tx, account, now); err != nil {
 		return err
-	}
-	for _, repo := range c.Repositories {
-		if _, err := tx.ExecContext(ctx, `UPDATE github_streams SET active = 1, next_attempt_at = 0,
-				last_error = '', failures = 0
-			WHERE account_id = ? AND repository = ? AND scope = ?`,
-			account, repo.Repository, githubIssueScanScope); err != nil {
-			return err
-		}
 	}
 	marker.Version = githubPolicyMigrationVersion
 	marker.Mode = githubPolicySwitchEnabled
@@ -194,7 +177,7 @@ func prepareGitHubPolicyReenableTx(ctx context.Context, tx *sql.Tx, account stri
 			githubPolicySnapshotKey, policy.Revision, githubTimeValue(now), data); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE github_streams SET active = 1, next_attempt_at = 0,
+		if _, err := tx.ExecContext(ctx, `UPDATE github_streams SET active = 0, next_attempt_at = 0,
 			last_error = '', failures = 0 WHERE account_id = ? AND repository = ? AND scope = ?`,
 			account, row.repo, row.scope); err != nil {
 			return err
@@ -545,11 +528,6 @@ func migrateLegacyGitHubObjectsTx(ctx context.Context, tx *sql.Tx, account strin
 		}
 		if _, err := tx.ExecContext(ctx, githubUpsertSnapshot, account, item.ID.Repository, item.ID.scope(),
 			githubPolicySnapshotKey, policy.Revision, githubTimeValue(now), data); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE github_streams SET active = 1, next_attempt_at = 0
-			WHERE account_id = ? AND repository = ? AND scope = ?`,
-			account, item.ID.Repository, item.ID.scope()); err != nil {
 			return err
 		}
 	}

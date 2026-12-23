@@ -123,6 +123,11 @@ func (s githubStore) configureRepositories(c githubConfig) error {
 				return err
 			}
 		}
+		if _, err := tx.ExecContext(s.ctx, `UPDATE github_streams SET active = 0, next_attempt_at = 0
+			WHERE account_id = ? AND active = 1 AND (scope = ? OR scope GLOB ?)`,
+			s.accountID, githubIssueScanScope, githubObjectScopePrefix+"*"); err != nil {
+			return err
+		}
 		return configureGitHubPolicyFilterTx(s.ctx, tx, s.accountID, c, enabled)
 	})
 }

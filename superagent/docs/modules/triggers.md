@@ -170,9 +170,14 @@ consumer exit, check that consumer through DWS before restarting.
 
 A fresh database considers notification versions from its startup boundary.
 Restart with the same database to retain checkpoints and pending deliveries.
-One notification can yield several changes after the Trigger reads the object
-and discussion. It can recover only the history GitHub exposes. It leaves read
-status and the inbox unchanged.
+Notifications are the only way the Trigger discovers Issues and PRs. It
+accepts mentions, direct review requests, and other supported Issue or PR
+notifications, including updates to a previously followed discussion. The
+notification reason describes the thread, not whether each comment mentions the
+account. A new notification version can yield several changes after the Trigger
+reads the object and its discussion. Closed Issues and closed or merged PRs
+do not trigger discussion reads. The Trigger can recover only the history
+GitHub exposes. It leaves read status and the inbox unchanged.
 
 Each repository listed under `repos` allows Markdown replies to Issue and PR
 main discussions by default. Set `replyEnabled: false` on an entry to disable
@@ -237,10 +242,8 @@ the existing `stateFile`. The value is a YAML boolean and is read at startup, so
 restart the Trigger after changing it. No environment variable or CLI flag
 overrides it.
 
-With the default `false`, the Trigger keeps the original notification and
-readback flow: it does not read labels, scan repositories, or treat `ignore` and
-`follow-up` specially. Existing queues, snapshots, and readback behavior are
-unchanged when upgrading with the switch off.
+With the default `false`, the Trigger does not read labels or treat `ignore` and
+`follow-up` specially. Existing queues and snapshots are retained on upgrade.
 
 With `labelFilterEnabled: true`, the Trigger only inspects two full GitHub label
 names, compared case-insensitively:
@@ -255,12 +258,12 @@ An unadmitted Issue is admitted only when it is open and carries
 `mass-agent/needs-triage`, `mass-agent/needs-info`, and all other labels do not
 change the decision, and the Trigger never modifies labels.
 
-When the filter is enabled, each repository listed in `repos` is scanned for
-open Issues carrying `mass-agent/follow-up`, excluding pull requests. Omit
-`repos` (or set it to `[]`) to keep discovery notification-driven per
-repository. The first admission for an Issue submits its current context once:
-title, body, link, and a bounded summary of earlier discussion. Repeated scans,
-restarts, and notifications share that admission and do not replay history.
+The Trigger checks labels after a notification identifies an object. Adding a
+label by itself does not discover an Issue or schedule discussion reads. The
+first admission for an Issue submits its current context once: title, body,
+link, and a bounded summary of earlier discussion. Restarts and repeated
+notifications share that admission and do not replay history. Upgrades retire
+old repository and discussion schedules without deleting snapshots or queues.
 
 Policy, label observations, snapshot cursors, and queue settlement are stored per
 object in the existing `github_snapshots` table and `github_pending` queue. When
@@ -270,9 +273,9 @@ cursors, and Outbox evidence for auditing; other objects continue normally. If
 the label read fails, that object becomes `unverified` and its delivery is held
 without assuming the labels are absent.
 
-When an object that was followed before becomes allowed again, the Trigger
-first establishes a silent baseline from the current body, discussion, and, for
-PRs, head/review/CI state. Only changes after that baseline are delivered; the
+When a notification arrives for a previously followed object that is allowed
+again, the Trigger first establishes a silent baseline from the current body,
+discussion, and, for PRs, head/review/CI state. Only changes after that baseline are delivered; the
 baseline does not send a summary or replay earlier events. Pending items settled
 while blocked or during recovery never become deliverable again, and a resubmit
 with the same fixed message identity is the only retry of an unknown delivery
@@ -300,8 +303,10 @@ Switching at startup follows these transitions:
 While the filter is enabled, the GitHub status response reports per-object
 `state` (`follow`, `blocked`, `recovering`, or `unverified`), the last
 successful `checkedAt`, `reason`, `inFlight` result, and `lastError` under
-`repositories.<owner/repo>.objects`. The stored object policies stay dormant and
-are omitted from the active status while the switch is off.
+`repositories.<owner/repo>.objects`. These are object checkpoints, not
+scheduled discussion reads. Pending notification readbacks appear under
+`repositories.<owner/repo>.streams`. The stored object policies stay dormant
+and are omitted from the active status while the switch is off.
 
 The GitHub Trigger uses the parent URL as the Thread ID for new messages.
 Issue objects and comments use `https://github.com/{owner}/{repo}/issues/{number}`.
@@ -318,8 +323,9 @@ run page, in that order as `resource_link` blocks with no `mimeType`.
 A qualifying notification for
 an open PR starts Actions tracking. The first Actions read establishes a
 baseline without a Message. Completion or a changed conclusion can yield a
-Message. Tracking stops on merge or close. A reopened PR needs a qualifying
-notification to resume tracking. See the [PR routing contract](../api/core.md#pull-request-registration-and-subscriptions).
+Message. Tracking stops when the PR merges, closes, or is blocked by policy.
+The PR needs another qualifying notification to resume tracking. See the
+[PR routing contract](../api/core.md#pull-request-registration-and-subscriptions).
 
 ## Replace deployed Triggers
 

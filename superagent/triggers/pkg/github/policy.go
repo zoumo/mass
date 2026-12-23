@@ -24,6 +24,7 @@ const (
 const (
 	githubReasonIgnore             = "ignore"
 	githubReasonIssueClosed        = "issue_closed"
+	githubReasonPullClosed         = "pull_closed"
 	githubReasonMissingFollowUp    = "missing_follow_up"
 	githubReasonLabelReadFailed    = "label_read_failed"
 	githubReasonLegacyRecheck      = "legacy_label_recheck"
@@ -259,6 +260,13 @@ func applyGitHubPolicyObservation(current *githubPolicyRecord, observation githu
 		return next, githubPolicyModeUnverified
 	}
 	evaluation := evaluateGitHubPolicy(observation.Kind, observation.Labels)
+	if evaluation.State == githubPolicyFollow && !strings.EqualFold(observation.ObjectState, "open") {
+		evaluation.State = githubPolicyBlocked
+		evaluation.Reason = githubReasonIssueClosed
+		if observation.Kind == githubObjectPullKind {
+			evaluation.Reason = githubReasonPullClosed
+		}
+	}
 	if current != nil && githubLabelsChanged(current.Labels, observation.Labels) {
 		next.LabelChangePending = true
 	}
@@ -280,14 +288,6 @@ func applyGitHubPolicyObservation(current *githubPolicyRecord, observation githu
 	if next.Recovery != nil && next.Recovery.CompletedAt.IsZero() {
 		next.State = githubPolicyRecovering
 		return next, githubPolicyModeRecover
-	}
-	if observation.Kind == githubObjectIssueKind && !next.Admitted && !strings.EqualFold(observation.ObjectState, "open") {
-		next.State = githubPolicyBlocked
-		next.Reason = githubReasonIssueClosed
-		if next.EverFollowed {
-			next.Suspended = true
-		}
-		return next, githubPolicyModeBlocked
 	}
 	next.State = githubPolicyFollow
 	if next.BaselineNeeded {

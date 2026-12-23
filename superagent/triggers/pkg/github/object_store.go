@@ -54,19 +54,9 @@ type githubObjectCommit struct {
 	SettlePending  bool
 	RejectCode     string
 	TrackPull      *githubPullRecord
+	StopTracking   bool
 	PauseUntil     time.Time
 	EnabledAt      time.Time
-}
-
-func (s githubStore) globalEnabledAt() (time.Time, error) {
-	var enabled int64
-	err := s.db.QueryRowContext(s.ctx, `SELECT enabled_at FROM github_streams
-		WHERE account_id = ? AND repository = ? AND scope = ?`,
-		s.accountID, githubInboxRepository, githubInboxScope).Scan(&enabled)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return githubTimeFromValue(enabled), nil
 }
 
 func (s githubStore) loadGitHubObject(repo string, object githubObjectID) (githubObjectState, error) {
@@ -186,7 +176,7 @@ func readGitHubObjectStateTx(ctx context.Context, tx *sql.Tx, account, repo stri
 
 func ensureGitHubObjectStreamTx(ctx context.Context, tx *sql.Tx, account, repo string, object githubObjectID, enabled time.Time) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO github_streams (account_id, repository, scope, kind, active, enabled_at, next_attempt_at)
-		VALUES (?, ?, ?, 'discussion', 1, ?, 0) ON CONFLICT DO NOTHING`,
+		VALUES (?, ?, ?, 'discussion', 0, ?, 0) ON CONFLICT DO NOTHING`,
 		account, repo, object.scope(), githubTimeValue(enabled))
 	return err
 }
@@ -269,6 +259,13 @@ func (s githubStore) commitGitHubObject(commit githubObjectCommit) error {
 		}
 		if commit.TrackPull != nil {
 			if err := s.trackGitHubPull(s.ctx, tx, commit.Repository.Repository, *commit.TrackPull, commit.Policy.CheckedAt); err != nil {
+				return err
+			}
+		}
+		if commit.StopTracking {
+			if _, err := tx.ExecContext(s.ctx, `UPDATE github_streams SET active = 0, next_attempt_at = 0
+				WHERE account_id = ? AND repository = ? AND scope = ?`, s.accountID,
+				commit.Repository.Repository, githubTrackedPrefix+strconv.Itoa(commit.Object.Number)); err != nil {
 				return err
 			}
 		}

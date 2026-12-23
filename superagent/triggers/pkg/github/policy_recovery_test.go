@@ -82,7 +82,8 @@ func TestGitHubPullRecoveryWaitsForCIBaseline(t *testing.T) {
 	require.Zero(t, policyPendingCount(t, store, repo, "github_recovering"))
 	require.Equal(t, 1, policyPendingCount(t, store, repo, ""))
 
-	require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+	readPolicyNotice := newPolicyNotificationReader(t, &trigger, githubRepository{Repository: repo}, object)
+	readPolicyNotice()
 	recovered, err := store.loadGitHubObject(repo, object)
 	require.NoError(t, err)
 	require.Equal(t, githubPolicyFollow, recovered.Policy.State)
@@ -187,7 +188,12 @@ func TestGitHubPullRecoveryRebindsCIRevision(t *testing.T) {
 			require.Empty(t, recovering.Policy.Recovery.CIMergeSHA)
 
 			tc.change(fixture)
-			require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+			notice := githubNotice{ID: "70", Number: 42, Pull: true, Reason: "review_requested", UpdatedAt: now}
+			noticeScope := saveGitHubDiscussionTestNotice(t, ctx, store, repo, notice)
+			require.NoError(t, trigger.readBack(ctx, githubRepository{Repository: repo}, noticeScope))
+			pendingNotice, err := store.stream(repo, noticeScope)
+			require.NoError(t, err)
+			require.True(t, pendingNotice.Active, "recovery must resume the same notification after the CI baseline")
 			recovering, err = store.loadGitHubObject(repo, object)
 			require.NoError(t, err)
 			require.Equal(t, githubPolicyRecovering, recovering.Policy.State, "used an older revision's CI baseline")
@@ -200,7 +206,7 @@ func TestGitHubPullRecoveryRebindsCIRevision(t *testing.T) {
 			require.Equal(t, tc.wantMerge, rebased.Policy.Recovery.CIMergeSHA)
 			require.Zero(t, policyPendingCount(t, store, repo, ""))
 
-			require.NoError(t, trigger.readBackObject(ctx, githubRepository{Repository: repo}, object.scope(), githubStreamState{}))
+			require.NoError(t, trigger.readBack(ctx, githubRepository{Repository: repo}, noticeScope))
 			recovered, err := store.loadGitHubObject(repo, object)
 			require.NoError(t, err)
 			require.Equal(t, githubPolicyFollow, recovered.Policy.State)

@@ -29,7 +29,8 @@ func TestGitHubLabelFilterProcessAdmitsOnlyFollowUpIssues(t *testing.T) {
 	issues[3] = []string{"mass-agent/follow-up", "mass-agent/ignore"}
 	issues[4] = []string{"mass-agent/follow-up", "mass-agent/needs-triage"}
 
-	var scans, unexpected atomic.Int32
+	var polls, reads, scans, unexpected atomic.Int32
+	var deliverNotices, labelChanged atomic.Bool
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+githubFixtureToken {
 			t.Error("GitHub fixture received an unexpected token")
@@ -41,7 +42,14 @@ func TestGitHubLabelFilterProcessAdmitsOnlyFollowUpIssues(t *testing.T) {
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/notifications" {
-			githubFixtureJSON(w, []githubNotification{})
+			polls.Add(1)
+			items := []githubNotification{}
+			if deliverNotices.Load() {
+				for number := 1; number <= 5; number++ {
+					items = append(items, githubFixtureNotice(2000+number, number, repo, "Issue", "mention", now.Add(5*time.Second)))
+				}
+			}
+			githubFixtureJSON(w, items)
 			return
 		}
 		if r.Method != http.MethodPost || r.URL.Path != "/graphql" {
@@ -49,6 +57,7 @@ func TestGitHubLabelFilterProcessAdmitsOnlyFollowUpIssues(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		reads.Add(1)
 		var q githubFixtureQuery
 		if json.NewDecoder(r.Body).Decode(&q) != nil {
 			unexpected.Add(1)
@@ -57,18 +66,13 @@ func TestGitHubLabelFilterProcessAdmitsOnlyFollowUpIssues(t *testing.T) {
 		}
 		if strings.Contains(q.Query, "issues(") {
 			scans.Add(1)
-			nodes := make([]any, 0, len(issues))
-			for number, labels := range issues {
-				nodes = append(nodes, map[string]any{
-					"fullDatabaseId": strconv.Itoa(2000 + number), "number": number, "state": "OPEN",
-					"createdAt": now.Add(-time.Hour), "updatedAt": now, "__typename": "Issue",
-					"labels": githubFixturePage(fixtureLabelNodes(labels), ""),
-				})
-			}
-			githubFixtureRepo(w, map[string]any{"issues": githubFixturePage(nodes, "")})
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		if strings.Contains(q.Query, "comments(") {
+			if q.Variables.Number != 2 && q.Variables.Number != 4 {
+				t.Errorf("read comments for rejected Issue %d", q.Variables.Number)
+			}
 			githubFixtureObject(w, q, map[string]any{"comments": githubFixturePage([]any{}, "")})
 			return
 		}
@@ -78,9 +82,17 @@ func TestGitHubLabelFilterProcessAdmitsOnlyFollowUpIssues(t *testing.T) {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
+			if q.Variables.Number == 6 && labelChanged.Load() {
+				labels = []string{"mass-agent/follow-up"}
+			}
+			state := "OPEN"
+			if q.Variables.Number == 5 {
+				state = "CLOSED"
+				labels = []string{"mass-agent/follow-up"}
+			}
 			if !strings.Contains(q.Query, "updatedAt") {
 				githubFixtureObject(w, q, map[string]any{
-					"state":  "OPEN",
+					"state":  state,
 					"labels": githubFixturePage(fixtureLabelNodes(labels), ""),
 				})
 				return
@@ -88,7 +100,7 @@ func TestGitHubLabelFilterProcessAdmitsOnlyFollowUpIssues(t *testing.T) {
 			githubFixtureObject(w, q, map[string]any{
 				"fullDatabaseId": strconv.Itoa(2000 + q.Variables.Number), "number": q.Variables.Number,
 				"title": fmt.Sprintf("Label filter issue %d", q.Variables.Number), "body": "Current body",
-				"state": "OPEN", "createdAt": now.Add(-time.Hour), "updatedAt": now,
+				"state": state, "createdAt": now.Add(-time.Hour), "updatedAt": now,
 				"labels": githubFixturePage(fixtureLabelNodes(labels), ""),
 			})
 			return
@@ -102,6 +114,12 @@ func TestGitHubLabelFilterProcessAdmitsOnlyFollowUpIssues(t *testing.T) {
 	config.LabelFilterEnabled = true
 	config.Repositories = []githubRepository{{Repository: repo}}
 	p, statusURL := startGitHubFixture(t, fixture.URL, config)
+	triggertest.Wait(t, "first Notifications poll", func() bool { return polls.Load() >= 1 })
+	labelChanged.Store(true)
+	triggertest.Wait(t, "label-only change does not discover an Issue", func() bool { return polls.Load() >= 2 })
+	require.Zero(t, reads.Load())
+	require.Empty(t, triggertest.ReadMessages(t, f.Endpoint))
+	deliverNotices.Store(true)
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) && len(triggertest.ReadMessages(t, f.Endpoint)) != 2 {
 		time.Sleep(20 * time.Millisecond)
@@ -117,9 +135,11 @@ func TestGitHubLabelFilterProcessAdmitsOnlyFollowUpIssues(t *testing.T) {
 	require.Equal(t, "ignore", status.Repositories[repo].Objects["issue/3"].Reason)
 	require.Equal(t, "blocked", status.Repositories[repo].Objects["issue/1"].State)
 	require.Equal(t, "missing_follow_up", status.Repositories[repo].Objects["issue/1"].Reason)
+	require.Equal(t, "issue_closed", status.Repositories[repo].Objects["issue/5"].Reason)
 
-	triggertest.Wait(t, "repeated scans do not replay admissions", func() bool {
-		return scans.Load() >= 3
+	pollsBefore := polls.Load()
+	triggertest.Wait(t, "repeated notifications do not replay admissions", func() bool {
+		return polls.Load() > pollsBefore
 	})
 	require.Eventually(t, func() bool {
 		return readGitHubStatus(t, statusURL).Repositories[repo].Backlog == 0
@@ -133,6 +153,7 @@ func TestGitHubLabelFilterProcessAdmitsOnlyFollowUpIssues(t *testing.T) {
 		numbers = append(numbers, int(meta["number"].(float64)))
 	}
 	require.ElementsMatch(t, []int{2, 4}, numbers)
+	require.Zero(t, scans.Load())
 	require.Zero(t, unexpected.Load())
 }
 
