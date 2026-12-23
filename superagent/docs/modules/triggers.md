@@ -268,7 +268,8 @@ old repository and discussion schedules without deleting snapshots or queues.
 Policy, label observations, snapshot cursors, and queue settlement are stored per
 object in the existing `github_snapshots` table and `github_pending` queue. When
 a label check confirms that an object is blocked, the Trigger settles that
-object's unsent queued messages in one transaction and keeps its snapshots,
+object's unsent queued messages in one transaction, except queued Actions
+completions when the PR only closed or merged. It keeps the object's snapshots,
 cursors, and Outbox evidence for auditing; other objects continue normally. If
 the label read fails, that object becomes `unverified` and its delivery is held
 without assuming the labels are absent.
@@ -323,14 +324,17 @@ URL and any distinct observation URL, such as a comment permalink or Actions
 run page, in that order as `resource_link` blocks with no `mimeType`.
 
 A qualifying notification for
-an open PR starts one Actions stream, even when the discussion has not changed.
+an open PR starts one Actions stream before discussion readback. A discussion
+error does not delay Actions tracking.
 The first Actions read establishes a baseline without a Message. Later polls
 sample the current head and its matching test-merge commit. For each revision,
 the Trigger keeps the latest run per workflow and trigger event, and the latest
 attempt of that run. A new completion or changed conclusion can yield a Message
 without ending tracking. A newer head does not invalidate an already queued
 Message; the receiving agent determines whether it is still applicable.
-Tracking stops when the PR merges, closes, or is blocked by policy.
+Tracking stops when the PR merges, closes, or is blocked by policy. Merging or
+closing does not cancel queued Actions completions or their retries;
+`mass-agent/ignore` still blocks those messages when label filtering is enabled.
 The PR needs another qualifying notification to resume tracking. See the
 [PR routing contract](../api/core.md#pull-request-registration-and-subscriptions).
 

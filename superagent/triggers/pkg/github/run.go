@@ -190,7 +190,12 @@ func (t *githubTrigger) readBackDiscussionLegacy(ctx context.Context, repo githu
 					return t.commitReadback(repo, scope, stream, started, time.Time{},
 						[]githubObservation{stripGitHubObservationKind(object)}, pull)
 				}
-				scan.object, scan.pull = object, pull
+				if pull != nil {
+					if err := t.store.registerGitHubPull(repo.Repository, *pull, stream.EnabledAt); err != nil {
+						return errors.New("cannot register GitHub PR CI tracking")
+					}
+				}
+				scan.object = object
 			} else {
 				delete(t.discussions, key)
 				err = readErr
@@ -245,7 +250,7 @@ func (t *githubTrigger) readBackDiscussionLegacy(ctx context.Context, repo githu
 		next = time.Now().UTC()
 	}
 	items := githubNotificationObservations(scan.object, discussion, scan.notice, &stream, echoAccountID == "")
-	if err := t.commitReadback(repo, scope, stream, started, next, items, scan.pull); err != nil {
+	if err := t.commitReadback(repo, scope, stream, started, next, items, nil); err != nil {
 		return err
 	}
 	delete(t.discussions, key)
@@ -354,7 +359,7 @@ func (t *githubTrigger) reconcileGitHubDiscussion(ctx context.Context, repo gith
 		})
 		return ignoredGitHubObjectConflict(err)
 	}
-	if mode == githubPolicyModeRecover && (state.Policy.State != githubPolicyRecovering || pullRecord != nil && scan == nil) {
+	if pullRecord != nil && scan == nil || mode == githubPolicyModeRecover && state.Policy.State != githubPolicyRecovering {
 		delete(t.discussions, key)
 		scan = nil
 		watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
@@ -369,7 +374,7 @@ func (t *githubTrigger) reconcileGitHubDiscussion(ctx context.Context, repo gith
 		}
 		state, err = t.store.loadGitHubObject(repo.Repository, object)
 		if err != nil {
-			return errors.New("cannot reload GitHub object recovery state")
+			return errors.New("cannot reload GitHub object admission state")
 		}
 		next = state.Policy
 		started = time.Now().UTC()
@@ -535,7 +540,7 @@ func (t *githubTrigger) reconcileGitHubDiscussion(ctx context.Context, repo gith
 	scopeWrite.Stream.Items = state.Items
 	commit := githubObjectCommit{
 		Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
-		Policy: next, Watch: &watch, Scopes: []githubObjectScopeWrite{scopeWrite}, TrackPull: pullRecord,
+		Policy: next, Watch: &watch, Scopes: []githubObjectScopeWrite{scopeWrite},
 		PauseUntil: t.api.pauseUntil, EnabledAt: stream.EnabledAt,
 	}
 	if !fromNotice {
@@ -751,11 +756,8 @@ func (t *githubTrigger) deliverFiltered(ctx context.Context, name string, curren
 		if err != nil {
 			return err
 		}
-		if policy.State == githubPolicyRecovering && !queued.isCI {
-			continue
-		}
-		if policy.BaselineNeeded || (policy.State != githubPolicyFollow && policy.State != githubPolicyRecovering) {
-			deferred[queued.object] = true
+		if !policy.allowsQueuedDelivery(queued.isCI) {
+			deferred[queued.object] = !policy.allowsQueuedDelivery(true)
 			continue
 		}
 		if queued.item.accountID != t.store.accountID {
@@ -819,7 +821,7 @@ func (t *githubTrigger) githubObjectDeliveryDue(repo githubRepository, object gi
 	if err != nil || !state.PolicyPresent {
 		return true
 	}
-	if !state.Policy.BaselineNeeded && (state.Policy.State == githubPolicyFollow || isCI && state.Policy.State == githubPolicyRecovering) {
+	if state.Policy.allowsQueuedDelivery(isCI) {
 		return true
 	}
 	return state.Stream.NextAttemptAt.IsZero() || !time.Now().UTC().Before(state.Stream.NextAttemptAt)

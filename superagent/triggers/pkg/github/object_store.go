@@ -227,7 +227,7 @@ func (s githubStore) commitGitHubObject(commit githubObjectCommit) error {
 			if queued != 0 {
 				return errors.New("cannot settle and queue GitHub object messages together")
 			}
-			settled, err = s.settleGitHubObjectPendingTx(s.ctx, tx, commit.Repository.Repository, commit.Object, commit.RejectCode)
+			settled, err = s.settleGitHubObjectPendingTx(s.ctx, tx, commit.Repository.Repository, commit.Object, commit.RejectCode, commit.Policy.keepsCIOnClose())
 			if err != nil {
 				return err
 			}
@@ -344,7 +344,7 @@ func (s githubStore) applyGitHubObjectScope(ctx context.Context, tx *sql.Tx, rep
 	return queued, nil
 }
 
-func (s githubStore) settleGitHubObjectPendingTx(ctx context.Context, tx *sql.Tx, repo string, object githubObjectID, code string) (int, error) {
+func (s githubStore) settleGitHubObjectPendingTx(ctx context.Context, tx *sql.Tx, repo string, object githubObjectID, code string, keepCI bool) (int, error) {
 	if code == "" {
 		code = "github_object_blocked"
 	}
@@ -361,9 +361,15 @@ func (s githubStore) settleGitHubObjectPendingTx(ctx context.Context, tx *sql.Tx
 			rows.Close()
 			return 0, err
 		}
-		if owner, ok := githubQueuedObject(repo, payload); ok && owner == object {
-			sequences = append(sequences, sequence)
+		var submission coreclient.TriggerSubmission
+		if json.Unmarshal(payload, &submission) != nil {
+			continue
 		}
+		owner, ok := githubSubmissionObject(repo, submission)
+		if !ok || owner != object || keepCI && githubQueuedCI(submission.Message.Meta) {
+			continue
+		}
+		sequences = append(sequences, sequence)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

@@ -926,7 +926,7 @@ func TestGitHubObjectSettlementKeepsSnapshotsAndOtherObjects(t *testing.T) {
 		require.NoError(t, err)
 	}
 	err = triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
-		_, err := store.settleGitHubObjectPendingTx(t.Context(), tx, repo, first, "github_ignore")
+		_, err := store.settleGitHubObjectPendingTx(t.Context(), tx, repo, first, "github_ignore", false)
 		return err
 	})
 	require.NoError(t, err)

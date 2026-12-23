@@ -167,6 +167,15 @@ func (p *githubPolicyRecord) sameDiscussionPolicy(other githubPolicyRecord) bool
 		p.LastEventAt.Equal(other.LastEventAt) && sameRecovery && !githubLabelsChanged(p.Labels, other.Labels)
 }
 
+func (p githubPolicyRecord) keepsCIOnClose() bool {
+	return p.State == githubPolicyBlocked && p.Reason == githubReasonPullClosed
+}
+
+func (p githubPolicyRecord) allowsQueuedDelivery(isCI bool) bool {
+	return !p.BaselineNeeded && (p.State == githubPolicyFollow ||
+		isCI && (p.State == githubPolicyRecovering || p.keepsCIOnClose()))
+}
+
 func (p *githubPolicyRecord) recordGitHubEvents(observations []githubObservation) {
 	for _, item := range observations {
 		if item.Kind == "" {
