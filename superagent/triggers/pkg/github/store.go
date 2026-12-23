@@ -15,6 +15,7 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 	githubent "github.com/zoumo/mass/superagent/triggers/internal/githubent"
 	"github.com/zoumo/mass/superagent/triggers/internal/githubent/pending"
 	"github.com/zoumo/mass/superagent/triggers/internal/githubent/predicate"
@@ -144,7 +145,7 @@ func (s githubStore) acceptNotifications(c githubConfig, enabled time.Time, item
 		for _, item := range items {
 			repo := strings.ToLower(item.Repository.FullName)
 			notice, valid := item.notice(repo)
-			if _, allowed := c.repository(repo); !allowed || !validGitHubRepository(repo) || !valid || item.UpdatedAt.Before(enabled) {
+			if _, allowed := c.repository(repo); !allowed || !triggeridentity.ValidGitHubRepository(repo) || !valid || item.UpdatedAt.Before(enabled) {
 				continue
 			}
 			if err := s.saveGitHubNotice(s.ctx, tx, repo, enabled, notice); err != nil {

@@ -45,13 +45,27 @@ schemas.
   `inReplyToOutboxId` links an answer to a sent Outbox item whose original
   Message shares the same Source, Account, and Thread.
 - **Routing**. Set `message.routingPolicy` to `direct` or `router`. The first
-  explicit declaration wins. A conflicting declaration is recorded in
+  explicit declaration wins except for the GitHub Issue upgrade below. A
+  conflicting declaration is recorded in
   `routingPolicyConflict`. Undeclared Threads default to Router. For `direct`,
   Core delivers separately to every subscribed Issue or asks Router when there
   are no subscribers. Message, Thread update and initial events commit together.
   Inspect the receipt's `eventId` with `GET /apis/core/v1/internal-events/{eventId}`
   and list all destinations with `?messageId=...`. Acceptance by MASS changes
   delivery status to `sent`.
+- **GitHub Issue upgrade**. The built-in GitHub Trigger declares `direct` for
+  canonical Issue thread IDs (`https://github.com/owner/repo/issues/123`,
+  with a lowercase repository and a positive decimal issue number). It has
+  no routing policy setting. Core upgrades a stored `router` policy only
+  when it accepts a new `direct` message for such a Thread and both the
+  stored and incoming Source are `github`. An omitted or explicit
+  `router` declaration never triggers an upgrade. PRs, custom thread IDs,
+  and other Sources retain the normal policy rules.
+  Old adapter defaults and explicit `router` declarations were stored
+  identically, so a historical explicit declaration with the same Source and
+  key can also be upgraded. Core authenticates the Trigger token, not the
+  adapter process; custom senders using that same Source and key share this
+  behavior. Existing messages and subscriptions are not rewritten.
 - **Deduplication**: Admission deduplicates by `(Source, Account ID, sourceMessageId)`.
   Duplicate intake returns the original receipt with `duplicate: true`. Changing
   `threadId`, `routingPolicy`, ordered `content`, `replyTarget`, or `inReplyToOutboxId` under the

@@ -905,3 +905,93 @@ func TestTriggerMessageAntCodeThreadRetry(t *testing.T) {
 	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, payload, source)
 	errorCode(t, status, data, http.StatusBadRequest, "invalid_argument")
 }
+
+func submitRoutingPolicy(t *testing.T, process *corefixture.Process, fixture *corefixture.Fixture, source, thread, id, policy string) model.Receipt {
+	t.Helper()
+	request := corefixture.TriggerInput(id)
+	request.Message.ThreadID = thread
+	request.Message.RoutingPolicy = policy
+	status, data := corefixture.Request(t, http.MethodPost, process.Endpoint, "/apis/core/v1/trigger-messages", fixture.Token, request,
+		delivery.Source{Source: source, AccountID: "fixture-account"})
+	require.Equal(t, http.StatusOK, status, string(data))
+	var receipt model.Receipt
+	require.NoError(t, json.Unmarshal(data, &receipt))
+	return receipt
+}
+
+func TestGitHubIssueDirectRouting(t *testing.T) {
+	for _, initialPolicy := range []string{"direct", "router"} {
+		t.Run(initialPolicy, func(t *testing.T) {
+			const thread = "https://github.com/demo/project/issues/212"
+			fixture := corefixture.New(t)
+			fixture.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
+			process := fixture.Start()
+			router := corefixture.RoleToken(t, fixture, corefixture.WaitBinding(t, process, "router", "", "ready"))
+			submit := func(id, policy string) model.Receipt {
+				return submitRoutingPolicy(t, process, fixture, "github", thread, id, policy)
+			}
+			first := submit("first", initialPolicy)
+			require.Equal(t, first.EventID, corefixture.WaitDelivered(t, process, first.MessageID, "router", ""))
+			require.Equal(t, initialPolicy, readThread(t, process, thread).RoutingPolicy)
+			decision := corefixture.Decide(t, process, router, corefixture.NewRoute("subscribe", fixture.Dir, first))
+			owner := decision.Targets[0].IssueID
+			corefixture.WaitBinding(t, process, "issue", owner, "ready")
+			require.Len(t, readThread(t, process, thread).Subscriptions, 1)
+
+			if initialPolicy == "router" {
+				explicit := submit("still-router", "router")
+				require.Equal(t, explicit.EventID, corefixture.WaitDelivered(t, process, explicit.MessageID, "router", ""))
+				require.Equal(t, "router", readThread(t, process, thread).RoutingPolicy)
+			}
+			checkDirect := func(receipt model.Receipt) {
+				t.Helper()
+				require.Equal(t, "direct", readThread(t, process, thread).RoutingPolicy)
+				require.Equal(t, receipt.EventID, corefixture.WaitDelivered(t, process, receipt.MessageID, "issue", owner))
+				routes := corefixture.RoutingEvents(t, process, receipt.MessageID)
+				require.Len(t, routes, 1)
+				require.Equal(t, "routed_message", routes[0].Kind)
+			}
+			direct := submit("direct", "direct")
+			checkDirect(direct)
+			direct.Duplicate = true
+			require.Equal(t, direct, submit("direct", "direct"))
+			require.Len(t, corefixture.RoutingEvents(t, process, direct.MessageID), 1)
+
+			process.Stop(t, true)
+			process = fixture.Start()
+			require.Equal(t, direct, submit("direct", "direct"))
+			checkDirect(submit("after-restart", ""))
+			issue := corefixture.RoleToken(t, fixture, corefixture.WaitBinding(t, process, "issue", owner, "ready"))
+			corefixture.RoleCall(t, process, issue, "unsubscribe_thread", map[string]string{"operationId": "leave", "threadId": thread})
+			require.Empty(t, readThread(t, process, thread).Subscriptions)
+			fallback := submit("after-unsubscribe", "direct")
+			require.Equal(t, fallback.EventID, corefixture.WaitDelivered(t, process, fallback.MessageID, "router", ""))
+			require.Equal(t, "direct", readThread(t, process, thread).RoutingPolicy)
+		})
+	}
+}
+
+func TestGitHubIssuePolicyUpgradeScope(t *testing.T) {
+	fixture := corefixture.New(t)
+	process := fixture.Start()
+	for _, test := range []struct {
+		name, storedSource, incomingSource, thread string
+	}{
+		{"custom key", "github", "github", "github:issue:212"},
+		{"pull request", "github", "github", "https://github.com/demo/project/pull/212"},
+		{"uppercase", "github", "github", "https://github.com/Demo/project/issues/212"},
+		{"leading zero", "github", "github", "https://github.com/demo/project/issues/0212"},
+		{"query", "github", "github", "https://github.com/demo/project/issues/212?"},
+		{"fragment", "github", "github", "https://github.com/demo/project/issues/212#issuecomment-1"},
+		{"other source", "dws", "dws", "https://github.com/demo/project/issues/213"},
+		{"other source owns thread", "dws", "github", "https://github.com/demo/project/issues/214"},
+		{"other source submits", "github", "dws", "https://github.com/demo/project/issues/215"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			submitRoutingPolicy(t, process, fixture, test.storedSource, test.thread, test.name+"-first", "router")
+			receipt := submitRoutingPolicy(t, process, fixture, test.incomingSource, test.thread, test.name+"-second", "direct")
+			require.Equal(t, "router", readThread(t, process, test.thread).RoutingPolicy)
+			require.Equal(t, "declared direct, retained router", corefixture.ReadRecord[model.Message](t, process, "trigger-messages/"+receipt.MessageID).RoutingPolicyConflict)
+		})
+	}
+}
