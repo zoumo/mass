@@ -4983,7 +4983,7 @@
             ]
           },
           "routingPolicy": {
-            "description": "Declare the Thread policy. Direct sends to all subscribers, falling back to Router when empty. The first explicit declaration wins.",
+            "description": "Declare the Thread policy. Direct sends to all subscribers, falling back to Router when empty. The first explicit declaration wins, except that github may upgrade its canonical Issue Threads from router to direct.",
             "enum": [
               "direct",
               "router"

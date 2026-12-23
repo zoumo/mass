@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/shurcooL/githubv4"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
@@ -63,7 +64,7 @@ func TestGitHubDiscussionReadbackJoinsInlineComments(t *testing.T) {
 		case strings.Contains(query, "reviews("):
 			data = githubDiscussionSubject("pullRequest", map[string]any{"reviews": githubDiscussionPage([]any{}, "")})
 		default:
-			data = githubDiscussionSubject("pullRequest", githubDiscussionObjectFixture(now, "CLOSED"))
+			data = githubDiscussionSubject("pullRequest", githubDiscussionPullFixture(now))
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	}))
@@ -115,7 +116,7 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 			if count := bigCalls.Load(); count != githubDiscussionRequestsPerRound {
 				t.Errorf("side repository did not run after bounded big readback: %d", count)
 			}
-			fields := githubDiscussionObjectFixture(now, "CLOSED")
+			fields := githubDiscussionIssueFixture(now)
 			if strings.Contains(query, "comments(") {
 				fields = map[string]any{"comments": githubDiscussionPage([]any{}, "")}
 			}
@@ -126,6 +127,11 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 		cursor, _ := variables["cursor"].(string)
 		var data map[string]any
 		switch {
+		case strings.Contains(query, "checkSuites("):
+			assert.Equal(t, strings.Repeat("b", 40), variables["oid"])
+			data = map[string]any{"repository": map[string]any{
+				"object": map[string]any{"oid": variables["oid"], "checkSuites": githubDiscussionPage([]any{}, "")},
+			}}
 		case strings.Contains(query, "node(id:"):
 			attempt := continuationCalls.Add(1)
 			if variables["id"] != "long-thread" || (cursor != "inline-first" && cursor != "inline-next") {
@@ -178,7 +184,7 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 			}
 			data = githubDiscussionSubject("pullRequest", map[string]any{"comments": githubDiscussionPage(nodes, nextCursor)})
 		default:
-			data = githubDiscussionSubject("pullRequest", githubDiscussionObjectFixture(now.Add(-2*time.Hour), "CLOSED"))
+			data = githubDiscussionSubject("pullRequest", githubDiscussionPullFixture(now.Add(-2*time.Hour)))
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	}))
@@ -224,7 +230,12 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 	}
 
 	require.NoError(t, adapter.round(ctx))
-	require.EqualValues(t, 8, bigCalls.Load())
+	const ciRequests int32 = 2
+	require.EqualValues(t, githubDiscussionRequestsPerRound, bigCalls.Load()-ciRequests)
+	tracked, err := adapter.store.stream(big.Repository, "tracked/42")
+	require.NoError(t, err)
+	require.False(t, tracked.LastSuccessAt.IsZero(), "CI already baselines while discussion is incomplete")
+	require.Empty(t, tracked.LastError)
 	require.Zero(t, continuationCalls.Load())
 	assertPartial()
 	state, err := adapter.store.stream(side.Repository, sideScope)
@@ -248,7 +259,7 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 		require.NoError(t, adapter.pollReadbacks(ctx, "discussion", githubNoticePrefix))
 	}
 	poll()
-	require.EqualValues(t, 9, bigCalls.Load())
+	require.EqualValues(t, 9, bigCalls.Load()-ciRequests)
 	assertPartial()
 	state, err = adapter.store.stream(big.Repository, bigScope)
 	require.NoError(t, err)
@@ -257,12 +268,12 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 	require.NoError(t, err)
 	require.True(t, pause.After(time.Now().Add(time.Minute)))
 	poll()
-	require.EqualValues(t, 9, bigCalls.Load())
+	require.EqualValues(t, 9, bigCalls.Load()-ciRequests)
 
 	adapter.api.pauseUntil, state.NextAttemptAt = time.Time{}, time.Time{}
 	require.NoError(t, adapter.store.savePoll(big.Repository, bigScope, state, time.Time{}))
 	poll()
-	require.EqualValues(t, 10, bigCalls.Load())
+	require.EqualValues(t, 10, bigCalls.Load()-ciRequests)
 	assertPartial()
 	state, err = adapter.store.stream(big.Repository, bigScope)
 	require.NoError(t, err)
@@ -271,7 +282,7 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 	state.NextAttemptAt = time.Time{}
 	require.NoError(t, adapter.store.savePoll(big.Repository, bigScope, state, time.Time{}))
 	poll()
-	require.EqualValues(t, 12, bigCalls.Load())
+	require.EqualValues(t, 12, bigCalls.Load()-ciRequests)
 	require.EqualValues(t, 4, continuationCalls.Load())
 	first := githubDiscussionQueued(t, adapter.store, big.Repository)
 	require.Len(t, first, 9)
@@ -289,17 +300,17 @@ func TestGitHubDiscussionReadbackYieldsAndResumesWithoutPartialPublication(t *te
 	require.Empty(t, state.LastError)
 
 	poll()
-	require.EqualValues(t, 20, bigCalls.Load())
+	require.EqualValues(t, 20, bigCalls.Load()-ciRequests)
 	require.Equal(t, first, githubDiscussionQueued(t, adapter.store, big.Repository))
 	poll()
-	require.EqualValues(t, 22, bigCalls.Load())
+	require.EqualValues(t, 22, bigCalls.Load()-ciRequests)
 	complete := githubDiscussionQueued(t, adapter.store, big.Repository)
 	require.Len(t, complete, len(first)+1)
 	require.Equal(t, first, complete[:len(first)])
 	require.Equal(t, "99", complete[len(first)]["objectId"])
 	require.Equal(t, notice.UpdatedAt.Format(time.RFC3339), complete[len(first)]["notificationUpdatedAt"])
 	poll()
-	require.EqualValues(t, 22, bigCalls.Load())
+	require.EqualValues(t, 22, bigCalls.Load()-ciRequests)
 }
 
 func TestGitHubDiscussionReadbackBoundsAuthorLookups(t *testing.T) {
@@ -326,7 +337,7 @@ func TestGitHubDiscussionReadbackBoundsAuthorLookups(t *testing.T) {
 			return
 		}
 		query, _ := githubDiscussionQuery(t, r)
-		fields := githubDiscussionObjectFixture(now.Add(-2*time.Hour), "CLOSED")
+		fields := githubDiscussionIssueFixture(now.Add(-2 * time.Hour))
 		if strings.Contains(query, "comments(") {
 			comments := make([]any, 0, len(lookups))
 			for id := 1; id <= len(lookups); id++ {
@@ -405,11 +416,7 @@ func githubDiscussionQueued(t *testing.T, store githubStore, repo string) []map[
 		require.NoError(t, rows.Scan(&raw))
 		var submission coreclient.TriggerSubmission
 		require.NoError(t, json.Unmarshal(raw, &submission))
-		if strings.Contains(submission.Message.ThreadID, "/pull/") {
-			require.Equal(t, "direct", submission.Message.RoutingPolicy)
-		} else {
-			require.Equal(t, "router", submission.Message.RoutingPolicy)
-		}
+		require.Equal(t, "direct", submission.Message.RoutingPolicy)
 		var meta map[string]any
 		require.NoError(t, json.Unmarshal(submission.Message.Meta, &meta))
 		items = append(items, meta)
@@ -445,8 +452,17 @@ func githubDiscussionInlineFixture(id int, at time.Time) map[string]any {
 	}
 }
 
-func githubDiscussionObjectFixture(at time.Time, state string) map[string]any {
-	return map[string]any{"fullDatabaseId": "555", "number": 42, "state": state, "createdAt": at, "updatedAt": at, "title": "Fixture"}
+func githubDiscussionIssueFixture(at time.Time) map[string]any {
+	return map[string]any{
+		"fullDatabaseId": "555", "number": 42, "state": "OPEN", "createdAt": at, "updatedAt": at, "title": "Fixture",
+	}
+}
+
+func githubDiscussionPullFixture(at time.Time) map[string]any {
+	fields := githubDiscussionIssueFixture(at)
+	fields["baseRefOid"] = strings.Repeat("a", 40)
+	fields["headRefOid"] = strings.Repeat("b", 40)
+	return fields
 }
 
 func newGitHubDiscussionTestTrigger(t *testing.T, server *httptest.Server, repositories ...githubRepository) githubTrigger {

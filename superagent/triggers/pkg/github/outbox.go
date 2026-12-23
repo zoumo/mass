@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
@@ -94,7 +95,7 @@ func parseGitHubOutboxTarget(raw json.RawMessage) (githubReplyTarget, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&target) != nil || target.Version != 1 || target.Kind != "discussion_comment" ||
-		!validGitHubRepository(target.Repository) || target.Number <= 0 ||
+		!triggeridentity.ValidGitHubRepository(target.Repository) || target.Number <= 0 ||
 		(target.SubjectType != "issue" && target.SubjectType != "pull_request") {
 		return githubReplyTarget{}, false
 	}

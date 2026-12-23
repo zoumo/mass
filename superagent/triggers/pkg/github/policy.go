@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 )
 
 const (
@@ -24,6 +26,7 @@ const (
 const (
 	githubReasonIgnore             = "ignore"
 	githubReasonIssueClosed        = "issue_closed"
+	githubReasonPullClosed         = "pull_closed"
 	githubReasonMissingFollowUp    = "missing_follow_up"
 	githubReasonLabelReadFailed    = "label_read_failed"
 	githubReasonLegacyRecheck      = "legacy_label_recheck"
@@ -59,7 +62,7 @@ func (o githubObjectID) key() string {
 
 func (o githubObjectID) valid() bool {
 	return (o.Kind == githubObjectIssueKind || o.Kind == githubObjectPullKind) &&
-		validGitHubRepository(o.Repository) && o.Number > 0
+		triggeridentity.ValidGitHubRepository(o.Repository) && o.Number > 0
 }
 
 func parseGitHubObjectScope(repository, scope string) (githubObjectID, bool) {
@@ -130,17 +133,7 @@ func evaluateGitHubPolicy(kind string, labels []string) githubPolicyEvaluation {
 
 type githubPolicyRecovery struct {
 	StartedAt   time.Time `json:"startedAt"`
-	ObjectReady bool      `json:"objectReady,omitempty"`
-	CIReady     bool      `json:"ciReady,omitempty"`
-	CIObserved  time.Time `json:"ciObserved,omitzero"`
-	CIHeadSHA   string    `json:"ciHeadSHA,omitempty"`
-	CIMergeSHA  string    `json:"ciMergeSHA,omitempty"`
 	CompletedAt time.Time `json:"completedAt,omitzero"`
-}
-
-func (r *githubPolicyRecovery) coversGitHubPull(pull githubPullRecord, started time.Time) bool {
-	return r != nil && r.CIReady && !r.CIObserved.IsZero() && started.After(r.CIObserved) &&
-		r.CIHeadSHA != "" && r.CIHeadSHA == pull.HeadSHA && r.CIMergeSHA == githubPRCIMergeSHA(pull)
 }
 
 type githubPolicyRecord struct {
@@ -163,6 +156,24 @@ type githubPolicyRecord struct {
 	BaselineNeeded     bool                  `json:"baselineNeeded,omitempty"`
 	Legacy             bool                  `json:"legacy,omitempty"`
 	Recovery           *githubPolicyRecovery `json:"recovery,omitempty"`
+}
+
+func (p *githubPolicyRecord) sameDiscussionPolicy(other githubPolicyRecord) bool {
+	sameRecovery := p.Recovery == other.Recovery ||
+		(p.Recovery != nil && other.Recovery != nil && *p.Recovery == *other.Recovery)
+	return p.State == other.State && p.Reason == other.Reason && p.Admitted == other.Admitted &&
+		p.EverFollowed == other.EverFollowed && p.Suspended == other.Suspended &&
+		p.BaselineNeeded == other.BaselineNeeded && p.LabelChangePending == other.LabelChangePending &&
+		p.LastEventAt.Equal(other.LastEventAt) && sameRecovery && !githubLabelsChanged(p.Labels, other.Labels)
+}
+
+func (p *githubPolicyRecord) keepsCIOnClose() bool {
+	return p.State == githubPolicyBlocked && p.Reason == githubReasonPullClosed
+}
+
+func (p *githubPolicyRecord) allowsQueuedDelivery(isCI bool) bool {
+	return !p.BaselineNeeded && (p.State == githubPolicyFollow ||
+		isCI && (p.State == githubPolicyRecovering || p.keepsCIOnClose()))
 }
 
 func (p *githubPolicyRecord) recordGitHubEvents(observations []githubObservation) {
@@ -259,6 +270,13 @@ func applyGitHubPolicyObservation(current *githubPolicyRecord, observation githu
 		return next, githubPolicyModeUnverified
 	}
 	evaluation := evaluateGitHubPolicy(observation.Kind, observation.Labels)
+	if evaluation.State == githubPolicyFollow && !strings.EqualFold(observation.ObjectState, "open") {
+		evaluation.State = githubPolicyBlocked
+		evaluation.Reason = githubReasonIssueClosed
+		if observation.Kind == githubObjectPullKind {
+			evaluation.Reason = githubReasonPullClosed
+		}
+	}
 	if current != nil && githubLabelsChanged(current.Labels, observation.Labels) {
 		next.LabelChangePending = true
 	}
@@ -280,14 +298,6 @@ func applyGitHubPolicyObservation(current *githubPolicyRecord, observation githu
 	if next.Recovery != nil && next.Recovery.CompletedAt.IsZero() {
 		next.State = githubPolicyRecovering
 		return next, githubPolicyModeRecover
-	}
-	if observation.Kind == githubObjectIssueKind && !next.Admitted && !strings.EqualFold(observation.ObjectState, "open") {
-		next.State = githubPolicyBlocked
-		next.Reason = githubReasonIssueClosed
-		if next.EverFollowed {
-			next.Suspended = true
-		}
-		return next, githubPolicyModeBlocked
 	}
 	next.State = githubPolicyFollow
 	if next.BaselineNeeded {

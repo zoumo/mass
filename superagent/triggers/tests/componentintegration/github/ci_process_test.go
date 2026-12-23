@@ -38,6 +38,11 @@ func TestGitHubThreadPullActions(t *testing.T) {
 		}
 		githubFixtureJSON(w, items)
 	}, func(w http.ResponseWriter, q githubFixtureQuery) {
+		if q.Variables.Number == 44 && q.connection() != "" {
+			t.Errorf("read discussion or CI for closed PR: %s", q.Query)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		if q.Variables.Number != 0 && q.Variables.Number != 42 && q.Variables.Number != 44 {
 			neverDiscovered.Add(1)
 			w.WriteHeader(http.StatusNotFound)
@@ -125,12 +130,12 @@ func TestGitHubThreadPullActions(t *testing.T) {
 	})
 	require.Zero(t, suiteReads.Load())
 	notices.Store(1)
-	triggertest.Wait(t, "first Actions snapshots and both PR notification Messages", func() bool {
-		return tracked().State == "ready" && tracked().CI != nil && status().Accepted == 2
+	triggertest.Wait(t, "first Actions snapshots and the open PR notification Message", func() bool {
+		return tracked().State == "ready" && tracked().CI != nil && status().Accepted == 1
 	})
 	discovered := githubMessage(t, f, repo, "notification_received", "742")
 	require.NotEmpty(t, discovered)
-	require.NotEmpty(t, githubMessage(t, f, repo, "notification_received", "744"))
+	require.Empty(t, githubMessage(t, f, repo, "notification_received", "744"))
 	require.NotContains(t, status().Streams, "tracked/43")
 	require.NotContains(t, status().Streams, "tracked/44")
 	require.Equal(t, prURL, discovered["threadId"])
@@ -143,7 +148,7 @@ func TestGitHubThreadPullActions(t *testing.T) {
 	githubRegisterFixturePR(t, f, issue, githubObjectURL(repo, "pull", 45))
 	notices.Store(0)
 	actionState.Store(1)
-	triggertest.Wait(t, "first attempt completion", func() bool { return status().Accepted == 3 })
+	triggertest.Wait(t, "first attempt completion", func() bool { return status().Accepted == 2 })
 	failure := githubActionMessage(t, f, "failure")
 	require.Equal(t, prURL, failure["threadId"])
 	require.Contains(t, githubFixtureMessageText(t, failure), "Commit "+head)
@@ -157,15 +162,15 @@ func TestGitHubThreadPullActions(t *testing.T) {
 		ci := tracked().CI
 		return ci != nil && ci.Head.SHA == head && ci.Head.Actions[1].Attempt == 2 && ci.Head.Actions[1].Status == "queued"
 	})
-	require.Equal(t, uint64(3), status().Accepted)
+	require.Equal(t, uint64(2), status().Accepted)
 	actionState.Store(3)
-	triggertest.Wait(t, "rerun success", func() bool { return status().Accepted == 4 })
+	triggertest.Wait(t, "rerun success", func() bool { return status().Accepted == 3 })
 	success := githubActionMessage(t, f, "success")
 	require.NotEmpty(t, success)
 	require.NotEqual(t, success["id"], failure["id"])
 	githubAssertIssueDelivery(t, f, success, issue)
 	actionState.Store(4)
-	triggertest.Wait(t, "conclusion changes on the same run and attempt", func() bool { return status().Accepted == 5 })
+	triggertest.Wait(t, "conclusion changes on the same run and attempt", func() bool { return status().Accepted == 4 })
 	require.NotEmpty(t, githubActionMessage(t, f, "neutral"))
 	actionState.Store(5)
 	seen := tracked().LastSuccessAt
@@ -173,7 +178,7 @@ func TestGitHubThreadPullActions(t *testing.T) {
 		ci := tracked()
 		return ci.LastSuccessAt.After(seen) && ci.CI.Head.Actions[1].Conclusion == "success"
 	})
-	require.Equal(t, uint64(5), status().Accepted)
+	require.Equal(t, uint64(4), status().Accepted)
 
 	unavailable.Store(true)
 	triggertest.Wait(t, "readback failure preserves the tracked snapshot", func() bool {
@@ -192,7 +197,7 @@ func TestGitHubThreadPullActions(t *testing.T) {
 	require.Equal(t, closedReads, suiteReads.Load())
 	notices.Store(2)
 	triggertest.Wait(t, "updated notification resumes tracking the reopened PR", func() bool {
-		return tracked().State == "ready" && suiteReads.Load() > closedReads && status().Accepted == 6
+		return tracked().State == "ready" && suiteReads.Load() > closedReads && status().Accepted == 5
 	})
 	notices.Store(0)
 	pullState.Store(3)
@@ -203,7 +208,7 @@ func TestGitHubThreadPullActions(t *testing.T) {
 	require.Equal(t, closedReads, suiteReads.Load())
 	require.Zero(t, neverDiscovered.Load())
 	require.Zero(t, corePRReads.Load())
-	require.Len(t, triggertest.ReadMessages(t, f.Endpoint), 6)
+	require.Len(t, triggertest.ReadMessages(t, f.Endpoint), 5)
 	triggertest.Terminate(t, proc)
 }
 
@@ -216,8 +221,9 @@ func githubFixtureSuite(id int, status, conclusion string, attempt int, associat
 		"id": fmt.Sprintf("suite-%d", id), "status": status, "conclusion": conclusion,
 		"matchingPullRequests": associations,
 		"workflowRun": map[string]any{
-			"id": fmt.Sprintf("workflow-run-%d", id), "displayTitle": "CI", "event": "pull_request", "runAttempt": attempt,
-			"url": fmt.Sprintf("https://github.com/demo/sdk/actions/runs/%d", id),
+			"id": fmt.Sprintf("workflow-run-%d", id), "displayTitle": "CI", "event": "pull_request", "runAttempt": attempt, "runNumber": 1,
+			"workflow": map[string]string{"id": fmt.Sprintf("workflow-%d", id), "name": "CI"},
+			"url":      fmt.Sprintf("https://github.com/demo/sdk/actions/runs/%d", id),
 		},
 	}
 }

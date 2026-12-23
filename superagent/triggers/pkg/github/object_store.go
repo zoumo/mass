@@ -54,19 +54,9 @@ type githubObjectCommit struct {
 	SettlePending  bool
 	RejectCode     string
 	TrackPull      *githubPullRecord
+	StopTracking   bool
 	PauseUntil     time.Time
 	EnabledAt      time.Time
-}
-
-func (s githubStore) globalEnabledAt() (time.Time, error) {
-	var enabled int64
-	err := s.db.QueryRowContext(s.ctx, `SELECT enabled_at FROM github_streams
-		WHERE account_id = ? AND repository = ? AND scope = ?`,
-		s.accountID, githubInboxRepository, githubInboxScope).Scan(&enabled)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return githubTimeFromValue(enabled), nil
 }
 
 func (s githubStore) loadGitHubObject(repo string, object githubObjectID) (githubObjectState, error) {
@@ -186,7 +176,7 @@ func readGitHubObjectStateTx(ctx context.Context, tx *sql.Tx, account, repo stri
 
 func ensureGitHubObjectStreamTx(ctx context.Context, tx *sql.Tx, account, repo string, object githubObjectID, enabled time.Time) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO github_streams (account_id, repository, scope, kind, active, enabled_at, next_attempt_at)
-		VALUES (?, ?, ?, 'discussion', 1, ?, 0) ON CONFLICT DO NOTHING`,
+		VALUES (?, ?, ?, 'discussion', 0, ?, 0) ON CONFLICT DO NOTHING`,
 		account, repo, object.scope(), githubTimeValue(enabled))
 	return err
 }
@@ -237,7 +227,7 @@ func (s githubStore) commitGitHubObject(commit githubObjectCommit) error {
 			if queued != 0 {
 				return errors.New("cannot settle and queue GitHub object messages together")
 			}
-			settled, err = s.settleGitHubObjectPendingTx(s.ctx, tx, commit.Repository.Repository, commit.Object, commit.RejectCode)
+			settled, err = s.settleGitHubObjectPendingTx(s.ctx, tx, commit.Repository.Repository, commit.Object, commit.RejectCode, commit.Policy.keepsCIOnClose())
 			if err != nil {
 				return err
 			}
@@ -269,6 +259,13 @@ func (s githubStore) commitGitHubObject(commit githubObjectCommit) error {
 		}
 		if commit.TrackPull != nil {
 			if err := s.trackGitHubPull(s.ctx, tx, commit.Repository.Repository, *commit.TrackPull, commit.Policy.CheckedAt); err != nil {
+				return err
+			}
+		}
+		if commit.StopTracking {
+			if _, err := tx.ExecContext(s.ctx, `UPDATE github_streams SET active = 0, next_attempt_at = 0
+				WHERE account_id = ? AND repository = ? AND scope = ?`, s.accountID,
+				commit.Repository.Repository, githubTrackedPrefix+strconv.Itoa(commit.Object.Number)); err != nil {
 				return err
 			}
 		}
@@ -347,7 +344,7 @@ func (s githubStore) applyGitHubObjectScope(ctx context.Context, tx *sql.Tx, rep
 	return queued, nil
 }
 
-func (s githubStore) settleGitHubObjectPendingTx(ctx context.Context, tx *sql.Tx, repo string, object githubObjectID, code string) (int, error) {
+func (s githubStore) settleGitHubObjectPendingTx(ctx context.Context, tx *sql.Tx, repo string, object githubObjectID, code string, keepCI bool) (int, error) {
 	if code == "" {
 		code = "github_object_blocked"
 	}
@@ -364,9 +361,15 @@ func (s githubStore) settleGitHubObjectPendingTx(ctx context.Context, tx *sql.Tx
 			rows.Close()
 			return 0, err
 		}
-		if owner, ok := githubQueuedObject(repo, payload); ok && owner == object {
-			sequences = append(sequences, sequence)
+		var submission coreclient.TriggerSubmission
+		if json.Unmarshal(payload, &submission) != nil {
+			continue
 		}
+		owner, ok := githubSubmissionObject(repo, submission)
+		if !ok || owner != object || keepCI && githubQueuedCI(submission.Message.Meta) {
+			continue
+		}
+		sequences = append(sequences, sequence)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -384,11 +387,23 @@ func (s githubStore) settleGitHubObjectPendingTx(ctx context.Context, tx *sql.Tx
 	return len(sequences), nil
 }
 
+func githubQueuedCI(rawMeta json.RawMessage) bool {
+	var meta struct {
+		Observation string `json:"observation"`
+		ObjectType  string `json:"objectType"`
+	}
+	return json.Unmarshal(rawMeta, &meta) == nil && meta.ObjectType == "pull_request_ci" && meta.Observation == "actions_completed"
+}
+
 func githubQueuedObject(repo string, payload []byte) (githubObjectID, bool) {
 	var submission coreclient.TriggerSubmission
 	if json.Unmarshal(payload, &submission) != nil {
 		return githubObjectID{}, false
 	}
+	return githubSubmissionObject(repo, submission)
+}
+
+func githubSubmissionObject(repo string, submission coreclient.TriggerSubmission) (githubObjectID, bool) {
 	fromThread, threadOK := githubObjectIDFromThread(repo, submission.Message.ThreadID)
 	fromMeta := githubQueuedObjectMeta(submission.Message.Meta)
 	fromTarget, targetInvalid := githubQueuedObjectReplyTarget(repo, submission.ReplyTarget)

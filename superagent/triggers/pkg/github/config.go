@@ -6,16 +6,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zoumo/mass/superagent/core/pkg/triggeridentity"
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
 
 const (
-	githubSource       = "github"
+	githubSource       = triggeridentity.GitHubSource
 	coreTokenEnv       = "SUPERAGENT_TRIGGER_TOKEN"
 	coreEndpointEnv    = "SUPERAGENT_CORE_ENDPOINT"
 	githubStatusListen = "127.0.0.1:0"
@@ -40,8 +40,6 @@ type githubRepository struct {
 func (r githubRepository) repliesEnabled() bool {
 	return r.ReplyEnabled != nil && *r.ReplyEnabled
 }
-
-var githubRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$`)
 
 func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (githubConfig, error) {
 	c := githubConfig{PollSeconds: 60}
@@ -106,7 +104,7 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 	for i := range c.Repositories {
 		repo := &c.Repositories[i]
 		repo.Repository = strings.ToLower(repo.Repository)
-		if !validGitHubRepository(repo.Repository) || seen[repo.Repository] {
+		if !triggeridentity.ValidGitHubRepository(repo.Repository) || seen[repo.Repository] {
 			return c, errors.New("repos must contain unique GitHub.com owner/repo names")
 		}
 		if len(repo.Prompt) > 4096 {
@@ -133,10 +131,6 @@ func validateGitHubLabelFilterYAML(raw []byte) error {
 		return errors.New("invalid configuration YAML")
 	}
 	return nil
-}
-
-func validGitHubRepository(repo string) bool {
-	return githubRepositoryPattern.MatchString(repo) && !strings.HasSuffix(repo, "/.") && !strings.HasSuffix(repo, "/..")
 }
 
 func (c githubConfig) repository(name string) (githubRepository, bool) {
