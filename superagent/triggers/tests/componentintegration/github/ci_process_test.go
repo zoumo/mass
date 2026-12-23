@@ -221,8 +221,9 @@ func githubFixtureSuite(id int, status, conclusion string, attempt int, associat
 		"id": fmt.Sprintf("suite-%d", id), "status": status, "conclusion": conclusion,
 		"matchingPullRequests": associations,
 		"workflowRun": map[string]any{
-			"id": fmt.Sprintf("workflow-run-%d", id), "displayTitle": "CI", "event": "pull_request", "runAttempt": attempt,
-			"url": fmt.Sprintf("https://github.com/demo/sdk/actions/runs/%d", id),
+			"id": fmt.Sprintf("workflow-run-%d", id), "displayTitle": "CI", "event": "pull_request", "runAttempt": attempt, "runNumber": 1,
+			"workflow": map[string]string{"id": fmt.Sprintf("workflow-%d", id), "name": "CI"},
+			"url":      fmt.Sprintf("https://github.com/demo/sdk/actions/runs/%d", id),
 		},
 	}
 }

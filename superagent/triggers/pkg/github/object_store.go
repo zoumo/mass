@@ -381,11 +381,23 @@ func (s githubStore) settleGitHubObjectPendingTx(ctx context.Context, tx *sql.Tx
 	return len(sequences), nil
 }
 
+func githubQueuedCI(rawMeta json.RawMessage) bool {
+	var meta struct {
+		Observation string `json:"observation"`
+		ObjectType  string `json:"objectType"`
+	}
+	return json.Unmarshal(rawMeta, &meta) == nil && meta.ObjectType == "pull_request_ci" && meta.Observation == "actions_completed"
+}
+
 func githubQueuedObject(repo string, payload []byte) (githubObjectID, bool) {
 	var submission coreclient.TriggerSubmission
 	if json.Unmarshal(payload, &submission) != nil {
 		return githubObjectID{}, false
 	}
+	return githubSubmissionObject(repo, submission)
+}
+
+func githubSubmissionObject(repo string, submission coreclient.TriggerSubmission) (githubObjectID, bool) {
 	fromThread, threadOK := githubObjectIDFromThread(repo, submission.Message.ThreadID)
 	fromMeta := githubQueuedObjectMeta(submission.Message.Meta)
 	fromTarget, targetInvalid := githubQueuedObjectReplyTarget(repo, submission.ReplyTarget)

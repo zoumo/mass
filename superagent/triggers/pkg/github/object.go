@@ -177,6 +177,9 @@ func (t *githubTrigger) readBackTrackedPR(ctx context.Context, repo githubReposi
 	}
 	pull, labels, err := readGitHubPullForPolicy(ctx, t.api, repo.Repository, old.Number, old.ID)
 	if ctx.Err() != nil {
+		if t.api.pauseUntil.After(started) {
+			return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, ctx.Err())
+		}
 		return nil //nolint:nilerr // Cancellation ends polling normally.
 	}
 	if err != nil {
@@ -184,6 +187,9 @@ func (t *githubTrigger) readBackTrackedPR(ctx context.Context, repo githubReposi
 			return err
 		}
 		return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, err)
+	}
+	if pull.UpdatedAt.Before(old.UpdatedAt) {
+		return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, errors.New("github_outdated_pull_detail"))
 	}
 	objectObservation, pullRecord, err := githubObjectObservation(repo, object, int64(pull.ID), pull.Title, pull.Body,
 		pull.State, pull.CreatedAt, pull.UpdatedAt, labels, state.Items[githubObjectKey], &pull, enabled)
@@ -225,79 +231,28 @@ func (t *githubTrigger) readBackTrackedPR(ctx context.Context, repo githubReposi
 		})
 		return ignoredGitHubObjectConflict(err)
 	}
-	if mode == githubPolicyModeRecover && (!state.PolicyPresent || state.Policy.State != githubPolicyRecovering) {
-		watch := githubWatchStream(state.Stream, started, checked, t.interval, nil, false)
-		watch.NextAttemptAt = time.Time{}
-		err := t.store.commitGitHubObject(githubObjectCommit{
-			Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
-			Policy: next, Watch: &watch,
-			PauseUntil: t.api.pauseUntil, EnabledAt: enabled,
-		})
-		if err != nil {
-			return ignoredGitHubObjectConflict(err)
+	observations, pullRecord, err := readGitHubTrackedPRKnown(ctx, t.api, repo.Repository, &stream, pull)
+	if ctx.Err() != nil {
+		if t.api.pauseUntil.After(started) {
+			return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, ctx.Err())
 		}
-		state, err = t.store.loadGitHubObject(repo.Repository, object)
-		if err != nil {
-			return errors.New("cannot reload GitHub object recovery state")
-		}
-		next = state.Policy
-		started = time.Now().UTC()
-		next.ReadStartedAt = started
+		return nil
 	}
-
-	var observations []githubObservation
-	if strings.EqualFold(pull.State, "open") {
-		observations, pullRecord, err = readGitHubTrackedPRKnown(ctx, t.api, repo.Repository, &stream, pull)
-		if ctx.Err() != nil {
-			return nil //nolint:nilerr // Cancellation ends polling normally.
-		}
-		if err != nil {
-			return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, err)
-		}
+	if err != nil {
+		return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, err)
 	}
 	checked = time.Now().UTC()
 	next.CheckedAt = checked
 	next.LastAttemptAt = checked
-	settle := false
-	rejectCode := ""
-	switch mode {
-	case githubPolicyModeRecover:
+	if next.Recovery != nil && stream.LastSuccessAt.Before(next.Recovery.StartedAt) {
 		for i := range observations {
 			observations[i] = stripGitHubObservationKind(observations[i])
 		}
-		next.markGitHubBaseline(checked, observations)
-		if next.Recovery == nil {
-			next.Recovery = &githubPolicyRecovery{StartedAt: started}
-		}
-		if pullRecord == nil {
-			return errors.New("missing GitHub pull CI baseline")
-		}
-		next.Recovery.CIReady = true
-		next.Recovery.CIObserved = started
-		next.Recovery.CIHeadSHA = pullRecord.HeadSHA
-		next.Recovery.CIMergeSHA = githubPRCIMergeSHA(*pullRecord)
-		next.Recovery.ObjectReady = false
-	case githubPolicyModeSilentBaseline:
-		for i := range observations {
-			observations[i] = stripGitHubObservationKind(observations[i])
-		}
-		next.markGitHubBaseline(checked, observations)
-		next.BaselineNeeded = false
-		next.Suspended = false
-		settle = true
-		rejectCode = "github_object_unverified"
-	case githubPolicyModeFollow:
-		next.recordGitHubEvents(observations)
 	}
 	tracked := stream
-	tracked.Active = strings.EqualFold(pull.State, "open")
 	tracked.LastSuccessAt = started
 	tracked.LastError, tracked.Failures = "", 0
-	if tracked.Active {
-		tracked.NextAttemptAt = checked.Add(t.interval)
-	} else {
-		tracked.NextAttemptAt = time.Time{}
-	}
+	tracked.NextAttemptAt = checked.Add(t.interval)
 	trackedScope := githubObjectScopeWrite{
 		Repository: repo.Repository, Scope: scope, Stream: tracked, Observations: observations,
 	}
@@ -305,7 +260,7 @@ func (t *githubTrigger) readBackTrackedPR(ctx context.Context, repo githubReposi
 	commit := githubObjectCommit{
 		Repository: repo, Object: object, ExpectedPolicy: state.Policy.Revision,
 		Policy: next, Scopes: []githubObjectScopeWrite{trackedScope}, TrackPull: pullRecord,
-		SettlePending: settle, RejectCode: rejectCode, PauseUntil: t.api.pauseUntil, EnabledAt: enabled,
+		PauseUntil: t.api.pauseUntil, EnabledAt: enabled,
 	}
 	err = t.store.commitGitHubObject(commit)
 	return ignoredGitHubObjectConflict(err)

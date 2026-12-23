@@ -274,8 +274,9 @@ the label read fails, that object becomes `unverified` and its delivery is held
 without assuming the labels are absent.
 
 When a notification arrives for a previously followed object that is allowed
-again, the Trigger first establishes a silent baseline from the current body,
-discussion, and, for PRs, head/review/CI state. Only changes after that baseline are delivered; the
+again, the Trigger establishes a silent baseline from the current body and
+discussion, including PR reviews. Actions tracking establishes its own baseline
+without waiting for discussion. Only changes after the respective baseline are delivered; the
 baseline does not send a summary or replay earlier events. Pending items settled
 while blocked or during recovery never become deliverable again, and a resubmit
 with the same fixed message identity is the only retry of an unknown delivery
@@ -321,9 +322,14 @@ URL and any distinct observation URL, such as a comment permalink or Actions
 run page, in that order as `resource_link` blocks with no `mimeType`.
 
 A qualifying notification for
-an open PR starts Actions tracking. The first Actions read establishes a
-baseline without a Message. Completion or a changed conclusion can yield a
-Message. Tracking stops when the PR merges, closes, or is blocked by policy.
+an open PR starts one Actions stream, even when the discussion has not changed.
+The first Actions read establishes a baseline without a Message. Later polls
+sample the current head and its matching test-merge commit. For each revision,
+the Trigger keeps the latest run per workflow and trigger event, and the latest
+attempt of that run. A new completion or changed conclusion can yield a Message
+without ending tracking. A newer head does not invalidate an already queued
+Message; the receiving agent determines whether it is still applicable.
+Tracking stops when the PR merges, closes, or is blocked by policy.
 The PR needs another qualifying notification to resume tracking. See the
 [PR routing contract](../api/core.md#pull-request-registration-and-subscriptions).
 
