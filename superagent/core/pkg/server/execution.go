@@ -646,7 +646,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return
 		}
 
-		if !s.store.writerReleased(ctx, b) {
+		if !writerReleased(b) {
 			retry(&runtime.OperationError{Code: "conflict", Reason: "session_writer_unconfirmed"})
 			return
 		}
@@ -750,7 +750,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			}
 		}
 		// Avoid a new attachment if the Ticket writer is already isolated.
-		settled := sessionpkg.ResumeRecoveryMissing(found) && b.Role == "ticket" && s.store.writerReleased(ctx, b)
+		settled := sessionpkg.ResumeRecoveryMissing(found) && b.Role == "ticket" && canReplaceAfterWeakRelease(b)
 		if offline && !settled {
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
@@ -798,7 +798,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 						return
 					case applied && (sessionPrepared(observed) || missing && sessionpkg.ResumeRecoveryMissing(observed)):
 						found, err = observed, nil
-					case applied && temporaryResumeRejection(err) && sessionpkg.CanReplaceAfterTimeout(b, observed) && s.store.writerReleased(ctx, b):
+					case applied && temporaryResumeRejection(err) && sessionpkg.CanReplaceAfterTimeout(b, observed) && canReplaceAfterWeakRelease(b):
 						release := sessionpkg.BindingClose{At: model.Now(), Method: resource.SessionReasonOwnerReleased, ResourceVersion: observed.Metadata.ResourceVersion}
 						outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, release), "pending")
 						return
@@ -816,7 +816,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		return
 	}
 	if revision != 0 && err == nil && sessionpkg.ResumeRecoveryMissing(found) {
-		if found.Metadata.ResourceVersion != "" && s.store.writerReleased(ctx, b) {
+		if found.Metadata.ResourceVersion != "" && canReplaceAfterWeakRelease(b) {
 			outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, sessionpkg.BindingClose{At: model.Now(), Method: resource.SessionReasonRecoveryMissing, ResourceVersion: found.Metadata.ResourceVersion}), "pending")
 			return
 		}
@@ -1108,7 +1108,7 @@ func (s *Server) requeueBinding(ctx context.Context, b sessionpkg.SessionBinding
 	}
 	canPrepare := s.config.matchesSessionTools(b, spec)
 	if b.State == "dormant" && b.HandoffPending && b.Role == "issue" {
-		canPrepare = canPrepare && b.Stop != nil && b.Stop.Status == "observed" && s.store.writerReleased(ctx, b)
+		canPrepare = canPrepare && b.Stop != nil && b.Stop.Status == "observed" && writerReleased(b)
 	}
 	tx, err := s.store.beginTx(ctx, nil)
 	if err != nil {

@@ -402,8 +402,7 @@ arguments or a stale revision produce a conflict.
 
 Core drains stops and checks the saved Session identity and configuration.
 During handoff it keeps the new input queued until the previous writer has been
-isolated. For local Claude on macOS and Linux it checks for unsettled writes
-across the Ticket's history, closes the idle controller with a version
+isolated. For local Claude on macOS and Linux it closes the idle controller with a version
 precondition, verifies release and resumes without input. For shared Codex,
 Idle, a reply and attachment disconnect leave the writer unverified. An
 Operator can stop a verified local Runtime and confirm the Session offline.
@@ -415,7 +414,7 @@ creation. Only the current binding can act. Historical credentials stay disabled
 Core supersedes uncertain dispatches and preserves their receipts for inspection.
 A canceled Issue keeps its subscriptions and remains canceled until `reopen_issue`.
 Queued and new messages can resume its local Claude Session after Core observes
-the stop, verifies input settlement and confirms release through the same
+the stop and confirms release through the same
 version-checked handoff. Shared Codex requires Operator reconciliation.
 
 ### Delayed chat cancellation
@@ -461,18 +460,22 @@ to resume business work.
 
 ## Internal event dispatch
 
-`get_internal_event` reads any internal event by `event_id` across Issues and
-Tickets. Core accepts and ignores the legacy `ticketId` argument. An unknown
-event ID returns `not_found`.
+`list_internal_events({})` reads the caller's sent and received Core events,
+including prior Session generations. The list deduplicates self-addressed events
+and returns `events` in descending `seq` order (default 5, limit 1–200).
+Pass `nextCursor` back as `cursor` with the same participant. Use
+`get_internal_event({"event_id":"evt_..."})` for details.
 
-`list_internal_events` defaults to the caller's sent and received events.
-Router, Issue and Ticket can select any Issue with `issueId` or any Ticket
-with `ticketId`, including completed work. Supply at most one selector.
-An unknown participant returns `not_found`. Core returns `events` in descending
-`seq` order (default 5, limit 1–200). Pass `nextCursor` as `cursor` with the
-same participant. Conflicting selectors and mismatched cursors return
-`invalid_argument`. Routing reasons and other `internal_info` stay in trusted
-diagnostics.
+A current replacement Issue or Ticket Session can only read records where
+its role and business object are the sender or receiver. Omit selectors or name
+that same participant. A detail request with the legacy `ticketId` selector can
+only name the caller's own Ticket. An unknown or out-of-scope event ID returns
+`not_found`. Other callers can still select any existing Issue with `issueId`
+or Ticket with `ticketId`, or read across participants by event ID; for those
+callers the legacy detail selector is ignored. Supply at most one list selector.
+Conflicting selectors and malformed or mismatched cursors return
+`invalid_argument`. These reads don't change delivery status. Attempts, routing
+reasons and other `internal_info` stay in trusted diagnostics.
 
 Core dispatches Markdown with a fenced JSON header in the first content block.
 Process the `events` array in order and deduplicate by `event_id`. The optional
@@ -509,21 +512,25 @@ Core selects `pending` events ahead of uncertain attempts, even inside one
 batch window. A confirmed unsent input can return to the pending queue.
 An unknown result stays `dispatching` with its event ID and attempt evidence.
 
-Before retrying a current batch, Core verifies the original binding, Session
-ID, UID and configuration and checks committed user messages against the
-input digests. A match settles the corresponding events as `sent`. A failed
-history read leaves delivery unresolved. After a successful read with no
-match, [ADR 0002](../adr/0002-settle-session-input-with-evidence.md) allows a
-delivery retry with the same event IDs on that binding. Deduplicate by ID
-before acting, since the native operation may already have taken effect.
+Core settles Issue and Ticket delivery per event. Confirmed acceptance of
+the same event stops resubmission without deleting older attempt evidence.
+Acceptance of one event says nothing about another, and acceptance alone
+does not establish business completion. A positive rejection with no other
+uncertain attempts can return a current event to the queue. Missing attempts,
+empty history and failed history reads do not establish rejection. Unknown work
+is held without blocking independent input. Router retry behavior is unchanged.
 
-Admission of new input defers earlier uncertain attempts in the same
-transaction. Core still checks history for those attempts. Only an
-[Operator retry](../api/core.md#operator-reconciliation) can enable their
-resubmission. Late evidence for older work preserves the newer Ticket's
-reply and reminder eligibility. A binding change supersedes uncertain events.
-A late receipt can update the recorded attempt while delivery remains
-`superseded`, including for scheduled Messages.
+When later input settles or becomes obsolete, its deferral is removed, but
+that does not by itself authorize resending unknown work. Core can compare
+committed user messages against attempt digests on the original Session. An
+[Operator retry](../api/core.md#operator-reconciliation) can explicitly enable
+same-Session replay of context supplements. Replacement retains uncertain
+attempts as evidence and does not send them as work to the successor. A successor
+cannot use a history-only `triggerEventId` to authorize a new Role MCP
+mutation. For operations keyed to the binding, Core rejects resubmission
+if a predecessor already committed that operation ID. Check the existing
+result and reuse applicable business idempotency keys; an unknown native side effect still requires independent
+verification. Late evidence does not reset newer reply or reminder eligibility.
 
 ## Trigger Outbox
 

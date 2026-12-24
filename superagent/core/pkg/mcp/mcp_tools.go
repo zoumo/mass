@@ -53,12 +53,20 @@ func RoleTools(role string) []mcp.Tool {
 		}
 		return tool(name, description, map[string]any{"operationId": text, "ticketId": text, "expectedRevision": revision, "content": model.StructuredContentInputSchema(), "refs": refsSchema}, append([]string{"operationId", "ticketId", "expectedRevision"}, required...)...)
 	}
-	getEvent := map[string]any{"event_id": text, "ticketId": map[string]any{"type": "string", "minLength": 1, "description": "Legacy parameter. Ignored."}}
-	listEvents := toolSchema("list_internal_events", map[string]any{"issueId": text, "ticketId": text, "cursor": text, "limit": limit})
+	getEvent := map[string]any{
+		"event_id": map[string]any{"type": "string", "minLength": 1, "description": "ID of an event, including across Session generations. Replacement Issue and Ticket Sessions can only read events sent or received by their own role and object."},
+		"ticketId": map[string]any{"type": "string", "minLength": 1, "description": "Legacy parameter. Omit it. A replacement Ticket can only name its own Ticket; a replacement Issue must omit it."},
+	}
+	listEvents := toolSchema("list_internal_events", map[string]any{
+		"issueId":  map[string]any{"type": "string", "minLength": 1, "description": "Optional Issue participant. A replacement Session may only name its own role and object."},
+		"ticketId": map[string]any{"type": "string", "minLength": 1, "description": "Optional Ticket participant. A replacement Session may only name its own role and object."},
+		"cursor":   map[string]any{"type": "string", "minLength": 1, "description": "Pass the previous page's nextCursor unchanged for the same participant."},
+		"limit":    map[string]any{"type": "integer", "minimum": 1, "maximum": 200, "default": 5},
+	})
 	listEvents["not"] = map[string]any{"required": []string{"issueId", "ticketId"}}
 	tools := []mcp.Tool{
-		tool("get_internal_event", "Read any internal event by event_id across Issues and Tickets.", getEvent, "event_id"),
-		{Name: "list_internal_events", Description: "Read your sent and received events or select any one issueId or ticketId. Newest first (default 5). Keep the same participant when using nextCursor.", InputSchema: listEvents},
+		tool("get_internal_event", "Read an internal event by event_id across Session generations. Replacement Issue and Ticket Sessions are scoped to their own participant.", getEvent, "event_id"),
+		{Name: "list_internal_events", Description: "Read sent and received events across Session generations. Omit selectors for your own participant; replacement Issue and Ticket Sessions cannot select another participant. Newest first (default 5). Pass nextCursor as cursor for the same participant.", InputSchema: listEvents},
 	}
 	if role == "issue" || role == "ticket" {
 		urls := array(text)
