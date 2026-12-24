@@ -11,14 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
-	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -82,294 +81,51 @@ func routeNextIssueTask(t *testing.T, f *corefixture.Fixture, p *corefixture.Pro
 	peer.quiet(t, 300*time.Millisecond)
 }
 
-func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
-	for _, tc := range []struct {
-		name                 string
-		restartOnClose       bool
-		reopenBeforeReadback bool
-	}{
-		{name: "inline"},
-		{name: "restart-after-close", restartOnClose: true},
-		{name: "reopened-before-readback", reopenBeforeReadback: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			peer := newNativeSubmitPeer(t)
-			f, config, _ := embeddedProcessFixture(t, peer)
-			corefixture.WriteFile(t, f.Config, config)
-			p := f.Start()
-			routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
-			router := startRoleMCP(t, f, routerBinding)
-			original, _ := nativeWorkIssue(t, f, p, peer, router, "unknown-rebuild-"+tc.name)
-			oldToken := corefixture.RoleToken(t, f, original)
-			const oldInput = "Issue input that must never be replayed"
-			const oldHistory = "Original Issue history before the missing recovery material"
-			sendIssueRecoveryChat(t, p, peer, original, oldInput, "before-rebuild", oldHistory)
-			p.Stop(t, true)
-
-			massToken := strings.Repeat("E", 48)
-			massEndpoint, mass, factory := startRecoveryMASS(t, filepath.Join(f.Data, "massd"), massToken, nil)
-			require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: routerBinding.SessionID}, nil))
-			factory.missing.Store(&original)
-			oldRef := resource.SessionRef{SessionID: original.SessionID}
-			var unknown resource.Session
-			require.NoError(t, mass.GetSession(t.Context(), oldRef, &unknown))
-			require.Equal(t, "unknown", string(unknown.Status.State))
-			require.Equal(t, original.SessionUID, unknown.Metadata.UID)
-
-			var resumes, closes atomic.Int32
-			dropped := make(chan struct{}, 1)
-			releaseDrop := make(chan struct{})
-			release := sync.OnceFunc(func() { close(releaseDrop) })
-			defer release()
-			proxy := corefixture.ProxyRPC(t, massEndpoint, func(method string, _ func()) bool {
-				switch method {
-				case "session/resume":
-					resumes.Add(1)
-				case "session/close":
-					attempt := closes.Add(1)
-					return (tc.restartOnClose || tc.reopenBeforeReadback) && attempt == 1
-				}
-				return false
-			}, func() {
-				dropped <- struct{}{}
-				if tc.reopenBeforeReadback {
-					<-releaseDrop
-				}
-			})
-			massTokenPath := f.SeedToken("massd-rebuild.token", massToken)
-			corefixture.WriteFile(t, f.Config, config+fmt.Sprintf(
-				"massd:\n  endpoint: %s\n  tokenFile: %s\n", proxy, massTokenPath,
-			))
-			p = f.Start()
-			if tc.restartOnClose || tc.reopenBeforeReadback {
-				select {
-				case <-dropped:
-				case <-time.After(15 * time.Second):
-					t.Fatal("Core did not conditionally close the missing-material Session")
-				}
-			}
-			if tc.reopenBeforeReadback {
-				var closed resource.Session
-				require.NoError(t, mass.GetSession(t.Context(), oldRef, &closed))
-				require.Equal(t, "offline", string(closed.Status.State))
-				require.Equal(t, original.SessionUID, closed.Metadata.UID)
-				require.NotEqual(t, unknown.Metadata.ResourceVersion, closed.Metadata.ResourceVersion)
-				factory.missing.Store(nil)
-				require.NoError(t, mass.ResumeSession(t.Context(), oldRef, nil))
-				var reopened resource.Session
-				require.Eventually(t, func() bool {
-					return mass.GetSession(t.Context(), oldRef, &reopened) == nil && reopened.Status.State == "idle"
-				}, 8*time.Second, 25*time.Millisecond)
-				require.Equal(t, original.SessionUID, reopened.Metadata.UID)
-				require.NotEqual(t, closed.Metadata.ResourceVersion, reopened.Metadata.ResourceVersion)
-				release()
-
-				var current sessionpkg.SessionBinding
-				require.Eventually(t, func() bool {
-					current = corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+original.ID)
-					return strings.HasPrefix(current.LastError, "session_prepare_conflict")
-				}, 12*time.Second, 25*time.Millisecond)
-				require.Equal(t, "pending", current.State)
-				require.Nil(t, current.Close)
-				require.Equal(t, original.ID, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+original.OwnerID).SessionBindingID)
-				require.Len(t, corefixture.Bindings(t, p), 2)
-				require.EqualValues(t, 1, closes.Load())
-				peer.quiet(t, 300*time.Millisecond)
-				return
-			}
-			if tc.restartOnClose {
-				p.Stop(t, true)
-				db := issueRecoveryDB(t, f)
-				var expectedVersion, closedVersion, replacement, currentBinding string
-				var mode, classification string
-				require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
- body->>'$.recovery.mode', body->>'$.recovery.resume.classification',
- COALESCE(body->>'$.recovery.closeExpectedVersion',''),
- COALESCE(body->>'$.recovery.closedResourceVersion',''),
- COALESCE(body->>'$.recovery.replacementSessionBindingId',''),
- COALESCE((SELECT id FROM session_bindings WHERE role='issue' AND owner_id=? AND retired_at IS NULL),'')
- FROM session_bindings WHERE id=?`, original.OwnerID, original.ID).Scan(
-					&mode, &classification, &expectedVersion, &closedVersion, &replacement, &currentBinding,
-				))
-				require.Equal(t, "automatic", mode)
-				require.Equal(t, "recovery_material_missing", classification)
-				require.NotEmpty(t, expectedVersion)
-				require.Empty(t, closedVersion)
-				require.Empty(t, replacement)
-				require.Equal(t, original.ID, currentBinding)
-				p = f.Start()
-			}
-
-			var retired sessionpkg.SessionBinding
-			require.Eventually(t, func() bool {
-				retired = corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+original.ID)
-				return retired.State == "revoked"
-			}, 15*time.Second, 50*time.Millisecond, "original Issue binding was not retired")
-			require.Equal(t, original.ID, retired.ID)
-			ready := corefixture.WaitBinding(t, p, "issue", original.OwnerID, "ready")
-			require.NotEqual(t, original.ID, ready.ID)
-			require.NotEqual(t, original.SessionID, ready.SessionID)
-			require.NotEqual(t, original.SessionUID, ready.SessionUID)
-			require.Equal(t, original.ID, ready.PreviousSessionBindingID)
-			require.Equal(t, ready.ID, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+original.OwnerID).SessionBindingID)
-
-			old := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+original.ID)
-			require.Equal(t, "revoked", old.State)
-			require.NotNil(t, old.Close)
-			require.False(t, old.Close.Reusable)
-			require.Equal(t, "conditional_close", old.Close.Method)
-			require.Equal(t, original.SessionID, old.SessionID)
-			require.Equal(t, original.SessionUID, old.SessionUID)
-			visible := corefixture.ReadRecord[map[string]any](t, p, "session-bindings/"+ready.ID)
-			require.Equal(t, original.ID, visible["previousSessionBindingId"])
-			require.NotNil(t, old.Recovery)
-			require.Equal(t, ready.ID, old.Recovery.ReplacementSessionBindingID)
-			require.Equal(t, ready.Name, old.Recovery.ReplacementName)
-			require.Equal(t, ready.Generation, old.Recovery.ReplacementGeneration)
-
-			require.NotEqual(t, corefixture.CapabilityPath(f, original), corefixture.CapabilityPath(f, ready))
-			require.FileExists(t, corefixture.CapabilityPath(f, original))
-			require.FileExists(t, corefixture.CapabilityPath(f, ready))
-			code, body := corefixture.RequestMCPTool(t, p.Endpoint, "create_ticket", oldToken, corefixture.TicketInput(f.Dir, "stale-issue"))
-			errorCode(t, code, body, http.StatusConflict, "stale_binding")
-			requireBindingHistory(t, p, original.ID, oldHistory)
-			status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings/"+original.ID+"/chat/history", "", nil)
-			require.NotEqual(t, http.StatusOK, status, "the retired binding must not dispatch chat")
-
-			recovery := peer.next(t, "turn/start")
-			require.Equal(t, ready.SessionID, recovery.session)
-			batch := decodeInternalBatch(t, recovery)
-			require.Len(t, batch, 1)
-			require.Equal(t, "binding_recovered", batch[0].Kind)
-			require.NotContains(t, recovery.text, oldInput)
-			const recoveryWorkID = "binding-recovered"
-			recovery.answer <- nativeSubmitAnswer{workID: recoveryWorkID}
-			require.NotEmpty(t, waitInternalEvent(t, f, batch[0].ID, "sent").SentAt)
-			recorded := corefixture.WorkEvents(t, p, "binding_recovered")
-			require.Len(t, recorded, 1)
-			require.Empty(t, recorded[0].InternalInfo)
-			var previous string
-			require.NoError(t, issueRecoveryDB(t, f).QueryRowContext(t.Context(),
-				"SELECT internal_info->>'$.previousSessionBindingId' FROM internal_events WHERE event_id=?", recorded[0].ID).Scan(&previous))
-			require.Equal(t, original.ID, previous)
-
-			newRef := resource.SessionRef{SessionID: ready.SessionID}
-			waitNewSessionState := func(state events.SessionState) {
-				t.Helper()
-				require.EventuallyWithT(t, func(collect *assert.CollectT) {
-					var session resource.Session
-					assert.NoError(collect, mass.GetSession(t.Context(), newRef, &session))
-					assert.Equal(collect, state, session.Status.State)
-				}, 5*time.Second, 25*time.Millisecond)
-			}
-			waitNewSessionState(events.Running)
-			recovery.end(recoveryWorkID)
-			waitNewSessionState(events.Idle)
-
-			status, history := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings/"+ready.ID+"/chat/history", "", nil)
-			require.Equal(t, http.StatusOK, status, string(history))
-			require.NotContains(t, string(history), oldInput)
-			sendIssueRecoveryChat(t, p, peer, ready, "Continue on the rebuilt Session", "after-rebuild", "Issue continued on the rebuilt Session")
-
-			var oldSession, newSession resource.Session
-			require.NoError(t, mass.GetSession(t.Context(), oldRef, &oldSession))
-			require.Equal(t, "offline", string(oldSession.Status.State))
-			require.Empty(t, oldSession.Status.Reason, "a conditional close proves settlement, not an owner release")
-			require.Equal(t, original.SessionUID, oldSession.Metadata.UID)
-			require.Equal(t, oldSession.Metadata.ResourceVersion, old.Close.ResourceVersion)
-			require.NoError(t, mass.GetSession(t.Context(), newRef, &newSession))
-			require.Equal(t, "idle", string(newSession.Status.State))
-			require.NotEqual(t, oldSession.Metadata.UID, newSession.Metadata.UID)
-
-			require.Len(t, corefixture.Bindings(t, p), 3, "one Router and exactly one rebuilt Issue binding")
-			var sessions resource.SessionPage
-			require.NoError(t, mass.ListSessions(t.Context(), resource.SessionQuery{Namespace: original.Namespace, Limit: 20}, &sessions))
-			require.Len(t, sessions.Items, 2, "the original and exactly one rebuilt Session")
-			require.EqualValues(t, 1, resumes.Load(), "the original Session must be resumed once")
-			require.EqualValues(t, 1, closes.Load(), "the original Session must be conditionally closed once")
-
-			routeNextIssueTask(t, f, p, peer, ready)
-			p.Stop(t, true)
-			p = f.Start()
-			restarted := corefixture.WaitBinding(t, p, "issue", original.OwnerID, "ready")
-			require.Equal(t, ready.ID, restarted.ID)
-			require.Len(t, corefixture.Bindings(t, p), 3)
-			require.NoError(t, mass.ListSessions(t.Context(), resource.SessionQuery{Namespace: original.Namespace, Limit: 20}, &sessions))
-			require.Len(t, sessions.Items, 2)
-			require.EqualValues(t, 1, resumes.Load())
-			require.EqualValues(t, 1, closes.Load())
-			peer.quiet(t, 300*time.Millisecond)
-		})
-	}
-}
-
-// Recheck a persisted missing-material result without closing an offline Session again.
-func TestIssueSessionOwnerRebuildUsesSettledOffline(t *testing.T) {
+func TestIssueMissingMaterialDoesNotIsolateUnknownOwner(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
-	f, config, _ := embeddedProcessFixture(t, peer)
-	corefixture.WriteFile(t, f.Config, config)
-	p := f.Start()
-	router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
-	original, _ := nativeWorkIssue(t, f, p, peer, router, "unknown-rebuild-settled-offline")
-	const history = "History kept after the settled missing-material close"
-	sendIssueRecoveryChat(t, p, peer, original, "Keep this Issue history", "settled-offline", history)
-	p.Stop(t, true)
+	fixture, config, _ := embeddedProcessFixture(t, peer)
+	corefixture.WriteFile(t, fixture.Config, config)
+	process := fixture.Start()
+	routerBinding := corefixture.WaitBinding(t, process, "router", "", "ready")
+	router := startRoleMCP(t, fixture, routerBinding)
+	original, receipt := nativeWorkIssue(t, fixture, process, peer, router, "unknown-owner")
+	prior := corefixture.WaitDelivered(t, process, receipt.MessageID, "issue", original.OwnerID)
+	process.Stop(t, true)
 
 	massToken := strings.Repeat("E", 48)
-	massEndpoint, mass, factory := startRecoveryMASS(t, filepath.Join(f.Data, "massd"), massToken, nil)
-	ref := resource.SessionRef{SessionID: original.SessionID}
-	require.NoError(t, mass.ResumeSession(t.Context(), ref, nil))
-	closeReleasedIssueSession(t, mass, original)
-
+	endpoint, mass, factory := startRecoveryMASS(t, filepath.Join(fixture.Data, "massd"), massToken, nil)
+	require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: routerBinding.SessionID}, nil))
 	factory.missing.Store(&original)
-	var resumeError *runtime.OperationError
-	require.ErrorAs(t, mass.ResumeSession(t.Context(), ref, nil), &resumeError)
-	require.Equal(t, "conflict", resumeError.Code)
-	require.Equal(t, resource.SessionReasonRecoveryMissing, resumeError.Reason)
-	var settled resource.Session
-	require.NoError(t, mass.GetSession(t.Context(), ref, &settled))
-	require.Equal(t, "offline", string(settled.Status.State))
-	require.Equal(t, resource.SessionReasonRecoveryMissing, settled.Status.Reason)
-	require.Equal(t, original.SessionUID, settled.Metadata.UID)
+	db := issueRecoveryDB(t, fixture)
+	const pending = "evt-wait-for-isolation"
+	_, err := db.ExecContext(t.Context(), `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,content,refs)
+ SELECT ?,kind,sender_kind,sender_id,receiver_kind,receiver_id,?,1,'pending',content,refs
+ FROM internal_events WHERE event_id=?`, pending, model.Now(), prior)
+	require.NoError(t, err)
 
-	var closes, resumes atomic.Int32
-	proxy := corefixture.ControlRPC(t, massEndpoint, nil, func(method string) {
-		switch method {
-		case "session/resume":
-			resumes.Add(1)
-		case "session/close":
+	var closes atomic.Int32
+	proxy := corefixture.ControlRPC(t, endpoint, nil, func(method string) {
+		if method == "session/close" {
 			closes.Add(1)
 		}
 	})
-	tokenPath := f.SeedToken("massd-rebuild.token", massToken)
-	corefixture.WriteFile(t, f.Config, config+fmt.Sprintf(
+	tokenPath := fixture.SeedToken("massd-rebuild.token", massToken)
+	corefixture.WriteFile(t, fixture.Config, config+fmt.Sprintf(
 		"massd:\n  endpoint: %s\n  tokenFile: %s\n", proxy, tokenPath,
 	))
-	p = f.Start()
-	retired := corefixture.WaitBinding(t, p, "issue", original.OwnerID, "revoked")
-	require.Equal(t, original.ID, retired.ID)
-	require.NotNil(t, retired.Close)
-	require.False(t, retired.Close.Reusable)
-	ready := corefixture.WaitBinding(t, p, "issue", original.OwnerID, "ready")
-	require.NotEqual(t, original.ID, ready.ID)
-	require.Equal(t, original.ID, ready.PreviousSessionBindingID)
-	require.Equal(t, ready.ID, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+original.OwnerID).SessionBindingID)
-	require.Zero(t, closes.Load(), "an already settled offline Session must not be closed again")
-	require.EqualValues(t, 2, resumes.Load(), "recheck the original Issue and resume the Router")
-	require.Len(t, corefixture.Bindings(t, p), 3)
-	var sessions resource.SessionPage
-	require.NoError(t, mass.ListSessions(t.Context(), resource.SessionQuery{Namespace: original.Namespace, Limit: 20}, &sessions))
-	require.Len(t, sessions.Items, 2)
-	requireBindingHistory(t, p, original.ID, history)
-	recovery := peer.next(t, "turn/start")
-	require.Equal(t, ready.SessionID, recovery.session)
-	batch := decodeInternalBatch(t, recovery)
-	require.Len(t, batch, 1)
-	require.Equal(t, "binding_recovered", batch[0].Kind)
-	recovery.answer <- nativeSubmitAnswer{complete: true}
-	require.NotEmpty(t, waitInternalEvent(t, f, batch[0].ID, "sent").SentAt)
-	peer.quiet(t, 300*time.Millisecond)
+	process = fixture.Start()
+	require.Eventually(t, func() bool {
+		binding := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
+		return strings.HasPrefix(binding.LastError, "session_writer_isolation_unconfirmed")
+	}, 12*time.Second, 50*time.Millisecond)
+	current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
+	require.Nil(t, current.Close)
+	require.Empty(t, current.RetiredAt)
+	require.Equal(t, original.ID, corefixture.ReadRecord[issuepkg.Issue](t, process, "issues/"+original.OwnerID).SessionBindingID)
+	require.Zero(t, closes.Load(), "a no-handle Close cannot rule out a surviving owner")
+	waitInternalEvent(t, fixture, pending, "pending")
+	process.Stop(t, false)
 }
 
 func TestIssueSessionOwnerRetry(t *testing.T) {

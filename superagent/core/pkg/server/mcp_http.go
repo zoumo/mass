@@ -297,7 +297,7 @@ func (endpoint roleMCP) prepareMCPTool(params *json.RawMessage, b sessionpkg.Ses
 	if !slices.ContainsFunc(endpoint.tools, func(tool mcp.Tool) bool { return tool.Name == p.Name }) {
 		return call, model.Problem("forbidden", "tool is outside current role capability")
 	}
-	if b.State != "ready" {
+	if b.State != "ready" || b.ReplacementStarted {
 		return call, model.Problem("stale_binding", "binding is not ready")
 	}
 	call.arguments = bytes.TrimSpace(p.Arguments)

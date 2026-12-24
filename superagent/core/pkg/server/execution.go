@@ -328,7 +328,7 @@ func checkBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) 
 	if err != nil {
 		return model.Problem("stale_binding", "binding is no longer available")
 	}
-	if !sameBinding(current, b) || current.State != "ready" || current.RetiredAt != "" || current.StartEventID != b.StartEventID {
+	if !sameBinding(current, b) || current.State != "ready" || current.RetiredAt != "" || current.StartEventID != b.StartEventID || current.ReplacementStarted {
 		return model.Problem("stale_binding", "binding is no longer current")
 	}
 	if b.Role == "ticket" {
@@ -457,6 +457,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 		saved.Recovery = b.Recovery
 		saved.Recovery.LastError = b.LastError
 		if b.State == "ready" {
+			saved.ReplacementStarted = false
 			saved.Recovery.Status, saved.Recovery.CompletedAt = "completed", model.Now()
 			saved.Recovery.Resume = &sessionpkg.ResumeDiagnostic{Classification: "recovered"}
 		}
@@ -470,6 +471,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 	saved.State, saved.NextAttemptAt, saved.LastError = b.State, b.NextAttemptAt, b.LastError
 	saved.SessionID, saved.SessionUID = b.SessionID, b.SessionUID
 	saved.RuntimeType, saved.RuntimeUID, saved.RuntimeVersion = b.RuntimeType, b.RuntimeUID, b.RuntimeVersion
+	saved.RuntimeGeneration = b.RuntimeGeneration
 	saved.PreparationStarted, saved.PreviousOwnerUnknown = b.PreparationStarted, b.PreviousOwnerUnknown
 	if err := saveBinding(ctx, tx, saved); err != nil {
 		return err
@@ -522,6 +524,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 				ID:              id, CreatedAt: model.Now(), Status: "observing", SessionID: b.SessionID, SessionUID: b.SessionUID,
 			}
 		}
+		b.Recovery.TargetRevision = revision
 		return s.store.updateBindingAtRevision(ctx, b, revision)
 	}
 	if b.SessionID != "" && begin() != nil {
@@ -570,6 +573,13 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		}
 		failure(reason)
 	}
+	startRecoveryWindow := func() bool {
+		if b.Recovery == nil || b.Recovery.ResumeStartedAt != "" {
+			return true
+		}
+		b.Recovery.ResumeStartedAt = model.Now()
+		return s.store.updateBindingAtRevision(ctx, b, revision) == nil
+	}
 	firstPreparation := !b.PreparationStarted
 	c, err := s.massClient()
 	if err != nil {
@@ -577,12 +587,14 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		return
 	}
 	defer func() { _ = c.Close() }()
-	readRuntime := func() {
+	readRuntime := func(observed resource.Session) {
 		var rt resource.Runtime
 		if c.GetRuntime(call, b.RuntimeRef, &rt) == nil {
 			b.RuntimeType = rt.Spec.Type
-			if rt.Status.State == "running" {
+			if rt.Status.State == "running" && observed.Status.RuntimeGeneration != 0 &&
+				observed.Status.RuntimeGeneration == rt.Status.AppliedGeneration {
 				b.RuntimeUID, b.RuntimeVersion = rt.Metadata.UID, rt.Metadata.ResourceVersion
+				b.RuntimeGeneration = observed.Status.RuntimeGeneration
 			}
 		}
 	}
@@ -594,6 +606,39 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 	ref := bindingSessionRef(b)
 	var found resource.Session
 	err = c.GetSession(call, ref, &found)
+	tryReplacement := func(observed resource.Session, missing, afterFailure bool) bool {
+		if chatPrompt || !participantReplacement(b.Role) || revision == 0 ||
+			!missing && !sessionpkg.RecoveryExpired(b.Recovery.ResumeStartedAt) {
+			return false
+		}
+		if observed.Status.State == "running" || observed.Status.State == "requires_action" ||
+			sessionPrepared(observed) && observed.Status.AppliedGeneration == observed.Metadata.Generation {
+			return false
+		}
+		wake, err := s.store.hasPendingInput(ctx, b)
+		if err != nil {
+			retry(err)
+			return true
+		}
+		if !wake {
+			return false
+		}
+		release, err := s.isolateReplacement(ctx, call, c, b, spec, observed)
+		if err != nil {
+			if !missing && !afterFailure && observed.Status.State == "offline" && observed.Status.Reason == resource.SessionReasonOwnerReleased {
+				return false
+			}
+			failure("session_writer_isolation_unconfirmed")
+			return true
+		}
+		if err := s.store.replaceSession(ctx, b, revision, *release); err != nil {
+			s.store.releaseReplacementClaim(ctx, b)
+			retry(err)
+		} else {
+			outcome = "pending"
+		}
+		return true
+	}
 	if !s.config.matchesSessionTools(b, spec) {
 		switch {
 		case errorCode(err) == "not_found" && firstPreparation && b.SessionID == "" && b.SessionUID == "":
@@ -624,13 +669,18 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		b.PreviousOwnerUnknown = true
 	}
 	if revision != 0 && b.RuntimeType == "" {
-		readRuntime()
+		readRuntime(found)
+	}
+	materialMissing := sessionpkg.ResumeRecoveryMissing(found) ||
+		b.Recovery != nil && b.Recovery.Resume != nil && b.Recovery.Resume.Classification == "recovery_material_missing"
+	if err == nil && tryReplacement(found, materialMissing, false) {
+		return
 	}
 	if b.HandoffPending && b.SessionUID == "" {
 		// Resolve an interrupted Create by its reserved name before a handoff.
 		if err == nil && sessionpkg.BindingMatches(b, spec, found) {
 			b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
-			readRuntime()
+			readRuntime(found)
 			record()
 			return
 		}
@@ -647,9 +697,12 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return
 		}
 
-		reuseReleasedTicket = b.Role == "ticket" && !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" &&
+		reuseReleasedTicket = participantReplacement(b.Role) && !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" &&
 			found.Metadata.ResourceVersion != "" && found.Status.State == "offline" && found.Status.Reason == resource.SessionReasonOwnerReleased
 		if !reuseReleasedTicket && !writerReleased(b) {
+			if !startRecoveryWindow() {
+				return
+			}
 			retry(&runtime.OperationError{Code: "conflict", Reason: "session_writer_unconfirmed"})
 			return
 		}
@@ -720,7 +773,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		}
 		if !sessionPrepared(found) && b.SessionID == "" {
 			b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
-			readRuntime()
+			readRuntime(found)
 			if s.store.updateBinding(ctx, b) != nil || begin() != nil {
 				return
 			}
@@ -733,7 +786,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			}
 			outcome = "pending"
 		}
-		if revision != 0 && b.Recovery.CloseExpectedVersion != "" {
+		if b.Role == "router" && revision != 0 && b.Recovery.CloseExpectedVersion != "" {
 			settle(found)
 			return
 		}
@@ -759,7 +812,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		if b.Role == "ticket" && !chatPrompt && found.Spec.Archived && !sessionpkg.ResumeRecoveryMissing(found) {
 			phase = "unarchive"
 			original := resource.SessionRef{SessionID: found.Status.SessionID}
-			if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
+			if !startRecoveryWindow() || s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
 				return
 			}
 			unarchiveErr := c.UnarchiveSession(call, original, nil)
@@ -772,6 +825,9 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 				return
 			}
 			if observed.Spec.Archived {
+				if tryReplacement(observed, sessionpkg.ResumeRecoveryMissing(observed), true) {
+					return
+				}
 				retry(cmp.Or[error](unarchiveErr, model.Problem("conflict", "Session remains archived")))
 				return
 			}
@@ -783,8 +839,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 				return
 			}
 		}
-		// Avoid a new attachment if the Ticket writer is already isolated.
-		settled := sessionpkg.ResumeRecoveryMissing(found) && b.Role == "ticket" && canReplaceAfterWeakRelease(b)
+		settled := sessionpkg.ResumeRecoveryMissing(found) && participantReplacement(b.Role)
 		if offline && !settled {
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
@@ -793,9 +848,8 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			// Persist the first attempt before the RPC, including a lost response.
 			firstResume := b.Recovery.ResumeStartedAt == ""
 			if firstResume {
-				b.Recovery.ResumeStartedAt = model.Now()
 				b.Recovery.Resume = &sessionpkg.ResumeDiagnostic{Classification: "attempting"}
-				if s.store.updateBindingAtRevision(ctx, b, revision) != nil {
+				if !startRecoveryWindow() {
 					return
 				}
 			}
@@ -830,13 +884,15 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 				if readBack(original, &observed) == nil && sessionpkg.MatchesSessionIdentity(observed, original.SessionID, uid) {
 					applied := sessionpkg.BindingMatches(b, spec, observed)
 					switch {
+					case applied && tryReplacement(observed, missing || sessionpkg.ResumeRecoveryMissing(observed), true):
+						return
 					case applied && missing && unknown && ownershipUnconfirmed(observed) &&
-						b.Role != "ticket" && !b.PreviousOwnerUnknown && observed.Metadata.Generation == generation:
+						b.Role == "router" && !b.PreviousOwnerUnknown && observed.Metadata.Generation == generation:
 						settle(observed)
 						return
 					case applied && (sessionPrepared(observed) || missing && sessionpkg.ResumeRecoveryMissing(observed)):
 						found, err = observed, nil
-					case applied && temporaryResumeRejection(err) && sessionpkg.CanReplaceAfterTimeout(b, observed) && canReplaceAfterWeakRelease(b):
+					case b.Role == "router" && applied && temporaryResumeRejection(err) && sessionpkg.CanReplaceAfterTimeout(b, observed) && writerReleased(b):
 						release := sessionpkg.BindingClose{At: model.Now(), Method: resource.SessionReasonOwnerReleased, ResourceVersion: observed.Metadata.ResourceVersion}
 						outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, release), "pending")
 						return
@@ -854,11 +910,11 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		return
 	}
 	if revision != 0 && err == nil && sessionpkg.ResumeRecoveryMissing(found) {
-		if found.Metadata.ResourceVersion != "" && canReplaceAfterWeakRelease(b) {
+		if b.Role == "router" && found.Metadata.ResourceVersion != "" && writerReleased(b) {
 			outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, sessionpkg.BindingClose{At: model.Now(), Method: resource.SessionReasonRecoveryMissing, ResourceVersion: found.Metadata.ResourceVersion}), "pending")
 			return
 		}
-		retry(&runtime.OperationError{Code: "conflict", Reason: "session_writer_unconfirmed"})
+		failure("session_writer_isolation_unconfirmed")
 		return
 	}
 	if err == nil && (!sessionPrepared(found) || revision != 0 && found.Status.AppliedGeneration != found.Metadata.Generation) {
@@ -872,7 +928,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 	b.HandoffPending, b.Close = false, nil
 	b.State, b.LastError, b.NextAttemptAt = "ready", "", ""
 	b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
-	readRuntime()
+	readRuntime(found)
 	record()
 }
 
@@ -1103,22 +1159,11 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 	case "dormant", "blocked":
 		s.requeueBinding(ctx, b, spec)
 	case "pending":
-		if b.SessionUID != "" {
-			if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
-				return
-			}
-			defer s.store.sessionInputs.Delete(b.SessionUID)
-			cancelKey := sessionCancelKey(b.SessionUID)
-			if _, busy := s.store.sessionInputs.LoadOrStore(cancelKey, struct{}{}); busy {
-				return
-			}
-			defer s.store.sessionInputs.Delete(cancelKey)
-			answerKey := sessionAnswerKey(b.SessionUID)
-			if _, busy := s.store.sessionInputs.LoadOrStore(answerKey, struct{}{}); busy {
-				return
-			}
-			defer s.store.sessionInputs.Delete(answerKey)
+		unlock, locked := s.store.trySessionLifecycle(b.SessionUID)
+		if !locked {
+			return
 		}
+		defer unlock()
 		if b.NextAttemptAt <= model.Now() && ctx.Err() == nil && (b.Recovery == nil || b.Recovery.Status != "reconciling") {
 			s.prepare(ctx, call, b, token, spec, false)
 		}
@@ -1146,7 +1191,7 @@ func (s *Server) requeueBinding(ctx context.Context, b sessionpkg.SessionBinding
 	}
 	canPrepare := s.config.matchesSessionTools(b, spec)
 	if b.State == "dormant" && b.HandoffPending && b.Role == "issue" {
-		canPrepare = canPrepare && b.Stop != nil && b.Stop.Status == "observed" && writerReleased(b)
+		canPrepare = canPrepare && b.Stop != nil && b.Stop.Status != "requested" && b.Stop.Status != "dispatching"
 	}
 	tx, err := s.store.beginTx(ctx, nil)
 	if err != nil {

@@ -139,7 +139,7 @@ func resumeDiagnostic(err error) *sessionpkg.ResumeDiagnostic {
 	return d
 }
 
-// Missing material on an unknown Router or Issue requires a conditional
+// Missing material on an unknown Router requires a conditional
 // close. The durable precondition survives a lost reply and a Core restart.
 func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, revision int, spec resource.SessionSpec, found resource.Session) error {
 	r := b.Recovery

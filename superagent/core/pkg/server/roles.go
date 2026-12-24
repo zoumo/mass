@@ -67,6 +67,9 @@ func (s *Server) checkRoleSession(ctx context.Context, b sessionpkg.SessionBindi
 }
 
 func (s *Server) callRoleTool(ctx context.Context, b sessionpkg.SessionBinding, tool string, raw []byte) (any, error) {
+	if err := s.store.checkRoleBindingCurrent(ctx, b); err != nil {
+		return nil, err
+	}
 	if err := s.checkRoleSession(ctx, b); err != nil {
 		return nil, err
 	}

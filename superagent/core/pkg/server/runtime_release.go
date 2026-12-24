@@ -4,12 +4,122 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
+	"time"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
+
+const (
+	nativeSessionIsolated = "native_session_isolated"
+	stoppedRuntimeUID     = "runtime_stopped_uid:"
+)
+
+func participantReplacement(role string) bool {
+	return role == "issue" || role == "ticket"
+}
+
+func verifiedIsolation(release *sessionpkg.BindingClose, observed resource.Session) bool {
+	return release != nil && isolationMethod(release.Method) &&
+		release.ResourceVersion != "" && release.ResourceVersion == sessionpkg.OfflineSessionVersion(observed)
+}
+
+func isolationMethod(method string) bool {
+	return method == nativeSessionIsolated ||
+		method == "runtime_stopped" || strings.HasPrefix(method, stoppedRuntimeUID)
+}
+
+func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, spec resource.SessionSpec, observed resource.Session) (*sessionpkg.BindingClose, error) {
+	unconfirmed := model.Problem("conflict", "session_writer_isolation_unconfirmed")
+	if b.SessionUID == "" || observed.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, spec, observed) {
+		return nil, unconfirmed
+	}
+	var targetRuntime resource.Runtime
+	if err := c.GetRuntime(call, b.RuntimeRef, &targetRuntime); err != nil {
+		return nil, unconfirmed
+	}
+	if b.RuntimeUID == "" || targetRuntime.Metadata.UID != b.RuntimeUID {
+		return nil, unconfirmed
+	}
+	settled := !b.PreviousOwnerUnknown && verifiedIsolation(b.Close, observed)
+	released := observed.Status.State == "offline" &&
+		(observed.Status.Reason == resource.SessionReasonOwnerReleased || sessionpkg.ResumeRecoveryMissing(observed))
+	stopped := !b.PreviousOwnerUnknown && b.RuntimeVersion != "" &&
+		targetRuntime.Status.State == "stopped" && released &&
+		targetRuntime.Metadata.Generation != 0 && (b.RuntimeGeneration == 0 || targetRuntime.Metadata.Generation == b.RuntimeGeneration)
+	localClaude := !b.PreviousOwnerUnknown && !sessionpkg.RequiresRuntimeStop(b) &&
+		targetRuntime.Spec.Type == "claude" && targetRuntime.Status.State == "running"
+	localRelease := localClaude && released && b.RuntimeVersion != "" &&
+		b.RuntimeVersion == targetRuntime.Metadata.ResourceVersion &&
+		b.RuntimeGeneration != 0 && b.RuntimeGeneration == targetRuntime.Status.AppliedGeneration
+	closeable := localClaude &&
+		observed.Status.State == "idle" && observed.Status.AppliedGeneration == observed.Metadata.Generation &&
+		observed.Status.RuntimeGeneration == targetRuntime.Status.AppliedGeneration
+	if !settled && !stopped && !localRelease && !closeable {
+		return nil, unconfirmed
+	}
+	claimed, err := s.store.claimReplacement(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	var current resource.Session
+	if err := c.GetSession(call, resource.SessionRef{SessionID: observed.Status.SessionID}, &current); err != nil ||
+		current.Metadata.ResourceVersion != observed.Metadata.ResourceVersion || current.Status.State != observed.Status.State ||
+		!sessionpkg.BindingMatches(b, spec, current) {
+		s.store.releaseReplacementClaim(ctx, claimed)
+		return nil, unconfirmed
+	}
+	var runtimeNow resource.Runtime
+	if err := c.GetRuntime(call, b.RuntimeRef, &runtimeNow); err != nil || runtimeNow.Metadata.UID != targetRuntime.Metadata.UID ||
+		runtimeNow.Metadata.ResourceVersion != targetRuntime.Metadata.ResourceVersion || runtimeNow.Status.State != targetRuntime.Status.State {
+		s.store.releaseReplacementClaim(ctx, claimed)
+		return nil, unconfirmed
+	}
+	if settled {
+		return b.Close, nil
+	}
+	if stopped {
+		return &sessionpkg.BindingClose{At: model.Now(), ResourceVersion: current.Metadata.ResourceVersion, Method: stoppedRuntimeUID + runtimeNow.Metadata.UID}, nil
+	}
+	if localRelease {
+		return &sessionpkg.BindingClose{At: model.Now(), ResourceVersion: current.Metadata.ResourceVersion, Method: nativeSessionIsolated}, nil
+	}
+	release, err := closeOwnedWriter(call, c, b, spec, current)
+	if err != nil {
+		var after resource.Session
+		if c.GetSession(call, resource.SessionRef{SessionID: observed.Status.SessionID}, &after) == nil &&
+			after.Metadata.ResourceVersion == observed.Metadata.ResourceVersion && sessionOwnsClose(after) {
+			s.store.releaseReplacementClaim(ctx, claimed)
+		}
+		return nil, err
+	}
+	return release, nil
+}
+
+func closeOwnedWriter(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, spec resource.SessionSpec, observed resource.Session) (*sessionpkg.BindingClose, error) {
+	unconfirmed := model.Problem("conflict", "session_writer_isolation_unconfirmed")
+	if !sessionOwnsClose(observed) || observed.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, spec, observed) {
+		return nil, unconfirmed
+	}
+	ref := resource.SessionRef{SessionID: observed.Status.SessionID}
+	var closed resource.Session
+	if err := c.CloseSessionWithPrecondition(ctx, ref, observed.Metadata.ResourceVersion, &closed); err != nil ||
+		!sessionpkg.BindingMatches(b, spec, closed) || sessionpkg.OfflineSessionVersion(closed) == "" ||
+		closed.Metadata.ResourceVersion == observed.Metadata.ResourceVersion || closed.Status.Reason != resource.SessionReasonOwnerReleased {
+		return nil, unconfirmed
+	}
+	var readback resource.Session
+	read, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := c.GetSession(read, ref, &readback); err != nil || !sessionpkg.BindingMatches(b, spec, readback) ||
+		sessionpkg.OfflineSessionVersion(readback) != closed.Metadata.ResourceVersion || readback.Metadata.Generation != observed.Metadata.Generation {
+		return nil, unconfirmed
+	}
+	return &sessionpkg.BindingClose{At: model.Now(), ResourceVersion: readback.Metadata.ResourceVersion, Method: nativeSessionIsolated}, nil
+}
 
 type runtimeReleaseCandidate struct {
 	binding sessionpkg.SessionBinding
@@ -90,16 +200,26 @@ func writerReleased(b sessionpkg.SessionBinding) bool {
 	if b.Role != "ticket" {
 		return true
 	}
-	if sessionpkg.RequiresRuntimeStop(b) {
-		return b.Close != nil && b.Close.Method == "runtime_stopped" && b.Close.ResourceVersion != ""
-	}
-	return true
+	return !sessionpkg.RequiresRuntimeStop(b) || b.Close != nil && b.Close.ResourceVersion != "" &&
+		(b.Close.Method == "runtime_stopped" || strings.HasPrefix(b.Close.Method, stoppedRuntimeUID))
 }
 
-func canReplaceAfterWeakRelease(b sessionpkg.SessionBinding) bool {
-	if !writerReleased(b) {
-		return false
+func (s *Store) trySessionLifecycle(uid string) (func(), bool) {
+	if uid == "" {
+		return func() {}, true
 	}
-	return (b.Role != "ticket" && b.Role != "issue") ||
-		b.Close != nil && b.Close.Method == "runtime_stopped" && b.Close.ResourceVersion != ""
+	keys := []any{uid, sessionCancelKey(uid), sessionAnswerKey(uid)}
+	for index, key := range keys {
+		if _, busy := s.sessionInputs.LoadOrStore(key, struct{}{}); busy {
+			for _, owned := range keys[:index] {
+				s.sessionInputs.Delete(owned)
+			}
+			return nil, false
+		}
+	}
+	return func() {
+		for _, key := range keys {
+			s.sessionInputs.Delete(key)
+		}
+	}, true
 }

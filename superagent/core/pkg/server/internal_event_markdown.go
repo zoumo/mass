@@ -23,6 +23,7 @@ type markdownInputBatch struct {
 	sections           strings.Builder
 	attachments        []events.ContentBlock
 	size               int
+	handoff            string
 }
 
 type markdownInputHeader struct {
@@ -60,20 +61,19 @@ func newMarkdownInputBatch(binding sessionpkg.SessionBinding) *markdownInputBatc
 	}
 }
 
-func (batch *markdownInputBatch) appendEvent(view, minimal internalEvent) (added, enriched bool, err error) {
+func (batch *markdownInputBatch) appendEvent(view, minimal internalEvent) (bool, error) {
 	candidate, err := batch.renderEvent(view)
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
 	if !batch.fits(candidate) && len(view.messageContent) != 0 {
 		view.messageContent = nil
 		candidate, err = batch.renderEvent(view)
 		if err != nil {
-			return false, false, err
+			return false, err
 		}
 	}
-	enriched = batch.fits(candidate)
-	if !enriched {
+	if !batch.fits(candidate) {
 		minimal.quotedReply = view.quotedReply
 		minimal.threadID, minimal.routing = view.threadID, view.routing
 		if minimal.Sender.Kind == "ticket" || minimal.Recipient.Kind == "ticket" {
@@ -82,10 +82,10 @@ func (batch *markdownInputBatch) appendEvent(view, minimal internalEvent) (added
 		}
 		candidate, err = batch.renderEvent(minimal)
 		if err != nil {
-			return false, false, err
+			return false, err
 		}
 		if !batch.fits(candidate) {
-			return false, false, nil
+			return false, nil
 		}
 	}
 	if len(candidate.issue) != 0 {
@@ -98,7 +98,7 @@ func (batch *markdownInputBatch) appendEvent(view, minimal internalEvent) (added
 	batch.sections.WriteString(candidate.section)
 	batch.attachments = append(batch.attachments, candidate.attachments...)
 	batch.size += candidate.size
-	return true, enriched, nil
+	return true, nil
 }
 
 func (batch *markdownInputBatch) fits(candidate markdownEvent) bool {
@@ -188,7 +188,7 @@ func (batch *markdownInputBatch) input() (runtime.Input, error) {
 	if err != nil {
 		return runtime.Input{}, err
 	}
-	text := batch.title + markdownHeaderStart + string(header) + markdownHeaderEnd + batch.sections.String()
+	text := batch.title + markdownHeaderStart + string(header) + markdownHeaderEnd + batch.handoff + batch.sections.String()
 	return runtime.Input{Content: append([]events.ContentBlock{events.Text(text)}, batch.attachments...)}, nil
 }
 

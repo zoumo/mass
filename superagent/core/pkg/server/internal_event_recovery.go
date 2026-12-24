@@ -83,6 +83,17 @@ func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req 
 		return
 	}
 	defer s.bindingOperations.Delete(req.SessionBindingID)
+	current, _, _, err := s.store.bindingCredentials(r.Context(), req.SessionBindingID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	unlock, locked := s.store.trySessionLifecycle(current.SessionUID)
+	if !locked {
+		s.fail(w, model.Problem("conflict", "Session has input or cancellation in flight"))
+		return
+	}
+	defer unlock()
 	recovery, b, spec, err := s.store.beginRecovery(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
@@ -193,7 +204,7 @@ func (s *Store) beginRecovery(ctx context.Context, req sessionpkg.RecoveryReques
 			return r, b, spec, model.Problem("stale_binding", "recovery operation no longer owns this binding")
 		}
 	}
-	if !known && b.Recovery != nil && b.Recovery.Status == "reconciling" {
+	if !known && (b.ReplacementStarted || b.Recovery != nil && b.Recovery.Status == "reconciling") {
 		return r, b, spec, model.Problem("failed_precondition", "retry the in-flight recovery with its original operationId")
 	}
 	spec, err = readBindingSpec(ctx, tx, b.ID)
@@ -217,6 +228,12 @@ func (s *Store) beginRecovery(ctx context.Context, req sessionpkg.RecoveryReques
 			}
 		}
 		r = sessionpkg.Recovery{ID: req.OperationID, RecoveryRequest: req, CreatedAt: model.Now(), Status: "reconciling", SessionID: b.SessionID, SessionUID: b.SessionUID}
+		if req.Mode == "replace" && participantReplacement(b.Role) {
+			r.TargetRevision, err = replacementRevision(ctx, tx, b)
+			if err != nil {
+				return r, b, spec, err
+			}
+		}
 		if err := putJSON(ctx, tx, `UPDATE session_bindings
  SET recovery_operations=json_insert(recovery_operations,?2,json(?3)) WHERE id=?1`, r, b.ID, recoveryPath(req)); err != nil {
 			return r, b, spec, err
@@ -339,7 +356,7 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 	if b.PreviousOwnerUnknown {
 		return model.Problem("failed_precondition", "a previously unreachable native owner remains unconfirmed after same-binding recovery")
 	}
-	if b.Close != nil {
+	if b.Close != nil && !participantReplacement(b.Role) {
 		r.Close, r.ClosedResource = b.Close, b.Close.ResourceVersion
 		return nil
 	}
@@ -364,6 +381,11 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 	var targetRuntime resource.Runtime
 	if err := c.GetRuntime(ctx, b.RuntimeRef, &targetRuntime); err != nil {
 		return model.Problem("failed_precondition", "cannot verify the original Runtime type")
+	}
+	if participantReplacement(b.Role) && verifiedIsolation(b.Close, found) &&
+		(b.RuntimeUID == "" || b.RuntimeUID == targetRuntime.Metadata.UID) {
+		r.Close, r.ClosedResource = b.Close, b.Close.ResourceVersion
+		return nil
 	}
 	var method string
 	var reusable bool
@@ -451,6 +473,21 @@ func (s *Store) completeRecovery(ctx context.Context, b sessionpkg.SessionBindin
 	if current.Recovery == nil || current.Recovery.RecoveryRequest != r.RecoveryRequest || current.Recovery.Status == "completed" {
 		return r, model.Problem("stale_binding", "binding has a newer recovery operation")
 	}
+	if r.Mode == "replace" && participantReplacement(b.Role) {
+		if !sameBinding(current, b) || current.Generation != b.Generation || current.StartEventID != b.StartEventID ||
+			current.Stop != nil && (current.Stop.Status == "requested" || current.Stop.Status == "dispatching") {
+			return r, model.Problem("stale_binding", "binding changed during replacement")
+		}
+		revision, err := replacementRevision(ctx, tx, current)
+		if err != nil {
+			return r, err
+		}
+		if r.TargetRevision != 0 {
+			if err := checkRevision(current.OwnerID, r.TargetRevision, revision); err != nil {
+				return r, err
+			}
+		}
+	}
 	b = current
 	if r.Mode != "retry" {
 		b.Close = r.Close
@@ -515,6 +552,16 @@ func (s *Store) completeRecovery(ctx context.Context, b sessionpkg.SessionBindin
 	return r, nil
 }
 
+// The durable replacement relation, not a transient Create/Send receipt, owns
+// the handoff. Looking up its creation key makes notification retries safe
+// across Core restarts and across concurrent recovery paths.
+func enqueueReplacementHandoff(ctx context.Context, tx *sql.Tx, next sessionpkg.SessionBinding) error {
+	return enqueueInternalEvent(ctx, tx, internalEvent{
+		ID: handoffEventID(next), Kind: sessionHandoffKind, Sender: eventIdentity{Kind: "core"},
+		Recipient: participant(next.Role, next.EventRecipientID()), InternalInfo: json.RawMessage(`{"replacement":true}`),
+	})
+}
+
 func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, r *sessionpkg.Recovery) error {
 	if b.Role == "issue" {
 		t, err := issuepkg.Read(ctx, tx, b.OwnerID)
@@ -525,6 +572,9 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.Ses
 			return model.Problem("stale_binding", "Issue has a newer binding")
 		}
 		if err := settleParticipantEvents(ctx, tx, b); err != nil {
+			return err
+		}
+		if err := supersedeInternalEvent(ctx, tx, handoffEventID(b)); err != nil {
 			return err
 		}
 	}
@@ -545,6 +595,14 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.Ses
 		return err
 	}
 	r.ReplacementSessionBindingID, r.ReplacementGeneration, r.ReplacementName = next.ID, next.Generation, next.Name
+	if b.Role == "issue" {
+		if err := enqueueReplacementHandoff(ctx, tx, next); err != nil {
+			return err
+		}
+		if r.Mode == "automatic" {
+			return nil
+		}
+	}
 	recipient := eventIdentity{Kind: b.Role, IssueID: b.OwnerID}
 	kind := "binding_recovered"
 	var content *model.StructuredContent
@@ -588,14 +646,12 @@ func (s *Store) replaceSession(ctx context.Context, b sessionpkg.SessionBinding,
 		return err
 	}
 	r := current.Recovery
-	if current.PreviousOwnerUnknown || current.SessionID == "" || current.SessionUID == "" || r == nil || r.ID != b.Recovery.ID || r.Status != "observing" {
+	if current.Role == "router" && current.PreviousOwnerUnknown || current.SessionID == "" || current.SessionUID == "" ||
+		r == nil || r.ID != b.Recovery.ID || r.Status != "observing" {
 		return model.Problem("stale_binding", "Session recovery changed before replacement")
 	}
-	if current.Role == "ticket" && !writerReleased(current) {
-		return model.Problem("conflict", "previous Ticket writer has not been isolated")
-	}
-	if (release.Method == resource.SessionReasonOwnerReleased || release.Method == resource.SessionReasonRecoveryMissing) &&
-		!canReplaceAfterWeakRelease(current) {
+	if participantReplacement(current.Role) && (!current.ReplacementStarted || release.ResourceVersion == "" || !isolationMethod(release.Method)) ||
+		current.Role == "router" && !writerReleased(current) {
 		return model.Problem("conflict", "previous writer has not been isolated")
 	}
 	current.Close = &release
@@ -623,6 +679,9 @@ func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket
 	if err := settleParticipantEvents(ctx, tx, current); err != nil {
 		return err
 	}
+	if err := supersedeInternalEvent(ctx, tx, handoffEventID(current)); err != nil {
+		return err
+	}
 	// An unconfirmed attempt belongs exclusively to the original Session.
 	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
  WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching'
@@ -631,8 +690,8 @@ func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket
 	}
 	var start string
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT event_id FROM internal_events
- WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='pending'
- ORDER BY seq LIMIT 1),'')`, ticket.ID).Scan(&start); err != nil {
+ WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='pending' AND kind<>?
+ ORDER BY seq LIMIT 1),'')`, ticket.ID, sessionHandoffKind).Scan(&start); err != nil {
 		return storageError()
 	}
 	at := model.Now()
@@ -651,5 +710,8 @@ func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket
 	}
 	ticket.CurrentSessionBindingID = next.ID
 	ticket.Revision++
-	return ticketpkg.Save(ctx, tx, &ticket)
+	if err := ticketpkg.Save(ctx, tx, &ticket); err != nil {
+		return err
+	}
+	return enqueueReplacementHandoff(ctx, tx, next)
 }

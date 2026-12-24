@@ -88,6 +88,8 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	current.SessionID, current.SessionUID = "second", "uid2"
 	current.PreparationStarted = true
 	require.NoError(t, saveBinding(ctx, tx, current))
+	_, err = tx.ExecContext(ctx, "DELETE FROM internal_events WHERE event_id=?", handoffEventID(current))
+	require.NoError(t, err)
 	issue := sessionpkg.SessionBinding{OwnerID: "mass-i1", Role: "issue"}
 	req := ticketpkg.TicketRequest{TicketID: "mass-i1-t1", ExpectedRevision: 2, Content: ticketpkg.Markdown("send")}
 	_, ev, err := store.ticket.ApplyCommand(ctx, tx, ticketBindingFromCore(issue), issuepkg.Issue{ID: "mass-i1"}, "update", "send_to_ticket", ticketpkg.CreateTicketRequest{}, req)
@@ -98,7 +100,10 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	require.NoError(t, tx.Commit())
 	batch, err := store.selectInternalBatch(ctx, current)
 	require.NoError(t, err)
-	require.Len(t, batch.items, 1)
+	require.Len(t, batch.items, 2)
+	require.Equal(t, "update", batch.items[0].ID)
+	require.Equal(t, sessionHandoffKind, batch.items[1].Kind)
+	require.Contains(t, batch.input.Content[0].Text.Text, "Core 历史存在缺失")
 	require.NoError(t, store.admitInternalBatch(ctx, current, batch, "second-attempt"))
 	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "second-attempt", Status: "delivered"}))
 	_, err = store.ticket.Reply(ctx, ticketBindingFromCore(current), []byte(`{"operationId":"reply","content":{"type":"markdown","data":{"text":"done"}}}`))
