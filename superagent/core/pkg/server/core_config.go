@@ -22,10 +22,15 @@ import (
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
+type FeaturesConfig struct {
+	CodeModeCoreTools bool `mapstructure:"-"`
+}
+
 type Config struct {
 	Runtimes         []massd.RuntimeDeclaration `mapstructure:"-"`
 	Massd            *MassdConfig               `mapstructure:"massd"`
 	Sessions         SessionsConfig             `mapstructure:"sessions"`
+	Features         FeaturesConfig             `mapstructure:"-"`
 	RemoteComputer   *RemoteComputerConfig      `mapstructure:"-"`
 	DataDir          string                     `mapstructure:"dataDir"`
 	Listen           string                     `mapstructure:"listen"`
@@ -41,6 +46,7 @@ type Config struct {
 	IdleReminderDelay    time.Duration                                  `mapstructure:"idleReminderDelay"`
 	WatchdogLogger       *slog.Logger                                   `mapstructure:"-"`
 	HTTPLogger           *slog.Logger                                   `mapstructure:"-"`
+	codeModeBinaryPath   string
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -93,6 +99,10 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	if err != nil {
 		return c, err
 	}
+	features, err := decodeFeatures(fields)
+	if err != nil {
+		return c, err
+	}
 	sessions, err := takeSessionsConfig(fields)
 	if err != nil {
 		return c, err
@@ -130,6 +140,7 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 		return c, model.Problem("invalid_argument", "configuration contains unknown or invalid fields")
 	}
 	c.DataDir = resolve(c.DataDir)
+	c.Features = features
 	c.RemoteComputer = remoteComputer
 	if c.RemoteComputer != nil {
 		if err := c.RemoteComputer.resolvePaths(resolve); err != nil {
@@ -184,6 +195,41 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 }
 
 const routerWorkspaceDir = "router-workspace"
+
+func decodeFeatures(fields map[string]any) (FeaturesConfig, error) {
+	var result FeaturesConfig
+	var found bool
+	for name, input := range fields {
+		if !strings.EqualFold(name, "features") {
+			continue
+		}
+		if found {
+			return FeaturesConfig{}, model.Problem("invalid_argument", "configuration contains duplicate features fields")
+		}
+		found = true
+		delete(fields, name)
+		mapping, ok := input.(map[string]any)
+		if !ok {
+			return FeaturesConfig{}, model.Problem("invalid_argument", "features must be a mapping")
+		}
+		var seenCodeMode bool
+		for key, value := range mapping {
+			if !strings.EqualFold(key, "codeModeCoreTools") {
+				return FeaturesConfig{}, model.Problem("invalid_argument", "features contains an unknown field")
+			}
+			if seenCodeMode {
+				return FeaturesConfig{}, model.Problem("invalid_argument", "features contains a duplicate field")
+			}
+			seenCodeMode = true
+			enabled, ok := value.(bool)
+			if !ok {
+				return FeaturesConfig{}, model.Problem("invalid_argument", "features.codeModeCoreTools must be a boolean")
+			}
+			result.CodeModeCoreTools = enabled
+		}
+	}
+	return result, nil
+}
 
 // takeSessionsConfig decodes sessions before Viper normalizes the rest of the
 // configuration. Both entry points use the same strict role field types.

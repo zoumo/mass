@@ -152,6 +152,14 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 			result = errors.Join(result, l.Close())
 		}
 	}()
+	if err := c.writeMCPBridgeConfig(l.Addr()); err != nil {
+		return nil, err
+	}
+	if c.Features.CodeModeCoreTools {
+		if err := c.reconcileCodeModeMCP(ctx); err != nil {
+			return nil, err
+		}
+	}
 	host, _, _ := net.SplitHostPort(c.Listen)
 	_, port, _ := net.SplitHostPort(l.Addr().String())
 	s := &Server{
@@ -373,7 +381,7 @@ func (s *Server) responseJSON(ctx context.Context, v any) (string, error) {
 	}
 	// Never return a reusable credential, even if untrusted text contains it.
 	body := string(b)
-	configured := []string{s.credentials.triggerToken, s.credentials.adminToken}
+	configured := []string{s.credentials.triggerToken, s.credentials.adminToken, s.credentials.mcpBridgeToken}
 	if s.config.Massd != nil {
 		configured = append(configured, s.config.Massd.token)
 	}
