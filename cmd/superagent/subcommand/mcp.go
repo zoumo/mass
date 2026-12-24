@@ -393,7 +393,7 @@ func (b *mcpBridge) prepareToolCall(rawParams *json.RawMessage) (preparedToolCal
 		Meta      map[string]json.RawMessage `json:"_meta"`
 	}{
 		Name:      p.Name,
-		Arguments: p.Arguments,
+		Arguments: ensureReplyIssueOperationID(p.Name, p.Arguments),
 		Meta:      meta,
 	}
 	encoded, err := json.Marshal(forward)
@@ -401,6 +401,54 @@ func (b *mcpBridge) prepareToolCall(rawParams *json.RawMessage) (preparedToolCal
 		return preparedToolCall{}, mcppkg.InvalidParams()
 	}
 	return preparedToolCall{name: p.Name, params: encoded}, nil
+}
+
+func ensureReplyIssueOperationID(toolName string, rawArgs json.RawMessage) json.RawMessage {
+	if toolName != mcppkg.CodeModeToolExecute {
+		return rawArgs
+	}
+	trimmed := bytes.TrimSpace(rawArgs)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return rawArgs
+	}
+	var execArgs map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &execArgs); err != nil || execArgs == nil {
+		return rawArgs
+	}
+	var targetTool string
+	if rawTool, ok := execArgs["tool"]; !ok || json.Unmarshal(rawTool, &targetTool) != nil || targetTool != "reply_issue" {
+		return rawArgs
+	}
+	rawNested, ok := execArgs["arguments"]
+	if !ok {
+		return rawArgs
+	}
+	nestedTrimmed := bytes.TrimSpace(rawNested)
+	if len(nestedTrimmed) == 0 || nestedTrimmed[0] != '{' {
+		return rawArgs
+	}
+	var nested map[string]json.RawMessage
+	if err := json.Unmarshal(nestedTrimmed, &nested); err != nil || nested == nil {
+		return rawArgs
+	}
+	if _, hasOpID := nested["operationId"]; hasOpID {
+		return rawArgs
+	}
+	encodedOpID, err := json.Marshal(model.NewID("reply"))
+	if err != nil {
+		return rawArgs
+	}
+	nested["operationId"] = encodedOpID
+	updatedNested, err := json.Marshal(nested)
+	if err != nil {
+		return rawArgs
+	}
+	execArgs["arguments"] = updatedNested
+	updatedExecArgs, err := json.Marshal(execArgs)
+	if err != nil {
+		return rawArgs
+	}
+	return updatedExecArgs
 }
 
 func hasAnySessionMetaKey(meta map[string]json.RawMessage) bool {
