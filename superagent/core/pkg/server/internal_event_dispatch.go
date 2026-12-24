@@ -147,6 +147,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 		at   string
 	}
 	var queue, history, retired []queued
+	var missingAttemptEvidence bool
 	for rows.Next() {
 		var q queued
 		if err := scanInternalEvent(rows, &q.item, &q.at); err != nil {
@@ -176,6 +177,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 					history = append(history, q)
 					continue
 				default:
+					missingAttemptEvidence = true
 					continue
 				}
 			} else {
@@ -210,6 +212,12 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 		queue, batch.historyOnly = history, true
 	}
 	if len(queue) == 0 {
+		if missingAttemptEvidence && target.binding.NextAttemptAt <= model.Now() {
+			target.binding.LastError, target.binding.NextAttemptAt = delivery.DispatchAttemptEvidenceMissing, after(time.Second)
+			if err := saveBinding(ctx, tx, target.binding); err != nil {
+				return batch, err
+			}
+		}
 		return batch, tx.Commit()
 	}
 	markdown := newMarkdownInputBatch(b)

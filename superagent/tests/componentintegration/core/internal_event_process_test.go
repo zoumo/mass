@@ -527,6 +527,17 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 				old, prior = binding, startRoleMCP(t, f, binding)
 			}
 			db := issueRecoveryDB(t, f)
+			create := corefixture.TicketInput(f.Dir, "create-1")
+			var created ticketpkg.WorkReceipt
+			if role == "issue" {
+				created = mcpWork[ticketpkg.WorkReceipt](t, prior, "create_ticket", create)
+				removed, err := db.ExecContext(t.Context(), "DELETE FROM internal_events WHERE event_id=?",
+					model.CreationKey("evt", old.ID, create.OperationID))
+				require.NoError(t, err)
+				count, err := removed.RowsAffected()
+				require.NoError(t, err)
+				require.EqualValues(t, 1, count)
+			}
 			_, err := db.ExecContext(t.Context(), `INSERT INTO internal_events
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts,refs,internal_info) VALUES
  ('fixture-outbound','test_outbound',?1,?2,'core','core',?3,0,NULL,'[]','[]','{}'),
@@ -643,6 +654,20 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 				duplicate["title"], duplicate["expectedRevision"] = unsafe["title"], unsafe["expectedRevision"]
 				mcpWorkError(t, caller, "retitle_issue", "failed_precondition", unsafe)
 				mcpWorkError(t, caller, "retitle_issue", "failed_precondition", duplicate)
+				mcpWorkError(t, caller, "create_ticket", "failed_precondition", create)
+				changed := create
+				changed.Title = "Different request with the same operationId"
+				mcpWorkError(t, caller, "create_ticket", "conflict", changed)
+				var ticketCount, ticketNumber int
+				require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
+ (SELECT count(*) FROM tickets WHERE issue_id=issues.id), ticket_number FROM issues WHERE id=?`,
+					owner.OwnerID).Scan(&ticketCount, &ticketNumber))
+				require.Equal(t, 2, ticketCount)
+				require.Equal(t, 2, ticketNumber)
+				require.Equal(t, created.Ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+created.Ticket.ID))
+				create.OperationID = "create-independent"
+				independent := mcpWork[ticketpkg.WorkReceipt](t, caller, "create_ticket", create)
+				require.NotEqual(t, created.Ticket.ID, independent.Ticket.ID)
 			}
 			peer.quiet(t, 300*time.Millisecond)
 		})
