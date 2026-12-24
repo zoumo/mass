@@ -131,7 +131,7 @@ func TestEventCandidates(t *testing.T) {
 		{id: "first-attempt", role: "issue"},
 	}, candidates())
 
-	rows, err := store.database().QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, model.Now(), 0, reconciliationPageSize, 0)
+	rows, err := store.database().QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, model.Now(), 0, reconciliationPageSize, 0, after(-stopReadbackDelay))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
 	var plan []string
@@ -152,6 +152,7 @@ func TestEventCandidates(t *testing.T) {
 		"internal_events_pending (receiver_kind=?)",
 		"current_session_per_owner (role=? AND owner_id=?)",
 		"SCAN session_bindings USING INDEX session_bindings_stop",
+		"SCAN session_bindings USING INDEX session_bindings_stop_readback",
 		"SCAN c\nSEARCH b USING INDEX",
 	} {
 		require.Contains(t, details, access)

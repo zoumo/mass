@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -129,12 +131,32 @@ func TestTicketCompleteFencesUnclaimedStart(t *testing.T) {
 }
 
 func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
+	for _, phase := range []string{"before_rpc", "after_native_receipt"} {
+		t.Run(phase, func(t *testing.T) {
+			testTicketStopDispatchCrash(t, phase)
+		})
+	}
+}
+
+func testTicketStopDispatchCrash(t *testing.T, phase string) {
+	t.Helper()
 	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.AllowResume = true
 	f := corefixture.New(t)
-	f.ConfigureExecution(boundary.URL)
+	var cancels atomic.Int32
+	native := newReconciliationGate(t, 1)
+	defer native.open()
+	proxy := corefixture.ProxyRPC(t, boundary.URL, func(method string, _ func()) bool {
+		return method == "session/cancel" && cancels.Add(1) == 1 && phase == "after_native_receipt"
+	}, func() { native.enter("cancel") })
+	f.ConfigureExecution(proxy)
 	gate := t.TempDir()
-	p := f.Start("SUPERAGENT_TEST_GATE_STAGE=stop_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
-	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
+	var env []string
+	if phase == "before_rpc" {
+		env = []string{"SUPERAGENT_TEST_GATE_STAGE=stop_before_rpc", "SUPERAGENT_TEST_GATE_DIR=" + gate}
+		t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
+	}
+	p := f.Start(env...)
 	owner, token := workBoundaryIssue(t, f, p)
 	create := corefixture.TicketInput(f.Dir, "create-stop")
 	create.Content = corefixture.WorkContent("Run the checks and record exact output.")
@@ -143,18 +165,40 @@ func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
 	complete := acceptance("complete-stop", work.Ticket, work.NotificationEventID)
 	receipt := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "complete_ticket", complete)
 	require.Equal(t, "requested", receipt.SessionBinding.Stop.Status)
-	waitWorkGate(t, gate, "stop_before_rpc")
-	require.Equal(t, "dispatching", corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop.Status)
+	binding := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID)
+	var calls int32
+	if phase == "before_rpc" {
+		waitWorkGate(t, gate, "stop_before_rpc")
+	} else {
+		require.Equal(t, "cancel", native.next(t))
+		calls = 1
+	}
+	dispatch := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+binding.ID).Stop
+	require.Equal(t, "dispatching", dispatch.Status)
 	p.Stop(t, true)
+	native.open()
+	saved, err := boundary.Svc.ArchiveSession(resource.SessionRef{SessionID: binding.SessionID})
+	require.NoError(t, err)
+	require.Equal(t, resource.SessionReasonOwnerReleased, saved.Status.Reason)
 	p = f.Start()
-	stop := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop
+	var stop *sessionpkg.StopRequest
+	require.Eventually(t, func() bool {
+		stop = corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+binding.ID).Stop
+		return stop != nil && stop.ObservationGap == "stop_quiescent_work_unconfirmed"
+	}, 5*time.Second, 25*time.Millisecond)
 	require.Equal(t, "unknown", stop.Status)
-
-	require.Equal(t, "core_stopped_before_stop_settlement", stop.ObservationGap)
+	require.Equal(t, "stop_response_unconfirmed", stop.ErrorCode)
+	require.Equal(t, "offline", stop.SessionState)
+	require.Equal(t, dispatch.RequestedAt, stop.RequestedAt)
+	require.Equal(t, dispatch.DispatchedAt, stop.DispatchedAt)
 	require.Nil(t, stop.Receipt)
 	corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
 	require.Equal(t, receipt, corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "complete_ticket", complete))
 	require.Equal(t, receipt.Ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+receipt.Ticket.ID))
-	require.Equal(t, stop, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop)
-	t.Log("restart retained the Ticket acceptance and the original unresolved stop")
+	reopened := corefixture.RoleWork[ticketpkg.WorkReceipt](t, p, token, "reopen_ticket", corefixture.StartRequest("reopen-stop", receipt.Ticket))
+	corefixture.WaitWorkEvent(t, p, reopened.NotificationEventID, "sent")
+	current := corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
+	require.Equal(t, binding.SessionUID, current.SessionUID)
+	require.Equal(t, stop, current.Stop)
+	require.Equal(t, calls, cancels.Load(), "the original Stop must not interrupt reopened work")
 }

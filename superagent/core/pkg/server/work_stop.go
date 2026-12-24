@@ -82,6 +82,7 @@ func (s *Store) claimStop(ctx context.Context, bindingID string) (sessionpkg.Sto
 		return stop, err
 	}
 	stop.Status, stop.DispatchedAt = "dispatching", model.Now()
+	stop.ErrorCode, stop.ObservationGap = "", ""
 	if err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.stop',json(?2)) WHERE id=?1", stop, bindingID); err != nil {
 		return stop, err
 	}
@@ -89,12 +90,20 @@ func (s *Store) claimStop(ctx context.Context, bindingID string) (sessionpkg.Sto
 }
 
 func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
+	unlock, locked := s.store.trySessionLifecycle(b.SessionUID)
+	if !locked {
+		return
+	}
+	defer unlock()
 	stop, err := s.store.claimStop(life, b.ID)
 	if err != nil {
 		return
 	}
 	if b.PreparationStarted {
-		s.dispatchStop(call, b, spec, &stop)
+		s.dispatchStop(call, b, spec, &stop, func() bool {
+			valid, err := s.store.stopTargetCurrent(call, b, stop)
+			return err == nil && valid
+		})
 	} else {
 		stop.Status = "observed"
 	}
@@ -115,6 +124,67 @@ func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBin
 	}
 }
 
+func (s *Store) stopTargetCurrent(ctx context.Context, b sessionpkg.SessionBinding, stop sessionpkg.StopRequest) (bool, error) {
+	var valid bool
+	err := s.database().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_bindings b
+ WHERE b.id=?1 AND b.session_uid=?2 AND b.generation=?3
+ AND b.body->>'$.stop.requestedAt'=?4 AND b.body->>'$.stop.dispatchedAt'=?5
+ AND b.body->>'$.stop.status' IN ('dispatching','unknown')
+ AND (b.retired_at IS NOT NULL OR (b.body->>'$.handoffPending'=1 AND
+  (b.state='dormant' OR b.state='pending' AND coalesce(b.body->>'$.startEventId','')=?6)))
+ AND NOT EXISTS(SELECT 1 FROM session_bindings other
+  WHERE other.session_id=b.session_id AND other.id<>b.id AND other.retired_at IS NULL))`,
+		b.ID, b.SessionUID, b.Generation, stop.RequestedAt, stop.DispatchedAt, b.StartEventID).Scan(&valid)
+	return valid, err
+}
+
+const (
+	stopReadbackDelay = 5 * time.Second
+	stopTargetChanged = "stop_target_changed"
+	stopQuiescent     = "stop_quiescent_work_unconfirmed"
+)
+
+func stopReadbackDue(stop *sessionpkg.StopRequest) bool {
+	return stop != nil && stop.Status == "unknown" && stop.ObservationGap != stopTargetChanged && stop.ObservationGap != stopQuiescent &&
+		(stop.ObservationGap == "core_stopped_before_stop_settlement" || stop.ObservedAt <= after(-stopReadbackDelay))
+}
+
+func (s *Server) observeUnknownStop(ctx, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
+	stop := *b.Stop
+	valid, err := s.store.stopTargetCurrent(ctx, b, stop)
+	switch {
+	case err != nil:
+		stop.ObservationGap = "stop_target_unavailable"
+	case !valid:
+		stop.ObservationGap = stopTargetChanged
+	default:
+		stop.ObservationGap = "stop_target_unavailable"
+		if c, err := s.massClient(); err == nil {
+			defer func() { _ = c.Close() }()
+			var found resource.Session
+			if c.GetSession(call, bindingSessionRef(b), &found) == nil && sessionpkg.BindingMatches(b, spec, found) {
+				stillCurrent, err := s.store.stopTargetCurrent(ctx, b, stop)
+				if err == nil && stillCurrent {
+					stop.SessionState = string(found.Status.State)
+					stop.ObservationGap = "stop_work_unconfirmed"
+					if found.Status.State == "idle" || found.Status.State == "offline" {
+						stop.ObservationGap = stopQuiescent
+					}
+				}
+			}
+		}
+	}
+	stop.ObservedAt = model.Now()
+	raw, err := json.Marshal(stop)
+	if err != nil {
+		return
+	}
+	_, _ = s.store.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.stop',json(?))
+ WHERE id=? AND body->>'$.stop.status'='unknown' AND body->>'$.stop.requestedAt'=?
+ AND body->>'$.stop.dispatchedAt'=? AND coalesce(body->>'$.stop.observedAt','')=?`,
+		raw, b.ID, stop.RequestedAt, stop.DispatchedAt, b.Stop.ObservedAt)
+}
+
 func (s *Store) finishStop(ctx context.Context, bindingID string, stop sessionpkg.StopRequest) error {
 	raw, err := json.Marshal(stop)
 	if err != nil {
@@ -128,7 +198,7 @@ func (s *Store) finishStop(ctx context.Context, bindingID string, stop sessionpk
 	return err
 }
 
-func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, stop *sessionpkg.StopRequest) {
+func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, stop *sessionpkg.StopRequest, current func() bool) {
 	stop.Status = "blocked"
 	c, err := s.massClient()
 	if err != nil {
@@ -140,6 +210,9 @@ func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, 
 	var session resource.Session
 	if err := c.GetSession(ctx, ref, &session); err != nil {
 		stop.ErrorCode = errorCode(err)
+		if stop.ErrorCode == "unavailable" {
+			stop.Status = "requested"
+		}
 		return
 	}
 	if !sessionpkg.BindingMatches(b, spec, session) {
@@ -158,6 +231,10 @@ func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, 
 		stop.ObservationGap = "stop_subscription_unavailable"
 	} else {
 		defer func() { _ = sub.Close() }()
+	}
+	if !current() {
+		stop.ObservationGap = stopTargetChanged
+		return
 	}
 	var receipt runtime.CancelReceipt
 	err = c.Cancel(ctx, ref, &receipt)

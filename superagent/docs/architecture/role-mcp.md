@@ -274,10 +274,16 @@ Completion records the conclusion and evidence on each unfinished Ticket in
 the same transaction, preserving prior terminal decisions. Core stops admitted
 Ticket work and archives each current and historical Issue and Ticket Session
 independently. The shared Router stays available. Core waits for pending
-replies, input settlement and idle Sessions. Inspect the binding's `archive`
-operation for the expected revision, next attempt and latest diagnostic.
-A follow-up or scheduled message takes priority on the current binding and
-Core archives it again after the turn if the Issue is still completed.
+Outbox replies, eligible input settlement and idle Sessions. Each archive
+request belongs to one binding and work revision. Core discards obsolete
+requests and checks the Session UID; a reused Session identity is not a
+retired binding's cleanup target. After a restart Core reads back whether MASS
+already archived the Session before issuing another idle-only archive request.
+A follow-up or scheduled message takes priority. If a late archive has
+already taken effect, preparation restores the Session before dispatch. Core
+archives it again after the turn if the Issue is still completed. Inspect
+the binding's `archive` operation for the expected revision, next attempt and
+latest diagnostic.
 
 Terminal Issues can receive, answer and decline Messages. Use `reopen_issue`
 only to resume work on a completed or canceled Issue. It returns to `active`
@@ -392,9 +398,13 @@ configuration or identity mismatches settle `stop.status` to `blocked`. When
 `receipt.acceptance.sent` is `false`, `stop.status` settles to `blocked`;
 otherwise `stop.status` settles to `unknown` (with `stop_response_unconfirmed`
 when the RPC response is unconfirmed). Stop control runs
-ahead of the binding's next input without waiting for the aggregation window. An
-interrupted in-flight stop remains `unknown` across restart. Cancel and Idle cannot establish execution completion. A verified resource release appears as `close`
-on the binding with its method, time, and massd resource version.
+ahead of the binding's next input without waiting for the aggregation window.
+An interrupted in-flight Stop remains `unknown` across restart. Core reads
+back the original Session if it still owns the target; it does not resend
+Cancel, which cannot be conditioned on the original native turn. Idle,
+offline and `noActiveWork` do not establish termination of that turn or
+isolation of its writer. A verified resource release appears as `close` on
+the binding with its method, time, and massd resource version.
 
 A bare `reopen_ticket` returns the Ticket to pending. Supplying work on reopen or
 calling `send_to_ticket` starts a new dispatch, even if the reopened Ticket was

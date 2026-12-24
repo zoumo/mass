@@ -68,4 +68,7 @@ func (s *Store) finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, sta
 
 func retireBinding(b *sessionpkg.SessionBinding, at string) {
 	b.State, b.NextAttemptAt, b.RetiredAt, b.RetiredReason = "revoked", "", at, "replaced"
+	if participantReplacement(b.Role) && b.Close != nil && b.SessionUID != "" && b.Archive == nil {
+		b.Archive = &sessionpkg.BindingArchive{OperationID: "retired:" + b.ID, NextAttemptAt: at}
+	}
 }
