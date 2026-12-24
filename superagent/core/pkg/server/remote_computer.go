@@ -133,9 +133,45 @@ const (
 	cuaMCPName = "cua-mcp"
 
 	remoteComputerConfigurationChanged = "remote_computer_configuration_changed"
+	codeModeConfigurationChanged       = "code_mode_configuration_changed"
+
+	codeModePromptHeading = "Core Role Tools (Code Mode)"
+	codeModePromptBody    = codeModePromptHeading + "\n" +
+		"Role tools described in this prompt are exposed through the global `" + mcppkg.BridgeServerName + "` MCP server instead of dedicated per-role HTTP MCP servers. " +
+		"Do not look for `superagent-router`, `superagent-issue`, or `superagent-ticket` MCP servers. " +
+		"Use `" + mcppkg.BridgeServerName + "` tools:\n" +
+		"- `search_tools`: discover available role tools by optional `keyword` (omit `keyword` to list all role tools).\n" +
+		"- `describe`: inspect the full description and JSON `inputSchema` for one or more tools via `tools: [...]`.\n" +
+		"- `execute`: invoke a role tool with `{ tool: \"<name>\", arguments: { ... } }`."
+	codeModePromptSection = "\n\n" + codeModePromptBody
 )
 
 func cuaRole(role string) bool { return role == "issue" || role == "ticket" }
+
+func hasCodeModePrompt(prompt string) bool {
+	return prompt == codeModePromptBody || strings.HasSuffix(prompt, codeModePromptSection)
+}
+
+func stripCodeModePrompt(prompt string) string {
+	if trimmed, ok := strings.CutSuffix(prompt, codeModePromptSection); ok {
+		return trimmed
+	}
+	if prompt == codeModePromptBody {
+		return ""
+	}
+	return prompt
+}
+
+func applyCodeModePrompt(prompt string, enabled bool) string {
+	base := stripCodeModePrompt(prompt)
+	if !enabled {
+		return base
+	}
+	if base == "" {
+		return codeModePromptBody
+	}
+	return base + codeModePromptSection
+}
 
 func (c Config) managedMCPServers(b sessionpkg.SessionBinding) ([]runtime.MCPServer, error) {
 	endpoint, ok := roleMCPFor(b.Role)
@@ -149,7 +185,10 @@ func (c Config) managedMCPServers(b sessionpkg.SessionBinding) ([]runtime.MCPSer
 	headers := []mcp.NamedValue{{Name: "Authorization", ValueFrom: &mcp.ValueSource{
 		FileKeyRef: &mcp.FileKeyRef{Path: c.credentialPath(b), Key: "AUTHORIZATION"},
 	}}}
-	servers := []runtime.MCPServer{{Name: endpoint.name, Type: runtime.MCPTransportHTTP, URL: origin + endpoint.path, Headers: headers}}
+	servers := []runtime.MCPServer{}
+	if !c.Features.CodeModeCoreTools {
+		servers = append(servers, runtime.MCPServer{Name: endpoint.name, Type: runtime.MCPTransportHTTP, URL: origin + endpoint.path, Headers: headers})
+	}
 	if c.RemoteComputer != nil && cuaRole(b.Role) {
 		cuaEndpoint := origin + mcppkg.CUAPath
 		servers = append(servers, runtime.MCPServer{Name: cuaMCPName, Type: runtime.MCPTransportHTTP, URL: cuaEndpoint, Headers: headers})
@@ -164,6 +203,7 @@ func (c Config) applySessionTools(b sessionpkg.SessionBinding, spec *resource.Se
 	}
 	// Core owns the creation request. MASS merges Runtime defaults separately.
 	spec.MCPServers = &managed
+	spec.SystemPrompt = applyCodeModePrompt(spec.SystemPrompt, c.Features.CodeModeCoreTools)
 	if spec.Tools != nil || c.RemoteComputer != nil {
 		tools := runtime.CloneToolOptions(spec.Tools)
 		if tools == nil {
@@ -183,6 +223,36 @@ func (c Config) matchesSessionTools(b sessionpkg.SessionBinding, spec resource.S
 	if restrictLocal != (c.RemoteComputer != nil) || spec.MCPServers == nil {
 		return false
 	}
+	if hasCodeModePrompt(spec.SystemPrompt) != c.Features.CodeModeCoreTools {
+		return false
+	}
 	expected, err := c.managedMCPServers(b)
 	return err == nil && reflect.DeepEqual(*spec.MCPServers, expected)
+}
+
+func (c Config) sessionToolsMismatchReason(b sessionpkg.SessionBinding, spec resource.SessionSpec) string {
+	if c.codeModeConfigurationDiffers(b, spec) {
+		return codeModeConfigurationChanged
+	}
+	return remoteComputerConfigurationChanged
+}
+
+func (c Config) codeModeConfigurationDiffers(b sessionpkg.SessionBinding, spec resource.SessionSpec) bool {
+	if hasCodeModePrompt(spec.SystemPrompt) != c.Features.CodeModeCoreTools {
+		return true
+	}
+	endpoint, ok := roleMCPFor(b.Role)
+	if !ok {
+		return false
+	}
+	hasRoleMCP := false
+	if spec.MCPServers != nil {
+		for _, srv := range *spec.MCPServers {
+			if srv.Name == endpoint.name {
+				hasRoleMCP = true
+				break
+			}
+		}
+	}
+	return hasRoleMCP == c.Features.CodeModeCoreTools
 }

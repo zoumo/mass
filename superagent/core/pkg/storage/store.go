@@ -140,13 +140,16 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 	if err != nil {
 		return nil, model.Problem("unavailable", "cannot inspect data directory")
 	}
-	allowed := map[string]bool{".core.lock": true, "core.sqlite": true, "core.sqlite-wal": true, "core.sqlite-shm": true}
+	allowed := map[string]bool{".core.lock": true, "core.sqlite": true, "core.sqlite-wal": true, "core.sqlite-shm": true, "mcp-bridge.json": true}
+	isMCPBridgeTempFile := func(name string) bool {
+		return strings.HasPrefix(name, ".mcp-bridge-") && len(name) > len(".mcp-bridge-")
+	}
 	workspace, relativeWorkspace := c.RouterWorkspace, ""
 	if rel, relErr := filepath.Rel(c.DataDir, workspace); relErr == nil && rel != "." && filepath.IsLocal(rel) {
 		relativeWorkspace = rel
 	}
 	workspaceEntry, _, _ := strings.Cut(relativeWorkspace, string(filepath.Separator))
-	if allowed[workspaceEntry] || workspaceEntry == c.CredentialsDir || workspaceEntry == c.EmbeddedMassdDir || workspaceEntry == c.MCPCredentialsDir {
+	if allowed[workspaceEntry] || isMCPBridgeTempFile(workspaceEntry) || workspaceEntry == c.CredentialsDir || workspaceEntry == c.EmbeddedMassdDir || workspaceEntry == c.MCPCredentialsDir {
 		return nil, model.Problem("invalid_argument", "sessions.router.workspace overlaps a Core state path")
 	}
 	for _, entry := range entries {
@@ -170,7 +173,7 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 			}
 			continue
 		}
-		if !allowed[name] {
+		if !allowed[name] && !isMCPBridgeTempFile(name) {
 			return nil, model.Problem("failed_precondition", "use a new empty Superagent data directory. Existing files are preserved")
 		}
 		entryInfo, infoErr := entry.Info()

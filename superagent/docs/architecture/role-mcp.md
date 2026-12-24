@@ -159,6 +159,70 @@ Router can read source Messages. Each Issue reads its own Message history.
 Only Trigger Message references granted by Issue in work or supplements allow
 Ticket to read the original. A reply cannot grant additional access.
 
+### Code Mode Core Tools (Phase 1)
+
+`features.codeModeCoreTools` (default `false`) switches Core from per-session
+HTTP Role MCP injection to a single global stdio MCP server named
+`mass-superagent`.
+
+When `features.codeModeCoreTools` is `true`:
+
+- New and replacement Router, Issue, and Ticket Sessions omit
+  `superagent-{router,issue,ticket}` from `mcpServers` and instead append
+  concise Code Mode usage instructions to `systemPrompt`.
+- On startup, after binding the HTTP listener and writing
+  `<dataDir>/mcp-bridge.json`, Core reconciles `mass-superagent`
+  (`<superagent-bin> mcp --bridge-file <dataDir>/mcp-bridge.json`) for active
+  local `codex` and `claude` runtimes via the native CLIs (`codex mcp` and
+  `claude mcp -s user`), honoring each runtime's `CODEX_HOME` or
+  `CLAUDE_CONFIG_DIR` and deduplicating targets by provider and config
+  directory.
+- Reconciliation is idempotent when the existing entry matches, updates stale
+  Superagent-managed entries (`mcp --bridge-file <path>`) when the binary path
+  or bridge file changes, skips `codex` runtimes configured with `connect`,
+  refuses to overwrite unmanaged `mass-superagent` entries, and refuses to
+  auto-install local global config for a non-loopback external `massd`.
+- Toggling `features.codeModeCoreTools` changes Session specs smoothly through
+  the existing block/replacement flow (`code_mode_configuration_changed`) rather
+  than failing Core startup on the Router spec check.
+
+Core always mounts `POST /apis/mcp/code-mode` (stateless Streamable HTTP MCP
+`2026-07-28`) regardless of `features.codeModeCoreTools`. Requests authenticate
+with the dedicated bearer credential in `<dataDir>/credentials/mcp-bridge.token`
+(mode `0600`, distinct from `admin.token`, `triggers.token`, external `massd`,
+and `cap_*` role tokens). The endpoint exposes three Phase 1 tools:
+
+- `search_tools({ keyword? })` returns compact summaries (`name`, `summary`,
+  `category`) without `inputSchema` for the bound role.
+- `describe({ tools })` returns full definitions and schemas for tools in the
+  bound role's catalog.
+- `execute({ tool, arguments? })` delegates to the existing role tool handler
+  and records telemetry under the underlying role tool name.
+
+Caller session identity is taken from `tools/call` `params._meta` (`threadId`,
+`antigravity.google/conversation_id`, `ai.opencode/sessionID`, or
+`mass.dev/claudeSessionId` injected by the stdio bridge from
+`CLAUDE_CODE_SESSION_ID`). Unbound sessions receive `{ bound: false, tools: [] }`
+from `search_tools` and an error from `describe`/`execute` without leaking role
+tool schemas.
+
+`<dataDir>/mcp-bridge.json` (mode `0600`) is updated atomically with the
+current `coreURL` (`externalURL` when set, otherwise derived from the listener
+address) and absolute `tokenFile` path on every Core startup. The
+`superagent mcp --bridge-file <path>` stdio bridge serves discovery and
+`tools/list` locally without contacting Core, and reloads `mcp-bridge.json` on
+change or connection failure so running sessions reconnect seamlessly after a
+Core port change.
+
+Setting `features.codeModeCoreTools` back to `false` skips startup
+reconciliation without removing `mass-superagent` from user config, and keeps
+`POST /apis/mcp/code-mode` mounted so in-flight sessions can finish cleanly.
+
+Known limitations:
+
+- `cua-mcp` (`/apis/mcp/cua`) is not yet folded into Code Mode.
+- `pi` runtime is not yet supported in Phase 1 (planned via Pi Extension).
+
 ### CUA MCP
 
 When CUA is enabled, `/apis/mcp/cua` accepts the same stateless MCP `2026-07-28`

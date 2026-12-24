@@ -191,7 +191,7 @@ func (s *Store) initializeRouter(ctx context.Context, tx *sql.Tx) error {
 		if err != nil {
 			return err
 		}
-		// Session preparation checks the persisted MCP list against the current configuration.
+		// Session preparation checks the persisted MCP list and Code Mode prompt against the current configuration.
 		if err := c.applySessionTools(b, &spec); err != nil {
 			return err
 		}
@@ -361,14 +361,7 @@ func (c Config) mcpOrigin() (string, error) {
 		if err != nil {
 			return "", model.Problem("invalid_argument", "listen must use host:port with a numeric port")
 		}
-		ip := net.ParseIP(host)
-		if host == "" || ip.IsUnspecified() {
-			host = "127.0.0.1"
-			if ip != nil && ip.To4() == nil {
-				host = "::1"
-			}
-		}
-		u = &url.URL{Scheme: "http", Host: net.JoinHostPort(host, port)}
+		u = originFromHostPort(host, port)
 	}
 	origin := u.String()
 	var servers []runtime.MCPServer
@@ -652,7 +645,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		case err == nil || errorCode(err) == "not_found":
 			// Keep the old request for ownership verification during replacement.
 			b.PreparationStarted = b.PreparationStarted || err == nil
-			b.State, b.LastError, b.NextAttemptAt = "blocked", remoteComputerConfigurationChanged, ""
+			b.State, b.LastError, b.NextAttemptAt = "blocked", s.config.sessionToolsMismatchReason(b, spec), ""
 			record()
 			return
 		default:
@@ -1180,7 +1173,10 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		}
 	case "ready":
 		if !s.config.matchesSessionTools(b, spec) {
-			b.State, b.LastError, b.NextAttemptAt = "blocked", remoteComputerConfigurationChanged, after(15*time.Second)
+			b.State, b.LastError, b.NextAttemptAt = "blocked", s.config.sessionToolsMismatchReason(b, spec), ""
+			if b.LastError == remoteComputerConfigurationChanged {
+				b.NextAttemptAt = after(15 * time.Second)
+			}
 			_ = s.store.updateBinding(ctx, b)
 			return
 		}
