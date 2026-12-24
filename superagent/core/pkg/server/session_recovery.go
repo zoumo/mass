@@ -29,10 +29,47 @@ func (s *Store) preparationRevision(ctx context.Context, b sessionpkg.SessionBin
 	}
 }
 
+func (s *Store) checkPreparationAction(ctx context.Context, b sessionpkg.SessionBinding, revision int) error {
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	current, err := readBindingByID(ctx, tx, b.ID)
+	if err != nil {
+		return err
+	}
+	if !sameBinding(current, b) || current.Generation != b.Generation || current.State != "pending" || current.RetiredAt != "" || current.StartEventID != b.StartEventID ||
+		current.Stop != nil && (current.Stop.Status == "requested" || current.Stop.Status == "dispatching") ||
+		current.Recovery != nil && current.Recovery.Status == "reconciling" {
+		return model.Problem("stale_binding", "Session preparation changed")
+	}
+	if b.Recovery != nil {
+		_, err = s.checkPreparation(ctx, tx, current, b, revision)
+		return err
+	}
+	switch b.Role {
+	case "ticket":
+		ticket, err := s.ticketForBinding(ctx, tx, current)
+		if err != nil {
+			return err
+		}
+		return checkRevision(ticket.ID, revision, ticket.Revision)
+	case "issue":
+		issue, err := issuepkg.Read(ctx, tx, b.OwnerID)
+		if err != nil || issue.SessionBindingID != b.ID {
+			return model.Problem("stale_binding", "Issue binding changed")
+		}
+		return checkRevision(issue.ID, revision, issue.Revision)
+	default:
+		return checkRevision(b.ID, revision, current.Generation)
+	}
+}
+
 // Validate the same owner and operation before a lifecycle call and again
 // when publishing its result. Cancellation may commit while the RPC runs.
 func (s *Store) checkPreparation(ctx context.Context, tx *sql.Tx, saved, b sessionpkg.SessionBinding, revision int) (ticketpkg.Ticket, error) {
-	if !sameBinding(saved, b) || saved.State != "pending" || saved.RetiredAt != "" ||
+	if !sameBinding(saved, b) || saved.Generation != b.Generation || saved.State != "pending" || saved.RetiredAt != "" ||
 		saved.StartEventID != b.StartEventID || saved.SessionID != b.SessionID || saved.SessionUID != b.SessionUID ||
 		saved.Name != b.Name || saved.Namespace != b.Namespace || b.Recovery == nil ||
 		b.Recovery.SessionID != b.SessionID || b.Recovery.SessionUID != b.SessionUID ||

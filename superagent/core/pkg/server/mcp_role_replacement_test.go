@@ -90,8 +90,8 @@ func TestMCPRoleReplacementReplay(t *testing.T) {
 
 	// Keep the retired target reachable so only Core's final admission prevents submission.
 	peer := &replayRouterAPI{session: resource.Session{
-		Metadata: resource.Metadata{Namespace: old.Namespace, Name: old.Name, UID: old.SessionUID},
-		Status:   resource.SessionStatus{SessionID: old.SessionID, State: "idle"}, Spec: spec,
+		Metadata: resource.Metadata{Namespace: old.Namespace, Name: old.Name, UID: old.SessionUID, Generation: 1},
+		Status:   resource.SessionStatus{SessionID: old.SessionID, State: "idle", AppliedGeneration: 1}, Spec: spec,
 	}, received: make(chan replaySubmission, 1)}
 	srv := &Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: replayRoleEndpoint(t, peer)}}}
 	handler := srv.newHTTPAPI().router

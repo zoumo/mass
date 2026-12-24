@@ -50,8 +50,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 	case err != nil:
 		a.Status, a.ErrorCode = "pending", "massd_session_read_unavailable"
 		return a, nil
-	case session.Spec.Archived || session.Status.State == "offline" || session.Status.State == "closing" || session.Status.State == "opening" ||
-		(b.Role == "ticket" && ownershipUnconfirmed(session)):
+	case !sessionPrepared(session) || session.Metadata.Generation != session.Status.AppliedGeneration:
 		a.Status, a.ErrorCode, a.ErrorReason = "pending", "conflict", "session_resume_required"
 		return a, nil
 	}
