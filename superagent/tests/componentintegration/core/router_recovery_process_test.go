@@ -714,7 +714,7 @@ func TestArchivedRouterRecoveryDeadlineStartsOnInput(t *testing.T) {
 }
 
 func testArchivedRouterRecoveryDeadline(t *testing.T, scenario string) {
-	boundary := corefixture.NewRouteBoundary(t)
+	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "codex")
 	boundary.Driver.AllowResume = true
 	var attempts atomic.Int32
 	var unavailable, failReads atomic.Bool

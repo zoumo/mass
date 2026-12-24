@@ -138,6 +138,10 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 		return mass.GetSession(t.Context(), resource.SessionRef{SessionID: original.SessionID}, &observed) == nil && observed.Status.State == "idle"
 	}, 5*time.Second, 50*time.Millisecond)
 	process.Stop(t, false)
+	if role == "issue" && !codeMode {
+		_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET body=json_remove(body,'$.runtimeGeneration') WHERE id=?`, original.ID)
+		require.NoError(t, err)
+	}
 	closeReleasedIssueSession(t, mass, original)
 	if role == "ticket" {
 		var archived resource.Session

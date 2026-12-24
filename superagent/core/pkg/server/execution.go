@@ -431,6 +431,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 			saved.Name == b.Name && saved.Namespace == b.Namespace && saved.Role == b.Role && saved.OwnerID == b.OwnerID {
 			saved.SessionID, saved.SessionUID = b.SessionID, b.SessionUID
 			saved.RuntimeType, saved.RuntimeUID, saved.RuntimeVersion = b.RuntimeType, b.RuntimeUID, b.RuntimeVersion
+			saved.RuntimeGeneration = b.RuntimeGeneration
 			if err := saveBindingBody(ctx, tx, saved); err != nil {
 				return err
 			}
@@ -585,7 +586,9 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		if c.GetRuntime(call, b.RuntimeRef, &rt) == nil {
 			b.RuntimeType = rt.Spec.Type
 			if rt.Status.State == "running" && observed.Status.RuntimeGeneration != 0 &&
-				observed.Status.RuntimeGeneration == rt.Status.AppliedGeneration {
+				observed.Status.RuntimeGeneration == rt.Status.AppliedGeneration &&
+				(b.RuntimeGeneration == 0 && b.RuntimeUID == "" ||
+					matchesRuntimeOrigin(b, rt.Metadata.UID, rt.Status.AppliedGeneration)) {
 				b.RuntimeUID, b.RuntimeVersion = rt.Metadata.UID, rt.Metadata.ResourceVersion
 				b.RuntimeGeneration = observed.Status.RuntimeGeneration
 			}
@@ -621,7 +624,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			if !missing && !afterFailure && observed.Status.State == "offline" && observed.Status.Reason == resource.SessionReasonOwnerReleased {
 				return false
 			}
-			failure("session_writer_isolation_unconfirmed")
+			failure(isolationUnconfirmed)
 			return true
 		}
 		if err := s.store.replaceSession(ctx, b, revision, *release); err != nil {
@@ -745,6 +748,13 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		}
 		return true
 	}
+	verifyRouterIsolation := func() bool {
+		if routerReplacementLocal(call, c, b) {
+			return true
+		}
+		failure(isolationUnconfirmed)
+		return false
+	}
 	if errorCode(err) == "not_found" {
 		metadata := resource.Metadata{Namespace: b.Namespace, Name: b.Name}
 		if title := s.store.bindingTitle(ctx, b); title != "" {
@@ -774,6 +784,9 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			}
 		}
 		settle := func(observed resource.Session) {
+			if !verifyRouterIsolation() {
+				return
+			}
 			phase = "close"
 			if err := s.settleMissingOwner(ctx, call, c, b, revision, spec, observed); err != nil {
 				retry(err)
@@ -888,6 +901,9 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 					case applied && (sessionPrepared(observed) || missing && sessionpkg.ResumeRecoveryMissing(observed)):
 						found, err = observed, nil
 					case b.Role == "router" && applied && temporaryResumeRejection(err) && sessionpkg.CanReplaceAfterTimeout(b, observed) && writerReleased(b):
+						if !verifyRouterIsolation() {
+							return
+						}
 						release := sessionpkg.BindingClose{At: model.Now(), Method: resource.SessionReasonOwnerReleased, ResourceVersion: observed.Metadata.ResourceVersion}
 						outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, release), "pending")
 						return
@@ -906,10 +922,13 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 	}
 	if revision != 0 && err == nil && sessionpkg.ResumeRecoveryMissing(found) {
 		if b.Role == "router" && found.Metadata.ResourceVersion != "" && writerReleased(b) {
+			if !verifyRouterIsolation() {
+				return
+			}
 			outcome = operationOutcome(s.store.replaceSession(ctx, b, revision, sessionpkg.BindingClose{At: model.Now(), Method: resource.SessionReasonRecoveryMissing, ResourceVersion: found.Metadata.ResourceVersion}), "pending")
 			return
 		}
-		failure("session_writer_isolation_unconfirmed")
+		failure(isolationUnconfirmed)
 		return
 	}
 	if err == nil && (!sessionPrepared(found) || revision != 0 && found.Status.AppliedGeneration != found.Metadata.Generation) {

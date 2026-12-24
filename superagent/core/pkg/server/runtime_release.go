@@ -16,15 +16,63 @@ import (
 const (
 	nativeSessionIsolated = "native_session_isolated"
 	stoppedRuntimeUID     = "runtime_stopped_uid:"
+	isolationUnconfirmed  = "session_writer_isolation_unconfirmed"
 )
 
 func participantReplacement(role string) bool {
 	return role == "issue" || role == "ticket"
 }
 
-func verifiedIsolation(release *sessionpkg.BindingClose, observed resource.Session) bool {
-	return release != nil && isolationMethod(release.Method) &&
-		release.ResourceVersion != "" && release.ResourceVersion == sessionpkg.OfflineSessionVersion(observed)
+func localRuntimeConfig(rt resource.Runtime) bool {
+	if rt.Spec.Type != "codex" && rt.Spec.Type != "claude" || rt.Spec.Config == nil {
+		return false
+	}
+	launch, ok := rt.Spec.Config["launch"].(map[string]any)
+	return len(rt.Spec.Config) == 0 || len(rt.Spec.Config) == 1 && ok && launch != nil
+}
+
+func matchesRuntimeOrigin(b sessionpkg.SessionBinding, uid string, generation uint64) bool {
+	return b.RuntimeUID != "" && b.RuntimeUID == uid && generation != 0 &&
+		(b.RuntimeGeneration == generation || b.RuntimeGeneration == 0 && generation == 1)
+}
+
+func boundLocalRuntime(b sessionpkg.SessionBinding, rt resource.Runtime) bool {
+	return matchesRuntimeOrigin(b, rt.Metadata.UID, rt.Metadata.Generation) && localRuntimeConfig(rt)
+}
+
+func appliedLocalRuntime(b sessionpkg.SessionBinding, observed resource.Session, rt resource.Runtime) bool {
+	return rt.Metadata.UID != "" &&
+		(b.RuntimeUID == "" && b.RuntimeGeneration == 0 || matchesRuntimeOrigin(b, rt.Metadata.UID, rt.Metadata.Generation)) &&
+		observed.Status.RuntimeGeneration != 0 && observed.Status.RuntimeGeneration == rt.Status.AppliedGeneration &&
+		rt.Status.AppliedGeneration == rt.Metadata.Generation && localRuntimeConfig(rt)
+}
+
+func routerReplacementLocal(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding) bool {
+	var rt resource.Runtime
+	if c.GetRuntime(ctx, b.RuntimeRef, &rt) != nil {
+		return false
+	}
+	return boundLocalRuntime(b, rt) ||
+		b.RuntimeUID == "" && b.RuntimeGeneration == 0 && rt.Metadata.Generation == 1 &&
+			rt.Metadata.UID != "" && localRuntimeConfig(rt)
+}
+
+func verifiedIsolation(b sessionpkg.SessionBinding, observed resource.Session, rt resource.Runtime) bool {
+	release := b.Close
+	if release == nil || release.ResourceVersion == "" || release.ResourceVersion != sessionpkg.OfflineSessionVersion(observed) ||
+		!boundLocalRuntime(b, rt) {
+		return false
+	}
+	switch release.Method {
+	case nativeSessionIsolated:
+		return rt.Spec.Type == "claude"
+	case "native_session_closed":
+		return !participantReplacement(b.Role) && rt.Spec.Type == "claude"
+	case "runtime_stopped", stoppedRuntimeUID + rt.Metadata.UID:
+		return true
+	default:
+		return false
+	}
 }
 
 func isolationMethod(method string) bool {
@@ -33,7 +81,7 @@ func isolationMethod(method string) bool {
 }
 
 func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, spec resource.SessionSpec, observed resource.Session) (*sessionpkg.BindingClose, error) {
-	unconfirmed := model.Problem("conflict", "session_writer_isolation_unconfirmed")
+	unconfirmed := model.Problem("conflict", isolationUnconfirmed)
 	if b.SessionUID == "" || observed.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, spec, observed) {
 		return nil, unconfirmed
 	}
@@ -44,20 +92,18 @@ func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client,
 	if b.RuntimeUID == "" || targetRuntime.Metadata.UID != b.RuntimeUID {
 		return nil, unconfirmed
 	}
-	settled := !b.PreviousOwnerUnknown && verifiedIsolation(b.Close, observed)
+	settled := !b.PreviousOwnerUnknown && verifiedIsolation(b, observed, targetRuntime)
 	released := observed.Status.State == "offline" &&
 		(observed.Status.Reason == resource.SessionReasonOwnerReleased || sessionpkg.ResumeRecoveryMissing(observed))
-	stopped := !b.PreviousOwnerUnknown && b.RuntimeVersion != "" &&
-		targetRuntime.Status.State == "stopped" && released &&
-		targetRuntime.Metadata.Generation != 0 && (b.RuntimeGeneration == 0 || targetRuntime.Metadata.Generation == b.RuntimeGeneration)
+	stopped := !b.PreviousOwnerUnknown && b.RuntimeVersion != "" && boundLocalRuntime(b, targetRuntime) &&
+		targetRuntime.Status.State == "stopped" && released
 	localClaude := !b.PreviousOwnerUnknown && !sessionpkg.RequiresRuntimeStop(b) &&
 		targetRuntime.Spec.Type == "claude" && targetRuntime.Status.State == "running"
-	localRelease := localClaude && released && b.RuntimeVersion != "" &&
+	localRelease := localClaude && released && boundLocalRuntime(b, targetRuntime) && b.RuntimeVersion != "" &&
 		b.RuntimeVersion == targetRuntime.Metadata.ResourceVersion &&
-		b.RuntimeGeneration != 0 && b.RuntimeGeneration == targetRuntime.Status.AppliedGeneration
-	closeable := localClaude &&
-		observed.Status.State == "idle" && observed.Status.AppliedGeneration == observed.Metadata.Generation &&
-		observed.Status.RuntimeGeneration == targetRuntime.Status.AppliedGeneration
+		targetRuntime.Metadata.Generation == targetRuntime.Status.AppliedGeneration
+	closeable := localClaude && appliedLocalRuntime(b, observed, targetRuntime) &&
+		observed.Status.State == "idle" && observed.Status.AppliedGeneration == observed.Metadata.Generation
 	if !settled && !stopped && !localRelease && !closeable {
 		return nil, unconfirmed
 	}
@@ -100,7 +146,7 @@ func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client,
 }
 
 func closeOwnedWriter(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, spec resource.SessionSpec, observed resource.Session) (*sessionpkg.BindingClose, error) {
-	unconfirmed := model.Problem("conflict", "session_writer_isolation_unconfirmed")
+	unconfirmed := model.Problem("conflict", isolationUnconfirmed)
 	if !sessionOwnsClose(observed) || observed.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, spec, observed) {
 		return nil, unconfirmed
 	}
@@ -161,7 +207,7 @@ func (s *Server) observeRuntimeReleases(ctx context.Context, c *client.Client, r
 	for _, entry := range candidates {
 		b := entry.binding
 		var session resource.Session
-		if b.SessionUID == "" || b.SessionID == "" || c.GetSession(ctx, bindingSessionRef(b), &session) != nil ||
+		if !boundLocalRuntime(b, rt) || b.SessionUID == "" || b.SessionID == "" || c.GetSession(ctx, bindingSessionRef(b), &session) != nil ||
 			session.Status.State != "offline" || !sessionpkg.BindingMatches(b, entry.spec, session) {
 			continue
 		}

@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
@@ -40,8 +41,53 @@ func TestAutomaticReplacementRequiresMoreThanOwnerRelease(t *testing.T) {
 		Metadata: resource.Metadata{ResourceVersion: "1"},
 		Status:   resource.SessionStatus{State: "offline", Reason: resource.SessionReasonOwnerReleased},
 	}
-	require.False(t, verifiedIsolation(nil, observed))
-	require.False(t, verifiedIsolation(&sessionpkg.BindingClose{Method: resource.SessionReasonOwnerReleased, ResourceVersion: "1"}, observed))
-	require.False(t, verifiedIsolation(&sessionpkg.BindingClose{Method: "runtime_stopped", ResourceVersion: "old"}, observed))
-	require.True(t, verifiedIsolation(&sessionpkg.BindingClose{Method: "runtime_stopped", ResourceVersion: "1"}, observed))
+	rt := resource.Runtime{
+		Metadata: resource.Metadata{UID: "runtime-uid", Generation: 2},
+		Spec:     resource.RuntimeSpec{Type: "codex", Config: runtime.Config{}},
+		Status:   resource.RuntimeStatus{State: "stopped"},
+	}
+	binding := sessionpkg.SessionBinding{RuntimeUID: rt.Metadata.UID, RuntimeGeneration: 2}
+	require.False(t, verifiedIsolation(binding, observed, rt))
+	binding.Close = &sessionpkg.BindingClose{Method: resource.SessionReasonOwnerReleased, ResourceVersion: "1"}
+	require.False(t, verifiedIsolation(binding, observed, rt))
+	binding.Close = &sessionpkg.BindingClose{Method: "runtime_stopped", ResourceVersion: "old"}
+	require.False(t, verifiedIsolation(binding, observed, rt))
+	binding.Close.ResourceVersion = "1"
+	require.True(t, verifiedIsolation(binding, observed, rt))
+	binding.Close.Method = stoppedRuntimeUID + "other"
+	require.False(t, verifiedIsolation(binding, observed, rt))
+	binding.Close.Method = stoppedRuntimeUID + rt.Metadata.UID
+	require.True(t, verifiedIsolation(binding, observed, rt))
+	rt.Metadata.Generation++
+	require.False(t, verifiedIsolation(binding, observed, rt))
+	rt.Metadata.Generation = binding.RuntimeGeneration
+	rt.Spec.Config = runtime.Config{"connect": map[string]any{"url": "ws://127.0.0.1:9876"}}
+	require.False(t, verifiedIsolation(binding, observed, rt))
+	binding.RuntimeGeneration = 0
+	rt.Spec.Config = runtime.Config{}
+	require.False(t, verifiedIsolation(binding, observed, rt))
+	rt.Metadata.Generation = 1
+	require.True(t, verifiedIsolation(binding, observed, rt))
+	rt.Spec.Config = runtime.Config{"connect": map[string]any{"url": "ws://127.0.0.1:9876"}}
+	require.False(t, verifiedIsolation(binding, observed, rt))
+	rt.Spec.Config = runtime.Config{}
+	binding.RuntimeUID = ""
+	require.False(t, verifiedIsolation(binding, observed, rt))
+}
+
+func TestAppliedRuntimeModeRequiresMatchingGeneration(t *testing.T) {
+	rt := resource.Runtime{
+		Metadata: resource.Metadata{UID: "runtime-uid", Generation: 2},
+		Spec:     resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{}}},
+		Status:   resource.RuntimeStatus{State: "running", AppliedGeneration: 1},
+	}
+	observed := resource.Session{Status: resource.SessionStatus{RuntimeGeneration: 1}}
+	binding := sessionpkg.SessionBinding{RuntimeUID: rt.Metadata.UID, RuntimeGeneration: 1}
+	require.False(t, appliedLocalRuntime(binding, observed, rt))
+	rt.Status.AppliedGeneration, observed.Status.RuntimeGeneration = 2, 2
+	require.False(t, appliedLocalRuntime(binding, observed, rt))
+	binding.RuntimeGeneration = 2
+	require.True(t, appliedLocalRuntime(binding, observed, rt))
+	rt.Spec.Config = runtime.Config{"connect": map[string]any{"url": "ws://127.0.0.1:9876"}}
+	require.False(t, appliedLocalRuntime(binding, observed, rt))
 }
