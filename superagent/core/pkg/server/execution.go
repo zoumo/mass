@@ -26,6 +26,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
@@ -162,7 +163,7 @@ const ticketAgentPrompt = `Work on the Ticket bound to this Session using the co
 - On a reminder, summarize work already performed and retry a failed reply without repeating the work. End your turn when awaiting further instructions.`
 
 func (s *Store) resetReadyBindings(ctx context.Context) error {
-	_, err := s.database().ExecContext(ctx, `UPDATE session_bindings SET state='pending',next_attempt_at='',body=json_set(body,'$.state','pending','$.nextAttemptAt','')
+	_, err := s.database().ExecContext(ctx, `UPDATE session_bindings SET state='pending',body=json_set(body,'$.state','pending')
  WHERE state='ready'`)
 	if err != nil {
 		return storageError()
@@ -327,7 +328,7 @@ func checkBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) 
 	if err != nil {
 		return model.Problem("stale_binding", "binding is no longer available")
 	}
-	if !sameBinding(current, b) || current.State != "ready" || current.StartEventID != b.StartEventID {
+	if !sameBinding(current, b) || current.State != "ready" || current.RetiredAt != "" || current.StartEventID != b.StartEventID {
 		return model.Problem("stale_binding", "binding is no longer current")
 	}
 	if b.Role == "ticket" {
@@ -430,7 +431,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 	if err != nil {
 		return err
 	}
-	if saved.State != "ready" && saved.State != "pending" || saved.StartEventID != b.StartEventID {
+	if saved.State != "ready" && saved.State != "pending" || saved.StartEventID != b.StartEventID || saved.Generation != b.Generation {
 		// A verified Create can return after cancellation. Preserve only the identity
 		// of its reservation, never the old dispatch's readiness or recovery.
 		if saved.SessionUID == "" && b.SessionUID != "" && b.SessionID != "" && saved.PreparationStarted &&
@@ -525,6 +526,14 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 	}
 	if b.SessionID != "" && begin() != nil {
 		return
+	}
+	targetRevision := revision
+	if targetRevision == 0 {
+		var err error
+		targetRevision, err = s.store.preparationRevision(ctx, b)
+		if err != nil {
+			return
+		}
 	}
 	record := func() {
 		if s.store.updateBindingAtRevision(ctx, b, revision) == nil {
@@ -643,6 +652,9 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		}
 		if b.Close == nil && !sessionpkg.ResumeRecoveryMissing(found) {
 			if ownedOnlineSession(found) && found.Status.State == "idle" {
+				if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
+					return
+				}
 				found, err = closeHandoffSession(call, c, b, spec, found)
 				if err != nil {
 					retry(err)
@@ -688,6 +700,9 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			metadata.Annotations = map[string]string{resource.SessionTitleAnnotation: title}
 		}
 		phase = "create"
+		if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
+			return
+		}
 		err = c.CreateSession(call, resource.Session{Metadata: metadata, Spec: spec}, &found)
 		if err != nil {
 			// A missing create response is reconciled against the same persisted name, never a new Session.
@@ -751,6 +766,9 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 				}
 			}
 			var resumed resource.SessionResumed
+			if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
+				return
+			}
 			err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{
 				RequireUnarchived: !wake,
 			}, &resumed)
@@ -895,43 +913,19 @@ func (s *Server) coordinate(ctx context.Context) {
 	running.Go(func() { s.store.scanScheduledTasks(ctx) })
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
-	ticketSlots := make(chan struct{}, 4)
+	tickets := reconciliationLane{kind: 1, slots: make(chan struct{}, 4)}
+	control := reconciliationLane{kind: 2, slots: make(chan struct{}, 16)}
 	var nextObservation time.Time
 	for ctx.Err() == nil {
-		s.internalEventDispatchRetries.Range(func(id, due any) bool {
-			if !time.Now().Before(due.(time.Time)) {
-				s.internalEventDispatchRetries.CompareAndDelete(id, due)
-			}
-			return true
-		})
-		candidates := s.store.eventCandidates(ctx)
+		s.coordinatePage(ctx, &running, &control)
+		s.coordinatePage(ctx, &running, &tickets)
 		if !time.Now().Before(nextObservation) {
 			nextObservation = time.Now().Add(2 * time.Second)
-			candidates = append(candidates, s.ticketObservationCandidates(ctx)...)
-		}
-		for _, candidate := range candidates {
-			if ctx.Err() != nil {
-				break
-			}
-			if _, busy := s.bindingOperations.LoadOrStore(candidate.id, struct{}{}); busy {
-				continue
-			}
-			limited := candidate.role == "ticket" && !candidate.stop
-			if limited {
-				select {
-				case ticketSlots <- struct{}{}:
-				default:
-					s.bindingOperations.Delete(candidate.id)
-					continue
+			for _, candidate := range s.ticketObservationCandidates(ctx) {
+				if !s.startReconciliation(ctx, &running, tickets.slots, candidate.id) {
+					break
 				}
 			}
-			running.Go(func() {
-				defer s.bindingOperations.Delete(candidate.id)
-				if limited {
-					defer func() { <-ticketSlots }()
-				}
-				s.coordinateBinding(ctx, candidate.id)
-			})
 		}
 		s.coordinateSessionTitles(ctx, &running)
 		select {
@@ -941,9 +935,55 @@ func (s *Server) coordinate(ctx context.Context) {
 	}
 }
 
+const reconciliationPageSize = 32
+
+type reconciliationLane struct {
+	kind  int
+	after int64
+	slots chan struct{}
+}
+
+func (s *Server) coordinatePage(ctx context.Context, running *sync.WaitGroup, lane *reconciliationLane) {
+	if ctx.Err() != nil || len(lane.slots) == cap(lane.slots) {
+		return
+	}
+	candidates := s.store.eventCandidates(ctx, lane.after, reconciliationPageSize, lane.kind)
+	for _, candidate := range candidates {
+		if !s.startReconciliation(ctx, running, lane.slots, candidate.id) {
+			return
+		}
+		lane.after = candidate.seq
+	}
+	if len(candidates) < reconciliationPageSize {
+		lane.after = 0
+	}
+}
+
+func (s *Server) startReconciliation(ctx context.Context, running *sync.WaitGroup, slots chan struct{}, id string) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	if _, busy := s.bindingOperations.LoadOrStore(id, struct{}{}); busy {
+		return true
+	}
+	select {
+	case slots <- struct{}{}:
+	default:
+		s.bindingOperations.Delete(id)
+		return false
+	}
+	running.Go(func() {
+		defer func() { <-slots }()
+		defer s.bindingOperations.Delete(id)
+		s.coordinateBinding(ctx, id)
+	})
+	return true
+}
+
 type eventCandidate struct {
 	id, role string
 	stop     bool
+	seq      int64
 }
 
 // Probe the sole ready Router for one matching event. Unary + drops SQLite's
@@ -957,31 +997,33 @@ WITH recipients AS MATERIALIZED (
  AND receiver_kind IN ('issue','ticket')
 ), candidate_ids AS MATERIALIZED (
  SELECT DISTINCT id FROM (
-  SELECT id FROM session_bindings WHERE state='pending' AND next_attempt_at<=?1
+  SELECT id FROM session_bindings WHERE state='pending' AND next_attempt_at<=?1 AND retired_at IS NULL
   UNION ALL
-  SELECT b.id FROM session_bindings b WHERE b.role='router' AND b.state='ready'
+  SELECT b.id FROM session_bindings b WHERE b.role='router'
+  AND (b.state='ready' OR b.state='blocked' AND b.body->>'$.lastError'='remote_computer_configuration_changed')
   AND EXISTS (SELECT 1 FROM internal_events WHERE delivery_status IN ('pending','dispatching')
    AND receiver_kind='router' AND receiver_id = 'router' AND b.owner_id='')
   UNION ALL
   SELECT b.id FROM recipients r
-  CROSS JOIN session_bindings b ON b.role=r.kind AND b.owner_id=r.owner AND b.state='ready'
-  UNION ALL
-  SELECT b.id FROM recipients r
-  CROSS JOIN session_bindings b ON b.role=r.kind AND b.owner_id=r.owner AND b.state='dormant'
-  WHERE r.kind='issue' AND b.body->>'$.handoffPending' AND b.body->>'$.stop.status'='observed'
-  AND b.body->>'$.runtimeType'='claude' AND b.retired_at IS NULL
+  CROSS JOIN session_bindings b ON b.role=r.kind AND b.owner_id=r.owner
+   AND b.state IN ('ready','dormant','blocked') AND b.retired_at IS NULL
+  WHERE b.state<>'blocked' OR b.body->>'$.lastError'='remote_computer_configuration_changed'
+   OR (b.body->>'$.lastError'='session_configuration_conflict' AND b.next_attempt_at<>'')
   UNION ALL
   SELECT id FROM session_bindings WHERE json_extract(body,'$.stop.status')='requested'
   UNION ALL
   SELECT id FROM session_bindings WHERE json_extract(body,'$.archive.nextAttemptAt')<=?1
  )
 )
-SELECT b.id,b.role,COALESCE(json_extract(b.body,'$.stop.status')='requested',0)
+SELECT b.id,b.role,COALESCE(b.body->>'$.stop.status'='requested',0) AS stop,b.seq
 FROM candidate_ids c CROSS JOIN session_bindings b ON b.id=c.id
-ORDER BY b.seq`
+WHERE b.seq>?2
+ AND (stop OR b.body->>'$.archive.nextAttemptAt'<=?1 OR b.next_attempt_at<=?1)
+ AND (?4=0 OR (?4=1)=(b.role='ticket' AND NOT stop))
+ORDER BY b.seq LIMIT ?3`
 
-func (s *Store) eventCandidates(ctx context.Context) []eventCandidate {
-	rows, err := s.database().QueryContext(ctx, eventCandidatesSQL, model.Now())
+func (s *Store) eventCandidates(ctx context.Context, after int64, limit, lane int) []eventCandidate {
+	rows, err := s.database().QueryContext(ctx, eventCandidatesSQL, model.Now(), after, limit, lane)
 	if err != nil {
 		return nil
 	}
@@ -989,7 +1031,7 @@ func (s *Store) eventCandidates(ctx context.Context) []eventCandidate {
 	var list []eventCandidate
 	for rows.Next() {
 		var item eventCandidate
-		if rows.Scan(&item.id, &item.role, &item.stop) != nil {
+		if rows.Scan(&item.id, &item.role, &item.stop, &item.seq) != nil {
 			return nil
 		}
 		list = append(list, item)
@@ -1016,20 +1058,12 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 	if b.Archive != nil && b.Archive.NextAttemptAt <= model.Now() && s.archiveBinding(ctx, call, b, spec) {
 		return
 	}
+	if b.NextAttemptAt > model.Now() || ctx.Err() != nil {
+		return
+	}
 	switch b.State {
-	case "dormant":
-		// Stop settlement and input admission can commit in either order.
-		// Re-enter normal preparation for a conditional close and readback.
-		if b.Role != "issue" || !b.HandoffPending || b.Stop == nil || b.Stop.Status != "observed" ||
-			b.Recovery != nil && b.Recovery.Status == "reconciling" || !s.store.writerReleased(ctx, b) {
-			return
-		}
-		if wake, err := s.store.hasPendingInput(ctx, b); err == nil && wake {
-			_, _ = s.store.database().ExecContext(ctx, `UPDATE session_bindings SET state='pending',next_attempt_at='',
- body=json_set(body,'$.state','pending','$.nextAttemptAt','')
- WHERE id=? AND state='dormant' AND retired_at IS NULL AND body->>'$.handoffPending'
- AND body->>'$.stop.status'='observed' AND body->>'$.stop.requestedAt'=? AND body->>'$.recovery.status' IS NOT 'reconciling'`, b.ID, b.Stop.RequestedAt)
-		}
+	case "dormant", "blocked":
+		s.requeueBinding(ctx, b, spec)
 	case "pending":
 		if b.SessionUID != "" {
 			if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
@@ -1052,7 +1086,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		}
 	case "ready":
 		if !s.config.matchesSessionTools(b, spec) {
-			b.State, b.LastError, b.NextAttemptAt = "blocked", remoteComputerConfigurationChanged, ""
+			b.State, b.LastError, b.NextAttemptAt = "blocked", remoteComputerConfigurationChanged, after(15*time.Second)
 			_ = s.store.updateBinding(ctx, b)
 			return
 		}
@@ -1067,19 +1101,93 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 	}
 }
 
-func (s *Server) updateBindingAfterDispatch(ctx context.Context, b sessionpkg.SessionBinding, a sessionpkg.Attempt) {
+func (s *Server) requeueBinding(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
+	if b.State == "blocked" && b.LastError != remoteComputerConfigurationChanged &&
+		(b.LastError != "session_configuration_conflict" || b.NextAttemptAt == "") {
+		return
+	}
+	canPrepare := s.config.matchesSessionTools(b, spec)
+	if b.State == "dormant" && b.HandoffPending && b.Role == "issue" {
+		canPrepare = canPrepare && b.Stop != nil && b.Stop.Status == "observed" && s.store.writerReleased(ctx, b)
+	}
+	tx, err := s.store.beginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	current, err := readBindingByID(ctx, tx, b.ID)
+	if err != nil || !sameBinding(current, b) || current.Generation != b.Generation || current.State != b.State || current.StartEventID != b.StartEventID ||
+		current.RetiredAt != "" || current.NextAttemptAt > model.Now() ||
+		current.Recovery != nil && current.Recovery.Status == "reconciling" ||
+		current.Stop != nil && (current.Stop.Status == "requested" || current.Stop.Status == "dispatching") {
+		return
+	}
+	canWake := false
+	switch current.Role {
+	case "ticket":
+		ticket, err := s.store.ticketForBinding(ctx, tx, current)
+		canWake = err == nil && ticket.Status == "active"
+	case "issue":
+		issue, err := issuepkg.Read(ctx, tx, current.OwnerID)
+		canWake = err == nil && issue.SessionBindingID == current.ID &&
+			(issue.Status != "canceled" || current.HandoffPending && current.Stop != nil && current.Stop.Status == "observed")
+	case "router":
+		canWake = true
+	}
+	if canWake && canPrepare {
+		wake, err := s.store.pendingInput(ctx, tx, current)
+		if err != nil {
+			return
+		}
+		if wake {
+			current.State, current.NextAttemptAt = "pending", ""
+		}
+	}
+	if current.State != "pending" {
+		current.NextAttemptAt = after(2 * time.Second)
+	}
+	if saveBinding(ctx, tx, current) == nil {
+		_ = tx.Commit()
+	}
+}
+
+func (s *Server) updateBindingAfterDispatch(ctx context.Context, b sessionpkg.SessionBinding, revision int, a sessionpkg.Attempt) {
 	if ctx.Err() != nil {
 		return
 	}
+	if a.Status == "delivered" && b.NextAttemptAt == "" && b.LastError == "" {
+		return
+	}
+	tx, err := s.store.beginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	target, err := s.store.readDispatchTarget(ctx, tx, b)
+	if err != nil || revision != 0 && target.revision != revision {
+		return
+	}
+	current := target.binding
 	switch {
 	case a.ErrorReason == "session_missing" || a.ErrorReason == "session_resume_required":
-		b.State, b.LastError, b.NextAttemptAt = "pending", a.ErrorReason, after(time.Second)
+		current.State, current.LastError, current.NextAttemptAt = "pending", a.ErrorReason, after(time.Second)
 	case a.ErrorCode == "session_configuration_conflict":
-		b.State, b.LastError, b.NextAttemptAt = "blocked", a.ErrorCode, ""
+		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, ""
+	case a.Status == "delivered":
+		current.LastError, current.NextAttemptAt = "", ""
+	case a.ErrorCode != "dispatch_no_longer_admitted":
+		current.LastError, current.NextAttemptAt = a.ErrorCode, after(time.Second)
 	default:
 		return
 	}
-	_ = s.store.updateBinding(ctx, b)
+	if current.Role == "ticket" && (current.LastError == "session_missing" || current.LastError == "session_configuration_conflict") {
+		if err := s.store.notifyUnavailableTicket(ctx, tx, &current); err != nil {
+			return
+		}
+	}
+	if saveBinding(ctx, tx, current) == nil {
+		_ = tx.Commit()
+	}
 }
 
 func persistInputSettlement(life context.Context, eventID string, settle func(context.Context) error) bool {

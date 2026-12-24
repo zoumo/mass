@@ -28,33 +28,32 @@ import (
 )
 
 type Server struct {
-	admitting                    atomic.Bool
-	cua                          *cuaHTTP
-	bindingOperations            sync.Map
-	sessionTitleWrites           sync.Map
-	internalEventDispatchRetries sync.Map
-	runtimeOperations            sync.RWMutex
-	ticketWatches                sync.Map
-	ticketWatchGroup             sync.WaitGroup
-	executionCancel              context.CancelFunc
-	executionDone                chan struct{}
-	observerCancel               context.CancelFunc
-	observerLife                 context.Context
-	observerTelemetry            *observerpkg.TelemetryGateway
-	metricsQuery                 *telemetryquery.MetricsClient
-	traceQuery                   *telemetryquery.TraceClient
-	embeddedMassd                *massd.Instance
-	massdHTTP                    http.Handler
-	watchdogMu                   sync.RWMutex
-	watchdogStatus               corehttp.WatchdogSnapshot
-	watchdogDone                 chan struct{}
-	credentials                  instanceCredentials
-	store                        *Store
-	config                       Config
-	httpLogger                   *slog.Logger
-	http                         *http.Server
-	listener                     net.Listener
-	listenAuthority              string
+	admitting          atomic.Bool
+	cua                *cuaHTTP
+	bindingOperations  sync.Map
+	sessionTitleWrites sync.Map
+	runtimeOperations  sync.RWMutex
+	ticketWatches      sync.Map
+	ticketWatchGroup   sync.WaitGroup
+	executionCancel    context.CancelFunc
+	executionDone      chan struct{}
+	observerCancel     context.CancelFunc
+	observerLife       context.Context
+	observerTelemetry  *observerpkg.TelemetryGateway
+	metricsQuery       *telemetryquery.MetricsClient
+	traceQuery         *telemetryquery.TraceClient
+	embeddedMassd      *massd.Instance
+	massdHTTP          http.Handler
+	watchdogMu         sync.RWMutex
+	watchdogStatus     corehttp.WatchdogSnapshot
+	watchdogDone       chan struct{}
+	credentials        instanceCredentials
+	store              *Store
+	config             Config
+	httpLogger         *slog.Logger
+	http               *http.Server
+	listener           net.Listener
+	listenAuthority    string
 }
 
 const defaultIdleReminderDelay = time.Minute

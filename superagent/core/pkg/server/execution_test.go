@@ -35,7 +35,14 @@ func TestEventCandidates(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var routerBindingID string
 	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT id FROM session_bindings WHERE role='router'").Scan(&routerBindingID))
-	require.Equal(t, []eventCandidate{{id: routerBindingID, role: "router"}}, store.eventCandidates(ctx))
+	candidates := func() []eventCandidate {
+		list := store.eventCandidates(ctx, 0, reconciliationPageSize, 0)
+		for index := range list {
+			list[index].seq = 0
+		}
+		return list
+	}
+	require.Equal(t, []eventCandidate{{id: routerBindingID, role: "router"}}, candidates())
 
 	for _, binding := range []struct {
 		id, role, owner, state, due, body string
@@ -103,15 +110,15 @@ func TestEventCandidates(t *testing.T) {
 		{id: "ticket-with-input", role: "ticket"},
 		{id: "due", role: "issue"},
 		{id: "first-attempt", role: "issue"},
-	}, store.eventCandidates(ctx))
+	}, candidates())
 
 	router := eventCandidate{id: routerBindingID, role: "router"}
 	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET state='pending',next_attempt_at=? WHERE id=?", after(time.Hour), routerBindingID)
 	require.NoError(t, err)
-	require.NotContains(t, store.eventCandidates(ctx), router)
+	require.NotContains(t, candidates(), router)
 	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET state='ready',owner_id='other' WHERE id=?", routerBindingID)
 	require.Error(t, err)
-	require.NotContains(t, store.eventCandidates(ctx), router)
+	require.NotContains(t, candidates(), router)
 	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET state='ready',next_attempt_at='' WHERE id=?", routerBindingID)
 	require.NoError(t, err)
 
@@ -122,9 +129,9 @@ func TestEventCandidates(t *testing.T) {
 		{id: "ready-ticket", role: "ticket", stop: true},
 		{id: "due", role: "issue"},
 		{id: "first-attempt", role: "issue"},
-	}, store.eventCandidates(ctx))
+	}, candidates())
 
-	rows, err := store.database().QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, model.Now())
+	rows, err := store.database().QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, model.Now(), 0, reconciliationPageSize, 0)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
 	var plan []string
@@ -143,7 +150,7 @@ func TestEventCandidates(t *testing.T) {
 		"session_bindings_archive",
 		"internal_events_pending (receiver_kind=? AND receiver_id=?)",
 		"internal_events_pending (receiver_kind=?)",
-		"session_bindings_ready_owner (role=? AND owner_id=?)",
+		"current_session_per_owner (role=? AND owner_id=?)",
 		"SCAN session_bindings USING INDEX session_bindings_stop",
 		"SCAN c\nSEARCH b USING INDEX",
 	} {
@@ -449,6 +456,65 @@ func TestInternalBatchRejectsMissingBinding(t *testing.T) {
 	require.ErrorAs(t, err, &rejection)
 	require.Equal(t, "stale_binding", rejection.Code)
 	require.Empty(t, batch)
+}
+
+func TestReconciliationRejectsUnclaimedInputFromOldIssueRevision(t *testing.T) {
+	ctx := t.Context()
+	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	tx, err := store.beginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	issueID, err := store.issue.Create(ctx, tx, "revision-race", "", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, model.Now())
+	require.NoError(t, err)
+	issue, err := issuepkg.Read(ctx, tx, issueID)
+	require.NoError(t, err)
+	binding, err := readBindingByID(ctx, tx, issue.SessionBindingID)
+	require.NoError(t, err)
+	binding.State, binding.SessionID, binding.SessionUID = "ready", "native", "uid"
+	require.NoError(t, saveBinding(ctx, tx, binding))
+	_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
+ VALUES('recheck','binding_recovered','core','core','issue',?,? ,1,'pending')`, issueID, after(-time.Minute))
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+
+	batch, err := store.selectInternalBatch(ctx, binding)
+	require.NoError(t, err)
+	require.Len(t, batch.items, 1)
+	_, err = store.issue.Mutate(ctx, issueBinding(binding), "retitle_issue", []byte(`{"operationId":"retitle","expectedRevision":1,"title":"Latest"}`))
+	require.NoError(t, err)
+	require.Equal(t, "conflict", errorCode(store.admitInternalBatch(ctx, binding, batch, "stale")))
+	var attempts int
+	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT json_array_length(attempts) FROM internal_events WHERE event_id='recheck'").Scan(&attempts))
+	require.Zero(t, attempts)
+
+	batch, err = store.selectInternalBatch(ctx, binding)
+	require.NoError(t, err)
+	require.Len(t, batch.items, 1)
+	require.NoError(t, store.admitInternalBatch(ctx, binding, batch, "current"))
+}
+
+func TestReconciliationLateReceiptOnlySettlesItsAttempt(t *testing.T) {
+	ctx := t.Context()
+	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+ VALUES('late','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1',?,1,'dispatching',
+ '[{"id":"original","bindingId":"old"},{"id":"current","bindingId":"new"}]')`, model.Now())
+	require.NoError(t, err)
+	batch := internalEventBatch{bindingID: "old", items: []internalEvent{{ID: "late"}}}
+	for _, status := range []string{"delivered", "pending"} {
+		require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "original", Status: status}))
+	}
+	var status, original, current string
+	require.NoError(t, store.database().QueryRowContext(ctx, `SELECT delivery_status,attempts->>'$[0].outcome',coalesce(attempts->>'$[1].outcome','')
+ FROM internal_events WHERE event_id='late'`).Scan(&status, &original, &current))
+	require.Equal(t, "dispatching", status)
+	require.Equal(t, "delivered", original)
+	require.Empty(t, current)
 }
 
 func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {

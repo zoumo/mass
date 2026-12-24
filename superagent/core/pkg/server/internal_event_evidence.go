@@ -20,20 +20,23 @@ import (
 // The attempt belongs to the actual Session, independent of the logical
 // participant. Store a digest, not another copy of the Session input.
 type eventAttempt struct {
-	ID             string `json:"id"`
-	BindingID      string `json:"bindingId"`
-	SessionID      string `json:"sessionId"`
-	SessionUID     string `json:"sessionUid"`
-	Method         string `json:"method"`
-	InputHash      string `json:"inputHash"`
-	StartedAt      string `json:"startedAt"`
-	DeferredBy     string `json:"deferredBy,omitempty"`
-	Outcome        string `json:"outcome,omitempty"`
-	ObservationGap string `json:"observationGap,omitempty"`
+	ID                string `json:"id"`
+	BindingID         string `json:"bindingId"`
+	BindingGeneration int    `json:"bindingGeneration,omitempty"`
+	StartEventID      string `json:"startEventId,omitempty"`
+	SessionID         string `json:"sessionId"`
+	SessionUID        string `json:"sessionUid"`
+	Method            string `json:"method"`
+	InputHash         string `json:"inputHash"`
+	StartedAt         string `json:"startedAt"`
+	DeferredBy        string `json:"deferredBy,omitempty"`
+	Outcome           string `json:"outcome,omitempty"`
+	ObservationGap    string `json:"observationGap,omitempty"`
 }
 
 func (a eventAttempt) belongsTo(b sessionpkg.SessionBinding) bool {
-	return a.BindingID == b.ID && a.SessionID == b.SessionID && a.SessionUID == b.SessionUID
+	return a.BindingID == b.ID && a.SessionID == b.SessionID && a.SessionUID == b.SessionUID &&
+		(a.BindingGeneration == 0 || a.BindingGeneration == b.Generation)
 }
 
 func inputHash(content []events.ContentBlock) string {
