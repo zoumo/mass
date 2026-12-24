@@ -70,7 +70,10 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 			if err := scheduledtask.Recover(ctx, tx, time.Now().UTC()); err != nil {
 				return err
 			}
-			return recoverStops(ctx, tx)
+			if err := recoverStops(ctx, tx); err != nil {
+				return err
+			}
+			return recoverRetiredArchives(ctx, tx)
 		},
 	})
 	if err != nil {

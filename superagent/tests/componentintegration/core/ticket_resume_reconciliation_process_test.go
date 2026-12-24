@@ -101,7 +101,7 @@ func (api *ticketResumeBoundary) ListHistoryEvents(ref resource.SessionRef, quer
 	return api.API.ListHistoryEvents(ref, query)
 }
 
-func ticketResumeFixture(t *testing.T, api *ticketResumeBoundary) *corefixture.Fixture {
+func ticketResumeFixture(t *testing.T, api transport.API) *corefixture.Fixture {
 	t.Helper()
 	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-ticket-resume"})
 	require.NoError(t, err)

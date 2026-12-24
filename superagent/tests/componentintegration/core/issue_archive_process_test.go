@@ -303,3 +303,89 @@ func TestIssueArchiveScheduledInputWinsInFlight(t *testing.T) {
 	defer boundary.Driver.Mu.Unlock()
 	require.Len(t, boundary.Driver.Inputs[b.SessionID], 2)
 }
+
+func TestIssueArchiveRestartBeforeAndAfterApply(t *testing.T) {
+	for _, phase := range []string{"before_rpc", "after_apply"} {
+		t.Run(phase, func(t *testing.T) {
+			boundary := corefixture.NewRouteBoundary(t)
+			var archives atomic.Int32
+			applied := newReconciliationGate(t, 1)
+			defer applied.open()
+			proxy := corefixture.ProxyRPC(t, boundary.URL, func(method string, _ func()) bool {
+				return method == "session/archive" && archives.Add(1) == 1 && phase == "after_apply"
+			}, func() { applied.enter("archive") })
+			f, _ := corefixture.EventFixture(t, proxy)
+			p := f.Start()
+			binding, token := workBoundaryIssue(t, f, p)
+			evidence := internalRows(t, f, "kind='routed_message'")
+			require.Len(t, evidence, 1)
+			var pending delivery.OutboxItem
+			if phase == "before_rpc" {
+				var message struct{ ID string }
+				routed := corefixture.WorkEvents(t, p, "routed_message")
+				require.Len(t, routed, 1)
+				require.NotEmpty(t, routed[0].Refs)
+				require.NoError(t, json.Unmarshal(routed[0].Refs[0], &message))
+				pending = corefixture.RoleWork[delivery.OutboxItem](t, p, token, "reply_trigger_message", delivery.ReplyRequest{
+					OperationID: "archive-restart-reply", MessageID: message.ID, Content: corefixture.MarkdownReply("Finished"),
+				})
+			}
+			decision := corefixture.CompleteIssue("archive-restart", 1, "")
+			decision["refs"] = []map[string]string{{"kind": "internal_event", "id": evidence[0].ID}}
+			done := corefixture.RoleWork[issuepkg.Issue](t, p, token, "complete_issue", decision)
+			if phase == "after_apply" {
+				require.Equal(t, "archive", applied.next(t))
+			} else {
+				require.Eventually(t, func() bool {
+					current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+binding.ID)
+					return current.Archive != nil && current.Archive.LastError == "awaiting_settlement"
+				}, 5*time.Second, 25*time.Millisecond)
+			}
+			p.Stop(t, true)
+			applied.open()
+			found, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
+			require.NoError(t, err)
+			require.Equal(t, phase == "after_apply", found.Spec.Archived)
+			p = f.Start()
+			if phase == "before_rpc" {
+				require.Zero(t, archives.Load())
+				require.Equal(t, "sent", corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(pending, "sent", "")).Status)
+			}
+			waitIssueArchive(t, boundary, p, binding)
+			require.EqualValues(t, 1, archives.Load(), "archive already applied by MASS must not be repeated")
+			require.Equal(t, done, corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+binding.OwnerID))
+		})
+	}
+}
+
+func TestRetiredArchiveRejectsSessionIDReusedByCurrentBinding(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	f := corefixture.New(t)
+	f.ConfigureExecution(boundary.URL)
+	p := f.Start()
+	_, token := workBoundaryIssue(t, f, p)
+	_, current := reconciliationTicket(t, f, p, token, "retired-id-reuse")
+	p.Stop(t, true)
+
+	old := current
+	old.ID, old.Generation, old.SessionUID = "retired-id-reuse", 0, "old-uid"
+	old.State, old.RetiredAt, old.RetiredReason = "revoked", current.CreatedAt, "replaced"
+	old.Close = &sessionpkg.BindingClose{ResourceVersion: "old-resource-version"}
+	raw, err := json.Marshal(old)
+	require.NoError(t, err)
+	db := issueRecoveryDB(t, f)
+	_, err = db.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
+ SELECT ?,role,owner_id,0,created_at,hex(randomblob(32)),spec,'revoked',? FROM session_bindings WHERE id=?`,
+		old.ID, raw, current.ID)
+	require.NoError(t, err)
+
+	p = f.Start()
+	require.Eventually(t, func() bool {
+		binding := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
+		return binding.Archive == nil && binding.LastError == "archive_obsolete"
+	}, 5*time.Second, 25*time.Millisecond)
+	found, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: current.SessionID})
+	require.NoError(t, err)
+	require.Equal(t, current.SessionUID, found.Metadata.UID)
+	require.False(t, found.Spec.Archived)
+}

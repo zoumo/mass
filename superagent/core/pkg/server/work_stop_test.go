@@ -148,7 +148,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 			stop := &sessionpkg.StopRequest{Status: "dispatching", RequestedAt: model.Now()}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			s.dispatchStop(ctx, binding, spec, stop)
+			s.dispatchStop(ctx, binding, spec, stop, func() bool { return true })
 
 			require.Equal(t, tc.wantStatus, stop.Status)
 			require.Equal(t, tc.wantError, stop.ErrorCode)

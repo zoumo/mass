@@ -42,6 +42,7 @@ var queryIndexSchema = baseQueryIndexes + outboxDeliveryIndexes + exporterQueryI
 
 var queryIndexNames = []string{
 	"session_bindings_archive",
+	"session_bindings_stop_readback",
 	"session_bindings_pending",
 	"session_bindings_ready_owner",
 	"issues_created_at",
