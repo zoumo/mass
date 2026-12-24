@@ -18,7 +18,7 @@ func TestReplacementPromptBudget(t *testing.T) {
 		Role: "ticket", ObjectID: "mass-i1-t1", Revision: 7,
 		Title: strings.Repeat("长标题\n", 500), Status: "active", Unverified: []string{"evt-check"},
 		Pending: []string{"evt-first", "evt-second"},
-	}).render()
+	}).render(true)
 	require.True(t, fitsReplacementPrompt(text))
 	require.True(t, utf8.ValidString(text))
 	require.Contains(t, text, "你正在接替前一个 Session 继续处理 Ticket mass-i1-t1。")
