@@ -113,7 +113,8 @@ func (s *Store) replacementPrompt(ctx context.Context, tx *sql.Tx, next sessionp
 	defer func() { _ = rows.Close() }()
 	count, complete := 0, true
 	for rows.Next() {
-		var id, kind, status, attempts, refs string
+		var id, kind, attempts, refs string
+		var status sql.NullString
 		if err := rows.Scan(&id, &kind, &status, &attempts, &refs); err != nil {
 			return prompt, false, err
 		}
@@ -131,14 +132,14 @@ func (s *Store) replacementPrompt(ctx context.Context, tx *sql.Tx, next sessionp
 				uncertain = true
 			}
 		}
-		if status == "sent" {
+		if status.String == "sent" {
 			confirmed, uncertain = true, false
 		}
 		label := kind + "（" + id + "）"
 		switch {
 		case confirmed:
 			addPromptItem(&prompt.Completed, "已确认接收："+label)
-		case uncertain || status == "dispatching":
+		case uncertain || status.String == "dispatching":
 			addPromptItem(&prompt.Unverified, label)
 		case slices.Contains([]string{"issue_completed", "ticket_completed", "issue_summary_updated", ticketReplyKind}, kind):
 			addPromptItem(&prompt.Completed, label)
