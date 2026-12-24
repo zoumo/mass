@@ -71,6 +71,7 @@ func (s *Store) checkPreparationAction(ctx context.Context, b sessionpkg.Session
 func (s *Store) checkPreparation(ctx context.Context, tx *sql.Tx, saved, b sessionpkg.SessionBinding, revision int) (ticketpkg.Ticket, error) {
 	if !sameBinding(saved, b) || saved.Generation != b.Generation || saved.State != "pending" || saved.RetiredAt != "" ||
 		saved.StartEventID != b.StartEventID || saved.SessionID != b.SessionID || saved.SessionUID != b.SessionUID ||
+		saved.Stop != nil && (saved.Stop.Status == "requested" || saved.Stop.Status == "dispatching") ||
 		saved.Name != b.Name || saved.Namespace != b.Namespace || b.Recovery == nil ||
 		b.Recovery.SessionID != b.SessionID || b.Recovery.SessionUID != b.SessionUID ||
 		saved.Recovery != nil && saved.Recovery.Status == "observing" && saved.Recovery.ID != b.Recovery.ID {
@@ -81,6 +82,14 @@ func (s *Store) checkPreparation(ctx context.Context, tx *sql.Tx, saved, b sessi
 		ticket, err := s.ticketForBinding(ctx, tx, saved)
 		if err != nil {
 			return ticketpkg.Ticket{}, err
+		}
+		var stopping bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_bindings WHERE role='ticket' AND owner_id=?
+ AND body->>'$.stop.status' IN ('requested','dispatching'))`, saved.OwnerID).Scan(&stopping); err != nil {
+			return ticketpkg.Ticket{}, err
+		}
+		if stopping {
+			return ticketpkg.Ticket{}, model.Problem("conflict", "Previous Ticket stop has not settled")
 		}
 		return ticket, checkRevision(ticket.ID, revision, ticket.Revision)
 	case "issue":
