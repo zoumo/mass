@@ -1,19 +1,23 @@
 package core_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
@@ -22,15 +26,23 @@ import (
 )
 
 func TestAutomaticSessionReplacementWithoutClose(t *testing.T) {
-	for _, role := range []string{"issue", "ticket"} {
-		t.Run(role, func(t *testing.T) {
+	for _, scenario := range []struct {
+		name, role string
+		codeMode   bool
+	}{
+		{name: "issue", role: "issue"},
+		{name: "ticket", role: "ticket"},
+		{name: "issue-code-mode", role: "issue", codeMode: true},
+		{name: "ticket-code-mode", role: "ticket", codeMode: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
-			testAutomaticSessionReplacementWithoutClose(t, role)
+			testAutomaticSessionReplacementWithoutClose(t, scenario.role, scenario.codeMode)
 		})
 	}
 }
 
-func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string) {
+func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, codeMode bool) {
 	t.Helper()
 	peer := newNativeSubmitPeer(t)
 	relay := corefixture.BuildCodexRelay(t)
@@ -78,7 +90,11 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string) {
 	fixture, operatorFile := corefixture.EventFixture(t, proxy)
 	config, err := os.ReadFile(fixture.Config)
 	require.NoError(t, err)
-	corefixture.WriteFile(t, fixture.Config, strings.Replace(string(config), "idleReminderDelay: 20ms", "idleReminderDelay: 1m", 1))
+	settings := strings.Replace(string(config), "idleReminderDelay: 20ms", "idleReminderDelay: 1m", 1)
+	if codeMode {
+		settings += "features:\n  codeModeCoreTools: true\n"
+	}
+	corefixture.WriteFile(t, fixture.Config, settings)
 	operator, err := os.ReadFile(operatorFile)
 	require.NoError(t, err)
 	process := fixture.Start()
@@ -87,8 +103,10 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string) {
 	owner, message := nativeWorkIssue(t, fixture, process, peer, router, "replacement-"+role)
 	original := owner
 	oldID := corefixture.WaitDelivered(t, process, message.MessageID, "issue", owner.OwnerID)
+	foreignEventID := message.EventID
 	var ticket ticketpkg.Ticket
 	if role == "ticket" {
+		foreignEventID = oldID
 		ownerToken := corefixture.RoleToken(t, fixture, owner)
 		request := corefixture.TicketInput(fixture.Dir, "replacement-work")
 		request.Content = corefixture.WorkContent("Continue the Ticket checks")
@@ -210,9 +228,20 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string) {
 	require.NoError(t, mass.ListSessions(t.Context(), resource.SessionQuery{Namespace: ready.Namespace, Limit: 30}, &sessions))
 	var replacements int
 	for _, item := range sessions.Items {
-		if item.Metadata.Name == ready.Name {
-			replacements++
-			require.Equal(t, ready.SessionUID, item.Metadata.UID)
+		if item.Metadata.Name != ready.Name {
+			continue
+		}
+		replacements++
+		require.Equal(t, ready.SessionUID, item.Metadata.UID)
+		require.NotNil(t, item.Spec.MCPServers)
+		var servers []string
+		for _, server := range *item.Spec.MCPServers {
+			servers = append(servers, server.Name)
+		}
+		if codeMode {
+			require.NotContains(t, servers, "superagent-"+role)
+		} else {
+			require.Contains(t, servers, "superagent-"+role)
 		}
 	}
 	require.Equal(t, 1, replacements)
@@ -222,9 +251,23 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string) {
 	decodeInternalBatch(t, first, firstID, secondID)
 	for _, expected := range []string{
 		"你正在接替前一个 Session 继续处理", "revision", "已确认接收", oldID, "待核实副作用", unknownID,
-		"list_internal_events({})", `{"cursor":"…"}`, `get_internal_event({"event_id":"…"})`,
+		"nextCursor", `{"cursor":"…"}`,
 	} {
 		require.Contains(t, first.text, expected)
+	}
+	if codeMode {
+		for _, expected := range []string{
+			`mass-superagent.execute({"tool":"list_internal_events","arguments":{}})`,
+			`mass-superagent.execute({"tool":"get_internal_event","arguments":{"event_id":"…"}})`,
+		} {
+			require.Contains(t, first.text, expected)
+		}
+		require.NotContains(t, first.text, "list_internal_events({})")
+		require.NotContains(t, first.text, `get_internal_event({"event_id":`)
+	} else {
+		require.Contains(t, first.text, "list_internal_events({})")
+		require.Contains(t, first.text, `get_internal_event({"event_id":"…"})`)
+		require.NotContains(t, first.text, "mass-superagent.execute")
 	}
 	if role == "ticket" {
 		require.Contains(t, first.text, "Core 历史存在缺失或不可读记录")
@@ -240,7 +283,11 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string) {
 	status, body := corefixture.Request(t, http.MethodGet, process.Endpoint, "/apis/core/v1/session-bindings/"+original.ID+"/history", "", nil)
 	require.NotEqual(t, http.StatusOK, status, string(body))
 	require.Positive(t, historyFailures.Load())
-	checkReplacementHistoryTools(t, fixture, process, ready, oldID)
+	if codeMode {
+		checkReplacementCodeModeHistory(t, fixture, ready, original, oldID, foreignEventID)
+	} else {
+		checkReplacementHistoryTools(t, fixture, process, ready, oldID)
+	}
 	tool, args := "create_ticket", any(corefixture.TicketInput(fixture.Dir, "denied-old-writer"))
 	if role == "ticket" {
 		tool, args = "reply_issue", map[string]any{"operationId": "denied-old-writer", "ticketId": ticket.ID}
@@ -287,34 +334,90 @@ func checkReplacementHistoryTools(t *testing.T, fixture *corefixture.Fixture, pr
 	require.Contains(t, properties["list_internal_events"], "limit")
 	require.Contains(t, properties["list_internal_events"], "cursor")
 	require.Contains(t, properties["get_internal_event"], "event_id")
-	status, body = corefixture.RequestMCPTool(t, process.Endpoint, "list_internal_events", token, struct{}{})
-	require.Equal(t, http.StatusOK, status, string(body))
-	require.Contains(t, string(body), "events")
+	checkReplacementEventReads(t, oldID, func(tool string, args map[string]any) corefixture.MCPTestToolResult {
+		request, err := corefixture.NewMCPToolRequest(t.Context(), process.Endpoint, token, tool, args)
+		require.NoError(t, err)
+		status, body := corefixture.SendMCPRequest(t, request)
+		require.Equal(t, http.StatusOK, status, string(body))
+		response := corefixture.DecodeMCPResponse(t, body, "1")
+		require.Nil(t, response.Error)
+		var result corefixture.MCPTestToolResult
+		require.NoError(t, json.Unmarshal(response.Result, &result))
+		return result
+	})
+}
+
+func checkReplacementCodeModeHistory(t *testing.T, fixture *corefixture.Fixture, binding, retired sessionpkg.SessionBinding, oldID, foreignID string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	command := corefixture.Command(ctx, corefixture.BuildCoreWithGates(t), "mcp", "--bridge-file", filepath.Join(fixture.Data, "mcp-bridge.json"))
+	client := mcp.NewClient(&mcp.Implementation{Name: "replacement-history-test", Version: "1"}, nil)
+	bridge, err := client.Connect(ctx, &mcp.CommandTransport{Command: command}, nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, bridge.Close()) }()
+	list, err := bridge.ListTools(ctx, nil)
+	require.NoError(t, err)
+	var tools []string
+	for _, tool := range list.Tools {
+		tools = append(tools, tool.Name)
+	}
+	require.ElementsMatch(t, []string{"execute", "describe", "search_tools"}, tools)
+	execute := func(sessionID, tool string, args map[string]any) corefixture.MCPTestToolResult {
+		result, err := bridge.CallTool(ctx, &mcp.CallToolParams{
+			Meta: mcp.Meta{mcppkg.CodexThreadMetaKey: sessionID}, Name: "execute",
+			Arguments: map[string]any{"tool": tool, "arguments": args},
+		})
+		require.NoError(t, err)
+		raw, err := json.Marshal(result.StructuredContent)
+		require.NoError(t, err)
+		return corefixture.MCPTestToolResult{StructuredContent: raw, IsError: result.IsError}
+	}
+	call := func(tool string, args map[string]any) corefixture.MCPTestToolResult {
+		return execute(binding.SessionID, tool, args)
+	}
+	missing := checkReplacementEventReads(t, oldID, call)
+	foreign := call("get_internal_event", map[string]any{"event_id": foreignID})
+	require.Equal(t, missing, corefixture.DecodeMCPToolError(t, foreign))
+	selector := call("list_internal_events", map[string]any{"issueId": "unrelated-issue"})
+	require.Equal(t, "invalid_argument", corefixture.DecodeMCPToolError(t, selector).Code)
+	for _, sessionID := range []string{"", retired.SessionID} {
+		stale := execute(sessionID, "list_internal_events", map[string]any{})
+		require.Equal(t, "failed_precondition", corefixture.DecodeMCPToolError(t, stale).Code)
+	}
+}
+
+func checkReplacementEventReads(t *testing.T, oldID string, call func(string, map[string]any) corefixture.MCPTestToolResult) model.Error {
+	t.Helper()
+	first := call("list_internal_events", map[string]any{})
+	require.False(t, first.IsError, "%s", first.StructuredContent)
+	require.Contains(t, string(first.StructuredContent), `"events"`)
 	var ids []string
 	args := map[string]any{"limit": 1}
 	for range 15 {
-		pageStatus, pageBody := corefixture.RequestMCPTool(t, process.Endpoint, "list_internal_events", token, args)
-		require.Equal(t, http.StatusOK, pageStatus, string(pageBody))
+		result := call("list_internal_events", args)
+		require.False(t, result.IsError, "%s", result.StructuredContent)
 		var page struct {
-			Result struct {
-				Events     []corefixture.InternalEvent
-				NextCursor string
-			}
+			Events     []corefixture.InternalEvent `json:"events"`
+			NextCursor string                      `json:"nextCursor"`
 		}
-		require.NoError(t, json.Unmarshal(pageBody, &page))
-		require.Len(t, page.Result.Events, 1)
-		ids = append(ids, page.Result.Events[0].ID)
-		if page.Result.NextCursor == "" {
+		require.NoError(t, json.Unmarshal(result.StructuredContent, &page))
+		require.Len(t, page.Events, 1)
+		ids = append(ids, page.Events[0].ID)
+		if page.NextCursor == "" {
 			break
 		}
-		args["cursor"] = page.Result.NextCursor
+		require.Contains(t, string(result.StructuredContent), `"nextCursor"`)
+		args["cursor"] = page.NextCursor
 	}
 	require.Greater(t, len(ids), 1)
 	require.Contains(t, ids, oldID)
-	status, body = corefixture.RequestMCPTool(t, process.Endpoint, "get_internal_event", token, map[string]any{"event_id": oldID})
-	require.Equal(t, http.StatusOK, status, string(body))
-	require.Contains(t, string(body), `"event_id":"`+oldID+`"`)
-	require.NotContains(t, string(body), "internal_info")
-	status, body = corefixture.RequestMCPTool(t, process.Endpoint, "get_internal_event", token, map[string]any{"event_id": "missing-event"})
-	errorCode(t, status, body, http.StatusNotFound, "not_found")
+	detail := call("get_internal_event", map[string]any{"event_id": oldID})
+	require.False(t, detail.IsError, "%s", detail.StructuredContent)
+	require.Contains(t, string(detail.StructuredContent), `"event_id":"`+oldID+`"`)
+	require.NotContains(t, string(detail.StructuredContent), "internal_info")
+	missing := call("get_internal_event", map[string]any{"event_id": "missing-event"})
+	failure := corefixture.DecodeMCPToolError(t, missing)
+	require.Equal(t, "not_found", failure.Code)
+	return failure
 }
