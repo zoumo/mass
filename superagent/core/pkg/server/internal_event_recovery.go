@@ -356,10 +356,6 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 	if b.PreviousOwnerUnknown {
 		return model.Problem("failed_precondition", "a previously unreachable native owner remains unconfirmed after same-binding recovery")
 	}
-	if b.Close != nil && !participantReplacement(b.Role) {
-		r.Close, r.ClosedResource = b.Close, b.Close.ResourceVersion
-		return nil
-	}
 	if !b.PreparationStarted && b.SessionID == "" {
 		r.Close = &sessionpkg.BindingClose{At: model.Now(), Method: "preparation_never_started"}
 		return nil
@@ -382,10 +378,14 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 	if err := c.GetRuntime(ctx, b.RuntimeRef, &targetRuntime); err != nil {
 		return model.Problem("failed_precondition", "cannot verify the original Runtime type")
 	}
-	if participantReplacement(b.Role) && verifiedIsolation(b.Close, found) &&
-		(b.RuntimeUID == "" || b.RuntimeUID == targetRuntime.Metadata.UID) {
+	if verifiedIsolation(b, found, targetRuntime) {
 		r.Close, r.ClosedResource = b.Close, b.Close.ResourceVersion
 		return nil
+	}
+	onlineLocal := appliedLocalRuntime(b, found, targetRuntime)
+	if found.Status.State == "offline" && !boundLocalRuntime(b, targetRuntime) ||
+		found.Status.State != "offline" && !onlineLocal {
+		return model.Problem("failed_precondition", isolationUnconfirmed)
 	}
 	var method string
 	var reusable bool
@@ -427,13 +427,13 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 }
 
 func stopOwnedRuntime(ctx context.Context, c *client.Client, rt resource.Runtime) error {
-	if (rt.Spec.Type != "codex" && rt.Spec.Type != "claude") ||
+	if !localRuntimeConfig(rt) || rt.Status.AppliedGeneration == 0 || rt.Status.AppliedGeneration != rt.Metadata.Generation ||
 		(rt.Status.State != "running" && rt.Status.State != "stopping") {
 		return model.Problem("failed_precondition", "original local Runtime is not verified running or stopping")
 	}
 	var stopped resource.Runtime
 	if err := c.StopRuntime(ctx, rt.Metadata.Name, &stopped); err != nil ||
-		stopped.Status.State != "stopped" || stopped.Metadata.UID != rt.Metadata.UID {
+		stopped.Status.State != "stopped" || stopped.Metadata.UID != rt.Metadata.UID || stopped.Metadata.Generation != rt.Metadata.Generation {
 		return model.Problem("failed_precondition", "original local Runtime did not settle its stop")
 	}
 	var observed resource.Runtime
