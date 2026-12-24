@@ -6,8 +6,76 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
+
+func TestInternalEventHandoffDoesNotScheduleDelivery(t *testing.T) {
+	server, binding := readyReminderTicket(t)
+	_, err := server.store.database().ExecContext(t.Context(), `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
+ VALUES(?,'session_handoff','core','core','ticket',?,?,1,'pending')`,
+		handoffEventID(binding), binding.OwnerID, model.Now())
+	require.NoError(t, err)
+	require.Empty(t, server.store.eventCandidates(t.Context(), 0, reconciliationPageSize, 1))
+	_, err = server.store.database().ExecContext(t.Context(), `INSERT INTO session_bindings
+ (id,role,owner_id,state,generation,created_at,token,spec,body)
+ VALUES('other-binding','ticket','other-ticket','pending',1,?,'other-binding','{}','{}')`, model.Now())
+	require.NoError(t, err)
+	page := server.store.eventCandidates(t.Context(), 0, 1, 1)
+	require.Len(t, page, 1)
+	require.Equal(t, "other-binding", page[0].id)
+}
+
+func TestInternalEventMissingAttemptBacksOffAndFreshInputWakes(t *testing.T) {
+	server, binding := readyReminderTicket(t)
+	store := server.store
+	ctx := t.Context()
+	_, err := store.database().ExecContext(ctx, `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+ VALUES('unknown','context_supplement','issue',?,'ticket',?,?,1,'dispatching','[]')`,
+		binding.IssueID, binding.OwnerID, after(-time.Minute))
+	require.NoError(t, err)
+	due := func() []eventCandidate {
+		return store.eventCandidates(ctx, 0, reconciliationPageSize, 1)
+	}
+	require.Len(t, due(), 1)
+	startedAt := time.Now()
+	require.False(t, server.coordinateInternalEvents(ctx, ctx, binding, resource.SessionSpec{}))
+	parked, _, _, err := store.bindingCredentials(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, "dispatch_attempt_evidence_missing", parked.LastError)
+	recheck, err := time.Parse(time.RFC3339Nano, parked.NextAttemptAt)
+	require.NoError(t, err)
+	require.True(t, recheck.After(startedAt) && recheck.Before(startedAt.Add(5*time.Second)), "recheck at %s", recheck)
+	require.Empty(t, due())
+
+	tx, err := store.beginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
+		ID: "fresh", Kind: contextSupplement,
+		Sender: eventIdentity{Kind: "issue", IssueID: binding.IssueID}, Recipient: eventIdentity{Kind: "ticket", TicketID: binding.OwnerID},
+		Content: ticketpkg.Markdown("Independent input"),
+	}))
+	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET created_at=? WHERE event_id='fresh'", after(-time.Minute))
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	awake, _, _, err := store.bindingCredentials(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Empty(t, awake.NextAttemptAt)
+	require.Len(t, due(), 1)
+	batch, err := store.selectInternalBatch(ctx, awake)
+	require.NoError(t, err)
+	require.Len(t, batch.items, 1)
+	require.Equal(t, "fresh", batch.items[0].ID)
+	var status, attempts string
+	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status,attempts FROM internal_events WHERE event_id='unknown'").Scan(&status, &attempts))
+	require.Equal(t, "dispatching", status)
+	require.JSONEq(t, "[]", attempts)
+}
 
 func TestInternalEventSettlementIsPerEvent(t *testing.T) {
 	server, binding := readyReminderTicket(t)
