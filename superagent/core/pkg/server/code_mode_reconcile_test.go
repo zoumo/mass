@@ -313,6 +313,32 @@ func TestCodeModeReconcileInstallAndIdempotency(t *testing.T) {
 	}, callActions(env.calls(t)))
 }
 
+func TestClassifyClaudeMCPEntryAllowsDashInExpectedBridgePath(t *testing.T) {
+	spec := codeModeEntrySpec{
+		name:       mcppkg.BridgeServerName,
+		command:    "/usr/local/bin/superagent",
+		bridgeFile: "/tmp/my - work/mcp-bridge.json",
+		args:       []string{"mcp", "--bridge-file", "/tmp/my - work/mcp-bridge.json"},
+	}
+	raw := strings.Join([]string{
+		spec.name + ":",
+		"  Scope: User config (available in all your projects)",
+		"  Type: stdio",
+		"  Command: " + spec.command,
+		"  Args: mcp --bridge-file " + spec.bridgeFile,
+	}, "\n")
+	state, reason, err := classifyClaudeMCPEntry(raw, spec)
+	require.NoError(t, err)
+	require.Empty(t, reason)
+	require.Equal(t, mcpEntryMatches, state)
+
+	// Extra flag after the expected path must still be rejected as unmanaged.
+	extra := raw + " --extra"
+	state, _, err = classifyClaudeMCPEntry(extra, spec)
+	require.NoError(t, err)
+	require.Equal(t, mcpEntryUnmanaged, state)
+}
+
 func TestCodeModeReconcileUpdatesStaleManagedEntries(t *testing.T) {
 	t.Run("binary path changed", func(t *testing.T) {
 		env := newFakeMCPCLIEnv(t)

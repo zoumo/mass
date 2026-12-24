@@ -120,6 +120,25 @@ func TestMCPBridgeTokenCredentialsAndIsolation(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "distinct from role MCP and external MASS credentials")
 
+	// ReadTriggerToken succeeds on pre-upgrade dataDir without mcp-bridge.token.
+	preUpgrade := testStoreConfig(t)
+	require.NoError(t, os.MkdirAll(preUpgrade.credentialsPath(), 0o700))
+	const adminTok = "pre-upgrade-admin-token-at-least-32-bytes-long"
+	const triggerTok = "pre-upgrade-trigger-token-at-least-32-bytes-long"
+	require.NoError(t, os.WriteFile(preUpgrade.AdminTokenPath(), []byte(adminTok+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(preUpgrade.credentialsPath(), triggerTokenFile), []byte(triggerTok+"\n"), 0o600))
+	gotTrigger, err := preUpgrade.ReadTriggerToken()
+	require.NoError(t, err)
+	require.Equal(t, triggerTok, gotTrigger)
+	_, statErr := os.Stat(preUpgrade.MCPBridgeTokenPath())
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+
+	// When mcp-bridge.token does exist, read-only loadCredentials(false) still validates it.
+	require.NoError(t, os.WriteFile(preUpgrade.MCPBridgeTokenPath(), []byte(triggerTok+"\n"), 0o600))
+	_, err = preUpgrade.ReadTriggerToken()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "distinct tokens")
+
 	// responseJSON redacts mcpBridgeToken.
 	store, err := OpenStore(t.Context(), cfg, TelemetryOptions{})
 	require.NoError(t, err)

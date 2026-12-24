@@ -498,7 +498,7 @@ func classifyClaudeMCPEntry(raw string, spec codeModeEntrySpec) (mcpEntryState, 
 	if hasEnv {
 		return mcpEntryUnmanaged, "entry contains custom environment settings", nil
 	}
-	bridgeFile, ok := parseManagedBridgeArgsLine(argsRaw)
+	bridgeFile, ok := parseManagedBridgeArgsLine(argsRaw, spec.bridgeFile)
 	if !ok || !isSuperagentBinary(command) {
 		return mcpEntryUnmanaged, "command does not match Superagent Code Mode MCP format", nil
 	}
@@ -524,7 +524,7 @@ func isManagedSuperagentCommand(command string, args []string) bool {
 		!strings.HasPrefix(args[2], "-")
 }
 
-func parseManagedBridgeArgsLine(raw string) (string, bool) {
+func parseManagedBridgeArgsLine(raw, expectedBridgeFile string) (string, bool) {
 	const prefix = "mcp --bridge-file "
 	if !strings.HasPrefix(raw, prefix) {
 		return "", false
@@ -532,6 +532,9 @@ func parseManagedBridgeArgsLine(raw string) (string, bool) {
 	bridgeFile := strings.TrimSpace(strings.TrimPrefix(raw, prefix))
 	if bridgeFile == "" || strings.HasPrefix(bridgeFile, "-") {
 		return "", false
+	}
+	if expectedBridgeFile != "" && bridgeFile == expectedBridgeFile {
+		return bridgeFile, true
 	}
 	// Reject extra CLI flags appended after the bridge file path.
 	if strings.Contains(bridgeFile, " -") {

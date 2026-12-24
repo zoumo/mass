@@ -118,38 +118,71 @@ type mcpWireResponse struct {
 	Error   *rpc2.Error     `json:"error,omitempty"`
 }
 
+type readLineResult struct {
+	line     []byte
+	tooLarge bool
+	err      error
+}
+
 func (b *mcpBridge) serve(ctx context.Context, in io.Reader, out io.Writer) error {
-	reader := bufio.NewReader(in)
+	done := make(chan struct{})
+	defer close(done)
+	lines := make(chan readLineResult)
+	go func() {
+		defer close(lines)
+		reader := bufio.NewReader(in)
+		for {
+			line, tooLarge, err := readJSONRPCLine(reader, mcpBridgeMaxLineBytes)
+			select {
+			case lines <- readLineResult{line: line, tooLarge: tooLarge, err: err}:
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		default:
 		}
-		line, tooLarge, err := readJSONRPCLine(reader, mcpBridgeMaxLineBytes)
-		if tooLarge {
-			if writeErr := writeJSONRPCFrame(out, mcpWireResponse{
-				JSONRPC: "2.0",
-				ID:      json.RawMessage("null"),
-				Error:   &rpc2.Error{Code: rpc2.CodeInvalidRequest, Message: "Request frame exceeds maximum size"},
-			}); writeErr != nil {
-				return writeErr
-			}
-			continue
-		}
-		if len(bytes.TrimSpace(line)) > 0 {
-			resp := b.handleLine(ctx, line)
-			if resp != nil {
-				if writeErr := writeJSONRPCFrame(out, *resp); writeErr != nil {
-					return writeErr
-				}
-			}
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
+		select {
+		case <-ctx.Done():
+			return nil
+		case res, ok := <-lines:
+			if !ok {
 				return nil
 			}
-			return err
+			if res.tooLarge {
+				if writeErr := writeJSONRPCFrame(out, mcpWireResponse{
+					JSONRPC: "2.0",
+					ID:      json.RawMessage("null"),
+					Error:   &rpc2.Error{Code: rpc2.CodeInvalidRequest, Message: "Request frame exceeds maximum size"},
+				}); writeErr != nil {
+					return writeErr
+				}
+				continue
+			}
+			if len(bytes.TrimSpace(res.line)) > 0 {
+				resp := b.handleLine(ctx, res.line)
+				if resp != nil {
+					if writeErr := writeJSONRPCFrame(out, *resp); writeErr != nil {
+						return writeErr
+					}
+				}
+			}
+			if res.err != nil {
+				if errors.Is(res.err, io.EOF) {
+					return nil
+				}
+				return res.err
+			}
 		}
 	}
 }
@@ -452,8 +485,16 @@ func (b *mcpBridge) handleToolsCall(ctx context.Context, req mcppkg.Request) *mc
 
 	resp, err := b.doCoreRequest(ctx, target, call.name, body)
 	if err != nil && ctx.Err() == nil {
-		// Core may have restarted on a new port or rotated its token; reload once and retry.
-		if refreshed, loadErr := b.loadTarget(); loadErr == nil {
+		// Core may have restarted on a new port or rotated its token; reload once and retry only if target changed.
+		if refreshed, loadErr := b.loadTarget(); loadErr == nil && refreshed != target {
+			target = refreshed
+			resp, err = b.doCoreRequest(ctx, target, call.name, body)
+		}
+	} else if err == nil && resp.StatusCode == http.StatusUnauthorized && ctx.Err() == nil {
+		// Token may have rotated in place on the same port; reload once and retry only if target changed.
+		if refreshed, loadErr := b.loadTarget(); loadErr == nil && refreshed != target {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+			_ = resp.Body.Close()
 			target = refreshed
 			resp, err = b.doCoreRequest(ctx, target, call.name, body)
 		}
