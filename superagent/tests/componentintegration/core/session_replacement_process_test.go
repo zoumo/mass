@@ -17,6 +17,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -98,6 +99,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	operator, err := os.ReadFile(operatorFile)
 	require.NoError(t, err)
 	process := fixture.Start()
+	db := issueRecoveryDB(t, fixture)
 	companion := corefixture.WaitBinding(t, process, "router", "", "ready")
 	router := startRoleMCP(t, fixture, companion)
 	owner, message := nativeWorkIssue(t, fixture, process, peer, router, "replacement-"+role)
@@ -105,6 +107,7 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	oldID := corefixture.WaitDelivered(t, process, message.MessageID, "issue", owner.OwnerID)
 	foreignEventID := message.EventID
 	var ticket ticketpkg.Ticket
+	var summaryEventID string
 	if role == "ticket" {
 		foreignEventID = oldID
 		ownerToken := corefixture.RoleToken(t, fixture, owner)
@@ -118,6 +121,16 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 		start.answer <- nativeSubmitAnswer{complete: true}
 		oldID, ticket = work.NotificationEventID, work.Ticket
 		waitInternalEvent(t, fixture, oldID, "sent")
+	} else {
+		updated := mcpWork[issuepkg.Issue](t, startRoleMCP(t, fixture, owner), "update_issue_summary", map[string]any{
+			"operationId": "record-replacement-progress", "expectedRevision": 1,
+			"summary": corefixture.MarkdownReply("Design reviewed"),
+		})
+		require.Greater(t, updated.Revision, 1)
+		var recordOnly bool
+		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT event_id, delivery_status IS NULL FROM internal_events
+ WHERE sender_kind='issue' AND sender_id=? AND kind='issue_summary_updated'`, owner.OwnerID).Scan(&summaryEventID, &recordOnly))
+		require.True(t, recordOnly)
 	}
 	previousToken := corefixture.RoleToken(t, fixture, original)
 	require.Eventually(t, func() bool {
@@ -135,7 +148,6 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	require.NoError(t, mass.GetRuntime(t.Context(), original.RuntimeRef, &running))
 	require.Equal(t, "running", running.Status.State)
 	require.Equal(t, original.RuntimeUID, running.Metadata.UID)
-	db := issueRecoveryDB(t, fixture)
 	const firstID, secondID, unknownID = "evt-new-first", "evt-new-second", "evt-unknown-side-effect"
 	for _, id := range []string{unknownID, firstID, secondID} {
 		result, err := db.ExecContext(t.Context(), `INSERT INTO internal_events
@@ -271,6 +283,9 @@ func testAutomaticSessionReplacementWithoutClose(t *testing.T, role string, code
 	}
 	if role == "ticket" {
 		require.Contains(t, first.text, "Core 历史存在缺失或不可读记录")
+	} else {
+		require.Contains(t, first.text, "issue_summary_updated（"+summaryEventID+"）")
+		require.NotContains(t, first.text, "### 记录缺口")
 	}
 	require.LessOrEqual(t, len(first.text), 64*1024)
 	for _, private := range []string{"previousBindingId", "previousSessionBindingId", "currentBindingId", "currentSessionBindingId", "generation", original.ID, ready.ID} {
