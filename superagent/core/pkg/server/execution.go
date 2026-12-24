@@ -690,7 +690,9 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return
 		}
 
-		reuseReleasedTicket = participantReplacement(b.Role) && !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" &&
+		unsettledSharedStop := sessionpkg.RequiresRuntimeStop(b) && b.Stop != nil &&
+			b.Stop.Status == "blocked" && b.Stop.SessionState == "offline"
+		reuseReleasedTicket = !unsettledSharedStop && participantReplacement(b.Role) && !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" &&
 			found.Metadata.ResourceVersion != "" && found.Status.State == "offline" && found.Status.Reason == resource.SessionReasonOwnerReleased
 		if !reuseReleasedTicket && !writerReleased(b) {
 			if !startRecoveryWindow() {

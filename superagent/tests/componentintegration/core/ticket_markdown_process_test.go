@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
@@ -12,6 +13,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -70,10 +72,17 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	require.True(t, found)
 	var closed resource.Session
 	require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{SessionID: oldBinding.SessionID}, &closed))
+	require.Equal(t, "offline", string(closed.Status.State))
 	process.Stop(t, false)
 	process = fixture.Start()
-	restarted := corefixture.WaitBinding(t, process, "ticket", oldBinding.ID, "ready")
+	var restarted sessionpkg.SessionBinding
+	require.Eventually(t, func() bool {
+		restarted = corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+oldBinding.ID)
+		return restarted.State == "pending" && restarted.LastError == "session_offline"
+	}, 8*time.Second, 25*time.Millisecond)
 	require.Equal(t, oldBinding.SessionUID, restarted.SessionUID)
+	_, alreadyResumed := peer.resumePrompts.Load(oldBinding.SessionID)
+	require.False(t, alreadyResumed)
 	issue = startRoleMCP(t, fixture, issueBinding)
 	resume := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", ticketpkg.TicketRequest{
 		OperationID: "markdown-resume", TicketID: old.Ticket.ID, ExpectedRevision: old.Ticket.Revision, Content: corefixture.WorkContent("Resume"), Refs: create.Refs,
@@ -87,6 +96,9 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	require.Equal(t, prompt, resumedPrompt)
 	resumed.accept()
 	corefixture.WaitWorkEvent(t, process, resume.NotificationEventID, "sent")
+	restarted = corefixture.WaitBinding(t, process, "ticket", oldBinding.ID, "ready")
+	require.Equal(t, oldBinding.SessionUID, restarted.SessionUID)
+	require.Equal(t, oldBinding.Generation, restarted.Generation)
 
 	create.OperationID = "markdown-prompt"
 	current := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create)

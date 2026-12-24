@@ -812,25 +812,19 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			t.Parallel()
 			peer := newNativeSubmitPeer(t)
 			endpoint, mass := startEventTestMassd(t, peer)
-			var pause atomic.Bool
-			reached := make(chan struct{})
-			resume := make(chan struct{})
-			defer close(resume)
-			method := "session/history"
+			var recovering atomic.Bool
+			var reads atomic.Int32
+			history := newReconciliationGate(t, 1)
+			defer history.open()
+			pauseAt := int32(1)
 			if scenario == "earlier_attempt" {
-				method = "session/prompt"
+				pauseAt = 2
 			}
-			proxy := corefixture.ControlRPC(t, endpoint, func(name string) (string, string, bool) {
-				if name != method || !pause.Swap(false) {
-					return "", "", false
+			proxy := corefixture.ControlRPC(t, endpoint, nil, func(method string) {
+				if method == "session/history" && recovering.Load() && reads.Add(1) == pauseAt {
+					history.enter(method)
 				}
-				close(reached)
-				select {
-				case <-resume:
-				case <-t.Context().Done():
-				}
-				return "conflict", "input_in_flight", name == "session/prompt"
-			}, nil)
+			})
 			f, _ := corefixture.EventFixture(t, proxy)
 			gate := t.TempDir()
 			release := filepath.Join(gate, "release")
@@ -850,17 +844,21 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			case "running":
 				recordRunningTicketInput(t, mass, b, gate, second, "B")
 			case "earlier_attempt":
-				// History lags the receipt. Let recovery admit a second attempt.
 				second.answer <- nativeSubmitAnswer{workID: "turn-" + second.session}
 				waitWorkGate(t, gate, stage)
 			}
+			db := issueRecoveryDB(t, f)
+			var originalAttempt string
+			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT attempts->>'$[0].id' FROM internal_events WHERE event_id=?`, update.NotificationEventID).Scan(&originalAttempt))
+			require.NotEmpty(t, originalAttempt)
 			p.Stop(t, true)
-			pause.Store(true)
+			recovering.Store(true)
 			p = f.Start()
-			select {
-			case <-reached:
-			case <-time.After(8 * time.Second):
-				t.Fatalf("recovery did not reach %s", method)
+			require.Equal(t, "session/history", history.next(t))
+			if scenario == "earlier_attempt" {
+				current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+b.ID)
+				require.Equal(t, "dispatch_effect_unconfirmed", current.LastError)
+				peer.quiet(t, 250*time.Millisecond)
 			}
 			require.Equal(t, initial, submitObservationReply(t, f, p, b, "first"))
 			answer := submitObservationReply(t, f, p, b, "second")
@@ -869,8 +867,15 @@ func TestObservationReplyAfterCrashBeforeHistory(t *testing.T) {
 			if scenario == "earlier_attempt" {
 				commitNativeHistory(t, mass, second)
 			}
-			resume <- struct{}{}
+			history.open()
 			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
+			var count int
+			var confirmedAttempt, proof string
+			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),attempts->>'$[0].id',
+ attempts->>'$[0].confirmedBy' FROM internal_events WHERE event_id=?`, update.NotificationEventID).Scan(&count, &confirmedAttempt, &proof))
+			require.Equal(t, 1, count)
+			require.Equal(t, originalAttempt, confirmedAttempt)
+			require.Equal(t, "history", proof)
 			deliverReminderTestReply(t, p, peer, owner)
 			corefixture.WaitWorkEvent(t, p, answer.EventID, "sent")
 			require.Equal(t, answer, submitObservationReply(t, f, p, b, "second"))

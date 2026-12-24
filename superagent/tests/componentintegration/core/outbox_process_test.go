@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -424,7 +426,23 @@ func TestOutboxPermanentFailureAfterIssueStatusChange(t *testing.T) {
 				corefixture.WaitObservedStop(t, p, "session-bindings", binding.ID)
 				recovery := corefixture.RecoveryFor("restore-issue", "settle", binding.ID)
 				recovery.StopRuntime = true
-				restored := corefixture.RecoverRoleBinding(t, p, operator, recovery)
+				operatorToken, err := os.ReadFile(operator)
+				require.NoError(t, err)
+				path := "/apis/core/v1/session-bindings/" + binding.ID + "/recoveries"
+				var code int
+				var body []byte
+				require.Eventually(t, func() bool {
+					code, body = corefixture.Request(t, http.MethodPost, p.Endpoint, path, strings.TrimSpace(string(operatorToken)), map[string]any{
+						"operationId": recovery.OperationID, "mode": recovery.Mode, "reconciliation": recovery.Reconciliation,
+						"acceptPossibleDuplicate": recovery.AcceptPossibleDuplicate, "stopRuntime": recovery.StopRuntime,
+					})
+					return code != http.StatusConflict || !strings.Contains(string(body), "Core has Session operations in flight")
+				}, 8*time.Second, 25*time.Millisecond, "Runtime operation did not settle")
+				require.Equal(t, http.StatusOK, code, "%s", body)
+				var restored sessionpkg.Recovery
+				require.NoError(t, json.Unmarshal(body, &restored))
+				require.Equal(t, "completed", restored.Status)
+				require.Equal(t, binding.ID, restored.SessionBindingID)
 				require.Empty(t, restored.ReplacementSessionBindingID)
 				ready := corefixture.WaitBinding(t, p, "issue", decisionState.ID, "ready")
 				require.Equal(t, binding.ID, ready.ID)

@@ -131,7 +131,12 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 
 			canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel", work.Ticket))
 			corefixture.WaitObservedStop(t, p, "session-bindings", old.ID)
-			for _, target := range drainInterrupts(peer.interrupts) {
+			targets := drainInterrupts(peer.interrupts)
+			if mode == "onlyHTTP" {
+				require.Equal(t, []string{old.SessionID + "/old-turn"}, targets)
+				require.Zero(t, forwarded.Load())
+			}
+			for _, target := range targets {
 				require.Equal(t, old.SessionID+"/old-turn", target)
 			}
 
@@ -194,10 +199,14 @@ func TestSessionChatCancelAfterTargetSelectionRecovery(t *testing.T) {
 	drainInterrupts(peer.interrupts)
 
 	canceled := mcpWork[ticketpkg.WorkReceipt](t, issue, "cancel_ticket", corefixture.TicketLifecycle("cancel-after-select", work.Ticket))
+	var stop *sessionpkg.StopRequest
 	require.Eventually(t, func() bool {
 		b := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
-		return b.Stop != nil && b.Stop.Status != "requested" && b.Stop.Status != "dispatching"
+		stop = b.Stop
+		return stop != nil && stop.Status != "requested" && stop.Status != "dispatching"
 	}, 6*time.Second, 20*time.Millisecond)
+	require.Equal(t, "blocked", stop.Status)
+	require.Equal(t, "offline", stop.SessionState)
 
 	reopened := mcpWork[ticketpkg.WorkReceipt](t, issue, "reopen_ticket", corefixture.StartRequest("reopen-after-select", canceled.Ticket))
 	requireBlockedCodexHandoff(t, p, old, reopened)
