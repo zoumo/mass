@@ -116,12 +116,13 @@ func (c Config) loadCredentials(create bool) (instanceCredentials, error) {
 		externalToken = c.Massd.token
 	}
 	for _, file := range []struct {
-		name  string
-		value *string
+		name     string
+		value    *string
+		optional bool
 	}{
-		{adminTokenFile, &credentials.adminToken},
-		{triggerTokenFile, &credentials.triggerToken},
-		{mcpBridgeTokenFile, &credentials.mcpBridgeToken},
+		{adminTokenFile, &credentials.adminToken, false},
+		{triggerTokenFile, &credentials.triggerToken, false},
+		{mcpBridgeTokenFile, &credentials.mcpBridgeToken, !create},
 	} {
 		path := filepath.Join(dir, file.name)
 		token, err := readCredential(path, file.name, true)
@@ -129,6 +130,9 @@ func (c Config) loadCredentials(create bool) (instanceCredentials, error) {
 			token, err = createCredential(path)
 		}
 		if errors.Is(err, os.ErrNotExist) {
+			if file.optional {
+				continue
+			}
 			return instanceCredentials{}, model.Problem("invalid_argument", file.name+" is missing")
 		}
 		if err != nil {
@@ -140,12 +144,14 @@ func (c Config) loadCredentials(create bool) (instanceCredentials, error) {
 		*file.value = token
 	}
 	if credentials.adminToken == credentials.triggerToken ||
-		credentials.adminToken == credentials.mcpBridgeToken ||
-		credentials.triggerToken == credentials.mcpBridgeToken {
+		(credentials.mcpBridgeToken != "" && (credentials.adminToken == credentials.mcpBridgeToken ||
+			credentials.triggerToken == credentials.mcpBridgeToken)) {
 		return instanceCredentials{}, model.Problem("invalid_argument", "admin.token, triggers.token, and mcp-bridge.token must contain distinct tokens")
 	}
 	credentials.triggerHash = sha256.Sum256([]byte(credentials.triggerToken))
-	credentials.mcpBridgeHash = sha256.Sum256([]byte(credentials.mcpBridgeToken))
+	if credentials.mcpBridgeToken != "" {
+		credentials.mcpBridgeHash = sha256.Sum256([]byte(credentials.mcpBridgeToken))
+	}
 	return credentials, nil
 }
 

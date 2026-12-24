@@ -3,6 +3,7 @@ package subcommand
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -705,6 +706,131 @@ func TestMCPBridgeRetriesOnceAfterReloadOnTransportError(t *testing.T) {
 	raw, err := json.Marshal(resp.Result)
 	require.NoError(t, err)
 	require.Contains(t, string(raw), "retried-port-B")
+}
+
+func TestMCPBridgeDoesNotRetryUnchangedTargetOnTransportError(t *testing.T) {
+	const token = "no-retry-token-1234567890123456789012345"
+	dir := t.TempDir()
+	tokenFile := writeTokenFile(t, dir, "token", token, 0o600)
+	bridgeFile := filepath.Join(dir, mcppkg.BridgeFileName)
+	writeBridgeFileAtomic(t, bridgeFile, mcppkg.BridgeConfig{CoreURL: "http://127.0.0.1:1", TokenFile: tokenFile})
+
+	bridge := newMCPBridge(bridgeFile, "")
+	var attempts atomic.Int32
+	bridge.client.Transport = roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		attempts.Add(1)
+		return nil, io.EOF
+	})
+
+	resp := bridge.handleLine(t.Context(), mustMarshalJSON(t, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      10,
+		"method":  "tools/call",
+		"params":  json.RawMessage(`{"name":"execute","_meta":{"threadId":"no-retry-thread"}}`),
+	}))
+	require.NotNil(t, resp)
+	require.Nil(t, resp.Error)
+	require.Equal(t, int32(1), attempts.Load())
+	raw, err := json.Marshal(resp.Result)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"isError":true`)
+	require.Contains(t, string(raw), `"unavailable"`)
+}
+
+func TestMCPBridgeRetriesOnceOn401WhenTokenRotated(t *testing.T) {
+	const oldToken = "old-token-value-123456789012345678901234"
+	const newToken = "new-token-value-123456789012345678901234"
+	dir := t.TempDir()
+	tokenFile := writeTokenFile(t, dir, mcppkg.BridgeTokenFileName, oldToken, 0o600)
+	bridgeFile := filepath.Join(dir, mcppkg.BridgeFileName)
+
+	var seenAuth []string
+	var mu sync.Mutex
+	var rotated atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seenAuth = append(seenAuth, r.Header.Get("Authorization"))
+		mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer "+newToken {
+			if rotated.CompareAndSwap(false, true) {
+				if err := os.WriteFile(tokenFile, []byte(newToken+"\n"), 0o600); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error": model.Problem("unauthorized", "token rotated"),
+			})
+			return
+		}
+		var req mcppkg.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		payload := []byte(`{"bound":true,"marker":"rotated-ok"}`)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      req.ID,
+			"result": map[string]any{
+				"content":           []*mcp.TextContent{{Text: string(payload)}},
+				"structuredContent": json.RawMessage(payload),
+				"isError":           false,
+				"resultType":        "complete",
+				"_meta": map[string]any{
+					mcp.MetaKeyServerInfo: mcp.Implementation{Name: mcppkg.BridgeServerName, Version: "v1"},
+				},
+			},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	writeBridgeFileAtomic(t, bridgeFile, mcppkg.BridgeConfig{CoreURL: srv.URL, TokenFile: tokenFile})
+	bridge := newMCPBridge(bridgeFile, "")
+
+	resp := bridge.handleLine(t.Context(), mustMarshalJSON(t, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      11,
+		"method":  "tools/call",
+		"params":  json.RawMessage(`{"name":"search_tools","_meta":{"threadId":"rotate-thread"}}`),
+	}))
+	require.NotNil(t, resp)
+	require.Nil(t, resp.Error)
+	mu.Lock()
+	require.Equal(t, []string{"Bearer " + oldToken, "Bearer " + newToken}, seenAuth)
+	mu.Unlock()
+	raw, err := json.Marshal(resp.Result)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "rotated-ok")
+	require.NotContains(t, string(raw), oldToken)
+	require.NotContains(t, string(raw), newToken)
+}
+
+func TestMCPBridgeServeExitsPromptlyOnContextCancel(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer func() { _ = pw.Close() }()
+	defer func() { _ = pr.Close() }()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	bridge := newMCPBridge(filepath.Join(t.TempDir(), mcppkg.BridgeFileName), "")
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- bridge.serve(ctx, pr, &out)
+	}()
+
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("bridge.serve did not exit promptly after context cancellation with blocked stdin")
+	}
 }
 
 func TestEncodeMCPNameHeader(t *testing.T) {
