@@ -132,6 +132,7 @@ func TestMCPBridgeTokenCredentialsAndIsolation(t *testing.T) {
 }
 
 func TestMCPBridgeOriginAndAtomicUpdate(t *testing.T) {
+	isolateHostEnv(t, t.TempDir())
 	for _, tc := range []struct {
 		name        string
 		externalURL string
