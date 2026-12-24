@@ -431,8 +431,11 @@ func ensureReplyIssueOperationID(toolName string, rawArgs json.RawMessage) json.
 	if err := json.Unmarshal(nestedTrimmed, &nested); err != nil || nested == nil {
 		return rawArgs
 	}
-	if _, hasOpID := nested["operationId"]; hasOpID {
-		return rawArgs
+	if rawOpID, hasOpID := nested["operationId"]; hasOpID {
+		var opID string
+		if err := json.Unmarshal(rawOpID, &opID); err != nil || opID != "" {
+			return rawArgs
+		}
 	}
 	encodedOpID, err := json.Marshal(model.NewID("reply"))
 	if err != nil {
