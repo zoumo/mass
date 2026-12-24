@@ -549,8 +549,41 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 				old.Role, old.OwnerID, time.Now().UTC().Format(time.RFC3339Nano), old.ID, model.CreationKey("evt", old.ID, "committed-op"))
 			require.NoError(t, err)
 			req := corefixture.RecoveryFor("replace-"+role, "replace", old.ID)
-			req.StopRuntime = true
-			recovery := corefixture.RecoverRoleBinding(t, p, operatorFile, req)
+			operator, err := os.ReadFile(operatorFile)
+			require.NoError(t, err)
+			path := "/apis/core/v1/session-bindings/" + req.SessionBindingID + "/recoveries"
+			payload := map[string]any{
+				"operationId": req.OperationID, "mode": req.Mode, "reconciliation": req.Reconciliation,
+				"acceptPossibleDuplicate": req.AcceptPossibleDuplicate, "stopRuntime": true,
+			}
+			var status, retries int
+			var body []byte
+			var lastConflict string
+			require.Eventually(t, func() bool {
+				status, body = corefixture.Request(t, http.MethodPost, p.Endpoint, path, strings.TrimSpace(string(operator)), payload)
+				var response struct {
+					Error model.Error `json:"error"`
+				}
+				if status != http.StatusConflict || json.Unmarshal(body, &response) != nil || response.Error.Code != "conflict" {
+					return true
+				}
+				switch response.Error.Message {
+				case "Core has Session operations in flight; retry after they settle", "binding has a Core operation in flight":
+					retries++
+					lastConflict = response.Error.Message
+					return false
+				default:
+					return true
+				}
+			}, 8*time.Second, 25*time.Millisecond, "Core Session operations did not settle before replacement")
+			require.Equal(t, http.StatusOK, status, "%s", body)
+			if retries > 0 {
+				t.Logf("Replacement completed after %d in-flight conflict(s); last: %s", retries, lastConflict)
+			}
+			var recovery sessionpkg.Recovery
+			require.NoError(t, json.Unmarshal(body, &recovery))
+			require.Equal(t, "completed", recovery.Status)
+			require.Equal(t, req.SessionBindingID, recovery.SessionBindingID)
 			if role == "ticket" {
 				identity = recovery.ReplacementSessionBindingID
 			}
