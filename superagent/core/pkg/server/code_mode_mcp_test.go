@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -152,14 +153,10 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 			mcp.MetaKeyClientCapabilities: map[string]any{},
 		}
 		if existing, ok := params["_meta"].(map[string]any); ok {
-			for k, v := range existing {
-				meta[k] = v
-			}
+			maps.Copy(meta, existing)
 		}
-		bodyParams := map[string]any{}
-		for k, v := range params {
-			bodyParams[k] = v
-		}
+		bodyParams := make(map[string]any, len(params)+1)
+		maps.Copy(bodyParams, params)
 		bodyParams["_meta"] = meta
 		payload, err := json.Marshal(map[string]any{
 			"jsonrpc": "2.0",
@@ -194,7 +191,7 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 	}
 
 	bridgeAuth := "Bearer " + creds.mcpBridgeToken
-	callTool := func(t *testing.T, toolName string, args map[string]any, meta map[string]any) rpcResponse {
+	callTool := func(t *testing.T, toolName string, args, meta map[string]any) rpcResponse {
 		t.Helper()
 		params := map[string]any{"name": toolName}
 		if args != nil {
@@ -287,9 +284,10 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 		// Conflicting distinct IDs are rejected on all tools.
 		for _, toolName := range []string{mcppkg.CodeModeToolSearch, mcppkg.CodeModeToolDescribe, mcppkg.CodeModeToolExecute} {
 			args := map[string]any{}
-			if toolName == mcppkg.CodeModeToolDescribe {
+			switch toolName {
+			case mcppkg.CodeModeToolDescribe:
 				args = map[string]any{"tools": []string{"get_issue"}}
-			} else if toolName == mcppkg.CodeModeToolExecute {
+			case mcppkg.CodeModeToolExecute:
 				args = map[string]any{"tool": "get_issue"}
 			}
 			conflict := callTool(t, toolName, args, map[string]any{

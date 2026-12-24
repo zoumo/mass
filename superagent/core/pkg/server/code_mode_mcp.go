@@ -56,12 +56,13 @@ func (s *Server) serveCodeModeMCP(w http.ResponseWriter, r *http.Request) {
 
 	var parent trace.SpanContext
 	var observed *telemetryResponse
-	observe := func() context.Context {
+	observe := func(ctx context.Context) context.Context {
 		if s.store.telemetry.enabled {
-			observed, r = s.store.telemetry.startHTTPWithParent(w, r, start, parent)
+			observed, r = s.store.telemetry.startHTTPWithParent(w, r.WithContext(ctx), start, parent)
 			w = observed
+			return r.Context()
 		}
-		return r.Context()
+		return ctx
 	}
 	send := func(status int, value any) {
 		lifecycle.responseReady(status)
@@ -85,14 +86,14 @@ func (s *Server) serveCodeModeMCP(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
 		lifecycle.rejected("invalid_argument", "method_not_allowed")
-		observe()
+		observe(r.Context())
 		w.Header().Set("Allow", http.MethodPost)
 		sendStatus(http.StatusMethodNotAllowed)
 		return
 	}
 	if err := s.authenticateMCPBridge(r); err != nil {
 		lifecycle.rejected(mcpOutcome(err), "authentication_failed")
-		observe()
+		observe(r.Context())
 		fail(err)
 		return
 	}
@@ -100,14 +101,14 @@ func (s *Server) serveCodeModeMCP(w http.ResponseWriter, r *http.Request) {
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaType != "application/json" {
 		lifecycle.rejected("invalid_argument", "unsupported_media_type")
-		observe()
+		observe(r.Context())
 		sendStatus(http.StatusUnsupportedMediaType)
 		return
 	}
 	body, err := io.ReadAll(httpMaxBytesReader(w, r.Body, mcpMaxRequestBytes))
 	if err != nil {
 		lifecycle.rejected("invalid_argument", "body_read_failed")
-		observe()
+		observe(r.Context())
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			lifecycle.reason = "body_too_large"
 			sendStatus(http.StatusRequestEntityTooLarge)
@@ -123,14 +124,14 @@ func (s *Server) serveCodeModeMCP(w http.ResponseWriter, r *http.Request) {
 			reason = "invalid_json"
 		}
 		lifecycle.rejected("invalid_argument", reason)
-		observe()
+		observe(r.Context())
 		send(http.StatusBadRequest, mcpHTTPResponse{JSONRPC: "2.0", Error: parseError})
 		return
 	}
 	lifecycle.decoded(request, codeModeLogToolName(request), len(body), time.Since(bodyStart).Milliseconds())
 	if rejection := mcppkg.AdmitModernMCPRequest(r.Header, request); rejection != nil {
 		lifecycle.rejected("invalid_argument", mcpAdmissionReason(rejection.RPCError))
-		observe()
+		observe(r.Context())
 		send(rejection.StatusCode, mcpHTTPResponse{JSONRPC: "2.0", ID: request.ID, Error: rejection.RPCError})
 		return
 	}
@@ -142,7 +143,7 @@ func (s *Server) serveCodeModeMCP(w http.ResponseWriter, r *http.Request) {
 		result, parent, toolResultErr, err = s.handleCodeModeToolCall(r.Context(), start, request.Params, lifecycle, observe)
 		lifecycle.toolFinished(toolStart, toolResultErr)
 	} else {
-		observe()
+		observe(r.Context())
 		result, err = codeModeMCPEndpoint.discoveryRequest(request)
 	}
 
@@ -270,35 +271,35 @@ func (s *Server) handleCodeModeToolCall(
 	start time.Time,
 	rawParams *json.RawMessage,
 	lifecycle *mcpRequestLogger,
-	observe func() context.Context,
+	observe func(context.Context) context.Context,
 ) (any, trace.SpanContext, error, error) {
 	var parent trace.SpanContext
 	call, protocolErr := decodeCodeModeCallParams(rawParams)
 	if protocolErr != nil {
-		observe()
+		observe(ctx)
 		return nil, parent, protocolErr, protocolErr
 	}
 	switch call.name {
 	case mcppkg.CodeModeToolSearch, mcppkg.CodeModeToolDescribe, mcppkg.CodeModeToolExecute:
 	default:
-		observe()
+		observe(ctx)
 		err := model.Problem("forbidden", "unknown Code Mode tool")
 		return nil, parent, err, err
 	}
 
 	sessionID, identityErr := extractCodeModeSessionID(call.meta)
 	if identityErr != nil {
-		observe()
+		observe(ctx)
 		res, err := codeModeMCPEndpoint.makeMCPToolResult(nil, identityErr)
 		return res, parent, errors.Join(identityErr, err), err
 	}
 
 	if call.name == mcppkg.CodeModeToolSearch {
-		ctx = observe()
+		ctx = observe(ctx)
 		return s.handleCodeModeSearch(ctx, sessionID, call.arguments, lifecycle)
 	}
 	if call.name == mcppkg.CodeModeToolDescribe {
-		ctx = observe()
+		ctx = observe(ctx)
 		return s.handleCodeModeDescribe(ctx, sessionID, call.arguments, lifecycle)
 	}
 	return s.handleCodeModeExecute(ctx, start, sessionID, call.arguments, lifecycle, &parent, observe)
@@ -436,19 +437,19 @@ func (s *Server) handleCodeModeExecute(
 	rawArgs json.RawMessage,
 	lifecycle *mcpRequestLogger,
 	parent *trace.SpanContext,
-	observe func() context.Context,
+	observe func(context.Context) context.Context,
 ) (any, trace.SpanContext, error, error) {
 	var args struct {
 		Tool      string          `json:"tool"`
 		Arguments json.RawMessage `json:"arguments"`
 	}
 	if err := decodeStrict(rawArgs, &args); err != nil {
-		observe()
+		observe(ctx)
 		res, resErr := codeModeMCPEndpoint.makeMCPToolResult(nil, err)
 		return res, *parent, errors.Join(err, resErr), resErr
 	}
 	if args.Tool == "" || strings.TrimSpace(args.Tool) != args.Tool || strings.ContainsRune(args.Tool, 0) {
-		observe()
+		observe(ctx)
 		err := model.Problem("invalid_argument", "tool must be a non-empty string")
 		res, resErr := codeModeMCPEndpoint.makeMCPToolResult(nil, err)
 		return res, *parent, errors.Join(err, resErr), resErr
@@ -457,25 +458,25 @@ func (s *Server) handleCodeModeExecute(
 	if len(toolArgs) == 0 {
 		toolArgs = json.RawMessage(`{}`)
 	} else if toolArgs[0] != '{' {
-		observe()
+		observe(ctx)
 		err := model.Problem("invalid_argument", "execute arguments must be a JSON object")
 		res, resErr := codeModeMCPEndpoint.makeMCPToolResult(nil, err)
 		return res, *parent, errors.Join(err, resErr), resErr
 	}
 	if sessionID == "" {
-		observe()
+		observe(ctx)
 		err := model.Problem("failed_precondition", "caller session identity is not available")
 		res, resErr := codeModeMCPEndpoint.makeMCPToolResult(nil, err)
 		return res, *parent, errors.Join(err, resErr), resErr
 	}
 	binding, bound, err := s.resolveCodeModeBinding(ctx, sessionID, lifecycle)
 	if err != nil {
-		observe()
+		observe(ctx)
 		res, resErr := codeModeMCPEndpoint.makeMCPToolResult(nil, err)
 		return res, *parent, errors.Join(err, resErr), resErr
 	}
 	if !bound {
-		observe()
+		observe(ctx)
 		err := model.Problem("failed_precondition", "session is not bound to a Superagent role")
 		res, resErr := codeModeMCPEndpoint.makeMCPToolResult(nil, err)
 		return res, *parent, errors.Join(err, resErr), resErr
@@ -495,7 +496,7 @@ func (s *Server) handleCodeModeExecute(
 	} else if model.TraceRoleTool(args.Tool) {
 		toolArgs, *parent, toolErr = s.store.roleTraceInput(context.WithValue(ctx, mcpCallTelemetryContextKey{}, usage), binding, toolArgs, args.Tool)
 	}
-	ctx = observe()
+	ctx = observe(ctx)
 	var value any
 	if toolErr == nil {
 		value, toolErr = s.callRoleTool(context.WithValue(ctx, mcpCallTelemetryContextKey{}, usage), binding, args.Tool, toolArgs)

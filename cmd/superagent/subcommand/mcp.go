@@ -9,6 +9,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"os"
@@ -120,8 +121,10 @@ type mcpWireResponse struct {
 func (b *mcpBridge) serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	reader := bufio.NewReader(in)
 	for {
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return nil
+		default:
 		}
 		line, tooLarge, err := readJSONRPCLine(reader, mcpBridgeMaxLineBytes)
 		if tooLarge {
@@ -308,7 +311,10 @@ func bridgeToolErrorResult(problem *model.Error, secret string) map[string]any {
 	if secret != "" {
 		safe.Message = strings.ReplaceAll(safe.Message, secret, "[redacted]")
 	}
-	raw, _ := json.Marshal(map[string]*model.Error{"error": &safe})
+	raw, err := json.Marshal(map[string]*model.Error{"error": &safe})
+	if err != nil {
+		raw = []byte(`{"error":{"code":"internal","message":"MCP bridge error could not be encoded"}}`)
+	}
 	return bridgeCompleteResult(map[string]any{
 		"content":           []*mcp.TextContent{{Text: string(raw)}},
 		"structuredContent": json.RawMessage(raw),
@@ -331,9 +337,7 @@ func (b *mcpBridge) prepareToolCall(rawParams *json.RawMessage) (preparedToolCal
 		return preparedToolCall{}, mcppkg.InvalidParams()
 	}
 	meta := make(map[string]json.RawMessage, len(p.Meta)+3)
-	for k, v := range p.Meta {
-		meta[k] = v
-	}
+	maps.Copy(meta, p.Meta)
 	if !hasAnySessionMetaKey(meta) && b.claudeSessionID != "" {
 		encoded, err := json.Marshal(b.claudeSessionID)
 		if err != nil {
@@ -341,7 +345,10 @@ func (b *mcpBridge) prepareToolCall(rawParams *json.RawMessage) (preparedToolCal
 		}
 		meta[mcppkg.ClaudeSessionMetaKey] = encoded
 	}
-	versionJSON, _ := json.Marshal(mcppkg.ModernProtocolVersion)
+	versionJSON, err := json.Marshal(mcppkg.ModernProtocolVersion)
+	if err != nil {
+		return preparedToolCall{}, mcppkg.InvalidParams()
+	}
 	meta[mcp.MetaKeyProtocolVersion] = versionJSON
 	if !isJSONObject(meta[mcp.MetaKeyClientCapabilities]) {
 		meta[mcp.MetaKeyClientCapabilities] = json.RawMessage(`{}`)
@@ -635,8 +642,7 @@ func httpProblem(status int, body []byte) *model.Error {
 }
 
 func asModelProblem(err error, fallbackCode, fallbackMessage string) *model.Error {
-	var problem *model.Error
-	if errors.As(err, &problem) {
+	if problem, ok := errors.AsType[*model.Error](err); ok {
 		return problem
 	}
 	return model.Problem(fallbackCode, fallbackMessage)
