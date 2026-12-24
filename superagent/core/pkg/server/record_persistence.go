@@ -34,8 +34,8 @@ const (
 	ticketProjection = `json_patch(tickets.body,json_object('currentSessionBindingId',` + ticketBindingID + `))`
 )
 
-func readTicket(ctx context.Context, tx *sql.Tx, id string, filters ...predicate.Ticket) (ticketpkg.Ticket, error) {
-	row, err := storage.EntClientForTx(tx).Ticket.Query().Where(ticket.BusinessIDEQ(id)).Where(filters...).Select(ticket.FieldBody).Only(ctx)
+func readTicket(ctx context.Context, tx *sql.Tx, id string) (ticketpkg.Ticket, error) {
+	row, err := storage.EntClientForTx(tx).Ticket.Query().Where(ticket.BusinessIDEQ(id)).Select(ticket.FieldBody).Only(ctx)
 	if err != nil {
 		return decodeEntityJSON[ticketpkg.Ticket](nil, err)
 	}

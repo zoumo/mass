@@ -71,7 +71,7 @@ func (s *Store) queryEvents(ctx context.Context, b sessionpkg.SessionBinding, id
 	current, err := readBindingByID(ctx, tx, b.ID)
 	if errorCode(err) == "not_found" || err == nil &&
 		(!sameBinding(current, b) || current.Generation != b.Generation || current.State != "ready" ||
-			current.RetiredAt != "" || current.HandoffPending || current.StartEventID != b.StartEventID) {
+			current.RetiredAt != "" || current.HandoffPending || current.ReplacementStarted || current.StartEventID != b.StartEventID) {
 		return nil, model.Problem("stale_binding", "binding is no longer current")
 	}
 	if err != nil {

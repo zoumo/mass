@@ -73,6 +73,9 @@ func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, r
 		if api.resumes.Add(1) == 1 && api.mode == "retry" {
 			return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
 		}
+		if api.mode == "missing-material" {
+			return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: resource.SessionReasonRecoveryMissing}
+		}
 	}
 	return api.API.ResumeSessionWithOptions(ctx, ref, input)
 }
@@ -110,6 +113,39 @@ func ticketResumeFixture(t *testing.T, api *ticketResumeBoundary) *corefixture.F
 	require.NoError(t, err)
 	corefixture.WriteFile(t, fixture.Config, string(config)+"\nidleReminderDelay: 2s\n")
 	return fixture
+}
+
+func TestTicketReplacementKeepsSharedRuntimePeer(t *testing.T) {
+	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "claude")
+	api := &ticketResumeBoundary{API: boundary.Svc, mode: "missing-material"}
+	fixture := ticketResumeFixture(t, api)
+	process := fixture.Start()
+	_, ownerToken := workBoundaryIssue(t, fixture, process)
+	work, original := reconciliationTicket(t, fixture, process, ownerToken, "missing-material")
+	peerWork, companion := reconciliationTicket(t, fixture, process, ownerToken, "shared-runtime-peer")
+	observeFixtureIdle(t, boundary, original)
+	process.Stop(t, false)
+	running, err := boundary.Svc.GetRuntime(original.RuntimeRef)
+	require.NoError(t, err)
+	require.Equal(t, "running", running.Status.State)
+	archived, err := boundary.Svc.ArchiveSession(resource.SessionRef{SessionID: original.SessionID})
+	require.NoError(t, err)
+	require.Equal(t, resource.SessionReasonOwnerReleased, archived.Status.Reason)
+	api.target.Store(&original.SessionID)
+	process = fixture.Start()
+	corefixture.WaitBinding(t, process, "ticket", companion.ID, "ready")
+	queued := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, ownerToken, "send_to_ticket", corefixture.TicketLifecycle("recover-shared-ticket", work.Ticket))
+	waitInternalEvent(t, fixture, queued.NotificationEventID, "sent")
+	retired := corefixture.WaitBinding(t, process, "ticket", original.ID, "revoked")
+	require.Equal(t, "native_session_isolated", retired.Close.Method)
+	ready := corefixture.WaitBinding(t, process, "ticket", retired.Recovery.ReplacementSessionBindingID, "ready")
+	require.NotEqual(t, original.SessionUID, ready.SessionUID)
+	current, err := boundary.Svc.GetRuntime(original.RuntimeRef)
+	require.NoError(t, err)
+	require.Equal(t, running.Metadata.ResourceVersion, current.Metadata.ResourceVersion)
+	update := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, ownerToken, "send_to_ticket", corefixture.TicketLifecycle("keep-peer-working", peerWork.Ticket))
+	waitInternalEvent(t, fixture, update.NotificationEventID, "sent")
+	require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, companion.SessionID, update.NotificationEventID))
 }
 
 func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testing.T) {

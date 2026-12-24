@@ -19,5 +19,6 @@ func CanReplaceAfterTimeout(b SessionBinding, observed resource.Session) bool {
 }
 
 func RecoveryExpired(startedAt string) bool {
-	return startedAt != "" && startedAt <= time.Now().UTC().Add(-12*time.Second).Format(time.RFC3339Nano)
+	start, err := time.Parse(time.RFC3339Nano, startedAt)
+	return err == nil && time.Since(start) >= 12*time.Second
 }

@@ -154,7 +154,7 @@ func currentChatBinding(ctx context.Context, tx *sql.Tx, id string) (sessionpkg.
 	if current == "" || current != b.ID || b.RetiredAt != "" || b.State == "dormant" {
 		return b, model.Problem("not_found", "Current Issue or Ticket Session binding not found")
 	}
-	if (!b.AwaitingArchivedInput() && b.State != "ready") || b.SessionID == "" || b.SessionUID == "" {
+	if (!b.AwaitingArchivedInput() && b.State != "ready") || b.ReplacementStarted || b.SessionID == "" || b.SessionUID == "" {
 		return b, model.Problem("conflict", "Session binding is not ready")
 	}
 	return b, nil

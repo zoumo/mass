@@ -97,6 +97,7 @@ type RuntimeBindingRelease struct {
 
 type Recovery struct {
 	RecoveryRequest
+	TargetRevision              int                     `json:"targetRevision,omitempty" hidden:"true"`
 	ResumeStartedAt             string                  `json:"resumeStartedAt,omitempty"`
 	Resume                      *ResumeDiagnostic       `json:"resume,omitempty"`
 	CloseExpectedVersion        string                  `json:"closeExpectedVersion,omitempty"`
@@ -129,6 +130,7 @@ type SessionBinding struct {
 	RuntimeType              string          `json:"runtimeType,omitempty"`
 	RuntimeUID               string          `json:"runtimeUid,omitempty"`
 	RuntimeVersion           string          `json:"runtimeResourceVersion,omitempty"`
+	RuntimeGeneration        uint64          `json:"runtimeGeneration,omitempty" hidden:"true"`
 	PreviousOwnerUnknown     bool            `json:"previousOwnerUnknown,omitempty"`
 	State                    string          `json:"state"`
 	CreatedAt                string          `json:"createdAt"`
@@ -140,6 +142,7 @@ type SessionBinding struct {
 	TicketID                 string          `json:"ticketId,omitempty"`
 	PreparationStarted       bool            `json:"preparationStarted"`
 	HandoffPending           bool            `json:"handoffPending,omitempty"`
+	ReplacementStarted       bool            `json:"replacementStarted,omitempty" hidden:"true"`
 	RetiredReason            string          `json:"retiredReason,omitempty"`
 	PreviousSessionBindingID string          `json:"previousSessionBindingId,omitempty"`
 	Close                    *BindingClose   `json:"close,omitempty"`

@@ -24,6 +24,7 @@ const (
 	ticketReplyKind         = delivery.TicketReplyKind
 	uncertainReplyKind      = delivery.UncertainReplyKind
 	replyReminderKind       = delivery.ReplyReminderKind
+	sessionHandoffKind      = "session_handoff"
 )
 
 type eventIdentity struct {
@@ -153,6 +154,8 @@ var eventModes = map[eventRoute]eventMode{
 	{ticketReplyKind, "ticket", "issue"}:            notifyRole,
 	{uncertainReplyKind, "core", "issue"}:           notifyRole,
 	{replyReminderKind, "core", "ticket"}:           notifyRole,
+	{sessionHandoffKind, "core", "issue"}:           injectContext,
+	{sessionHandoffKind, "core", "ticket"}:          injectContext,
 	{"issue_retitled", "issue", "issue"}:            recordOnly,
 	{"issue_blocked", "issue", "issue"}:             recordOnly,
 	{"issue_unblocked", "issue", "issue"}:           recordOnly,
@@ -212,7 +215,7 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 				return model.Problem("forbidden", "event participants belong to different issues")
 			}
 		}
-		if err := checkEventIdentity(ctx, tx, r, mode != recordOnly && r == d.Recipient && d.Kind != contextSupplement); err != nil {
+		if err := checkEventIdentity(ctx, tx, r, mode != recordOnly && r == d.Recipient && d.Kind != contextSupplement && d.Kind != sessionHandoffKind); err != nil {
 			return err
 		}
 	}
@@ -249,7 +252,7 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 		return nil
 	}
 	// Wake a parked binding in the same commit as its new input.
-	if d.Kind != replyReminderKind {
+	if d.Kind != replyReminderKind && d.Kind != sessionHandoffKind {
 		owner := d.Recipient.id()
 		if d.Recipient.Kind == "router" {
 			owner = ""

@@ -377,7 +377,12 @@ func TestIssueTicketLateReplyGeneration(t *testing.T) {
 		t.Helper()
 		batch, err := store.selectInternalBatch(ctx, current)
 		require.NoError(t, err)
-		require.Len(t, batch.items, 1)
+		if id == "A" {
+			require.Len(t, batch.items, 2)
+			require.Equal(t, sessionHandoffKind, batch.items[1].Kind)
+		} else {
+			require.Len(t, batch.items, 1)
+		}
 		require.Equal(t, id, batch.items[0].ID)
 		attempt := sessionpkg.Attempt{ID: "attempt-" + id, Status: "delivered"}
 		require.NoError(t, store.admitInternalBatch(ctx, current, batch, attempt.ID))

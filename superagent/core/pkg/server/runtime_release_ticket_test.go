@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/resource"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
 
@@ -35,10 +36,12 @@ func TestIssueWriterReleaseAfterObservedStop(t *testing.T) {
 }
 
 func TestAutomaticReplacementRequiresMoreThanOwnerRelease(t *testing.T) {
-	for _, role := range []string{"issue", "ticket"} {
-		binding := sessionpkg.SessionBinding{Role: role, RuntimeType: "claude", SessionID: "sid", SessionUID: "uid"}
-		require.False(t, canReplaceAfterWeakRelease(binding))
-		binding.Close = &sessionpkg.BindingClose{Method: "runtime_stopped", ResourceVersion: "1"}
-		require.True(t, canReplaceAfterWeakRelease(binding))
+	observed := resource.Session{
+		Metadata: resource.Metadata{ResourceVersion: "1"},
+		Status:   resource.SessionStatus{State: "offline", Reason: resource.SessionReasonOwnerReleased},
 	}
+	require.False(t, verifiedIsolation(nil, observed))
+	require.False(t, verifiedIsolation(&sessionpkg.BindingClose{Method: resource.SessionReasonOwnerReleased, ResourceVersion: "1"}, observed))
+	require.False(t, verifiedIsolation(&sessionpkg.BindingClose{Method: "runtime_stopped", ResourceVersion: "old"}, observed))
+	require.True(t, verifiedIsolation(&sessionpkg.BindingClose{Method: "runtime_stopped", ResourceVersion: "1"}, observed))
 }
