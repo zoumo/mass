@@ -21,6 +21,18 @@ func (s *Store) roleTraceInput(ctx context.Context, b sessionpkg.SessionBinding,
 	if err := decodeStrict(raw, &fields); err != nil {
 		return nil, parent, err
 	}
+	replacement := b.PreviousSessionBindingID != "" && (b.Role == "issue" || b.Role == "ticket")
+	if replacement && b.State != "ready" {
+		return nil, parent, model.Problem("stale_binding", "binding is not ready")
+	}
+	if replacement && len(fields["operationId"]) != 0 {
+		var operationID string
+		if json.Unmarshal(fields["operationId"], &operationID) == nil && operationID != "" {
+			if err := s.checkPriorRoleOperation(ctx, b, operationID); err != nil {
+				return nil, parent, err
+			}
+		}
+	}
 	trigger, present := fields[model.TriggerEventArg]
 	if !present {
 		return raw, parent, nil
@@ -32,14 +44,24 @@ func (s *Store) roleTraceInput(ctx context.Context, b sessionpkg.SessionBinding,
 	delete(fields, model.TriggerEventArg)
 
 	var kind, firstReference string
-	err := s.database().QueryRowContext(ctx, `SELECT kind,coalesce(json_extract(refs,'$[0].id'),'')
- FROM internal_events WHERE event_id=? AND receiver_kind=? AND receiver_id=?
- AND delivery_status IN ('dispatching','sent')`, id, b.Role, b.EventRecipientID()).Scan(&kind, &firstReference)
+	var dispatchedHere bool
+	err := s.database().QueryRowContext(ctx, `SELECT kind,coalesce(json_extract(refs,'$[0].id'),''),
+ ?9 AND delivery_status IS NOT 'superseded' AND EXISTS (SELECT 1 FROM json_each(attempts)
+ WHERE value->>'$.bindingId'=?4 AND value->>'$.sessionUid'=?5 AND value->>'$.sessionId'=?6
+ AND coalesce(value->>'$.bindingGeneration',?7)=?7
+ AND coalesce(value->>'$.startEventId','')=?8)
+ FROM internal_events WHERE event_id=?1 AND receiver_kind=?2 AND receiver_id=?3
+ AND (delivery_status IN ('dispatching','sent') OR (?9 AND delivery_status='superseded'))`,
+		id, b.Role, b.EventRecipientID(), b.ID, b.SessionUID, b.SessionID, b.Generation, b.StartEventID,
+		replacement).Scan(&kind, &firstReference, &dispatchedHere)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, parent, model.Problem("not_found", "triggering event is unavailable to this role")
 	}
 	if err != nil {
 		return nil, parent, storageError()
+	}
+	if replacement && !dispatchedHere {
+		return nil, parent, model.Problem("failed_precondition", "historical input does not authorize resubmission; verify the current target and previous effect")
 	}
 
 	singleSource := true
@@ -68,4 +90,41 @@ func (s *Store) roleTraceInput(ctx context.Context, b sessionpkg.SessionBinding,
 	}
 	args, err := json.Marshal(fields)
 	return args, parent, err
+}
+
+func (s *Store) checkPriorRoleOperation(ctx context.Context, b sessionpkg.SessionBinding, operationID string) error {
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return storageError()
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := checkBinding(ctx, tx, b); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM session_bindings
+ WHERE role=? AND owner_id=? AND generation<? AND retired_at IS NOT NULL`, b.Role, b.OwnerID, b.Generation)
+	if err != nil {
+		return storageError()
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var predecessor string
+		if err := rows.Scan(&predecessor); err != nil {
+			return storageError()
+		}
+		var committed bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM internal_events
+ WHERE event_id=? AND sender_kind=? AND sender_id=?)`,
+			model.CreationKey("evt", predecessor, operationID), b.Role, b.EventRecipientID()).Scan(&committed)
+		if err != nil {
+			return storageError()
+		}
+		if committed {
+			return model.Problem("failed_precondition", "operationId was already committed by a predecessor; check the current resource")
+		}
+	}
+	if rows.Err() != nil {
+		return storageError()
+	}
+	return nil
 }

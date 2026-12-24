@@ -55,11 +55,16 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		return a, nil
 	}
 	reconciled, err := s.store.reconcileEventInput(ctx, c, b, batch)
-	if err != nil || reconciled || batch.historyOnly {
-		a.Status, a.ErrorCode = "pending", "dispatch_recheck"
-		if reconciled && err == nil {
-			a.Status, a.ErrorCode = "delivered", ""
-		}
+	if err != nil {
+		a.Status, a.ErrorCode = "pending", "dispatch_history_unavailable"
+		return a, nil
+	}
+	if reconciled {
+		a.Status, a.ErrorCode = "delivered", ""
+		return a, nil
+	}
+	if batch.historyOnly {
+		a.Status, a.ErrorCode = "pending", "dispatch_effect_unconfirmed"
 		return a, nil
 	}
 	if batch.items[0].Kind == replyReminderKind && (session.Status.State != "idle" || !ownedOnlineSession(session) || session.Status.AppliedGeneration != session.Metadata.Generation) {

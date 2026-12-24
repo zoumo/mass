@@ -1,0 +1,64 @@
+package server
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+)
+
+func TestInternalEventSettlementIsPerEvent(t *testing.T) {
+	server, binding := readyReminderTicket(t)
+	store := server.store
+	ctx := t.Context()
+	_, err := store.database().ExecContext(ctx, `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts) VALUES
+ ('unknown','ticket_session_update','issue',?1,'ticket',?2,?3,1,'dispatching',
+  json_array(json_object('id','old','bindingId',?4,'sessionId',?5,'sessionUid',?6,'inputHash','digest','outcome','transport_unknown','deferredBy','accepted'))),
+ ('legacy-pending','context_supplement','issue',?1,'ticket',?2,?3,1,'pending',
+  json_array(json_object('id','legacy','bindingId',?4,'sessionId',?5,'sessionUid',?6,'outcome','blocked_unknown'))),
+ ('no-attempt','context_supplement','issue',?1,'ticket',?2,?3,1,'dispatching','[]'),
+ ('superseded','ticket_session_update','issue',?1,'ticket',?2,?3,1,'superseded','[{"id":"stale","outcome":"transport_unknown"}]'),
+ ('safe','context_supplement','issue',?1,'ticket',?2,?3,1,'dispatching','[{"id":"rejected","outcome":"pending","deferredBy":"accepted"}]'),
+ ('accepted','ticket_session_update','issue',?1,'ticket',?2,?3,1,'dispatching','[{"id":"lost","outcome":"transport_unknown"},{"id":"received","outcome":"delivered"}]'),
+ ('fresh','context_supplement','issue',?1,'ticket',?2,?3,1,'pending','[]')`,
+		binding.IssueID, binding.OwnerID, after(-time.Minute), binding.ID, binding.SessionID, binding.SessionUID)
+	require.NoError(t, err)
+
+	batch, err := store.selectInternalBatch(ctx, binding)
+	require.NoError(t, err)
+	require.False(t, batch.historyOnly)
+	require.Len(t, batch.items, 2)
+	require.Equal(t, "safe", batch.items[0].ID)
+	require.Equal(t, "fresh", batch.items[1].ID)
+	require.NoError(t, store.admitInternalBatch(ctx, binding, batch, "new"))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "new", Status: "delivered"}))
+
+	recheck, err := store.selectInternalBatch(ctx, binding)
+	require.NoError(t, err)
+	require.True(t, recheck.historyOnly)
+	require.Len(t, recheck.items, 1)
+	require.Equal(t, "unknown", recheck.items[0].ID)
+	recheck.historyOnly = false
+	require.Equal(t, "failed_precondition", errorCode(store.admitInternalBatch(ctx, binding, recheck, "not-safe")))
+
+	for _, expected := range []struct{ id, status, outcome string }{
+		{"unknown", "dispatching", "transport_unknown"},
+		{"legacy-pending", "dispatching", "blocked_unknown"},
+		{"no-attempt", "dispatching", ""},
+		{"superseded", "superseded", "transport_unknown"},
+		{"safe", "sent", "pending"},
+		{"accepted", "sent", "transport_unknown"},
+		{"fresh", "sent", "delivered"},
+	} {
+		var status, outcome, deferred string
+		require.NoError(t, store.database().QueryRowContext(ctx, `SELECT delivery_status,
+ coalesce(attempts->>'$[0].outcome',''),coalesce(attempts->>'$[#-1].deferredBy','')
+ FROM internal_events WHERE event_id=?`, expected.id).Scan(&status, &outcome, &deferred))
+		require.Equal(t, expected.status, status, expected.id)
+		require.Equal(t, expected.outcome, outcome, expected.id)
+		require.Empty(t, deferred, expected.id)
+	}
+}

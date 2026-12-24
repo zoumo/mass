@@ -180,7 +180,7 @@ func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
 		require.NoError(t, store.queueIdleReminder(ctx, b, "B"))
 	}
 	count(1)
-	require.False(t, store.writerReleased(ctx, b))
+	require.False(t, writerReleased(b))
 }
 
 func TestTicketWatchRearmWhileCallbackFinishes(t *testing.T) {

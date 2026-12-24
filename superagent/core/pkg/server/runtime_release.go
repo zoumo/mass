@@ -80,45 +80,26 @@ func saveRelatedReleases(ctx context.Context, tx *sql.Tx, releases []sessionpkg.
 	return nil
 }
 
-func (s *Store) writerReleased(ctx context.Context, b sessionpkg.SessionBinding) bool {
-	return writerReleased(ctx, s.database(), b)
-}
-
-func writerReleased(ctx context.Context, query recoveryReader, b sessionpkg.SessionBinding) bool {
+func writerReleased(b sessionpkg.SessionBinding) bool {
 	if b.PreviousOwnerUnknown || b.SessionID == "" || b.SessionUID == "" {
 		return false
 	}
 	if b.Role == "issue" && b.HandoffPending && b.Close == nil {
-		if b.Stop == nil || b.Stop.Status != "observed" || sessionpkg.RequiresRuntimeStop(b) {
-			return false
-		}
-		unsettled, err := hasUnsettledBindingInput(ctx, query, b)
-		return err == nil && !unsettled
+		return b.Stop != nil && b.Stop.Status == "observed" && !sessionpkg.RequiresRuntimeStop(b)
 	}
 	if b.Role != "ticket" {
 		return true
 	}
-	// A confirmed Runtime stop also isolates a shared writer. In both cases
-	// every prior write must have a settled outcome.
 	if sessionpkg.RequiresRuntimeStop(b) {
-		if b.Close == nil || b.Close.Method != "runtime_stopped" || b.Close.ResourceVersion == "" {
-			return false
-		}
+		return b.Close != nil && b.Close.Method == "runtime_stopped" && b.Close.ResourceVersion != ""
 	}
-	return ticketWritesSettled(ctx, query, b.OwnerID)
+	return true
 }
 
-func ticketWritesSettled(ctx context.Context, query recoveryReader, ticketID string) bool {
-	if ticketID == "" {
+func canReplaceAfterWeakRelease(b sessionpkg.SessionBinding) bool {
+	if !writerReleased(b) {
 		return false
 	}
-	var blocked bool
-	err := query.QueryRowContext(ctx, `SELECT EXISTS(
- SELECT 1 FROM internal_events e LEFT JOIN json_each(e.attempts) a ON true
- WHERE e.receiver_kind='ticket' AND e.receiver_id=? AND e.kind<>'context_supplement'
- AND (e.delivery_status='dispatching' OR (a.value IS NOT NULL AND a.value->>'$.confirmedBy' IS NOT 'history'
- AND (coalesce(a.value->>'$.outcome','')='' OR a.value->>'$.outcome' IN ('transport_unknown','blocked_unknown') OR
- (a.value->>'$.outcome'='blocked' AND coalesce(a.value->>'$.observationGap','')<>''))))
- )`, ticketID).Scan(&blocked)
-	return err == nil && !blocked
+	return (b.Role != "ticket" && b.Role != "issue") ||
+		b.Close != nil && b.Close.Method == "runtime_stopped" && b.Close.ResourceVersion != ""
 }

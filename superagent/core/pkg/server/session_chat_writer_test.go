@@ -22,7 +22,7 @@ func TestSessionChatWriterRelease(t *testing.T) {
  VALUES('work','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent',
  '[{"id":"first","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`)
 			require.NoError(t, err)
-			require.False(t, s.store.writerReleased(ctx, b))
+			require.False(t, writerReleased(b))
 			done := make(chan int, 1)
 			go func() { done <- chatControl(t, s, b.ID, tc.body) }()
 			select {
@@ -30,13 +30,13 @@ func TestSessionChatWriterRelease(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("control did not reach MASS")
 			}
-			during := s.store.writerReleased(ctx, b)
+			during := writerReleased(b)
 			close(peer.resume)
 			require.Equal(t, http.StatusOK, <-done)
 			require.False(t, during, "before the receipt")
 			saved, err := s.store.readyTicketBinding(ctx, b.ID)
 			require.NoError(t, err)
-			require.False(t, s.store.writerReleased(ctx, saved), "after the receipt")
+			require.False(t, writerReleased(saved), "after the receipt")
 
 			// A later delivery receipt cannot isolate the shared Codex writer.
 			_, err = s.store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
@@ -47,7 +47,7 @@ func TestSessionChatWriterRelease(t *testing.T) {
 			require.NoError(t, s.store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "fresh", Status: "delivered"}))
 			saved, err = s.store.readyTicketBinding(ctx, b.ID)
 			require.NoError(t, err)
-			require.False(t, s.store.writerReleased(ctx, saved))
+			require.False(t, writerReleased(saved))
 		})
 	}
 }
@@ -84,7 +84,7 @@ func TestTicketWriterReleaseWithConcurrentAnswer(t *testing.T) {
 			require.Equal(t, http.StatusOK, <-done)
 			saved, err := s.store.readyTicketBinding(ctx, b.ID)
 			require.NoError(t, err)
-			require.False(t, s.store.writerReleased(ctx, saved))
+			require.False(t, writerReleased(saved))
 		})
 	}
 }

@@ -113,6 +113,12 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 		return batch, err
 	}
 	batch.bindingID, batch.targetRevision = b.ID, target.revision
+	perEvent := b.Role == "issue" || b.Role == "ticket"
+	if perEvent {
+		if err := settleParticipantEvents(ctx, tx, b); err != nil {
+			return batch, err
+		}
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+`
  FROM internal_events WHERE receiver_kind=? AND receiver_id=?
  AND delivery_status IN ('pending','dispatching')
@@ -126,7 +132,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 		last eventAttempt
 		at   string
 	}
-	var queue []queued
+	var queue, history, retired []queued
 	for rows.Next() {
 		var q queued
 		if err := scanInternalEvent(rows, &q.item, &q.at); err != nil {
@@ -137,14 +143,36 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 		}
 		if q.item.deliveryStatus == "dispatching" {
 			var attempts []eventAttempt
-			if err := json.Unmarshal([]byte(q.item.attempts), &attempts); err != nil || len(attempts) == 0 {
+			if err := json.Unmarshal([]byte(q.item.attempts), &attempts); err != nil {
 				return batch, storageError()
 			}
-			q.last = attempts[len(attempts)-1]
-			if len(queue) > 0 && !batch.historyOnly && (queue[0].last.ID != q.last.ID || q.last.DeferredBy != "") {
-				break
+			if len(attempts) > 0 {
+				q.last = attempts[len(attempts)-1]
 			}
-			batch.historyOnly = q.last.DeferredBy != "" || q.item.Kind == replyReminderKind
+			if perEvent {
+				switch {
+				case q.last.approvedContextRetry(b, q.item):
+					if len(queue) > 0 && queue[0].last.ID != q.last.ID {
+						continue
+					}
+				case q.last.ID != "" && !q.last.belongsTo(b):
+					retired = append(retired, q)
+					continue
+				case q.last.ID != "" && q.last.InputHash != "":
+					history = append(history, q)
+					continue
+				default:
+					continue
+				}
+			} else {
+				if len(attempts) == 0 {
+					return batch, storageError()
+				}
+				if len(queue) > 0 && !batch.historyOnly && (queue[0].last.ID != q.last.ID || q.last.DeferredBy != "") {
+					break
+				}
+				batch.historyOnly = q.last.DeferredBy != "" || q.item.Kind == replyReminderKind
+			}
 		}
 		queue = append(queue, q)
 		// One history scan checks all deferred digests, including those
@@ -158,6 +186,14 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 	}
 	if err := rows.Close(); err != nil {
 		return batch, err
+	}
+	for _, item := range retired {
+		if err := supersedeInternalEvent(ctx, tx, item.item.ID); err != nil {
+			return batch, err
+		}
+	}
+	if perEvent && len(queue) == 0 && len(history) != 0 {
+		queue, batch.historyOnly = history, true
 	}
 	if len(queue) == 0 {
 		return batch, tx.Commit()
@@ -491,6 +527,13 @@ func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBind
 		}
 		if !current {
 			return model.Problem("stale_binding", "internal event is no longer current")
+		}
+		if (b.Role == "issue" || b.Role == "ticket") && item.deliveryStatus == "dispatching" {
+			var attempts []eventAttempt
+			if json.Unmarshal([]byte(item.attempts), &attempts) != nil || len(attempts) == 0 ||
+				!attempts[len(attempts)-1].approvedContextRetry(b, item) {
+				return model.Problem("failed_precondition", "event input is unconfirmed; verify the previous effect before retrying")
+			}
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='dispatching', attempts=json_insert(attempts,'$[#]',json(?))
  WHERE event_id=? AND delivery_status=? AND attempts=?`, string(attempt), item.ID, item.deliveryStatus, item.attempts)

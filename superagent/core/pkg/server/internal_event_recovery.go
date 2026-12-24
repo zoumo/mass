@@ -208,12 +208,12 @@ func (s *Store) beginRecovery(ctx context.Context, req sessionpkg.RecoveryReques
 			if err := s.config.validateRetryTools(b, spec); err != nil {
 				return r, b, spec, err
 			}
-			blocked, err := hasUnsettledBindingInput(ctx, tx, b)
+			retryable, err := hasOperatorRetryInput(ctx, tx, b)
 			if err != nil {
 				return r, b, spec, storageError()
 			}
-			if !blocked && b.State != "blocked" && b.State != "recovering" {
-				return r, b, spec, model.Problem("failed_precondition", "binding has no explicitly unknown input to reconcile")
+			if !retryable && b.State != "blocked" && b.State != "recovering" {
+				return r, b, spec, model.Problem("failed_precondition", "binding has no operator-retryable input on this Session")
 			}
 		}
 		r = sessionpkg.Recovery{ID: req.OperationID, RecoveryRequest: req, CreatedAt: model.Now(), Status: "reconciling", SessionID: b.SessionID, SessionUID: b.SessionUID}
@@ -299,9 +299,14 @@ func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.S
 	return found, nil
 }
 
-func hasUnsettledBindingInput(ctx context.Context, tx recoveryReader, b sessionpkg.SessionBinding) (bool, error) {
+func hasOperatorRetryInput(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (bool, error) {
 	var found bool
-	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching')", b.Role, b.EventRecipientID()).Scan(&found)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM internal_events
+ WHERE receiver_kind=?1 AND receiver_id=?2 AND delivery_status='dispatching'
+ AND (?1 NOT IN ('issue','ticket') OR (kind=?3 AND attempts->>'$[#-1].bindingId'=?4
+ AND attempts->>'$[#-1].sessionId'=?5 AND attempts->>'$[#-1].sessionUid'=?6
+ AND coalesce(attempts->>'$[#-1].startEventId','')=?7)))`,
+		b.Role, b.EventRecipientID(), contextSupplement, b.ID, b.SessionID, b.SessionUID, b.StartEventID).Scan(&found)
 	return found, err
 }
 
@@ -452,9 +457,6 @@ func (s *Store) completeRecovery(ctx context.Context, b sessionpkg.SessionBindin
 		if r.SessionID != "" {
 			b.SessionID, b.SessionUID = r.SessionID, r.SessionUID
 		}
-		if b.Role == "ticket" && !ticketWritesSettled(ctx, tx, b.OwnerID) {
-			return r, model.Problem("failed_precondition", "previous Ticket input is unsettled")
-		}
 		if r.Mode == "replace" {
 			release := *b.Close
 			release.Reusable = false
@@ -488,10 +490,10 @@ func (s *Store) completeRecovery(ctx context.Context, b sessionpkg.SessionBindin
 		b.State, b.LastError, b.NextAttemptAt = "ready", "", ""
 		b.SessionID, b.SessionUID = r.SessionID, r.SessionUID
 		_, err := tx.ExecContext(ctx, `UPDATE internal_events
- SET attempts=json_remove(attempts,'$[#-1].deferredBy')
+ SET attempts=json_set(json_remove(attempts,'$[#-1].deferredBy'),'$[#-1].retryApproved',json('true'))
  WHERE receiver_kind=? AND receiver_id=? AND delivery_status='dispatching'
  AND attempts->>'$[#-1].bindingId'=? AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?
- AND attempts->>'$[#-1].deferredBy' IS NOT NULL`, b.Role, b.EventRecipientID(), b.ID, b.SessionID, b.SessionUID)
+ AND (receiver_kind NOT IN ('issue','ticket') OR kind=?)`, b.Role, b.EventRecipientID(), b.ID, b.SessionID, b.SessionUID, contextSupplement)
 		if err != nil {
 			return r, err
 		}
@@ -521,6 +523,9 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.Ses
 		}
 		if t.SessionBindingID != b.ID {
 			return model.Problem("stale_binding", "Issue has a newer binding")
+		}
+		if err := settleParticipantEvents(ctx, tx, b); err != nil {
+			return err
 		}
 	}
 	// Replacement follows verified release. Never replay an uncertain input
@@ -586,8 +591,12 @@ func (s *Store) replaceSession(ctx context.Context, b sessionpkg.SessionBinding,
 	if current.PreviousOwnerUnknown || current.SessionID == "" || current.SessionUID == "" || r == nil || r.ID != b.Recovery.ID || r.Status != "observing" {
 		return model.Problem("stale_binding", "Session recovery changed before replacement")
 	}
-	if current.Role == "ticket" && !writerReleased(ctx, tx, current) {
+	if current.Role == "ticket" && !writerReleased(current) {
 		return model.Problem("conflict", "previous Ticket writer has not been isolated")
+	}
+	if (release.Method == resource.SessionReasonOwnerReleased || release.Method == resource.SessionReasonRecoveryMissing) &&
+		!canReplaceAfterWeakRelease(current) {
+		return model.Problem("conflict", "previous writer has not been isolated")
 	}
 	current.Close = &release
 	r.Resume = b.Recovery.Resume
@@ -608,6 +617,12 @@ func (s *Store) replaceSession(ctx context.Context, b sessionpkg.SessionBinding,
 }
 
 func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, current sessionpkg.SessionBinding, r *sessionpkg.Recovery) error {
+	if ticket.CurrentSessionBindingID != current.ID {
+		return model.Problem("stale_binding", "Ticket has a newer binding")
+	}
+	if err := settleParticipantEvents(ctx, tx, current); err != nil {
+		return err
+	}
 	// An unconfirmed attempt belongs exclusively to the original Session.
 	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
  WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching'
