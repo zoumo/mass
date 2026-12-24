@@ -34,6 +34,7 @@ type instanceCredentials struct {
 	triggerToken   string
 	triggerHash    [32]byte
 	mcpBridgeToken string
+	mcpBridgeHash  [32]byte
 }
 
 // AdminTokenPath locates the instance admin token without initializing Core.
@@ -144,12 +145,18 @@ func (c Config) loadCredentials(create bool) (instanceCredentials, error) {
 		return instanceCredentials{}, model.Problem("invalid_argument", "admin.token, triggers.token, and mcp-bridge.token must contain distinct tokens")
 	}
 	credentials.triggerHash = sha256.Sum256([]byte(credentials.triggerToken))
+	credentials.mcpBridgeHash = sha256.Sum256([]byte(credentials.mcpBridgeToken))
 	return credentials, nil
 }
 
 func (c instanceCredentials) acceptsTriggerToken(token string) bool {
 	hash := sha256.Sum256([]byte(token))
 	return c.triggerToken != "" && subtle.ConstantTimeCompare(hash[:], c.triggerHash[:]) == 1
+}
+
+func (c instanceCredentials) acceptsMCPBridgeToken(token string) bool {
+	hash := sha256.Sum256([]byte(token))
+	return c.mcpBridgeToken != "" && subtle.ConstantTimeCompare(hash[:], c.mcpBridgeHash[:]) == 1
 }
 
 func readCredential(path, name string, instance bool) (string, error) {

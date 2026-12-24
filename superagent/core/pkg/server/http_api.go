@@ -22,6 +22,7 @@ const (
 	triggerBearer  = "triggerBearer"
 	operatorBearer = "operatorBearer"
 	roleBearer     = "roleBearer"
+	codeModeBearer = "codeModeBearer"
 	massdBearer    = "massdBearer"
 )
 
@@ -57,10 +58,12 @@ func (s *Server) newHTTPAPI() *httpAPI {
 		triggerBearer:  {Type: "http", Scheme: "bearer", Description: "Core triggers.token credential"},
 		operatorBearer: {Type: "http", Scheme: "bearer", Description: "Core admin.token credential for Operators"},
 		roleBearer:     {Type: "http", Scheme: "bearer", Description: "MCP role capability"},
+		codeModeBearer: {Type: "http", Scheme: "bearer", Description: "Core mcp-bridge.token credential for Code Mode MCP"},
 		massdBearer:    {Type: "http", Scheme: "bearer", Description: "Core admin.token credential for embedded MASS"},
 	}
 	api := &httpAPI{router: router, inFlight: make(chan struct{}, httppkg.MaxConcurrentRequests), huma: humachi.New(router.With(s.observeResourceHTTP), config)}
 	s.registerMCP(api)
+	s.registerCodeModeMCP(api)
 	s.registerCUA(api)
 	s.registerMessageResources(api)
 	s.registerScheduledTaskResources(api)
@@ -148,6 +151,31 @@ func (s *Server) registerMCP(api *httpAPI) {
 			s.serveMCP(w, r, endpoint)
 		})
 	}
+}
+
+func (s *Server) registerCodeModeMCP(api *httpAPI) {
+	wireResponse := api.schema(reflect.TypeFor[mcpHTTPResponse]())
+	api.registerRaw(huma.Operation{
+		Method: http.MethodPost, Path: mcppkg.CodeModePath, OperationID: "callCodeModeMcp", Tags: []string{"MCP"},
+		Summary:  "Exchange stateless MCP 2026-07-28 JSON-RPC messages with " + mcppkg.BridgeServerName,
+		Security: bearerSecurity(codeModeBearer),
+		Parameters: []*huma.Param{
+			{Name: mcppkg.ProtocolVersionHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString, Enum: []any{mcppkg.ModernProtocolVersion}}},
+			{Name: mcppkg.MethodHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString}},
+			{Name: mcppkg.NameHeader, In: "header", Description: "Required for tools/call. Mirrors params.name.", Schema: &huma.Schema{Type: huma.TypeString}},
+		},
+		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[mcppkg.Request]()))},
+		Responses: map[string]*huma.Response{
+			"200": jsonResponse("JSON-RPC reply", wireResponse),
+			"400": jsonResponse("Invalid request or protocol version", &huma.Schema{OneOf: []*huma.Schema{wireResponse, api.schema(reflect.TypeFor[coreHTTPError]())}}),
+			"401": api.coreError("MCP bridge credential required"),
+			"404": jsonResponse("MCP method not found", wireResponse),
+			"405": {Description: "Only POST is supported"},
+			"413": {Description: "Request exceeds 32 MiB"},
+			"415": {Description: "Content-Type must be application/json"},
+			"503": api.coreError("Core unavailable"),
+		},
+	}, s.serveCodeModeMCP)
 }
 
 func (s *Server) registerCUA(api *httpAPI) {

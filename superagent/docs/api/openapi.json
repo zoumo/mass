@@ -5480,6 +5480,11 @@
       }
     },
     "securitySchemes": {
+      "codeModeBearer": {
+        "description": "Core mcp-bridge.token credential for Code Mode MCP",
+        "scheme": "bearer",
+        "type": "http"
+      },
       "massdBearer": {
         "description": "Core admin.token credential for embedded MASS",
         "scheme": "bearer",
@@ -13357,6 +13362,145 @@
         "summary": "Check that massd can admit requests",
         "tags": [
           "massd"
+        ]
+      }
+    },
+    "/apis/mcp/code-mode": {
+      "post": {
+        "operationId": "callCodeModeMcp",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "MCP-Protocol-Version",
+            "required": true,
+            "schema": {
+              "enum": [
+                "2026-07-28"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Mcp-Method",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required for tools/call. Mirrors params.name.",
+            "in": "header",
+            "name": "Mcp-Name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpHTTPResponse"
+                }
+              }
+            },
+            "description": "JSON-RPC reply"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/McpHTTPResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CoreHTTPError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Invalid request or protocol version"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "MCP bridge credential required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpHTTPResponse"
+                }
+              }
+            },
+            "description": "MCP method not found"
+          },
+          "405": {
+            "description": "Only POST is supported"
+          },
+          "413": {
+            "description": "Request exceeds 32 MiB"
+          },
+          "415": {
+            "description": "Content-Type must be application/json"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core unavailable"
+          }
+        },
+        "security": [
+          {
+            "codeModeBearer": []
+          }
+        ],
+        "summary": "Exchange stateless MCP 2026-07-28 JSON-RPC messages with mass-superagent",
+        "tags": [
+          "MCP"
         ]
       }
     },
