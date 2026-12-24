@@ -90,11 +90,12 @@ func (s *Store) claimStop(ctx context.Context, bindingID string) (sessionpkg.Sto
 }
 
 func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
-	unlock, locked := s.store.trySessionLifecycle(b.SessionUID)
-	if !locked {
-		return
+	if b.SessionUID != "" {
+		if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
+			return
+		}
+		defer s.store.sessionInputs.Delete(b.SessionUID)
 	}
-	defer unlock()
 	stop, err := s.store.claimStop(life, b.ID)
 	if err != nil {
 		return

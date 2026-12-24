@@ -463,6 +463,8 @@ configuration or identity mismatches settle `stop.status` to `blocked`. When
 otherwise `stop.status` settles to `unknown` (with `stop_response_unconfirmed`
 when the RPC response is unconfirmed). Stop control runs
 ahead of the binding's next input without waiting for the aggregation window.
+It can target the old work while a Chat cancel is still in flight. Preparation
+of the reopened Session still waits for that in-flight control to finish.
 An interrupted in-flight Stop remains `unknown` across restart. Core reads
 back the original Session if it still owns the target; it does not resend
 Cancel, which cannot be conditioned on the original native turn. Idle,
@@ -480,9 +482,12 @@ arguments or a stale revision produce a conflict.
 Core drains stops and checks the saved Session identity and configuration. An
 observed, versioned `offline/session_owner_released` on the same Session can
 permit resuming that Ticket without a Core `close` record. It does not prove
-isolation for a different writer. For a queued request, Core unarchives the
-Ticket Session, reads it back, and resumes without input if needed. Core verifies
-the online owner and applied configuration before delivering the request.
+isolation for a different writer. If Stop was blocked against an offline
+Session on a shared Runtime, the released attachment does not settle the old
+work; the handoff still requires explicit release. For a queued request, Core
+unarchives the Ticket Session, reads it back, and resumes without input if
+needed. Core verifies the online owner and applied configuration before
+delivering the request.
 An online handoff still requires release: for local Claude on macOS and Linux,
 Core closes the idle controller with a version precondition. For shared Codex,
 Idle, a reply and attachment disconnect leave the writer unverified. An Operator
