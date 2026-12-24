@@ -809,6 +809,217 @@ func TestMCPBridgeRetriesOnceOn401WhenTokenRotated(t *testing.T) {
 	require.NotContains(t, string(raw), newToken)
 }
 
+func TestMCPBridgeReplyIssueCommitThenDisconnectDeduplicates(t *testing.T) {
+	const token1 = "reply-dedup-token-1-12345678901234567890"
+	const token2 = "reply-dedup-token-2-12345678901234567890"
+	dir := t.TempDir()
+	tokenFile1 := writeTokenFile(t, dir, "token1", token1, 0o600)
+	tokenFile2 := writeTokenFile(t, dir, "token2", token2, 0o600)
+	bridgeFile := filepath.Join(dir, mcppkg.BridgeFileName)
+
+	var (
+		mu              sync.Mutex
+		seenOpIDs       []string
+		eventsByID      = map[string]string{}
+		createdEventIDs []string
+	)
+	commitReply := func(opID, contentDigest string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		seenOpIDs = append(seenOpIDs, opID)
+		// Mirror ticket.Service.replyIssue: generate a fresh ID only when absent/empty.
+		if opID == "" {
+			opID = model.NewID("reply")
+		}
+		eventID := model.CreationKey("evt", "binding-1", opID)
+		if existing, ok := eventsByID[eventID]; ok {
+			if existing != contentDigest {
+				return "", model.Problem("conflict", "operationId already used for another reply")
+			}
+			return eventID, nil
+		}
+		eventsByID[eventID] = contentDigest
+		createdEventIDs = append(createdEventIDs, eventID)
+		return eventID, nil
+	}
+	decodeReplyCall := func(r *http.Request) (mcppkg.Request, string, string, error) {
+		var req mcppkg.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return req, "", "", err
+		}
+		var params struct {
+			Name      string `json:"name"`
+			Arguments struct {
+				Tool      string          `json:"tool"`
+				Arguments json.RawMessage `json:"arguments"`
+			} `json:"arguments"`
+		}
+		if err := json.Unmarshal(*req.Params, &params); err != nil {
+			return req, "", "", err
+		}
+		if params.Name != mcppkg.CodeModeToolExecute || params.Arguments.Tool != "reply_issue" {
+			return req, "", "", model.Problem("invalid_argument", "unexpected tool call")
+		}
+		var replyArgs struct {
+			OperationID string          `json:"operationId"`
+			Content     json.RawMessage `json:"content"`
+		}
+		if err := json.Unmarshal(params.Arguments.Arguments, &replyArgs); err != nil {
+			return req, "", "", err
+		}
+		return req, replyArgs.OperationID, string(replyArgs.Content), nil
+	}
+
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token2 {
+			t.Errorf("srv2 unexpected Authorization header: %q", r.Header.Get("Authorization"))
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		req, opID, content, err := decodeReplyCall(r)
+		if err != nil {
+			t.Errorf("srv2 decodeReplyCall: %v", err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		eventID, err := commitReply(opID, content)
+		if err != nil {
+			t.Errorf("srv2 commitReply: %v", err)
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		payload, err := json.Marshal(map[string]any{"event_id": eventID})
+		if err != nil {
+			t.Errorf("srv2 marshal payload: %v", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      req.ID,
+			"result": map[string]any{
+				"content":           []*mcp.TextContent{{Text: string(payload)}},
+				"structuredContent": json.RawMessage(payload),
+				"isError":           false,
+				"resultType":        "complete",
+				"_meta": map[string]any{
+					mcp.MetaKeyServerInfo: mcp.Implementation{Name: mcppkg.BridgeServerName, Version: "v1"},
+				},
+			},
+		})
+	}))
+	t.Cleanup(srv2.Close)
+
+	srv1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token1 {
+			t.Errorf("srv1 unexpected Authorization header: %q", r.Header.Get("Authorization"))
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_, opID, content, err := decodeReplyCall(r)
+		if err != nil {
+			t.Errorf("srv1 decodeReplyCall: %v", err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if _, err := commitReply(opID, content); err != nil {
+			t.Errorf("srv1 commitReply: %v", err)
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		// Rotate bridge file to listener #2 backed by the same store, then drop TCP before response headers.
+		data, err := json.Marshal(mcppkg.BridgeConfig{CoreURL: srv2.URL, TokenFile: tokenFile2})
+		if err != nil {
+			t.Errorf("srv1 marshal bridge config: %v", err)
+			return
+		}
+		if err := os.WriteFile(bridgeFile, append(data, '\n'), 0o600); err != nil {
+			t.Errorf("srv1 write bridge config: %v", err)
+			return
+		}
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Errorf("srv1 ResponseWriter does not implement http.Hijacker")
+			return
+		}
+		conn, _, err := hj.Hijack()
+		if err != nil {
+			t.Errorf("srv1 hijack: %v", err)
+			return
+		}
+		_ = conn.Close()
+	}))
+	t.Cleanup(srv1.Close)
+
+	writeBridgeFileAtomic(t, bridgeFile, mcppkg.BridgeConfig{CoreURL: srv1.URL, TokenFile: tokenFile1})
+	bridge := newMCPBridge(bridgeFile, "")
+
+	resp := bridge.handleLine(t.Context(), mustMarshalJSON(t, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      12,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": mcppkg.CodeModeToolExecute,
+			"arguments": map[string]any{
+				"tool": "reply_issue",
+				"arguments": map[string]any{
+					"content": map[string]any{"blocks": []any{map[string]any{"type": "text", "text": "done"}}},
+				},
+			},
+			"_meta": map[string]any{mcppkg.CodexThreadMetaKey: "reply-dedup-thread"},
+		},
+	}))
+	require.NotNil(t, resp)
+	require.Nil(t, resp.Error)
+
+	mu.Lock()
+	require.Len(t, seenOpIDs, 2)
+	require.NotEmpty(t, seenOpIDs[0])
+	require.True(t, len(seenOpIDs[0]) > len("reply_") && seenOpIDs[0][:len("reply_")] == "reply_")
+	require.Equal(t, seenOpIDs[0], seenOpIDs[1])
+	require.Len(t, createdEventIDs, 1)
+	originalEventID := createdEventIDs[0]
+	mu.Unlock()
+
+	raw, err := json.Marshal(resp.Result)
+	require.NoError(t, err)
+	var result struct {
+		IsError           bool `json:"isError"`
+		StructuredContent struct {
+			EventID string `json:"event_id"`
+		} `json:"structuredContent"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &result))
+	require.False(t, result.IsError)
+	require.Equal(t, originalEventID, result.StructuredContent.EventID)
+}
+
+func TestEnsureReplyIssueOperationIDPreservesExplicitAndUnrelated(t *testing.T) {
+	// Explicit empty string must not be overwritten so Core validation remains intact.
+	emptyOp := json.RawMessage(`{"tool":"reply_issue","arguments":{"operationId":"","content":{"blocks":[]}}}`)
+	require.Equal(t, emptyOp, ensureReplyIssueOperationID(mcppkg.CodeModeToolExecute, emptyOp))
+
+	// Explicit non-string value must not be overwritten.
+	nonStringOp := json.RawMessage(`{"tool":"reply_issue","arguments":{"operationId":123,"content":{"blocks":[]}}}`)
+	require.Equal(t, nonStringOp, ensureReplyIssueOperationID(mcppkg.CodeModeToolExecute, nonStringOp))
+
+	// Explicit valid operationId must be preserved.
+	explicitOp := json.RawMessage(`{"tool":"reply_issue","arguments":{"operationId":"my-op-1","content":{"blocks":[]}}}`)
+	require.Equal(t, explicitOp, ensureReplyIssueOperationID(mcppkg.CodeModeToolExecute, explicitOp))
+
+	// Unrelated tool must not be mutated.
+	otherTool := json.RawMessage(`{"tool":"create_ticket","arguments":{"title":"t","template":"default"}}`)
+	require.Equal(t, otherTool, ensureReplyIssueOperationID(mcppkg.CodeModeToolExecute, otherTool))
+
+	// Non-execute MCP tool must not be mutated.
+	require.Equal(t, emptyOp, ensureReplyIssueOperationID(mcppkg.CodeModeToolSearch, emptyOp))
+
+	// Invalid/missing nested arguments must not be mutated.
+	noArgs := json.RawMessage(`{"tool":"reply_issue"}`)
+	require.Equal(t, noArgs, ensureReplyIssueOperationID(mcppkg.CodeModeToolExecute, noArgs))
+}
+
 func TestMCPBridgeServeExitsPromptlyOnContextCancel(t *testing.T) {
 	pr, pw := io.Pipe()
 	defer func() { _ = pw.Close() }()

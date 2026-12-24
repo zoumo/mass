@@ -450,12 +450,13 @@ func classifyCodexMCPEntry(raw string, spec codeModeEntrySpec) (mcpEntryState, s
 	if len(t.Env) > 0 || len(t.EnvVars) > 0 || (t.Cwd != nil && *t.Cwd != "") || t.URL != "" {
 		return mcpEntryUnmanaged, "entry contains custom environment, cwd, or URL settings", nil
 	}
-	if !isManagedSuperagentCommand(t.Command, t.Args) {
-		return mcpEntryUnmanaged, "command does not match Superagent Code Mode MCP format", nil
-	}
 	enabled := parsed.Enabled == nil || *parsed.Enabled
 	if enabled && t.Command == spec.command && slices.Equal(t.Args, spec.args) {
 		return mcpEntryMatches, "", nil
+	}
+	bridgeFile, ok := parseManagedBridgeArgsSlice(t.Args)
+	if !ok || !isOwnedStaleCodeModeEntry(t.Command, bridgeFile, spec, !enabled) {
+		return mcpEntryUnmanaged, "command does not match Superagent Code Mode MCP format", nil
 	}
 	return mcpEntryManagedStale, "", nil
 }
@@ -498,30 +499,41 @@ func classifyClaudeMCPEntry(raw string, spec codeModeEntrySpec) (mcpEntryState, 
 	if hasEnv {
 		return mcpEntryUnmanaged, "entry contains custom environment settings", nil
 	}
-	bridgeFile, ok := parseManagedBridgeArgsLine(argsRaw, spec.bridgeFile)
-	if !ok || !isSuperagentBinary(command) {
-		return mcpEntryUnmanaged, "command does not match Superagent Code Mode MCP format", nil
-	}
-	if command == spec.command && bridgeFile == spec.bridgeFile {
+	if command == spec.command && argsRaw == "mcp --bridge-file "+spec.bridgeFile {
 		return mcpEntryMatches, "", nil
+	}
+	bridgeFile, ok := parseManagedBridgeArgsLine(argsRaw, spec.bridgeFile)
+	if !ok || !isOwnedStaleCodeModeEntry(command, bridgeFile, spec, false) {
+		return mcpEntryUnmanaged, "command does not match Superagent Code Mode MCP format", nil
 	}
 	return mcpEntryManagedStale, "", nil
 }
 
-func isSuperagentBinary(command string) bool {
-	if command == "" {
-		return false
+func parseManagedBridgeArgsSlice(args []string) (string, bool) {
+	if len(args) != 3 || args[0] != "mcp" || args[1] != "--bridge-file" {
+		return "", false
 	}
-	return strings.Contains(strings.ToLower(filepath.Base(command)), "superagent")
+	bridgeFile := strings.TrimSpace(args[2])
+	if bridgeFile == "" || strings.HasPrefix(bridgeFile, "-") {
+		return "", false
+	}
+	return bridgeFile, true
 }
 
-func isManagedSuperagentCommand(command string, args []string) bool {
-	return isSuperagentBinary(command) &&
-		len(args) == 3 &&
-		args[0] == "mcp" &&
-		args[1] == "--bridge-file" &&
-		strings.TrimSpace(args[2]) != "" &&
-		!strings.HasPrefix(args[2], "-")
+func isOwnedStaleCodeModeEntry(existingCmd, existingBridgeFile string, spec codeModeEntrySpec, disabled bool) bool {
+	if existingCmd == "" || existingBridgeFile == "" {
+		return false
+	}
+	if disabled && existingCmd == spec.command && existingBridgeFile == spec.bridgeFile {
+		return true
+	}
+	// Same installed binary switching dataDir.
+	if existingCmd == spec.command && filepath.Base(existingBridgeFile) == mcppkg.BridgeFileName {
+		return true
+	}
+	// Binary moved/upgraded while pointing at this Core's exact bridge file.
+	existingBase := filepath.Base(existingCmd)
+	return existingBridgeFile == spec.bridgeFile && (existingBase == filepath.Base(spec.command) || existingBase == "superagent")
 }
 
 func parseManagedBridgeArgsLine(raw, expectedBridgeFile string) (string, bool) {

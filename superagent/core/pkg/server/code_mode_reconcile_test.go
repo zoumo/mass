@@ -339,12 +339,75 @@ func TestClassifyClaudeMCPEntryAllowsDashInExpectedBridgePath(t *testing.T) {
 	require.Equal(t, mcpEntryUnmanaged, state)
 }
 
+func TestCodeModeReconcileRenamedBinaryIdempotency(t *testing.T) {
+	env := newFakeMCPCLIEnv(t)
+	_, codexHome, claudeDir := isolateHostEnv(t, env.binDir)
+	binPath := fakeSuperagentBinary(t, "mass-core")
+
+	cfg := testStoreConfig(t)
+	cfg.Features.CodeModeCoreTools = true
+	cfg.codeModeBinaryPath = binPath
+	bridgeFile := cfg.MCPBridgeConfigPath()
+
+	// Startup #1 installs the renamed binary entry.
+	require.NoError(t, cfg.reconcileCodeModeMCP(t.Context()))
+	require.Equal(t, []string{
+		"claude:mcp:get",
+		"claude:mcp:add",
+		"codex:mcp:get",
+		"codex:mcp:add",
+	}, callActions(env.calls(t)))
+	require.Equal(t, binPath, env.getState(t, "codex", codexHome).Command)
+	require.Equal(t, []string{"mcp", "--bridge-file", bridgeFile}, env.getState(t, "codex", codexHome).Args)
+	require.Equal(t, binPath, env.getState(t, "claude", claudeDir).Command)
+	require.Equal(t, []string{"mcp", "--bridge-file", bridgeFile}, env.getState(t, "claude", claudeDir).Args)
+
+	// Startup #2 matches with zero remove/add invocations.
+	env.resetCalls(t)
+	require.NoError(t, cfg.reconcileCodeModeMCP(t.Context()))
+	require.Equal(t, []string{
+		"claude:mcp:get",
+		"codex:mcp:get",
+	}, callActions(env.calls(t)))
+}
+
 func TestCodeModeReconcileUpdatesStaleManagedEntries(t *testing.T) {
-	t.Run("binary path changed", func(t *testing.T) {
+	t.Run("binary moved with matching basename", func(t *testing.T) {
 		env := newFakeMCPCLIEnv(t)
 		_, codexHome, claudeDir := isolateHostEnv(t, env.binDir)
-		oldBin := fakeSuperagentBinary(t, "superagent-old")
-		newBin := fakeSuperagentBinary(t, "superagent-new")
+		oldBin := fakeSuperagentBinary(t, "mass-core")
+		newBin := fakeSuperagentBinary(t, "mass-core")
+
+		cfg := testStoreConfig(t)
+		cfg.Features.CodeModeCoreTools = true
+		cfg.codeModeBinaryPath = newBin
+		bridgeFile := cfg.MCPBridgeConfigPath()
+
+		env.setState(t, "codex", codexHome, fakeMCPState{
+			Present: true, Transport: "stdio", Command: oldBin, Args: []string{"mcp", "--bridge-file", bridgeFile},
+		})
+		env.setState(t, "claude", claudeDir, fakeMCPState{
+			Present: true, Transport: "stdio", Command: oldBin, Args: []string{"mcp", "--bridge-file", bridgeFile},
+		})
+
+		require.NoError(t, cfg.reconcileCodeModeMCP(t.Context()))
+		require.Equal(t, []string{
+			"claude:mcp:get",
+			"claude:mcp:remove",
+			"claude:mcp:add",
+			"codex:mcp:get",
+			"codex:mcp:remove",
+			"codex:mcp:add",
+		}, callActions(env.calls(t)))
+		require.Equal(t, newBin, env.getState(t, "codex", codexHome).Command)
+		require.Equal(t, newBin, env.getState(t, "claude", claudeDir).Command)
+	})
+
+	t.Run("binary upgraded from superagent basename", func(t *testing.T) {
+		env := newFakeMCPCLIEnv(t)
+		_, codexHome, claudeDir := isolateHostEnv(t, env.binDir)
+		oldBin := fakeSuperagentBinary(t, "superagent")
+		newBin := fakeSuperagentBinary(t, "mass-core")
 
 		cfg := testStoreConfig(t)
 		cfg.Features.CodeModeCoreTools = true
@@ -379,7 +442,7 @@ func TestCodeModeReconcileUpdatesStaleManagedEntries(t *testing.T) {
 		cfg := testStoreConfig(t)
 		cfg.Features.CodeModeCoreTools = true
 		cfg.codeModeBinaryPath = binPath
-		oldBridge := filepath.Join(t.TempDir(), "old-mcp-bridge.json")
+		oldBridge := filepath.Join(t.TempDir(), mcppkg.BridgeFileName)
 
 		env.setState(t, "codex", codexHome, fakeMCPState{
 			Present: true, Transport: "stdio", Command: binPath, Args: []string{"mcp", "--bridge-file", oldBridge},
@@ -392,53 +455,142 @@ func TestCodeModeReconcileUpdatesStaleManagedEntries(t *testing.T) {
 		require.Equal(t, []string{"mcp", "--bridge-file", cfg.MCPBridgeConfigPath()}, env.getState(t, "codex", codexHome).Args)
 		require.Equal(t, []string{"mcp", "--bridge-file", cfg.MCPBridgeConfigPath()}, env.getState(t, "claude", claudeDir).Args)
 	})
+
+	t.Run("codex disabled exact entry re-enabled", func(t *testing.T) {
+		env := newFakeMCPCLIEnv(t)
+		_, codexHome, claudeDir := isolateHostEnv(t, env.binDir)
+		binPath := fakeSuperagentBinary(t, "mass-core")
+
+		cfg := testStoreConfig(t)
+		cfg.Features.CodeModeCoreTools = true
+		cfg.codeModeBinaryPath = binPath
+		bridgeFile := cfg.MCPBridgeConfigPath()
+		disabled := false
+
+		env.setState(t, "codex", codexHome, fakeMCPState{
+			Present: true, Enabled: &disabled, Transport: "stdio", Command: binPath, Args: []string{"mcp", "--bridge-file", bridgeFile},
+		})
+		env.setState(t, "claude", claudeDir, fakeMCPState{
+			Present: true, Transport: "stdio", Command: binPath, Args: []string{"mcp", "--bridge-file", bridgeFile},
+		})
+
+		require.NoError(t, cfg.reconcileCodeModeMCP(t.Context()))
+		require.Equal(t, []string{
+			"claude:mcp:get",
+			"codex:mcp:get",
+			"codex:mcp:remove",
+			"codex:mcp:add",
+		}, callActions(env.calls(t)))
+		state := env.getState(t, "codex", codexHome)
+		require.True(t, state.Present)
+		require.NotNil(t, state.Enabled)
+		require.True(t, *state.Enabled)
+	})
 }
 
 func TestCodeModeReconcileRefusesUnmanagedConflicts(t *testing.T) {
 	cases := []struct {
 		name     string
 		provider string
-		state    fakeMCPState
+		state    func(bridgeFile string) fakeMCPState
 	}{
 		{
 			name:     "codex non-superagent command",
 			provider: "codex",
-			state:    fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/bin/node", Args: []string{"server.js"}},
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/bin/node", Args: []string{"server.js"}}
+			},
 		},
 		{
 			name:     "codex http transport",
 			provider: "codex",
-			state:    fakeMCPState{Present: true, Transport: "http", URL: "https://example.com/mcp"},
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "http", URL: "https://example.com/mcp"}
+			},
 		},
 		{
 			name:     "codex superagent without bridge-file",
 			provider: "codex",
-			state:    fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/local/bin/superagent", Args: []string{"serve"}},
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/local/bin/superagent", Args: []string{"serve"}}
+			},
 		},
 		{
 			name:     "codex managed with custom env",
 			provider: "codex",
-			state:    fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/local/bin/superagent", Args: []string{"mcp", "--bridge-file", "/tmp/b.json"}, Env: map[string]string{"FOO": "bar"}},
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/local/bin/superagent", Args: []string{"mcp", "--bridge-file", "/tmp/b.json"}, Env: map[string]string{"FOO": "bar"}}
+			},
+		},
+		{
+			name:     "codex wrapper with custom bridge",
+			provider: "codex",
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/opt/custom/superagent-wrapper", Args: []string{"mcp", "--bridge-file", "/custom.json"}}
+			},
+		},
+		{
+			name:     "codex wrapper with current bridge",
+			provider: "codex",
+			state: func(bridgeFile string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/opt/custom/superagent-wrapper", Args: []string{"mcp", "--bridge-file", bridgeFile}}
+			},
+		},
+		{
+			name:     "codex other superagent with custom bridge",
+			provider: "codex",
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/local/bin/superagent", Args: []string{"mcp", "--bridge-file", "/custom.json"}}
+			},
 		},
 		{
 			name:     "claude non-user scope",
 			provider: "claude",
-			state:    fakeMCPState{Present: true, Scope: "Project config (shared via .mcp.json)", Transport: "stdio", Command: "/usr/local/bin/superagent", Args: []string{"mcp", "--bridge-file", "/tmp/b.json"}},
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Scope: "Project config (shared via .mcp.json)", Transport: "stdio", Command: "/usr/local/bin/superagent", Args: []string{"mcp", "--bridge-file", "/tmp/b.json"}}
+			},
 		},
 		{
 			name:     "claude http transport",
 			provider: "claude",
-			state:    fakeMCPState{Present: true, Transport: "http", URL: "https://example.com/mcp"},
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "http", URL: "https://example.com/mcp"}
+			},
 		},
 		{
 			name:     "claude non-superagent command",
 			provider: "claude",
-			state:    fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/bin/python3", Args: []string{"mcp", "--bridge-file", "/tmp/b.json"}},
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/bin/python3", Args: []string{"mcp", "--bridge-file", "/tmp/b.json"}}
+			},
 		},
 		{
 			name:     "claude extra flag",
 			provider: "claude",
-			state:    fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/local/bin/superagent", Args: []string{"mcp", "--bridge-file", "/tmp/b.json", "--extra"}},
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/local/bin/superagent", Args: []string{"mcp", "--bridge-file", "/tmp/b.json", "--extra"}}
+			},
+		},
+		{
+			name:     "claude wrapper with custom bridge",
+			provider: "claude",
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/opt/custom/superagent-wrapper", Args: []string{"mcp", "--bridge-file", "/custom.json"}}
+			},
+		},
+		{
+			name:     "claude wrapper with current bridge",
+			provider: "claude",
+			state: func(bridgeFile string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/opt/custom/superagent-wrapper", Args: []string{"mcp", "--bridge-file", bridgeFile}}
+			},
+		},
+		{
+			name:     "claude other superagent with custom bridge",
+			provider: "claude",
+			state: func(string) fakeMCPState {
+				return fakeMCPState{Present: true, Transport: "stdio", Command: "/usr/local/bin/superagent", Args: []string{"mcp", "--bridge-file", "/custom.json"}}
+			},
 		},
 	}
 	for _, tc := range cases {
@@ -454,7 +606,7 @@ func TestCodeModeReconcileRefusesUnmanagedConflicts(t *testing.T) {
 			if tc.provider == "claude" {
 				targetDir = claudeDir
 			}
-			env.setState(t, tc.provider, targetDir, tc.state)
+			env.setState(t, tc.provider, targetDir, tc.state(cfg.MCPBridgeConfigPath()))
 			// Pin the other provider to exact match so we isolate the conflict.
 			if tc.provider == "codex" {
 				env.setState(t, "claude", claudeDir, fakeMCPState{
