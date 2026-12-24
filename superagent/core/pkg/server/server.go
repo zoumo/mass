@@ -155,6 +155,11 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	if err := c.writeMCPBridgeConfig(l.Addr()); err != nil {
 		return nil, err
 	}
+	if c.Features.CodeModeCoreTools {
+		if err := c.reconcileCodeModeMCP(ctx); err != nil {
+			return nil, err
+		}
+	}
 	host, _, _ := net.SplitHostPort(c.Listen)
 	_, port, _ := net.SplitHostPort(l.Addr().String())
 	s := &Server{

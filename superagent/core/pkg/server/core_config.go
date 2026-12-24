@@ -46,6 +46,7 @@ type Config struct {
 	IdleReminderDelay    time.Duration                                  `mapstructure:"idleReminderDelay"`
 	WatchdogLogger       *slog.Logger                                   `mapstructure:"-"`
 	HTTPLogger           *slog.Logger                                   `mapstructure:"-"`
+	codeModeBinaryPath   string
 }
 
 func LoadConfig(path string) (Config, error) {
