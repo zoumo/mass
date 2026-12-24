@@ -540,8 +540,8 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			outcome = b.State
 		}
 	}
-	waitForInput := func() {
-		b.LastError, b.NextAttemptAt = "session_archived", after(2*time.Second)
+	waitForInput := func(reason string) {
+		b.LastError, b.NextAttemptAt = reason, after(2*time.Second)
 		record()
 	}
 	failure := func(reason string) {
@@ -639,6 +639,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return
 		}
 	}
+	reuseReleasedTicket := false
 	if b.HandoffPending && err == nil {
 		if !sessionpkg.BindingMatches(b, spec, found) {
 			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
@@ -646,11 +647,13 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return
 		}
 
-		if !writerReleased(b) {
+		reuseReleasedTicket = b.Role == "ticket" && !b.PreviousOwnerUnknown && b.SessionID != "" && b.SessionUID != "" &&
+			found.Metadata.ResourceVersion != "" && found.Status.State == "offline" && found.Status.Reason == resource.SessionReasonOwnerReleased
+		if !reuseReleasedTicket && !writerReleased(b) {
 			retry(&runtime.OperationError{Code: "conflict", Reason: "session_writer_unconfirmed"})
 			return
 		}
-		if b.Close == nil && !sessionpkg.ResumeRecoveryMissing(found) {
+		if !reuseReleasedTicket && b.Close == nil && !sessionpkg.ResumeRecoveryMissing(found) {
 			if ownedOnlineSession(found) && found.Status.State == "idle" {
 				if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
 					return
@@ -736,7 +739,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		}
 		offline := found.Status.State == "offline" || ownershipUnconfirmed(found)
 		wake := chatPrompt
-		if offline {
+		if offline || found.Spec.Archived {
 			if !wake {
 				wake, err = s.store.hasPendingInput(ctx, b)
 				if err != nil {
@@ -744,8 +747,39 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 					return
 				}
 			}
-			if found.Spec.Archived && !wake {
-				waitForInput()
+			if !wake && found.Spec.Archived {
+				waitForInput("session_archived")
+				return
+			}
+			if !wake && b.Role == "ticket" {
+				waitForInput("session_offline")
+				return
+			}
+		}
+		if b.Role == "ticket" && !chatPrompt && found.Spec.Archived && !sessionpkg.ResumeRecoveryMissing(found) {
+			phase = "unarchive"
+			original := resource.SessionRef{SessionID: found.Status.SessionID}
+			if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
+				return
+			}
+			unarchiveErr := c.UnarchiveSession(call, original, nil)
+			var observed resource.Session
+			if err := readBack(original, &observed); err != nil {
+				retry(errors.Join(unarchiveErr, err))
+				return
+			}
+			if !validateSnapshot(observed) {
+				return
+			}
+			if observed.Spec.Archived {
+				retry(cmp.Or[error](unarchiveErr, model.Problem("conflict", "Session remains archived")))
+				return
+			}
+			found = observed
+			offline = found.Status.State == "offline" || ownershipUnconfirmed(found)
+			if reuseReleasedTicket && offline && !sessionpkg.ResumeRecoveryMissing(found) &&
+				(found.Status.Reason != resource.SessionReasonOwnerReleased || found.Metadata.ResourceVersion == "") {
+				retry(&runtime.OperationError{Code: "conflict", Reason: "session_writer_unconfirmed"})
 				return
 			}
 		}
@@ -770,10 +804,14 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 				return
 			}
 			err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{
-				RequireUnarchived: !wake,
+				RequireUnarchived: !wake || b.Role == "ticket" && !chatPrompt && !found.Spec.Archived,
 			}, &resumed)
 			if err == nil {
-				found = resumed.Session
+				if b.Role == "ticket" {
+					err = readBack(original, &found)
+				} else {
+					found = resumed.Session
+				}
 			}
 			if err != nil {
 				b.Recovery.Resume = resumeDiagnostic(err)
@@ -781,7 +819,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 				// attempt for durable input and unresolved earlier calls.
 				if chatPrompt && firstResume && found.Spec.Archived && temporaryResumeRejection(err) && !s.store.hasOutstandingInput(ctx, b) {
 					b.Recovery.ResumeStartedAt = ""
-					waitForInput()
+					waitForInput("session_archived")
 					return
 				}
 				if unknown && b.Recovery.Resume.Classification == "outcome_unknown" {

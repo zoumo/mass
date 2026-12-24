@@ -72,15 +72,24 @@ func (s *Store) hasOutstandingInput(ctx context.Context, b sessionpkg.SessionBin
 // A restart also prepares idle bindings. Only current, unsent work can
 // restore archive visibility. A missing receipt is not a new input.
 func (s *Store) hasPendingInput(ctx context.Context, b sessionpkg.SessionBinding) (bool, error) {
-	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return s.pendingInput(ctx, tx, b)
+	pending, err := s.pendingInput(ctx, tx, b)
+	if err != nil {
+		return false, err
+	}
+	return pending, tx.Commit()
 }
 
 func (s *Store) pendingInput(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (bool, error) {
+	if b.Role == "issue" || b.Role == "ticket" {
+		if err := settleParticipantEvents(ctx, tx, b); err != nil {
+			return false, err
+		}
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+` FROM internal_events
  WHERE receiver_kind=? AND receiver_id=? AND delivery_status='pending' AND kind NOT IN (?,?)
  ORDER BY seq`, b.Role, b.EventRecipientID(), replyReminderKind, contextSupplement)
@@ -122,7 +131,8 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+`
  FROM internal_events WHERE receiver_kind=? AND receiver_id=?
  AND delivery_status IN ('pending','dispatching')
- ORDER BY delivery_status='pending' DESC, attempts->>'$[#-1].deferredBy' IS NOT NULL, seq`, b.Role, b.EventRecipientID())
+ ORDER BY delivery_status='pending' DESC,
+ CASE WHEN ? THEN kind=? ELSE attempts->>'$[#-1].deferredBy' IS NOT NULL END, seq`, b.Role, b.EventRecipientID(), perEvent, replyReminderKind)
 	if err != nil {
 		return batch, err
 	}
@@ -499,7 +509,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBind
 		if pending {
 			return model.Problem("conflict", "new input arrived during reconciliation")
 		}
-	} else {
+	} else if b.Role == "router" {
 		// Preserve prior evidence, but never replay older work behind a new input.
 		_, err = tx.ExecContext(ctx, `UPDATE internal_events
  SET attempts=json_set(attempts,'$[#-1].deferredBy',?)
