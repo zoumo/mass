@@ -325,6 +325,44 @@ for (const deleted of [false, true]) {
   })
 }
 
+for (const change of ['rename', 'move'] as const) {
+  test(`restores filtered-board focus with an unfinished lane after a Ticket ${change}`, async ({ page }) => {
+    let revision = '1'
+    let tickets = [...rows('active', 125), ...rows('blocked', 63)].map(row => ({ ...row, title: 'Candidate ' + row.title }))
+    const id = 'active-65'
+    await mockBoard(page, () => ({ tickets }), { revision: () => revision })
+    await page.route(url => url.pathname.startsWith('/apis/core/v1/tickets/'), route => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-1)
+      const record = tickets.find(row => row.id === id)
+      return record ? route.fulfill({ json: record }) : route.fulfill({ status: 404 })
+    })
+    await page.goto('/console/board?search=Candidate')
+    await page.getByRole('button', { name: '暂停自动刷新' }).click()
+    const active = page.getByRole('region', { name: '进行中' })
+    const blocked = page.getByRole('region', { name: '已阻塞' })
+    const cards = active.getByRole('link')
+    await expect(cards).toHaveCount(50)
+    await bottom(active)
+    await expect(cards).toHaveCount(100)
+    const selected = cards.filter({ hasText: 'Candidate active 65' })
+    await selected.click()
+    await expect(page).toHaveURL('/console/ticket?id=' + id)
+
+    const record = tickets.find(row => row.id === id)!
+    const otherTickets = tickets.filter(row => row.id !== id)
+    tickets = [...otherTickets, change === 'rename'
+      ? { ...record, title: 'No longer matches' }
+      : { ...record, status: 'blocked' }]
+    revision = '2'
+    await page.getByRole('link', { name: '返回看板' }).click()
+    await expect(page.getByRole('searchbox')).toHaveValue('Candidate')
+    await expect(cards).toHaveCount(124)
+    await expect(blocked.getByRole('link')).toHaveCount(50)
+    if (change === 'rename') await expect(cards.filter({ hasText: 'Candidate active 66' })).toBeFocused()
+    else await expect(page.locator('.lane-card:focus')).toHaveCount(0)
+  })
+}
+
 test('a queued refresh rebuilds the requested depth after a stale cursor and mixed revisions', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.clock.install()
