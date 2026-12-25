@@ -284,6 +284,23 @@ func seedInterruptedRecovery(t *testing.T, f *corefixture.Fixture, binding sessi
 	require.NoError(t, db.Close())
 }
 
+func settleRouterReplacementBatch(t *testing.T, p *corefixture.Process, peer *nativeSubmitPeer, sessionID, routeID string) {
+	t.Helper()
+	recovered := corefixture.WorkEvents(t, p, "binding_recovered")
+	require.Len(t, recovered, 1)
+	call := peer.next(t, "turn/start")
+	require.Equal(t, sessionID, call.session)
+	decodeInternalBatch(t, call, routeID, recovered[0].ID)
+	for _, id := range []string{routeID, recovered[0].ID} {
+		require.Empty(t, corefixture.WaitWorkEvent(t, p, id, "dispatching").SentAt)
+	}
+	call.answer <- nativeSubmitAnswer{complete: true}
+	for _, id := range []string{routeID, recovered[0].ID} {
+		require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, id, "sent").SentAt)
+	}
+	corefixture.WaitRouteStatus(t, p, routeID, "sent")
+}
+
 func TestInterruptedRetryAfterMCPChange(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
@@ -329,13 +346,10 @@ func TestInterruptedRetryAfterMCPChange(t *testing.T) {
 	fresh := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, receipt.ReplacementSessionBindingID, fresh.ID)
 	require.Equal(t, router.Generation+1, fresh.Generation)
-	call := peer.next(t, "turn/start")
-	require.Equal(t, fresh.SessionID, call.session)
-	decodeInternalBatch(t, call, source.EventID)
-	call.answer <- nativeSubmitAnswer{complete: true}
-	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
+	settleRouterReplacementBatch(t, p, peer, fresh.SessionID, source.EventID)
 	require.Equal(t, receipt, corefixture.RecoverRoleBinding(t, p, operator, replace))
 	require.Len(t, corefixture.WorkEvents(t, p, "binding_recovered"), 1)
+	peer.quiet(t, 1200*time.Millisecond)
 }
 
 func TestChangedMCPRouterReplacement(t *testing.T) {
@@ -379,22 +393,10 @@ func TestChangedMCPRouterReplacement(t *testing.T) {
 	require.Len(t, *current.Spec.MCPServers, 1)
 	require.Equal(t, "superagent-router", (*current.Spec.MCPServers)[0].Name)
 	require.Equal(t, p.Endpoint+"/apis/mcp/router", (*current.Spec.MCPServers)[0].URL)
-	next := peer.next(t, "turn/start")
-	require.Equal(t, fresh.SessionID, next.session)
-	events := decodeInternalBatch(t, next, source.EventID)
-	next.answer <- nativeSubmitAnswer{complete: true}
-	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
-	recoveries := corefixture.WorkEvents(t, p, "binding_recovered")
-	require.Len(t, recoveries, 1)
-	if !slices.ContainsFunc(events, func(event corefixture.InternalEvent) bool { return event.ID == recoveries[0].ID }) {
-		note := peer.next(t, "turn/start")
-		require.Equal(t, fresh.SessionID, note.session)
-		decodeInternalBatch(t, note, recoveries[0].ID)
-		note.answer <- nativeSubmitAnswer{complete: true}
-	}
-	corefixture.WaitWorkEvent(t, p, recoveries[0].ID, "sent")
+	settleRouterReplacementBatch(t, p, peer, fresh.SessionID, source.EventID)
 	require.Equal(t, replaced, corefixture.RecoverRoleBinding(t, p, operator, recovery))
 	require.Len(t, corefixture.WorkEvents(t, p, "binding_recovered"), 1)
+	peer.quiet(t, 1200*time.Millisecond)
 	var old resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: legacy.Status.SessionID}, &old))
 	require.Equal(t, "offline", string(old.Status.State))

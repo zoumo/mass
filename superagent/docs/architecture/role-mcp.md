@@ -606,6 +606,12 @@ StartOrSteer. The batch retains the existing count and input size limits.
 Overflow and events arriving after the scan wait for a later round. Reply
 reminders still use a separate input and receipt.
 
+An active Ticket recovery can retry when its persisted backoff expires without
+starting another scan. Once ready, it can deliver the batch from its originating
+round's snapshot, without admitting newer events or changing the recovery window.
+Router replacement notices (`binding_recovered`) can share a batch with fresh
+pending route requests visible in the same round.
+
 Core selects `pending` events ahead of uncertain attempts. A confirmed unsent
 input can return to the pending queue. An unknown result stays `dispatching`
 with its event ID and attempt evidence.

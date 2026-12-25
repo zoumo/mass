@@ -116,12 +116,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.Equal(t, first, reviewInput.ID)
 	require.NotNil(t, reviewInput.Content)
 	require.Equal(t, corefixture.MarkdownReply("commit abc"), *reviewInput.Content)
-	injected := peer.next(t, "thread/inject_items")
-	require.Equal(t, reviewer.SessionID, injected.session)
-	decodeInternalBatch(t, injected, extra.NotificationEventID)
-	injected.accept()
-	corefixture.WaitWorkEvent(t, p, extra.NotificationEventID, "sent")
-	require.Contains(t, receive(reviewer.SessionID, verify.NotificationEventID), "Review abc")
+	require.Contains(t, receive(reviewer.SessionID, extra.NotificationEventID, verify.NotificationEventID), "Review abc")
 	mcpWorkError(t, verifier, "reply_issue", "not_found", ticketpkg.ReplyIssueRequest{
 		Content: corefixture.MarkdownReply("Unknown evidence"), Refs: []ticketpkg.EventReference{{Kind: "internal_event", ID: "missing"}},
 	})

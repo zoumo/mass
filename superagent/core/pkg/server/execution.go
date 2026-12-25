@@ -492,7 +492,7 @@ func (s *Store) markBindingFlag(ctx context.Context, b sessionpkg.SessionBinding
 	return err == nil && count == 1, nil
 }
 
-func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding, token string, spec resource.SessionSpec, chatPrompt bool) {
+func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding, token string, spec resource.SessionSpec, chatPrompt bool) (readyAfterRecovery bool, retryAt string) {
 	if s.store.telemetry.tracesEnabled {
 		parent := s.store.bindingCreationContext(ctx, b.ID)
 		if parent.IsValid() {
@@ -532,10 +532,15 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return
 		}
 	}
-	record := func() {
+	activeTicketRecovery := func() bool {
+		return !chatPrompt && b.Role == "ticket" && b.Recovery != nil && b.Recovery.ResumeStartedAt != ""
+	}
+	record := func() bool {
 		if s.store.updateBindingAtRevision(ctx, b, revision) == nil {
 			outcome = b.State
+			return true
 		}
+		return false
 	}
 	waitForInput := func(reason string) {
 		b.LastError, b.NextAttemptAt = reason, after(2*time.Second)
@@ -544,11 +549,14 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 	failure := func(reason string) {
 		b.State, b.LastError, b.NextAttemptAt = "pending", reason, after(2*time.Second)
 		// A stalled handoff needs attention even if no Resume was allowed.
-		if revision != 0 && sessionpkg.RecoveryExpired(cmp.Or(b.Recovery.ResumeStartedAt, b.Recovery.CreatedAt)) {
+		expired := revision != 0 && sessionpkg.RecoveryExpired(cmp.Or(b.Recovery.ResumeStartedAt, b.Recovery.CreatedAt))
+		if expired {
 			b.NextAttemptAt = after(15 * time.Second)
 			b.LastError += ":operator_review_required"
 		}
-		record()
+		if record() && !expired && activeTicketRecovery() {
+			retryAt = b.NextAttemptAt
+		}
 	}
 	phase := "read"
 	retry := func(err error) {
@@ -943,7 +951,8 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 	b.State, b.LastError, b.NextAttemptAt = "ready", "", ""
 	b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
 	readRuntime(found)
-	record()
+	readyAfterRecovery = record() && activeTicketRecovery()
+	return
 }
 
 // The local Claude driver waits for process exit. Close only the idle version we observed.
@@ -1031,7 +1040,7 @@ func (s *Server) coordinate(ctx context.Context) {
 		if !time.Now().Before(nextObservation) {
 			nextObservation = time.Now().Add(2 * time.Second)
 			for _, candidate := range s.ticketObservationCandidates(ctx) {
-				if !s.startReconciliation(ctx, &running, tickets.slots, candidate.id, throughSeq) {
+				if !s.startReconciliation(ctx, &running, tickets.slots, candidate.id, throughSeq, "") {
 					break
 				}
 			}
@@ -1058,7 +1067,7 @@ func (s *Server) coordinatePage(ctx context.Context, running *sync.WaitGroup, la
 	}
 	candidates := s.store.eventCandidates(ctx, lane.after, reconciliationPageSize, lane.kind, throughSeq)
 	for _, candidate := range candidates {
-		if !s.startReconciliation(ctx, running, lane.slots, candidate.id, throughSeq) {
+		if !s.startReconciliation(ctx, running, lane.slots, candidate.id, throughSeq, "") {
 			return
 		}
 		lane.after = candidate.seq
@@ -1068,7 +1077,7 @@ func (s *Server) coordinatePage(ctx context.Context, running *sync.WaitGroup, la
 	}
 }
 
-func (s *Server) startReconciliation(ctx context.Context, running *sync.WaitGroup, slots chan struct{}, id string, throughSeq int64) bool {
+func (s *Server) startReconciliation(ctx context.Context, running *sync.WaitGroup, slots chan struct{}, id string, throughSeq int64, retryAt string) bool {
 	if ctx.Err() != nil {
 		return false
 	}
@@ -1082,9 +1091,25 @@ func (s *Server) startReconciliation(ctx context.Context, running *sync.WaitGrou
 		return false
 	}
 	running.Go(func() {
-		defer func() { <-slots }()
-		defer s.bindingOperations.Delete(id)
-		s.coordinateBinding(ctx, id, throughSeq)
+		nextRetry := func() string {
+			defer func() { <-slots }()
+			defer s.bindingOperations.Delete(id)
+			return s.coordinateBinding(ctx, id, throughSeq, retryAt)
+		}()
+		if nextRetry == "" || ctx.Err() != nil {
+			return
+		}
+		deadline, err := time.Parse(time.RFC3339Nano, nextRetry)
+		if err != nil {
+			return
+		}
+		timer := time.NewTimer(time.Until(deadline))
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+			s.startReconciliation(ctx, running, slots, id, throughSeq, nextRetry)
+		}
 	})
 	return true
 }
@@ -1164,61 +1189,76 @@ func (s *Store) eventCandidates(ctx context.Context, afterSeq int64, limit, lane
 	return list
 }
 
-func (s *Server) coordinateBinding(ctx context.Context, id string, throughSeq int64) {
+func (s *Server) coordinateBinding(ctx context.Context, id string, throughSeq int64, retryAt string) string {
 	if !s.runtimeOperations.TryRLock() {
-		return
+		return ""
 	}
 	defer s.runtimeOperations.RUnlock()
-	b, spec, token, err := s.store.bindingCredentials(ctx, id)
-	if err != nil {
-		return
+	var expectedState string
+	if retryAt != "" {
+		expectedState = "pending"
 	}
-	call, cancel := context.WithTimeout(context.WithoutCancel(ctx), 7*time.Second)
-	defer cancel()
-	if b.Stop != nil && (b.Stop.Status == "requested" || b.Stop.Status == "dispatching") {
-		s.stopTicketWatch(b.ID)
-		s.stopBinding(ctx, call, b, spec)
-		return
-	}
-	if b.Archive != nil && b.Archive.NextAttemptAt <= model.Now() && s.archiveBinding(ctx, call, b, spec) {
-		return
-	}
-	if stopReadbackDue(b.Stop) {
-		s.observeUnknownStop(ctx, call, b, spec)
-		return
-	}
-	if b.NextAttemptAt > model.Now() || ctx.Err() != nil {
-		return
-	}
-	switch b.State {
-	case "dormant", "blocked":
-		s.requeueBinding(ctx, b, spec)
-	case "pending":
-		unlock, locked := s.store.trySessionLifecycle(b.SessionUID)
-		if !locked {
-			return
+	for {
+		b, spec, token, err := s.store.bindingCredentials(ctx, id)
+		if err != nil || expectedState != "" && b.State != expectedState || retryAt != "" && b.NextAttemptAt != retryAt {
+			return ""
 		}
-		defer unlock()
-		if b.NextAttemptAt <= model.Now() && ctx.Err() == nil && (b.Recovery == nil || b.Recovery.Status != "reconciling") {
-			s.prepare(ctx, call, b, token, spec, false)
+		call, cancel := context.WithTimeout(context.WithoutCancel(ctx), 7*time.Second)
+		defer cancel()
+		if b.Stop != nil && (b.Stop.Status == "requested" || b.Stop.Status == "dispatching") {
+			s.stopTicketWatch(b.ID)
+			s.stopBinding(ctx, call, b, spec)
+			return ""
 		}
-	case "ready":
-		if !s.config.matchesSessionTools(b, spec) {
-			b.State, b.LastError, b.NextAttemptAt = "blocked", s.config.sessionToolsMismatchReason(b, spec), ""
-			if b.LastError == remoteComputerConfigurationChanged {
-				b.NextAttemptAt = after(15 * time.Second)
+		if b.Archive != nil && b.Archive.NextAttemptAt <= model.Now() && s.archiveBinding(ctx, call, b, spec) {
+			return ""
+		}
+		if stopReadbackDue(b.Stop) {
+			s.observeUnknownStop(ctx, call, b, spec)
+			return ""
+		}
+		if b.NextAttemptAt > model.Now() || ctx.Err() != nil {
+			return ""
+		}
+		switch b.State {
+		case "dormant", "blocked":
+			s.requeueBinding(ctx, b, spec)
+		case "pending":
+			unlock, locked := s.store.trySessionLifecycle(b.SessionUID)
+			if !locked {
+				return ""
 			}
-			_ = s.store.updateBinding(ctx, b)
-			return
+			if b.Recovery != nil && b.Recovery.Status == "reconciling" {
+				unlock()
+				return ""
+			}
+			readyAfterRecovery, nextRetry := s.prepare(ctx, call, b, token, spec, false)
+			unlock()
+			if !readyAfterRecovery {
+				return nextRetry
+			}
+			cancel()
+			expectedState, retryAt = "ready", ""
+			continue
+		case "ready":
+			if !s.config.matchesSessionTools(b, spec) {
+				b.State, b.LastError, b.NextAttemptAt = "blocked", s.config.sessionToolsMismatchReason(b, spec), ""
+				if b.LastError == remoteComputerConfigurationChanged {
+					b.NextAttemptAt = after(15 * time.Second)
+				}
+				_ = s.store.updateBinding(ctx, b)
+				return ""
+			}
+			// Serialize input to the same native Session across bindings.
+			if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
+				return ""
+			}
+			defer s.store.sessionInputs.Delete(b.SessionUID)
+			if !s.coordinateInternalEvents(ctx, call, b, spec, throughSeq) && b.Role == "ticket" {
+				s.resumeTicketObservation(ctx, call, b, spec)
+			}
 		}
-		// Serialize input to the same native Session across bindings.
-		if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
-			return
-		}
-		defer s.store.sessionInputs.Delete(b.SessionUID)
-		if !s.coordinateInternalEvents(ctx, call, b, spec, throughSeq) && b.Role == "ticket" {
-			s.resumeTicketObservation(ctx, call, b, spec)
-		}
+		return ""
 	}
 }
 

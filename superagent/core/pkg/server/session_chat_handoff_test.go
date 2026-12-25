@@ -188,10 +188,10 @@ func TestSessionChatHandoff(t *testing.T) {
 				}
 				reopenChatTicket(t, s)
 				before := peer.reads.Load()
-				s.coordinateBinding(t.Context(), "old", allEventSequences)
+				s.coordinateBinding(t.Context(), "old", allEventSequences, "")
 				if first == "control" {
 					// A failed handoff must leave the in-flight control's reservation intact.
-					s.coordinateBinding(t.Context(), "old", allEventSequences)
+					s.coordinateBinding(t.Context(), "old", allEventSequences, "")
 					require.Equal(t, before, peer.reads.Load(), "handoff reached MASS while old control was paused")
 					close(peer.resume)
 					if tc.method == "session/resume" {
@@ -199,7 +199,7 @@ func TestSessionChatHandoff(t *testing.T) {
 					} else {
 						require.Equal(t, http.StatusOK, <-done)
 					}
-					s.coordinateBinding(t.Context(), "old", allEventSequences)
+					s.coordinateBinding(t.Context(), "old", allEventSequences, "")
 					require.Greater(t, peer.reads.Load(), before)
 				} else {
 					require.Greater(t, peer.reads.Load(), before)
@@ -251,11 +251,11 @@ func TestSessionChatHandoffAfterDisconnect(t *testing.T) {
 			disconnectChatControl(t, s, peer, tc.body)
 			reopenChatTicket(t, s)
 			before := peer.reads.Load()
-			s.coordinateBinding(t.Context(), "old", allEventSequences)
+			s.coordinateBinding(t.Context(), "old", allEventSequences, "")
 			require.Equal(t, before, peer.reads.Load(), "handoff overtook disconnected control before execution")
 			close(peer.resume)
 			require.Eventually(t, func() bool {
-				s.coordinateBinding(t.Context(), "old", allEventSequences)
+				s.coordinateBinding(t.Context(), "old", allEventSequences, "")
 				return peer.reads.Load() > before
 			}, 3*time.Second, 10*time.Millisecond)
 			require.EqualValues(t, 1, peer.controls.Load())
