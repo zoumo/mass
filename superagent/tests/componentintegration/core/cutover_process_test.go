@@ -218,10 +218,14 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
 		[]string{"internal_events", "outbox", "scheduled_tasks", "session_bindings", "thread_subscriptions", "threads", "trigger_messages", "work_items"})
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
-	check("SELECT name FROM pragma_table_xinfo('work_items') WHERE name IN ('body','creation_digest','number','ticket_number','report_creations')", nil)
+	check(`SELECT name FROM pragma_table_xinfo('work_items')
+ WHERE name IN ('body','creation_digest','number','ticket_number','report_creations','ticket_template','ticket_execution_profile')`, nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "author_kind", "author_id"})
 	check("SELECT name FROM pragma_table_xinfo('session_bindings') ORDER BY cid",
-		[]string{"seq", "id", "role", "owner_id", "generation", "created_at", "token", "spec", "state", "next_attempt_at", "body", "recovery_operations", "session_id", "session_uid", "retired_at", "retired_reason"})
+		[]string{
+			"seq", "id", "role", "owner_id", "generation", "created_at", "token", "state", "next_attempt_at",
+			"body", "recovery_operations", "runtime_ref", "session_id", "session_uid", "retired_at", "retired_reason",
+		})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "route_key", "route_result", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
 	check(`SELECT name||':'||hidden FROM pragma_table_xinfo('scheduled_tasks') ORDER BY cid`,
