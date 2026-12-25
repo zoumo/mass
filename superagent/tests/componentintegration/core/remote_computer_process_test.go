@@ -81,19 +81,13 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	file, err := os.ReadFile(f.Config)
 	require.NoError(t, err)
 
-	// Initialize the Router binding with the old config. Core has never sent a
-	// create for it, so the first process can adopt the new config in place.
+	// Reserve the Router binding before enabling remote computer access.
+	// The first process creates the Session using the new configuration.
 	c, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
 	store, err := coreserver.OpenStore(t.Context(), c, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
-	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET spec=json_set(spec,
-		'$.mcpServers[0].name','other-service','$.mcpServers[0].url','https://other.example.com/mcp') WHERE role='router'`)
-	require.NoError(t, err)
-	require.NoError(t, db.Close())
 	config := string(file) + fmt.Sprintf(corefixture.RemoteComputerFixture, "http://127.0.0.1:1")
 	corefixture.WriteFile(t, f.Config, config)
 	p := f.Start()
