@@ -2,6 +2,7 @@ package storage
 
 import (
 	"database/sql"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -38,4 +39,65 @@ func TestStartupQueryIndexNamesMatchSchema(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, expected, readIndexNames(),
 		"queryIndexNames must list every startup query index")
+}
+
+func TestWorkItemStorageConstraints(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	store, err := Open(ctx, Config{
+		DataDir: dir, RouterWorkspace: filepath.Join(dir, "router-workspace"),
+		CredentialsDir: "credentials", EmbeddedMassdDir: "massd", MCPCredentialsDir: "mcp-credentials",
+	}, OpenOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	db := store.DB()
+	const insert = `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
+ VALUES (?,?,'title','/workspace',?,1,?,'now','now') RETURNING id`
+	var id string
+	require.NoError(t, db.QueryRowContext(ctx, insert, "issue", nil, "active", "shared").Scan(&id))
+	require.Equal(t, "mass-i1", id)
+	require.NoError(t, db.QueryRowContext(ctx, insert, "ticket", id, "pending", "shared").Scan(&id))
+	require.Equal(t, "mass-i1-t2", id)
+	for _, test := range []struct {
+		name, kind, status, key string
+		parent                  any
+	}{
+		{"Issue with parent", "issue", "active", "other", "mass-i1"},
+		{"Ticket without parent", "ticket", "active", "other", nil},
+		{"Ticket with unknown parent", "ticket", "active", "other", "mass-i999"},
+		{"Ticket with Ticket parent", "ticket", "active", "other", "mass-i1-t2"},
+		{"unknown type", "task", "active", "other", nil},
+		{"Issue in Ticket state", "issue", "pending", "other", nil},
+		{"unknown state", "ticket", "open", "other", "mass-i1"},
+		{"empty key", "issue", "active", "", nil},
+		{"duplicate key within type", "ticket", "active", "shared", "mass-i1"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			require.Error(t, db.QueryRowContext(t.Context(), insert, test.kind, test.parent, test.status, test.key).Scan(&id))
+		})
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO threads(id,source,native_id,created_at,last_message_at)
+ VALUES ('thread','test','thread','now','now')`)
+	require.NoError(t, err)
+
+	for _, statement := range []string{
+		"UPDATE work_items SET seq=4 WHERE id='mass-i1-t2'",
+		"UPDATE work_items SET type='issue',parent_id=NULL WHERE id='mass-i1-t2'",
+		"UPDATE work_items SET parent_id='mass-i8' WHERE id='mass-i1-t2'",
+		"UPDATE work_items SET id='other' WHERE id='mass-i1-t2'",
+		"DELETE FROM work_items WHERE id='mass-i1'",
+		"INSERT INTO scheduled_tasks(owner_type,owner_id,created_at,schedule_anchor,body,creation_key,creation_digest) VALUES ('issue','mass-i1-t2','now','now','{\"status\":\"paused\"}','bad','digest')",
+		"INSERT INTO thread_subscriptions(id,thread_id,issue_id,created_at,body) VALUES ('sub','thread','mass-i1-t2','now','{}')",
+	} {
+		_, err := db.ExecContext(ctx, statement)
+		require.Error(t, err, statement)
+	}
+	for _, statement := range []string{
+		"INSERT INTO scheduled_tasks(owner_type,owner_id,created_at,schedule_anchor,body,creation_key,creation_digest) VALUES ('issue','mass-i1','now','now','{\"status\":\"paused\"}','good','digest')",
+		"INSERT INTO thread_subscriptions(id,thread_id,issue_id,created_at,body) VALUES ('sub','thread','mass-i1','now','{}')",
+	} {
+		_, err := db.ExecContext(ctx, statement)
+		require.NoError(t, err, statement)
+	}
 }

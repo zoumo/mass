@@ -47,7 +47,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	router, err := readBinding(ctx, storage.EntClientForTx(tx).SessionBinding)
 	require.NoError(t, err)
-	id, err := store.issue.Create(ctx, tx, "issue", "", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, model.Now())
+	id, err := store.issue.Create(ctx, tx, "issue", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, model.Now())
 	require.NoError(t, err)
 	issue, err := issuepkg.Read(ctx, tx, id)
 	require.NoError(t, err)

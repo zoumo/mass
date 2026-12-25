@@ -88,7 +88,7 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	router, err := readBinding(ctx, storage.EntClientForTx(tx).SessionBinding)
 	require.NoError(t, err)
-	issueID, err := store.issue.Create(ctx, tx, "issue", "", issuepkg.CreateRequest{Title: "Code Mode Issue", Workspace: t.TempDir()}, model.Now())
+	issueID, err := store.issue.Create(ctx, tx, "issue", issuepkg.CreateRequest{Title: "Code Mode Issue", Workspace: t.TempDir()}, model.Now())
 	require.NoError(t, err)
 	issue, err := issuepkg.Read(ctx, tx, issueID)
 	require.NoError(t, err)

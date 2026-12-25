@@ -11,14 +11,13 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/zoumo/mass/superagent/core/internal/ent/internalevent"
-	"github.com/zoumo/mass/superagent/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/core/internal/ent/outbox"
 	"github.com/zoumo/mass/superagent/core/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/core/internal/ent/scheduledtask"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/internal/ent/thread"
-	"github.com/zoumo/mass/superagent/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
+	"github.com/zoumo/mass/superagent/core/internal/ent/workitem"
 )
 
 const (
@@ -31,13 +30,12 @@ const (
 
 	// Node types.
 	TypeInternalEvent  = "InternalEvent"
-	TypeIssue          = "Issue"
 	TypeOutbox         = "Outbox"
 	TypeScheduledTask  = "ScheduledTask"
 	TypeSessionBinding = "SessionBinding"
 	TypeThread         = "Thread"
-	TypeTicket         = "Ticket"
 	TypeTriggerMessage = "TriggerMessage"
+	TypeWorkItem       = "WorkItem"
 )
 
 // InternalEventMutation represents an operation that mutates the InternalEvent nodes in the graph.
@@ -1043,666 +1041,6 @@ func (m *InternalEventMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *InternalEventMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown InternalEvent edge %s", name)
-}
-
-// IssueMutation represents an operation that mutates the Issue nodes in the graph.
-type IssueMutation struct {
-	config
-	op               Op
-	typ              string
-	id               *int64
-	business_id      *string
-	created_at       *string
-	body             *[]byte
-	creation_key     *string
-	creation_digest  *string
-	ticket_number    *int64
-	addticket_number *int64
-	clearedFields    map[string]struct{}
-	done             bool
-	oldValue         func(context.Context) (*Issue, error)
-	predicates       []predicate.Issue
-}
-
-var _ ent.Mutation = (*IssueMutation)(nil)
-
-// issueOption allows management of the mutation configuration using functional options.
-type issueOption func(*IssueMutation)
-
-// newIssueMutation creates new mutation for the Issue entity.
-func newIssueMutation(c config, op Op, opts ...issueOption) *IssueMutation {
-	m := &IssueMutation{
-		config:        c,
-		op:            op,
-		typ:           TypeIssue,
-		clearedFields: make(map[string]struct{}),
-	}
-	for _, opt := range opts {
-		opt(m)
-	}
-	return m
-}
-
-// withIssueID sets the ID field of the mutation.
-func withIssueID(id int64) issueOption {
-	return func(m *IssueMutation) {
-		var (
-			err   error
-			once  sync.Once
-			value *Issue
-		)
-		m.oldValue = func(ctx context.Context) (*Issue, error) {
-			once.Do(func() {
-				if m.done {
-					err = errors.New("querying old values post mutation is not allowed")
-				} else {
-					value, err = m.Client().Issue.Get(ctx, id)
-				}
-			})
-			return value, err
-		}
-		m.id = &id
-	}
-}
-
-// withIssue sets the old Issue of the mutation.
-func withIssue(node *Issue) issueOption {
-	return func(m *IssueMutation) {
-		m.oldValue = func(context.Context) (*Issue, error) {
-			return node, nil
-		}
-		m.id = &node.ID
-	}
-}
-
-// Client returns a new `ent.Client` from the mutation. If the mutation was
-// executed in a transaction (ent.Tx), a transactional client is returned.
-func (m IssueMutation) Client() *Client {
-	client := &Client{config: m.config}
-	client.init()
-	return client
-}
-
-// Tx returns an `ent.Tx` for mutations that were executed in transactions;
-// it returns an error otherwise.
-func (m IssueMutation) Tx() (*Tx, error) {
-	if _, ok := m.driver.(*txDriver); !ok {
-		return nil, errors.New("ent: mutation is not running in a transaction")
-	}
-	tx := &Tx{config: m.config}
-	tx.init()
-	return tx, nil
-}
-
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of Issue entities.
-func (m *IssueMutation) SetID(id int64) {
-	m.id = &id
-}
-
-// ID returns the ID value in the mutation. Note that the ID is only available
-// if it was provided to the builder or after it was returned from the database.
-func (m *IssueMutation) ID() (id int64, exists bool) {
-	if m.id == nil {
-		return
-	}
-	return *m.id, true
-}
-
-// IDs queries the database and returns the entity ids that match the mutation's predicate.
-// That means, if the mutation is applied within a transaction with an isolation level such
-// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
-// or updated by the mutation.
-func (m *IssueMutation) IDs(ctx context.Context) ([]int64, error) {
-	switch {
-	case m.op.Is(OpUpdateOne | OpDeleteOne):
-		id, exists := m.ID()
-		if exists {
-			return []int64{id}, nil
-		}
-		fallthrough
-	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().Issue.Query().Where(m.predicates...).IDs(ctx)
-	default:
-		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
-	}
-}
-
-// SetBusinessID sets the "business_id" field.
-func (m *IssueMutation) SetBusinessID(s string) {
-	m.business_id = &s
-}
-
-// BusinessID returns the value of the "business_id" field in the mutation.
-func (m *IssueMutation) BusinessID() (r string, exists bool) {
-	v := m.business_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldBusinessID returns the old "business_id" field's value of the Issue entity.
-// If the Issue object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *IssueMutation) OldBusinessID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBusinessID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBusinessID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBusinessID: %w", err)
-	}
-	return oldValue.BusinessID, nil
-}
-
-// ClearBusinessID clears the value of the "business_id" field.
-func (m *IssueMutation) ClearBusinessID() {
-	m.business_id = nil
-	m.clearedFields[issue.FieldBusinessID] = struct{}{}
-}
-
-// BusinessIDCleared returns if the "business_id" field was cleared in this mutation.
-func (m *IssueMutation) BusinessIDCleared() bool {
-	_, ok := m.clearedFields[issue.FieldBusinessID]
-	return ok
-}
-
-// ResetBusinessID resets all changes to the "business_id" field.
-func (m *IssueMutation) ResetBusinessID() {
-	m.business_id = nil
-	delete(m.clearedFields, issue.FieldBusinessID)
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (m *IssueMutation) SetCreatedAt(s string) {
-	m.created_at = &s
-}
-
-// CreatedAt returns the value of the "created_at" field in the mutation.
-func (m *IssueMutation) CreatedAt() (r string, exists bool) {
-	v := m.created_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedAt returns the old "created_at" field's value of the Issue entity.
-// If the Issue object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *IssueMutation) OldCreatedAt(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
-	}
-	return oldValue.CreatedAt, nil
-}
-
-// ResetCreatedAt resets all changes to the "created_at" field.
-func (m *IssueMutation) ResetCreatedAt() {
-	m.created_at = nil
-}
-
-// SetBody sets the "body" field.
-func (m *IssueMutation) SetBody(b []byte) {
-	m.body = &b
-}
-
-// Body returns the value of the "body" field in the mutation.
-func (m *IssueMutation) Body() (r []byte, exists bool) {
-	v := m.body
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldBody returns the old "body" field's value of the Issue entity.
-// If the Issue object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *IssueMutation) OldBody(ctx context.Context) (v []byte, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBody is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBody requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBody: %w", err)
-	}
-	return oldValue.Body, nil
-}
-
-// ResetBody resets all changes to the "body" field.
-func (m *IssueMutation) ResetBody() {
-	m.body = nil
-}
-
-// SetCreationKey sets the "creation_key" field.
-func (m *IssueMutation) SetCreationKey(s string) {
-	m.creation_key = &s
-}
-
-// CreationKey returns the value of the "creation_key" field in the mutation.
-func (m *IssueMutation) CreationKey() (r string, exists bool) {
-	v := m.creation_key
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreationKey returns the old "creation_key" field's value of the Issue entity.
-// If the Issue object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *IssueMutation) OldCreationKey(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreationKey is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreationKey requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreationKey: %w", err)
-	}
-	return oldValue.CreationKey, nil
-}
-
-// ResetCreationKey resets all changes to the "creation_key" field.
-func (m *IssueMutation) ResetCreationKey() {
-	m.creation_key = nil
-}
-
-// SetCreationDigest sets the "creation_digest" field.
-func (m *IssueMutation) SetCreationDigest(s string) {
-	m.creation_digest = &s
-}
-
-// CreationDigest returns the value of the "creation_digest" field in the mutation.
-func (m *IssueMutation) CreationDigest() (r string, exists bool) {
-	v := m.creation_digest
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreationDigest returns the old "creation_digest" field's value of the Issue entity.
-// If the Issue object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *IssueMutation) OldCreationDigest(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreationDigest is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreationDigest requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreationDigest: %w", err)
-	}
-	return oldValue.CreationDigest, nil
-}
-
-// ResetCreationDigest resets all changes to the "creation_digest" field.
-func (m *IssueMutation) ResetCreationDigest() {
-	m.creation_digest = nil
-}
-
-// SetTicketNumber sets the "ticket_number" field.
-func (m *IssueMutation) SetTicketNumber(i int64) {
-	m.ticket_number = &i
-	m.addticket_number = nil
-}
-
-// TicketNumber returns the value of the "ticket_number" field in the mutation.
-func (m *IssueMutation) TicketNumber() (r int64, exists bool) {
-	v := m.ticket_number
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTicketNumber returns the old "ticket_number" field's value of the Issue entity.
-// If the Issue object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *IssueMutation) OldTicketNumber(ctx context.Context) (v int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTicketNumber is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTicketNumber requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTicketNumber: %w", err)
-	}
-	return oldValue.TicketNumber, nil
-}
-
-// AddTicketNumber adds i to the "ticket_number" field.
-func (m *IssueMutation) AddTicketNumber(i int64) {
-	if m.addticket_number != nil {
-		*m.addticket_number += i
-	} else {
-		m.addticket_number = &i
-	}
-}
-
-// AddedTicketNumber returns the value that was added to the "ticket_number" field in this mutation.
-func (m *IssueMutation) AddedTicketNumber() (r int64, exists bool) {
-	v := m.addticket_number
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetTicketNumber resets all changes to the "ticket_number" field.
-func (m *IssueMutation) ResetTicketNumber() {
-	m.ticket_number = nil
-	m.addticket_number = nil
-}
-
-// Where appends a list predicates to the IssueMutation builder.
-func (m *IssueMutation) Where(ps ...predicate.Issue) {
-	m.predicates = append(m.predicates, ps...)
-}
-
-// WhereP appends storage-level predicates to the IssueMutation builder. Using this method,
-// users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *IssueMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.Issue, len(ps))
-	for i := range ps {
-		p[i] = ps[i]
-	}
-	m.Where(p...)
-}
-
-// Op returns the operation name.
-func (m *IssueMutation) Op() Op {
-	return m.op
-}
-
-// SetOp allows setting the mutation operation.
-func (m *IssueMutation) SetOp(op Op) {
-	m.op = op
-}
-
-// Type returns the node type of this mutation (Issue).
-func (m *IssueMutation) Type() string {
-	return m.typ
-}
-
-// Fields returns all fields that were changed during this mutation. Note that in
-// order to get all numeric fields that were incremented/decremented, call
-// AddedFields().
-func (m *IssueMutation) Fields() []string {
-	fields := make([]string, 0, 6)
-	if m.business_id != nil {
-		fields = append(fields, issue.FieldBusinessID)
-	}
-	if m.created_at != nil {
-		fields = append(fields, issue.FieldCreatedAt)
-	}
-	if m.body != nil {
-		fields = append(fields, issue.FieldBody)
-	}
-	if m.creation_key != nil {
-		fields = append(fields, issue.FieldCreationKey)
-	}
-	if m.creation_digest != nil {
-		fields = append(fields, issue.FieldCreationDigest)
-	}
-	if m.ticket_number != nil {
-		fields = append(fields, issue.FieldTicketNumber)
-	}
-	return fields
-}
-
-// Field returns the value of a field with the given name. The second boolean
-// return value indicates that this field was not set, or was not defined in the
-// schema.
-func (m *IssueMutation) Field(name string) (ent.Value, bool) {
-	switch name {
-	case issue.FieldBusinessID:
-		return m.BusinessID()
-	case issue.FieldCreatedAt:
-		return m.CreatedAt()
-	case issue.FieldBody:
-		return m.Body()
-	case issue.FieldCreationKey:
-		return m.CreationKey()
-	case issue.FieldCreationDigest:
-		return m.CreationDigest()
-	case issue.FieldTicketNumber:
-		return m.TicketNumber()
-	}
-	return nil, false
-}
-
-// OldField returns the old value of the field from the database. An error is
-// returned if the mutation operation is not UpdateOne, or the query to the
-// database failed.
-func (m *IssueMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
-	switch name {
-	case issue.FieldBusinessID:
-		return m.OldBusinessID(ctx)
-	case issue.FieldCreatedAt:
-		return m.OldCreatedAt(ctx)
-	case issue.FieldBody:
-		return m.OldBody(ctx)
-	case issue.FieldCreationKey:
-		return m.OldCreationKey(ctx)
-	case issue.FieldCreationDigest:
-		return m.OldCreationDigest(ctx)
-	case issue.FieldTicketNumber:
-		return m.OldTicketNumber(ctx)
-	}
-	return nil, fmt.Errorf("unknown Issue field %s", name)
-}
-
-// SetField sets the value of a field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *IssueMutation) SetField(name string, value ent.Value) error {
-	switch name {
-	case issue.FieldBusinessID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetBusinessID(v)
-		return nil
-	case issue.FieldCreatedAt:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedAt(v)
-		return nil
-	case issue.FieldBody:
-		v, ok := value.([]byte)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetBody(v)
-		return nil
-	case issue.FieldCreationKey:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreationKey(v)
-		return nil
-	case issue.FieldCreationDigest:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreationDigest(v)
-		return nil
-	case issue.FieldTicketNumber:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTicketNumber(v)
-		return nil
-	}
-	return fmt.Errorf("unknown Issue field %s", name)
-}
-
-// AddedFields returns all numeric fields that were incremented/decremented during
-// this mutation.
-func (m *IssueMutation) AddedFields() []string {
-	var fields []string
-	if m.addticket_number != nil {
-		fields = append(fields, issue.FieldTicketNumber)
-	}
-	return fields
-}
-
-// AddedField returns the numeric value that was incremented/decremented on a field
-// with the given name. The second boolean return value indicates that this field
-// was not set, or was not defined in the schema.
-func (m *IssueMutation) AddedField(name string) (ent.Value, bool) {
-	switch name {
-	case issue.FieldTicketNumber:
-		return m.AddedTicketNumber()
-	}
-	return nil, false
-}
-
-// AddField adds the value to the field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *IssueMutation) AddField(name string, value ent.Value) error {
-	switch name {
-	case issue.FieldTicketNumber:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddTicketNumber(v)
-		return nil
-	}
-	return fmt.Errorf("unknown Issue numeric field %s", name)
-}
-
-// ClearedFields returns all nullable fields that were cleared during this
-// mutation.
-func (m *IssueMutation) ClearedFields() []string {
-	var fields []string
-	if m.FieldCleared(issue.FieldBusinessID) {
-		fields = append(fields, issue.FieldBusinessID)
-	}
-	return fields
-}
-
-// FieldCleared returns a boolean indicating if a field with the given name was
-// cleared in this mutation.
-func (m *IssueMutation) FieldCleared(name string) bool {
-	_, ok := m.clearedFields[name]
-	return ok
-}
-
-// ClearField clears the value of the field with the given name. It returns an
-// error if the field is not defined in the schema.
-func (m *IssueMutation) ClearField(name string) error {
-	switch name {
-	case issue.FieldBusinessID:
-		m.ClearBusinessID()
-		return nil
-	}
-	return fmt.Errorf("unknown Issue nullable field %s", name)
-}
-
-// ResetField resets all changes in the mutation for the field with the given name.
-// It returns an error if the field is not defined in the schema.
-func (m *IssueMutation) ResetField(name string) error {
-	switch name {
-	case issue.FieldBusinessID:
-		m.ResetBusinessID()
-		return nil
-	case issue.FieldCreatedAt:
-		m.ResetCreatedAt()
-		return nil
-	case issue.FieldBody:
-		m.ResetBody()
-		return nil
-	case issue.FieldCreationKey:
-		m.ResetCreationKey()
-		return nil
-	case issue.FieldCreationDigest:
-		m.ResetCreationDigest()
-		return nil
-	case issue.FieldTicketNumber:
-		m.ResetTicketNumber()
-		return nil
-	}
-	return fmt.Errorf("unknown Issue field %s", name)
-}
-
-// AddedEdges returns all edge names that were set/added in this mutation.
-func (m *IssueMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// AddedIDs returns all IDs (to other nodes) that were added for the given edge
-// name in this mutation.
-func (m *IssueMutation) AddedIDs(name string) []ent.Value {
-	return nil
-}
-
-// RemovedEdges returns all edge names that were removed in this mutation.
-func (m *IssueMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
-// the given name in this mutation.
-func (m *IssueMutation) RemovedIDs(name string) []ent.Value {
-	return nil
-}
-
-// ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *IssueMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// EdgeCleared returns a boolean which indicates if the edge with the given name
-// was cleared in this mutation.
-func (m *IssueMutation) EdgeCleared(name string) bool {
-	return false
-}
-
-// ClearEdge clears the value of the edge with the given name. It returns an error
-// if that edge is not defined in the schema.
-func (m *IssueMutation) ClearEdge(name string) error {
-	return fmt.Errorf("unknown Issue unique edge %s", name)
-}
-
-// ResetEdge resets all changes to the edge with the given name in this mutation.
-// It returns an error if the edge is not defined in the schema.
-func (m *IssueMutation) ResetEdge(name string) error {
-	return fmt.Errorf("unknown Issue edge %s", name)
 }
 
 // OutboxMutation represents an operation that mutates the Outbox nodes in the graph.
@@ -5091,720 +4429,6 @@ func (m *ThreadMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown Thread edge %s", name)
 }
 
-// TicketMutation represents an operation that mutates the Ticket nodes in the graph.
-type TicketMutation struct {
-	config
-	op              Op
-	typ             string
-	id              *int64
-	issue_id        *string
-	number          *int64
-	addnumber       *int64
-	business_id     *string
-	created_at      *string
-	body            *[]byte
-	creation_key    *string
-	creation_digest *string
-	clearedFields   map[string]struct{}
-	done            bool
-	oldValue        func(context.Context) (*Ticket, error)
-	predicates      []predicate.Ticket
-}
-
-var _ ent.Mutation = (*TicketMutation)(nil)
-
-// ticketOption allows management of the mutation configuration using functional options.
-type ticketOption func(*TicketMutation)
-
-// newTicketMutation creates new mutation for the Ticket entity.
-func newTicketMutation(c config, op Op, opts ...ticketOption) *TicketMutation {
-	m := &TicketMutation{
-		config:        c,
-		op:            op,
-		typ:           TypeTicket,
-		clearedFields: make(map[string]struct{}),
-	}
-	for _, opt := range opts {
-		opt(m)
-	}
-	return m
-}
-
-// withTicketID sets the ID field of the mutation.
-func withTicketID(id int64) ticketOption {
-	return func(m *TicketMutation) {
-		var (
-			err   error
-			once  sync.Once
-			value *Ticket
-		)
-		m.oldValue = func(ctx context.Context) (*Ticket, error) {
-			once.Do(func() {
-				if m.done {
-					err = errors.New("querying old values post mutation is not allowed")
-				} else {
-					value, err = m.Client().Ticket.Get(ctx, id)
-				}
-			})
-			return value, err
-		}
-		m.id = &id
-	}
-}
-
-// withTicket sets the old Ticket of the mutation.
-func withTicket(node *Ticket) ticketOption {
-	return func(m *TicketMutation) {
-		m.oldValue = func(context.Context) (*Ticket, error) {
-			return node, nil
-		}
-		m.id = &node.ID
-	}
-}
-
-// Client returns a new `ent.Client` from the mutation. If the mutation was
-// executed in a transaction (ent.Tx), a transactional client is returned.
-func (m TicketMutation) Client() *Client {
-	client := &Client{config: m.config}
-	client.init()
-	return client
-}
-
-// Tx returns an `ent.Tx` for mutations that were executed in transactions;
-// it returns an error otherwise.
-func (m TicketMutation) Tx() (*Tx, error) {
-	if _, ok := m.driver.(*txDriver); !ok {
-		return nil, errors.New("ent: mutation is not running in a transaction")
-	}
-	tx := &Tx{config: m.config}
-	tx.init()
-	return tx, nil
-}
-
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of Ticket entities.
-func (m *TicketMutation) SetID(id int64) {
-	m.id = &id
-}
-
-// ID returns the ID value in the mutation. Note that the ID is only available
-// if it was provided to the builder or after it was returned from the database.
-func (m *TicketMutation) ID() (id int64, exists bool) {
-	if m.id == nil {
-		return
-	}
-	return *m.id, true
-}
-
-// IDs queries the database and returns the entity ids that match the mutation's predicate.
-// That means, if the mutation is applied within a transaction with an isolation level such
-// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
-// or updated by the mutation.
-func (m *TicketMutation) IDs(ctx context.Context) ([]int64, error) {
-	switch {
-	case m.op.Is(OpUpdateOne | OpDeleteOne):
-		id, exists := m.ID()
-		if exists {
-			return []int64{id}, nil
-		}
-		fallthrough
-	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().Ticket.Query().Where(m.predicates...).IDs(ctx)
-	default:
-		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
-	}
-}
-
-// SetIssueID sets the "issue_id" field.
-func (m *TicketMutation) SetIssueID(s string) {
-	m.issue_id = &s
-}
-
-// IssueID returns the value of the "issue_id" field in the mutation.
-func (m *TicketMutation) IssueID() (r string, exists bool) {
-	v := m.issue_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldIssueID returns the old "issue_id" field's value of the Ticket entity.
-// If the Ticket object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TicketMutation) OldIssueID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldIssueID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldIssueID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldIssueID: %w", err)
-	}
-	return oldValue.IssueID, nil
-}
-
-// ResetIssueID resets all changes to the "issue_id" field.
-func (m *TicketMutation) ResetIssueID() {
-	m.issue_id = nil
-}
-
-// SetNumber sets the "number" field.
-func (m *TicketMutation) SetNumber(i int64) {
-	m.number = &i
-	m.addnumber = nil
-}
-
-// Number returns the value of the "number" field in the mutation.
-func (m *TicketMutation) Number() (r int64, exists bool) {
-	v := m.number
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldNumber returns the old "number" field's value of the Ticket entity.
-// If the Ticket object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TicketMutation) OldNumber(ctx context.Context) (v int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldNumber is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldNumber requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldNumber: %w", err)
-	}
-	return oldValue.Number, nil
-}
-
-// AddNumber adds i to the "number" field.
-func (m *TicketMutation) AddNumber(i int64) {
-	if m.addnumber != nil {
-		*m.addnumber += i
-	} else {
-		m.addnumber = &i
-	}
-}
-
-// AddedNumber returns the value that was added to the "number" field in this mutation.
-func (m *TicketMutation) AddedNumber() (r int64, exists bool) {
-	v := m.addnumber
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetNumber resets all changes to the "number" field.
-func (m *TicketMutation) ResetNumber() {
-	m.number = nil
-	m.addnumber = nil
-}
-
-// SetBusinessID sets the "business_id" field.
-func (m *TicketMutation) SetBusinessID(s string) {
-	m.business_id = &s
-}
-
-// BusinessID returns the value of the "business_id" field in the mutation.
-func (m *TicketMutation) BusinessID() (r string, exists bool) {
-	v := m.business_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldBusinessID returns the old "business_id" field's value of the Ticket entity.
-// If the Ticket object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TicketMutation) OldBusinessID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBusinessID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBusinessID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBusinessID: %w", err)
-	}
-	return oldValue.BusinessID, nil
-}
-
-// ClearBusinessID clears the value of the "business_id" field.
-func (m *TicketMutation) ClearBusinessID() {
-	m.business_id = nil
-	m.clearedFields[ticket.FieldBusinessID] = struct{}{}
-}
-
-// BusinessIDCleared returns if the "business_id" field was cleared in this mutation.
-func (m *TicketMutation) BusinessIDCleared() bool {
-	_, ok := m.clearedFields[ticket.FieldBusinessID]
-	return ok
-}
-
-// ResetBusinessID resets all changes to the "business_id" field.
-func (m *TicketMutation) ResetBusinessID() {
-	m.business_id = nil
-	delete(m.clearedFields, ticket.FieldBusinessID)
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (m *TicketMutation) SetCreatedAt(s string) {
-	m.created_at = &s
-}
-
-// CreatedAt returns the value of the "created_at" field in the mutation.
-func (m *TicketMutation) CreatedAt() (r string, exists bool) {
-	v := m.created_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedAt returns the old "created_at" field's value of the Ticket entity.
-// If the Ticket object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TicketMutation) OldCreatedAt(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
-	}
-	return oldValue.CreatedAt, nil
-}
-
-// ResetCreatedAt resets all changes to the "created_at" field.
-func (m *TicketMutation) ResetCreatedAt() {
-	m.created_at = nil
-}
-
-// SetBody sets the "body" field.
-func (m *TicketMutation) SetBody(b []byte) {
-	m.body = &b
-}
-
-// Body returns the value of the "body" field in the mutation.
-func (m *TicketMutation) Body() (r []byte, exists bool) {
-	v := m.body
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldBody returns the old "body" field's value of the Ticket entity.
-// If the Ticket object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TicketMutation) OldBody(ctx context.Context) (v []byte, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBody is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBody requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBody: %w", err)
-	}
-	return oldValue.Body, nil
-}
-
-// ResetBody resets all changes to the "body" field.
-func (m *TicketMutation) ResetBody() {
-	m.body = nil
-}
-
-// SetCreationKey sets the "creation_key" field.
-func (m *TicketMutation) SetCreationKey(s string) {
-	m.creation_key = &s
-}
-
-// CreationKey returns the value of the "creation_key" field in the mutation.
-func (m *TicketMutation) CreationKey() (r string, exists bool) {
-	v := m.creation_key
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreationKey returns the old "creation_key" field's value of the Ticket entity.
-// If the Ticket object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TicketMutation) OldCreationKey(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreationKey is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreationKey requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreationKey: %w", err)
-	}
-	return oldValue.CreationKey, nil
-}
-
-// ResetCreationKey resets all changes to the "creation_key" field.
-func (m *TicketMutation) ResetCreationKey() {
-	m.creation_key = nil
-}
-
-// SetCreationDigest sets the "creation_digest" field.
-func (m *TicketMutation) SetCreationDigest(s string) {
-	m.creation_digest = &s
-}
-
-// CreationDigest returns the value of the "creation_digest" field in the mutation.
-func (m *TicketMutation) CreationDigest() (r string, exists bool) {
-	v := m.creation_digest
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreationDigest returns the old "creation_digest" field's value of the Ticket entity.
-// If the Ticket object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TicketMutation) OldCreationDigest(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreationDigest is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreationDigest requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreationDigest: %w", err)
-	}
-	return oldValue.CreationDigest, nil
-}
-
-// ResetCreationDigest resets all changes to the "creation_digest" field.
-func (m *TicketMutation) ResetCreationDigest() {
-	m.creation_digest = nil
-}
-
-// Where appends a list predicates to the TicketMutation builder.
-func (m *TicketMutation) Where(ps ...predicate.Ticket) {
-	m.predicates = append(m.predicates, ps...)
-}
-
-// WhereP appends storage-level predicates to the TicketMutation builder. Using this method,
-// users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *TicketMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.Ticket, len(ps))
-	for i := range ps {
-		p[i] = ps[i]
-	}
-	m.Where(p...)
-}
-
-// Op returns the operation name.
-func (m *TicketMutation) Op() Op {
-	return m.op
-}
-
-// SetOp allows setting the mutation operation.
-func (m *TicketMutation) SetOp(op Op) {
-	m.op = op
-}
-
-// Type returns the node type of this mutation (Ticket).
-func (m *TicketMutation) Type() string {
-	return m.typ
-}
-
-// Fields returns all fields that were changed during this mutation. Note that in
-// order to get all numeric fields that were incremented/decremented, call
-// AddedFields().
-func (m *TicketMutation) Fields() []string {
-	fields := make([]string, 0, 7)
-	if m.issue_id != nil {
-		fields = append(fields, ticket.FieldIssueID)
-	}
-	if m.number != nil {
-		fields = append(fields, ticket.FieldNumber)
-	}
-	if m.business_id != nil {
-		fields = append(fields, ticket.FieldBusinessID)
-	}
-	if m.created_at != nil {
-		fields = append(fields, ticket.FieldCreatedAt)
-	}
-	if m.body != nil {
-		fields = append(fields, ticket.FieldBody)
-	}
-	if m.creation_key != nil {
-		fields = append(fields, ticket.FieldCreationKey)
-	}
-	if m.creation_digest != nil {
-		fields = append(fields, ticket.FieldCreationDigest)
-	}
-	return fields
-}
-
-// Field returns the value of a field with the given name. The second boolean
-// return value indicates that this field was not set, or was not defined in the
-// schema.
-func (m *TicketMutation) Field(name string) (ent.Value, bool) {
-	switch name {
-	case ticket.FieldIssueID:
-		return m.IssueID()
-	case ticket.FieldNumber:
-		return m.Number()
-	case ticket.FieldBusinessID:
-		return m.BusinessID()
-	case ticket.FieldCreatedAt:
-		return m.CreatedAt()
-	case ticket.FieldBody:
-		return m.Body()
-	case ticket.FieldCreationKey:
-		return m.CreationKey()
-	case ticket.FieldCreationDigest:
-		return m.CreationDigest()
-	}
-	return nil, false
-}
-
-// OldField returns the old value of the field from the database. An error is
-// returned if the mutation operation is not UpdateOne, or the query to the
-// database failed.
-func (m *TicketMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
-	switch name {
-	case ticket.FieldIssueID:
-		return m.OldIssueID(ctx)
-	case ticket.FieldNumber:
-		return m.OldNumber(ctx)
-	case ticket.FieldBusinessID:
-		return m.OldBusinessID(ctx)
-	case ticket.FieldCreatedAt:
-		return m.OldCreatedAt(ctx)
-	case ticket.FieldBody:
-		return m.OldBody(ctx)
-	case ticket.FieldCreationKey:
-		return m.OldCreationKey(ctx)
-	case ticket.FieldCreationDigest:
-		return m.OldCreationDigest(ctx)
-	}
-	return nil, fmt.Errorf("unknown Ticket field %s", name)
-}
-
-// SetField sets the value of a field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *TicketMutation) SetField(name string, value ent.Value) error {
-	switch name {
-	case ticket.FieldIssueID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetIssueID(v)
-		return nil
-	case ticket.FieldNumber:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetNumber(v)
-		return nil
-	case ticket.FieldBusinessID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetBusinessID(v)
-		return nil
-	case ticket.FieldCreatedAt:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedAt(v)
-		return nil
-	case ticket.FieldBody:
-		v, ok := value.([]byte)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetBody(v)
-		return nil
-	case ticket.FieldCreationKey:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreationKey(v)
-		return nil
-	case ticket.FieldCreationDigest:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreationDigest(v)
-		return nil
-	}
-	return fmt.Errorf("unknown Ticket field %s", name)
-}
-
-// AddedFields returns all numeric fields that were incremented/decremented during
-// this mutation.
-func (m *TicketMutation) AddedFields() []string {
-	var fields []string
-	if m.addnumber != nil {
-		fields = append(fields, ticket.FieldNumber)
-	}
-	return fields
-}
-
-// AddedField returns the numeric value that was incremented/decremented on a field
-// with the given name. The second boolean return value indicates that this field
-// was not set, or was not defined in the schema.
-func (m *TicketMutation) AddedField(name string) (ent.Value, bool) {
-	switch name {
-	case ticket.FieldNumber:
-		return m.AddedNumber()
-	}
-	return nil, false
-}
-
-// AddField adds the value to the field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *TicketMutation) AddField(name string, value ent.Value) error {
-	switch name {
-	case ticket.FieldNumber:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddNumber(v)
-		return nil
-	}
-	return fmt.Errorf("unknown Ticket numeric field %s", name)
-}
-
-// ClearedFields returns all nullable fields that were cleared during this
-// mutation.
-func (m *TicketMutation) ClearedFields() []string {
-	var fields []string
-	if m.FieldCleared(ticket.FieldBusinessID) {
-		fields = append(fields, ticket.FieldBusinessID)
-	}
-	return fields
-}
-
-// FieldCleared returns a boolean indicating if a field with the given name was
-// cleared in this mutation.
-func (m *TicketMutation) FieldCleared(name string) bool {
-	_, ok := m.clearedFields[name]
-	return ok
-}
-
-// ClearField clears the value of the field with the given name. It returns an
-// error if the field is not defined in the schema.
-func (m *TicketMutation) ClearField(name string) error {
-	switch name {
-	case ticket.FieldBusinessID:
-		m.ClearBusinessID()
-		return nil
-	}
-	return fmt.Errorf("unknown Ticket nullable field %s", name)
-}
-
-// ResetField resets all changes in the mutation for the field with the given name.
-// It returns an error if the field is not defined in the schema.
-func (m *TicketMutation) ResetField(name string) error {
-	switch name {
-	case ticket.FieldIssueID:
-		m.ResetIssueID()
-		return nil
-	case ticket.FieldNumber:
-		m.ResetNumber()
-		return nil
-	case ticket.FieldBusinessID:
-		m.ResetBusinessID()
-		return nil
-	case ticket.FieldCreatedAt:
-		m.ResetCreatedAt()
-		return nil
-	case ticket.FieldBody:
-		m.ResetBody()
-		return nil
-	case ticket.FieldCreationKey:
-		m.ResetCreationKey()
-		return nil
-	case ticket.FieldCreationDigest:
-		m.ResetCreationDigest()
-		return nil
-	}
-	return fmt.Errorf("unknown Ticket field %s", name)
-}
-
-// AddedEdges returns all edge names that were set/added in this mutation.
-func (m *TicketMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// AddedIDs returns all IDs (to other nodes) that were added for the given edge
-// name in this mutation.
-func (m *TicketMutation) AddedIDs(name string) []ent.Value {
-	return nil
-}
-
-// RemovedEdges returns all edge names that were removed in this mutation.
-func (m *TicketMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
-// the given name in this mutation.
-func (m *TicketMutation) RemovedIDs(name string) []ent.Value {
-	return nil
-}
-
-// ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *TicketMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// EdgeCleared returns a boolean which indicates if the edge with the given name
-// was cleared in this mutation.
-func (m *TicketMutation) EdgeCleared(name string) bool {
-	return false
-}
-
-// ClearEdge clears the value of the edge with the given name. It returns an error
-// if that edge is not defined in the schema.
-func (m *TicketMutation) ClearEdge(name string) error {
-	return fmt.Errorf("unknown Ticket unique edge %s", name)
-}
-
-// ResetEdge resets all changes to the edge with the given name in this mutation.
-// It returns an error if the edge is not defined in the schema.
-func (m *TicketMutation) ResetEdge(name string) error {
-	return fmt.Errorf("unknown Ticket edge %s", name)
-}
-
 // TriggerMessageMutation represents an operation that mutates the TriggerMessage nodes in the graph.
 type TriggerMessageMutation struct {
 	config
@@ -6937,4 +5561,1480 @@ func (m *TriggerMessageMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *TriggerMessageMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown TriggerMessage edge %s", name)
+}
+
+// WorkItemMutation represents an operation that mutates the WorkItem nodes in the graph.
+type WorkItemMutation struct {
+	config
+	op                       Op
+	typ                      string
+	id                       *int64
+	business_id              *string
+	_type                    *workitem.Type
+	parent_id                *string
+	parent_type              *string
+	title                    *string
+	workspace                *string
+	summary                  *string
+	status_content           *string
+	pull_requests            *string
+	status                   *workitem.Status
+	revision                 *int
+	addrevision              *int
+	creation_key             *string
+	meta                     *string
+	extra_info               *string
+	created_at               *string
+	updated_at               *string
+	unsubscribe_operations   *string
+	ticket_template          *string
+	ticket_execution_profile *string
+	clearedFields            map[string]struct{}
+	done                     bool
+	oldValue                 func(context.Context) (*WorkItem, error)
+	predicates               []predicate.WorkItem
+}
+
+var _ ent.Mutation = (*WorkItemMutation)(nil)
+
+// workitemOption allows management of the mutation configuration using functional options.
+type workitemOption func(*WorkItemMutation)
+
+// newWorkItemMutation creates new mutation for the WorkItem entity.
+func newWorkItemMutation(c config, op Op, opts ...workitemOption) *WorkItemMutation {
+	m := &WorkItemMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeWorkItem,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withWorkItemID sets the ID field of the mutation.
+func withWorkItemID(id int64) workitemOption {
+	return func(m *WorkItemMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *WorkItem
+		)
+		m.oldValue = func(ctx context.Context) (*WorkItem, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().WorkItem.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withWorkItem sets the old WorkItem of the mutation.
+func withWorkItem(node *WorkItem) workitemOption {
+	return func(m *WorkItemMutation) {
+		m.oldValue = func(context.Context) (*WorkItem, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m WorkItemMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m WorkItemMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of WorkItem entities.
+func (m *WorkItemMutation) SetID(id int64) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *WorkItemMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *WorkItemMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().WorkItem.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBusinessID sets the "business_id" field.
+func (m *WorkItemMutation) SetBusinessID(s string) {
+	m.business_id = &s
+}
+
+// BusinessID returns the value of the "business_id" field in the mutation.
+func (m *WorkItemMutation) BusinessID() (r string, exists bool) {
+	v := m.business_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBusinessID returns the old "business_id" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldBusinessID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBusinessID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBusinessID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBusinessID: %w", err)
+	}
+	return oldValue.BusinessID, nil
+}
+
+// ClearBusinessID clears the value of the "business_id" field.
+func (m *WorkItemMutation) ClearBusinessID() {
+	m.business_id = nil
+	m.clearedFields[workitem.FieldBusinessID] = struct{}{}
+}
+
+// BusinessIDCleared returns if the "business_id" field was cleared in this mutation.
+func (m *WorkItemMutation) BusinessIDCleared() bool {
+	_, ok := m.clearedFields[workitem.FieldBusinessID]
+	return ok
+}
+
+// ResetBusinessID resets all changes to the "business_id" field.
+func (m *WorkItemMutation) ResetBusinessID() {
+	m.business_id = nil
+	delete(m.clearedFields, workitem.FieldBusinessID)
+}
+
+// SetType sets the "type" field.
+func (m *WorkItemMutation) SetType(w workitem.Type) {
+	m._type = &w
+}
+
+// GetType returns the value of the "type" field in the mutation.
+func (m *WorkItemMutation) GetType() (r workitem.Type, exists bool) {
+	v := m._type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldType returns the old "type" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldType(ctx context.Context) (v workitem.Type, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldType: %w", err)
+	}
+	return oldValue.Type, nil
+}
+
+// ResetType resets all changes to the "type" field.
+func (m *WorkItemMutation) ResetType() {
+	m._type = nil
+}
+
+// SetParentID sets the "parent_id" field.
+func (m *WorkItemMutation) SetParentID(s string) {
+	m.parent_id = &s
+}
+
+// ParentID returns the value of the "parent_id" field in the mutation.
+func (m *WorkItemMutation) ParentID() (r string, exists bool) {
+	v := m.parent_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldParentID returns the old "parent_id" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldParentID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldParentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldParentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldParentID: %w", err)
+	}
+	return oldValue.ParentID, nil
+}
+
+// ClearParentID clears the value of the "parent_id" field.
+func (m *WorkItemMutation) ClearParentID() {
+	m.parent_id = nil
+	m.clearedFields[workitem.FieldParentID] = struct{}{}
+}
+
+// ParentIDCleared returns if the "parent_id" field was cleared in this mutation.
+func (m *WorkItemMutation) ParentIDCleared() bool {
+	_, ok := m.clearedFields[workitem.FieldParentID]
+	return ok
+}
+
+// ResetParentID resets all changes to the "parent_id" field.
+func (m *WorkItemMutation) ResetParentID() {
+	m.parent_id = nil
+	delete(m.clearedFields, workitem.FieldParentID)
+}
+
+// SetParentType sets the "parent_type" field.
+func (m *WorkItemMutation) SetParentType(s string) {
+	m.parent_type = &s
+}
+
+// ParentType returns the value of the "parent_type" field in the mutation.
+func (m *WorkItemMutation) ParentType() (r string, exists bool) {
+	v := m.parent_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldParentType returns the old "parent_type" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldParentType(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldParentType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldParentType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldParentType: %w", err)
+	}
+	return oldValue.ParentType, nil
+}
+
+// ClearParentType clears the value of the "parent_type" field.
+func (m *WorkItemMutation) ClearParentType() {
+	m.parent_type = nil
+	m.clearedFields[workitem.FieldParentType] = struct{}{}
+}
+
+// ParentTypeCleared returns if the "parent_type" field was cleared in this mutation.
+func (m *WorkItemMutation) ParentTypeCleared() bool {
+	_, ok := m.clearedFields[workitem.FieldParentType]
+	return ok
+}
+
+// ResetParentType resets all changes to the "parent_type" field.
+func (m *WorkItemMutation) ResetParentType() {
+	m.parent_type = nil
+	delete(m.clearedFields, workitem.FieldParentType)
+}
+
+// SetTitle sets the "title" field.
+func (m *WorkItemMutation) SetTitle(s string) {
+	m.title = &s
+}
+
+// Title returns the value of the "title" field in the mutation.
+func (m *WorkItemMutation) Title() (r string, exists bool) {
+	v := m.title
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTitle returns the old "title" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldTitle(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTitle is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTitle requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTitle: %w", err)
+	}
+	return oldValue.Title, nil
+}
+
+// ResetTitle resets all changes to the "title" field.
+func (m *WorkItemMutation) ResetTitle() {
+	m.title = nil
+}
+
+// SetWorkspace sets the "workspace" field.
+func (m *WorkItemMutation) SetWorkspace(s string) {
+	m.workspace = &s
+}
+
+// Workspace returns the value of the "workspace" field in the mutation.
+func (m *WorkItemMutation) Workspace() (r string, exists bool) {
+	v := m.workspace
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkspace returns the old "workspace" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldWorkspace(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkspace is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkspace requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkspace: %w", err)
+	}
+	return oldValue.Workspace, nil
+}
+
+// ResetWorkspace resets all changes to the "workspace" field.
+func (m *WorkItemMutation) ResetWorkspace() {
+	m.workspace = nil
+}
+
+// SetSummary sets the "summary" field.
+func (m *WorkItemMutation) SetSummary(s string) {
+	m.summary = &s
+}
+
+// Summary returns the value of the "summary" field in the mutation.
+func (m *WorkItemMutation) Summary() (r string, exists bool) {
+	v := m.summary
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSummary returns the old "summary" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldSummary(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSummary is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSummary requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSummary: %w", err)
+	}
+	return oldValue.Summary, nil
+}
+
+// ClearSummary clears the value of the "summary" field.
+func (m *WorkItemMutation) ClearSummary() {
+	m.summary = nil
+	m.clearedFields[workitem.FieldSummary] = struct{}{}
+}
+
+// SummaryCleared returns if the "summary" field was cleared in this mutation.
+func (m *WorkItemMutation) SummaryCleared() bool {
+	_, ok := m.clearedFields[workitem.FieldSummary]
+	return ok
+}
+
+// ResetSummary resets all changes to the "summary" field.
+func (m *WorkItemMutation) ResetSummary() {
+	m.summary = nil
+	delete(m.clearedFields, workitem.FieldSummary)
+}
+
+// SetStatusContent sets the "status_content" field.
+func (m *WorkItemMutation) SetStatusContent(s string) {
+	m.status_content = &s
+}
+
+// StatusContent returns the value of the "status_content" field in the mutation.
+func (m *WorkItemMutation) StatusContent() (r string, exists bool) {
+	v := m.status_content
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatusContent returns the old "status_content" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldStatusContent(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatusContent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatusContent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatusContent: %w", err)
+	}
+	return oldValue.StatusContent, nil
+}
+
+// ClearStatusContent clears the value of the "status_content" field.
+func (m *WorkItemMutation) ClearStatusContent() {
+	m.status_content = nil
+	m.clearedFields[workitem.FieldStatusContent] = struct{}{}
+}
+
+// StatusContentCleared returns if the "status_content" field was cleared in this mutation.
+func (m *WorkItemMutation) StatusContentCleared() bool {
+	_, ok := m.clearedFields[workitem.FieldStatusContent]
+	return ok
+}
+
+// ResetStatusContent resets all changes to the "status_content" field.
+func (m *WorkItemMutation) ResetStatusContent() {
+	m.status_content = nil
+	delete(m.clearedFields, workitem.FieldStatusContent)
+}
+
+// SetPullRequests sets the "pull_requests" field.
+func (m *WorkItemMutation) SetPullRequests(s string) {
+	m.pull_requests = &s
+}
+
+// PullRequests returns the value of the "pull_requests" field in the mutation.
+func (m *WorkItemMutation) PullRequests() (r string, exists bool) {
+	v := m.pull_requests
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPullRequests returns the old "pull_requests" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldPullRequests(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPullRequests is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPullRequests requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPullRequests: %w", err)
+	}
+	return oldValue.PullRequests, nil
+}
+
+// ResetPullRequests resets all changes to the "pull_requests" field.
+func (m *WorkItemMutation) ResetPullRequests() {
+	m.pull_requests = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *WorkItemMutation) SetStatus(w workitem.Status) {
+	m.status = &w
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *WorkItemMutation) Status() (r workitem.Status, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldStatus(ctx context.Context) (v workitem.Status, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *WorkItemMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetRevision sets the "revision" field.
+func (m *WorkItemMutation) SetRevision(i int) {
+	m.revision = &i
+	m.addrevision = nil
+}
+
+// Revision returns the value of the "revision" field in the mutation.
+func (m *WorkItemMutation) Revision() (r int, exists bool) {
+	v := m.revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevision returns the old "revision" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldRevision(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevision is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevision requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevision: %w", err)
+	}
+	return oldValue.Revision, nil
+}
+
+// AddRevision adds i to the "revision" field.
+func (m *WorkItemMutation) AddRevision(i int) {
+	if m.addrevision != nil {
+		*m.addrevision += i
+	} else {
+		m.addrevision = &i
+	}
+}
+
+// AddedRevision returns the value that was added to the "revision" field in this mutation.
+func (m *WorkItemMutation) AddedRevision() (r int, exists bool) {
+	v := m.addrevision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRevision resets all changes to the "revision" field.
+func (m *WorkItemMutation) ResetRevision() {
+	m.revision = nil
+	m.addrevision = nil
+}
+
+// SetCreationKey sets the "creation_key" field.
+func (m *WorkItemMutation) SetCreationKey(s string) {
+	m.creation_key = &s
+}
+
+// CreationKey returns the value of the "creation_key" field in the mutation.
+func (m *WorkItemMutation) CreationKey() (r string, exists bool) {
+	v := m.creation_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreationKey returns the old "creation_key" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldCreationKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreationKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreationKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreationKey: %w", err)
+	}
+	return oldValue.CreationKey, nil
+}
+
+// ResetCreationKey resets all changes to the "creation_key" field.
+func (m *WorkItemMutation) ResetCreationKey() {
+	m.creation_key = nil
+}
+
+// SetMeta sets the "meta" field.
+func (m *WorkItemMutation) SetMeta(s string) {
+	m.meta = &s
+}
+
+// Meta returns the value of the "meta" field in the mutation.
+func (m *WorkItemMutation) Meta() (r string, exists bool) {
+	v := m.meta
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMeta returns the old "meta" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldMeta(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMeta is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMeta requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMeta: %w", err)
+	}
+	return oldValue.Meta, nil
+}
+
+// ResetMeta resets all changes to the "meta" field.
+func (m *WorkItemMutation) ResetMeta() {
+	m.meta = nil
+}
+
+// SetExtraInfo sets the "extra_info" field.
+func (m *WorkItemMutation) SetExtraInfo(s string) {
+	m.extra_info = &s
+}
+
+// ExtraInfo returns the value of the "extra_info" field in the mutation.
+func (m *WorkItemMutation) ExtraInfo() (r string, exists bool) {
+	v := m.extra_info
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExtraInfo returns the old "extra_info" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldExtraInfo(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExtraInfo is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExtraInfo requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExtraInfo: %w", err)
+	}
+	return oldValue.ExtraInfo, nil
+}
+
+// ResetExtraInfo resets all changes to the "extra_info" field.
+func (m *WorkItemMutation) ResetExtraInfo() {
+	m.extra_info = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *WorkItemMutation) SetCreatedAt(s string) {
+	m.created_at = &s
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *WorkItemMutation) CreatedAt() (r string, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldCreatedAt(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *WorkItemMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *WorkItemMutation) SetUpdatedAt(s string) {
+	m.updated_at = &s
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *WorkItemMutation) UpdatedAt() (r string, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldUpdatedAt(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *WorkItemMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetUnsubscribeOperations sets the "unsubscribe_operations" field.
+func (m *WorkItemMutation) SetUnsubscribeOperations(s string) {
+	m.unsubscribe_operations = &s
+}
+
+// UnsubscribeOperations returns the value of the "unsubscribe_operations" field in the mutation.
+func (m *WorkItemMutation) UnsubscribeOperations() (r string, exists bool) {
+	v := m.unsubscribe_operations
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUnsubscribeOperations returns the old "unsubscribe_operations" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldUnsubscribeOperations(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUnsubscribeOperations is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUnsubscribeOperations requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUnsubscribeOperations: %w", err)
+	}
+	return oldValue.UnsubscribeOperations, nil
+}
+
+// ResetUnsubscribeOperations resets all changes to the "unsubscribe_operations" field.
+func (m *WorkItemMutation) ResetUnsubscribeOperations() {
+	m.unsubscribe_operations = nil
+}
+
+// SetTicketTemplate sets the "ticket_template" field.
+func (m *WorkItemMutation) SetTicketTemplate(s string) {
+	m.ticket_template = &s
+}
+
+// TicketTemplate returns the value of the "ticket_template" field in the mutation.
+func (m *WorkItemMutation) TicketTemplate() (r string, exists bool) {
+	v := m.ticket_template
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTicketTemplate returns the old "ticket_template" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldTicketTemplate(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTicketTemplate is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTicketTemplate requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTicketTemplate: %w", err)
+	}
+	return oldValue.TicketTemplate, nil
+}
+
+// ClearTicketTemplate clears the value of the "ticket_template" field.
+func (m *WorkItemMutation) ClearTicketTemplate() {
+	m.ticket_template = nil
+	m.clearedFields[workitem.FieldTicketTemplate] = struct{}{}
+}
+
+// TicketTemplateCleared returns if the "ticket_template" field was cleared in this mutation.
+func (m *WorkItemMutation) TicketTemplateCleared() bool {
+	_, ok := m.clearedFields[workitem.FieldTicketTemplate]
+	return ok
+}
+
+// ResetTicketTemplate resets all changes to the "ticket_template" field.
+func (m *WorkItemMutation) ResetTicketTemplate() {
+	m.ticket_template = nil
+	delete(m.clearedFields, workitem.FieldTicketTemplate)
+}
+
+// SetTicketExecutionProfile sets the "ticket_execution_profile" field.
+func (m *WorkItemMutation) SetTicketExecutionProfile(s string) {
+	m.ticket_execution_profile = &s
+}
+
+// TicketExecutionProfile returns the value of the "ticket_execution_profile" field in the mutation.
+func (m *WorkItemMutation) TicketExecutionProfile() (r string, exists bool) {
+	v := m.ticket_execution_profile
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTicketExecutionProfile returns the old "ticket_execution_profile" field's value of the WorkItem entity.
+// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkItemMutation) OldTicketExecutionProfile(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTicketExecutionProfile is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTicketExecutionProfile requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTicketExecutionProfile: %w", err)
+	}
+	return oldValue.TicketExecutionProfile, nil
+}
+
+// ClearTicketExecutionProfile clears the value of the "ticket_execution_profile" field.
+func (m *WorkItemMutation) ClearTicketExecutionProfile() {
+	m.ticket_execution_profile = nil
+	m.clearedFields[workitem.FieldTicketExecutionProfile] = struct{}{}
+}
+
+// TicketExecutionProfileCleared returns if the "ticket_execution_profile" field was cleared in this mutation.
+func (m *WorkItemMutation) TicketExecutionProfileCleared() bool {
+	_, ok := m.clearedFields[workitem.FieldTicketExecutionProfile]
+	return ok
+}
+
+// ResetTicketExecutionProfile resets all changes to the "ticket_execution_profile" field.
+func (m *WorkItemMutation) ResetTicketExecutionProfile() {
+	m.ticket_execution_profile = nil
+	delete(m.clearedFields, workitem.FieldTicketExecutionProfile)
+}
+
+// Where appends a list predicates to the WorkItemMutation builder.
+func (m *WorkItemMutation) Where(ps ...predicate.WorkItem) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the WorkItemMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *WorkItemMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.WorkItem, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *WorkItemMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *WorkItemMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (WorkItem).
+func (m *WorkItemMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *WorkItemMutation) Fields() []string {
+	fields := make([]string, 0, 19)
+	if m.business_id != nil {
+		fields = append(fields, workitem.FieldBusinessID)
+	}
+	if m._type != nil {
+		fields = append(fields, workitem.FieldType)
+	}
+	if m.parent_id != nil {
+		fields = append(fields, workitem.FieldParentID)
+	}
+	if m.parent_type != nil {
+		fields = append(fields, workitem.FieldParentType)
+	}
+	if m.title != nil {
+		fields = append(fields, workitem.FieldTitle)
+	}
+	if m.workspace != nil {
+		fields = append(fields, workitem.FieldWorkspace)
+	}
+	if m.summary != nil {
+		fields = append(fields, workitem.FieldSummary)
+	}
+	if m.status_content != nil {
+		fields = append(fields, workitem.FieldStatusContent)
+	}
+	if m.pull_requests != nil {
+		fields = append(fields, workitem.FieldPullRequests)
+	}
+	if m.status != nil {
+		fields = append(fields, workitem.FieldStatus)
+	}
+	if m.revision != nil {
+		fields = append(fields, workitem.FieldRevision)
+	}
+	if m.creation_key != nil {
+		fields = append(fields, workitem.FieldCreationKey)
+	}
+	if m.meta != nil {
+		fields = append(fields, workitem.FieldMeta)
+	}
+	if m.extra_info != nil {
+		fields = append(fields, workitem.FieldExtraInfo)
+	}
+	if m.created_at != nil {
+		fields = append(fields, workitem.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, workitem.FieldUpdatedAt)
+	}
+	if m.unsubscribe_operations != nil {
+		fields = append(fields, workitem.FieldUnsubscribeOperations)
+	}
+	if m.ticket_template != nil {
+		fields = append(fields, workitem.FieldTicketTemplate)
+	}
+	if m.ticket_execution_profile != nil {
+		fields = append(fields, workitem.FieldTicketExecutionProfile)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *WorkItemMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case workitem.FieldBusinessID:
+		return m.BusinessID()
+	case workitem.FieldType:
+		return m.GetType()
+	case workitem.FieldParentID:
+		return m.ParentID()
+	case workitem.FieldParentType:
+		return m.ParentType()
+	case workitem.FieldTitle:
+		return m.Title()
+	case workitem.FieldWorkspace:
+		return m.Workspace()
+	case workitem.FieldSummary:
+		return m.Summary()
+	case workitem.FieldStatusContent:
+		return m.StatusContent()
+	case workitem.FieldPullRequests:
+		return m.PullRequests()
+	case workitem.FieldStatus:
+		return m.Status()
+	case workitem.FieldRevision:
+		return m.Revision()
+	case workitem.FieldCreationKey:
+		return m.CreationKey()
+	case workitem.FieldMeta:
+		return m.Meta()
+	case workitem.FieldExtraInfo:
+		return m.ExtraInfo()
+	case workitem.FieldCreatedAt:
+		return m.CreatedAt()
+	case workitem.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case workitem.FieldUnsubscribeOperations:
+		return m.UnsubscribeOperations()
+	case workitem.FieldTicketTemplate:
+		return m.TicketTemplate()
+	case workitem.FieldTicketExecutionProfile:
+		return m.TicketExecutionProfile()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *WorkItemMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case workitem.FieldBusinessID:
+		return m.OldBusinessID(ctx)
+	case workitem.FieldType:
+		return m.OldType(ctx)
+	case workitem.FieldParentID:
+		return m.OldParentID(ctx)
+	case workitem.FieldParentType:
+		return m.OldParentType(ctx)
+	case workitem.FieldTitle:
+		return m.OldTitle(ctx)
+	case workitem.FieldWorkspace:
+		return m.OldWorkspace(ctx)
+	case workitem.FieldSummary:
+		return m.OldSummary(ctx)
+	case workitem.FieldStatusContent:
+		return m.OldStatusContent(ctx)
+	case workitem.FieldPullRequests:
+		return m.OldPullRequests(ctx)
+	case workitem.FieldStatus:
+		return m.OldStatus(ctx)
+	case workitem.FieldRevision:
+		return m.OldRevision(ctx)
+	case workitem.FieldCreationKey:
+		return m.OldCreationKey(ctx)
+	case workitem.FieldMeta:
+		return m.OldMeta(ctx)
+	case workitem.FieldExtraInfo:
+		return m.OldExtraInfo(ctx)
+	case workitem.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case workitem.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case workitem.FieldUnsubscribeOperations:
+		return m.OldUnsubscribeOperations(ctx)
+	case workitem.FieldTicketTemplate:
+		return m.OldTicketTemplate(ctx)
+	case workitem.FieldTicketExecutionProfile:
+		return m.OldTicketExecutionProfile(ctx)
+	}
+	return nil, fmt.Errorf("unknown WorkItem field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkItemMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case workitem.FieldBusinessID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBusinessID(v)
+		return nil
+	case workitem.FieldType:
+		v, ok := value.(workitem.Type)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetType(v)
+		return nil
+	case workitem.FieldParentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetParentID(v)
+		return nil
+	case workitem.FieldParentType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetParentType(v)
+		return nil
+	case workitem.FieldTitle:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTitle(v)
+		return nil
+	case workitem.FieldWorkspace:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkspace(v)
+		return nil
+	case workitem.FieldSummary:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSummary(v)
+		return nil
+	case workitem.FieldStatusContent:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatusContent(v)
+		return nil
+	case workitem.FieldPullRequests:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPullRequests(v)
+		return nil
+	case workitem.FieldStatus:
+		v, ok := value.(workitem.Status)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case workitem.FieldRevision:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevision(v)
+		return nil
+	case workitem.FieldCreationKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreationKey(v)
+		return nil
+	case workitem.FieldMeta:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMeta(v)
+		return nil
+	case workitem.FieldExtraInfo:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExtraInfo(v)
+		return nil
+	case workitem.FieldCreatedAt:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case workitem.FieldUpdatedAt:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case workitem.FieldUnsubscribeOperations:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUnsubscribeOperations(v)
+		return nil
+	case workitem.FieldTicketTemplate:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTicketTemplate(v)
+		return nil
+	case workitem.FieldTicketExecutionProfile:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTicketExecutionProfile(v)
+		return nil
+	}
+	return fmt.Errorf("unknown WorkItem field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *WorkItemMutation) AddedFields() []string {
+	var fields []string
+	if m.addrevision != nil {
+		fields = append(fields, workitem.FieldRevision)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *WorkItemMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case workitem.FieldRevision:
+		return m.AddedRevision()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkItemMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case workitem.FieldRevision:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRevision(v)
+		return nil
+	}
+	return fmt.Errorf("unknown WorkItem numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *WorkItemMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(workitem.FieldBusinessID) {
+		fields = append(fields, workitem.FieldBusinessID)
+	}
+	if m.FieldCleared(workitem.FieldParentID) {
+		fields = append(fields, workitem.FieldParentID)
+	}
+	if m.FieldCleared(workitem.FieldParentType) {
+		fields = append(fields, workitem.FieldParentType)
+	}
+	if m.FieldCleared(workitem.FieldSummary) {
+		fields = append(fields, workitem.FieldSummary)
+	}
+	if m.FieldCleared(workitem.FieldStatusContent) {
+		fields = append(fields, workitem.FieldStatusContent)
+	}
+	if m.FieldCleared(workitem.FieldTicketTemplate) {
+		fields = append(fields, workitem.FieldTicketTemplate)
+	}
+	if m.FieldCleared(workitem.FieldTicketExecutionProfile) {
+		fields = append(fields, workitem.FieldTicketExecutionProfile)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *WorkItemMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *WorkItemMutation) ClearField(name string) error {
+	switch name {
+	case workitem.FieldBusinessID:
+		m.ClearBusinessID()
+		return nil
+	case workitem.FieldParentID:
+		m.ClearParentID()
+		return nil
+	case workitem.FieldParentType:
+		m.ClearParentType()
+		return nil
+	case workitem.FieldSummary:
+		m.ClearSummary()
+		return nil
+	case workitem.FieldStatusContent:
+		m.ClearStatusContent()
+		return nil
+	case workitem.FieldTicketTemplate:
+		m.ClearTicketTemplate()
+		return nil
+	case workitem.FieldTicketExecutionProfile:
+		m.ClearTicketExecutionProfile()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkItem nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *WorkItemMutation) ResetField(name string) error {
+	switch name {
+	case workitem.FieldBusinessID:
+		m.ResetBusinessID()
+		return nil
+	case workitem.FieldType:
+		m.ResetType()
+		return nil
+	case workitem.FieldParentID:
+		m.ResetParentID()
+		return nil
+	case workitem.FieldParentType:
+		m.ResetParentType()
+		return nil
+	case workitem.FieldTitle:
+		m.ResetTitle()
+		return nil
+	case workitem.FieldWorkspace:
+		m.ResetWorkspace()
+		return nil
+	case workitem.FieldSummary:
+		m.ResetSummary()
+		return nil
+	case workitem.FieldStatusContent:
+		m.ResetStatusContent()
+		return nil
+	case workitem.FieldPullRequests:
+		m.ResetPullRequests()
+		return nil
+	case workitem.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case workitem.FieldRevision:
+		m.ResetRevision()
+		return nil
+	case workitem.FieldCreationKey:
+		m.ResetCreationKey()
+		return nil
+	case workitem.FieldMeta:
+		m.ResetMeta()
+		return nil
+	case workitem.FieldExtraInfo:
+		m.ResetExtraInfo()
+		return nil
+	case workitem.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case workitem.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case workitem.FieldUnsubscribeOperations:
+		m.ResetUnsubscribeOperations()
+		return nil
+	case workitem.FieldTicketTemplate:
+		m.ResetTicketTemplate()
+		return nil
+	case workitem.FieldTicketExecutionProfile:
+		m.ResetTicketExecutionProfile()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkItem field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *WorkItemMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *WorkItemMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *WorkItemMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *WorkItemMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *WorkItemMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *WorkItemMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *WorkItemMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown WorkItem unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *WorkItemMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown WorkItem edge %s", name)
 }

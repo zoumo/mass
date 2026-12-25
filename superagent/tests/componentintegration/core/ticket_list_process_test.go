@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,14 +15,14 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-const dropTicketQueryIndexes = `DROP INDEX tickets_issue_status;
-DROP INDEX tickets_unfinished;`
+const dropTicketQueryIndexes = `DROP INDEX work_items_parent_status_created;
+DROP INDEX work_items_unfinished;`
 
 func assertTicketQueryIndexes(t *testing.T, db *sql.DB, want int) {
 	t.Helper()
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_schema
- WHERE type='index' AND name IN ('tickets_issue_status','tickets_unfinished')`).Scan(&count))
+ WHERE type='index' AND name IN ('work_items_parent_status_created','work_items_unfinished')`).Scan(&count))
 	require.Equal(t, want, count)
 }
 
@@ -63,7 +64,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	const tied = "2026-01-01T00:00:00.000000000Z"
 	setCreatedAt := func(id string) {
 		t.Helper()
-		_, err := db.ExecContext(t.Context(), `UPDATE tickets SET created_at=?,body=json_set(body,'$.createdAt',?) WHERE id=?`, tied, tied, id)
+		_, err := db.ExecContext(t.Context(), `UPDATE work_items SET created_at=? WHERE type='ticket' AND id=?`, tied, id)
 		require.NoError(t, err)
 	}
 	setCreatedAt(first.ID)
@@ -168,7 +169,9 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 		require.Equal(t, baseline[status].Items[1:], next.Items)
 		require.Empty(t, next.NextCursor)
 	}
-	assertItems(list(issue, "pending", 50, ""), first.ID, second.ID, newTicket.ID)
+	pending := []string{first.ID, second.ID, newTicket.ID}
+	slices.Sort(pending)
+	assertItems(list(issue, "pending", 50, ""), pending...)
 	assertItems(list(foreign, "pending", 50, ""), foreignTicket.ID)
 	assertItems(list(foreign, "active", 50, ""))
 	mcpWorkError(t, foreign, "list_tickets", "invalid_argument", map[string]string{"status": "pending", "cursor": filtered.NextCursor})

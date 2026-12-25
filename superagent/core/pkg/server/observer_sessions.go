@@ -32,9 +32,9 @@ const currentSessionBinding = `b.retired_at IS NULL`
 
 const sessionWorkspaceFacts = `
  SELECT b.id,b.seq,b.role,b.owner_id,
- coalesce(CASE WHEN b.role='ticket' THEN t.body->>'$.title' ELSE i.body->>'$.title' END,'') AS owner_title,
- coalesce(i.id,CASE b.role WHEN 'issue' THEN b.owner_id WHEN 'ticket' THEN t.issue_id END,'') AS issue_id,
- coalesce(i.body->>'$.title','') AS issue_title,
+ coalesce(CASE WHEN b.role='ticket' THEN t.title ELSE i.title END,'') AS owner_title,
+ coalesce(i.id,CASE b.role WHEN 'issue' THEN b.owner_id WHEN 'ticket' THEN t.parent_id END,'') AS issue_id,
+ coalesce(i.title,'') AS issue_title,
  coalesce(b.body->>'$.namespace','') AS namespace,coalesce(b.body->>'$.name','') AS name,
  b.body->>'$.sessionId' AS session_id,b.body->>'$.sessionUid' AS session_uid,b.state,
  CASE WHEN b.body->>'$.archive' IS NOT NULL THEN 'archive_pending'
@@ -51,8 +51,8 @@ const sessionWorkspaceFacts = `
    ) END
   END,'')) AS activity_at
  FROM session_bindings b
- LEFT JOIN tickets t ON b.role='ticket' AND t.id=b.owner_id
- LEFT JOIN issues i ON i.id=CASE b.role WHEN 'issue' THEN b.owner_id WHEN 'ticket' THEN t.issue_id END
+ LEFT JOIN work_items t ON t.type='ticket' AND b.role='ticket' AND t.id=b.owner_id
+ LEFT JOIN work_items i ON i.type='issue' AND i.id=CASE b.role WHEN 'issue' THEN b.owner_id WHEN 'ticket' THEN t.parent_id END
  LEFT JOIN internal_events d ON d.event_id=b.body->>'$.startEventId'`
 
 const sessionWorkspaceProjection = `json_object('id',id,'role',role,'ownerId',owner_id,'ownerTitle',owner_title,

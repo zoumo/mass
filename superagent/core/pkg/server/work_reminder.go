@@ -384,8 +384,8 @@ func enqueueTicketNotice(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, di
 // A queued reminder resumes through the ordinary event queue.
 func (s *Server) ticketObservationCandidates(ctx context.Context) []eventCandidate {
 	rows, err := s.store.database().QueryContext(ctx, `SELECT b.id FROM session_bindings b
- JOIN tickets t ON t.id=b.owner_id AND b.retired_at IS NULL
- WHERE b.role='ticket' AND b.state='ready' AND t.body->>'$.status'='active'
+ JOIN work_items t ON t.type='ticket' AND t.id=b.owner_id AND b.retired_at IS NULL
+ WHERE b.role='ticket' AND b.state='ready' AND t.status='active'
  AND b.body->>'$.reminderEventId' IS NULL
  AND EXISTS (SELECT 1 FROM internal_events d WHERE d.seq=(SELECT max(request.seq) FROM internal_events request
  WHERE request.receiver_kind='ticket' AND request.receiver_id=b.owner_id

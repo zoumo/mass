@@ -10,7 +10,6 @@ import (
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
-	"github.com/zoumo/mass/superagent/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -30,20 +29,12 @@ func decodeEntityJSON[T any](body []byte, err error) (T, error) {
 }
 
 const (
-	ticketBindingID  = `(SELECT id FROM session_bindings WHERE role='ticket' AND owner_id=tickets.id AND retired_at IS NULL)`
-	ticketProjection = `json_patch(tickets.body,json_object('currentSessionBindingId',` + ticketBindingID + `))`
+	ticketBindingID  = storage.CurrentWorkBindingID
+	ticketProjection = ticketpkg.Projection
 )
 
 func readTicket(ctx context.Context, tx *sql.Tx, id string) (ticketpkg.Ticket, error) {
-	row, err := storage.EntClientForTx(tx).Ticket.Query().Where(ticket.BusinessIDEQ(id)).Select(ticket.FieldBody).Only(ctx)
-	if err != nil {
-		return decodeEntityJSON[ticketpkg.Ticket](nil, err)
-	}
-	value, err := decodeEntityJSON[ticketpkg.Ticket](row.Body, nil)
-	if err == nil {
-		err = tx.QueryRowContext(ctx, `SELECT coalesce(`+ticketBindingID+`,'') FROM tickets WHERE id=?`, id).Scan(&value.CurrentSessionBindingID)
-	}
-	return value, err
+	return ticketpkg.Read(ctx, tx, id)
 }
 
 func readBinding(ctx context.Context, bindings *coreent.SessionBindingClient, filters ...predicate.SessionBinding) (sessionpkg.SessionBinding, error) {

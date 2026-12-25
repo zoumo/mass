@@ -130,6 +130,19 @@ func (s *Service) ticketCommand(ctx context.Context, b sessionpkg.SessionBinding
 		if parentIssue.SessionBindingID != b.ID {
 			return nil, model.Problem("stale_binding", "Issue binding changed")
 		}
+		if tool == "create_ticket" {
+			prior, err := priorTicketCreation(ctx, tx, parentIssue.ID, b, r.OperationID)
+			if err != nil {
+				return nil, err
+			}
+			if prior != nil {
+				if prior.Digest != digest {
+					return nil, model.Problem("conflict", "operationId already used for another Ticket creation")
+				}
+				s.markTarget(ctx, prior.Result.Ticket.ID)
+				return prior.Result, nil
+			}
+		}
 		for _, ref := range r.Refs {
 			if err := issue.CheckEvidence(ctx, tx, parentIssue.ID, issue.EventReference{Kind: ref.Kind, ID: ref.ID, Inline: ref.Inline}); err != nil {
 				return nil, err
@@ -269,10 +282,8 @@ func (s *Service) ApplyCommand(ctx context.Context, tx *sql.Tx, b sessionpkg.Ses
 		result.NotificationEventID = id
 		t.Status, t.StatusContent = "active", nil
 	}
-	if !Terminal(t.Status) {
-		if tool != "create_ticket" || r.Content != nil {
-			t.Revision++
-		}
+	if !Terminal(t.Status) && (tool != "create_ticket" || r.Content != nil) {
+		t.Revision++
 		if err := Save(ctx, tx, &t); err != nil {
 			return result, event, err
 		}

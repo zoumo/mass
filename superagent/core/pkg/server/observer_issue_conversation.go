@@ -24,13 +24,13 @@ const conversationIssues = `WITH recent AS (
  FROM internal_events WHERE seq<=:internalEvents AND (sender_kind='issue' OR receiver_kind='issue')
  AND (` + conversationKind + `) IS NOT NULL AND kind<>'ticket_created' GROUP BY issue_id),
  ranked AS (
-  SELECT t.id,t.body,t.created_at,r.last_message_at,
+  SELECT t.id,t.title,t.status,t.created_at,r.last_message_at,
    CASE WHEN r.last_message_at IS NULL THEN '0'||t.created_at ELSE '1'||r.last_message_at END AS sort_at
-  FROM issues t LEFT JOIN recent r ON r.issue_id=t.id WHERE t.seq<=:issues
-   AND (:search='' OR instr(lower(json_extract(t.body,'$.title')),:search)>0 OR instr(lower(t.id),:search)>0)
+  FROM work_items t LEFT JOIN recent r ON r.issue_id=t.id WHERE t.type='issue' AND t.seq<=:issues
+   AND (:search='' OR instr(lower(t.title),:search)>0 OR instr(lower(t.id),:search)>0)
  )
- SELECT json_patch(json_object('id',id,'title',json_extract(body,'$.title'),
-  'status',json_extract(body,'$.status'),'createdAt',created_at),json_object('lastMessageAt',last_message_at)),sort_at,id
+ SELECT json_patch(json_object('id',id,'title',title,
+  'status',status,'createdAt',created_at),json_object('lastMessageAt',last_message_at)),sort_at,id
  FROM ranked WHERE (:afterAt='' OR (sort_at,id)<(:afterAt,:afterID))
  ORDER BY sort_at DESC,id DESC LIMIT :limit`
 
@@ -67,7 +67,7 @@ const activityPage = `WITH events AS NOT MATERIALIZED (
  'issueId',:issue,'sender_kind',d.sender_kind,'sender_id',d.sender_id,'receiver_kind',d.receiver_kind,'receiver_id',d.receiver_id,
  'refs',` + publicEventRefs + `),
  json_object('ticketId',d.ticket_id,'messageId',d.message_id,'threadId',trigger_messages.thread_id,
- 'title',coalesce(t.body->>'$.title',substr(` + observerMessagePreview + `,1,120)),
+ 'title',coalesce(t.title,substr(` + observerMessagePreview + `,1,120)),
  'summary',substr(coalesce(d.content->>'$.data.text',d.content->>'$.data.prompt',` + observerMessagePreview + `),1,240),
  'content',json(d.content),'status',d.delivery_status,
  'dispatchKind',CASE WHEN d.activity_kind='ticket_session_dispatch' THEN d.kind END,
@@ -79,7 +79,7 @@ const activityPage = `WITH events AS NOT MATERIALIZED (
  'traceAssociations',`
 
 const activityFrom = `)) FROM page d
- LEFT JOIN tickets t ON t.id=d.ticket_id AND t.issue_id=:issue
+ LEFT JOIN work_items t ON t.type='ticket' AND t.id=d.ticket_id AND t.parent_id=:issue
  LEFT JOIN trigger_messages ON trigger_messages.id=d.message_id ORDER BY d.seq DESC`
 
 func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, error) {
@@ -126,7 +126,7 @@ func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, er
 	query := conversationIssues
 	if c.Issue == "" {
 		if token == "" {
-			err = tx.QueryRowContext(ctx, `SELECT (SELECT coalesce(max(seq),0) FROM issues),(SELECT coalesce(max(seq),0) FROM internal_events)`).Scan(&c.Issues, &c.InternalEvents)
+			err = tx.QueryRowContext(ctx, `SELECT (SELECT coalesce(max(seq),0) FROM work_items WHERE type='issue'),(SELECT coalesce(max(seq),0) FROM internal_events)`).Scan(&c.Issues, &c.InternalEvents)
 			if err != nil {
 				return p, storageError()
 			}
@@ -134,7 +134,7 @@ func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, er
 		args = append(args, sql.Named("issues", c.Issues), sql.Named("internalEvents", c.InternalEvents), sql.Named("search", c.Search), sql.Named("afterAt", c.At), sql.Named("afterID", c.ID))
 	} else {
 		var exists bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM issues WHERE id=?)", c.Issue).Scan(&exists); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM work_items WHERE type='issue' AND id=?)", c.Issue).Scan(&exists); err != nil {
 			return p, storageError()
 		}
 		if !exists {
