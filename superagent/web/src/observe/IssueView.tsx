@@ -63,7 +63,7 @@ function MessageFacts({ row }: { row: Event }) {
 function ActivityFacts({ row }: { row: Event }) {
   return <>
     <p>{row.sender_id} → {row.receiver_id}</p>
-    {(row.kind === 'ticket_completed' || row.kind === 'issue_completed') && <strong>验收证据</strong>}
+    {!boardAction(row.kind, row.sender_kind) && (row.kind === 'ticket_completed' || row.kind === 'issue_completed') && <strong>验收证据</strong>}
     <EventFacts event={row}/>
     <div className="link-group">
       {row.ticketId && <WorkbenchLink kind="ticket" label="查看 Ticket" href={viewHref('ticket', row.ticketId)}>Ticket</WorkbenchLink>}

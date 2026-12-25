@@ -263,9 +263,80 @@
         ],
         "type": "object"
       },
+      "BoardAffectedTicket": {
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sessionBindingId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "eventId"
+        ],
+        "type": "object"
+      },
+      "BoardIssuePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmation": {
+            "description": "Opaque snapshot of the Issue revision, target status and all Ticket versions.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "targetStatus": {
+            "enum": [
+              "completed",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "tickets": {
+            "description": "All nonterminal Tickets, without pagination.",
+            "items": {
+              "$ref": "#/components/schemas/BoardTicketVersion"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "targetStatus",
+          "tickets",
+          "confirmation"
+        ],
+        "type": "object"
+      },
       "BoardStatusRequest": {
         "additionalProperties": false,
         "properties": {
+          "confirmation": {
+            "description": "Required only for Issue terminal changes. Use the snapshot from the preview.",
+            "maxLength": 32,
+            "minLength": 32,
+            "type": "string"
+          },
           "expectedRevision": {
             "format": "int64",
             "minimum": 1,
@@ -296,6 +367,16 @@
       "BoardStatusResult": {
         "additionalProperties": false,
         "properties": {
+          "affectedTickets": {
+            "description": "Tickets changed by an Issue terminal decision and their cleanup bindings.",
+            "items": {
+              "$ref": "#/components/schemas/BoardAffectedTicket"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "eventId": {
             "type": "string"
           },
@@ -325,6 +406,32 @@
           "status",
           "revision",
           "eventId"
+        ],
+        "type": "object"
+      },
+      "BoardTicketVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "active",
+              "blocked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "revision"
         ],
         "type": "object"
       },
@@ -4337,6 +4444,9 @@
       "StopRequest": {
         "additionalProperties": false,
         "properties": {
+          "boardEventId": {
+            "type": "string"
+          },
           "dispatchedAt": {
             "type": "string"
           },
@@ -4593,6 +4703,36 @@
           "createdAt",
           "lastMessageAt",
           "subscriptions"
+        ],
+        "type": "object"
+      },
+      "TicketBoardStatusRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "operationId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "targetStatus": {
+            "enum": [
+              "active",
+              "blocked",
+              "completed",
+              "canceled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetStatus",
+          "expectedRevision",
+          "operationId"
         ],
         "type": "object"
       },
@@ -6514,7 +6654,7 @@
     },
     "/apis/core/v1/issues/{id}/status": {
       "post": {
-        "description": "Direct Core Host and same-origin requests only. No credential, reason or evidence. A matching operationId returns the original committed result. Targets: active or blocked.",
+        "description": "Direct Core Host and same-origin requests only. No credential, reason or evidence. A matching operationId returns the original committed result. Terminal Issue changes require the confirmation snapshot from the preview, even when no Tickets are affected. An outdated snapshot returns 409. The Issue queues only a stop; changed Tickets queue stop and archive.",
         "operationId": "changeIssueBoardStatus",
         "parameters": [
           {
@@ -6532,20 +6672,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/BoardStatusRequest"
-                  }
-                ],
-                "properties": {
-                  "targetStatus": {
-                    "enum": [
-                      "active",
-                      "blocked"
-                    ],
-                    "type": "string"
-                  }
-                }
+                "$ref": "#/components/schemas/BoardStatusRequest"
               }
             }
           },
@@ -6642,6 +6769,109 @@
           }
         },
         "summary": "Change issue status from the board",
+        "tags": [
+          "Core"
+        ]
+      }
+    },
+    "/apis/core/v1/issues/{id}/status-preview": {
+      "get": {
+        "operationId": "previewIssueBoardStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "targetStatus",
+            "required": true,
+            "schema": {
+              "enum": [
+                "completed",
+                "canceled"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardIssuePreview"
+                }
+              }
+            },
+            "description": "Issue and Ticket confirmation snapshot"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Issue not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Transition is not available"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core unavailable"
+          }
+        },
+        "summary": "Preview a terminal Issue status change and all affected Tickets",
         "tags": [
           "Core"
         ]
@@ -12291,7 +12521,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BoardStatusRequest"
+                "$ref": "#/components/schemas/TicketBoardStatusRequest"
               }
             }
           },

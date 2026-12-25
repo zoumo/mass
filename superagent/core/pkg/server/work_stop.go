@@ -47,7 +47,8 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticke
 
 func recoverStops(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=CASE
- WHEN body->>'$.archive.requireStopped'=1 AND session_uid IS NULL THEN json_remove(json_set(body,'$.stop.status','requested'),'$.stop.observedAt','$.stop.dispatchedAt')
+ WHEN (body->>'$.archive.requireStopped'=1 OR body->>'$.stop.boardEventId'<>'') AND session_uid IS NULL
+ THEN json_remove(json_set(body,'$.stop.status','requested'),'$.stop.observedAt','$.stop.dispatchedAt')
  ELSE json_set(body,'$.stop.status','unknown',
  '$.stop.errorCode','stop_response_unconfirmed','$.stop.observationGap','core_stopped_before_stop_settlement',
  '$.stop.observedAt',?) END WHERE json_extract(body,'$.stop.status')='dispatching'`, model.Now())
@@ -93,7 +94,8 @@ func (s *Store) claimStop(ctx context.Context, bindingID string) (sessionpkg.Sto
 }
 
 func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
-	board := b.Archive != nil && b.Archive.RequireStopped
+	operation := boardStopOperation(b)
+	board := operation != ""
 	if board {
 		unlock, locked := s.store.trySessionLifecycle(b.SessionUID)
 		if !locked {
@@ -125,7 +127,7 @@ func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBin
 					stop.Status = "requested"
 					return false
 				}
-				if !s.store.pinBoardStopTarget(call, b, stop, found) {
+				if !s.store.pinBoardStopTarget(call, b, operation, stop, found) {
 					stop.Status = "requested"
 					return false
 				}
@@ -157,13 +159,27 @@ func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBin
 	}
 }
 
-func (s *Store) pinBoardStopTarget(ctx context.Context, binding sessionpkg.SessionBinding, stop sessionpkg.StopRequest, found resource.Session) bool {
+func boardStopEventID(binding sessionpkg.SessionBinding) string {
+	if binding.Stop != nil {
+		return binding.Stop.BoardEventID
+	}
+	return ""
+}
+
+func boardStopOperation(binding sessionpkg.SessionBinding) string {
+	if binding.Archive != nil && binding.Archive.RequireStopped {
+		return binding.Archive.OperationID
+	}
+	return boardStopEventID(binding)
+}
+
+func (s *Store) pinBoardStopTarget(ctx context.Context, binding sessionpkg.SessionBinding, operation string, stop sessionpkg.StopRequest, found resource.Session) bool {
 	result, err := s.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.sessionId',?1,'$.sessionUid',?2)
  WHERE id=?3 AND state='dormant' AND retired_at IS NULL AND generation=?4 AND session_uid IS NULL
- AND body->>'$.archive.operationId'=?5 AND body->>'$.stop.status'='dispatching'
+ AND coalesce(body->>'$.stop.boardEventId',body->>'$.archive.operationId')=?5 AND body->>'$.stop.status'='dispatching'
  AND body->>'$.stop.requestedAt'=?6 AND body->>'$.stop.dispatchedAt'=?7
  AND NOT EXISTS(SELECT 1 FROM session_bindings WHERE id<>?3 AND (session_uid=?2 OR session_id=?1))`,
-		found.Status.SessionID, found.Metadata.UID, binding.ID, binding.Generation, binding.Archive.OperationID, stop.RequestedAt, stop.DispatchedAt)
+		found.Status.SessionID, found.Metadata.UID, binding.ID, binding.Generation, operation, stop.RequestedAt, stop.DispatchedAt)
 	if err != nil {
 		return false
 	}
@@ -176,7 +192,7 @@ func (s *Store) stopTargetCurrent(ctx context.Context, b sessionpkg.SessionBindi
 	err := s.database().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_bindings b
  WHERE b.id=?1 AND b.session_uid=?2 AND b.generation=?3
  AND b.body->>'$.stop.requestedAt'=?4 AND b.body->>'$.stop.dispatchedAt'=?5
- AND b.body->>'$.stop.status' IN ('dispatching','unknown')
+ AND (b.body->>'$.stop.status' IN ('dispatching','unknown') OR b.body->>'$.stop.status'='observed' AND b.body->>'$.stop.boardEventId'<>'')
  AND (b.retired_at IS NOT NULL OR (b.body->>'$.handoffPending'=1 AND
   (b.state='dormant' OR b.state='pending' AND coalesce(b.body->>'$.startEventId','')=?6)))
  AND NOT EXISTS(SELECT 1 FROM session_bindings other
@@ -192,11 +208,12 @@ const (
 )
 
 func stopReadbackDue(stop *sessionpkg.StopRequest) bool {
-	return stop != nil && stop.Status == "unknown" && stop.ObservationGap != stopTargetChanged && stop.ObservationGap != stopQuiescent &&
+	return stop != nil && (stop.Status == "unknown" || stop.Status == "observed" && stop.BoardEventID != "") &&
+		stop.ObservationGap != stopTargetChanged && stop.ObservationGap != stopQuiescent &&
 		(stop.ObservationGap == "core_stopped_before_stop_settlement" || stop.ObservedAt <= after(-stopReadbackDelay))
 }
 
-func (s *Server) observeUnknownStop(ctx, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
+func (s *Server) observeStopReadback(ctx, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
 	stop := *b.Stop
 	valid, err := s.store.stopTargetCurrent(ctx, b, stop)
 	switch {
@@ -214,7 +231,7 @@ func (s *Server) observeUnknownStop(ctx, call context.Context, b sessionpkg.Sess
 				if err == nil && stillCurrent {
 					stop.SessionState = string(found.Status.State)
 					stop.ObservationGap = "stop_work_unconfirmed"
-					if found.Status.State == "idle" || found.Status.State == "offline" {
+					if found.Status.State == "idle" || found.Status.State == "offline" || stop.BoardEventID != "" && found.Spec.Archived {
 						stop.ObservationGap = stopQuiescent
 					}
 				}
@@ -227,9 +244,9 @@ func (s *Server) observeUnknownStop(ctx, call context.Context, b sessionpkg.Sess
 		return
 	}
 	_, _ = s.store.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.stop',json(?))
- WHERE id=? AND body->>'$.stop.status'='unknown' AND body->>'$.stop.requestedAt'=?
+ WHERE id=? AND body->>'$.stop.status'=? AND body->>'$.stop.requestedAt'=?
  AND body->>'$.stop.dispatchedAt'=? AND coalesce(body->>'$.stop.observedAt','')=?`,
-		raw, b.ID, stop.RequestedAt, stop.DispatchedAt, b.Stop.ObservedAt)
+		raw, b.ID, stop.Status, stop.RequestedAt, stop.DispatchedAt, b.Stop.ObservedAt)
 }
 
 func (s *Store) finishStop(ctx context.Context, bindingID string, stop sessionpkg.StopRequest) error {
@@ -247,7 +264,7 @@ func (s *Store) finishStop(ctx context.Context, bindingID string, stop sessionpk
 
 func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, stop *sessionpkg.StopRequest, current func(resource.Session) bool) {
 	stop.Status = "blocked"
-	board := b.Archive != nil && b.Archive.RequireStopped
+	board := boardStopOperation(b) != ""
 	c, err := s.massClient()
 	if err != nil {
 		stop.ErrorCode = "massd_configuration_invalid"
@@ -273,6 +290,9 @@ func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, 
 	if board && (session.Spec.Archived || session.Status.State == "offline") {
 		if current(session) {
 			stop.Status = "observed"
+			if stop.BoardEventID != "" {
+				stop.ObservationGap = stopQuiescent
+			}
 		}
 		return
 	}

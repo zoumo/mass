@@ -63,6 +63,7 @@ type StopObservation struct {
 }
 
 type StopRequest struct {
+	BoardEventID   string                 `json:"boardEventId,omitempty"`
 	Status         string                 `json:"status"`
 	RequestedAt    string                 `json:"requestedAt"`
 	DispatchedAt   string                 `json:"dispatchedAt,omitempty"`

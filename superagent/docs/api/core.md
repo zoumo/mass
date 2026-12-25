@@ -159,14 +159,24 @@ Use `POST /apis/core/v1/issues/{id}/status` or
 
 Use the same direct Core Host and same-origin boundary as Session Chat. These
 requests require no credentials, reason or evidence. Read-only Host aliases
-cannot write. Issue targets are `active` and `blocked`. Both kinds move between
-those states and reopen from `completed` or `canceled` to `active`. A Ticket can
-also move from `pending` to `active` or `blocked`, or from any nonterminal state
-to `completed` or `canceled`. Its parent Issue must be `active` or `blocked`.
+cannot write. Both kinds move between `active` and `blocked`, from either state
+to `completed` or `canceled`, and from either terminal state back to `active`.
+A Ticket can also move from `pending` to any of these targets. Its parent Issue
+must be `active` or `blocked`.
+
+Before a terminal Issue change, call
+`GET /apis/core/v1/issues/{id}/status-preview?targetStatus=completed` (or
+`canceled`). The response contains the Issue revision, every nonterminal Ticket
+as `{id,status,revision}` without pagination, and an opaque `confirmation`.
+Show the affected count and ask for confirmation if any Tickets will change.
+Submit the preview's revision as `expectedRevision` and its `confirmation`
+even when the set is empty. Core rechecks the Issue revision and the entire
+affected set in the commit transaction. On `409`, obtain a fresh preview and
+confirm again instead of retrying a stale snapshot.
 
 Success increments the revision, advances `updatedAt`, clears `statusContent`,
 and returns `id`, `status`, `revision`, and `eventId`. The same transaction stores
-one non-deliverable Core Internal Event with the state change. Metadata moves
+one non-deliverable Core Internal Event per changed item. Metadata moves
 create no Session work, stop or archive requests and do not change child statuses.
 A terminal Ticket change also supersedes queued work and reminders and, if a
 Session exists or preparation has started, commits stop and archive intent in
@@ -177,9 +187,20 @@ any retry diagnostic, and `lastError: "session_archived"` records verified
 archive. Without a binding or preparation, no Session RPC is needed and the
 receipt omits `sessionBindingId`.
 
+A terminal Issue change stops its own current Session without scheduling its
+archive. It applies the same target status to every confirmed Ticket, with the
+same stop-before-archive policy as a direct Ticket change. Already terminal
+Tickets are unchanged. The Issue result includes `affectedTickets` entries
+with each changed Ticket's ID, new revision, event ID and cleanup binding ID
+when applicable. The Issue event records the direct decision and each child
+event records the cascade and references the root event. All status, cleanup
+and event writes commit or roll back together. The Issue stop fences queued
+input from before the decision; a metadata reopen does not resume that work.
+
 Core checks the original Session identity, waits for an idle/offline readback
 before requesting archive (or verifies that it is already archived), and reads
-back the archive result. Ambiguous cancellation is reconciled by readback only;
+back the archive result. Reopening an Issue with a stopped Session also requires
+verified quiescence. Ambiguous cancellation is reconciled by readback only;
 Core does not cancel again and leaves a still-busy Session unarchived.
 Reopening cannot bypass pending cleanup and does not wake the old Session.
 An activation that would release old input or a reminder, an unsettled Session
@@ -190,7 +211,7 @@ the current state on conflict before deciding again. A missing object returns
 
 The event also serves as a durable receipt. After an unconfirmed response,
 retry the same operation ID and exact parameters, including the old
-`expectedRevision`, to retrieve the original result even after a restart or a
+`expectedRevision` and any `confirmation`, to retrieve the original result even after a restart or a
 later status change. Reusing an operation ID with other parameters or on a
 different object returns `409`. Read current state after every successful
 response; a replay is not a new snapshot. Role MCP keeps its own policy.

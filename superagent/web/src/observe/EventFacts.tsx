@@ -18,6 +18,7 @@ const actions: Record<string, string> = {
 
 const boardActions: Record<string, string> = {
   issue_blocked: '看板阻塞 Issue', issue_unblocked: '看板解除 Issue 阻塞', issue_reopened: '看板重开 Issue',
+  issue_completed: '看板完成 Issue', issue_canceled: '看板取消 Issue',
   ticket_activated: '看板激活 Ticket', ticket_blocked: '看板阻塞 Ticket', ticket_reopened: '看板重开 Ticket',
   ticket_completed: '看板完成 Ticket', ticket_canceled: '看板取消 Ticket',
 }

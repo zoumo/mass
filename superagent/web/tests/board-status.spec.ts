@@ -90,8 +90,6 @@ test('Board drag writes real metadata and refreshes both histories', async ({ pa
   expect(boardHistory.items.every((event: { requires_delivery: boolean }) => !event.requires_delivery)).toBeTruthy()
 
   await page.goto(origin + '/console/board')
-  await card('issue', 'mass-i1').dragTo(lane('已完成').locator('header'))
-  await expect(inLane('进行中', 'issue', 'mass-i1')).toBeVisible()
   await move('ticket', 'mass-i1-t1', '已完成', 'completed', 5)
   await move('ticket', 'mass-i1-t3', '已取消', 'canceled', 3)
   await card('ticket', 'mass-i1-t3').dragTo(lane('已完成').locator('header'))
@@ -109,4 +107,68 @@ test('Board drag writes real metadata and refreshes both histories', async ({ pa
   await expect(progress.getByText('看板直接操作：进行中 → 已完成')).toBeVisible()
   await progress.getByRole('button', { name: '看板完成 Ticket' }).click()
   await expect(progress.getByRole('link', { name: '查看事件记录' })).toHaveAttribute('href', new RegExp(receipts.get('mass-i1-t1')!))
+
+  await page.goto(origin + '/console/board')
+  let posts = 0
+  page.on('request', request => { if (request.url() === statusURL && request.method() === 'POST') posts++ })
+  const canceledDialog = page.waitForEvent('dialog')
+  const dismissedDrag = card('issue', 'mass-i1').dragTo(lane('已完成').locator('header'))
+  const dismissed = await canceledDialog
+  expect(dismissed.message()).toContain('1 个未终结 Ticket')
+  await dismissed.dismiss()
+  await dismissedDrag
+  await expect(page.getByText('正在保存看板状态…')).toHaveCount(0)
+  expect(posts).toBe(0)
+  await expect(inLane('进行中', 'issue', 'mass-i1')).toBeVisible()
+
+  const staleSnapshot = page.waitForResponse(response => response.url() === statusURL && response.status() === 409)
+  const staleDialog = page.waitForEvent('dialog')
+  const staleDrag = card('issue', 'mass-i1').dragTo(lane('已完成').locator('header'))
+  const pendingDialog = await staleDialog
+  const blockedChild = await request.post(api + 'tickets/mass-i1-t2/status', {
+    data: { targetStatus: 'blocked', expectedRevision: 2, operationId: 'change-during-confirmation' },
+  })
+  await pendingDialog.accept()
+  await staleDrag
+  expect(blockedChild.status()).toBe(200)
+  expect(await (await staleSnapshot).text()).toContain('preview and confirm again')
+  await expect(page.getByRole('alert')).toContainText('状态未变更')
+  await expect(inLane('已阻塞', 'ticket', 'mass-i1-t2')).toBeVisible()
+
+  const confirmedResponse = page.waitForResponse(response => response.url() === statusURL && response.ok())
+  const confirmedDialog = page.waitForEvent('dialog')
+  const confirmedDrag = card('issue', 'mass-i1').dragTo(lane('已完成').locator('header'))
+  const confirmed = await confirmedDialog
+  expect(confirmed.message()).toContain('完成该 Issue 及 1 个未终结 Ticket')
+  await confirmed.accept()
+  await confirmedDrag
+  const confirmation = await confirmedResponse
+  expect(await confirmation.request().headerValue('authorization')).toBeNull()
+  expect(await confirmation.request().headerValue('cookie')).toBeNull()
+  expect(confirmation.request().postDataJSON()).toEqual({
+    targetStatus: 'completed', expectedRevision: 5, operationId: expect.any(String), confirmation: expect.any(String),
+  })
+  const root = await confirmation.json()
+  expect(root).toMatchObject({ id: 'mass-i1', status: 'completed', revision: 6 })
+  expect(root.affectedTickets).toEqual([{ id: 'mass-i1-t2', revision: 4, eventId: expect.any(String) }])
+  await expect(inLane('已完成', 'issue', 'mass-i1')).toBeVisible()
+  await page.reload()
+  await expect(inLane('已完成', 'ticket', 'mass-i1-t2')).toBeVisible()
+  await expect(inLane('已取消', 'ticket', 'mass-i1-t3')).toBeVisible()
+  await card('issue', 'mass-i1').click()
+  await expect(activity.getByText('看板完成 Issue')).toBeVisible()
+  await expect(activity.getByText('父 Issue mass-i1 在看板改为已完成，级联：已阻塞 → 已完成')).toBeVisible()
+  await page.goto(origin + '/console/ticket?id=mass-i1-t2')
+  await progress.getByRole('button', { name: '看板完成 Ticket' }).click()
+  await expect(progress.getByRole('link', { name: root.eventId })).toHaveAttribute('href', new RegExp(root.eventId))
+
+  await page.goto(origin + '/console/board')
+  await move('issue', 'mass-i1', '进行中', 'active', 7)
+  const canceled = page.waitForResponse(response => response.url() === statusURL && response.ok())
+  await card('issue', 'mass-i1').dragTo(lane('已取消').locator('header'))
+  const cancelResponse = await canceled
+  expect(cancelResponse.request().postDataJSON()).toMatchObject({ targetStatus: 'canceled', expectedRevision: 7, confirmation: expect.any(String) })
+  expect(await cancelResponse.json()).toMatchObject({ id: 'mass-i1', status: 'canceled', revision: 8 })
+  await page.reload()
+  await expect(inLane('已取消', 'issue', 'mass-i1')).toBeVisible()
 })

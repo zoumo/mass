@@ -1125,7 +1125,9 @@ WITH recipients AS MATERIALIZED (
   UNION ALL
   SELECT id FROM session_bindings WHERE json_extract(body,'$.stop.status')='requested'
   UNION ALL
-  SELECT id FROM session_bindings WHERE ` + stopReadbackDueSQL + `
+  SELECT id FROM session_bindings WHERE ` + unknownStopReadbackDueSQL + `
+  UNION ALL
+  SELECT id FROM session_bindings WHERE ` + boardStopReadbackDueSQL + `
   UNION ALL
   SELECT id FROM session_bindings WHERE json_extract(body,'$.archive.nextAttemptAt')<=?1
  )
@@ -1134,13 +1136,17 @@ SELECT b.id,b.role,COALESCE(b.body->>'$.stop.status'='requested',0) AS stop,b.se
 FROM candidate_ids c CROSS JOIN session_bindings b ON b.id=c.id
 WHERE b.seq>?2
  AND (stop AND coalesce(b.body->>'$.stop.observedAt','')<=?5
-  OR NOT stop AND ((` + stopReadbackDueSQL + `) OR b.body->>'$.archive.nextAttemptAt'<=?1 OR b.next_attempt_at<=?1))
+  OR NOT stop AND ((` + unknownStopReadbackDueSQL + `) OR (` + boardStopReadbackDueSQL + `) OR b.body->>'$.archive.nextAttemptAt'<=?1 OR b.next_attempt_at<=?1))
  AND (?4=0 OR (?4=1)=(b.role='ticket' AND NOT stop))
 ORDER BY b.seq LIMIT ?3`
 
-const stopReadbackDueSQL = `body->>'$.stop.status'='unknown'
- AND coalesce(body->>'$.stop.observationGap','') NOT IN ('` + stopTargetChanged + `','` + stopQuiescent + `')
+const stopReadbackWindowSQL = ` AND coalesce(body->>'$.stop.observationGap','') NOT IN ('` + stopTargetChanged + `','` + stopQuiescent + `')
  AND (body->>'$.stop.observationGap'='core_stopped_before_stop_settlement' OR coalesce(body->>'$.stop.observedAt','')<=?5)`
+
+const (
+	unknownStopReadbackDueSQL = `body->>'$.stop.status'='unknown'` + stopReadbackWindowSQL
+	boardStopReadbackDueSQL   = `body->>'$.stop.status'='observed' AND body->>'$.stop.boardEventId'<>''` + stopReadbackWindowSQL
+)
 
 func (s *Store) eventCandidates(ctx context.Context, afterSeq int64, limit, lane int) []eventCandidate {
 	rows, err := s.database().QueryContext(ctx, eventCandidatesSQL, model.Now(), afterSeq, limit, lane, after(-stopReadbackDelay))
@@ -1185,7 +1191,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		return
 	}
 	if stopReadbackDue(b.Stop) {
-		s.observeUnknownStop(ctx, call, b, spec)
+		s.observeStopReadback(ctx, call, b, spec)
 		return
 	}
 	if b.NextAttemptAt > model.Now() || ctx.Err() != nil {
@@ -1253,6 +1259,9 @@ func (s *Server) requeueBinding(ctx context.Context, b sessionpkg.SessionBinding
 		issue, err := issuepkg.Read(ctx, tx, current.OwnerID)
 		canWake = err == nil && issue.SessionBindingID == current.ID &&
 			(issue.Status != "canceled" || current.HandoffPending && current.Stop != nil && current.Stop.Status == "observed")
+		if boardStopEventID(current) != "" {
+			canWake = err == nil && issue.SessionBindingID == current.ID && boardStopSettled(current)
+		}
 	case "router":
 		canWake = true
 	}
@@ -1263,6 +1272,9 @@ func (s *Server) requeueBinding(ctx context.Context, b sessionpkg.SessionBinding
 		}
 		if wake {
 			current.State, current.NextAttemptAt = "pending", ""
+			if boardStopEventID(current) != "" {
+				current.HandoffPending = false
+			}
 		}
 	}
 	if current.State != "pending" {

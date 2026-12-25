@@ -15,13 +15,13 @@ type DropStatus = 'active' | 'blocked' | 'completed' | 'canceled'
 type BoardMove = {
   type: WorkItem['type']
   id: string
-  body: { targetStatus: DropStatus; expectedRevision: number; operationId: string }
+  body: { targetStatus: DropStatus; expectedRevision: number; operationId: string; confirmation?: string }
 }
 
 function canDrop(item: WorkItem, target: string): target is DropStatus {
   if (target === item.status) return false
   if (item.status === 'completed' || item.status === 'canceled') return target === 'active'
-  if (target !== 'active' && target !== 'blocked' && !(item.type === 'ticket' && (target === 'completed' || target === 'canceled'))) return false
+  if (target !== 'active' && target !== 'blocked' && target !== 'completed' && target !== 'canceled') return false
   return item.status === 'active' || item.status === 'blocked' || (item.type === 'ticket' && item.status === 'pending')
 }
 
@@ -251,7 +251,23 @@ export default function BoardView({ query }: ViewProps) {
     setMoving(true)
     setMoveError(undefined)
     try {
-      const response = await fetch('/apis/core/v1/' + move.type + 's/' + encodeURIComponent(move.id) + '/status', {
+      const resource = '/apis/core/v1/' + move.type + 's/' + encodeURIComponent(move.id)
+      const target = move.body.targetStatus
+      if (move.type === 'issue' && (target === 'completed' || target === 'canceled') && !move.body.confirmation) {
+        const preview = await fetch(resource + '/status-preview?' + new URLSearchParams({ targetStatus: target }), {
+          credentials: 'omit', mode: 'same-origin', redirect: 'error', cache: 'no-store',
+        })
+        const snapshot = await preview.json().catch(() => undefined)
+        if (!preview.ok || snapshot?.id !== move.id || snapshot?.targetStatus !== target ||
+          snapshot?.revision !== move.body.expectedRevision || !Array.isArray(snapshot?.tickets) || typeof snapshot?.confirmation !== 'string') {
+          setMoveError({ message: '无法确认影响范围，已刷新看板。请重新拖动。' })
+          return
+        }
+        const label = target === 'completed' ? '完成' : '取消'
+        if (snapshot.tickets.length > 0 && !window.confirm(`此操作将${label}该 Issue 及 ${snapshot.tickets.length} 个未终结 Ticket。确认继续？`)) return
+        move = { ...move, body: { ...move.body, confirmation: snapshot.confirmation } }
+      }
+      const response = await fetch(resource + '/status', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(move.body),
         credentials: 'omit', mode: 'same-origin', redirect: 'error',
       })
