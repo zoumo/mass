@@ -124,6 +124,24 @@ func TestOperatorUnassignedBindingConfigAndReplacement(t *testing.T) {
 	require.Equal(t, patched.ConfigRevision, detail.ConfigRevision)
 	require.Equal(t, "unassigned", detail.State)
 	require.Empty(t, detail.SessionUID)
+	workspace := checkBindingOperatorResponse[sessionWorkspaceEntry](t,
+		request(http.MethodGet, "?view=workspace", ""), http.StatusOK)
+	require.Equal(t, detail.OwnerID, workspace.OwnerID)
+	require.Equal(t, detail.IssueID, workspace.IssueID)
+	require.Equal(t, detail.RuntimeRef, workspace.RuntimeRef)
+	require.Equal(t, "unassigned", workspace.State)
+	require.True(t, workspace.Current)
+	require.Equal(t, patched.Config, workspace.Config)
+	require.Equal(t, patched.ConfigRevision, workspace.ConfigRevision)
+	require.Empty(t, workspace.SessionUID)
+	listRequest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, coreResourcePrefix+"session-bindings?view=workspace&role=ticket", nil)
+	listResponse := httptest.NewRecorder()
+	handler.ServeHTTP(listResponse, listRequest)
+	list := checkBindingOperatorResponse[model.Page](t, listResponse, http.StatusOK)
+	require.Len(t, list.Items, 1)
+	var listed sessionWorkspaceEntry
+	require.NoError(t, json.Unmarshal(list.Items[0], &listed))
+	require.Equal(t, workspace, listed)
 
 	const replacement = `{"operationId":"swap","expectedConfigRevision":2,"runtimeRef":"codex","config":{"model":"model-c","effort":"high"}}`
 	first := checkBindingOperatorResponse[bindingReplacementResult](t, request(http.MethodPost, "/replacements", replacement), http.StatusOK)
@@ -207,6 +225,15 @@ func TestOperatorOnlineBindingConfigAndUnknownRestart(t *testing.T) {
 	require.Equal(t, patched.ConfigRevision, pending.ConfigRevision)
 	require.NotNil(t, pending.ConfigChange)
 	require.Equal(t, "outcome_unknown", pending.ConfigChange.Status)
+	workspace := checkBindingOperatorResponse[sessionWorkspaceEntry](t,
+		request(http.MethodGet, "?view=workspace", ""), http.StatusOK)
+	require.Equal(t, patched.Config, workspace.Config)
+	require.Equal(t, patched.ConfigRevision, workspace.ConfigRevision)
+	require.Equal(t, original.SessionUID, workspace.SessionUID)
+	require.NotNil(t, workspace.ConfigChange)
+	require.Equal(t, "outcome_unknown", workspace.ConfigChange.Status)
+	require.Equal(t, "next-model", workspace.ConfigChange.Value)
+	require.Empty(t, workspace.ConfigChange.NextCheckAt)
 	require.Equal(t, http.StatusConflict, request(http.MethodPatch, "/config", update).Code)
 
 	require.NoError(t, server.store.Close())

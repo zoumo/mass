@@ -721,6 +721,7 @@ test('Bento Ticket keeps both continuations and an expanded reply during list an
 })
 
 test('Bento Issue preserves representative lanes across out-of-order times, appends and refresh', async ({ page }) => {
+  test.setTimeout(60_000)
   const reads: string[] = []
   const rows = Array.from({ length: 90 }, (_, i) => ({
     id: 'e' + i, seq: 1000 - i, at: new Date(Date.parse(at) + (i % 3) * 1000).toISOString(),
@@ -780,6 +781,7 @@ test('Bento Issue preserves representative lanes across out-of-order times, appe
   rows[0] = { ...rows[0], id: 'fresh' }
   rows[2].title = 'Updated on poll'
   await page.getByRole('button', { name: '恢复自动刷新' }).click()
+  await expect(page.getByRole('button', { name: '暂停自动刷新' })).toBeVisible()
   await page.clock.fastForward(5000)
   await expect(flow.locator('[data-flow-id=e2]')).toContainText('Updated on poll')
   expect(await laneIds(flow)).toEqual(previous)

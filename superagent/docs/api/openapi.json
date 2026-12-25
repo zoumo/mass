@@ -4420,6 +4420,16 @@
           "activityAt": {
             "type": "string"
           },
+          "config": {
+            "$ref": "#/components/schemas/BindingConfig"
+          },
+          "configChange": {
+            "$ref": "#/components/schemas/BindingConfigChange"
+          },
+          "configRevision": {
+            "format": "int64",
+            "type": "integer"
+          },
           "current": {
             "type": "boolean"
           },
@@ -4450,6 +4460,9 @@
           "role": {
             "type": "string"
           },
+          "runtimeRef": {
+            "type": "string"
+          },
           "sessionId": {
             "type": "string"
           },
@@ -4471,7 +4484,10 @@
           "name",
           "state",
           "current",
-          "activityAt"
+          "activityAt",
+          "runtimeRef",
+          "config",
+          "configRevision"
         ],
         "type": "object"
       },
@@ -9597,7 +9613,7 @@
             }
           },
           {
-            "description": "Use workspace for activity-ordered Session summaries",
+            "description": "Use workspace for activity-ordered Session summaries, including current Tickets awaiting first dispatch",
             "in": "query",
             "name": "view",
             "schema": {
@@ -9780,7 +9796,7 @@
             }
           },
           {
-            "description": "Use workspace for activity-ordered Session summaries",
+            "description": "Use workspace for activity-ordered Session summaries, including current Tickets awaiting first dispatch",
             "in": "query",
             "name": "view",
             "schema": {

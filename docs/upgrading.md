@@ -334,7 +334,49 @@ Runtime on the new version. See
 
 ## Superagent Core upgrades
 
-For the current Core storage format, follow [Cut over to Issues](#cut-over-to-issues).
+### Cut over to Core schema 42
+
+Core 42 stores Issues and Tickets in one work item table and puts execution
+configuration on each Session Binding. The binary rejects earlier Core
+schemas. Start with an empty Core directory and retain the previous one for
+rollback. Work item IDs, Router names, revisions, subscriptions and delivery
+records start fresh in the new store. Keep the old binaries and configuration
+with the original database and SQLite sidecars for historical inspection.
+
+1. Pause intake and Trigger sends. Reconcile in-flight input and external
+   effects, then stop the old Core. Verify the old Issue, Ticket and Router
+   Sessions can no longer write before reopening intake. When using a shared
+   standalone `massd`, check the old Session identities and stop the old
+   writers in that instance as needed. Preserve historical Sessions.
+2. Set a new empty `dataDir`. If you reuse the same standalone `massd`, keep
+   the working `massd.endpoint` and set a fresh `sessions.namespace` on the new
+   Core. Use a DNS label of at most 24 bytes, distinct from the namespace
+   assigned to the old Core. In Compose, these settings are under `core`.
+
+   ```yaml
+   dataDir: /absolute/run/core-v42
+   massd:
+     endpoint: wss://massd.example.com/jsonrpc
+   sessions:
+     namespace: core-v42
+   ```
+
+   Use the old directory and its original namespace, for example
+   `core-v41`, as a pair. Each Core store sharing a `massd` must exclusively
+   own its namespace. Retain the existing massd authentication settings and
+   choose separate Trigger state paths for the new Core.
+3. Start the new Core. Check `/readyz` and `core.schemaVersion: 42` in
+   `/status`. Check that the Router uses the new namespace by reading its
+   current binding and the matching `massd` Session. An occupied name at
+   first preparation blocks the new binding. Check the namespace and
+   ownership before proceeding. Point clients and the new Trigger state
+   at the new Core after reconciling pending work from the prior store.
+   Reuse the same directory and namespace for subsequent restarts.
+4. To roll back, pause intake again and stop the new Core and its writers.
+   Preserve the new Core directory and namespace for reconciliation.
+   Start the old binaries with the original directories, configuration
+   and namespace. Verify the original Router ownership and receipts before
+   resuming intake. Reconcile effects produced during the cutover separately.
 
 ### Cut over to the single-service HTTP API
 
@@ -395,10 +437,11 @@ intake.
 2. Remove prior Core services and conflicting entries from Runtime defaults
    and native client configuration. MASS merges servers by name, so a differently
    named default survives a Session override. For schemas through 40, follow the
-   [fresh cutover](#cut-over-to-issues). Only for configuration changes within
-   schema 41, restart Core with the same data directories and Session namespace.
-   Core refreshes a never-attempted creation
-   request when MASS confirms the Session is absent.
+   [historical Issues cutover](#cut-over-to-issues) if installing schema 41.
+   When installing schema 42, follow [its cutover](#cut-over-to-core-schema-42).
+   For configuration-only changes on the current schema, restart Core with
+   the same data directories and Session namespace. Core assembles a
+   never-attempted creation request using the current policy.
 3. A changed role server, CUA transport or local tool policy blocks existing
    Sessions and uncertain creation attempts with
    `remote_computer_configuration_changed`. Use `inspect-session-binding` to
