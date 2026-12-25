@@ -262,8 +262,11 @@ Messages, call `ignore_trigger_messages` with the same request fields except
 stale request IDs with `get_trigger_message` and `include: ["routing"]`.
 
 Success subscribes each target to the Thread. Issue can check its current
-subscription with `include: ["thread"]` on any visible Message. Calling
-`unsubscribe_thread` stops future subscription delivery. An Issue can decline
+subscription with `include: ["thread"]` on any visible Message. Call
+`unsubscribe_thread` with `threadId` to stop future subscription delivery to
+the bound Issue. The result includes the `threadId` and `subscribed: false`,
+including when the Issue has no subscription to that Thread. If the Issue
+subscribes again, a retry removes the new subscription. An Issue can decline
 its own reception by passing `event_id` and `reason` to `decline_trigger_message`.
 Router then selects additional targets, excluding earlier recipients.
 

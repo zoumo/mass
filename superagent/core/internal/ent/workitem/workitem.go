@@ -45,8 +45,6 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
 	FieldUpdatedAt = "updated_at"
-	// FieldUnsubscribeOperations holds the string denoting the unsubscribe_operations field in the database.
-	FieldUnsubscribeOperations = "unsubscribe_operations"
 	// FieldTicketTemplate holds the string denoting the ticket_template field in the database.
 	FieldTicketTemplate = "ticket_template"
 	// FieldTicketExecutionProfile holds the string denoting the ticket_execution_profile field in the database.
@@ -74,7 +72,6 @@ var Columns = []string{
 	FieldExtraInfo,
 	FieldCreatedAt,
 	FieldUpdatedAt,
-	FieldUnsubscribeOperations,
 	FieldTicketTemplate,
 	FieldTicketExecutionProfile,
 }
@@ -100,8 +97,6 @@ var (
 	DefaultMeta string
 	// DefaultExtraInfo holds the default value on creation for the "extra_info" field.
 	DefaultExtraInfo string
-	// DefaultUnsubscribeOperations holds the default value on creation for the "unsubscribe_operations" field.
-	DefaultUnsubscribeOperations string
 )
 
 // Type defines the type for the "type" enum field.
@@ -239,11 +234,6 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByUpdatedAt orders the results by the updated_at field.
 func ByUpdatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUpdatedAt, opts...).ToFunc()
-}
-
-// ByUnsubscribeOperations orders the results by the unsubscribe_operations field.
-func ByUnsubscribeOperations(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldUnsubscribeOperations, opts...).ToFunc()
 }
 
 // ByTicketTemplate orders the results by the ticket_template field.

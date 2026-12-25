@@ -124,7 +124,7 @@ func RoleTools(role string) []mcp.Tool {
 		ticketTool("complete_ticket", "Accept work with a conclusion and evidence, including replies from Tickets across Issues.", "content", "refs"),
 		ticketTool("cancel_ticket", "Cancel work and record the reason.", "content"),
 		ticketTool("reopen_ticket", "Return a terminal Ticket to pending. Include content to start work immediately."),
-		tool("unsubscribe_thread", "Stop following a Thread for this Issue.", map[string]any{"operationId": text, "threadId": text}, "operationId", "threadId"),
+		tool("unsubscribe_thread", "Ensure this Issue is unsubscribed from a Thread.", map[string]any{"threadId": text}, "threadId"),
 		tool("decline_trigger_message", "Decline a routed Message that belongs elsewhere. Copy event_id and give a reason so Router can reconsider it.", map[string]any{"event_id": text, "reason": text}, "event_id", "reason"),
 		tool("create_scheduled_task", "Schedule a Trigger Message for your active or blocked Issue. The task continues after completion or cancellation. Use a one-time, fixed interval, daily, weekly, monthly, or cron schedule. Reuse operationId on retry.", map[string]any{"operationId": text, "schedule": schedule, "content": scheduledContent}, "operationId", "schedule", "content"),
 		tool("get_scheduled_task", "Read the definition and current state of a scheduled task in your Issue.", map[string]any{"scheduledTaskId": text}, "scheduledTaskId"),

@@ -111,7 +111,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "register_pull_requests", corefixture.PRRegistration("observer-pr-without-input", corefixture.InternalPR))
 	corefixture.RoleWork[json.RawMessage](t, p, corefixture.RoleToken(t, f, ticket), "register_pull_requests", corefixture.PRRegistration("observer-pr-with-input", corefixture.FirstPR))
-	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", map[string]string{"operationId": "leave-internal", "threadId": corefixture.InternalPR})
+	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", map[string]string{"threadId": corefixture.InternalPR})
 	corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("observer-pr", corefixture.FirstPR, "Synthetic PR review arrived."))
 	reply := corefixture.RoleWork[ticketpkg.ReplyReceipt](t, p, corefixture.RoleToken(t, f, ticket), "reply_issue", ticketpkg.ReplyIssueRequest{OperationID: "build", Content: corefixture.MarkdownReply("Sample build verified. Build exited with code 0. See artifacts/build.log")})
 	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")

@@ -179,20 +179,6 @@ func (_c *WorkItemCreate) SetUpdatedAt(v string) *WorkItemCreate {
 	return _c
 }
 
-// SetUnsubscribeOperations sets the "unsubscribe_operations" field.
-func (_c *WorkItemCreate) SetUnsubscribeOperations(v string) *WorkItemCreate {
-	_c.mutation.SetUnsubscribeOperations(v)
-	return _c
-}
-
-// SetNillableUnsubscribeOperations sets the "unsubscribe_operations" field if the given value is not nil.
-func (_c *WorkItemCreate) SetNillableUnsubscribeOperations(v *string) *WorkItemCreate {
-	if v != nil {
-		_c.SetUnsubscribeOperations(*v)
-	}
-	return _c
-}
-
 // SetTicketTemplate sets the "ticket_template" field.
 func (_c *WorkItemCreate) SetTicketTemplate(v string) *WorkItemCreate {
 	_c.mutation.SetTicketTemplate(v)
@@ -274,10 +260,6 @@ func (_c *WorkItemCreate) defaults() {
 		v := workitem.DefaultExtraInfo
 		_c.mutation.SetExtraInfo(v)
 	}
-	if _, ok := _c.mutation.UnsubscribeOperations(); !ok {
-		v := workitem.DefaultUnsubscribeOperations
-		_c.mutation.SetUnsubscribeOperations(v)
-	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -334,9 +316,6 @@ func (_c *WorkItemCreate) check() error {
 	}
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "WorkItem.updated_at"`)}
-	}
-	if _, ok := _c.mutation.UnsubscribeOperations(); !ok {
-		return &ValidationError{Name: "unsubscribe_operations", err: errors.New(`ent: missing required field "WorkItem.unsubscribe_operations"`)}
 	}
 	return nil
 }
@@ -433,10 +412,6 @@ func (_c *WorkItemCreate) createSpec() (*WorkItem, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.UpdatedAt(); ok {
 		_spec.SetField(workitem.FieldUpdatedAt, field.TypeString, value)
 		_node.UpdatedAt = value
-	}
-	if value, ok := _c.mutation.UnsubscribeOperations(); ok {
-		_spec.SetField(workitem.FieldUnsubscribeOperations, field.TypeString, value)
-		_node.UnsubscribeOperations = value
 	}
 	if value, ok := _c.mutation.TicketTemplate(); ok {
 		_spec.SetField(workitem.FieldTicketTemplate, field.TypeString, value)

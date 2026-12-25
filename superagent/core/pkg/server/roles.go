@@ -102,11 +102,10 @@ func (s *Server) callRoleTool(ctx context.Context, b sessionpkg.SessionBinding, 
 		}
 	case "unsubscribe_thread":
 		var args struct {
-			OperationID string `json:"operationId"`
-			ThreadID    string `json:"threadId"`
+			ThreadID string `json:"threadId"`
 		}
 		if err = decodeStrict(raw, &args); err == nil {
-			result, err = s.store.routingService.UnsubscribeThread(ctx, deliveryBinding(b), args.OperationID, args.ThreadID)
+			result, err = s.store.routingService.UnsubscribeThread(ctx, deliveryBinding(b), args.ThreadID)
 		}
 	case "decline_trigger_message":
 		var args routing.DeclineMessageRequest

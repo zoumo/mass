@@ -29,7 +29,6 @@ func (WorkItem) Fields() []ent.Field {
 		field.String("extra_info").Default("{}"),
 		field.String("created_at").Immutable(),
 		field.String("updated_at"),
-		field.String("unsubscribe_operations").Default("{}"),
 		field.String("ticket_template").Optional().Nillable().Immutable(),
 		field.String("ticket_execution_profile").Optional().Nillable().Immutable(),
 	}

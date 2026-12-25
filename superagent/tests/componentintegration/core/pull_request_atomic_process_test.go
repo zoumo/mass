@@ -135,7 +135,7 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	before := links()
 	require.Len(t, before, 2)
 	require.Len(t, readThread(t, p, corefixture.FirstPR).Subscriptions, 1)
-	leave := map[string]string{"operationId": "leave", "threadId": corefixture.FirstPR}
+	leave := map[string]string{"threadId": corefixture.FirstPR}
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	p.Stop(t, true)
 	p = f.Start()
@@ -156,7 +156,6 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	first := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("first", corefixture.FirstPR, "Review"))
 	require.Equal(t, issue.OwnerID, corefixture.WaitRouteStatus(t, p, first.EventID, "sent").Recipient.IssueID)
 
-	leave["operationId"] = "leave-again"
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	detached := links()
 	next := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("next", corefixture.FirstPR, "Another review"))
@@ -177,7 +176,6 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	corefixture.WaitBinding(t, p, "router", "", "ready")
 	corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
 	require.Equal(t, decision, corefixture.Decide(t, p, router, route))
-	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	require.Equal(t, subs, readThread(t, p, corefixture.FirstPR).Subscriptions)
 	require.Equal(t, before, links())
 	current := corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "get_issue", map[string][]string{"include": {"pullRequests"}})
@@ -185,7 +183,6 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	rename := map[string]any{"operationId": "rename-restored", "expectedRevision": current.Revision, "title": "Restored review"}
 	renamed := corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "retitle_issue", rename)
 	require.Equal(t, before, renamed.PullRequests)
-	leave["operationId"] = "leave-after-rename"
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	require.Empty(t, links()[0].SubscriptionID)
 	require.Equal(t, renamed, corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "retitle_issue", rename))

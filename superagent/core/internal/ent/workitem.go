@@ -48,8 +48,6 @@ type WorkItem struct {
 	CreatedAt string `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
 	UpdatedAt string `json:"updated_at,omitempty"`
-	// UnsubscribeOperations holds the value of the "unsubscribe_operations" field.
-	UnsubscribeOperations string `json:"unsubscribe_operations,omitempty"`
 	// TicketTemplate holds the value of the "ticket_template" field.
 	TicketTemplate *string `json:"ticket_template,omitempty"`
 	// TicketExecutionProfile holds the value of the "ticket_execution_profile" field.
@@ -64,7 +62,7 @@ func (*WorkItem) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case workitem.FieldID, workitem.FieldRevision:
 			values[i] = new(sql.NullInt64)
-		case workitem.FieldBusinessID, workitem.FieldType, workitem.FieldParentID, workitem.FieldParentType, workitem.FieldTitle, workitem.FieldWorkspace, workitem.FieldSummary, workitem.FieldStatusContent, workitem.FieldPullRequests, workitem.FieldStatus, workitem.FieldCreationKey, workitem.FieldMeta, workitem.FieldExtraInfo, workitem.FieldCreatedAt, workitem.FieldUpdatedAt, workitem.FieldUnsubscribeOperations, workitem.FieldTicketTemplate, workitem.FieldTicketExecutionProfile:
+		case workitem.FieldBusinessID, workitem.FieldType, workitem.FieldParentID, workitem.FieldParentType, workitem.FieldTitle, workitem.FieldWorkspace, workitem.FieldSummary, workitem.FieldStatusContent, workitem.FieldPullRequests, workitem.FieldStatus, workitem.FieldCreationKey, workitem.FieldMeta, workitem.FieldExtraInfo, workitem.FieldCreatedAt, workitem.FieldUpdatedAt, workitem.FieldTicketTemplate, workitem.FieldTicketExecutionProfile:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -187,12 +185,6 @@ func (_m *WorkItem) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.UpdatedAt = value.String
 			}
-		case workitem.FieldUnsubscribeOperations:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field unsubscribe_operations", values[i])
-			} else if value.Valid {
-				_m.UnsubscribeOperations = value.String
-			}
 		case workitem.FieldTicketTemplate:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field ticket_template", values[i])
@@ -298,9 +290,6 @@ func (_m *WorkItem) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("updated_at=")
 	builder.WriteString(_m.UpdatedAt)
-	builder.WriteString(", ")
-	builder.WriteString("unsubscribe_operations=")
-	builder.WriteString(_m.UnsubscribeOperations)
 	builder.WriteString(", ")
 	if v := _m.TicketTemplate; v != nil {
 		builder.WriteString("ticket_template=")
