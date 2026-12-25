@@ -201,8 +201,10 @@ type boardSource struct {
 }
 
 const (
-	boardStatusFilter = ` WHERE json_extract(source.body,'$.status')=:status`
-	boardSelfMatch    = `instr(mass_board_lower(source.body->>'$.title'),:search)>0 OR instr(mass_board_lower(source.id),:search)>0`
+	// This status expression matches the Board lane indexes in storage.
+	boardStatusFilter = ` WHERE CASE WHEN json_valid(source.body) THEN json_extract(source.body,'$.status') END=:status`
+	boardParentTitle  = `CASE WHEN json_valid(parent.body) THEN parent.body->>'$.title' END`
+	boardSelfMatch    = `instr(mass_board_lower(CASE WHEN json_valid(source.body) THEN source.body->>'$.title' END),:search)>0 OR instr(mass_board_lower(source.id),:search)>0`
 )
 
 var boardSources = [...]boardSource{
@@ -210,7 +212,7 @@ var boardSources = [...]boardSource{
 	{
 		kind: "ticket", base: " FROM tickets source",
 		parentJoin: " LEFT JOIN issues parent ON parent.id=source.issue_id",
-		search: boardSelfMatch + ` OR instr(mass_board_lower(parent.body->>'$.title'),:search)>0
+		search: boardSelfMatch + ` OR instr(mass_board_lower(` + boardParentTitle + `),:search)>0
  OR instr(mass_board_lower(source.issue_id),:search)>0`,
 	},
 }
@@ -238,11 +240,13 @@ const (
 	boardOrder   = " ORDER BY created_at DESC,id DESC,kind ASC"
 	boardPreview = `
  SELECT page.created_at,page.id,page.kind,
- coalesce(issue.body->>'$.title',ticket.body->>'$.title',''),
+ coalesce(CASE WHEN json_valid(issue.body) THEN issue.body->>'$.title' END,
+          CASE WHEN json_valid(ticket.body) THEN ticket.body->>'$.title' END,''),
  coalesce(issue.updated_at,ticket.updated_at,''),
- coalesce(ticket.issue_id,''),coalesce(nullif(parent.body->>'$.title',''),ticket.issue_id,''),
+ coalesce(ticket.issue_id,''),coalesce(nullif(` + boardParentTitle + `,''),ticket.issue_id,''),
  CASE WHEN page.kind='issue' THEN (SELECT count(*) FROM tickets WHERE issue_id=page.id) END,
- CASE WHEN page.kind='issue' THEN (SELECT count(*) FROM tickets WHERE issue_id=page.id AND json_extract(body,'$.status')='completed') END,
+ CASE WHEN page.kind='issue' THEN (SELECT count(*) FROM tickets WHERE issue_id=page.id
+ AND CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END='completed') END,
  (SELECT count(*)>:pageSize FROM ranked)
  FROM (SELECT * FROM ranked` + boardOrder + ` LIMIT :pageSize) page
  LEFT JOIN issues issue ON page.kind='issue' AND issue.id=page.id
