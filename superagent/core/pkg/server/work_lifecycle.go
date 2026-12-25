@@ -96,3 +96,21 @@ func (s *Store) finishBoardTicket(ctx context.Context, tx *sql.Tx, ticket *ticke
 	}
 	return binding.ID, saveBindingBody(ctx, tx, *binding)
 }
+
+func stopBoardIssue(ctx context.Context, tx *sql.Tx, bindingID, eventID string) (string, error) {
+	if bindingID == "" {
+		return "", nil
+	}
+	binding, err := readBindingByID(ctx, tx, bindingID)
+	if err != nil {
+		return "", err
+	}
+	prepared := binding.PreparationStarted || binding.SessionUID != "" || binding.SessionID != ""
+	binding.State, binding.NextAttemptAt, binding.HandoffPending = "dormant", "", prepared
+	binding.Stop = &sessionpkg.StopRequest{BoardEventID: eventID, Status: "requested", RequestedAt: model.Now()}
+	if !prepared {
+		binding.Stop.Status, binding.Stop.ObservationGap = "observed", stopQuiescent
+		bindingID = ""
+	}
+	return bindingID, saveBinding(ctx, tx, binding)
+}

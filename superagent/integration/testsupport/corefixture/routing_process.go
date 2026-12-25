@@ -314,6 +314,13 @@ func DropRPCResponse(t *testing.T, upstream string, drop func(string) bool, drop
 
 func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool, dropped func()) string {
 	t.Helper()
+	return ProxyRPCParams(t, upstream, func(method string, _ json.RawMessage, closePeer func()) bool {
+		return intercept(method, closePeer)
+	}, dropped)
+}
+
+func ProxyRPCParams(t *testing.T, upstream string, intercept func(string, json.RawMessage, func()) bool, dropped func()) string {
+	t.Helper()
 	// Drop a successful WebSocket response after massd has performed the operation.
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		headers := http.Header{}
@@ -349,10 +356,11 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 					return
 				}
 				var req struct {
+					Params json.RawMessage `json:"params"`
 					Method string          `json:"method"`
 					ID     json.RawMessage `json:"id"`
 				}
-				if json.Unmarshal(data, &req) == nil && intercept(req.Method, func() { _ = down.Close() }) {
+				if json.Unmarshal(data, &req) == nil && intercept(req.Method, req.Params, func() { _ = down.Close() }) {
 					mu.Lock()
 					dropID = string(req.ID)
 					mu.Unlock()

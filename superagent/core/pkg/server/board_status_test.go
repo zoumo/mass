@@ -86,7 +86,7 @@ func TestBoardConcurrentReplayAndAtomicEventFailure(t *testing.T) {
 	seedBoardStatusTest(t, store, "active", "pending")
 	boardTestExec(t, store, `CREATE TRIGGER reject_board_event BEFORE INSERT ON internal_events
  WHEN NEW.kind='ticket_activated' BEGIN SELECT raise(ABORT, 'board event write failed'); END`)
-	request := boardStatusRequest{"active", 1, "winner"}
+	request := boardStatusRequest{TargetStatus: "active", ExpectedRevision: 1, OperationID: "winner"}
 	_, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t1", request)
 	require.Equal(t, "unavailable", errorCode(err))
 	var status string
@@ -120,14 +120,17 @@ func TestBoardConcurrentReplayAndAtomicEventFailure(t *testing.T) {
 	var count int
 	require.NoError(t, store.database().QueryRowContext(t.Context(), "SELECT count(*) FROM internal_events WHERE attempts='[]' AND NOT requires_delivery").Scan(&count))
 	require.Equal(t, 1, count)
-	for _, op := range []boardStatusRequest{{"blocked", 1, "winner"}, {"blocked", 1, "stale"}} {
+	for _, op := range []boardStatusRequest{
+		{TargetStatus: "blocked", ExpectedRevision: 1, OperationID: "winner"},
+		{TargetStatus: "blocked", ExpectedRevision: 1, OperationID: "stale"},
+	} {
 		_, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t1", op)
 		require.Equal(t, "conflict", errorCode(err))
 	}
 	second := make(chan outcome, 2)
 	for _, id := range []string{"block-a", "block-b"} {
 		go func() {
-			data, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t1", boardStatusRequest{"blocked", 2, id})
+			data, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t1", boardStatusRequest{TargetStatus: "blocked", ExpectedRevision: 2, OperationID: id})
 			second <- outcome{data, err}
 		}()
 	}
@@ -141,7 +144,7 @@ func TestBoardActivationFencesPersistedWorkAndCleanup(t *testing.T) {
 	store := server.store
 	boardTestExec(t, store, `UPDATE tickets SET body=json_set(body,'$.status','blocked','$.revision',1)`)
 	activate := func(ctx context.Context) error {
-		_, err := store.commitBoardStatus(ctx, "ticket", "mass-i1-t1", boardStatusRequest{"active", 1, "activation"})
+		_, err := store.commitBoardStatus(ctx, "ticket", "mass-i1-t1", boardStatusRequest{TargetStatus: "active", ExpectedRevision: 1, OperationID: "activation"})
 		return err
 	}
 	err := activate(t.Context())
@@ -197,7 +200,7 @@ func TestBoardTerminalRollsBackCleanupAndFencesOldCallbacks(t *testing.T) {
  VALUES('queued','reply_reminder','core','core','ticket','mass-i1-t1','now',1,'pending');
  CREATE TRIGGER reject_board_terminal BEFORE INSERT ON internal_events
  WHEN NEW.kind='ticket_completed' BEGIN SELECT raise(ABORT, 'board terminal record failed'); END`)
-	finish := boardStatusRequest{"completed", 1, "terminal"}
+	finish := boardStatusRequest{TargetStatus: "completed", ExpectedRevision: 1, OperationID: "terminal"}
 	_, err := store.commitBoardStatus(ctx, "ticket", binding.OwnerID, finish)
 	require.Equal(t, "unavailable", errorCode(err))
 	var status, queued string
@@ -227,7 +230,8 @@ func TestBoardTerminalRollsBackCleanupAndFencesOldCallbacks(t *testing.T) {
 	require.True(t, current.Archive.RequireStopped)
 	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='queued'").Scan(&queued))
 	require.Equal(t, "superseded", queued)
-	_, err = store.commitBoardStatus(ctx, "ticket", binding.OwnerID, boardStatusRequest{"active", 2, "reopen"})
+	reopen := boardStatusRequest{TargetStatus: "active", ExpectedRevision: 2, OperationID: "reopen"}
+	_, err = store.commitBoardStatus(ctx, "ticket", binding.OwnerID, reopen)
 	require.Equal(t, "conflict", errorCode(err))
 
 	oldStop, err := store.claimStop(ctx, binding.ID)
@@ -237,9 +241,9 @@ func TestBoardTerminalRollsBackCleanupAndFencesOldCallbacks(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.finishStop(ctx, binding.ID, oldStop))
 	store.finishArchive(ctx, archived, "offline")
-	_, err = store.commitBoardStatus(ctx, "ticket", binding.OwnerID, boardStatusRequest{"active", 2, "reopen"})
+	_, err = store.commitBoardStatus(ctx, "ticket", binding.OwnerID, reopen)
 	require.NoError(t, err)
-	_, err = store.commitBoardStatus(ctx, "ticket", binding.OwnerID, boardStatusRequest{"canceled", 3, "second-terminal"})
+	_, err = store.commitBoardStatus(ctx, "ticket", binding.OwnerID, boardStatusRequest{TargetStatus: "canceled", ExpectedRevision: 3, OperationID: "second-terminal"})
 	require.NoError(t, err)
 	require.NoError(t, store.finishStop(ctx, binding.ID, oldStop))
 	store.finishArchive(ctx, archived, "offline")

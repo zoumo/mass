@@ -24,7 +24,9 @@ func scheduleFollowupArchive(ctx context.Context, db archiveExecutor, bindingID,
  json_object('operationId',?1||':'||id,'expectedRevision',(SELECT body->>'$.revision' FROM issues WHERE id=session_bindings.owner_id),
  'nextAttemptAt',?3))
  WHERE role='issue' AND id=?2 AND retired_at IS NULL
- AND EXISTS(SELECT 1 FROM issues WHERE id=session_bindings.owner_id AND body->>'$.status'='completed')`, eventID, bindingID, after(time.Second))
+ AND EXISTS(SELECT 1 FROM issues WHERE id=session_bindings.owner_id AND body->>'$.status'='completed'
+ AND NOT EXISTS(SELECT 1 FROM internal_events e WHERE e.receiver_kind='issue' AND e.receiver_id=issues.id
+ AND e.sender_kind='core' AND e.kind='issue_completed' AND e.internal_info->>'$.afterRevision'=issues.body->>'$.revision'))`, eventID, bindingID, after(time.Second))
 	return err
 }
 

@@ -153,6 +153,7 @@ func TestEventCandidates(t *testing.T) {
 		"current_session_per_owner (role=? AND owner_id=?)",
 		"SCAN session_bindings USING INDEX session_bindings_stop",
 		"SCAN session_bindings USING INDEX session_bindings_stop_readback",
+		"SCAN session_bindings USING INDEX session_bindings_board_stop_readback",
 		"SCAN c\nSEARCH b USING INDEX",
 	} {
 		require.Contains(t, details, access)

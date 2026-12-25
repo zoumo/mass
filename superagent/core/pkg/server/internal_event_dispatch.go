@@ -95,7 +95,8 @@ func (s *Store) pendingInput(ctx context.Context, tx *sql.Tx, b sessionpkg.Sessi
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+` FROM internal_events
  WHERE receiver_kind=? AND receiver_id=? AND delivery_status='pending' AND kind NOT IN (?,?,?)
- ORDER BY seq`, b.Role, b.EventRecipientID(), replyReminderKind, contextSupplement, sessionHandoffKind)
+ AND seq>coalesce((SELECT seq FROM internal_events WHERE event_id=?),0)
+ ORDER BY seq`, b.Role, b.EventRecipientID(), replyReminderKind, contextSupplement, sessionHandoffKind, boardStopEventID(b))
 	if err != nil {
 		return false, err
 	}
@@ -134,9 +135,10 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+`
  FROM internal_events WHERE receiver_kind=? AND receiver_id=?
  AND delivery_status IN ('pending','dispatching') AND NOT (kind=? AND delivery_status='pending')
+ AND seq>coalesce((SELECT seq FROM internal_events WHERE event_id=?),0)
  ORDER BY delivery_status='pending' DESC,
  CASE WHEN ? THEN kind=? ELSE attempts->>'$[#-1].deferredBy' IS NOT NULL END, seq`,
-		b.Role, b.EventRecipientID(), sessionHandoffKind, perEvent, replyReminderKind)
+		b.Role, b.EventRecipientID(), sessionHandoffKind, boardStopEventID(b), perEvent, replyReminderKind)
 	if err != nil {
 		return batch, err
 	}

@@ -171,7 +171,11 @@ func (d *Event) route() eventRoute {
 func IsBoardStatusEvent(kind, receiver string) bool {
 	switch receiver {
 	case "issue":
-		return kind == "issue_blocked" || kind == "issue_unblocked" || kind == "issue_reopened"
+		switch kind {
+		case "issue_blocked", "issue_unblocked", "issue_reopened", "issue_completed", "issue_canceled":
+			return true
+		}
+		return false
 	case "ticket":
 		switch kind {
 		case "ticket_activated", "ticket_blocked", "ticket_reopened", "ticket_completed", "ticket_canceled":
