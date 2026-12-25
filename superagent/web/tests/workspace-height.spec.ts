@@ -25,14 +25,14 @@ async function checkPanes(page: Page, panes: Locator[], width = 1440) {
   }
 }
 
-async function scrollToEnd(pane: Locator) {
+async function scrollToEnd(pane: Locator, gutterX = 6) {
   const distance = await pane.evaluate(node => {
     node.scrollTop = 0
     return node.scrollHeight - node.clientHeight
   })
   expect(distance, String(pane)).toBeGreaterThan(0)
   // Use the pane gutter so a nested Markdown preview cannot take the wheel event.
-  await pane.hover({ position: { x: 6, y: 16 } })
+  await pane.hover({ position: { x: gutterX, y: 16 } })
   await pane.page().mouse.wheel(0, distance)
   await expect(pane).toHaveJSProperty('scrollTop', distance)
   return distance
@@ -147,9 +147,19 @@ for (const name of ['Issue', 'Ticket']) {
     expect(await overview.evaluate(node => node.clientWidth)).toBeGreaterThan(width - sidebarWidth - 20)
     await expect(overview.locator('.source-line code')).toHaveText(new URL(href).searchParams.get('id')!)
     await expect(overview.getByRole('button', { name: '复制链接' })).toBeInViewport()
-    await page.setViewportSize({ width: 1440, height: 420 })
-    await scrollToEnd(detail)
+    await page.setViewportSize({ width: 1920, height: 420 })
+    const viewport = await detail.evaluate(node => ({
+      left: node.getBoundingClientRect().left, right: node.getBoundingClientRect().right, width: node.clientWidth,
+    }))
+    expect(viewport.right).toBe(1920)
+    const contentLeft = (await overview.boundingBox())!.x
+    const sidebarBox = (await sidebar.boundingBox())!
+    const contentRight = sidebarBox.x + sidebarBox.width
+    expect(contentRight - contentLeft).toBe(1624)
+    expect(contentLeft - viewport.left).toBeCloseTo(viewport.left + viewport.width - contentRight, 0)
+    await scrollToEnd(detail, viewport.width - 6)
     await expect(sidebar).toBeInViewport()
+    expect((await sidebar.boundingBox())!.y).toBeCloseTo(sidebarBox.y, 0)
     await expect(sidebar.getByText('打开 Session', { exact: true })).toBeInViewport()
     const metrics = sidebar.getByRole('link', { name: '查看 Metrics' })
     await metrics.scrollIntoViewIfNeeded()

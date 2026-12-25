@@ -95,6 +95,15 @@ export function SessionAction({ bindingId, issueId, ticketId = '' }: {
   </div>
 }
 
+export function WorkItemRowLink({ id, title, status, href, singleLine = false }: Pick<WorkbenchRow, 'id' | 'title' | 'status'> & {
+  href: string; singleLine?: boolean
+}) {
+  return <a className={'work-item-row-link' + (singleLine ? ' single-line' : '')} href={href}>
+    <span><strong title={title}>{title || id}</strong>{title && <small>{id}</small>}</span>
+    <StatusToken compact status={status}/>
+  </a>
+}
+
 export default function ObjectWorkspace({ view, query, children }: Props) {
   const name = names[view]
   const scope = view === 'ticket' ? query.get('issueId') || '' : ''
@@ -121,6 +130,6 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
     </section>
   }
   return <section key={id} ref={details} tabIndex={-1} className="object-workspace detail-column" aria-label={name + ' 详情'}>
-    {children(id, false)}
+    <div className="object-workspace-content">{children(id, false)}</div>
   </section>
 }
