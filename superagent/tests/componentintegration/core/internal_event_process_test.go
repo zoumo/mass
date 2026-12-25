@@ -681,6 +681,9 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 				duplicate["title"], duplicate["expectedRevision"] = unsafe["title"], unsafe["expectedRevision"]
 				mcpWorkError(t, caller, "retitle_issue", "failed_precondition", unsafe)
 				mcpWorkError(t, caller, "retitle_issue", "failed_precondition", duplicate)
+				otherOperation := create
+				otherOperation.OperationID = "committed-op"
+				mcpWorkError(t, caller, "create_ticket", "failed_precondition", otherOperation)
 				require.Equal(t, created, mcpWork[ticketpkg.WorkReceipt](t, caller, "create_ticket", create))
 				changed := create
 				changed.Title = "Different request with the same operationId"
