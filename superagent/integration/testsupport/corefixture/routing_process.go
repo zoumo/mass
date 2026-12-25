@@ -252,12 +252,13 @@ func (f *RouteBoundary) AppendHistory(t *testing.T, sessionID string, batch []ev
 	require.NoError(t, err)
 }
 
-func (f *RouteBoundary) MarkOwnershipUnconfirmed(t *testing.T, ref resource.SessionRef) resource.Session {
+func (f *RouteBoundary) MarkOwnershipUnconfirmed(t *testing.T, ref resource.SessionRef, appliedGeneration uint64) resource.Session {
 	t.Helper()
 	current, err := f.Svc.GetSession(ref)
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), current.Status.State)
 	current.Status.State, current.Status.Reason = events.Unknown, "state_unconfirmed_after_restart"
+	current.Status.AppliedGeneration = appliedGeneration
 	current, err = f.meta.UpdateSession(current)
 	require.NoError(t, err)
 	return current

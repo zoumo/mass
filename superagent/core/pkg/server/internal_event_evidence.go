@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strconv"
 
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -44,9 +45,24 @@ func (a eventAttempt) belongsTo(b sessionpkg.SessionBinding) bool {
 		(a.BindingGeneration == 0 || a.BindingGeneration == b.Generation)
 }
 
+func (a eventAttempt) approvedRetry(b sessionpkg.SessionBinding) bool {
+	return a.RetryApproved && a.DeferredBy == "" && a.belongsTo(b) && a.StartEventID == b.StartEventID
+}
+
 func (a eventAttempt) approvedContextRetry(b sessionpkg.SessionBinding, item internalEvent) bool {
-	return item.Kind == contextSupplement && a.RetryApproved && a.DeferredBy == "" &&
-		a.belongsTo(b) && a.StartEventID == b.StartEventID
+	return item.Kind == contextSupplement && a.approvedRetry(b)
+}
+
+func routerHistoryOnly(b sessionpkg.SessionBinding, attempts []eventAttempt) bool {
+	last := attempts[len(attempts)-1]
+	if last.ID != "" && last.InputHash != "" && last.approvedRetry(b) {
+		return false
+	}
+	// An uncertain resend still carries the earlier unresolved effect. A
+	// new attempt needs its own approval even if it used SendPrompt.
+	return slices.ContainsFunc(attempts, func(a eventAttempt) bool {
+		return a.belongsTo(b) && (a.ResumeInput || a.Outcome == "blocked_unknown")
+	})
 }
 
 func settleParticipantEvents(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {

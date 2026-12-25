@@ -184,7 +184,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 				if len(attempts) == 0 {
 					return batch, storageError()
 				}
-				if q.last.ResumeInput || q.last.Outcome == "blocked_unknown" {
+				if routerHistoryOnly(b, attempts) {
 					history = append(history, q)
 					continue
 				}
@@ -609,10 +609,13 @@ func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBind
 		if !current {
 			return model.Problem("stale_binding", "internal event is no longer current")
 		}
-		if (b.Role == "issue" || b.Role == "ticket") && item.deliveryStatus == "dispatching" {
+		if item.deliveryStatus == "dispatching" {
 			var attempts []eventAttempt
-			if json.Unmarshal([]byte(item.attempts), &attempts) != nil || len(attempts) == 0 ||
-				!attempts[len(attempts)-1].approvedContextRetry(b, item) {
+			if json.Unmarshal([]byte(item.attempts), &attempts) != nil || len(attempts) == 0 {
+				return storageError()
+			}
+			if b.Role == "router" && routerHistoryOnly(b, attempts) ||
+				(b.Role == "issue" || b.Role == "ticket") && !attempts[len(attempts)-1].approvedContextRetry(b, item) {
 				return model.Problem("failed_precondition", "event input is unconfirmed; verify the previous effect before retrying")
 			}
 		}

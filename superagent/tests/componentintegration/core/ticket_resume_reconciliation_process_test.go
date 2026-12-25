@@ -30,6 +30,7 @@ type ticketResumeBoundary struct {
 	unarchiveRead atomic.Bool
 	resumes       atomic.Int32
 	unsafeResume  atomic.Bool
+	restarting    atomic.Bool
 	busyProbes    atomic.Int32
 	rejectBusy    atomic.Bool
 	historyReads  atomic.Int32
@@ -41,6 +42,9 @@ func (api *ticketResumeBoundary) targeted(ref resource.SessionRef) bool {
 }
 
 func (api *ticketResumeBoundary) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	if api.targeted(ref) && api.restarting.Load() {
+		return resource.Session{}, runtime.Unavailable("fixture_massd_restarting")
+	}
 	found, err := api.API.GetSession(ref)
 	if err == nil && api.targeted(ref) && api.unarchives.Load() > 0 && !found.Spec.Archived {
 		api.unarchiveRead.Store(true)
@@ -67,7 +71,7 @@ func (api *ticketResumeBoundary) UnarchiveSession(ref resource.SessionRef) (reso
 
 func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionResumed, error) {
 	if api.targeted(ref) {
-		if !api.unarchiveRead.Load() || input.InitialInput != nil {
+		if input.InitialInput != nil || api.unarchives.Load() > 0 && !api.unarchiveRead.Load() {
 			api.unsafeResume.Store(true)
 		}
 		if api.resumes.Add(1) == 1 && api.mode == "retry" {
@@ -213,7 +217,18 @@ func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testi
 }
 
 func TestTicketReconciliationQueuesRejectedBusyInputAcrossRestart(t *testing.T) {
+	for _, scenario := range []string{"core-restart", "massd-restart"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			testTicketReconciliationQueuesRejectedBusyInput(t, scenario)
+		})
+	}
+}
+
+func testTicketReconciliationQueuesRejectedBusyInput(t *testing.T, scenario string) {
+	t.Helper()
 	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.AllowResume = true
 	api := &ticketResumeBoundary{API: boundary.Svc}
 	fixture := ticketResumeFixture(t, api)
 	process := fixture.Start()
@@ -245,11 +260,40 @@ func TestTicketReconciliationQueuesRejectedBusyInputAcrossRestart(t *testing.T) 
 		return err == nil && waiting
 	}, 6*time.Second, 25*time.Millisecond)
 	second := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, token, "send_to_ticket", corefixture.TicketLifecycle("queued-second", first.Ticket))
-	process.Stop(t, false)
-	process = fixture.Start()
-	corefixture.WaitBinding(t, process, "ticket", binding.ID, "ready")
-	require.Never(t, func() bool { return api.busyProbes.Load() != 2 }, 1300*time.Millisecond, 25*time.Millisecond)
-	observeFixtureIdle(t, boundary, binding)
+	switch scenario {
+	case "core-restart":
+		process.Stop(t, false)
+		process = fixture.Start()
+		corefixture.WaitBinding(t, process, "ticket", binding.ID, "ready")
+		require.Never(t, func() bool { return api.busyProbes.Load() != 2 }, 1300*time.Millisecond, 25*time.Millisecond)
+		observeFixtureIdle(t, boundary, binding)
+	case "massd-restart":
+		api.restarting.Store(true)
+		ref := resource.SessionRef{SessionID: binding.SessionID}
+		applied, err := boundary.Svc.GetSession(ref)
+		require.NoError(t, err)
+		_, err = boundary.Svc.CloseSession(t.Context(), ref)
+		require.NoError(t, err)
+		// Keep Core alive while replacing the MASS observation with what
+		// startup reports after an interruption of an applied Session.
+		unconfirmed := boundary.MarkOwnershipUnconfirmed(t, ref, applied.Status.AppliedGeneration)
+		require.Equal(t, unconfirmed.Metadata.Generation, unconfirmed.Status.AppliedGeneration)
+		require.Positive(t, unconfirmed.Status.AppliedGeneration)
+		api.restarting.Store(false)
+		require.Eventually(t, func() bool {
+			found, err := boundary.Svc.GetSession(ref)
+			return api.resumes.Load() == 1 && err == nil && found.Status.Reason == "" &&
+				found.Status.AppliedGeneration == unconfirmed.Status.AppliedGeneration
+		}, 8*time.Second, 25*time.Millisecond)
+		observeFixtureIdle(t, boundary, binding)
+		ready := corefixture.WaitBinding(t, process, "ticket", binding.ID, "ready")
+		require.Equal(t, binding.SessionUID, ready.SessionUID)
+		require.Equal(t, binding.SessionID, ready.SessionID)
+		require.Equal(t, binding.Generation, ready.Generation)
+		require.False(t, api.unsafeResume.Load())
+		require.EqualValues(t, 1, api.resumes.Load())
+		require.EqualValues(t, 2, api.busyProbes.Load())
+	}
 	for _, id := range []string{first.NotificationEventID, second.NotificationEventID} {
 		corefixture.WaitWorkEvent(t, process, id, "sent")
 		require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, binding.SessionID, id))

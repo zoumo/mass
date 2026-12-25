@@ -77,7 +77,8 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 	ready := sessionPrepared(session) && session.Metadata.Generation == session.Status.AppliedGeneration
 	probeUnknown := canWake && session.Status.State == "unknown" &&
 		(session.Status.AppliedGeneration == 0 || session.Status.AppliedGeneration == session.Metadata.Generation)
-	if !resume && !ready && !probeUnknown {
+	waitForIdle := !resume && session.Status.State != "idle" && (reminder || batchWaitsForIdle(b, batch))
+	if !resume && !ready && (!probeUnknown || waitForIdle && ownershipUnconfirmed(session)) {
 		a.Status, a.ErrorCode = "pending", "session_not_ready"
 		wake := canWake
 		if !wake {
@@ -93,7 +94,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		return a, nil
 	}
 	busy := session.Status.State == "running" || session.Status.State == "requires_action"
-	if !resume && session.Status.State != "idle" && (reminder || batchWaitsForIdle(b, batch)) {
+	if waitForIdle {
 		a.Status, a.ErrorCode = "pending", sessionBusy
 		return a, nil
 	}
