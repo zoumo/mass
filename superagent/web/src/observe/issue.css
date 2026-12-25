@@ -26,17 +26,6 @@
 .issue-subtasks { display: flex; flex-direction: column; max-height: clamp(260px, 42dvh, 384px); }
 .issue-subtasks > ul { overflow: auto; scrollbar-gutter: stable; }
 .issue-subtasks li + li { border-top: 1px solid var(--line-soft); }
-.issue-subtasks li a {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-}
-.issue-subtasks li a:hover { background: var(--panel-raised); }
-.issue-subtasks li a:focus-visible { outline-offset: -3px; }
-.issue-subtasks li strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 550; }
-.issue-subtasks li small { display: block; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 760px) {
   .issue-feed summary { padding: 12px; gap: 8px }
   .issue-row-object { display: block; margin-left: 0 }

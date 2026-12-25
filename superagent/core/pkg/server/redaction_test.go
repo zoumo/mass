@@ -24,7 +24,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
-	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 type redactionQueryCounter struct {
@@ -73,7 +72,7 @@ func openRedactionStore(tb testing.TB) *Store {
 
 func countRedactionQueries(store *Store) *redactionQueryCounter {
 	counter := &redactionQueryCounter{Driver: entsql.OpenDB(dialect.SQLite, store.database())}
-	store.persistence.(*storage.Store).SetEntitiesForTesting(coreent.NewClient(coreent.Driver(counter)))
+	store.persistence.SetEntitiesForTesting(coreent.NewClient(coreent.Driver(counter)))
 	return counter
 }
 

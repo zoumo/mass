@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
+import { mockBoard } from './board-fixture'
 
 const issue = { id: 'parent', title: 'Release', status: 'active', createdAt: '2026-01-01T00:00:00Z' }
 const tickets = Array.from({ length: 51 }, (_, index) => ({
@@ -6,6 +7,7 @@ const tickets = Array.from({ length: 51 }, (_, index) => ({
 }))
 
 test.beforeEach(async ({ page }) => {
+  await mockBoard(page, () => ({ issues: [issue], tickets }))
   await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items: [issue] } }))
   await page.route('**/apis/core/v1/issues/parent', route => route.fulfill({ json: issue }))
   await page.route('**/apis/core/v1/issues/parent/activity?*', route => route.fulfill({ json: { items: [] } }))
@@ -183,6 +185,9 @@ for (const width of [1440, 390]) {
     await ticketFilter.check()
     const boardURL = page.url()
     const board = page.getByLabel('Issue 与 Ticket 看板')
+    const active = board.getByRole('region', { name: '进行中' })
+    await expect(active.getByRole('link')).toHaveCount(50)
+    await active.locator('.lane-items').evaluate(node => { node.scrollTop = node.scrollHeight })
     const last = board.getByRole('link', { name: /Task 51/ })
     await last.scrollIntoViewIfNeeded()
     const position = () => last.evaluate(node => node.parentElement!.scrollTop)
@@ -451,11 +456,11 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
       await expect(overview.getByText('最近活动')).toBeVisible()
       await expect(sidebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       await expect(sidebar).toHaveCSS('border-width', '0px')
-      await expect(cards).toHaveCount(isIssue ? 3 : 2)
-      await expect(sidebar.getByRole('heading', { level: 2 })).toHaveText(isIssue ? ['Ticket 子任务', '关联资源'] : ['关联资源'])
+      await expect(cards).toHaveCount(3)
+      await expect(sidebar.getByRole('heading', { level: 2 })).toHaveText([isIssue ? 'Ticket 子任务' : '父 Issue', '关联资源'])
       const gaps = await cards.evaluateAll(nodes => nodes.slice(1).map((node, i) =>
         node.getBoundingClientRect().top - nodes[i].getBoundingClientRect().bottom))
-      expect(gaps).toEqual(isIssue ? [16, 16] : [16])
+      expect(gaps).toEqual([16, 16])
       for (const card of await cards.all()) {
         await expect(card).toHaveCSS('border-radius', '12px')
         await expect(card).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
@@ -482,12 +487,12 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
         await expect(cards.last().getByRole('link', { name: 'example/project #42' })).toBeVisible()
       } else {
         await expect(overview.getByRole('region', { name: '执行配置' })).toContainText('ticket-model')
-        const parent = cards.last().getByRole('link', { name: '父 Issue · Release' })
-        await expect(parent).toHaveText('父 Issue')
-        await expect(parent).toHaveAttribute('title', issue.title)
+        const parentCard = sidebar.getByRole('region', { name: '父 Issue' })
+        await expect(parentCard).toHaveCount(1)
+        await expect(parentCard.getByRole('link', { name: 'Release parent 进行中', exact: true })).toHaveAttribute('href', '/console/issue?id=parent')
       }
       const rows = cards.last().locator('a, summary')
-      await expect(rows).toHaveCount(isIssue ? 5 : 4)
+      await expect(rows).toHaveCount(isIssue ? 5 : 3)
       const layouts = await rows.evaluateAll(nodes => nodes.map(node => ({
         left: node.getBoundingClientRect().left, width: node.clientWidth, height: node.clientHeight,
         icons: Array.from(node.querySelectorAll('svg'), icon => icon.getBoundingClientRect().left),
@@ -522,6 +527,54 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
     await expect(page.locator('a[href*="/console/sessions?"]')).toHaveCount(0)
   })
 }
+
+test('the parent Issue fits one row and opens by keyboard in narrow Ticket properties', async ({ page }) => {
+  const title = 'Long parent Issue title '.repeat(16).trim()
+  await page.route('**/apis/core/v1/issues/parent', route => route.fulfill({ json: { ...issue, title } }))
+  await page.route('**/apis/core/v1/tickets/t-1?*', route => route.fulfill({ json: {
+    ...tickets[0], currentSessionBindingId: 'ticket-binding',
+  } }))
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto('/console/ticket?id=t-1')
+  await page.getByRole('link', { name: '会话与资源' }).click()
+  const sidebar = page.getByLabel('Ticket 侧栏', { exact: true })
+  const parent = sidebar.getByRole('region', { name: '父 Issue' }).getByRole('link')
+  const parentTitle = parent.getByText(title, { exact: true })
+  const parentId = parent.getByText(issue.id, { exact: true })
+  const status = parent.getByText('进行中', { exact: true })
+  await expect(parentTitle).toHaveCSS('text-overflow', 'ellipsis')
+  expect(await parentTitle.evaluate(node => node.scrollWidth)).toBeGreaterThan(await parentTitle.evaluate(node => node.clientWidth))
+  const positions = await Promise.all([parentTitle, parentId, status].map(item => item.evaluate(node => {
+    const { top, height } = node.getBoundingClientRect()
+    return top + height / 2
+  })))
+  expect(Math.max(...positions) - Math.min(...positions)).toBeLessThan(3)
+  await expect(sidebar.getByRole('link', { name: /查看 Trace/ })).toHaveCount(0)
+  await sidebar.getByRole('link', { name: '打开 Session' }).press('Tab')
+  await expect(parent).toBeFocused()
+  await expect(parent).toHaveCSS('outline-style', 'solid')
+  await parent.press('Enter')
+  await expect(page).toHaveURL('/console/issue?id=parent')
+  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+})
+
+test('Ticket without a parent Issue still shows the related resource links', async ({ page }) => {
+  await page.route('**/apis/core/v1/tickets/t-1?*', route => route.fulfill({ json: { ...tickets[0], issueId: '' } }))
+  await page.goto('/console/ticket?id=t-1')
+  const sidebar = page.getByLabel('Ticket 侧栏', { exact: true })
+  await expect(sidebar.getByRole('link', { name: '查看完整记录' })).toBeVisible()
+  await expect(sidebar.getByRole('link', { name: '查看 Metrics' })).toBeVisible()
+  await expect(sidebar.getByRole('region', { name: '父 Issue' })).toHaveCount(0)
+})
+
+test('Ticket keeps the parent Issue link and notice when the parent lookup fails', async ({ page }) => {
+  await page.route('**/apis/core/v1/issues/parent', route => route.fulfill({ status: 503 }))
+  await page.goto('/console/ticket?id=t-1')
+  await expect(page.getByRole('alert')).toContainText('父 Issue ·')
+  const parent = page.getByRole('region', { name: '父 Issue' }).getByRole('link')
+  await expect(parent).toContainText('parent')
+  await expect(parent).toHaveAttribute('href', '/console/issue?id=parent')
+})
 
 for (const theme of ['b', 'c']) {
   for (const width of [1440, 390]) {

@@ -1,10 +1,17 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { lanePath, laneQuery, mockBoard } from './board-fixture'
 
 const createdAt = '2026-12-01T12:00:00Z'
 const issue = { id: 'mass-i20', title: 'Release 发布', status: 'active', createdAt }
 const ticket = { id: 'mass-t42', title: 'Build', issueId: issue.id, status: 'completed', createdAt }
 
-async function openBoard(page: Page, path = '/console/board') {
+const boardTickets = [
+  ticket, { ...ticket, id: 'mass-t50', issueId: 'other', issueTitle: 'Fallback' },
+  { ...ticket, id: 'mass-t43', title: 'Deploy', status: 'blocked' },
+]
+
+async function openBoard(page: Page, path = '/console/board', parent = () => issue, revision?: () => string) {
+  await mockBoard(page, () => ({ issues: [parent()], tickets: boardTickets }), { revision })
   await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items: [issue] } }))
   await page.route('**/apis/core/v1/tickets?*', route => {
     const cursor = new URL(route.request().url()).searchParams.get('cursor')
@@ -18,7 +25,7 @@ async function openBoard(page: Page, path = '/console/board') {
   return page.getByRole('search', { name: '看板筛选' })
 }
 
-test('board search matches titles, IDs and parents across pages and preserves actual progress', async ({ page }) => {
+test('board search matches titles, IDs and parents and preserves actual progress', async ({ page }) => {
   const filters = await openBoard(page)
   const input = filters.getByRole('searchbox')
   const board = page.getByLabel('Issue 与 Ticket 看板')
@@ -135,11 +142,13 @@ test('board return without the Navigation API keeps the original link and select
 })
 
 async function returnWithTicketsPending(page: Page, interact: () => Promise<void>) {
+  await page.reload()
   const release = Promise.withResolvers<void>()
-  await page.route('**/apis/core/v1/tickets?*', async route => {
+  await page.route(url => url.pathname.endsWith('/board/lane') &&
+    ['blocked', 'completed'].includes(url.searchParams.get('status') || ''), async route => {
     await release.promise
     await route.fallback()
-  }, { times: 1 })
+  }, { times: 2 })
   try {
     await page.getByRole('link', { name: '返回看板' }).click()
     await interact()
@@ -222,6 +231,7 @@ for (const composing of [false, true]) {
 }
 
 async function mockIssues(page: Page, items: typeof issue[]) {
+  await mockBoard(page, () => ({ issues: items }), { revision: () => items.map(item => item.status).join(',') })
   await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items } }))
   await page.route('**/apis/core/v1/issues/*', route => {
     const id = new URL(route.request().url()).pathname.split('/').pop()
@@ -306,25 +316,25 @@ test('slow board return reveals the remaining lane while search keeps focus', as
 
 test('a failed poll keeps the filtered snapshot until parent titles refresh', async ({ page }) => {
   await page.clock.install()
-  const filters = await openBoard(page)
+  let title = issue.title
+  let version = '1'
+  const filters = await openBoard(page, '/console/board', () => ({ ...issue, title }), () => version)
   const input = filters.getByRole('searchbox')
   await input.fill('发布')
   await filters.getByRole('radio', { name: 'Ticket' }).check()
   await expect(filters.getByRole('status')).toHaveText('2 / 4 项')
   const board = page.getByLabel('Issue 与 Ticket 看板')
   const empty = page.getByText('没有匹配的工作项')
-  await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ status: 503 }), { times: 1 })
+  await page.route(url => url.pathname.endsWith('/board/lane') && url.searchParams.get('status') === 'active',
+    route => route.fulfill({ status: 503 }), { times: 1 })
+  version = '2'
   await page.clock.fastForward(5000)
-  await expect(page.getByRole('alert')).toContainText('503')
+  await expect(page.getByRole('alert').filter({ hasText: '503' })).toBeVisible()
   await expect(board.getByRole('link')).toHaveCount(2)
-  await input.fill('missing')
   await expect(empty).toBeHidden()
-  await input.fill('发布')
-  await page.route('**/apis/core/v1/issues?*', route => route.fulfill({
-    json: { items: [{ ...issue, title: 'Renamed' }] },
-  }))
+  title = 'Renamed'
   await page.clock.fastForward(5000)
-  await expect(page.getByRole('alert')).toBeHidden()
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(empty).toBeVisible()
   await expect(input).toHaveValue('发布')
   await expect(filters.getByRole('status')).toHaveText('0 / 4 项')
@@ -372,8 +382,7 @@ for (const [width, height] of [[320, 300], [390, 300], [1440, 900]]) {
     const tickets = Array.from({ length: 8 }, (_, index) => ({
       ...ticket, id: 'task-' + index, title: 'Task ' + index, status: 'active',
     }))
-    await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items: [] } }))
-    await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: tickets } }))
+    await mockBoard(page, () => ({ tickets }))
     const filters = page.getByRole('search', { name: '看板筛选' })
     for (const query of ['', '?kind=ticket&search=Task']) {
       await page.goto('/console/board' + query)
@@ -395,3 +404,53 @@ for (const [width, height] of [[320, 300], [390, 300], [1440, 900]]) {
     }
   })
 }
+
+test('a slow old search cannot replace the current lane results or counts', async ({ page }) => {
+  const filters = await openBoard(page)
+  const input = filters.getByRole('searchbox')
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const canceled = page.waitForEvent('requestfailed', request => new URL(request.url()).searchParams.get('search') === 'Deploy')
+  await page.route(lanePath, async route => {
+    if (laneQuery(route).get('search') === 'Deploy') {
+      started.resolve()
+      await release.promise
+    }
+    await route.fallback()
+  })
+  try {
+    await input.fill('Deploy')
+    await started.promise
+    await input.fill('Fallback')
+    await expect(filters.getByRole('status')).toHaveText('1 / 4 项')
+    const cards = page.getByLabel('Issue 与 Ticket 看板').getByRole('link')
+    await expect(cards).toHaveText(/Fallback/)
+    release.resolve()
+    await canceled
+    await expect(cards).toHaveText(/Fallback/)
+    await expect(input).toHaveValue('Fallback')
+  } finally {
+    release.resolve()
+  }
+})
+
+test('search finds a match beyond the first page without paging through the unfiltered lane', async ({ page }) => {
+  const tickets = Array.from({ length: 51 }, (_, index) => ({
+    ...ticket, id: 'task-' + index, title: index === 50 ? 'Release checklist' : 'Task ' + index,
+  }))
+  const cursors: string[] = []
+  await mockBoard(page, () => ({ tickets }), {
+    beforeLane(_route, query) {
+      const cursor = query.get('cursor')
+      if (cursor) cursors.push(cursor)
+    },
+  })
+  await page.goto('/console/board')
+  const board = page.getByLabel('Issue 与 Ticket 看板')
+  await expect(board.getByRole('link')).toHaveCount(50)
+  await expect(board.getByText('Release checklist')).toHaveCount(0)
+  await page.getByRole('searchbox').fill('release')
+  await expect(board.getByRole('link')).toHaveText(/Release checklist/)
+  await expect(page.getByRole('search').getByRole('status')).toHaveText('1 / 51 项')
+  expect(cursors).toEqual([])
+})
