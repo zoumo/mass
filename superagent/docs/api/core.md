@@ -376,9 +376,9 @@ resource lists.
 
 - `GET /apis/core/v1/board/revision` returns the Board's shared opaque
   `revision`. Clients can poll it and skip loading cards when the value matches
-  their current snapshot. The revision changes on Core database commits that
-  modify the Board, and it can also change on unrelated database writes or
-  when Core replaces the read connection.
+  their current snapshot. The revision identifies the committed Issue and
+  Ticket fields that affect the Board. Unrelated writes and Core restarts
+  preserve the revision while those fields stay the same.
 - `GET /apis/core/v1/board/lane?status=active` returns
   `{revision, total, baseTotal, items, nextCursor?}` for one lane. Supply
   `status=active|blocked|completed|canceled`. The default `filter=current`
