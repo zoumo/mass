@@ -108,7 +108,7 @@ func SeedReplies(t *testing.T, db *sql.DB) {
 		id := fmt.Sprintf("mass-i1-t%d", n+1)
 		binding, event := "binding-"+id, fmt.Sprintf("evt-%d", n)
 		ticket := ticketpkg.Ticket{
-			ID: id, IssueID: "mass-i1", Status: "active", Title: "Verify output", Template: "default", CurrentSessionBindingID: binding,
+			ID: id, IssueID: "mass-i1", Status: "active", Title: "Verify output", CurrentSessionBindingID: binding,
 			CreatedAt: at.Format(time.RFC3339Nano), UpdatedAt: at.Format(time.RFC3339Nano),
 		}
 		sent, status, recipient := at, "sent", "mass-i1"
