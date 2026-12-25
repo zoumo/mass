@@ -53,6 +53,7 @@ func startTicketWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Proc
 }
 
 func TestSessionChatDelayedCancelBoundary(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"onlyHTTP", "onlyDisconnect", "onlyRestart", "both"} {
 		t.Run(mode, func(t *testing.T) {
 			peer := newNativeSubmitPeer(t)
@@ -164,6 +165,7 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 }
 
 func TestSessionChatCancelAfterTargetSelectionRecovery(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)

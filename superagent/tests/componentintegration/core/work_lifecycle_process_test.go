@@ -43,6 +43,7 @@ func inspectRoleBinding(t *testing.T, p *corefixture.Process, operatorFile, id s
 }
 
 func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
 	endpoint, massd, factory := startRecoveryMASS(t, t.TempDir(), "", &spec)
@@ -138,6 +139,7 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 }
 
 func TestTicketRecoveryRestartRejectsUnisolatedReplacement(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
 	endpoint, massd, factory := startRecoveryMASS(t, t.TempDir(), "", &spec)
@@ -172,6 +174,7 @@ func TestTicketRecoveryRestartRejectsUnisolatedReplacement(t *testing.T) {
 }
 
 func TestTicketRecoveryBlocksCodexHandoffAfterReply(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
 	endpoint, massd, _ := startRecoveryMASS(t, t.TempDir(), "", &spec)
@@ -299,6 +302,7 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 }
 
 func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, operatorFile := corefixture.EventFixture(t, endpoint)
@@ -570,6 +574,7 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 }
 
 func TestClaudeRouterReplacesMissingProjectAfterOwnerRelease(t *testing.T) {
+	t.Parallel()
 	for _, archived := range []bool{false, true} {
 		t.Run(fmt.Sprintf("archived=%t", archived), func(t *testing.T) {
 			testClaudeRouterMissingProject(t, archived)
@@ -645,6 +650,7 @@ func testClaudeRouterMissingProject(t *testing.T, archived bool) {
 }
 
 func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
+	t.Parallel()
 	endpoint, c, native, _, workspace, project := startClaudeBindingPeer(t)
 	require.NoError(t, os.MkdirAll(project, 0o700))
 	f, operatorFile := corefixture.EventFixture(t, endpoint)
@@ -880,6 +886,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 }
 
 func TestIssueLifecycleCancelRollsBackTicketStopsAndEvents(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{"active", "blocked"} {
 		t.Run(status, func(t *testing.T) { testIssueCancelRollback(t, status) })
 	}

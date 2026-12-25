@@ -305,6 +305,7 @@ func TestRoutingAtomicConcurrentDecisions(t *testing.T) {
 }
 
 func TestRoutingLostCreateAndPreparationRetry(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.DropNextCreate.Store(true)
 	f := corefixture.New(t)
@@ -946,6 +947,7 @@ func submitRoutingPolicy(t *testing.T, process *corefixture.Process, fixture *co
 }
 
 func TestGitHubIssueDirectRouting(t *testing.T) {
+	t.Parallel()
 	for _, initialPolicy := range []string{"direct", "router"} {
 		t.Run(initialPolicy, func(t *testing.T) {
 			const thread = "https://github.com/demo/project/issues/212"

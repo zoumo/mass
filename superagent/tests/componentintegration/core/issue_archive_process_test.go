@@ -37,6 +37,7 @@ func waitIssueArchive(t *testing.T, boundary *corefixture.RouteBoundary, p *core
 }
 
 func TestManualArchiveFencesRoleToolsUntilInput(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	f, _ := corefixture.EventFixture(t, boundary.URL)
@@ -88,6 +89,7 @@ func TestManualArchiveFencesRoleToolsUntilInput(t *testing.T) {
 }
 
 func TestIssueArchiveCompletionTransaction(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	f, _ := corefixture.EventFixture(t, boundary.URL)
@@ -265,6 +267,7 @@ func TestIssueArchiveConcurrentDispatch(t *testing.T) {
 }
 
 func TestIssueArchiveScheduledInputWinsInFlight(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	var archives atomic.Int32
@@ -305,6 +308,7 @@ func TestIssueArchiveScheduledInputWinsInFlight(t *testing.T) {
 }
 
 func TestIssueArchiveRestartBeforeAndAfterApply(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"before_rpc", "after_apply"} {
 		t.Run(phase, func(t *testing.T) {
 			boundary := corefixture.NewRouteBoundary(t)

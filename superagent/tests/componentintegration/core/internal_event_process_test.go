@@ -139,6 +139,7 @@ func startBatchCore(t *testing.T, f *corefixture.Fixture) *corefixture.Process {
 }
 
 func TestInternalEventRoundCoalescesThreeTickets(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
@@ -190,6 +191,7 @@ func TestInternalEventRoundCoalescesThreeTickets(t *testing.T) {
 }
 
 func TestInternalEventBatchProcess(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
@@ -268,6 +270,7 @@ func TestInternalEventBatchProcess(t *testing.T) {
 }
 
 func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	var drop atomic.Bool
@@ -392,6 +395,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 }
 
 func TestInternalEventRetiredSessionBinding(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, operatorFile := corefixture.EventFixture(t, endpoint)
@@ -446,6 +450,7 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 }
 
 func TestInternalEventParticipantMCP(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
@@ -547,6 +552,7 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 }
 
 func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"issue", "ticket"} {
 		t.Run(role, func(t *testing.T) {
 			peer := newNativeSubmitPeer(t)
@@ -839,6 +845,7 @@ func TestInternalEventRollbackAndRecordOnly(t *testing.T) {
 }
 
 func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
 	var drop atomic.Bool
@@ -882,6 +889,7 @@ func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
 }
 
 func TestInternalEventUnknownWaitsForPositiveHistory(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
 	var drop, unavailable atomic.Bool

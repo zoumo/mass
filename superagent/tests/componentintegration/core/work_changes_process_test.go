@@ -25,6 +25,7 @@ import (
 )
 
 func TestTicketNativeWorkLifecycle(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
@@ -235,6 +236,7 @@ func TestTicketConcurrentRepliesAndRestart(t *testing.T) {
 }
 
 func TestTicketContextBlockAndRestart(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.Mu.Lock()
 	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
@@ -290,6 +292,7 @@ func (api *ticketIdentityConflict) GetSession(ref resource.SessionRef) (resource
 }
 
 func TestTicketRejectWorkAfterBindingConflict(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	api := &ticketIdentityConflict{API: boundary.Svc}
 	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "ticket-conflict"})

@@ -607,8 +607,11 @@ Overflow and events arriving after the scan wait for a later round. Reply
 reminders still use a separate input and receipt.
 
 An active Ticket recovery can retry when its persisted backoff expires without
-starting another scan. Once ready, it can deliver the batch from its originating
-round's snapshot, without admitting newer events or changing the recovery window.
+starting another scan. If all Ticket reconciliation slots are occupied, the
+wake waits for a slot or Core shutdown without reserving the binding. It
+rechecks the current binding and persisted deadline before retrying. Once
+ready, it can deliver the batch from its originating round's snapshot, without
+admitting newer events or changing the recovery window.
 Router replacement notices (`binding_recovered`) can share a batch with fresh
 pending route requests visible in the same round.
 

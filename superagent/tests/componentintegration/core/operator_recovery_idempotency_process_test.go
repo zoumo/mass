@@ -16,6 +16,7 @@ import (
 )
 
 func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	var drop atomic.Bool

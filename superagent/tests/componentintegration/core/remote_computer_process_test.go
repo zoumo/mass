@@ -74,6 +74,7 @@ func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeS
 }
 
 func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, operator := corefixture.EventFixture(t, endpoint)
@@ -558,6 +559,7 @@ func readClaudeCUACalls(t *testing.T, dir string) []claudeCUACall {
 // then calls the injected CUA URL with the injected Authorization value on
 // both a fresh Session and its resumed generation.
 func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
+	t.Parallel()
 	endpoint, c, native, _, workspace, _ := startClaudeBindingPeer(t)
 	f, _ := corefixture.EventFixture(t, endpoint)
 	raw, err := os.ReadFile(f.Config)

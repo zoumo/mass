@@ -41,6 +41,7 @@ func (g *archiveAfterClose) CloseSessionWithPrecondition(ctx context.Context, re
 }
 
 func TestTicketArchiveAfterHandoffClose(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"resume", "uid-conflict", "blocked-after-reopen"} {
 		t.Run(scenario, func(t *testing.T) {
 			testTicketArchiveAfterRotationClose(t, scenario)

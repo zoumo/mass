@@ -133,6 +133,7 @@ func ticketResumeFixture(t *testing.T, api transport.API) *corefixture.Fixture {
 }
 
 func TestTicketReplacementKeepsSharedRuntimePeer(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "claude")
 	api := &ticketResumeBoundary{API: boundary.Svc, mode: "missing-material"}
 	fixture := ticketResumeFixture(t, api)
@@ -259,6 +260,7 @@ func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testi
 }
 
 func TestTicketReconciliationQueuesRejectedBusyInputAcrossRestart(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	api := &ticketResumeBoundary{API: boundary.Svc}
 	fixture := ticketResumeFixture(t, api)
@@ -325,6 +327,7 @@ func TestTicketReconciliationQueuesRejectedBusyInputAcrossRestart(t *testing.T) 
 }
 
 func TestTicketReconciliationContextWaitsForWorkBeforeUnarchiving(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: new(true)}}
