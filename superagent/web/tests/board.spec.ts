@@ -285,7 +285,7 @@ for (const visit of ['detail', 'search'] as const) {
 }
 
 for (const deleted of [false, true]) {
-  test(`bounds anchor recovery and ${deleted ? 'focuses a neighbor of a deleted card' : 'keeps focus off the wrong card'}`, async ({ page }) => {
+  test(`restores focus after 300 cards are inserted before a ${deleted ? 'deleted' : 'selected'} card`, async ({ page }) => {
     let revision = '1'
     let tickets = rows('active', 125)
     const ticket = tickets[65]
@@ -318,17 +318,19 @@ for (const deleted of [false, true]) {
     ]
     revision = '2'
     await page.getByRole('link', { name: '返回看板' }).click()
-    await expect(cards).toHaveCount(200)
-    expect(cursors).toEqual(['2/+50', '2/+100', '2/+150'])
-    if (deleted) await expect(cards.filter({ hasText: 'New 65' })).toBeFocused()
-    else await expect(lane.locator('.lane-card:focus')).toHaveCount(0)
+    await expect(lane.locator('header')).toHaveText(deleted ? '进行中424' : '进行中425')
+    await expect(cards).toHaveCount(400)
+    const selected = cards.filter({ hasText: deleted ? 'New 65' : 'active 65' })
+    await expect(selected).toBeFocused()
+    await expect(selected).toBeInViewport({ ratio: 1 })
+    expect(cursors).toEqual([50, 100, 150, 200, 250, 300, 350].map(offset => '2/+' + offset))
   })
 }
 
 for (const change of ['rename', 'move'] as const) {
   test(`restores filtered-board focus with an unfinished lane after a Ticket ${change}`, async ({ page }) => {
     let revision = '1'
-    let tickets = [...rows('active', 125), ...rows('blocked', 63)].map(row => ({ ...row, title: 'Candidate ' + row.title }))
+    let tickets = [...rows('active', 260), ...rows('blocked', 63)].map(row => ({ ...row, title: 'Candidate ' + row.title }))
     const id = 'active-65'
     await mockBoard(page, () => ({ tickets }), { revision: () => revision })
     await page.route(url => url.pathname.startsWith('/apis/core/v1/tickets/'), route => {
@@ -356,10 +358,85 @@ for (const change of ['rename', 'move'] as const) {
     revision = '2'
     await page.getByRole('link', { name: '返回看板' }).click()
     await expect(page.getByRole('searchbox')).toHaveValue('Candidate')
-    await expect(cards).toHaveCount(124)
-    await expect(blocked.getByRole('link')).toHaveCount(50)
-    if (change === 'rename') await expect(cards.filter({ hasText: 'Candidate active 66' })).toBeFocused()
-    else await expect(page.locator('.lane-card:focus')).toHaveCount(0)
+    const replacement = change === 'rename'
+      ? cards.filter({ hasText: 'Candidate active 66' })
+      : blocked.getByRole('link', { name: /Candidate active 65/ })
+    await expect(replacement).toBeFocused()
+    await expect(replacement).toBeInViewport({ ratio: 1 })
+    await expect(cards).toHaveCount(change === 'rename' ? 259 : 100)
+    await expect(blocked.getByRole('link')).toHaveCount(change === 'rename' ? 50 : 64)
+  })
+}
+
+for (const interaction of ['keep focus', 'change focus', 'focus search'] as const) {
+  test(`uses the current lane anchors and focus on a revision refresh with ${interaction}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    let revision = '1'
+    let tickets = rows('active', 125)
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    await mockBoard(page, () => ({ tickets }), {
+      revision: () => revision,
+      async beforeLane(_route, query) {
+        if (query.get('status') === 'active' && query.get('cursor') === '2/+100') {
+          started.resolve()
+          await release.promise
+        }
+      },
+    })
+    await page.route(url => url.pathname.startsWith('/apis/core/v1/tickets/'), route => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-1)
+      const record = tickets.find(row => row.id === id)
+      return record ? route.fulfill({ json: record }) : route.fulfill({ status: 404 })
+    })
+    await page.goto('/console/board')
+    await page.getByRole('button', { name: '暂停自动刷新' }).click()
+    const active = page.getByRole('region', { name: '进行中' })
+    const blocked = page.getByRole('region', { name: '已阻塞' })
+    const cards = active.getByRole('link')
+    const firstFocus = page.locator('a[href="/console/ticket?id=active-10"]')
+    const laterFocus = page.locator('a[href="/console/ticket?id=active-65"]')
+    const search = page.getByRole('searchbox')
+    const anchor = () => active.locator('.lane-items').evaluate(lane => {
+      const top = lane.getBoundingClientRect().top
+      const card = Array.from(lane.querySelectorAll('a')).find(card => card.getBoundingClientRect().bottom > top)!
+      return { href: card.getAttribute('href'), offset: card.getBoundingClientRect().top - top }
+    })
+    await expect(cards).toHaveCount(50)
+    await bottom(active)
+    await expect(cards).toHaveCount(100)
+    await firstFocus.scrollIntoViewIfNeeded()
+    await firstFocus.focus()
+    const moved = interaction === 'keep focus' ? 'active-10' : 'active-65'
+    tickets = [
+      ...rows('active', 300).map((row, index) => ({ ...row, id: 'new-' + index, title: 'New ' + index })),
+      ...rows('blocked', 50),
+      ...tickets.map(row => ({ ...row, status: row.id === moved ? 'blocked' : row.status })),
+    ]
+    revision = '2'
+    try {
+      // Dispatching the button click preserves the current card focus.
+      await page.getByRole('button', { name: '刷新', exact: true }).dispatchEvent('click')
+      await started.promise
+      if (interaction !== 'keep focus') {
+        await laterFocus.scrollIntoViewIfNeeded()
+        if (interaction === 'change focus') await laterFocus.focus()
+        else await search.evaluate(input => input.focus({ preventScroll: true }))
+      }
+      const before = await anchor()
+      expect(before.href).not.toBe('/console/ticket?id=' + moved)
+      release.resolve()
+      const focused = interaction === 'keep focus' ? firstFocus : interaction === 'change focus' ? laterFocus : search
+      await expect(active.locator('header')).toHaveText('进行中424')
+      if (interaction !== 'focus search') await expect(blocked.getByRole('link')).toHaveCount(51)
+      await expect.poll(async () => (await anchor()).href).toBe(before.href)
+      await expect.poll(async () => Math.abs((await anchor()).offset - before.offset)).toBeLessThan(1)
+      await expect(focused).toBeFocused()
+      await expect(focused).toBeInViewport()
+      if (interaction === 'focus search') await expect(blocked.getByRole('link')).toHaveCount(50)
+    } finally {
+      release.resolve()
+    }
   })
 }
 
