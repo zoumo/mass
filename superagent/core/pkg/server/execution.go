@@ -492,7 +492,8 @@ func (s *Store) markBindingFlag(ctx context.Context, b sessionpkg.SessionBinding
 	return err == nil && count == 1, nil
 }
 
-func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding, token string, spec resource.SessionSpec, chatPrompt bool) {
+func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding, token string, spec resource.SessionSpec, chatInput *chatResumeInput) {
+	chatPrompt := chatInput != nil
 	if s.store.telemetry.tracesEnabled {
 		parent := s.store.bindingCreationContext(ctx, b.ID)
 		if parent.IsValid() {
@@ -848,7 +849,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			}
 		}
 		settled := sessionpkg.ResumeRecoveryMissing(found) && participantReplacement(b.Role)
-		if offline && !settled {
+		if (offline || chatPrompt && found.Spec.Archived) && !settled && found.Status.State != "closing" && found.Status.State != "opening" {
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
 			unknown := ownershipUnconfirmed(found)
@@ -865,7 +866,16 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
 				return
 			}
-			err = c.ResumeSession(call, original, &resumed)
+			if chatPrompt {
+				result, resumeErr := resumeInput(call, c, b, spec, chatInput.input)
+				chatInput.attempted, chatInput.err = true, resumeErr
+				err, resumed = resumeErr, result.Session
+				if err == nil {
+					chatInput.receipt, chatInput.err = resumeInputOutcome(result)
+				}
+			} else {
+				err = c.ResumeSession(call, original, &resumed)
+			}
 			if err == nil {
 				if b.Role == "ticket" {
 					err = readBack(original, &found)
@@ -1189,7 +1199,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		}
 		defer unlock()
 		if b.NextAttemptAt <= model.Now() && ctx.Err() == nil && (b.Recovery == nil || b.Recovery.Status != "reconciling") {
-			s.prepare(ctx, call, b, token, spec, false)
+			s.prepare(ctx, call, b, token, spec, nil)
 		}
 	case "ready":
 		if !s.config.matchesSessionTools(b, spec) {
@@ -1279,14 +1289,15 @@ func (s *Server) updateBindingAfterDispatch(ctx context.Context, b sessionpkg.Se
 	}
 	current := target.binding
 	switch {
-	case a.ErrorReason == "session_missing" || a.ErrorReason == "session_resume_required":
+	case a.ErrorReason == "session_missing" || a.ErrorReason == "session_preparation_required" ||
+		a.ErrorReason == resource.SessionReasonRecoveryMissing:
 		current.State, current.LastError, current.NextAttemptAt = "pending", a.ErrorReason, after(time.Second)
 	case a.ErrorCode == "session_configuration_conflict":
 		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, ""
 	case a.Status == "delivered":
 		current.LastError, current.NextAttemptAt = "", ""
 	case a.ErrorCode != "dispatch_no_longer_admitted":
-		current.LastError, current.NextAttemptAt = a.ErrorCode, after(time.Second)
+		current.LastError, current.NextAttemptAt = cmp.Or(a.ErrorReason, a.ErrorCode), after(time.Second)
 	default:
 		return
 	}

@@ -184,6 +184,10 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 				if len(attempts) == 0 {
 					return batch, storageError()
 				}
+				if q.last.ResumeInput || q.last.Outcome == "blocked_unknown" {
+					history = append(history, q)
+					continue
+				}
 				if len(queue) > 0 && !batch.historyOnly && (queue[0].last.ID != q.last.ID || q.last.DeferredBy != "") {
 					break
 				}
@@ -208,7 +212,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 			return batch, err
 		}
 	}
-	if perEvent && len(queue) == 0 && len(history) != 0 {
+	if len(queue) == 0 && len(history) != 0 {
 		queue, batch.historyOnly = history, true
 	}
 	if len(queue) == 0 {
@@ -541,12 +545,7 @@ func (s *Store) readDispatchTarget(ctx context.Context, tx *sql.Tx, b sessionpkg
 	return target, nil
 }
 
-func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBinding, batch internalEventBatch, attemptID string) error {
-	tx, err := s.beginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
+func (s *Store) checkInternalBatchTarget(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, batch internalEventBatch) error {
 	target, err := s.readDispatchTarget(ctx, tx, b)
 	if err != nil {
 		return err
@@ -559,6 +558,18 @@ func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBind
 	}
 	if batch.historyOnly {
 		return model.Problem("failed_precondition", "operator reconciliation required before retry")
+	}
+	return nil
+}
+
+func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBinding, batch internalEventBatch, attemptID string) error {
+	tx, err := s.beginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := s.checkInternalBatchTarget(ctx, tx, b, batch); err != nil {
+		return err
 	}
 	if batch.items[0].deliveryStatus == "dispatching" {
 		var pending bool
@@ -619,6 +630,41 @@ func (s *Store) admitInternalBatch(ctx context.Context, b sessionpkg.SessionBind
 		}
 		if err := internalDispatch.save(ctx, tx, item.ID, b.Generation); err != nil {
 			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) admitResumeInput(ctx context.Context, b sessionpkg.SessionBinding, batch internalEventBatch, attemptID string) error {
+	tx, err := s.beginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := s.checkInternalBatchTarget(ctx, tx, b, batch); err != nil {
+		return err
+	}
+	for _, item := range batch.items {
+		current, err := s.prepareEvent(ctx, tx, b, &item)
+		if err != nil {
+			return err
+		}
+		if !current {
+			return model.Problem("stale_binding", "internal event is no longer current")
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE internal_events
+ SET attempts=json_set(attempts,'$[#-1].resumeInput',json('true'))
+ WHERE event_id=? AND delivery_status='dispatching' AND attempts->>'$[#-1].id'=?
+ AND attempts->>'$[#-1].outcome' IS NULL AND attempts->>'$[#-1].resumeInput' IS NULL`, item.ID, attemptID)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return model.Problem("stale_binding", "internal event attempt is no longer eligible for Resume")
 		}
 	}
 	return tx.Commit()

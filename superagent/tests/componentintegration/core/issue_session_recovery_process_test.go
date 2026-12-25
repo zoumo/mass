@@ -1,7 +1,9 @@
 package core_test
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -16,11 +18,123 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/transport"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
+
+type coldIssueDelivery struct {
+	transport.API
+	sessionID    atomic.Pointer[string]
+	prompts      atomic.Int32
+	resumes      atomic.Int32
+	withInput    atomic.Int32
+	resumeNeeded atomic.Int32
+	reject       string
+}
+
+func (api *coldIssueDelivery) targeted(ref resource.SessionRef) bool {
+	id := api.sessionID.Load()
+	return id != nil && ref.SessionID == *id
+}
+
+func (api *coldIssueDelivery) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	found, err := api.API.GetSession(ref)
+	if err == nil && api.targeted(ref) && found.Status.State == "offline" {
+		found.Status.State, found.Status.Reason = "unknown", ""
+		found.Status.AppliedGeneration = found.Metadata.Generation
+	}
+	return found, err
+}
+
+func (api *coldIssueDelivery) SendPrompt(ctx context.Context, ref resource.SessionRef, input runtime.Input) (runtime.InputReceipt, error) {
+	if api.targeted(ref) {
+		api.prompts.Add(1)
+		if api.reject == "generic-conflict" {
+			return runtime.InputReceipt{}, &runtime.OperationError{Code: "conflict", Reason: "fixture_conflict"}
+		}
+	}
+	receipt, err := api.API.SendPrompt(ctx, ref, input)
+	if op, ok := errors.AsType[*runtime.OperationError](err); ok && api.targeted(ref) && op.Reason == "session_resume_required" {
+		api.resumeNeeded.Add(1)
+	}
+	return receipt, err
+}
+
+func (api *coldIssueDelivery) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionResumed, error) {
+	if api.targeted(ref) {
+		attempt := api.resumes.Add(1)
+		if input.InitialInput != nil {
+			api.withInput.Add(1)
+		}
+		if api.reject == "capacity" && attempt == 1 {
+			return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
+		}
+	}
+	return api.API.ResumeSessionWithOptions(ctx, ref, input)
+}
+
+func TestIssueEvent1740ResumesAfterUnknownPromptRejection(t *testing.T) {
+	for _, scenario := range []string{"delivered", "capacity", "generic-conflict"} {
+		t.Run(scenario, func(t *testing.T) {
+			boundary := corefixture.NewRouteBoundary(t)
+			boundary.Driver.AllowResume = true
+			api := &coldIssueDelivery{API: boundary.Svc, reject: scenario}
+			fixture := ticketResumeFixture(t, api)
+			process := fixture.Start()
+			original, _ := workBoundaryIssue(t, fixture, process)
+			_, err := boundary.Svc.StopRuntime(t.Context(), original.RuntimeRef)
+			require.NoError(t, err)
+			api.sessionID.Store(&original.SessionID)
+			db := issueRecoveryDB(t, fixture)
+			const eventID = "evt-1740"
+			t.Cleanup(func() {
+				if t.Failed() {
+					var status string
+					_ = db.QueryRowContext(context.WithoutCancel(t.Context()), `SELECT delivery_status FROM internal_events WHERE event_id=?`, eventID).Scan(&status)
+					t.Logf("event status=%s prompt calls=%d resume-required replies=%d resume calls=%d", status, api.prompts.Load(), api.resumeNeeded.Load(), api.resumes.Load())
+				}
+			})
+			_, err = db.ExecContext(t.Context(), `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,content,refs)
+ SELECT ?,kind,sender_kind,sender_id,receiver_kind,receiver_id,?,1,'pending',content,refs
+ FROM internal_events WHERE receiver_kind='issue' AND receiver_id=? AND delivery_status='sent' ORDER BY seq LIMIT 1`,
+				eventID, model.Now(), original.OwnerID)
+			require.NoError(t, err)
+			want := int32(1)
+			if scenario == "generic-conflict" {
+				waitInternalEvent(t, fixture, eventID, "dispatching")
+				require.Eventually(t, func() bool {
+					var reason string
+					return db.QueryRowContext(t.Context(), `SELECT coalesce(attempts->>'$[0].errorReason','') FROM internal_events WHERE event_id=?`, eventID).Scan(&reason) == nil && reason == "fixture_conflict"
+				}, 5*time.Second, 20*time.Millisecond)
+				require.Zero(t, api.resumes.Load())
+				require.Zero(t, reconciliationDeliveryCount(boundary.Driver, original.SessionID, eventID))
+			} else {
+				waitInternalEvent(t, fixture, eventID, "sent")
+				if scenario == "capacity" {
+					want++
+					var reason string
+					require.NoError(t, db.QueryRowContext(t.Context(), `SELECT attempts->>'$[0].errorReason' FROM internal_events WHERE event_id=?`, eventID).Scan(&reason))
+					require.Equal(t, runtime.ResumeReasonCapacity, reason)
+				}
+				ready := corefixture.WaitBinding(t, process, "issue", original.OwnerID, "ready")
+				require.Equal(t, original.SessionID, ready.SessionID)
+				require.Equal(t, original.SessionUID, ready.SessionUID)
+				require.Equal(t, want, api.resumeNeeded.Load())
+				require.Equal(t, want, api.resumes.Load())
+				require.Equal(t, want, api.withInput.Load())
+				require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, original.SessionID, eventID))
+			}
+			var attempts int32
+			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts) FROM internal_events WHERE event_id=?`, eventID).Scan(&attempts))
+			require.Equal(t, want, attempts)
+			require.Equal(t, want, api.prompts.Load())
+		})
+	}
+}
 
 func sendIssueRecoveryChat(t *testing.T, p *corefixture.Process, peer *nativeSubmitPeer, binding sessionpkg.SessionBinding, text, workID, history string) {
 	t.Helper()
@@ -301,7 +415,7 @@ func testArchivedIssueChat(t *testing.T, scenario string) {
 	var unresolvedStart string
 	if scenario == "unconfirmed" {
 		status, body := prompt("unconfirmed resume")
-		require.Equal(t, http.StatusConflict, status, string(body))
+		require.Equal(t, http.StatusServiceUnavailable, status, string(body))
 		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+original.ID)
 		require.NotNil(t, current.Recovery)
 		unresolvedStart = current.Recovery.ResumeStartedAt
@@ -391,11 +505,15 @@ func TestSessionChatArchiveBeforePrompt(t *testing.T) {
 			boundary := corefixture.NewRouteBoundary(t)
 			boundary.Driver.AllowResume = true
 			var armed atomic.Bool
-			var prompts atomic.Int32
+			var prompts, resumes atomic.Int32
 			arrived, release := make(chan struct{}), make(chan struct{})
 			unblock := sync.OnceFunc(func() { close(release) })
 			defer unblock()
 			proxy := corefixture.DropRPCResponse(t, boundary.URL, func(method string) bool {
+				if method == "session/resume" && armed.Load() {
+					resumes.Add(1)
+					return lost
+				}
 				if method != "session/prompt" || !armed.Load() {
 					return false
 				}
@@ -404,7 +522,7 @@ func TestSessionChatArchiveBeforePrompt(t *testing.T) {
 					<-release
 					return false
 				}
-				return lost
+				return false
 			}, func() {})
 			f, _ := corefixture.EventFixture(t, proxy)
 			p := f.Start()
@@ -430,7 +548,8 @@ func TestSessionChatArchiveBeforePrompt(t *testing.T) {
 			} else {
 				require.Equal(t, http.StatusOK, status)
 			}
-			require.EqualValues(t, 2, prompts.Load())
+			require.EqualValues(t, 1, prompts.Load())
+			require.EqualValues(t, 1, resumes.Load())
 			current, err := boundary.Svc.GetSession(ref)
 			require.NoError(t, err)
 			require.False(t, current.Spec.Archived)

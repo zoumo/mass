@@ -32,6 +32,7 @@ type eventAttempt struct {
 	StartedAt         string `json:"startedAt"`
 	DeferredBy        string `json:"deferredBy,omitempty"`
 	RetryApproved     bool   `json:"retryApproved,omitempty"`
+	ResumeInput       bool   `json:"resumeInput,omitempty"`
 	Outcome           string `json:"outcome,omitempty"`
 	ErrorReason       string `json:"errorReason,omitempty"`
 	ObservationGap    string `json:"observationGap,omitempty"`

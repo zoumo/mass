@@ -55,6 +55,10 @@ type RouteDriver struct {
 
 func (d *RouteDriver) Outputs() *runtimefixture.Outputs { return d.Pipe }
 
+func (*RouteDriver) ValidateInitialInput(input runtime.Input) error {
+	return runtime.ValidateTextInput(input)
+}
+
 func (*RouteDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
@@ -220,7 +224,9 @@ type routeFactory map[string]runtimefixture.Scenario
 
 func (routeFactory) Validate(runtime.Config) error { return nil }
 
-func (routeFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+func (routeFactory) ValidateInitialInput(input runtime.Input) error {
+	return runtime.ValidateTextInput(input)
+}
 
 func (f routeFactory) New(name string, _ runtime.Config) (runtime.Core, error) {
 	driver, found := f[name]

@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -73,7 +75,7 @@ func TestRouterClosingSettlesAndResumesSameBinding(t *testing.T) {
 	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("during-closing"))
 	require.Eventually(t, func() bool {
 		current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
-		return current.State == "pending" && current.LastError == "session_prepare_readiness_unavailable"
+		return current.State == "ready" && current.LastError == "session_not_ready"
 	}, 10*time.Second, 25*time.Millisecond)
 	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
 	release()
@@ -664,7 +666,7 @@ func TestRouterNativeArchiveResumesOnInput(t *testing.T) {
 	require.Equal(t, []string{"thread/unarchive", "thread/resume"}, restores)
 }
 
-func TestArchivedRouterRestartAfterResumeBeforeDispatch(t *testing.T) {
+func TestArchivedRouterReconcilesLostResumeInputAfterRestart(t *testing.T) {
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	resumed, release := make(chan struct{}), make(chan struct{})
@@ -695,10 +697,23 @@ func TestArchivedRouterRestartAfterResumeBeforeDispatch(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, current.Spec.Archived)
 	boundary.Driver.Mu.Lock()
-	before := len(boundary.Driver.Inputs[original.SessionID])
+	delivered := slices.Clone(boundary.Driver.Inputs[original.SessionID])
 	boundary.Driver.Mu.Unlock()
-	require.Zero(t, before)
+	require.Len(t, delivered, 1)
+	require.Contains(t, delivered[0].Content[0].Text.Text, input.EventID)
 	p = f.Start()
+	corefixture.WaitRouteStatus(t, p, input.EventID, "dispatching")
+	require.Eventually(t, func() bool {
+		b := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+original.ID)
+		return b.LastError == "dispatch_effect_unconfirmed"
+	}, 8*time.Second, 20*time.Millisecond)
+	item := uuid.NewString()
+	history, err := events.NewEvent(events.EventBase{
+		EventID: uuid.NewString(), ItemID: item, Time: time.Now().UTC(),
+		Namespace: original.Namespace, SessionName: original.Name, SessionID: original.SessionID,
+	}, events.UserMessage{MessageID: item, Content: delivered[0].Content}, events.Source{})
+	require.NoError(t, err)
+	boundary.AppendHistory(t, original.SessionID, []events.SessionEvent{history})
 	corefixture.WaitRouteStatus(t, p, input.EventID, "sent")
 	ready := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, original.SessionUID, ready.SessionUID)

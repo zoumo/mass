@@ -136,6 +136,24 @@ func TestTicketSubmissionReceipt(t *testing.T) {
 	}
 }
 
+func TestPromptResumeRequiresDefinitePreDispatchRejection(t *testing.T) {
+	rejected := &runtime.OperationError{Code: "conflict", Reason: "session_resume_required"}
+	for _, receipt := range []runtime.InputReceipt{
+		{Submission: "started"},
+		{Result: "applied"},
+		{Acceptance: runtime.Acceptance{Sent: new(true)}},
+		{Acceptance: runtime.Acceptance{Sent: new(false), NativeAccepted: new(true)}},
+		{Acceptance: runtime.Acceptance{NativeRecorded: new(true)}},
+	} {
+		require.False(t, promptRequiresResume(receipt, rejected))
+		require.Equal(t, "blocked_unknown", classifyPromptAttempt(sessionpkg.Attempt{}, receipt, rejected).Status)
+	}
+	require.True(t, promptRequiresResume(runtime.InputReceipt{}, rejected))
+	require.True(t, promptRequiresResume(runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: new(false)}}, rejected))
+	require.False(t, promptRequiresResume(runtime.InputReceipt{}, &runtime.OperationError{Code: "conflict"}))
+	require.False(t, promptRequiresResume(runtime.InputReceipt{}, &runtime.OperationError{Code: "outcome_unknown", Reason: "session_resume_required"}))
+}
+
 func readyReminderTicket(t *testing.T) (*Server, sessionpkg.SessionBinding) {
 	t.Helper()
 	server, _ := startCoreResourceFixture(t)
