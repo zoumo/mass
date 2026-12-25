@@ -42,7 +42,11 @@ uses its Issue namespace with `ticket-<ticketId>-g<generation>`. Configure disti
 execution namespaces for Core stores that share one `massd`. Each binding stores
 its selected Runtime, model, optional effort, workspace, and creation evidence.
 Core resolves a Ticket template when creating its binding. A Ticket without
-initial work waits for its first dispatch before Core contacts MASS.
+initial work gets a current `unassigned` binding. It waits for the first
+`send_to_ticket` to record its start intent before Core contacts MASS or
+publishes its role credential. The work item and binding have independent
+revisions. The operator can adjust one setting or replace the binding using
+the [Core API](../api/core.md#adjust-or-replace-an-execution-binding).
 On restart, compatible execution configuration preserves binding identities; a
 changed Router Runtime, model, effort, workspace, or namespace fails startup
 with `failed_precondition`. Core checks tool policy separately during preparation
@@ -101,7 +105,7 @@ Tool calls require a ready binding. Core verifies the bound Session identity and
 archive state with MASS before each role or CUA tool call. A manual archive blocks
 calls until a valid message restores the same Session and its original token.
 Core checks the role, owner, Session and current dispatch again at write time.
-Dormant and retired bindings cannot discover or execute tools.
+Unassigned, dormant and retired bindings cannot discover or execute tools.
 Channel tokens cannot authenticate as role bindings.
 
 Clients send `Content-Type: application/json` and
@@ -280,6 +284,10 @@ Router then selects additional targets, excluding earlier recipients.
 
 ## Issue and Ticket lifecycle
 
+Issue and Ticket share a creation sequence. A Ticket's `issueId` identifies
+its parent and can differ from the preceding Issue in creation order.
+Use the full returned ID when referring to either work item.
+
 One Issue tracks the entire user request. The Issue Session acts as the Issuer
 and coordinates project progress, dependencies, lifecycle decisions and
 external replies. Check the original Messages for the requested outcome and who
@@ -390,7 +398,7 @@ test, build, lint, review or acceptance commands itself.
    alongside the instruction.
 
    ```json
-   {"operationId":"start-1","ticketId":"mass-i1-t1","expectedRevision":1,"content":{"type":"markdown","data":{"text":"Verify the release and share the commit and checks."}},"refs":[{"kind":"trigger_message","id":"mass-m1"},{"kind":"trigger_message","id":"mass-m2","inline":true}]}
+   {"operationId":"start-1","ticketId":"mass-i1-t4","expectedRevision":1,"content":{"type":"markdown","data":{"text":"Verify the release and share the commit and checks."}},"refs":[{"kind":"trigger_message","id":"mass-m1"},{"kind":"trigger_message","id":"mass-m2","inline":true}]}
    ```
 
 3. Ticket calls `reply_issue` with structured `content` and optional `refs`.

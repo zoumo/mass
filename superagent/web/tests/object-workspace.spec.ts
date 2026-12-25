@@ -337,16 +337,19 @@ test('Ticket compares progress and activity at display precision and falls back 
   await expect(overview.getByText('最近进展')).toBeVisible()
 })
 
-test('empty status and optional Ticket fields leave no divider or blank field rows', async ({ page }) => {
+test('unset binding config uses Agent defaults and empty status adds no divider', async ({ page }) => {
   await page.route('**/apis/core/v1/tickets/t-1?*', route => route.fulfill({ json: {
     ...tickets[0], statusContent: { type: 'markdown', data: { text: '   ' } },
-    executionProfile: { runtimeRef: 'agent', model: '' },
+    currentSessionBindingId: 'ticket-binding',
+  } }))
+  await page.route('**/apis/core/v1/session-bindings/ticket-binding', route => route.fulfill({ json: {
+    id: 'ticket-binding', state: 'ready', runtimeRef: 'agent', config: {}, configRevision: 1,
   } }))
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/console/ticket?id=t-1')
   const overview = page.getByRole('region', { name: '基础信息' })
-  await expect(overview.getByText('agent')).toBeVisible()
-  await expect(overview.locator('dt:visible')).toHaveText(['最近活动', '运行时'])
+  await expect(overview.getByText('agent', { exact: true })).toBeVisible()
+  await expect(overview.getByText('Agent 默认', { exact: true })).toHaveCount(2)
   await expect(overview.locator('.object-summary')).toHaveCount(0)
 })
 
@@ -385,8 +388,12 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
       ...issue, id, workspace, title: 'LongTitle'.repeat(15),
       statusContent: { type: 'markdown', data: { text: 'Status update' } },
       ...name === 'Issue' ? { summary: { type: 'markdown', data: { text: 'Summary' } } }
-        : { issueId: issue.id, executionProfile: { runtimeRef: 'agent', model: 'model'.repeat(36), effort: 'medium' } },
+        : { issueId: issue.id, currentSessionBindingId: 'ticket-binding' },
     }
+    await page.route('**/apis/core/v1/session-bindings/ticket-binding', route => route.fulfill({ json: {
+      id: 'ticket-binding', state: 'ready', runtimeRef: 'agent',
+      config: { model: 'model'.repeat(36), effort: 'medium' }, configRevision: 1,
+    } }))
     await page.route(url => url.pathname === `/apis/core/v1/${view}s/${id}`, route => route.fulfill({ json: record }))
     await page.route('**/apis/core/v1/issues/*/activity?*', route => route.fulfill({ json: { items: [] } }))
     await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: [] } }))
@@ -398,6 +405,7 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
     const identity = overview.getByText(id, { exact: true })
     await expect(overview.getByLabel('状态说明')).toContainText('Status update')
     if (name === 'Issue') await expect(overview.getByLabel('当前摘要')).toHaveText('Summary')
+    if (name === 'Ticket') await expect(overview.getByLabel('执行配置')).toBeVisible()
     const positions = () => overview.locator('dd').evaluateAll(nodes => nodes.map(node => {
       const { x, y } = node.getBoundingClientRect()
       return { x, y }
@@ -441,7 +449,10 @@ for (const [name, path] of [['Issue', '/console/issue?id=parent'], ['Ticket', '/
     } }))
     await page.route('**/apis/core/v1/tickets/t-1?*', route => route.fulfill({ json: {
       ...tickets[0], currentSessionBindingId: 'ticket-binding', traceAssociations: [trace],
-      executionProfile: { runtimeRef: 'agent', model: 'ticket-model'.repeat(30), effort: 'high' },
+    } }))
+    await page.route('**/apis/core/v1/session-bindings/ticket-binding', route => route.fulfill({ json: {
+      id: 'ticket-binding', state: 'ready', runtimeRef: 'agent',
+      config: { model: 'ticket-model'.repeat(30), effort: 'high' }, configRevision: 1,
     } }))
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(path)

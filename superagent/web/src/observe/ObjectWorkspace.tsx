@@ -3,10 +3,10 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { StatusToken, TypeLabel } from './WorkItemPresentation'
-import { formatTime, type WorkbenchRow, type WorkItemKind } from '../workbench'
+import { formatTime, stateLabel, type BindingConfiguration, type WorkbenchRow, type WorkItemKind } from '../workbench'
 import CopyLink from './CopyLink'
 import { contextHref, currentPath } from './ObjectContext'
-import ExecutionProfileFields from './ExecutionProfileFields'
+import BindingConfigurationFields from './BindingConfigurationFields'
 import StructuredContent, { type StructuredBody } from './StructuredContent'
 import { boardReturnHref, consoleRoute, perspectiveFromPath, viewHref } from './observer'
 
@@ -24,9 +24,10 @@ function visibleContent(body?: StructuredBody) {
   return body.data.prompt.trim() || body.data.options.length ? body : undefined
 }
 
-export function ObjectDetail({ view, id, record, workspace = record?.workspace, scope = '', filter = '',
+export function ObjectDetail({ view, id, record, binding, workspace = record?.workspace, scope = '', filter = '',
   propertiesOnly, notice, progress, sidebar, children }: {
   view: WorkItemKind; id: string; record?: WorkbenchRow; workspace?: unknown; scope?: string; filter?: string
+  binding?: BindingConfiguration & { state: string }
   propertiesOnly: boolean; notice: ReactNode; sidebar: ReactNode; children: ReactNode
   progress?: { action: string; createdAt: string }
 }) {
@@ -57,8 +58,11 @@ export function ObjectDetail({ view, id, record, workspace = record?.workspace, 
       {project && <><dt>项目</dt><dd>{project}</dd></>}
       {updated && <><dt>最近活动</dt><dd><time dateTime={updated} title={updated}>{activityTime}</time></dd></>}
     </dl>}
-    {view === 'ticket' && record?.executionProfile && <section aria-label="执行配置">
-      <dl className="object-fields"><ExecutionProfileFields profile={record.executionProfile}/></dl>
+    {binding?.config && <section aria-label="执行配置">
+      <dl className="object-fields">
+        <BindingConfigurationFields binding={binding}/>
+        <dt>执行状态</dt><dd>{stateLabel(binding.state)}</dd>
+      </dl>
     </section>}
     {record && !propertiesOnly && (summary || status || progress) && <div className="object-summary">
       {summary && <section aria-label="当前摘要"><StructuredContent content={summary}/></section>}
@@ -85,12 +89,12 @@ export function ObjectDetail({ view, id, record, workspace = record?.workspace, 
   </article>
 }
 
-export function SessionAction({ bindingId, issueId, ticketId = '' }: {
-  bindingId?: string; issueId: string; ticketId?: string
+export function SessionAction({ bindingId, issueId, ticketId = '', state }: {
+  bindingId?: string; issueId: string; ticketId?: string; state?: string
 }) {
   return <div className="panel session-action">
     {bindingId
-      ? <Button asChild size="lg" className="w-full"><a href={contextHref('sessions', bindingId, { issueId, ticketId, group: 'issue' }, currentPath())}>打开 Session</a></Button>
+      ? <Button asChild size="lg" className="w-full"><a href={contextHref('sessions', bindingId, { issueId, ticketId, group: 'issue' }, currentPath())}>{state === 'unassigned' ? '查看待派发绑定' : '打开 Session'}</a></Button>
       : <Button size="lg" disabled title="暂无绑定的 Session">打开 Session</Button>}
   </div>
 }

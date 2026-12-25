@@ -512,16 +512,18 @@ func TestBoardHTTPOnExistingWorkItemDatabase(t *testing.T) {
  PRAGMA application_id=%d;
  PRAGMA user_version=%d;
  INSERT INTO work_items(type,title,workspace,status,revision,creation_key,created_at,updated_at) VALUES
- ('issue','','','completed',1,'untitled-parent','created','created'),
+ ('issue','','','completed',1,'untitled-parent','created','created');
+ INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at) VALUES
+ ('ticket','mass-i1','Good Ticket','','active',1,'good-ticket','created','created');
+ INSERT INTO work_items(type,title,workspace,status,revision,creation_key,created_at,updated_at) VALUES
  ('issue','Good Issue','','active',1,'good-issue','created','created');
  INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at) VALUES
- ('ticket','mass-i1','Good Ticket','','active',1,'good-ticket','created','created'),
- ('ticket','mass-i2','Done Ticket','','completed',1,'done-ticket','created','created');`, storage.ApplicationID, storage.SchemaVersion))
+ ('ticket','mass-i3','Done Ticket','','completed',1,'done-ticket','created','created');`, storage.ApplicationID, storage.SchemaVersion))
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
 	store, endpoint := startBoardHTTP(t, config)
-	_, err = store.database().ExecContext(t.Context(), `UPDATE work_items SET status='invalid' WHERE id='mass-i2'`)
+	_, err = store.database().ExecContext(t.Context(), `UPDATE work_items SET status='invalid' WHERE id='mass-i3'`)
 	require.ErrorContains(t, err, "CHECK constraint failed")
 	active := getBoardLane(t, endpoint, url.Values{"status": {"active"}})
 	require.Equal(t, getBoardRevision(t, endpoint), active.Revision)
@@ -530,6 +532,7 @@ func TestBoardHTTPOnExistingWorkItemDatabase(t *testing.T) {
 	byParent := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "search": {"MASS-I1"}})
 	require.Len(t, byParent.Items, 1)
 	require.Equal(t, "Good Ticket", byParent.Items[0].Title)
+	require.Equal(t, "mass-i1-t2", byParent.Items[0].ID)
 	require.Equal(t, "mass-i1", byParent.Items[0].IssueTitle)
 	issue := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "kind": {"issue"}, "search": {"good issue"}})
 	require.Len(t, issue.Items, 1)
@@ -537,13 +540,34 @@ func TestBoardHTTPOnExistingWorkItemDatabase(t *testing.T) {
 	require.Equal(t, 1, *issue.Items[0].CompletedTickets)
 
 	_, err = store.database().ExecContext(t.Context(), `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
- VALUES('ticket','mass-i2','Pending','','pending',1,'pending-ticket','created','created')`)
+ VALUES('ticket','mass-i3','Pending','','pending',1,'pending-ticket','created','created'),
+ ('ticket','mass-i1','Cross-parent follow-up','','completed',1,'follow-up','created','created')`)
 	require.NoError(t, err)
 	withPendingChild := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "kind": {"issue"}})
 	require.Len(t, withPendingChild.Items, 1)
 	require.Equal(t, 2, *withPendingChild.Items[0].TicketCount)
 	require.Equal(t, 1, *withPendingChild.Items[0].CompletedTickets)
 	require.NotEqual(t, active.Revision, withPendingChild.Revision)
+
+	status, _, body := resourceRequest(t, endpoint, http.MethodGet, coreResourcePrefix+"tickets?issueId=mass-i1&limit=1")
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var first, second struct {
+		Items      []ticketReadProjection `json:"items"`
+		NextCursor string                 `json:"nextCursor"`
+	}
+	require.NoError(t, json.Unmarshal(body, &first))
+	require.NotEmpty(t, first.NextCursor)
+	status, _, body = resourceRequest(t, endpoint, http.MethodGet, coreResourcePrefix+"tickets?issueId=mass-i1&limit=1&cursor="+url.QueryEscape(first.NextCursor))
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	require.NoError(t, json.Unmarshal(body, &second))
+	require.Len(t, first.Items, 1)
+	require.Len(t, second.Items, 1)
+	require.ElementsMatch(t, []string{"mass-i1-t2", "mass-i1-t6"}, []string{first.Items[0].ID, second.Items[0].ID})
+	status, _, body = resourceRequest(t, endpoint, http.MethodGet, coreResourcePrefix+"tickets/mass-i1-t6")
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var detail ticketReadProjection
+	require.NoError(t, json.Unmarshal(body, &detail))
+	require.Equal(t, "mass-i1", detail.IssueID)
 }
 
 func TestBoardHTTPObserverBoundary(t *testing.T) {

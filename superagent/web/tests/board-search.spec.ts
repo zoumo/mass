@@ -3,11 +3,11 @@ import { lanePath, laneQuery, mockBoard } from './board-fixture'
 
 const createdAt = '2026-12-01T12:00:00Z'
 const issue = { id: 'mass-i20', title: 'Release 发布', status: 'active', createdAt }
-const ticket = { id: 'mass-t42', title: 'Build', issueId: issue.id, status: 'completed', createdAt }
+const ticket = { id: 'mass-i20-t42', title: 'Build', issueId: issue.id, status: 'completed', createdAt }
 
 const boardTickets = [
-  ticket, { ...ticket, id: 'mass-t50', issueId: 'other', issueTitle: 'Fallback' },
-  { ...ticket, id: 'mass-t43', title: 'Deploy', status: 'blocked' },
+  ticket, { ...ticket, id: 'mass-i47-t50', issueId: 'mass-i47', issueTitle: 'Fallback' },
+  { ...ticket, id: 'mass-i20-t51', title: 'Deploy', status: 'blocked' },
 ]
 
 async function openBoard(page: Page, path = '/console/board', parent = () => issue, revision?: () => string) {
@@ -16,8 +16,8 @@ async function openBoard(page: Page, path = '/console/board', parent = () => iss
   await page.route('**/apis/core/v1/tickets?*', route => {
     const cursor = new URL(route.request().url()).searchParams.get('cursor')
     const json = cursor
-      ? { items: [{ ...ticket, id: 'mass-t43', title: 'Deploy', status: 'blocked' }] }
-      : { items: [ticket, { ...ticket, id: 'mass-t50', issueId: 'other', issueTitle: 'Fallback' }], nextCursor: 'next' }
+      ? { items: [{ ...ticket, id: 'mass-i20-t51', title: 'Deploy', status: 'blocked' }] }
+      : { items: [ticket, { ...ticket, id: 'mass-i47-t50', issueId: 'mass-i47', issueTitle: 'Fallback' }], nextCursor: 'next' }
     return route.fulfill({ json })
   })
   await page.goto(path)
@@ -38,7 +38,7 @@ test('board search matches titles, IDs and parents and preserves actual progress
   await filters.getByRole('radio', { name: 'Issue' }).check()
   await expect(count).toHaveText('1 / 4 项')
   await expect(board.getByRole('link')).toContainText('1/2')
-  await input.fill('t43')
+  await input.fill('t51')
   const empty = page.getByText('没有匹配的工作项')
   await expect(empty).toBeVisible()
   await expect(count).toHaveText('0 / 4 项')
@@ -53,7 +53,7 @@ test('board search matches titles, IDs and parents and preserves actual progress
   await input.fill('MASS-I20')
   await expect(count).toHaveText('2 / 4 项')
   await input.fill('fallback')
-  await expect(board.getByRole('link')).toContainText('MASS-T50')
+  await expect(board.getByRole('link')).toContainText('MASS-I47-T50')
   await input.press('Tab')
   const clear = filters.getByRole('button', { name: '清除搜索' })
   await expect(clear).toBeFocused()
@@ -99,12 +99,12 @@ test('board keeps IME drafts local and restores the filtered URL across refresh 
   await expect(filters.getByRole('radio', { name: 'Ticket' })).toBeChecked()
   await expect(cards).toHaveCount(2)
   await cards.first().press('Enter')
-  await expect(page).toHaveURL('/console/ticket?id=mass-t43')
+  await expect(page).toHaveURL('/console/ticket?id=mass-i20-t51')
   await page.goBack()
   await expect(page).toHaveURL(filtered)
   await expect(cards).toHaveCount(2)
   await page.goForward()
-  await expect(page).toHaveURL('/console/ticket?id=mass-t43')
+  await expect(page).toHaveURL('/console/ticket?id=mass-i20-t51')
   await page.goBack()
   await expect(input).toHaveValue('发布')
   await expect(filters.getByRole('radio', { name: 'Ticket' })).toBeChecked()
@@ -116,7 +116,7 @@ async function checkEditedBoardReturn(page: Page) {
   const input = filters.getByRole('searchbox')
   const card = page.getByRole('link', { name: /Deploy/ })
   await card.click()
-  await expect(page).toHaveURL('/console/ticket?id=mass-t43')
+  await expect(page).toHaveURL('/console/ticket?id=mass-i20-t51')
   await page.goBack()
   await expect(card).toBeFocused()
   await input.fill('Build')
@@ -161,10 +161,10 @@ test('slow board return keeps the newly focused Issue in view when Tickets arriv
   await page.setViewportSize({ width: 320, height: 640 })
   const filters = await openBoard(page)
   const board = page.getByLabel('Issue 与 Ticket 看板')
-  const completed = board.locator('a[href="/console/ticket?id=mass-t42"]')
+  const completed = board.locator('a[href="/console/ticket?id=mass-i20-t42"]')
   const active = board.getByRole('region', { name: '进行中' }).getByRole('link')
   await completed.click()
-  await expect(page).toHaveURL('/console/ticket?id=mass-t42')
+  await expect(page).toHaveURL('/console/ticket?id=mass-i20-t42')
   await returnWithTicketsPending(page, async () => {
     await expect(active).toBeInViewport({ ratio: 1 })
     await filters.getByRole('radio', { name: '全部' }).press('Tab')
@@ -194,7 +194,7 @@ for (const [width, control] of [[320, 'search'], [390, 'search'], [320, 'type']]
     })
     await expect(filters.getByRole('status')).toHaveText('1 / 4 项')
     await expect(focused).toBeFocused()
-    await expect(card).toHaveAttribute('href', '/console/ticket?id=mass-t42')
+    await expect(card).toHaveAttribute('href', '/console/ticket?id=mass-i20-t42')
     await expect(card).toBeInViewport({ ratio: 1 })
   })
 }
@@ -206,7 +206,7 @@ for (const composing of [false, true]) {
     const input = filters.getByRole('searchbox')
     const card = page.getByRole('link', { name: /Deploy/ })
     await card.click()
-    await expect(page).toHaveURL('/console/ticket?id=mass-t43')
+    await expect(page).toHaveURL('/console/ticket?id=mass-i20-t51')
     await returnWithTicketsPending(page, async () => {
       await input.focus()
       if (composing) await input.dispatchEvent('compositionstart')
@@ -350,7 +350,7 @@ for (const width of [320, 390]) {
     const input = filters.getByRole('searchbox')
     await expect(input).toHaveCSS('height', '36px')
     await expect(input).toHaveCSS('font-size', '16px')
-    await input.fill('mass-t42')
+    await input.fill('mass-i20-t42')
     await expect(board.getByRole('link')).toBeInViewport({ ratio: 1 })
     await input.fill('missing'.repeat(30))
     await expect(page.getByText('没有匹配的工作项')).toBeInViewport()
