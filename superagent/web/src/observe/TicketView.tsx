@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { formatTime, eventStatusLabel, stateLabel, type WorkbenchRow } from '../workbench'
-import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
+import ObjectWorkspace, { ObjectDetail, SessionAction, WorkItemRowLink } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { useFlowPages, useRecord, viewHref, type ViewProps } from './observer'
 import { currentPath, recordViewHref } from './ObjectContext'
@@ -71,13 +71,14 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
 
 function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow }) {
   const { id, issueId } = ticket
-  const parentTitle = issue?.title || issueId
   return <aside className="detail-sidebar" aria-label="Ticket 侧栏">
     <SessionAction bindingId={ticket.currentSessionBindingId} issueId={issueId} ticketId={id}/>
+    {issueId && <section className="panel" aria-label="父 Issue">
+      <header className="panel-heading"><h2>父 Issue</h2></header>
+      <WorkItemRowLink id={issueId} title={issue?.title} status={issue?.status} href={viewHref('issue', issueId)} singleLine/>
+    </section>}
     <section className="panel related-resources">
       <h2>关联资源</h2>
-      {issueId && <WorkbenchLink kind="issue" variant="resource" href={viewHref('issue', issueId)}
-        label={`父 Issue · ${parentTitle}`} title={parentTitle}>父 Issue</WorkbenchLink>}
       <WorkbenchLink kind="record" variant="resource" label="查看完整记录" href={recordViewHref('tickets', id, { mode: 'records', returnTo: viewHref('ticket', id) })}>完整记录</WorkbenchLink>
       <WorkbenchLink kind="metrics" variant="resource" label="查看 Metrics" href={viewHref('metrics', '', { issueId, ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>Metrics</WorkbenchLink>
       <TraceResource record={ticket} context={{ issueId, ticketId: id, returnTo: currentPath() }}/>
