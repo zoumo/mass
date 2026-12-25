@@ -55,6 +55,20 @@ type Runtime struct {
 	Spec     RuntimeSpec   `json:"spec"`
 	Status   RuntimeStatus `json:"status"`
 }
+
+type RuntimeModelCatalogStatus string
+
+const (
+	RuntimeModelsAvailable   RuntimeModelCatalogStatus = "available"
+	RuntimeModelsUnsupported RuntimeModelCatalogStatus = "unsupported"
+	RuntimeModelsUnavailable RuntimeModelCatalogStatus = "unavailable"
+)
+
+type RuntimeModelCatalog struct {
+	Status RuntimeModelCatalogStatus `json:"status"`
+	Models []agent.Model             `json:"models,omitzero"`
+}
+
 type SessionSpec struct {
 	runtime.SessionSpec
 	Archived   bool   `json:"archived"`
