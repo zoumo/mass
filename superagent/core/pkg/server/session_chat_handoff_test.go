@@ -119,13 +119,12 @@ func newChatHandoffSession(t *testing.T, pause string, offline bool, configure f
 INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue',NULL,'','','active',1,'a','a','i'),
  ('ticket','mass-i1','','','pending',1,'a','a','t');`)
 	require.NoError(t, err)
-	spec, err := json.Marshal(session.Spec)
-	require.NoError(t, err)
+	b.IdentityDigest = sessionpkg.SpecDigest(session.Spec, true)
 	body, err := json.Marshal(b)
 	require.NoError(t, err)
 	_, err = store.database().ExecContext(t.Context(), `INSERT INTO session_bindings
- (id,role,owner_id,state,body,generation,created_at,token,spec) VALUES(?,?,?,?,?,?,?,?,?)`,
-		b.ID, b.Role, b.OwnerID, b.State, body, b.Generation, model.Now(), b.ID, spec)
+ (id,role,owner_id,state,body,generation,created_at,token) VALUES(?,?,?,?,?,?,?,?)`,
+		b.ID, b.Role, b.OwnerID, b.State, body, b.Generation, model.Now(), b.ID)
 	require.NoError(t, err)
 	return &Server{config: config, store: store, observerLife: ctx}, peer
 }

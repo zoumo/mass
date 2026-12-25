@@ -828,8 +828,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	require.NotEqual(t, fresh.SessionID, reviewBinding.SessionID)
 	require.NotEqual(t, fresh.SessionUID, reviewBinding.SessionUID)
 	require.False(t, reviewBinding.HandoffPending)
-	require.Equal(t, corefixture.ReviewModel, reviewBinding.ExecutionProfile)
-	require.Equal(t, corefixture.ReviewModel, review.Ticket.ExecutionProfile)
+	require.Equal(t, corefixture.ReviewModel, bindingProfile(reviewBinding))
 	var reviewSession resource.Session
 	require.NoError(t, c.GetSession(t.Context(), resource.SessionRef{SessionID: reviewBinding.SessionID}, &reviewSession))
 	require.Equal(t, &runtime.InitialSessionConfig{Model: corefixture.ReviewModel.Model, PermissionPreset: agent.PermissionPresetFullAccess}, reviewSession.Spec.Config)
@@ -837,7 +836,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	require.Equal(t, &agent.EffectiveTools{}, reviewSession.Status.EffectiveTools)
 	historical := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+next.SessionBinding.ID)
 	require.Equal(t, fresh.SessionID, historical.SessionID)
-	require.Equal(t, corefixture.TicketModel, historical.ExecutionProfile)
+	require.Equal(t, corefixture.TicketModel, bindingProfile(historical))
 	t.Logf("Claude native PID %d exited before offline readback. Matching parameters resumed the same Session with the same HTTP MCP token, and a new profile created a separate Session.", nativePID)
 
 	reviewStart := corefixture.WaitWorkEvent(t, p, review.SessionBinding.StartEventID, "sent")

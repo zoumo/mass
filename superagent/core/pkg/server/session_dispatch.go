@@ -20,7 +20,7 @@ const (
 	sessionBusy  = "session_busy"
 )
 
-func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, a sessionpkg.Attempt,
+func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionBinding, a sessionpkg.Attempt,
 	batch internalEventBatch, admit func() error,
 ) (sessionpkg.Attempt, *ticketWatch) {
 	c, err := s.massClient()
@@ -46,7 +46,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 	case b.Role == "ticket" && errorCode(err) == "not_found":
 		a.Status, a.ErrorCode, a.ErrorReason = "pending", "not_found", "session_missing"
 		return a, nil
-	case errorCode(err) == "not_found" || err == nil && !sessionpkg.BindingMatches(b, spec, session):
+	case errorCode(err) == "not_found" || err == nil && !sessionpkg.BindingMatches(b, session):
 		a.Status, a.ErrorCode = "blocked", "session_configuration_conflict"
 		return a, nil
 	case err != nil:
@@ -64,6 +64,10 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 	}
 	if batch.historyOnly {
 		a.Status, a.ErrorCode = "pending", "dispatch_effect_unconfirmed"
+		return a, nil
+	}
+	if !s.config.matchesSessionTools(b, session.Spec) {
+		a.Status, a.ErrorCode = "blocked", s.config.sessionToolsMismatchReason(b, session.Spec)
 		return a, nil
 	}
 	reminder := batch.items[0].Kind == replyReminderKind
@@ -92,7 +96,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 	if b.Role == "ticket" {
 		for _, item := range slices.Backward(batch.items) {
 			if item.observesTicketExecution() {
-				watch = s.prepareTicketWatch(ctx, b, spec)
+				watch = s.prepareTicketWatch(ctx, b)
 				watch.eventID = item.ID
 				break
 			}

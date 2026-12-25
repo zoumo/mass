@@ -332,8 +332,8 @@ func TestInitializeRouterAllowsCodeModeToggle(t *testing.T) {
 			require.NoError(t, err)
 			var binding sessionpkg.SessionBinding
 			require.NoError(t, readJSON(t.Context(), tx, "SELECT body FROM session_bindings WHERE role='router'", &binding))
-			var originalSpec resource.SessionSpec
-			require.NoError(t, readJSON(t.Context(), tx, "SELECT spec FROM session_bindings WHERE id=?", &originalSpec, binding.ID))
+			originalSpec, err := makeSpec(cfg, binding)
+			require.NoError(t, err)
 			require.NoError(t, tx.Commit())
 			require.NoError(t, store.Close())
 
@@ -345,35 +345,24 @@ func TestInitializeRouterAllowsCodeModeToggle(t *testing.T) {
 
 			tx, err = reopened.database().BeginTx(t.Context(), nil)
 			require.NoError(t, err)
-			var persisted resource.SessionSpec
-			require.NoError(t, readJSON(t.Context(), tx, "SELECT spec FROM session_bindings WHERE id=?", &persisted, binding.ID))
+			persisted, err := readBindingByID(t.Context(), tx, binding.ID)
+			require.NoError(t, err)
 			require.NoError(t, tx.Commit())
-			require.Equal(t, originalSpec, persisted)
-			require.False(t, toggled.matchesSessionTools(binding, persisted))
-			require.Equal(t, codeModeConfigurationChanged, toggled.sessionToolsMismatchReason(binding, persisted))
+			require.Equal(t, binding, persisted)
+			require.Empty(t, persisted.CreationDigest)
+			require.False(t, toggled.matchesSessionTools(binding, originalSpec))
+			require.Equal(t, codeModeConfigurationChanged, toggled.sessionToolsMismatchReason(binding, originalSpec))
 		})
 	}
 
-	// Non-Code-Mode Router base prompt or profile changes still fail startup.
 	cfg := testStoreConfig(t)
 	store, err := OpenStore(t.Context(), cfg, TelemetryOptions{})
 	require.NoError(t, err)
-	tx, err := store.database().BeginTx(t.Context(), nil)
-	require.NoError(t, err)
-	var binding sessionpkg.SessionBinding
-	require.NoError(t, readJSON(t.Context(), tx, "SELECT body FROM session_bindings WHERE role='router'", &binding))
-	var spec resource.SessionSpec
-	require.NoError(t, readJSON(t.Context(), tx, "SELECT spec FROM session_bindings WHERE id=?", &spec, binding.ID))
-	spec.SystemPrompt += "\nunexpected drift"
-	encoded, err := json.Marshal(spec)
-	require.NoError(t, err)
-	_, err = tx.ExecContext(t.Context(), "UPDATE session_bindings SET spec=? WHERE id=?", encoded, binding.ID)
-	require.NoError(t, err)
-	require.NoError(t, tx.Commit())
 	require.NoError(t, store.Close())
 
 	toggled := cfg
 	toggled.Features.CodeModeCoreTools = true
+	toggled.Sessions.Router.Model = "different-model"
 	_, err = OpenStore(t.Context(), toggled, TelemetryOptions{})
 	var problem *model.Error
 	require.ErrorAs(t, err, &problem)

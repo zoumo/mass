@@ -24,7 +24,7 @@ func (SessionBinding) Fields() []ent.Field {
 		field.String("retired_reason").Optional().Immutable(),
 		field.String("created_at").Immutable(),
 		field.String("token").Unique().Immutable().Sensitive(),
-		field.Bytes("spec"),
+		field.String("runtime_ref").Optional().Immutable(),
 		field.String("state"),
 		field.String("next_attempt_at").Default(""),
 		field.Bytes("body"),

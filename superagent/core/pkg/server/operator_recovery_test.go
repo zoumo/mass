@@ -23,22 +23,22 @@ func TestOperatorRecoveryAdmission(t *testing.T) {
 		SessionBindingID: id, OperationID: "first", Mode: "replace",
 		Reconciliation: "reviewed", AcceptPossibleDuplicate: true,
 	}
-	first, _, _, err := store.beginRecovery(ctx, request)
+	first, _, err := store.beginRecovery(ctx, request)
 	require.NoError(t, err)
 	first.Status = "blocked"
 	require.NoError(t, store.saveRecoveryFailure(ctx, first))
-	resumed, _, _, err := store.beginRecovery(ctx, request)
+	resumed, _, err := store.beginRecovery(ctx, request)
 	require.NoError(t, err)
 	require.Equal(t, first, resumed)
 
 	next := request
 	next.OperationID = "second"
-	operation, binding, _, err := store.beginRecovery(ctx, next)
+	operation, binding, err := store.beginRecovery(ctx, next)
 	require.NoError(t, err)
-	_, _, _, err = store.beginRecovery(ctx, request)
+	_, _, err = store.beginRecovery(ctx, request)
 	require.Equal(t, "stale_binding", errorCode(err))
 	request.StopRuntime = true
-	_, _, _, err = store.beginRecovery(ctx, request)
+	_, _, err = store.beginRecovery(ctx, request)
 	require.Equal(t, "conflict", errorCode(err))
 
 	// A concurrent request already passed its HTTP lookup before completion.
@@ -46,7 +46,7 @@ func TestOperatorRecoveryAdmission(t *testing.T) {
 	completed, err := store.completeRecovery(ctx, binding, operation)
 	require.NoError(t, err)
 	require.NotEmpty(t, completed.ReplacementSessionBindingID)
-	replayed, _, _, err := store.beginRecovery(ctx, next)
+	replayed, _, err := store.beginRecovery(ctx, next)
 	require.NoError(t, err)
 	require.Equal(t, completed, replayed)
 }
@@ -63,12 +63,12 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
  VALUES('before-replace','ticket_session_started','issue','mass-i1','ticket','mass-i1-t2','now',1,'sent','[{"id":"x","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`, at, at, t.TempDir())
 	require.NoError(t, err)
 	request := sessionpkg.RecoveryRequest{SessionBindingID: "old", OperationID: "replace", Mode: "replace", Reconciliation: "reviewed", AcceptPossibleDuplicate: true}
-	op, b, _, err := store.beginRecovery(ctx, request)
+	op, b, err := store.beginRecovery(ctx, request)
 	require.NoError(t, err)
 	op.Close = &sessionpkg.BindingClose{At: model.Now(), Method: "conditional_close", ResourceVersion: "2"}
 	completed, err := store.completeRecovery(ctx, b, op)
 	require.NoError(t, err)
-	current, _, _, err := store.bindingCredentials(ctx, completed.ReplacementSessionBindingID)
+	current, _, err := store.bindingCredentials(ctx, completed.ReplacementSessionBindingID)
 	require.NoError(t, err)
 	require.Empty(t, current.StartEventID)
 

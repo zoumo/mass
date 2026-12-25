@@ -193,7 +193,7 @@ func TestMCPRoleEndpoints(t *testing.T) {
 	err = store.entClient().SessionBinding.Create().
 		SetBusinessID("unknown").SetRole("unknown").SetOwnerID("unknown").
 		SetGeneration(1).SetCreatedAt(model.Now()).SetToken("unknown-role-token").
-		SetBody([]byte(`{"role":"unknown","id":"unknown"}`)).SetSpec([]byte("{}")).SetState("pending").Exec(ctx)
+		SetBody([]byte(`{"role":"unknown","id":"unknown"}`)).SetState("pending").Exec(ctx)
 	require.ErrorContains(t, err, "CHECK constraint failed")
 
 	for _, b := range []sessionpkg.SessionBinding{router, owner, first} {

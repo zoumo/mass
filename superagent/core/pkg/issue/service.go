@@ -116,7 +116,7 @@ func (s *Service) Create(ctx context.Context, tx *sql.Tx, key string, request Cr
 		return "", model.Problem("invalid_argument", "title is required")
 	}
 	item := storage.WorkItem{Title: request.Title, Workspace: request.Workspace, Status: "active", Revision: 1, CreatedAt: at}
-	id, _, err := item.Insert(ctx, tx, "issue", key, nil, nil)
+	id, _, err := item.Insert(ctx, tx, "issue", key)
 	if err != nil {
 		return "", err
 	}

@@ -2673,7 +2673,7 @@ type SessionBindingMutation struct {
 	retired_reason  *string
 	created_at      *string
 	token           *string
-	spec            *[]byte
+	runtime_ref     *string
 	state           *string
 	next_attempt_at *string
 	body            *[]byte
@@ -3219,40 +3219,53 @@ func (m *SessionBindingMutation) ResetToken() {
 	m.token = nil
 }
 
-// SetSpec sets the "spec" field.
-func (m *SessionBindingMutation) SetSpec(b []byte) {
-	m.spec = &b
+// SetRuntimeRef sets the "runtime_ref" field.
+func (m *SessionBindingMutation) SetRuntimeRef(s string) {
+	m.runtime_ref = &s
 }
 
-// Spec returns the value of the "spec" field in the mutation.
-func (m *SessionBindingMutation) Spec() (r []byte, exists bool) {
-	v := m.spec
+// RuntimeRef returns the value of the "runtime_ref" field in the mutation.
+func (m *SessionBindingMutation) RuntimeRef() (r string, exists bool) {
+	v := m.runtime_ref
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldSpec returns the old "spec" field's value of the SessionBinding entity.
+// OldRuntimeRef returns the old "runtime_ref" field's value of the SessionBinding entity.
 // If the SessionBinding object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SessionBindingMutation) OldSpec(ctx context.Context) (v []byte, err error) {
+func (m *SessionBindingMutation) OldRuntimeRef(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSpec is only allowed on UpdateOne operations")
+		return v, errors.New("OldRuntimeRef is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSpec requires an ID field in the mutation")
+		return v, errors.New("OldRuntimeRef requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSpec: %w", err)
+		return v, fmt.Errorf("querying old value for OldRuntimeRef: %w", err)
 	}
-	return oldValue.Spec, nil
+	return oldValue.RuntimeRef, nil
 }
 
-// ResetSpec resets all changes to the "spec" field.
-func (m *SessionBindingMutation) ResetSpec() {
-	m.spec = nil
+// ClearRuntimeRef clears the value of the "runtime_ref" field.
+func (m *SessionBindingMutation) ClearRuntimeRef() {
+	m.runtime_ref = nil
+	m.clearedFields[sessionbinding.FieldRuntimeRef] = struct{}{}
+}
+
+// RuntimeRefCleared returns if the "runtime_ref" field was cleared in this mutation.
+func (m *SessionBindingMutation) RuntimeRefCleared() bool {
+	_, ok := m.clearedFields[sessionbinding.FieldRuntimeRef]
+	return ok
+}
+
+// ResetRuntimeRef resets all changes to the "runtime_ref" field.
+func (m *SessionBindingMutation) ResetRuntimeRef() {
+	m.runtime_ref = nil
+	delete(m.clearedFields, sessionbinding.FieldRuntimeRef)
 }
 
 // SetState sets the "state" field.
@@ -3428,8 +3441,8 @@ func (m *SessionBindingMutation) Fields() []string {
 	if m.token != nil {
 		fields = append(fields, sessionbinding.FieldToken)
 	}
-	if m.spec != nil {
-		fields = append(fields, sessionbinding.FieldSpec)
+	if m.runtime_ref != nil {
+		fields = append(fields, sessionbinding.FieldRuntimeRef)
 	}
 	if m.state != nil {
 		fields = append(fields, sessionbinding.FieldState)
@@ -3468,8 +3481,8 @@ func (m *SessionBindingMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case sessionbinding.FieldToken:
 		return m.Token()
-	case sessionbinding.FieldSpec:
-		return m.Spec()
+	case sessionbinding.FieldRuntimeRef:
+		return m.RuntimeRef()
 	case sessionbinding.FieldState:
 		return m.State()
 	case sessionbinding.FieldNextAttemptAt:
@@ -3505,8 +3518,8 @@ func (m *SessionBindingMutation) OldField(ctx context.Context, name string) (ent
 		return m.OldCreatedAt(ctx)
 	case sessionbinding.FieldToken:
 		return m.OldToken(ctx)
-	case sessionbinding.FieldSpec:
-		return m.OldSpec(ctx)
+	case sessionbinding.FieldRuntimeRef:
+		return m.OldRuntimeRef(ctx)
 	case sessionbinding.FieldState:
 		return m.OldState(ctx)
 	case sessionbinding.FieldNextAttemptAt:
@@ -3592,12 +3605,12 @@ func (m *SessionBindingMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetToken(v)
 		return nil
-	case sessionbinding.FieldSpec:
-		v, ok := value.([]byte)
+	case sessionbinding.FieldRuntimeRef:
+		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetSpec(v)
+		m.SetRuntimeRef(v)
 		return nil
 	case sessionbinding.FieldState:
 		v, ok := value.(string)
@@ -3677,6 +3690,9 @@ func (m *SessionBindingMutation) ClearedFields() []string {
 	if m.FieldCleared(sessionbinding.FieldRetiredReason) {
 		fields = append(fields, sessionbinding.FieldRetiredReason)
 	}
+	if m.FieldCleared(sessionbinding.FieldRuntimeRef) {
+		fields = append(fields, sessionbinding.FieldRuntimeRef)
+	}
 	return fields
 }
 
@@ -3702,6 +3718,9 @@ func (m *SessionBindingMutation) ClearField(name string) error {
 		return nil
 	case sessionbinding.FieldRetiredReason:
 		m.ClearRetiredReason()
+		return nil
+	case sessionbinding.FieldRuntimeRef:
+		m.ClearRuntimeRef()
 		return nil
 	}
 	return fmt.Errorf("unknown SessionBinding nullable field %s", name)
@@ -3741,8 +3760,8 @@ func (m *SessionBindingMutation) ResetField(name string) error {
 	case sessionbinding.FieldToken:
 		m.ResetToken()
 		return nil
-	case sessionbinding.FieldSpec:
-		m.ResetSpec()
+	case sessionbinding.FieldRuntimeRef:
+		m.ResetRuntimeRef()
 		return nil
 	case sessionbinding.FieldState:
 		m.ResetState()
@@ -5566,32 +5585,30 @@ func (m *TriggerMessageMutation) ResetEdge(name string) error {
 // WorkItemMutation represents an operation that mutates the WorkItem nodes in the graph.
 type WorkItemMutation struct {
 	config
-	op                       Op
-	typ                      string
-	id                       *int64
-	business_id              *string
-	_type                    *workitem.Type
-	parent_id                *string
-	parent_type              *string
-	title                    *string
-	workspace                *string
-	summary                  *string
-	status_content           *string
-	pull_requests            *string
-	status                   *workitem.Status
-	revision                 *int
-	addrevision              *int
-	creation_key             *string
-	meta                     *string
-	extra_info               *string
-	created_at               *string
-	updated_at               *string
-	ticket_template          *string
-	ticket_execution_profile *string
-	clearedFields            map[string]struct{}
-	done                     bool
-	oldValue                 func(context.Context) (*WorkItem, error)
-	predicates               []predicate.WorkItem
+	op             Op
+	typ            string
+	id             *int64
+	business_id    *string
+	_type          *workitem.Type
+	parent_id      *string
+	parent_type    *string
+	title          *string
+	workspace      *string
+	summary        *string
+	status_content *string
+	pull_requests  *string
+	status         *workitem.Status
+	revision       *int
+	addrevision    *int
+	creation_key   *string
+	meta           *string
+	extra_info     *string
+	created_at     *string
+	updated_at     *string
+	clearedFields  map[string]struct{}
+	done           bool
+	oldValue       func(context.Context) (*WorkItem, error)
+	predicates     []predicate.WorkItem
 }
 
 var _ ent.Mutation = (*WorkItemMutation)(nil)
@@ -6359,104 +6376,6 @@ func (m *WorkItemMutation) ResetUpdatedAt() {
 	m.updated_at = nil
 }
 
-// SetTicketTemplate sets the "ticket_template" field.
-func (m *WorkItemMutation) SetTicketTemplate(s string) {
-	m.ticket_template = &s
-}
-
-// TicketTemplate returns the value of the "ticket_template" field in the mutation.
-func (m *WorkItemMutation) TicketTemplate() (r string, exists bool) {
-	v := m.ticket_template
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTicketTemplate returns the old "ticket_template" field's value of the WorkItem entity.
-// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *WorkItemMutation) OldTicketTemplate(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTicketTemplate is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTicketTemplate requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTicketTemplate: %w", err)
-	}
-	return oldValue.TicketTemplate, nil
-}
-
-// ClearTicketTemplate clears the value of the "ticket_template" field.
-func (m *WorkItemMutation) ClearTicketTemplate() {
-	m.ticket_template = nil
-	m.clearedFields[workitem.FieldTicketTemplate] = struct{}{}
-}
-
-// TicketTemplateCleared returns if the "ticket_template" field was cleared in this mutation.
-func (m *WorkItemMutation) TicketTemplateCleared() bool {
-	_, ok := m.clearedFields[workitem.FieldTicketTemplate]
-	return ok
-}
-
-// ResetTicketTemplate resets all changes to the "ticket_template" field.
-func (m *WorkItemMutation) ResetTicketTemplate() {
-	m.ticket_template = nil
-	delete(m.clearedFields, workitem.FieldTicketTemplate)
-}
-
-// SetTicketExecutionProfile sets the "ticket_execution_profile" field.
-func (m *WorkItemMutation) SetTicketExecutionProfile(s string) {
-	m.ticket_execution_profile = &s
-}
-
-// TicketExecutionProfile returns the value of the "ticket_execution_profile" field in the mutation.
-func (m *WorkItemMutation) TicketExecutionProfile() (r string, exists bool) {
-	v := m.ticket_execution_profile
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTicketExecutionProfile returns the old "ticket_execution_profile" field's value of the WorkItem entity.
-// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *WorkItemMutation) OldTicketExecutionProfile(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTicketExecutionProfile is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTicketExecutionProfile requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTicketExecutionProfile: %w", err)
-	}
-	return oldValue.TicketExecutionProfile, nil
-}
-
-// ClearTicketExecutionProfile clears the value of the "ticket_execution_profile" field.
-func (m *WorkItemMutation) ClearTicketExecutionProfile() {
-	m.ticket_execution_profile = nil
-	m.clearedFields[workitem.FieldTicketExecutionProfile] = struct{}{}
-}
-
-// TicketExecutionProfileCleared returns if the "ticket_execution_profile" field was cleared in this mutation.
-func (m *WorkItemMutation) TicketExecutionProfileCleared() bool {
-	_, ok := m.clearedFields[workitem.FieldTicketExecutionProfile]
-	return ok
-}
-
-// ResetTicketExecutionProfile resets all changes to the "ticket_execution_profile" field.
-func (m *WorkItemMutation) ResetTicketExecutionProfile() {
-	m.ticket_execution_profile = nil
-	delete(m.clearedFields, workitem.FieldTicketExecutionProfile)
-}
-
 // Where appends a list predicates to the WorkItemMutation builder.
 func (m *WorkItemMutation) Where(ps ...predicate.WorkItem) {
 	m.predicates = append(m.predicates, ps...)
@@ -6491,7 +6410,7 @@ func (m *WorkItemMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *WorkItemMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 16)
 	if m.business_id != nil {
 		fields = append(fields, workitem.FieldBusinessID)
 	}
@@ -6540,12 +6459,6 @@ func (m *WorkItemMutation) Fields() []string {
 	if m.updated_at != nil {
 		fields = append(fields, workitem.FieldUpdatedAt)
 	}
-	if m.ticket_template != nil {
-		fields = append(fields, workitem.FieldTicketTemplate)
-	}
-	if m.ticket_execution_profile != nil {
-		fields = append(fields, workitem.FieldTicketExecutionProfile)
-	}
 	return fields
 }
 
@@ -6586,10 +6499,6 @@ func (m *WorkItemMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case workitem.FieldUpdatedAt:
 		return m.UpdatedAt()
-	case workitem.FieldTicketTemplate:
-		return m.TicketTemplate()
-	case workitem.FieldTicketExecutionProfile:
-		return m.TicketExecutionProfile()
 	}
 	return nil, false
 }
@@ -6631,10 +6540,6 @@ func (m *WorkItemMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldCreatedAt(ctx)
 	case workitem.FieldUpdatedAt:
 		return m.OldUpdatedAt(ctx)
-	case workitem.FieldTicketTemplate:
-		return m.OldTicketTemplate(ctx)
-	case workitem.FieldTicketExecutionProfile:
-		return m.OldTicketExecutionProfile(ctx)
 	}
 	return nil, fmt.Errorf("unknown WorkItem field %s", name)
 }
@@ -6756,20 +6661,6 @@ func (m *WorkItemMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetUpdatedAt(v)
 		return nil
-	case workitem.FieldTicketTemplate:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTicketTemplate(v)
-		return nil
-	case workitem.FieldTicketExecutionProfile:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTicketExecutionProfile(v)
-		return nil
 	}
 	return fmt.Errorf("unknown WorkItem field %s", name)
 }
@@ -6830,12 +6721,6 @@ func (m *WorkItemMutation) ClearedFields() []string {
 	if m.FieldCleared(workitem.FieldStatusContent) {
 		fields = append(fields, workitem.FieldStatusContent)
 	}
-	if m.FieldCleared(workitem.FieldTicketTemplate) {
-		fields = append(fields, workitem.FieldTicketTemplate)
-	}
-	if m.FieldCleared(workitem.FieldTicketExecutionProfile) {
-		fields = append(fields, workitem.FieldTicketExecutionProfile)
-	}
 	return fields
 }
 
@@ -6864,12 +6749,6 @@ func (m *WorkItemMutation) ClearField(name string) error {
 		return nil
 	case workitem.FieldStatusContent:
 		m.ClearStatusContent()
-		return nil
-	case workitem.FieldTicketTemplate:
-		m.ClearTicketTemplate()
-		return nil
-	case workitem.FieldTicketExecutionProfile:
-		m.ClearTicketExecutionProfile()
 		return nil
 	}
 	return fmt.Errorf("unknown WorkItem nullable field %s", name)
@@ -6926,12 +6805,6 @@ func (m *WorkItemMutation) ResetField(name string) error {
 		return nil
 	case workitem.FieldUpdatedAt:
 		m.ResetUpdatedAt()
-		return nil
-	case workitem.FieldTicketTemplate:
-		m.ResetTicketTemplate()
-		return nil
-	case workitem.FieldTicketExecutionProfile:
-		m.ResetTicketExecutionProfile()
 		return nil
 	}
 	return fmt.Errorf("unknown WorkItem field %s", name)

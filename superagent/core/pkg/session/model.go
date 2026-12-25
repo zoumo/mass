@@ -19,11 +19,18 @@ type ExecutionProfile struct {
 	DisableNativeEvents bool   `mapstructure:"disableNativeEvents" json:"disableNativeEvents,omitempty" doc:"Disable live native events for new Sessions using this profile."`
 }
 
-func (p ExecutionProfile) SessionConfig() *runtime.InitialSessionConfig {
-	return &runtime.InitialSessionConfig{Model: p.Model, Effort: p.Effort, PermissionPreset: agent.PermissionPresetFullAccess}
+type BindingConfig struct {
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 }
 
-func (p ExecutionProfile) SameSessionProfile(other ExecutionProfile) bool { return p == other }
+func (p ExecutionProfile) BindingConfig() BindingConfig {
+	return BindingConfig{Model: p.Model, Effort: p.Effort}
+}
+
+func (c BindingConfig) SessionConfig() *runtime.InitialSessionConfig {
+	return &runtime.InitialSessionConfig{Model: c.Model, Effort: c.Effort, PermissionPreset: agent.PermissionPresetFullAccess}
+}
 
 var runtimeNamePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
 
@@ -119,14 +126,18 @@ type Recovery struct {
 }
 
 type SessionBinding struct {
-	ID         string `json:"id"`
-	Role       string `json:"role"`
-	OwnerID    string `json:"ownerId"`
-	Generation int    `json:"generation"`
-	Workspace  string `json:"workspace"`
-	Namespace  string `json:"namespace"`
-	Name       string `json:"name"`
-	ExecutionProfile
+	ID                       string          `json:"id"`
+	Role                     string          `json:"role"`
+	OwnerID                  string          `json:"ownerId"`
+	Generation               int             `json:"generation"`
+	Workspace                string          `json:"workspace"`
+	Namespace                string          `json:"namespace"`
+	Name                     string          `json:"name"`
+	RuntimeRef               string          `json:"runtimeRef"`
+	Config                   BindingConfig   `json:"config"`
+	ConfigRevision           int             `json:"configRevision"`
+	CreationDigest           string          `json:"creationDigest,omitempty" hidden:"true"`
+	IdentityDigest           string          `json:"identityDigest,omitempty" hidden:"true"`
 	RuntimeType              string          `json:"runtimeType,omitempty"`
 	RuntimeUID               string          `json:"runtimeUid,omitempty"`
 	RuntimeVersion           string          `json:"runtimeResourceVersion,omitempty"`

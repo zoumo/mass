@@ -15,7 +15,7 @@ import (
 )
 
 func (s *Service) createTicket(ctx context.Context, tx *sql.Tx, parent issue.Issue, b sessionpkg.SessionBinding, request CreateTicketRequest) (Ticket, error) {
-	if s.ticketProfile == nil {
+	if s.ticketProfile == nil || s.createBinding == nil {
 		return Ticket{}, model.Problem("unavailable", "Ticket template contract is not configured")
 	}
 	workspace := request.Workspace
@@ -35,27 +35,26 @@ func (s *Service) createTicket(ctx context.Context, tx *sql.Tx, parent issue.Iss
 	}
 	at := model.Now()
 	value := Ticket{
-		IssueID:          parent.ID,
-		Title:            request.Title,
-		Workspace:        filepath.Clean(workspace),
-		Template:         request.Template,
-		ExecutionProfile: profile,
-		Status:           "pending",
-		Revision:         1,
-		CreatedAt:        at,
-		UpdatedAt:        at,
+		IssueID:   parent.ID,
+		Title:     request.Title,
+		Workspace: filepath.Clean(workspace),
+		Status:    "pending",
+		Revision:  1,
+		CreatedAt: at,
+		UpdatedAt: at,
 	}
 	item := storage.WorkItem{ParentID: value.IssueID, Title: value.Title, Workspace: value.Workspace,
 		Status: value.Status, Revision: value.Revision, CreatedAt: value.CreatedAt}
-	rawProfile, err := json.Marshal(profile)
-	if err != nil {
-		return Ticket{}, storageError()
-	}
 	key := model.CreationKey("ticket", b.ID, request.OperationID)
-	value.ID, value.UpdatedAt, err = item.Insert(ctx, tx, "ticket", key, request.Template, string(rawProfile))
+	value.ID, value.UpdatedAt, err = item.Insert(ctx, tx, "ticket", key)
 	if err != nil {
 		return Ticket{}, err
 	}
+	binding, err := s.createBinding(ctx, tx, value, profile)
+	if err != nil {
+		return Ticket{}, err
+	}
+	value.CurrentSessionBindingID = binding.ID
 	if s.recordCreation != nil {
 		if err := s.recordCreation(ctx, tx, value.ID, 1); err != nil {
 			return Ticket{}, err

@@ -546,7 +546,7 @@ func TestRoutingRestartWithPendingEvents(t *testing.T) {
 	p = f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, pending.ID, router.ID)
-	require.Equal(t, sessionpkg.ExecutionProfile{RuntimeRef: "claude"}, router.ExecutionProfile)
+	require.Equal(t, sessionpkg.ExecutionProfile{RuntimeRef: "claude"}, bindingProfile(router))
 	require.Equal(t, filepath.Join(f.Data, "router-workspace"), router.Workspace)
 	info, err := os.Stat(credentials)
 	require.NoError(t, err)

@@ -24,16 +24,16 @@ type WorkItem struct {
 	PullRequests                                      json.RawMessage
 }
 
-func (item WorkItem) Insert(ctx context.Context, tx *sql.Tx, kind, key string, template, profile any) (string, string, error) {
+func (item WorkItem) Insert(ctx context.Context, tx *sql.Tx, kind, key string) (string, string, error) {
 	at, err := NextUpdatedAt(ctx, tx, item.CreatedAt)
 	if err != nil {
 		return "", "", err
 	}
 	var id string
 	err = tx.QueryRowContext(ctx, `INSERT INTO work_items
- (type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at,ticket_template,ticket_execution_profile)
- VALUES (?,NULLIF(?,''),?,?,?,?,?,?,?,?,?) RETURNING id`,
-		kind, item.ParentID, item.Title, item.Workspace, item.Status, item.Revision, key, item.CreatedAt, at, template, profile).Scan(&id)
+ (type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
+ VALUES (?,NULLIF(?,''),?,?,?,?,?,?,?) RETURNING id`,
+		kind, item.ParentID, item.Title, item.Workspace, item.Status, item.Revision, key, item.CreatedAt, at).Scan(&id)
 	if err != nil {
 		return "", "", storageError()
 	}

@@ -179,34 +179,6 @@ func (_c *WorkItemCreate) SetUpdatedAt(v string) *WorkItemCreate {
 	return _c
 }
 
-// SetTicketTemplate sets the "ticket_template" field.
-func (_c *WorkItemCreate) SetTicketTemplate(v string) *WorkItemCreate {
-	_c.mutation.SetTicketTemplate(v)
-	return _c
-}
-
-// SetNillableTicketTemplate sets the "ticket_template" field if the given value is not nil.
-func (_c *WorkItemCreate) SetNillableTicketTemplate(v *string) *WorkItemCreate {
-	if v != nil {
-		_c.SetTicketTemplate(*v)
-	}
-	return _c
-}
-
-// SetTicketExecutionProfile sets the "ticket_execution_profile" field.
-func (_c *WorkItemCreate) SetTicketExecutionProfile(v string) *WorkItemCreate {
-	_c.mutation.SetTicketExecutionProfile(v)
-	return _c
-}
-
-// SetNillableTicketExecutionProfile sets the "ticket_execution_profile" field if the given value is not nil.
-func (_c *WorkItemCreate) SetNillableTicketExecutionProfile(v *string) *WorkItemCreate {
-	if v != nil {
-		_c.SetTicketExecutionProfile(*v)
-	}
-	return _c
-}
-
 // SetID sets the "id" field.
 func (_c *WorkItemCreate) SetID(v int64) *WorkItemCreate {
 	_c.mutation.SetID(v)
@@ -412,14 +384,6 @@ func (_c *WorkItemCreate) createSpec() (*WorkItem, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.UpdatedAt(); ok {
 		_spec.SetField(workitem.FieldUpdatedAt, field.TypeString, value)
 		_node.UpdatedAt = value
-	}
-	if value, ok := _c.mutation.TicketTemplate(); ok {
-		_spec.SetField(workitem.FieldTicketTemplate, field.TypeString, value)
-		_node.TicketTemplate = &value
-	}
-	if value, ok := _c.mutation.TicketExecutionProfile(); ok {
-		_spec.SetField(workitem.FieldTicketExecutionProfile, field.TypeString, value)
-		_node.TicketExecutionProfile = &value
 	}
 	return _node, _spec
 }

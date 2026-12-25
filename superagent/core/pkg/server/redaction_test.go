@@ -98,8 +98,8 @@ func TestBindingRedactionOutputsAfterReopen(t *testing.T) {
 	config := store.config
 	const historicalToken = "historical:binding-fixture"
 	_, err := store.database().ExecContext(ctx, `
-INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token,spec)
-VALUES('fixture-old','ticket','fixture-old','revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,'2026-01-01',?,'{}')`, historicalToken)
+INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token)
+VALUES('fixture-old','ticket','fixture-old','revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,'2026-01-01',?)`, historicalToken)
 	require.NoError(t, err)
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
@@ -400,9 +400,9 @@ func BenchmarkBindingRedaction(b *testing.B) {
 				ctx := b.Context()
 				_, err := store.database().ExecContext(ctx, `
 WITH RECURSIVE seed(value) AS (SELECT 0 UNION ALL SELECT value+1 FROM seed WHERE value<?)
-INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token,spec)
+INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token)
 SELECT 'fixture-'||value,'ticket','fixture-'||value,'revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,
-       '2026-01-01',printf('cap_%032xkey_%032x',value,value),'{}'
+       '2026-01-01',printf('cap_%032xkey_%032x',value,value)
 FROM seed WHERE value>0`, history)
 				require.NoError(b, err)
 				var bindings int

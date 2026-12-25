@@ -852,8 +852,8 @@ func testReplyIssueCommitThenDisconnect(t *testing.T, operationID json.RawMessag
 	require.NoError(t, err)
 	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('ticket',?1,'','','active',1,?2,?2,'ticket')`, binding.IssueID, model.Now())
 	require.NoError(t, err)
-	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES(?,?,?,1,?,'ticket-token','{}',?,?)`, binding.ID, binding.Role, binding.OwnerID, model.Now(), binding.State, string(mustMarshalJSON(t, binding)))
+	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ VALUES(?,?,?,1,?,'ticket-token',?,?)`, binding.ID, binding.Role, binding.OwnerID, model.Now(), binding.State, string(mustMarshalJSON(t, binding)))
 	require.NoError(t, err)
 	tickets := ticketpkg.New(ticketpkg.Options{
 		Persistence: store,

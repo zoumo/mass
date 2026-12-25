@@ -276,7 +276,7 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 		delete(fields, name)
 	}
 	if sessions.Ticket.Templates == nil {
-		sessions.Ticket.Templates = []TicketTemplate{{Name: "default", RuntimeRef: "codex"}}
+		sessions.Ticket.Templates = []TicketTemplate{{Name: "default", ExecutionProfile: sessionpkg.ExecutionProfile{RuntimeRef: "codex"}}}
 	}
 	return sessions, nil
 }
