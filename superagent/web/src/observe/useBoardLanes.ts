@@ -149,14 +149,15 @@ function createBoardReader(
     if (Object.values(lanes).every(lane => !lane.nextCursor)) {
       return new Map(unlocated.map(card => [card, 'missing']))
     }
-    // An item outside the extra-page budget is not evidence of deletion.
+    // A complete current lane proves absence from the filtered snapshot even if other lanes have more pages.
     const checked = await Promise.all(unlocated.map(async card => {
       const href = new URL(card, location.origin)
       const id = href.searchParams.get('id')
       const kind = href.pathname.split('/').at(-1)
       if (id && (kind === 'issue' || kind === 'ticket')) {
         try {
-          await readObserver(`${kind}s/${encodeURIComponent(id)}`, signal)
+          const { status } = await readObserver<{ status: Status }>(`${kind}s/${encodeURIComponent(id)}`, signal)
+          if (Object.hasOwn(lanes, status) && !lanes[status]?.nextCursor) return [card, 'missing'] as const
         } catch (reason) {
           if (reason instanceof ObserverReadError && reason.status === 404) return [card, 'missing'] as const
         }
