@@ -131,6 +131,13 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	mux := http.NewServeMux()
 	pathCore := seedMessagePathObserver(t, mux)
 	seedIssueBlockObserver(t, mux)
+	board := corefixture.New(t)
+	boardCore := board.Start()
+	corefixture.SeedBoard(t, board)
+	mux.HandleFunc("GET /board-fixture", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": boardCore.Endpoint})
+	})
 	rebound := seedObserverSessionReuse(t)
 	for signal, endpoint := range telemetryEndpoints {
 		mux.HandleFunc("GET /web-telemetry-"+signal, func(w http.ResponseWriter, _ *http.Request) {

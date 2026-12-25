@@ -88,7 +88,7 @@ type issueActivityInput struct {
 	ID      string `path:"issueId"`
 	View    string `query:"view" doc:"Use conversation to read conversation events"`
 	Filter  string `query:"filter" doc:"Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and ticket_reply."`
-	EventID string `query:"eventId" doc:"Find one conversation event. Combine only with view=conversation and the default all filter."`
+	EventID string `query:"eventId" doc:"Find one row by its activity ID (kind/eventId). Use the default all filter and no cursor."`
 	Order   string `query:"order" doc:"Activity uses newest order"`
 	Limit   string `query:"limit" hidden:"true"`
 	Cursor  string `query:"cursor" doc:"Opaque cursor returned by the preceding page"`

@@ -61,6 +61,10 @@ const activityPage = `WITH events AS NOT MATERIALIZED (
  SELECT * FROM (SELECT * FROM events WHERE sender_kind='issue' AND sender_id=:issue ORDER BY seq DESC LIMIT :limit)
  UNION
  SELECT * FROM (SELECT * FROM events WHERE receiver_kind='issue' AND receiver_id=:issue ORDER BY seq DESC LIMIT :limit)
+ UNION
+ SELECT * FROM (SELECT e.* FROM tickets owned JOIN events e ON e.receiver_kind='ticket' AND e.receiver_id=owned.id
+ WHERE :view='' AND owned.issue_id=:issue AND e.sender_kind='core' AND e.delivery_status IS NULL
+ AND e.internal_info->>'$.source'='board' ORDER BY e.seq DESC LIMIT :limit)
  ORDER BY seq DESC LIMIT :limit)
  SELECT d.seq,json_patch(json_object(
  'id',d.activity_kind||'/'||d.event_id,'seq',d.seq,'eventId',d.event_id,'kind',d.activity_kind,'at',d.created_at,
@@ -94,7 +98,7 @@ func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, er
 	case "conversation":
 		valid = valid || c.Filter == "router_routed" || c.Filter == "thread_direct" || c.Filter == "ticket_created" || c.Filter == "ticket_session_dispatch" || c.Filter == "ticket_reply"
 	case "":
-		valid = (valid || c.Filter == "message" || c.Filter == "ticket") && event == ""
+		valid = valid || c.Filter == "message" || c.Filter == "ticket"
 	default:
 		valid = false
 	}
@@ -179,7 +183,7 @@ func (s *Store) issueActivity(ctx context.Context, q url.Values) (model.Page, er
 		return p, storageError()
 	}
 	if event != "" && len(p.Items) == 0 {
-		return p, model.Problem("not_found", "Issue conversation event not found")
+		return p, model.Problem("not_found", "Issue activity event not found")
 	}
 	return p, nil
 }

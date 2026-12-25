@@ -140,7 +140,7 @@ export function useObserverLocation() {
   return new URL(useSyncExternalStore(listenLocation, () => location.href))
 }
 
-export const RefreshContext = createContext<{ revision: number; manualRevision?: number; online: boolean; view: Perspective | 'diagnostics' }>({
+export const RefreshContext = createContext<{ revision: number; manualRevision?: number; online: boolean; view: Perspective | 'diagnostics'; refreshNow?: () => void }>({
   revision: 0,
   online: true,
   view: defaultPerspective,
