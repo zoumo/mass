@@ -309,8 +309,19 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	ticket := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "lifecycle-ticket")).Ticket
 	dependent := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "lifecycle-dependency")).Ticket
 	dependent = block(t, issue, dependent, "set-dependency", "Waiting for input")
+	dependentBinding := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+dependent.CurrentSessionBindingID)
+	require.Equal(t, dependent.ID, dependentBinding.OwnerID)
+	require.Equal(t, 1, dependentBinding.Generation)
+	require.Equal(t, "unassigned", dependentBinding.State)
+	require.Empty(t, dependentBinding.SessionUID)
+	require.False(t, dependentBinding.PreparationStarted)
 	completed := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "existing-result")).Ticket
+	completedBindingID := completed.CurrentSessionBindingID
 	completed = mcpWork[ticketpkg.WorkReceipt](t, issue, "complete_ticket", ticketpkg.TicketRequest{OperationID: "accept-existing", TicketID: completed.ID, ExpectedRevision: completed.Revision, Content: corefixture.WorkContent("Done"), Refs: corefixture.MessageRefs(source.MessageID)}).Ticket
+	retiredBeforeStart := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+completedBindingID)
+	require.Equal(t, completed.ID, retiredBeforeStart.OwnerID)
+	require.Equal(t, "unassigned_terminal", retiredBeforeStart.RetiredReason)
+	require.Empty(t, retiredBeforeStart.SessionUID)
 
 	start := corefixture.StartRequest("first-start", ticket)
 	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", start)
@@ -341,7 +352,17 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	require.Equal(t, work, mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", start))
 	nextStart := corefixture.StartRequest("second-start", reopened.Ticket)
 	mcpWorkError(t, ticketMCP, "get_ticket", "stale_binding", struct{}{})
-	require.Len(t, ticketBindings(t, p), 1)
+	ticketBindingIDs := func() []string {
+		t.Helper()
+		var ids []string
+		for _, binding := range ticketBindings(t, p) {
+			if binding.OwnerID == ticket.ID {
+				ids = append(ids, binding.ID)
+			}
+		}
+		return ids
+	}
+	require.Equal(t, []string{x.ID}, ticketBindingIDs())
 	require.Equal(t, dependent, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+dependent.ID))
 	inFlight.accept()
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, x.StartEventID, "superseded").SentAt)
@@ -519,7 +540,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	require.Equal(t, oldIssue.Revision+1, reopenedIssue.Revision)
 	require.Equal(t, []scheduledtask.ScheduledTask{sleepingTask}, listIssueScheduledTasks(t, newOwner))
 	require.Equal(t, "canceled", corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+ticket.ID).Status)
-	require.Len(t, ticketBindings(t, p), 2)
+	require.ElementsMatch(t, []string{x.ID, nextBinding.ID}, ticketBindingIDs())
 	mcpWorkError(t, issue, "create_ticket", "stale_binding", corefixture.TicketInput(f.Dir, "old-delayed-command"))
 	oldTicket := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+ticket.ID)
 	openedTicket := mcpWork[ticketpkg.WorkReceipt](t, newOwner, "reopen_ticket", reopenRequest("reopen-after-issue", oldTicket))
