@@ -166,6 +166,44 @@ test('filter reset and detail navigation restore a deep lane and preserve its po
   await expect(lane.getByRole('link')).toHaveCount(100)
 })
 
+test('clearing a pending search restores the depth and scroll position of the cached lane', async ({ page }) => {
+  const tickets = rows('active', 101)
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const pending = new Set<string>()
+  await mockBoard(page, () => ({ tickets }), {
+    async beforeLane(_route, query) {
+      if (!query.get('search')) return
+      pending.add(query.get('status')!)
+      if (pending.size === 4) started.resolve()
+      await release.promise
+    },
+  })
+  await page.goto('/console/board')
+  const lane = page.getByRole('region', { name: '进行中' })
+  const cards = lane.getByRole('link')
+  await expect(cards).toHaveCount(50)
+  await bottom(lane)
+  await expect(cards).toHaveCount(100)
+  const selected = cards.filter({ hasText: 'active 65' })
+  await selected.scrollIntoViewIfNeeded()
+  const scrollTop = () => lane.locator('.lane-items').evaluate(node => node.scrollTop)
+  const offset = await scrollTop()
+  expect(offset).toBeGreaterThan(0)
+  const input = page.getByRole('searchbox')
+  try {
+    await input.fill('active 1')
+    await started.promise
+    await expect(cards).toHaveCount(0)
+    await input.press('Escape')
+    await expect(cards).toHaveCount(100)
+    await expect.poll(scrollTop).toBe(offset)
+    await expect(selected).toBeInViewport()
+  } finally {
+    release.resolve()
+  }
+})
+
 test('a queued refresh rebuilds the requested depth after a stale cursor and mixed revisions', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.clock.install()

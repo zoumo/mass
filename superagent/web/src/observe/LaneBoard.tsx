@@ -77,7 +77,7 @@ export default function LaneBoard({ query }: ViewProps) {
   const board = useRef<HTMLDivElement>(null)
   const overview = useRef<BoardScroll | null>(null)
   const refreshScroll = useRef<{ scroll: BoardScroll; focus?: HTMLAnchorElement; selection?: BoardSelection; visible?: boolean } | null>(null)
-  const positionedQuery = useRef<string | null>(null)
+  const queryPosition = useRef<{ key: string; applied: boolean } | null>(null)
   const position: BoardPosition | undefined = history.state?.observerBoard
   const returning = position?.path === currentPath() ? position : undefined
   const restore = returning || (!filtered ? overview.current : null)
@@ -98,10 +98,13 @@ export default function LaneBoard({ query }: ViewProps) {
 
   useLayoutEffect(() => {
     const container = board.current
+    if (queryPosition.current && queryPosition.current.key !== queryKey) {
+      queryPosition.current = { key: queryKey, applied: false }
+    }
     if (!container || !data.snapshot) return
     const captured = refreshScroll.current
     refreshScroll.current = null
-    if (positionedQuery.current === queryKey) {
+    if (queryPosition.current?.applied) {
       if (captured) {
         restoreScroll(container, captured.scroll)
         if (captured.focus && document.activeElement === document.body) {
@@ -113,8 +116,8 @@ export default function LaneBoard({ query }: ViewProps) {
       return
     }
 
-    const changed = positionedQuery.current !== null
-    positionedQuery.current = queryKey
+    const changed = queryPosition.current !== null
+    queryPosition.current = { key: queryKey, applied: true }
     if (container.querySelector('.lane-card:focus')) return
     if (restore) restoreScroll(container, restore)
     else if (changed) container.querySelectorAll('.lane-items').forEach(lane => { lane.scrollTop = 0 })
