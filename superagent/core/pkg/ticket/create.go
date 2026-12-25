@@ -67,7 +67,7 @@ func (s *Service) createTicket(ctx context.Context, tx *sql.Tx, parent issue.Iss
 
 func priorTicketCreation(ctx context.Context, tx *sql.Tx, issueID string, binding sessionpkg.SessionBinding, operationID string) (*ticketDecision, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM session_bindings
- WHERE role='issue' AND owner_id=? AND generation<=? AND retired_at IS NOT NULL`, issueID, binding.Generation)
+ WHERE role='issue' AND owner_id=? AND generation<=? AND (id=? OR retired_at IS NOT NULL)`, issueID, binding.Generation, binding.ID)
 	if err != nil {
 		return nil, storageError()
 	}
@@ -78,13 +78,16 @@ func priorTicketCreation(ctx context.Context, tx *sql.Tx, issueID string, bindin
 			return nil, storageError()
 		}
 		var raw []byte
-		err := tx.QueryRowContext(ctx, `SELECT e.internal_info FROM work_items w JOIN internal_events e
- ON e.receiver_kind='ticket' AND e.receiver_id=w.id AND e.event_id=?
- WHERE w.type='ticket' AND w.creation_key=? AND w.parent_id=? AND e.sender_kind='issue' AND e.sender_id=?`,
+		err := tx.QueryRowContext(ctx, `SELECT e.internal_info FROM work_items w LEFT JOIN internal_events e
+ ON e.receiver_kind='ticket' AND e.receiver_id=w.id AND e.event_id=? AND e.sender_kind='issue' AND e.sender_id=w.parent_id
+ WHERE w.type='ticket' AND w.creation_key=? AND w.parent_id=?`,
 			model.CreationKey("evt", bindingID, operationID), model.CreationKey("ticket", bindingID, operationID),
-			issueID, issueID).Scan(&raw)
+			issueID).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
+		}
+		if err == nil && raw == nil {
+			return nil, model.Problem("failed_precondition", "operationId already created a Ticket; the original creation receipt is unavailable")
 		}
 		var prior ticketDecision
 		if err != nil || json.Unmarshal(raw, &prior) != nil {

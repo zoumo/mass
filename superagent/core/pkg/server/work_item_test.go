@@ -85,6 +85,11 @@ func TestWorkItemsInterleaveAndKeepTypeScope(t *testing.T) {
 	}
 	foreign := createTicket(secondIssue, "foreign Ticket")
 	require.Equal(t, "mass-i3-t5", foreign.ID)
+	_, err = store.database().ExecContext(ctx, "DELETE FROM internal_events WHERE event_id=?",
+		model.CreationKey("evt", firstIssue.ID, "first Ticket"))
+	require.NoError(t, err)
+	_, err = store.ticket.Command(ctx, ticketBindingFromCore(firstIssue), "create_ticket", ticketInput("first Ticket"))
+	require.Equal(t, "failed_precondition", errorCode(err))
 
 	listIDs := func(query QueryRequest, expected ...string) {
 		t.Helper()

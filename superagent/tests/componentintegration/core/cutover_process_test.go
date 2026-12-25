@@ -216,9 +216,9 @@ func assertCutoverSchema(t *testing.T, path string) {
 		t.Logf("%s -> %v", query, values)
 	}
 	check("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-		[]string{"internal_events", "issues", "outbox", "scheduled_tasks", "session_bindings", "thread_subscriptions", "threads", "tickets", "trigger_messages"})
+		[]string{"internal_events", "outbox", "scheduled_tasks", "session_bindings", "thread_subscriptions", "threads", "trigger_messages", "work_items"})
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
-	check("SELECT name FROM pragma_table_info('tickets') WHERE name='report_creations'", nil)
+	check("SELECT name FROM pragma_table_xinfo('work_items') WHERE name IN ('body','creation_digest','number','ticket_number','report_creations')", nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "author_kind", "author_id"})
 	check("SELECT name FROM pragma_table_xinfo('session_bindings') ORDER BY cid",
 		[]string{"seq", "id", "role", "owner_id", "generation", "created_at", "token", "spec", "state", "next_attempt_at", "body", "recovery_operations", "session_id", "session_uid", "retired_at", "retired_reason"})
@@ -234,8 +234,10 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check(`SELECT m.name||'.'||f."from"||' -> '||f."table"||'.'||f."to"
  FROM sqlite_schema m,pragma_foreign_key_list(m.name) f WHERE m.type='table' ORDER BY 1`,
 		[]string{
-			"outbox.message_id -> trigger_messages.id", "scheduled_tasks.owner_id -> issues.id", "thread_subscriptions.issue_id -> issues.id", "thread_subscriptions.thread_id -> threads.id", "tickets.issue_id -> issues.id",
+			"outbox.message_id -> trigger_messages.id", "scheduled_tasks.owner_id -> work_items.id", "scheduled_tasks.owner_type -> work_items.type",
+			"thread_subscriptions.issue_id -> work_items.id", "thread_subscriptions.issue_type -> work_items.type", "thread_subscriptions.thread_id -> threads.id",
 			"trigger_messages.scheduled_task_id -> scheduled_tasks.id", "trigger_messages.thread_id -> threads.id",
+			"work_items.parent_id -> work_items.id", "work_items.parent_type -> work_items.type",
 		})
 	check(`SELECT "table" FROM pragma_foreign_key_check`, nil)
 	db.SetMaxOpenConns(1)

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -168,7 +169,9 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 		require.Equal(t, baseline[status].Items[1:], next.Items)
 		require.Empty(t, next.NextCursor)
 	}
-	assertItems(list(issue, "pending", 50, ""), first.ID, second.ID, newTicket.ID)
+	pending := []string{first.ID, second.ID, newTicket.ID}
+	slices.Sort(pending)
+	assertItems(list(issue, "pending", 50, ""), pending...)
 	assertItems(list(foreign, "pending", 50, ""), foreignTicket.ID)
 	assertItems(list(foreign, "active", 50, ""))
 	mcpWorkError(t, foreign, "list_tickets", "invalid_argument", map[string]string{"status": "pending", "cursor": filtered.NextCursor})

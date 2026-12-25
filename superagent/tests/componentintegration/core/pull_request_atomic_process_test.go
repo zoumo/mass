@@ -44,7 +44,7 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 		args   []any
 		lookup string
 	}{
-		{"SELECT pull_requests FROM work_items WHERE id=? AND type='issue'", []any{issue.OwnerID}, "(id=?)"},
+		{"SELECT pull_requests FROM work_items WHERE id=? AND type='issue'", []any{issue.OwnerID}, "(id=? AND type=?)"},
 		{"SELECT id FROM thread_subscriptions WHERE thread_id=? AND issue_id=?", []any{corefixture.FirstPR, issue.OwnerID}, "(thread_id=? AND issue_id=?)"},
 	} {
 		rows, err := db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query.sql, query.args...)

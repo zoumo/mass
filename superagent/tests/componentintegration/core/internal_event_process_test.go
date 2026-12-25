@@ -531,12 +531,6 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 			var created ticketpkg.WorkReceipt
 			if role == "issue" {
 				created = mcpWork[ticketpkg.WorkReceipt](t, prior, "create_ticket", create)
-				removed, err := db.ExecContext(t.Context(), "DELETE FROM internal_events WHERE event_id=?",
-					model.CreationKey("evt", old.ID, create.OperationID))
-				require.NoError(t, err)
-				count, err := removed.RowsAffected()
-				require.NoError(t, err)
-				require.EqualValues(t, 1, count)
 			}
 			_, err := db.ExecContext(t.Context(), `INSERT INTO internal_events
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts,refs,internal_info) VALUES
@@ -691,6 +685,13 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 				changed := create
 				changed.Title = "Different request with the same operationId"
 				mcpWorkError(t, caller, "create_ticket", "conflict", changed)
+				removed, err := db.ExecContext(t.Context(), "DELETE FROM internal_events WHERE event_id=?",
+					model.CreationKey("evt", old.ID, create.OperationID))
+				require.NoError(t, err)
+				count, err := removed.RowsAffected()
+				require.NoError(t, err)
+				require.EqualValues(t, 1, count)
+				mcpWorkError(t, caller, "create_ticket", "failed_precondition", create)
 				var ticketCount int
 				require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
  count(*) FROM work_items WHERE type='ticket' AND parent_id=?`,
