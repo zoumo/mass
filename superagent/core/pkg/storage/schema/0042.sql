@@ -71,6 +71,8 @@ CREATE TRIGGER immutable_binding BEFORE UPDATE ON session_bindings
  OR (OLD.retired_at IS NOT NULL AND NEW.body->>'$.retiredAt' IS NOT OLD.retired_at)
  BEGIN SELECT RAISE(ABORT,'binding identity is immutable'); END;
 CREATE INDEX session_bindings_stop ON session_bindings(id) WHERE json_extract(body,'$.stop.status')='requested';
+CREATE INDEX session_bindings_config_readback ON session_bindings((body->>'$.configChange.nextCheckAt'))
+ WHERE retired_at IS NULL AND state IN ('ready','pending','blocked') AND body->>'$.configChange.nextCheckAt' IS NOT NULL;
 CREATE TABLE scheduled_tasks (
  seq INTEGER PRIMARY KEY AUTOINCREMENT,
  id TEXT GENERATED ALWAYS AS ('mass-st' || seq) STORED NOT NULL UNIQUE,

@@ -24,6 +24,16 @@ type BindingConfig struct {
 	Effort string `json:"effort,omitempty"`
 }
 
+type BindingConfigChange struct {
+	ID               string         `json:"id"`
+	Status           string         `json:"status" enum:"outcome_unknown"`
+	Field            agent.ConfigID `json:"field" enum:"model,effort"`
+	Value            string         `json:"value"`
+	ExpectedRevision int            `json:"expectedConfigRevision"`
+	SessionUID       string         `json:"sessionUid"`
+	NextCheckAt      string         `json:"nextCheckAt" hidden:"true"`
+}
+
 func (p ExecutionProfile) BindingConfig() BindingConfig {
 	return BindingConfig{Model: p.Model, Effort: p.Effort}
 }
@@ -81,12 +91,20 @@ type StopRequest struct {
 }
 
 type RecoveryRequest struct {
-	OperationID             string `json:"operationId"`
-	SessionBindingID        string `json:"sessionBindingId"`
-	Mode                    string `json:"mode"`
-	Reconciliation          string `json:"reconciliation"`
-	AcceptPossibleDuplicate bool   `json:"acceptPossibleDuplicate"`
-	StopRuntime             bool   `json:"stopRuntime,omitempty"`
+	OperationID             string            `json:"operationId"`
+	SessionBindingID        string            `json:"sessionBindingId"`
+	Mode                    string            `json:"mode"`
+	Reconciliation          string            `json:"reconciliation"`
+	AcceptPossibleDuplicate bool              `json:"acceptPossibleDuplicate"`
+	StopRuntime             bool              `json:"stopRuntime,omitempty"`
+	Replacement             ReplacementTarget `json:"replacement,omitzero" hidden:"true"`
+}
+
+type ReplacementTarget struct {
+	ExpectedConfigRevision int           `json:"expectedConfigRevision"`
+	RuntimeRef             string        `json:"runtimeRef,omitempty"`
+	Config                 BindingConfig `json:"config"`
+	ConfigSpecified        bool          `json:"configSpecified"`
 }
 
 type ResumeDiagnostic struct {
@@ -104,6 +122,7 @@ type RuntimeBindingRelease struct {
 
 type Recovery struct {
 	RecoveryRequest
+	ObservedConfig              *BindingConfig          `json:"-"`
 	TargetRevision              int                     `json:"targetRevision,omitempty" hidden:"true"`
 	ResumeStartedAt             string                  `json:"resumeStartedAt,omitempty"`
 	Resume                      *ResumeDiagnostic       `json:"resume,omitempty"`
@@ -163,6 +182,8 @@ type SessionBinding struct {
 	StartEventID             string          `json:"startEventId,omitempty"`
 	RetiredAt                string          `json:"retiredAt,omitempty"`
 	ReminderEventID          string          `json:"reminderEventId,omitempty"`
+
+	ConfigChange *BindingConfigChange `json:"configChange,omitempty"`
 }
 
 func (b SessionBinding) EventRecipientID() string {

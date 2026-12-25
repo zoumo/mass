@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -29,6 +30,10 @@ type bindingCreationPeer struct {
 	failReadback bool
 	loseClose    bool
 	onClose      context.CancelFunc
+	configCalls  int
+	configFault  string
+	afterConfig  func(resource.Session) resource.Session
+	beforeClose  func()
 }
 
 func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
@@ -49,6 +54,7 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 					Input        resource.SessionCreateInput        `json:"input"`
 					Session      resource.SessionRef                `json:"session"`
 					Precondition *resource.SessionClosePrecondition `json:"precondition"`
+					Change       runtime.ConfigChange               `json:"change"`
 				} `json:"params"`
 			}
 			if conn.ReadJSON(&req) != nil {
@@ -57,6 +63,7 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 			peer.mu.Lock()
 			var result any
 			var failure string
+			var receipt *runtime.ConfigReceipt
 			switch req.Method {
 			case "initialize":
 				result = rpcwire.Initialized{ProtocolVersion: rpcwire.Version, ServerInfo: rpcwire.PeerInfo{Name: rpcwire.ServerName, Version: "test"}}
@@ -81,6 +88,12 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 					failure = ""
 					if req.Method == "session/close" {
 						peer.closes++
+						if peer.beforeClose != nil {
+							beforeClose := peer.beforeClose
+							peer.mu.Unlock()
+							beforeClose()
+							peer.mu.Lock()
+						}
 						if req.Params.Precondition == nil || req.Params.Precondition.ResourceVersion != observed.Metadata.ResourceVersion {
 							failure = "conflict"
 							break
@@ -99,6 +112,45 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 					}
 					result = observed
 					break
+				}
+			case "session/setConfig":
+				peer.configCalls++
+				change := req.Params.Change
+				receipt = &runtime.ConfigReceipt{Change: change, Persistence: runtime.ConfigPersistenceNotAttempted}
+				switch peer.configFault {
+				case "unsupported":
+					failure = peer.configFault
+					receipt.Acceptance.Sent = new(false)
+				case "native_rejected":
+					failure = peer.configFault
+					receipt.Acceptance.Sent, receipt.Acceptance.NativeAccepted = new(true), new(false)
+				case "timeout":
+					failure = "outcome_unknown"
+					receipt.Acceptance.Sent, receipt.Persistence = new(true), runtime.ConfigPersistenceUnknown
+				default:
+					failure = "not_found"
+					for key, observed := range peer.sessions {
+						if observed.Status.SessionID != req.Params.Session.SessionID {
+							continue
+						}
+						config := *observed.Spec.Config
+						if change.ID == agent.ConfigModel {
+							config.Model = change.Value
+						} else {
+							config.Effort = change.Value
+						}
+						observed.Spec.Config = &config
+						observed.Metadata.ResourceVersion = "config-" + strconv.Itoa(peer.configCalls)
+						receipt.Acceptance.Sent, receipt.Acceptance.NativeAccepted = new(true), new(true)
+						receipt.Persistence = runtime.ConfigPersistenceCommitted
+						result = resource.ConfigUpdated{Session: observed, Receipt: *receipt}
+						if peer.afterConfig != nil {
+							observed = peer.afterConfig(observed)
+						}
+						peer.sessions[key] = observed
+						failure = ""
+						break
+					}
 				}
 			case "session/create":
 				peer.creates++
@@ -133,7 +185,11 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 			response := map[string]any{"jsonrpc": rpcwire.EnvelopeVersion, "id": req.ID, "result": result}
 			if failure != "" {
 				delete(response, "result")
-				response["error"] = map[string]any{"code": rpcwire.CodeServiceError, "message": failure, "data": map[string]string{"code": failure, "message": failure}}
+				data := map[string]any{"code": failure, "message": failure}
+				if receipt != nil {
+					data["receipt"] = receipt
+				}
+				response["error"] = map[string]any{"code": rpcwire.CodeServiceError, "message": failure, "data": data}
 			}
 			if conn.WriteJSON(response) != nil {
 				return
