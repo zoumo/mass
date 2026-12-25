@@ -80,6 +80,12 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 		restarted = corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+oldBinding.ID)
 		return restarted.State == "pending" && restarted.LastError == "session_offline"
 	}, 8*time.Second, 25*time.Millisecond)
+	readyIssue := corefixture.WaitBinding(t, process, "issue", issueBinding.OwnerID, "ready")
+	require.Equal(t, issueBinding.ID, readyIssue.ID)
+	require.Equal(t, issueBinding.Generation, readyIssue.Generation)
+	restarted = corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+oldBinding.ID)
+	require.Equal(t, "pending", restarted.State)
+	require.Equal(t, "session_offline", restarted.LastError)
 	require.Equal(t, oldBinding.SessionUID, restarted.SessionUID)
 	_, alreadyResumed := peer.resumePrompts.Load(oldBinding.SessionID)
 	require.False(t, alreadyResumed)
