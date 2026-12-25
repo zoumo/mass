@@ -17,6 +17,11 @@ func (sessionContextUsage) TransformSchema(_ huma.Registry, schema *huma.Schema)
 	return schema
 }
 
+func (bindingConfigInput) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
+	schema.OneOf = []*huma.Schema{{Required: []string{"model"}}, {Required: []string{"effort"}}}
+	return schema
+}
+
 func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 	statuses := huma.Operation{
 		Method: http.MethodGet, Path: coreResourcePrefix + "session-avatar-statuses", OperationID: "listSessionAvatarStatuses",
@@ -123,6 +128,43 @@ func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 		},
 	}, s.observeResourceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.recoverBindingInput(w, r, resourcePathValue(r, "bindingId"))
+	})).ServeHTTP)
+	api.registerRaw(huma.Operation{
+		Method: http.MethodPatch, Path: sessionBindingPath + "/config", OperationID: "patchSessionBindingConfig",
+		Summary: "Change one setting on the current Issue or Ticket binding", Description: access,
+		Tags: []string{"Operator"}, Parameters: []*huma.Param{bindingParam}, Security: bearerSecurity(operatorBearer),
+		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[bindingConfigInput]()))},
+		Responses: map[string]*huma.Response{
+			"200": jsonResponse("Confirmed binding configuration", api.schema(reflect.TypeFor[bindingConfigResult]())),
+			"202": jsonResponse("Configuration outcome unknown. Read the binding for confirmation.", api.schema(reflect.TypeFor[bindingConfigResult]())),
+			"400": api.coreError("Invalid configuration change"),
+			"401": api.coreError("Operator credential required"),
+			"403": api.coreError("Operator request forbidden"),
+			"404": api.coreError("Operator access is disabled or the Session Binding does not exist"),
+			"409": api.coreError("Configuration conflicts with the current binding or requires replacement"),
+			"413": api.coreError("Request body too large"),
+			"503": api.coreError("Configuration change unavailable"),
+		},
+	}, s.observeResourceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.patchBindingConfig(w, r, resourcePathValue(r, "bindingId"))
+	})).ServeHTTP)
+	api.registerRaw(huma.Operation{
+		Method: http.MethodPost, Path: sessionBindingPath + "/replacements", OperationID: "replaceSessionBinding",
+		Summary: "Replace the current Issue or Ticket binding", Description: access,
+		Tags: []string{"Operator"}, Parameters: []*huma.Param{bindingParam}, Security: bearerSecurity(operatorBearer),
+		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[bindingReplacementInput]()))},
+		Responses: map[string]*huma.Response{
+			"200": jsonResponse("Completed replacement, including an idempotent replay", api.schema(reflect.TypeFor[bindingReplacementResult]())),
+			"400": api.coreError("Invalid replacement request"),
+			"401": api.coreError("Operator credential required"),
+			"403": api.coreError("Operator request forbidden"),
+			"404": api.coreError("Operator access is disabled or the Session Binding does not exist"),
+			"409": api.coreError("Replacement conflicts with the current binding or isolation cannot be confirmed"),
+			"413": api.coreError("Request body too large"),
+			"503": api.coreError("Replacement unavailable"),
+		},
+	}, s.observeResourceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.replaceBindingInput(w, r, resourcePathValue(r, "bindingId"))
 	})).ServeHTTP)
 }
 

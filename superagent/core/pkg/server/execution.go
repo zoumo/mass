@@ -661,6 +661,8 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			failure(isolationUnconfirmed)
 			return true
 		}
+		actual := observedBindingConfig(observed)
+		b.Recovery.ObservedConfig = &actual
 		if err := s.store.replaceSession(ctx, b, revision, *release); err != nil {
 			s.store.releaseReplacementClaim(ctx, b)
 			retry(err)
@@ -1131,13 +1133,16 @@ WITH recipients AS MATERIALIZED (
   SELECT id FROM session_bindings WHERE ` + stopReadbackDueSQL + `
   UNION ALL
   SELECT id FROM session_bindings WHERE json_extract(body,'$.archive.nextAttemptAt')<=?1
+  UNION ALL
+  SELECT id FROM session_bindings WHERE ` + configReadbackDueSQL + `
  )
 )
 SELECT b.id,b.role,COALESCE(b.body->>'$.stop.status'='requested',0) AS stop,b.seq
 FROM candidate_ids c CROSS JOIN session_bindings b ON b.id=c.id
 WHERE b.seq>?2
  AND (stop AND coalesce(b.body->>'$.stop.observedAt','')<=?5
-  OR NOT stop AND ((` + stopReadbackDueSQL + `) OR b.body->>'$.archive.nextAttemptAt'<=?1 OR b.next_attempt_at<=?1))
+  OR NOT stop AND ((` + stopReadbackDueSQL + `) OR (` + configReadbackDueSQL + `)
+   OR b.body->>'$.archive.nextAttemptAt'<=?1 OR b.next_attempt_at<=?1))
  AND (?4=0 OR (?4=1)=(b.role='ticket' AND NOT stop))
 ORDER BY b.seq LIMIT ?3`
 
@@ -1183,6 +1188,11 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 	}
 	if stopReadbackDue(b.Stop) {
 		s.observeUnknownStop(ctx, call, b)
+		return
+	}
+	if b.ConfigChange != nil && b.RetiredAt == "" && b.ConfigChange.NextCheckAt <= model.Now() &&
+		(b.State == "ready" || b.State == "pending" || b.State == "blocked") {
+		s.reconcileBindingConfig(ctx, call, b)
 		return
 	}
 	if b.NextAttemptAt > model.Now() || ctx.Err() != nil {
