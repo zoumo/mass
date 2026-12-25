@@ -45,6 +45,7 @@ CREATE TRIGGER immutable_work_item BEFORE UPDATE ON work_items
  WHEN OLD.seq IS NOT NEW.seq OR OLD.type IS NOT NEW.type OR OLD.parent_id IS NOT NEW.parent_id
  BEGIN SELECT RAISE(ABORT,'work item identity is immutable'); END;
 CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL,
+ owner_type TEXT GENERATED ALWAYS AS (CASE WHEN role <> 'router' THEN role END) STORED,
  recovery_operations TEXT NOT NULL DEFAULT '{}',
  runtime_ref TEXT GENERATED ALWAYS AS (coalesce(body->>'$.runtimeRef','')) STORED NOT NULL,
  session_id TEXT GENERATED ALWAYS AS (nullif(body->>'$.sessionId','')) STORED,
@@ -59,7 +60,8 @@ CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NO
   NOT coalesce(body->>'$.preparationStarted',0) AND body->>'$.startEventId' IS NULL)),
  CHECK((retired_at IS NULL) = (retired_reason IS NULL)),
  CHECK((state='revoked') = (retired_at IS NOT NULL)),
- UNIQUE(role,owner_id,generation));
+ UNIQUE(role,owner_id,generation),
+ FOREIGN KEY(owner_id,owner_type) REFERENCES work_items(id,type));
 CREATE UNIQUE INDEX current_session_per_owner ON session_bindings(role,owner_id) WHERE retired_at IS NULL;
 CREATE TRIGGER immutable_binding BEFORE UPDATE ON session_bindings
  WHEN OLD.id<>NEW.id OR OLD.role<>NEW.role OR OLD.owner_id<>NEW.owner_id OR OLD.token<>NEW.token

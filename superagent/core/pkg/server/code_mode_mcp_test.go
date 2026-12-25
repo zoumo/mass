@@ -474,9 +474,10 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 
 	t.Run("non-ready binding rejected", func(t *testing.T) {
 		pendingID := "pending-issue-binding"
+		ownerID := addBindingOwner(t, store.database(), issueID, "pending-ticket-owner")
 		pending := sessionpkg.SessionBinding{
-			ID: pendingID, Role: "ticket", OwnerID: "pending-ticket-owner", Generation: 1,
-			IssueID: issueID, TicketID: "pending-ticket-owner",
+			ID: pendingID, Role: "ticket", OwnerID: ownerID, Generation: 1,
+			IssueID: issueID, TicketID: ownerID,
 			SessionID: "pending-session", SessionUID: "pending-session-uid",
 			State: "pending", CreatedAt: model.Now(),
 		}
@@ -495,9 +496,10 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 	})
 
 	t.Run("multiple active bindings matching session_id rejected as conflict", func(t *testing.T) {
+		ownerID := addBindingOwner(t, store.database(), issueID, "dup-ticket-owner")
 		dup := sessionpkg.SessionBinding{
-			ID: "dup-session-binding", Role: "ticket", OwnerID: "dup-ticket-owner", Generation: 1,
-			IssueID: issueID, TicketID: "dup-ticket-owner",
+			ID: "dup-session-binding", Role: "ticket", OwnerID: ownerID, Generation: 1,
+			IssueID: issueID, TicketID: ownerID,
 			SessionID: "issue-session", SessionUID: "issue-session-dup-uid",
 			State: "ready", CreatedAt: model.Now(),
 		}
