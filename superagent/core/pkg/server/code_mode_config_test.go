@@ -276,6 +276,8 @@ func TestCodeModeSessionSpecMatrixAndMismatchReason(t *testing.T) {
 				require.Equal(t, want, names)
 				if len(want) == 0 {
 					require.NotNil(t, *spec.MCPServers)
+					decoded.MCPServers = nil
+					require.True(t, cfg.matchesSessionTools(b, decoded))
 				}
 
 				restrictLocal := spec.Tools != nil && spec.Tools.RestrictLocal != nil && *spec.Tools.RestrictLocal

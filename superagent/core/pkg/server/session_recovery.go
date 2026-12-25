@@ -40,7 +40,7 @@ func (s *Store) checkPreparationAction(ctx context.Context, b sessionpkg.Session
 		return err
 	}
 	if !sameBinding(current, b) || current.Generation != b.Generation || current.State != "pending" || current.RetiredAt != "" || current.StartEventID != b.StartEventID ||
-		current.ConfigRevision != b.ConfigRevision || current.CreationDigest != b.CreationDigest ||
+		current.ConfigRevision != b.ConfigRevision || current.CreationDigest != b.CreationDigest || current.IdentityDigest != b.IdentityDigest ||
 		current.Stop != nil && (current.Stop.Status == "requested" || current.Stop.Status == "dispatching") ||
 		current.Recovery != nil && current.Recovery.Status == "reconciling" {
 		return model.Problem("stale_binding", "Session preparation changed")

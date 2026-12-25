@@ -247,6 +247,9 @@ func (s *Store) beginRecovery(ctx context.Context, req sessionpkg.RecoveryReques
 
 func (c Config) validateRetryTools(b sessionpkg.SessionBinding, spec resource.SessionSpec) error {
 	if !c.matchesSessionTools(b, spec) {
+		if c.codeModeConfigurationDiffers(b, spec) {
+			return model.Problem("failed_precondition", "Code Mode configuration changed; use replace")
+		}
 		return model.Problem("failed_precondition", "role MCP or remote computer configuration changed; use replace")
 	}
 	return nil
@@ -385,6 +388,7 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 	}
 	var method string
 	var reusable bool
+	var releaseVersion string
 	switch {
 	case r.StopRuntime:
 		if b.RuntimeUID != "" && (targetRuntime.Metadata.UID != b.RuntimeUID || found.Status.State == "offline" && targetRuntime.Metadata.ResourceVersion != b.RuntimeVersion) {
@@ -398,19 +402,26 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 		}
 		method = "runtime_stopped"
 	case targetRuntime.Spec.Type == "claude" && (goruntime.GOOS == "darwin" || goruntime.GOOS == "linux"):
-		// Only an online applied Session proves there is a native process handle
-		// to close. The Claude local driver waits for native process cleanup.
-		if !sessionOwnsClose(found) {
+		switch {
+		case sessionOwnsClose(found):
+			release, err := closeOwnedWriter(ctx, c, b, found)
+			if err != nil {
+				return err
+			}
+			releaseVersion = release.ResourceVersion
+		case found.Status.State == "offline" && found.Status.Reason == resource.SessionReasonOwnerReleased &&
+			found.Metadata.ResourceVersion != "" && b.RuntimeVersion != "" && b.RuntimeVersion == targetRuntime.Metadata.ResourceVersion &&
+			targetRuntime.Status.State == "running" && targetRuntime.Status.AppliedGeneration == targetRuntime.Metadata.Generation:
+			releaseVersion = found.Metadata.ResourceVersion
+		default:
 			return model.Problem("failed_precondition", "cannot confirm Claude owns a native process for this Session")
-		}
-		if _, err := closeOriginalSession(ctx, c, b, ref); err != nil {
-			return err
 		}
 		method, reusable = "native_session_closed", true
 	default:
 		return model.Problem("failed_precondition", "Session close alone does not establish Runtime process release; opt in to stopping the shared local Runtime")
 	}
-	if err := c.GetSession(ctx, ref, &found); err != nil || found.Status.State != "offline" || !sessionpkg.BindingMatches(b, found) {
+	if err := c.GetSession(ctx, ref, &found); err != nil || found.Status.State != "offline" || !sessionpkg.BindingMatches(b, found) ||
+		releaseVersion != "" && found.Metadata.ResourceVersion != releaseVersion {
 		return model.Problem("failed_precondition", "original Session identity was not verified offline after release")
 	}
 	r.SessionID, r.SessionUID = found.Status.SessionID, found.Metadata.UID
@@ -624,7 +635,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.Ses
 
 // Commit the candidate and revoke the predecessor together, before publishing
 // credentials or issuing Create. A restart runs normal pending preparation,
-// which looks up the durable name and verifies the entire saved request.
+// which looks up the durable name and verifies the creation evidence.
 func (s *Store) replaceSession(ctx context.Context, b sessionpkg.SessionBinding, revision int, release sessionpkg.BindingClose) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

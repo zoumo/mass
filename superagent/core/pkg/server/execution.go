@@ -434,10 +434,14 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 	if err != nil {
 		return err
 	}
+	if saved.ConfigRevision != b.ConfigRevision || saved.CreationDigest != b.CreationDigest || saved.IdentityDigest != b.IdentityDigest {
+		return model.Problem("stale_binding", "Session creation evidence changed")
+	}
 	if saved.State != "ready" && saved.State != "pending" || saved.StartEventID != b.StartEventID || saved.Generation != b.Generation {
 		// A verified Create can return after cancellation. Preserve only the identity
 		// of its reservation, never the old dispatch's readiness or recovery.
 		if saved.SessionUID == "" && b.SessionUID != "" && b.SessionID != "" && saved.PreparationStarted &&
+			saved.CreationDigest != "" && saved.IdentityDigest != "" && saved.Generation == b.Generation &&
 			saved.Name == b.Name && saved.Namespace == b.Namespace && saved.Role == b.Role && saved.OwnerID == b.OwnerID {
 			saved.SessionID, saved.SessionUID = b.SessionID, b.SessionUID
 			saved.RuntimeType, saved.RuntimeUID, saved.RuntimeVersion = b.RuntimeType, b.RuntimeUID, b.RuntimeVersion
@@ -476,7 +480,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 	saved.SessionID, saved.SessionUID = b.SessionID, b.SessionUID
 	saved.RuntimeType, saved.RuntimeUID, saved.RuntimeVersion = b.RuntimeType, b.RuntimeUID, b.RuntimeVersion
 	saved.RuntimeGeneration = b.RuntimeGeneration
-	saved.PreparationStarted, saved.PreviousOwnerUnknown = b.PreparationStarted, b.PreviousOwnerUnknown
+	saved.PreviousOwnerUnknown = b.PreviousOwnerUnknown
 	if err := saveBinding(ctx, tx, saved); err != nil {
 		return err
 	}
@@ -603,6 +607,24 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			}
 		}
 	}
+	validateSnapshot := func(observed resource.Session) bool {
+		if !sessionpkg.BindingMatches(b, observed) {
+			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
+			record()
+			return false
+		}
+		if !s.config.matchesSessionTools(b, observed.Spec) {
+			b.SessionID, b.SessionUID = observed.Status.SessionID, observed.Metadata.UID
+			readRuntime(observed)
+			b.State, b.LastError, b.NextAttemptAt = "blocked", s.config.sessionToolsMismatchReason(b, observed.Spec), ""
+			if b.LastError == remoteComputerConfigurationChanged {
+				b.NextAttemptAt = after(15 * time.Second)
+			}
+			record()
+			return false
+		}
+		return true
+	}
 	readBack := func(ref resource.SessionRef, found *resource.Session) error {
 		reconcile, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
@@ -611,22 +633,8 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 	ref := bindingSessionRef(b)
 	var found resource.Session
 	err = c.GetSession(call, ref, &found)
-	if err == nil {
-		if !sessionpkg.BindingMatches(b, found) {
-			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
-			record()
-			return
-		}
-		if !s.config.matchesSessionTools(b, found.Spec) {
-			b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
-			readRuntime(found)
-			b.State, b.LastError, b.NextAttemptAt = "blocked", s.config.sessionToolsMismatchReason(b, found.Spec), ""
-			if b.LastError == remoteComputerConfigurationChanged {
-				b.NextAttemptAt = after(15 * time.Second)
-			}
-			record()
-			return
-		}
+	if err == nil && !validateSnapshot(found) {
+		return
 	}
 	tryReplacement := func(observed resource.Session, missing, afterFailure bool) bool {
 		if chatPrompt || !participantReplacement(b.Role) || revision == 0 ||
@@ -733,14 +741,6 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return
 		}
 	}
-	validateSnapshot := func(session resource.Session) bool {
-		if !sessionpkg.BindingMatches(b, session) {
-			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
-			record()
-			return false
-		}
-		return true
-	}
 	verifyRouterIsolation := func() bool {
 		if routerReplacementLocal(call, c, b) {
 			return true
@@ -759,14 +759,13 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			retry(specErr)
 			return
 		}
-		digest := sessionpkg.SpecDigest(spec, false)
-		if b.PreparationStarted && b.CreationDigest != digest {
+		if b.PreparationStarted && !sessionpkg.MatchesCreationSpec(b, spec) {
 			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_configuration_conflict", ""
 			record()
 			return
 		}
 		if !b.PreparationStarted {
-			b.CreationDigest, b.IdentityDigest = digest, sessionpkg.SpecDigest(spec, true)
+			b.CreationDigest, b.IdentityDigest = sessionpkg.SpecDigest(spec, false), sessionpkg.SpecDigest(spec, true)
 			if b.CreationDigest == "" || b.IdentityDigest == "" || s.store.reserveSessionCreation(ctx, b) != nil {
 				return
 			}

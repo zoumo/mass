@@ -48,6 +48,9 @@ func TestBindingMatchesUnconfirmedCreate(t *testing.T) {
 	other = binding
 	other.CreationDigest = "v2:" + binding.CreationDigest
 	require.False(t, BindingMatches(other, observed))
+	other = binding
+	other.IdentityDigest = "v2:" + binding.IdentityDigest
+	require.False(t, BindingMatches(other, observed))
 	observed.Spec.Config = &runtime.InitialSessionConfig{Model: "model-b"}
 	require.False(t, BindingMatches(binding, observed))
 }

@@ -167,6 +167,9 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	b, err := store.createTicketBinding(ctx, tx, ticket, cfg.Sessions.Issue)
 	require.NoError(t, err)
 	b.State, b.StartEventID, b.PreparationStarted = "pending", "dispatch-A", true
+	spec, err := makeSpec(cfg, b)
+	require.NoError(t, err)
+	b.CreationDigest, b.IdentityDigest = sessionpkg.SpecDigest(spec, false), sessionpkg.SpecDigest(spec, true)
 	require.NoError(t, saveBinding(ctx, tx, b))
 	require.NoError(t, tx.Commit())
 	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET state='ready' WHERE id=?", b.ID)
@@ -183,6 +186,12 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 	b.State, b.SessionID, b.SessionUID = "ready", "session", "uid"
+	foreign := b
+	foreign.IdentityDigest = "v2:invalid"
+	require.Equal(t, "stale_binding", errorCode(store.updateBinding(ctx, foreign)))
+	beforeLateCreate, _, err := store.bindingCredentials(ctx, b.ID)
+	require.NoError(t, err)
+	require.Empty(t, beforeLateCreate.SessionUID)
 	require.Equal(t, "stale_binding", errorCode(store.updateBinding(ctx, b)))
 	saved, token, err := store.bindingCredentials(ctx, b.ID)
 	require.NoError(t, err)

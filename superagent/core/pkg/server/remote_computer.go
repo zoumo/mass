@@ -220,14 +220,20 @@ func (c Config) applySessionTools(b sessionpkg.SessionBinding, spec *resource.Se
 
 func (c Config) matchesSessionTools(b sessionpkg.SessionBinding, spec resource.SessionSpec) bool {
 	restrictLocal := spec.Tools != nil && spec.Tools.RestrictLocal != nil && *spec.Tools.RestrictLocal
-	if restrictLocal != (c.RemoteComputer != nil) || spec.MCPServers == nil {
+	if restrictLocal != (c.RemoteComputer != nil) {
 		return false
 	}
 	if hasCodeModePrompt(spec.SystemPrompt) != c.Features.CodeModeCoreTools {
 		return false
 	}
 	expected, err := c.managedMCPServers(b)
-	return err == nil && reflect.DeepEqual(*spec.MCPServers, expected)
+	if err != nil {
+		return false
+	}
+	if len(expected) == 0 {
+		return spec.MCPServers == nil || len(*spec.MCPServers) == 0
+	}
+	return spec.MCPServers != nil && reflect.DeepEqual(*spec.MCPServers, expected)
 }
 
 func (c Config) sessionToolsMismatchReason(b sessionpkg.SessionBinding, spec resource.SessionSpec) string {

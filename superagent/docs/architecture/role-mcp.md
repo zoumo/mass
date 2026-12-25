@@ -40,22 +40,30 @@ per Core store in `<namespace>-router/router-g1`. Each Issue uses a stable
 namespace derived from its ID with Session `issue-g1`, and each Ticket Session
 uses its Issue namespace with `ticket-<ticketId>-g<generation>`. Configure distinct
 execution namespaces for Core stores that share one `massd`. Each binding stores
-its selected Runtime, model, optional effort, workspace, and preparation
-parameters. Core reads custom templates and descriptions from the startup YAML.
+its selected Runtime, model, optional effort, workspace, and creation evidence.
+Core resolves a Ticket template when creating its binding. A Ticket without
+initial work waits for its first dispatch before Core contacts MASS.
 On restart, compatible execution configuration preserves binding identities; a
-changed Router profile fails startup with `failed_precondition`. Existing Issue
-generation specs stay fixed, while newly created Issue bindings use the current
-Issue profile.
+changed Router Runtime, model, effort, workspace, or namespace fails startup
+with `failed_precondition`. Core checks tool policy separately during preparation
+and dispatch.
 
 Core prepares a binding before submitting business input: it queries MASS by
-fixed namespace and name, creates the Session without initial business input if
-needed, and resolves the same name again if a create response is lost. Core
-compares the saved Session spec, resource UID, and native Session identity
-before reuse. Conflicts block the existing binding. Offline matches resume
-without business input. An archived Session stays archived during idle checks.
-A pending message, Ticket dispatch or Chat prompt restores the same Session
-before delivery. A follow-up alone preserves the Issue status. On restart, Core reconciles existing bindings before
-resuming dispatch.
+fixed namespace and name, rejects an occupied name before its first Create,
+and records the creation intent and versioned digests before publishing
+credentials. The full Spec is assembled in memory. MASS creates the Session
+without business input. After a lost response, Core reads the reserved name,
+checks the binding and generation annotations and the creation digests, and
+fixes the resource UID and native Session ID. If MASS confirms the name is
+absent, Core retries only when it can regenerate the same creation request.
+
+After attachment, Core uses both IDs and a stable digest that excludes the
+archive flag, model, and effort. A tool policy mismatch blocks that binding
+after settling its original identity. An Operator can replace it once Core
+verifies release of the original writer. An archived Session stays archived
+during idle checks. A pending message, Ticket dispatch, or Chat prompt can
+restore the same compatible Session before delivery. A follow-up alone
+preserves the Issue status.
 
 Core sets the `session.title` annotation when it creates the Session. Router
 Sessions use `[R]`. Issue Sessions use `[I <id>] <title>`

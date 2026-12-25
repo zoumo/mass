@@ -64,6 +64,9 @@ CREATE UNIQUE INDEX current_session_per_owner ON session_bindings(role,owner_id)
 CREATE TRIGGER immutable_binding BEFORE UPDATE ON session_bindings
  WHEN OLD.id<>NEW.id OR OLD.role<>NEW.role OR OLD.owner_id<>NEW.owner_id OR OLD.token<>NEW.token
  OR OLD.generation<>NEW.generation OR OLD.runtime_ref<>NEW.runtime_ref
+ OR (OLD.body->>'$.preparationStarted'=1 AND (NEW.body->>'$.preparationStarted' IS NOT 1
+  OR NEW.body->>'$.namespace' IS NOT OLD.body->>'$.namespace' OR NEW.body->>'$.name' IS NOT OLD.body->>'$.name'
+  OR NEW.body->>'$.creationDigest' IS NOT OLD.body->>'$.creationDigest' OR NEW.body->>'$.identityDigest' IS NOT OLD.body->>'$.identityDigest'))
  OR (OLD.session_uid IS NOT NULL AND (NEW.body->>'$.sessionUid' IS NOT OLD.session_uid OR NEW.body->>'$.sessionId' IS NOT OLD.session_id))
  OR (OLD.retired_at IS NOT NULL AND NEW.body->>'$.retiredAt' IS NOT OLD.retired_at)
  BEGIN SELECT RAISE(ABORT,'binding identity is immutable'); END;
