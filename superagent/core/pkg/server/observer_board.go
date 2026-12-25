@@ -6,8 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"hash/crc32"
-	"strconv"
 	"strings"
 
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -108,21 +108,12 @@ func parseBoardCursor(raw string, scope boardScope) (boardCursor, error) {
 	return cursor, nil
 }
 
-func readBoardRevision(ctx context.Context, conn *sql.Conn, generation string) (string, error) {
-	var version int64
-	if err := conn.QueryRowContext(ctx, "PRAGMA data_version").Scan(&version); err != nil {
-		return "", err
-	}
-	return generation + "." + strconv.FormatInt(version, 10), nil
-}
-
 func (s *Store) boardRevision(ctx context.Context) (string, error) {
-	conn, generation, err := s.persistence.BoardReadConn(ctx)
-	if err != nil {
-		return "", storageError()
-	}
-	defer conn.Close()
-	revision, err := readBoardRevision(ctx, conn, generation)
+	var revision string
+	err := s.persistence.ReadBoard(ctx, func(_ *sql.Tx, snapshotRevision string) error {
+		revision = snapshotRevision
+		return nil
+	})
 	if err != nil {
 		return "", storageError()
 	}
@@ -134,34 +125,22 @@ func (s *Store) boardLane(ctx context.Context, scope boardScope, rawCursor strin
 	if err != nil {
 		return boardPage{}, err
 	}
-	conn, generation, err := s.persistence.BoardReadConn(ctx)
+	var page boardPage
+	err = s.persistence.ReadBoard(ctx, func(tx *sql.Tx, revision string) error {
+		if cursor.Revision != "" && cursor.Revision != revision {
+			return model.Problem("conflict", "board cursor is stale")
+		}
+		var err error
+		page, err = readBoardSnapshot(ctx, tx, scope, cursor.After, revision)
+		return err
+	})
 	if err != nil {
+		if problem, ok := errors.AsType[*model.Error](err); ok {
+			return boardPage{}, problem
+		}
 		return boardPage{}, storageError()
 	}
-	defer conn.Close()
-
-	for range 3 {
-		revision, err := readBoardRevision(ctx, conn, generation)
-		if err != nil {
-			return boardPage{}, storageError()
-		}
-		if cursor.Revision != "" && cursor.Revision != revision {
-			return boardPage{}, model.Problem("conflict", "board cursor is stale")
-		}
-		page, err := readBoardSnapshot(ctx, conn, scope, cursor.After, revision)
-		if err != nil {
-			return boardPage{}, storageError()
-		}
-		after, err := readBoardRevision(ctx, conn, generation)
-		if err != nil {
-			return boardPage{}, storageError()
-		}
-		if after != revision {
-			continue
-		}
-		return page, nil
-	}
-	return boardPage{}, model.Problem("unavailable", "board changed while reading a lane")
+	return page, nil
 }
 
 type boardSource struct {
@@ -222,13 +201,7 @@ const (
  ORDER BY page.created_at DESC,page.id DESC,page.kind ASC`
 )
 
-func readBoardSnapshot(ctx context.Context, conn *sql.Conn, scope boardScope, after boardKey, revision string) (boardPage, error) {
-	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return boardPage{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
+func readBoardSnapshot(ctx context.Context, tx *sql.Tx, scope boardScope, after boardKey, revision string) (boardPage, error) {
 	page := boardPage{Revision: revision, Items: []boardCard{}}
 	status := sql.Named("status", scope.Status)
 	search := sql.Named("search", scope.Search)

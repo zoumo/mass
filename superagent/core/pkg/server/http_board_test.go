@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -214,7 +216,7 @@ func TestBoardHTTPFiltersAndProgress(t *testing.T) {
 
 func TestBoardHTTPRevisionAndCursor(t *testing.T) {
 	config := testStoreConfig(t)
-	var before, staleCursor string
+	var before, nextCursor string
 	t.Run("before restart", func(t *testing.T) {
 		store, endpoint := startBoardHTTP(t, config)
 		initial := getBoardRevision(t, endpoint)
@@ -249,7 +251,11 @@ func TestBoardHTTPRevisionAndCursor(t *testing.T) {
 		second := getBoardLane(t, endpoint, query)
 		require.Len(t, second.Items, 2)
 
-		tx, err = store.beginTx(t.Context(), nil)
+		dsn := url.URL{Scheme: "file", Path: filepath.Join(config.DataDir, "core.sqlite")}
+		externalWriter, err := sql.Open("sqlite", dsn.String())
+		require.NoError(t, err)
+		defer externalWriter.Close()
+		tx, err = externalWriter.BeginTx(t.Context(), nil)
 		require.NoError(t, err)
 		defer tx.Rollback()
 		_, err = tx.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.title','New title') WHERE id=?`, parent)
@@ -280,27 +286,108 @@ func TestBoardHTTPRevisionAndCursor(t *testing.T) {
 		require.Equal(t, 51, page.Total)
 		require.NotEqual(t, renamed.Revision, page.Revision)
 
-		for index := range 8 {
-			id := "unrelated-" + strconv.Itoa(index)
-			_, err = store.database().ExecContext(t.Context(), `INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES(?,'fixture',?,?,'')`, id, id, boardTestTime)
-			require.NoError(t, err)
-		}
-		afterUnrelatedWrites := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "search": {"new title"}})
-		require.NotEqual(t, page.Revision, afterUnrelatedWrites.Revision)
-		require.Equal(t, page.Items, afterUnrelatedWrites.Items)
-		require.Equal(t, afterUnrelatedWrites.Revision, getBoardRevision(t, endpoint))
-		page = afterUnrelatedWrites
+		before, nextCursor = page.Revision, page.NextCursor
+		require.NotEmpty(t, nextCursor)
+		query.Set("search", "new title")
+		query.Set("cursor", nextCursor)
+		_, err = store.database().ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.description','Hidden field') WHERE id=?`, parent)
+		require.NoError(t, err)
+		require.Equal(t, before, getBoardRevision(t, endpoint))
+		tx, err = store.beginTx(t.Context(), nil)
+		require.NoError(t, err)
+		defer tx.Rollback()
+		_, err = tx.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.title','Discarded title') WHERE id=?`, parent)
+		require.NoError(t, err)
+		require.NoError(t, tx.Rollback())
+		require.Equal(t, before, getBoardRevision(t, endpoint))
 
-		before, staleCursor = page.Revision, page.NextCursor
-		require.NotEmpty(t, staleCursor)
+		_, err = store.database().ExecContext(t.Context(), `INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES('unrelated','fixture','unrelated',?,'')`, boardTestTime)
+		require.NoError(t, err)
+		continued := getBoardLane(t, endpoint, query)
+		require.Len(t, continued.Items, 1)
+		require.Equal(t, before, continued.Revision)
+		require.Equal(t, before, getBoardRevision(t, endpoint))
 	})
 	t.Run("after restart", func(t *testing.T) {
 		_, endpoint := startBoardHTTP(t, config)
-		require.NotEqual(t, before, getBoardRevision(t, endpoint))
-		query := url.Values{"status": {"active"}, "search": {"new title"}, "cursor": {staleCursor}}
-		status, _, body := resourceRequest(t, endpoint, http.MethodGet, boardLanePath+"?"+query.Encode())
-		require.Equal(t, http.StatusConflict, status, "%s", body)
+		require.Equal(t, before, getBoardRevision(t, endpoint))
+		query := url.Values{"status": {"active"}, "search": {"new title"}, "cursor": {nextCursor}}
+		continued := getBoardLane(t, endpoint, query)
+		require.Len(t, continued.Items, 1)
+		require.Equal(t, before, continued.Revision)
 	})
+}
+
+func TestBoardHTTPContinuesUnderUnrelatedWrites(t *testing.T) {
+	config := testStoreConfig(t)
+	store, endpoint := startBoardHTTP(t, config)
+	tx, err := store.beginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	for index := range 51 {
+		addBoardIssue(t, tx, strconv.Itoa(index), "Issue", "active", boardTestTime)
+	}
+	_, err = tx.ExecContext(t.Context(), `INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES('unrelated','fixture','unrelated',?,'')`, boardTestTime)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+
+	dsn := url.URL{Scheme: "file", Path: filepath.Join(config.DataDir, "core.sqlite")}
+	externalWriter, err := sql.Open("sqlite", dsn.String())
+	require.NoError(t, err)
+	defer externalWriter.Close()
+	query := url.Values{"status": {"active"}}
+	first := getBoardLane(t, endpoint, query)
+	require.NotEmpty(t, first.NextCursor)
+	query.Set("cursor", first.NextCursor)
+	for name, writer := range map[string]*sql.DB{"Core connection": store.database(), "other connection": externalWriter} {
+		t.Run(name, func(t *testing.T) {
+			stop := make(chan struct{})
+			writerDone := make(chan error, 1)
+			progress := make(chan int)
+			go func() {
+				for count := 1; ; count++ {
+					select {
+					case <-stop:
+						writerDone <- nil
+						return
+					default:
+					}
+					_, err := writer.ExecContext(t.Context(), `UPDATE threads SET last_message_at=? WHERE id='unrelated'`, name+strconv.Itoa(count))
+					if err != nil {
+						writerDone <- err
+						return
+					}
+					if count%25 == 0 {
+						select {
+						case progress <- count:
+						default:
+						}
+					}
+				}
+			}()
+			defer func() {
+				close(stop)
+				require.NoError(t, <-writerDone)
+			}()
+			deadline := time.After(5 * time.Second)
+			start := time.Now()
+			for range 8 {
+				select {
+				case count := <-progress:
+					t.Logf("%d unrelated commits in %s", count, time.Since(start).Round(time.Millisecond))
+				case err := <-writerDone:
+					writerDone <- err
+					t.Fatalf("unrelated writer stopped: %v", err)
+				case <-deadline:
+					t.Fatal("unrelated writer did not continue")
+				}
+				second := getBoardLane(t, endpoint, query)
+				require.Len(t, second.Items, 1)
+				require.Equal(t, first.Revision, second.Revision)
+				require.Equal(t, 51, second.Total)
+			}
+		})
+	}
 }
 
 func TestBoardHTTPObserverBoundary(t *testing.T) {
@@ -348,13 +435,16 @@ func TestBoardPageEqualKeys(t *testing.T) {
 `)
 	require.NoError(t, err)
 	scope := boardScope{Status: "active", Filter: "current", Completed: true, Kind: "all"}
-	first, err := readBoardSnapshot(t.Context(), conn, scope, boardKey{}, "revision")
+	tx, err := conn.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
+	require.NoError(t, err)
+	defer tx.Rollback()
+	first, err := readBoardSnapshot(t.Context(), tx, scope, boardKey{}, "revision")
 	require.NoError(t, err)
 	require.Len(t, first.Items, 50)
 	require.Equal(t, boardKey{ID: "same", Type: "issue", CreatedAt: "earlier"}, first.Items[49].key())
 	cursor, err := parseBoardCursor(first.NextCursor, scope)
 	require.NoError(t, err)
-	second, err := readBoardSnapshot(t.Context(), conn, scope, cursor.After, "revision")
+	second, err := readBoardSnapshot(t.Context(), tx, scope, cursor.After, "revision")
 	require.NoError(t, err)
 	require.Len(t, second.Items, 1)
 	require.Equal(t, boardKey{ID: "same", Type: "ticket", CreatedAt: "earlier"}, second.Items[0].key())
@@ -364,7 +454,7 @@ func TestBoardPageEqualKeys(t *testing.T) {
 
 func TestBoardLaneUsesStatusOrderIndexes(t *testing.T) {
 	store, _ := startBoardHTTP(t, testStoreConfig(t))
-	conn, _, err := store.persistence.BoardReadConn(t.Context())
+	conn, err := store.database().Conn(t.Context())
 	require.NoError(t, err)
 	defer conn.Close()
 	for _, source := range boardSources {

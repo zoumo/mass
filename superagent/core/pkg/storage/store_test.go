@@ -1,12 +1,51 @@
 package storage
 
 import (
+	"database/sql"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestBoardRevisionAndRowsShareSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(t.Context(), Config{
+		DataDir: dir, RouterWorkspace: filepath.Join(dir, "router-workspace"),
+	}, OpenOptions{})
+	require.NoError(t, err)
+	defer store.Close()
+	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO issues(created_at,body,creation_key,creation_digest)
+ VALUES('created',json_object('title','before','status','active'),'issue','')`)
+	require.NoError(t, err)
+	dsn := url.URL{Scheme: "file", Path: filepath.Join(dir, "core.sqlite")}
+	writer, err := sql.Open("sqlite", dsn.String())
+	require.NoError(t, err)
+	defer writer.Close()
+	var before string
+	require.NoError(t, store.ReadBoard(t.Context(), func(_ *sql.Tx, revision string) error {
+		before = revision
+		return nil
+	}))
+	require.NoError(t, store.ReadBoard(t.Context(), func(tx *sql.Tx, revision string) error {
+		require.Equal(t, before, revision)
+		_, err := writer.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.title','after')`)
+		require.NoError(t, err)
+		var title string
+		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT body->>'$.title' FROM issues`).Scan(&title))
+		require.Equal(t, "before", title)
+		return nil
+	}))
+	require.NoError(t, store.ReadBoard(t.Context(), func(tx *sql.Tx, revision string) error {
+		require.NotEqual(t, before, revision)
+		var title string
+		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT body->>'$.title' FROM issues`).Scan(&title))
+		require.Equal(t, "after", title)
+		return nil
+	}))
+}
 
 func TestOpenAllowsMCPBridgeTempFiles(t *testing.T) {
 	baseCfg := func(dir string) Config {
