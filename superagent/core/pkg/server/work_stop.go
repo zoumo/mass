@@ -60,8 +60,8 @@ func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (
 
 func (s *Store) ticketHandoffRevision(ctx context.Context, b sessionpkg.SessionBinding) (int, error) {
 	var revision int
-	err := s.database().QueryRowContext(ctx, `SELECT json_extract(body,'$.revision') FROM tickets
- WHERE id=? AND issue_id=? AND `+ticketBindingID+`=?
+	err := s.database().QueryRowContext(ctx, `SELECT revision FROM work_items
+ WHERE type='ticket' AND id=? AND parent_id=? AND `+ticketBindingID+`=?
  AND NOT EXISTS(SELECT 1 FROM session_bindings WHERE role='ticket' AND owner_id=?
  AND json_extract(body,'$.stop.status') IN ('requested','dispatching'))`,
 		b.OwnerID, b.IssueID, b.ID, b.OwnerID).Scan(&revision)

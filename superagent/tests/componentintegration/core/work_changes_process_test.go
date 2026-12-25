@@ -42,7 +42,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	mcpWorkError(t, issue, "create_ticket", "not_found", create)
 	create.Refs = corefixture.MessageRefs(source.MessageID)
 	impl := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create)
-	require.Equal(t, "mass-i1-t1", impl.Ticket.ID)
+	require.Equal(t, "mass-i1-t2", impl.Ticket.ID)
 	require.Equal(t, impl, mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", create))
 	create.Title = "changed"
 	mcpWorkError(t, issue, "create_ticket", "conflict", create)

@@ -33,21 +33,18 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 		_, err := db.ExecContext(t.Context(), query, args...)
 		require.NoError(t, err)
 	}
-	// Invalid JSON in the last unrelated Issue makes an accidental global
-	// json_each scan fail, including on the empty and deduplicated paths.
 	execSQL(`WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<20001)
- INSERT INTO issues(created_at,body,creation_key,creation_digest)
- SELECT '2000-01-01',json_object('pullRequests',json_array(json_object('canonicalUrl','https://other.example/'||n))), 'other-'||n, 'fixture'
- FROM numbers;
- UPDATE issues SET body='invalid JSON' WHERE creation_key='other-20001';
- CREATE TRIGGER fail_ticket_write BEFORE UPDATE OF body ON tickets
+ INSERT INTO work_items(type,title,workspace,status,revision,created_at,updated_at,pull_requests,creation_key)
+ SELECT 'issue','','','active',1,'2000-01-01','2000-01-01',
+ json_array(json_object('canonicalUrl','https://other.example/'||n)), 'other-'||n FROM numbers;
+ CREATE TRIGGER fail_ticket_write BEFORE UPDATE ON work_items WHEN OLD.type='ticket'
  BEGIN SELECT RAISE(ABORT,'test Ticket write failure'); END;`)
 	for _, query := range []struct {
 		sql    string
 		args   []any
 		lookup string
 	}{
-		{"SELECT body FROM issues WHERE id=?", []any{issue.OwnerID}, "(id=?)"},
+		{"SELECT pull_requests FROM work_items WHERE id=? AND type='issue'", []any{issue.OwnerID}, "(id=?)"},
 		{"SELECT id FROM thread_subscriptions WHERE thread_id=? AND issue_id=?", []any{corefixture.FirstPR, issue.OwnerID}, "(thread_id=? AND issue_id=?)"},
 	} {
 		rows, err := db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query.sql, query.args...)

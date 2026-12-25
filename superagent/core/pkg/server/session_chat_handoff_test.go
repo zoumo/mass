@@ -46,7 +46,7 @@ func newChatHandoffSession(t *testing.T, pause string, offline bool, configure f
 	config := testStoreConfig(t)
 	b := sessionpkg.SessionBinding{
 		ID: "old", Role: "ticket", RuntimeType: "codex", State: "ready", Generation: 1,
-		OwnerID: "mass-i1-t1", TicketID: "mass-i1-t1", IssueID: "mass-i1",
+		OwnerID: "mass-i1-t2", TicketID: "mass-i1-t2", IssueID: "mass-i1",
 		Namespace: "ns", Name: "ticket", SessionID: "native", SessionUID: "uid",
 	}
 	var paused atomic.Bool
@@ -116,10 +116,8 @@ func newChatHandoffSession(t *testing.T, pause string, offline bool, configure f
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	config.Massd = &MassdConfig{Endpoint: "ws" + strings.TrimPrefix(endpoint.URL, "http") + "/jsonrpc"}
 	_, err = store.database().ExecContext(t.Context(), `
-INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest)
- VALUES(1,'a','a','{"id":"mass-i1"}','i','');
-INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,'a','a','{"id":"mass-i1-t1","revision":1}','t','');`)
+INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue',NULL,'','','active',1,'a','a','i'),
+ ('ticket','mass-i1','','','pending',1,'a','a','t');`)
 	require.NoError(t, err)
 	spec, err := json.Marshal(session.Spec)
 	require.NoError(t, err)
@@ -148,7 +146,7 @@ func chatControlWithContext(ctx context.Context, s *Server, id, body string) *ht
 func reopenChatTicket(t *testing.T, s *Server) {
 	t.Helper()
 	_, err := s.store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='pending',body=json_set(body,'$.state','pending','$.handoffPending',json('true'),'$.startEventId','new') WHERE id='old';
-UPDATE tickets SET body=json_set(body,'$.revision',2)`)
+UPDATE work_items SET revision=2 WHERE type='ticket'`)
 	require.NoError(t, err)
 }
 

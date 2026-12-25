@@ -56,11 +56,11 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	s, _ := newChatHandoff(t, "", false)
 	store := s.store
 	at := model.Now()
-	_, err := store.database().ExecContext(ctx, "UPDATE issues SET created_at=?,updated_at=?", at, at)
+	_, err := store.database().ExecContext(ctx, "UPDATE work_items SET created_at=?,updated_at=? WHERE type='issue'", at, at)
 	require.NoError(t, err)
-	_, err = store.database().ExecContext(ctx, `UPDATE tickets SET created_at=?,updated_at=?,body=json_set(body,'$.createdAt',?,'$.updatedAt',?,'$.issueId','mass-i1','$.status','active','$.workspace',?);
+	_, err = store.database().ExecContext(ctx, `UPDATE work_items SET created_at=?,updated_at=?,status='active',workspace=? WHERE type='ticket';
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
- VALUES('before-replace','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent','[{"id":"x","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`, at, at, at, at, t.TempDir())
+ VALUES('before-replace','ticket_session_started','issue','mass-i1','ticket','mass-i1-t2','now',1,'sent','[{"id":"x","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`, at, at, t.TempDir())
 	require.NoError(t, err)
 	request := sessionpkg.RecoveryRequest{SessionBindingID: "old", OperationID: "replace", Mode: "replace", Reconciliation: "reviewed", AcceptPossibleDuplicate: true}
 	op, b, _, err := store.beginRecovery(ctx, request)
@@ -91,7 +91,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	_, err = tx.ExecContext(ctx, "DELETE FROM internal_events WHERE event_id=?", handoffEventID(current))
 	require.NoError(t, err)
 	issue := sessionpkg.SessionBinding{OwnerID: "mass-i1", Role: "issue"}
-	req := ticketpkg.TicketRequest{TicketID: "mass-i1-t1", ExpectedRevision: 2, Content: ticketpkg.Markdown("send")}
+	req := ticketpkg.TicketRequest{TicketID: "mass-i1-t2", ExpectedRevision: 2, Content: ticketpkg.Markdown("send")}
 	_, ev, err := store.ticket.ApplyCommand(ctx, tx, ticketBindingFromCore(issue), issuepkg.Issue{ID: "mass-i1"}, "update", "send_to_ticket", ticketpkg.CreateTicketRequest{}, req)
 	require.NoError(t, err)
 	require.NoError(t, enqueueInternalEvent(ctx, tx, internalEventFromDelivery(ev)))

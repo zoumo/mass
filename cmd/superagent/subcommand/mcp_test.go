@@ -845,14 +845,12 @@ func testReplyIssueCommitThenDisconnect(t *testing.T, operationID json.RawMessag
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	binding := sessionpkg.SessionBinding{
-		ID: "binding-1", Role: "ticket", OwnerID: "mass-i1-t1", IssueID: "mass-i1", TicketID: "mass-i1-t1",
+		ID: "binding-1", Role: "ticket", OwnerID: "mass-i1-t2", IssueID: "mass-i1", TicketID: "mass-i1-t2",
 		State: "ready", SessionID: "reply-dedup-thread", SessionUID: "reply-dedup-uid",
 	}
-	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES(?,'{}','issue','')`, model.Now())
+	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO work_items(type,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue','','','active',1,?1,?1,'issue')`, model.Now())
 	require.NoError(t, err)
-	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES(?,1,?,'{"issueId":"mass-i1","status":"active"}','ticket','')`, binding.IssueID, model.Now())
+	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('ticket',?1,'','','active',1,?2,?2,'ticket')`, binding.IssueID, model.Now())
 	require.NoError(t, err)
 	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
  VALUES(?,?,?,1,?,'ticket-token','{}',?,?)`, binding.ID, binding.Role, binding.OwnerID, model.Now(), binding.State, string(mustMarshalJSON(t, binding)))

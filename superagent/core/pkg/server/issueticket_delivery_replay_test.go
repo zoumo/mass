@@ -343,8 +343,8 @@ func TestIssueTicketLateReplyGeneration(t *testing.T) {
 	server, _ := newChatHandoff(t, "", false)
 	store := server.store
 	at := model.Now()
-	_, err := store.database().ExecContext(ctx, `UPDATE issues SET created_at=?,updated_at=?;
- UPDATE tickets SET created_at=?,updated_at=?,body=json_set(body,'$.createdAt',?,'$.updatedAt',?,'$.issueId','mass-i1','$.status','active','$.workspace',?)`, at, at, at, at, at, at, t.TempDir())
+	_, err := store.database().ExecContext(ctx, `UPDATE work_items SET created_at=?,updated_at=? WHERE type='issue';
+ UPDATE work_items SET created_at=?,updated_at=?,status='active',workspace=? WHERE type='ticket'`, at, at, at, at, t.TempDir())
 	require.NoError(t, err)
 	op, old, _, err := store.beginRecovery(ctx, sessionpkg.RecoveryRequest{
 		SessionBindingID: "old", OperationID: "replace", Mode: "replace", Reconciliation: "reviewed", AcceptPossibleDuplicate: true,

@@ -184,7 +184,7 @@ func EnqueueEvent(ctx context.Context, tx *sql.Tx, d Event) error {
 	for _, r := range []Identity{d.Sender, d.Recipient} {
 		if r.Kind == "ticket" {
 			var owner string
-			err := tx.QueryRowContext(ctx, "SELECT issue_id FROM tickets WHERE id=?", r.TicketID).Scan(&owner)
+			err := tx.QueryRowContext(ctx, "SELECT parent_id FROM work_items WHERE type='ticket' AND id=?", r.TicketID).Scan(&owner)
 			if errors.Is(err, sql.ErrNoRows) {
 				return model.Problem("not_found", "ticket not found")
 			}
@@ -333,7 +333,7 @@ func RecoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT receiver_id FROM internal_events
  WHERE receiver_kind='ticket' AND delivery_status IN ('pending','dispatching')
  AND (kind<>'context_supplement' OR NOT EXISTS (
- SELECT 1 FROM tickets WHERE tickets.id=internal_events.receiver_id AND `+unfinishedTicket+`))`)
+ SELECT 1 FROM work_items WHERE type='ticket' AND work_items.id=internal_events.receiver_id AND `+unfinishedTicket+`))`)
 	if err != nil {
 		return err
 	}

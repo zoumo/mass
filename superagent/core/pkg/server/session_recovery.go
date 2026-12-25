@@ -19,8 +19,8 @@ func (s *Store) preparationRevision(ctx context.Context, b sessionpkg.SessionBin
 	switch b.Role {
 	case "issue":
 		var revision int
-		err := s.database().QueryRowContext(ctx, `SELECT body->>'$.revision' FROM issues
- WHERE id=? AND `+issuepkg.IssueBindingID+`=?`, b.OwnerID, b.ID).Scan(&revision)
+		err := s.database().QueryRowContext(ctx, `SELECT revision FROM work_items
+ WHERE type='issue' AND id=? AND `+issuepkg.IssueBindingID+`=?`, b.OwnerID, b.ID).Scan(&revision)
 		return revision, err
 	case "ticket":
 		return s.ticketHandoffRevision(ctx, b)

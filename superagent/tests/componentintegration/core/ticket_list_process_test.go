@@ -14,14 +14,14 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-const dropTicketQueryIndexes = `DROP INDEX tickets_issue_status;
-DROP INDEX tickets_unfinished;`
+const dropTicketQueryIndexes = `DROP INDEX work_items_parent_status_created;
+DROP INDEX work_items_unfinished;`
 
 func assertTicketQueryIndexes(t *testing.T, db *sql.DB, want int) {
 	t.Helper()
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_schema
- WHERE type='index' AND name IN ('tickets_issue_status','tickets_unfinished')`).Scan(&count))
+ WHERE type='index' AND name IN ('work_items_parent_status_created','work_items_unfinished')`).Scan(&count))
 	require.Equal(t, want, count)
 }
 
@@ -63,7 +63,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	const tied = "2026-01-01T00:00:00.000000000Z"
 	setCreatedAt := func(id string) {
 		t.Helper()
-		_, err := db.ExecContext(t.Context(), `UPDATE tickets SET created_at=?,body=json_set(body,'$.createdAt',?) WHERE id=?`, tied, tied, id)
+		_, err := db.ExecContext(t.Context(), `UPDATE work_items SET created_at=? WHERE type='ticket' AND id=?`, tied, id)
 		require.NoError(t, err)
 	}
 	setCreatedAt(first.ID)

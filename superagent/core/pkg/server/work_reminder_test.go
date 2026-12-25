@@ -141,19 +141,17 @@ func readyReminderTicket(t *testing.T) (*Server, sessionpkg.SessionBinding) {
 	server, _ := startCoreResourceFixture(t)
 	ctx := t.Context()
 	store := server.store
-	_, err := store.database().ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES('now','{"id":"mass-i1","status":"active"}','issue','');
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,'now','{"id":"mass-i1-t1","issueId":"mass-i1","status":"active","currentSessionBindingId":"current"}','ticket','')`)
+	_, err := store.database().ExecContext(ctx, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue',NULL,'','','active',1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','issue'),
+ ('ticket','mass-i1','','','active',1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','ticket')`)
 	require.NoError(t, err)
-	b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", IssueID: "mass-i1", TicketID: "mass-i1-t1", State: "ready", SessionID: "session", SessionUID: "uid", StartEventID: "B", Generation: 2}
+	b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t2", IssueID: "mass-i1", TicketID: "mass-i1-t2", State: "ready", SessionID: "session", SessionUID: "uid", StartEventID: "B", Generation: 2}
 	body, err := json.Marshal(b)
 	require.NoError(t, err)
 	_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES('current','ticket','mass-i1-t1',2,'now','current','{}','ready',?)`, string(body))
+ VALUES('current','ticket','mass-i1-t2',2,'now','current','{}','ready',?)`, string(body))
 	require.NoError(t, err)
 	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
- VALUES('B','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent',
+ VALUES('B','ticket_session_started','issue','mass-i1','ticket','mass-i1-t2','now',1,'sent',
  '[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
 	require.NoError(t, err)
 	return server, b

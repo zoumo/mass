@@ -26,7 +26,7 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-const currentCoreSchemaVersion = 41
+const currentCoreSchemaVersion = 42
 
 func TestCutoverDefaultAndSchema(t *testing.T) {
 	f := corefixture.New(t)
@@ -45,14 +45,14 @@ func TestCutoverDefaultAndSchema(t *testing.T) {
 const dropStartupQueryIndexes = dropTicketQueryIndexes + `
 DROP INDEX session_bindings_pending;
 DROP INDEX session_bindings_ready_owner;
-DROP INDEX issues_created_at;`
+DROP INDEX work_items_type_created;`
 
 func assertStartupQueryIndexes(t *testing.T, db *sql.DB, want int) {
 	t.Helper()
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_schema
  WHERE type='index' AND name IN ('session_bindings_pending','session_bindings_ready_owner',
- 'issues_created_at','tickets_issue_status','tickets_unfinished')`).Scan(&count))
+ 'work_items_type_created','work_items_parent_status_created','work_items_unfinished')`).Scan(&count))
 	require.Equal(t, want, count)
 }
 
@@ -89,7 +89,7 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 }
 
 func TestCutoverRejectsPriorSchemasWithoutWriting(t *testing.T) {
-	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40} {
+	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			f := corefixture.New(t)
 			require.NoError(t, os.MkdirAll(f.Data, 0o700))

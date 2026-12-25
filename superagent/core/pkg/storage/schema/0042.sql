@@ -19,15 +19,35 @@ CREATE TABLE trigger_messages (
 CREATE INDEX trigger_messages_thread ON trigger_messages(thread_id,accepted_at,id);
 CREATE INDEX trigger_messages_scheduled_task ON trigger_messages(scheduled_task_id,accepted_at,id) WHERE scheduled_task_id IS NOT NULL;
 CREATE INDEX trigger_messages_source ON trigger_messages(source,accepted_at,id);
-CREATE TABLE issues (
- updated_at TEXT NOT NULL DEFAULT '', meta TEXT NOT NULL DEFAULT '{}',
- seq INTEGER PRIMARY KEY AUTOINCREMENT,
- id TEXT GENERATED ALWAYS AS ('mass-i' || seq) STORED NOT NULL UNIQUE,
- created_at TEXT NOT NULL, body BLOB NOT NULL,
- creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
- unsubscribe_operations TEXT NOT NULL DEFAULT '{}',
- ticket_number INTEGER NOT NULL DEFAULT 0
+CREATE TABLE work_items (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT CHECK(seq>0),
+ type TEXT NOT NULL CHECK(type IN ('issue','ticket')),
+ parent_id TEXT,
+ parent_type TEXT GENERATED ALWAYS AS (CASE WHEN parent_id IS NOT NULL THEN 'issue' END) STORED,
+ id TEXT GENERATED ALWAYS AS (
+  CASE type WHEN 'issue' THEN 'mass-i' || seq ELSE parent_id || '-t' || seq END
+ ) STORED NOT NULL UNIQUE,
+ title TEXT NOT NULL, workspace TEXT NOT NULL,
+ summary TEXT CHECK(summary IS NULL OR json_type(summary)='object'),
+ status_content TEXT CHECK(status_content IS NULL OR json_type(status_content)='object'),
+ pull_requests TEXT NOT NULL DEFAULT '[]' CHECK(json_type(pull_requests)='array'),
+ status TEXT NOT NULL CHECK(status IN ('active','blocked','completed','canceled') OR (type='ticket' AND status='pending')),
+ revision INTEGER NOT NULL CHECK(revision>=1),
+ creation_key TEXT NOT NULL CHECK(length(creation_key)>0),
+ meta TEXT NOT NULL DEFAULT '{}' CHECK(json_type(meta)='object'),
+ extra_info TEXT NOT NULL DEFAULT '{}' CHECK(json_type(extra_info)='object'),
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ unsubscribe_operations TEXT NOT NULL DEFAULT '{}' CHECK(json_type(unsubscribe_operations)='object'),
+ ticket_template TEXT,
+ ticket_execution_profile TEXT CHECK(ticket_execution_profile IS NULL OR json_type(ticket_execution_profile)='object'),
+ CHECK((type='issue') = (parent_id IS NULL)),
+ CHECK(type='ticket' OR (ticket_template IS NULL AND ticket_execution_profile IS NULL)),
+ UNIQUE(id,type), UNIQUE(type,creation_key),
+ FOREIGN KEY(parent_id,parent_type) REFERENCES work_items(id,type)
 );
+CREATE TRIGGER immutable_work_item BEFORE UPDATE ON work_items
+ WHEN OLD.seq IS NOT NEW.seq OR OLD.type IS NOT NEW.type OR OLD.parent_id IS NOT NEW.parent_id
+ BEGIN SELECT RAISE(ABORT,'work item identity is immutable'); END;
 CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, spec BLOB NOT NULL, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL,
  recovery_operations TEXT NOT NULL DEFAULT '{}',
  session_id TEXT GENERATED ALWAYS AS (nullif(body->>'$.sessionId','')) STORED,
@@ -47,27 +67,18 @@ CREATE TRIGGER immutable_binding BEFORE UPDATE ON session_bindings
  OR (OLD.session_uid IS NOT NULL AND (NEW.body->>'$.sessionUid' IS NOT OLD.session_uid OR NEW.body->>'$.sessionId' IS NOT OLD.session_id))
  OR (OLD.retired_at IS NOT NULL AND NEW.body->>'$.retiredAt' IS NOT OLD.retired_at)
  BEGIN SELECT RAISE(ABORT,'binding identity is immutable'); END;
-CREATE TABLE tickets (
- updated_at TEXT NOT NULL DEFAULT '', meta TEXT NOT NULL DEFAULT '{}',
- seq INTEGER PRIMARY KEY AUTOINCREMENT, issue_id TEXT NOT NULL REFERENCES issues(id),
- number INTEGER NOT NULL CHECK(number>0),
- id TEXT GENERATED ALWAYS AS (issue_id || '-t' || number) STORED NOT NULL UNIQUE,
- created_at TEXT NOT NULL, body BLOB NOT NULL,
- creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
- UNIQUE(issue_id,number)
-);
-CREATE INDEX tickets_issue ON tickets(issue_id,created_at,id);
 CREATE INDEX session_bindings_stop ON session_bindings(id) WHERE json_extract(body,'$.stop.status')='requested';
 CREATE TABLE scheduled_tasks (
  seq INTEGER PRIMARY KEY AUTOINCREMENT,
  id TEXT GENERATED ALWAYS AS ('mass-st' || seq) STORED NOT NULL UNIQUE,
- owner_type TEXT CHECK(owner_type='issue'), owner_id TEXT REFERENCES issues(id),
+ owner_type TEXT CHECK(owner_type='issue'), owner_id TEXT,
  created_at TEXT NOT NULL, schedule_anchor TEXT NOT NULL, deleted_at TEXT, body BLOB NOT NULL,
  status TEXT GENERATED ALWAYS AS (body->>'$.status') STORED NOT NULL CHECK(status IN ('active','paused','completed')),
  next_run_at TEXT GENERATED ALWAYS AS (body->>'$.nextRunAt') STORED,
  creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
  CHECK((owner_type IS NULL) = (owner_id IS NULL)),
- CHECK((status='active') = (next_run_at IS NOT NULL))
+ CHECK((status='active') = (next_run_at IS NOT NULL)),
+ FOREIGN KEY(owner_id,owner_type) REFERENCES work_items(id,type)
 );
 CREATE INDEX scheduled_tasks_owner ON scheduled_tasks(owner_type,owner_id,created_at,id) WHERE deleted_at IS NULL;
 CREATE INDEX scheduled_tasks_due ON scheduled_tasks(next_run_at,seq) WHERE status='active' AND deleted_at IS NULL;
@@ -107,8 +118,10 @@ CREATE UNIQUE INDEX internal_events_return ON internal_events(json_extract(refs,
 CREATE UNIQUE INDEX internal_events_route_key ON internal_events(route_key) WHERE route_key IS NOT NULL;
 CREATE TABLE thread_subscriptions (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
- thread_id TEXT NOT NULL REFERENCES threads(id), issue_id TEXT NOT NULL REFERENCES issues(id),
- created_at TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(thread_id,issue_id)
+ thread_id TEXT NOT NULL REFERENCES threads(id), issue_id TEXT NOT NULL,
+ issue_type TEXT GENERATED ALWAYS AS ('issue') STORED,
+ created_at TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(thread_id,issue_id),
+ FOREIGN KEY(issue_id,issue_type) REFERENCES work_items(id,type)
 );
 CREATE INDEX subscriptions_issue ON thread_subscriptions(issue_id,thread_id);
 

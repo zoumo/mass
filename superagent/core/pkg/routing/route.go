@@ -40,7 +40,7 @@ func (s *Service) acceptRoute(ctx context.Context, tx *sql.Tx, message model.Mes
 	} else if policy == "direct" {
 		query := "SELECT issue_id FROM thread_subscriptions WHERE thread_id=?"
 		if message.Scheduled != nil {
-			query += ` AND EXISTS(SELECT 1 FROM issues WHERE id=thread_subscriptions.issue_id AND body->>'$.status' IN ('active','blocked'))`
+			query += ` AND EXISTS(SELECT 1 FROM work_items WHERE type='issue' AND id=thread_subscriptions.issue_id AND status IN ('active','blocked'))`
 		}
 		rows, err := tx.QueryContext(ctx, query+" ORDER BY seq", message.ThreadID)
 		if err != nil {
@@ -217,7 +217,7 @@ func (s *Service) routeTargets(ctx context.Context, tx *sql.Tx, result *RouteDec
 				return model.Problem("unavailable", "Issue creation is not configured")
 			}
 			key := model.CreationKey("issue", strconv.Itoa(i), result.OperationID)
-			id, err := s.createIssue(ctx, tx, key, result.ID, *target.Create, result.CreatedAt)
+			id, err := s.createIssue(ctx, tx, key, *target.Create, result.CreatedAt)
 			if err != nil {
 				return err
 			}
@@ -345,7 +345,7 @@ func (s *Service) UnsubscribeThread(ctx context.Context, binding delivery.Bindin
 	}
 	path := "$." + model.CreationKey("unsubscribe", binding.OwnerID, operationID)
 	var previous sql.NullString
-	if err := tx.QueryRowContext(ctx, "SELECT json_extract(unsubscribe_operations,?) FROM issues WHERE id=?", path, binding.OwnerID).Scan(&previous); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT json_extract(unsubscribe_operations,?) FROM work_items WHERE type='issue' AND id=?", path, binding.OwnerID).Scan(&previous); err != nil {
 		return nil, storageError()
 	}
 	if previous.Valid {
@@ -364,7 +364,7 @@ func (s *Service) UnsubscribeThread(ctx context.Context, binding delivery.Bindin
 		if count == 0 {
 			return nil, model.Problem("not_found", "subscription not found")
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE issues SET unsubscribe_operations=json_set(unsubscribe_operations,?,?) WHERE id=?", path, threadID, binding.OwnerID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE work_items SET unsubscribe_operations=json_set(unsubscribe_operations,?,?) WHERE type='issue' AND id=?", path, threadID, binding.OwnerID); err != nil {
 			return nil, storageError()
 		}
 		if err := tx.Commit(); err != nil {

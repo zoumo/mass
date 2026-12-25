@@ -4,14 +4,14 @@ import _ "embed"
 
 const (
 	// SchemaVersion identifies the physical Core database format.
-	SchemaVersion = 41
+	SchemaVersion = 42
 	// ApplicationID identifies databases owned by Core storage.
 	ApplicationID uint32 = 1398096210
 )
 
 // Schema initializes a fresh Core store with the current physical format.
 //
-//go:embed schema/0041.sql
+//go:embed schema/0042.sql
 var Schema string
 
 // TraceAssociationSchema adds optional trace association persistence.
@@ -45,11 +45,16 @@ var queryIndexNames = []string{
 	"session_bindings_stop_readback",
 	"session_bindings_pending",
 	"session_bindings_ready_owner",
-	"issues_created_at",
-	"tickets_issue_status",
-	"tickets_unfinished",
+	"work_items_type_seq",
+	"work_items_parent_seq",
+	"work_items_type_status_seq",
+	"work_items_type_created",
+	"work_items_parent_created",
+	"work_items_type_status_created",
+	"work_items_parent_status_created",
+	"work_items_unfinished",
 	"outbox_delivery_pending",
 	"outbox_delivery_retry",
-	"issues_updated_at",
-	"tickets_updated_at",
+	"work_items_type_updated",
+	"work_items_updated",
 }

@@ -15,8 +15,8 @@ func after(d time.Duration) string {
 func ScheduleArchives(ctx context.Context, tx *sql.Tx, value Issue, eventID string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.archive',
  json_object('operationId',?1||':'||id,'expectedRevision',CASE role WHEN 'issue' THEN ?2
- ELSE (SELECT body->>'$.revision' FROM tickets WHERE id=owner_id) END,'nextAttemptAt',?3))
- WHERE (role='issue' AND owner_id=?4 OR role='ticket' AND owner_id IN (SELECT id FROM tickets WHERE issue_id=?4))
+ ELSE (SELECT revision FROM work_items WHERE type='ticket' AND id=owner_id) END,'nextAttemptAt',?3))
+ WHERE (role='issue' AND owner_id=?4 OR role='ticket' AND owner_id IN (SELECT id FROM work_items WHERE type='ticket' AND parent_id=?4))
  AND (session_uid IS NOT NULL OR body->>'$.preparationStarted')`, eventID, value.Revision, after(time.Second), value.ID)
 	return err
 }

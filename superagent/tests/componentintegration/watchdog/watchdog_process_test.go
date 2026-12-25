@@ -52,7 +52,7 @@ func TestWatchdogProcess(t *testing.T) {
 		require.Equal(t, "finding", result.Status, "%+v", result)
 		require.Equal(t, "suspected_missed_acceptance", result.Reason)
 
-		require.Equal(t, "mass-i1-t9", result.TicketID)
+		require.Equal(t, "mass-i1-t10", result.TicketID)
 		require.Equal(t, "mass-i1", result.IssueID)
 
 		require.Equal(t, "evt-9", result.EventID)

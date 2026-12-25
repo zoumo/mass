@@ -11,7 +11,7 @@ import (
 )
 
 // Seek the partial index for both completion and cancellation.
-const unfinishedTicketsInIssue = "FROM tickets INDEXED BY tickets_unfinished WHERE issue_id=? AND " + unfinishedTicket
+const unfinishedTicketsInIssue = "FROM work_items INDEXED BY work_items_unfinished WHERE type='ticket' AND parent_id=? AND " + unfinishedTicket
 
 // sessionpkg.BindingClose records verified resource release separately from observation of
 // a particular native turn. Never infer a turn outcome from this resource fact.

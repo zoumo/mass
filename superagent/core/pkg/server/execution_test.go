@@ -280,14 +280,15 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	s, err := OpenStore(ctx, config, TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
-	ticket := ticketpkg.Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CreatedAt: model.Now(), Revision: 1, Status: "active", Workspace: t.TempDir(), ExecutionProfile: ticketProfileFromCore(config.Sessions.Issue)}
+	ticket := ticketpkg.Ticket{ID: "mass-i1-t2", IssueID: "mass-i1", CreatedAt: model.Now(), Revision: 1, Status: "active", Workspace: t.TempDir(), ExecutionProfile: ticketProfileFromCore(config.Sessions.Issue)}
 	tx, err := s.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES(?,'{"id":"mass-i1","status":"active"}','issue','');
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,?,'{}','ticket','')`, ticket.CreatedAt, ticket.CreatedAt)
+	profile, err := json.Marshal(ticket.ExecutionProfile)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(ctx, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key,ticket_execution_profile)
+ VALUES('issue',NULL,'','','active',1,?1,?1,'issue',NULL),
+ ('ticket','mass-i1','',?2,'active',1,?1,?1,'ticket',?3)`, ticket.CreatedAt, ticket.Workspace, string(profile))
 	require.NoError(t, err)
 	owner := sessionpkg.SessionBinding{Role: "issue", OwnerID: ticket.IssueID}
 	b, err := s.createTicketBinding(ctx, tx, ticket, model.Now(), "first")
@@ -467,7 +468,7 @@ func TestReconciliationRejectsUnclaimedInputFromOldIssueRevision(t *testing.T) {
 	tx, err := store.beginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	issueID, err := store.issue.Create(ctx, tx, "revision-race", "", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, model.Now())
+	issueID, err := store.issue.Create(ctx, tx, "revision-race", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, model.Now())
 	require.NoError(t, err)
 	issue, err := issuepkg.Read(ctx, tx, issueID)
 	require.NoError(t, err)
@@ -503,7 +504,7 @@ func TestReconciliationLateReceiptOnlySettlesItsAttempt(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
- VALUES('late','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1',?,1,'dispatching',
+ VALUES('late','ticket_session_update','issue','mass-i1','ticket','mass-i1-t2',?,1,'dispatching',
  '[{"id":"original","bindingId":"old"},{"id":"current","bindingId":"new"}]')`, model.Now())
 	require.NoError(t, err)
 	batch := internalEventBatch{bindingID: "old", items: []internalEvent{{ID: "late"}}}
@@ -685,8 +686,7 @@ func TestIssueArchiveIgnoresLateInputReceipts(t *testing.T) {
 	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	_, err = store.database().ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES('now','{"status":"completed","revision":2}','key','digest');
+	_, err = store.database().ExecContext(ctx, `INSERT INTO work_items(type,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue','','','completed',2,'now','now','key');
  INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
  VALUES('current','issue','mass-i1',2,'now','unused','{}','pending','{}');
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)

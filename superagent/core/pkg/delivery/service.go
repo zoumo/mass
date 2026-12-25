@@ -82,36 +82,13 @@ type TicketFacts struct {
 }
 
 func readIssue(ctx context.Context, tx *sql.Tx, id string) (IssueFacts, error) {
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT body FROM issues WHERE id=?`, id).Scan(&raw); err != nil {
-		if err == sql.ErrNoRows {
-			return IssueFacts{}, model.Problem("not_found", "resource not found")
-		}
-		return IssueFacts{}, storageError()
-	}
-	var value IssueFacts
-	if json.Unmarshal(raw, &value) != nil {
-		return value, storageError()
-	}
-	value.ID = id
-	return value, nil
+	return storage.ReadWorkItem[IssueFacts](ctx, tx, storage.WorkItemProjection, "issue", id, "")
 }
 
 func readTicket(ctx context.Context, tx *sql.Tx, id string) (TicketFacts, error) {
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT body FROM tickets WHERE id=?`, id).Scan(&raw); err != nil {
-		if err == sql.ErrNoRows {
-			return TicketFacts{}, model.Problem("not_found", "resource not found")
-		}
-		return TicketFacts{}, storageError()
-	}
-	var value TicketFacts
-	if json.Unmarshal(raw, &value) != nil {
-		return value, storageError()
-	}
-	value.ID = id
-	_ = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT id FROM session_bindings WHERE role='ticket' AND owner_id=tickets.id AND retired_at IS NULL),'') FROM tickets WHERE id=?`, id).Scan(&value.CurrentBindingID)
-	return value, nil
+	const projection = `json_patch(` + storage.WorkItemProjection + `,json_object(
+ 'issueId',work_items.parent_id,'currentBindingId',` + storage.CurrentWorkBindingID + `))`
+	return storage.ReadWorkItem[TicketFacts](ctx, tx, projection, "ticket", id, "")
 }
 
 func checkBinding(ctx context.Context, tx *sql.Tx, b Binding) error {
@@ -158,7 +135,7 @@ func readJSON(ctx context.Context, tx *sql.Tx, query string, dest any, args ...a
 }
 
 func scheduleFollowupArchive(ctx context.Context, tx *sql.Tx, bindingID, eventID string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.archive',json_object('operationId',?1||':'||id,'expectedRevision',(SELECT body->>'$.revision' FROM issues WHERE id=session_bindings.owner_id),'nextAttemptAt',?3)) WHERE role='issue' AND id=?2 AND retired_at IS NULL AND EXISTS(SELECT 1 FROM issues WHERE id=session_bindings.owner_id AND body->>'$.status'='completed')`, eventID, bindingID, model.Now())
+	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.archive',json_object('operationId',?1||':'||id,'expectedRevision',(SELECT revision FROM work_items WHERE type='issue' AND id=session_bindings.owner_id),'nextAttemptAt',?3)) WHERE role='issue' AND id=?2 AND retired_at IS NULL AND EXISTS(SELECT 1 FROM work_items WHERE type='issue' AND id=session_bindings.owner_id AND status='completed')`, eventID, bindingID, model.Now())
 	return err
 }
 
@@ -173,7 +150,7 @@ func (t TicketFacts) MarshalAgentPromptJSON() ([]byte, error) {
 	return json.Marshal(map[string]any{"id": t.ID, "title": t.Title, "revision": t.Revision, "status": t.Status})
 }
 
-const unfinishedTicket = `json_extract(body,'$.status') NOT IN ('completed','canceled')`
+const unfinishedTicket = `status NOT IN ('completed','canceled')`
 
 func errorCode(err error) string {
 	if e, ok := errors.AsType[*model.Error](err); ok {

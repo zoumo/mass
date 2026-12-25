@@ -4,10 +4,9 @@ package ent
 
 import (
 	"github.com/zoumo/mass/superagent/core/internal/ent/internalevent"
-	"github.com/zoumo/mass/superagent/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/core/internal/ent/schema"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
-	"github.com/zoumo/mass/superagent/core/internal/ent/ticket"
+	"github.com/zoumo/mass/superagent/core/internal/ent/workitem"
 )
 
 // The init function reads all schema descriptors with runtime code
@@ -20,22 +19,36 @@ func init() {
 	internaleventDescRefs := internaleventFields[8].Descriptor()
 	// internalevent.DefaultRefs holds the default value on creation for the refs field.
 	internalevent.DefaultRefs = internaleventDescRefs.Default.(string)
-	issueFields := schema.Issue{}.Fields()
-	_ = issueFields
-	// issueDescTicketNumber is the schema descriptor for ticket_number field.
-	issueDescTicketNumber := issueFields[6].Descriptor()
-	// issue.DefaultTicketNumber holds the default value on creation for the ticket_number field.
-	issue.DefaultTicketNumber = issueDescTicketNumber.Default.(int64)
 	sessionbindingFields := schema.SessionBinding{}.Fields()
 	_ = sessionbindingFields
 	// sessionbindingDescNextAttemptAt is the schema descriptor for next_attempt_at field.
 	sessionbindingDescNextAttemptAt := sessionbindingFields[13].Descriptor()
 	// sessionbinding.DefaultNextAttemptAt holds the default value on creation for the next_attempt_at field.
 	sessionbinding.DefaultNextAttemptAt = sessionbindingDescNextAttemptAt.Default.(string)
-	ticketFields := schema.Ticket{}.Fields()
-	_ = ticketFields
-	// ticketDescNumber is the schema descriptor for number field.
-	ticketDescNumber := ticketFields[2].Descriptor()
-	// ticket.NumberValidator is a validator for the "number" field. It is called by the builders before save.
-	ticket.NumberValidator = ticketDescNumber.Validators[0].(func(int64) error)
+	workitemFields := schema.WorkItem{}.Fields()
+	_ = workitemFields
+	// workitemDescPullRequests is the schema descriptor for pull_requests field.
+	workitemDescPullRequests := workitemFields[9].Descriptor()
+	// workitem.DefaultPullRequests holds the default value on creation for the pull_requests field.
+	workitem.DefaultPullRequests = workitemDescPullRequests.Default.(string)
+	// workitemDescRevision is the schema descriptor for revision field.
+	workitemDescRevision := workitemFields[11].Descriptor()
+	// workitem.RevisionValidator is a validator for the "revision" field. It is called by the builders before save.
+	workitem.RevisionValidator = workitemDescRevision.Validators[0].(func(int) error)
+	// workitemDescCreationKey is the schema descriptor for creation_key field.
+	workitemDescCreationKey := workitemFields[12].Descriptor()
+	// workitem.CreationKeyValidator is a validator for the "creation_key" field. It is called by the builders before save.
+	workitem.CreationKeyValidator = workitemDescCreationKey.Validators[0].(func(string) error)
+	// workitemDescMeta is the schema descriptor for meta field.
+	workitemDescMeta := workitemFields[13].Descriptor()
+	// workitem.DefaultMeta holds the default value on creation for the meta field.
+	workitem.DefaultMeta = workitemDescMeta.Default.(string)
+	// workitemDescExtraInfo is the schema descriptor for extra_info field.
+	workitemDescExtraInfo := workitemFields[14].Descriptor()
+	// workitem.DefaultExtraInfo holds the default value on creation for the extra_info field.
+	workitem.DefaultExtraInfo = workitemDescExtraInfo.Default.(string)
+	// workitemDescUnsubscribeOperations is the schema descriptor for unsubscribe_operations field.
+	workitemDescUnsubscribeOperations := workitemFields[17].Descriptor()
+	// workitem.DefaultUnsubscribeOperations holds the default value on creation for the unsubscribe_operations field.
+	workitem.DefaultUnsubscribeOperations = workitemDescUnsubscribeOperations.Default.(string)
 }

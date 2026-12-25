@@ -36,8 +36,7 @@ type Store struct {
 }
 
 const (
-	ticketStatus     = `json_extract(body,'$.status')`
-	unfinishedTicket = ticketStatus + ` NOT IN ('completed','canceled')`
+	unfinishedTicket = `status NOT IN ('completed','canceled')`
 )
 
 func storageError() *model.Error {
@@ -99,8 +98,8 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 	s.routingService = routing.New(routing.Options{
 		Persistence: persistence,
 		Lock:        &s.mu,
-		CreateIssue: func(ctx context.Context, tx *sql.Tx, key, digest string, n routing.NewIssue, at string) (string, error) {
-			return s.issue.Create(ctx, tx, key, digest, issuepkg.CreateRequest{Title: n.Title, Workspace: n.Workspace}, at)
+		CreateIssue: func(ctx context.Context, tx *sql.Tx, key string, n routing.NewIssue, at string) (string, error) {
+			return s.issue.Create(ctx, tx, key, issuepkg.CreateRequest{Title: n.Title, Workspace: n.Workspace}, at)
 		},
 		Trace: routing.TraceHooks{
 			StartOperation:   s.telemetry.startOperation,
