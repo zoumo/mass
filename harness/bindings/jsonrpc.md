@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex"
-  at: "2026-12-18T04:08:21+08:00"
+  at: "2026-12-25T19:25:00+00:00"
 ---
 
 # JSON-RPC 业务协议
@@ -55,7 +55,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
   "id": "1",
   "method": "initialize",
   "params": {
-    "protocolVersion": "3",
+    "protocolVersion": "4",
     "clientInfo": {"name": "massctl", "version": "example"}
   }
 }
@@ -66,18 +66,18 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
   "jsonrpc": "2.0",
   "id": "1",
   "result": {
-    "protocolVersion": "3",
+    "protocolVersion": "4",
     "serverInfo": {"name": "mass", "version": "example"}
   }
 }
 ```
 
 - `protocolVersion` 必填；clientInfo 可选，提供时 name/version 必填。serverInfo 必填。
-- 两端只接受精确版本 `"3"`。服务端收到其他版本时返回 `-32001`，附带 `unsupported_protocol_version`，随后关闭连接。客户端收到其他版本的成功响应时拒绝初始化并关闭连接。客户端不得静默换协议重发业务请求。
+- 两端只接受精确版本 `"4"`。服务端收到其他版本时返回 `-32001`，附带 `unsupported_protocol_version`，随后关闭连接。客户端收到其他版本的成功响应时拒绝初始化并关闭连接。客户端不得静默换协议重发业务请求。
 - 未初始化的业务请求返回协议错误，不调用 Service。重复 initialize 返回协议错误，不重置连接或已有订阅。
 - 初始化成功响应必须先完成本地发送排序，连接才允许业务派发。客户端必须等到成功响应后再发业务请求，不流水发送初始化和业务。
 - initialize 不创建 Session、不启动 Runtime、不补历史。成功只证明协议入口已就绪。
-- v3 方法集固定且必须完整实现。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
+- v4 方法集固定且必须完整实现。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
 - Runtime spec 的 `tools` 提供默认工具选项。Session spec 和 `session/load` 的 `tools` 提供显式覆盖。Session 在附着成功后提供 `effectiveTools`，同时返回 `elicitation` 和 `restrictLocal` 两个布尔字段。
 - 破坏性协议变更升级 protocolVersion；软件版本、业务合同版本与原生 Agent 版本不能替代它。
 
@@ -137,7 +137,7 @@ runtime/update 仍完整替换 spec；create/resume/load 仍使用 Runtime Sessi
 
 `session/archive` 和 `session/resume` 的请求参数及其嵌套固定字段区分大小写。字段名大小写有误时返回 `-32602`，即使同时提供了正确字段名。服务端在关闭会话、解档或派发输入之前拒绝请求。`session/archive` 的 `force` 可省略，默认值为 `false`，传入 `null` 或其他非布尔值返回 `-32602`。
 
-`session/resume` 的 `input.requireUnarchived` 为可选布尔值。自动重连传 `true`，MASS 或 Codex 原生会话已归档时返回 `conflict/session_archived`。显式恢复可省略或传 `false`。传入 `null` 或其他类型返回 `-32602`。
+`session/resume` 成功后按[归档规则](../modules/service/session.md#session-归档)恢复可见性。请求携带未知固定字段时返回 `-32602`。
 
 显式输入的结果随已恢复的 Session 返回。例如原生已发送但响应超时时，`result` 除 Session 字段外包含以下字段。Go 客户端通过 `ResumeSessionWithOptions` 接收 `SessionResume`，要求提供 `*SessionResumed` 输出。调用者检查 `initialInputError` 和回执，缺少可确认的结果时按未知处理。仅核对连接时省略 `initialInput`。
 

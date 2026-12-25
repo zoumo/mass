@@ -105,6 +105,15 @@ func (s *Store) checkPreparation(ctx context.Context, tx *sql.Tx, saved, b sessi
 
 var diagnosticToken = regexp.MustCompile(`^[a-z][a-z0-9_]{0,79}$`)
 
+func automaticRecovery(b sessionpkg.SessionBinding) *sessionpkg.Recovery {
+	id := model.NewID("recovery")
+	request := sessionpkg.RecoveryRequest{OperationID: id, SessionBindingID: b.ID, Mode: "automatic"}
+	return &sessionpkg.Recovery{
+		RecoveryRequest: request,
+		ID:              id, CreatedAt: model.Now(), Status: "observing", SessionID: b.SessionID, SessionUID: b.SessionUID,
+	}
+}
+
 func temporaryResumeRejection(err error) bool {
 	op, ok := errors.AsType[*runtime.OperationError](err)
 	return ok && op.Code == "conflict" && (op.Reason == runtime.ResumeReasonCapacity || op.Reason == runtime.ResumeReasonRuntimeUnavailable)

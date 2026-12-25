@@ -4,6 +4,12 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Upgrade MASS JSON-RPC from v3 to v4
+
+Upgrade massd and its clients, including massctl and Superagent Core, together.
+Initialize with protocol version `4` and omit `input.requireUnarchived` from
+`session/resume`. Resume restores the original session and may unarchive it.
+
 ## Migrate MASS JSON-RPC methods
 
 Upgrade clients and servers together. Use a slash between the resource and
