@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { Context } from '@opentelemetry/api'
-import { errorText, ObserverReadError, readObserver, useRefresh, viewHref, type BoardPosition } from './observer'
+import { errorText, ObserverReadError, readObserver, useRefresh, viewHref } from './observer'
 import type { BoardScroll } from './boardScroll'
 import { measureView } from './telemetry'
 
@@ -22,7 +23,8 @@ type LanePage = { revision: string; total: number; baseTotal: number; items: Boa
 export type BoardLane = LanePage & { pages: number; cursors: ReadonlySet<string> }
 type BoardSnapshot = { revision: string; lanes: LaneMap<BoardLane> }
 type LaneRequest = { loading?: boolean; error?: string; retry?: 'page' | 'board' }
-type SavedPosition = BoardScroll | BoardPosition | null | undefined
+type RestorePosition = BoardScroll & { card?: string }
+type BoardReplacement = { position: RestorePosition; saveScroll: () => void }
 type RestoreMatches = ReadonlyMap<string, 'missing' | 'unlocated'>
 type BoardState = {
   snapshot?: BoardSnapshot
@@ -38,7 +40,6 @@ const empty: BoardState = { lanes: {}, requests: {} }
 const cache = new Map<string, BoardSnapshot>()
 const cacheSize = 8
 const retryDelays = [0, 150, 300]
-const restoreExtraPages = 2
 
 function cacheBoard(query: string, snapshot: BoardSnapshot) {
   cache.delete(query)
@@ -61,38 +62,37 @@ function canContinue(state: BoardState) {
   return !state.error || Boolean(state.partial)
 }
 
+function unlocatedCards(position: RestorePosition | null | undefined, lanes: LaneMap<BoardLane>) {
+  const cards = new Set<string>()
+  if (position?.card) cards.add(position.card)
+  for (const lane of position?.lanes ?? []) {
+    if (lane.anchor) cards.add(lane.anchor.card)
+  }
+  for (const lane of Object.values(lanes)) {
+    for (const item of lane.items) {
+      if (!cards.size) return cards
+      cards.delete(viewHref(item.type, item.id))
+    }
+  }
+  return cards
+}
+
 function createBoardReader(
   query: string,
-  position: SavedPosition,
+  position: RestorePosition | null | undefined,
   publish: (state: BoardState) => void,
-  beforeReplace: () => void,
+  captureReplacement: () => BoardReplacement | undefined,
 ) {
   const controller = new AbortController()
   const { signal } = controller
   const cached = cache.get(query)
-  const selection = position && 'card' in position ? position : undefined
-  let restore = boardLanes.map((_, index) => {
-    const lane = position?.lanes?.[index]
-    const cards = new Set<string>()
-    if (lane?.anchor) cards.add(lane.anchor.card)
-    if (selection?.selection?.lane === index) cards.add(selection.card)
-    return { pages: lane?.pages ?? 1, cards }
-  })
-  function unlocatedCards(lanes: LaneMap<BoardLane>) {
-    const cards = new Set(restore.flatMap(target => Array.from(target.cards)))
-    for (const lane of Object.values(lanes)) {
-      for (const item of lane.items) {
-        if (!cards.size) return cards
-        cards.delete(viewHref(item.type, item.id))
-      }
-    }
-    return cards
-  }
+  let restore = position
+
   function needsRestore(lanes: LaneMap<BoardLane>) {
     return boardLanes.some(({ status }, index) => {
       const lane = lanes[status]
-      return lane?.nextCursor && lane.pages < (restore[index]?.pages ?? 1)
-    }) || (Object.values(lanes).some(lane => lane.nextCursor) && unlocatedCards(lanes).size > 0)
+      return lane?.nextCursor && lane.pages < (restore?.lanes?.[index]?.pages ?? 1)
+    }) || (Object.values(lanes).some(lane => lane.nextCursor) && unlocatedCards(restore, lanes).size > 0)
   }
   let state = cached ? { ...empty, lanes: cached.lanes, snapshot: cached, restoring: needsRestore(cached.lanes) } : empty
   let refreshing = false
@@ -112,13 +112,19 @@ function createBoardReader(
     update({ requests: { ...state.requests, [status]: request } })
   }
 
-  function commit(snapshot: BoardSnapshot, replace: boolean, restoreMatches?: RestoreMatches) {
+  function commit(snapshot: BoardSnapshot, replacement?: { matches: RestoreMatches; saveScroll?: () => void }) {
     if (signal.aborted) return
-    if (replace && state.snapshot) beforeReplace()
     cacheBoard(query, snapshot)
-    update({ snapshot, lanes: snapshot.lanes, ...(replace && {
-      requests: {}, error: undefined, partial: false, restoring: false, restoreMatches,
+    const publishSnapshot = () => update({ snapshot, lanes: snapshot.lanes, ...(replacement && {
+      requests: {}, error: undefined, partial: false, restoring: false, restoreMatches: replacement.matches,
     }) })
+    if (replacement?.saveScroll) {
+      replacement.saveScroll()
+      // Commit against the same focus and scroll state that determined the recovery targets.
+      flushSync(publishSnapshot)
+    } else {
+      publishSnapshot()
+    }
   }
 
   async function page(status: Status, cursor: string | undefined, parent?: Context) {
@@ -143,46 +149,91 @@ function createBoardReader(
     }
   }
 
-  async function locateMissing(lanes: LaneMap<BoardLane>, revision: string): Promise<RestoreMatches> {
-    const unlocated = Array.from(unlocatedCards(lanes))
-    if (!unlocated.length) return new Map()
+  async function recoverCards(
+    cards: Set<string>,
+    lanes: LaneMap<BoardLane>,
+    revision: string,
+    matches: Map<string, 'missing' | 'unlocated'>,
+    parent?: Context,
+  ) {
     if (Object.values(lanes).every(lane => !lane.nextCursor)) {
-      return new Map(unlocated.map(card => [card, 'missing']))
+      for (const card of cards) matches.set(card, 'missing')
+      return
     }
-    // A complete current lane proves absence from the filtered snapshot even if other lanes have more pages.
-    const checked = await Promise.all(unlocated.map(async card => {
+
+    const byLane: LaneMap<Set<string>> = {}
+    const details = await Promise.allSettled(Array.from(cards, async card => {
       const href = new URL(card, location.origin)
       const id = href.searchParams.get('id')
       const kind = href.pathname.split('/').at(-1)
       if (id && (kind === 'issue' || kind === 'ticket')) {
         try {
-          const { status } = await readObserver<{ status: Status }>(`${kind}s/${encodeURIComponent(id)}`, signal)
-          if (Object.hasOwn(lanes, status) && !lanes[status]?.nextCursor) return [card, 'missing'] as const
+          const { status } = await readObserver<{ status: Status }>(`${kind}s/${encodeURIComponent(id)}`, signal, parent)
+          if (Object.hasOwn(lanes, status)) {
+            (byLane[status] ??= new Set()).add(card)
+            return
+          }
         } catch (reason) {
-          if (reason instanceof ObserverReadError && reason.status === 404) return [card, 'missing'] as const
+          if (revisionChanged(reason) || signal.aborted) throw reason
+          if (reason instanceof ObserverReadError && reason.status === 404) {
+            matches.set(card, 'missing')
+            return
+          }
         }
       }
-      return [card, 'unlocated'] as const
+      matches.set(card, 'unlocated')
     }))
-    try {
-      const latest = await readObserver<{ revision: string }>('board/revision', signal)
-      if (latest.revision === revision) return new Map(checked)
-    } catch {
-      // Keep the snapshot even if absence could not be confirmed at its revision.
+    for (const result of details) if (result.status === 'rejected') throw result.reason
+
+    const continuations = await Promise.allSettled(boardLanes.map(async ({ status }) => {
+      const missing = byLane[status]
+      if (!missing) return
+      let lane = lanes[status]!
+      while (lane.nextCursor && missing.size) {
+        const next = await page(status, lane.nextCursor, parent)
+        lane = append(lane, next)
+        for (const item of next.items) missing.delete(viewHref(item.type, item.id))
+      }
+      lanes[status] = lane
+      for (const card of missing) matches.set(card, 'missing')
+    }))
+    const stale = continuations.find(result => result.status === 'rejected' && revisionChanged(result.reason))
+    if (stale?.status === 'rejected') throw stale.reason
+    for (const result of continuations) if (result.status === 'rejected') throw result.reason
+
+    // Detail reads do not carry a board revision, so confirm after reading them and their lanes.
+    const latest = await readObserver<{ revision: string }>('board/revision', signal, parent)
+    if (latest.revision !== revision) throw new BoardRevisionChanged()
+  }
+
+  async function recoverAndCommit(snapshot: BoardSnapshot) {
+    const matches = new Map<string, 'missing' | 'unlocated'>()
+    while (!signal.aborted) {
+      const replacement = captureReplacement()
+      const cards = unlocatedCards(replacement?.position ?? restore, snapshot.lanes)
+      for (const card of matches.keys()) cards.delete(card)
+      if (!cards.size) {
+        for (const { status } of boardLanes) delete wanted[status]
+        rebuildFailed = false
+        restore = undefined
+        commit(snapshot, { matches, saveScroll: replacement?.saveScroll })
+        return
+      }
+      await measureView('board', signal, parent =>
+        recoverCards(cards, snapshot.lanes, snapshot.revision, matches, parent))
+      // The visible board remains interactive while its new revision is read.
     }
-    return new Map(unlocated.map(card => [card, 'unlocated']))
   }
 
   async function rebuild() {
     rebuildFailed = true
     const targetDepth = boardLanes.map(({ status }, index) =>
-      Math.max(restore[index]?.pages || 1, state.lanes[status]?.pages || 1, wanted[status] || 1))
+      Math.max(restore?.lanes?.[index]?.pages ?? 1, state.lanes[status]?.pages ?? 1, wanted[status] ?? 1))
     for (const delay of retryDelays) {
       if (delay) await new Promise<void>(resolve => setTimeout(resolve, delay))
       if (signal.aborted) return
       let expected: string | undefined
       const results = await measureView('board', signal, parent => Promise.allSettled(boardLanes.map(async ({ status }, index) => {
-        const missing = new Set(restore[index]?.cards)
         const depth = targetDepth[index]
         let lane: BoardLane | undefined
         do {
@@ -190,10 +241,9 @@ function createBoardReader(
           expected ??= next.revision
           if (next.revision !== expected) throw new BoardRevisionChanged()
           lane = append(lane, next)
-          if (missing.size) for (const item of next.items) missing.delete(viewHref(item.type, item.id))
           const provisional = Object.values(state.lanes).every(existing => existing.revision === expected)
           if (!state.snapshot && provisional) update({ lanes: { ...state.lanes, [status]: lane } })
-        } while (lane.nextCursor && (lane.pages < depth || (missing.size && lane.pages < depth + restoreExtraPages)))
+        } while (lane.nextCursor && lane.pages < depth)
         return lane
       })))
       if (signal.aborted) return
@@ -206,12 +256,12 @@ function createBoardReader(
         else requests[status] = { error: errorText(result.reason), retry: 'board' }
       })
       if (expected !== undefined && !Object.keys(requests).length) {
-        const restoreMatches = await locateMissing(lanes, expected)
-        if (signal.aborted) return
-        for (const { status } of boardLanes) delete wanted[status]
-        rebuildFailed = false
-        restore = []
-        commit({ revision: expected, lanes }, true, restoreMatches)
+        try {
+          await recoverAndCommit({ revision: expected, lanes })
+        } catch (reason) {
+          if (revisionChanged(reason)) continue
+          throw reason
+        }
       } else {
         update({ requests, error: '数据不完整', partial: !state.snapshot })
       }
@@ -247,7 +297,7 @@ function createBoardReader(
         const latest = await measureView('board', signal, parent =>
           readObserver<{ revision: string }>('board/revision', signal, parent))
         if (latest.revision === state.snapshot.revision) {
-          restore = []
+          restore = undefined
           if (state.error) update({ error: undefined })
           return
         }
@@ -278,7 +328,7 @@ function createBoardReader(
       const next = await measureView('board', signal, parent => page(status, previous.nextCursor, parent))
       const lane = append(previous, next)
       const lanes = { ...state.lanes, [status]: lane }
-      if (state.snapshot) commit({ ...state.snapshot, lanes }, false)
+      if (state.snapshot) commit({ ...state.snapshot, lanes })
       else update({ lanes })
       setRequest(status, {})
     } catch (reason) {
@@ -298,17 +348,22 @@ function createBoardReader(
   return { refresh, more, abort: () => controller.abort() }
 }
 
-export function useBoardLanes(query: string, position: SavedPosition, beforeReplace: () => void) {
+export function useBoardLanes(
+  query: string,
+  position: RestorePosition | null | undefined,
+  captureReplacement: () => BoardReplacement | undefined,
+) {
   const { revision, online } = useRefresh()
   const [read, setRead] = useState<{ query: string; state: BoardState }>()
-  const initial = useRef({ position, beforeReplace })
-  useLayoutEffect(() => { initial.current = { position, beforeReplace } })
+  const initial = useRef({ query, position, captureReplacement })
+  useLayoutEffect(() => { initial.current = { query, position, captureReplacement } })
   const reader = useRef<ReturnType<typeof createBoardReader> | null>(null)
   const previousRevision = useRef(revision)
   useEffect(() => {
     if (!online) return
     const active = createBoardReader(query, initial.current.position,
-      state => setRead({ query, state }), () => initial.current.beforeReplace())
+      state => setRead({ query, state }),
+      () => initial.current.query === query ? initial.current.captureReplacement() : undefined)
     reader.current = active
     void active.refresh()
     return () => {

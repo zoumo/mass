@@ -25,7 +25,7 @@ export function readScroll(container: HTMLDivElement): BoardScroll {
   }
 }
 
-type CanUseNeighbor = (index: number, card: string) => boolean
+type CanUseNeighbor = (card: string) => boolean
 
 export function restoreScroll(container: HTMLDivElement, scroll: BoardScroll, canUseNeighbor: CanUseNeighbor = () => true) {
   const viewport = container.closest('.board-viewport')
@@ -35,7 +35,7 @@ export function restoreScroll(container: HTMLDivElement, scroll: BoardScroll, ca
     lane.scrollTop = scroll.tops[index] || 0
     const anchor = scroll.lanes?.[index]?.anchor
     if (!anchor) return
-    const card = findCard(lane, anchor.card) || (canUseNeighbor(index, anchor.card) ? cardAt(lane, anchor.index) : undefined)
+    const card = findCard(lane, anchor.card) || (canUseNeighbor(anchor.card) ? cardAt(lane, anchor.index) : undefined)
     if (card) lane.scrollTop += card.getBoundingClientRect().top - lane.getBoundingClientRect().top - anchor.offset
   })
 }

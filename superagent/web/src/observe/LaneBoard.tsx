@@ -83,16 +83,20 @@ export default function LaneBoard({ query }: ViewProps) {
   const restore = returning || (!filtered ? overview.current : null)
   const data = useBoardLanes(queryKey, restore, () => {
     const container = board.current
-    if (!container) return
+    if (!container || queryPosition.current?.key !== queryKey || !queryPosition.current.applied) return
     const focus = container.querySelector<HTMLAnchorElement>('.lane-card:focus') ?? undefined
     const card = focus?.getBoundingClientRect()
     const viewport = container.getBoundingClientRect()
     const list = focus?.parentElement?.getBoundingClientRect()
-    refreshScroll.current = {
+    const captured = {
       scroll: readScroll(container),
       focus,
       selection: focus && readSelection(container, focus),
       visible: card && list && card.top >= list.top && card.bottom <= list.bottom && card.right > viewport.left && card.left < viewport.right,
+    }
+    return {
+      position: { ...captured.scroll, card: focus && focus.pathname + focus.search },
+      saveScroll: () => { refreshScroll.current = captured },
     }
   })
 
@@ -103,12 +107,12 @@ export default function LaneBoard({ query }: ViewProps) {
     }
     if (!container || !data.snapshot || data.restoring) return
     const { lanes } = data.snapshot
-    const canUseNeighbor = (index: number, card: string) => {
+    const canUseNeighbor = (card: string) => {
       const match = data.restoreMatches?.get(card)
-      return match ? match === 'missing' : !lanes[boardLanes[index]?.status]?.nextCursor
+      return match ? match === 'missing' : Object.values(lanes).every(lane => !lane.nextCursor)
     }
     const restoreCard = (href: string, selection?: BoardSelection) => findCard(container, href)
-      || (selection && canUseNeighbor(selection.lane, href) ? neighborCard(container, selection) : undefined)
+      || (selection && canUseNeighbor(href) ? neighborCard(container, selection) : undefined)
     const captured = refreshScroll.current
     refreshScroll.current = null
     if (queryPosition.current?.applied) {
@@ -116,7 +120,10 @@ export default function LaneBoard({ query }: ViewProps) {
         restoreScroll(container, captured.scroll, canUseNeighbor)
         if (captured.focus && document.activeElement === document.body) {
           const replacement = restoreCard(captured.focus.pathname + captured.focus.search, captured.selection)
-          replacement?.focus({ preventScroll: !captured.visible })
+          replacement?.focus({ preventScroll: true })
+          if (captured.visible) replacement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        } else if (captured.visible && document.activeElement === captured.focus) {
+          captured.focus?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         }
       }
       return
