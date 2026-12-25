@@ -928,12 +928,25 @@ func testIssueCancelRollback(t *testing.T, status string) {
 	dependent := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-dependent")).Ticket
 	dependent = block(t, issue, dependent, "block-on-active", "Waiting for input")
 	pending := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-pending")).Ticket
+	var unassigned []sessionpkg.SessionBinding
+	for _, item := range []ticketpkg.Ticket{dependent, pending} {
+		require.NotEmpty(t, item.CurrentSessionBindingID)
+		before := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+item.CurrentSessionBindingID)
+		require.Equal(t, item.ID, before.OwnerID)
+		require.Equal(t, "unassigned", before.State)
+		require.Empty(t, before.SessionUID)
+		require.Nil(t, before.Stop)
+		unassigned = append(unassigned, before)
+	}
 	mcpWorkError(t, issue, "complete_issue", "not_found", corefixture.CompleteIssue("unfinished", original.Revision, "notes.txt"))
 
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
 	defer db.Close()
-	_, err = db.ExecContext(t.Context(), `CREATE TRIGGER reject_cancel BEFORE INSERT ON internal_events WHEN NEW.kind='ticket_canceled' BEGIN SELECT RAISE(ABORT,'cancel'); END`)
+	// Fail on the third cancellation event, after all three Ticket updates.
+	_, err = db.ExecContext(t.Context(), `CREATE TRIGGER reject_cancel BEFORE INSERT ON internal_events
+ WHEN NEW.kind='ticket_canceled' AND (SELECT COUNT(*) FROM internal_events WHERE kind='ticket_canceled')=2
+ BEGIN SELECT RAISE(ABORT,'cancel'); END`)
 	require.NoError(t, err)
 	cancel := corefixture.CancelIssue("cancel-issue-at-once", original.Revision)
 	mcpWorkError(t, issue, "cancel_issue", "unavailable", cancel)
@@ -948,6 +961,9 @@ func testIssueCancelRollback(t *testing.T, status string) {
 		require.NotEqual(t, "revoked", current.State)
 		require.Nil(t, current.Stop)
 	}
+	for _, before := range unassigned {
+		require.Equal(t, before, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+before.ID))
+	}
 	require.Empty(t, internalRows(t, f, "kind IN ('ticket_canceled','issue_canceled')"))
 
 	canceled := mcpWork[issuepkg.Issue](t, issue, "cancel_issue", cancel)
@@ -957,8 +973,23 @@ func testIssueCancelRollback(t *testing.T, status string) {
 		after := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+before.ID)
 		require.Equal(t, "canceled", after.Status)
 		require.Equal(t, before.Revision+1, after.Revision)
-		require.Equal(t, *after.StatusContent, *canceled.StatusContent)
-		require.Equal(t, before.CurrentSessionBindingID, after.CurrentSessionBindingID)
+		require.Equal(t, canceled.StatusContent, after.StatusContent)
+		if before.ID == active.ID {
+			require.Equal(t, started.SessionBinding.ID, after.CurrentSessionBindingID)
+		} else {
+			require.Empty(t, after.CurrentSessionBindingID)
+		}
+	}
+	for _, before := range unassigned {
+		retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+before.ID)
+		require.Equal(t, before.ID, retired.ID)
+		require.Equal(t, before.OwnerID, retired.OwnerID)
+		require.Equal(t, before.Generation, retired.Generation)
+		require.Equal(t, "revoked", retired.State)
+		require.NotEmpty(t, retired.RetiredAt)
+		require.Equal(t, "unassigned_terminal", retired.RetiredReason)
+		require.Empty(t, retired.SessionUID)
+		require.Nil(t, retired.Stop)
 	}
 	for _, id := range []string{binding.ID, started.SessionBinding.ID} {
 		retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+id)
