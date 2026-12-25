@@ -81,7 +81,7 @@ export default function LaneBoard({ query }: ViewProps) {
   const position: BoardPosition | undefined = history.state?.observerBoard
   const returning = position?.path === currentPath() ? position : undefined
   const restore = returning || (!filtered ? overview.current : null)
-  const data = useBoardLanes(queryKey, restore?.lanes?.map(lane => lane.pages) || [], () => {
+  const data = useBoardLanes(queryKey, restore, () => {
     const container = board.current
     if (!container) return
     const focus = container.querySelector<HTMLAnchorElement>('.lane-card:focus') ?? undefined
@@ -101,15 +101,21 @@ export default function LaneBoard({ query }: ViewProps) {
     if (queryPosition.current && queryPosition.current.key !== queryKey) {
       queryPosition.current = { key: queryKey, applied: false }
     }
-    if (!container || !data.snapshot) return
+    if (!container || !data.snapshot || data.restoring) return
+    const { lanes } = data.snapshot
+    const canUseNeighbor = (index: number, card: string) => {
+      const match = data.restoreMatches?.get(card)
+      return match ? match === 'missing' : !lanes[boardLanes[index]?.status]?.nextCursor
+    }
+    const restoreCard = (href: string, selection?: BoardSelection) => findCard(container, href)
+      || (selection && canUseNeighbor(selection.lane, href) ? neighborCard(container, selection) : undefined)
     const captured = refreshScroll.current
     refreshScroll.current = null
     if (queryPosition.current?.applied) {
       if (captured) {
-        restoreScroll(container, captured.scroll)
+        restoreScroll(container, captured.scroll, canUseNeighbor)
         if (captured.focus && document.activeElement === document.body) {
-          const replacement = findCard(container, captured.focus.pathname + captured.focus.search)
-            || neighborCard(container, captured.selection)
+          const replacement = restoreCard(captured.focus.pathname + captured.focus.search, captured.selection)
           replacement?.focus({ preventScroll: !captured.visible })
         }
       }
@@ -119,10 +125,10 @@ export default function LaneBoard({ query }: ViewProps) {
     const changed = queryPosition.current !== null
     queryPosition.current = { key: queryKey, applied: true }
     if (container.querySelector('.lane-card:focus')) return
-    if (restore) restoreScroll(container, restore)
+    if (restore) restoreScroll(container, restore, canUseNeighbor)
     else if (changed) container.querySelectorAll('.lane-items').forEach(lane => { lane.scrollTop = 0 })
     if (returning) {
-      const card = findCard(container, returning.card) || neighborCard(container, returning.selection)
+      const card = restoreCard(returning.card, returning.selection)
       if (card) {
         if (!container.closest('.board-viewport:focus-within')) card.focus({ preventScroll: true })
         card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -138,7 +144,7 @@ export default function LaneBoard({ query }: ViewProps) {
     const lane = first.getBoundingClientRect()
     const viewport = container.getBoundingClientRect()
     if (lane.left < viewport.left || lane.right > viewport.right) container.scrollLeft += lane.left - viewport.left
-  }, [data.snapshot, queryKey, filtered, restore, returning])
+  }, [data.snapshot, data.restoring, data.restoreMatches, queryKey, filtered, restore, returning])
 
   function updateSearch(value: string, nextKind: 'all' | BoardItem['type']) {
     const container = board.current
