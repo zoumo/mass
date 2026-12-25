@@ -1,9 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -39,16 +41,23 @@ func decodeBindingMutation(data []byte, input any) error {
 	if err := decodeStrict(data, input); err != nil {
 		return err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
 		return model.Problem("invalid_argument", "expected a JSON object")
 	}
-	for _, field := range fields {
-		if string(field) == "null" {
+	// The typed decoder ignores null for strings, including nested config fields.
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return model.Problem("invalid_argument", "invalid JSON fields")
+		}
+		if token == nil {
 			return model.Problem("invalid_argument", "null fields are not supported")
 		}
 	}
-	return nil
 }
 
 func (input bindingConfigInput) change() (runtime.ConfigChange, error) {
