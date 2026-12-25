@@ -125,7 +125,9 @@ type Recovery struct {
 	ObservedConfig              *BindingConfig          `json:"-"`
 	TargetRevision              int                     `json:"targetRevision,omitempty" hidden:"true"`
 	ResumeStartedAt             string                  `json:"resumeStartedAt,omitempty"`
+	ResumeRequired              bool                    `json:"resumeRequired,omitempty" hidden:"true"`
 	Resume                      *ResumeDiagnostic       `json:"resume,omitempty"`
+	MissingMaterialGeneration   uint64                  `json:"missingMaterialGeneration,omitempty" hidden:"true"`
 	CloseExpectedVersion        string                  `json:"closeExpectedVersion,omitempty"`
 	CloseGeneration             uint64                  `json:"closeGeneration,omitempty"`
 	ID                          string                  `json:"id"`

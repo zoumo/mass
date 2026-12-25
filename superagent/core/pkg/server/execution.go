@@ -468,6 +468,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 		if b.State == "ready" {
 			saved.ReplacementStarted = false
 			saved.Recovery.Status, saved.Recovery.CompletedAt = "completed", model.Now()
+			saved.Recovery.ResumeRequired = false
 			saved.Recovery.Resume = &sessionpkg.ResumeDiagnostic{Classification: "recovered"}
 		}
 	}
@@ -507,7 +508,8 @@ func (s *Store) markBindingFlag(ctx context.Context, b sessionpkg.SessionBinding
 	return err == nil && count == 1, nil
 }
 
-func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding, token string, chatPrompt bool) {
+func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding, token string, chatInput *chatResumeInput) {
+	chatPrompt := chatInput != nil
 	if s.store.telemetry.tracesEnabled {
 		parent := s.store.bindingCreationContext(ctx, b.ID)
 		if parent.IsValid() {
@@ -526,12 +528,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return err
 		}
 		if b.Recovery == nil || b.Recovery.Status != "observing" {
-			id := model.NewID("recovery")
-			request := sessionpkg.RecoveryRequest{OperationID: id, SessionBindingID: b.ID, Mode: "automatic"}
-			b.Recovery = &sessionpkg.Recovery{
-				RecoveryRequest: request,
-				ID:              id, CreatedAt: model.Now(), Status: "observing", SessionID: b.SessionID, SessionUID: b.SessionUID,
-			}
+			b.Recovery = automaticRecovery(b)
 		}
 		b.Recovery.TargetRevision = revision
 		return s.store.updateBindingAtRevision(ctx, b, revision)
@@ -683,8 +680,10 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 	if revision != 0 && b.RuntimeType == "" {
 		readRuntime(found)
 	}
-	materialMissing := sessionpkg.ResumeRecoveryMissing(found) ||
-		b.Recovery != nil && b.Recovery.Resume != nil && b.Recovery.Resume.Classification == "recovery_material_missing"
+	missingFromDispatch := b.Recovery != nil && b.Recovery.MissingMaterialGeneration != 0 &&
+		b.Recovery.MissingMaterialGeneration == found.Metadata.Generation
+	materialMissing := sessionpkg.ResumeRecoveryMissing(found) || b.Recovery != nil && b.Recovery.Resume != nil &&
+		b.Recovery.Resume.Classification == "recovery_material_missing" && (b.Recovery.MissingMaterialGeneration == 0 || missingFromDispatch)
 	if err == nil && tryReplacement(found, materialMissing, false) {
 		return
 	}
@@ -820,9 +819,19 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			settle(found)
 			return
 		}
+		if b.Role == "router" && revision != 0 && missingFromDispatch && ownershipUnconfirmed(found) {
+			if b.PreviousOwnerUnknown || found.Spec.Archived {
+				failure(isolationUnconfirmed)
+				return
+			}
+			settle(found)
+			return
+		}
 		offline := found.Status.State == "offline" || ownershipUnconfirmed(found)
+		// A Prompt admission rejection can contradict a prepared-looking snapshot.
+		resumeRequired := b.Recovery != nil && b.Recovery.ResumeRequired
 		wake := chatPrompt
-		if offline || found.Spec.Archived {
+		if offline || resumeRequired || found.Spec.Archived {
 			if !wake {
 				wake, err = s.store.hasPendingInput(ctx, b)
 				if err != nil {
@@ -869,8 +878,8 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 				return
 			}
 		}
-		settled := sessionpkg.ResumeRecoveryMissing(found) && participantReplacement(b.Role)
-		if offline && !settled {
+		settled := sessionpkg.ResumeRecoveryMissing(found) && (participantReplacement(b.Role) || missingFromDispatch)
+		if (offline || resumeRequired || chatPrompt && found.Spec.Archived) && !settled && found.Status.State != "closing" && found.Status.State != "opening" {
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
 			unknown := ownershipUnconfirmed(found)
@@ -883,22 +892,33 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 					return
 				}
 			}
-			var resumed resource.SessionResumed
+			var resumed resource.Session
 			if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
 				return
 			}
-			err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{
-				RequireUnarchived: !wake || b.Role == "ticket" && !chatPrompt && !found.Spec.Archived,
-			}, &resumed)
+			if chatPrompt {
+				result, resumeErr := resumeInput(call, c, b, chatInput.input)
+				chatInput.attempted, chatInput.err = true, resumeErr
+				err, resumed = resumeErr, result.Session
+				if err == nil {
+					chatInput.receipt, chatInput.err = resumeInputOutcome(result)
+				}
+			} else {
+				err = c.ResumeSession(call, original, &resumed)
+			}
 			if err == nil {
 				if b.Role == "ticket" {
+					if !validateSnapshot(resumed) {
+						return
+					}
 					err = readBack(original, &found)
 				} else {
-					found = resumed.Session
+					found = resumed
 				}
 			}
 			if err != nil {
 				b.Recovery.Resume = resumeDiagnostic(err)
+				b.Recovery.MissingMaterialGeneration = 0
 				// A rejected Chat leaves no prompt to retry. Preserve the first
 				// attempt for durable input and unresolved earlier calls.
 				if chatPrompt && firstResume && found.Spec.Archived && temporaryResumeRejection(err) && !s.store.hasOutstandingInput(ctx, b) {
@@ -920,7 +940,8 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 						b.Role == "router" && !b.PreviousOwnerUnknown && observed.Metadata.Generation == generation:
 						settle(observed)
 						return
-					case applied && (sessionPrepared(observed) || missing && sessionpkg.ResumeRecoveryMissing(observed)):
+					// A stale online read cannot undo a definitive Prompt rejection.
+					case applied && (!resumeRequired && sessionPrepared(observed) || missing && sessionpkg.ResumeRecoveryMissing(observed)):
 						found, err = observed, nil
 					case b.Role == "router" && applied && temporaryResumeRejection(err) && sessionpkg.CanReplaceAfterTimeout(b, observed) && writerReleased(b):
 						if !verifyRouterIsolation() {
@@ -1209,7 +1230,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		}
 		defer unlock()
 		if b.NextAttemptAt <= model.Now() && ctx.Err() == nil && (b.Recovery == nil || b.Recovery.Status != "reconciling") {
-			s.prepare(ctx, call, b, token, false)
+			s.prepare(ctx, call, b, token, nil)
 		}
 	case "ready":
 		// Serialize input to the same native Session across bindings.
@@ -1291,7 +1312,7 @@ func (s *Server) updateBindingAfterDispatch(ctx context.Context, b sessionpkg.Se
 	}
 	current := target.binding
 	switch {
-	case a.ErrorReason == "session_missing" || a.ErrorReason == "session_resume_required":
+	case a.ErrorReason == "session_missing" || a.ErrorReason == "session_preparation_required":
 		current.State, current.LastError, current.NextAttemptAt = "pending", a.ErrorReason, after(time.Second)
 	case a.ErrorCode == "session_configuration_conflict":
 		current.State, current.LastError, current.NextAttemptAt = "blocked", a.ErrorCode, ""
@@ -1302,7 +1323,7 @@ func (s *Server) updateBindingAfterDispatch(ctx context.Context, b sessionpkg.Se
 	case a.Status == "delivered":
 		current.LastError, current.NextAttemptAt = "", ""
 	case a.ErrorCode != "dispatch_no_longer_admitted":
-		current.LastError, current.NextAttemptAt = a.ErrorCode, after(time.Second)
+		current.LastError, current.NextAttemptAt = cmp.Or(a.ErrorReason, a.ErrorCode), after(time.Second)
 	default:
 		return
 	}

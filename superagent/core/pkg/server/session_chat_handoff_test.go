@@ -15,6 +15,7 @@ import (
 
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
@@ -70,6 +71,7 @@ func newChatHandoffSession(t *testing.T, pause string, offline bool, configure f
 			var req struct {
 				ID     json.RawMessage `json:"id"`
 				Method string          `json:"method"`
+				Params json.RawMessage `json:"params"`
 			}
 			if conn.ReadJSON(&req) != nil {
 				return
@@ -91,11 +93,19 @@ func newChatHandoffSession(t *testing.T, pause string, offline bool, configure f
 				result = session
 			case "session/resume":
 				peer.controls.Add(1)
+				var params struct {
+					Input resource.SessionResume `json:"input"`
+				}
+				if json.Unmarshal(req.Params, &params) != nil || params.Input.InitialInput == nil || len(params.Input.InitialInput.Content) != 1 {
+					return
+				}
 				resumed := session
 				resumed.Status.State = "idle"
 				resumed.Metadata.Generation = 1
 				resumed.Status.AppliedGeneration = 1
-				result = resource.SessionResumed{Session: resumed}
+				result = resource.SessionResumed{Session: resumed, InitialInputReceipt: &runtime.InputReceipt{
+					Submission: "chat", Result: "applied", Acceptance: runtime.Acceptance{Sent: new(true)},
+				}}
 			case "session/prompt", "session/cancel", "session/answer":
 				peer.controls.Add(1)
 				result = struct{}{}
@@ -191,27 +201,19 @@ func TestSessionChatHandoff(t *testing.T) {
 					s.coordinateBinding(t.Context(), "old")
 					require.Equal(t, before, peer.reads.Load(), "handoff reached MASS while old control was paused")
 					close(peer.resume)
-					if tc.method == "session/resume" {
-						require.Equal(t, http.StatusConflict, <-done)
-					} else {
-						require.Equal(t, http.StatusOK, <-done)
-					}
+					require.Equal(t, http.StatusOK, <-done)
 					s.coordinateBinding(t.Context(), "old")
 					require.Greater(t, peer.reads.Load(), before)
 				} else {
 					require.Greater(t, peer.reads.Load(), before)
 					// Publish the new ready binding with the same native ID and UID.
-					_, err := s.store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready') WHERE id='old'`)
+					_, err := s.store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.state','ready','$.handoffPending',json('false')) WHERE id='old'`)
 					require.NoError(t, err)
 					close(peer.resume)
 					require.Equal(t, http.StatusConflict, <-done)
 					require.Zero(t, peer.controls.Load())
 					require.Equal(t, http.StatusOK, chatControl(t, s, "old", tc.body))
-					if tc.method == "session/resume" {
-						require.EqualValues(t, 2, peer.controls.Load())
-					} else {
-						require.EqualValues(t, 1, peer.controls.Load())
-					}
+					require.EqualValues(t, 1, peer.controls.Load())
 				}
 			})
 		}

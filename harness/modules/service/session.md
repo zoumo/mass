@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-22T19:45:19+08:00"
+  at: "2026-12-25T19:25:00+00:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -131,7 +131,7 @@ Session 的 `spec.archived` 在 MASS 实例内共享，初值为 `false`。归�
 
 每次显式 archiveSession 或 unarchiveSession 都先提交 MASS 目标值并返回持久快照。支持原生归档时，在响应前按原 ID 尝试对应操作，本地值已达目标时仍重试原生操作。Codex 可按需启动 Core，使用 [SDK SessionArchiver](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp)。其他 Provider 只处理 MASS 标记。原生操作失败保留 MASS 结果并记录脱敏诊断。解档只恢复可见性。
 
-显式 [恢复](#恢复) 校验已提交历史后，由 SDK 检查 Codex 原生归档并按需解档，即使 MASS 标记为 false。核对原身份、恢复与交付均成功后才清除 MASS 标记。失败保留标记，输入结果未知时禁止重发。自动重连保留可见性。外部归档变化不会反向更新 MASS。
+[恢复](#恢复)校验已提交历史后，由 SDK 检查 Codex 原生归档并按需解档，即使 MASS 标记为 false。核对原身份、恢复与交付均成功后才清除 MASS 标记。失败保留标记，输入结果未知时禁止重发。外部归档变化不会反向更新 MASS。
 
 ## Session close
 
@@ -197,10 +197,10 @@ sendPrompt 与 inject 共用输入准入。派发返回后，即使结果未知�
 - close 已接纳或 Runtime 正在停止时拒绝冲突恢复。显式 close 关闭当前共享运行，无引用计数。关闭结算后再次恢复可建立下一代。退出通知、观察和后台关闭只作用于原运行。
 - `offline` 或无控制者且无未结算责任的 `unknown` 可按以下步骤恢复。旧记录缺少关闭证据仍可尝试。
 
-1. 在同一 Session 的操作串行区内重读持久元信息。自动重连必须传 `SessionResume.requireUnarchived=true`，此时若 `spec.archived=true`，即使调用方上次查询时会话可见，也须拒绝恢复并保留原身份、归档标记与资源版本。显式恢复省略该字段或传 `false`，按[归档规则](#session-归档)在恢复成功后解档。通过检查后校验持久身份、Runtime 名称归属及配置绑定。
+1. 在同一 Session 的操作串行区内重读持久元信息，校验持久身份、Runtime 名称归属及配置绑定。已归档会话按[归档规则](#session-归档)在恢复成功后解档。
 2. 先校验持久 sessionId 的合法性，再由会话历史验证全部已提交公共记录的格式、身份和连续顺序。
 3. 公共记录验证通过后才处理未提交尾部。恢复不读取 MASS 私有原生快照。
-4. 所属 Runtime 尚未启动时，按[按需启动规则](design.md#状态与配置生效)启动；启动失败不继续恢复，旧运行责任未结算时拒绝冲突激活。通过 Service 模块的运行绑定取得 Runtime，重新确认停止栅栏及业务准入。读取当前 Runtime spec，把 tools 按字段、mcpServers 按名称与 Session 显式值合并，连同持久 ID、目录、权限与 `requireUnarchived` 交给原对象打开。SDK 恢复成功且返回相同 ID 才可接管，失败不新建替代。
+4. 所属 Runtime 尚未启动时，按[按需启动规则](design.md#状态与配置生效)启动；启动失败不继续恢复，旧运行责任未结算时拒绝冲突激活。通过 Service 模块的运行绑定取得 Runtime，重新确认停止栅栏及业务准入。读取当前 Runtime spec，把 tools 按字段、mcpServers 按名称与 Session 显式值合并，连同持久 ID、目录和权限交给原对象打开。SDK 恢复成功且返回相同 ID 才可接管，失败不新建替代。
 5. 验证返回的 sessionId 合法且与保存身份相同，再启用本次会话运行，保留历史顺序与已存事件的 UUID，同步位置从完整文件恢复。
 
 失败不新建替代会话，不将旧输入、工具动作或处理器动作重新执行，不把原生旧内容自动导入为新历史。返回不同 ID 的运行资源要按原操作所有权清理，不能替换持久身份。
@@ -209,7 +209,7 @@ sendPrompt 与 inject 共用输入准入。派发返回后，即使结果未知�
 
 ### 离线凭据轮换
 
-调用者按 sessionId 提交 `credentialRotation`，可同时指定 `requireUnarchived`，禁止同时指定 `systemPrompt` 或 `initialInput`，同时给出 Session UID、resourceVersion、原绝对路径和前后两代绑定 ID 与正整数代次。绑定 ID 必须不同，代次严格递增，允许跳过尚未接管的绑定。只有 `offline` 且身份、版本和原引用全部匹配才允许轮换。在线轮换和前置条件冲突返回 conflict，普通在线恢复保留当前配置。轮换独占本次打开。轮换与其他恢复并发时，后到的调用返回 conflict。要求未归档的自动恢复也不能加入未指定该保护的在途显式打开，此时返回 conflict。
+调用者按 sessionId 提交 `credentialRotation`，禁止同时指定 `systemPrompt` 或 `initialInput`，同时给出 Session UID、resourceVersion、原绝对路径和前后两代绑定 ID 与正整数代次。绑定 ID 必须不同，代次严格递增，允许跳过尚未接管的绑定。只有 `offline` 且身份、版本和原引用全部匹配才允许轮换。在线轮换和前置条件冲突返回 conflict，普通在线恢复保留当前配置。轮换独占本次打开。轮换与其他恢复并发时，后到的调用返回 conflict。
 
 凭据文件名为 `g<十进制代次>-<摘要>.env`，摘要为 namespace、Session 名称和绑定 ID 的 UTF-8 字节按顺序用单个零字节分隔后计算的 SHA-256 小写十六进制。原路径的文件名须匹配原绑定。新路径由同目录和新绑定推导，目录须私有，新文件须为私有普通文件。只替换 Session 显式 HTTP MCP 配置中 Authorization 引用同一原路径且键为 AUTHORIZATION 的这组文件引用。其他头、地址、工具、Runtime 默认值和其他 Session 独立。
 
@@ -221,7 +221,6 @@ Service 在原生打开前以给定资源版本条件写入新引用和 opening 
 
 | `code` | `reason` | 发出条件 |
 |---|---|---|
-| `conflict` | `session_archived` | 自动重连时，MASS 归档在历史校验和启动 Runtime 前拒绝。仅 Codex 原生归档时，在读取原生元数据后拒绝，保留两端各自的归档状态，禁止解档、附着和派发输入。 |
 | `conflict` | `resume_capacity_exhausted` | 已确认容量不足，未开始本次原生恢复，也未派发输入。 |
 | `conflict` | `resume_runtime_temporarily_unavailable` | 已确认 Runtime 当前不能接纳恢复，未开始本次原生恢复，也未派发输入。 |
 | `conflict` | `resume_owner_conflict` | 控制者无法复用、运行代次已改变、close 已接纳或原操作仍有未结算责任。 |
@@ -291,7 +290,7 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 ## 验收场景
 
 - 普通归档拒绝活跃工作，强制归档在中断后关闭。关闭失败时保留标记，关闭期间新输入被拒绝。成功后按 ID 可读原历史。
-- 仅 Codex 原生归档时，自动重连保留原绑定和待投递输入。显式恢复原身份后，排队输入只投递一次。
+- 仅 Codex 原生归档时，普通恢复按原 ID 解档并重新附着，保留 MASS 会话身份与历史。
 - 重复归档能重试原生请求。原生解档失败时恢复失败且本地标记保留。恢复成功后原 ID 可见，仅提交本次显式输入。
 
 | 场景 | 应观察到的行为 |

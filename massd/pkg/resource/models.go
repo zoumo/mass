@@ -204,8 +204,6 @@ type CredentialRotation struct {
 
 type SessionResume struct {
 	CredentialRotation *CredentialRotation `json:"credentialRotation,omitempty"`
-	// RequireUnarchived prevents automatic reconnect from restoring visibility.
-	RequireUnarchived bool `json:"requireUnarchived,omitempty"`
 	// SystemPrompt overrides the saved additional instructions for this attachment.
 	SystemPrompt *string        `json:"systemPrompt,omitempty"`
 	InitialInput *runtime.Input `json:"initialInput,omitempty"`

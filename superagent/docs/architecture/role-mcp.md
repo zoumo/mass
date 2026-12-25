@@ -64,10 +64,17 @@ absent, Core retries only when it can regenerate the same creation request.
 After attachment, Core uses both IDs and a stable digest that excludes the
 archive flag, model, and effort. A tool policy mismatch blocks that binding
 after settling its original identity. An Operator can replace it once Core
-verifies release of the original writer. An archived Session stays archived
-during idle checks. A pending message, Ticket dispatch, or Chat prompt can
-restore the same compatible Session before delivery. A follow-up alone
-preserves the Issue status.
+verifies release of the original writer.
+
+Background preparation resumes eligible offline Sessions without business
+input. An archived Session stays archived during idle checks. When Ticket work
+requires restoration, Core starts the recovery window and resumes the Session
+without input. Core verifies the restored binding before dispatching the queued
+work. Router and Issue prompt delivery and interactive Chat can pass the prompt
+in `Resume(initialInput)`. If ownership becomes unconfirmed while rejected work
+waits for idle, Core resumes without input and waits for idle before submitting
+the work. A follow-up alone preserves the Issue status. On restart, Core
+reconciles existing bindings before resuming dispatch.
 
 Core sets the `session.title` annotation when it creates the Session. Router
 Sessions use `[R]`. Issue Sessions use `[I <id>] <title>`
@@ -627,10 +634,13 @@ Acceptance of one event says nothing about another, and acceptance alone
 does not establish business completion. A positive rejection with no other
 uncertain attempts can return a current event to the queue. Missing attempts,
 empty history and failed history reads do not establish rejection. Unknown work
-is held without blocking independent input. Router retry behavior is unchanged.
+is held without blocking independent input. An uncertain Router
+`Resume(initialInput)` stays eligible for history reconciliation. An
+[Operator retry](../api/core.md#operator-reconciliation) permits one resend
+on the verified binding if a successful history read finds no matching input.
 
-When later input settles or becomes obsolete, its deferral is removed, but
-that does not by itself authorize resending unknown work. Core can compare
+For Issues and Tickets, when later input settles or becomes obsolete, its
+deferral is removed. Resending unknown work still requires approval. Core can compare
 committed user messages against attempt digests on the original Session. An
 [Operator retry](../api/core.md#operator-reconciliation) can explicitly enable
 same-Session replay of context supplements. Replacement retains uncertain

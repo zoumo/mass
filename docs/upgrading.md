@@ -4,13 +4,18 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Upgrade MASS JSON-RPC from v3 to v4
+
+Upgrade massd and its clients, including massctl and Superagent Core, together.
+Initialize with protocol version `4` and omit `input.requireUnarchived` from
+`session/resume`. Resume restores the original session and may unarchive it.
+
 ## Migrate MASS JSON-RPC methods
 
 Upgrade clients and servers together. Use a slash between the resource and
 action for all [business requests and notifications](../harness/bindings/jsonrpc.md),
 including `session/setConfig`, `session/event` and `subscription/closed`.
-Use `initialize` with protocol version `3`. After initialization, dotted
-request names return `-32601` (Method not found).
+After initialization, dotted request names return `-32601` (Method not found).
 
 ## Upgrade GitHub state from v7 to v8
 
@@ -80,8 +85,10 @@ preserves the old binding and its recovery receipts. Core rejects schemas throug
 40. Stop the old writer and retain its directory, including SQLite WAL files.
 Start the new binary with an empty directory. To roll back, stop the new writer
 and pair the original binary with its original directory.
-Upgrade massctl and RPC clients together with massd. Both peers require MASS application protocol v3 at initialization. Clients that submit input with `session/resume`
-must check `initialInputError` and `initialInputReceipt` even when restoration succeeds.
+Upgrade massctl and RPC clients together with massd. Use the protocol version
+required by the target release at initialization. Clients that submit input
+with `session/resume` must check `initialInputError` and `initialInputReceipt`
+even when restoration succeeds.
 Use the [typed Go client](../massd/pkg/client/README.md#resume-a-session) for this result.
 Custom Runtime factories must implement `ValidateInitialInput` before startup.
 
