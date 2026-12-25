@@ -120,7 +120,7 @@ func TestTicketReplacementKeepsSharedRuntimePeer(t *testing.T) {
 	api := &ticketResumeBoundary{API: boundary.Svc, mode: "missing-material"}
 	fixture := ticketResumeFixture(t, api)
 	process := fixture.Start()
-	_, ownerToken := workBoundaryIssue(t, fixture, process)
+	owner, ownerToken := workBoundaryIssue(t, fixture, process)
 	work, original := reconciliationTicket(t, fixture, process, ownerToken, "missing-material")
 	peerWork, companion := reconciliationTicket(t, fixture, process, ownerToken, "shared-runtime-peer")
 	observeFixtureIdle(t, boundary, original)
@@ -133,6 +133,9 @@ func TestTicketReplacementKeepsSharedRuntimePeer(t *testing.T) {
 	require.Equal(t, resource.SessionReasonOwnerReleased, archived.Status.Reason)
 	api.target.Store(&original.SessionID)
 	process = fixture.Start()
+	restoredOwner := corefixture.WaitBinding(t, process, "issue", owner.OwnerID, "ready")
+	require.Equal(t, owner.ID, restoredOwner.ID)
+	require.Equal(t, owner.SessionUID, restoredOwner.SessionUID)
 	corefixture.WaitBinding(t, process, "ticket", companion.ID, "ready")
 	queued := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, ownerToken, "send_to_ticket", corefixture.TicketLifecycle("recover-shared-ticket", work.Ticket))
 	waitInternalEvent(t, fixture, queued.NotificationEventID, "sent")
