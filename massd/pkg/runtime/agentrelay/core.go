@@ -63,6 +63,22 @@ func (core *Core) SetSessionArchived(ctx context.Context, id string, archived bo
 	return MapError(err)
 }
 
+func (core *Core) ListModels(ctx context.Context, options agent.ListModelsOptions) (agent.ModelCatalog, error) {
+	if err := ctx.Err(); err != nil {
+		return agent.ModelCatalog{}, err
+	}
+	lister, ok := core.provider.(agent.ModelLister)
+	if !ok {
+		return agent.ModelCatalog{}, runtime.UnsupportedOption(agent.ErrorReasonListModelsUnsupported, "Runtime does not support listing models")
+	}
+	catalog, err := lister.ListModels(ctx, options)
+	if _, classified := errors.AsType[*agent.Error](err); !classified &&
+		(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		return agent.ModelCatalog{}, err
+	}
+	return catalog, MapError(err)
+}
+
 func (core *Core) Wait(ctx context.Context) error { return core.provider.Wait(ctx) }
 
 func localProcess(value any) (agent.LocalProcess, bool) {
