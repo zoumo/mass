@@ -43,8 +43,10 @@ func Read(ctx context.Context, tx *sql.Tx, id string) (Ticket, error) {
 }
 
 func Save(ctx context.Context, tx *sql.Tx, value *Ticket) error {
-	item := storage.WorkItem{ID: value.ID, Title: value.Title, Workspace: value.Workspace, Status: value.Status,
-		Revision: value.Revision, CreatedAt: value.CreatedAt, StatusContent: value.StatusContent}
+	item := storage.WorkItem{
+		ID: value.ID, Title: value.Title, Workspace: value.Workspace, Status: value.Status,
+		Revision: value.Revision, CreatedAt: value.CreatedAt, StatusContent: value.StatusContent,
+	}
 	at, err := item.Update(ctx, tx, "ticket", value.Revision-1)
 	if err == nil {
 		value.UpdatedAt = at

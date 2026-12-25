@@ -33,8 +33,10 @@ type sessionWorkspaceEntry struct {
 	ConfigChange   *sessionpkg.BindingConfigChange `json:"configChange,omitempty"`
 }
 
-const currentSessionBinding = `b.retired_at IS NULL`
-const visibleSessionBinding = `(b.session_uid IS NOT NULL OR (b.state='unassigned' AND ` + currentSessionBinding + `))`
+const (
+	currentSessionBinding = `b.retired_at IS NULL`
+	visibleSessionBinding = `(b.session_uid IS NOT NULL OR (b.state='unassigned' AND ` + currentSessionBinding + `))`
+)
 
 const sessionWorkspaceFacts = `
  SELECT b.id,b.seq,b.role,b.owner_id,

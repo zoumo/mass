@@ -43,8 +43,10 @@ func (s *Service) createTicket(ctx context.Context, tx *sql.Tx, parent issue.Iss
 		CreatedAt: at,
 		UpdatedAt: at,
 	}
-	item := storage.WorkItem{ParentID: value.IssueID, Title: value.Title, Workspace: value.Workspace,
-		Status: value.Status, Revision: value.Revision, CreatedAt: value.CreatedAt}
+	item := storage.WorkItem{
+		ParentID: value.IssueID, Title: value.Title, Workspace: value.Workspace,
+		Status: value.Status, Revision: value.Revision, CreatedAt: value.CreatedAt,
+	}
 	key := model.CreationKey("ticket", b.ID, request.OperationID)
 	value.ID, value.UpdatedAt, err = item.Insert(ctx, tx, "ticket", key)
 	if err != nil {
