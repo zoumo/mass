@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { main, routing } from './endpoints.mjs'
+import { mockBoard, type BoardRecord } from './board-fixture'
 
 test.use({ baseURL: routing })
 
@@ -36,18 +37,6 @@ async function scrollToEnd(pane: Locator, gutterX = 6) {
   await pane.page().mouse.wheel(0, distance)
   await expect(pane).toHaveJSProperty('scrollTop', distance)
   return distance
-}
-
-// Preserve the real selected record and append enough preview rows to force overflow.
-async function extendList(page: Page, collection: string) {
-  await page.route('**/apis/core/v1/' + collection + '?*', async route => {
-    const response = await route.fetch()
-    const json = await response.json()
-    const extra = Array.from({ length: 20 }, (_, index) => ({
-      ...json.items[0], id: 'extra-' + index, title: 'Extra row ' + index,
-    }))
-    await route.fulfill({ response, json: { ...json, items: [...json.items, ...extra] } })
-  })
 }
 
 test('Message fits short and long records and scrolls the list and detail independently', async ({ page }) => {
@@ -106,6 +95,13 @@ test('Message keeps filtered rows, read errors and the footer reachable at low h
 
 for (const name of ['Issue', 'Ticket']) {
   test(`${name} fills the workspace with the board or its two detail columns on resize`, async ({ page }) => {
+    const [issues, tickets] = await Promise.all(['issues', 'tickets'].map(async collection => {
+      const response = await page.request.get(routing + '/apis/core/v1/' + collection + '?preview=true')
+      expect(response.ok()).toBe(true)
+      return (await response.json()).items as BoardRecord[]
+    }))
+    let revision = 'initial'
+    await mockBoard(page, () => ({ issues, tickets }), { revision: () => revision })
     await page.goto('/console/board')
     const board = page.getByLabel('Issue 与 Ticket 看板')
     const cards = board.getByRole('link', { name: new RegExp('^' + name) })
@@ -117,7 +113,13 @@ for (const name of ['Issue', 'Ticket']) {
     await expect(detail).toHaveCount(0)
     await checkPanes(page, [board])
     const width = await board.evaluate(node => node.clientWidth)
-    await extendList(page, name.toLowerCase() + 's')
+    const rows = name === 'Issue' ? issues : tickets
+    const firstID = new URL(await first.evaluate((link: HTMLAnchorElement) => link.href)).searchParams.get('id')
+    const selected = rows.find(row => row.id === firstID)!
+    rows.push(...Array.from({ length: 20 }, (_, index) => ({
+      ...selected, id: 'extra-' + index, title: 'Extra row ' + index,
+    })))
+    revision = 'overflow'
     await page.getByRole('button', { name: '刷新', exact: true }).click()
     const last = cards.filter({ hasText: 'Extra row 19' })
     await expect(last).toBeVisible()
@@ -233,8 +235,7 @@ for (const view of ['board', 'message']) {
     const tickets = messages.map(({ id, receivedAt }, index) => ({
       id, issueId: 'parent', title: 'Task ' + index, status: 'active', createdAt: receivedAt,
     }))
-    await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items: [] } }))
-    await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: tickets } }))
+    await mockBoard(page, () => ({ tickets }))
     await page.route('**/apis/core/v1/trigger-messages?*', route => route.fulfill({ json: { items: messages } }))
     await page.goto('/console/' + view)
     const rows = page.locator(view === 'board' ? '.lane-card' : '.message-row')
@@ -283,8 +284,7 @@ for (const [width, height] of [[320, 300], [390, 300], [390, 320], [390, 340]]) 
       id: 'task-' + index, issueId: 'parent', status: 'active', title: titles[index % 3],
       createdAt: '2026-01-01T00:00:00Z',
     }))
-    await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items: [] } }))
-    await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: tickets } }))
+    await mockBoard(page, () => ({ tickets }))
     await page.goto('/console/board')
     const cards = page.getByLabel('Issue 与 Ticket 看板').getByRole('link')
     const alert = page.getByRole('alert').filter({ hasText: '浏览器已离线' })

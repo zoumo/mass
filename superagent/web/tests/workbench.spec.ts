@@ -127,8 +127,11 @@ test('Narrow Trigger view shows the original and supports pagination without pag
   await page.getByRole('button', { name: '加载更多' }).click()
   await expect(page.getByRole('button', { name: '加载更多' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
-  const reads = ['issues', 'tickets'].map(collection =>
-    page.waitForResponse(response => new URL(response.url()).pathname === '/apis/core/v1/' + collection && response.ok()))
+  const reads = ['active', 'blocked', 'completed', 'canceled'].map(status =>
+    page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.pathname === '/apis/core/v1/board/lane' && url.searchParams.get('status') === status && response.ok()
+    }))
   await page.getByRole('link', { name: '看板', exact: true }).click()
   for (const response of await Promise.all(reads)) expect((await response.json()).items).toEqual([])
   const board = page.getByLabel('Issue 与 Ticket 看板')

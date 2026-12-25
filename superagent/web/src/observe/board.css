@@ -144,7 +144,19 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
+  overflow-anchor: none;
   padding: 0 10px 10px;
+}
+
+.lane-sentinel { height: 1px; }
+.lane-read-status { margin-block: 10px; color: var(--muted); font-size: 12px; }
+.lane-read-status button, .board-read-error button {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
 }
 
 .lane-card {

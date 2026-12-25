@@ -1,0 +1,173 @@
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { formatTime } from '../workbench'
+import { currentPath } from './ObjectContext'
+import { viewHref, type BoardPosition, type BoardSelection, type ViewProps } from './observer'
+import { StatusToken, TypeLabel } from './WorkItemPresentation'
+import BoardSearch from './BoardSearch'
+import { boardLanes, useBoardLanes, type BoardItem, type BoardLane } from './useBoardLanes'
+import { findCard, neighborCard, readScroll, readSelection, rememberCard, restoreScroll, type BoardScroll } from './boardScroll'
+
+function LaneCard({ item }: { item: BoardItem }) {
+  const timestamp = item.updatedAt || item.createdAt
+  return <a className="lane-card" href={viewHref(item.type, item.id)}>
+    <div className="board-card-top">
+      <TypeLabel kind={item.type}/>
+      <StatusToken compact status={item.status}/>
+    </div>
+    <span className="lane-card-id">{item.id.toUpperCase()}</span>
+    <strong className="lane-card-title">{item.title || item.id}</strong>
+    {item.type === 'ticket' && item.issueId && <span className="lane-card-parent">属于 {item.issueTitle || item.issueId}</span>}
+    <span className="lane-card-footer">
+      {item.type === 'issue' && item.ticketCount > 0
+        ? <span aria-label={`${item.completedTickets} 个 Ticket 已完成，共 ${item.ticketCount} 个`}>{item.completedTickets}/{item.ticketCount}</span>
+        : <time dateTime={timestamp}>{formatTime(timestamp)}</time>}
+    </span>
+  </a>
+}
+
+function Lane({ status, label, lane, error, loading, canMore, more, retry }: {
+  status: string
+  label: string
+  lane?: BoardLane
+  error?: string
+  loading?: boolean
+  canMore: boolean
+  more: () => void
+  retry: () => void
+}) {
+  const heading = 'lane-' + status
+  const list = useRef<HTMLDivElement>(null)
+  const sentinel = useRef<HTMLDivElement>(null)
+  const requestMore = useRef(more)
+  useLayoutEffect(() => { requestMore.current = more })
+  const cursor = lane?.nextCursor
+  useEffect(() => {
+    if (!cursor || !canMore || error || loading || !list.current || !sentinel.current) return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) requestMore.current()
+    }, { root: list.current })
+    observer.observe(sentinel.current)
+    return () => observer.disconnect()
+  }, [cursor, canMore, error, loading])
+  return <section className="board-lane" aria-labelledby={heading}>
+    <header>
+      <h2 id={heading}><span className={'lane-marker lane-marker-' + status} aria-hidden="true"/>{label}</h2>
+      <span>{lane?.total ?? '—'}</span>
+    </header>
+    <div className="lane-items" ref={list} data-pages={lane?.pages}>
+      {lane?.items.map(item => <LaneCard key={item.type + '-' + item.id} item={item}/>)}
+      {error && <div className="lane-read-status" role="alert">
+        {error} <button type="button" onClick={retry}>重试{label}</button>
+      </div>}
+      {loading && <div className="lane-read-status" role="status">正在加载…</div>}
+      {cursor && <div className="lane-sentinel" ref={sentinel} aria-hidden="true"/>}
+    </div>
+  </section>
+}
+
+export default function LaneBoard({ query }: ViewProps) {
+  const search = query.get('search') || ''
+  const term = search.trim()
+  const rawKind = query.get('kind')
+  const kind = rawKind === 'issue' || rawKind === 'ticket' ? rawKind : 'all'
+  const rawMode = query.get('filter')
+  const mode = rawMode === 'all' || rawMode === 'attention' ? rawMode : 'current'
+  const filtered = Boolean(term) || kind !== 'all'
+  const queryKey = new URLSearchParams({ filter: mode, completed: query.get('completed') === '0' ? '0' : '1', kind, search: term }).toString()
+  const board = useRef<HTMLDivElement>(null)
+  const overview = useRef<BoardScroll | null>(null)
+  const refreshScroll = useRef<{ scroll: BoardScroll; focus?: HTMLAnchorElement; selection?: BoardSelection; visible?: boolean } | null>(null)
+  const positionedQuery = useRef<string | null>(null)
+  const position: BoardPosition | undefined = history.state?.observerBoard
+  const returning = position?.path === currentPath() ? position : undefined
+  const restore = returning || (!filtered ? overview.current : null)
+  const data = useBoardLanes(queryKey, restore?.lanes?.map(lane => lane.pages) || [], () => {
+    const container = board.current
+    if (!container) return
+    const focus = container.querySelector<HTMLAnchorElement>('.lane-card:focus') ?? undefined
+    const card = focus?.getBoundingClientRect()
+    const viewport = container.getBoundingClientRect()
+    const list = focus?.parentElement?.getBoundingClientRect()
+    refreshScroll.current = {
+      scroll: readScroll(container),
+      focus,
+      selection: focus && readSelection(container, focus),
+      visible: card && list && card.top >= list.top && card.bottom <= list.bottom && card.right > viewport.left && card.left < viewport.right,
+    }
+  })
+
+  useLayoutEffect(() => {
+    const container = board.current
+    if (!container || !data.snapshot) return
+    const captured = refreshScroll.current
+    refreshScroll.current = null
+    if (positionedQuery.current === queryKey) {
+      if (captured) {
+        restoreScroll(container, captured.scroll)
+        if (captured.focus && document.activeElement === document.body) {
+          const replacement = findCard(container, captured.focus.pathname + captured.focus.search)
+            || neighborCard(container, captured.selection)
+          replacement?.focus({ preventScroll: !captured.visible })
+        }
+      }
+      return
+    }
+
+    const changed = positionedQuery.current !== null
+    positionedQuery.current = queryKey
+    if (container.querySelector('.lane-card:focus')) return
+    if (restore) restoreScroll(container, restore)
+    else if (changed) container.querySelectorAll('.lane-items').forEach(lane => { lane.scrollTop = 0 })
+    if (returning) {
+      const card = findCard(container, returning.card) || neighborCard(container, returning.selection)
+      if (card) {
+        if (!container.closest('.board-viewport:focus-within')) card.focus({ preventScroll: true })
+        card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        return
+      }
+    }
+    if (!filtered && overview.current) {
+      overview.current = null
+      return
+    }
+    const first = container.querySelector('.lane-card')?.closest('.board-lane')
+    if (!first) return
+    const lane = first.getBoundingClientRect()
+    const viewport = container.getBoundingClientRect()
+    if (lane.left < viewport.left || lane.right > viewport.right) container.scrollLeft += lane.left - viewport.left
+  }, [data.snapshot, queryKey, filtered, restore, returning])
+
+  function updateSearch(value: string, nextKind: 'all' | BoardItem['type']) {
+    const container = board.current
+    if (container && !filtered && (value.trim() || nextKind !== 'all')) overview.current = readScroll(container)
+    const url = new URL(location.href)
+    if (value) url.searchParams.set('search', value)
+    else url.searchParams.delete('search')
+    if (nextKind === 'all') url.searchParams.delete('kind')
+    else url.searchParams.set('kind', nextKind)
+    if (url.href === location.href) return
+    history.replaceState({ ...history.state, observerBoard: undefined }, '', url)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
+
+  const complete = data.snapshot && !data.error
+  const lanes = Object.values(data.lanes)
+  const count = complete ? lanes.reduce((sum, lane) => sum + lane.total, 0) : undefined
+  const total = lanes.reduce((sum, lane) => sum + lane.baseTotal, 0)
+  return <div className="board-viewport">
+    <BoardSearch search={search} kind={kind} count={count} total={total} onChange={updateSearch}/>
+    {filtered && count === 0 && <p className="board-filter-empty" role="status">没有匹配的工作项</p>}
+    {data.error && <div className="read-error board-read-error" role="alert">
+      看板读取失败 · {data.error} <button type="button" onClick={data.retry}>重试看板</button>
+    </div>}
+    <div ref={board} onClick={rememberCard} className="board-lanes" aria-label="Issue 与 Ticket 看板">
+      {boardLanes.map(column => {
+        const status = column.status
+        const request = data.requests[status]
+        return <Lane key={status} {...column} lane={data.lanes[status]} error={request?.error} loading={data.online && request?.loading}
+          canMore={data.canContinue} more={() => data.more(status)}
+          retry={() => request?.retry === 'page' ? data.more(status) : data.retry()}/>
+      })}
+    </div>
+  </div>
+}
