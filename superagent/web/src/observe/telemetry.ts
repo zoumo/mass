@@ -15,6 +15,7 @@ const apiCollections = new Set([
 function resourceRequest(path: string) {
   const [collection, id, action] = path.split('?', 1)[0].split('/')
   if (path === 'status') return { endpoint: '/status', api: 'status' }
+  if (collection === 'board') return { endpoint: '/apis/core/v1/' + path, api: 'board/' + id }
   if (collection === 'performance' || collection === 'traces') {
     return { endpoint: '/apis/core/v1/telemetry/' + path, api: collection }
   }

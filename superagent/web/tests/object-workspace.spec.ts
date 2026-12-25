@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
+import { mockBoard } from './board-fixture'
 
 const issue = { id: 'parent', title: 'Release', status: 'active', createdAt: '2026-01-01T00:00:00Z' }
 const tickets = Array.from({ length: 51 }, (_, index) => ({
@@ -6,6 +7,7 @@ const tickets = Array.from({ length: 51 }, (_, index) => ({
 }))
 
 test.beforeEach(async ({ page }) => {
+  await mockBoard(page, () => ({ issues: [issue], tickets }))
   await page.route('**/apis/core/v1/issues?*', route => route.fulfill({ json: { items: [issue] } }))
   await page.route('**/apis/core/v1/issues/parent', route => route.fulfill({ json: issue }))
   await page.route('**/apis/core/v1/issues/parent/activity?*', route => route.fulfill({ json: { items: [] } }))
@@ -183,6 +185,9 @@ for (const width of [1440, 390]) {
     await ticketFilter.check()
     const boardURL = page.url()
     const board = page.getByLabel('Issue 与 Ticket 看板')
+    const active = board.getByRole('region', { name: '进行中' })
+    await expect(active.getByRole('link')).toHaveCount(50)
+    await active.locator('.lane-items').evaluate(node => { node.scrollTop = node.scrollHeight })
     const last = board.getByRole('link', { name: /Task 51/ })
     await last.scrollIntoViewIfNeeded()
     const position = () => last.evaluate(node => node.parentElement!.scrollTop)
