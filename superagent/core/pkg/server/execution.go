@@ -427,12 +427,14 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 	if err != nil {
 		return err
 	}
-	if saved.State != "ready" && saved.State != "pending" || saved.StartEventID != b.StartEventID || saved.Generation != b.Generation {
+	if saved.Generation != b.Generation || saved.Name != b.Name || saved.Namespace != b.Namespace ||
+		saved.Role != b.Role || saved.OwnerID != b.OwnerID || saved.IssueID != b.IssueID || saved.TicketID != b.TicketID {
+		return model.Problem("stale_binding", "Session reservation changed")
+	}
+	if saved.State != "ready" && saved.State != "pending" || saved.StartEventID != b.StartEventID {
 		// A verified Create can return after cancellation. Preserve only the identity
 		// of its reservation, never the old dispatch's readiness or recovery.
-		if saved.SessionUID == "" && b.SessionUID != "" && b.SessionID != "" && saved.PreparationStarted &&
-			saved.Generation == b.Generation && saved.StartEventID == b.StartEventID &&
-			saved.Name == b.Name && saved.Namespace == b.Namespace && saved.Role == b.Role && saved.OwnerID == b.OwnerID {
+		if saved.SessionUID == "" && b.SessionUID != "" && b.SessionID != "" && saved.PreparationStarted {
 			saved.SessionID, saved.SessionUID = b.SessionID, b.SessionUID
 			saved.RuntimeType, saved.RuntimeUID, saved.RuntimeVersion = b.RuntimeType, b.RuntimeUID, b.RuntimeVersion
 			saved.RuntimeGeneration = b.RuntimeGeneration

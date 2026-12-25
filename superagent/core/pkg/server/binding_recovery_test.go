@@ -183,6 +183,28 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 	b.State, b.SessionID, b.SessionUID = "ready", "session", "uid"
+	before, _, _, err := store.bindingCredentials(ctx, b.ID)
+	require.NoError(t, err)
+	for _, mismatch := range []struct {
+		name   string
+		change func(*sessionpkg.SessionBinding)
+	}{
+		{"generation", func(binding *sessionpkg.SessionBinding) { binding.Generation++ }},
+		{"reserved_name", func(binding *sessionpkg.SessionBinding) { binding.Name = "another" }},
+		{"reserved_namespace", func(binding *sessionpkg.SessionBinding) { binding.Namespace = "another" }},
+		{"participant_on_current_dispatch", func(binding *sessionpkg.SessionBinding) {
+			binding.IssueID, binding.StartEventID = "another", before.StartEventID
+		}},
+	} {
+		t.Run(mismatch.name, func(t *testing.T) {
+			other := b
+			mismatch.change(&other)
+			require.Equal(t, "stale_binding", errorCode(store.updateBinding(ctx, other)))
+			unchanged, _, _, err := store.bindingCredentials(ctx, before.ID)
+			require.NoError(t, err)
+			require.Equal(t, before, unchanged)
+		})
+	}
 	require.Equal(t, "stale_binding", errorCode(store.updateBinding(ctx, b)))
 	saved, _, token, err := store.bindingCredentials(ctx, b.ID)
 	require.NoError(t, err)
@@ -190,6 +212,14 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	require.Equal(t, "pending", saved.State)
 	require.Equal(t, "dispatch-B", saved.StartEventID)
 	require.True(t, saved.HandoffPending)
+	before.SessionID, before.SessionUID = b.SessionID, b.SessionUID
+	require.Equal(t, before, saved)
+	other := b
+	other.SessionID, other.SessionUID = "another-session", "another-uid"
+	require.Equal(t, "stale_binding", errorCode(store.updateBinding(ctx, other)))
+	unchanged, _, _, err := store.bindingCredentials(ctx, b.ID)
+	require.NoError(t, err)
+	require.Equal(t, saved, unchanged)
 	_, err = store.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','other') WHERE id=?`, b.ID)
 	require.Error(t, err)
 	_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
