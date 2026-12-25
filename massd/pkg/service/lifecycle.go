@@ -574,11 +574,10 @@ func resumeOpeningConflictLocked(run *runBinding, sessionID, key string) string 
 // Resume shares only the original opening outcome. Each waiter
 // reads its own snapshot and checks that the same lane is still current.
 type resumeAttempt struct {
-	rotating          bool
-	requireUnarchived bool
-	done              chan struct{}
-	lane              *lane
-	err               error
+	rotating bool
+	done     chan struct{}
+	lane     *lane
+	err      error
 }
 
 // A caller joining an already confirmed opening can finish its own input
@@ -638,10 +637,6 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	if !sameSessionIdentity(identity, r) || r.Spec.RuntimeRef != runtimeName || r.Status.SessionID != ref.SessionID {
 		return reject("session_identity_changed")
-	}
-	if options.RequireUnarchived && r.Spec.Archived {
-		span.SetAttributes(attribute.String("resume.admission_rejection", "session_archived"))
-		return resource.SessionResumed{Session: r}, resumeRejection("session_archived", "Automatic resume requires an unarchived Session")
 	}
 	s.mu.Lock()
 	attempt.lane = s.reusableLaneLocked(r, nil)
@@ -820,10 +815,9 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	binding := s.bindOpening(nativeCtx, run, op)
 	native, err := binding.Open(nativeCtx, runtime.OpenRequest{
-		ResumeID:          r.Status.SessionID,
-		RequireUnarchived: options.RequireUnarchived,
-		Spec:              resolvedSpec,
-		OverridePrompt:    options.SystemPrompt != nil,
+		ResumeID:       r.Status.SessionID,
+		Spec:           resolvedSpec,
+		OverridePrompt: options.SystemPrompt != nil,
 	})
 	if err != nil {
 		// A failed open can still return a verified native connection.
@@ -1219,9 +1213,6 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 		return resource.SessionResumed{Session: r}, err
 	}
 	id := r.Status.SessionID
-	if options.RequireUnarchived && r.Spec.Archived {
-		return resource.SessionResumed{Session: r}, resumeRejection("session_archived", "Automatic resume requires an unarchived Session")
-	}
 	if options.InitialInput != nil {
 		rt, err := s.GetRuntime(r.Spec.RuntimeRef)
 		if err != nil {
@@ -1245,7 +1236,7 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 	var result resource.SessionResumed
 	if attempt != nil {
 		s.mu.Unlock()
-		if attempt.rotating || options.CredentialRotation != nil || options.RequireUnarchived && !attempt.requireUnarchived {
+		if attempt.rotating || options.CredentialRotation != nil {
 			return resource.SessionResumed{Session: r}, resumeOwnerConflict()
 		}
 		result, err = s.waitForResume(ctx, r, attempt, options.InitialInput != nil)
@@ -1256,7 +1247,7 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 			s.mu.Unlock()
 			return resource.SessionResumed{}, resumeCapacityExceeded()
 		}
-		attempt = &resumeAttempt{done: make(chan struct{}), rotating: options.CredentialRotation != nil, requireUnarchived: options.RequireUnarchived}
+		attempt = &resumeAttempt{done: make(chan struct{}), rotating: options.CredentialRotation != nil}
 		s.resumes[id] = attempt
 		s.mu.Unlock()
 		result, err = awaitSessionLifecycle(ctx, func(owner context.Context) (resource.SessionResumed, error) {

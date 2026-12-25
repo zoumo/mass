@@ -67,7 +67,7 @@ func (api *ticketResumeBoundary) UnarchiveSession(ref resource.SessionRef) (reso
 
 func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionResumed, error) {
 	if api.targeted(ref) {
-		if !api.unarchiveRead.Load() || !input.RequireUnarchived || input.InitialInput != nil {
+		if !api.unarchiveRead.Load() || input.InitialInput != nil {
 			api.unsafeResume.Store(true)
 		}
 		if api.resumes.Add(1) == 1 && api.mode == "retry" {

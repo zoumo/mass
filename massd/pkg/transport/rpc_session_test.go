@@ -346,8 +346,7 @@ func TestRPCSessionArchiveResumeFieldNames(t *testing.T) {
 	const start = `{` + ref + `,"input":{`
 	const input = `"initialInput":{"content":[{"type":"text","text":"hello"}]}`
 	reject("input", "session/resume", `{`+ref+`,"Input":{`+input+`}}`)
-	reject("guard", "session/resume", start+`"RequireUnarchived":false,`+input+`}}`)
-	reject("guard-alias", "session/resume", start+`"requireUnarchived":true,"requireunarchived":false,`+input+`}}`)
+	reject("removed-archive-guard", "session/resume", start+`"requireUnarchived":true,`+input+`}}`)
 	reject("prompt", "session/resume", start+`"SystemPrompt":"hello"}}`)
 	reject("initial", "session/resume", start+`"InitialInput":{"content":[{"type":"text","text":"hello"}]}}}`)
 	reject("content", "session/resume", start+`"initialInput":{"Content":[{"type":"text","text":"hello"}]}}}`)
@@ -367,7 +366,6 @@ func TestRPCSessionArchiveResumeFieldNames(t *testing.T) {
 	require.Zero(t, inputs)
 
 	sendCall(t, conn, "resume", "session/resume", start+`
-		"requireUnarchived":false,
 		"initialInput":{"content":[
 			{"type":"text","text":"hello","annotations":{"priority":0.5}},
 			{"type":"resource","resource":{"uri":"file:///note","text":"hello","mimeType":"text/plain"}},
@@ -464,15 +462,6 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 
 	sendCall(t, conn, "archive-before-resume", "session/archive", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
 	require.Nil(t, readRPC(t, conn).Error)
-	sendCall(t, conn, "guarded-resume", "session/resume", fmt.Sprintf(`{
-		"session":{"sessionId":%q},
-		"input":{"requireUnarchived":true,"initialInput":{"content":[{"type":"text","text":"automatic input"}]}}
-	}`, created.Status.SessionID))
-	response := readRPC(t, conn)
-	requireRPCError(t, response, -32000, `"guarded-resume"`, "session_archived")
-	var rejection runtime.OperationError
-	require.NoError(t, json.Unmarshal(response.Error.Data, &rejection))
-	require.Equal(t, "conflict", rejection.Code)
 
 	sendCall(t, conn, "resume-input", "session/resume", fmt.Sprintf(`{
 		"session":{"sessionId":%q},
@@ -483,6 +472,8 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	var resumed resource.SessionResumed
 	require.NoError(t, json.Unmarshal(resumedResponse.Result, &resumed))
 	require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
+	require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
+	require.False(t, resumed.Spec.Archived)
 	require.NotNil(t, resumed.InitialInputReceipt)
 	require.Equal(t, "resume-submission", resumed.InitialInputReceipt.Submission)
 	fixture.driver.mu.Lock()
@@ -720,8 +711,6 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "unarchive mixed reference", method: "session/unarchive", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
 		{name: "list unknown page field", method: "session/list", params: `{"query":{"page":{"kind":"one"}}}`},
 		{name: "list zero limit", method: "session/list", params: `{"query":{"page":{"limit":0}}}`},
-		{name: "resume null archive guard", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"requireUnarchived":null}}`},
-		{name: "resume string archive guard", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"requireUnarchived":"true"}}`},
 		{name: "resume null input", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":null}`},
 		{name: "resume null system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":null}}`},
 		{name: "resume lone surrogate in system prompt", method: "session/resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":"\ud800"}}`},

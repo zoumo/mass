@@ -861,18 +861,16 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 					return
 				}
 			}
-			var resumed resource.SessionResumed
+			var resumed resource.Session
 			if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
 				return
 			}
-			err = c.ResumeSessionWithOptions(call, original, resource.SessionResume{
-				RequireUnarchived: !wake || b.Role == "ticket" && !chatPrompt && !found.Spec.Archived,
-			}, &resumed)
+			err = c.ResumeSession(call, original, &resumed)
 			if err == nil {
 				if b.Role == "ticket" {
 					err = readBack(original, &found)
 				} else {
-					found = resumed.Session
+					found = resumed
 				}
 			}
 			if err != nil {
