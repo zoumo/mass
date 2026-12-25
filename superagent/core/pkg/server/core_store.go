@@ -22,7 +22,7 @@ import (
 
 type Store struct {
 	config               Config
-	persistence          storage.Handle
+	persistence          *storage.Store
 	mu                   sync.Mutex
 	pendingSessionTitles sync.Map
 	sessionInputs        sync.Map

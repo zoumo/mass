@@ -369,6 +369,37 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
 
 For CLI read commands, see [Inspect delivery and recover input](../../README.md#inspect-delivery-and-recover-input).
 
+### Board lanes
+
+The Board uses two Observer reads under the same Host and Origin policy as the
+resource lists.
+
+- `GET /apis/core/v1/board/revision` returns the Board's shared opaque
+  `revision`. Clients can poll it and skip loading cards when the value matches
+  their current snapshot. The revision changes on Core database commits that
+  modify the Board, and it can also change on unrelated database writes or
+  when Core replaces the read connection.
+- `GET /apis/core/v1/board/lane?status=active` returns
+  `{revision, total, baseTotal, items, nextCursor?}` for one lane. Supply
+  `status=active|blocked|completed|canceled`. The default `filter=current`
+  allows all statuses when `completed=1` and excludes both terminal statuses
+  when `completed=0`. `filter=all` allows all statuses and `filter=attention`
+  includes blocked Issues and Tickets and active Issues.
+- Each page contains up to 50 cards, ordered by creation time and ID descending
+  with Issues first for equal keys. `kind=all|issue|ticket` defaults to `all`.
+  `search` trims whitespace and matches a case-insensitive literal substring
+  of each card's title or ID, or a Ticket's parent title or ID. `baseTotal`
+  counts cards after status and display mode. `total` adds the kind and search
+  filters. Excluded lanes return zero counts and an empty array.
+- Issue cards include `ticketCount` and `completedTickets` across all children.
+  Ticket cards include `issueId` and `issueTitle`, with the ID as a title
+  fallback. Neither count depends on the page size.
+- To continue, pass `nextCursor` as `cursor` with the same lane and normalized
+  filters. Invalid queries or mismatched cursors return `400`. When the
+  version has changed, a valid cursor returns `409` and the client can restart
+  at the first page. Compare page revisions when combining results from
+  multiple lanes.
+
 ## Operator reconciliation
 
 Operator endpoints require a direct non-browser connection to Core with the admin

@@ -1,0 +1,401 @@
+package server
+
+import (
+	"cmp"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func startBoardHTTP(t *testing.T, config Config) (*Store, string) {
+	t.Helper()
+	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	server := &Server{store: store, config: config}
+	httpServer := httptest.NewUnstartedServer(nil)
+	server.listener = httpServer.Listener
+	httpServer.Config.Handler = server.guardHTTP(server.newHTTPAPI().router)
+	httpServer.Start()
+	t.Cleanup(httpServer.Close)
+	return store, httpServer.URL
+}
+
+func getBoardRevision(t *testing.T, endpoint string) string {
+	t.Helper()
+	status, _, body := resourceRequest(t, endpoint, http.MethodGet, boardRevisionPath)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var revision boardRevision
+	require.NoError(t, json.Unmarshal(body, &revision))
+	require.NotEmpty(t, revision.Revision)
+	return revision.Revision
+}
+
+func getBoardLane(t *testing.T, endpoint string, values url.Values) boardPage {
+	t.Helper()
+	status, _, body := resourceRequest(t, endpoint, http.MethodGet, boardLanePath+"?"+values.Encode())
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var page boardPage
+	require.NoError(t, json.Unmarshal(body, &page))
+	require.NotEmpty(t, page.Revision)
+	require.NotNil(t, page.Items)
+	return page
+}
+
+const boardTestTime = "2026-12-25T12:00:00.000000000Z"
+
+func addBoardIssue(t *testing.T, tx *sql.Tx, key, title, status, at string) string {
+	t.Helper()
+	var id string
+	err := tx.QueryRowContext(t.Context(), `INSERT INTO issues(created_at,body,creation_key,creation_digest)
+ VALUES(?,json_object('title',?,'status',?),?,'') RETURNING id`, at, title, status, key).Scan(&id)
+	require.NoError(t, err)
+	return id
+}
+
+func addBoardTicket(t *testing.T, tx *sql.Tx, parent string, number int, title, status, at string) string {
+	t.Helper()
+	var id string
+	err := tx.QueryRowContext(t.Context(), `INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
+ VALUES(?,?,?,json_object('title',?,'status',?),?,'') RETURNING id`,
+		parent, number, at, title, status, parent+"/"+strconv.Itoa(number)).Scan(&id)
+	require.NoError(t, err)
+	return id
+}
+
+func TestBoardHTTPPagination(t *testing.T) {
+	for _, sample := range []struct {
+		name   string
+		issues int
+		total  int
+	}{
+		{name: "empty"},
+		{name: "49 Issues", issues: 49, total: 49},
+		{name: "50 Tickets", total: 50},
+		{name: "51 Tickets", total: 51},
+		{name: "101 mixed", issues: 55, total: 101},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			store, endpoint := startBoardHTTP(t, testStoreConfig(t))
+			tx, err := store.beginTx(t.Context(), nil)
+			require.NoError(t, err)
+			defer tx.Rollback()
+			parent := addBoardIssue(t, tx, "parent", "Parent", "completed", boardTestTime)
+			var expected []boardKey
+			for index := range sample.total {
+				when := boardTestTime
+				if index%2 == 0 {
+					when = "2026-12-25T13:00:00.000000000Z"
+				}
+				kind := "issue"
+				var id string
+				if index < sample.issues {
+					id = addBoardIssue(t, tx, strconv.Itoa(index), "Issue", "active", when)
+				} else {
+					kind = "ticket"
+					id = addBoardTicket(t, tx, parent, index+1, "Ticket", "active", when)
+				}
+				expected = append(expected, boardKey{Type: kind, ID: id, CreatedAt: when})
+			}
+			require.NoError(t, tx.Commit())
+			slices.SortFunc(expected, func(left, right boardKey) int {
+				return cmp.Or(cmp.Compare(right.CreatedAt, left.CreatedAt), cmp.Compare(right.ID, left.ID), cmp.Compare(left.Type, right.Type))
+			})
+
+			query := url.Values{"status": {"active"}}
+			revision := getBoardRevision(t, endpoint)
+			var actual []boardKey
+			for offset := 0; ; offset += boardPageSize {
+				page := getBoardLane(t, endpoint, query)
+				require.Equal(t, revision, page.Revision)
+				require.Equal(t, sample.total, page.Total)
+				require.Equal(t, sample.total, page.BaseTotal)
+				require.Len(t, page.Items, min(boardPageSize, sample.total-offset))
+				for _, card := range page.Items {
+					require.Equal(t, "active", card.Status)
+					if card.Type == "issue" {
+						require.NotNil(t, card.TicketCount)
+						require.NotNil(t, card.CompletedTickets)
+						require.Zero(t, *card.TicketCount)
+						require.Zero(t, *card.CompletedTickets)
+						require.Empty(t, card.IssueID)
+					} else {
+						require.Equal(t, parent, card.IssueID)
+						require.Equal(t, "Parent", card.IssueTitle)
+						require.Nil(t, card.TicketCount)
+					}
+					actual = append(actual, card.key())
+				}
+				if offset+boardPageSize >= sample.total {
+					require.Empty(t, page.NextCursor)
+					break
+				}
+				require.NotEmpty(t, page.NextCursor)
+				query.Set("cursor", page.NextCursor)
+			}
+			require.Equal(t, expected, actual)
+			require.Equal(t, revision, getBoardRevision(t, endpoint))
+		})
+	}
+}
+
+func TestBoardHTTPFiltersAndProgress(t *testing.T) {
+	store, endpoint := startBoardHTTP(t, testStoreConfig(t))
+	tx, err := store.beginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	parent := addBoardIssue(t, tx, "parent", "ÄÉ 中 100%_ ΟΣ İ", "active", boardTestTime)
+	for number := 1; number <= 54; number++ {
+		addBoardTicket(t, tx, parent, number, "Implementation", "active", boardTestTime)
+	}
+	for index, status := range []string{"blocked", "completed", "canceled"} {
+		addBoardIssue(t, tx, status, "Issue", status, boardTestTime)
+		addBoardTicket(t, tx, parent, 55+index, "Child", status, boardTestTime)
+	}
+	require.NoError(t, tx.Commit())
+
+	for _, scenario := range []struct {
+		status, filter, completed, kind, search string
+		matches, base                           int
+	}{
+		{status: "active", matches: 55, base: 55},
+		{status: "blocked", matches: 2, base: 2},
+		{status: "completed", matches: 2, base: 2},
+		{status: "canceled", matches: 2, base: 2},
+		{status: "completed", filter: "current", completed: "0"},
+		{status: "canceled", filter: "current", completed: "0"},
+		{status: "active", filter: "attention", matches: 1, base: 1},
+		{status: "active", filter: "attention", kind: "ticket", base: 1},
+		{status: "blocked", filter: "attention", matches: 2, base: 2},
+		{status: "completed", filter: "attention"},
+		{status: "canceled", filter: "attention"},
+		{status: "completed", filter: "all", completed: "0", matches: 2, base: 2},
+		{status: "canceled", filter: "all", completed: "0", matches: 2, base: 2},
+		{status: "active", kind: "ticket", matches: 54, base: 55},
+		{status: "active", kind: "ticket", search: " \uFEFFäé 中 100%_ ος i\u0307  ", matches: 54, base: 55},
+		{status: "active", search: "100__", base: 55},
+		{status: "active", search: "Implementation " + parent, base: 55},
+		{status: "active", search: strings.ToUpper(parent), matches: 55, base: 55},
+		{status: "active", search: parent + "-t54", matches: 1, base: 55},
+	} {
+		query := url.Values{"status": {scenario.status}, "filter": {scenario.filter}, "completed": {scenario.completed}, "kind": {scenario.kind}, "search": {scenario.search}}
+		for name := range query {
+			if query.Get(name) == "" {
+				query.Del(name)
+			}
+		}
+		page := getBoardLane(t, endpoint, query)
+		require.Equal(t, scenario.matches, page.Total, query.Encode())
+		require.Equal(t, scenario.base, page.BaseTotal, query.Encode())
+	}
+
+	first := getBoardLane(t, endpoint, url.Values{"status": {"active"}})
+	require.NotEmpty(t, first.NextCursor)
+	second := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "cursor": {first.NextCursor}})
+	require.Len(t, second.Items, 5)
+	issue := second.Items[4]
+	require.Equal(t, parent, issue.ID)
+	require.Equal(t, 57, *issue.TicketCount)
+	require.Equal(t, 1, *issue.CompletedTickets)
+
+	filtered := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "kind": {"issue"}, "search": {"%_"}})
+	require.Len(t, filtered.Items, 1)
+	require.Equal(t, *issue.TicketCount, *filtered.Items[0].TicketCount)
+	require.Equal(t, *issue.CompletedTickets, *filtered.Items[0].CompletedTickets)
+}
+
+func TestBoardHTTPRevisionAndCursor(t *testing.T) {
+	config := testStoreConfig(t)
+	var before, staleCursor string
+	t.Run("before restart", func(t *testing.T) {
+		store, endpoint := startBoardHTTP(t, config)
+		initial := getBoardRevision(t, endpoint)
+		tx, err := store.beginTx(t.Context(), nil)
+		require.NoError(t, err)
+		defer tx.Rollback()
+		parent := addBoardIssue(t, tx, "parent", "Old title", "completed", boardTestTime)
+		var removed string
+		for number := range 52 {
+			removed = addBoardTicket(t, tx, parent, number+1, "Child", "active", boardTestTime)
+		}
+		require.NoError(t, tx.Commit())
+		query := url.Values{"status": {"active"}, "search": {"OLD TITLE"}}
+		first := getBoardLane(t, endpoint, query)
+		require.NotEqual(t, initial, first.Revision)
+		require.NotEmpty(t, first.NextCursor)
+
+		for _, invalid := range []string{
+			"", "status=finished", "status=active&filter=today", "status=active&completed=true",
+			"status=active&kind=both", "status=active&limit=1", "status=active&cursor=malformed",
+			"status=active&kind=", "status=active&status=blocked", "status=active&search=%zz",
+			"status=blocked&search=Old+title&cursor=" + first.NextCursor,
+			"status=active&search=Different&cursor=" + first.NextCursor,
+			"status=active&search=Old+title&cursor=" + first.NextCursor + "A",
+		} {
+			status, _, body := resourceRequest(t, endpoint, http.MethodGet, boardLanePath+"?"+invalid)
+			require.Equal(t, http.StatusBadRequest, status, "%s: %s", invalid, body)
+			require.Contains(t, string(body), `"code":"invalid_argument"`)
+		}
+		query.Set("search", " old title ")
+		query.Set("cursor", first.NextCursor)
+		second := getBoardLane(t, endpoint, query)
+		require.Len(t, second.Items, 2)
+
+		tx, err = store.beginTx(t.Context(), nil)
+		require.NoError(t, err)
+		defer tx.Rollback()
+		_, err = tx.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.title','New title') WHERE id=?`, parent)
+		require.NoError(t, err)
+		_, err = tx.ExecContext(t.Context(), `UPDATE tickets SET body=json_set(body,'$.status','blocked') WHERE id=?`, removed)
+		require.NoError(t, err)
+		require.Equal(t, first.Revision, getBoardRevision(t, endpoint))
+		require.Equal(t, second, getBoardLane(t, endpoint, query))
+		require.NoError(t, tx.Commit())
+		status, _, body := resourceRequest(t, endpoint, http.MethodGet, boardLanePath+"?"+query.Encode())
+		require.Equal(t, http.StatusConflict, status, "%s", body)
+		require.Contains(t, string(body), `"code":"conflict"`)
+		blocked := getBoardLane(t, endpoint, url.Values{"status": {"blocked"}, "search": {"new title"}})
+		require.Len(t, blocked.Items, 1)
+		require.Equal(t, "New title", blocked.Items[0].IssueTitle)
+		require.NotEqual(t, first.Revision, blocked.Revision)
+
+		_, err = store.database().ExecContext(t.Context(), `UPDATE tickets SET body=json_set(body,'$.title','Renamed child') WHERE id=?`, removed)
+		require.NoError(t, err)
+		renamed := getBoardLane(t, endpoint, url.Values{"status": {"blocked"}, "search": {"renamed child"}})
+		require.Len(t, renamed.Items, 1)
+		require.Equal(t, blocked.Items[0].UpdatedAt, renamed.Items[0].UpdatedAt)
+		require.NotEqual(t, blocked.Revision, renamed.Revision)
+
+		_, err = store.database().ExecContext(t.Context(), `DELETE FROM tickets WHERE id=?`, removed)
+		require.NoError(t, err)
+		page := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "search": {"new title"}})
+		require.Equal(t, 51, page.Total)
+		require.NotEqual(t, renamed.Revision, page.Revision)
+
+		for index := range 8 {
+			id := "unrelated-" + strconv.Itoa(index)
+			_, err = store.database().ExecContext(t.Context(), `INSERT INTO threads(id,source,native_id,created_at,last_message_at) VALUES(?,'fixture',?,?,'')`, id, id, boardTestTime)
+			require.NoError(t, err)
+		}
+		afterUnrelatedWrites := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "search": {"new title"}})
+		require.NotEqual(t, page.Revision, afterUnrelatedWrites.Revision)
+		require.Equal(t, page.Items, afterUnrelatedWrites.Items)
+		require.Equal(t, afterUnrelatedWrites.Revision, getBoardRevision(t, endpoint))
+		page = afterUnrelatedWrites
+
+		before, staleCursor = page.Revision, page.NextCursor
+		require.NotEmpty(t, staleCursor)
+	})
+	t.Run("after restart", func(t *testing.T) {
+		_, endpoint := startBoardHTTP(t, config)
+		require.NotEqual(t, before, getBoardRevision(t, endpoint))
+		query := url.Values{"status": {"active"}, "search": {"new title"}, "cursor": {staleCursor}}
+		status, _, body := resourceRequest(t, endpoint, http.MethodGet, boardLanePath+"?"+query.Encode())
+		require.Equal(t, http.StatusConflict, status, "%s", body)
+	})
+}
+
+func TestBoardHTTPObserverBoundary(t *testing.T) {
+	config := testStoreConfig(t)
+	config.ReadAllowedHosts = []string{"board.test"}
+	_, endpoint := startBoardHTTP(t, config)
+	for _, path := range []string{boardRevisionPath, boardLanePath + "?status=active"} {
+		for _, scenario := range []struct {
+			host, origin, fetchSite string
+			want                    int
+		}{
+			{host: "board.test", origin: "http://board.test", fetchSite: "same-origin", want: http.StatusOK},
+			{host: "board.test", origin: "http://foreign.test", want: http.StatusForbidden},
+			{host: "board.test", fetchSite: "cross-site", want: http.StatusForbidden},
+			{host: "unlisted.test", want: http.StatusForbidden},
+		} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+path, http.NoBody)
+			require.NoError(t, err)
+			req.Host = scenario.host
+			req.Header.Set("Origin", scenario.origin)
+			req.Header.Set("Sec-Fetch-Site", scenario.fetchSite)
+			res, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+			require.Equal(t, scenario.want, res.StatusCode)
+			require.Equal(t, "no-store", res.Header.Get("Cache-Control"))
+		}
+	}
+}
+
+func TestBoardPageEqualKeys(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	conn, err := db.Conn(t.Context())
+	require.NoError(t, err)
+	defer conn.Close()
+	_, err = conn.ExecContext(t.Context(), `
+ CREATE TABLE issues(id TEXT PRIMARY KEY, updated_at TEXT, created_at TEXT, body BLOB);
+ CREATE TABLE tickets(id TEXT PRIMARY KEY, issue_id TEXT, updated_at TEXT, created_at TEXT, body BLOB);
+ WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<49)
+ INSERT INTO issues SELECT 'z'||n,'','later','{"status":"active"}' FROM numbers;
+ INSERT INTO issues VALUES('same','','earlier','{"status":"active"}');
+ INSERT INTO tickets VALUES('same','missing-parent','','earlier','{"status":"active"}');
+`)
+	require.NoError(t, err)
+	scope := boardScope{Status: "active", Filter: "current", Completed: true, Kind: "all"}
+	first, err := readBoardSnapshot(t.Context(), conn, scope, boardKey{}, "revision")
+	require.NoError(t, err)
+	require.Len(t, first.Items, 50)
+	require.Equal(t, boardKey{ID: "same", Type: "issue", CreatedAt: "earlier"}, first.Items[49].key())
+	cursor, err := parseBoardCursor(first.NextCursor, scope)
+	require.NoError(t, err)
+	second, err := readBoardSnapshot(t.Context(), conn, scope, cursor.After, "revision")
+	require.NoError(t, err)
+	require.Len(t, second.Items, 1)
+	require.Equal(t, boardKey{ID: "same", Type: "ticket", CreatedAt: "earlier"}, second.Items[0].key())
+	require.Equal(t, "missing-parent", second.Items[0].IssueID)
+	require.Equal(t, "missing-parent", second.Items[0].IssueTitle)
+}
+
+func TestBoardLaneUsesStatusOrderIndexes(t *testing.T) {
+	store, _ := startBoardHTTP(t, testStoreConfig(t))
+	conn, _, err := store.persistence.BoardReadConn(t.Context())
+	require.NoError(t, err)
+	defer conn.Close()
+	for _, source := range boardSources {
+		for _, after := range []boardKey{{}, {CreatedAt: boardTestTime, ID: "mass-i1", Type: "issue"}} {
+			rows, err := conn.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+source.keys("", after),
+				sql.Named("status", "active"), sql.Named("lookahead", 51), sql.Named("afterAt", after.CreatedAt), sql.Named("afterID", after.ID))
+			require.NoError(t, err)
+			var plan []string
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+				plan = append(plan, detail)
+			}
+			require.NoError(t, rows.Err())
+			require.NoError(t, rows.Close())
+			joined := strings.Join(plan, "\n")
+			t.Logf("%s after %q: %s", source.kind, after.ID, joined)
+			require.Contains(t, joined, source.kind+"s_board_lane")
+			require.NotContains(t, joined, "TEMP B-TREE")
+		}
+	}
+}
+
+func TestBoardOpenAPI(t *testing.T) {
+	api := OpenAPI()
+	card := api.Components.Schemas.Map()["BoardCard"]
+	require.NotNil(t, card)
+	require.ElementsMatch(t, []string{"type", "id", "title", "status", "createdAt"}, card.Required)
+	for _, path := range []string{boardLanePath, boardRevisionPath} {
+		require.NotNil(t, api.Paths[path].Get.Responses["200"])
+	}
+	require.NotNil(t, api.Paths[boardLanePath].Get.Responses["409"])
+}
