@@ -115,6 +115,7 @@ func instrument(name, source string) string {
 	case "routing_admission":
 		source = instrumentCommit(name, source, "submitMessage", "")
 	case "execution":
+		before("throughSeq := s.store.internalEventScanEnd(ctx)", `faults.PauseCoordinateScan()`)
 		before("if !s.coordinateInternalEvents(", `if b.Role == "ticket" { faults.PauseAt("ticket_before_claim") }`)
 	case "session_dispatch":
 		before("var watch *ticketWatch", `if b.Role == "ticket" || b.Role == "issue" { faults.PauseAt(b.Role+"_before_rpc") }`)
@@ -122,7 +123,6 @@ func instrument(name, source string) string {
 	case "internal_event_store":
 		replace("create.SetCreatedAt(model.Now())", `create.SetCreatedAt(faults.Now("SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK").Format(model.UTCTimestamp))`)
 	case "internal_event_dispatch":
-		replace("at, full := time.Now(), false", `at, full := faults.Now("SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK"), false`)
 		before("settled := persistInputSettlement(", `faults.PauseAt("internal_event_before_settlement")`)
 	case "work_stop":
 		before("if b.PreparationStarted {", `faults.PauseAt("stop_before_rpc")`)

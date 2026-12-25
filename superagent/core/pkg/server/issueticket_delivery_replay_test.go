@@ -64,7 +64,7 @@ func TestIssueTicketDeliveryOutboxReplay(t *testing.T) {
 	binding := readyRouterBinding(t, store)
 	source := delivery.Source{Source: "dws", AccountID: "delivery-account"}
 	seedRouteRequests(t, store)
-	batch, err := store.selectInternalBatch(ctx, binding)
+	batch, err := store.selectInternalBatch(ctx, binding, allEventSequences)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 2)
 	require.NoError(t, store.admitInternalBatch(ctx, binding, batch, "route-attempt"))
@@ -221,7 +221,7 @@ func TestIssueTicketDeliveryInternalEventReplay(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 
-	batch, err := store.selectInternalBatch(ctx, binding)
+	batch, err := store.selectInternalBatch(ctx, binding, allEventSequences)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 2)
 	require.Equal(t, []string{"delivery-event-1", "delivery-event-2"},
@@ -273,7 +273,7 @@ func TestIssueTicketDeliveryInternalEventReplay(t *testing.T) {
 		require.Equal(t, "delivered", attempts[0].Outcome, "duplicate receipt rewrote settled outcome")
 		require.Equal(t, "sent", status)
 	}
-	remaining, err := store.selectInternalBatch(ctx, binding)
+	remaining, err := store.selectInternalBatch(ctx, binding, allEventSequences)
 	require.NoError(t, err)
 	require.Empty(t, remaining.items)
 }
@@ -310,7 +310,7 @@ func TestIssueTicketReferenceExpansionFailurePreservesEvent(t *testing.T) {
 		return raw, status, attempts
 	}
 	before, _, _ := read()
-	batch, err := store.selectInternalBatch(ctx, binding)
+	batch, err := store.selectInternalBatch(ctx, binding, allEventSequences)
 	require.Error(t, err, "selection swallowed expansion error")
 	require.ErrorContains(t, err, "cannot unmarshal number")
 	require.Empty(t, batch.items)
@@ -320,7 +320,7 @@ func TestIssueTicketReferenceExpansionFailurePreservesEvent(t *testing.T) {
 	require.JSONEq(t, "[]", attempts)
 	_, err = store.database().ExecContext(ctx, `UPDATE trigger_messages SET body=json_set(body,'$.content[0].text','repaired text') WHERE id='mass-m1'`)
 	require.NoError(t, err)
-	batch, err = store.selectInternalBatch(ctx, binding)
+	batch, err = store.selectInternalBatch(ctx, binding, allEventSequences)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 2)
 	require.Equal(t, "route-1", batch.items[0].ID)
@@ -375,7 +375,7 @@ func TestIssueTicketLateReplyGeneration(t *testing.T) {
 	}
 	dispatch := func(id string) {
 		t.Helper()
-		batch, err := store.selectInternalBatch(ctx, current)
+		batch, err := store.selectInternalBatch(ctx, current, allEventSequences)
 		require.NoError(t, err)
 		if id == "A" {
 			require.Len(t, batch.items, 2)

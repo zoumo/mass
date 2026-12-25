@@ -181,8 +181,8 @@ func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testi
 			require.True(t, reopened.SessionBinding.HandoffPending)
 			switch scenario {
 			case "retry":
-				corefixture.WaitWorkEvent(t, process, reopened.NotificationEventID, "sent")
 				ready := corefixture.WaitBinding(t, process, "ticket", original.ID, "ready")
+				corefixture.WaitWorkEvent(t, process, reopened.NotificationEventID, "sent")
 				require.Equal(t, original.SessionUID, ready.SessionUID)
 				require.Equal(t, original.SessionID, ready.SessionID)
 				require.Equal(t, original.Generation, ready.Generation)

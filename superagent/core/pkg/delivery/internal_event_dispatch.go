@@ -137,11 +137,9 @@ func (s *Service) SelectInternalBatch(ctx context.Context, b Binding) (Batch, er
 		return batch, tx.Commit()
 	}
 	markdown := newMarkdownInputBatch(b)
-	var deadline time.Time
 	var boundIssue *IssueFacts
 	var boundTicket *TicketFacts
 	batch.method = "inject"
-	at, full := time.Now(), false
 	for _, q := range queue {
 		view := q.item
 		current, err := prepareEvent(ctx, tx, b, &view)
@@ -166,16 +164,6 @@ func (s *Service) SelectInternalBatch(ctx context.Context, b Binding) (Batch, er
 		}
 		// A reminder must have its own receipt and execution boundary.
 		if len(batch.items) > 0 && (view.Kind == replyReminderKind || batch.items[0].Kind == replyReminderKind) {
-			break
-		}
-		created, err := time.Parse(time.RFC3339Nano, q.at)
-		if err != nil {
-			return batch, err
-		}
-		if len(batch.items) == 0 {
-			deadline = created.Add(batchWindow)
-		}
-		if created.After(deadline) {
 			break
 		}
 		raw, err := q.item.MarshalAgentPromptJSON()
@@ -229,14 +217,13 @@ func (s *Service) SelectInternalBatch(ctx context.Context, b Binding) (Batch, er
 			return batch, err
 		}
 		if !added {
-			full = true
 			break
 		}
 		if enriched && ticketWork && (view.ticket != nil || len(view.messageContent) != 0) {
 			batch.boundTicketRevision = boundTicket.Revision
 		}
 		if len(batch.items) == 0 {
-			batch.queuedAt = created
+			batch.queuedAt, _ = time.Parse(time.RFC3339Nano, q.at)
 		}
 		batch.items = append(batch.items, q.item)
 		if eventModes[q.item.route()] != injectContext {
@@ -247,7 +234,7 @@ func (s *Service) SelectInternalBatch(ctx context.Context, b Binding) (Batch, er
 		batch.method = "history"
 		return batch, tx.Commit()
 	}
-	if len(batch.items) == 0 || !full && len(batch.items) < batchLimit && at.Before(deadline) {
+	if len(batch.items) == 0 {
 		batch = Batch{}
 	} else {
 		batch.input, err = markdown.input()

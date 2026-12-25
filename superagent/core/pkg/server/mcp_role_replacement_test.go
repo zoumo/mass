@@ -61,7 +61,7 @@ func TestMCPRoleReplacementReplay(t *testing.T) {
 	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET created_at=? WHERE event_id=?", after(-time.Minute), eventID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
-	batch, err := store.selectInternalBatch(ctx, old)
+	batch, err := store.selectInternalBatch(ctx, old, allEventSequences)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 1)
 	require.Equal(t, eventID, batch.items[0].ID)

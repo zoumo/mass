@@ -1019,18 +1019,19 @@ func (s *Server) coordinate(ctx context.Context) {
 	var running sync.WaitGroup
 	defer running.Wait()
 	running.Go(func() { s.store.scanScheduledTasks(ctx) })
-	ticker := time.NewTicker(25 * time.Millisecond)
+	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	tickets := reconciliationLane{kind: 1, slots: make(chan struct{}, 4)}
 	control := reconciliationLane{kind: 2, slots: make(chan struct{}, 16)}
 	var nextObservation time.Time
 	for ctx.Err() == nil {
-		s.coordinatePage(ctx, &running, &control)
-		s.coordinatePage(ctx, &running, &tickets)
+		throughSeq := s.store.internalEventScanEnd(ctx)
+		s.coordinatePage(ctx, &running, &control, throughSeq)
+		s.coordinatePage(ctx, &running, &tickets, throughSeq)
 		if !time.Now().Before(nextObservation) {
 			nextObservation = time.Now().Add(2 * time.Second)
 			for _, candidate := range s.ticketObservationCandidates(ctx) {
-				if !s.startReconciliation(ctx, &running, tickets.slots, candidate.id) {
+				if !s.startReconciliation(ctx, &running, tickets.slots, candidate.id, throughSeq) {
 					break
 				}
 			}
@@ -1051,13 +1052,13 @@ type reconciliationLane struct {
 	slots chan struct{}
 }
 
-func (s *Server) coordinatePage(ctx context.Context, running *sync.WaitGroup, lane *reconciliationLane) {
+func (s *Server) coordinatePage(ctx context.Context, running *sync.WaitGroup, lane *reconciliationLane, throughSeq int64) {
 	if ctx.Err() != nil || len(lane.slots) == cap(lane.slots) {
 		return
 	}
-	candidates := s.store.eventCandidates(ctx, lane.after, reconciliationPageSize, lane.kind)
+	candidates := s.store.eventCandidates(ctx, lane.after, reconciliationPageSize, lane.kind, throughSeq)
 	for _, candidate := range candidates {
-		if !s.startReconciliation(ctx, running, lane.slots, candidate.id) {
+		if !s.startReconciliation(ctx, running, lane.slots, candidate.id, throughSeq) {
 			return
 		}
 		lane.after = candidate.seq
@@ -1067,7 +1068,7 @@ func (s *Server) coordinatePage(ctx context.Context, running *sync.WaitGroup, la
 	}
 }
 
-func (s *Server) startReconciliation(ctx context.Context, running *sync.WaitGroup, slots chan struct{}, id string) bool {
+func (s *Server) startReconciliation(ctx context.Context, running *sync.WaitGroup, slots chan struct{}, id string, throughSeq int64) bool {
 	if ctx.Err() != nil {
 		return false
 	}
@@ -1083,7 +1084,7 @@ func (s *Server) startReconciliation(ctx context.Context, running *sync.WaitGrou
 	running.Go(func() {
 		defer func() { <-slots }()
 		defer s.bindingOperations.Delete(id)
-		s.coordinateBinding(ctx, id)
+		s.coordinateBinding(ctx, id, throughSeq)
 	})
 	return true
 }
@@ -1102,7 +1103,7 @@ const eventCandidatesSQL = `
 WITH recipients AS MATERIALIZED (
  SELECT DISTINCT receiver_kind AS kind, receiver_id AS owner
  FROM internal_events WHERE delivery_status IN ('pending','dispatching')
- AND receiver_kind IN ('issue','ticket')
+ AND receiver_kind IN ('issue','ticket') AND seq<=?6
  AND NOT (kind='` + sessionHandoffKind + `' AND delivery_status='pending')
 ), candidate_ids AS MATERIALIZED (
  SELECT DISTINCT id FROM (
@@ -1111,7 +1112,7 @@ WITH recipients AS MATERIALIZED (
   SELECT b.id FROM session_bindings b WHERE b.role='router'
   AND (b.state='ready' OR b.state='blocked' AND b.body->>'$.lastError'='remote_computer_configuration_changed')
   AND EXISTS (SELECT 1 FROM internal_events WHERE delivery_status IN ('pending','dispatching')
-   AND receiver_kind='router' AND receiver_id = 'router' AND b.owner_id='')
+   AND receiver_kind='router' AND receiver_id = 'router' AND b.owner_id='' AND seq<=?6)
   UNION ALL
   SELECT b.id FROM recipients r
   CROSS JOIN session_bindings b ON b.role=r.kind AND b.owner_id=r.owner
@@ -1138,8 +1139,16 @@ const stopReadbackDueSQL = `body->>'$.stop.status'='unknown'
  AND coalesce(body->>'$.stop.observationGap','') NOT IN ('` + stopTargetChanged + `','` + stopQuiescent + `')
  AND (body->>'$.stop.observationGap'='core_stopped_before_stop_settlement' OR coalesce(body->>'$.stop.observedAt','')<=?5)`
 
-func (s *Store) eventCandidates(ctx context.Context, afterSeq int64, limit, lane int) []eventCandidate {
-	rows, err := s.database().QueryContext(ctx, eventCandidatesSQL, model.Now(), afterSeq, limit, lane, after(-stopReadbackDelay))
+func (s *Store) internalEventScanEnd(ctx context.Context) int64 {
+	var throughSeq int64
+	if err := s.database().QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM internal_events").Scan(&throughSeq); err != nil {
+		return 0
+	}
+	return throughSeq
+}
+
+func (s *Store) eventCandidates(ctx context.Context, afterSeq int64, limit, lane int, throughSeq int64) []eventCandidate {
+	rows, err := s.database().QueryContext(ctx, eventCandidatesSQL, model.Now(), afterSeq, limit, lane, after(-stopReadbackDelay), throughSeq)
 	if err != nil {
 		return nil
 	}
@@ -1155,7 +1164,7 @@ func (s *Store) eventCandidates(ctx context.Context, afterSeq int64, limit, lane
 	return list
 }
 
-func (s *Server) coordinateBinding(ctx context.Context, id string) {
+func (s *Server) coordinateBinding(ctx context.Context, id string, throughSeq int64) {
 	if !s.runtimeOperations.TryRLock() {
 		return
 	}
@@ -1207,7 +1216,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 			return
 		}
 		defer s.store.sessionInputs.Delete(b.SessionUID)
-		if !s.coordinateInternalEvents(ctx, call, b, spec) && b.Role == "ticket" {
+		if !s.coordinateInternalEvents(ctx, call, b, spec, throughSeq) && b.Role == "ticket" {
 			s.resumeTicketObservation(ctx, call, b, spec)
 		}
 	}

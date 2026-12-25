@@ -1,11 +1,14 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"math"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -21,11 +24,65 @@ import (
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 )
 
+const allEventSequences = math.MaxInt64
+
 func testStoreConfig(t *testing.T) Config {
 	t.Helper()
 	config, err := LoadComposeConfig(filepath.Join(t.TempDir(), "core.yaml"), strings.NewReader("{}"))
 	require.NoError(t, err)
 	return config
+}
+
+func TestCoordinateScansImmediatelyAndOncePerSecond(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		config := testStoreConfig(t)
+		store, err := OpenStore(ctx, config, TelemetryOptions{})
+		require.NoError(t, err)
+		defer func() { require.NoError(t, store.Close()) }()
+
+		tx, err := store.beginTx(ctx, nil)
+		require.NoError(t, err)
+		defer tx.Rollback()
+		var router sessionpkg.SessionBinding
+		require.NoError(t, readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE role='router'", &router))
+		router.State, router.SessionID, router.SessionUID = "ready", "native", "uid"
+		require.NoError(t, saveBinding(ctx, tx, router))
+		_, err = tx.ExecContext(ctx, `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
+ VALUES('unconfirmed','binding_recovered','core','core','router','router',?,1,'dispatching')`, model.Now())
+		require.NoError(t, err)
+		require.NoError(t, tx.Commit())
+
+		config.Massd = &MassdConfig{}
+		server := &Server{store: store, config: config, executionDone: make(chan struct{})}
+		life, cancel := context.WithCancel(ctx)
+		go server.coordinate(life)
+		defer func() {
+			cancel()
+			<-server.executionDone
+		}()
+		synctest.Wait()
+		current, _, _, err := store.bindingCredentials(ctx, router.ID)
+		require.NoError(t, err)
+		require.Equal(t, "dispatch_selection_unavailable", current.LastError)
+		require.Equal(t, after(time.Second), current.NextAttemptAt)
+
+		current.LastError, current.NextAttemptAt = "", ""
+		require.NoError(t, store.updateBinding(ctx, current))
+		time.Sleep(time.Second - time.Nanosecond)
+		synctest.Wait()
+		current, _, _, err = store.bindingCredentials(ctx, router.ID)
+		require.NoError(t, err)
+		require.Empty(t, current.LastError)
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		current, _, _, err = store.bindingCredentials(ctx, router.ID)
+		require.NoError(t, err)
+		require.Equal(t, "dispatch_selection_unavailable", current.LastError)
+		require.Equal(t, after(time.Second), current.NextAttemptAt)
+	})
 }
 
 func TestEventCandidates(t *testing.T) {
@@ -36,7 +93,7 @@ func TestEventCandidates(t *testing.T) {
 	var routerBindingID string
 	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT id FROM session_bindings WHERE role='router'").Scan(&routerBindingID))
 	candidates := func() []eventCandidate {
-		list := store.eventCandidates(ctx, 0, reconciliationPageSize, 0)
+		list := store.eventCandidates(ctx, 0, reconciliationPageSize, 0, allEventSequences)
 		for index := range list {
 			list[index].seq = 0
 		}
@@ -131,7 +188,7 @@ func TestEventCandidates(t *testing.T) {
 		{id: "first-attempt", role: "issue"},
 	}, candidates())
 
-	rows, err := store.database().QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, model.Now(), 0, reconciliationPageSize, 0, after(-stopReadbackDelay))
+	rows, err := store.database().QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, model.Now(), 0, reconciliationPageSize, 0, after(-stopReadbackDelay), allEventSequences)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
 	var plan []string
@@ -148,7 +205,7 @@ func TestEventCandidates(t *testing.T) {
 	for _, access := range []string{
 		"session_bindings_pending (next_attempt_at<?)",
 		"session_bindings_archive",
-		"internal_events_pending (receiver_kind=? AND receiver_id=?)",
+		"internal_events_pending (receiver_kind=? AND receiver_id=? AND seq<?)",
 		"internal_events_pending (receiver_kind=?)",
 		"current_session_per_owner (role=? AND owner_id=?)",
 		"SCAN session_bindings USING INDEX session_bindings_stop",
@@ -437,7 +494,7 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 	binding.State, binding.SessionID, binding.SessionUID = "ready", "router", "router"
 	require.NoError(t, saveBinding(t.Context(), tx, binding))
 	require.NoError(t, tx.Commit())
-	batch, err := reopened.selectInternalBatch(t.Context(), binding)
+	batch, err := reopened.selectInternalBatch(t.Context(), binding, allEventSequences)
 	require.NoError(t, err)
 	require.Len(t, batch.input.Content, 1)
 	text := batch.input.Content[0].Text.Text
@@ -452,7 +509,7 @@ func TestInternalBatchRejectsMissingBinding(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
-	batch, err := store.selectInternalBatch(t.Context(), sessionpkg.SessionBinding{ID: "missing", Role: "router"})
+	batch, err := store.selectInternalBatch(t.Context(), sessionpkg.SessionBinding{ID: "missing", Role: "router"}, allEventSequences)
 	var rejection *model.Error
 	require.ErrorAs(t, err, &rejection)
 	require.Equal(t, "stale_binding", rejection.Code)
@@ -480,7 +537,7 @@ func TestReconciliationRejectsUnclaimedInputFromOldIssueRevision(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 
-	batch, err := store.selectInternalBatch(ctx, binding)
+	batch, err := store.selectInternalBatch(ctx, binding, allEventSequences)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 1)
 	_, err = store.issue.Mutate(ctx, issueBinding(binding), "retitle_issue", []byte(`{"operationId":"retitle","expectedRevision":1,"title":"Latest"}`))
@@ -490,7 +547,7 @@ func TestReconciliationRejectsUnclaimedInputFromOldIssueRevision(t *testing.T) {
 	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT json_array_length(attempts) FROM internal_events WHERE event_id='recheck'").Scan(&attempts))
 	require.Zero(t, attempts)
 
-	batch, err = store.selectInternalBatch(ctx, binding)
+	batch, err = store.selectInternalBatch(ctx, binding, allEventSequences)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 1)
 	require.NoError(t, store.admitInternalBatch(ctx, binding, batch, "current"))
@@ -663,7 +720,7 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 
-	batch, err := store.selectInternalBatch(ctx, binding)
+	batch, err := store.selectInternalBatch(ctx, binding, allEventSequences)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 1)
 	require.Equal(t, "first-attempt", batch.items[0].ID)

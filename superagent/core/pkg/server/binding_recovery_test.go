@@ -53,7 +53,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 				require.NoError(t, tx.Commit())
 			}
 			enqueue("A")
-			first, err := store.selectInternalBatch(ctx, original)
+			first, err := store.selectInternalBatch(ctx, original, allEventSequences)
 			require.NoError(t, err)
 			require.Len(t, first.items, 1)
 			require.NoError(t, store.admitInternalBatch(ctx, original, first, "attempt-A"))
@@ -89,7 +89,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 			current.State = "ready"
 			require.NoError(t, store.updateBindingAtRevision(ctx, current, revision))
 
-			next, err := store.selectInternalBatch(ctx, current)
+			next, err := store.selectInternalBatch(ctx, current, allEventSequences)
 			require.NoError(t, err)
 			require.NotEmpty(t, next.items, "new input B lost")
 			require.Equal(t, "B", next.items[0].ID, "new input B lost")
@@ -118,7 +118,7 @@ func TestBindingRecoveryRestart(t *testing.T) {
 				require.Equal(t, "stale_binding", errorCode(checkCredential(oldToken)), "two authorized generations")
 				require.NoError(t, store.finishInternalBatch(ctx, first, sessionpkg.Attempt{ID: "attempt-A", Status: "delivered"}))
 			}
-			remaining, err := store.selectInternalBatch(ctx, saved)
+			remaining, err := store.selectInternalBatch(ctx, saved, allEventSequences)
 			require.NoError(t, err)
 			var status string
 			var attempts []eventAttempt
