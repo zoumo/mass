@@ -2,6 +2,8 @@ package core_test
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -89,7 +91,12 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 
 			path := "/apis/core/v1/session-bindings/" + old.ID + "/chat"
 			armed.Store(true)
-			done := make(chan int, 1)
+			type cancelResponse struct {
+				status int
+				body   []byte
+				err    error
+			}
+			done := make(chan cancelResponse, 1)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.Endpoint+path, strings.NewReader(`{"action":"cancel"}`))
@@ -98,32 +105,62 @@ func TestSessionChatDelayedCancelBoundary(t *testing.T) {
 			go func() {
 				resp, err := http.DefaultClient.Do(req)
 				if err != nil {
-					done <- 0
+					done <- cancelResponse{err: err}
 					return
 				}
 				defer resp.Body.Close()
-				done <- resp.StatusCode
+				result := cancelResponse{status: resp.StatusCode}
+				if mode == "onlyDisconnect" {
+					result.body, result.err = io.ReadAll(resp.Body)
+				}
+				done <- result
 			}()
-			select {
-			case <-hit:
-			case status := <-done:
-				t.Fatalf("cancel not intercepted; HTTP %d", status)
-			case <-time.After(6 * time.Second):
-				t.Fatal("cancel not intercepted")
-			}
 
-			switch mode {
-			case "onlyHTTP":
-				cancel()
-			case "onlyRestart":
-				p.Stop(t, true)
-			}
-			oldHTTPStatus := <-done
-			if mode == "onlyDisconnect" || mode == "both" {
-				require.Equal(t, http.StatusServiceUnavailable, oldHTTPStatus)
-			}
-			if mode == "both" {
-				p.Stop(t, true)
+			if mode == "onlyDisconnect" {
+				deadline := time.NewTimer(6 * time.Second)
+				defer deadline.Stop()
+				select {
+				case <-hit:
+				case <-deadline.C:
+					t.Fatal("cancel not intercepted")
+				}
+				select {
+				case result := <-done:
+					require.NoError(t, result.err)
+					require.Equal(t, http.StatusServiceUnavailable, result.status)
+					var failure struct {
+						Error struct {
+							Code      string `json:"code"`
+							Retryable *bool  `json:"retryable"`
+						} `json:"error"`
+					}
+					require.NoError(t, json.Unmarshal(result.body, &failure))
+					require.Equal(t, "outcome_unknown", failure.Error.Code)
+					require.NotNil(t, failure.Error.Retryable)
+					require.False(t, *failure.Error.Retryable)
+				case <-deadline.C:
+					t.Fatal("cancel HTTP response did not complete")
+				}
+			} else {
+				select {
+				case <-hit:
+				case result := <-done:
+					t.Fatalf("cancel not intercepted; HTTP %d", result.status)
+				case <-time.After(6 * time.Second):
+					t.Fatal("cancel not intercepted")
+				}
+
+				switch mode {
+				case "onlyHTTP":
+					cancel()
+				case "onlyRestart":
+					p.Stop(t, true)
+				}
+				oldHTTP := <-done
+				if mode == "both" {
+					require.Equal(t, http.StatusServiceUnavailable, oldHTTP.status)
+					p.Stop(t, true)
+				}
 			}
 			if mode == "both" || mode == "onlyRestart" {
 				p = f.Start()
