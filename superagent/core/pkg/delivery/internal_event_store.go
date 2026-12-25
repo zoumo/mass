@@ -173,7 +173,11 @@ func IsBoardStatusEvent(kind, receiver string) bool {
 	case "issue":
 		return kind == "issue_blocked" || kind == "issue_unblocked" || kind == "issue_reopened"
 	case "ticket":
-		return kind == "ticket_activated" || kind == "ticket_blocked" || kind == "ticket_reopened"
+		switch kind {
+		case "ticket_activated", "ticket_blocked", "ticket_reopened", "ticket_completed", "ticket_canceled":
+			return true
+		}
+		return false
 	default:
 		return false
 	}
@@ -254,10 +258,11 @@ func WakeEventRecipient(ctx context.Context, tx *sql.Tx, role, recipientID strin
 		recipientID = ""
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE session_bindings SET next_attempt_at='',
- body=CASE WHEN ?3 THEN json_remove(json_set(body,'$.nextAttemptAt',''),'$.archive') ELSE json_set(body,'$.nextAttemptAt','') END
+ body=CASE WHEN ?3 AND NOT coalesce(body->>'$.archive.requireStopped',0)
+ THEN json_remove(json_set(body,'$.nextAttemptAt',''),'$.archive') ELSE json_set(body,'$.nextAttemptAt','') END
  WHERE role=?1 AND owner_id=?2 AND retired_at IS NULL
  AND ((state='ready' AND next_attempt_at<>'' AND body->>'$.lastError'=?4)
-  OR (?3 AND (body->>'$.archive' IS NOT NULL
+  OR (?3 AND (body->>'$.archive' IS NOT NULL AND NOT coalesce(body->>'$.archive.requireStopped',0)
    OR (state='pending' AND body->>'$.recovery.status'='observing' AND body->>'$.recovery.resumeStartedAt' IS NULL))))`,
 		role, recipientID, wakeArchived, DispatchAttemptEvidenceMissing); err != nil {
 		return storageError()

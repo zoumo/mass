@@ -25,6 +25,9 @@ type InternalEvent = EventContent & {
 type Ticket = WorkbenchRow & { id: string; title: string; issueId: string; createdAt: string }
 type SessionBinding = WorkbenchRow & {
   id: string; state: string
+  stop?: { status: string }
+  archive?: { requireStopped?: boolean; lastError?: string }
+  lastError?: string
 }
 
 function recordLink(view: string, id: string) {
@@ -72,10 +75,22 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
 function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow }) {
   const { id, issueId } = ticket
   const parentTitle = issue?.title || issueId
+  const terminal = ticket.status === 'completed' || ticket.status === 'canceled'
+  const bindingID = terminal ? ticket.currentSessionBindingId : undefined
+  const binding = useRecord<SessionBinding>(bindingID ? 'session-bindings/' + encodeURIComponent(bindingID) : '').data
+  let cleanup = ''
+  if (binding?.archive?.requireStopped) {
+    if (binding.archive.lastError === 'stop_unconfirmed' || binding.stop?.status === 'unknown') cleanup = '停止尚未确认，暂不归档'
+    else if (binding.stop?.status === 'requested' || binding.stop?.status === 'dispatching') cleanup = '正在停止会话'
+    else cleanup = '等待确认归档'
+  } else if (binding?.lastError === 'session_archived') {
+    cleanup = '会话已归档'
+  }
   return <aside className="detail-sidebar" aria-label="Ticket 侧栏">
     <SessionAction bindingId={ticket.currentSessionBindingId} issueId={issueId} ticketId={id}/>
     <section className="panel related-resources">
       <h2>关联资源</h2>
+      {bindingID && cleanup && <p role="status">{cleanup} · <a href={recordLink('session-bindings', bindingID)}>查看会话记录</a></p>}
       {issueId && <WorkbenchLink kind="issue" variant="resource" href={viewHref('issue', issueId)}
         label={`父 Issue · ${parentTitle}`} title={parentTitle}>父 Issue</WorkbenchLink>}
       <WorkbenchLink kind="record" variant="resource" label="查看完整记录" href={recordViewHref('tickets', id, { mode: 'records', returnTo: viewHref('ticket', id) })}>完整记录</WorkbenchLink>

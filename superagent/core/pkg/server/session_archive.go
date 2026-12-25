@@ -49,10 +49,11 @@ const (
 func (s *Store) archiveDecision(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (archiveDecision, error) {
 	var target, outbox, reused bool
 	err := tx.QueryRowContext(ctx, `SELECT
- CASE WHEN retired_at IS NOT NULL THEN 1 WHEN role='issue' THEN
+ CASE WHEN retired_at IS NOT NULL THEN NOT ?7 WHEN role='issue' THEN
   EXISTS(SELECT 1 FROM issues WHERE id=b.owner_id AND body->>'$.status'='completed' AND body->>'$.revision'=?4)
  WHEN role='ticket' THEN EXISTS(SELECT 1 FROM tickets WHERE id=b.owner_id AND issue_id=b.body->>'$.issueId'
-   AND body->>'$.revision'=?4 AND body->>'$.status' IN ('completed','canceled'))
+   AND body->>'$.revision'=?4 AND body->>'$.status' IN ('completed','canceled')
+   AND (NOT ?7 OR `+ticketBindingID+`=b.id))
  ELSE 0 END,
  (retired_at IS NULL AND role='issue' AND EXISTS(SELECT 1 FROM outbox WHERE author_kind='issue' AND author_id=b.owner_id
   AND (status='pending' OR receipt->>'$.retryAt' IS NOT NULL))),
@@ -60,7 +61,7 @@ func (s *Store) archiveDecision(ctx context.Context, tx *sql.Tx, b sessionpkg.Se
   AND (other.session_uid=b.session_uid OR other.session_id=b.session_id))
  FROM session_bindings b WHERE id=?1 AND body->>'$.archive.operationId'=?2 AND session_uid IS nullif(?3,'')
  AND generation=?5 AND coalesce(retired_at,'')=?6`,
-		b.ID, b.Archive.OperationID, b.SessionUID, b.Archive.ExpectedRevision, b.Generation, b.RetiredAt).Scan(&target, &outbox, &reused)
+		b.ID, b.Archive.OperationID, b.SessionUID, b.Archive.ExpectedRevision, b.Generation, b.RetiredAt, b.Archive.RequireStopped).Scan(&target, &outbox, &reused)
 	if errors.Is(err, sql.ErrNoRows) {
 		return archiveObsolete, nil
 	}
@@ -174,7 +175,8 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 	if !found.Spec.Archived {
 		// Only MASS can check foreground, background and input admission
 		// together. An unknown projection alone does not imply busy work.
-		if b.Stop != nil && b.Stop.Status != "observed" && found.Status.State != "idle" && found.Status.State != "offline" {
+		if (b.Archive.RequireStopped || b.Stop != nil && b.Stop.Status != "observed") &&
+			found.Status.State != "idle" && found.Status.State != "offline" {
 			s.store.deferArchive(ctx, b, "stop_unconfirmed")
 			return true
 		}
@@ -187,7 +189,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 			return true
 		}
 	}
-	s.store.finishArchive(ctx, b)
+	s.store.finishArchive(ctx, b, string(found.Status.State))
 	return true
 }
 
@@ -198,6 +200,10 @@ func archiveUIDChanged(b sessionpkg.SessionBinding, found resource.Session) bool
 func (s *Store) settleArchiveDecision(ctx context.Context, b sessionpkg.SessionBinding, decision archiveDecision, err error) {
 	if err != nil || decision == archiveWaiting {
 		s.deferArchive(ctx, b, "awaiting_settlement")
+		return
+	}
+	if b.Archive.RequireStopped {
+		s.deferArchive(ctx, b, "archive_target_changed")
 		return
 	}
 	_, _ = s.database().ExecContext(ctx, `UPDATE session_bindings SET body=CASE WHEN retired_at IS NULL THEN json_remove(body,'$.archive')
@@ -215,7 +221,7 @@ func (s *Store) deferArchive(ctx context.Context, b sessionpkg.SessionBinding, r
 		after(time.Second), reason, b.ID, b.Archive.OperationID, b.SessionUID, b.RetiredAt)
 }
 
-func (s *Store) finishArchive(ctx context.Context, b sessionpkg.SessionBinding) {
+func (s *Store) finishArchive(ctx context.Context, b sessionpkg.SessionBinding, observedState string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.beginTx(ctx, nil)
@@ -233,6 +239,10 @@ func (s *Store) finishArchive(ctx context.Context, b sessionpkg.SessionBinding) 
 	}
 	current.Archive = nil
 	current.LastError = "session_archived"
+	if b.Archive.RequireStopped && current.Stop != nil && current.Stop.Status == "unknown" {
+		current.Stop.ObservationGap = stopQuiescent
+		current.Stop.SessionState = observedState
+	}
 	if current.Role == "issue" && current.RetiredAt == "" {
 		current.State, current.NextAttemptAt = "pending", after(2*time.Second)
 	}

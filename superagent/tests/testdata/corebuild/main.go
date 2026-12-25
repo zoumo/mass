@@ -125,7 +125,7 @@ func instrument(name, source string) string {
 		replace("at, full := time.Now(), false", `at, full := faults.Now("SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK"), false`)
 		before("settled := persistInputSettlement(", `faults.PauseAt("internal_event_before_settlement")`)
 	case "work_stop":
-		before("if b.PreparationStarted {", `faults.PauseAt("stop_before_rpc")`)
+		before("if b.PreparationStarted || board {", `faults.PauseAt("stop_before_rpc")`)
 	case "scheduledtask_mutation":
 		clock("SCHEDULED_TASK", 3)
 		source = strings.Replace(source, "\n\t\"time\"", "", 1)

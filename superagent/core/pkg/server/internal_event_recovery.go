@@ -187,6 +187,9 @@ func (s *Store) beginRecovery(ctx context.Context, req sessionpkg.RecoveryReques
 	if b.RetiredAt != "" {
 		return r, b, spec, model.Problem("stale_binding", "binding was replaced")
 	}
+	if b.Archive != nil && b.Archive.RequireStopped {
+		return r, b, spec, model.Problem("failed_precondition", "Ticket Session stop and archive have not settled")
+	}
 	suspended := b.State == "dormant" || b.HandoffPending && req.Mode == "settle"
 	if suspended {
 		if req.Mode == "retry" || b.Role == "router" {
