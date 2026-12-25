@@ -69,13 +69,14 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 	}
 	reminder := batch.items[0].Kind == replyReminderKind
 	canWake := !reminder && batch.method != "inject"
-	resume := canWake && (session.Status.State == "offline" || session.Spec.Archived)
+	canResumeWithInput := canWake && b.Role != "ticket"
+	resume := canResumeWithInput && (session.Status.State == "offline" || session.Spec.Archived)
 	if session.Status.State == "closing" || session.Status.State == "opening" {
 		a.Status, a.ErrorCode = "pending", "session_not_ready"
 		return a, nil
 	}
 	ready := sessionPrepared(session) && session.Metadata.Generation == session.Status.AppliedGeneration
-	probeUnknown := canWake && session.Status.State == "unknown" &&
+	probeUnknown := canResumeWithInput && session.Status.State == "unknown" &&
 		(session.Status.AppliedGeneration == 0 || session.Status.AppliedGeneration == session.Metadata.Generation)
 	waitForIdle := !resume && session.Status.State != "idle" && (reminder || batchWaitsForIdle(b, batch))
 	if !resume && !ready && (!probeUnknown || waitForIdle && ownershipUnconfirmed(session)) {
@@ -126,6 +127,11 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		if !canWake || !promptRequiresResume(receipt, err) {
 			a = classifyPromptAttempt(a, receipt, err)
 			return deferRejectedBusyInput(a, busy), watch
+		}
+		if b.Role == "ticket" {
+			a = classifyPromptAttempt(a, receipt, err)
+			a.ResumeRequired = true
+			return a, watch
 		}
 		var current resource.Session
 		if err = c.GetSession(ctx, ref, &current); err != nil {

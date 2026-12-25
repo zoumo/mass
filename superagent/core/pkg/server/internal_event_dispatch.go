@@ -726,7 +726,7 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 		if changed == 1 && status == "sent" && item.Recipient.Kind == "issue" {
 			delivered = item.ID
 		}
-		recoverSession = recoverSession || changed == 1 && a.ResumeFailure != nil
+		recoverSession = recoverSession || changed == 1 && (a.ResumeRequired || a.ResumeFailure != nil)
 	}
 	if delivered != "" {
 		if err := scheduleFollowupArchive(ctx, tx, batch.bindingID, delivered); err != nil {
@@ -756,12 +756,15 @@ func (s *Store) queueDispatchRecovery(ctx context.Context, tx *sql.Tx, batch int
 		return err
 	}
 	b.State, b.LastError, b.NextAttemptAt = "pending", a.ErrorReason, ""
-	if a.ResumeFailure.Classification == "temporarily_unavailable" {
-		b.NextAttemptAt = after(time.Second)
-	}
 	b.Recovery = automaticRecovery(b)
-	b.Recovery.TargetRevision, b.Recovery.ResumeStartedAt = target.revision, model.Now()
-	b.Recovery.Resume, b.Recovery.MissingMaterialGeneration = a.ResumeFailure, a.MissingMaterialGeneration
+	b.Recovery.TargetRevision, b.Recovery.ResumeRequired = target.revision, a.ResumeRequired
+	if a.ResumeFailure != nil {
+		b.Recovery.ResumeStartedAt = model.Now()
+		b.Recovery.Resume, b.Recovery.MissingMaterialGeneration = a.ResumeFailure, a.MissingMaterialGeneration
+		if a.ResumeFailure.Classification == "temporarily_unavailable" {
+			b.NextAttemptAt = after(time.Second)
+		}
+	}
 	return saveBinding(ctx, tx, b)
 }
 

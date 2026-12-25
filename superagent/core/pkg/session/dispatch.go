@@ -20,6 +20,7 @@ type Attempt struct {
 	ErrorReason               string
 	Acceptance                runtime.Acceptance
 	ObservationGap            string
+	ResumeRequired            bool
 	ResumeFailure             *ResumeDiagnostic
 	MissingMaterialGeneration uint64
 }

@@ -453,6 +453,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 		if b.State == "ready" {
 			saved.ReplacementStarted = false
 			saved.Recovery.Status, saved.Recovery.CompletedAt = "completed", model.Now()
+			saved.Recovery.ResumeRequired = false
 			saved.Recovery.Resume = &sessionpkg.ResumeDiagnostic{Classification: "recovered"}
 		}
 	}
@@ -805,8 +806,10 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return
 		}
 		offline := found.Status.State == "offline" || ownershipUnconfirmed(found)
+		// A Prompt admission rejection can contradict a prepared-looking snapshot.
+		resumeRequired := b.Recovery != nil && b.Recovery.ResumeRequired
 		wake := chatPrompt
-		if offline || found.Spec.Archived {
+		if offline || resumeRequired || found.Spec.Archived {
 			if !wake {
 				wake, err = s.store.hasPendingInput(ctx, b)
 				if err != nil {
@@ -854,7 +857,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			}
 		}
 		settled := sessionpkg.ResumeRecoveryMissing(found) && (participantReplacement(b.Role) || missingFromDispatch)
-		if (offline || chatPrompt && found.Spec.Archived) && !settled && found.Status.State != "closing" && found.Status.State != "opening" {
+		if (offline || resumeRequired || chatPrompt && found.Spec.Archived) && !settled && found.Status.State != "closing" && found.Status.State != "opening" {
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
 			phase = "resume"
 			unknown := ownershipUnconfirmed(found)
@@ -883,6 +886,9 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			}
 			if err == nil {
 				if b.Role == "ticket" {
+					if !validateSnapshot(resumed) {
+						return
+					}
 					err = readBack(original, &found)
 				} else {
 					found = resumed
@@ -912,7 +918,8 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 						b.Role == "router" && !b.PreviousOwnerUnknown && observed.Metadata.Generation == generation:
 						settle(observed)
 						return
-					case applied && (sessionPrepared(observed) || missing && sessionpkg.ResumeRecoveryMissing(observed)):
+					// A stale online read cannot undo a definitive Prompt rejection.
+					case applied && (!resumeRequired && sessionPrepared(observed) || missing && sessionpkg.ResumeRecoveryMissing(observed)):
 						found, err = observed, nil
 					case b.Role == "router" && applied && temporaryResumeRejection(err) && sessionpkg.CanReplaceAfterTimeout(b, observed) && writerReleased(b):
 						if !verifyRouterIsolation() {

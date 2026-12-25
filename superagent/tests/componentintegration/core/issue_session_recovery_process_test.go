@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
@@ -25,9 +26,10 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-type coldIssueDelivery struct {
+type coldPromptDelivery struct {
 	transport.API
 	sessionID    atomic.Pointer[string]
+	snapshot     events.SessionState
 	prompts      atomic.Int32
 	resumes      atomic.Int32
 	withInput    atomic.Int32
@@ -35,21 +37,21 @@ type coldIssueDelivery struct {
 	reject       string
 }
 
-func (api *coldIssueDelivery) targeted(ref resource.SessionRef) bool {
+func (api *coldPromptDelivery) targeted(ref resource.SessionRef) bool {
 	id := api.sessionID.Load()
 	return id != nil && ref.SessionID == *id
 }
 
-func (api *coldIssueDelivery) GetSession(ref resource.SessionRef) (resource.Session, error) {
+func (api *coldPromptDelivery) GetSession(ref resource.SessionRef) (resource.Session, error) {
 	found, err := api.API.GetSession(ref)
 	if err == nil && api.targeted(ref) && found.Status.State == "offline" {
-		found.Status.State, found.Status.Reason = "unknown", ""
+		found.Status.State, found.Status.Reason = api.snapshot, ""
 		found.Status.AppliedGeneration = found.Metadata.Generation
 	}
 	return found, err
 }
 
-func (api *coldIssueDelivery) SendPrompt(ctx context.Context, ref resource.SessionRef, input runtime.Input) (runtime.InputReceipt, error) {
+func (api *coldPromptDelivery) SendPrompt(ctx context.Context, ref resource.SessionRef, input runtime.Input) (runtime.InputReceipt, error) {
 	if api.targeted(ref) {
 		api.prompts.Add(1)
 		if api.reject == "generic-conflict" {
@@ -63,7 +65,7 @@ func (api *coldIssueDelivery) SendPrompt(ctx context.Context, ref resource.Sessi
 	return receipt, err
 }
 
-func (api *coldIssueDelivery) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionResumed, error) {
+func (api *coldPromptDelivery) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, input resource.SessionResume) (resource.SessionResumed, error) {
 	if api.targeted(ref) {
 		attempt := api.resumes.Add(1)
 		if input.InitialInput != nil {
@@ -81,7 +83,7 @@ func TestIssueEvent1740ResumesAfterUnknownPromptRejection(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			boundary := corefixture.NewRouteBoundary(t)
 			boundary.Driver.AllowResume = true
-			api := &coldIssueDelivery{API: boundary.Svc, reject: scenario}
+			api := &coldPromptDelivery{API: boundary.Svc, snapshot: events.Unknown, reject: scenario}
 			fixture := ticketResumeFixture(t, api)
 			process := fixture.Start()
 			original, _ := workBoundaryIssue(t, fixture, process)

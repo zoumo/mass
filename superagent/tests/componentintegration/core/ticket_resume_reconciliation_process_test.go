@@ -17,6 +17,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -212,6 +213,55 @@ func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testi
 				require.Zero(t, api.resumes.Load())
 				require.Zero(t, reconciliationDeliveryCount(boundary.Driver, original.SessionID, reopened.NotificationEventID))
 			}
+		})
+	}
+}
+
+func TestTicketPromptRejectionRequiresPreparationDespiteStaleSnapshot(t *testing.T) {
+	for _, state := range []events.SessionState{events.Idle, events.Unknown} {
+		t.Run(string(state), func(t *testing.T) {
+			t.Parallel()
+			boundary := corefixture.NewRouteBoundary(t)
+			boundary.Driver.AllowResume = true
+			api := &coldPromptDelivery{API: boundary.Svc, snapshot: state, reject: "capacity"}
+			fixture := ticketResumeFixture(t, api)
+			process := fixture.Start()
+			_, token := workBoundaryIssue(t, fixture, process)
+			work, original := reconciliationTicket(t, fixture, process, token, "stale-ticket-snapshot")
+			ref := resource.SessionRef{SessionID: original.SessionID}
+			closed, err := boundary.Svc.CloseSession(t.Context(), ref)
+			require.NoError(t, err)
+			require.Equal(t, events.SessionState("offline"), closed.Status.State)
+			api.sessionID.Store(&original.SessionID)
+
+			queued := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, token, "send_to_ticket",
+				corefixture.TicketLifecycle("recover-stale-ticket", work.Ticket))
+			read := func() sessionpkg.SessionBinding {
+				return corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
+			}
+			var pending sessionpkg.SessionBinding
+			require.Eventually(t, func() bool {
+				pending = read()
+				return pending.State == "pending" && pending.Recovery != nil && pending.Recovery.Resume != nil &&
+					pending.Recovery.Resume.Reason == runtime.ResumeReasonCapacity
+			}, 6*time.Second, 25*time.Millisecond)
+			require.NotEmpty(t, pending.Recovery.ResumeStartedAt)
+			require.NotEmpty(t, pending.NextAttemptAt)
+			require.EqualValues(t, 1, api.prompts.Load())
+			require.EqualValues(t, 1, api.resumeNeeded.Load())
+			waitInternalEvent(t, fixture, queued.NotificationEventID, "pending")
+
+			waitInternalEvent(t, fixture, queued.NotificationEventID, "sent")
+			ready := read()
+			require.Equal(t, "ready", ready.State)
+			require.Equal(t, original.SessionID, ready.SessionID)
+			require.Equal(t, original.SessionUID, ready.SessionUID)
+			require.Equal(t, pending.Recovery.ResumeStartedAt, ready.Recovery.ResumeStartedAt)
+			require.EqualValues(t, 2, api.resumes.Load())
+			require.Zero(t, api.withInput.Load())
+			require.EqualValues(t, 2, api.prompts.Load())
+			require.EqualValues(t, 1, api.resumeNeeded.Load())
+			require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, original.SessionID, queued.NotificationEventID))
 		})
 	}
 }

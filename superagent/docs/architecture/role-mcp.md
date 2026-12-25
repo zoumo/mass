@@ -52,12 +52,14 @@ initial business input if needed, and resolves the same name again if a create
 response is lost. Core compares the saved Session spec, resource UID, and
 native Session identity before reuse. Conflicts block the existing binding.
 Background preparation resumes eligible offline Sessions without business
-input. An archived Session stays archived during idle checks. When prompt
-delivery requires restoring the same Session, Core can pass the prompt in
-`Resume(initialInput)`. If ownership becomes unconfirmed while rejected work
-waits for idle, Core resumes the Session without input and waits for idle before
-submitting the work. A follow-up alone preserves the Issue status. On restart,
-Core reconciles existing bindings before resuming dispatch.
+input. An archived Session stays archived during idle checks. When Ticket work
+requires restoration, Core starts the recovery window and resumes the Session
+without input. Core verifies the restored binding before dispatching the queued
+work. Router and Issue prompt delivery and interactive Chat can pass the prompt
+in `Resume(initialInput)`. If ownership becomes unconfirmed while rejected work
+waits for idle, Core resumes without input and waits for idle before submitting
+the work. A follow-up alone preserves the Issue status. On restart, Core
+reconciles existing bindings before resuming dispatch.
 
 Core sets the `session.title` annotation when it creates the Session. Router
 Sessions use `[R]`. Issue Sessions use `[I <id>] <title>`
