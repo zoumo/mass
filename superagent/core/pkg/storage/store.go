@@ -15,8 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 
@@ -83,6 +81,8 @@ type OpenOptions struct {
 // Store is the owned SQLite and Ent handle shared by Core services.
 type Store struct {
 	db                   *sql.DB
+	boardDB              *sql.DB
+	boardConnector       *boardConnector
 	entities             *coreent.Client
 	lock                 *os.File
 	hasTraceAssociations bool
@@ -299,6 +299,9 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 	if _, err = s.db.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
 		return nil, storageError()
 	}
+	if err = s.openBoardReader(dbPath); err != nil {
+		return nil, storageError()
+	}
 	return s, nil
 }
 
@@ -420,8 +423,11 @@ func (s *Store) QueueDepth(ctx context.Context) (int64, int64, error) {
 // Close releases the database and ownership lock.
 func (s *Store) Close() error {
 	var err error
+	if s.boardDB != nil {
+		err = s.boardDB.Close()
+	}
 	if s.db != nil {
-		err = s.db.Close()
+		err = errors.Join(err, s.db.Close())
 	}
 	if s.lock != nil {
 		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)

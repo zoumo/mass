@@ -34,11 +34,14 @@ var outboxDeliveryIndexes string
 //go:embed schema/exporter-query-indexes.sql
 var exporterQueryIndexes string
 
+//go:embed schema/board-lane-indexes.sql
+var boardLaneIndexes string
+
 // OutboxDeliveryIndexes is the delivery-specific index fragment used by
 // package-local outbox tests.
 var OutboxDeliveryIndexes = outboxDeliveryIndexes
 
-var queryIndexSchema = baseQueryIndexes + outboxDeliveryIndexes + exporterQueryIndexes
+var queryIndexSchema = baseQueryIndexes + outboxDeliveryIndexes + exporterQueryIndexes + boardLaneIndexes
 
 var queryIndexNames = []string{
 	"session_bindings_archive",
@@ -52,4 +55,6 @@ var queryIndexNames = []string{
 	"outbox_delivery_retry",
 	"issues_updated_at",
 	"tickets_updated_at",
+	"issues_board_lane",
+	"tickets_board_lane",
 }

@@ -68,6 +68,7 @@ func (s *Server) newHTTPAPI() *httpAPI {
 	s.registerMessageResources(api)
 	s.registerScheduledTaskResources(api)
 	s.registerCoreReadResources(api)
+	s.registerBoardReads(api)
 	s.registerResourceMeta(api)
 	s.registerWatchdog(api)
 	s.registerTelemetryResources(api)

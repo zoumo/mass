@@ -1,0 +1,288 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"hash/crc32"
+	"strconv"
+	"strings"
+
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+)
+
+const boardPageSize = 50
+
+type boardRevision struct {
+	Revision string `json:"revision"`
+}
+
+type boardScope struct {
+	Status    string
+	Filter    string
+	Kind      string
+	Completed bool
+	Search    string
+}
+
+func (scope boardScope) shows(kind string) bool {
+	switch scope.Filter {
+	case "all":
+		return true
+	case "attention":
+		return scope.Status == "blocked" || (scope.Status == "active" && kind == "issue")
+	default:
+		return scope.Completed || (scope.Status != "completed" && scope.Status != "canceled")
+	}
+}
+
+type boardKey struct {
+	CreatedAt string `json:"createdAt"`
+	ID        string `json:"id"`
+	Type      string `json:"type" enum:"issue,ticket"`
+}
+
+type boardCard struct {
+	CreatedAt        string `json:"createdAt"`
+	ID               string `json:"id"`
+	Type             string `json:"type" enum:"issue,ticket"`
+	Title            string `json:"title"`
+	Status           string `json:"status" enum:"active,blocked,completed,canceled"`
+	UpdatedAt        string `json:"updatedAt,omitempty"`
+	TicketCount      *int   `json:"ticketCount,omitempty" doc:"Total children of an Issue"`
+	CompletedTickets *int   `json:"completedTickets,omitempty" doc:"Completed children of an Issue"`
+	IssueID          string `json:"issueId,omitempty" doc:"Parent ID of a Ticket"`
+	IssueTitle       string `json:"issueTitle,omitempty" doc:"Parent title or parent ID of a Ticket"`
+}
+
+func (card boardCard) key() boardKey {
+	return boardKey{CreatedAt: card.CreatedAt, ID: card.ID, Type: card.Type}
+}
+
+type boardPage struct {
+	Revision   string      `json:"revision"`
+	Total      int         `json:"total" doc:"Number of matching cards in the lane"`
+	BaseTotal  int         `json:"baseTotal" doc:"Cards in the lane after the display mode, before search and type filters"`
+	Items      []boardCard `json:"items" nullable:"false"`
+	NextCursor string      `json:"nextCursor,omitempty"`
+}
+
+type boardCursor struct {
+	Scope    boardScope
+	Revision string
+	After    boardKey
+}
+
+func (cursor boardCursor) encode() (string, error) {
+	payload, err := json.Marshal(cursor)
+	if err != nil {
+		return "", err
+	}
+	checked := binary.BigEndian.AppendUint32(payload, crc32.ChecksumIEEE(payload))
+	return base64.RawURLEncoding.EncodeToString(checked), nil
+}
+
+func parseBoardCursor(raw string, scope boardScope) (boardCursor, error) {
+	var cursor boardCursor
+	if raw == "" {
+		return cursor, nil
+	}
+	invalid := model.Problem("invalid_argument", "invalid or mismatched board cursor")
+	if strings.ContainsAny(raw, "\r\n") {
+		return cursor, invalid
+	}
+	checked, err := base64.RawURLEncoding.Strict().DecodeString(raw)
+	if err != nil || len(checked) <= 4 {
+		return cursor, invalid
+	}
+	payload, checksum := checked[:len(checked)-4], checked[len(checked)-4:]
+	if crc32.ChecksumIEEE(payload) != binary.BigEndian.Uint32(checksum) ||
+		decodeStrict(payload, &cursor) != nil || cursor.Scope != scope || cursor.Revision == "" ||
+		cursor.After.CreatedAt == "" || cursor.After.ID == "" ||
+		(cursor.After.Type != "issue" && cursor.After.Type != "ticket") ||
+		(scope.Kind != "all" && cursor.After.Type != scope.Kind) || !scope.shows(cursor.After.Type) {
+		return boardCursor{}, invalid
+	}
+	return cursor, nil
+}
+
+func readBoardRevision(ctx context.Context, conn *sql.Conn, generation string) (string, error) {
+	var version int64
+	if err := conn.QueryRowContext(ctx, "PRAGMA data_version").Scan(&version); err != nil {
+		return "", err
+	}
+	return generation + "." + strconv.FormatInt(version, 10), nil
+}
+
+func (s *Store) boardRevision(ctx context.Context) (string, error) {
+	conn, generation, err := s.persistence.BoardReadConn(ctx)
+	if err != nil {
+		return "", storageError()
+	}
+	defer conn.Close()
+	revision, err := readBoardRevision(ctx, conn, generation)
+	if err != nil {
+		return "", storageError()
+	}
+	return revision, nil
+}
+
+func (s *Store) boardLane(ctx context.Context, scope boardScope, rawCursor string) (boardPage, error) {
+	cursor, err := parseBoardCursor(rawCursor, scope)
+	if err != nil {
+		return boardPage{}, err
+	}
+	conn, generation, err := s.persistence.BoardReadConn(ctx)
+	if err != nil {
+		return boardPage{}, storageError()
+	}
+	defer conn.Close()
+
+	for range 3 {
+		revision, err := readBoardRevision(ctx, conn, generation)
+		if err != nil {
+			return boardPage{}, storageError()
+		}
+		if cursor.Revision != "" && cursor.Revision != revision {
+			return boardPage{}, model.Problem("conflict", "board cursor is stale")
+		}
+		page, err := readBoardSnapshot(ctx, conn, scope, cursor.After, revision)
+		if err != nil {
+			return boardPage{}, storageError()
+		}
+		after, err := readBoardRevision(ctx, conn, generation)
+		if err != nil {
+			return boardPage{}, storageError()
+		}
+		if after != revision {
+			continue
+		}
+		return page, nil
+	}
+	return boardPage{}, model.Problem("unavailable", "board changed while reading a lane")
+}
+
+type boardSource struct {
+	kind       string
+	base       string
+	search     string
+	parentJoin string
+}
+
+const (
+	boardStatusFilter = ` WHERE json_extract(source.body,'$.status')=:status`
+	boardSelfMatch    = `instr(mass_board_lower(source.body->>'$.title'),:search)>0 OR instr(mass_board_lower(source.id),:search)>0`
+)
+
+var boardSources = [...]boardSource{
+	{kind: "issue", base: " FROM issues source", search: boardSelfMatch},
+	{
+		kind: "ticket", base: " FROM tickets source",
+		parentJoin: " LEFT JOIN issues parent ON parent.id=source.issue_id",
+		search: boardSelfMatch + ` OR instr(mass_board_lower(parent.body->>'$.title'),:search)>0
+ OR instr(mass_board_lower(source.issue_id),:search)>0`,
+	},
+}
+
+func (source boardSource) matching(search string) string {
+	if search == "" {
+		return source.base + boardStatusFilter
+	}
+	return source.base + source.parentJoin + boardStatusFilter + " AND (" + source.search + ")"
+}
+
+func (source boardSource) keys(search string, after boardKey) string {
+	query := "SELECT source.id,source.created_at,'" + source.kind + "' AS kind" + source.matching(search)
+	if after.Type != "" {
+		if source.kind > after.Type {
+			query += " AND (source.created_at,source.id)<=(:afterAt,:afterID)"
+		} else {
+			query += " AND (source.created_at,source.id)<(:afterAt,:afterID)"
+		}
+	}
+	return "SELECT * FROM (" + query + " ORDER BY source.created_at DESC,source.id DESC LIMIT :lookahead)"
+}
+
+const (
+	boardOrder   = " ORDER BY created_at DESC,id DESC,kind ASC"
+	boardPreview = `
+ SELECT page.created_at,page.id,page.kind,
+ coalesce(issue.body->>'$.title',ticket.body->>'$.title',''),
+ coalesce(issue.updated_at,ticket.updated_at,''),
+ coalesce(ticket.issue_id,''),coalesce(nullif(parent.body->>'$.title',''),ticket.issue_id,''),
+ CASE WHEN page.kind='issue' THEN (SELECT count(*) FROM tickets WHERE issue_id=page.id) END,
+ CASE WHEN page.kind='issue' THEN (SELECT count(*) FROM tickets WHERE issue_id=page.id AND json_extract(body,'$.status')='completed') END,
+ (SELECT count(*)>:pageSize FROM ranked)
+ FROM (SELECT * FROM ranked` + boardOrder + ` LIMIT :pageSize) page
+ LEFT JOIN issues issue ON page.kind='issue' AND issue.id=page.id
+ LEFT JOIN tickets ticket ON page.kind='ticket' AND ticket.id=page.id
+ LEFT JOIN issues parent ON parent.id=ticket.issue_id
+ ORDER BY page.created_at DESC,page.id DESC,page.kind ASC`
+)
+
+func readBoardSnapshot(ctx context.Context, conn *sql.Conn, scope boardScope, after boardKey, revision string) (boardPage, error) {
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return boardPage{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	page := boardPage{Revision: revision, Items: []boardCard{}}
+	status := sql.Named("status", scope.Status)
+	search := sql.Named("search", scope.Search)
+	var branches []string
+	for _, source := range boardSources {
+		if !scope.shows(source.kind) {
+			continue
+		}
+		var count int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*)"+source.base+boardStatusFilter, status).Scan(&count); err != nil {
+			return boardPage{}, err
+		}
+		page.BaseTotal += count
+		if scope.Kind != "all" && scope.Kind != source.kind {
+			continue
+		}
+		if scope.Search != "" {
+			if err := tx.QueryRowContext(ctx, "SELECT count(*)"+source.matching(scope.Search), status, search).Scan(&count); err != nil {
+				return boardPage{}, err
+			}
+		}
+		page.Total += count
+		branches = append(branches, source.keys(scope.Search, after))
+	}
+	if len(branches) == 0 {
+		return page, nil
+	}
+
+	query := "WITH ranked AS MATERIALIZED (" + strings.Join(branches, " UNION ALL ") + boardOrder + " LIMIT :lookahead)" + boardPreview
+	rows, err := tx.QueryContext(ctx, query, status, search, sql.Named("afterAt", after.CreatedAt), sql.Named("afterID", after.ID),
+		sql.Named("lookahead", boardPageSize+1), sql.Named("pageSize", boardPageSize))
+	if err != nil {
+		return boardPage{}, err
+	}
+	defer rows.Close()
+	var hasMore bool
+	for rows.Next() {
+		var card boardCard
+		card.Status = scope.Status
+		if err := rows.Scan(&card.CreatedAt, &card.ID, &card.Type, &card.Title, &card.UpdatedAt, &card.IssueID, &card.IssueTitle,
+			&card.TicketCount, &card.CompletedTickets, &hasMore); err != nil {
+			return boardPage{}, err
+		}
+		page.Items = append(page.Items, card)
+	}
+	if err := rows.Err(); err != nil {
+		return boardPage{}, err
+	}
+	if hasMore {
+		cursor := boardCursor{Scope: scope, Revision: revision, After: page.Items[len(page.Items)-1].key()}
+		page.NextCursor, err = cursor.encode()
+		if err != nil {
+			return boardPage{}, err
+		}
+	}
+	return page, nil
+}
