@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Runtime 并管理实际运行资源�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-26T00:19:30+08:00"
+  at: "2026-12-26T01:16:52+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -100,7 +100,7 @@ RuntimeCore.start 取得本实例拥有的进程或连接，重复启动不创�
 
 Service 模块先封闭接纳并排空会话，再调用 RuntimeCore.stop。Runtime 若仍有未结算执行必须拒绝停止；释放未知时保留清理责任。远端资源释放遵守[远端安全要求](#远端安全要求)。
 
-[强制归档](../service/session.md#session-归档)时，RuntimeSession 在关闭前单独尝试一次普通中断。已启动的 Codex RuntimeCore 通过 [SDK SessionArchiver](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp) 按主会话 ID 操作原生归档，无需建立 Session 绑定。自动重连将 `OpenRequest.requireUnarchived` 传给 [SDK 恢复选项](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp)。Codex 检出原生归档时，将 `failed_precondition/session_archived` 映射为 `conflict/session_archived`。显式恢复使用 SDK 的原生解档与身份检查。
+[强制归档](../service/session.md#session-归档)时，RuntimeSession 在关闭前单独尝试一次普通中断。已启动的 Codex RuntimeCore 通过 [SDK SessionArchiver](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp) 按主会话 ID 操作原生归档，无需建立 Session 绑定。恢复使用 SDK 的原生解档与身份检查。
 
 RuntimeSession.close 只作用于一个 Session。Service 可从任意 Session 状态调用。即使 Session 仍在工作或发送输入，Runtime 也将关闭请求交给 SDK。对已确认意外退出的本地进程，Runtime 可用 SDK 释放证据结算。Runtime 在确认释放并排空已接纳的输出后报告成功。该方法须并发安全、重复调用安全且结果可重复读取。失败或无法确认由 Service 保持 `closing` 并公开脱敏原因，Runtime 与其他 Session 不受影响。
 

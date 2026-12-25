@@ -259,6 +259,111 @@
         ],
         "type": "object"
       },
+      "BoardCard": {
+        "additionalProperties": false,
+        "properties": {
+          "completedTickets": {
+            "description": "Completed children of an Issue",
+            "format": "int64",
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issueId": {
+            "description": "Parent ID of a Ticket",
+            "type": "string"
+          },
+          "issueTitle": {
+            "description": "Parent title or parent ID of a Ticket",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "blocked",
+              "completed",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "ticketCount": {
+            "description": "Total children of an Issue",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "issue",
+              "ticket"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "type",
+          "title",
+          "status"
+        ],
+        "type": "object"
+      },
+      "BoardPage": {
+        "additionalProperties": false,
+        "properties": {
+          "baseTotal": {
+            "description": "Cards in the lane after the display mode, before search and type filters",
+            "format": "int64",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BoardCard"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "total": {
+            "description": "Number of matching cards in the lane",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "total",
+          "baseTotal",
+          "items"
+        ],
+        "type": "object"
+      },
+      "BoardRevision": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "type": "object"
+      },
       "CancelReceipt": {
         "additionalProperties": false,
         "properties": {
@@ -5513,6 +5618,377 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/apis/core/v1/board/lane": {
+      "get": {
+        "operationId": "getBoardLane",
+        "parameters": [
+          {
+            "description": "Board lane status",
+            "in": "query",
+            "name": "status",
+            "required": true,
+            "schema": {
+              "enum": [
+                "active",
+                "blocked",
+                "completed",
+                "canceled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Board display mode",
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "default": "current",
+              "enum": [
+                "current",
+                "all",
+                "attention"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Show completed and canceled cards in current mode",
+            "in": "query",
+            "name": "completed",
+            "schema": {
+              "default": "1",
+              "enum": [
+                "1",
+                "0"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Card type",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "issue",
+                "ticket"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive literal substring of a title, ID, or Ticket parent title or ID",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "Case-insensitive literal substring of a title, ID, or Ticket parent title or ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the preceding page",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Opaque cursor returned by the preceding page",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardPage"
+                }
+              }
+            },
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Board changed since the cursor was issued"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read up to 50 cards from one Board lane",
+        "tags": [
+          "Core"
+        ]
+      },
+      "head": {
+        "operationId": "getBoardLaneHead",
+        "parameters": [
+          {
+            "description": "Board lane status",
+            "in": "query",
+            "name": "status",
+            "required": true,
+            "schema": {
+              "enum": [
+                "active",
+                "blocked",
+                "completed",
+                "canceled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Board display mode",
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "default": "current",
+              "enum": [
+                "current",
+                "all",
+                "attention"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Show completed and canceled cards in current mode",
+            "in": "query",
+            "name": "completed",
+            "schema": {
+              "default": "1",
+              "enum": [
+                "1",
+                "0"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Card type",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "issue",
+                "ticket"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive literal substring of a title, ID, or Ticket parent title or ID",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "Case-insensitive literal substring of a title, ID, or Ticket parent title or ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the preceding page",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Opaque cursor returned by the preceding page",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "409": {
+            "description": "Board changed since the cursor was issued"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read up to 50 cards from one Board lane",
+        "tags": [
+          "Core"
+        ]
+      }
+    },
+    "/apis/core/v1/board/revision": {
+      "get": {
+        "operationId": "getBoardRevision",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardRevision"
+                }
+              }
+            },
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read the shared Board revision",
+        "tags": [
+          "Core"
+        ]
+      },
+      "head": {
+        "operationId": "getBoardRevisionHead",
+        "responses": {
+          "200": {
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "429": {
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read the shared Board revision",
+        "tags": [
+          "Core"
+        ]
+      }
+    },
     "/apis/core/v1/internal-events": {
       "get": {
         "operationId": "listInternalEvents",

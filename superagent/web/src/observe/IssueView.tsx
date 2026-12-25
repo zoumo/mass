@@ -2,11 +2,10 @@ import WorkbenchLink from './WorkbenchLink'
 import { useState, type ReactNode } from 'react'
 import { Activity, ChevronDown, ChevronRight, CircleDot, GitPullRequest, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { StatusToken } from './WorkItemPresentation'
 import { formatTime, eventStatusLabel, messageBody, messageText, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
 import { MarkdownBody, MarkdownText } from './StructuredContent'
 import { markdownPreview } from './markdownPreview'
-import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
+import ObjectWorkspace, { ObjectDetail, SessionAction, WorkItemRowLink } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { maxCollectionPages, observerHome, useFlowPages, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
@@ -200,10 +199,7 @@ function IssueSidebar({ id, issue, tickets }: {
       {tickets.error && <ReadError message={tickets.error} stale={!!tickets.data}/>}
       {!tickets.data && !tickets.error && <p className="empty" role="status">正在读取 Ticket…</p>}
       <ul>{tickets.data?.map(ticket => <li key={ticket.id}>
-        <a href={viewHref('ticket', ticket.id, { issueId: id })}>
-          <span><strong title={ticket.title}>{ticket.title || ticket.id}</strong>{ticket.title && <small>{ticket.id}</small>}</span>
-          <StatusToken compact status={ticket.status}/>
-        </a>
+        <WorkItemRowLink id={ticket.id} title={ticket.title} status={ticket.status} href={viewHref('ticket', ticket.id, { issueId: id })}/>
       </li>)}</ul>
     </section>}
     <nav className="panel related-resources" aria-label="Issue 关联记录">

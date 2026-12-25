@@ -22,7 +22,7 @@ import (
 
 type Store struct {
 	config               Config
-	persistence          storage.Handle
+	persistence          *storage.Store
 	mu                   sync.Mutex
 	pendingSessionTitles sync.Map
 	sessionInputs        sync.Map
@@ -33,6 +33,7 @@ type Store struct {
 	routingService       *routing.Service
 	queueRegistration    metric.Registration
 	bindingRedaction     bindingRedactionCache
+	boardCounts          boardCountCache
 }
 
 const (

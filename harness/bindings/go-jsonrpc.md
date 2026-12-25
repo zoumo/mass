@@ -5,7 +5,7 @@ description: 定义 Go 调用、订阅、并发、取消与错误的可观察行
 status: draft
 generated:
   by: "codex"
-  at: "2026-12-26T00:19:30+08:00"
+  at: "2026-12-26T01:16:52+08:00"
 ---
 
 # Go JSON-RPC 绑定
@@ -18,7 +18,7 @@ generated:
 
 调用者的 context 控制接纳前检查、等待和观察。Service 管理已经接纳的工作。Call 超时或连接关闭时，调用者保留已经派发但尚未证实的结果；迟到响应不触发重试。写入超时使连接失效，并唤醒等待者。连接关闭后回收该连接所属的等待与处理任务。Client.Close 关闭客户端拥有的连接和订阅，Runtime 和 Session 继续按各自的生命周期运行。
 
-`Client.ListRuntimeModels(ctx, ref, refresh, out)` 调用 [v3 可选扩展](jsonrpc.md#v3-可选扩展)，将成功目录解入 `out`（可用 `*resource.RuntimeModelCatalog`），`refresh=false` 时省略该参数。旧端返回的 `-32601` 保留为协议错误，不合成为目录状态，也不自动重试。
+`Client.ListRuntimeModels(ctx, ref, refresh, out)` 调用 [v4 可选扩展](jsonrpc.md#v4-可选扩展)，将成功目录解入 `out`（可用 `*resource.RuntimeModelCatalog`），`refresh=false` 时省略该参数。未实现扩展的 v4 服务端返回的 `-32601` 保留为协议错误，不合成为目录状态，也不自动重试。
 
 ## 订阅与错误
 

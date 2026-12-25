@@ -15,10 +15,9 @@ import (
 	"syscall"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	"modernc.org/sqlite"
 
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -83,6 +82,9 @@ type OpenOptions struct {
 // Store is the owned SQLite and Ent handle shared by Core services.
 type Store struct {
 	db                   *sql.DB
+	boardDB              *sql.DB
+	boardWriter          *boardConnector
+	boardRevision        boardRevisionCache
 	entities             *coreent.Client
 	lock                 *os.File
 	hasTraceAssociations bool
@@ -218,10 +220,12 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 		pragmas.Add("_pragma", fmt.Sprintf("max_page_count(%d)", c.StorageMaxPages))
 	}
 	dbURL.RawQuery = pragmas.Encode()
-	s.db, err = sql.Open("sqlite", dbURL.String())
+	connector, err := sqlite.NewConnector(dbURL.String())
 	if err != nil {
 		return nil, storageError()
 	}
+	s.boardWriter = &boardConnector{Connector: connector}
+	s.db = sql.OpenDB(s.boardWriter)
 	s.db.SetMaxOpenConns(1)
 	s.entities = NewEntClient(s.db)
 
@@ -297,6 +301,9 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 		return nil, storageError()
 	}
 	if _, err = s.db.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
+		return nil, storageError()
+	}
+	if s.boardDB, err = openBoardReader(dbPath); err != nil {
 		return nil, storageError()
 	}
 	return s, nil
@@ -420,8 +427,11 @@ func (s *Store) QueueDepth(ctx context.Context) (int64, int64, error) {
 // Close releases the database and ownership lock.
 func (s *Store) Close() error {
 	var err error
+	if s.boardDB != nil {
+		err = s.boardDB.Close()
+	}
 	if s.db != nil {
-		err = s.db.Close()
+		err = errors.Join(err, s.db.Close())
 	}
 	if s.lock != nil {
 		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)

@@ -20,7 +20,7 @@ import (
 const coreResourcePrefix = APIPrefix + "/"
 
 func isTrustedResourceRead(path string) bool {
-	if path == watchdogReadPath || path == telemetryPerformancePath || strings.HasPrefix(path, telemetryTracePath+"/") {
+	if path == boardRevisionPath || path == boardLanePath || path == watchdogReadPath || path == telemetryPerformancePath || strings.HasPrefix(path, telemetryTracePath+"/") {
 		return true
 	}
 	rest, ok := strings.CutPrefix(path, coreResourcePrefix)

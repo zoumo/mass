@@ -5,8 +5,8 @@ description: MASS 的当前接口版本、模块声明、共享数据类型与�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-26T00:19:30+08:00"
-interface_version: v0.3.49
+  at: "2026-12-26T01:16:52+08:00"
+interface_version: v0.3.50
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -24,7 +24,7 @@ sources:
 | MetaStore | [元数据存储接口](../modules/metastore/main.tsp)、[提交与查询](../modules/metastore/design.md) |
 | EventStore | [事件存储接口](../modules/eventstore/main.tsp)、[历史读取与同步](../modules/eventstore/design.md) |
 | Events | [实时分发接口](../modules/events/main.tsp)、[事件处理器](../modules/events/event-handlers.tsp)、[订阅](../modules/events/observation.tsp)、[Go 订阅映射](../bindings/go-events.md) |
-| JSON-RPC | [消息与方法](../bindings/jsonrpc.tsp)、[协议语义](../bindings/jsonrpc.md)、[v3 可选扩展](../bindings/jsonrpc.md#v3-可选扩展)、[WebSocket 承载](../bindings/websocket.md)、[Go 适配](../bindings/go-jsonrpc.md) |
+| JSON-RPC | [消息与方法](../bindings/jsonrpc.tsp)、[协议语义](../bindings/jsonrpc.md)、[v4 可选扩展](../bindings/jsonrpc.md#v4-可选扩展)、[WebSocket 承载](../bindings/websocket.md)、[Go 适配](../bindings/go-jsonrpc.md) |
 
 共享值包括[状态](../shared/states.tsp)、[配置与接受证据](../shared/types.tsp)、[输入与错误](../shared/models.tsp)、[历史分页](../shared/history-models.tsp)和[内容块](../shared/content-blocks.tsp)。
 

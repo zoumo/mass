@@ -494,6 +494,9 @@ func TestReconciliationRejectsUnclaimedInputFromOldIssueRevision(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, batch.items, 1)
 	require.NoError(t, store.admitInternalBatch(ctx, binding, batch, "current"))
+	_, err = store.issue.Mutate(ctx, issueBinding(binding), "retitle_issue", []byte(`{"operationId":"retitle-again","expectedRevision":2,"title":"Changed during delivery"}`))
+	require.NoError(t, err)
+	require.Equal(t, "conflict", errorCode(store.admitResumeInput(ctx, binding, batch, "current")))
 }
 
 func TestReconciliationLateReceiptOnlySettlesItsAttempt(t *testing.T) {
@@ -671,6 +674,8 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	require.NoError(t, err)
 	err = store.admitInternalBatch(ctx, binding, batch, "stale-attempt")
 	require.Error(t, err)
+	require.NoError(t, store.admitResumeInput(ctx, binding, batch, "attempt-1"))
+	require.Equal(t, "stale_binding", errorCode(store.admitResumeInput(ctx, binding, batch, "attempt-1")))
 	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}))
 	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "stale-attempt", Status: "delivered"}))
 	var previous, first string

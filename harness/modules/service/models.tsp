@@ -188,11 +188,8 @@ model CredentialRotation {
 }
 
 model SessionResume {
-  /** 仅离线且按 sessionId 调用。与 systemPrompt、initialInput 互斥，可同时指定 requireUnarchived，原子持久化授权文件引用。 */
+  /** 仅离线且按 sessionId 调用。与 systemPrompt、initialInput 互斥，原子持久化授权文件引用。 */
   credentialRotation?: CredentialRotation;
-
-  /** 自动重连时传 true。MASS 或 Codex 原生会话已归档时返回 conflict/session_archived。省略或 false 允许显式恢复解档。 */
-  requireUnarchived?: boolean;
 
   /** 省略为零输入，不持久或重放。 */
   initialInput?: SessionInput;
