@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -16,6 +17,7 @@ const (
 	batchLimit   = 20
 	batchBytes   = 64 * 1024
 	previewBytes = 8 * 1024
+	sessionBusy  = "session_busy"
 )
 
 func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, a sessionpkg.Attempt,
@@ -50,21 +52,39 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 	case err != nil:
 		a.Status, a.ErrorCode = "pending", "massd_session_read_unavailable"
 		return a, nil
-	case session.Spec.Archived || session.Status.State == "offline" || session.Status.State == "closing" || session.Status.State == "opening" ||
-		(b.Role == "ticket" && ownershipUnconfirmed(session)):
-		a.Status, a.ErrorCode, a.ErrorReason = "pending", "conflict", "session_resume_required"
-		return a, nil
 	}
 	reconciled, err := s.store.reconcileEventInput(ctx, c, b, batch)
-	if err != nil || reconciled || batch.historyOnly {
-		a.Status, a.ErrorCode = "pending", "dispatch_recheck"
-		if reconciled && err == nil {
-			a.Status, a.ErrorCode = "delivered", ""
+	if err != nil {
+		a.Status, a.ErrorCode = "pending", "dispatch_history_unavailable"
+		return a, nil
+	}
+	if reconciled {
+		a.Status, a.ErrorCode = "delivered", ""
+		return a, nil
+	}
+	if batch.historyOnly {
+		a.Status, a.ErrorCode = "pending", "dispatch_effect_unconfirmed"
+		return a, nil
+	}
+	reminder := batch.items[0].Kind == replyReminderKind
+	if !sessionPrepared(session) || session.Metadata.Generation != session.Status.AppliedGeneration {
+		a.Status, a.ErrorCode = "pending", "session_not_ready"
+		wake := !reminder && batch.method != "inject"
+		if !wake {
+			wake, err = s.store.hasPendingInput(ctx, b)
+			if err != nil {
+				a.ErrorCode = "dispatch_selection_unavailable"
+				return a, nil
+			}
+		}
+		if wake {
+			a.ErrorReason = "session_resume_required"
 		}
 		return a, nil
 	}
-	if batch.items[0].Kind == replyReminderKind && (session.Status.State != "idle" || !ownedOnlineSession(session) || session.Status.AppliedGeneration != session.Metadata.Generation) {
-		a.Status, a.ErrorCode = "pending", "session_busy"
+	busy := session.Status.State == "running" || session.Status.State == "requires_action"
+	if session.Status.State != "idle" && (reminder || batchWaitsForIdle(b, batch)) {
+		a.Status, a.ErrorCode = "pending", sessionBusy
 		return a, nil
 	}
 	method, input := batch.method, batch.input
@@ -86,10 +106,34 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 	if method == "inject" {
 		var receipt runtime.InjectReceipt
 		err := c.Inject(ctx, ref, input, &receipt)
-		return sessionpkg.ClassifyAttempt(a, receipt.Acceptance, "", false, err), nil
+		a = sessionpkg.ClassifyAttempt(a, receipt.Acceptance, "", false, err)
+		return deferRejectedBusyInput(a, busy), nil
 	}
 	var receipt runtime.InputReceipt
 	err = c.SendPrompt(ctx, ref, input, &receipt)
 	a = sessionpkg.ClassifyAttempt(a, receipt.Acceptance, string(receipt.Result), true, err)
-	return a, watch
+	return deferRejectedBusyInput(a, busy), watch
+}
+
+func batchWaitsForIdle(b sessionpkg.SessionBinding, batch internalEventBatch) bool {
+	for _, item := range batch.items {
+		var attempts []eventAttempt
+		if json.Unmarshal([]byte(item.attempts), &attempts) == nil && len(attempts) > 0 {
+			last := attempts[len(attempts)-1]
+			if last.Outcome == "pending" && last.ErrorReason == sessionBusy && last.belongsTo(b) && last.StartEventID == b.StartEventID &&
+				last.Method == batch.method {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func deferRejectedBusyInput(a sessionpkg.Attempt, busy bool) sessionpkg.Attempt {
+	if busy && a.ObservationGap == "" && a.Status != "delivered" &&
+		a.ErrorReason != "session_resume_required" && a.ErrorReason != "input_in_flight" && a.ErrorReason != "session_delivery_overloaded" &&
+		(a.Status == "pending" || a.ErrorCode == "not_applied" || a.Acceptance.NativeAccepted != nil && !*a.Acceptance.NativeAccepted) {
+		a.Status, a.ErrorReason = "pending", sessionBusy
+	}
+	return a
 }

@@ -101,10 +101,3 @@ func (b Batch) Method() string          { return b.method }
 func (b Batch) QueuedAt() time.Time     { return b.queuedAt }
 func (b Batch) BindingID() string       { return b.bindingID }
 func (d *Event) DeliveryStatus() string { return d.deliveryStatus }
-
-type EventQuery struct {
-	IssueID  string
-	TicketID string
-	Cursor   string
-	Limit    int
-}

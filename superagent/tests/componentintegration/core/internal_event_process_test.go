@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
@@ -501,11 +503,19 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 	peer.quiet(t, 300*time.Millisecond)
 }
 
-func TestInternalEventReplacementReadsOldTicket(t *testing.T) {
+func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 	for _, role := range []string{"issue", "ticket"} {
 		t.Run(role, func(t *testing.T) {
 			peer := newNativeSubmitPeer(t)
 			endpoint, _ := startEventTestMassd(t, peer)
+			var historyRequests atomic.Int32
+			endpoint = corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
+				if method != "session/history" {
+					return "", "", false
+				}
+				historyRequests.Add(1)
+				return "unavailable", "fixture_native_history_disabled", true
+			}, nil)
 			f, operatorFile := corefixture.EventFixture(t, endpoint)
 			p := f.Start()
 			issue, owner := startReminderIssue(t, f, p, peer)
@@ -516,9 +526,64 @@ func TestInternalEventReplacementReadsOldTicket(t *testing.T) {
 			if role == "ticket" {
 				old, prior = binding, startRoleMCP(t, f, binding)
 			}
+			db := issueRecoveryDB(t, f)
+			create := corefixture.TicketInput(f.Dir, "create-1")
+			var created ticketpkg.WorkReceipt
+			if role == "issue" {
+				created = mcpWork[ticketpkg.WorkReceipt](t, prior, "create_ticket", create)
+				removed, err := db.ExecContext(t.Context(), "DELETE FROM internal_events WHERE event_id=?",
+					model.CreationKey("evt", old.ID, create.OperationID))
+				require.NoError(t, err)
+				count, err := removed.RowsAffected()
+				require.NoError(t, err)
+				require.EqualValues(t, 1, count)
+			}
+			_, err := db.ExecContext(t.Context(), `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts,refs,internal_info) VALUES
+ ('fixture-outbound','test_outbound',?1,?2,'core','core',?3,0,NULL,'[]','[]','{}'),
+ ('fixture-self','test_self',?1,?2,?1,?2,?3,0,NULL,'[]','[{"kind":"internal_event","id":"fixture-outbound","inline":true,"private":"secret"}]','{"private":"secret"}'),
+ ('fixture-unknown','test_unknown','core','core',?1,?2,?3,1,'dispatching',json_array(json_object('id','unknown','bindingId',?4,'outcome','transport_unknown')),'[]','{}'),
+ ('fixture-foreign','test_foreign',?1,'foreign','core','core',?3,0,NULL,'[]','[]','{}'),
+ ('fixture-other-role','test_foreign','topic',?2,'core','core',?3,0,NULL,'[]','[]','{}'),
+ (?5,'test_committed_operation',?1,?2,'core','core',?3,0,NULL,'[]','[]','{}')`,
+				old.Role, old.OwnerID, time.Now().UTC().Format(time.RFC3339Nano), old.ID, model.CreationKey("evt", old.ID, "committed-op"))
+			require.NoError(t, err)
 			req := corefixture.RecoveryFor("replace-"+role, "replace", old.ID)
-			req.StopRuntime = true
-			recovery := corefixture.RecoverRoleBinding(t, p, operatorFile, req)
+			operator, err := os.ReadFile(operatorFile)
+			require.NoError(t, err)
+			path := "/apis/core/v1/session-bindings/" + req.SessionBindingID + "/recoveries"
+			payload := map[string]any{
+				"operationId": req.OperationID, "mode": req.Mode, "reconciliation": req.Reconciliation,
+				"acceptPossibleDuplicate": req.AcceptPossibleDuplicate, "stopRuntime": true,
+			}
+			var status, retries int
+			var body []byte
+			var lastConflict string
+			require.Eventually(t, func() bool {
+				status, body = corefixture.Request(t, http.MethodPost, p.Endpoint, path, strings.TrimSpace(string(operator)), payload)
+				var response struct {
+					Error model.Error `json:"error"`
+				}
+				if status != http.StatusConflict || json.Unmarshal(body, &response) != nil || response.Error.Code != "conflict" {
+					return true
+				}
+				switch response.Error.Message {
+				case "Core has Session operations in flight; retry after they settle", "binding has a Core operation in flight":
+					retries++
+					lastConflict = response.Error.Message
+					return false
+				default:
+					return true
+				}
+			}, 8*time.Second, 25*time.Millisecond, "Core Session operations did not settle before replacement")
+			require.Equal(t, http.StatusOK, status, "%s", body)
+			if retries > 0 {
+				t.Logf("Replacement completed after %d in-flight conflict(s); last: %s", retries, lastConflict)
+			}
+			var recovery sessionpkg.Recovery
+			require.NoError(t, json.Unmarshal(body, &recovery))
+			require.Equal(t, "completed", recovery.Status)
+			require.Equal(t, req.SessionBindingID, recovery.SessionBindingID)
 			if role == "ticket" {
 				identity = recovery.ReplacementSessionBindingID
 			}
@@ -526,6 +591,9 @@ func TestInternalEventReplacementReadsOldTicket(t *testing.T) {
 			require.Equal(t, recovery.ReplacementSessionBindingID, current.ID)
 			require.NotEqual(t, old.SessionUID, current.SessionUID)
 			caller := startRoleMCP(t, f, current)
+			listed := caller.call("tools/list", struct{}{})
+			require.Contains(t, string(listed["result"]), "across Session generations")
+			require.Contains(t, string(listed["result"]), "\"default\":5")
 			if role == "issue" {
 				notice := peer.next(t, "turn/start")
 				require.Equal(t, "binding_recovered", decodeInternalBatch(t, notice)[0].Kind)
@@ -537,22 +605,102 @@ func TestInternalEventReplacementReadsOldTicket(t *testing.T) {
 				Events     []map[string]any
 				NextCursor string
 			}
-			args := map[string]any{"ticketId": work.Ticket.ID, "limit": 1}
+			historyBefore := internalRows(t, f, "event_id LIKE 'fixture-%'")
+			selector := role + "Id"
+			args := map[string]any{selector: old.OwnerID, "limit": 1}
 			first := mcpWork[page](t, caller, "list_internal_events", args)
 			require.Len(t, first.Events, 1)
-			require.Equal(t, binding.StartEventID, first.Events[0]["event_id"])
 			require.NotEmpty(t, first.NextCursor)
-			args["cursor"] = first.NextCursor
-			last := mcpWork[page](t, caller, "list_internal_events", args)
-			require.Len(t, last.Events, 1)
-			require.Empty(t, last.NextCursor)
-			require.Equal(t, "ticket_created", last.Events[0]["kind"])
-			detail := map[string]any{"event_id": last.Events[0]["event_id"]}
-			require.Equal(t, last.Events[0], mcpWork[map[string]any](t, caller, "get_internal_event", detail))
+			all := mcpWork[page](t, caller, "list_internal_events", map[string]int{"limit": 200})
+			require.Empty(t, all.NextCursor)
+			require.GreaterOrEqual(t, len(all.Events), 5)
+			require.Equal(t, all.Events[:5], mcpWork[page](t, caller, "list_internal_events", struct{}{}).Events)
+			p.Stop(t, false)
+			_, err = db.ExecContext(t.Context(), `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery)
+ VALUES('newer-after-page','test_outbound',?,?,'core','core',?,0)`, role, old.OwnerID, time.Now().UTC().Format(time.RFC3339Nano))
+			require.NoError(t, err)
+			p = f.Start()
+			current = corefixture.WaitBinding(t, p, role, identity, "ready")
+			require.Equal(t, recovery.ReplacementSessionBindingID, current.ID)
+			caller = startRoleMCP(t, f, current)
+			tail := mcpWork[page](t, caller, "list_internal_events", map[string]any{"cursor": first.NextCursor, "limit": 200})
+			require.Equal(t, all.Events[1:], tail.Events)
+			require.Empty(t, tail.NextCursor)
+			require.Equal(t, "newer-after-page", mcpWork[page](t, caller, "list_internal_events", map[string]any{"limit": 1}).Events[0]["event_id"])
+			emptyCursor, err := json.Marshal(map[string]any{"Kind": role, "ID": old.OwnerID, "Before": 1})
+			require.NoError(t, err)
+			empty := mcpWork[page](t, caller, "list_internal_events", map[string]any{"cursor": base64.RawURLEncoding.EncodeToString(emptyCursor)})
+			require.Empty(t, empty.Events)
+			require.Empty(t, empty.NextCursor)
+			require.Equal(t, historyBefore, internalRows(t, f, "event_id LIKE 'fixture-%'"))
+			require.Zero(t, historyRequests.Load(), "Role MCP history must not depend on native history")
+			detail := map[string]any{"event_id": "fixture-self"}
+			self := mcpWork[map[string]any](t, caller, "get_internal_event", detail)
+			require.Equal(t, []any{map[string]any{"kind": "internal_event", "id": "fixture-outbound"}}, self["refs"])
+			for _, field := range []string{"private", "internal_info", "attempts"} {
+				require.NotContains(t, self, field)
+			}
+			var selfCount int
+			for _, event := range all.Events {
+				if event["event_id"] == "fixture-self" {
+					selfCount++
+				}
+			}
+			require.Equal(t, 1, selfCount)
+			for _, forbiddenID := range []string{"fixture-foreign", "fixture-other-role", "missing"} {
+				err := mcpWorkError(t, caller, "get_internal_event", "not_found", map[string]any{"event_id": forbiddenID})
+				require.Equal(t, "event not found", err.Message)
+			}
+			mcpWorkError(t, caller, "get_internal_event", "not_found", map[string]any{"event_id": "fixture-self", "ticketId": "foreign"})
+			mcpWorkError(t, caller, "list_internal_events", "invalid_argument", map[string]any{selector: "foreign"})
+			mcpWorkError(t, caller, "list_internal_events", "invalid_argument", map[string]any{"cursor": "!"})
+			mcpWorkError(t, caller, "list_internal_events", "invalid_argument", map[string]any{"cursor": "eyJLaW5kIjoidGlja2V0IiwiSUQiOiJmb3JlaWduIiwiQmVmb3JlIjoxfQ"})
+			for _, limit := range []int{0, 201} {
+				mcpWorkError(t, caller, "list_internal_events", "invalid_argument", map[string]int{"limit": limit})
+			}
+			foreign := map[string]any{"issueId": owner.OwnerID}
+			if role == "issue" {
+				foreign = map[string]any{"ticketId": work.Ticket.ID}
+			}
+			mcpWorkError(t, caller, "list_internal_events", "invalid_argument", foreign)
+			_, err = db.ExecContext(t.Context(), `UPDATE internal_events SET refs='["not-an-object"]' WHERE event_id='fixture-self'`)
+			require.NoError(t, err)
+			mcpWorkError(t, caller, "get_internal_event", "unavailable", detail)
+			mcpWorkError(t, caller, "list_internal_events", "unavailable", struct{}{})
+			_, err = db.ExecContext(t.Context(), `UPDATE internal_events SET refs='[{"kind":"internal_event","id":"fixture-outbound","inline":true,"private":"secret"}]' WHERE event_id='fixture-self'`)
+			require.NoError(t, err)
+			require.Equal(t, self, mcpWork[map[string]any](t, caller, "get_internal_event", detail))
 			mcpWorkError(t, prior, "get_internal_event", "stale_binding", detail)
+			mcpWorkError(t, prior, "list_internal_events", "stale_binding", struct{}{})
 			mcpWorkError(t, caller, "route_trigger_messages", "forbidden", struct{}{})
+			unsafe := map[string]any{"operationId": "old-effect", "triggerEventId": "fixture-unknown"}
+			duplicate := map[string]any{"operationId": "committed-op"}
 			if role == "ticket" {
 				mcpWorkError(t, caller, "send_to_ticket", "forbidden", corefixture.StartRequest("ticket-self", work.Ticket))
+				unsafe["content"] = corefixture.MarkdownReply("Do not replay old work.")
+				duplicate["content"] = unsafe["content"]
+				mcpWorkError(t, caller, "reply_issue", "failed_precondition", unsafe)
+				mcpWorkError(t, caller, "reply_issue", "failed_precondition", duplicate)
+			} else {
+				unsafe["title"], unsafe["expectedRevision"] = "Do not replay old work", 1
+				duplicate["title"], duplicate["expectedRevision"] = unsafe["title"], unsafe["expectedRevision"]
+				mcpWorkError(t, caller, "retitle_issue", "failed_precondition", unsafe)
+				mcpWorkError(t, caller, "retitle_issue", "failed_precondition", duplicate)
+				mcpWorkError(t, caller, "create_ticket", "failed_precondition", create)
+				changed := create
+				changed.Title = "Different request with the same operationId"
+				mcpWorkError(t, caller, "create_ticket", "conflict", changed)
+				var ticketCount, ticketNumber int
+				require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
+ (SELECT count(*) FROM tickets WHERE issue_id=issues.id), ticket_number FROM issues WHERE id=?`,
+					owner.OwnerID).Scan(&ticketCount, &ticketNumber))
+				require.Equal(t, 2, ticketCount)
+				require.Equal(t, 2, ticketNumber)
+				require.Equal(t, created.Ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+created.Ticket.ID))
+				create.OperationID = "create-independent"
+				independent := mcpWork[ticketpkg.WorkReceipt](t, caller, "create_ticket", create)
+				require.NotEqual(t, created.Ticket.ID, independent.Ticket.ID)
 			}
 			peer.quiet(t, 300*time.Millisecond)
 		})
@@ -690,21 +838,24 @@ func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
 	require.Equal(t, reply.EventID, received)
 }
 
-func TestInternalEventEarlierAttemptHistory(t *testing.T) {
+func TestInternalEventUnknownWaitsForPositiveHistory(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
-	var drop, reject atomic.Bool
-	retrying := make(chan struct{})
-	release := make(chan struct{})
-	defer close(release)
+	var drop, unavailable atomic.Bool
+	var emptyReads, failedReads, prompts atomic.Int32
 	proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
 		return method == "session/prompt" && drop.Swap(false)
 	}, func() {})
 	proxy = corefixture.ControlRPC(t, proxy, func(method string) (string, string, bool) {
-		if method == "session/prompt" && reject.Swap(false) {
-			close(retrying)
-			<-release
-			return "conflict", "input_in_flight", true
+		switch method {
+		case "session/prompt":
+			prompts.Add(1)
+		case "session/history":
+			if unavailable.Load() {
+				failedReads.Add(1)
+				return "unavailable", "fixture_native_history_disabled", true
+			}
+			emptyReads.Add(1)
 		}
 		return "", "", false
 	}, nil)
@@ -712,34 +863,27 @@ func TestInternalEventEarlierAttemptHistory(t *testing.T) {
 	p := f.Start()
 	issue, _ := startReminderIssue(t, f, p, peer)
 	drop.Store(true)
+	unavailable.Store(true)
 	_, b, first := startReminderWorker(t, f, p, peer, issue)
-	// A definite rejection of the retry must preserve evidence for the earlier uncertain attempt.
-	reject.Store(true)
+	originalPrompts := prompts.Load()
 	first.accept()
-	select {
-	case <-retrying:
-	case <-time.After(8 * time.Second):
-		t.Fatal("missing second prompt attempt")
-	}
+	require.Eventually(t, func() bool { return failedReads.Load() > 0 }, 8*time.Second, 25*time.Millisecond)
+	waitInternalEvent(t, f, b.StartEventID, "dispatching")
+	unavailable.Store(false)
+	require.Eventually(t, func() bool { return emptyReads.Load() > 0 }, 8*time.Second, 25*time.Millisecond)
+	peer.quiet(t, 400*time.Millisecond)
+	require.Equal(t, originalPrompts, prompts.Load(), "neither a failed nor an empty history read authorizes replay")
 	commitNativeHistory(t, mass, first)
-	release <- struct{}{}
-
 	waitInternalEvent(t, f, b.StartEventID, "sent")
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
 	defer db.Close()
 	var count int
-	var firstID, firstHash, secondHash, proof, outcome, observed, execution string
+	var proof, outcome string
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_array_length(attempts),
- attempts->>'$[0].id', attempts->>'$[0].inputHash', attempts->>'$[1].inputHash',
- attempts->>'$[0].confirmedBy', attempts->>'$[1].outcome',
- (SELECT value->>'$.id' FROM json_each(attempts) WHERE value->>'$.confirmedBy'='history'),event_id
- FROM internal_events JOIN session_bindings ON session_bindings.id=?
- WHERE event_id=?`, b.ID, b.StartEventID).Scan(&count, &firstID, &firstHash, &secondHash, &proof, &outcome, &observed, &execution))
-	require.Equal(t, 2, count)
-	require.Equal(t, firstHash, secondHash)
+ attempts->>'$[0].confirmedBy',attempts->>'$[0].outcome'
+ FROM internal_events WHERE event_id=?`, b.StartEventID).Scan(&count, &proof, &outcome))
+	require.Equal(t, 1, count)
 	require.Equal(t, "history", proof)
-	require.Equal(t, "pending", outcome)
-	require.Equal(t, firstID, observed)
-	require.Equal(t, b.StartEventID, execution)
+	require.Equal(t, "transport_unknown", outcome)
 }

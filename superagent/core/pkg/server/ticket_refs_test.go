@@ -77,7 +77,7 @@ func TestTicketReferenceDeliveryAfterRestart(t *testing.T) {
 		require.NoError(t, scanInternalEvent(tx.QueryRowContext(ctx, "SELECT "+internalEventColumns+" FROM internal_events WHERE event_id=?", id), &item, &at))
 		view := item
 		require.NoError(t, view.loadInlineRefs(ctx, tx, batch))
-		added, _, err := batch.appendEvent(view, item)
+		added, err := batch.appendEvent(view, item)
 		require.NoError(t, err)
 		require.True(t, added)
 	}

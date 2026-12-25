@@ -197,7 +197,7 @@ func TestTicketRecoveryBlocksCodexHandoffAfterReply(t *testing.T) {
 	require.True(t, current.HandoffPending)
 	require.Contains(t, current.LastError, "session_writer_unconfirmed")
 	require.NotNil(t, current.Recovery)
-	require.Empty(t, current.Recovery.ResumeStartedAt)
+	require.NotEmpty(t, current.Recovery.ResumeStartedAt)
 	require.Equal(t, old.ID, reopened.SessionBinding.ID)
 	require.Len(t, ticketBindings(t, p), 1)
 	var observed resource.Session
@@ -277,7 +277,11 @@ func TestTicketRecoveryDeadline(t *testing.T) {
 					current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+old.ID)
 					return current.State == "pending" && strings.Contains(current.LastError, "operator_review_required") && current.NextAttemptAt != ""
 				}, 18*time.Second, 100*time.Millisecond)
-				require.Greater(t, calls.Load(), int32(1))
+				if scenario == "writer_unconfirmed" {
+					require.EqualValues(t, 1, calls.Load(), "known missing material requires rechecking isolation, not repeating Resume")
+				} else {
+					require.Greater(t, calls.Load(), int32(1))
+				}
 				require.Len(t, ticketBindings(t, p), 1)
 				corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "pending")
 				require.EqualValues(t, 3, peer.threadIDs.Load())

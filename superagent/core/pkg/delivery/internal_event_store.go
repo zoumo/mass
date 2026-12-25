@@ -230,17 +230,23 @@ func EnqueueEvent(ctx context.Context, tx *sql.Tx, d Event) error {
 	if mode == recordOnly {
 		return nil
 	}
-	// Wake a parked binding in the same commit as its new input.
-	if d.Kind != replyReminderKind {
-		owner := d.Recipient.id()
-		if d.Recipient.Kind == "router" {
-			owner = ""
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE session_bindings SET next_attempt_at='',body=json_remove(json_set(body,'$.nextAttemptAt',''),'$.archive')
- WHERE role=? AND owner_id=? AND retired_at IS NULL AND (body->>'$.archive' IS NOT NULL
- OR (state='pending' AND body->>'$.recovery.status'='observing' AND body->>'$.recovery.resumeStartedAt' IS NULL))`, d.Recipient.Kind, owner); err != nil {
-			return storageError()
-		}
+	return WakeEventRecipient(ctx, tx, d.Recipient.Kind, d.Recipient.id(), d.Kind != replyReminderKind)
+}
+
+const DispatchAttemptEvidenceMissing = "dispatch_attempt_evidence_missing"
+
+func WakeEventRecipient(ctx context.Context, tx *sql.Tx, role, recipientID string, wakeArchived bool) error {
+	if role == "router" {
+		recipientID = ""
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE session_bindings SET next_attempt_at='',
+ body=CASE WHEN ?3 THEN json_remove(json_set(body,'$.nextAttemptAt',''),'$.archive') ELSE json_set(body,'$.nextAttemptAt','') END
+ WHERE role=?1 AND owner_id=?2 AND retired_at IS NULL
+ AND ((state='ready' AND next_attempt_at<>'' AND body->>'$.lastError'=?4)
+  OR (?3 AND (body->>'$.archive' IS NOT NULL
+   OR (state='pending' AND body->>'$.recovery.status'='observing' AND body->>'$.recovery.resumeStartedAt' IS NULL))))`,
+		role, recipientID, wakeArchived, DispatchAttemptEvidenceMissing); err != nil {
+		return storageError()
 	}
 	return nil
 }

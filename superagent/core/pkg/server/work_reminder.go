@@ -20,7 +20,7 @@ import (
 
 const latestDispatch = `SELECT event_id FROM internal_events
  WHERE receiver_kind='ticket' AND receiver_id=? AND kind IN ('ticket_session_started','ticket_session_update')
- AND delivery_status IN ('sent','dispatching') AND attempts->>'$[#-1].bindingId'=?
+ AND delivery_status='sent' AND attempts->>'$[#-1].bindingId'=?
  AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?
  AND seq>=coalesce((SELECT seq FROM internal_events WHERE event_id=?),0)
  ORDER BY seq DESC LIMIT 1`
@@ -31,10 +31,12 @@ func awaitingDispatch(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBindi
  WHERE EXISTS (SELECT 1 FROM internal_events d WHERE d.event_id=current.event_id AND d.delivery_status='sent'
  AND NOT EXISTS (SELECT 1 FROM internal_events newer WHERE newer.receiver_kind='ticket'
  AND newer.receiver_id=d.receiver_id AND newer.kind IN ('ticket_session_started','ticket_session_update')
- AND newer.seq>d.seq AND newer.delivery_status IN ('pending','dispatching','sent'))
- AND NOT EXISTS (SELECT 1 FROM internal_events reply WHERE reply.sender_kind='ticket'
+ AND newer.seq>d.seq AND newer.delivery_status IN ('pending','sent'))
+ AND NOT EXISTS (SELECT 1 FROM internal_events reply JOIN internal_events answered
+ ON answered.event_id=reply.internal_info->>'$.dispatchEventId' WHERE reply.sender_kind='ticket'
  AND reply.sender_id=d.receiver_id AND reply.kind='ticket_reply' AND reply.seq>d.seq
- AND reply.internal_info->>'$.sessionBindingId'=? AND reply.internal_info->>'$.dispatchEventId'=d.event_id))`,
+ AND reply.internal_info->>'$.sessionBindingId'=? AND answered.receiver_kind='ticket' AND answered.receiver_id=d.receiver_id
+ AND answered.kind IN ('ticket_session_started','ticket_session_update') AND answered.seq>=d.seq))`,
 		b.OwnerID, b.ID, b.SessionID, b.SessionUID, b.StartEventID, b.ID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil

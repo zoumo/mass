@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -697,8 +698,17 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
-	endpoint, _ := startEventTestMassd(t, peer)
-	f, _ := corefixture.EventFixture(t, endpoint)
+	endpoint, mass := startEventTestMassd(t, peer)
+	var recovering atomic.Bool
+	var reads atomic.Int32
+	history := newReconciliationGate(t, 1)
+	defer history.open()
+	proxy := corefixture.ControlRPC(t, endpoint, nil, func(method string) {
+		if method == "session/history" && recovering.Load() && reads.Add(1) == 2 {
+			history.enter(method)
+		}
+	})
+	f, _ := corefixture.EventFixture(t, proxy)
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	routerToken := corefixture.RoleToken(t, f, router)
@@ -729,15 +739,26 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	confirmed.accept()
 	corefixture.WaitRouteStatus(t, p, aID, "sent")
 	corefixture.WaitRouteStatus(t, p, bID, "dispatching")
+	db := issueRecoveryDB(t, f)
+	readAttempts := func() string {
+		t.Helper()
+		var raw string
+		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT attempts FROM internal_events WHERE event_id=?", bID).Scan(&raw))
+		return raw
+	}
+	original := readAttempts()
+	require.Len(t, replayAttempts(t, f, bID), 1)
 	p.Stop(t, true)
 	unconfirmed.accept()
 
+	recovering.Store(true)
 	p = f.Start()
-	replayed := peer.next(t, "turn/start")
-	require.Equal(t, b.SessionID, replayed.session)
-	decodeInternalBatch(t, replayed, bID)
-	require.Equal(t, unconfirmed.text, replayed.text)
+	require.Equal(t, "session/history", history.next(t))
 	corefixture.WaitRouteStatus(t, p, bID, "dispatching")
+	bindingPath := "session-bindings/" + b.ID
+	require.Equal(t, "dispatch_effect_unconfirmed", corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, bindingPath).LastError)
+	require.Equal(t, original, readAttempts())
+	peer.quiet(t, 250*time.Millisecond)
 	aToken, bToken := corefixture.RoleToken(t, f, a), corefixture.RoleToken(t, f, b)
 	ret := routing.DeclineMessageRequest{EventID: bID, Reason: "The second scope needs Router review"}
 	status, raw := corefixture.RequestMCPTool(t, p.Endpoint, "decline_trigger_message", aToken, ret)
@@ -746,7 +767,12 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	returnID := readReturnID(t, returned)
 	require.JSONEq(t, string(returned), string(corefixture.RoleCall(t, p, bToken, "decline_trigger_message", ret)))
 	corefixture.WaitRouteStatus(t, p, bID, "superseded")
-	replayed.accept()
+	commitNativeHistory(t, mass, unconfirmed)
+	history.open()
+	require.Eventually(t, func() bool {
+		return corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, bindingPath).LastError == ""
+	}, 5*time.Second, 25*time.Millisecond)
+	require.Equal(t, original, readAttempts())
 	routerInput := peer.next(t, "turn/start")
 	require.Equal(t, router.SessionID, routerInput.session)
 	event := decodeInternalBatch(t, routerInput, returnID)[0]

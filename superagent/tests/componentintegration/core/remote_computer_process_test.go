@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 	"github.com/zoumo/agent-sdk-go/mcp"
@@ -213,10 +214,16 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 		next.answer <- nativeSubmitAnswer{complete: true}
 	}
 	corefixture.WaitWorkEvent(t, p, recoveryID, "sent")
-	var previous resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: issueBinding.SessionID}, &previous))
-	require.Equal(t, "offline", string(previous.Status.State))
-	require.Equal(t, originalIssueSession.Spec, previous.Spec)
+	ref := resource.SessionRef{SessionID: issueBinding.SessionID}
+	expected := originalIssueSession.Spec
+	expected.Archived = true
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		var previous resource.Session
+		require.NoError(collect, massd.GetSession(t.Context(), ref, &previous))
+		require.Equal(collect, issueBinding.SessionUID, previous.Metadata.UID)
+		require.Equal(collect, "offline", string(previous.Status.State))
+		require.Equal(collect, expected, previous.Spec)
+	}, 8*time.Second, 25*time.Millisecond)
 }
 
 // Seed the original spec and identity together. MASS creates a real Session

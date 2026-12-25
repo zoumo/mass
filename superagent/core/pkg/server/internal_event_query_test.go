@@ -63,11 +63,11 @@ func TestInternalEventMixed200k(t *testing.T) {
 		require.Contains(t, details, "internal_events_sender")
 		require.Contains(t, details, "internal_events_receiver")
 	}
-	require.Contains(t, plan(eventCandidatesSQL, model.Now()), "internal_events_pending")
+	require.Contains(t, plan(eventCandidatesSQL, model.Now(), 0, reconciliationPageSize, 0, after(-stopReadbackDelay)), "internal_events_pending")
 	var token string
 	count := 0
 	for {
-		result, err := s.queryEvents(ctx, b, "", eventListArgs{Cursor: token, Limit: 5})
+		result, err := s.queryEvents(ctx, b, "", eventListArgs{Cursor: eventSelector(token), Limit: 5})
 		require.NoError(t, err)
 		page := result.(eventPage)
 		require.Len(t, page.Events, 5)

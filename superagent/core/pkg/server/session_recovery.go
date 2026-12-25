@@ -29,11 +29,49 @@ func (s *Store) preparationRevision(ctx context.Context, b sessionpkg.SessionBin
 	}
 }
 
+func (s *Store) checkPreparationAction(ctx context.Context, b sessionpkg.SessionBinding, revision int) error {
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	current, err := readBindingByID(ctx, tx, b.ID)
+	if err != nil {
+		return err
+	}
+	if !sameBinding(current, b) || current.Generation != b.Generation || current.State != "pending" || current.RetiredAt != "" || current.StartEventID != b.StartEventID ||
+		current.Stop != nil && (current.Stop.Status == "requested" || current.Stop.Status == "dispatching") ||
+		current.Recovery != nil && current.Recovery.Status == "reconciling" {
+		return model.Problem("stale_binding", "Session preparation changed")
+	}
+	if b.Recovery != nil {
+		_, err = s.checkPreparation(ctx, tx, current, b, revision)
+		return err
+	}
+	switch b.Role {
+	case "ticket":
+		ticket, err := s.ticketForBinding(ctx, tx, current)
+		if err != nil {
+			return err
+		}
+		return checkRevision(ticket.ID, revision, ticket.Revision)
+	case "issue":
+		issue, err := issuepkg.Read(ctx, tx, b.OwnerID)
+		if err != nil || issue.SessionBindingID != b.ID {
+			return model.Problem("stale_binding", "Issue binding changed")
+		}
+		return checkRevision(issue.ID, revision, issue.Revision)
+	default:
+		return checkRevision(b.ID, revision, current.Generation)
+	}
+}
+
 // Validate the same owner and operation before a lifecycle call and again
 // when publishing its result. Cancellation may commit while the RPC runs.
 func (s *Store) checkPreparation(ctx context.Context, tx *sql.Tx, saved, b sessionpkg.SessionBinding, revision int) (ticketpkg.Ticket, error) {
-	if !sameBinding(saved, b) || saved.State != "pending" || saved.RetiredAt != "" ||
+	if !sameBinding(saved, b) || saved.Generation != b.Generation || saved.State != "pending" || saved.RetiredAt != "" ||
 		saved.StartEventID != b.StartEventID || saved.SessionID != b.SessionID || saved.SessionUID != b.SessionUID ||
+		saved.Stop != nil && (saved.Stop.Status == "requested" || saved.Stop.Status == "dispatching") ||
 		saved.Name != b.Name || saved.Namespace != b.Namespace || b.Recovery == nil ||
 		b.Recovery.SessionID != b.SessionID || b.Recovery.SessionUID != b.SessionUID ||
 		saved.Recovery != nil && saved.Recovery.Status == "observing" && saved.Recovery.ID != b.Recovery.ID {
@@ -44,6 +82,14 @@ func (s *Store) checkPreparation(ctx context.Context, tx *sql.Tx, saved, b sessi
 		ticket, err := s.ticketForBinding(ctx, tx, saved)
 		if err != nil {
 			return ticketpkg.Ticket{}, err
+		}
+		var stopping bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM session_bindings WHERE role='ticket' AND owner_id=?
+ AND body->>'$.stop.status' IN ('requested','dispatching'))`, saved.OwnerID).Scan(&stopping); err != nil {
+			return ticketpkg.Ticket{}, err
+		}
+		if stopping {
+			return ticketpkg.Ticket{}, model.Problem("conflict", "Previous Ticket stop has not settled")
 		}
 		return ticket, checkRevision(ticket.ID, revision, ticket.Revision)
 	case "issue":
@@ -93,7 +139,7 @@ func resumeDiagnostic(err error) *sessionpkg.ResumeDiagnostic {
 	return d
 }
 
-// Missing material on an unknown Router or Issue requires a conditional
+// Missing material on an unknown Router requires a conditional
 // close. The durable precondition survives a lost reply and a Core restart.
 func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, revision int, spec resource.SessionSpec, found resource.Session) error {
 	r := b.Recovery

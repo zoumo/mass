@@ -3,6 +3,7 @@ package core_test
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"net"
 	"slices"
 	"strconv"
@@ -166,7 +167,7 @@ type nativeSubmitRequest struct {
 	} `json:"params"`
 }
 
-func (p *nativeSubmitPeer) serve(conn net.Conn) {
+func (p *nativeSubmitPeer) serve(conn io.ReadWriteCloser) {
 	enc := json.NewEncoder(conn)
 	var writes sync.Mutex
 	send := func(data any) {

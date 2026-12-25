@@ -180,7 +180,53 @@ func TestReminderRejectsStaleCallbacksAndDeduplicatesIdle(t *testing.T) {
 		require.NoError(t, store.queueIdleReminder(ctx, b, "B"))
 	}
 	count(1)
-	require.False(t, store.writerReleased(ctx, b))
+	require.False(t, writerReleased(b))
+}
+
+func TestReminderUsesConfirmedDispatchAndExpiresWhenNewWorkArrives(t *testing.T) {
+	server, binding := readyReminderTicket(t)
+	ctx := t.Context()
+	store := server.store
+	_, err := store.database().ExecContext(ctx, `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
+ VALUES('unknown','ticket_session_update','issue',?1,'ticket',?2,?3,1,'dispatching',
+ json_array(json_object('id','lost','bindingId',?4,'sessionId',?5,'sessionUid',?6,'outcome','transport_unknown')))`,
+		binding.IssueID, binding.OwnerID, after(-time.Minute), binding.ID, binding.SessionID, binding.SessionUID)
+	require.NoError(t, err)
+	require.NoError(t, store.queueIdleReminder(ctx, binding, "B"))
+	_, err = store.database().ExecContext(ctx, "UPDATE internal_events SET created_at=? WHERE kind=?", after(-time.Minute), replyReminderKind)
+	require.NoError(t, err)
+	reminder, err := store.selectInternalBatch(ctx, binding)
+	require.NoError(t, err)
+	require.Len(t, reminder.items, 1)
+	require.Equal(t, replyReminderKind, reminder.items[0].Kind)
+
+	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
+ VALUES('new-work','ticket_session_update','issue',?,'ticket',?,?,1,'pending')`, binding.IssueID, binding.OwnerID, after(-time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, "stale_binding", errorCode(store.admitInternalBatch(ctx, binding, reminder, "expired")))
+	work, err := store.selectInternalBatch(ctx, binding)
+	require.NoError(t, err)
+	require.Len(t, work.items, 1)
+	require.Equal(t, "new-work", work.items[0].ID)
+	var status string
+	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id=?", reminder.items[0].ID).Scan(&status))
+	require.Equal(t, "superseded", status)
+
+	_, err = store.database().ExecContext(ctx, "UPDATE internal_events SET delivery_status='superseded' WHERE event_id='new-work'")
+	require.NoError(t, err)
+	reply := []byte(`{"operationId":"reply-newer","content":{"type":"markdown","data":{"text":"Results for the newer request"}}}`)
+	_, err = store.ticket.Reply(ctx, binding, reply)
+	require.NoError(t, err)
+	tx, err := store.beginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	awaited, err := awaitingDispatch(ctx, tx, binding)
+	require.NoError(t, err)
+	require.Empty(t, awaited, "a reply to a newer dispatch makes the older reminder stale without settling the newer input")
+	require.NoError(t, tx.QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='unknown'").Scan(&status))
+	require.Equal(t, "dispatching", status)
 }
 
 func TestTicketWatchRearmWhileCallbackFinishes(t *testing.T) {

@@ -58,7 +58,7 @@ func (s *eventSelector) UnmarshalJSON(raw []byte) error {
 type eventListArgs struct {
 	IssueID  eventSelector `json:"issueId"`
 	TicketID eventSelector `json:"ticketId"`
-	Cursor   string        `json:"cursor"`
+	Cursor   eventSelector `json:"cursor"`
 	Limit    int           `json:"limit"`
 }
 
@@ -68,13 +68,44 @@ func (s *Store) queryEvents(ctx context.Context, b sessionpkg.SessionBinding, id
 		return nil, storageError()
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := checkBinding(ctx, tx, b); err != nil {
+	current, err := readBindingByID(ctx, tx, b.ID)
+	if errorCode(err) == "not_found" || err == nil &&
+		(!sameBinding(current, b) || current.Generation != b.Generation || current.State != "ready" ||
+			current.RetiredAt != "" || current.HandoffPending || current.ReplacementStarted || current.StartEventID != b.StartEventID) {
+		return nil, model.Problem("stale_binding", "binding is no longer current")
+	}
+	if err != nil {
 		return nil, err
 	}
+	switch current.Role {
+	case "issue":
+		issue, err := issuepkg.Read(ctx, tx, current.OwnerID)
+		if err != nil {
+			return nil, err
+		}
+		if issue.SessionBindingID != current.ID {
+			return nil, model.Problem("stale_binding", "Issue binding changed")
+		}
+	case "ticket":
+		if _, err := s.ticketForBinding(ctx, tx, current); err != nil {
+			return nil, err
+		}
+	}
+	participant := eventCursor{current.Role, current.EventRecipientID(), math.MaxInt64}
+	replacement := current.PreviousSessionBindingID != "" && (current.Role == "issue" || current.Role == "ticket")
 	if id != "" {
+		query := `SELECT ` + agentEventColumns + ` FROM internal_events WHERE event_id=?`
+		params := []any{id}
+		if replacement {
+			if args.TicketID != "" && (participant.Kind != "ticket" || string(args.TicketID) != participant.ID) {
+				return nil, model.Problem("not_found", "event not found")
+			}
+			query += ` AND ((sender_kind=?2 AND sender_id=?3) OR (receiver_kind=?2 AND receiver_id=?3))`
+			params = append(params, participant.Kind, participant.ID)
+		}
 		var seq int64
 		var raw []byte
-		err = tx.QueryRowContext(ctx, `SELECT `+agentEventColumns+` FROM internal_events WHERE event_id=?`, id).Scan(&seq, &raw)
+		err = tx.QueryRowContext(ctx, query, params...).Scan(&seq, &raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, model.Problem("not_found", "event not found")
 		}
@@ -86,17 +117,24 @@ func (s *Store) queryEvents(ctx context.Context, b sessionpkg.SessionBinding, id
 		}
 		return json.RawMessage(raw), nil
 	}
-	c := eventCursor{b.Role, b.EventRecipientID(), math.MaxInt64}
+	c := participant
 	switch {
 	case args.IssueID != "" && args.TicketID != "":
 		return nil, model.Problem("invalid_argument", "issueId and ticketId are mutually exclusive")
 	case args.IssueID != "":
 		c.Kind, c.ID = "issue", string(args.IssueID)
+	case args.TicketID != "":
+		c.Kind, c.ID = "ticket", string(args.TicketID)
+	}
+	if replacement && c != participant {
+		return nil, model.Problem("invalid_argument", "replacement binding can only select its own participant")
+	}
+	if args.IssueID != "" {
 		if _, err := issuepkg.Read(ctx, tx, c.ID); err != nil {
 			return nil, err
 		}
-	case args.TicketID != "":
-		c.Kind, c.ID = "ticket", string(args.TicketID)
+	}
+	if args.TicketID != "" {
 		ticket, err := readTicket(ctx, tx, c.ID)
 		if err != nil {
 			return nil, err
@@ -105,9 +143,10 @@ func (s *Store) queryEvents(ctx context.Context, b sessionpkg.SessionBinding, id
 	}
 	limit := args.Limit
 	if args.Cursor != "" {
-		raw, err := base64.RawURLEncoding.DecodeString(args.Cursor)
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(string(args.Cursor))
 		var next eventCursor
-		if err != nil || decodeStrict(raw, &next) != nil || next.Kind != c.Kind || next.ID != c.ID || next.Before < 1 {
+		if err != nil || base64.RawURLEncoding.EncodeToString(raw) != string(args.Cursor) ||
+			decodeStrict(raw, &next) != nil || next.Kind != c.Kind || next.ID != c.ID || next.Before < 1 || next.Before == math.MaxInt64 {
 			return nil, model.Problem("invalid_argument", "invalid or mismatched cursor")
 		}
 		c = next
