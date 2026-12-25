@@ -4,8 +4,8 @@ title: Go JSON-RPC 绑定
 description: 定义 Go 调用、订阅、并发、取消与错误的可观察行为。
 status: draft
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex"
+  at: "2026-12-26T00:19:30+08:00"
 ---
 
 # Go JSON-RPC 绑定
@@ -17,6 +17,8 @@ generated:
 客户端按 ID 关联响应。长时间的 create 或 stop 进行期间，其他调用仍可提交 cancel、answer 或查询。连接在派发前完成初始化、在途 ID 和订阅名额校验。拒绝的请求没有业务副作用。
 
 调用者的 context 控制接纳前检查、等待和观察。Service 管理已经接纳的工作。Call 超时或连接关闭时，调用者保留已经派发但尚未证实的结果；迟到响应不触发重试。写入超时使连接失效，并唤醒等待者。连接关闭后回收该连接所属的等待与处理任务。Client.Close 关闭客户端拥有的连接和订阅，Runtime 和 Session 继续按各自的生命周期运行。
+
+`Client.ListRuntimeModels(ctx, ref, refresh, out)` 调用 [v3 可选扩展](jsonrpc.md#v3-可选扩展)，将成功目录解入 `out`（可用 `*resource.RuntimeModelCatalog`），`refresh=false` 时省略该参数。旧端返回的 `-32601` 保留为协议错误，不合成为目录状态，也不自动重试。
 
 ## 订阅与错误
 

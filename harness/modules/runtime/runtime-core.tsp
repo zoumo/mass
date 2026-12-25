@@ -38,6 +38,11 @@ interface RuntimeCore {
   stop(): void | OperationError;
 }
 
+/** 已启动 Core 的可选模型发现能力。遵循 SDK 原生目录与快照语义，不创建业务 Session。 */
+interface RuntimeModelLister {
+  listModels(refresh?: boolean): RuntimeModel[] | OperationError;
+}
+
 /** 已启动 Core 的可选能力，按主会话 ID 操作持久记录。 */
 interface SessionArchiver {
   setSessionArchived(sessionId: string, archived: boolean): void | OperationError;

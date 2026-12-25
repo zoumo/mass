@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-26
+
+- **v0.3.49** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 [v3 可选扩展](bindings/jsonrpc.md#v3-可选扩展) `runtime/listModels`，应用协议仍为 v3，旧端返回 `-32601`。
+
 ## 2026-12-22
 
 - **v0.3.48** [Session 累计用量](modules/service/session.md#累计用量)增加可选的 `status.tokenUsage`，保留总计和缓存读写明细。缺少原生总量时按结算回合估算。
