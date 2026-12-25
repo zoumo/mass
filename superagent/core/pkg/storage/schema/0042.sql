@@ -37,7 +37,6 @@ CREATE TABLE work_items (
  meta TEXT NOT NULL DEFAULT '{}' CHECK(json_type(meta)='object'),
  extra_info TEXT NOT NULL DEFAULT '{}' CHECK(json_type(extra_info)='object'),
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
- unsubscribe_operations TEXT NOT NULL DEFAULT '{}' CHECK(json_type(unsubscribe_operations)='object'),
  ticket_template TEXT,
  ticket_execution_profile TEXT CHECK(ticket_execution_profile IS NULL OR json_type(ticket_execution_profile)='object'),
  CHECK((type='issue') = (parent_id IS NULL)),

@@ -186,20 +186,6 @@ func (_u *WorkItemUpdate) SetNillableUpdatedAt(v *string) *WorkItemUpdate {
 	return _u
 }
 
-// SetUnsubscribeOperations sets the "unsubscribe_operations" field.
-func (_u *WorkItemUpdate) SetUnsubscribeOperations(v string) *WorkItemUpdate {
-	_u.mutation.SetUnsubscribeOperations(v)
-	return _u
-}
-
-// SetNillableUnsubscribeOperations sets the "unsubscribe_operations" field if the given value is not nil.
-func (_u *WorkItemUpdate) SetNillableUnsubscribeOperations(v *string) *WorkItemUpdate {
-	if v != nil {
-		_u.SetUnsubscribeOperations(*v)
-	}
-	return _u
-}
-
 // Mutation returns the WorkItemMutation object of the builder.
 func (_u *WorkItemUpdate) Mutation() *WorkItemMutation {
 	return _u.mutation
@@ -306,9 +292,6 @@ func (_u *WorkItemUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(workitem.FieldUpdatedAt, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.UnsubscribeOperations(); ok {
-		_spec.SetField(workitem.FieldUnsubscribeOperations, field.TypeString, value)
 	}
 	if _u.mutation.TicketTemplateCleared() {
 		_spec.ClearField(workitem.FieldTicketTemplate, field.TypeString)
@@ -495,20 +478,6 @@ func (_u *WorkItemUpdateOne) SetNillableUpdatedAt(v *string) *WorkItemUpdateOne 
 	return _u
 }
 
-// SetUnsubscribeOperations sets the "unsubscribe_operations" field.
-func (_u *WorkItemUpdateOne) SetUnsubscribeOperations(v string) *WorkItemUpdateOne {
-	_u.mutation.SetUnsubscribeOperations(v)
-	return _u
-}
-
-// SetNillableUnsubscribeOperations sets the "unsubscribe_operations" field if the given value is not nil.
-func (_u *WorkItemUpdateOne) SetNillableUnsubscribeOperations(v *string) *WorkItemUpdateOne {
-	if v != nil {
-		_u.SetUnsubscribeOperations(*v)
-	}
-	return _u
-}
-
 // Mutation returns the WorkItemMutation object of the builder.
 func (_u *WorkItemUpdateOne) Mutation() *WorkItemMutation {
 	return _u.mutation
@@ -645,9 +614,6 @@ func (_u *WorkItemUpdateOne) sqlSave(ctx context.Context) (_node *WorkItem, err 
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(workitem.FieldUpdatedAt, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.UnsubscribeOperations(); ok {
-		_spec.SetField(workitem.FieldUnsubscribeOperations, field.TypeString, value)
 	}
 	if _u.mutation.TicketTemplateCleared() {
 		_spec.ClearField(workitem.FieldTicketTemplate, field.TypeString)

@@ -122,11 +122,6 @@ func UpdatedAt(v string) predicate.WorkItem {
 	return predicate.WorkItem(sql.FieldEQ(FieldUpdatedAt, v))
 }
 
-// UnsubscribeOperations applies equality check predicate on the "unsubscribe_operations" field. It's identical to UnsubscribeOperationsEQ.
-func UnsubscribeOperations(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldEQ(FieldUnsubscribeOperations, v))
-}
-
 // TicketTemplate applies equality check predicate on the "ticket_template" field. It's identical to TicketTemplateEQ.
 func TicketTemplate(v string) predicate.WorkItem {
 	return predicate.WorkItem(sql.FieldEQ(FieldTicketTemplate, v))
@@ -1110,71 +1105,6 @@ func UpdatedAtEqualFold(v string) predicate.WorkItem {
 // UpdatedAtContainsFold applies the ContainsFold predicate on the "updated_at" field.
 func UpdatedAtContainsFold(v string) predicate.WorkItem {
 	return predicate.WorkItem(sql.FieldContainsFold(FieldUpdatedAt, v))
-}
-
-// UnsubscribeOperationsEQ applies the EQ predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsEQ(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldEQ(FieldUnsubscribeOperations, v))
-}
-
-// UnsubscribeOperationsNEQ applies the NEQ predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsNEQ(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldNEQ(FieldUnsubscribeOperations, v))
-}
-
-// UnsubscribeOperationsIn applies the In predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsIn(vs ...string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldIn(FieldUnsubscribeOperations, vs...))
-}
-
-// UnsubscribeOperationsNotIn applies the NotIn predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsNotIn(vs ...string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldNotIn(FieldUnsubscribeOperations, vs...))
-}
-
-// UnsubscribeOperationsGT applies the GT predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsGT(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldGT(FieldUnsubscribeOperations, v))
-}
-
-// UnsubscribeOperationsGTE applies the GTE predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsGTE(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldGTE(FieldUnsubscribeOperations, v))
-}
-
-// UnsubscribeOperationsLT applies the LT predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsLT(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldLT(FieldUnsubscribeOperations, v))
-}
-
-// UnsubscribeOperationsLTE applies the LTE predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsLTE(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldLTE(FieldUnsubscribeOperations, v))
-}
-
-// UnsubscribeOperationsContains applies the Contains predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsContains(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldContains(FieldUnsubscribeOperations, v))
-}
-
-// UnsubscribeOperationsHasPrefix applies the HasPrefix predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsHasPrefix(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldHasPrefix(FieldUnsubscribeOperations, v))
-}
-
-// UnsubscribeOperationsHasSuffix applies the HasSuffix predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsHasSuffix(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldHasSuffix(FieldUnsubscribeOperations, v))
-}
-
-// UnsubscribeOperationsEqualFold applies the EqualFold predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsEqualFold(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldEqualFold(FieldUnsubscribeOperations, v))
-}
-
-// UnsubscribeOperationsContainsFold applies the ContainsFold predicate on the "unsubscribe_operations" field.
-func UnsubscribeOperationsContainsFold(v string) predicate.WorkItem {
-	return predicate.WorkItem(sql.FieldContainsFold(FieldUnsubscribeOperations, v))
 }
 
 // TicketTemplateEQ applies the EQ predicate on the "ticket_template" field.

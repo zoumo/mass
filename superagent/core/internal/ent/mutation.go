@@ -5586,7 +5586,6 @@ type WorkItemMutation struct {
 	extra_info               *string
 	created_at               *string
 	updated_at               *string
-	unsubscribe_operations   *string
 	ticket_template          *string
 	ticket_execution_profile *string
 	clearedFields            map[string]struct{}
@@ -6360,42 +6359,6 @@ func (m *WorkItemMutation) ResetUpdatedAt() {
 	m.updated_at = nil
 }
 
-// SetUnsubscribeOperations sets the "unsubscribe_operations" field.
-func (m *WorkItemMutation) SetUnsubscribeOperations(s string) {
-	m.unsubscribe_operations = &s
-}
-
-// UnsubscribeOperations returns the value of the "unsubscribe_operations" field in the mutation.
-func (m *WorkItemMutation) UnsubscribeOperations() (r string, exists bool) {
-	v := m.unsubscribe_operations
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUnsubscribeOperations returns the old "unsubscribe_operations" field's value of the WorkItem entity.
-// If the WorkItem object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *WorkItemMutation) OldUnsubscribeOperations(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUnsubscribeOperations is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUnsubscribeOperations requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUnsubscribeOperations: %w", err)
-	}
-	return oldValue.UnsubscribeOperations, nil
-}
-
-// ResetUnsubscribeOperations resets all changes to the "unsubscribe_operations" field.
-func (m *WorkItemMutation) ResetUnsubscribeOperations() {
-	m.unsubscribe_operations = nil
-}
-
 // SetTicketTemplate sets the "ticket_template" field.
 func (m *WorkItemMutation) SetTicketTemplate(s string) {
 	m.ticket_template = &s
@@ -6528,7 +6491,7 @@ func (m *WorkItemMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *WorkItemMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 18)
 	if m.business_id != nil {
 		fields = append(fields, workitem.FieldBusinessID)
 	}
@@ -6577,9 +6540,6 @@ func (m *WorkItemMutation) Fields() []string {
 	if m.updated_at != nil {
 		fields = append(fields, workitem.FieldUpdatedAt)
 	}
-	if m.unsubscribe_operations != nil {
-		fields = append(fields, workitem.FieldUnsubscribeOperations)
-	}
 	if m.ticket_template != nil {
 		fields = append(fields, workitem.FieldTicketTemplate)
 	}
@@ -6626,8 +6586,6 @@ func (m *WorkItemMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case workitem.FieldUpdatedAt:
 		return m.UpdatedAt()
-	case workitem.FieldUnsubscribeOperations:
-		return m.UnsubscribeOperations()
 	case workitem.FieldTicketTemplate:
 		return m.TicketTemplate()
 	case workitem.FieldTicketExecutionProfile:
@@ -6673,8 +6631,6 @@ func (m *WorkItemMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldCreatedAt(ctx)
 	case workitem.FieldUpdatedAt:
 		return m.OldUpdatedAt(ctx)
-	case workitem.FieldUnsubscribeOperations:
-		return m.OldUnsubscribeOperations(ctx)
 	case workitem.FieldTicketTemplate:
 		return m.OldTicketTemplate(ctx)
 	case workitem.FieldTicketExecutionProfile:
@@ -6799,13 +6755,6 @@ func (m *WorkItemMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetUpdatedAt(v)
-		return nil
-	case workitem.FieldUnsubscribeOperations:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUnsubscribeOperations(v)
 		return nil
 	case workitem.FieldTicketTemplate:
 		v, ok := value.(string)
@@ -6977,9 +6926,6 @@ func (m *WorkItemMutation) ResetField(name string) error {
 		return nil
 	case workitem.FieldUpdatedAt:
 		m.ResetUpdatedAt()
-		return nil
-	case workitem.FieldUnsubscribeOperations:
-		m.ResetUnsubscribeOperations()
 		return nil
 	case workitem.FieldTicketTemplate:
 		m.ResetTicketTemplate()

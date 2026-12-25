@@ -47,8 +47,4 @@ func init() {
 	workitemDescExtraInfo := workitemFields[14].Descriptor()
 	// workitem.DefaultExtraInfo holds the default value on creation for the extra_info field.
 	workitem.DefaultExtraInfo = workitemDescExtraInfo.Default.(string)
-	// workitemDescUnsubscribeOperations is the schema descriptor for unsubscribe_operations field.
-	workitemDescUnsubscribeOperations := workitemFields[17].Descriptor()
-	// workitem.DefaultUnsubscribeOperations holds the default value on creation for the unsubscribe_operations field.
-	workitem.DefaultUnsubscribeOperations = workitemDescUnsubscribeOperations.Default.(string)
 }
