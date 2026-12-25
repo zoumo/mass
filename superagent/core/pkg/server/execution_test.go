@@ -1,7 +1,10 @@
 package server
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -28,6 +31,21 @@ func testStoreConfig(t *testing.T) Config {
 	return config
 }
 
+func addBindingOwner(t testing.TB, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, parentID, key string) string {
+	t.Helper()
+	kind := "issue"
+	if parentID != "" {
+		kind = "ticket"
+	}
+	var id string
+	err := db.QueryRowContext(t.Context(), `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
+ VALUES (?1,NULLIF(?2,''),'','','active',1,?3,?4,?4) RETURNING id`, kind, parentID, key, model.Now()).Scan(&id)
+	require.NoError(t, err)
+	return id
+}
+
 func TestEventCandidates(t *testing.T) {
 	ctx := t.Context()
 	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
@@ -44,22 +62,27 @@ func TestEventCandidates(t *testing.T) {
 	}
 	require.Equal(t, []eventCandidate{{id: routerBindingID, role: "router"}}, candidates())
 
+	var issues, tickets [5]string
+	for i := range issues {
+		issues[i] = addBindingOwner(t, store.database(), "", fmt.Sprintf("issue-%d", i+1))
+		tickets[i] = addBindingOwner(t, store.database(), issues[i], fmt.Sprintf("ticket-%d", i+1))
+	}
 	for _, binding := range []struct {
 		id, role, owner, state, due, body string
 		generation                        int
 	}{
-		{"old-issue", "issue", "issue-1", "revoked", "", `{}`, 1},
-		{"current-issue", "issue", "issue-1", "ready", "", `{}`, 2},
-		{"stop-only", "ticket", "ticket-1", "revoked", "", `{"stop":{"status":"requested"}}`, 1},
-		{"future", "ticket", "ticket-2", "pending", after(time.Hour), `{}`, 1},
-		{"old-ticket", "ticket", "ticket-3", "revoked", "", `{}`, 1},
-		{"current-ticket", "ticket", "ticket-3", "ready", "", `{}`, 2},
-		{"ready-ticket", "ticket", "ticket-4", "ready", "", `{"stop":{"status":"requested"}}`, 1},
-		{"ticket-with-input", "ticket", "ticket-5", "ready", "", `{}`, 1},
-		{"sent-issue", "issue", "issue-2", "ready", "", `{}`, 1},
-		{"due", "issue", "issue-3", "pending", after(-time.Hour), `{}`, 1},
-		{"first-attempt", "issue", "issue-4", "pending", "", `{}`, 1},
-		{"finished-stop", "issue", "issue-5", "revoked", "", `{"stop":{"status":"observed"}}`, 1},
+		{"old-issue", "issue", issues[0], "revoked", "", `{}`, 1},
+		{"current-issue", "issue", issues[0], "ready", "", `{}`, 2},
+		{"stop-only", "ticket", tickets[0], "revoked", "", `{"stop":{"status":"requested"}}`, 1},
+		{"future", "ticket", tickets[1], "pending", after(time.Hour), `{}`, 1},
+		{"old-ticket", "ticket", tickets[2], "revoked", "", `{}`, 1},
+		{"current-ticket", "ticket", tickets[2], "ready", "", `{}`, 2},
+		{"ready-ticket", "ticket", tickets[3], "ready", "", `{"stop":{"status":"requested"}}`, 1},
+		{"ticket-with-input", "ticket", tickets[4], "ready", "", `{}`, 1},
+		{"sent-issue", "issue", issues[1], "ready", "", `{}`, 1},
+		{"due", "issue", issues[2], "pending", after(-time.Hour), `{}`, 1},
+		{"first-attempt", "issue", issues[3], "pending", "", `{}`, 1},
+		{"finished-stop", "issue", issues[4], "revoked", "", `{"stop":{"status":"observed"}}`, 1},
 	} {
 		var facts map[string]any
 		require.NoError(t, json.Unmarshal([]byte(binding.body), &facts))
@@ -82,18 +105,18 @@ func TestEventCandidates(t *testing.T) {
 		id, status string
 		recipient  eventIdentity
 	}{
-		{"issue-pending", "pending", eventIdentity{Kind: "issue", IssueID: "issue-1"}},
-		{"issue-dispatching", "dispatching", eventIdentity{Kind: "issue", IssueID: "issue-1"}},
+		{"issue-pending", "pending", eventIdentity{Kind: "issue", IssueID: issues[0]}},
+		{"issue-dispatching", "dispatching", eventIdentity{Kind: "issue", IssueID: issues[0]}},
 		{"retired-input", "dispatching", eventIdentity{Kind: "ticket", TicketID: "old-ticket"}},
-		{"ticket-owner-id", "pending", eventIdentity{Kind: "ticket", TicketID: "ticket-3"}},
-		{"current-input", "pending", eventIdentity{Kind: "ticket", TicketID: "ticket-4"}},
-		{"ticket-retry", "dispatching", eventIdentity{Kind: "ticket", TicketID: "ticket-5"}},
+		{"ticket-owner-id", "pending", eventIdentity{Kind: "ticket", TicketID: tickets[2]}},
+		{"current-input", "pending", eventIdentity{Kind: "ticket", TicketID: tickets[3]}},
+		{"ticket-retry", "dispatching", eventIdentity{Kind: "ticket", TicketID: tickets[4]}},
 		{"router-input", "dispatching", eventIdentity{Kind: "router"}},
 		{"router-queued", "pending", eventIdentity{Kind: "router"}},
-		{"settled-input", "sent", eventIdentity{Kind: "issue", IssueID: "issue-2"}},
-		{"superseded-input", "superseded", eventIdentity{Kind: "issue", IssueID: "issue-2"}},
-		{"wrong-role", "pending", eventIdentity{Kind: "issue", IssueID: "current-ticket"}},
-		{"future-input", "pending", eventIdentity{Kind: "ticket", TicketID: "ticket-2"}},
+		{"settled-input", "sent", eventIdentity{Kind: "issue", IssueID: issues[1]}},
+		{"superseded-input", "superseded", eventIdentity{Kind: "issue", IssueID: issues[1]}},
+		{"wrong-role", "pending", eventIdentity{Kind: "issue", IssueID: tickets[2]}},
+		{"future-input", "pending", eventIdentity{Kind: "ticket", TicketID: tickets[1]}},
 	} {
 		_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events
  (event_id,kind,requires_delivery,delivery_status,sender_kind,sender_id,receiver_kind,receiver_id,created_at) VALUES(?,'context_supplement',1,?,'core','core',?,?,?)`,

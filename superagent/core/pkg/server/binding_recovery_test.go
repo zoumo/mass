@@ -163,7 +163,10 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	ticket := ticketpkg.Ticket{ID: "t", IssueID: "i", Workspace: t.TempDir(), CreatedAt: model.Now()}
+	issueID := addBindingOwner(t, tx, "", "issue")
+	ticketID := addBindingOwner(t, tx, issueID, "ticket")
+	otherTicketID := addBindingOwner(t, tx, issueID, "other-ticket")
+	ticket := ticketpkg.Ticket{ID: ticketID, IssueID: issueID, Workspace: t.TempDir(), CreatedAt: model.Now()}
 	b, err := store.createTicketBinding(ctx, tx, ticket, cfg.Sessions.Issue)
 	require.NoError(t, err)
 	b.State, b.StartEventID, b.PreparationStarted = "pending", "dispatch-A", true
@@ -202,11 +205,11 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	_, err = store.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','other') WHERE id=?`, b.ID)
 	require.Error(t, err)
 	_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
- SELECT 'duplicate',role,'other',1,created_at,'duplicate',state,body FROM session_bindings WHERE id=?`, b.ID)
-	require.Error(t, err)
+ SELECT 'duplicate',role,?,1,created_at,'duplicate',state,body FROM session_bindings WHERE id=?`, otherTicketID, b.ID)
+	require.ErrorContains(t, err, "UNIQUE constraint failed: session_bindings.session_uid")
 	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
- VALUES('dispatch-A','ticket_session_started','issue','i','ticket','t','now',1,'sent',json_array(json_object('bindingId',?,'sessionId','session','sessionUid','uid'))),
- ('dispatch-B','ticket_session_started','issue','i','ticket','t','now',1,'pending','[]')`, b.ID)
+ VALUES('dispatch-A','ticket_session_started','issue',?1,'ticket',?2,'now',1,'sent',json_array(json_object('bindingId',?3,'sessionId','session','sessionUid','uid'))),
+ ('dispatch-B','ticket_session_started','issue',?1,'ticket',?2,'now',1,'pending','[]')`, issueID, ticketID, b.ID)
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 	store, err = OpenStore(ctx, cfg, TelemetryOptions{})

@@ -76,10 +76,11 @@ func countRedactionQueries(store *Store) *redactionQueryCounter {
 	return counter
 }
 
-func insertRedactionBinding(t *testing.T, store *Store, tx *sql.Tx, owner string) string {
+func insertRedactionBinding(t *testing.T, store *Store, tx *sql.Tx, ownerKey string) string {
 	t.Helper()
 	ctx := t.Context()
-	binding, err := store.createBinding(ctx, tx, "issue", owner, store.config.Sessions.Router.Workspace, model.Now(), 1)
+	ownerID := addBindingOwner(t, tx, "", ownerKey)
+	binding, err := store.createBinding(ctx, tx, "issue", ownerID, store.config.Sessions.Router.Workspace, model.Now(), 1)
 	require.NoError(t, err)
 	var token string
 	require.NoError(t, tx.QueryRowContext(ctx, "SELECT token FROM session_bindings WHERE id=?", binding.ID).Scan(&token))
@@ -96,9 +97,11 @@ func TestBindingRedactionOutputsAfterReopen(t *testing.T) {
 	})
 	config := store.config
 	const historicalToken = "historical:binding-fixture"
+	issueID := addBindingOwner(t, store.database(), "", "historical-issue")
+	ticketID := addBindingOwner(t, store.database(), issueID, "historical-ticket")
 	_, err := store.database().ExecContext(ctx, `
 INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token)
-VALUES('fixture-old','ticket','fixture-old','revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,'2026-01-01',?)`, historicalToken)
+VALUES('fixture-old','ticket',?,'revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,'2026-01-01',?)`, ticketID, historicalToken)
 	require.NoError(t, err)
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
@@ -397,12 +400,17 @@ func BenchmarkBindingRedaction(b *testing.B) {
 				store := openRedactionStore(b)
 				b.Cleanup(func() { require.NoError(b, store.Close()) })
 				ctx := b.Context()
+				issueID := addBindingOwner(b, store.database(), "", "historical-issue")
 				_, err := store.database().ExecContext(ctx, `
-WITH RECURSIVE seed(value) AS (SELECT 0 UNION ALL SELECT value+1 FROM seed WHERE value<?)
+WITH RECURSIVE seed(value) AS (SELECT 0 UNION ALL SELECT value+1 FROM seed WHERE value<?1)
+INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
+SELECT 'ticket',?2,'','','completed',1,'historical-ticket-'||value,'2026-01-01','2026-01-01' FROM seed WHERE value>0`, history, issueID)
+				require.NoError(b, err)
+				_, err = store.database().ExecContext(ctx, `
 INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token)
-SELECT 'fixture-'||value,'ticket','fixture-'||value,'revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,
-       '2026-01-01',printf('cap_%032xkey_%032x',value,value)
-FROM seed WHERE value>0`, history)
+SELECT 'fixture-'||seq,'ticket',id,'revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,
+       '2026-01-01',printf('cap_%032xkey_%032x',seq,seq)
+FROM work_items WHERE type='ticket'`)
 				require.NoError(b, err)
 				var bindings int
 				require.NoError(b, store.database().QueryRowContext(ctx, "SELECT count(*) FROM session_bindings").Scan(&bindings))

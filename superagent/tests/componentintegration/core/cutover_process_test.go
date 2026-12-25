@@ -244,7 +244,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check("SELECT name FROM pragma_table_xinfo('session_bindings') ORDER BY cid",
 		[]string{
 			"seq", "id", "role", "owner_id", "generation", "created_at", "token", "state", "next_attempt_at",
-			"body", "recovery_operations", "runtime_ref", "session_id", "session_uid", "retired_at", "retired_reason",
+			"body", "owner_type", "recovery_operations", "runtime_ref", "session_id", "session_uid", "retired_at", "retired_reason",
 		})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "route_key", "route_result", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
@@ -259,6 +259,7 @@ func assertCutoverSchema(t *testing.T, path string) {
  FROM sqlite_schema m,pragma_foreign_key_list(m.name) f WHERE m.type='table' ORDER BY 1`,
 		[]string{
 			"outbox.message_id -> trigger_messages.id", "scheduled_tasks.owner_id -> work_items.id", "scheduled_tasks.owner_type -> work_items.type",
+			"session_bindings.owner_id -> work_items.id", "session_bindings.owner_type -> work_items.type",
 			"thread_subscriptions.issue_id -> work_items.id", "thread_subscriptions.issue_type -> work_items.type", "thread_subscriptions.thread_id -> threads.id",
 			"trigger_messages.scheduled_task_id -> scheduled_tasks.id", "trigger_messages.thread_id -> threads.id",
 			"work_items.parent_id -> work_items.id", "work_items.parent_type -> work_items.type",

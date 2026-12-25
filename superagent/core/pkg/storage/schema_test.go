@@ -101,3 +101,55 @@ func TestWorkItemStorageConstraints(t *testing.T) {
 		require.NoError(t, err, statement)
 	}
 }
+
+func TestSessionBindingWorkItemOwnership(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	store, err := Open(ctx, Config{
+		DataDir: dir, RouterWorkspace: filepath.Join(dir, "router-workspace"),
+		CredentialsDir: "credentials", EmbeddedMassdDir: "massd", MCPCredentialsDir: "mcp-credentials",
+	}, OpenOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	db := store.DB()
+	_, err = db.ExecContext(ctx, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
+ VALUES ('issue',NULL,'','','active',1,'issue','now','now'),
+ ('ticket','mass-i1','','','pending',1,'ticket','now','now'),
+ ('issue',NULL,'','','active',1,'second-issue','now','now')`)
+	require.NoError(t, err)
+
+	const insertBinding = `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ VALUES (?1,?2,?3,?4,'now',?1,?5,?6)`
+	for _, test := range []struct {
+		name, role, owner, state, body string
+	}{
+		{"Ticket bound to Issue", "ticket", "mass-i1", "pending", `{}`},
+		{"Issue bound to Ticket", "issue", "mass-i1-t2", "pending", `{}`},
+		{"missing Issue", "issue", "mass-i9", "pending", `{}`},
+		{"empty Ticket owner", "ticket", "", "pending", `{}`},
+		{"missing historical Ticket", "ticket", "mass-i1-t9", "revoked", `{"retiredAt":"then","retiredReason":"replaced"}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := db.ExecContext(t.Context(), insertBinding, test.name, test.role, test.owner, 1, test.state, test.body)
+			require.ErrorContains(t, err, "FOREIGN KEY constraint failed")
+		})
+	}
+	_, err = db.ExecContext(ctx, insertBinding, "bad-router", "router", "mass-i1", 1, "pending", `{}`)
+	require.ErrorContains(t, err, "CHECK constraint failed")
+	_, err = db.ExecContext(ctx, insertBinding, "router", "router", "", 1, "pending", `{}`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, insertBinding, "issue", "issue", "mass-i1", 1, "pending", `{}`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, insertBinding, "old-ticket", "ticket", "mass-i1-t2", 1, "revoked", `{"retiredAt":"then","retiredReason":"replaced"}`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `DELETE FROM work_items WHERE id='mass-i1-t2'`)
+	require.ErrorContains(t, err, "FOREIGN KEY constraint failed")
+	_, err = db.ExecContext(ctx, insertBinding, "new-ticket", "ticket", "mass-i1-t2", 2, "unassigned", `{}`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE session_bindings SET owner_id='mass-i3' WHERE id='issue'`)
+	require.ErrorContains(t, err, "binding identity is immutable")
+	_, err = db.ExecContext(ctx, `UPDATE session_bindings SET role='issue',owner_id='mass-i3' WHERE id='new-ticket'`)
+	require.ErrorContains(t, err, "binding identity is immutable")
+	_, err = db.ExecContext(ctx, `UPDATE session_bindings SET state='pending' WHERE id='new-ticket'`)
+	require.NoError(t, err)
+}
