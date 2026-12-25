@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/hex"
+	"net/url"
 	"strings"
 	"unicode"
 
@@ -31,7 +32,7 @@ func NormalizeBoardSearch(raw string) string {
 
 type boardConnector struct {
 	driver.Connector
-	snapshot boardRevisionCache
+	changes uint64
 }
 
 func (connector *boardConnector) Connect(ctx context.Context) (driver.Conn, error) {
@@ -39,13 +40,12 @@ func (connector *boardConnector) Connect(ctx context.Context) (driver.Conn, erro
 	if err != nil {
 		return nil, err
 	}
-	// Store limits the pool to one physical connection. Reset the cache when
-	// that connection is replaced since data_version is connection-local.
-	connector.snapshot = boardRevisionCache{}
+	// Replacing the writer invalidates its previous connection-local data_version.
+	connector.changes++
 	board := &boardConn{sqliteConn: conn.(sqliteConn)}
 	board.RegisterPreUpdateHook(func(change sqlite.SQLitePreUpdateData) {
 		if change.DatabaseName == "main" && (change.TableName == "issues" || change.TableName == "tickets") {
-			connector.snapshot.revision = ""
+			connector.changes++
 		}
 	})
 	return board, nil
@@ -74,19 +74,35 @@ func (conn *boardConn) Close() error {
 }
 
 type boardRevisionCache struct {
-	dataVersion int64
-	revision    string
+	stamp    boardWriteStamp
+	revision string
 }
 
-// ReadBoard gives read a revision and access to the same SQLite snapshot. The
-// sole Core connection detects local Issue and Ticket writes with the hook and
-// commits from other connections with data_version. A rolled-back local write
-// may invalidate the cache, but cannot change the revision of committed data.
+type boardWriteStamp struct {
+	changes         uint64
+	externalVersion int64
+}
+
+func openBoardReader(path string) (*sql.DB, error) {
+	query := url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(5000)"}}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+// ReadBoard gives read a revision and a matching snapshot on the Board reader.
+// The writer is leased only to associate the snapshot with observed writes.
 func (s *Store) ReadBoard(ctx context.Context, read func(*sql.Tx, string) error) error {
-	// The caller's context can cancel statements and connection acquisition.
-	// Keep the transaction lease until this function unwinds, so database/sql
-	// cannot hand the connection (and its cache) to a writer during cancellation.
-	conn, err := s.db.Conn(ctx)
+	db := s.boardDB
+	if db == nil {
+		// FromDB supplies a single connection in package-local fixtures.
+		db = s.db
+	}
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
@@ -97,29 +113,55 @@ func (s *Store) ReadBoard(ctx context.Context, read func(*sql.Tx, string) error)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// The PRAGMA starts the SQLite read snapshot. All following reads use
-	// that snapshot even if an external writer commits during this request.
-	var dataVersion int64
-	if err := tx.QueryRowContext(ctx, "PRAGMA main.data_version").Scan(&dataVersion); err != nil {
+	stamp, stable, err := s.boardSnapshotStamp(ctx, tx)
+	if err != nil {
 		return err
 	}
-	cache := s.boardRevision
-	var revision string
-	if cache == nil || cache.revision == "" || cache.dataVersion != dataVersion {
+	cache := &s.boardRevision
+	revision := cache.revision
+	if !stable || cache.stamp != stamp || revision == "" {
 		revision, err = boardFingerprint(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if cache != nil {
-			cache.dataVersion, cache.revision = dataVersion, revision
+		if stable {
+			*cache = boardRevisionCache{stamp: stamp, revision: revision}
 		}
-	} else {
-		revision = cache.revision
 	}
 	if err := read(tx, revision); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (s *Store) boardSnapshotStamp(ctx context.Context, tx *sql.Tx) (boardWriteStamp, bool, error) {
+	var stamp boardWriteStamp
+	if s.boardWriter == nil {
+		return stamp, false, nil
+	}
+	writer, err := s.db.Conn(ctx)
+	if err != nil {
+		return stamp, false, err
+	}
+	defer writer.Close()
+	stamp.changes = s.boardWriter.changes
+	err = writer.QueryRowContext(ctx, "PRAGMA main.data_version").Scan(&stamp.externalVersion)
+	if err != nil {
+		return stamp, false, err
+	}
+
+	// The first read pins the reader's WAL snapshot. Any commit from outside
+	// Core between the writer probes makes this snapshot unsafe to cache.
+	var externalVersion int64
+	err = tx.QueryRowContext(ctx, "PRAGMA main.data_version").Scan(&externalVersion)
+	if err != nil {
+		return stamp, false, err
+	}
+	err = writer.QueryRowContext(ctx, "PRAGMA main.data_version").Scan(&externalVersion)
+	if err != nil {
+		return stamp, false, err
+	}
+	return stamp, stamp.externalVersion == externalVersion, nil
 }
 
 func boardFingerprint(ctx context.Context, tx *sql.Tx) (string, error) {
