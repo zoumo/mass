@@ -22,8 +22,8 @@ import (
 
 func seedCUABindings(t *testing.T, store *Store) {
 	t.Helper()
-	issueID := addBindingOwner(t, store.database(), "", "cua-issue")
-	ticketID := addBindingOwner(t, store.database(), issueID, "cua-ticket")
+	issueID := addBindingOwner(t.Context(), t, store.database(), "", "cua-issue")
+	ticketID := addBindingOwner(t.Context(), t, store.database(), issueID, "cua-ticket")
 	for _, owner := range []struct{ role, id string }{{"issue", issueID}, {"ticket", ticketID}} {
 		role := owner.role
 		binding := sessionpkg.SessionBinding{ID: role, Role: role, State: "ready", OwnerID: owner.id, SessionID: role, SessionUID: role, Generation: 1}

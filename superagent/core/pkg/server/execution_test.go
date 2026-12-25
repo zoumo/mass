@@ -31,16 +31,18 @@ func testStoreConfig(t *testing.T) Config {
 	return config
 }
 
-func addBindingOwner(t testing.TB, db interface {
+type bindingOwnerQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, parentID, key string) string {
+}
+
+func addBindingOwner(ctx context.Context, t testing.TB, db bindingOwnerQueryer, parentID, key string) string {
 	t.Helper()
 	kind := "issue"
 	if parentID != "" {
 		kind = "ticket"
 	}
 	var id string
-	err := db.QueryRowContext(t.Context(), `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
+	err := db.QueryRowContext(ctx, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
  VALUES (?1,NULLIF(?2,''),'','','active',1,?3,?4,?4) RETURNING id`, kind, parentID, key, model.Now()).Scan(&id)
 	require.NoError(t, err)
 	return id
@@ -64,8 +66,8 @@ func TestEventCandidates(t *testing.T) {
 
 	var issues, tickets [5]string
 	for i := range issues {
-		issues[i] = addBindingOwner(t, store.database(), "", fmt.Sprintf("issue-%d", i+1))
-		tickets[i] = addBindingOwner(t, store.database(), issues[i], fmt.Sprintf("ticket-%d", i+1))
+		issues[i] = addBindingOwner(ctx, t, store.database(), "", fmt.Sprintf("issue-%d", i+1))
+		tickets[i] = addBindingOwner(ctx, t, store.database(), issues[i], fmt.Sprintf("ticket-%d", i+1))
 	}
 	for _, binding := range []struct {
 		id, role, owner, state, due, body string

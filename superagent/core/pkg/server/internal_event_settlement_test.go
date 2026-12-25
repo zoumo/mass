@@ -19,7 +19,7 @@ func TestInternalEventHandoffDoesNotScheduleDelivery(t *testing.T) {
 		handoffEventID(binding), binding.OwnerID, model.Now())
 	require.NoError(t, err)
 	require.Empty(t, server.store.eventCandidates(t.Context(), 0, reconciliationPageSize, 1))
-	otherTicketID := addBindingOwner(t, server.store.database(), binding.IssueID, "other-ticket")
+	otherTicketID := addBindingOwner(t.Context(), t, server.store.database(), binding.IssueID, "other-ticket")
 	_, err = server.store.database().ExecContext(t.Context(), `INSERT INTO session_bindings
  (id,role,owner_id,state,generation,created_at,token,body)
  VALUES('other-binding','ticket',?,'pending',1,?,'other-binding','{}')`, otherTicketID, model.Now())

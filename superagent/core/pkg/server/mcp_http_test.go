@@ -57,8 +57,8 @@ func TestMCPModernAdmission(t *testing.T) {
 		"SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
 	_, err = store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.name','','$.namespace','','$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
 	require.NoError(t, err)
-	issueID := addBindingOwner(t, store.database(), "", "issue")
-	ticketID := addBindingOwner(t, store.database(), issueID, "ticket")
+	issueID := addBindingOwner(t.Context(), t, store.database(), "", "issue")
+	ticketID := addBindingOwner(t.Context(), t, store.database(), issueID, "ticket")
 	revoked := sessionpkg.SessionBinding{
 		RetiredAt: model.Now(), RetiredReason: "replaced",
 		ID: "revoked-ticket", Role: "ticket", OwnerID: ticketID, Generation: 1,

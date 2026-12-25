@@ -163,9 +163,9 @@ func TestBindingIdentityAndLateCreate(t *testing.T) {
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	issueID := addBindingOwner(t, tx, "", "issue")
-	ticketID := addBindingOwner(t, tx, issueID, "ticket")
-	otherTicketID := addBindingOwner(t, tx, issueID, "other-ticket")
+	issueID := addBindingOwner(ctx, t, tx, "", "issue")
+	ticketID := addBindingOwner(ctx, t, tx, issueID, "ticket")
+	otherTicketID := addBindingOwner(ctx, t, tx, issueID, "other-ticket")
 	ticket := ticketpkg.Ticket{ID: ticketID, IssueID: issueID, Workspace: t.TempDir(), CreatedAt: model.Now()}
 	b, err := store.createTicketBinding(ctx, tx, ticket, cfg.Sessions.Issue)
 	require.NoError(t, err)
