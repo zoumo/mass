@@ -140,6 +140,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 			a.Status, a.ErrorCode = "pending", "session_not_ready"
 			return a, watch
 		}
+		session = current
 	}
 	if err := s.store.admitResumeInput(ctx, b, batch, a.ID); err != nil {
 		watch.close()
@@ -151,6 +152,12 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		var acceptance runtime.Acceptance
 		if op, ok := errors.AsType[*runtime.OperationError](err); ok && op.Code != "outcome_unknown" {
 			acceptance.Sent = new(false)
+		}
+		diagnostic := resumeDiagnostic(err)
+		if diagnostic.Classification == "recovery_material_missing" {
+			a.ResumeFailure, a.MissingMaterialGeneration = diagnostic, session.Metadata.Generation
+		} else if b.Role == "router" && diagnostic.Classification == "temporarily_unavailable" {
+			a.ResumeFailure = diagnostic
 		}
 		return sessionpkg.ClassifyAttempt(a, acceptance, "", true, err), watch
 	}

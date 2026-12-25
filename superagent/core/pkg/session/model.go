@@ -100,6 +100,7 @@ type Recovery struct {
 	TargetRevision              int                     `json:"targetRevision,omitempty" hidden:"true"`
 	ResumeStartedAt             string                  `json:"resumeStartedAt,omitempty"`
 	Resume                      *ResumeDiagnostic       `json:"resume,omitempty"`
+	MissingMaterialGeneration   uint64                  `json:"missingMaterialGeneration,omitempty" hidden:"true"`
 	CloseExpectedVersion        string                  `json:"closeExpectedVersion,omitempty"`
 	CloseGeneration             uint64                  `json:"closeGeneration,omitempty"`
 	ID                          string                  `json:"id"`

@@ -1,9 +1,11 @@
 package core_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,11 +22,121 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/routing"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
+
+type routerMissingRecoveryMaterial struct {
+	transport.API
+	target         atomic.Pointer[string]
+	withInput      atomic.Int32
+	withoutInput   atomic.Int32
+	closeCalls     atomic.Int32
+	closeCondition atomic.Pointer[resource.SessionClosePrecondition]
+	changeUID      bool
+}
+
+func (api *routerMissingRecoveryMaterial) targeted(ref resource.SessionRef) bool {
+	id := api.target.Load()
+	return id != nil && ref.SessionID == *id
+}
+
+func (api *routerMissingRecoveryMaterial) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	current, err := api.API.GetSession(ref)
+	if err == nil && api.targeted(ref) && api.changeUID && api.withInput.Load() != 0 {
+		current.Metadata.UID = "different-session-uid"
+	}
+	return current, err
+}
+
+func (api *routerMissingRecoveryMaterial) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionResumed, error) {
+	if !api.targeted(ref) {
+		return api.API.ResumeSessionWithOptions(ctx, ref, options)
+	}
+	if options.InitialInput == nil {
+		api.withoutInput.Add(1)
+	} else {
+		api.withInput.Add(1)
+	}
+	return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonRecoveryMaterialMissing}
+}
+
+func (api *routerMissingRecoveryMaterial) CloseSessionWithPrecondition(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (resource.Session, error) {
+	if api.targeted(ref) {
+		api.closeCondition.Store(precondition)
+		api.closeCalls.Add(1)
+	}
+	return api.API.CloseSessionWithPrecondition(ctx, ref, precondition)
+}
+
+func TestUnknownRouterPromptMissingRecoveryMaterial(t *testing.T) {
+	for _, scenario := range []struct {
+		name, runtimeType, state, reason string
+		changeUID                        bool
+	}{
+		{name: "replace local Codex Router", runtimeType: "codex"},
+		{name: "reject changed Session UID", runtimeType: "codex", state: "blocked", reason: "session_configuration_conflict", changeUID: true},
+		{name: "cannot isolate nonlocal Router", runtimeType: "fixture", state: "pending", reason: "session_writer_isolation_unconfirmed"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			boundary := corefixture.NewRouteBoundaryWithRuntime(t, scenario.runtimeType)
+			api := &routerMissingRecoveryMaterial{API: boundary.Svc, changeUID: scenario.changeUID}
+			rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "router-missing-recovery-material"})
+			require.NoError(t, err)
+			upstream := httptest.NewServer(rpc)
+			t.Cleanup(func() { rpc.Shutdown(); upstream.Close() })
+			fixture, _ := corefixture.EventFixture(t, "ws"+strings.TrimPrefix(upstream.URL, "http")+"/jsonrpc")
+			process := fixture.Start()
+			original := corefixture.WaitBinding(t, process, "router", "", "ready")
+			_, err = boundary.Svc.StopRuntime(t.Context(), original.RuntimeRef)
+			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: original.SessionID}
+			unknown := boundary.MarkOwnershipUnconfirmed(t, ref)
+			api.target.Store(&original.SessionID)
+			waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-missing-recovery-material"))
+			t.Cleanup(func() {
+				if t.Failed() {
+					event := corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, process, "internal-events/"+waiting.EventID)
+					t.Logf("event status=%s, binding state: %+v", event.Status, corefixture.Bindings(t, process))
+				}
+			})
+			if scenario.state == "" {
+				corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
+				ready := corefixture.WaitBinding(t, process, "router", "", "ready")
+				require.Equal(t, original.ID, ready.PreviousSessionBindingID)
+				require.NotEqual(t, original.SessionID, ready.SessionID)
+				require.NotEqual(t, original.SessionUID, ready.SessionUID)
+				retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
+				require.Equal(t, original.SessionUID, retired.SessionUID)
+				require.Equal(t, "revoked", retired.State)
+				require.NotNil(t, retired.Close)
+				require.Equal(t, "conditional_close", retired.Close.Method)
+				require.NotEqual(t, unknown.Metadata.ResourceVersion, retired.Close.ResourceVersion)
+				require.EqualValues(t, 1, api.closeCalls.Load())
+				require.Equal(t, &resource.SessionClosePrecondition{ResourceVersion: unknown.Metadata.ResourceVersion}, api.closeCondition.Load())
+				require.Zero(t, reconciliationDeliveryCount(boundary.Driver, original.SessionID, waiting.EventID))
+				require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, ready.SessionID, waiting.EventID))
+			} else {
+				require.Eventually(t, func() bool {
+					current := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
+					return current.State == scenario.state && current.LastError == scenario.reason
+				}, 8*time.Second, 50*time.Millisecond)
+				corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
+				require.Len(t, corefixture.Bindings(t, process), 1)
+				require.Zero(t, api.closeCalls.Load())
+				require.Never(t, func() bool {
+					return api.withInput.Load() > 1 || api.withoutInput.Load() != 0 || api.closeCalls.Load() != 0
+				}, 2200*time.Millisecond, 50*time.Millisecond)
+			}
+			require.EqualValues(t, 1, api.withInput.Load())
+			require.Zero(t, api.withoutInput.Load())
+		})
+	}
+}
 
 func TestRouterPreparationReconcilesLostCreate(t *testing.T) {
 	boundary := corefixture.NewRouteBoundary(t)

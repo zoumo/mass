@@ -686,6 +686,7 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 		at = model.Now()
 	}
 	var delivered string
+	var recoverSession bool
 	for _, item := range batch.items {
 		result, err := tx.ExecContext(ctx, `UPDATE internal_events
  SET attempts=(SELECT json_set(internal_events.attempts, attempt.fullkey, json_patch(attempt.value,
@@ -722,13 +723,43 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 		if changed == 1 && status == "sent" && item.Recipient.Kind == "issue" {
 			delivered = item.ID
 		}
+		recoverSession = recoverSession || changed == 1 && a.ResumeFailure != nil
 	}
 	if delivered != "" {
 		if err := scheduleFollowupArchive(ctx, tx, batch.bindingID, delivered); err != nil {
 			return err
 		}
 	}
+	if recoverSession {
+		// Publish the recovery with the event settlement so another scan
+		// cannot submit the input to the same unprepared binding.
+		if err := s.queueDispatchRecovery(ctx, tx, batch, a); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+func (s *Store) queueDispatchRecovery(ctx context.Context, tx *sql.Tx, batch internalEventBatch, a sessionpkg.Attempt) error {
+	b, err := readBindingByID(ctx, tx, batch.bindingID)
+	if err != nil {
+		return err
+	}
+	target, err := s.readDispatchTarget(ctx, tx, b)
+	if errorCode(err) == "stale_binding" || err == nil && target.revision != batch.targetRevision {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	b.State, b.LastError, b.NextAttemptAt = "pending", a.ErrorReason, ""
+	if a.ResumeFailure.Classification == "temporarily_unavailable" {
+		b.NextAttemptAt = after(time.Second)
+	}
+	b.Recovery = automaticRecovery(b)
+	b.Recovery.TargetRevision, b.Recovery.ResumeStartedAt = target.revision, model.Now()
+	b.Recovery.Resume, b.Recovery.MissingMaterialGeneration = a.ResumeFailure, a.MissingMaterialGeneration
+	return saveBinding(ctx, tx, b)
 }
 
 func (s *Server) coordinateInternalEvents(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) bool {
