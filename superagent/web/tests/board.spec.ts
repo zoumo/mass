@@ -89,6 +89,21 @@ test('only the scrolled lane continues, preserves its cursor on failure and skip
 
 test('a queued lane continuation runs before another slow revision poll', async ({ page }) => {
   await page.clock.install()
+  await page.addInitScript(() => {
+    const NativeIntersectionObserver = window.IntersectionObserver
+    window.IntersectionObserver = class extends NativeIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, observer) => {
+          callback.call(observer, entries, observer)
+          for (const entry of entries) {
+            if (entry.isIntersecting && entry.target.matches('.lane-sentinel')) {
+              entry.target.setAttribute('data-test-intersected', 'true')
+            }
+          }
+        }, options)
+      }
+    }
+  })
   const firstPoll = Promise.withResolvers<void>()
   const releaseFirst = Promise.withResolvers<void>()
   const releaseLater = Promise.withResolvers<void>()
@@ -117,6 +132,8 @@ test('a queued lane continuation runs before another slow revision poll', async 
     await page.clock.fastForward(5000)
     await firstPoll.promise
     await bottom(lane)
+    // Advancing the clock does not wait for native intersection delivery.
+    await expect(lane.locator('.lane-sentinel')).toHaveAttribute('data-test-intersected', 'true')
     await page.clock.runFor(16000)
     expect(reads).toEqual(['revision'])
     releaseFirst.resolve()
