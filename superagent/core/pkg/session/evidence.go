@@ -47,6 +47,11 @@ func SpecDigest(spec resource.SessionSpec, ignoreLiveValues bool) string {
 	return "v1:" + hex.EncodeToString(sum[:])
 }
 
+func MatchesCreationSpec(binding SessionBinding, spec resource.SessionSpec) bool {
+	return binding.PreparationStarted && binding.CreationDigest != "" && binding.IdentityDigest != "" &&
+		binding.CreationDigest == SpecDigest(spec, false) && binding.IdentityDigest == SpecDigest(spec, true)
+}
+
 func BindingMatches(binding SessionBinding, value resource.Session) bool {
 	if value.Metadata.Namespace != binding.Namespace || value.Metadata.Name != binding.Name ||
 		value.Spec.RuntimeRef != binding.RuntimeRef ||
@@ -57,10 +62,9 @@ func BindingMatches(binding SessionBinding, value resource.Session) bool {
 	if binding.SessionUID != "" && binding.SessionID != "" {
 		return binding.IdentityDigest != "" && binding.IdentityDigest == SpecDigest(value.Spec, true)
 	}
-	return binding.PreparationStarted && binding.CreationDigest != "" && binding.IdentityDigest != "" &&
-		value.Metadata.Annotations[bindingIDAnnotation] == binding.ID &&
+	return value.Metadata.Annotations[bindingIDAnnotation] == binding.ID &&
 		value.Metadata.Annotations[bindingGenerationAnnotation] == strconv.Itoa(binding.Generation) &&
-		binding.CreationDigest == SpecDigest(value.Spec, false)
+		MatchesCreationSpec(binding, value.Spec)
 }
 
 func ConfigWithoutLiveValues(config *runtime.InitialSessionConfig) *runtime.InitialSessionConfig {
