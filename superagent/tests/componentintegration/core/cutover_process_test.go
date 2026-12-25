@@ -191,6 +191,27 @@ func TestCutoverSchemaRejectsUnsupportedWALVersion(t *testing.T) {
 	require.Equal(t, 40, version)
 }
 
+func assertCoreSchemaTables(t *testing.T, db *sql.DB, traceTablePresent bool) {
+	t.Helper()
+	expected := []string{
+		"internal_events", "outbox", "scheduled_tasks", "session_bindings", "thread_subscriptions", "threads", "trigger_messages", "work_items",
+	}
+	if traceTablePresent {
+		expected = append(expected, "trace_associations")
+	}
+	rows, err := db.QueryContext(t.Context(), "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rows.Close()) }()
+	var tables []string
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		tables = append(tables, name)
+	}
+	require.NoError(t, rows.Err())
+	require.ElementsMatch(t, expected, tables)
+}
+
 func assertCutoverSchema(t *testing.T, path string) {
 	t.Helper()
 	require.FileExists(t, path)
@@ -201,6 +222,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
 	require.Equal(t, currentCoreSchemaVersion, version)
 	assertStartupQueryIndexes(t, db, 5)
+	assertCoreSchemaTables(t, db, false)
 	check := func(query string, expected []string) {
 		rows, err := db.QueryContext(t.Context(), query)
 		require.NoError(t, err)
@@ -215,8 +237,6 @@ func assertCutoverSchema(t *testing.T, path string) {
 		require.Equal(t, expected, values)
 		t.Logf("%s -> %v", query, values)
 	}
-	check("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-		[]string{"internal_events", "outbox", "scheduled_tasks", "session_bindings", "thread_subscriptions", "threads", "trigger_messages", "work_items"})
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
 	check(`SELECT name FROM pragma_table_xinfo('work_items')
  WHERE name IN ('body','creation_digest','number','ticket_number','report_creations','ticket_template','ticket_execution_profile')`, nil)
