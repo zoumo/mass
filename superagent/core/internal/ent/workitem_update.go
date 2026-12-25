@@ -293,12 +293,6 @@ func (_u *WorkItemUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(workitem.FieldUpdatedAt, field.TypeString, value)
 	}
-	if _u.mutation.TicketTemplateCleared() {
-		_spec.ClearField(workitem.FieldTicketTemplate, field.TypeString)
-	}
-	if _u.mutation.TicketExecutionProfileCleared() {
-		_spec.ClearField(workitem.FieldTicketExecutionProfile, field.TypeString)
-	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{workitem.Label}
@@ -614,12 +608,6 @@ func (_u *WorkItemUpdateOne) sqlSave(ctx context.Context) (_node *WorkItem, err 
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(workitem.FieldUpdatedAt, field.TypeString, value)
-	}
-	if _u.mutation.TicketTemplateCleared() {
-		_spec.ClearField(workitem.FieldTicketTemplate, field.TypeString)
-	}
-	if _u.mutation.TicketExecutionProfileCleared() {
-		_spec.ClearField(workitem.FieldTicketExecutionProfile, field.TypeString)
 	}
 	_node = &WorkItem{config: _u.config}
 	_spec.Assign = _node.assignValues

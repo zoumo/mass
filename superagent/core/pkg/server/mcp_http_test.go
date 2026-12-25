@@ -67,7 +67,7 @@ func TestMCPModernAdmission(t *testing.T) {
 	require.NoError(t, store.entClient().SessionBinding.Create().
 		SetBusinessID(revoked.ID).SetRole(revoked.Role).SetOwnerID(revoked.OwnerID).
 		SetGeneration(revoked.Generation).SetCreatedAt(revoked.CreatedAt).
-		SetToken("revoked-ticket-token").SetBody(body).SetSpec([]byte("{}")).
+		SetToken("revoked-ticket-token").SetBody(body).
 		SetState(revoked.State).Exec(t.Context()))
 
 	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: roleSessionEndpoint(t)}}}).newHTTPAPI()

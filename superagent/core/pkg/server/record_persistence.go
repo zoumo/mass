@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"sync/atomic"
 
-	"github.com/zoumo/mass/massd/pkg/resource"
 	coreent "github.com/zoumo/mass/superagent/core/internal/ent"
 	"github.com/zoumo/mass/superagent/core/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
@@ -39,12 +38,13 @@ func readTicket(ctx context.Context, tx *sql.Tx, id string) (ticketpkg.Ticket, e
 
 func readBinding(ctx context.Context, bindings *coreent.SessionBindingClient, filters ...predicate.SessionBinding) (sessionpkg.SessionBinding, error) {
 	row, err := bindings.Query().Where(filters...).Select(sessionbinding.FieldBody, sessionbinding.FieldBusinessID,
-		sessionbinding.FieldRole, sessionbinding.FieldOwnerID, sessionbinding.FieldState).Only(ctx)
+		sessionbinding.FieldRole, sessionbinding.FieldOwnerID, sessionbinding.FieldState,
+		sessionbinding.FieldGeneration, sessionbinding.FieldRuntimeRef).Only(ctx)
 	if err != nil {
 		return decodeEntityJSON[sessionpkg.SessionBinding](nil, err)
 	}
 	b, err := decodeEntityJSON[sessionpkg.SessionBinding](row.Body, nil)
-	if err == nil && (b.ID != row.BusinessID || b.Role != row.Role || b.OwnerID != row.OwnerID || b.State != row.State) {
+	if err == nil && (b.ID != row.BusinessID || b.Role != row.Role || b.OwnerID != row.OwnerID || b.State != row.State || b.Generation != row.Generation || b.RuntimeRef != row.RuntimeRef) {
 		return sessionpkg.SessionBinding{}, model.Problem("stale_binding", "sessionpkg.SessionBinding identity or state is inconsistent")
 	}
 	return b, err
@@ -54,26 +54,31 @@ func readBindingByID(ctx context.Context, tx *sql.Tx, id string) (sessionpkg.Ses
 	return readBinding(ctx, storage.EntClientForTx(tx).SessionBinding, sessionbinding.BusinessIDEQ(id))
 }
 
-func readBindingSpec(ctx context.Context, tx *sql.Tx, id string) (resource.SessionSpec, error) {
-	row, err := storage.EntClientForTx(tx).SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).Select(sessionbinding.FieldSpec).Only(ctx)
+func (s *Store) bindingCredentials(ctx context.Context, id string) (sessionpkg.SessionBinding, string, error) {
+	row, err := s.entClient().SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
+		Select(sessionbinding.FieldBody, sessionbinding.FieldToken).Only(ctx)
 	if err != nil {
-		return decodeEntityJSON[resource.SessionSpec](nil, err)
+		b, err := decodeEntityJSON[sessionpkg.SessionBinding](nil, err)
+		return b, "", err
 	}
-	return decodeEntityJSON[resource.SessionSpec](row.Spec, nil)
+	b, err := decodeEntityJSON[sessionpkg.SessionBinding](row.Body, nil)
+	return b, row.Token, err
 }
 
-func (s *Store) bindingCredentials(ctx context.Context, id string) (sessionpkg.SessionBinding, resource.SessionSpec, string, error) {
-	var binding sessionpkg.SessionBinding
-	var spec resource.SessionSpec
-	row, err := s.entClient().SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
-		Select(sessionbinding.FieldBody, sessionbinding.FieldSpec, sessionbinding.FieldToken).Only(ctx)
-	if coreent.IsNotFound(err) {
-		return binding, spec, "", model.Problem("not_found", "resource not found")
+func (s *Store) reserveSessionCreation(ctx context.Context, b sessionpkg.SessionBinding) error {
+	result, err := s.database().ExecContext(ctx, `UPDATE session_bindings
+ SET body=json_set(body,'$.preparationStarted',json('true'),'$.creationDigest',?,'$.identityDigest',?)
+ WHERE id=? AND state='pending' AND generation=? AND retired_at IS NULL AND session_uid IS NULL
+ AND coalesce(body->>'$.preparationStarted',0)=0 AND body->>'$.configRevision'=?
+ AND coalesce(body->>'$.startEventId','')=? AND body->>'$.namespace'=? AND body->>'$.name'=?`,
+		b.CreationDigest, b.IdentityDigest, b.ID, b.Generation, b.ConfigRevision, b.StartEventID, b.Namespace, b.Name)
+	if err != nil {
+		return storageError()
 	}
-	if err != nil || json.Unmarshal(row.Body, &binding) != nil || json.Unmarshal(row.Spec, &spec) != nil {
-		return binding, spec, "", storageError()
+	if count, err := result.RowsAffected(); err != nil || count != 1 {
+		return model.Problem("stale_binding", "Session preparation changed")
 	}
-	return binding, spec, row.Token, nil
+	return nil
 }
 
 type bindingRedactionCache struct {
@@ -147,26 +152,6 @@ func readTriggerMessage(ctx context.Context, query *coreent.TriggerMessageQuery)
 		return decodeEntityJSON[model.Message](nil, err)
 	}
 	return decodeEntityJSON[model.Message](row.Body, nil)
-}
-
-func (s *Store) replacePendingBindingSpec(ctx context.Context, id string, spec, body []byte) error {
-	return s.entClient().SessionBinding.Update().Where(sessionbinding.BusinessIDEQ(id), sessionbinding.StateEQ("pending")).
-		SetSpec(spec).SetBody(body).SetNextAttemptAt("").Exec(ctx)
-}
-
-func (s *Store) bindingSnapshot(ctx context.Context, id string) (sessionpkg.SessionBinding, resource.SessionSpec, error) {
-	row, err := s.entClient().SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
-		Select(sessionbinding.FieldBody, sessionbinding.FieldSpec).Only(ctx)
-	if err != nil {
-		binding, err := decodeEntityJSON[sessionpkg.SessionBinding](nil, err)
-		return binding, resource.SessionSpec{}, err
-	}
-	binding, err := decodeEntityJSON[sessionpkg.SessionBinding](row.Body, nil)
-	if err != nil {
-		return binding, resource.SessionSpec{}, err
-	}
-	spec, err := decodeEntityJSON[resource.SessionSpec](row.Spec, nil)
-	return binding, spec, err
 }
 
 func (s *Store) readyTicketBinding(ctx context.Context, id string) (sessionpkg.SessionBinding, error) {

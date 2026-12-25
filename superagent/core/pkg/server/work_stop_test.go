@@ -34,6 +34,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 		Name:       "ticket-1",
 		SessionID:  "sess-1",
 		SessionUID: "uid-1",
+		RuntimeRef: spec.RuntimeRef,
 	}
 
 	serviceError := func(code, reason string, receipt *runtime.CancelReceipt) map[string]any {
@@ -54,6 +55,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 		}
 	}
 
+	binding.IdentityDigest = sessionpkg.SpecDigest(session.Spec, true)
 	for _, tc := range []struct {
 		name        string
 		cancelReply map[string]any
@@ -148,7 +150,7 @@ func TestDispatchStopCancelFailureReceiptAndStatus(t *testing.T) {
 			stop := &sessionpkg.StopRequest{Status: "dispatching", RequestedAt: model.Now()}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			s.dispatchStop(ctx, binding, spec, stop, func() bool { return true })
+			s.dispatchStop(ctx, binding, stop, func() bool { return true })
 
 			require.Equal(t, tc.wantStatus, stop.Status)
 			require.Equal(t, tc.wantError, stop.ErrorCode)

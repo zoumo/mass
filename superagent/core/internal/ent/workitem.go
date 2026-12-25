@@ -47,12 +47,8 @@ type WorkItem struct {
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt string `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
-	UpdatedAt string `json:"updated_at,omitempty"`
-	// TicketTemplate holds the value of the "ticket_template" field.
-	TicketTemplate *string `json:"ticket_template,omitempty"`
-	// TicketExecutionProfile holds the value of the "ticket_execution_profile" field.
-	TicketExecutionProfile *string `json:"ticket_execution_profile,omitempty"`
-	selectValues           sql.SelectValues
+	UpdatedAt    string `json:"updated_at,omitempty"`
+	selectValues sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -62,7 +58,7 @@ func (*WorkItem) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case workitem.FieldID, workitem.FieldRevision:
 			values[i] = new(sql.NullInt64)
-		case workitem.FieldBusinessID, workitem.FieldType, workitem.FieldParentID, workitem.FieldParentType, workitem.FieldTitle, workitem.FieldWorkspace, workitem.FieldSummary, workitem.FieldStatusContent, workitem.FieldPullRequests, workitem.FieldStatus, workitem.FieldCreationKey, workitem.FieldMeta, workitem.FieldExtraInfo, workitem.FieldCreatedAt, workitem.FieldUpdatedAt, workitem.FieldTicketTemplate, workitem.FieldTicketExecutionProfile:
+		case workitem.FieldBusinessID, workitem.FieldType, workitem.FieldParentID, workitem.FieldParentType, workitem.FieldTitle, workitem.FieldWorkspace, workitem.FieldSummary, workitem.FieldStatusContent, workitem.FieldPullRequests, workitem.FieldStatus, workitem.FieldCreationKey, workitem.FieldMeta, workitem.FieldExtraInfo, workitem.FieldCreatedAt, workitem.FieldUpdatedAt:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -185,20 +181,6 @@ func (_m *WorkItem) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.UpdatedAt = value.String
 			}
-		case workitem.FieldTicketTemplate:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field ticket_template", values[i])
-			} else if value.Valid {
-				_m.TicketTemplate = new(string)
-				*_m.TicketTemplate = value.String
-			}
-		case workitem.FieldTicketExecutionProfile:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field ticket_execution_profile", values[i])
-			} else if value.Valid {
-				_m.TicketExecutionProfile = new(string)
-				*_m.TicketExecutionProfile = value.String
-			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -290,16 +272,6 @@ func (_m *WorkItem) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("updated_at=")
 	builder.WriteString(_m.UpdatedAt)
-	builder.WriteString(", ")
-	if v := _m.TicketTemplate; v != nil {
-		builder.WriteString("ticket_template=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	if v := _m.TicketExecutionProfile; v != nil {
-		builder.WriteString("ticket_execution_profile=")
-		builder.WriteString(*v)
-	}
 	builder.WriteByte(')')
 	return builder.String()
 }

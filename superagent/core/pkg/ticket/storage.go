@@ -17,8 +17,7 @@ import (
 )
 
 const Projection = `json_patch(` + storage.WorkItemProjection + `,json_object(
- 'issueId',work_items.parent_id,'template',COALESCE(work_items.ticket_template,''),
- 'executionProfile',json(COALESCE(work_items.ticket_execution_profile,'{}')),
+ 'issueId',work_items.parent_id,
  'currentSessionBindingId',` + storage.CurrentWorkBindingID + `))`
 
 func storageError() *model.Error {

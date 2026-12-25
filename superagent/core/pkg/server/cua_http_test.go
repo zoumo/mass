@@ -23,12 +23,12 @@ import (
 func seedCUABindings(t *testing.T, store *Store) {
 	t.Helper()
 	for _, role := range []string{"issue", "ticket"} {
-		binding := sessionpkg.SessionBinding{ID: role, Role: role, State: "ready", OwnerID: role, SessionID: role, SessionUID: role}
+		binding := sessionpkg.SessionBinding{ID: role, Role: role, State: "ready", OwnerID: role, SessionID: role, SessionUID: role, Generation: 1}
 		body, err := json.Marshal(binding)
 		require.NoError(t, err)
 		require.NoError(t, store.entClient().SessionBinding.Create().SetBusinessID(role).
 			SetRole(role).SetOwnerID(role).SetState(binding.State).SetGeneration(1).SetCreatedAt(model.Now()).
-			SetToken(role+"-fixture-token").SetBody(body).SetSpec([]byte("{}")).Exec(t.Context()))
+			SetToken(role+"-fixture-token").SetBody(body).Exec(t.Context()))
 	}
 }
 

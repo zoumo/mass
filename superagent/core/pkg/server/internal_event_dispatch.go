@@ -11,7 +11,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	issuepkg "github.com/zoumo/mass/superagent/core/pkg/issue"
@@ -685,7 +684,7 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 	return tx.Commit()
 }
 
-func (s *Server) coordinateInternalEvents(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) bool {
+func (s *Server) coordinateInternalEvents(life, call context.Context, b sessionpkg.SessionBinding) bool {
 	batch, err := s.store.selectInternalBatch(life, b)
 	if err != nil && errorCode(err) != "stale_binding" {
 		s.updateBindingAfterDispatch(life, b, batch.targetRevision, sessionpkg.Attempt{ErrorCode: "dispatch_selection_unavailable"})
@@ -710,7 +709,7 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b sessionp
 	}
 	a := sessionpkg.Attempt{ID: model.NewID("attempt")}
 	admitted := false
-	a, watch := s.dispatchSessionInput(call, b, spec, a, batch, func() error {
+	a, watch := s.dispatchSessionInput(call, b, a, batch, func() error {
 		err := s.store.admitInternalBatch(call, b, batch, a.ID)
 		admitted = err == nil
 		return err

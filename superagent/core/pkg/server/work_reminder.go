@@ -46,7 +46,6 @@ func awaitingDispatch(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBindi
 
 type ticketWatch struct {
 	eventID string
-	spec    resource.SessionSpec
 	sub     *client.Subscription
 	mu      sync.Mutex
 	timer   *time.Timer
@@ -55,8 +54,8 @@ type ticketWatch struct {
 	closed  bool
 }
 
-func (s *Server) prepareTicketWatch(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) *ticketWatch {
-	w := &ticketWatch{spec: spec}
+func (s *Server) prepareTicketWatch(ctx context.Context, b sessionpkg.SessionBinding) *ticketWatch {
+	w := &ticketWatch{}
 	setup, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	if c, err := s.massClient(); err == nil {
@@ -191,8 +190,8 @@ func (s *Server) waitForTicketStateChange(life context.Context, b sessionpkg.Ses
 	}
 }
 
-func terminalTicketIdleEligibility(b sessionpkg.SessionBinding, spec resource.SessionSpec, session resource.Session) bool {
-	return !sessionpkg.BindingMatches(b, spec, session) || session.Spec.Archived || !ownedOnlineSession(session) || session.Status.AppliedGeneration != session.Metadata.Generation
+func terminalTicketIdleEligibility(b sessionpkg.SessionBinding, session resource.Session) bool {
+	return !sessionpkg.BindingMatches(b, session) || session.Spec.Archived || !ownedOnlineSession(session) || session.Status.AppliedGeneration != session.Metadata.Generation
 }
 
 func (s *Server) checkTicketIdle(life context.Context, b sessionpkg.SessionBinding, w *ticketWatch) bool {
@@ -205,7 +204,7 @@ func (s *Server) checkTicketIdle(life context.Context, b sessionpkg.SessionBindi
 	defer func() { _ = c.Close() }()
 	var session resource.Session
 	err = c.GetSession(ctx, bindingSessionRef(b), &session)
-	if err != nil || terminalTicketIdleEligibility(b, w.spec, session) {
+	if err != nil || terminalTicketIdleEligibility(b, session) {
 		return true
 	}
 	if session.Status.State != events.Idle {
@@ -233,7 +232,7 @@ func (s *Server) checkTicketIdle(life context.Context, b sessionpkg.SessionBindi
 		}
 		defer func() { _ = massClient.Close() }()
 		getErr = massClient.GetSession(checkCtx, bindingSessionRef(b), &current)
-		if getErr != nil || terminalTicketIdleEligibility(b, w.spec, current) {
+		if getErr != nil || terminalTicketIdleEligibility(b, current) {
 			s.stopTicketWatchIfCurrent(b.ID, w, gen)
 			return
 		}
@@ -412,7 +411,7 @@ func (s *Server) ticketObservationCandidates(ctx context.Context) []eventCandida
 	return candidates
 }
 
-func (s *Server) resumeTicketObservation(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
+func (s *Server) resumeTicketObservation(life, call context.Context, b sessionpkg.SessionBinding) {
 	if _, live := s.ticketWatches.Load(b.ID); live {
 		return
 	}
@@ -425,7 +424,7 @@ func (s *Server) resumeTicketObservation(life, call context.Context, b sessionpk
 	if err != nil || id == "" || b.ReminderEventID == model.CreationKey("evt", replyReminderKind, id) {
 		return
 	}
-	w := s.prepareTicketWatch(call, b, spec)
+	w := s.prepareTicketWatch(call, b)
 	w.eventID = id
 	s.startTicketWatch(life, b, w, true)
 }

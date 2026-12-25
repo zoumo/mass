@@ -20,8 +20,8 @@ func TestWatchdogDeliveryAgeAndOrder(t *testing.T) {
 	} {
 		_, err := s.store.database().ExecContext(t.Context(), `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('ticket','mass-i1','','','active',1,?1,?1,?2)`, row.at, row.id)
 		require.NoError(t, err)
-		_, err = s.store.database().ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES(?1,'ticket','mass-i1-t'||?2,1,'now',?1,'{}','ready',json_object('sessionId',?1,'sessionUid',?1))`, row.id, i+2)
+		_, err = s.store.database().ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ VALUES(?1,'ticket','mass-i1-t'||?2,1,'now',?1,'ready',json_object('sessionId',?1,'sessionUid',?1))`, row.id, i+2)
 		require.NoError(t, err)
 		_, err = s.store.database().ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,created_at,delivery_status,attempts)
  VALUES('dispatch-'||?1,'ticket_session_started','issue','mass-i1','ticket','mass-i1-t'||?2,1,'now','sent',json_array(json_object('bindingId',?1)))`, row.id, i+2)

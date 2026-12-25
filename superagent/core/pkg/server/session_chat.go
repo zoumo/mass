@@ -515,7 +515,7 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 
 func (chat chatSession) resume(ctx context.Context) error {
 	s := chat.server
-	b, spec, token, err := s.store.bindingCredentials(ctx, chat.binding.ID)
+	b, token, err := s.store.bindingCredentials(ctx, chat.binding.ID)
 	if err != nil {
 		return err
 	}
@@ -527,7 +527,7 @@ func (chat chatSession) resume(ctx context.Context) error {
 	}
 	defer s.runtimeOperations.RUnlock()
 	if b.AwaitingArchivedInput() {
-		s.prepare(ctx, ctx, b, token, spec, true)
+		s.prepare(ctx, ctx, b, token, true)
 		current, err := s.store.sessionChatBinding(ctx, b.ID)
 		if err != nil {
 			return err
@@ -544,14 +544,14 @@ func (chat chatSession) resume(ctx context.Context) error {
 	if err := chat.client.GetSession(ctx, chat.ref, &session); err != nil {
 		return err
 	}
-	if !sessionpkg.BindingMatches(b, spec, session) || !s.config.matchesSessionTools(b, spec) {
+	if !sessionpkg.BindingMatches(b, session) || !s.config.matchesSessionTools(b, session.Spec) {
 		return model.Problem("conflict", "Session configuration changed")
 	}
 	var resumed resource.Session
 	if err := chat.client.ResumeSession(ctx, chat.ref, &resumed); err != nil {
 		return err
 	}
-	if !sessionpkg.BindingMatches(b, spec, resumed) || !sessionPrepared(resumed) || resumed.Status.AppliedGeneration != resumed.Metadata.Generation {
+	if !sessionpkg.BindingMatches(b, resumed) || !sessionPrepared(resumed) || resumed.Status.AppliedGeneration != resumed.Metadata.Generation {
 		return model.Problem("conflict", "Resumed Session does not match the ready binding")
 	}
 	return nil

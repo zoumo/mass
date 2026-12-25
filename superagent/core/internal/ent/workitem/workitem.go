@@ -45,10 +45,6 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
 	FieldUpdatedAt = "updated_at"
-	// FieldTicketTemplate holds the string denoting the ticket_template field in the database.
-	FieldTicketTemplate = "ticket_template"
-	// FieldTicketExecutionProfile holds the string denoting the ticket_execution_profile field in the database.
-	FieldTicketExecutionProfile = "ticket_execution_profile"
 	// Table holds the table name of the workitem in the database.
 	Table = "work_items"
 )
@@ -72,8 +68,6 @@ var Columns = []string{
 	FieldExtraInfo,
 	FieldCreatedAt,
 	FieldUpdatedAt,
-	FieldTicketTemplate,
-	FieldTicketExecutionProfile,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -234,14 +228,4 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByUpdatedAt orders the results by the updated_at field.
 func ByUpdatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUpdatedAt, opts...).ToFunc()
-}
-
-// ByTicketTemplate orders the results by the ticket_template field.
-func ByTicketTemplate(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTicketTemplate, opts...).ToFunc()
-}
-
-// ByTicketExecutionProfile orders the results by the ticket_execution_profile field.
-func ByTicketExecutionProfile(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTicketExecutionProfile, opts...).ToFunc()
 }

@@ -107,7 +107,7 @@ func (s *Store) checkArchive(ctx context.Context, b sessionpkg.SessionBinding) (
 
 // coordinateBinding holds the binding reservation across stop, preparation,
 // dispatch and archive. Chat also takes the Session UID reservation.
-func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) bool {
+func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionBinding) bool {
 	decision, err := s.store.checkArchive(ctx, b)
 	if err != nil || decision != archiveReady {
 		s.store.settleArchiveDecision(ctx, b, decision, err)
@@ -128,7 +128,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 		s.store.settleArchiveDecision(ctx, b, archiveObsolete, nil)
 		return false
 	}
-	if !sessionpkg.BindingMatches(b, spec, found) {
+	if !sessionpkg.BindingMatches(b, found) {
 		s.store.deferArchive(ctx, b, "session_configuration_conflict")
 		return true
 	}
@@ -162,7 +162,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 		s.store.settleArchiveDecision(ctx, b, archiveObsolete, nil)
 		return false
 	}
-	if !sessionpkg.BindingMatches(b, spec, found) {
+	if !sessionpkg.BindingMatches(b, found) {
 		s.store.deferArchive(ctx, b, "session_configuration_conflict")
 		return true
 	}
@@ -182,7 +182,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 			s.store.deferArchive(ctx, b, errorCode(err))
 			return true
 		}
-		if c.GetSession(call, ref, &found) != nil || !found.Spec.Archived || !sessionpkg.BindingMatches(b, spec, found) {
+		if c.GetSession(call, ref, &found) != nil || !found.Spec.Archived || !sessionpkg.BindingMatches(b, found) {
 			s.store.deferArchive(ctx, b, "archive_unconfirmed")
 			return true
 		}

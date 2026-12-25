@@ -37,18 +37,16 @@ CREATE TABLE work_items (
  meta TEXT NOT NULL DEFAULT '{}' CHECK(json_type(meta)='object'),
  extra_info TEXT NOT NULL DEFAULT '{}' CHECK(json_type(extra_info)='object'),
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
- ticket_template TEXT,
- ticket_execution_profile TEXT CHECK(ticket_execution_profile IS NULL OR json_type(ticket_execution_profile)='object'),
  CHECK((type='issue') = (parent_id IS NULL)),
- CHECK(type='ticket' OR (ticket_template IS NULL AND ticket_execution_profile IS NULL)),
  UNIQUE(id,type), UNIQUE(type,creation_key),
  FOREIGN KEY(parent_id,parent_type) REFERENCES work_items(id,type)
 );
 CREATE TRIGGER immutable_work_item BEFORE UPDATE ON work_items
  WHEN OLD.seq IS NOT NEW.seq OR OLD.type IS NOT NEW.type OR OLD.parent_id IS NOT NEW.parent_id
  BEGIN SELECT RAISE(ABORT,'work item identity is immutable'); END;
-CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, spec BLOB NOT NULL, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL,
+CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL,
  recovery_operations TEXT NOT NULL DEFAULT '{}',
+ runtime_ref TEXT GENERATED ALWAYS AS (coalesce(body->>'$.runtimeRef','')) STORED NOT NULL,
  session_id TEXT GENERATED ALWAYS AS (nullif(body->>'$.sessionId','')) STORED,
  session_uid TEXT GENERATED ALWAYS AS (nullif(body->>'$.sessionUid','')) STORED UNIQUE,
  retired_at TEXT GENERATED ALWAYS AS (nullif(body->>'$.retiredAt','')) STORED,
@@ -57,12 +55,15 @@ CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NO
  CHECK(role <> 'router' OR owner_id=''),
  CHECK((session_id IS NULL) = (session_uid IS NULL)),
  CHECK(state <> 'ready' OR session_uid IS NOT NULL),
+ CHECK(state <> 'unassigned' OR (role='ticket' AND session_uid IS NULL AND
+  NOT coalesce(body->>'$.preparationStarted',0) AND body->>'$.startEventId' IS NULL)),
  CHECK((retired_at IS NULL) = (retired_reason IS NULL)),
  CHECK((state='revoked') = (retired_at IS NOT NULL)),
  UNIQUE(role,owner_id,generation));
 CREATE UNIQUE INDEX current_session_per_owner ON session_bindings(role,owner_id) WHERE retired_at IS NULL;
 CREATE TRIGGER immutable_binding BEFORE UPDATE ON session_bindings
  WHEN OLD.id<>NEW.id OR OLD.role<>NEW.role OR OLD.owner_id<>NEW.owner_id OR OLD.token<>NEW.token
+ OR OLD.generation<>NEW.generation OR OLD.runtime_ref<>NEW.runtime_ref
  OR (OLD.session_uid IS NOT NULL AND (NEW.body->>'$.sessionUid' IS NOT OLD.session_uid OR NEW.body->>'$.sessionId' IS NOT OLD.session_id))
  OR (OLD.retired_at IS NOT NULL AND NEW.body->>'$.retiredAt' IS NOT OLD.retired_at)
  BEGIN SELECT RAISE(ABORT,'binding identity is immutable'); END;

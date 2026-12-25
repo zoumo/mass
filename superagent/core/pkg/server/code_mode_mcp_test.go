@@ -485,7 +485,7 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 		require.NoError(t, store.entClient().SessionBinding.Create().
 			SetBusinessID(pending.ID).SetRole(pending.Role).SetOwnerID(pending.OwnerID).
 			SetGeneration(pending.Generation).SetCreatedAt(pending.CreatedAt).
-			SetToken("cap_pending-token-value").SetBody(body).SetSpec([]byte("{}")).
+			SetToken("cap_pending-token-value").SetBody(body).
 			SetState(pending.State).Exec(ctx))
 
 		resp := callTool(t, mcppkg.CodeModeToolSearch, map[string]any{}, map[string]any{mcppkg.CodexThreadMetaKey: "pending-session"})
@@ -506,7 +506,7 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 		require.NoError(t, store.entClient().SessionBinding.Create().
 			SetBusinessID(dup.ID).SetRole(dup.Role).SetOwnerID(dup.OwnerID).
 			SetGeneration(dup.Generation).SetCreatedAt(dup.CreatedAt).
-			SetToken("cap_dup-token-value").SetBody(body).SetSpec([]byte("{}")).
+			SetToken("cap_dup-token-value").SetBody(body).
 			SetState(dup.State).Exec(ctx))
 
 		resp := callTool(t, mcppkg.CodeModeToolExecute, map[string]any{"tool": "get_issue"}, map[string]any{mcppkg.CodexThreadMetaKey: "issue-session"})
