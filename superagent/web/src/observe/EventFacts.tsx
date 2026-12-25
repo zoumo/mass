@@ -16,7 +16,18 @@ const actions: Record<string, string> = {
   binding_recovered: '恢复会话', outbox_failed: '外部回复失败',
 }
 
+const boardActions: Record<string, string> = {
+  issue_blocked: '看板阻塞 Issue', issue_unblocked: '看板解除 Issue 阻塞', issue_reopened: '看板重开 Issue',
+  ticket_activated: '看板激活 Ticket', ticket_blocked: '看板阻塞 Ticket', ticket_reopened: '看板重开 Ticket',
+}
+
+export function boardAction(kind: string, sender: string) {
+  return sender === 'core' && Object.hasOwn(boardActions, kind) ? boardActions[kind] : undefined
+}
+
 export function eventAction(kind?: string, sender?: string) {
+  const action = boardAction(kind || '', sender || '')
+  if (action) return action
   if (kind === 'route_request') {
     if (sender === 'issue') return 'Issue 退回'
     if (sender === 'core') return 'Core 请求路由'

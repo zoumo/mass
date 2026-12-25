@@ -259,6 +259,63 @@
         ],
         "type": "object"
       },
+      "BoardStatusRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "operationId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "targetStatus": {
+            "enum": [
+              "active",
+              "blocked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetStatus",
+          "expectedRevision",
+          "operationId"
+        ],
+        "type": "object"
+      },
+      "BoardStatusResult": {
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "blocked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "revision",
+          "eventId"
+        ],
+        "type": "object"
+      },
       "CancelReceipt": {
         "additionalProperties": false,
         "properties": {
@@ -6443,6 +6500,128 @@
         ]
       }
     },
+    "/apis/core/v1/issues/{id}/status": {
+      "post": {
+        "description": "Direct Core Host and same-origin requests only. No credential, reason or evidence. A matching operationId returns the original committed result.",
+        "operationId": "changeIssueBoardStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardStatusResult"
+                }
+              }
+            },
+            "description": "Committed metadata change"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Work item not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Revision, transition, pending work or Session cleanup conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request exceeds the operation body limit"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core unavailable or result unconfirmed"
+          }
+        },
+        "summary": "Change issue metadata from the board",
+        "tags": [
+          "Core"
+        ]
+      }
+    },
     "/apis/core/v1/issues/{issueId}": {
       "get": {
         "operationId": "getIssue",
@@ -6621,12 +6800,12 @@
             }
           },
           {
-            "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
+            "description": "Find one row by its activity ID (kind/eventId). Use the default all filter and no cursor.",
             "explode": false,
             "in": "query",
             "name": "eventId",
             "schema": {
-              "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
+              "description": "Find one row by its activity ID (kind/eventId). Use the default all filter and no cursor.",
               "type": "string"
             }
           },
@@ -6783,12 +6962,12 @@
             }
           },
           {
-            "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
+            "description": "Find one row by its activity ID (kind/eventId). Use the default all filter and no cursor.",
             "explode": false,
             "in": "query",
             "name": "eventId",
             "schema": {
-              "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
+              "description": "Find one row by its activity ID (kind/eventId). Use the default all filter and no cursor.",
               "type": "string"
             }
           },
@@ -12064,6 +12243,128 @@
         "summary": "Read or replace one Ticket meta namespace",
         "tags": [
           "Operator"
+        ]
+      }
+    },
+    "/apis/core/v1/tickets/{id}/status": {
+      "post": {
+        "description": "Direct Core Host and same-origin requests only. No credential, reason or evidence. A matching operationId returns the original committed result.",
+        "operationId": "changeTicketBoardStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardStatusResult"
+                }
+              }
+            },
+            "description": "Committed metadata change"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Work item not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Revision, transition, pending work or Session cleanup conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request exceeds the operation body limit"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core has 256 requests in progress. Retry after the indicated delay.",
+            "headers": {
+              "Retry-After": {
+                "description": "Delay in seconds",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core unavailable or result unconfirmed"
+          }
+        },
+        "summary": "Change ticket metadata from the board",
+        "tags": [
+          "Core"
         ]
       }
     },

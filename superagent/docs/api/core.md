@@ -132,12 +132,13 @@ Thread details include subscriptions and Message details include routing relatio
 
 Issues expose `title`, optional structured `summary` and `statusContent`.
 A `blocked` Issue can still receive messages and run work. Its `statusContent`
-holds the latest reason. Clearing the reason restores `active` and removes
+holds the latest reason if supplied by the Issue. Clearing the reason restores `active` and removes
 `statusContent`. Completion or cancellation replaces the reason with the
 conclusion or cancellation explanation. Read `/apis/core/v1/issues/{id}/activity`
 for the history in newest-first order. Each `issue_blocked` event preserves
 its reason in `content`. Each explicit clear records `issue_unblocked`, even
-when already active. Use `eventId` to read the corresponding Internal Event.
+when already active. Board events instead record the before/after states without
+a reason. Use `eventId` to read the corresponding Internal Event.
 
 Tickets expose their owning Issue, execution settings, status, revision and
 current binding. `view=summary` includes the first 1,500 title characters,
@@ -146,6 +147,39 @@ Read `GET /apis/core/v1/internal-events?ticketId=mass-i1-t1` for work,
 supplements, replies and lifecycle history across bindings. Follow `nextCursor`
 in sequence order. Each `ticket_reply` carries structured `content`, its own
 `event_id` and the submitting `sessionBindingId`.
+
+### Board status changes
+
+Use `POST /apis/core/v1/issues/{id}/status` or
+`POST /apis/core/v1/tickets/{id}/status` with `Content-Type: application/json`:
+
+```json
+{"targetStatus":"blocked","expectedRevision":2,"operationId":"board-move-1"}
+```
+
+Use the same direct Core Host and same-origin boundary as Session Chat. These
+requests require no credentials, reason or evidence. Read-only Host aliases
+cannot write. The only targets are `active` and `blocked`. Both kinds move between
+those states and reopen from `completed` or `canceled` to `active`. A Ticket can
+also leave `pending` for either target, but its parent Issue must be `active` or
+`blocked`. The board does not complete or cancel objects.
+
+Success increments the revision, advances `updatedAt`, clears `statusContent`,
+and returns `id`, `status`, `revision`, and `eventId`. The same transaction stores
+one non-deliverable Core Internal Event with the state change. It creates no
+Session work, stop or archive requests and does not change child statuses.
+An activation that would release old input or a reminder, an unsettled Session
+stop/archive/recovery, a disallowed transition (including same status), or a
+stale revision returns `409` without changing state or adding an event. Read
+the current state on conflict before deciding again. A missing object returns
+`404`; invalid or extra request fields return `400`.
+
+The event also serves as a durable receipt. After an unconfirmed response,
+retry the same operation ID and exact parameters, including the old
+`expectedRevision`, to retrieve the original result even after a restart or a
+later status change. Reusing an operation ID with other parameters or on a
+different object returns `409`. Read current state after every successful
+response; a replay is not a new snapshot. Role MCP keeps its own policy.
 
 The in-memory Watchdog snapshot includes `enabled`, `running`, and the latest
 completed scheduled check. `POST /apis/core/v1/watchdog/check` runs one check
@@ -286,9 +320,12 @@ creation Trace link when saved.
 ### Issue activity and conversation
 
 `GET /apis/core/v1/issues/{issueId}/activity` lists events sent or received by
-the Issue in descending `seq` order. Use `filter=all|message|ticket` and
+the Issue and board changes to its own Tickets in descending `seq` order. Use `filter=all|message|ticket` and
 `limit` from 1 to 200 (default 20). Follow `nextCursor` within the same scope.
-Ticket-only events such as Core reminders appear in Ticket history.
+Use `eventId` with the row ID (`kind/eventId`), no cursor and the default
+`all` filter to find an exact row. Board rows for a Ticket use the same
+underlying Internal Event as Ticket history. Ticket-only events such as Core
+reminders remain exclusive to Ticket history; board changes are not conversation.
 
 `GET /apis/core/v1/issues?view=conversation` orders Issues by latest conversation
 message (newest first, then Issues without messages by creation time newest

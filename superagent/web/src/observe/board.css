@@ -104,6 +104,10 @@
   border-radius: 14px;
 }
 
+.board-lane[data-drop-target] { outline: 2px dashed var(--teal); outline-offset: -2px; }
+.lane-card[draggable=true] { cursor: grab; }
+.lane-card[draggable=true]:active { cursor: grabbing; }
+
 .board-lane > header {
   display: flex;
   align-items: center;
@@ -131,6 +135,7 @@
   border-radius: 50%;
 }
 .lane-marker-active { color: var(--wb-warning); }
+.lane-marker-pending { color: var(--wb-muted-status); }
 .lane-marker-blocked { color: var(--wb-danger); }
 .lane-marker-completed { color: var(--wb-success); }
 .lane-marker-canceled { color: var(--wb-muted-status); }

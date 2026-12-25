@@ -7,7 +7,7 @@ import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { useFlowPages, useRecord, viewHref, type ViewProps } from './observer'
 import { currentPath, recordViewHref } from './ObjectContext'
-import EventFacts, { eventAction, type EventContent } from './EventFacts'
+import EventFacts, { boardAction, eventAction, type EventContent } from './EventFacts'
 import { TraceLinks, TraceResource, type TraceAssociation } from './TraceLinks'
 import './ticket.css'
 
@@ -113,6 +113,8 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
         <time dateTime={e.createdAt} title={e.createdAt}>{formatTime(e.createdAt)}</time>
         <button type="button" aria-expanded={expanded === e.event_id} onClick={() => setExpanded(expanded === e.event_id ? '' : e.event_id)}>
           {eventAction(e.kind, e.sender.kind)}<ChevronRight size={15}/></button>
+        {expanded !== e.event_id && boardAction(e.kind, e.sender.kind) && e.content?.type === 'markdown' &&
+          <p className="ticket-event-detail">{e.content.data.text}</p>}
         {expanded === e.event_id && <div className="ticket-event-detail">
           <p>{participantName(e.sender)} → {participantName(e.recipient)}</p>
           {e.status && <p>{eventStatusLabel(e.status)}</p>}

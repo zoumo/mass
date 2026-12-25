@@ -1,16 +1,28 @@
-import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react'
 import { Layers3, Search, Ticket } from 'lucide-react'
 import { formatTime, type WorkbenchRow } from '../workbench'
-import { maxCollectionPages, navigate, usePages, viewHref, type BoardPosition, type ViewProps } from './observer'
+import { maxCollectionPages, navigate, usePages, useRefresh, viewHref, type BoardPosition, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
 import { StatusToken, TypeLabel } from './WorkItemPresentation'
 import BoardSearch from './BoardSearch'
 import './board.css'
 
-type Item = WorkbenchRow & { id: string; title: string; status: string; createdAt: string; updatedAt?: string; issueId?: string }
+type Item = WorkbenchRow & { id: string; title: string; status: string; revision: number; createdAt: string; updatedAt?: string; issueId?: string }
 type Parent = Pick<Item, 'id' | 'title'>
 type WorkItem = Item & { type: 'issue' | 'ticket'; parent?: Parent }
 type TicketStats = { total: number; completed: number }
+type DropStatus = 'active' | 'blocked'
+type BoardMove = {
+  type: WorkItem['type']
+  id: string
+  body: { targetStatus: DropStatus; expectedRevision: number; operationId: string }
+}
+
+function canDrop(item: WorkItem, target: string): target is DropStatus {
+  if (target === item.status || (target !== 'active' && target !== 'blocked')) return false
+  if (item.status === 'completed' || item.status === 'canceled') return target === 'active'
+  return item.status === 'active' || item.status === 'blocked' || (item.type === 'ticket' && item.status === 'pending')
+}
 
 type BoardScroll = Pick<BoardPosition, 'left' | 'viewportTop' | 'tops'>
 
@@ -44,6 +56,7 @@ function rememberCard(event: MouseEvent<HTMLDivElement>) {
 }
 
 const lanes = [
+  { status: 'pending', label: '待处理' },
   { status: 'active', label: '进行中' },
   { status: 'blocked', label: '已阻塞' },
   { status: 'completed', label: '已完成' },
@@ -62,9 +75,12 @@ function Card({ item, ticketCount, completedTickets }: { item: WorkItem; ticketC
   </a>
 }
 
-function LaneCard({ item, stats }: { item: WorkItem; stats?: TicketStats }) {
+function LaneCard({ item, stats, onDragStart, onDragEnd }: {
+  item: WorkItem; stats?: TicketStats; onDragStart?: (event: DragEvent<HTMLAnchorElement>) => void; onDragEnd: () => void
+}) {
   const timestamp = item.updatedAt || item.createdAt
-  return <a className="lane-card" href={viewHref(item.type, item.id)}>
+  return <a className="lane-card" href={viewHref(item.type, item.id)} draggable={!!onDragStart}
+    onDragStart={onDragStart} onDragEnd={onDragEnd}>
     <div className="board-card-top">
       <TypeLabel kind={item.type}/>
       <StatusToken compact status={item.status}/>
@@ -80,15 +96,31 @@ function LaneCard({ item, stats }: { item: WorkItem; stats?: TicketStats }) {
   </a>
 }
 
-function Lane({ status, label, items, ticketStats, incomplete }: {
+function Lane({ status, label, items, ticketStats, incomplete, writable, dragged, startDrag, endDrag, drop }: {
   status: string
   label: string
   items: WorkItem[]
   ticketStats: Map<string, TicketStats>
   incomplete: boolean
+  writable: boolean
+  dragged: WorkItem | null
+  startDrag: (event: DragEvent<HTMLAnchorElement>, item: WorkItem) => void
+  endDrag: () => void
+  drop: (item: WorkItem, target: DropStatus) => void
 }) {
   const heading = 'lane-' + status
-  return <section className="board-lane" aria-labelledby={heading}>
+  const canReceive = writable && dragged && canDrop(dragged, status)
+  return <section className="board-lane" aria-labelledby={heading} data-drop-target={canReceive || undefined}
+    onDragOver={event => {
+      if (!canReceive) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+    }}
+    onDrop={event => {
+      if (!writable || !dragged || !canDrop(dragged, status)) return
+      event.preventDefault()
+      drop(dragged, status)
+    }}>
     <header>
       <h2 id={heading}><span className={'lane-marker lane-marker-' + status} aria-hidden="true"/>{label}</h2>
       <span>{incomplete && !items.length ? '—' : items.length}</span>
@@ -98,6 +130,8 @@ function Lane({ status, label, items, ticketStats, incomplete }: {
         key={item.type + '-' + item.id}
         item={item}
         stats={item.type === 'issue' ? ticketStats.get(item.id) : undefined}
+        onDragStart={writable && item.revision > 0 ? event => startDrag(event, item) : undefined}
+        onDragEnd={endDrag}
       />)}
     </div>
   </section>
@@ -151,8 +185,13 @@ export default function BoardView({ query }: ViewProps) {
   const columns = lanes.map(lane => ({
     ...lane,
     items: visibleItems.filter(item => item.status === lane.status),
-  }))
+  })).filter(lane => lane.status !== 'pending' || lane.items.length > 0)
   const board = useRef<HTMLDivElement>(null)
+  const { online, refreshNow } = useRefresh()
+  const [dragged, setDragged] = useState<WorkItem | null>(null)
+  const [moving, setMoving] = useState(false)
+  const posting = useRef(false)
+  const [moveError, setMoveError] = useState<{ message: string; retry?: BoardMove }>()
   const ready = Boolean(issues.data && tickets.data)
   const savedScroll = useRef<BoardScroll | null>(null)
   const previousFilter = useRef({ term, kind })
@@ -205,6 +244,44 @@ export default function BoardView({ query }: ViewProps) {
     window.dispatchEvent(new PopStateEvent('popstate'))
   }
 
+  async function sendMove(move: BoardMove) {
+    if (posting.current) return
+    posting.current = true
+    setMoving(true)
+    setMoveError(undefined)
+    try {
+      const response = await fetch('/apis/core/v1/' + move.type + 's/' + encodeURIComponent(move.id) + '/status', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(move.body),
+        credentials: 'omit', mode: 'same-origin', redirect: 'error',
+      })
+      const body = await response.json().catch(() => undefined)
+      if (!response.ok) {
+        const message = body?.error?.message || 'HTTP ' + response.status
+        setMoveError({
+          message: response.status === 409 ? '状态未变更，正在刷新看板 · ' + message : '状态变更未确认 · ' + message,
+          retry: response.status >= 500 || response.status === 429 ? move : undefined,
+        })
+      } else if (body?.id !== move.id || body?.status !== move.body.targetStatus ||
+        body?.revision !== move.body.expectedRevision + 1 || typeof body?.eventId !== 'string') {
+        setMoveError({ message: '无法确认状态变更，请按原请求重试。', retry: move })
+      }
+    } catch {
+      setMoveError({ message: '无法确认状态变更，请按原请求重试。', retry: move })
+    } finally {
+      posting.current = false
+      setMoving(false)
+      refreshNow?.()
+    }
+  }
+
+  function drop(item: WorkItem, targetStatus: DropStatus) {
+    setDragged(null)
+    void sendMove({
+      type: item.type, id: item.id,
+      body: { targetStatus, expectedRevision: item.revision, operationId: crypto.getRandomValues(new Uint32Array(4)).join('-') },
+    })
+  }
+
   if (!legacy) {
     const failures = [issues.error && `Issue ${issues.error}`, tickets.error && `Ticket ${tickets.error}`].filter(Boolean)
     const count = filtered && ready && !failures.length ? visibleItems.length : undefined
@@ -214,9 +291,18 @@ export default function BoardView({ query }: ViewProps) {
       {failures.length > 0 && <p className="read-error" role="alert">
         看板读取失败 · {failures.join('、')} · {ready ? '失败项保留上次数据' : '数据不完整'}
       </p>}
+      {moving && <p className="board-description" role="status">正在保存看板状态…</p>}
+      {moveError && <div className="read-error" role="alert">{moveError.message}{moveError.retry &&
+        <button type="button" disabled={!online} onClick={() => void sendMove(moveError.retry!)}>按原请求重试</button>}
+      </div>}
       <div ref={board} onClick={rememberCard} className="board-lanes" aria-label="Issue 与 Ticket 看板">
         {columns.map(column => <Lane key={column.status} {...column} ticketStats={ticketStats}
-          incomplete={!ready && failures.length > 0}/>)}
+          incomplete={!ready && failures.length > 0} writable={online && !moving} dragged={dragged}
+          startDrag={(event, item) => {
+            event.dataTransfer.effectAllowed = 'move'
+            event.dataTransfer.setData('text/plain', item.id)
+            setDragged(item)
+          }} endDrag={() => setDragged(null)} drop={drop}/>)}
       </div>
     </div>
   }

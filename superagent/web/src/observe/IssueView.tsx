@@ -10,7 +10,7 @@ import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { maxCollectionPages, observerHome, useFlowPages, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
-import EventFacts, { eventAction, type EventContent } from './EventFacts'
+import EventFacts, { boardAction, eventAction, type EventContent } from './EventFacts'
 import { TraceLinks, TraceResource, type TraceAssociation } from './TraceLinks'
 import './issue.css'
 
@@ -105,6 +105,7 @@ function issueLane(row: Event, issue: FlowNode): FlowLane {
     return lane([ticket,reply,issue], ['提交回复','通知 Issue'])
   }
   const label = eventAction(row.kind, row.sender_kind)
+  if (boardAction(row.kind, row.sender_kind)) return lane([actor, row.receiver_kind === 'issue' ? issue : ticket], [label])
   if (row.sender_kind === 'ticket') return lane([ticket,issue], [label])
   if (row.receiver_kind === 'issue') return lane([actor,issue,ticket], [label,'关联 Ticket'])
   if (row.sessionBindingId) return lane([actor,session,ticket], [label,'会话所属 Ticket'])

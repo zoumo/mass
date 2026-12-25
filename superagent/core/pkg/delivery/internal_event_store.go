@@ -168,9 +168,23 @@ func (d *Event) route() eventRoute {
 	return eventRoute{d.Kind, d.Sender.Kind, d.Recipient.Kind}
 }
 
+func IsBoardStatusEvent(kind, receiver string) bool {
+	switch receiver {
+	case "issue":
+		return kind == "issue_blocked" || kind == "issue_unblocked" || kind == "issue_reopened"
+	case "ticket":
+		return kind == "ticket_activated" || kind == "ticket_blocked" || kind == "ticket_reopened"
+	default:
+		return false
+	}
+}
+
 // Producers commit the event and its business facts together.
 func EnqueueEvent(ctx context.Context, tx *sql.Tx, d Event) error {
 	mode, ok := eventModes[d.route()]
+	if d.Sender.Kind == "core" && IsBoardStatusEvent(d.Kind, d.Recipient.Kind) {
+		mode, ok = recordOnly, true
+	}
 	if !ok || strings.TrimSpace(d.ID) == "" || len(d.ID) > 128 ||
 		!d.Sender.valid() || !d.Recipient.valid() ||
 		(mode != recordOnly && d.Content == nil && len(d.InternalInfo) == 0 && len(d.Refs) == 0) {

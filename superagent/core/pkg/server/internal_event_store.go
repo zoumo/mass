@@ -191,6 +191,9 @@ func (d *internalEvent) route() eventRoute {
 // Producers commit the event and its business facts together.
 func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) error {
 	mode, ok := eventModes[d.route()]
+	if d.Sender.Kind == "core" && delivery.IsBoardStatusEvent(d.Kind, d.Recipient.Kind) {
+		mode, ok = recordOnly, true
+	}
 	if !ok || strings.TrimSpace(d.ID) == "" || len(d.ID) > 128 ||
 		!d.Sender.valid() || !d.Recipient.valid() ||
 		(mode != recordOnly && d.Content == nil && len(d.InternalInfo) == 0 && len(d.Refs) == 0) {
