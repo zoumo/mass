@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -500,6 +502,60 @@ func TestBoardContinuationReusesSQLCounts(t *testing.T) {
 	require.Len(t, updatedSecond.Items, 2)
 }
 
+func TestBoardHTTPToleratesMalformedRowsOnExistingDatabase(t *testing.T) {
+	config := testStoreConfig(t)
+	require.NoError(t, os.MkdirAll(config.DataDir, 0o700))
+	dsn := url.URL{Scheme: "file", Path: filepath.Join(config.DataDir, "core.sqlite")}
+	db, err := sql.Open("sqlite", dsn.String())
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), storage.Schema+fmt.Sprintf(`
+ PRAGMA application_id=%d;
+ PRAGMA user_version=%d;
+ INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES
+ ('created','invalid JSON','bad-parent',''),
+ ('created','{"title":"Good Issue","status":"active"}','good-issue','');
+ INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES
+ ('mass-i1',1,'created','{"title":"Good Ticket","status":"active"}','good-ticket',''),
+ ('mass-i2',1,'created','{"title":"Done Ticket","status":"completed"}','done-ticket','');
+ CREATE INDEX tickets_board_lane ON tickets(json_extract(body,'$.status'),created_at,id);`, storage.ApplicationID, storage.SchemaVersion))
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	store, endpoint := startBoardHTTP(t, config)
+	var retiredIndexes int
+	require.NoError(t, store.database().QueryRowContext(t.Context(),
+		`SELECT count(*) FROM sqlite_schema WHERE name IN ('issues_board_lane','tickets_board_lane')`).Scan(&retiredIndexes))
+	require.Zero(t, retiredIndexes)
+	_, err = store.database().ExecContext(t.Context(), `INSERT INTO issues(created_at,body,creation_key,creation_digest)
+ VALUES('created','still invalid','new-bad-issue','')`)
+	require.NoError(t, err)
+	active := getBoardLane(t, endpoint, url.Values{"status": {"active"}})
+	require.Equal(t, getBoardRevision(t, endpoint), active.Revision)
+	require.Equal(t, 2, active.Total)
+	require.Equal(t, 2, active.BaseTotal)
+	byParent := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "search": {"MASS-I1"}})
+	require.Len(t, byParent.Items, 1)
+	require.Equal(t, "Good Ticket", byParent.Items[0].Title)
+	require.Equal(t, "mass-i1", byParent.Items[0].IssueTitle)
+	issue := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "kind": {"issue"}, "search": {"good issue"}})
+	require.Len(t, issue.Items, 1)
+	require.Equal(t, 1, *issue.Items[0].TicketCount)
+	require.Equal(t, 1, *issue.Items[0].CompletedTickets)
+
+	// The preexisting Ticket indexes reject malformed bodies. Simulate a
+	// damaged Ticket on disk to exercise the Board's read paths as well.
+	_, err = store.database().ExecContext(t.Context(), `DROP INDEX tickets_issue_status;
+ DROP INDEX tickets_unfinished;
+ INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
+ VALUES('mass-i2',2,'created','invalid JSON','bad-ticket','')`)
+	require.NoError(t, err)
+	withBrokenChild := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "kind": {"issue"}})
+	require.Len(t, withBrokenChild.Items, 1)
+	require.Equal(t, 2, *withBrokenChild.Items[0].TicketCount)
+	require.Equal(t, 1, *withBrokenChild.Items[0].CompletedTickets)
+	require.NotEqual(t, active.Revision, withBrokenChild.Revision)
+}
+
 func TestBoardHTTPObserverBoundary(t *testing.T) {
 	config := testStoreConfig(t)
 	config.ReadAllowedHosts = []string{"board.test"}
@@ -585,7 +641,7 @@ func TestBoardLaneUsesStatusOrderIndexes(t *testing.T) {
 			require.NoError(t, rows.Close())
 			joined := strings.Join(plan, "\n")
 			t.Logf("%s after %q: %s", source.kind, after.ID, joined)
-			require.Contains(t, joined, source.kind+"s_board_lane")
+			require.Contains(t, joined, source.kind+"s_board_status_order")
 			require.NotContains(t, joined, "TEMP B-TREE")
 		}
 	}

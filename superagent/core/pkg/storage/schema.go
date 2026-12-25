@@ -55,6 +55,6 @@ var queryIndexNames = []string{
 	"outbox_delivery_retry",
 	"issues_updated_at",
 	"tickets_updated_at",
-	"issues_board_lane",
-	"tickets_board_lane",
+	"issues_board_status_order",
+	"tickets_board_status_order",
 }

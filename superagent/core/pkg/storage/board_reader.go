@@ -168,8 +168,12 @@ func boardFingerprint(ctx context.Context, tx *sql.Tx) (string, error) {
 	// The integer primary keys give both scans a stable, sequential order.
 	hash := sha256.New()
 	for _, query := range []string{
-		`SELECT json_array('issue',id,created_at,updated_at,body->>'$.title',body->>'$.status') FROM issues ORDER BY seq`,
-		`SELECT json_array('ticket',id,created_at,updated_at,body->>'$.title',body->>'$.status',issue_id) FROM tickets ORDER BY seq`,
+		`SELECT json_array('issue',id,created_at,updated_at,
+ CASE WHEN json_valid(body) THEN body->>'$.title' END,
+ CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END) FROM issues ORDER BY seq`,
+		`SELECT json_array('ticket',id,created_at,updated_at,
+ CASE WHEN json_valid(body) THEN body->>'$.title' END,
+ CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END,issue_id) FROM tickets ORDER BY seq`,
 	} {
 		rows, err := tx.QueryContext(ctx, query)
 		if err != nil {
