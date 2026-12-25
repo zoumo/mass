@@ -82,7 +82,9 @@ type OpenOptions struct {
 // Store is the owned SQLite and Ent handle shared by Core services.
 type Store struct {
 	db                   *sql.DB
-	boardRevision        *boardRevisionCache
+	boardDB              *sql.DB
+	boardWriter          *boardConnector
+	boardRevision        boardRevisionCache
 	entities             *coreent.Client
 	lock                 *os.File
 	hasTraceAssociations bool
@@ -222,9 +224,8 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 	if err != nil {
 		return nil, storageError()
 	}
-	board := &boardConnector{Connector: connector}
-	s.db = sql.OpenDB(board)
-	s.boardRevision = &board.snapshot
+	s.boardWriter = &boardConnector{Connector: connector}
+	s.db = sql.OpenDB(s.boardWriter)
 	s.db.SetMaxOpenConns(1)
 	s.entities = NewEntClient(s.db)
 
@@ -300,6 +301,9 @@ func Open(ctx context.Context, c Config, options OpenOptions) (_ *Store, retErr 
 		return nil, storageError()
 	}
 	if _, err = s.db.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
+		return nil, storageError()
+	}
+	if s.boardDB, err = openBoardReader(dbPath); err != nil {
 		return nil, storageError()
 	}
 	return s, nil
@@ -423,8 +427,11 @@ func (s *Store) QueueDepth(ctx context.Context) (int64, int64, error) {
 // Close releases the database and ownership lock.
 func (s *Store) Close() error {
 	var err error
+	if s.boardDB != nil {
+		err = s.boardDB.Close()
+	}
 	if s.db != nil {
-		err = s.db.Close()
+		err = errors.Join(err, s.db.Close())
 	}
 	if s.lock != nil {
 		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)

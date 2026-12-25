@@ -1,11 +1,13 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
 	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -43,6 +45,24 @@ func TestBoardRevisionAndRowsShareSnapshot(t *testing.T) {
 		var title string
 		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT body->>'$.title' FROM issues`).Scan(&title))
 		require.Equal(t, "after", title)
+		return nil
+	}))
+	require.NoError(t, store.ReadBoard(t.Context(), func(tx *sql.Tx, revision string) error {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		_, err := store.DB().ExecContext(ctx, `UPDATE issues SET body=json_set(body,'$.title','Core write')`)
+		require.NoError(t, err)
+		var title string
+		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT body->>'$.title' FROM issues`).Scan(&title))
+		require.Equal(t, "after", title)
+		before = revision
+		return nil
+	}))
+	require.NoError(t, store.ReadBoard(t.Context(), func(tx *sql.Tx, revision string) error {
+		require.NotEqual(t, before, revision)
+		var title string
+		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT body->>'$.title' FROM issues`).Scan(&title))
+		require.Equal(t, "Core write", title)
 		return nil
 	}))
 }
