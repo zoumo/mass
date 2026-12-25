@@ -79,7 +79,7 @@ func countRedactionQueries(store *Store) *redactionQueryCounter {
 func insertRedactionBinding(t *testing.T, store *Store, tx *sql.Tx, ownerKey string) string {
 	t.Helper()
 	ctx := t.Context()
-	ownerID := addBindingOwner(t, tx, "", ownerKey)
+	ownerID := addBindingOwner(ctx, t, tx, "", ownerKey)
 	binding, err := store.createBinding(ctx, tx, "issue", ownerID, store.config.Sessions.Router.Workspace, model.Now(), 1)
 	require.NoError(t, err)
 	var token string
@@ -97,8 +97,8 @@ func TestBindingRedactionOutputsAfterReopen(t *testing.T) {
 	})
 	config := store.config
 	const historicalToken = "historical:binding-fixture"
-	issueID := addBindingOwner(t, store.database(), "", "historical-issue")
-	ticketID := addBindingOwner(t, store.database(), issueID, "historical-ticket")
+	issueID := addBindingOwner(ctx, t, store.database(), "", "historical-issue")
+	ticketID := addBindingOwner(ctx, t, store.database(), issueID, "historical-ticket")
 	_, err := store.database().ExecContext(ctx, `
 INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token)
 VALUES('fixture-old','ticket',?,'revoked','{"retiredAt":"then","retiredReason":"replaced"}',1,'2026-01-01',?)`, ticketID, historicalToken)
@@ -400,7 +400,7 @@ func BenchmarkBindingRedaction(b *testing.B) {
 				store := openRedactionStore(b)
 				b.Cleanup(func() { require.NoError(b, store.Close()) })
 				ctx := b.Context()
-				issueID := addBindingOwner(b, store.database(), "", "historical-issue")
+				issueID := addBindingOwner(ctx, b, store.database(), "", "historical-issue")
 				_, err := store.database().ExecContext(ctx, `
 WITH RECURSIVE seed(value) AS (SELECT 0 UNION ALL SELECT value+1 FROM seed WHERE value<?1)
 INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
