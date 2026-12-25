@@ -87,6 +87,47 @@ test('only the scrolled lane continues, preserves its cursor on failure and skip
   expect(requests.slice(4)).toEqual(['active:initial/+50', 'active:initial/+50', 'active:initial/+100'])
 })
 
+test('a queued lane continuation runs before another slow revision poll', async ({ page }) => {
+  await page.clock.install()
+  const firstPoll = Promise.withResolvers<void>()
+  const releaseFirst = Promise.withResolvers<void>()
+  const releaseLater = Promise.withResolvers<void>()
+  const reads: string[] = []
+  let polls = 0
+  await mockBoard(page, () => ({ tickets: rows('active', 101) }), {
+    beforeLane(_route, query) {
+      if (query.get('cursor')) reads.push('continuation')
+    },
+  })
+  await page.route('**/apis/core/v1/board/revision', async route => {
+    reads.push('revision')
+    if (++polls === 1) {
+      firstPoll.resolve()
+      await releaseFirst.promise
+    } else {
+      await releaseLater.promise
+    }
+    await route.fulfill({ json: { revision: 'initial' } })
+  })
+  try {
+    await page.goto('/console/board')
+    const lane = page.getByRole('region', { name: '进行中' })
+    const cards = lane.getByRole('link')
+    await expect(cards).toHaveCount(50)
+    await page.clock.fastForward(5000)
+    await firstPoll.promise
+    await bottom(lane)
+    await page.clock.runFor(16000)
+    expect(reads).toEqual(['revision'])
+    releaseFirst.resolve()
+    await expect(cards).toHaveCount(100)
+    await expect.poll(() => reads).toEqual(['revision', 'continuation', 'revision'])
+  } finally {
+    releaseFirst.resolve()
+    releaseLater.resolve()
+  }
+})
+
 test('an underfilled lane follows cursors until it fills or exhausts them', async ({ page }) => {
   await page.route(lanePath, route => {
     const query = laneQuery(route)
@@ -203,6 +244,86 @@ test('clearing a pending search restores the depth and scroll position of the ca
     release.resolve()
   }
 })
+
+for (const visit of ['detail', 'search'] as const) {
+  test(`restores the original card after it moves to a deeper page during ${visit}`, async ({ page }) => {
+    let revision = '1'
+    let tickets = rows('active', 125)
+    const ticket = tickets[65]
+    await mockBoard(page, () => ({ tickets }), { revision: () => revision })
+    await page.route('**/apis/core/v1/tickets/*', route => route.fulfill({ json: ticket }))
+    await page.goto('/console/board')
+    await page.getByRole('button', { name: '暂停自动刷新' }).click()
+    const lane = page.getByRole('region', { name: '进行中' })
+    const cards = lane.getByRole('link')
+    const selected = cards.filter({ hasText: 'active 65' })
+    await expect(cards).toHaveCount(50)
+    await bottom(lane)
+    await expect(cards).toHaveCount(100)
+    await selected.scrollIntoViewIfNeeded()
+    const input = page.getByRole('searchbox')
+    if (visit === 'detail') {
+      await selected.click()
+      await expect(page).toHaveURL('/console/ticket?id=active-65')
+    } else {
+      await input.fill('active 65')
+      await expect(cards).toHaveCount(1)
+    }
+
+    revision = '2'
+    tickets = [
+      ...rows('active', 50).map((row, index) => ({ ...row, id: 'new-' + index, title: 'New ' + index })),
+      ...tickets,
+    ]
+    if (visit === 'detail') await page.getByRole('link', { name: '返回看板' }).click()
+    else await input.press('Escape')
+    await expect(cards).toHaveCount(150)
+    await expect(selected).toBeInViewport({ ratio: 1 })
+    if (visit === 'detail') await expect(selected).toBeFocused()
+    else await expect(input).toBeFocused()
+  })
+}
+
+for (const deleted of [false, true]) {
+  test(`bounds anchor recovery and ${deleted ? 'focuses a neighbor of a deleted card' : 'keeps focus off the wrong card'}`, async ({ page }) => {
+    let revision = '1'
+    let tickets = rows('active', 125)
+    const ticket = tickets[65]
+    const cursors: string[] = []
+    await mockBoard(page, () => ({ tickets }), {
+      revision: () => revision,
+      beforeLane(_route, query) {
+        const cursor = query.get('cursor')
+        if (cursor?.startsWith('2/')) cursors.push(cursor)
+      },
+    })
+    await page.route(url => url.pathname.startsWith('/apis/core/v1/tickets/active-'), route => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-1)
+      const record = tickets.find(row => row.id === id)
+      return record ? route.fulfill({ json: record }) : route.fulfill({ status: 404 })
+    })
+    await page.goto('/console/board')
+    await page.getByRole('button', { name: '暂停自动刷新' }).click()
+    const lane = page.getByRole('region', { name: '进行中' })
+    const cards = lane.getByRole('link')
+    await expect(cards).toHaveCount(50)
+    await bottom(lane)
+    await expect(cards).toHaveCount(100)
+    await cards.filter({ hasText: 'active 65' }).click()
+    await expect(page).toHaveURL('/console/ticket?id=active-65')
+
+    tickets = [
+      ...rows('active', 300).map((row, index) => ({ ...row, id: 'new-' + index, title: 'New ' + index })),
+      ...tickets.filter(row => !deleted || row.id !== ticket.id),
+    ]
+    revision = '2'
+    await page.getByRole('link', { name: '返回看板' }).click()
+    await expect(cards).toHaveCount(200)
+    expect(cursors).toEqual(['2/+50', '2/+100', '2/+150'])
+    if (deleted) await expect(cards.filter({ hasText: 'New 65' })).toBeFocused()
+    else await expect(lane.locator('.lane-card:focus')).toHaveCount(0)
+  })
+}
 
 test('a queued refresh rebuilds the requested depth after a stale cursor and mixed revisions', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

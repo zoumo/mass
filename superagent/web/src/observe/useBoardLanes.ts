@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Context } from '@opentelemetry/api'
-import { errorText, ObserverReadError, readObserver, useRefresh } from './observer'
+import { errorText, ObserverReadError, readObserver, useRefresh, viewHref, type BoardPosition } from './observer'
+import type { BoardScroll } from './boardScroll'
 import { measureView } from './telemetry'
 
 export const boardLanes = [
@@ -21,18 +22,23 @@ type LanePage = { revision: string; total: number; baseTotal: number; items: Boa
 export type BoardLane = LanePage & { pages: number; cursors: ReadonlySet<string> }
 type BoardSnapshot = { revision: string; lanes: LaneMap<BoardLane> }
 type LaneRequest = { loading?: boolean; error?: string; retry?: 'page' | 'board' }
+type SavedPosition = BoardScroll | BoardPosition | null | undefined
+type RestoreMatches = ReadonlyMap<string, 'missing' | 'unlocated'>
 type BoardState = {
   snapshot?: BoardSnapshot
   lanes: LaneMap<BoardLane>
   requests: LaneMap<LaneRequest>
   error?: string
   partial?: boolean
+  restoring?: boolean
+  restoreMatches?: RestoreMatches
 }
 
 const empty: BoardState = { lanes: {}, requests: {} }
 const cache = new Map<string, BoardSnapshot>()
 const cacheSize = 8
 const retryDelays = [0, 150, 300]
+const restoreExtraPages = 2
 
 function cacheBoard(query: string, snapshot: BoardSnapshot) {
   cache.delete(query)
@@ -57,14 +63,38 @@ function canContinue(state: BoardState) {
 
 function createBoardReader(
   query: string,
-  depths: number[],
+  position: SavedPosition,
   publish: (state: BoardState) => void,
   beforeReplace: () => void,
 ) {
   const controller = new AbortController()
   const { signal } = controller
   const cached = cache.get(query)
-  let state = cached ? { ...empty, lanes: cached.lanes, snapshot: cached } : empty
+  const selection = position && 'card' in position ? position : undefined
+  let restore = boardLanes.map((_, index) => {
+    const lane = position?.lanes?.[index]
+    const cards = new Set<string>()
+    if (lane?.anchor) cards.add(lane.anchor.card)
+    if (selection?.selection?.lane === index) cards.add(selection.card)
+    return { pages: lane?.pages ?? 1, cards }
+  })
+  function unlocatedCards(lanes: LaneMap<BoardLane>) {
+    const cards = new Set(restore.flatMap(target => Array.from(target.cards)))
+    for (const lane of Object.values(lanes)) {
+      for (const item of lane.items) {
+        if (!cards.size) return cards
+        cards.delete(viewHref(item.type, item.id))
+      }
+    }
+    return cards
+  }
+  function needsRestore(lanes: LaneMap<BoardLane>) {
+    return boardLanes.some(({ status }, index) => {
+      const lane = lanes[status]
+      return lane?.nextCursor && lane.pages < (restore[index]?.pages ?? 1)
+    }) || (Object.values(lanes).some(lane => lane.nextCursor) && unlocatedCards(lanes).size > 0)
+  }
+  let state = cached ? { ...empty, lanes: cached.lanes, snapshot: cached, restoring: needsRestore(cached.lanes) } : empty
   let refreshing = false
   let queuedRefresh = false
   let rebuildFailed = false
@@ -82,11 +112,13 @@ function createBoardReader(
     update({ requests: { ...state.requests, [status]: request } })
   }
 
-  function commit(snapshot: BoardSnapshot, replace: boolean) {
+  function commit(snapshot: BoardSnapshot, replace: boolean, restoreMatches?: RestoreMatches) {
     if (signal.aborted) return
     if (replace && state.snapshot) beforeReplace()
     cacheBoard(query, snapshot)
-    update({ snapshot, lanes: snapshot.lanes, ...(replace && { requests: {}, error: undefined, partial: false }) })
+    update({ snapshot, lanes: snapshot.lanes, ...(replace && {
+      requests: {}, error: undefined, partial: false, restoring: false, restoreMatches,
+    }) })
   }
 
   async function page(status: Status, cursor: string | undefined, parent?: Context) {
@@ -111,24 +143,56 @@ function createBoardReader(
     }
   }
 
+  async function locateMissing(lanes: LaneMap<BoardLane>, revision: string): Promise<RestoreMatches> {
+    const unlocated = Array.from(unlocatedCards(lanes))
+    if (!unlocated.length) return new Map()
+    if (Object.values(lanes).every(lane => !lane.nextCursor)) {
+      return new Map(unlocated.map(card => [card, 'missing']))
+    }
+    // An item outside the extra-page budget is not evidence of deletion.
+    const checked = await Promise.all(unlocated.map(async card => {
+      const href = new URL(card, location.origin)
+      const id = href.searchParams.get('id')
+      const kind = href.pathname.split('/').at(-1)
+      if (id && (kind === 'issue' || kind === 'ticket')) {
+        try {
+          await readObserver(`${kind}s/${encodeURIComponent(id)}`, signal)
+        } catch (reason) {
+          if (reason instanceof ObserverReadError && reason.status === 404) return [card, 'missing'] as const
+        }
+      }
+      return [card, 'unlocated'] as const
+    }))
+    try {
+      const latest = await readObserver<{ revision: string }>('board/revision', signal)
+      if (latest.revision === revision) return new Map(checked)
+    } catch {
+      // Keep the snapshot even if absence could not be confirmed at its revision.
+    }
+    return new Map(unlocated.map(card => [card, 'unlocated']))
+  }
+
   async function rebuild() {
     rebuildFailed = true
+    const targetDepth = boardLanes.map(({ status }, index) =>
+      Math.max(restore[index]?.pages || 1, state.lanes[status]?.pages || 1, wanted[status] || 1))
     for (const delay of retryDelays) {
       if (delay) await new Promise<void>(resolve => setTimeout(resolve, delay))
       if (signal.aborted) return
-      const targetDepth = boardLanes.map(({ status }, index) =>
-        Math.max(depths[index] || 1, state.lanes[status]?.pages || 1, wanted[status] || 1))
       let expected: string | undefined
       const results = await measureView('board', signal, parent => Promise.allSettled(boardLanes.map(async ({ status }, index) => {
+        const missing = new Set(restore[index]?.cards)
+        const depth = targetDepth[index]
         let lane: BoardLane | undefined
         do {
           const next = await page(status, lane?.nextCursor, parent)
           expected ??= next.revision
           if (next.revision !== expected) throw new BoardRevisionChanged()
           lane = append(lane, next)
+          if (missing.size) for (const item of next.items) missing.delete(viewHref(item.type, item.id))
           const provisional = Object.values(state.lanes).every(existing => existing.revision === expected)
           if (!state.snapshot && provisional) update({ lanes: { ...state.lanes, [status]: lane } })
-        } while (lane.nextCursor && lane.pages < targetDepth[index])
+        } while (lane.nextCursor && (lane.pages < depth || (missing.size && lane.pages < depth + restoreExtraPages)))
         return lane
       })))
       if (signal.aborted) return
@@ -141,9 +205,12 @@ function createBoardReader(
         else requests[status] = { error: errorText(result.reason), retry: 'board' }
       })
       if (expected !== undefined && !Object.keys(requests).length) {
+        const restoreMatches = await locateMissing(lanes, expected)
+        if (signal.aborted) return
         for (const { status } of boardLanes) delete wanted[status]
         rebuildFailed = false
-        commit({ revision: expected, lanes }, true)
+        restore = []
+        commit({ revision: expected, lanes }, true, restoreMatches)
       } else {
         update({ requests, error: '数据不完整', partial: !state.snapshot })
       }
@@ -154,14 +221,17 @@ function createBoardReader(
 
   function drain() {
     if (signal.aborted || refreshing || continuing.size) return
+    // A stale cursor requires a rebuild. Other polls can wait for pending user reads.
+    if (!Object.keys(wanted).length && queuedMore.size) {
+      const pending = Array.from(queuedMore)
+      queuedMore.clear()
+      for (const status of pending) void more(status)
+      if (continuing.size) return
+    }
     if (queuedRefresh) {
       queuedRefresh = false
       void refresh()
-      return
     }
-    const pending = Array.from(queuedMore)
-    queuedMore.clear()
-    for (const status of pending) void more(status)
   }
 
   async function refresh() {
@@ -172,14 +242,11 @@ function createBoardReader(
     }
     refreshing = true
     try {
-      const missingDepth = boardLanes.some(({ status }, index) => {
-        const lane = state.lanes[status]
-        return lane?.nextCursor && lane.pages < (depths[index] || 1)
-      })
-      if (state.snapshot && !rebuildFailed && !missingDepth && !Object.keys(wanted).length) {
+      if (state.snapshot && !rebuildFailed && !needsRestore(state.lanes) && !Object.keys(wanted).length) {
         const latest = await measureView('board', signal, parent =>
           readObserver<{ revision: string }>('board/revision', signal, parent))
         if (latest.revision === state.snapshot.revision) {
+          restore = []
           if (state.error) update({ error: undefined })
           return
         }
@@ -230,16 +297,16 @@ function createBoardReader(
   return { refresh, more, abort: () => controller.abort() }
 }
 
-export function useBoardLanes(query: string, depths: number[], beforeReplace: () => void) {
+export function useBoardLanes(query: string, position: SavedPosition, beforeReplace: () => void) {
   const { revision, online } = useRefresh()
   const [read, setRead] = useState<{ query: string; state: BoardState }>()
-  const initial = useRef({ depths, beforeReplace })
-  useLayoutEffect(() => { initial.current = { depths, beforeReplace } })
+  const initial = useRef({ position, beforeReplace })
+  useLayoutEffect(() => { initial.current = { position, beforeReplace } })
   const reader = useRef<ReturnType<typeof createBoardReader> | null>(null)
   const previousRevision = useRef(revision)
   useEffect(() => {
     if (!online) return
-    const active = createBoardReader(query, initial.current.depths,
+    const active = createBoardReader(query, initial.current.position,
       state => setRead({ query, state }), () => initial.current.beforeReplace())
     reader.current = active
     void active.refresh()
