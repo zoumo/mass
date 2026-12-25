@@ -59,7 +59,7 @@ func TestObserverIssueActivityWatermark(t *testing.T) {
 	receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("timeline"))
 	const at = "2024-05-05T05:05:05.000000000Z"
 	const updated = "2024-05-06T05:05:05.000000000Z"
-	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	insert := func(query string, args ...any) {
