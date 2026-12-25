@@ -53,6 +53,7 @@ test('Bento activity and flow share reads but retry and advance independently', 
   })
   await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: [] } }))
   await page.goto('/console/issue?id=bounds')
+  const detail = page.getByRole('region', { name: 'Issue 详情', exact: true })
   const flow = page.getByRole('region', { name: 'Issue 活动流程' })
   const feed = page.getByRole('region', { name: '活动流', exact: true })
   const lanes = flow.locator('[data-flow-id]')
@@ -65,10 +66,21 @@ test('Bento activity and flow share reads but retry and advance independently', 
   for (const [width, height] of [[320, 700], [390, 844], [1024, 320], [2560, 1800], [1440, 900]]) {
     await page.setViewportSize({ width, height })
     const workspace = await bounds(page.locator('main'))
+    const layout = await detail.evaluate(node => {
+      const viewport = node.getBoundingClientRect()
+      const content = node.querySelector('article')!.getBoundingClientRect()
+      return {
+        right: viewport.right, contentWidth: content.width,
+        startGutter: content.left - viewport.left, endGutter: viewport.left + node.clientWidth - content.right,
+      }
+    })
     const activity = await bounds(feed)
     const diagram = await bounds(flow)
-    measurements.push({ width, height, workspace, activity, diagram })
-    expect(workspace[2]).toBeLessThanOrEqual(1680)
+    measurements.push({ width, height, workspace, layout, activity, diagram })
+    expect(layout.right).toBe(width)
+    expect(layout.contentWidth).toBeLessThanOrEqual(1624)
+    expect(layout.startGutter).toBeGreaterThan(0)
+    expect(layout.startGutter).toBeCloseTo(layout.endGutter, 0)
     expect(workspace[3]).toBeLessThanOrEqual(1128)
     expect(activity[3]).toBeCloseTo(Math.min(560, Math.max(280, height * 0.52)), 1)
     expect(diagram[3]).toBeCloseTo(Math.min(640, Math.max(420, height * 0.60)), 1)
