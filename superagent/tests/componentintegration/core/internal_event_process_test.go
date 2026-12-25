@@ -308,9 +308,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 		deadline := time.Now().Add(5 * time.Second)
 		for {
 			status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, path, strings.TrimSpace(string(operator)), retry)
-			if status == http.StatusConflict && time.Now().Before(deadline) {
-				// Background history reconciliation holds the same binding lock.
-				errorCode(t, status, data, http.StatusConflict, "conflict")
+			if corefixture.RecoveryContention(status, data) != "" && time.Now().Before(deadline) {
 				time.Sleep(25 * time.Millisecond)
 				continue
 			}
@@ -555,20 +553,13 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 			var lastConflict string
 			require.Eventually(t, func() bool {
 				status, body = corefixture.Request(t, http.MethodPost, p.Endpoint, path, strings.TrimSpace(string(operator)), payload)
-				var response struct {
-					Error model.Error `json:"error"`
-				}
-				if status != http.StatusConflict || json.Unmarshal(body, &response) != nil || response.Error.Code != "conflict" {
+				message := corefixture.RecoveryContention(status, body)
+				if message == "" {
 					return true
 				}
-				switch response.Error.Message {
-				case "Core has Session operations in flight; retry after they settle", "binding has a Core operation in flight":
-					retries++
-					lastConflict = response.Error.Message
-					return false
-				default:
-					return true
-				}
+				retries++
+				lastConflict = message
+				return false
 			}, 8*time.Second, 25*time.Millisecond, "Core Session operations did not settle before replacement")
 			require.Equal(t, http.StatusOK, status, "%s", body)
 			if retries > 0 {
