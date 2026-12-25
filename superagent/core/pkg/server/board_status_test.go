@@ -186,3 +186,72 @@ func TestBoardActivationFencesPersistedWorkAndCleanup(t *testing.T) {
 	require.Zero(t, pending)
 	require.Equal(t, 1, records)
 }
+
+func TestBoardTerminalRollsBackCleanupAndFencesOldCallbacks(t *testing.T) {
+	server, binding := readyReminderTicket(t)
+	store := server.store
+	ctx := t.Context()
+	boardTestExec(t, store, `UPDATE tickets SET body=json_set(body,'$.revision',1);
+ UPDATE session_bindings SET body=json_set(body,'$.preparationStarted',json('true'));
+ INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
+ VALUES('queued','reply_reminder','core','core','ticket','mass-i1-t1','now',1,'pending');
+ CREATE TRIGGER reject_board_terminal BEFORE INSERT ON internal_events
+ WHEN NEW.kind='ticket_completed' BEGIN SELECT raise(ABORT, 'board terminal record failed'); END`)
+	finish := boardStatusRequest{"completed", 1, "terminal"}
+	_, err := store.commitBoardStatus(ctx, "ticket", binding.OwnerID, finish)
+	require.Equal(t, "unavailable", errorCode(err))
+	var status, queued string
+	var revision int
+	require.NoError(t, store.database().QueryRowContext(ctx, `SELECT body->>'$.status',body->>'$.revision',
+ (SELECT delivery_status FROM internal_events WHERE event_id='queued') FROM tickets`).Scan(&status, &revision, &queued))
+	require.Equal(t, "active", status)
+	require.Equal(t, 1, revision)
+	require.Equal(t, "pending", queued)
+	current, _, err := store.bindingSnapshot(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, "ready", current.State)
+	require.Nil(t, current.Stop)
+	require.Nil(t, current.Archive)
+	boardTestExec(t, store, "DROP TRIGGER reject_board_terminal")
+
+	first, err := store.commitBoardStatus(ctx, "ticket", binding.OwnerID, finish)
+	require.NoError(t, err)
+	var receipt boardStatusResult
+	require.NoError(t, json.Unmarshal(first, &receipt))
+	require.Equal(t, binding.ID, receipt.SessionBindingID)
+	current, _, err = store.bindingSnapshot(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, "dormant", current.State)
+	require.Equal(t, "requested", current.Stop.Status)
+	require.Equal(t, receipt.EventID, current.Archive.OperationID)
+	require.True(t, current.Archive.RequireStopped)
+	require.NoError(t, store.database().QueryRowContext(ctx, "SELECT delivery_status FROM internal_events WHERE event_id='queued'").Scan(&queued))
+	require.Equal(t, "superseded", queued)
+	_, err = store.commitBoardStatus(ctx, "ticket", binding.OwnerID, boardStatusRequest{"active", 2, "reopen"})
+	require.Equal(t, "conflict", errorCode(err))
+
+	oldStop, err := store.claimStop(ctx, binding.ID)
+	require.NoError(t, err)
+	oldStop.Status = "observed"
+	archived, _, err := store.bindingSnapshot(ctx, binding.ID)
+	require.NoError(t, err)
+	require.NoError(t, store.finishStop(ctx, binding.ID, oldStop))
+	store.finishArchive(ctx, archived, "offline")
+	_, err = store.commitBoardStatus(ctx, "ticket", binding.OwnerID, boardStatusRequest{"active", 2, "reopen"})
+	require.NoError(t, err)
+	_, err = store.commitBoardStatus(ctx, "ticket", binding.OwnerID, boardStatusRequest{"canceled", 3, "second-terminal"})
+	require.NoError(t, err)
+	require.NoError(t, store.finishStop(ctx, binding.ID, oldStop))
+	store.finishArchive(ctx, archived, "offline")
+	current, _, err = store.bindingSnapshot(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, "requested", current.Stop.Status)
+	require.NotEqual(t, receipt.EventID, current.Archive.OperationID)
+	require.Equal(t, 4, current.Archive.ExpectedRevision)
+	replay, err := store.commitBoardStatus(ctx, "ticket", binding.OwnerID, finish)
+	require.NoError(t, err)
+	require.JSONEq(t, string(first), string(replay))
+	valid, err := store.stopTargetCurrent(ctx, binding, oldStop)
+	require.NoError(t, err)
+	require.False(t, valid)
+}

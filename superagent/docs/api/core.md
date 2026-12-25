@@ -159,15 +159,29 @@ Use `POST /apis/core/v1/issues/{id}/status` or
 
 Use the same direct Core Host and same-origin boundary as Session Chat. These
 requests require no credentials, reason or evidence. Read-only Host aliases
-cannot write. The only targets are `active` and `blocked`. Both kinds move between
+cannot write. Issue targets are `active` and `blocked`. Both kinds move between
 those states and reopen from `completed` or `canceled` to `active`. A Ticket can
-also leave `pending` for either target, but its parent Issue must be `active` or
-`blocked`. The board does not complete or cancel objects.
+also move from `pending` to `active` or `blocked`, or from any nonterminal state
+to `completed` or `canceled`. Its parent Issue must be `active` or `blocked`.
 
 Success increments the revision, advances `updatedAt`, clears `statusContent`,
 and returns `id`, `status`, `revision`, and `eventId`. The same transaction stores
-one non-deliverable Core Internal Event with the state change. It creates no
-Session work, stop or archive requests and does not change child statuses.
+one non-deliverable Core Internal Event with the state change. Metadata moves
+create no Session work, stop or archive requests and do not change child statuses.
+A terminal Ticket change also supersedes queued work and reminders and, if a
+Session exists or preparation has started, commits stop and archive intent in
+that transaction. Read `GET /apis/core/v1/session-bindings/{bindingId}` using
+the returned `sessionBindingId` for current progress. Its `stop` is the request
+and receipt, not proof of quiescence. Its `archive` shows pending cleanup and
+any retry diagnostic, and `lastError: "session_archived"` records verified
+archive. Without a binding or preparation, no Session RPC is needed and the
+receipt omits `sessionBindingId`.
+
+Core checks the original Session identity, waits for an idle/offline readback
+before requesting archive (or verifies that it is already archived), and reads
+back the archive result. Ambiguous cancellation is reconciled by readback only;
+Core does not cancel again and leaves a still-busy Session unarchived.
+Reopening cannot bypass pending cleanup and does not wake the old Session.
 An activation that would release old input or a reminder, an unsettled Session
 stop/archive/recovery, a disallowed transition (including same status), or a
 stale revision returns `409` without changing state or adding an event. Read

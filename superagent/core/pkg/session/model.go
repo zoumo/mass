@@ -52,6 +52,7 @@ type BindingArchive struct {
 	ExpectedRevision int    `json:"expectedRevision"`
 	NextAttemptAt    string `json:"nextAttemptAt"`
 	LastError        string `json:"lastError,omitempty"`
+	RequireStopped   bool   `json:"requireStopped,omitempty" doc:"Require a same-Session idle or offline readback before archive."`
 }
 
 type StopObservation struct {

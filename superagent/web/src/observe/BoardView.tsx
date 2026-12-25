@@ -11,7 +11,7 @@ type Item = WorkbenchRow & { id: string; title: string; status: string; revision
 type Parent = Pick<Item, 'id' | 'title'>
 type WorkItem = Item & { type: 'issue' | 'ticket'; parent?: Parent }
 type TicketStats = { total: number; completed: number }
-type DropStatus = 'active' | 'blocked'
+type DropStatus = 'active' | 'blocked' | 'completed' | 'canceled'
 type BoardMove = {
   type: WorkItem['type']
   id: string
@@ -19,8 +19,9 @@ type BoardMove = {
 }
 
 function canDrop(item: WorkItem, target: string): target is DropStatus {
-  if (target === item.status || (target !== 'active' && target !== 'blocked')) return false
+  if (target === item.status) return false
   if (item.status === 'completed' || item.status === 'canceled') return target === 'active'
+  if (target !== 'active' && target !== 'blocked' && !(item.type === 'ticket' && (target === 'completed' || target === 'canceled'))) return false
   return item.status === 'active' || item.status === 'blocked' || (item.type === 'ticket' && item.status === 'pending')
 }
 

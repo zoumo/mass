@@ -31,6 +31,10 @@
           },
           "operationId": {
             "type": "string"
+          },
+          "requireStopped": {
+            "description": "Require a same-Session idle or offline readback before archive.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -275,7 +279,9 @@
           "targetStatus": {
             "enum": [
               "active",
-              "blocked"
+              "blocked",
+              "completed",
+              "canceled"
             ],
             "type": "string"
           }
@@ -300,10 +306,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "sessionBindingId": {
+            "description": "Binding whose stop/archive progress can be read from the Session Bindings API.",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "active",
-              "blocked"
+              "blocked",
+              "completed",
+              "canceled"
             ],
             "type": "string"
           }
@@ -6502,7 +6514,7 @@
     },
     "/apis/core/v1/issues/{id}/status": {
       "post": {
-        "description": "Direct Core Host and same-origin requests only. No credential, reason or evidence. A matching operationId returns the original committed result.",
+        "description": "Direct Core Host and same-origin requests only. No credential, reason or evidence. A matching operationId returns the original committed result. Targets: active or blocked.",
         "operationId": "changeIssueBoardStatus",
         "parameters": [
           {
@@ -6520,7 +6532,20 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BoardStatusRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/BoardStatusRequest"
+                  }
+                ],
+                "properties": {
+                  "targetStatus": {
+                    "enum": [
+                      "active",
+                      "blocked"
+                    ],
+                    "type": "string"
+                  }
+                }
               }
             }
           },
@@ -6535,7 +6560,7 @@
                 }
               }
             },
-            "description": "Committed metadata change"
+            "description": "Committed status change"
           },
           "400": {
             "content": {
@@ -6616,7 +6641,7 @@
             "description": "Core unavailable or result unconfirmed"
           }
         },
-        "summary": "Change issue metadata from the board",
+        "summary": "Change issue status from the board",
         "tags": [
           "Core"
         ]
@@ -12248,7 +12273,7 @@
     },
     "/apis/core/v1/tickets/{id}/status": {
       "post": {
-        "description": "Direct Core Host and same-origin requests only. No credential, reason or evidence. A matching operationId returns the original committed result.",
+        "description": "Direct Core Host and same-origin requests only. No credential, reason or evidence. A matching operationId returns the original committed result. Targets: active, blocked, completed or canceled. Terminal changes queue Session cleanup when needed.",
         "operationId": "changeTicketBoardStatus",
         "parameters": [
           {
@@ -12281,7 +12306,7 @@
                 }
               }
             },
-            "description": "Committed metadata change"
+            "description": "Committed status change"
           },
           "400": {
             "content": {
@@ -12362,7 +12387,7 @@
             "description": "Core unavailable or result unconfirmed"
           }
         },
-        "summary": "Change ticket metadata from the board",
+        "summary": "Change ticket status from the board",
         "tags": [
           "Core"
         ]

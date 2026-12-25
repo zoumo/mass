@@ -20,16 +20,17 @@ import (
 )
 
 type boardStatusRequest struct {
-	TargetStatus     string `json:"targetStatus" enum:"active,blocked"`
+	TargetStatus     string `json:"targetStatus" enum:"active,blocked,completed,canceled"`
 	ExpectedRevision int    `json:"expectedRevision" minimum:"1"`
 	OperationID      string `json:"operationId" minLength:"1" maxLength:"128"`
 }
 
 type boardStatusResult struct {
-	ID       string `json:"id"`
-	Status   string `json:"status" enum:"active,blocked"`
-	Revision int    `json:"revision"`
-	EventID  string `json:"eventId"`
+	ID               string `json:"id"`
+	Status           string `json:"status" enum:"active,blocked,completed,canceled"`
+	Revision         int    `json:"revision"`
+	EventID          string `json:"eventId"`
+	SessionBindingID string `json:"sessionBindingId,omitempty" doc:"Binding whose stop/archive progress can be read from the Session Bindings API."`
 }
 
 type boardStatusDecision struct {
@@ -50,16 +51,24 @@ type boardStatusDecision struct {
 
 func (s *Server) registerBoardStatus(api *httpAPI) {
 	for _, role := range []string{"issue", "ticket"} {
+		requestSchema := api.schema(reflect.TypeFor[boardStatusRequest]())
+		targets := "Targets: active, blocked, completed or canceled. Terminal changes queue Session cleanup when needed."
+		if role == "issue" {
+			targets = "Targets: active or blocked."
+			requestSchema = &huma.Schema{AllOf: []*huma.Schema{requestSchema}, Properties: map[string]*huma.Schema{
+				"targetStatus": {Type: huma.TypeString, Enum: []any{"active", "blocked"}},
+			}}
+		}
 		api.registerRaw(huma.Operation{
 			Method: http.MethodPost, Path: coreResourcePrefix + role + "s/{id}/status",
 			OperationID: map[string]string{"issue": "changeIssueBoardStatus", "ticket": "changeTicketBoardStatus"}[role],
 			Tags:        []string{"Core"},
-			Summary:     "Change " + role + " metadata from the board",
-			Description: "Direct Core Host and same-origin requests only. No credential, reason or evidence. A matching operationId returns the original committed result.",
+			Summary:     "Change " + role + " status from the board",
+			Description: "Direct Core Host and same-origin requests only. No credential, reason or evidence. A matching operationId returns the original committed result. " + targets,
 			Parameters:  []*huma.Param{{Name: "id", In: "path", Required: true, Schema: &huma.Schema{Type: huma.TypeString, MinLength: new(1), MaxLength: new(512)}}},
-			RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[boardStatusRequest]()))},
+			RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(requestSchema)},
 			Responses: map[string]*huma.Response{
-				"200": jsonResponse("Committed metadata change", api.schema(reflect.TypeFor[boardStatusResult]())),
+				"200": jsonResponse("Committed status change", api.schema(reflect.TypeFor[boardStatusResult]())),
 				"400": api.coreError("Invalid request"),
 				"403": api.coreError("Request is outside the trusted Host or Origin boundary"),
 				"404": api.coreError("Work item not found"),
@@ -97,10 +106,11 @@ func (s *Server) changeBoardStatus(w http.ResponseWriter, r *http.Request, role 
 }
 
 func (s *Store) commitBoardStatus(ctx context.Context, role, id string, request boardStatusRequest) (json.RawMessage, error) {
+	finish := role == "ticket" && terminal(request.TargetStatus)
 	if id == "" || len(id) > 512 || request.ExpectedRevision < 1 || len(request.OperationID) > 128 ||
 		strings.TrimSpace(request.OperationID) == "" || strings.ContainsRune(request.OperationID, 0) ||
-		(request.TargetStatus != "active" && request.TargetStatus != "blocked") {
-		return nil, model.Problem("invalid_argument", "expected a work item ID, active or blocked targetStatus, expectedRevision and operationId")
+		(request.TargetStatus != "active" && request.TargetStatus != "blocked" && !finish) {
+		return nil, model.Problem("invalid_argument", "expected a work item ID, supported targetStatus, expectedRevision and operationId")
 	}
 	eventID := model.CreationKey("evt", "board-status", request.OperationID)
 	digest := model.CreationDigest(struct {
@@ -119,7 +129,8 @@ func (s *Store) commitBoardStatus(ctx context.Context, role, id string, request 
 			}
 			if correctRoute && prior.Version == 1 && prior.Source == "board" && prior.Cause == "direct" &&
 				prior.Digest == digest && prior.ObjectKind == role && prior.ObjectID == id && prior.RootEventID == eventID &&
-				prior.Result == (boardStatusResult{id, request.TargetStatus, request.ExpectedRevision + 1, eventID}) {
+				prior.Result.ID == id && prior.Result.Status == request.TargetStatus &&
+				prior.Result.Revision == request.ExpectedRevision+1 && prior.Result.EventID == eventID {
 				return prior.Result, nil
 			}
 			return nil, model.Problem("conflict", "operationId already used for another board change")
@@ -129,6 +140,7 @@ func (s *Store) commitBoardStatus(ctx context.Context, role, id string, request 
 		}
 
 		var from, issueID, bindingID string
+		var cleanupBindingID string
 		var revision int
 		var save func() error
 		recipient := delivery.Identity{Kind: role}
@@ -163,6 +175,11 @@ func (s *Store) commitBoardStatus(ctx context.Context, role, id string, request 
 			from, issueID, bindingID, revision = ticket.Status, issue.ID, ticket.CurrentSessionBindingID, ticket.Revision
 			recipient.TicketID = id
 			save = func() error {
+				if finish {
+					var err error
+					cleanupBindingID, err = s.finishBoardTicket(ctx, tx, &ticket, request.TargetStatus, eventID)
+					return err
+				}
 				ticket.Status, ticket.StatusContent, ticket.Revision = request.TargetStatus, nil, revision+1
 				return ticketpkg.Save(ctx, tx, &ticket)
 			}
@@ -176,8 +193,10 @@ func (s *Store) commitBoardStatus(ctx context.Context, role, id string, request 
 		if kind == "" {
 			return nil, model.Problem("conflict", "that board status transition is not available")
 		}
-		if err := checkBoardStatusSafety(ctx, tx, role, id, issueID, bindingID, from, request.TargetStatus); err != nil {
-			return nil, err
+		if !finish {
+			if err := checkBoardStatusSafety(ctx, tx, role, id, issueID, bindingID, from, request.TargetStatus); err != nil {
+				return nil, err
+			}
 		}
 		if err := save(); err != nil {
 			return nil, err
@@ -185,7 +204,8 @@ func (s *Store) commitBoardStatus(ctx context.Context, role, id string, request 
 		return recordBoardStatus(ctx, tx, recipient, kind, boardStatusDecision{
 			Version: 1, Source: "board", Cause: "direct", ObjectKind: role, ObjectID: id, IssueID: issueID,
 			From: from, To: request.TargetStatus, BeforeRevision: revision, AfterRevision: revision + 1,
-			RootEventID: eventID, Digest: digest, Result: boardStatusResult{id, request.TargetStatus, revision + 1, eventID},
+			RootEventID: eventID, Digest: digest,
+			Result: boardStatusResult{ID: id, Status: request.TargetStatus, Revision: revision + 1, EventID: eventID, SessionBindingID: cleanupBindingID},
 		})
 	}, nil)
 }
@@ -202,6 +222,12 @@ func boardStatusEventKind(role, from, to string) string {
 	}
 	if to == "blocked" {
 		return role + "_blocked"
+	}
+	if role == "ticket" && terminal(to) {
+		return role + "_" + to
+	}
+	if to != "active" {
+		return ""
 	}
 	if role == "issue" {
 		return "issue_unblocked"
@@ -255,7 +281,8 @@ func checkBoardStatusSafety(ctx context.Context, tx *sql.Tx, role, id, issueID, 
 		role, id).Scan(&oldInput); err != nil {
 		return storageError()
 	}
-	if role == "ticket" && binding.SessionUID != "" && (binding.State != "ready" || binding.ReminderEventID == "") && !oldInput {
+	if role == "ticket" && binding.SessionUID != "" && binding.LastError != "session_archived" &&
+		(binding.State != "ready" || binding.ReminderEventID == "") && !oldInput {
 		reply, err := awaitingDispatch(ctx, tx, binding)
 		if err != nil {
 			return storageError()

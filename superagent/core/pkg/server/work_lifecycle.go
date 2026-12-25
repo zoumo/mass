@@ -72,3 +72,27 @@ func retireBinding(b *sessionpkg.SessionBinding, at string) {
 		b.Archive = &sessionpkg.BindingArchive{OperationID: "retired:" + b.ID, NextAttemptAt: at}
 	}
 }
+
+func (s *Store) finishBoardTicket(ctx context.Context, tx *sql.Tx, ticket *ticketpkg.Ticket, status, eventID string) (string, error) {
+	if !terminal(status) || boardStatusEventKind("ticket", ticket.Status, status) == "" {
+		return "", model.Problem("conflict", "that board Ticket terminal transition is not available")
+	}
+	if err := checkBoardStatusSafety(ctx, tx, "ticket", ticket.ID, ticket.IssueID, ticket.CurrentSessionBindingID, ticket.Status, status); err != nil {
+		return "", err
+	}
+	binding, err := s.ticket.Finish(ctx, tx, ticket, status, nil)
+	if err != nil || binding == nil {
+		return "", err
+	}
+	if !binding.PreparationStarted && binding.SessionUID == "" && binding.SessionID == "" {
+		binding.Stop = nil
+		return "", saveBindingBody(ctx, tx, *binding)
+	}
+	at := model.Now()
+	binding.HandoffPending = true
+	binding.Stop = &sessionpkg.StopRequest{Status: "requested", RequestedAt: at}
+	binding.Archive = &sessionpkg.BindingArchive{
+		OperationID: eventID, ExpectedRevision: ticket.Revision, NextAttemptAt: at, RequireStopped: true,
+	}
+	return binding.ID, saveBindingBody(ctx, tx, *binding)
+}

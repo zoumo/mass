@@ -239,6 +239,9 @@ func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket tick
 		b.Workspace != ticket.Workspace || !b.ExecutionProfile.SameSessionProfile(coreProfileFromTicket(ticket.ExecutionProfile)) || b.Namespace != issueNamespace(s.config, ticket.IssueID) {
 		return b, model.Problem("failed_precondition", "Ticket Session identity or configuration is incompatible")
 	}
+	if b.Archive != nil && b.Archive.RequireStopped {
+		return b, model.Problem("failed_precondition", "Ticket Session stop and archive have not settled")
+	}
 	b.StartEventID, b.State, b.LastError, b.NextAttemptAt = eventID, "pending", "", ""
 	b.Recovery = nil
 	return b, saveBinding(ctx, tx, b)
@@ -428,6 +431,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 		// A verified Create can return after cancellation. Preserve only the identity
 		// of its reservation, never the old dispatch's readiness or recovery.
 		if saved.SessionUID == "" && b.SessionUID != "" && b.SessionID != "" && saved.PreparationStarted &&
+			saved.Generation == b.Generation && saved.StartEventID == b.StartEventID &&
 			saved.Name == b.Name && saved.Namespace == b.Namespace && saved.Role == b.Role && saved.OwnerID == b.OwnerID {
 			saved.SessionID, saved.SessionUID = b.SessionID, b.SessionUID
 			saved.RuntimeType, saved.RuntimeUID, saved.RuntimeVersion = b.RuntimeType, b.RuntimeUID, b.RuntimeVersion
@@ -1167,11 +1171,17 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 	call, cancel := context.WithTimeout(context.WithoutCancel(ctx), 7*time.Second)
 	defer cancel()
 	if b.Stop != nil && (b.Stop.Status == "requested" || b.Stop.Status == "dispatching") {
+		if b.Stop.Status == "dispatching" || b.Stop.ObservedAt > after(-stopReadbackDelay) {
+			return
+		}
 		s.stopTicketWatch(b.ID)
 		s.stopBinding(ctx, call, b, spec)
 		return
 	}
 	if b.Archive != nil && b.Archive.NextAttemptAt <= model.Now() && s.archiveBinding(ctx, call, b, spec) {
+		return
+	}
+	if b.Archive != nil && b.Archive.RequireStopped {
 		return
 	}
 	if stopReadbackDue(b.Stop) {

@@ -46,9 +46,11 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticke
 }
 
 func recoverStops(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.stop.status','unknown',
+	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=CASE
+ WHEN body->>'$.archive.requireStopped'=1 AND session_uid IS NULL THEN json_remove(json_set(body,'$.stop.status','requested'),'$.stop.observedAt','$.stop.dispatchedAt')
+ ELSE json_set(body,'$.stop.status','unknown',
  '$.stop.errorCode','stop_response_unconfirmed','$.stop.observationGap','core_stopped_before_stop_settlement',
- '$.stop.observedAt',?) WHERE json_extract(body,'$.stop.status')='dispatching'`, model.Now())
+ '$.stop.observedAt',?) END WHERE json_extract(body,'$.stop.status')='dispatching'`, model.Now())
 	return err
 }
 
@@ -82,7 +84,8 @@ func (s *Store) claimStop(ctx context.Context, bindingID string) (sessionpkg.Sto
 		return stop, err
 	}
 	stop.Status, stop.DispatchedAt = "dispatching", model.Now()
-	stop.ErrorCode, stop.ObservationGap = "", ""
+	stop.ErrorCode, stop.ObservationGap, stop.SessionState = "", "", ""
+	stop.Receipt, stop.Observation = nil, nil
 	if err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.stop',json(?2)) WHERE id=?1", stop, bindingID); err != nil {
 		return stop, err
 	}
@@ -90,7 +93,14 @@ func (s *Store) claimStop(ctx context.Context, bindingID string) (sessionpkg.Sto
 }
 
 func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
-	if b.SessionUID != "" {
+	board := b.Archive != nil && b.Archive.RequireStopped
+	if board {
+		unlock, locked := s.store.trySessionLifecycle(b.SessionUID)
+		if !locked {
+			return
+		}
+		defer unlock()
+	} else if b.SessionUID != "" {
 		if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
 			return
 		}
@@ -100,9 +110,31 @@ func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBin
 	if err != nil {
 		return
 	}
-	if b.PreparationStarted {
-		s.dispatchStop(call, b, spec, &stop, func() bool {
+	if b.PreparationStarted || board {
+		var unlockResolved func()
+		defer func() {
+			if unlockResolved != nil {
+				unlockResolved()
+			}
+		}()
+		s.dispatchStop(call, b, spec, &stop, func(found resource.Session) bool {
+			if board && b.SessionUID == "" {
+				var locked bool
+				unlockResolved, locked = s.store.trySessionLifecycle(found.Metadata.UID)
+				if !locked {
+					stop.Status = "requested"
+					return false
+				}
+				if !s.store.pinBoardStopTarget(call, b, stop, found) {
+					stop.Status = "requested"
+					return false
+				}
+				b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
+			}
 			valid, err := s.store.stopTargetCurrent(call, b, stop)
+			if board && err != nil {
+				stop.Status = "requested"
+			}
 			return err == nil && valid
 		})
 	} else {
@@ -123,6 +155,20 @@ func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBin
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+func (s *Store) pinBoardStopTarget(ctx context.Context, binding sessionpkg.SessionBinding, stop sessionpkg.StopRequest, found resource.Session) bool {
+	result, err := s.database().ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.sessionId',?1,'$.sessionUid',?2)
+ WHERE id=?3 AND state='dormant' AND retired_at IS NULL AND generation=?4 AND session_uid IS NULL
+ AND body->>'$.archive.operationId'=?5 AND body->>'$.stop.status'='dispatching'
+ AND body->>'$.stop.requestedAt'=?6 AND body->>'$.stop.dispatchedAt'=?7
+ AND NOT EXISTS(SELECT 1 FROM session_bindings WHERE id<>?3 AND (session_uid=?2 OR session_id=?1))`,
+		found.Status.SessionID, found.Metadata.UID, binding.ID, binding.Generation, binding.Archive.OperationID, stop.RequestedAt, stop.DispatchedAt)
+	if err != nil {
+		return false
+	}
+	count, err := result.RowsAffected()
+	return err == nil && count == 1
 }
 
 func (s *Store) stopTargetCurrent(ctx context.Context, b sessionpkg.SessionBinding, stop sessionpkg.StopRequest) (bool, error) {
@@ -199,8 +245,9 @@ func (s *Store) finishStop(ctx context.Context, bindingID string, stop sessionpk
 	return err
 }
 
-func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, stop *sessionpkg.StopRequest, current func() bool) {
+func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, stop *sessionpkg.StopRequest, current func(resource.Session) bool) {
 	stop.Status = "blocked"
+	board := b.Archive != nil && b.Archive.RequireStopped
 	c, err := s.massClient()
 	if err != nil {
 		stop.ErrorCode = "massd_configuration_invalid"
@@ -211,7 +258,7 @@ func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, 
 	var session resource.Session
 	if err := c.GetSession(ctx, ref, &session); err != nil {
 		stop.ErrorCode = errorCode(err)
-		if stop.ErrorCode == "unavailable" {
+		if stop.ErrorCode == "unavailable" || board && b.SessionUID == "" && stop.ErrorCode == "not_found" {
 			stop.Status = "requested"
 		}
 		return
@@ -223,6 +270,12 @@ func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, 
 	ref = resource.SessionRef{SessionID: session.Status.SessionID}
 	b.SessionID = session.Status.SessionID
 	stop.SessionState = string(session.Status.State)
+	if board && (session.Spec.Archived || session.Status.State == "offline") {
+		if current(session) {
+			stop.Status = "observed"
+		}
+		return
+	}
 	// Subscribe before interrupting; a fast live state transition can arrive before the RPC response.
 	// The public event envelope omits native work identity, so even observed idle is not correlated termination.
 	subCtx, cancelSub := context.WithTimeout(ctx, time.Second)
@@ -233,7 +286,7 @@ func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, 
 	} else {
 		defer func() { _ = sub.Close() }()
 	}
-	if !current() {
+	if !current(session) {
 		stop.ObservationGap = stopTargetChanged
 		return
 	}
@@ -246,6 +299,9 @@ func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, 
 		stop.ErrorCode = errorCode(err)
 		if receipt.Acceptance.Sent != nil && !*receipt.Acceptance.Sent {
 			stop.Status = "blocked"
+			if board && stop.ErrorCode == "unavailable" {
+				stop.Status = "requested"
+			}
 			return
 		}
 		stop.Status = "unknown"
