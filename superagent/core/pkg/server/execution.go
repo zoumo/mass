@@ -319,12 +319,13 @@ func makeSpec(c Config, b sessionpkg.SessionBinding) (resource.SessionSpec, erro
 		Config:     b.Config.SessionConfig(), Cwd: b.Workspace, SystemPrompt: prompt,
 		Tools: &runtime.ToolOptions{Elicitation: new(false)},
 	}
-	if b.Role == "issue" {
+	switch b.Role {
+	case "issue":
 		spec.Tools.DisableSubagents = new(true)
 		spec.DisableNativeEvents = c.Sessions.Issue.DisableNativeEvents
-	} else if b.Role == "router" {
+	case "router":
 		spec.DisableNativeEvents = c.Sessions.Router.DisableNativeEvents
-	} else {
+	default:
 		spec.DisableNativeEvents = c.Sessions.Ticket.DisableNativeEvents
 	}
 	if err := c.applySessionTools(b, &spec); err != nil {

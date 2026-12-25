@@ -215,7 +215,8 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 	work := f.createTicket(t, "ticket", true)
 	ticket := corefixture.WaitBinding(t, f.process, "ticket", work.SessionBinding.ID, "ready")
 	f.expectWrite(t, ticket, "[T "+work.Ticket.ID+"] "+work.Ticket.Title)
-	updated, err := f.Svc.SetSessionConfig(t.Context(), resource.SessionRef{SessionID: ticket.SessionID}, runtime.ConfigChange{ID: agent.ConfigModel, Value: "live/ticket-model"})
+	const liveModel = "live/ticket-model"
+	updated, err := f.Svc.SetSessionConfig(t.Context(), resource.SessionRef{SessionID: ticket.SessionID}, runtime.ConfigChange{ID: agent.ConfigModel, Value: liveModel})
 	require.NoError(t, err)
 	require.Equal(t, runtime.ConfigPersistenceCommitted, updated.Receipt.Persistence)
 	current := work.Ticket
@@ -255,8 +256,11 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 	require.Equal(t, ticket.SessionID, replacement.SessionID)
 	require.Equal(t, ticket.SessionUID, replacement.SessionUID)
 	require.Equal(t, ticket.RuntimeRef, replacement.RuntimeRef)
-	require.Equal(t, ticket.Config, replacement.Config)
-	require.Equal(t, "live/ticket-model", f.session(t, replacement).Spec.Config.Model)
-	require.Equal(t, "[T "+reopened.Ticket.ID+"] "+reopened.Ticket.Title, f.session(t, replacement).Metadata.Annotations[resource.SessionTitleAnnotation])
+	expectedConfig := ticket.Config
+	expectedConfig.Model = liveModel
+	require.Equal(t, expectedConfig, replacement.Config)
+	resumed := f.session(t, replacement)
+	require.Equal(t, liveModel, resumed.Spec.Config.Model)
+	require.Equal(t, "[T "+reopened.Ticket.ID+"] "+reopened.Ticket.Title, resumed.Metadata.Annotations[resource.SessionTitleAnnotation])
 	f.expectQuiet(t)
 }
