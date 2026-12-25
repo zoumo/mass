@@ -33,6 +33,7 @@ type Store struct {
 	routingService       *routing.Service
 	queueRegistration    metric.Registration
 	bindingRedaction     bindingRedactionCache
+	boardCounts          boardCountCache
 }
 
 const (

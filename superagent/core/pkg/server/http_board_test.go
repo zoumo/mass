@@ -2,7 +2,9 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"modernc.org/sqlite"
+
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 func startBoardHTTP(t *testing.T, config Config) (*Store, string) {
@@ -390,6 +395,111 @@ func TestBoardHTTPContinuesUnderUnrelatedWrites(t *testing.T) {
 	}
 }
 
+type boardQueryRecorder struct {
+	driver.Connector
+	queries []string
+}
+
+func (recorder *boardQueryRecorder) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := recorder.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &recordedBoardConn{
+		boardQueryConn: conn.(boardQueryConn),
+		recorder:       recorder,
+	}, nil
+}
+
+type boardQueryConn interface {
+	driver.Conn
+	driver.ConnBeginTx
+	driver.QueryerContext
+}
+
+type recordedBoardConn struct {
+	boardQueryConn
+	recorder *boardQueryRecorder
+}
+
+func (conn *recordedBoardConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	conn.recorder.queries = append(conn.recorder.queries, query)
+	return conn.boardQueryConn.QueryContext(ctx, query, args)
+}
+
+func (recorder *boardQueryRecorder) requireCountQueries(t *testing.T, want int) {
+	t.Helper()
+	var totalQueries int
+	for _, query := range recorder.queries {
+		if strings.HasPrefix(query, "SELECT count(*)") {
+			totalQueries++
+		}
+	}
+	require.Equal(t, want, totalQueries, "%v", recorder.queries)
+}
+
+func TestBoardContinuationReusesSQLCounts(t *testing.T) {
+	connector, err := sqlite.NewConnector(":memory:")
+	require.NoError(t, err)
+	recorder := &boardQueryRecorder{Connector: connector}
+	db := sql.OpenDB(recorder)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.ExecContext(t.Context(), storage.Schema+`
+ WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<52)
+ INSERT INTO issues(created_at,body,creation_key,creation_digest)
+ SELECT 'created',json_object('title',CASE WHEN n=52 THEN 'Different' ELSE 'Needle' END,'status','active'),n,'' FROM numbers;`)
+	require.NoError(t, err)
+	store := &Store{persistence: storage.FromDB(db)}
+	read := func(search, cursor string, wantCounts int) boardPage {
+		t.Helper()
+		recorder.queries = nil
+		scope, err := (&boardLaneInput{Status: "active", Search: search}).scope()
+		require.NoError(t, err)
+		page, err := store.boardLane(t.Context(), scope, cursor)
+		require.NoError(t, err)
+		recorder.requireCountQueries(t, wantCounts)
+		return page
+	}
+	first := read("  NEEDLE  ", "", 4)
+	require.Equal(t, 51, first.Total)
+	require.Equal(t, 52, first.BaseTotal)
+	require.NotEmpty(t, first.NextCursor)
+	second := read("needle", first.NextCursor, 0)
+	require.Equal(t, first.Total, second.Total)
+	require.Equal(t, first.BaseTotal, second.BaseTotal)
+	require.Len(t, second.Items, 1)
+
+	for index := range boardCountCacheSize {
+		read("different search "+strconv.Itoa(index), "", 4)
+	}
+	require.Len(t, store.boardCounts.entries, boardCountCacheSize)
+	recorder.queries = nil
+	scope, err := (&boardLaneInput{Status: "active", Search: "needle"}).scope()
+	require.NoError(t, err)
+	t.Run("concurrent continuation after eviction", func(t *testing.T) {
+		for range 8 {
+			t.Run("continuation", func(t *testing.T) {
+				t.Parallel()
+				page, err := store.boardLane(t.Context(), scope, first.NextCursor)
+				require.NoError(t, err)
+				require.Equal(t, second, page)
+			})
+		}
+	})
+	recorder.requireCountQueries(t, 4)
+	require.Equal(t, second, read("needle", first.NextCursor, 0))
+
+	_, err = db.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.title','Needle') WHERE creation_key='52'`)
+	require.NoError(t, err)
+	updated := read("needle", "", 4)
+	require.NotEqual(t, first.Revision, updated.Revision)
+	require.Equal(t, 52, updated.Total)
+	updatedSecond := read("needle", updated.NextCursor, 0)
+	require.Equal(t, 52, updatedSecond.Total)
+	require.Len(t, updatedSecond.Items, 2)
+}
+
 func TestBoardHTTPObserverBoundary(t *testing.T) {
 	config := testStoreConfig(t)
 	config.ReadAllowedHosts = []string{"board.test"}
@@ -438,13 +548,15 @@ func TestBoardPageEqualKeys(t *testing.T) {
 	tx, err := conn.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
 	require.NoError(t, err)
 	defer tx.Rollback()
-	first, err := readBoardSnapshot(t.Context(), tx, scope, boardKey{}, "revision")
+	counts, err := readBoardCounts(t.Context(), tx, scope)
+	require.NoError(t, err)
+	first, err := readBoardSnapshot(t.Context(), tx, scope, boardKey{}, "revision", counts)
 	require.NoError(t, err)
 	require.Len(t, first.Items, 50)
 	require.Equal(t, boardKey{ID: "same", Type: "issue", CreatedAt: "earlier"}, first.Items[49].key())
 	cursor, err := parseBoardCursor(first.NextCursor, scope)
 	require.NoError(t, err)
-	second, err := readBoardSnapshot(t.Context(), tx, scope, cursor.After, "revision")
+	second, err := readBoardSnapshot(t.Context(), tx, scope, cursor.After, "revision", counts)
 	require.NoError(t, err)
 	require.Len(t, second.Items, 1)
 	require.Equal(t, boardKey{ID: "same", Type: "ticket", CreatedAt: "earlier"}, second.Items[0].key())

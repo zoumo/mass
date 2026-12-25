@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/binary"
@@ -14,6 +15,8 @@ import (
 )
 
 const boardPageSize = 50
+
+const boardCountCacheSize = 128
 
 type boardRevision struct {
 	Revision string `json:"revision"`
@@ -67,6 +70,38 @@ type boardPage struct {
 	BaseTotal  int         `json:"baseTotal" doc:"Cards in the lane after the display mode, before search and type filters"`
 	Items      []boardCard `json:"items" nullable:"false"`
 	NextCursor string      `json:"nextCursor,omitempty"`
+}
+
+type boardCounts struct {
+	total     int
+	baseTotal int
+}
+
+type boardCountKey struct {
+	revision  string
+	search    [sha256.Size]byte
+	status    string
+	filter    string
+	kind      string
+	completed bool
+}
+
+type boardCountCache struct {
+	entries map[boardCountKey]boardCounts
+	order   [boardCountCacheSize]boardCountKey
+	next    int
+}
+
+// The Board reader leases a single SQLite connection for the entire callback,
+// serializing cache access and binding each value to the snapshot that counted it.
+func (cache *boardCountCache) put(key boardCountKey, counts boardCounts) {
+	if cache.entries == nil {
+		cache.entries = make(map[boardCountKey]boardCounts, boardCountCacheSize)
+	}
+	delete(cache.entries, cache.order[cache.next])
+	cache.entries[key] = counts
+	cache.order[cache.next] = key
+	cache.next = (cache.next + 1) % len(cache.order)
 }
 
 type boardCursor struct {
@@ -130,8 +165,23 @@ func (s *Store) boardLane(ctx context.Context, scope boardScope, rawCursor strin
 		if cursor.Revision != "" && cursor.Revision != revision {
 			return model.Problem("conflict", "board cursor is stale")
 		}
+		// Count only after validating the cursor against the transaction's
+		// revision. A cache miss can be served from that same snapshot.
+		key := boardCountKey{
+			revision: revision, status: scope.Status, filter: scope.Filter, kind: scope.Kind, completed: scope.Completed,
+			search: sha256.Sum256([]byte(scope.Search)), // Keep retained key size fixed.
+		}
+		counts, ok := s.boardCounts.entries[key]
+		if !ok {
+			var err error
+			counts, err = readBoardCounts(ctx, tx, scope)
+			if err != nil {
+				return err
+			}
+			s.boardCounts.put(key, counts)
+		}
 		var err error
-		page, err = readBoardSnapshot(ctx, tx, scope, cursor.After, revision)
+		page, err = readBoardSnapshot(ctx, tx, scope, cursor.After, revision, counts)
 		return err
 	})
 	if err != nil {
@@ -201,37 +251,47 @@ const (
  ORDER BY page.created_at DESC,page.id DESC,page.kind ASC`
 )
 
-func readBoardSnapshot(ctx context.Context, tx *sql.Tx, scope boardScope, after boardKey, revision string) (boardPage, error) {
-	page := boardPage{Revision: revision, Items: []boardCard{}}
+func readBoardCounts(ctx context.Context, tx *sql.Tx, scope boardScope) (boardCounts, error) {
+	var counts boardCounts
 	status := sql.Named("status", scope.Status)
 	search := sql.Named("search", scope.Search)
-	var branches []string
 	for _, source := range boardSources {
 		if !scope.shows(source.kind) {
 			continue
 		}
 		var count int
 		if err := tx.QueryRowContext(ctx, "SELECT count(*)"+source.base+boardStatusFilter, status).Scan(&count); err != nil {
-			return boardPage{}, err
+			return boardCounts{}, err
 		}
-		page.BaseTotal += count
+		counts.baseTotal += count
 		if scope.Kind != "all" && scope.Kind != source.kind {
 			continue
 		}
 		if scope.Search != "" {
 			if err := tx.QueryRowContext(ctx, "SELECT count(*)"+source.matching(scope.Search), status, search).Scan(&count); err != nil {
-				return boardPage{}, err
+				return boardCounts{}, err
 			}
 		}
-		page.Total += count
-		branches = append(branches, source.keys(scope.Search, after))
+		counts.total += count
+	}
+	return counts, nil
+}
+
+func readBoardSnapshot(ctx context.Context, tx *sql.Tx, scope boardScope, after boardKey, revision string, counts boardCounts) (boardPage, error) {
+	page := boardPage{Revision: revision, Items: []boardCard{}, Total: counts.total, BaseTotal: counts.baseTotal}
+	var branches []string
+	for _, source := range boardSources {
+		if scope.shows(source.kind) && (scope.Kind == "all" || scope.Kind == source.kind) {
+			branches = append(branches, source.keys(scope.Search, after))
+		}
 	}
 	if len(branches) == 0 {
 		return page, nil
 	}
 
 	query := "WITH ranked AS MATERIALIZED (" + strings.Join(branches, " UNION ALL ") + boardOrder + " LIMIT :lookahead)" + boardPreview
-	rows, err := tx.QueryContext(ctx, query, status, search, sql.Named("afterAt", after.CreatedAt), sql.Named("afterID", after.ID),
+	rows, err := tx.QueryContext(ctx, query, sql.Named("status", scope.Status), sql.Named("search", scope.Search),
+		sql.Named("afterAt", after.CreatedAt), sql.Named("afterID", after.ID),
 		sql.Named("lookahead", boardPageSize+1), sql.Named("pageSize", boardPageSize))
 	if err != nil {
 		return boardPage{}, err
