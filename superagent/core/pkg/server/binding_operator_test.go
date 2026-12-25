@@ -176,6 +176,55 @@ func TestOperatorUnassignedBindingConfigAndReplacement(t *testing.T) {
 	require.Zero(t, peer.creates+peer.configCalls+peer.closes)
 }
 
+func TestOperatorReplacementRejectsNullConfigFields(t *testing.T) {
+	server, peer, original := operatorBindingFixture(t, false)
+	handler := server.newHTTPAPI().router
+	ctx := t.Context()
+	readTicket := func(t *testing.T) ticketpkg.Ticket {
+		t.Helper()
+		tx, err := server.store.beginTx(ctx, nil)
+		require.NoError(t, err)
+		defer tx.Rollback()
+		ticket, err := ticketpkg.Read(ctx, tx, original.OwnerID)
+		require.NoError(t, err)
+		return ticket
+	}
+	ticketBefore := readTicket(t)
+	request := func(config string) *httptest.ResponseRecorder {
+		body := `{"operationId":"swap","expectedConfigRevision":1,"config":` + config + `}`
+		return bindingOperatorRequest(t, handler, http.MethodPost, original.ID, "/replacements", body, bindingOperatorToken, "")
+	}
+	for _, invalid := range []struct{ name, config string }{
+		{"null-model", `{"model":null,"effort":"low"}`},
+		{"null-effort", `{"model":"model-b","effort":null}`},
+		{"null-before-duplicate", `{"model":null,"model":"model-b"}`},
+	} {
+		t.Run(invalid.name, func(t *testing.T) {
+			response := checkBindingOperatorResponse[struct {
+				Error model.Error `json:"error"`
+			}](t, request(invalid.config), http.StatusBadRequest)
+			require.Equal(t, "invalid_argument", response.Error.Code)
+			current, _, err := server.store.bindingCredentials(ctx, original.ID)
+			require.NoError(t, err)
+			require.Equal(t, original, current)
+			require.Equal(t, ticketBefore, readTicket(t))
+			var bindings, operations int
+			require.NoError(t, server.store.database().QueryRowContext(ctx, `SELECT count(*) FROM session_bindings WHERE role='ticket' AND owner_id=?`, original.OwnerID).Scan(&bindings))
+			require.Equal(t, 1, bindings)
+			require.NoError(t, server.store.database().QueryRowContext(ctx, `SELECT count(*) FROM session_bindings, json_each(recovery_operations)`).Scan(&operations))
+			require.Zero(t, operations)
+		})
+	}
+	receipt := checkBindingOperatorResponse[bindingReplacementResult](t, request(`{"model":"","effort":""}`), http.StatusOK)
+	next, _, err := server.store.bindingCredentials(ctx, receipt.ReplacementBindingID)
+	require.NoError(t, err)
+	require.Equal(t, original.Generation+1, next.Generation)
+	require.Equal(t, sessionpkg.BindingConfig{}, next.Config)
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	require.Zero(t, peer.creates+peer.configCalls+peer.closes)
+}
+
 func TestOperatorOnlineBindingConfigAndUnknownRestart(t *testing.T) {
 	server, peer, original := operatorBindingFixture(t, true)
 	handler := server.newHTTPAPI().router
