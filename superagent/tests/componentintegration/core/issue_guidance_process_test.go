@@ -15,6 +15,7 @@ import (
 // The peer scripts the Issue's decisions. Core routes real Messages, Ticket
 // replies and channel receipts through the same Issue across both waits.
 func TestIssueGuidance(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct{ name, goal string }{
 		{"two_decisions", "Resolve account switching. Ask before implementing."},
 		{"design_only", "Deliver only the reviewed design."},

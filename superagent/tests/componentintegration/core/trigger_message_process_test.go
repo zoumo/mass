@@ -78,6 +78,7 @@ func TestSharedTriggerIdentityContract(t *testing.T) {
 }
 
 func TestStructuredTriggerMessageProcess(t *testing.T) {
+	t.Parallel()
 	f := corefixture.New(t)
 	const thread = "opaque/Case%2f:入口"
 	const ingress = "/apis/core/v1/trigger-messages"

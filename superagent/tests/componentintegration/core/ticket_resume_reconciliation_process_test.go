@@ -60,8 +60,14 @@ func (api *ticketResumeBoundary) UnarchiveSession(ref resource.SessionRef) (reso
 	if !api.targeted(ref) {
 		return api.API.UnarchiveSession(ref)
 	}
-	if api.unarchives.Add(1) == 1 && api.mode == "retry" {
-		return resource.Session{}, runtime.Unavailable("fixture_unarchive_unavailable")
+	if api.unarchives.Add(1) == 1 {
+		switch api.mode {
+		case "slow-retry":
+			time.Sleep(4050 * time.Millisecond)
+			fallthrough
+		case "retry":
+			return resource.Session{}, runtime.Unavailable("fixture_unarchive_unavailable")
+		}
 	}
 	found, err := api.API.UnarchiveSession(ref)
 	if api.unarchiveGate != nil {
@@ -75,7 +81,17 @@ func (api *ticketResumeBoundary) ResumeSessionWithOptions(ctx context.Context, r
 		if input.InitialInput != nil || api.unarchives.Load() > 0 && !api.unarchiveRead.Load() {
 			api.unsafeResume.Store(true)
 		}
-		if api.resumes.Add(1) == 1 && api.mode == "retry" {
+		attempt := api.resumes.Add(1)
+		if api.mode == "slow-retry" && attempt == 1 {
+			timer := time.NewTimer(3100 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return resource.SessionResumed{}, ctx.Err()
+			case <-timer.C:
+			}
+		}
+		if api.mode == "retry" && attempt == 1 || api.mode == "slow-retry" && attempt <= 2 {
 			return resource.SessionResumed{}, &runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonCapacity}
 		}
 		if api.mode == "missing-material" {
@@ -121,6 +137,7 @@ func ticketResumeFixture(t *testing.T, api transport.API) *corefixture.Fixture {
 }
 
 func TestTicketReplacementKeepsSharedRuntimePeer(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "claude")
 	api := &ticketResumeBoundary{API: boundary.Svc, mode: "missing-material"}
 	fixture := ticketResumeFixture(t, api)
@@ -157,9 +174,11 @@ func TestTicketReplacementKeepsSharedRuntimePeer(t *testing.T) {
 }
 
 func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testing.T) {
-	for _, scenario := range []string{"retry", "mismatched-uid", "cancel-after-unarchive"} {
+	for _, scenario := range []string{"retry", "slow-retry", "mismatched-uid", "cancel-after-unarchive"} {
 		t.Run(scenario, func(t *testing.T) {
-			t.Parallel()
+			if scenario != "slow-retry" {
+				t.Parallel()
+			}
 			boundary := corefixture.NewRouteBoundary(t)
 			boundary.Driver.AllowResume = true
 			api := &ticketResumeBoundary{API: boundary.Svc, mode: scenario}
@@ -186,16 +205,43 @@ func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testi
 			api.target.Store(&original.SessionID)
 
 			reopened := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, token, "reopen_ticket", corefixture.StartRequest("reopen", canceled.Ticket))
+			reopenedAt := time.Now()
 			require.True(t, reopened.SessionBinding.HandoffPending)
 			switch scenario {
-			case "retry":
-				corefixture.WaitWorkEvent(t, process, reopened.NotificationEventID, "sent")
+			case "retry", "slow-retry":
+				wantResumes := 2
+				if scenario == "slow-retry" {
+					wantResumes = 3
+					var current sessionpkg.SessionBinding
+					var delivered corefixture.WorkEventRecord
+					require.Eventually(t, func() bool {
+						current = corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
+						if current.State != "ready" {
+							return strings.Contains(current.LastError, "operator_review_required")
+						}
+						delivered = corefixture.ReadRecord[corefixture.WorkEventRecord](t, process, "internal-events/"+reopened.NotificationEventID)
+						return delivered.Status == "sent"
+					}, 18*time.Second, 100*time.Millisecond)
+					require.NotContains(t, current.LastError, "operator_review_required")
+					require.Equal(t, "sent", delivered.Status)
+				} else {
+					corefixture.WaitWorkEvent(t, process, reopened.NotificationEventID, "sent")
+				}
+				t.Logf("reopen to sent: %s", time.Since(reopenedAt))
 				ready := corefixture.WaitBinding(t, process, "ticket", original.ID, "ready")
+				if scenario == "slow-retry" {
+					require.NotNil(t, ready.Recovery)
+					startedAt, err := time.Parse(time.RFC3339Nano, ready.Recovery.ResumeStartedAt)
+					require.NoError(t, err)
+					completedAt, err := time.Parse(time.RFC3339Nano, ready.Recovery.CompletedAt)
+					require.NoError(t, err)
+					require.GreaterOrEqual(t, completedAt.Sub(startedAt), 12*time.Second)
+				}
 				require.Equal(t, original.SessionUID, ready.SessionUID)
 				require.Equal(t, original.SessionID, ready.SessionID)
 				require.Equal(t, original.Generation, ready.Generation)
 				require.EqualValues(t, 2, api.unarchives.Load())
-				require.EqualValues(t, 2, api.resumes.Load())
+				require.EqualValues(t, wantResumes, api.resumes.Load())
 				require.False(t, api.unsafeResume.Load())
 				require.Equal(t, 1, reconciliationDeliveryCount(boundary.Driver, original.SessionID, reopened.NotificationEventID))
 			case "mismatched-uid":
@@ -212,7 +258,7 @@ func TestTicketReconciliationResumesReleasedArchivedSessionWithoutClose(t *testi
 			}
 			require.Len(t, ticketBindings(t, process), 1)
 			process.Stop(t, false)
-			if scenario != "retry" {
+			if scenario != "retry" && scenario != "slow-retry" {
 				require.Zero(t, api.resumes.Load())
 				require.Zero(t, reconciliationDeliveryCount(boundary.Driver, original.SessionID, reopened.NotificationEventID))
 			}
@@ -376,6 +422,7 @@ func testTicketReconciliationQueuesRejectedBusyInput(t *testing.T, scenario stri
 }
 
 func TestTicketReconciliationContextWaitsForWorkBeforeUnarchiving(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: new(true)}}

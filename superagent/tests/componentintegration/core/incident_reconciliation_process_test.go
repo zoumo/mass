@@ -56,6 +56,7 @@ func (api *incidentBoundary) ListHistoryEvents(ref resource.SessionRef, query st
 }
 
 func TestReconciliationIncidentTwoTicketsEightInputs(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "codex", "agent", "replacement")
 	boundary.Driver.AllowResume = true
 	api := &incidentBoundary{prompts: make(map[string][]string)}

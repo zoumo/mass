@@ -131,6 +131,7 @@ func reconciliationDeliveryCount(driver *corefixture.RouteDriver, sessionID, eve
 }
 
 func TestReconciliationDiscoversPersistedInputAfterRestart(t *testing.T) {
+	t.Parallel()
 	fixture, driver, api := reconciliationFixture(t)
 	process := fixture.Start()
 	owner, token := workBoundaryIssue(t, fixture, process)
@@ -229,6 +230,7 @@ func TestReconciliationDiscoversPersistedInputAfterRestart(t *testing.T) {
 }
 
 func TestReconciliationCancellationFencesConcurrentInput(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"before_claim", "before_receipt"} {
 		t.Run(phase, func(t *testing.T) {
 			fixture, driver, api := reconciliationFixture(t)

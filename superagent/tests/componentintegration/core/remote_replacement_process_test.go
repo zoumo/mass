@@ -224,6 +224,7 @@ func TestRemoteCodexCannotIsolateReplacement(t *testing.T) {
 }
 
 func TestRemoteCodexRouterTimeoutCannotReplace(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass, _ := corefixture.StartNativeMASSD(t, corefixture.BuildMASSD(t), resource.RuntimeSpec{
 		Type: "codex", Config: runtime.Config{"connect": map[string]any{"url": remoteCodexEndpoint(t, peer)}},

@@ -13,7 +13,19 @@ func PauseAt(stage string) {
 	if os.Getenv("SUPERAGENT_TEST_GATE_STAGE") != stage {
 		return
 	}
-	dir := os.Getenv("SUPERAGENT_TEST_GATE_DIR")
+	pauseAt(os.Getenv("SUPERAGENT_TEST_GATE_DIR"), stage)
+}
+
+func PauseCoordinateScan() {
+	dir := os.Getenv("SUPERAGENT_TEST_COORDINATE_GATE_DIR")
+	if dir != "" {
+		if _, err := os.Stat(filepath.Join(dir, "hold")); err == nil {
+			pauseAt(dir, "coordinate_before_scan")
+		}
+	}
+}
+
+func pauseAt(dir, stage string) {
 	if dir == "" {
 		return
 	}

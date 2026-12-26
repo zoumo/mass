@@ -149,6 +149,7 @@ func TestSingleTicketTemplateRequiresName(t *testing.T) {
 }
 
 func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	var baseRuntime resource.Runtime

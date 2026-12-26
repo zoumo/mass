@@ -129,13 +129,8 @@ func supplementTicket(t *testing.T, issue *roleMCPClient, ticket *ticketpkg.Tick
 	return receipt.NotificationEventID
 }
 
-const (
-	eventClock       = "SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK"
-	eventBatchWindow = 200 * time.Millisecond
-)
+const eventClock = "SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK"
 
-// Let Router, Issue and Ticket start on wall time. Freeze only after setup so
-// real MCP writes share a batch window regardless of host speed.
 func startBatchCore(t *testing.T, f *corefixture.Fixture) *corefixture.Process {
 	t.Helper()
 	path := filepath.Join(f.Dir, eventClock)
@@ -143,7 +138,60 @@ func startBatchCore(t *testing.T, f *corefixture.Fixture) *corefixture.Process {
 	return f.Start(eventClock + "=" + path)
 }
 
+func TestInternalEventRoundCoalescesThreeTickets(t *testing.T) {
+	t.Parallel()
+	peer := newNativeSubmitPeer(t)
+	endpoint, _ := startEventTestMassd(t, peer)
+	f, _ := corefixture.EventFixture(t, endpoint)
+	p := startBatchCore(t, f)
+	issue, _ := startReminderIssue(t, f, p, peer)
+	_, stamp := processClock(t, f, eventClock)
+	for ticketIndex, scenario := range []struct {
+		count int
+		wake  bool
+	}{
+		{count: 8},
+		{count: 7, wake: true},
+		{count: 7},
+	} {
+		prefix := "round-" + strconv.Itoa(ticketIndex)
+		request := corefixture.TicketInput(f.Dir, prefix)
+		request.Content = corefixture.WorkContent("Start")
+		work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", request)
+		binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+		start := peer.next(t, "turn/start")
+		decodeInternalBatch(t, start, binding.StartEventID)
+		var ids []string
+		method := "thread/inject_items"
+		for index := range scenario.count {
+			offset := -time.Duration(scenario.count-index) * time.Hour
+			if index == 2 {
+				offset -= 24 * time.Hour
+			}
+			stamp(offset)
+			op := prefix + "-" + strconv.Itoa(index)
+			if scenario.wake && index == 3 {
+				work = mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest(op, work.Ticket))
+				ids = append(ids, work.NotificationEventID)
+				method = "turn/start"
+			} else {
+				ids = append(ids, supplementTicket(t, issue, &work.Ticket, op, op))
+			}
+		}
+		start.accept()
+		call := peer.next(t, method)
+		require.Equal(t, binding.SessionID, call.session)
+		decodeInternalBatch(t, call, ids...)
+		call.accept()
+		for _, id := range ids {
+			require.NotEmpty(t, waitInternalEvent(t, f, id, "sent").SentAt)
+		}
+	}
+	peer.quiet(t, 1100*time.Millisecond)
+}
+
 func TestInternalEventBatchProcess(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
@@ -151,7 +199,6 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	issue, _ := startReminderIssue(t, f, p, peer)
 	work, binding, start := startReminderWorker(t, f, p, peer, issue)
 	role := startRoleMCP(t, f, binding)
-	_, advance := processClock(t, f, eventClock)
 	var ids []string
 	for i := range 21 {
 		id := "context-" + strconv.Itoa(i)
@@ -163,16 +210,13 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	decodeInternalBatch(t, first, ids[:20]...)
 	waitInternalEvent(t, f, ids[0], "dispatching")
 	waitInternalEvent(t, f, ids[20], "pending")
-	advance(eventBatchWindow)
-	peer.quiet(t, 250*time.Millisecond)
+	late := supplementTicket(t, issue, &work.Ticket, "post-scan", "Arrived after dispatch")
+	waitInternalEvent(t, f, late, "pending")
+	peer.quiet(t, 1100*time.Millisecond)
 	first.accept()
 	second := peer.next(t, "thread/inject_items")
 	require.Equal(t, binding.SessionID, second.session)
-	decodeInternalBatch(t, second, ids[20])
-	second.accept()
-	for _, id := range ids {
-		require.NotEmpty(t, waitInternalEvent(t, f, id, "sent").SentAt)
-	}
+	secondEvents := decodeInternalBatch(t, second, ids[20], late)
 
 	// Fill the first batch so even a truncated ninth event cannot fit.
 	// Measure the real one-event envelope, including the generated ID.
@@ -181,12 +225,17 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(internalBatchJSON(t, second.text)), &sample))
 	eventSize := len(sample.Events[0])
-	envelope := len(second.text) - eventSize
+	envelope := len(second.text) - eventSize - len(sample.Events[1]) - 1
+	require.Equal(t, corefixture.WorkContent("context-20"), secondEvents[0].Content)
 	padding := (64*1024-envelope-7)/8 - (eventSize - len("context-20"))
 	payload := strings.Repeat("x", padding)
 	var large []string
 	for i := range 9 {
 		large = append(large, supplementTicket(t, issue, &work.Ticket, "bytes-"+strconv.Itoa(i), payload))
+	}
+	second.accept()
+	for _, id := range append(ids, late) {
+		require.NotEmpty(t, waitInternalEvent(t, f, id, "sent").SentAt)
 	}
 	fullBatch := peer.next(t, "thread/inject_items")
 	require.GreaterOrEqual(t, len(fullBatch.text), 64*1024-7)
@@ -194,7 +243,6 @@ func TestInternalEventBatchProcess(t *testing.T) {
 		require.False(t, event.Truncated)
 		require.Equal(t, corefixture.WorkContent(payload), event.Content)
 	}
-	advance(2 * eventBatchWindow)
 	fullBatch.accept()
 	lastCall := peer.next(t, "thread/inject_items")
 	last := decodeInternalBatch(t, lastCall, large[8])[0]
@@ -206,9 +254,6 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	action := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("batched-work", work.Ticket))
 	lastCall.accept()
 	waitInternalEvent(t, f, large[8], "sent")
-	advance(3*eventBatchWindow - time.Nanosecond)
-	peer.quiet(t, 250*time.Millisecond)
-	advance(3 * eventBatchWindow)
 	mixed := peer.next(t, "turn/start")
 	mixedEvents := decodeInternalBatch(t, mixed, long, action.NotificationEventID)
 	require.Equal(t, "context_supplement", mixedEvents[0].Kind)
@@ -225,6 +270,7 @@ func TestInternalEventBatchProcess(t *testing.T) {
 }
 
 func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	var drop atomic.Bool
@@ -248,14 +294,18 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	submitObservationReply(t, f, p, binding, "before-supplements")
 	deliverReminderTestReply(t, p, peer, owner)
 	p.Stop(t, false)
-	clock, advance := processClock(t, f, eventClock)
-	p = f.Start(clock, "SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
+	scanGate := t.TempDir()
+	p = f.Start("SUPERAGENT_TEST_COORDINATE_GATE_DIR="+scanGate, "SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
 	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
+	releaseScan := func() { corefixture.WriteFile(t, filepath.Join(scanGate, "release"), "released") }
+	t.Cleanup(releaseScan)
 	corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
 	corefixture.WaitBinding(t, p, "issue", owner.OwnerID, "ready")
+	corefixture.WriteFile(t, filepath.Join(scanGate, "hold"), "hold")
+	waitWorkGate(t, scanGate, "coordinate_before_scan")
 	first := supplementTicket(t, issue, &work.Ticket, "lost-first", "First")
 	second := supplementTicket(t, issue, &work.Ticket, "lost-second", "Second")
-	advance(eventBatchWindow)
+	releaseScan()
 	call := peer.next(t, "thread/inject_items")
 	require.Equal(t, binding.SessionID, call.session)
 	decodeInternalBatch(t, call, first, second)
@@ -270,13 +320,12 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 		require.Empty(t, corefixture.WaitWorkEvent(t, p, id, "dispatching").SentAt)
 	}
 	require.EqualValues(t, 1, injects.Load(), "MASS Inject calls before Core exits")
-	// An independent request should pass the lost batch, even within the same window.
+	// An independent request should pass the lost batch.
 	pending := supplementTicket(t, issue, &work.Ticket, "waiting", "Waiting")
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, pending, "pending").SentAt)
 	p.Stop(t, true)
 
-	advance(2*eventBatchWindow + time.Nanosecond)
-	p = f.Start(clock)
+	p = f.Start()
 	rebound := corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
 	require.Equal(t, binding.ID, rebound.ID)
 	require.Equal(t, binding.SessionID, rebound.SessionID)
@@ -289,7 +338,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	peer.quiet(t, 1300*time.Millisecond)
 	require.EqualValues(t, 2, injects.Load())
 	p.Stop(t, false)
-	p = f.Start(clock)
+	p = f.Start()
 	corefixture.WaitBinding(t, p, "ticket", binding.ID, "ready")
 	peer.quiet(t, 1200*time.Millisecond)
 	require.EqualValues(t, 2, injects.Load(), "restart retains the deferral")
@@ -344,6 +393,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 }
 
 func TestInternalEventRetiredSessionBinding(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, operatorFile := corefixture.EventFixture(t, endpoint)
@@ -398,18 +448,17 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 }
 
 func TestInternalEventParticipantMCP(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
-	p := startBatchCore(t, f)
+	p := f.Start()
 	issue, owner := startReminderIssue(t, f, p, peer)
 	router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 	other, _ := nativeWorkIssue(t, f, p, peer, router, "foreign")
 	foreign := startRoleMCP(t, f, other)
 	work, b, start := startReminderWorker(t, f, p, peer, issue)
-	start.accept()
 	ticket := startRoleMCP(t, f, b)
-	corefixture.WaitWorkEvent(t, p, b.StartEventID, "sent")
 	type page struct {
 		Events []map[string]any `json:"events"`
 		Next   string           `json:"nextCursor"`
@@ -453,13 +502,12 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 	mcpWorkError(t, ticket, list, "not_found", map[string]string{"ticketId": owner.OwnerID})
 	mcpWorkError(t, router, get, "not_found", map[string]string{"event_id": "missing"})
 	mcpWorkError(t, ticket, get, "invalid_argument", struct{}{})
-	_, advance := processClock(t, f, eventClock)
 	var items []string
 	for i := range 7 {
 		id := "private-" + strconv.Itoa(i)
 		items = append(items, supplementTicket(t, issue, &work.Ticket, id, id))
 	}
-	advance(eventBatchWindow)
+	start.accept()
 	call := peer.next(t, "thread/inject_items")
 	decodeInternalBatch(t, call, items...)
 	var info struct{ Digest string }
@@ -502,6 +550,7 @@ func TestInternalEventParticipantMCP(t *testing.T) {
 }
 
 func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{"issue", "ticket"} {
 		t.Run(role, func(t *testing.T) {
 			peer := newNativeSubmitPeer(t)
@@ -789,6 +838,7 @@ func TestInternalEventRollbackAndRecordOnly(t *testing.T) {
 }
 
 func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
 	var drop atomic.Bool
@@ -832,6 +882,7 @@ func TestInternalEventLateHistoryAfterNewWork(t *testing.T) {
 }
 
 func TestInternalEventUnknownWaitsForPositiveHistory(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, mass := startEventTestMassd(t, peer)
 	var drop, unavailable atomic.Bool

@@ -1,7 +1,5 @@
 package delivery
 
-import "time"
-
 const (
 	contextSupplement       = "context_supplement"
 	outboxFailedKind        = "outbox_failed"
@@ -26,7 +24,6 @@ const (
 const MessageRefKind = "trigger_message"
 
 const (
-	batchWindow  = 200 * time.Millisecond
 	batchLimit   = 20
 	batchBytes   = 64 * 1024
 	previewBytes = 8 * 1024

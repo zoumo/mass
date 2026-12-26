@@ -25,6 +25,7 @@ import (
 )
 
 func TestTicketNativeWorkLifecycle(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
@@ -117,12 +118,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.Equal(t, first, reviewInput.ID)
 	require.NotNil(t, reviewInput.Content)
 	require.Equal(t, corefixture.MarkdownReply("commit abc"), *reviewInput.Content)
-	injected := peer.next(t, "thread/inject_items")
-	require.Equal(t, reviewer.SessionID, injected.session)
-	decodeInternalBatch(t, injected, extra.NotificationEventID)
-	injected.accept()
-	corefixture.WaitWorkEvent(t, p, extra.NotificationEventID, "sent")
-	require.Contains(t, receive(reviewer.SessionID, verify.NotificationEventID), "Review abc")
+	require.Contains(t, receive(reviewer.SessionID, extra.NotificationEventID, verify.NotificationEventID), "Review abc")
 	mcpWorkError(t, verifier, "reply_issue", "not_found", ticketpkg.ReplyIssueRequest{
 		Content: corefixture.MarkdownReply("Unknown evidence"), Refs: []ticketpkg.EventReference{{Kind: "internal_event", ID: "missing"}},
 	})
@@ -241,6 +237,7 @@ func TestTicketConcurrentRepliesAndRestart(t *testing.T) {
 }
 
 func TestTicketContextBlockAndRestart(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.Mu.Lock()
 	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
@@ -306,6 +303,7 @@ func (api *ticketIdentityConflict) GetSession(ref resource.SessionRef) (resource
 }
 
 func TestTicketRejectWorkAfterBindingConflict(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	api := &ticketIdentityConflict{API: boundary.Svc}
 	rpc, err := transport.New(api, transport.Options{WriteTimeout: time.Second, ServerVersion: "ticket-conflict"})

@@ -69,7 +69,7 @@ func TestUnassignedTicketBindingLifecycle(t *testing.T) {
 	require.Empty(t, binding.CreationDigest)
 	require.NoFileExists(t, config.credentialPath(binding))
 	require.Equal(t, "stale_binding", errorCode((&Server{}).checkRoleSession(ctx, binding)))
-	for _, candidate := range store.eventCandidates(ctx, 0, reconciliationPageSize, 1) {
+	for _, candidate := range store.eventCandidates(ctx, 0, reconciliationPageSize, 1, allEventSequences) {
 		require.NotEqual(t, binding.ID, candidate.id)
 	}
 	_, err = store.database().ExecContext(ctx, "UPDATE session_bindings SET body=json_set(body,'$.runtimeRef','unrelated') WHERE id=?", binding.ID)
