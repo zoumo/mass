@@ -22,6 +22,8 @@ type stateHandler struct {
 	ref          resource.SessionRef
 	mu           sync.Mutex
 	pending      *stateObservation
+	last         stateObservation
+	hasLast      bool
 	stop         chan struct{}
 	done         chan struct{}
 	closed       bool
@@ -29,8 +31,32 @@ type stateHandler struct {
 }
 
 type stateObservation struct {
-	source events.Source
-	state  events.SessionState
+	source      events.Source
+	state       events.SessionState
+	hasLastWork bool
+	lastWork    events.SessionState
+}
+
+func coalesceObservation(prev *stateObservation, next stateObservation) stateObservation {
+	if confirmedOnlineState(next.state) {
+		return stateObservation{source: next.source, state: next.state}
+	}
+	if prev == nil || !prev.source.SameRun(next.source) {
+		return next
+	}
+	if next.state != events.Unknown {
+		return next
+	}
+	switch prev.state {
+	case events.Running, events.RequiresAction:
+		return stateObservation{source: next.source, state: events.Unknown, hasLastWork: true, lastWork: prev.state}
+	case events.Idle:
+		return stateObservation{source: next.source, state: events.Unknown, hasLastWork: true, lastWork: ""}
+	case events.Unknown:
+		return stateObservation{source: next.source, state: events.Unknown, hasLastWork: prev.hasLastWork, lastWork: prev.lastWork}
+	default:
+		return next
+	}
 }
 
 func (s *Service) newStateHandler(session resource.Session, closeTimeout time.Duration) *stateHandler {
@@ -56,6 +82,13 @@ func (h *stateHandler) Handle(e events.SessionEvent) error {
 	if h.closed {
 		return errors.New("state handler closed")
 	}
+	var prev *stateObservation
+	if h.hasLast {
+		prev = &h.last
+	}
+	observation = coalesceObservation(prev, observation)
+	h.last = observation
+	h.hasLast = true
 	if h.done == nil {
 		h.done = make(chan struct{})
 		go h.run(observation)
@@ -103,6 +136,14 @@ func (h *stateHandler) update(observation stateObservation) error {
 		}
 		if !h.current(r, observation.source) {
 			return nil
+		}
+		switch {
+		case confirmedOnlineState(observation.state):
+			r.Status.LastWorkState = ""
+		case observation.hasLastWork:
+			r.Status.LastWorkState = observation.lastWork
+		default:
+			r.Status.LastWorkState = workStateFromPersisted(r.Status)
 		}
 		r.Status.State = observation.state
 		_, err = h.meta.UpdateSession(r)

@@ -179,7 +179,22 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	}
 	address := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
 	key := addressKey(address)
+	var (
+		sdkSampledFor        *lane
+		sdkVersion           uint64
+		sdkState             events.SessionState
+		hasCapturedWorkState bool
+		capturedWorkState    events.SessionState
+	)
 	s.mu.Lock()
+	if probe := run.lanes[id]; probe.canSampleBindingStatusLocked(run) {
+		sdkSampledFor = probe
+		sdkVersion = probe.stateVersion
+		binding := probe.binding
+		s.mu.Unlock()
+		sdkState = binding.Status().State
+		s.mu.Lock()
+	}
 	l := run.lanes[id]
 	pending := run.pending[key]
 	if attempt := run.stop; attempt != nil && attempt.ownsSessions && (run.stopInProgressLocked() || run.drained) {
@@ -208,6 +223,12 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		return r, errSessionOperationGuardRejected
 	}
 	if l != nil {
+		if l == sdkSampledFor && !run.processExited && !l.processExited {
+			capturedWorkState = l.captureWorkStateWithSampleLocked(r, sdkState, sdkVersion)
+		} else {
+			capturedWorkState = l.captureWorkStateLocked(r)
+		}
+		hasCapturedWorkState = true
 		stopIdleTimerLocked(l)
 		l.closing = true
 		l.releasing = true
@@ -218,14 +239,22 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	if l == nil && pending == nil {
 		return s.closeWithoutHandle(ctx, ref, r, prior, true, false)
 	}
+	failClose := func(cause error) error {
+		return s.failCloseWithWorkState(ctx, ref, cause, hasCapturedWorkState, capturedWorkState)
+	}
 	finish = closetrace.Start(ctx, "closing_commit")
 	_, err = s.sessionStatus(ref, func(r *resource.Session) {
+		if hasCapturedWorkState {
+			r.Status.LastWorkState = capturedWorkState
+		} else {
+			r.Status.LastWorkState = workStateFromPersisted(r.Status)
+		}
 		r.Status.State = "closing"
 		r.Status.Reason = ""
 	})
 	finish(err)
 	if err != nil {
-		return r, s.failClose(ctx, ref, err)
+		return r, failClose(err)
 	}
 
 	adoptedPending := false
@@ -236,15 +265,34 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 			finish(nil)
 		case <-ctx.Done():
 			finish(ctx.Err())
-			return r, s.failClose(ctx, ref, ctx.Err())
+			return r, failClose(ctx.Err())
 		}
 		r, err = s.readSession(ref)
 		if err != nil {
-			return r, s.failClose(ctx, ref, err)
+			return r, failClose(err)
 		}
+		var (
+			pendingSampledFor *lane
+			pendingVersion    uint64
+			pendingSDKState   events.SessionState
+		)
 		s.mu.Lock()
+		if probe := run.lanes[id]; probe.canSampleBindingStatusLocked(run) {
+			pendingSampledFor = probe
+			pendingVersion = probe.stateVersion
+			binding := probe.binding
+			s.mu.Unlock()
+			pendingSDKState = binding.Status().State
+			s.mu.Lock()
+		}
 		l = run.lanes[id]
 		if l != nil {
+			if l == pendingSampledFor && !run.processExited && !l.processExited {
+				capturedWorkState = l.captureWorkStateWithSampleLocked(r, pendingSDKState, pendingVersion)
+			} else {
+				capturedWorkState = l.captureWorkStateLocked(r)
+			}
+			hasCapturedWorkState = true
 			l.closing = true
 			l.releasing = true
 		}
@@ -253,12 +301,23 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		hasDeliveryOwner := (pending.binding != nil && pending.binding.blocked != nil) || len(pending.events) != 0 || pending.processExited || pending.hasFailedResumeBinding()
 		s.mu.Unlock()
 		flushUsage()
+		if l != nil && r.Status.LastWorkState != capturedWorkState {
+			if _, err = s.sessionStatus(ref, func(r *resource.Session) {
+				if r.Status.State == "offline" {
+					return
+				}
+				r.Status.LastWorkState = capturedWorkState
+				r.Status.State = "closing"
+			}); err != nil {
+				return r, failClose(err)
+			}
+		}
 		if l == nil && hasDeliveryOwner {
 			finish = closetrace.Start(ctx, "pending_delivery")
 			l, err = s.settlePendingEvents(ctx, run, pending, key, r)
 			finish(err)
 			if err != nil {
-				return r, s.failClose(ctx, ref, err)
+				return r, failClose(err)
 			}
 			adoptedPending = true
 		}
@@ -268,7 +327,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 			}
 			if err := s.closePendingTarget(ctx, run, pending); err != nil {
 				nativeReleaseFailed = true
-				return r, s.failClose(ctx, ref, err)
+				return r, failClose(err)
 			}
 			s.mu.Lock()
 			settled := openingSettled(pending)
@@ -278,7 +337,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 				closetrace.NativeReleased(ctx, true)
 			}
 			if !settled {
-				return r, s.failClose(ctx, ref, runtime.FailedPrecondition("original session responsibility remains unsettled"))
+				return r, failClose(runtime.FailedPrecondition("original session responsibility remains unsettled"))
 			}
 			closed, closeErr := s.closeWithoutHandle(ctx, ref, r, prior, true, true)
 			if closeErr == nil {
@@ -312,7 +371,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 			l.closeAttempt = nil
 		}
 		s.mu.Unlock()
-		return s.failClose(ctx, ref, cause)
+		return failClose(cause)
 	}
 
 	if guard == nil || adoptedPending {
@@ -489,6 +548,8 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 	l.processExited = pending.processExited
 	l.nativeClosed = pending.released
 	l.nativeCloseErr = nil
+	l.lastWorkState = workStateFromPersisted(r.Status)
+	l.workStateCaptured = true
 	l.err = errors.Join(l.err, pending.err)
 	for _, e := range facts {
 		l.queue.push(delivery{item: e})
@@ -628,10 +689,19 @@ func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane
 }
 
 func (s *Service) failClose(ctx context.Context, ref resource.SessionRef, cause error) error {
+	return s.failCloseWithWorkState(ctx, ref, cause, false, "")
+}
+
+func (s *Service) failCloseWithWorkState(ctx context.Context, ref resource.SessionRef, cause error, hasWorkState bool, captured events.SessionState) error {
 	if cause != nil {
 		closetrace.Warn(ctx, "Session close unsuccessful", "reason", closetrace.Outcome(cause))
 	}
 	if _, err := s.sessionStatus(ref, func(r *resource.Session) {
+		if hasWorkState {
+			r.Status.LastWorkState = captured
+		} else {
+			r.Status.LastWorkState = workStateFromPersisted(r.Status)
+		}
 		r.Status.State = "closing"
 		r.Status.Reason = sessionCloseFailed
 	}); err != nil {
