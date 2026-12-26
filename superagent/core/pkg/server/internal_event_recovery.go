@@ -27,6 +27,11 @@ type bindingRecoveryInput struct {
 	StopRuntime             bool   `json:"stopRuntime,omitempty"`
 }
 
+type bindingRecoveryFlight struct {
+	request sessionpkg.RecoveryRequest
+	done    chan struct{}
+}
+
 func (s *Server) recoverBindingInput(w http.ResponseWriter, r *http.Request, id string) {
 	if !s.authorizeOperator(w, r) {
 		return
@@ -48,11 +53,12 @@ func (s *Server) recoverBindingInput(w http.ResponseWriter, r *http.Request, id 
 }
 
 func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req sessionpkg.RecoveryRequest) {
+	explicitReplacement := req.Replacement.ExpectedConfigRevision != 0
 	if !triggeridentity.ValidIdentifier(req.OperationID) ||
 		req.SessionBindingID == "" || (req.Mode != "retry" && req.Mode != "replace" && req.Mode != "settle") ||
 		req.Mode == "retry" && req.StopRuntime ||
-		strings.TrimSpace(req.Reconciliation) == "" || len(req.Reconciliation) > 4096 || !req.AcceptPossibleDuplicate {
-		s.fail(w, model.Problem("invalid_argument", "operationId, sessionBindingId, retry/replace/settle, reconciliation and acknowledgement of possible duplication are required"))
+		len(req.Reconciliation) > 4096 || !explicitReplacement && (strings.TrimSpace(req.Reconciliation) == "" || !req.AcceptPossibleDuplicate) {
+		s.fail(w, model.Problem("invalid_argument", "invalid operationId, binding, mode or recovery acknowledgement"))
 		return
 	}
 	// Completed requests are reads, even while another operation owns the binding.
@@ -62,39 +68,37 @@ func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req 
 		return
 	}
 	if saved.Status == "completed" {
-		s.write(w, http.StatusOK, saved)
+		s.writeRecovery(w, saved)
 		return
 	}
-	if req.StopRuntime {
-		if !s.runtimeOperations.TryLock() {
-			s.fail(w, model.Problem("conflict", "Core has Session operations in flight; retry after they settle"))
-			return
-		}
-		defer s.runtimeOperations.Unlock()
-	} else {
-		if !s.runtimeOperations.TryRLock() {
-			s.fail(w, model.Problem("conflict", "Core is settling a Runtime"))
-			return
-		}
-		defer s.runtimeOperations.RUnlock()
-	}
-	if _, busy := s.bindingOperations.LoadOrStore(req.SessionBindingID, struct{}{}); busy {
-		s.fail(w, model.Problem("conflict", "binding has a Core operation in flight"))
-		return
-	}
-	defer s.bindingOperations.Delete(req.SessionBindingID)
-	current, _, _, err := s.store.bindingCredentials(r.Context(), req.SessionBindingID)
+	flight := &bindingRecoveryFlight{request: req, done: make(chan struct{})}
+	defer close(flight.done)
+	_, unlock, err := s.lockOperatorBinding(r.Context(), req.SessionBindingID, req.StopRuntime, flight)
 	if err != nil {
+		if explicitReplacement && errorCode(err) == "conflict" {
+			other, _ := s.bindingOperations.Load(req.SessionBindingID)
+			if pending, ok := other.(*bindingRecoveryFlight); ok && pending.request == req {
+				select {
+				case <-pending.done:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			replay, replayErr := readOperatorRecovery(r.Context(), s.store.database(), req)
+			if replayErr != nil {
+				s.fail(w, replayErr)
+				return
+			}
+			if replay.Status == "completed" {
+				s.writeRecovery(w, replay)
+				return
+			}
+		}
 		s.fail(w, err)
 		return
 	}
-	unlock, locked := s.store.trySessionLifecycle(current.SessionUID)
-	if !locked {
-		s.fail(w, model.Problem("conflict", "Session has input or cancellation in flight"))
-		return
-	}
 	defer unlock()
-	recovery, b, spec, err := s.store.beginRecovery(r.Context(), req)
+	recovery, b, err := s.store.beginRecovery(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -105,9 +109,9 @@ func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req 
 		operation := context.WithoutCancel(r.Context())
 		call, cancel := context.WithTimeout(operation, 7*time.Second)
 		if recovery.Mode == "retry" {
-			err = s.reconcileSession(call, b, spec, &recovery)
+			err = s.reconcileSession(call, b, &recovery)
 		} else {
-			err = s.reconcileRetirement(call, b, spec, &recovery)
+			err = s.reconcileRetirement(call, b, &recovery)
 		}
 		cancel()
 		if err == nil {
@@ -124,11 +128,15 @@ func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req 
 			return
 		}
 	}
-	s.write(w, http.StatusOK, recovery)
+	s.writeRecovery(w, recovery)
 }
 
 func recoveryPath(req sessionpkg.RecoveryRequest) string {
-	return "$." + model.CreationKey("recovery", req.SessionBindingID, req.OperationID)
+	kind := "recovery"
+	if req.Replacement.ExpectedConfigRevision != 0 {
+		kind = "replacement"
+	}
+	return "$." + model.CreationKey(kind, req.SessionBindingID, req.OperationID)
 }
 
 type recoveryReader interface {
@@ -157,111 +165,119 @@ func readOperatorRecovery(ctx context.Context, db recoveryReader, req sessionpkg
 	return saved, nil
 }
 
-func (s *Store) beginRecovery(ctx context.Context, req sessionpkg.RecoveryRequest) (sessionpkg.Recovery, sessionpkg.SessionBinding, resource.SessionSpec, error) {
+func (s *Store) beginRecovery(ctx context.Context, req sessionpkg.RecoveryRequest) (sessionpkg.Recovery, sessionpkg.SessionBinding, error) {
 	var r sessionpkg.Recovery
 	var b sessionpkg.SessionBinding
-	var spec resource.SessionSpec
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
-		return r, b, spec, storageError()
+		return r, b, storageError()
 	}
 	defer func() { _ = tx.Rollback() }()
 	// Another request may have committed between the HTTP lookup and admission.
 	r, err = readOperatorRecovery(ctx, tx, req)
 	if err != nil || r.Status == "completed" {
-		return r, b, spec, err
+		return r, b, err
 	}
 	b, err = readBindingByID(ctx, tx, req.SessionBindingID)
 	if err != nil {
-		return r, b, spec, err
+		return r, b, err
 	}
 	known := r.ID != ""
 	if known {
 		if b.Recovery == nil || b.Recovery.RecoveryRequest != req {
-			return r, b, spec, model.Problem("stale_binding", "recovery operation no longer owns this binding")
+			return r, b, model.Problem("stale_binding", "recovery operation no longer owns this binding")
 		}
 		r = *b.Recovery
 	}
+	explicitReplacement := req.Replacement.ExpectedConfigRevision != 0
+	if explicitReplacement {
+		if err := checkReplacementTarget(ctx, tx, b, req); err != nil {
+			return r, b, err
+		}
+	}
+	if b.State == "unassigned" {
+		if explicitReplacement && !known {
+			r = sessionpkg.Recovery{ID: req.OperationID, RecoveryRequest: req, CreatedAt: model.Now()}
+			if err := s.replaceUnassignedBinding(ctx, tx, b, &r); err != nil {
+				return r, b, err
+			}
+			return r, b, tx.Commit()
+		}
+		return r, b, model.Problem("failed_precondition", "binding has not been assigned work")
+	}
 	if b.RetiredAt != "" {
-		return r, b, spec, model.Problem("stale_binding", "binding was replaced")
+		return r, b, model.Problem("stale_binding", "binding was replaced")
 	}
 	suspended := b.State == "dormant" || b.HandoffPending && req.Mode == "settle"
 	if suspended {
 		if req.Mode == "retry" || b.Role == "router" {
-			return r, b, spec, model.Problem("failed_precondition", "dormant bindings require settlement or replacement")
+			return r, b, model.Problem("failed_precondition", "dormant bindings require settlement or replacement")
 		}
 		stopping := b.Stop != nil && (b.Stop.Status == "requested" || b.Stop.Status == "dispatching")
 		if stopping {
-			return r, b, spec, model.Problem("failed_precondition", "the binding's cancellation request is still queued or in flight")
+			return r, b, model.Problem("failed_precondition", "the binding's cancellation request is still queued or in flight")
 		}
 	} else {
 		if req.Mode == "settle" {
-			return r, b, spec, model.Problem("failed_precondition", "settle requires a dormant binding or pending handoff")
+			return r, b, model.Problem("failed_precondition", "settle requires a dormant binding or pending handoff")
 		}
 		if known && b.State != "recovering" {
-			return r, b, spec, model.Problem("stale_binding", "recovery operation no longer owns this binding")
+			return r, b, model.Problem("stale_binding", "recovery operation no longer owns this binding")
 		}
 	}
 	if !known && (b.ReplacementStarted || b.Recovery != nil && b.Recovery.Status == "reconciling") {
-		return r, b, spec, model.Problem("failed_precondition", "retry the in-flight recovery with its original operationId")
+		return r, b, model.Problem("failed_precondition", "retry the in-flight recovery with its original operationId")
 	}
-	spec, err = readBindingSpec(ctx, tx, b.ID)
-	if err != nil {
-		return r, b, spec, err
-	}
-	if req.Mode == "retry" && b.HandoffPending {
-		return r, b, spec, model.Problem("failed_precondition", "writer release required")
+	if req.Mode == "retry" && (b.HandoffPending || b.ConfigChange != nil) {
+		return r, b, model.Problem("failed_precondition", "writer release or configuration confirmation required")
 	}
 	if !known {
 		if req.Mode == "retry" {
-			if err := s.config.validateRetryTools(b, spec); err != nil {
-				return r, b, spec, err
-			}
 			retryable, err := hasOperatorRetryInput(ctx, tx, b)
 			if err != nil {
-				return r, b, spec, storageError()
+				return r, b, storageError()
 			}
 			if !retryable && b.State != "blocked" && b.State != "recovering" {
-				return r, b, spec, model.Problem("failed_precondition", "binding has no operator-retryable input on this Session")
+				return r, b, model.Problem("failed_precondition", "binding has no operator-retryable input on this Session")
 			}
 		}
 		r = sessionpkg.Recovery{ID: req.OperationID, RecoveryRequest: req, CreatedAt: model.Now(), Status: "reconciling", SessionID: b.SessionID, SessionUID: b.SessionUID}
-		if req.Mode == "replace" && participantReplacement(b.Role) {
+		if req.Mode == "replace" && participantReplacement(b.Role) && !explicitReplacement {
 			r.TargetRevision, err = replacementRevision(ctx, tx, b)
 			if err != nil {
-				return r, b, spec, err
+				return r, b, err
 			}
 		}
 		if err := putJSON(ctx, tx, `UPDATE session_bindings
  SET recovery_operations=json_insert(recovery_operations,?2,json(?3)) WHERE id=?1`, r, b.ID, recoveryPath(req)); err != nil {
-			return r, b, spec, err
+			return r, b, err
 		}
 		b.Recovery = &r
 		if !suspended {
 			b.State, b.NextAttemptAt = "recovering", ""
 		}
 		if err := saveBinding(ctx, tx, b); err != nil {
-			return r, b, spec, err
+			return r, b, err
 		}
 	}
-	return r, b, spec, tx.Commit()
+	return r, b, tx.Commit()
 }
 
 func (c Config) validateRetryTools(b sessionpkg.SessionBinding, spec resource.SessionSpec) error {
 	if !c.matchesSessionTools(b, spec) {
+		if c.codeModeConfigurationDiffers(b, spec) {
+			return model.Problem("failed_precondition", "Code Mode configuration changed; use replace")
+		}
 		return model.Problem("failed_precondition", "role MCP or remote computer configuration changed; use replace")
 	}
 	return nil
 }
 
-func (s *Server) reconcileSession(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, r *sessionpkg.Recovery) error {
+func (s *Server) reconcileSession(ctx context.Context, b sessionpkg.SessionBinding, r *sessionpkg.Recovery) error {
 	// An interrupted retry may predate a configuration change. Fail it through
 	// the normal recovery path so the Operator can start a new replacement.
-	if err := s.config.validateRetryTools(b, spec); err != nil {
-		return err
-	}
 	c, err := s.massClient()
 	if err != nil {
 		return model.Problem("unavailable", "cannot connect to massd")
@@ -269,8 +285,11 @@ func (s *Server) reconcileSession(ctx context.Context, b sessionpkg.SessionBindi
 	defer func() { _ = c.Close() }()
 	ref := bindingSessionRef(b)
 	var found resource.Session
-	if err := c.GetSession(ctx, ref, &found); err != nil || !sessionpkg.BindingMatches(b, spec, found) {
+	if err := c.GetSession(ctx, ref, &found); err != nil || !sessionpkg.BindingMatches(b, found) {
 		return model.Problem("failed_precondition", "cannot verify original Session identity and configuration in massd")
+	}
+	if err := s.config.validateRetryTools(b, found.Spec); err != nil {
+		return err
 	}
 	ref = resource.SessionRef{SessionID: found.Status.SessionID}
 	switch found.Status.State {
@@ -290,27 +309,29 @@ func (s *Server) reconcileSession(ctx context.Context, b sessionpkg.SessionBindi
 		if !sessionOwnsClose(found) {
 			return model.Problem("failed_precondition", "the original native Session owner is unconfirmed")
 		}
-		closed, err := closeOriginalSession(ctx, c, b, spec, ref)
+		closed, err := closeOriginalSession(ctx, c, b, ref)
 		if err != nil {
 			return err
 		}
 		r.ClosedResource = closed.Metadata.ResourceVersion
 	}
-	found, err = resumeOriginalSession(ctx, c, ref, b, spec)
+	found, err = resumeOriginalSession(ctx, c, ref, b)
 	if err != nil {
 		return err
 	}
 	r.ResumedResource = found.Metadata.ResourceVersion
 	r.SessionID, r.SessionUID = found.Status.SessionID, found.Metadata.UID
+	actual := observedBindingConfig(found)
+	r.ObservedConfig = &actual
 	return nil
 }
 
-func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.SessionRef, b sessionpkg.SessionBinding, spec resource.SessionSpec) (resource.Session, error) {
+func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.SessionRef, b sessionpkg.SessionBinding) (resource.Session, error) {
 	var resumed, found resource.Session
-	if err := c.ResumeSession(ctx, ref, &resumed); err != nil || !sessionpkg.BindingMatches(b, spec, resumed) {
+	if err := c.ResumeSession(ctx, ref, &resumed); err != nil || !sessionpkg.BindingMatches(b, resumed) {
 		return found, model.Problem("failed_precondition", "massd could not resume the verified original Session")
 	}
-	if err := c.GetSession(ctx, ref, &found); err != nil || !sessionpkg.BindingMatches(b, spec, found) || !ownedOnlineSession(found) {
+	if err := c.GetSession(ctx, ref, &found); err != nil || !sessionpkg.BindingMatches(b, found) || !ownedOnlineSession(found) {
 		return found, model.Problem("failed_precondition", "massd did not confirm the resumed Session binding")
 	}
 	return found, nil
@@ -331,13 +352,13 @@ func sessionOwnsClose(session resource.Session) bool {
 	return ownedOnlineSession(session) || session.Status.State == "closing" && session.Status.AppliedGeneration != 0
 }
 
-func closeOriginalSession(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, spec resource.SessionSpec, ref resource.SessionRef) (resource.Session, error) {
+func closeOriginalSession(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, ref resource.SessionRef) (resource.Session, error) {
 	var closed resource.Session
-	if err := c.CloseSession(ctx, ref, &closed); err != nil || closed.Status.State != "offline" || !sessionpkg.BindingMatches(b, spec, closed) {
+	if err := c.CloseSession(ctx, ref, &closed); err != nil || closed.Status.State != "offline" || !sessionpkg.BindingMatches(b, closed) {
 		return closed, model.Problem("failed_precondition", "massd did not confirm close of the original Session")
 	}
 	var readback resource.Session
-	if err := c.GetSession(ctx, ref, &readback); err != nil || readback.Status.State != "offline" || !sessionpkg.BindingMatches(b, spec, readback) {
+	if err := c.GetSession(ctx, ref, &readback); err != nil || readback.Status.State != "offline" || !sessionpkg.BindingMatches(b, readback) {
 		return readback, model.Problem("failed_precondition", "original Session is not verified offline after close")
 	}
 	return readback, nil
@@ -352,7 +373,7 @@ func ownedOnlineSession(session resource.Session) bool {
 	}
 }
 
-func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, r *sessionpkg.Recovery) error {
+func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBinding, r *sessionpkg.Recovery) error {
 	if b.PreviousOwnerUnknown {
 		return model.Problem("failed_precondition", "a previously unreachable native owner remains unconfirmed after same-binding recovery")
 	}
@@ -367,7 +388,7 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 	defer func() { _ = c.Close() }()
 	ref := bindingSessionRef(b)
 	var found resource.Session
-	if err := c.GetSession(ctx, ref, &found); err != nil || !sessionpkg.BindingMatches(b, spec, found) {
+	if err := c.GetSession(ctx, ref, &found); err != nil || !sessionpkg.BindingMatches(b, found) {
 		return model.Problem("failed_precondition", "cannot verify original Session identity and configuration in massd")
 	}
 	if found.Status.State == "unknown" || found.Status.State == "opening" {
@@ -380,6 +401,8 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 	}
 	if verifiedIsolation(b, found, targetRuntime) {
 		r.Close, r.ClosedResource = b.Close, b.Close.ResourceVersion
+		actual := observedBindingConfig(found)
+		r.ObservedConfig = &actual
 		return nil
 	}
 	onlineLocal := appliedLocalRuntime(b, found, targetRuntime)
@@ -389,7 +412,12 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 	}
 	var method string
 	var reusable bool
+	var releaseVersion string
 	switch {
+	case found.Status.State == "offline" && b.RuntimeVersion != "" && boundLocalRuntime(b, targetRuntime) &&
+		targetRuntime.Status.State == "stopped" &&
+		(found.Status.Reason == resource.SessionReasonOwnerReleased || sessionpkg.ResumeRecoveryMissing(found)):
+		method = stoppedRuntimeUID + targetRuntime.Metadata.UID
 	case r.StopRuntime:
 		if b.RuntimeUID != "" && (targetRuntime.Metadata.UID != b.RuntimeUID || found.Status.State == "offline" && targetRuntime.Metadata.ResourceVersion != b.RuntimeVersion) {
 			return model.Problem("failed_precondition", "current Runtime cannot prove ownership of the original Session")
@@ -402,22 +430,31 @@ func (s *Server) reconcileRetirement(ctx context.Context, b sessionpkg.SessionBi
 		}
 		method = "runtime_stopped"
 	case targetRuntime.Spec.Type == "claude" && (goruntime.GOOS == "darwin" || goruntime.GOOS == "linux"):
-		// Only an online applied Session proves there is a native process handle
-		// to close. The Claude local driver waits for native process cleanup.
-		if !sessionOwnsClose(found) {
+		switch {
+		case sessionOwnsClose(found):
+			release, err := closeOwnedWriter(ctx, c, b, found)
+			if err != nil {
+				return err
+			}
+			releaseVersion = release.ResourceVersion
+		case found.Status.State == "offline" && found.Status.Reason == resource.SessionReasonOwnerReleased &&
+			found.Metadata.ResourceVersion != "" && b.RuntimeVersion != "" && b.RuntimeVersion == targetRuntime.Metadata.ResourceVersion &&
+			targetRuntime.Status.State == "running" && targetRuntime.Status.AppliedGeneration == targetRuntime.Metadata.Generation:
+			releaseVersion = found.Metadata.ResourceVersion
+		default:
 			return model.Problem("failed_precondition", "cannot confirm Claude owns a native process for this Session")
-		}
-		if _, err := closeOriginalSession(ctx, c, b, spec, ref); err != nil {
-			return err
 		}
 		method, reusable = "native_session_closed", true
 	default:
 		return model.Problem("failed_precondition", "Session close alone does not establish Runtime process release; opt in to stopping the shared local Runtime")
 	}
-	if err := c.GetSession(ctx, ref, &found); err != nil || found.Status.State != "offline" || !sessionpkg.BindingMatches(b, spec, found) {
+	if err := c.GetSession(ctx, ref, &found); err != nil || found.Status.State != "offline" || !sessionpkg.BindingMatches(b, found) ||
+		releaseVersion != "" && found.Metadata.ResourceVersion != releaseVersion {
 		return model.Problem("failed_precondition", "original Session identity was not verified offline after release")
 	}
 	r.SessionID, r.SessionUID = found.Status.SessionID, found.Metadata.UID
+	actual := observedBindingConfig(found)
+	r.ObservedConfig = &actual
 	r.ClosedResource = found.Metadata.ResourceVersion
 	r.Close = &sessionpkg.BindingClose{At: model.Now(), ResourceVersion: r.ClosedResource, Method: method, Reusable: reusable}
 	if r.StopRuntime {
@@ -473,6 +510,11 @@ func (s *Store) completeRecovery(ctx context.Context, b sessionpkg.SessionBindin
 	if current.Recovery == nil || current.Recovery.RecoveryRequest != r.RecoveryRequest || current.Recovery.Status == "completed" {
 		return r, model.Problem("stale_binding", "binding has a newer recovery operation")
 	}
+	if r.Replacement.ExpectedConfigRevision != 0 {
+		if err := checkOperatorWork(ctx, tx, current, r.Replacement.ExpectedConfigRevision); err != nil {
+			return r, err
+		}
+	}
 	if r.Mode == "replace" && participantReplacement(b.Role) {
 		if !sameBinding(current, b) || current.Generation != b.Generation || current.StartEventID != b.StartEventID ||
 			current.Stop != nil && (current.Stop.Status == "requested" || current.Stop.Status == "dispatching") {
@@ -489,6 +531,10 @@ func (s *Store) completeRecovery(ctx context.Context, b sessionpkg.SessionBindin
 		}
 	}
 	b = current
+	if participantReplacement(b.Role) && r.ObservedConfig != nil {
+		setConfirmedConfig(&b, *r.ObservedConfig)
+		b.ConfigChange = nil
+	}
 	if r.Mode != "retry" {
 		b.Close = r.Close
 		if r.SessionID != "" {
@@ -590,7 +636,9 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.Ses
 	if err := saveBinding(ctx, tx, b); err != nil {
 		return err
 	}
-	next, err := s.createRoleBinding(ctx, tx, b.Role, b.OwnerID, b.Workspace, at, b.Generation+1, b)
+	previous := b
+	previous.RuntimeRef, previous.Config = replacementConfig(b, r)
+	next, err := s.createRoleBinding(ctx, tx, b.Role, b.OwnerID, b.Workspace, at, b.Generation+1, previous)
 	if err != nil {
 		return err
 	}
@@ -628,7 +676,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b sessionpkg.Ses
 
 // Commit the candidate and revoke the predecessor together, before publishing
 // credentials or issuing Create. A restart runs normal pending preparation,
-// which looks up the durable name and verifies the entire saved request.
+// which looks up the durable name and verifies the creation evidence.
 func (s *Store) replaceSession(ctx context.Context, b sessionpkg.SessionBinding, revision int, release sessionpkg.BindingClose) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -656,6 +704,10 @@ func (s *Store) replaceSession(ctx context.Context, b sessionpkg.SessionBinding,
 	}
 	current.Close = &release
 	r.Resume = b.Recovery.Resume
+	r.ObservedConfig = b.Recovery.ObservedConfig
+	if r.ObservedConfig != nil {
+		setConfirmedConfig(&current, *r.ObservedConfig)
+	}
 	r.Status, r.CompletedAt, r.Close, r.ClosedResource = "completed", model.Now(), &release, release.ResourceVersion
 	if current.Role == "ticket" {
 		if err := s.installTicketReplacement(ctx, tx, ticket, current, r); err != nil {
@@ -697,6 +749,8 @@ func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket
 	at := model.Now()
 	retireBinding(&current, at)
 	next := s.newTicketBinding(ticket, at, start, current.Generation+1)
+	next.RuntimeRef, next.Config = replacementConfig(current, r)
+	next.State = "pending"
 	if terminal(ticket.Status) || ticket.Status == "pending" {
 		next.State = "dormant"
 	}
@@ -708,10 +762,12 @@ func (s *Store) installTicketReplacement(ctx context.Context, tx *sql.Tx, ticket
 	if _, err := s.insertBinding(ctx, tx, next, current); err != nil {
 		return err
 	}
-	ticket.CurrentSessionBindingID = next.ID
-	ticket.Revision++
-	if err := ticketpkg.Save(ctx, tx, &ticket); err != nil {
-		return err
+	if r.Replacement.ExpectedConfigRevision == 0 {
+		ticket.CurrentSessionBindingID = next.ID
+		ticket.Revision++
+		if err := ticketpkg.Save(ctx, tx, &ticket); err != nil {
+			return err
+		}
 	}
 	return enqueueReplacementHandoff(ctx, tx, next)
 }

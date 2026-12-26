@@ -22,6 +22,14 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticke
 	if b.State == "revoked" || b.OwnerID != ticket.ID || b.IssueID != ticket.IssueID {
 		return b, model.Problem("stale_binding", "Ticket Session no longer owns the current Ticket")
 	}
+	if b.State == "unassigned" {
+		retireBinding(&b, at)
+		b.RetiredReason = "unassigned_terminal"
+		if err := supersedeTicketBindingEvents(ctx, tx, ticket.ID); err != nil {
+			return b, err
+		}
+		return b, saveBinding(ctx, tx, b)
+	}
 	var dispatched bool
 	if b.Close == nil {
 		err = tx.QueryRowContext(ctx, `SELECT ? OR EXISTS (SELECT 1 FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=?
@@ -60,8 +68,8 @@ func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (
 
 func (s *Store) ticketHandoffRevision(ctx context.Context, b sessionpkg.SessionBinding) (int, error) {
 	var revision int
-	err := s.database().QueryRowContext(ctx, `SELECT json_extract(body,'$.revision') FROM tickets
- WHERE id=? AND issue_id=? AND `+ticketBindingID+`=?
+	err := s.database().QueryRowContext(ctx, `SELECT revision FROM work_items
+ WHERE type='ticket' AND id=? AND parent_id=? AND `+ticketBindingID+`=?
  AND NOT EXISTS(SELECT 1 FROM session_bindings WHERE role='ticket' AND owner_id=?
  AND json_extract(body,'$.stop.status') IN ('requested','dispatching'))`,
 		b.OwnerID, b.IssueID, b.ID, b.OwnerID).Scan(&revision)
@@ -89,7 +97,7 @@ func (s *Store) claimStop(ctx context.Context, bindingID string) (sessionpkg.Sto
 	return stop, tx.Commit()
 }
 
-func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
+func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBinding) {
 	if b.SessionUID != "" {
 		if _, busy := s.store.sessionInputs.LoadOrStore(b.SessionUID, struct{}{}); busy {
 			return
@@ -101,7 +109,7 @@ func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBin
 		return
 	}
 	if b.PreparationStarted {
-		s.dispatchStop(call, b, spec, &stop, func() bool {
+		s.dispatchStop(call, b, &stop, func() bool {
 			valid, err := s.store.stopTargetCurrent(call, b, stop)
 			return err == nil && valid
 		})
@@ -150,7 +158,7 @@ func stopReadbackDue(stop *sessionpkg.StopRequest) bool {
 		(stop.ObservationGap == "core_stopped_before_stop_settlement" || stop.ObservedAt <= after(-stopReadbackDelay))
 }
 
-func (s *Server) observeUnknownStop(ctx, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) {
+func (s *Server) observeUnknownStop(ctx, call context.Context, b sessionpkg.SessionBinding) {
 	stop := *b.Stop
 	valid, err := s.store.stopTargetCurrent(ctx, b, stop)
 	switch {
@@ -163,7 +171,7 @@ func (s *Server) observeUnknownStop(ctx, call context.Context, b sessionpkg.Sess
 		if c, err := s.massClient(); err == nil {
 			defer func() { _ = c.Close() }()
 			var found resource.Session
-			if c.GetSession(call, bindingSessionRef(b), &found) == nil && sessionpkg.BindingMatches(b, spec, found) {
+			if c.GetSession(call, bindingSessionRef(b), &found) == nil && sessionpkg.BindingMatches(b, found) {
 				stillCurrent, err := s.store.stopTargetCurrent(ctx, b, stop)
 				if err == nil && stillCurrent {
 					stop.SessionState = string(found.Status.State)
@@ -199,7 +207,7 @@ func (s *Store) finishStop(ctx context.Context, bindingID string, stop sessionpk
 	return err
 }
 
-func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, stop *sessionpkg.StopRequest, current func() bool) {
+func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, stop *sessionpkg.StopRequest, current func() bool) {
 	stop.Status = "blocked"
 	c, err := s.massClient()
 	if err != nil {
@@ -216,7 +224,7 @@ func (s *Server) dispatchStop(ctx context.Context, b sessionpkg.SessionBinding, 
 		}
 		return
 	}
-	if !sessionpkg.BindingMatches(b, spec, session) {
+	if !sessionpkg.BindingMatches(b, session) {
 		stop.ErrorCode = "session_configuration_conflict"
 		return
 	}

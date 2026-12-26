@@ -96,7 +96,7 @@ test('Diagnostic messages keep other scopes separate from the Thread search', as
 
 test('Session search keeps IME drafts and restores applied filters on Escape and history navigation', async ({ page }) => {
   const filters = new URLSearchParams({
-    role: 'ticket', group: 'issue', issueId: 'mass-i20', ticketId: 'mass-t20', returnTo: '/console/board?filter=all',
+    role: 'ticket', group: 'issue', issueId: 'mass-i20', ticketId: 'mass-i20-t24', returnTo: '/console/board?filter=all',
   })
   const href = routing + '/console/sessions?' + filters
   await page.goto(href)

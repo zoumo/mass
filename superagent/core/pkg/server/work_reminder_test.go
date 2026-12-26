@@ -72,12 +72,13 @@ func TestTerminalIdleRecheckReleasesWatcherForRecovery(t *testing.T) {
 		Spec:     spec,
 		Status:   resource.SessionStatus{SessionID: "session", State: events.Idle, AppliedGeneration: 3},
 	}
+	binding.IdentityDigest = sessionpkg.SpecDigest(spec, true)
 	watch := &ticketWatch{}
 	server := &Server{}
 	server.ticketWatches.Store(binding.ID, watch)
 
 	session.Spec.Archived = true
-	require.True(t, terminalTicketIdleEligibility(binding, spec, session))
+	require.True(t, terminalTicketIdleEligibility(binding, session))
 	server.stopTicketWatchIfCurrent(binding.ID, watch, watch.gen)
 	_, live := server.ticketWatches.Load(binding.ID)
 	require.False(t, live)
@@ -159,19 +160,17 @@ func readyReminderTicket(t *testing.T) (*Server, sessionpkg.SessionBinding) {
 	server, _ := startCoreResourceFixture(t)
 	ctx := t.Context()
 	store := server.store
-	_, err := store.database().ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES('now','{"id":"mass-i1","status":"active"}','issue','');
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,'now','{"id":"mass-i1-t1","issueId":"mass-i1","status":"active","currentSessionBindingId":"current"}','ticket','')`)
+	_, err := store.database().ExecContext(ctx, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue',NULL,'','','active',1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','issue'),
+ ('ticket','mass-i1','','','active',1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','ticket')`)
 	require.NoError(t, err)
-	b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t1", IssueID: "mass-i1", TicketID: "mass-i1-t1", State: "ready", SessionID: "session", SessionUID: "uid", StartEventID: "B", Generation: 2}
+	b := sessionpkg.SessionBinding{ID: "current", Role: "ticket", OwnerID: "mass-i1-t2", IssueID: "mass-i1", TicketID: "mass-i1-t2", State: "ready", SessionID: "session", SessionUID: "uid", StartEventID: "B", Generation: 2}
 	body, err := json.Marshal(b)
 	require.NoError(t, err)
-	_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES('current','ticket','mass-i1-t1',2,'now','current','{}','ready',?)`, string(body))
+	_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ VALUES('current','ticket','mass-i1-t2',2,'now','current','ready',?)`, string(body))
 	require.NoError(t, err)
 	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
- VALUES('B','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent',
+ VALUES('B','ticket_session_started','issue','mass-i1','ticket','mass-i1-t2','now',1,'sent',
  '[{"id":"second","bindingId":"current","sessionId":"session","sessionUid":"uid","outcome":"delivered"}]')`)
 	require.NoError(t, err)
 	return server, b
@@ -317,6 +316,7 @@ func idleUsageFixture(t *testing.T) (*Server, sessionpkg.SessionBinding, *idleUs
 	t.Helper()
 	s, b := readyReminderTicket(t)
 	b.Namespace, b.Name = "default", "ticket"
+	b.IdentityDigest = sessionpkg.SpecDigest(resource.SessionSpec{}, true)
 	broadcast, err := events.NewBroadcast(b.Namespace, b.Name, b.SessionID, 32)
 	require.NoError(t, err)
 	api := &idleUsageAPI{broadcast: broadcast}
@@ -344,7 +344,7 @@ func idleUsageFixture(t *testing.T) (*Server, sessionpkg.SessionBinding, *idleUs
 
 func TestTicketIdleReminderSurvivesContextUsageUpdates(t *testing.T) {
 	s, b, api, count := idleUsageFixture(t)
-	w := s.prepareTicketWatch(t.Context(), b, resource.SessionSpec{})
+	w := s.prepareTicketWatch(t.Context(), b)
 	require.NotNil(t, w.sub)
 	w.eventID = b.StartEventID
 	s.startTicketWatch(t.Context(), b, w, true)
@@ -359,7 +359,7 @@ func TestTicketIdleReminderSurvivesContextUsageUpdates(t *testing.T) {
 func TestTicketIdleReminderDrainsQueuedStateChanges(t *testing.T) {
 	s, b, api, count := idleUsageFixture(t)
 	ctx := t.Context()
-	w := s.prepareTicketWatch(ctx, b, resource.SessionSpec{})
+	w := s.prepareTicketWatch(ctx, b)
 	require.NotNil(t, w.sub)
 	defer w.close()
 	w.eventID = b.StartEventID
@@ -392,7 +392,7 @@ func TestTicketIdleReminderDrainsQueuedStateChanges(t *testing.T) {
 
 	require.Len(t, s.ticketObservationCandidates(ctx), 1)
 	started := time.Now()
-	s.resumeTicketObservation(ctx, ctx, b, resource.SessionSpec{})
+	s.resumeTicketObservation(ctx, ctx, b)
 	require.Eventually(t, func() bool { return count() == 1 }, 3*time.Second, time.Millisecond)
 	require.GreaterOrEqual(t, time.Since(started), s.config.IdleReminderDelay)
 	s.ticketWatchGroup.Wait()

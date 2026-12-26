@@ -26,7 +26,7 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
-const currentCoreSchemaVersion = 41
+const currentCoreSchemaVersion = 42
 
 func TestCutoverDefaultAndSchema(t *testing.T) {
 	f := corefixture.New(t)
@@ -45,14 +45,14 @@ func TestCutoverDefaultAndSchema(t *testing.T) {
 const dropStartupQueryIndexes = dropTicketQueryIndexes + `
 DROP INDEX session_bindings_pending;
 DROP INDEX session_bindings_ready_owner;
-DROP INDEX issues_created_at;`
+DROP INDEX work_items_type_created;`
 
 func assertStartupQueryIndexes(t *testing.T, db *sql.DB, want int) {
 	t.Helper()
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_schema
  WHERE type='index' AND name IN ('session_bindings_pending','session_bindings_ready_owner',
- 'issues_created_at','tickets_issue_status','tickets_unfinished')`).Scan(&count))
+ 'work_items_type_created','work_items_parent_status_created','work_items_unfinished')`).Scan(&count))
 	require.Equal(t, want, count)
 }
 
@@ -89,7 +89,7 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 }
 
 func TestCutoverRejectsPriorSchemasWithoutWriting(t *testing.T) {
-	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40} {
+	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			f := corefixture.New(t)
 			require.NoError(t, os.MkdirAll(f.Data, 0o700))
@@ -191,6 +191,27 @@ func TestCutoverSchemaRejectsUnsupportedWALVersion(t *testing.T) {
 	require.Equal(t, 40, version)
 }
 
+func assertCoreSchemaTables(t *testing.T, db *sql.DB, traceTablePresent bool) {
+	t.Helper()
+	expected := []string{
+		"internal_events", "outbox", "scheduled_tasks", "session_bindings", "thread_subscriptions", "threads", "trigger_messages", "work_items",
+	}
+	if traceTablePresent {
+		expected = append(expected, "trace_associations")
+	}
+	rows, err := db.QueryContext(t.Context(), "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rows.Close()) }()
+	var tables []string
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		tables = append(tables, name)
+	}
+	require.NoError(t, rows.Err())
+	require.ElementsMatch(t, expected, tables)
+}
+
 func assertCutoverSchema(t *testing.T, path string) {
 	t.Helper()
 	require.FileExists(t, path)
@@ -201,6 +222,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
 	require.Equal(t, currentCoreSchemaVersion, version)
 	assertStartupQueryIndexes(t, db, 5)
+	assertCoreSchemaTables(t, db, false)
 	check := func(query string, expected []string) {
 		rows, err := db.QueryContext(t.Context(), query)
 		require.NoError(t, err)
@@ -215,13 +237,15 @@ func assertCutoverSchema(t *testing.T, path string) {
 		require.Equal(t, expected, values)
 		t.Logf("%s -> %v", query, values)
 	}
-	check("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-		[]string{"internal_events", "issues", "outbox", "scheduled_tasks", "session_bindings", "thread_subscriptions", "threads", "tickets", "trigger_messages"})
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
-	check("SELECT name FROM pragma_table_info('tickets') WHERE name='report_creations'", nil)
+	check(`SELECT name FROM pragma_table_xinfo('work_items')
+ WHERE name IN ('body','creation_digest','number','ticket_number','report_creations','ticket_template','ticket_execution_profile')`, nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "author_kind", "author_id"})
 	check("SELECT name FROM pragma_table_xinfo('session_bindings') ORDER BY cid",
-		[]string{"seq", "id", "role", "owner_id", "generation", "created_at", "token", "spec", "state", "next_attempt_at", "body", "recovery_operations", "session_id", "session_uid", "retired_at", "retired_reason"})
+		[]string{
+			"seq", "id", "role", "owner_id", "generation", "created_at", "token", "state", "next_attempt_at",
+			"body", "owner_type", "recovery_operations", "runtime_ref", "session_id", "session_uid", "retired_at", "retired_reason",
+		})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "route_key", "route_result", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
 	check(`SELECT name||':'||hidden FROM pragma_table_xinfo('scheduled_tasks') ORDER BY cid`,
@@ -234,8 +258,11 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check(`SELECT m.name||'.'||f."from"||' -> '||f."table"||'.'||f."to"
  FROM sqlite_schema m,pragma_foreign_key_list(m.name) f WHERE m.type='table' ORDER BY 1`,
 		[]string{
-			"outbox.message_id -> trigger_messages.id", "scheduled_tasks.owner_id -> issues.id", "thread_subscriptions.issue_id -> issues.id", "thread_subscriptions.thread_id -> threads.id", "tickets.issue_id -> issues.id",
+			"outbox.message_id -> trigger_messages.id", "scheduled_tasks.owner_id -> work_items.id", "scheduled_tasks.owner_type -> work_items.type",
+			"session_bindings.owner_id -> work_items.id", "session_bindings.owner_type -> work_items.type",
+			"thread_subscriptions.issue_id -> work_items.id", "thread_subscriptions.issue_type -> work_items.type", "thread_subscriptions.thread_id -> threads.id",
 			"trigger_messages.scheduled_task_id -> scheduled_tasks.id", "trigger_messages.thread_id -> threads.id",
+			"work_items.parent_id -> work_items.id", "work_items.parent_type -> work_items.type",
 		})
 	check(`SELECT "table" FROM pragma_foreign_key_check`, nil)
 	db.SetMaxOpenConns(1)

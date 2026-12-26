@@ -82,7 +82,7 @@ func TestThreadResourceEscapedID(t *testing.T) {
 func TestInternalEventResourceMessageFilter(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
 	_, err := s.store.database().ExecContext(t.Context(), `
-INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{"title":"Saved Issue"}','fixture','');
+INSERT INTO work_items(type,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue','Saved Issue','','active',1,'2026-01-01','2026-01-01','fixture');
 INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,internal_info,refs,created_at,delivery_status) VALUES
  ('original','routed_message','router','router','issue','mass-i1',1,'{"text":"delivery"}',
  '[{"kind":"trigger_message","id":"message-1"}]','2026-01-02','sent'),

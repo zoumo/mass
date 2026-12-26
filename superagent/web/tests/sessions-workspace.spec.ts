@@ -11,6 +11,78 @@ const sessionHref = (id: string) => `/console/sessions?${new URLSearchParams({ i
 const readOnlyQuery = (entry: Entry, sessionUid = entry.sessionUid) =>
   new URLSearchParams({ view: 'workspace', sessionId: entry.sessionId, sessionUid })
 
+test('a Ticket follows its recorded parent across pages and observes binding changes read-only', async ({ page }) => {
+  const primary = { id: 'mass-i1', title: 'Primary work', status: 'active', createdAt: '2026-12-25T01:00:00Z' }
+  const secondary = { ...primary, id: 'mass-i3', title: 'Other work' }
+  const ticket = { id: 'mass-i1-t6', title: 'Pending verification', issueId: primary.id, status: 'pending',
+    createdAt: '2026-12-25T02:00:00Z', currentSessionBindingId: 'ticket-binding' }
+  const other = { ...ticket, id: 'mass-i3-t5', title: 'Other verification', issueId: secondary.id,
+    currentSessionBindingId: 'other-binding' }
+  let binding = { id: ticket.currentSessionBindingId, role: 'ticket', issueId: primary.id, issueTitle: primary.title,
+    ownerId: ticket.id, ownerTitle: ticket.title, current: true, state: 'unassigned', activityAt: ticket.createdAt,
+    runtimeRef: 'codex', config: { model: 'initial-model', effort: 'medium' }, configRevision: 1 }
+  const otherBinding = { ...binding, id: other.currentSessionBindingId, issueId: secondary.id, issueTitle: secondary.title,
+    ownerId: other.id, ownerTitle: other.title }
+  await page.route('**/apis/core/v1/issues/mass-i1', route => route.fulfill({ json: primary }))
+  await page.route('**/apis/core/v1/issues/mass-i1/activity?*', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/apis/core/v1/tickets?*', route => route.fulfill({ json: { items: [ticket] } }))
+  await page.route('**/apis/core/v1/internal-events?*', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/apis/core/v1/tickets/mass-i1-t6?*', route => route.fulfill({ json: ticket }))
+  await page.route(url => url.pathname === bindingPath(binding.id), route => route.fulfill({ json: binding }))
+  const reads: URLSearchParams[] = []
+  await page.route('**/apis/core/v1/session-bindings?*', route => {
+    const query = new URL(route.request().url()).searchParams
+    if (query.get('view') !== 'workspace') return route.fulfill({ json: { items: [binding] } })
+    reads.push(query)
+    const search = query.get('search')
+    const matches = search ? binding.ownerId.includes(search) : true
+    const items = query.has('cursor') || search ? (matches ? [binding] : []) : [otherBinding]
+    return route.fulfill({ json: { items, nextCursor: !query.has('cursor') && !search ? 'next' : undefined } })
+  })
+  const writes: string[] = []
+  const sessionReads: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (/\/(config|replacements)$/.test(path)) writes.push(path)
+    if (path.startsWith(bindingPath(binding.id) + '/')) sessionReads.push(path)
+  })
+  await page.goto('/console/ticket?id=' + ticket.id)
+  await expect(page.getByRole('region', { name: '父 Issue' }).getByRole('link')).toHaveText(/Primary work/)
+  await expect(page.getByRole('region', { name: '执行配置' })).toContainText('initial-model')
+  await page.getByRole('link', { name: '查看待派发绑定' }).click()
+  const summary = page.getByRole('complementary', { name: 'Session 摘要' })
+  await expect(summary).toContainText('待派发')
+  await expect(summary).toContainText('initial-model')
+  await expect(summary.getByRole('link', { name: primary.title })).toHaveAttribute('href', /\/console\/issue\?id=mass-i1&/)
+  await expect(summary.getByRole('link', { name: ticket.title })).toHaveAttribute('href', /id=mass-i1-t6&issueId=mass-i1/)
+  const sidebar = page.getByRole('complementary', { name: 'Session 列表' })
+  await expect(sidebar.getByRole('link', { name: /Pending verification/ })).toBeVisible()
+  await expect(sidebar.getByText(secondary.title)).toHaveCount(0)
+  expect(reads.map(query => query.get('cursor'))).toContain('next')
+  await sidebar.getByRole('button', { name: '搜索 Session 名称或 ID' }).click()
+  const search = sidebar.getByRole('searchbox', { name: '搜索 Session 名称或 ID' })
+  await search.fill(ticket.id)
+  await search.press('Enter')
+  await expect(sidebar.getByRole('link', { name: /Pending verification/ })).toBeVisible()
+  await expect.poll(() => reads.some(query => query.get('search') === ticket.id)).toBe(true)
+  await page.getByRole('link', { name: '返回所属对象' }).click()
+  await expect(page).toHaveURL('/console/ticket?id=' + ticket.id)
+  expect(sessionReads).toEqual([])
+
+  const online = { ...binding, state: 'ready', sessionId: 'session-id', sessionUid: 'session-uid',
+    config: { model: 'confirmed-model', effort: 'high' }, configRevision: 2,
+    configChange: { status: 'outcome_unknown', field: 'model', value: 'requested-model' } }
+  binding = online
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  const configuration = page.getByRole('region', { name: '执行配置' })
+  await expect(configuration).toContainText('confirmed-model')
+  await expect(configuration).toContainText('配置变更待确认')
+  await expect(configuration).toContainText('requested-model')
+  await expect(configuration.getByRole('button')).toHaveCount(0)
+  await expect(configuration.getByRole('textbox')).toHaveCount(0)
+  expect(writes).toEqual([])
+})
+
 async function entries(request: APIRequestContext): Promise<Entry[]> {
   const response = await request.get(collection + '?view=workspace')
   expect(response.ok()).toBeTruthy()

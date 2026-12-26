@@ -336,7 +336,7 @@ func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) 
 	require.NoError(t, mass.GetSession(t.Context(), ref, &original))
 	require.Empty(t, corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+binding.ID).SessionID)
 	require.NoFileExists(t, filepath.Join(project, original.Status.SessionID+".jsonl"))
-	stopRouterRuntime(t, mass, sessionpkg.SessionBinding{ExecutionProfile: binding.ExecutionProfile, SessionID: original.Status.SessionID})
+	stopRouterRuntime(t, mass, sessionpkg.SessionBinding{RuntimeRef: binding.RuntimeRef, SessionID: original.Status.SessionID})
 	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-before-first-ready"))
 	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
 	holdReads.Store(false)
@@ -371,7 +371,6 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 			fixture, _ := routerClaudeFixture(t, proxy, workspace)
 			process := fixture.Start()
 			original := corefixture.WaitBinding(t, process, "router", "", "ready")
-			require.False(t, original.DisableNativeEvents)
 			delivered := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-before-restart"))
 			corefixture.WaitRouteStatus(t, process, delivered.EventID, "sent")
 			transcript := filepath.Join(project, original.SessionID+".jsonl")
@@ -419,7 +418,6 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 
 			holdResume.Store(false)
 			ready := corefixture.WaitBinding(t, process, "router", "", "ready")
-			require.Equal(t, !scenario.restore, ready.DisableNativeEvents)
 			var active resource.Session
 			require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: ready.SessionID}, &active))
 			require.Equal(t, !scenario.restore, active.Spec.DisableNativeEvents)
@@ -435,7 +433,6 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 				require.Len(t, corefixture.Bindings(t, process), 2)
 				retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+original.ID)
 				require.Equal(t, "revoked", retired.State)
-				require.False(t, retired.DisableNativeEvents)
 				require.NotNil(t, retired.Close)
 				var released resource.Session
 				require.NoError(t, mass.GetSession(t.Context(), ref, &released))

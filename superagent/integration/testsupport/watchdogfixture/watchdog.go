@@ -102,14 +102,13 @@ func SeedReplies(t *testing.T, db *sql.DB) {
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES(?1,'{"title":"Fixture Issue","status":"active"}','fixture','')`, at.Format(time.RFC3339Nano))
+	_, err = tx.ExecContext(ctx, `INSERT INTO work_items(type,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue','Fixture Issue','','active',1,?1,?1,'fixture')`, at.Format(time.RFC3339Nano))
 	require.NoError(t, err)
 	for n := 1; n <= 10; n++ {
-		id := fmt.Sprintf("mass-i1-t%d", n)
+		id := fmt.Sprintf("mass-i1-t%d", n+1)
 		binding, event := "binding-"+id, fmt.Sprintf("evt-%d", n)
 		ticket := ticketpkg.Ticket{
-			ID: id, IssueID: "mass-i1", Status: "active", Title: "Verify output", Template: "default", CurrentSessionBindingID: binding,
+			ID: id, IssueID: "mass-i1", Status: "active", Title: "Verify output", CurrentSessionBindingID: binding,
 			CreatedAt: at.Format(time.RFC3339Nano), UpdatedAt: at.Format(time.RFC3339Nano),
 		}
 		sent, status, recipient := at, "sent", "mass-i1"
@@ -135,13 +134,10 @@ func SeedReplies(t *testing.T, db *sql.DB) {
 		case 10:
 			ticket.CurrentSessionBindingID = "replacement-binding"
 		}
-		body, err := json.Marshal(ticket)
+		_, err = tx.ExecContext(ctx, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('ticket','mass-i1',?1,'',?2,1,?3,?3,?4)`, ticket.Title, ticket.Status, ticket.CreatedAt, id)
 		require.NoError(t, err)
-		_, err = tx.ExecContext(ctx, `INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES('mass-i1',?1,?2,?3,?4,'')`, n, ticket.CreatedAt, string(body), id)
-		require.NoError(t, err)
-		_, err = tx.ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES(?1,'ticket',?2,1,?3,?1,'{}','blocked','{}')`, ticket.CurrentSessionBindingID, id, ticket.CreatedAt)
+		_, err = tx.ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ VALUES(?1,'ticket',?2,1,?3,?1,'blocked','{}')`, ticket.CurrentSessionBindingID, id, ticket.CreatedAt)
 		require.NoError(t, err)
 		_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,created_at,delivery_status,attempts)
  VALUES('dispatch-'||?1,'ticket_session_started','issue','mass-i1','ticket',?1,1,?2,'sent',json_array(json_object('bindingId',?3)))`, id, ticket.CreatedAt, binding)

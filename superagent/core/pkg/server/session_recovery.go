@@ -19,8 +19,8 @@ func (s *Store) preparationRevision(ctx context.Context, b sessionpkg.SessionBin
 	switch b.Role {
 	case "issue":
 		var revision int
-		err := s.database().QueryRowContext(ctx, `SELECT body->>'$.revision' FROM issues
- WHERE id=? AND `+issuepkg.IssueBindingID+`=?`, b.OwnerID, b.ID).Scan(&revision)
+		err := s.database().QueryRowContext(ctx, `SELECT revision FROM work_items
+ WHERE type='issue' AND id=? AND `+issuepkg.IssueBindingID+`=?`, b.OwnerID, b.ID).Scan(&revision)
 		return revision, err
 	case "ticket":
 		return s.ticketHandoffRevision(ctx, b)
@@ -40,6 +40,7 @@ func (s *Store) checkPreparationAction(ctx context.Context, b sessionpkg.Session
 		return err
 	}
 	if !sameBinding(current, b) || current.Generation != b.Generation || current.State != "pending" || current.RetiredAt != "" || current.StartEventID != b.StartEventID ||
+		current.ConfigRevision != b.ConfigRevision || current.CreationDigest != b.CreationDigest || current.IdentityDigest != b.IdentityDigest ||
 		current.Stop != nil && (current.Stop.Status == "requested" || current.Stop.Status == "dispatching") ||
 		current.Recovery != nil && current.Recovery.Status == "reconciling" {
 		return model.Problem("stale_binding", "Session preparation changed")
@@ -150,9 +151,9 @@ func resumeDiagnostic(err error) *sessionpkg.ResumeDiagnostic {
 
 // Missing material on an unknown Router requires a conditional
 // close. The durable precondition survives a lost reply and a Core restart.
-func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, revision int, spec resource.SessionSpec, found resource.Session) error {
+func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, revision int, found resource.Session) error {
 	r := b.Recovery
-	if b.PreviousOwnerUnknown || found.Spec.Archived || !sessionpkg.BindingMatches(b, spec, found) ||
+	if b.PreviousOwnerUnknown || found.Spec.Archived || !sessionpkg.BindingMatches(b, found) ||
 		found.Metadata.Generation == 0 || found.Metadata.ResourceVersion == "" {
 		return model.Problem("stale_binding", "cannot verify Session before close")
 	}
@@ -176,7 +177,7 @@ func (s *Server) settleMissingOwner(ctx, call context.Context, c *client.Client,
 	}
 	version := sessionpkg.OfflineSessionVersion(found)
 	if version == "" || version == r.CloseExpectedVersion || found.Spec.Archived ||
-		found.Metadata.Generation != r.CloseGeneration || !sessionpkg.BindingMatches(b, spec, found) {
+		found.Metadata.Generation != r.CloseGeneration || !sessionpkg.BindingMatches(b, found) {
 		return model.Problem("conflict", "conditional Session close is unsettled")
 	}
 	return s.store.replaceSession(ctx, b, revision, sessionpkg.BindingClose{At: model.Now(), Method: "conditional_close", ResourceVersion: version})

@@ -19,8 +19,8 @@ func TestBoardRevisionAndRowsShareSnapshot(t *testing.T) {
 	}, OpenOptions{})
 	require.NoError(t, err)
 	defer store.Close()
-	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES('created',json_object('title','before','status','active'),'issue','')`)
+	_, err = store.DB().ExecContext(t.Context(), `INSERT INTO work_items(type,title,workspace,status,revision,creation_key,created_at,updated_at)
+ VALUES('issue','before','','active',1,'issue','created','created')`)
 	require.NoError(t, err)
 	dsn := url.URL{Scheme: "file", Path: filepath.Join(dir, "core.sqlite")}
 	writer, err := sql.Open("sqlite", dsn.String())
@@ -33,27 +33,27 @@ func TestBoardRevisionAndRowsShareSnapshot(t *testing.T) {
 	}))
 	require.NoError(t, store.ReadBoard(t.Context(), func(tx *sql.Tx, revision string) error {
 		require.Equal(t, before, revision)
-		_, err := writer.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.title','after')`)
+		_, err := writer.ExecContext(t.Context(), `UPDATE work_items SET title='after'`)
 		require.NoError(t, err)
 		var title string
-		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT body->>'$.title' FROM issues`).Scan(&title))
+		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT title FROM work_items`).Scan(&title))
 		require.Equal(t, "before", title)
 		return nil
 	}))
 	require.NoError(t, store.ReadBoard(t.Context(), func(tx *sql.Tx, revision string) error {
 		require.NotEqual(t, before, revision)
 		var title string
-		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT body->>'$.title' FROM issues`).Scan(&title))
+		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT title FROM work_items`).Scan(&title))
 		require.Equal(t, "after", title)
 		return nil
 	}))
 	require.NoError(t, store.ReadBoard(t.Context(), func(tx *sql.Tx, revision string) error {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		_, err := store.DB().ExecContext(ctx, `UPDATE issues SET body=json_set(body,'$.title','Core write')`)
+		_, err := store.DB().ExecContext(ctx, `UPDATE work_items SET title='Core write'`)
 		require.NoError(t, err)
 		var title string
-		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT body->>'$.title' FROM issues`).Scan(&title))
+		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT title FROM work_items`).Scan(&title))
 		require.Equal(t, "after", title)
 		before = revision
 		return nil
@@ -61,7 +61,7 @@ func TestBoardRevisionAndRowsShareSnapshot(t *testing.T) {
 	require.NoError(t, store.ReadBoard(t.Context(), func(tx *sql.Tx, revision string) error {
 		require.NotEqual(t, before, revision)
 		var title string
-		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT body->>'$.title' FROM issues`).Scan(&title))
+		require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT title FROM work_items`).Scan(&title))
 		require.Equal(t, "Core write", title)
 		return nil
 	}))

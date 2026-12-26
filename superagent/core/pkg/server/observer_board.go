@@ -195,33 +195,29 @@ func (s *Store) boardLane(ctx context.Context, scope boardScope, rawCursor strin
 
 type boardSource struct {
 	kind       string
-	base       string
 	search     string
 	parentJoin string
 }
 
-const (
-	// This status expression matches the Board lane indexes in storage.
-	boardStatusFilter = ` WHERE CASE WHEN json_valid(source.body) THEN json_extract(source.body,'$.status') END=:status`
-	boardParentTitle  = `CASE WHEN json_valid(parent.body) THEN parent.body->>'$.title' END`
-	boardSelfMatch    = `instr(mass_board_lower(CASE WHEN json_valid(source.body) THEN source.body->>'$.title' END),:search)>0 OR instr(mass_board_lower(source.id),:search)>0`
-)
+const boardSelfMatch = `instr(mass_board_lower(source.title),:search)>0 OR instr(mass_board_lower(source.id),:search)>0`
 
 var boardSources = [...]boardSource{
-	{kind: "issue", base: " FROM issues source", search: boardSelfMatch},
+	{kind: "issue", search: boardSelfMatch},
 	{
-		kind: "ticket", base: " FROM tickets source",
-		parentJoin: " LEFT JOIN issues parent ON parent.id=source.issue_id",
-		search: boardSelfMatch + ` OR instr(mass_board_lower(` + boardParentTitle + `),:search)>0
- OR instr(mass_board_lower(source.issue_id),:search)>0`,
+		kind:       "ticket",
+		parentJoin: " LEFT JOIN work_items parent ON parent.id=source.parent_id AND parent.type='issue'",
+		search: boardSelfMatch + ` OR instr(mass_board_lower(parent.title),:search)>0
+ OR instr(mass_board_lower(source.parent_id),:search)>0`,
 	},
 }
 
 func (source boardSource) matching(search string) string {
+	const from = " FROM work_items source"
+	filter := " WHERE source.type='" + source.kind + "' AND source.status=:status"
 	if search == "" {
-		return source.base + boardStatusFilter
+		return from + filter
 	}
-	return source.base + source.parentJoin + boardStatusFilter + " AND (" + source.search + ")"
+	return from + source.parentJoin + filter + " AND (" + source.search + ")"
 }
 
 func (source boardSource) keys(search string, after boardKey) string {
@@ -240,18 +236,15 @@ const (
 	boardOrder   = " ORDER BY created_at DESC,id DESC,kind ASC"
 	boardPreview = `
  SELECT page.created_at,page.id,page.kind,
- coalesce(CASE WHEN json_valid(issue.body) THEN issue.body->>'$.title' END,
-          CASE WHEN json_valid(ticket.body) THEN ticket.body->>'$.title' END,''),
- coalesce(issue.updated_at,ticket.updated_at,''),
- coalesce(ticket.issue_id,''),coalesce(nullif(` + boardParentTitle + `,''),ticket.issue_id,''),
- CASE WHEN page.kind='issue' THEN (SELECT count(*) FROM tickets WHERE issue_id=page.id) END,
- CASE WHEN page.kind='issue' THEN (SELECT count(*) FROM tickets WHERE issue_id=page.id
- AND CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END='completed') END,
+ item.title,item.updated_at,
+ coalesce(item.parent_id,''),coalesce(nullif(parent.title,''),item.parent_id,''),
+ CASE WHEN page.kind='issue' THEN (SELECT count(*) FROM work_items WHERE type='ticket' AND parent_id=page.id) END,
+ CASE WHEN page.kind='issue' THEN (SELECT count(*) FROM work_items WHERE type='ticket' AND parent_id=page.id
+ AND status='completed') END,
  (SELECT count(*)>:pageSize FROM ranked)
  FROM (SELECT * FROM ranked` + boardOrder + ` LIMIT :pageSize) page
- LEFT JOIN issues issue ON page.kind='issue' AND issue.id=page.id
- LEFT JOIN tickets ticket ON page.kind='ticket' AND ticket.id=page.id
- LEFT JOIN issues parent ON parent.id=ticket.issue_id
+ JOIN work_items item ON item.type=page.kind AND item.id=page.id
+ LEFT JOIN work_items parent ON parent.id=item.parent_id AND parent.type='issue'
  ORDER BY page.created_at DESC,page.id DESC,page.kind ASC`
 )
 
@@ -264,7 +257,7 @@ func readBoardCounts(ctx context.Context, tx *sql.Tx, scope boardScope) (boardCo
 			continue
 		}
 		var count int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*)"+source.base+boardStatusFilter, status).Scan(&count); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT count(*)"+source.matching(""), status).Scan(&count); err != nil {
 			return boardCounts{}, err
 		}
 		counts.baseTotal += count

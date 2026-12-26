@@ -64,8 +64,8 @@ const boardTestTime = "2026-12-25T12:00:00.000000000Z"
 func addBoardIssue(t *testing.T, tx *sql.Tx, key, title, status, at string) string {
 	t.Helper()
 	var id string
-	err := tx.QueryRowContext(t.Context(), `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES(?,json_object('title',?,'status',?),?,'') RETURNING id`, at, title, status, key).Scan(&id)
+	err := tx.QueryRowContext(t.Context(), `INSERT INTO work_items(type,title,workspace,status,revision,creation_key,created_at,updated_at)
+ VALUES('issue',?,'',?,1,?,?,?) RETURNING id`, title, status, key, at, at).Scan(&id)
 	require.NoError(t, err)
 	return id
 }
@@ -73,9 +73,9 @@ func addBoardIssue(t *testing.T, tx *sql.Tx, key, title, status, at string) stri
 func addBoardTicket(t *testing.T, tx *sql.Tx, parent string, number int, title, status, at string) string {
 	t.Helper()
 	var id string
-	err := tx.QueryRowContext(t.Context(), `INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES(?,?,?,json_object('title',?,'status',?),?,'') RETURNING id`,
-		parent, number, at, title, status, parent+"/"+strconv.Itoa(number)).Scan(&id)
+	err := tx.QueryRowContext(t.Context(), `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
+ VALUES('ticket',?,?,'',?,1,?,?,?) RETURNING id`,
+		parent, title, status, parent+"/"+strconv.Itoa(number), at, at).Scan(&id)
 	require.NoError(t, err)
 	return id
 }
@@ -265,9 +265,9 @@ func TestBoardHTTPRevisionAndCursor(t *testing.T) {
 		tx, err = externalWriter.BeginTx(t.Context(), nil)
 		require.NoError(t, err)
 		defer tx.Rollback()
-		_, err = tx.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.title','New title') WHERE id=?`, parent)
+		_, err = tx.ExecContext(t.Context(), `UPDATE work_items SET title='New title' WHERE id=?`, parent)
 		require.NoError(t, err)
-		_, err = tx.ExecContext(t.Context(), `UPDATE tickets SET body=json_set(body,'$.status','blocked') WHERE id=?`, removed)
+		_, err = tx.ExecContext(t.Context(), `UPDATE work_items SET status='blocked' WHERE id=?`, removed)
 		require.NoError(t, err)
 		require.Equal(t, first.Revision, getBoardRevision(t, endpoint))
 		require.Equal(t, second, getBoardLane(t, endpoint, query))
@@ -280,14 +280,14 @@ func TestBoardHTTPRevisionAndCursor(t *testing.T) {
 		require.Equal(t, "New title", blocked.Items[0].IssueTitle)
 		require.NotEqual(t, first.Revision, blocked.Revision)
 
-		_, err = store.database().ExecContext(t.Context(), `UPDATE tickets SET body=json_set(body,'$.title','Renamed child') WHERE id=?`, removed)
+		_, err = store.database().ExecContext(t.Context(), `UPDATE work_items SET title='Renamed child' WHERE id=?`, removed)
 		require.NoError(t, err)
 		renamed := getBoardLane(t, endpoint, url.Values{"status": {"blocked"}, "search": {"renamed child"}})
 		require.Len(t, renamed.Items, 1)
 		require.Equal(t, blocked.Items[0].UpdatedAt, renamed.Items[0].UpdatedAt)
 		require.NotEqual(t, blocked.Revision, renamed.Revision)
 
-		_, err = store.database().ExecContext(t.Context(), `DELETE FROM tickets WHERE id=?`, removed)
+		_, err = store.database().ExecContext(t.Context(), `DELETE FROM work_items WHERE id=?`, removed)
 		require.NoError(t, err)
 		page := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "search": {"new title"}})
 		require.Equal(t, 51, page.Total)
@@ -297,13 +297,13 @@ func TestBoardHTTPRevisionAndCursor(t *testing.T) {
 		require.NotEmpty(t, nextCursor)
 		query.Set("search", "new title")
 		query.Set("cursor", nextCursor)
-		_, err = store.database().ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.description','Hidden field') WHERE id=?`, parent)
+		_, err = store.database().ExecContext(t.Context(), `UPDATE work_items SET meta='{"fixture":"Hidden field"}' WHERE id=?`, parent)
 		require.NoError(t, err)
 		require.Equal(t, before, getBoardRevision(t, endpoint))
 		tx, err = store.beginTx(t.Context(), nil)
 		require.NoError(t, err)
 		defer tx.Rollback()
-		_, err = tx.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.title','Discarded title') WHERE id=?`, parent)
+		_, err = tx.ExecContext(t.Context(), `UPDATE work_items SET title='Discarded title' WHERE id=?`, parent)
 		require.NoError(t, err)
 		require.NoError(t, tx.Rollback())
 		require.Equal(t, before, getBoardRevision(t, endpoint))
@@ -449,8 +449,8 @@ func TestBoardContinuationReusesSQLCounts(t *testing.T) {
 	db.SetMaxOpenConns(1)
 	_, err = db.ExecContext(t.Context(), storage.Schema+`
  WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<52)
- INSERT INTO issues(created_at,body,creation_key,creation_digest)
- SELECT 'created',json_object('title',CASE WHEN n=52 THEN 'Different' ELSE 'Needle' END,'status','active'),n,'' FROM numbers;`)
+ INSERT INTO work_items(type,title,workspace,status,revision,creation_key,created_at,updated_at)
+ SELECT 'issue',CASE WHEN n=52 THEN 'Different' ELSE 'Needle' END,'','active',1,n,'created','created' FROM numbers;`)
 	require.NoError(t, err)
 	store := &Store{persistence: storage.FromDB(db)}
 	read := func(search, cursor string, wantCounts int) boardPage {
@@ -492,7 +492,7 @@ func TestBoardContinuationReusesSQLCounts(t *testing.T) {
 	recorder.requireCountQueries(t, 4)
 	require.Equal(t, second, read("needle", first.NextCursor, 0))
 
-	_, err = db.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,'$.title','Needle') WHERE creation_key='52'`)
+	_, err = db.ExecContext(t.Context(), `UPDATE work_items SET title='Needle' WHERE creation_key='52'`)
 	require.NoError(t, err)
 	updated := read("needle", "", 4)
 	require.NotEqual(t, first.Revision, updated.Revision)
@@ -502,7 +502,7 @@ func TestBoardContinuationReusesSQLCounts(t *testing.T) {
 	require.Len(t, updatedSecond.Items, 2)
 }
 
-func TestBoardHTTPToleratesMalformedRowsOnExistingDatabase(t *testing.T) {
+func TestBoardHTTPOnExistingWorkItemDatabase(t *testing.T) {
 	config := testStoreConfig(t)
 	require.NoError(t, os.MkdirAll(config.DataDir, 0o700))
 	dsn := url.URL{Scheme: "file", Path: filepath.Join(config.DataDir, "core.sqlite")}
@@ -511,24 +511,20 @@ func TestBoardHTTPToleratesMalformedRowsOnExistingDatabase(t *testing.T) {
 	_, err = db.ExecContext(t.Context(), storage.Schema+fmt.Sprintf(`
  PRAGMA application_id=%d;
  PRAGMA user_version=%d;
- INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES
- ('created','invalid JSON','bad-parent',''),
- ('created','{"title":"Good Issue","status":"active"}','good-issue','');
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES
- ('mass-i1',1,'created','{"title":"Good Ticket","status":"active"}','good-ticket',''),
- ('mass-i2',1,'created','{"title":"Done Ticket","status":"completed"}','done-ticket','');
- CREATE INDEX tickets_board_lane ON tickets(json_extract(body,'$.status'),created_at,id);`, storage.ApplicationID, storage.SchemaVersion))
+ INSERT INTO work_items(type,title,workspace,status,revision,creation_key,created_at,updated_at) VALUES
+ ('issue','','','completed',1,'untitled-parent','created','created');
+ INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at) VALUES
+ ('ticket','mass-i1','Good Ticket','','active',1,'good-ticket','created','created');
+ INSERT INTO work_items(type,title,workspace,status,revision,creation_key,created_at,updated_at) VALUES
+ ('issue','Good Issue','','active',1,'good-issue','created','created');
+ INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at) VALUES
+ ('ticket','mass-i3','Done Ticket','','completed',1,'done-ticket','created','created');`, storage.ApplicationID, storage.SchemaVersion))
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
 	store, endpoint := startBoardHTTP(t, config)
-	var retiredIndexes int
-	require.NoError(t, store.database().QueryRowContext(t.Context(),
-		`SELECT count(*) FROM sqlite_schema WHERE name IN ('issues_board_lane','tickets_board_lane')`).Scan(&retiredIndexes))
-	require.Zero(t, retiredIndexes)
-	_, err = store.database().ExecContext(t.Context(), `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES('created','still invalid','new-bad-issue','')`)
-	require.NoError(t, err)
+	_, err = store.database().ExecContext(t.Context(), `UPDATE work_items SET status='invalid' WHERE id='mass-i3'`)
+	require.ErrorContains(t, err, "CHECK constraint failed")
 	active := getBoardLane(t, endpoint, url.Values{"status": {"active"}})
 	require.Equal(t, getBoardRevision(t, endpoint), active.Revision)
 	require.Equal(t, 2, active.Total)
@@ -536,24 +532,42 @@ func TestBoardHTTPToleratesMalformedRowsOnExistingDatabase(t *testing.T) {
 	byParent := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "search": {"MASS-I1"}})
 	require.Len(t, byParent.Items, 1)
 	require.Equal(t, "Good Ticket", byParent.Items[0].Title)
+	require.Equal(t, "mass-i1-t2", byParent.Items[0].ID)
 	require.Equal(t, "mass-i1", byParent.Items[0].IssueTitle)
 	issue := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "kind": {"issue"}, "search": {"good issue"}})
 	require.Len(t, issue.Items, 1)
 	require.Equal(t, 1, *issue.Items[0].TicketCount)
 	require.Equal(t, 1, *issue.Items[0].CompletedTickets)
 
-	// The preexisting Ticket indexes reject malformed bodies. Simulate a
-	// damaged Ticket on disk to exercise the Board's read paths as well.
-	_, err = store.database().ExecContext(t.Context(), `DROP INDEX tickets_issue_status;
- DROP INDEX tickets_unfinished;
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES('mass-i2',2,'created','invalid JSON','bad-ticket','')`)
+	_, err = store.database().ExecContext(t.Context(), `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
+ VALUES('ticket','mass-i3','Pending','','pending',1,'pending-ticket','created','created'),
+ ('ticket','mass-i1','Cross-parent follow-up','','completed',1,'follow-up','created','created')`)
 	require.NoError(t, err)
-	withBrokenChild := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "kind": {"issue"}})
-	require.Len(t, withBrokenChild.Items, 1)
-	require.Equal(t, 2, *withBrokenChild.Items[0].TicketCount)
-	require.Equal(t, 1, *withBrokenChild.Items[0].CompletedTickets)
-	require.NotEqual(t, active.Revision, withBrokenChild.Revision)
+	withPendingChild := getBoardLane(t, endpoint, url.Values{"status": {"active"}, "kind": {"issue"}})
+	require.Len(t, withPendingChild.Items, 1)
+	require.Equal(t, 2, *withPendingChild.Items[0].TicketCount)
+	require.Equal(t, 1, *withPendingChild.Items[0].CompletedTickets)
+	require.NotEqual(t, active.Revision, withPendingChild.Revision)
+
+	status, _, body := resourceRequest(t, endpoint, http.MethodGet, coreResourcePrefix+"tickets?issueId=mass-i1&limit=1")
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var first, second struct {
+		Items      []ticketReadProjection `json:"items"`
+		NextCursor string                 `json:"nextCursor"`
+	}
+	require.NoError(t, json.Unmarshal(body, &first))
+	require.NotEmpty(t, first.NextCursor)
+	status, _, body = resourceRequest(t, endpoint, http.MethodGet, coreResourcePrefix+"tickets?issueId=mass-i1&limit=1&cursor="+url.QueryEscape(first.NextCursor))
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	require.NoError(t, json.Unmarshal(body, &second))
+	require.Len(t, first.Items, 1)
+	require.Len(t, second.Items, 1)
+	require.ElementsMatch(t, []string{"mass-i1-t2", "mass-i1-t6"}, []string{first.Items[0].ID, second.Items[0].ID})
+	status, _, body = resourceRequest(t, endpoint, http.MethodGet, coreResourcePrefix+"tickets/mass-i1-t6")
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var detail ticketReadProjection
+	require.NoError(t, json.Unmarshal(body, &detail))
+	require.Equal(t, "mass-i1", detail.IssueID)
 }
 
 func TestBoardHTTPObserverBoundary(t *testing.T) {
@@ -592,12 +606,11 @@ func TestBoardPageEqualKeys(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 	_, err = conn.ExecContext(t.Context(), `
- CREATE TABLE issues(id TEXT PRIMARY KEY, updated_at TEXT, created_at TEXT, body BLOB);
- CREATE TABLE tickets(id TEXT PRIMARY KEY, issue_id TEXT, updated_at TEXT, created_at TEXT, body BLOB);
+ CREATE TABLE work_items(type TEXT, id TEXT, parent_id TEXT, updated_at TEXT, created_at TEXT, title TEXT, status TEXT, PRIMARY KEY(type,id));
  WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<49)
- INSERT INTO issues SELECT 'z'||n,'','later','{"status":"active"}' FROM numbers;
- INSERT INTO issues VALUES('same','','earlier','{"status":"active"}');
- INSERT INTO tickets VALUES('same','missing-parent','','earlier','{"status":"active"}');
+ INSERT INTO work_items SELECT 'issue','z'||n,NULL,'','later','','active' FROM numbers;
+ INSERT INTO work_items VALUES('issue','same',NULL,'','earlier','','active');
+ INSERT INTO work_items VALUES('ticket','same','missing-parent','','earlier','','active');
 `)
 	require.NoError(t, err)
 	scope := boardScope{Status: "active", Filter: "current", Completed: true, Kind: "all"}
@@ -641,7 +654,7 @@ func TestBoardLaneUsesStatusOrderIndexes(t *testing.T) {
 			require.NoError(t, rows.Close())
 			joined := strings.Join(plan, "\n")
 			t.Logf("%s after %q: %s", source.kind, after.ID, joined)
-			require.Contains(t, joined, source.kind+"s_board_status_order")
+			require.Contains(t, joined, "work_items_type_status_created")
 			require.NotContains(t, joined, "TEMP B-TREE")
 		}
 	}

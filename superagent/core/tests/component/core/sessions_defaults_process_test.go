@@ -33,10 +33,10 @@ func TestRoleSessionConfigurationDefaults(t *testing.T) {
 		},
 		{
 			name:      "explicit templates",
-			yaml:      "sessions: {ticket: {templates: [{name: custom, runtimeRef: agent, model: ticket-model, effort: medium, disableNativeEvents: true}]}}\n",
+			yaml:      "sessions: {ticket: {disableNativeEvents: true, templates: [{name: custom, runtimeRef: agent, model: ticket-model, effort: medium}]}}\n",
 			namespace: "superagent", workspace: "state/router-workspace",
 			router: sessionpkg.ExecutionProfile{RuntimeRef: "claude"}, issue: sessionpkg.ExecutionProfile{RuntimeRef: "codex"},
-			template: coreserver.TicketTemplate{Name: "custom", ExecutionProfile: sessionpkg.ExecutionProfile{RuntimeRef: "agent", Model: "ticket-model", Effort: "medium", DisableNativeEvents: true}},
+			template: coreserver.TicketTemplate{Name: "custom", ExecutionProfile: sessionpkg.ExecutionProfile{RuntimeRef: "agent", Model: "ticket-model", Effort: "medium"}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -52,6 +52,7 @@ func TestRoleSessionConfigurationDefaults(t *testing.T) {
 			require.Equal(t, filepath.Join(dir, tc.workspace), config.Sessions.Router.Workspace)
 			require.Equal(t, tc.issue, config.Sessions.Issue)
 			require.Equal(t, []coreserver.TicketTemplate{tc.template}, config.Sessions.Ticket.Templates)
+			require.Equal(t, tc.template.Name == "custom", config.Sessions.Ticket.DisableNativeEvents)
 			require.NoDirExists(t, config.Sessions.Router.Workspace, "loading configuration must not create the workspace")
 		})
 	}

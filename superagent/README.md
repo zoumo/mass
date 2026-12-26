@@ -53,8 +53,8 @@ concrete numeric address to reach Core.
 
 ### Restart Core
 
-Core creates schema 41 in an empty `dataDir`. For an earlier schema, follow
-[Cut over to Issues](../docs/upgrading.md#cut-over-to-issues).
+Core creates schema 42 in an empty `dataDir`. For an earlier schema, follow
+[Cut over to Core schema 42](../docs/upgrading.md#cut-over-to-core-schema-42).
 Stop the current Core before starting another owner with the same `dataDir`.
 After `/readyz` succeeds, read a previously accepted receipt by
 `sourceMessageId` with the original Source and Account ID. If two Core
@@ -421,8 +421,8 @@ bin/superagent observe trigger-messages --thread-id 'dws:example'
 bin/superagent observe router-messages --message-id mass-m1
 bin/superagent observe outbox-messages --message-id mass-m1
 bin/superagent observe issue-activity mass-i1 --filter message
-bin/superagent observe tickets mass-i1-t1
-bin/superagent observe internal-events --ticket-id mass-i1-t1
+bin/superagent observe tickets mass-i1-t4
+bin/superagent observe internal-events --ticket-id mass-i1-t4
 ```
 
 See [the Core API](docs/api/core.md) for the HTTP resource contract and
@@ -432,6 +432,9 @@ Ticket lifecycle and replies, Internal Events, and Trigger Outbox rules.
 - Use `inspect-session-binding` before `recover-input` to reconcile an uncertain
   dispatch, settle a retired binding, or replace a Session.
   See [operator reconciliation](docs/api/core.md#operator-reconciliation).
+- To view execution settings and pending changes, open the current binding in
+  Superagent Web. To change model or effort or replace an execution binding,
+  use the [Operator API](docs/api/core.md#adjust-or-replace-an-execution-binding).
 - To trace a record across Core and MASS, see [local telemetry](docs/operations/telemetry.md).
 
 ## Checks

@@ -44,7 +44,7 @@ func (connector *boardConnector) Connect(ctx context.Context) (driver.Conn, erro
 	connector.changes++
 	board := &boardConn{sqliteConn: conn.(sqliteConn)}
 	board.RegisterPreUpdateHook(func(change sqlite.SQLitePreUpdateData) {
-		if change.DatabaseName == "main" && (change.TableName == "issues" || change.TableName == "tickets") {
+		if change.DatabaseName == "main" && change.TableName == "work_items" {
 			connector.changes++
 		}
 	})
@@ -165,32 +165,23 @@ func (s *Store) boardSnapshotStamp(ctx context.Context, tx *sql.Tx) (boardWriteS
 }
 
 func boardFingerprint(ctx context.Context, tx *sql.Tx) (string, error) {
-	// The integer primary keys give both scans a stable, sequential order.
+	rows, err := tx.QueryContext(ctx, `SELECT json_array(type,id,created_at,updated_at,title,status,parent_id)
+ FROM work_items ORDER BY seq`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
 	hash := sha256.New()
-	for _, query := range []string{
-		`SELECT json_array('issue',id,created_at,updated_at,
- CASE WHEN json_valid(body) THEN body->>'$.title' END,
- CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END) FROM issues ORDER BY seq`,
-		`SELECT json_array('ticket',id,created_at,updated_at,
- CASE WHEN json_valid(body) THEN body->>'$.title' END,
- CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END,issue_id) FROM tickets ORDER BY seq`,
-	} {
-		rows, err := tx.QueryContext(ctx, query)
-		if err != nil {
+	for rows.Next() {
+		var row sql.RawBytes
+		if err := rows.Scan(&row); err != nil {
 			return "", err
 		}
-		for rows.Next() {
-			var row sql.RawBytes
-			if err := rows.Scan(&row); err != nil {
-				_ = rows.Close()
-				return "", err
-			}
-			_, _ = hash.Write(row)
-			_, _ = hash.Write([]byte{'\n'})
-		}
-		if err := rows.Err(); err != nil {
-			return "", err
-		}
+		_, _ = hash.Write(row)
+		_, _ = hash.Write([]byte{'\n'})
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
 	}
 	return "v1." + hex.EncodeToString(hash.Sum(nil)), nil
 }

@@ -37,8 +37,7 @@ type Store struct {
 }
 
 const (
-	ticketStatus     = `json_extract(body,'$.status')`
-	unfinishedTicket = ticketStatus + ` NOT IN ('completed','canceled')`
+	unfinishedTicket = `status NOT IN ('completed','canceled')`
 )
 
 func storageError() *model.Error {
@@ -100,8 +99,8 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 	s.routingService = routing.New(routing.Options{
 		Persistence: persistence,
 		Lock:        &s.mu,
-		CreateIssue: func(ctx context.Context, tx *sql.Tx, key, digest string, n routing.NewIssue, at string) (string, error) {
-			return s.issue.Create(ctx, tx, key, digest, issuepkg.CreateRequest{Title: n.Title, Workspace: n.Workspace}, at)
+		CreateIssue: func(ctx context.Context, tx *sql.Tx, key string, n routing.NewIssue, at string) (string, error) {
+			return s.issue.Create(ctx, tx, key, issuepkg.CreateRequest{Title: n.Title, Workspace: n.Workspace}, at)
 		},
 		Trace: routing.TraceHooks{
 			StartOperation:   s.telemetry.startOperation,
@@ -142,18 +141,16 @@ func (s *Store) newTicketService() *ticketpkg.Service {
 		SaveBindingBody: func(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) error {
 			return saveBindingBody(ctx, tx, coreBindingFromTicket(b))
 		},
-		CreateBinding: func(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, at, eventID string) (sessionpkg.SessionBinding, error) {
-			binding, err := s.createTicketBinding(ctx, tx, t, at, eventID)
-			return ticketBindingFromCore(binding), err
-		},
+		CreateBinding:  s.createTicketBinding,
+		RestoreBinding: s.restoreTicketBinding,
+		StartBinding:   s.startTicketBinding,
 		RetireBinding: func(ctx context.Context, tx *sql.Tx, t ticketpkg.Ticket, at string, cancel bool) (sessionpkg.SessionBinding, error) {
 			binding, err := retireTicketBinding(ctx, tx, t, at, cancel)
 			return ticketBindingFromCore(binding), err
 		},
 		CancelArchive: issuepkg.CancelArchive,
 		TicketProfile: func(name string) (sessionpkg.ExecutionProfile, error) {
-			profile, err := s.config.Sessions.Ticket.ticketProfile(name)
-			return ticketProfileFromCore(profile), err
+			return s.config.Sessions.Ticket.ticketProfile(name)
 		},
 		RecordCreation:   ticketCreation.save,
 		MarkTicketTarget: markMCPTicketTarget,

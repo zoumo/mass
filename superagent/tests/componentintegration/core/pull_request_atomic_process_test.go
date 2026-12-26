@@ -33,21 +33,18 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 		_, err := db.ExecContext(t.Context(), query, args...)
 		require.NoError(t, err)
 	}
-	// Invalid JSON in the last unrelated Issue makes an accidental global
-	// json_each scan fail, including on the empty and deduplicated paths.
 	execSQL(`WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<20001)
- INSERT INTO issues(created_at,body,creation_key,creation_digest)
- SELECT '2000-01-01',json_object('pullRequests',json_array(json_object('canonicalUrl','https://other.example/'||n))), 'other-'||n, 'fixture'
- FROM numbers;
- UPDATE issues SET body='invalid JSON' WHERE creation_key='other-20001';
- CREATE TRIGGER fail_ticket_write BEFORE UPDATE OF body ON tickets
+ INSERT INTO work_items(type,title,workspace,status,revision,created_at,updated_at,pull_requests,creation_key)
+ SELECT 'issue','','','active',1,'2000-01-01','2000-01-01',
+ json_array(json_object('canonicalUrl','https://other.example/'||n)), 'other-'||n FROM numbers;
+ CREATE TRIGGER fail_ticket_write BEFORE UPDATE ON work_items WHEN OLD.type='ticket'
  BEGIN SELECT RAISE(ABORT,'test Ticket write failure'); END;`)
 	for _, query := range []struct {
 		sql    string
 		args   []any
 		lookup string
 	}{
-		{"SELECT body FROM issues WHERE id=?", []any{issue.OwnerID}, "(id=?)"},
+		{"SELECT pull_requests FROM work_items WHERE id=? AND type='issue'", []any{issue.OwnerID}, "(id=? AND type=?)"},
 		{"SELECT id FROM thread_subscriptions WHERE thread_id=? AND issue_id=?", []any{corefixture.FirstPR, issue.OwnerID}, "(thread_id=? AND issue_id=?)"},
 	} {
 		rows, err := db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query.sql, query.args...)
@@ -138,7 +135,7 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	before := links()
 	require.Len(t, before, 2)
 	require.Len(t, readThread(t, p, corefixture.FirstPR).Subscriptions, 1)
-	leave := map[string]string{"operationId": "leave", "threadId": corefixture.FirstPR}
+	leave := map[string]string{"threadId": corefixture.FirstPR}
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	p.Stop(t, true)
 	p = f.Start()
@@ -159,7 +156,6 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	first := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("first", corefixture.FirstPR, "Review"))
 	require.Equal(t, issue.OwnerID, corefixture.WaitRouteStatus(t, p, first.EventID, "sent").Recipient.IssueID)
 
-	leave["operationId"] = "leave-again"
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	detached := links()
 	next := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("next", corefixture.FirstPR, "Another review"))
@@ -180,7 +176,6 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	corefixture.WaitBinding(t, p, "router", "", "ready")
 	corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
 	require.Equal(t, decision, corefixture.Decide(t, p, router, route))
-	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	require.Equal(t, subs, readThread(t, p, corefixture.FirstPR).Subscriptions)
 	require.Equal(t, before, links())
 	current := corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "get_issue", map[string][]string{"include": {"pullRequests"}})
@@ -188,7 +183,6 @@ func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
 	rename := map[string]any{"operationId": "rename-restored", "expectedRevision": current.Revision, "title": "Restored review"}
 	renamed := corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "retitle_issue", rename)
 	require.Equal(t, before, renamed.PullRequests)
-	leave["operationId"] = "leave-after-rename"
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
 	require.Empty(t, links()[0].SubscriptionID)
 	require.Equal(t, renamed, corefixture.RoleWork[issuepkg.Issue](t, p, issueToken, "retitle_issue", rename))

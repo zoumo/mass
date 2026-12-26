@@ -33,8 +33,8 @@ type watchdogEvidence struct {
 // A new request or a later reply supersedes this candidate, even if still
 // queued. Neither a supplement nor a PR registration settles the exchange.
 const watchdogCurrentReply = ` FROM session_bindings b
- JOIN tickets t ON t.id=b.owner_id AND b.retired_at IS NULL
- JOIN issues i ON i.id=t.issue_id
+ JOIN work_items t ON t.type='ticket' AND t.id=b.owner_id AND b.retired_at IS NULL
+ JOIN work_items i ON i.type='issue' AND i.id=t.parent_id
  JOIN internal_events e ON e.seq=(SELECT max(reply.seq) FROM internal_events reply WHERE reply.kind='ticket_reply'
  AND reply.sender_kind='ticket' AND reply.sender_id=t.id AND reply.internal_info->>'$.sessionBindingId'=b.id)
  JOIN internal_events request ON request.event_id=e.internal_info->>'$.dispatchEventId'
@@ -44,7 +44,7 @@ const watchdogCurrentReply = ` FROM session_bindings b
  WHERE b.role='ticket' AND b.state<>'revoked'
  AND e.kind='ticket_reply' AND e.sender_kind='ticket' AND e.sender_id=t.id
  AND e.receiver_kind='issue' AND e.receiver_id=i.id AND e.internal_info->>'$.sessionBindingId'=b.id
- AND e.delivery_status='sent' AND t.body->>'$.status'='active' AND i.body->>'$.status' IN ('active','blocked')
+ AND e.delivery_status='sent' AND t.status='active' AND i.status IN ('active','blocked')
  AND NOT EXISTS (SELECT 1 FROM internal_events work WHERE work.receiver_kind='ticket'
  AND work.receiver_id=t.id AND work.kind IN ('ticket_session_started','ticket_session_update')
  AND work.seq>request.seq AND work.delivery_status IN ('pending','dispatching','sent'))`
@@ -94,7 +94,7 @@ func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time
 		}
 		evidence := watchdogEvidence{Delivery: d, ObservedAt: observed, IssueActivity: activity}
 		// Recheck ownership and the latest request after collecting activity.
-		err = s.store.database().QueryRowContext(ctx, `SELECT coalesce(t.body->>'$.title',''),
+		err = s.store.database().QueryRowContext(ctx, `SELECT coalesce(t.title,''),
  coalesce(e.content->>'$.data.text',e.content,'')`+watchdogCurrentReply+` AND e.event_id=?`, d.EventID).Scan(&evidence.TicketTitle, &evidence.Reply)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue

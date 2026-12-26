@@ -519,7 +519,7 @@ type chatResumeInput struct {
 func (chat chatSession) resume(ctx context.Context, input runtime.Input) (runtime.InputReceipt, error) {
 	var receipt runtime.InputReceipt
 	s := chat.server
-	b, spec, token, err := s.store.bindingCredentials(ctx, chat.binding.ID)
+	b, token, err := s.store.bindingCredentials(ctx, chat.binding.ID)
 	if err != nil {
 		return receipt, err
 	}
@@ -532,7 +532,7 @@ func (chat chatSession) resume(ctx context.Context, input runtime.Input) (runtim
 	defer s.runtimeOperations.RUnlock()
 	if b.AwaitingArchivedInput() {
 		initial := chatResumeInput{input: input}
-		s.prepare(ctx, ctx, b, token, spec, &initial)
+		s.prepare(ctx, ctx, b, token, &initial)
 		if initial.attempted {
 			return initial.receipt, initial.err
 		}
@@ -556,7 +556,7 @@ func (chat chatSession) resume(ctx context.Context, input runtime.Input) (runtim
 	if err := chat.client.GetSession(ctx, chat.ref, &session); err != nil {
 		return receipt, err
 	}
-	if !sessionpkg.BindingMatches(b, spec, session) || !s.config.matchesSessionTools(b, spec) {
+	if !sessionpkg.BindingMatches(b, session) || !s.config.matchesSessionTools(b, session.Spec) {
 		return receipt, model.Problem("conflict", "Session configuration changed")
 	}
 	if session.Status.State == "closing" || session.Status.State == "opening" {
@@ -565,7 +565,7 @@ func (chat chatSession) resume(ctx context.Context, input runtime.Input) (runtim
 	if err := chat.requirePromptCurrent(ctx); err != nil {
 		return receipt, err
 	}
-	resumed, err := resumeInput(ctx, chat.client, b, spec, input)
+	resumed, err := resumeInput(ctx, chat.client, b, input)
 	if err != nil {
 		return receipt, err
 	}

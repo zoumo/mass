@@ -23,10 +23,10 @@ const (
 var metaNamespace = regexp.MustCompile(metaNamespacePattern)
 
 func (s *Server) registerResourceMeta(api *httpAPI) {
-	for _, resource := range []struct{ table, name string }{{"issues", "Issue"}, {"tickets", "Ticket"}} {
+	for _, resource := range []struct{ collection, name string }{{"issues", "Issue"}, {"tickets", "Ticket"}} {
 		for _, method := range []string{http.MethodGet, http.MethodPut} {
 			op := huma.Operation{
-				Method: method, Path: coreResourcePrefix + resource.table + "/{id}/meta/{namespace}",
+				Method: method, Path: coreResourcePrefix + resource.collection + "/{id}/meta/{namespace}",
 				OperationID: strings.ToLower(method) + resource.name + "Meta",
 				Tags:        []string{"Operator"}, Summary: "Read or replace one " + resource.name + " meta namespace",
 				Security: bearerSecurity(operatorBearer),
@@ -50,12 +50,12 @@ func (s *Server) registerResourceMeta(api *httpAPI) {
 			} else {
 				op.Responses["200"] = jsonResponse("Namespace value or an empty object", schema)
 			}
-			api.registerRaw(op, s.observeResourceHTTP(s.resourceMetaHandler(resource.table)).ServeHTTP)
+			api.registerRaw(op, s.observeResourceHTTP(s.resourceMetaHandler(strings.ToLower(resource.name))).ServeHTTP)
 		}
 	}
 }
 
-func (s *Server) resourceMetaHandler(table string) http.HandlerFunc {
+func (s *Server) resourceMetaHandler(kind string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.authorizeOperator(w, r) {
 			return
@@ -65,13 +65,11 @@ func (s *Server) resourceMetaHandler(table string) http.HandlerFunc {
 			s.fail(w, model.Problem("invalid_argument", "invalid meta resource or namespace"))
 			return
 		}
-		// table is selected when registering the two resource routes. The JSON
-		// path cannot contain quotes or separators after namespace validation.
 		path := "$." + namespace
 		ctx := r.Context()
 		if r.Method == http.MethodGet {
 			var raw string
-			err := s.store.database().QueryRowContext(ctx, "SELECT COALESCE(json_extract(meta,?), '{}') FROM "+table+" WHERE id=?", path, id).Scan(&raw)
+			err := s.store.database().QueryRowContext(ctx, "SELECT COALESCE(json_extract(meta,?), '{}') FROM work_items WHERE type=? AND id=?", path, kind, id).Scan(&raw)
 			if errors.Is(err, sql.ErrNoRows) {
 				s.fail(w, model.Problem("not_found", "resource not found"))
 			} else if err != nil {
@@ -91,7 +89,7 @@ func (s *Server) resourceMetaHandler(table string) http.HandlerFunc {
 			s.fail(w, model.Problem("invalid_argument", "meta value must be a JSON object"))
 			return
 		}
-		result, err := s.store.database().ExecContext(ctx, "UPDATE "+table+" SET meta=json_set(meta,?,json(?)) WHERE id=?", path, string(raw), id)
+		result, err := s.store.database().ExecContext(ctx, "UPDATE work_items SET meta=json_set(meta,?,json(?)) WHERE type=? AND id=?", path, string(raw), kind, id)
 		if err != nil {
 			s.fail(w, storageError())
 			return

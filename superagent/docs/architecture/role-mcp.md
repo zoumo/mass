@@ -40,17 +40,32 @@ per Core store in `<namespace>-router/router-g1`. Each Issue uses a stable
 namespace derived from its ID with Session `issue-g1`, and each Ticket Session
 uses its Issue namespace with `ticket-<ticketId>-g<generation>`. Configure distinct
 execution namespaces for Core stores that share one `massd`. Each binding stores
-its selected Runtime, model, optional effort, workspace, and preparation
-parameters. Core reads custom templates and descriptions from the startup YAML.
+its selected Runtime, model, optional effort, workspace, and creation evidence.
+Core resolves a Ticket template when creating its binding. A Ticket without
+initial work gets a current `unassigned` binding. It waits for the first
+`send_to_ticket` to record its start intent before Core contacts MASS or
+publishes its role credential. The work item and binding have independent
+revisions. The operator can adjust one setting or replace the binding using
+the [Core API](../api/core.md#adjust-or-replace-an-execution-binding).
 On restart, compatible execution configuration preserves binding identities; a
-changed Router profile fails startup with `failed_precondition`. Existing Issue
-generation specs stay fixed, while newly created Issue bindings use the current
-Issue profile.
+changed Router Runtime, model, effort, workspace, or namespace fails startup
+with `failed_precondition`. Core checks tool policy separately during preparation
+and dispatch.
 
-Core queries MASS by fixed namespace and name, creates the Session without
-initial business input if needed, and resolves the same name again if a create
-response is lost. Core compares the saved Session spec, resource UID, and
-native Session identity before reuse. Conflicts block the existing binding.
+Core prepares a binding before submitting business input: it queries MASS by
+fixed namespace and name, rejects an occupied name before its first Create,
+and records the creation intent and versioned digests before publishing
+credentials. The full Spec is assembled in memory. MASS creates the Session
+without business input. After a lost response, Core reads the reserved name,
+checks the binding and generation annotations and the creation digests, and
+fixes the resource UID and native Session ID. If MASS confirms the name is
+absent, Core retries only when it can regenerate the same creation request.
+
+After attachment, Core uses both IDs and a stable digest that excludes the
+archive flag, model, and effort. A tool policy mismatch blocks that binding
+after settling its original identity. An Operator can replace it once Core
+verifies release of the original writer.
+
 Background preparation resumes eligible offline Sessions without business
 input. An archived Session stays archived during idle checks. When Ticket work
 requires restoration, Core starts the recovery window and resumes the Session
@@ -97,7 +112,7 @@ Tool calls require a ready binding. Core verifies the bound Session identity and
 archive state with MASS before each role or CUA tool call. A manual archive blocks
 calls until a valid message restores the same Session and its original token.
 Core checks the role, owner, Session and current dispatch again at write time.
-Dormant and retired bindings cannot discover or execute tools.
+Unassigned, dormant and retired bindings cannot discover or execute tools.
 Channel tokens cannot authenticate as role bindings.
 
 Clients send `Content-Type: application/json` and
@@ -266,12 +281,19 @@ Messages, call `ignore_trigger_messages` with the same request fields except
 stale request IDs with `get_trigger_message` and `include: ["routing"]`.
 
 Success subscribes each target to the Thread. Issue can check its current
-subscription with `include: ["thread"]` on any visible Message. Calling
-`unsubscribe_thread` stops future subscription delivery. An Issue can decline
+subscription with `include: ["thread"]` on any visible Message. Call
+`unsubscribe_thread` with `threadId` to stop future subscription delivery to
+the bound Issue. The result includes the `threadId` and `subscribed: false`,
+including when the Issue has no subscription to that Thread. If the Issue
+subscribes again, a retry removes the new subscription. An Issue can decline
 its own reception by passing `event_id` and `reason` to `decline_trigger_message`.
 Router then selects additional targets, excluding earlier recipients.
 
 ## Issue and Ticket lifecycle
+
+Issue and Ticket share a creation sequence. A Ticket's `issueId` identifies
+its parent and can differ from the preceding Issue in creation order.
+Use the full returned ID when referring to either work item.
 
 One Issue tracks the entire user request. The Issue Session acts as the Issuer
 and coordinates project progress, dependencies, lifecycle decisions and
@@ -383,7 +405,7 @@ test, build, lint, review or acceptance commands itself.
    alongside the instruction.
 
    ```json
-   {"operationId":"start-1","ticketId":"mass-i1-t1","expectedRevision":1,"content":{"type":"markdown","data":{"text":"Verify the release and share the commit and checks."}},"refs":[{"kind":"trigger_message","id":"mass-m1"},{"kind":"trigger_message","id":"mass-m2","inline":true}]}
+   {"operationId":"start-1","ticketId":"mass-i1-t4","expectedRevision":1,"content":{"type":"markdown","data":{"text":"Verify the release and share the commit and checks."}},"refs":[{"kind":"trigger_message","id":"mass-m1"},{"kind":"trigger_message","id":"mass-m2","inline":true}]}
    ```
 
 3. Ticket calls `reply_issue` with structured `content` and optional `refs`.
