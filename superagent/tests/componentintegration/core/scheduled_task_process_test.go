@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -378,6 +379,8 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 			interval := corefixture.ScheduledTaskInput("interval", due)
 			interval.Schedule = scheduledtask.ScheduledTaskSchedule{Type: "interval", Every: json.RawMessage(`"1m"`)}
 			recurring := corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "create_scheduled_task", interval)
+			require.Equal(t, "active", recurring.Status)
+			require.Equal(t, 1, recurring.Revision)
 			changeStatus := func(task scheduledtask.ScheduledTask, status string) scheduledtask.ScheduledTask {
 				t.Helper()
 				return corefixture.RoleWork[scheduledtask.ScheduledTask](t, p, token, "update_scheduled_task", map[string]any{
@@ -399,6 +402,8 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 			waitWorkGate(t, gate, "issue_before_rpc")
 			var terminal issuepkg.Issue
 			if action == "complete" {
+				// The route driver accepts inputs but does not report the agent's turn state.
+				observeFixtureState(t, boundary, binding, events.Running)
 				terminal = corefixture.RoleWork[issuepkg.Issue](t, p, token, "complete_issue", corefixture.CompleteIssue("accept-issue", 1, message.ID))
 				require.Equal(t, "completed", terminal.Status)
 			} else {
@@ -414,66 +419,136 @@ func TestScheduledTaskIssueLifecycle(t *testing.T) {
 				require.False(t, ready.HandoffPending)
 			}
 			require.Equal(t, message.EventID, corefixture.WaitDelivered(t, p, message.ID, "issue", binding.OwnerID))
-			require.Equal(t, "completed", read(past).Status)
+			past = read(past)
+			require.Equal(t, "completed", past.Status)
 			require.Equal(t, terminal, corefixture.RoleWork[issuepkg.Issue](t, p, token, "get_issue", struct{}{}))
 			for _, task := range []scheduledtask.ScheduledTask{future, recurring, paused} {
 				require.Equal(t, task, read(task))
 			}
 			status, data := corefixture.RequestMCPTool(t, p.Endpoint, "create_scheduled_task", token, corefixture.ScheduledTaskInput("terminal", corefixture.ScheduledTaskPast))
 			errorCode(t, status, data, http.StatusConflict, "failed_precondition")
+			tasks := corefixture.RoleWork[struct{ ScheduledTasks []scheduledtask.ScheduledTask }](t, p, token, "get_issue", map[string][]string{"include": {"scheduledTasks"}})
+			require.ElementsMatch(t, []scheduledtask.ScheduledTask{future, recurring, paused, past}, tasks.ScheduledTasks)
 
+			if action == "complete" {
+				observeFixtureIdle(t, boundary, binding)
+				waitIssueArchive(t, boundary, p, binding)
+				status, data = corefixture.RequestMCPTool(t, p.Endpoint, "update_scheduled_task", token, map[string]any{
+					"operationId": "archived-pause", "scheduledTaskId": recurring.ID, "expectedRevision": recurring.Revision, "status": "paused",
+				})
+				errorCode(t, status, data, http.StatusConflict, "stale_binding")
+			}
 			p.Stop(t, false)
 			ref := resource.SessionRef{SessionID: binding.SessionID}
 			archived, err := boundary.Svc.ArchiveSessionWithForce(t.Context(), ref, false)
 			require.NoError(t, err)
 			require.True(t, archived.Spec.Archived)
-			p = f.Start(clock)
+
+			// Settlement re-arms automatic archive for a completed Issue. Make the
+			// resumed turn visible to MASS before Core can settle its first input.
+			const stage = "internal_event_before_settlement"
+			settlement := t.TempDir()
+			release := func() { corefixture.WriteFile(t, filepath.Join(settlement, "release"), "release") }
+			if action == "complete" {
+				p = f.Start(clock, "SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+settlement)
+				t.Cleanup(release)
+			} else {
+				p = f.Start(clock)
+			}
+			startTurn := func() {
+				t.Helper()
+				if action == "complete" {
+					waitWorkGate(t, settlement, stage)
+					observeFixtureState(t, boundary, binding, events.Running)
+					release()
+				}
+			}
+			checkTurn := func() sessionpkg.SessionBinding {
+				t.Helper()
+				current, err := boundary.Svc.GetSession(ref)
+				require.NoError(t, err)
+				require.False(t, current.Spec.Archived)
+				require.Equal(t, binding.SessionUID, current.Metadata.UID)
+				if action == "complete" {
+					require.Equal(t, events.Running, current.Status.State)
+				}
+				ready := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+binding.ID)
+				require.Equal(t, "ready", ready.State)
+				require.Equal(t, binding.ID, ready.ID)
+				require.Equal(t, binding.Generation, ready.Generation)
+				require.Equal(t, binding.SessionID, ready.SessionID)
+				require.Equal(t, binding.SessionUID, ready.SessionUID)
+				return ready
+			}
 			manual := triggerOwnedTask(t, p, operatorFile, recurring.ID)
+			startTurn()
 			require.Equal(t, manual.EventID, corefixture.WaitDelivered(t, p, manual.MessageID, "issue", binding.OwnerID))
-			current, err := boundary.Svc.GetSession(ref)
-			require.NoError(t, err)
-			require.False(t, current.Spec.Archived)
-			require.Equal(t, binding.SessionUID, current.Metadata.UID)
+			checkTurn()
 			require.Equal(t, recurring, read(recurring))
 
 			if action == "complete" {
+				observeFixtureIdle(t, boundary, binding)
 				waitIssueArchive(t, boundary, p, binding)
+				require.NoError(t, os.Remove(filepath.Join(settlement, stage)))
+				require.NoError(t, os.Remove(filepath.Join(settlement, "release")))
 			} else {
 				archived, err = boundary.Svc.ArchiveSessionWithForce(t.Context(), ref, false)
 				require.NoError(t, err)
 				require.True(t, archived.Spec.Archived)
 			}
 			advanceClock(time.Minute)
+			startTurn()
 			once := waitScheduledTaskHistory(t, p, operatorFile, future.ID, 1)[0]
 			require.Equal(t, once.EventID, corefixture.WaitDelivered(t, p, once.ID, "issue", binding.OwnerID))
 			require.Equal(t, "completed", read(future).Status)
 			history := waitScheduledTaskHistory(t, p, operatorFile, recurring.ID, 2)
+			dueArchives := []string{once.EventID + ":" + binding.ID}
 			for _, m := range history {
 				require.Equal(t, "core%3Ascheduled-task:"+recurring.ID, m.ThreadID)
 				require.Equal(t, m.EventID, corefixture.WaitDelivered(t, p, m.ID, "issue", binding.OwnerID))
+				if m.EventID != manual.EventID {
+					dueArchives = append(dueArchives, m.EventID+":"+binding.ID)
+				}
 			}
-			current, err = boundary.Svc.GetSession(ref)
-			require.NoError(t, err)
-			require.False(t, current.Spec.Archived)
-			require.Equal(t, binding.SessionUID, current.Metadata.UID)
 			require.Empty(t, scheduledTaskHistory(t, p, operatorFile, paused.ID))
 			require.Equal(t, paused, read(paused))
 			require.Equal(t, terminal, corefixture.RoleWork[issuepkg.Issue](t, p, token, "get_issue", struct{}{}))
 			next := read(recurring)
+			require.Equal(t, "active", next.Status)
 			require.Equal(t, recurring.Revision, next.Revision)
 			require.Greater(t, next.NextRunAt, recurring.NextRunAt)
+			turn := checkTurn()
 			stopped := changeStatus(next, "paused")
+			require.Equal(t, "paused", stopped.Status)
 			require.Equal(t, next.Revision+1, stopped.Revision)
 			status, data = corefixture.RequestMCPTool(t, p.Endpoint, "delete_scheduled_task", token, corefixture.ScheduledTaskRevision("stale", next))
 			errorCode(t, status, data, http.StatusConflict, "conflict")
+			require.Equal(t, stopped, read(recurring))
+			if action == "complete" {
+				// Either due delivery can settle last. Only its archive belongs to this turn.
+				require.NotNil(t, turn.Archive)
+				require.Contains(t, dueArchives, turn.Archive.OperationID)
+				require.Equal(t, terminal.Revision, turn.Archive.ExpectedRevision)
+				require.Eventually(t, func() bool {
+					archive := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+binding.ID).Archive
+					return archive != nil && archive.OperationID == turn.Archive.OperationID && archive.LastError == "conflict"
+				}, 5*time.Second, 30*time.Millisecond, "busy archive %s", turn.Archive.OperationID)
+				checkTurn()
+				t.Logf("busy archive %s deferred for running Session %s", turn.Archive.OperationID, binding.SessionUID)
+			}
 			resumed := changeStatus(stopped, "active")
+			require.Equal(t, "active", resumed.Status)
 			require.Equal(t, stopped.Revision+1, resumed.Revision)
+			require.Equal(t, resumed, read(recurring))
 			corefixture.RoleWork[map[string]string](t, p, token, "delete_scheduled_task", corefixture.ScheduledTaskRevision("delete", future))
 			status, data = corefixture.RequestMCPTool(t, p.Endpoint, "get_scheduled_task", token, corefixture.ScheduledTaskGetArgs(future.ID))
 			errorCode(t, status, data, http.StatusNotFound, "not_found")
 			reopened := corefixture.RoleWork[issuepkg.Issue](t, p, token, "reopen_issue", corefixture.ReopenIssue("reopen-issue", terminal.Revision))
 			require.Equal(t, "active", reopened.Status)
 			require.Nil(t, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+binding.ID).Archive)
+			if action == "complete" {
+				observeFixtureIdle(t, boundary, binding)
+			}
 			require.Equal(t, resumed, read(resumed))
 			require.Equal(t, paused, read(paused))
 			require.Equal(t, []model.Message{message}, scheduledTaskHistory(t, p, operatorFile, past.ID))
