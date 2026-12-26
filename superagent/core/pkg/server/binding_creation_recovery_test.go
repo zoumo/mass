@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
@@ -19,6 +20,13 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
+
+type offlineCreateRecovery struct {
+	readback resource.SessionRef
+	resumes  []resource.SessionRef
+	retryAt  time.Time
+	onRetry  func()
+}
 
 type bindingCreationPeer struct {
 	mu           sync.Mutex
@@ -36,6 +44,10 @@ type bindingCreationPeer struct {
 	configFault  string
 	afterConfig  func(resource.Session) resource.Session
 	beforeClose  func()
+
+	offlineCreate *offlineCreateRecovery
+	acceptPrompts bool
+	promptTargets []resource.SessionRef
 }
 
 func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
@@ -67,7 +79,7 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 			}
 			peer.mu.Lock()
 			var result any
-			var failure string
+			var failure, reason string
 			var receipt *runtime.ConfigReceipt
 			switch req.Method {
 			case "initialize":
@@ -91,6 +103,9 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 						continue
 					}
 					failure = ""
+					if recovery := peer.offlineCreate; recovery != nil && ref.Name != "" && observed.Status.Reason == resource.SessionReasonOwnerReleased {
+						recovery.readback = ref
+					}
 					if req.Method == "session/close" {
 						peer.closes++
 						if peer.beforeClose != nil {
@@ -181,6 +196,11 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 				if observed.Spec.MCPServers != nil && len(*observed.Spec.MCPServers) == 0 {
 					observed.Spec.MCPServers = nil
 				}
+				if peer.offlineCreate != nil {
+					// massd settled an abandoned Create without a success receipt.
+					observed.Status.State, observed.Status.Reason = "offline", resource.SessionReasonOwnerReleased
+					failure, reason = "outcome_unknown", "create_outcome_unconfirmed"
+				}
 				peer.sessions[key] = observed
 				if peer.loseCreate {
 					peer.loseCreate, peer.failReadback = false, true
@@ -188,9 +208,37 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 					return
 				}
 				result = resource.SessionCreated{Session: observed}
+			case "session/resume":
+				recovery := peer.offlineCreate
+				if recovery == nil {
+					failure = "unsupported"
+					break
+				}
+				recovery.resumes = append(recovery.resumes, req.Params.Session)
+				if len(recovery.resumes) == 1 {
+					failure, reason = "conflict", runtime.ResumeReasonCapacity
+					break
+				}
+				recovery.retryAt = time.Now()
+				if onRetry := recovery.onRetry; onRetry != nil {
+					recovery.onRetry = nil
+					peer.mu.Unlock()
+					onRetry()
+					peer.mu.Lock()
+				}
+				key := recovery.readback.Namespace + "/" + recovery.readback.Name
+				observed := peer.sessions[key]
+				if observed.Status.SessionID != req.Params.Session.SessionID {
+					failure = "not_found"
+					break
+				}
+				observed.Status.State, observed.Status.Reason = "idle", ""
+				peer.sessions[key] = observed
+				result = resource.SessionResumed{Session: observed}
 			case "session/prompt":
 				peer.inputs++
-				if peer.prompts != nil {
+				if peer.acceptPrompts {
+					peer.promptTargets = append(peer.promptTargets, req.Params.Session)
 					peer.prompts = append(peer.prompts, runtime.Input{Content: req.Params.Input.Content})
 					result = runtime.InputReceipt{Submission: "test", Result: "applied", Acceptance: runtime.Acceptance{Sent: new(true)}}
 				}
@@ -204,6 +252,9 @@ func newBindingCreationPeer(t *testing.T, cfg *Config) *bindingCreationPeer {
 			if failure != "" {
 				delete(response, "result")
 				data := map[string]any{"code": failure, "message": failure}
+				if reason != "" {
+					data["reason"] = reason
+				}
 				if receipt != nil {
 					data["receipt"] = receipt
 				}
@@ -251,7 +302,7 @@ func TestBindingRecoveryRestartBeforeCreate(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, server.store.Close()) })
 			require.True(t, binding.PreparationStarted)
 			require.Equal(t, []eventCandidate{{id: binding.ID, role: "router", seq: 1}}, server.store.eventCandidates(ctx, 0, 10, 0, allEventSequences))
-			server.coordinateBinding(ctx, binding.ID, allEventSequences, "")
+			server.coordinateBinding(ctx, bindingAttempt{id: binding.ID}, allEventSequences)
 			current, _, err := server.store.bindingCredentials(ctx, binding.ID)
 			require.NoError(t, err)
 			peer.mu.Lock()
@@ -278,7 +329,7 @@ func TestBindingRecoveryRestartLostCreateAndCodeMode(t *testing.T) {
 	peer := newBindingCreationPeer(t, &cfg)
 	peer.loseCreate = true
 	server, original := openCreationRecoveryStore(t, cfg)
-	server.coordinateBinding(ctx, original.ID, allEventSequences, "")
+	server.coordinateBinding(ctx, bindingAttempt{id: original.ID}, allEventSequences)
 	pending, oldToken, err := server.store.bindingCredentials(ctx, original.ID)
 	require.NoError(t, err)
 	require.Equal(t, "pending", pending.State)
@@ -294,7 +345,7 @@ func TestBindingRecoveryRestartLostCreateAndCodeMode(t *testing.T) {
 		_, err := server.store.database().ExecContext(ctx, "UPDATE session_bindings SET next_attempt_at='',body=json_remove(body,'$.nextAttemptAt') WHERE id=?", binding.ID)
 		require.NoError(t, err)
 		require.NotEmpty(t, server.store.eventCandidates(ctx, 0, 10, 0, allEventSequences))
-		server.coordinateBinding(ctx, binding.ID, allEventSequences, "")
+		server.coordinateBinding(ctx, bindingAttempt{id: binding.ID}, allEventSequences)
 		current, _, err := server.store.bindingCredentials(ctx, binding.ID)
 		require.NoError(t, err)
 		return current
@@ -355,7 +406,7 @@ func TestBindingRecoveryRestartLostCreateAndCodeMode(t *testing.T) {
 	next, nextToken, err := server.store.bindingCredentials(ctx, operation.ReplacementSessionBindingID)
 	require.NoError(t, err)
 	require.NotEqual(t, oldToken, nextToken)
-	server.coordinateBinding(ctx, next.ID, allEventSequences, "")
+	server.coordinateBinding(ctx, bindingAttempt{id: next.ID}, allEventSequences)
 	active, _, err := server.store.bindingCredentials(ctx, next.ID)
 	require.NoError(t, err)
 	require.Equal(t, "ready", active.State)
@@ -387,7 +438,7 @@ func TestBindingIdentityAndLateCreateRejectsExistingName(t *testing.T) {
 	cfg.Features.CodeModeCoreTools = true
 	peer := newBindingCreationPeer(t, &cfg)
 	original, first := openCreationRecoveryStore(t, cfg)
-	original.coordinateBinding(ctx, first.ID, allEventSequences, "")
+	original.coordinateBinding(ctx, bindingAttempt{id: first.ID}, allEventSequences)
 	active, _, err := original.store.bindingCredentials(ctx, first.ID)
 	require.NoError(t, err)
 	require.Equal(t, "ready", active.State)
@@ -403,7 +454,7 @@ func TestBindingIdentityAndLateCreateRejectsExistingName(t *testing.T) {
 	peer.mu.Lock()
 	require.Equal(t, active.CreationDigest, sessionpkg.SpecDigest(spec, false))
 	peer.mu.Unlock()
-	server.coordinateBinding(ctx, fresh.ID, allEventSequences, "")
+	server.coordinateBinding(ctx, bindingAttempt{id: fresh.ID}, allEventSequences)
 	blocked, _, err := server.store.bindingCredentials(ctx, fresh.ID)
 	require.NoError(t, err)
 	require.Equal(t, "blocked", blocked.State)

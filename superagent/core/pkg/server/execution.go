@@ -1111,6 +1111,12 @@ func (s *Server) coordinatePage(ctx context.Context, running *sync.WaitGroup, la
 	}
 }
 
+type bindingAttempt struct {
+	id          string
+	retryAt     string
+	replacement bool
+}
+
 func (s *Server) startReconciliation(ctx context.Context, running *sync.WaitGroup, slots chan struct{}, id string, throughSeq int64) bool {
 	if ctx.Err() != nil {
 		return false
@@ -1125,13 +1131,13 @@ func (s *Server) startReconciliation(ctx context.Context, running *sync.WaitGrou
 		return true
 	}
 	running.Go(func() {
-		retryAt := s.reconcileInSlot(ctx, slots, id, throughSeq, "")
-		for waitForRetrySlot(ctx, slots, retryAt) {
-			if _, busy := s.bindingOperations.LoadOrStore(id, struct{}{}); busy {
+		retry := s.reconcileInSlot(ctx, slots, bindingAttempt{id: id}, throughSeq)
+		for waitForRetrySlot(ctx, slots, retry.retryAt) {
+			if _, busy := s.bindingOperations.LoadOrStore(retry.id, struct{}{}); busy {
 				<-slots
 				return
 			}
-			retryAt = s.reconcileInSlot(ctx, slots, id, throughSeq, retryAt)
+			retry = s.reconcileInSlot(ctx, slots, retry, throughSeq)
 		}
 	})
 	return true
@@ -1160,13 +1166,13 @@ func waitForRetrySlot(ctx context.Context, slots chan struct{}, retryAt string) 
 	}
 }
 
-func (s *Server) reconcileInSlot(ctx context.Context, slots chan struct{}, id string, throughSeq int64, retryAt string) string {
+func (s *Server) reconcileInSlot(ctx context.Context, slots chan struct{}, attempt bindingAttempt, throughSeq int64) bindingAttempt {
 	defer func() { <-slots }()
-	defer s.bindingOperations.Delete(id)
+	defer s.bindingOperations.Delete(attempt.id)
 	if ctx.Err() != nil {
-		return ""
+		return bindingAttempt{}
 	}
-	return s.coordinateBinding(ctx, id, throughSeq, retryAt)
+	return s.coordinateBinding(ctx, attempt, throughSeq)
 }
 
 type eventCandidate struct {
@@ -1247,52 +1253,53 @@ func (s *Store) eventCandidates(ctx context.Context, afterSeq int64, limit, lane
 	return list
 }
 
-func (s *Server) coordinateBinding(ctx context.Context, id string, throughSeq int64, retryAt string) string {
+func (s *Server) coordinateBinding(ctx context.Context, attempt bindingAttempt, throughSeq int64) bindingAttempt {
 	if !s.runtimeOperations.TryRLock() {
-		return ""
+		return bindingAttempt{}
 	}
 	defer s.runtimeOperations.RUnlock()
-	b, token, err := s.store.bindingCredentials(ctx, id)
+	b, token, err := s.store.bindingCredentials(ctx, attempt.id)
 	if err != nil {
-		return ""
+		return bindingAttempt{}
 	}
-	if retryAt != "" && (b.State != "pending" || b.Role != "ticket" || b.RetiredAt != "" || b.NextAttemptAt != retryAt ||
+	if attempt.retryAt != "" && (b.State != "pending" || b.Role != "ticket" || b.RetiredAt != "" || b.NextAttemptAt != attempt.retryAt ||
 		b.Recovery == nil || b.Recovery.Status != "observing" || b.Recovery.ResumeStartedAt == "") {
-		return ""
+		return bindingAttempt{}
 	}
 	advance, nextRetry := s.reconcileBinding(ctx, b, token, throughSeq)
 	if !advance || ctx.Err() != nil {
-		return nextRetry
+		attempt.retryAt = nextRetry
+		return attempt
 	}
-	current, token, err := s.store.bindingCredentials(ctx, id)
+	current, token, err := s.store.bindingCredentials(ctx, attempt.id)
 	if err != nil {
-		return ""
+		return bindingAttempt{}
 	}
-	// Follow at most one committed replacement in the original slot. A
-	// concurrent scan may already own its preparation and delivery.
-	if current.State == "revoked" && current.Role == "ticket" && current.Recovery != nil {
+	// A retry keeps the original scan boundary and may follow only one
+	// replacement across all attempts, even if the new binding also retires.
+	if !attempt.replacement && current.State == "revoked" && current.Role == "ticket" && current.Recovery != nil {
 		nextID := current.Recovery.ReplacementSessionBindingID
 		if nextID == "" {
-			return ""
+			return bindingAttempt{}
 		}
 		if _, busy := s.bindingOperations.LoadOrStore(nextID, struct{}{}); busy {
-			return ""
+			return bindingAttempt{}
 		}
 		defer s.bindingOperations.Delete(nextID)
 		next, credential, readErr := s.store.bindingCredentials(ctx, nextID)
-		if readErr != nil || next.Role != "ticket" || next.OwnerID != current.OwnerID || next.PreviousSessionBindingID != id ||
+		if readErr != nil || next.Role != "ticket" || next.OwnerID != current.OwnerID || next.PreviousSessionBindingID != attempt.id ||
 			next.Generation != current.Generation+1 || next.RetiredAt != "" || next.State != "pending" || next.SessionID != "" {
-			return ""
+			return bindingAttempt{}
 		}
-		if ready, _ := s.reconcileBinding(ctx, next, credential, throughSeq); !ready || ctx.Err() != nil {
-			return ""
+		if ready, retryAt := s.reconcileBinding(ctx, next, credential, throughSeq); !ready || ctx.Err() != nil {
+			return bindingAttempt{id: nextID, retryAt: retryAt, replacement: true}
 		}
 		current, token, err = s.store.bindingCredentials(ctx, nextID)
 	}
 	if err == nil && current.State == "ready" && ctx.Err() == nil {
 		s.reconcileBinding(ctx, current, token, throughSeq)
 	}
-	return ""
+	return bindingAttempt{}
 }
 
 func (s *Server) reconcileBinding(ctx context.Context, b sessionpkg.SessionBinding, token string, throughSeq int64) (bool, string) {

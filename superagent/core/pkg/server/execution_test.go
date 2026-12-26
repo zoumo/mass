@@ -231,6 +231,15 @@ func TestCoordinateRecoveryWaitsForTicketCapacity(t *testing.T) {
 }
 
 func TestCoordinateTicketReplacementInOriginalRound(t *testing.T) {
+	testCoordinateTicketReplacement(t, nil)
+}
+
+func TestCoordinateTicketReplacementResumeRetry(t *testing.T) {
+	testCoordinateTicketReplacement(t, &offlineCreateRecovery{})
+}
+
+func testCoordinateTicketReplacement(t *testing.T, recovery *offlineCreateRecovery) {
+	t.Helper()
 	ctx := t.Context()
 	server, peer, old := operatorBindingFixture(t, true)
 	store := server.store
@@ -239,13 +248,17 @@ func TestCoordinateTicketReplacementInOriginalRound(t *testing.T) {
 	offline := peer.sessions[key]
 	offline.Status.State, offline.Status.Reason = "offline", resource.SessionReasonRecoveryMissing
 	peer.sessions[key] = offline
-	peer.prompts = []runtime.Input{}
-	peer.beforeCreate = func() {
-		// A later scan sees the new binding while its Create is in flight.
+	peer.acceptPrompts = true
+	peer.offlineCreate = recovery
+	competingScan := func() {
+		// A later scan sees the new binding while its Create or retry is in flight.
 		var competing sync.WaitGroup
 		other := reconciliationLane{kind: 1, slots: make(chan struct{}, 2)}
 		server.coordinatePage(ctx, &competing, &other, store.internalEventScanEnd(ctx))
 		competing.Wait()
+	}
+	if recovery == nil {
+		peer.beforeCreate = competingScan
 	}
 	peer.mu.Unlock()
 	require.NoError(t, store.resetReadyBindings(ctx))
@@ -275,7 +288,56 @@ func TestCoordinateTicketReplacementInOriginalRound(t *testing.T) {
 		running.Wait()
 		require.Empty(t, lane.slots)
 	}
-	scan(round)
+	if recovery == nil {
+		scan(round)
+	} else {
+		// No periodic scan. Take the only slot as the first attempt releases it.
+		server.coordinatePage(ctx, &running, &lane, round)
+		lane.slots <- struct{}{}
+		retired, _, err := store.bindingCredentials(ctx, old.ID)
+		require.NoError(t, err)
+		require.NotNil(t, retired.Recovery)
+		pending, _, err := store.bindingCredentials(ctx, retired.Recovery.ReplacementSessionBindingID)
+		require.NoError(t, err)
+		require.Equal(t, "pending", pending.State, pending.LastError)
+		require.Equal(t, old.Generation+1, pending.Generation)
+		require.NotEmpty(t, pending.SessionID)
+		require.NotNil(t, pending.Recovery)
+		require.NotEmpty(t, pending.Recovery.ResumeStartedAt)
+		require.NotNil(t, pending.Recovery.Resume)
+		require.Equal(t, "temporarily_unavailable", pending.Recovery.Resume.Classification)
+		require.Equal(t, runtime.ResumeReasonCapacity, pending.Recovery.Resume.Reason)
+		due, err := time.Parse(time.RFC3339Nano, pending.NextAttemptAt)
+		require.NoError(t, err)
+		target := resource.SessionRef{SessionID: pending.SessionID}
+		peer.mu.Lock()
+		readback, firstResumes := recovery.readback, recovery.resumes
+		recovery.onRetry = func() {
+			if _, owned := server.bindingOperations.Load(pending.ID); !owned {
+				t.Error("retry must own the replacement binding")
+			}
+			competingScan()
+		}
+		peer.mu.Unlock()
+		require.Equal(t, resource.SessionRef{Namespace: pending.Namespace, Name: pending.Name}, readback)
+		require.Equal(t, []resource.SessionRef{target}, firstResumes)
+		_, busy := server.bindingOperations.Load(pending.ID)
+		require.False(t, busy)
+		// Another operation can own g1 throughout the retry of g2.
+		_, busy = server.bindingOperations.LoadOrStore(old.ID, struct{}{})
+		require.False(t, busy)
+		<-lane.slots
+		running.Wait()
+		peer.mu.Lock()
+		resumes, retriedAt := recovery.resumes, recovery.retryAt
+		peer.mu.Unlock()
+		t.Logf("g2=%s due=%s retry=%s resumes=%v", pending.ID, pending.NextAttemptAt, retriedAt.UTC().Format(time.RFC3339Nano), resumes)
+		require.Equal(t, []resource.SessionRef{target, target}, resumes)
+		require.False(t, retriedAt.Before(due))
+		require.Empty(t, lane.slots)
+		_, busy = server.bindingOperations.LoadAndDelete(old.ID)
+		require.True(t, busy)
+	}
 	retired, _, err := store.bindingCredentials(ctx, old.ID)
 	require.NoError(t, err)
 	require.Equal(t, "revoked", retired.State)
@@ -316,6 +378,9 @@ func TestCoordinateTicketReplacementInOriginalRound(t *testing.T) {
 	require.Equal(t, 1, peer.creates)
 	require.Equal(t, 2, peer.inputs)
 	require.Len(t, peer.prompts, 2)
+	require.NotEqual(t, old.SessionID, next.SessionID)
+	target := resource.SessionRef{SessionID: next.SessionID}
+	require.Equal(t, []resource.SessionRef{target, target}, peer.promptTargets)
 	prompt := peer.prompts[0].Content[0].Text.Text
 	require.Equal(t, 1, strings.Count(prompt, "## 接替说明"))
 	require.Contains(t, prompt, `"event_id":"first-work"`)
