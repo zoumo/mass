@@ -111,7 +111,7 @@ func TestEmbeddedMASSProcessAndStandaloneHandoff(t *testing.T) {
 	require.Equal(t, router.ID, rebound.ID)
 	require.Equal(t, router.SessionID, rebound.SessionID)
 	require.Equal(t, router.SessionUID, rebound.SessionUID)
-	require.Equal(t, router.ExecutionProfile, rebound.ExecutionProfile)
+	require.Equal(t, bindingProfile(router), bindingProfile(rebound))
 	peer.quiet(t, 300*time.Millisecond)
 	status, history := corefixture.Request(t, http.MethodGet, p.Endpoint, preview+"/history", "", nil)
 	require.Equal(t, http.StatusOK, status, string(history))
@@ -157,9 +157,9 @@ func TestEmbeddedMASSProcessAndStandaloneHandoff(t *testing.T) {
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(1000)")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	_, err = db.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- SELECT 'stale-binding',role,owner_id,generation+10,created_at,'fixture-stale-binding-token',spec,'revoked',
- json_set(body,'$.id','stale-binding','$.state','revoked','$.sessionUid','different-session-uid','$.retiredAt','then','$.retiredReason','replaced')
+	_, err = db.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ SELECT 'stale-binding',role,owner_id,generation+10,created_at,'fixture-stale-binding-token','revoked',
+ json_set(body,'$.id','stale-binding','$.generation',generation+10,'$.state','revoked','$.sessionUid','different-session-uid','$.retiredAt','then','$.retiredReason','replaced')
  FROM session_bindings WHERE id=?`, router.ID)
 	require.NoError(t, err)
 	for _, view := range []string{"history", "live"} {
@@ -258,7 +258,7 @@ func TestToolContractCutover(t *testing.T) {
 			require.NoError(t, c.GetRuntime(t.Context(), "agent", &newRuntime))
 			require.NotEqual(t, originalRuntime.Metadata.UID, newRuntime.Metadata.UID)
 			require.Equal(t, runtimeSpec.Tools, newRuntime.Spec.Tools)
-			assertSessionProfile(t, c, peer, router, router.ExecutionProfile)
+			assertSessionProfile(t, c, peer, router, bindingProfile(router))
 
 			receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("fresh-tool-contract"))
 			call := peer.next(t, "turn/start")
@@ -279,7 +279,7 @@ func TestToolContractCutover(t *testing.T) {
 			require.NoError(t, c.GetRuntime(t.Context(), "agent", &persisted))
 			require.Equal(t, newRuntime.Metadata.UID, persisted.Metadata.UID)
 			require.Equal(t, newRuntime.Spec.Tools, persisted.Spec.Tools)
-			assertSessionProfile(t, c, peer, restarted, router.ExecutionProfile)
+			assertSessionProfile(t, c, peer, restarted, bindingProfile(router))
 			requireBindingHistory(t, p, restarted.ID, output)
 			require.FileExists(t, filepath.Join(originalRoot, "core", "core.sqlite"))
 			stop()

@@ -2,7 +2,6 @@ import WorkbenchLink from '../WorkbenchLink'
 import EventFacts, { eventAction } from '../EventFacts'
 import { StatusToken } from '../WorkItemPresentation'
 import { TraceLink } from '../TraceLinks'
-import ExecutionProfileFields from '../ExecutionProfileFields'
 import StructuredContent, { MarkdownBody, MarkdownText } from '../StructuredContent'
 import { eventStatusLabel, messageBody, messageText, stateLabel } from '../../workbench'
 import SessionEvidence from './SessionEvidence'
@@ -131,10 +130,10 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
             <dd>{detail.workspace}</dd>
             <dt>Ticket 版本</dt>
             <dd>{detail.revision}</dd>
-            {detail.executionProfile && <ExecutionProfileFields profile={detail.executionProfile}/>}
             <dt>Ticket Session</dt>
             <dd>
-              {detail.currentSessionBindingId ? stateLabel(detail.ticketSession?.state) : '当前没有会话'}
+              {detail.ticketSession ? stateLabel(detail.ticketSession.state)
+                : detail.currentSessionBindingId ? '查看当前绑定' : '当前没有绑定'}
               {detail.ticketSession?.observedAt && <span> · {detail.ticketSession.observedAt}</span>}
               {detail.ticketSession?.observationGap && <span> · {detail.ticketSession.observationGap}</span>}
             </dd>

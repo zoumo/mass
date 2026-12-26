@@ -357,9 +357,7 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 		deadline := time.Now().Add(5 * time.Second)
 		for {
 			status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, path, strings.TrimSpace(string(operator)), retry)
-			if status == http.StatusConflict && time.Now().Before(deadline) {
-				// Background history reconciliation holds the same binding lock.
-				errorCode(t, status, data, http.StatusConflict, "conflict")
+			if corefixture.RecoveryContention(status, data) != "" && time.Now().Before(deadline) {
 				time.Sleep(25 * time.Millisecond)
 				continue
 			}
@@ -580,12 +578,6 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 			var created ticketpkg.WorkReceipt
 			if role == "issue" {
 				created = mcpWork[ticketpkg.WorkReceipt](t, prior, "create_ticket", create)
-				removed, err := db.ExecContext(t.Context(), "DELETE FROM internal_events WHERE event_id=?",
-					model.CreationKey("evt", old.ID, create.OperationID))
-				require.NoError(t, err)
-				count, err := removed.RowsAffected()
-				require.NoError(t, err)
-				require.EqualValues(t, 1, count)
 			}
 			_, err := db.ExecContext(t.Context(), `INSERT INTO internal_events
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts,refs,internal_info) VALUES
@@ -610,20 +602,13 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 			var lastConflict string
 			require.Eventually(t, func() bool {
 				status, body = corefixture.Request(t, http.MethodPost, p.Endpoint, path, strings.TrimSpace(string(operator)), payload)
-				var response struct {
-					Error model.Error `json:"error"`
-				}
-				if status != http.StatusConflict || json.Unmarshal(body, &response) != nil || response.Error.Code != "conflict" {
+				message := corefixture.RecoveryContention(status, body)
+				if message == "" {
 					return true
 				}
-				switch response.Error.Message {
-				case "Core has Session operations in flight; retry after they settle", "binding has a Core operation in flight":
-					retries++
-					lastConflict = response.Error.Message
-					return false
-				default:
-					return true
-				}
+				retries++
+				lastConflict = message
+				return false
 			}, 8*time.Second, 25*time.Millisecond, "Core Session operations did not settle before replacement")
 			require.Equal(t, http.StatusOK, status, "%s", body)
 			if retries > 0 {
@@ -736,16 +721,25 @@ func TestInternalEventReplacementReadsOwnParticipant(t *testing.T) {
 				duplicate["title"], duplicate["expectedRevision"] = unsafe["title"], unsafe["expectedRevision"]
 				mcpWorkError(t, caller, "retitle_issue", "failed_precondition", unsafe)
 				mcpWorkError(t, caller, "retitle_issue", "failed_precondition", duplicate)
-				mcpWorkError(t, caller, "create_ticket", "failed_precondition", create)
+				otherOperation := create
+				otherOperation.OperationID = "committed-op"
+				mcpWorkError(t, caller, "create_ticket", "failed_precondition", otherOperation)
+				require.Equal(t, created, mcpWork[ticketpkg.WorkReceipt](t, caller, "create_ticket", create))
 				changed := create
 				changed.Title = "Different request with the same operationId"
 				mcpWorkError(t, caller, "create_ticket", "conflict", changed)
-				var ticketCount, ticketNumber int
+				removed, err := db.ExecContext(t.Context(), "DELETE FROM internal_events WHERE event_id=?",
+					model.CreationKey("evt", old.ID, create.OperationID))
+				require.NoError(t, err)
+				count, err := removed.RowsAffected()
+				require.NoError(t, err)
+				require.EqualValues(t, 1, count)
+				mcpWorkError(t, caller, "create_ticket", "failed_precondition", create)
+				var ticketCount int
 				require.NoError(t, db.QueryRowContext(t.Context(), `SELECT
- (SELECT count(*) FROM tickets WHERE issue_id=issues.id), ticket_number FROM issues WHERE id=?`,
-					owner.OwnerID).Scan(&ticketCount, &ticketNumber))
+ count(*) FROM work_items WHERE type='ticket' AND parent_id=?`,
+					owner.OwnerID).Scan(&ticketCount))
 				require.Equal(t, 2, ticketCount)
-				require.Equal(t, 2, ticketNumber)
 				require.Equal(t, created.Ticket, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+created.Ticket.ID))
 				create.OperationID = "create-independent"
 				independent := mcpWork[ticketpkg.WorkReceipt](t, caller, "create_ticket", create)
@@ -822,11 +816,10 @@ func TestInternalEventRollbackAndRecordOnly(t *testing.T) {
 	req := corefixture.TicketInput(f.Dir, "atomic-create")
 	req.Content = corefixture.WorkContent("Run the checks and record exact output.")
 	mcpWorkError(t, issue, "create_ticket", "unavailable", req)
-	var number, tickets, bindings, records int
-	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT ticket_number,(SELECT count(*) FROM tickets),
+	var tickets, bindings, records int
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM work_items WHERE type='ticket' AND parent_id=?),
  (SELECT count(*) FROM session_bindings WHERE role='ticket'),(SELECT count(*) FROM internal_events WHERE receiver_kind='ticket')
- FROM issues WHERE id=?`, b.OwnerID).Scan(&number, &tickets, &bindings, &records))
-	require.Zero(t, number)
+`, b.OwnerID).Scan(&tickets, &bindings, &records))
 	require.Zero(t, tickets)
 	require.Zero(t, bindings)
 	require.Zero(t, records)

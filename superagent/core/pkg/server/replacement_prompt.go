@@ -89,7 +89,7 @@ func fitsReplacementPrompt(text string) bool {
 	return len(text) > 0 && len(text) <= replacementPromptBytes && utf8.ValidString(text)
 }
 
-func (s *Store) replacementPrompt(ctx context.Context, tx *sql.Tx, next sessionpkg.SessionBinding) (replacementPrompt, bool, error) {
+func (s *Store) replacementPrompt(ctx context.Context, tx *sql.Tx, next sessionpkg.SessionBinding, throughSeq int64) (replacementPrompt, bool, error) {
 	prompt := replacementPrompt{Role: next.Role, ObjectID: next.OwnerID}
 	if next.Role == "issue" {
 		issue, err := issuepkg.Read(ctx, tx, next.OwnerID)
@@ -105,8 +105,8 @@ func (s *Store) replacementPrompt(ctx context.Context, tx *sql.Tx, next sessionp
 		prompt.Title, prompt.Status, prompt.Revision = ticket.Title, ticket.Status, ticket.Revision
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT event_id,kind,delivery_status,attempts,refs
- FROM internal_events WHERE kind<>?3 AND ((sender_kind=?1 AND sender_id=?2) OR (receiver_kind=?1 AND receiver_id=?2))
- ORDER BY seq DESC LIMIT ?4`, next.Role, next.EventRecipientID(), sessionHandoffKind, replacementHistoryRows)
+ FROM internal_events WHERE seq<=?5 AND kind<>?3 AND ((sender_kind=?1 AND sender_id=?2) OR (receiver_kind=?1 AND receiver_id=?2))
+ ORDER BY seq DESC LIMIT ?4`, next.Role, next.EventRecipientID(), sessionHandoffKind, replacementHistoryRows, throughSeq)
 	if err != nil {
 		return prompt, false, err
 	}
@@ -163,7 +163,7 @@ func (s *Store) replacementPrompt(ctx context.Context, tx *sql.Tx, next sessionp
 	if count == replacementHistoryRows {
 		prompt.Gaps = append(prompt.Gaps, "此处仅列出近期记录；更早资料按需分页。")
 	}
-	err = s.replacementPendingPrompt(ctx, tx, next, &prompt)
+	err = s.replacementPendingPrompt(ctx, tx, next, &prompt, throughSeq)
 	return prompt, complete && count != 0, err
 }
 
@@ -180,10 +180,10 @@ func safeReplacementInput(attempts string) bool {
 	return true
 }
 
-func (s *Store) replacementPendingPrompt(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, prompt *replacementPrompt) error {
+func (s *Store) replacementPendingPrompt(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, prompt *replacementPrompt, throughSeq int64) error {
 	rows, err := tx.QueryContext(ctx, `SELECT event_id,kind,attempts FROM internal_events
- WHERE receiver_kind=? AND receiver_id=? AND delivery_status='pending' AND kind NOT IN (?,?)
- ORDER BY seq LIMIT ?`, b.Role, b.EventRecipientID(), sessionHandoffKind, replyReminderKind, replacementPendingRows)
+ WHERE receiver_kind=? AND receiver_id=? AND delivery_status='pending' AND kind NOT IN (?,?) AND seq<=?
+ ORDER BY seq LIMIT ?`, b.Role, b.EventRecipientID(), sessionHandoffKind, replyReminderKind, throughSeq, replacementPendingRows)
 	if err != nil {
 		return err
 	}
@@ -214,8 +214,8 @@ func addPromptItem(items *[]string, item string) {
 	}
 }
 
-func (s *Store) renderReplacementSummary(ctx context.Context, tx *sql.Tx, next sessionpkg.SessionBinding, missingMarker bool) (string, error) {
-	prompt, complete, err := s.replacementPrompt(ctx, tx, next)
+func (s *Store) renderReplacementSummary(ctx context.Context, tx *sql.Tx, next sessionpkg.SessionBinding, missingMarker bool, throughSeq int64) (string, error) {
+	prompt, complete, err := s.replacementPrompt(ctx, tx, next, throughSeq)
 	if err != nil {
 		if errorCode(err) == "stale_binding" {
 			return "", err

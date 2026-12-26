@@ -4,6 +4,21 @@ import "./session-config.tsp";
 
 namespace MASS.Design.Execution;
 
+/** SDK 原生模型目录条目在 MASS 中的字段映射。ID 与推理强度均为原生值。 */
+model RuntimeModel {
+  id: AgentSDK.NonEmptyString;
+  name?: string;
+  description?: string;
+  isDefault?: boolean;
+  reasoningEfforts?: RuntimeModelReasoningEffort[];
+  defaultReasoningEffort?: AgentSDK.NonEmptyString;
+}
+
+model RuntimeModelReasoningEffort {
+  id: AgentSDK.NonEmptyString;
+  description?: string;
+}
+
 /** Session 级 MCP server 声明；Runtime 可保存默认列表，Session 可按名称覆盖。 */
 model MCPServer {
   /** 在同一个有效列表中唯一；具体 Runtime 类型可追加名称约束。 */

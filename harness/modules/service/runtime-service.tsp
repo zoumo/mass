@@ -24,9 +24,15 @@ interface RuntimeService {
     | OperationError;
 
   /** 未启动且旧资源已确认释放时，原子捕获最新 spec/generation 启动；成功后记录 appliedGeneration。
-   * createSession/resumeSession 自动复用同一按名称串行协调的启动流程，并发只产生一个运行所有者。
+   * createSession/resumeSession/listRuntimeModels 复用同一按名称串行协调的启动流程，并发只产生一个运行所有者。
    * 已启动则返回当前运行状态，不因版本落后而重启或热更新；不绕过停止栅栏或未知释放。 */
   startRuntime(runtimeRef: string): Runtime | OperationError;
+
+  /** 按需启动并查询当前运行绑定的原生模型；不创建 Session，也不在查询后停止 Runtime。
+   * refresh 缺省为 false；生命周期、基础设施和取消失败保留 OperationError。 */
+  listRuntimeModels(runtimeRef: string, refresh?: boolean):
+    | RuntimeModelCatalog
+    | OperationError;
 
   /**
    * 由 Service 内部的同一停止操作执行完整流程：封闭接纳、排空会话、释放资源，

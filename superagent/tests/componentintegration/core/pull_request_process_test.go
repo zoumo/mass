@@ -186,6 +186,16 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	mcpWorkError(t, foreign, "get_ticket", "not_found", map[string]any{
 		"ticketId": current.Ticket.ID,
 	})
+	beforeShare := readThread(t, p, ticketPR.ThreadID).Subscriptions
+	require.Len(t, beforeShare, 1)
+	require.Equal(t, first.OwnerID, beforeShare[0].IssueID)
+	leave := map[string]string{"threadId": ticketPR.ThreadID}
+	mcpWorkError(t, foreign, "unsubscribe_thread", "invalid_argument", map[string]string{
+		"threadId": ticketPR.ThreadID, "issueId": first.OwnerID,
+	})
+	unsubscribed := mcpWork[map[string]any](t, foreign, "unsubscribe_thread", leave)
+	require.Equal(t, map[string]any{"threadId": ticketPR.ThreadID, "subscribed": false}, unsubscribed)
+	require.Equal(t, beforeShare, readThread(t, p, ticketPR.ThreadID).Subscriptions)
 	mcpWork[json.RawMessage](t, foreign, "register_pull_requests", corefixture.PRRegistration("shared-pr", corefixture.SecondPR))
 	shared := mcpWork[issuepkg.Issue](t, foreign, "get_issue", map[string][]string{"include": {"pullRequests"}}).PullRequests[0]
 	require.Equal(t, second.OwnerID+"-pr1", shared.ID)
@@ -199,7 +209,6 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)
 	require.Equal(t, current.Ticket.Status, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+current.Ticket.ID).Status)
 	require.Equal(t, "active", corefixture.ReadRecord[issuepkg.Issue](t, p, "issues/"+first.OwnerID).Status)
-	leave := map[string]string{"operationId": "leave-shared", "threadId": shared.ThreadID}
 	mcpWork[json.RawMessage](t, foreign, "unsubscribe_thread", leave)
 	remaining := readThread(t, p, shared.ThreadID).Subscriptions
 	require.Len(t, remaining, 1)

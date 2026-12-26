@@ -11,16 +11,14 @@ import (
 	"strings"
 
 	"github.com/zoumo/mass/superagent/core/internal/ent"
-	"github.com/zoumo/mass/superagent/core/internal/ent/predicate"
-	entticket "github.com/zoumo/mass/superagent/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
-const ticketBindingID = `(SELECT id FROM session_bindings WHERE role='ticket' AND owner_id=tickets.id AND retired_at IS NULL)`
-
-const Projection = `json_patch(tickets.body,json_object('currentSessionBindingId',` + ticketBindingID + `))`
+const Projection = `json_patch(` + storage.WorkItemProjection + `,json_object(
+ 'issueId',work_items.parent_id,
+ 'currentSessionBindingId',` + storage.CurrentWorkBindingID + `))`
 
 func storageError() *model.Error {
 	return model.Problem("unavailable", "storage operation failed; acceptance is unconfirmed; check the current resource before retrying")
@@ -40,48 +38,30 @@ func readJSON(ctx context.Context, tx *sql.Tx, query string, dest any, args ...a
 	return nil
 }
 
-func Read(ctx context.Context, tx *sql.Tx, id string, filters ...predicate.Ticket) (Ticket, error) {
-	row, err := storage.EntClientForTx(tx).Ticket.Query().Where(entticket.BusinessIDEQ(id)).Where(filters...).Select(entticket.FieldBody).Only(ctx)
-	if err != nil {
-		if ent.IsNotFound(err) {
-			return Ticket{}, model.Problem("not_found", "resource not found")
-		}
-		return Ticket{}, storageError()
-	}
-	var value Ticket
-	if json.Unmarshal(row.Body, &value) != nil {
-		return Ticket{}, storageError()
-	}
-	value.ID = id
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(`+ticketBindingID+`,'') FROM tickets WHERE id=?`, id).Scan(&value.CurrentSessionBindingID); err != nil {
-		return Ticket{}, storageError()
-	}
-	return value, nil
+func Read(ctx context.Context, tx *sql.Tx, id string) (Ticket, error) {
+	return storage.ReadWorkItem[Ticket](ctx, tx, Projection, "ticket", id, "")
 }
 
 func Save(ctx context.Context, tx *sql.Tx, value *Ticket) error {
-	at, err := storage.NextUpdatedAt(ctx, tx, value.CreatedAt)
-	if err != nil {
-		return err
+	item := storage.WorkItem{
+		ID: value.ID, Title: value.Title, Workspace: value.Workspace, Status: value.Status,
+		Revision: value.Revision, CreatedAt: value.CreatedAt, StatusContent: value.StatusContent,
 	}
-	value.UpdatedAt = at
-	stored := *value
-	stored.CurrentSessionBindingID = ""
-	body, err := json.Marshal(stored)
-	if err != nil {
-		return storageError()
+	at, err := item.Update(ctx, tx, "ticket", value.Revision-1)
+	if err == nil {
+		value.UpdatedAt = at
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE tickets SET body=?,updated_at=? WHERE id=?", body, at, value.ID); err != nil {
-		return storageError()
-	}
-	return nil
+	return err
 }
 
 func ReadInIssue(ctx context.Context, tx *sql.Tx, issueID, id string) (Ticket, error) {
 	if id == "" {
 		return Ticket{}, model.Problem("invalid_argument", "ticketId is required")
 	}
-	return Read(ctx, tx, id, entticket.IssueIDEQ(issueID))
+	if issueID == "" {
+		return Ticket{}, model.Problem("not_found", "resource not found")
+	}
+	return storage.ReadWorkItem[Ticket](ctx, tx, Projection, "ticket", id, issueID)
 }
 
 func ReadTriggerMessage(ctx context.Context, tx *sql.Tx, id string) (model.Message, error) {

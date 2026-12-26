@@ -6,7 +6,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	ticketpkg "github.com/zoumo/mass/superagent/core/pkg/ticket"
@@ -20,9 +19,10 @@ func TestInternalEventHandoffDoesNotScheduleDelivery(t *testing.T) {
 		handoffEventID(binding), binding.OwnerID, model.Now())
 	require.NoError(t, err)
 	require.Empty(t, server.store.eventCandidates(t.Context(), 0, reconciliationPageSize, 1, allEventSequences))
+	otherTicketID := addBindingOwner(t.Context(), t, server.store.database(), binding.IssueID, "other-ticket")
 	_, err = server.store.database().ExecContext(t.Context(), `INSERT INTO session_bindings
- (id,role,owner_id,state,generation,created_at,token,spec,body)
- VALUES('other-binding','ticket','other-ticket','pending',1,?,'other-binding','{}','{}')`, model.Now())
+ (id,role,owner_id,state,generation,created_at,token,body)
+ VALUES('other-binding','ticket',?,'pending',1,?,'other-binding','{}')`, otherTicketID, model.Now())
 	require.NoError(t, err)
 	page := server.store.eventCandidates(t.Context(), 0, 1, 1, allEventSequences)
 	require.Len(t, page, 1)
@@ -104,8 +104,8 @@ func TestInternalEventMissingAttemptBacksOffAndFreshInputWakes(t *testing.T) {
 	}
 	require.Len(t, due(), 1)
 	startedAt := time.Now()
-	require.False(t, server.coordinateInternalEvents(ctx, ctx, binding, resource.SessionSpec{}, allEventSequences))
-	parked, _, _, err := store.bindingCredentials(ctx, binding.ID)
+	require.False(t, server.coordinateInternalEvents(ctx, ctx, binding, allEventSequences))
+	parked, _, err := store.bindingCredentials(ctx, binding.ID)
 	require.NoError(t, err)
 	require.Equal(t, "dispatch_attempt_evidence_missing", parked.LastError)
 	recheck, err := time.Parse(time.RFC3339Nano, parked.NextAttemptAt)
@@ -124,7 +124,7 @@ func TestInternalEventMissingAttemptBacksOffAndFreshInputWakes(t *testing.T) {
 	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET created_at=? WHERE event_id='fresh'", after(-time.Minute))
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
-	awake, _, _, err := store.bindingCredentials(ctx, binding.ID)
+	awake, _, err := store.bindingCredentials(ctx, binding.ID)
 	require.NoError(t, err)
 	require.Empty(t, awake.NextAttemptAt)
 	require.Len(t, due(), 1)

@@ -2,11 +2,10 @@ import WorkbenchLink from './WorkbenchLink'
 import { useState, type ReactNode } from 'react'
 import { Activity, ChevronDown, ChevronRight, CircleDot, GitPullRequest, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { StatusToken } from './WorkItemPresentation'
-import { formatTime, eventStatusLabel, messageBody, messageText, sourceLabel, type Page, type WorkbenchRow } from '../workbench'
+import { formatTime, eventStatusLabel, messageBody, messageText, sourceLabel, type BindingConfiguration, type Page, type WorkbenchRow } from '../workbench'
 import { MarkdownBody, MarkdownText } from './StructuredContent'
 import { markdownPreview } from './markdownPreview'
-import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
+import ObjectWorkspace, { ObjectDetail, SessionAction, WorkItemRowLink } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { maxCollectionPages, observerHome, useFlowPages, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { currentPath } from './ObjectContext'
@@ -185,12 +184,9 @@ function pullRequestLabel(href: string, id: string) {
   return pull ? `${pull[1]} #${pull[2]}` : `${url.host} · ${id}`
 }
 
-function IssueSidebar({ id, issue, tickets }: {
-  id: string; issue: IssueRecord; tickets: ReturnType<typeof usePages<WorkbenchRow>>
+function IssueSidebar({ id, issue, tickets, binding }: {
+  id: string; issue: IssueRecord; tickets: ReturnType<typeof usePages<WorkbenchRow>>; binding?: WorkbenchRow
 }) {
-  const binding = useRecord<WorkbenchRow>(issue.sessionBindingId
-    ? 'session-bindings/' + encodeURIComponent(issue.sessionBindingId) + '?trace=true'
-    : '')
   return <aside className="detail-sidebar" aria-label="Issue 侧栏">
     <SessionAction bindingId={issue.sessionBindingId} issueId={id}/>
     {(tickets.data?.length !== 0 || tickets.error) && <section className="panel issue-subtasks" aria-label="Ticket 子任务">
@@ -200,10 +196,7 @@ function IssueSidebar({ id, issue, tickets }: {
       {tickets.error && <ReadError message={tickets.error} stale={!!tickets.data}/>}
       {!tickets.data && !tickets.error && <p className="empty" role="status">正在读取 Ticket…</p>}
       <ul>{tickets.data?.map(ticket => <li key={ticket.id}>
-        <a href={viewHref('ticket', ticket.id, { issueId: id })}>
-          <span><strong title={ticket.title}>{ticket.title || ticket.id}</strong>{ticket.title && <small>{ticket.id}</small>}</span>
-          <StatusToken compact status={ticket.status}/>
-        </a>
+        <WorkItemRowLink id={ticket.id} title={ticket.title} status={ticket.status} href={viewHref('ticket', ticket.id, { issueId: id })}/>
       </li>)}</ul>
     </section>}
     <nav className="panel related-resources" aria-label="Issue 关联记录">
@@ -222,7 +215,7 @@ function IssueSidebar({ id, issue, tickets }: {
           <span>{pr.subscriptionId ? '已订阅 · ' + pr.subscriptionId : '已退订'}</span>
         </li>)}</ul></details>}
       <WorkbenchLink kind="metrics" variant="resource" label="查看 Metrics" href={viewHref('metrics', '', { issueId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>Metrics</WorkbenchLink>
-      <TraceResource record={binding.data} context={{ issueId: id, returnTo: currentPath() }}/>
+      <TraceResource record={binding} context={{ issueId: id, returnTo: currentPath() }}/>
     </nav>
   </aside>
 }
@@ -232,9 +225,12 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
   const activity = useFlowPages<Event>(propertiesOnly ? '' : activityPath(id,filter))
   const tickets = usePages<WorkbenchRow>('tickets?' + new URLSearchParams({ issueId: id, preview: 'true', order: 'newest', limit: '50' }), maxCollectionPages)
   const t = issue.data
+  const binding = useRecord<WorkbenchRow & BindingConfiguration & { state: string }>(t?.sessionBindingId
+    ? 'session-bindings/' + encodeURIComponent(t.sessionBindingId) + '?trace=true'
+    : '')
   const error = issue.error && <ReadError message={issue.error} stale={!!t}/>
   const loading = !t && !error && <p className="panel empty" role="status">正在读取 Issue…</p>
-  const sidebar = t && <IssueSidebar id={id} issue={t} tickets={tickets}/>
+  const sidebar = t && <IssueSidebar id={id} issue={t} tickets={tickets} binding={binding.data}/>
   const body = t && !propertiesOnly && <>
     <IssueFlow id={id} title={t.title || id} filter={filter} activity={activity.flow}/>
     <section className="panel paged-panel" aria-label="活动流">
@@ -251,7 +247,7 @@ function IssueDetail({ id, filter, propertiesOnly }: {id: string; filter: keyof 
       {activity.next && <Button variant="ghost" className="load-more" disabled={activity.loading} onClick={activity.more}>加载更多活动</Button>}
     </section>
   </>
-  return <ObjectDetail view="issue" id={id} record={t} propertiesOnly={propertiesOnly}
+  return <ObjectDetail view="issue" id={id} record={t} binding={binding.data} propertiesOnly={propertiesOnly}
     filter={filter === 'all' ? '' : filter} notice={error || loading} sidebar={sidebar}>
     {body}
   </ObjectDetail>

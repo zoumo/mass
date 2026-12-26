@@ -31,8 +31,8 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldToken holds the string denoting the token field in the database.
 	FieldToken = "token"
-	// FieldSpec holds the string denoting the spec field in the database.
-	FieldSpec = "spec"
+	// FieldRuntimeRef holds the string denoting the runtime_ref field in the database.
+	FieldRuntimeRef = "runtime_ref"
 	// FieldState holds the string denoting the state field in the database.
 	FieldState = "state"
 	// FieldNextAttemptAt holds the string denoting the next_attempt_at field in the database.
@@ -56,7 +56,7 @@ var Columns = []string{
 	FieldRetiredReason,
 	FieldCreatedAt,
 	FieldToken,
-	FieldSpec,
+	FieldRuntimeRef,
 	FieldState,
 	FieldNextAttemptAt,
 	FieldBody,
@@ -133,6 +133,11 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByToken orders the results by the token field.
 func ByToken(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldToken, opts...).ToFunc()
+}
+
+// ByRuntimeRef orders the results by the runtime_ref field.
+func ByRuntimeRef(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRuntimeRef, opts...).ToFunc()
 }
 
 // ByState orders the results by the state field.

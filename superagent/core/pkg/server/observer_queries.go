@@ -41,8 +41,8 @@ func (s *Store) observerHealth(ctx context.Context) (CoreStatus, error) {
 		counts *map[string]int
 		query  string
 	}{
-		{&health.IssueStates, `SELECT json_extract(body,'$.status') AS state,count(*) FROM issues GROUP BY state`},
-		{&health.TicketStates, `SELECT json_extract(body,'$.status') AS state,count(*) FROM tickets GROUP BY state`},
+		{&health.IssueStates, `SELECT status AS state,count(*) FROM work_items WHERE type='issue' GROUP BY state`},
+		{&health.TicketStates, `SELECT status AS state,count(*) FROM work_items WHERE type='ticket' GROUP BY state`},
 		{&health.EventStates, `SELECT delivery_status,count(*) FROM internal_events WHERE requires_delivery GROUP BY delivery_status`},
 		{&health.OutboxStates, `SELECT status AS state,count(*) FROM outbox GROUP BY status`},
 		{&health.ScheduledTaskStates, `SELECT status,count(*) FROM scheduled_tasks WHERE deleted_at IS NULL GROUP BY status`},
@@ -118,12 +118,12 @@ func workNotificationProjection(table, field string) string {
 func (s *Store) ticketSummary(ctx context.Context, id string) (json.RawMessage, error) {
 	var body []byte
 	err := s.database().QueryRowContext(ctx, `SELECT json_patch(json_object(
- 'id',id,'issueId',issue_id,'title',substr(coalesce(body->>'$.title',''),1,1500),
+ 'id',id,'issueId',parent_id,'title',substr(coalesce(title,''),1,1500),
  'currentSessionBindingId',coalesce(`+ticketBindingID+`,''),
- 'status',coalesce(body->>'$.status',''),'updatedAt',coalesce(body->>'$.updatedAt',''),
- 'blocked',json(CASE WHEN body->>'$.status'='blocked' THEN 'true' ELSE 'false' END),
- 'completed',json(CASE WHEN body->>'$.status'='completed' THEN 'true' ELSE 'false' END)),json_object('statusContent',json(body->'$.statusContent')))
- FROM tickets WHERE id=?`, id).Scan(&body)
+ 'status',coalesce(status,''),'updatedAt',coalesce(updated_at,''),
+ 'blocked',json(CASE WHEN status='blocked' THEN 'true' ELSE 'false' END),
+ 'completed',json(CASE WHEN status='completed' THEN 'true' ELSE 'false' END)),json_object('statusContent',json(status_content)))
+ FROM work_items WHERE type='ticket' AND id=?`, id).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, model.Problem("not_found", "resource not found in current scope")
 	}
@@ -136,11 +136,11 @@ func (s *Store) ticketSummary(ctx context.Context, id string) (json.RawMessage, 
 func (s *Store) ticketSync(ctx context.Context, id string, includeSummaries bool) (json.RawMessage, error) {
 	var body []byte
 	err := s.database().QueryRowContext(ctx, `SELECT json_patch(json_object(
- 'id',id,'issueId',issue_id,'title',coalesce(body->>'$.title',''),
- 'status',coalesce(body->>'$.status',''),'createdAt',created_at,
- 'updatedAt',coalesce(nullif(updated_at,''),body->>'$.updatedAt','')),
- json_object('statusContent',json(CASE WHEN ?2 THEN body->'$.statusContent' END)))
- FROM tickets WHERE id=?1`, id, includeSummaries).Scan(&body)
+ 'id',id,'issueId',parent_id,'title',coalesce(title,''),
+ 'status',coalesce(status,''),'createdAt',created_at,
+ 'updatedAt',updated_at),
+ json_object('statusContent',json(CASE WHEN ?2 THEN status_content END)))
+ FROM work_items WHERE type='ticket' AND id=?1`, id, includeSummaries).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, model.Problem("not_found", "resource not found in current scope")
 	}

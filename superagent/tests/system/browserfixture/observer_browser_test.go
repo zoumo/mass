@@ -283,7 +283,7 @@ func serveNativeChatFixture(t *testing.T, mux *http.ServeMux) {
 	config, err := os.ReadFile(f.Config)
 	require.NoError(t, err)
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(config),
-		"        model: review-model", "        model: review-model\n        disableNativeEvents: true", 1))
+		"  ticket:\n", "  ticket:\n    disableNativeEvents: true\n", 1))
 	p := f.Start()
 	t.Cleanup(func() {
 		p.Stop(t, false)

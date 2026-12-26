@@ -86,6 +86,22 @@ func (c *rpcConnection) prepareRuntimeCall(method string, raw *json.RawMessage) 
 			return c.api.StartRuntime(ctx, ref)
 		}, true, nil
 
+	case "runtime/listModels":
+		var params struct {
+			RuntimeRef *string         `json:"runtimeRef"`
+			Refresh    json.RawMessage `json:"refresh"`
+		}
+		if err := decodeRPCParams(raw, &params); err != nil || params.RuntimeRef == nil {
+			return nil, true, errInvalidRPCParams
+		}
+		refresh, err := decodeOptionalValue[bool](params.Refresh)
+		if err != nil {
+			return nil, true, err
+		}
+		return func(ctx context.Context) (any, error) {
+			return c.api.ListRuntimeModels(ctx, *params.RuntimeRef, refresh != nil && *refresh)
+		}, true, nil
+
 	case "runtime/stop":
 		ref, err := decodeRuntimeRef(raw)
 		if err != nil {

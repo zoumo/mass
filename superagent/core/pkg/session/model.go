@@ -19,11 +19,28 @@ type ExecutionProfile struct {
 	DisableNativeEvents bool   `mapstructure:"disableNativeEvents" json:"disableNativeEvents,omitempty" doc:"Disable live native events for new Sessions using this profile."`
 }
 
-func (p ExecutionProfile) SessionConfig() *runtime.InitialSessionConfig {
-	return &runtime.InitialSessionConfig{Model: p.Model, Effort: p.Effort, PermissionPreset: agent.PermissionPresetFullAccess}
+type BindingConfig struct {
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 }
 
-func (p ExecutionProfile) SameSessionProfile(other ExecutionProfile) bool { return p == other }
+type BindingConfigChange struct {
+	ID               string         `json:"id"`
+	Status           string         `json:"status" enum:"outcome_unknown"`
+	Field            agent.ConfigID `json:"field" enum:"model,effort"`
+	Value            string         `json:"value"`
+	ExpectedRevision int            `json:"expectedConfigRevision"`
+	SessionUID       string         `json:"sessionUid"`
+	NextCheckAt      string         `json:"nextCheckAt" hidden:"true"`
+}
+
+func (p ExecutionProfile) BindingConfig() BindingConfig {
+	return BindingConfig{Model: p.Model, Effort: p.Effort}
+}
+
+func (c BindingConfig) SessionConfig() *runtime.InitialSessionConfig {
+	return &runtime.InitialSessionConfig{Model: c.Model, Effort: c.Effort, PermissionPreset: agent.PermissionPresetFullAccess}
+}
 
 var runtimeNamePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
 
@@ -74,12 +91,20 @@ type StopRequest struct {
 }
 
 type RecoveryRequest struct {
-	OperationID             string `json:"operationId"`
-	SessionBindingID        string `json:"sessionBindingId"`
-	Mode                    string `json:"mode"`
-	Reconciliation          string `json:"reconciliation"`
-	AcceptPossibleDuplicate bool   `json:"acceptPossibleDuplicate"`
-	StopRuntime             bool   `json:"stopRuntime,omitempty"`
+	OperationID             string            `json:"operationId"`
+	SessionBindingID        string            `json:"sessionBindingId"`
+	Mode                    string            `json:"mode"`
+	Reconciliation          string            `json:"reconciliation"`
+	AcceptPossibleDuplicate bool              `json:"acceptPossibleDuplicate"`
+	StopRuntime             bool              `json:"stopRuntime,omitempty"`
+	Replacement             ReplacementTarget `json:"replacement,omitzero" hidden:"true"`
+}
+
+type ReplacementTarget struct {
+	ExpectedConfigRevision int           `json:"expectedConfigRevision"`
+	RuntimeRef             string        `json:"runtimeRef,omitempty"`
+	Config                 BindingConfig `json:"config"`
+	ConfigSpecified        bool          `json:"configSpecified"`
 }
 
 type ResumeDiagnostic struct {
@@ -97,9 +122,12 @@ type RuntimeBindingRelease struct {
 
 type Recovery struct {
 	RecoveryRequest
+	ObservedConfig              *BindingConfig          `json:"-"`
 	TargetRevision              int                     `json:"targetRevision,omitempty" hidden:"true"`
 	ResumeStartedAt             string                  `json:"resumeStartedAt,omitempty"`
+	ResumeRequired              bool                    `json:"resumeRequired,omitempty" hidden:"true"`
 	Resume                      *ResumeDiagnostic       `json:"resume,omitempty"`
+	MissingMaterialGeneration   uint64                  `json:"missingMaterialGeneration,omitempty" hidden:"true"`
 	CloseExpectedVersion        string                  `json:"closeExpectedVersion,omitempty"`
 	CloseGeneration             uint64                  `json:"closeGeneration,omitempty"`
 	ID                          string                  `json:"id"`
@@ -119,14 +147,18 @@ type Recovery struct {
 }
 
 type SessionBinding struct {
-	ID         string `json:"id"`
-	Role       string `json:"role"`
-	OwnerID    string `json:"ownerId"`
-	Generation int    `json:"generation"`
-	Workspace  string `json:"workspace"`
-	Namespace  string `json:"namespace"`
-	Name       string `json:"name"`
-	ExecutionProfile
+	ID                       string          `json:"id"`
+	Role                     string          `json:"role"`
+	OwnerID                  string          `json:"ownerId"`
+	Generation               int             `json:"generation"`
+	Workspace                string          `json:"workspace"`
+	Namespace                string          `json:"namespace"`
+	Name                     string          `json:"name"`
+	RuntimeRef               string          `json:"runtimeRef"`
+	Config                   BindingConfig   `json:"config"`
+	ConfigRevision           int             `json:"configRevision"`
+	CreationDigest           string          `json:"creationDigest,omitempty" hidden:"true"`
+	IdentityDigest           string          `json:"identityDigest,omitempty" hidden:"true"`
 	RuntimeType              string          `json:"runtimeType,omitempty"`
 	RuntimeUID               string          `json:"runtimeUid,omitempty"`
 	RuntimeVersion           string          `json:"runtimeResourceVersion,omitempty"`
@@ -152,6 +184,8 @@ type SessionBinding struct {
 	StartEventID             string          `json:"startEventId,omitempty"`
 	RetiredAt                string          `json:"retiredAt,omitempty"`
 	ReminderEventID          string          `json:"reminderEventId,omitempty"`
+
+	ConfigChange *BindingConfigChange `json:"configChange,omitempty"`
 }
 
 func (b SessionBinding) EventRecipientID() string {

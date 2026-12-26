@@ -59,7 +59,6 @@ type sessionResumeRPCInput struct {
 	CredentialRotation json.RawMessage `json:"credentialRotation"`
 	SystemPrompt       json.RawMessage `json:"systemPrompt"`
 	InitialInput       json.RawMessage `json:"initialInput"`
-	RequireUnarchived  json.RawMessage `json:"requireUnarchived"`
 }
 type sessionListRPCParams struct {
 	Query json.RawMessage `json:"query"`
@@ -572,11 +571,6 @@ func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, resource.Se
 		}
 		input.CredentialRotation = &rotation
 	}
-	requireUnarchived, err := decodeOptionalValue[bool](wire.RequireUnarchived)
-	if err != nil {
-		return resource.SessionRef{}, resource.SessionResume{}, err
-	}
-	input.RequireUnarchived = requireUnarchived != nil && *requireUnarchived
 	if len(wire.SystemPrompt) != 0 {
 		prompt, err := decodeJSONString(wire.SystemPrompt)
 		if err != nil || !utf8.Valid(wire.SystemPrompt) || !runtime.ValidConfigStringJSON(bytes.TrimSpace(wire.SystemPrompt)) {

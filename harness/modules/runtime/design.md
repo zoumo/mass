@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Runtime 并管理实际运行资源�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-22T16:26:54+08:00"
+  at: "2026-12-26T01:16:52+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -28,6 +28,7 @@ sources:
 |---|---|
 | [RuntimeRegistry](runtime-registry.tsp) | 校验类型配置，构造并登记未启动 Core |
 | [RuntimeCore 与 RuntimeSession](runtime-core.tsp) | 启停实例运行资源，操作原生 Session |
+| [RuntimeModelLister](runtime-core.tsp) | 已启动 Core 的可选原生模型发现 |
 
 类型到具体实现的映射由运行时模块内部维护，不要求 Service 注册、获取工厂或管理插件。未知类型明确失败。
 
@@ -39,11 +40,17 @@ validateConfig(type, config) 只校验类型与配置。create(type, name, confi
 
 Service 独占管理当前进程中的 Runtime 名称 → 运行绑定映射，保存原 Runtime、配置快照、启动和停止责任。Registry 登记构造的 Core，释放后由 Service 移除；同名并发启动的唯一性由 Service 保证，Registry 拒绝覆盖已有登记。
 
-服务重启后 Service 的当前运行映射为空，不自动重建 Runtime，也不以空映射证明旧资源已经释放。Service 先[校正持久状态](../service/design.md#服务重启与状态校正)，之后由创建、恢复 Session 或显式原生归档与解档按需启动所属 Runtime，或由显式 start 启动。冷进程没有该 Runtime 的当前运行绑定且持久状态为 unknown 时，显式 start/resume 可将旧本地 owner 视为不可达并建立新 Runtime；这不证明旧 provider 工作或后端资源已经结束。同一进程已有运行绑定或未结算责任时仍不能重建。
+服务重启后 Service 的当前运行映射为空，不自动重建 Runtime，也不以空映射证明旧资源已经释放。Service 先[校正持久状态](../service/design.md#服务重启与状态校正)，之后由创建、恢复 Session、显式原生归档与解档或[模型发现](../service/design.md#runtime-模型发现)按需启动所属 Runtime，或由显式 start 启动。冷进程没有该 Runtime 的当前运行绑定且持久状态为 unknown 时，遵循 Service 的冷启动规则；这不证明旧 provider 工作或后端资源已经结束。同一进程已有运行绑定或未结算责任时仍不能重建。
 
 Service 按名称串行协调构造、运行绑定登记、start、stop 与绑定移除。同名旧运行必须完整释放并结算最终事件后才能移除；启动明确失败且无遗留资源才解除本次绑定，结果未知保留原绑定与责任。迟到清理只处理原绑定，不能移除后来建立的运行。Runtime 的执行方法自行检查运行状态。Registry 不处理资源 CRUD、分页、namespace 或配置 generation。
 
 Session 按 Runtime 名称归属，同名资源的 uid 变化不影响解析。SDK 负责确认恢复的原生身份。两种 Agent 共用 Core 和 Session 生命周期，选择依据见 [ADR-0006](../../adr/0006-runtime-core.md)。
+
+## 原生模型发现
+
+运行时在已启动的 Core 上转发 [SDK ModelLister](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#模型发现) 的原生查询。它不发送 prompt，不创建业务 Session，也不以静态名单或 Provider 目录替代原生结果。[条目字段](models.tsp)保留 SDK 返回的原生 ID 及明确提供的名称、描述、默认项和推理强度；未提供的元数据不推断。接口可见或已启动不保证该原生版本支持模型发现。
+
+成功快照（含空列表）、在途探测的合并与资源回收由 SDK 按 Core 管理。普通查询复用已成功快照；刷新绕过旧快照且失败不覆盖它。同一在途探测中，一个等待者取消不终止其他等待者。停止释放该 Core 的快照；新 Core 不复用旧目录。Runtime 不增加缓存，保留 SDK 的模型发现不支持、暂不可用及其他操作错误的区别，由 [Service](../service/design.md#runtime-模型发现)形成公开结果。
 
 ## 配置与恢复
 
@@ -93,7 +100,7 @@ RuntimeCore.start 取得本实例拥有的进程或连接，重复启动不创�
 
 Service 模块先封闭接纳并排空会话，再调用 RuntimeCore.stop。Runtime 若仍有未结算执行必须拒绝停止；释放未知时保留清理责任。远端资源释放遵守[远端安全要求](#远端安全要求)。
 
-[强制归档](../service/session.md#session-归档)时，RuntimeSession 在关闭前单独尝试一次普通中断。已启动的 Codex RuntimeCore 通过 [SDK SessionArchiver](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp) 按主会话 ID 操作原生归档，无需建立 Session 绑定。自动重连将 `OpenRequest.requireUnarchived` 传给 [SDK 恢复选项](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp)。Codex 检出原生归档时，将 `failed_precondition/session_archived` 映射为 `conflict/session_archived`。显式恢复使用 SDK 的原生解档与身份检查。
+[强制归档](../service/session.md#session-归档)时，RuntimeSession 在关闭前单独尝试一次普通中断。已启动的 Codex RuntimeCore 通过 [SDK SessionArchiver](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp) 按主会话 ID 操作原生归档，无需建立 Session 绑定。恢复使用 SDK 的原生解档与身份检查。
 
 RuntimeSession.close 只作用于一个 Session。Service 可从任意 Session 状态调用。即使 Session 仍在工作或发送输入，Runtime 也将关闭请求交给 SDK。对已确认意外退出的本地进程，Runtime 可用 SDK 释放证据结算。Runtime 在确认释放并排空已接纳的输出后报告成功。该方法须并发安全、重复调用安全且结果可重复读取。失败或无法确认由 Service 保持 `closing` 并公开脱敏原因，Runtime 与其他 Session 不受影响。
 

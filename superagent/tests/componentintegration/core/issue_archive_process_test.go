@@ -131,8 +131,8 @@ func TestIssueArchiveCompletionTransaction(t *testing.T) {
 		old.State, old.RetiredAt, old.RetiredReason = "revoked", current.CreatedAt, "replaced"
 		raw, err := json.Marshal(old)
 		require.NoError(t, err)
-		_, err = db.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
-   SELECT ?,role,owner_id,0,created_at,hex(randomblob(32)),spec,'revoked',? FROM session_bindings WHERE id=?`, old.ID, raw, current.ID)
+		_, err = db.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+   SELECT ?,role,owner_id,0,created_at,hex(randomblob(32)),'revoked',? FROM session_bindings WHERE id=?`, old.ID, raw, current.ID)
 		require.NoError(t, err)
 		return old
 	}
@@ -378,8 +378,8 @@ func TestRetiredArchiveRejectsSessionIDReusedByCurrentBinding(t *testing.T) {
 	raw, err := json.Marshal(old)
 	require.NoError(t, err)
 	db := issueRecoveryDB(t, f)
-	_, err = db.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- SELECT ?,role,owner_id,0,created_at,hex(randomblob(32)),spec,'revoked',? FROM session_bindings WHERE id=?`,
+	_, err = db.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ SELECT ?,role,owner_id,0,created_at,hex(randomblob(32)),'revoked',? FROM session_bindings WHERE id=?`,
 		old.ID, raw, current.ID)
 	require.NoError(t, err)
 

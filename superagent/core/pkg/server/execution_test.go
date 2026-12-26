@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"math"
 	"path/filepath"
 	"strings"
@@ -31,6 +33,23 @@ func testStoreConfig(t *testing.T) Config {
 	config, err := LoadComposeConfig(filepath.Join(t.TempDir(), "core.yaml"), strings.NewReader("{}"))
 	require.NoError(t, err)
 	return config
+}
+
+type bindingOwnerQueryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func addBindingOwner(ctx context.Context, t testing.TB, db bindingOwnerQueryer, parentID, key string) string {
+	t.Helper()
+	kind := "issue"
+	if parentID != "" {
+		kind = "ticket"
+	}
+	var id string
+	err := db.QueryRowContext(ctx, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,creation_key,created_at,updated_at)
+ VALUES (?1,NULLIF(?2,''),'','','active',1,?3,?4,?4) RETURNING id`, kind, parentID, key, model.Now()).Scan(&id)
+	require.NoError(t, err)
+	return id
 }
 
 func TestCoordinateScansImmediatelyAndOncePerSecond(t *testing.T) {
@@ -63,7 +82,7 @@ func TestCoordinateScansImmediatelyAndOncePerSecond(t *testing.T) {
 			<-server.executionDone
 		}()
 		synctest.Wait()
-		current, _, _, err := store.bindingCredentials(ctx, router.ID)
+		current, _, err := store.bindingCredentials(ctx, router.ID)
 		require.NoError(t, err)
 		require.Equal(t, "dispatch_selection_unavailable", current.LastError)
 		require.Equal(t, after(time.Second), current.NextAttemptAt)
@@ -72,13 +91,13 @@ func TestCoordinateScansImmediatelyAndOncePerSecond(t *testing.T) {
 		require.NoError(t, store.updateBinding(ctx, current))
 		time.Sleep(time.Second - time.Nanosecond)
 		synctest.Wait()
-		current, _, _, err = store.bindingCredentials(ctx, router.ID)
+		current, _, err = store.bindingCredentials(ctx, router.ID)
 		require.NoError(t, err)
 		require.Empty(t, current.LastError)
 
 		time.Sleep(time.Nanosecond)
 		synctest.Wait()
-		current, _, _, err = store.bindingCredentials(ctx, router.ID)
+		current, _, err = store.bindingCredentials(ctx, router.ID)
 		require.NoError(t, err)
 		require.Equal(t, "dispatch_selection_unavailable", current.LastError)
 		require.Equal(t, after(time.Second), current.NextAttemptAt)
@@ -98,14 +117,10 @@ func TestCoordinateRecoveryWaitsForTicketCapacity(t *testing.T) {
 				defer cancel()
 
 				const bindingID = "recovering"
-				_, err = store.database().ExecContext(ctx, `
- INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES('now','{"id":"mass-i1","status":"active"}','issue','');
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,'now','{"id":"mass-i1-t1","issueId":"mass-i1","revision":2,"status":"active","currentSessionBindingId":"recovering"}','ticket','');`)
-				require.NoError(t, err)
+				issueID := addBindingOwner(ctx, t, store.database(), "", "issue")
+				ticketID := addBindingOwner(ctx, t, store.database(), issueID, "ticket")
 				binding := sessionpkg.SessionBinding{
-					ID: bindingID, Role: "ticket", OwnerID: "mass-i1-t1", IssueID: "mass-i1", TicketID: "mass-i1-t1",
+					ID: bindingID, Role: "ticket", OwnerID: ticketID, IssueID: issueID, TicketID: ticketID,
 					State: "pending", Generation: 1, SessionID: "native", SessionUID: "uid", PreparationStarted: true,
 					Recovery: &sessionpkg.Recovery{
 						ID: "resume", Status: "observing", ResumeStartedAt: after(-8990 * time.Millisecond),
@@ -115,12 +130,12 @@ func TestCoordinateRecoveryWaitsForTicketCapacity(t *testing.T) {
 				body, err := json.Marshal(binding)
 				require.NoError(t, err)
 				_, err = store.database().ExecContext(ctx, `
- INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES(?,'ticket','mass-i1-t1',1,'now','token','{}','pending',?)`, bindingID, body)
+ INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ VALUES(?,'ticket',?,1,'now','token','pending',?)`, bindingID, ticketID, body)
 				require.NoError(t, err)
 
 				readBinding := func() sessionpkg.SessionBinding {
-					current, _, _, err := store.bindingCredentials(t.Context(), bindingID)
+					current, _, err := store.bindingCredentials(t.Context(), bindingID)
 					require.NoError(t, err)
 					return current
 				}
@@ -215,6 +230,104 @@ func TestCoordinateRecoveryWaitsForTicketCapacity(t *testing.T) {
 	}
 }
 
+func TestCoordinateTicketReplacementInOriginalRound(t *testing.T) {
+	ctx := t.Context()
+	server, peer, old := operatorBindingFixture(t, true)
+	store := server.store
+	peer.mu.Lock()
+	key := old.Namespace + "/" + old.Name
+	offline := peer.sessions[key]
+	offline.Status.State, offline.Status.Reason = "offline", resource.SessionReasonRecoveryMissing
+	peer.sessions[key] = offline
+	peer.prompts = []runtime.Input{}
+	peer.beforeCreate = func() {
+		// A later scan sees the new binding while its Create is in flight.
+		var competing sync.WaitGroup
+		other := reconciliationLane{kind: 1, slots: make(chan struct{}, 2)}
+		server.coordinatePage(ctx, &competing, &other, store.internalEventScanEnd(ctx))
+		competing.Wait()
+	}
+	peer.mu.Unlock()
+	require.NoError(t, store.resetReadyBindings(ctx))
+
+	enqueue := func(id string, refs ...ticketpkg.EventReference) {
+		t.Helper()
+		tx, err := store.beginTx(ctx, nil)
+		require.NoError(t, err)
+		defer tx.Rollback()
+		require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
+			ID: id, Kind: ticketSessionUpdateKind, Content: ticketpkg.Markdown(id), Refs: refs,
+			Sender: participant("issue", old.IssueID), Recipient: participant("ticket", old.OwnerID),
+		}))
+		require.NoError(t, tx.Commit())
+	}
+	enqueue("first-work")
+	enqueue("second-work")
+	round := store.internalEventScanEnd(ctx)
+	// The late input and its reference must stay out of both the batch and the handoff summary.
+	enqueue("late-work", ticketpkg.EventReference{Kind: "internal_event", ID: "late-ref"})
+
+	lane := reconciliationLane{kind: 1, slots: make(chan struct{}, 1)}
+	var running sync.WaitGroup
+	scan := func(end int64) {
+		t.Helper()
+		server.coordinatePage(ctx, &running, &lane, end)
+		running.Wait()
+		require.Empty(t, lane.slots)
+	}
+	scan(round)
+	retired, _, err := store.bindingCredentials(ctx, old.ID)
+	require.NoError(t, err)
+	require.Equal(t, "revoked", retired.State)
+	require.Equal(t, nativeSessionIsolated, retired.Close.Method)
+	next, _, err := store.bindingCredentials(ctx, retired.Recovery.ReplacementSessionBindingID)
+	require.NoError(t, err)
+	require.Equal(t, old.ID, next.PreviousSessionBindingID)
+	require.Equal(t, "ready", next.State, next.LastError)
+	require.NotEqual(t, old.SessionUID, next.SessionUID)
+	for _, id := range []string{old.ID, next.ID} {
+		_, busy := server.bindingOperations.Load(id)
+		require.False(t, busy)
+	}
+	check := func(id, status string, attempts int) string {
+		t.Helper()
+		var got, attempt string
+		var count int
+		require.NoError(t, store.database().QueryRowContext(ctx, `SELECT delivery_status,json_array_length(attempts),
+ coalesce(attempts->>'$[0].id','') FROM internal_events WHERE event_id=?`, id).Scan(&got, &count, &attempt))
+		require.Equal(t, status, got, id)
+		require.Equal(t, attempts, count, id)
+		return attempt
+	}
+	first := check("first-work", "sent", 1)
+	require.NotEmpty(t, first)
+	require.Equal(t, first, check("second-work", "sent", 1))
+	require.Equal(t, first, check(handoffEventID(next), "sent", 1))
+	check("late-work", "pending", 0)
+
+	// Retirement also schedules the predecessor's archive on the next scan.
+	require.NotNil(t, retired.Archive)
+	lane.slots = make(chan struct{}, 2)
+	scan(store.internalEventScanEnd(ctx))
+	require.NotEqual(t, first, check("late-work", "sent", 1))
+	check(handoffEventID(next), "sent", 1)
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	require.Equal(t, 1, peer.creates)
+	require.Equal(t, 2, peer.inputs)
+	require.Len(t, peer.prompts, 2)
+	prompt := peer.prompts[0].Content[0].Text.Text
+	require.Equal(t, 1, strings.Count(prompt, "## 接替说明"))
+	require.Contains(t, prompt, `"event_id":"first-work"`)
+	require.Contains(t, prompt, `"event_id":"second-work"`)
+	require.Less(t, strings.Index(prompt, "first-work"), strings.Index(prompt, "second-work"))
+	require.NotContains(t, prompt, "late-work")
+	require.NotContains(t, prompt, "late-ref")
+	require.Contains(t, peer.prompts[1].Content[0].Text.Text, `"event_id":"late-work"`)
+	require.Contains(t, peer.prompts[1].Content[0].Text.Text, "late-ref")
+	require.NotContains(t, peer.prompts[1].Content[0].Text.Text, "## 接替说明")
+}
+
 func TestEventCandidates(t *testing.T) {
 	ctx := t.Context()
 	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
@@ -231,22 +344,27 @@ func TestEventCandidates(t *testing.T) {
 	}
 	require.Equal(t, []eventCandidate{{id: routerBindingID, role: "router"}}, candidates())
 
+	var issues, tickets [5]string
+	for i := range issues {
+		issues[i] = addBindingOwner(ctx, t, store.database(), "", fmt.Sprintf("issue-%d", i+1))
+		tickets[i] = addBindingOwner(ctx, t, store.database(), issues[i], fmt.Sprintf("ticket-%d", i+1))
+	}
 	for _, binding := range []struct {
 		id, role, owner, state, due, body string
 		generation                        int
 	}{
-		{"old-issue", "issue", "issue-1", "revoked", "", `{}`, 1},
-		{"current-issue", "issue", "issue-1", "ready", "", `{}`, 2},
-		{"stop-only", "ticket", "ticket-1", "revoked", "", `{"stop":{"status":"requested"}}`, 1},
-		{"future", "ticket", "ticket-2", "pending", after(time.Hour), `{}`, 1},
-		{"old-ticket", "ticket", "ticket-3", "revoked", "", `{}`, 1},
-		{"current-ticket", "ticket", "ticket-3", "ready", "", `{}`, 2},
-		{"ready-ticket", "ticket", "ticket-4", "ready", "", `{"stop":{"status":"requested"}}`, 1},
-		{"ticket-with-input", "ticket", "ticket-5", "ready", "", `{}`, 1},
-		{"sent-issue", "issue", "issue-2", "ready", "", `{}`, 1},
-		{"due", "issue", "issue-3", "pending", after(-time.Hour), `{}`, 1},
-		{"first-attempt", "issue", "issue-4", "pending", "", `{}`, 1},
-		{"finished-stop", "issue", "issue-5", "revoked", "", `{"stop":{"status":"observed"}}`, 1},
+		{"old-issue", "issue", issues[0], "revoked", "", `{}`, 1},
+		{"current-issue", "issue", issues[0], "ready", "", `{}`, 2},
+		{"stop-only", "ticket", tickets[0], "revoked", "", `{"stop":{"status":"requested"}}`, 1},
+		{"future", "ticket", tickets[1], "pending", after(time.Hour), `{}`, 1},
+		{"old-ticket", "ticket", tickets[2], "revoked", "", `{}`, 1},
+		{"current-ticket", "ticket", tickets[2], "ready", "", `{}`, 2},
+		{"ready-ticket", "ticket", tickets[3], "ready", "", `{"stop":{"status":"requested"}}`, 1},
+		{"ticket-with-input", "ticket", tickets[4], "ready", "", `{}`, 1},
+		{"sent-issue", "issue", issues[1], "ready", "", `{}`, 1},
+		{"due", "issue", issues[2], "pending", after(-time.Hour), `{}`, 1},
+		{"first-attempt", "issue", issues[3], "pending", "", `{}`, 1},
+		{"finished-stop", "issue", issues[4], "revoked", "", `{"stop":{"status":"observed"}}`, 1},
 	} {
 		var facts map[string]any
 		require.NoError(t, json.Unmarshal([]byte(binding.body), &facts))
@@ -259,7 +377,7 @@ func TestEventCandidates(t *testing.T) {
 		raw, err := json.Marshal(facts)
 		require.NoError(t, err)
 		_, err = store.database().ExecContext(ctx, `INSERT INTO session_bindings
- (id,role,owner_id,state,next_attempt_at,body,generation,created_at,token,spec) VALUES(?,?,?,?,?,?,?,?,?,'{}')`,
+ (id,role,owner_id,state,next_attempt_at,body,generation,created_at,token) VALUES(?,?,?,?,?,?,?,?,?)`,
 			binding.id, binding.role, binding.owner, binding.state, binding.due, string(raw), binding.generation, model.Now(), binding.id)
 		require.NoError(t, err)
 	}
@@ -269,18 +387,18 @@ func TestEventCandidates(t *testing.T) {
 		id, status string
 		recipient  eventIdentity
 	}{
-		{"issue-pending", "pending", eventIdentity{Kind: "issue", IssueID: "issue-1"}},
-		{"issue-dispatching", "dispatching", eventIdentity{Kind: "issue", IssueID: "issue-1"}},
+		{"issue-pending", "pending", eventIdentity{Kind: "issue", IssueID: issues[0]}},
+		{"issue-dispatching", "dispatching", eventIdentity{Kind: "issue", IssueID: issues[0]}},
 		{"retired-input", "dispatching", eventIdentity{Kind: "ticket", TicketID: "old-ticket"}},
-		{"ticket-owner-id", "pending", eventIdentity{Kind: "ticket", TicketID: "ticket-3"}},
-		{"current-input", "pending", eventIdentity{Kind: "ticket", TicketID: "ticket-4"}},
-		{"ticket-retry", "dispatching", eventIdentity{Kind: "ticket", TicketID: "ticket-5"}},
+		{"ticket-owner-id", "pending", eventIdentity{Kind: "ticket", TicketID: tickets[2]}},
+		{"current-input", "pending", eventIdentity{Kind: "ticket", TicketID: tickets[3]}},
+		{"ticket-retry", "dispatching", eventIdentity{Kind: "ticket", TicketID: tickets[4]}},
 		{"router-input", "dispatching", eventIdentity{Kind: "router"}},
 		{"router-queued", "pending", eventIdentity{Kind: "router"}},
-		{"settled-input", "sent", eventIdentity{Kind: "issue", IssueID: "issue-2"}},
-		{"superseded-input", "superseded", eventIdentity{Kind: "issue", IssueID: "issue-2"}},
-		{"wrong-role", "pending", eventIdentity{Kind: "issue", IssueID: "current-ticket"}},
-		{"future-input", "pending", eventIdentity{Kind: "ticket", TicketID: "ticket-2"}},
+		{"settled-input", "sent", eventIdentity{Kind: "issue", IssueID: issues[1]}},
+		{"superseded-input", "superseded", eventIdentity{Kind: "issue", IssueID: issues[1]}},
+		{"wrong-role", "pending", eventIdentity{Kind: "issue", IssueID: tickets[2]}},
+		{"future-input", "pending", eventIdentity{Kind: "ticket", TicketID: tickets[1]}},
 	} {
 		_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events
  (event_id,kind,requires_delivery,delivery_status,sender_kind,sender_id,receiver_kind,receiver_id,created_at) VALUES(?,'context_supplement',1,?,'core','core',?,?,?)`,
@@ -357,6 +475,7 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 	}
 	binding := sessionpkg.SessionBinding{
 		Namespace: "one", Name: "agent", SessionUID: "uid-1", SessionID: "session-1",
+		RuntimeRef: base.RuntimeRef, IdentityDigest: sessionpkg.SpecDigest(base, true),
 	}
 	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "agent", UID: "uid-1"},
@@ -370,95 +489,95 @@ func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
 		return copied
 	}
 	tests := []struct {
-		name     string
-		binding  sessionpkg.SessionBinding
-		session  resource.Session
-		expected resource.SessionSpec
-		match    bool
+		name    string
+		binding sessionpkg.SessionBinding
+		session resource.Session
+		match   bool
 	}{
 		{name: "confirmed live model and effort", binding: binding, session: func() resource.Session {
 			found := clone(session)
 			found.Spec.Config.Model = "live/model"
 			found.Spec.Config.Effort = "live/effort"
 			return found
-		}(), expected: base, match: true},
+		}(), match: true},
 		{name: "unconfirmed live model differs", binding: sessionpkg.SessionBinding{Namespace: "one", Name: "agent"}, session: func() resource.Session {
 			found := clone(session)
 			found.Spec.Config.Model = "live/model"
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "archive visibility differs", binding: binding, session: func() resource.Session {
 			found := session
 			found.Spec.Archived = true
 			return found
-		}(), expected: base, match: true},
+		}(), match: true},
 		{name: "permission preset differs", binding: binding, session: func() resource.Session {
 			found := clone(session)
 			found.Spec.Config.PermissionPreset = agent.PermissionPreset("fullAccess")
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "system prompt differs", binding: binding, session: func() resource.Session {
 			found := session
 			found.Spec.SystemPrompt = "other prompt"
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "tools differ", binding: binding, session: func() resource.Session {
 			found := session
 			found.Spec.Tools = &runtime.ToolOptions{DisableSubagents: new(true)}
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "mcp servers differ", binding: binding, session: func() resource.Session {
 			found := session
 			found.Spec.MCPServers = &[]runtime.MCPServer{{Name: "other"}}
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "cwd differs", binding: binding, session: func() resource.Session {
 			found := session
 			found.Spec.Cwd = "/other"
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "runtime ref differs", binding: binding, session: func() resource.Session {
 			found := session
 			found.Spec.RuntimeRef = "other"
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "additional dirs differ", binding: binding, session: func() resource.Session {
 			found := session
 			found.Spec.AdditionalDirs = []string{"/other"}
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "namespace differs", binding: binding, session: func() resource.Session {
 			found := session
 			found.Metadata.Namespace = "other"
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "name differs", binding: binding, session: func() resource.Session {
 			found := session
 			found.Metadata.Name = "other"
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "uid differs", binding: binding, session: func() resource.Session {
 			found := session
 			found.Metadata.UID = "uid-2"
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 		{name: "session id differs", binding: binding, session: func() resource.Session {
 			found := session
 			found.Status.SessionID = "session-2"
 			return found
-		}(), expected: base, match: false},
+		}(), match: false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			require.Equal(t, test.match, sessionpkg.BindingMatches(test.binding, test.expected, test.session))
+			require.Equal(t, test.match, sessionpkg.BindingMatches(test.binding, test.session))
 		})
 	}
 	withoutInitialConfig := base
 	withoutInitialConfig.Config = nil
+	binding.IdentityDigest = sessionpkg.SpecDigest(withoutInitialConfig, true)
 	session.Spec.Config = &runtime.InitialSessionConfig{Model: "live/model", Effort: "live/effort"}
-	require.True(t, sessionpkg.BindingMatches(binding, withoutInitialConfig, session))
+	require.True(t, sessionpkg.BindingMatches(binding, session))
 	binding.SessionUID = ""
-	require.False(t, sessionpkg.BindingMatches(binding, withoutInitialConfig, session))
+	require.False(t, sessionpkg.BindingMatches(binding, session))
 }
 
 func TestTicketPreviousBindingWithoutClose(t *testing.T) {
@@ -467,17 +586,16 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 	s, err := OpenStore(ctx, config, TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
-	ticket := ticketpkg.Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", CreatedAt: model.Now(), Revision: 1, Status: "active", Workspace: t.TempDir(), ExecutionProfile: ticketProfileFromCore(config.Sessions.Issue)}
+	ticket := ticketpkg.Ticket{ID: "mass-i1-t2", IssueID: "mass-i1", CreatedAt: model.Now(), Revision: 1, Status: "active", Workspace: t.TempDir()}
 	tx, err := s.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES(?,'{"id":"mass-i1","status":"active"}','issue','');
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,?,'{}','ticket','')`, ticket.CreatedAt, ticket.CreatedAt)
+	_, err = tx.ExecContext(ctx, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key)
+ VALUES('issue',NULL,'','','active',1,?1,?1,'issue'),
+ ('ticket','mass-i1','',?2,'active',1,?1,?1,'ticket')`, ticket.CreatedAt, ticket.Workspace)
 	require.NoError(t, err)
 	owner := sessionpkg.SessionBinding{Role: "issue", OwnerID: ticket.IssueID}
-	b, err := s.createTicketBinding(ctx, tx, ticket, model.Now(), "first")
+	b, err := s.createTicketBinding(ctx, tx, ticket, config.Sessions.Issue)
 	require.NoError(t, err)
 	ticket.CurrentSessionBindingID = b.ID
 	b.SessionID, b.SessionUID, b.PreparationStarted = "session", "uid", true
@@ -490,7 +608,7 @@ func TestTicketPreviousBindingWithoutClose(t *testing.T) {
 		require.NoError(t, err)
 		changed := ticket
 		changed.Workspace = "/other"
-		_, err = s.createTicketBinding(ctx, tx, changed, model.Now(), "wrong")
+		_, err = s.startTicketBinding(ctx, tx, changed, "wrong")
 		require.Equal(t, "failed_precondition", errorCode(err))
 		event := model.NewID("dispatch")
 		receipt, dispatch, err := s.ticket.ApplyCommand(ctx, tx, ticketBindingFromCore(owner), issuepkg.Issue{}, event, "reopen_ticket", ticketpkg.CreateTicketRequest{}, ticketpkg.TicketRequest{
@@ -600,8 +718,8 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 	require.NoError(t, err)
 	var binding sessionpkg.SessionBinding
 	require.NoError(t, readJSON(t.Context(), tx, "SELECT body FROM session_bindings WHERE role='router'", &binding))
-	var spec resource.SessionSpec
-	require.NoError(t, readJSON(t.Context(), tx, "SELECT spec FROM session_bindings WHERE id=?", &spec, binding.ID))
+	spec, err := makeSpec(config, binding)
+	require.NoError(t, err)
 	require.Len(t, *spec.MCPServers, 1)
 	require.Equal(t, runtime.MCPTransportHTTP, (*spec.MCPServers)[0].Type)
 	require.Equal(t, "https://core.example.com/apis/mcp/router", (*spec.MCPServers)[0].URL)
@@ -618,8 +736,10 @@ func TestMarkdownPromptRouterRestart(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
 	tx, err = reopened.database().BeginTx(t.Context(), nil)
 	require.NoError(t, err)
-	var saved resource.SessionSpec
-	require.NoError(t, readJSON(t.Context(), tx, "SELECT spec FROM session_bindings WHERE id=?", &saved, binding.ID))
+	savedBinding, err := readBindingByID(t.Context(), tx, binding.ID)
+	require.NoError(t, err)
+	saved, err := makeSpec(config, savedBinding)
+	require.NoError(t, err)
 	require.Equal(t, spec, saved)
 	binding.State, binding.SessionID, binding.SessionUID = "ready", "router", "router"
 	require.NoError(t, saveBinding(t.Context(), tx, binding))
@@ -654,7 +774,7 @@ func TestReconciliationRejectsUnclaimedInputFromOldIssueRevision(t *testing.T) {
 	tx, err := store.beginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	issueID, err := store.issue.Create(ctx, tx, "revision-race", "", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, model.Now())
+	issueID, err := store.issue.Create(ctx, tx, "revision-race", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, model.Now())
 	require.NoError(t, err)
 	issue, err := issuepkg.Read(ctx, tx, issueID)
 	require.NoError(t, err)
@@ -681,6 +801,9 @@ func TestReconciliationRejectsUnclaimedInputFromOldIssueRevision(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, batch.items, 1)
 	require.NoError(t, store.admitInternalBatch(ctx, binding, batch, "current"))
+	_, err = store.issue.Mutate(ctx, issueBinding(binding), "retitle_issue", []byte(`{"operationId":"retitle-again","expectedRevision":2,"title":"Changed during delivery"}`))
+	require.NoError(t, err)
+	require.Equal(t, "conflict", errorCode(store.admitResumeInput(ctx, binding, batch, "current")))
 }
 
 func TestReconciliationLateReceiptOnlySettlesItsAttempt(t *testing.T) {
@@ -690,7 +813,7 @@ func TestReconciliationLateReceiptOnlySettlesItsAttempt(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	_, err = store.database().ExecContext(ctx, `INSERT INTO internal_events
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
- VALUES('late','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1',?,1,'dispatching',
+ VALUES('late','ticket_session_update','issue','mass-i1','ticket','mass-i1-t2',?,1,'dispatching',
  '[{"id":"original","bindingId":"old"},{"id":"current","bindingId":"new"}]')`, model.Now())
 	require.NoError(t, err)
 	batch := internalEventBatch{bindingID: "old", items: []internalEvent{{ID: "late"}}}
@@ -788,9 +911,9 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 				require.Equal(t, binding.ID, next.PreviousSessionBindingID, "successor lost previous binding")
 				require.Empty(t, next.SessionID)
 				require.False(t, next.HandoffPending)
-				old, _, oldToken, err := store.bindingCredentials(ctx, binding.ID)
+				old, oldToken, err := store.bindingCredentials(ctx, binding.ID)
 				require.NoError(t, err)
-				current, _, nextToken, err := store.bindingCredentials(ctx, next.ID)
+				current, nextToken, err := store.bindingCredentials(ctx, next.ID)
 				require.NoError(t, err)
 				require.Equal(t, "revoked", old.State)
 				require.Equal(t, "pending", current.State)
@@ -858,6 +981,8 @@ func TestInternalEventRouterPreparationRetainsPriorUnsettledDispatch(t *testing.
 	require.NoError(t, err)
 	err = store.admitInternalBatch(ctx, binding, batch, "stale-attempt")
 	require.Error(t, err)
+	require.NoError(t, store.admitResumeInput(ctx, binding, batch, "attempt-1"))
+	require.Equal(t, "stale_binding", errorCode(store.admitResumeInput(ctx, binding, batch, "attempt-1")))
 	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "attempt-1", Status: "pending", ErrorCode: "unavailable"}))
 	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "stale-attempt", Status: "delivered"}))
 	var previous, first string
@@ -872,10 +997,9 @@ func TestIssueArchiveIgnoresLateInputReceipts(t *testing.T) {
 	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	_, err = store.database().ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES('now','{"status":"completed","revision":2}','key','digest');
- INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES('current','issue','mass-i1',2,'now','unused','{}','pending','{}');
+	_, err = store.database().ExecContext(ctx, `INSERT INTO work_items(type,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue','','','completed',2,'now','now','key');
+ INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ VALUES('current','issue','mass-i1',2,'now','unused','pending','{}');
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
  VALUES('A','routed_message','core','','issue','mass-i1','now',1,'dispatching','[{"id":"old"}]'),
  ('B','routed_message','core','','issue','mass-i1','now',1,'dispatching','[{"id":"new"}]')`)

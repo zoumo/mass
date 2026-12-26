@@ -139,10 +139,19 @@ for the history in newest-first order. Each `issue_blocked` event preserves
 its reason in `content`. Each explicit clear records `issue_unblocked`, even
 when already active. Use `eventId` to read the corresponding Internal Event.
 
-Tickets expose their owning Issue, execution settings, status, revision and
-current binding. `view=summary` includes the first 1,500 title characters,
+Issue IDs have the form `mass-i<seq>`. Ticket IDs have the form
+`<issueId>-t<seq>`. Both kinds draw from one increasing sequence, so
+`mass-i1`, `mass-i1-t2`, `mass-i3`, and `mass-i1-t4` can be consecutive
+creations. Treat IDs and cursors as opaque and use the returned `issueId`
+for Ticket ownership. Persist IDs within the scope of the Core store that
+issued them.
+
+Tickets expose their owning Issue, status, revision and current binding.
+Read execution settings from the binding identified by
+`currentSessionBindingId` on a Ticket or `sessionBindingId` on an Issue.
+`view=summary` includes the first 1,500 title characters,
 `blocked` and `completed` flags, and the current status explanation.
-Read `GET /apis/core/v1/internal-events?ticketId=mass-i1-t1` for work,
+Read `GET /apis/core/v1/internal-events?ticketId=mass-i1-t4` for work,
 supplements, replies and lifecycle history across bindings. Follow `nextCursor`
 in sequence order. Each `ticket_reply` carries structured `content`, its own
 `event_id` and the submitting `sessionBindingId`.
@@ -190,6 +199,11 @@ with `GET /apis/core/v1/session-bindings?view=workspace`. The list orders Core
 activity newest first and accepts `role`, `search`, `limit`, and `cursor`.
 `GET /apis/core/v1/session-bindings/{bindingId}?view=workspace` returns the
 selected binding and its owner independently of the list filters.
+The view includes current `unassigned` Ticket bindings. An unassigned
+binding has no native Session and becomes eligible for preparation when
+Core accepts the first dispatch. The summary and full binding read expose
+`runtimeRef`, `config`, `configRevision` and any unresolved `configChange`.
+Web displays these settings read-only.
 The workspace distinguishes current and historical bindings from archive
 visibility. Its `lastError` field reports `archive_pending` during completion
 and `session_archived` after Core observes the archive. Read the full binding
@@ -369,6 +383,37 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
 
 For CLI read commands, see [Inspect delivery and recover input](../../README.md#inspect-delivery-and-recover-input).
 
+### Board lanes
+
+The Board uses two Observer reads under the same Host and Origin policy as the
+resource lists.
+
+- `GET /apis/core/v1/board/revision` returns the Board's shared opaque
+  `revision`. Clients can poll it and skip loading cards when the value matches
+  their current snapshot. The revision identifies the committed Issue and
+  Ticket fields that affect the Board. Unrelated writes and Core restarts
+  preserve the revision while those fields stay the same.
+- `GET /apis/core/v1/board/lane?status=active` returns
+  `{revision, total, baseTotal, items, nextCursor?}` for one lane. Supply
+  `status=active|blocked|completed|canceled`. The default `filter=current`
+  allows all statuses when `completed=1` and excludes both terminal statuses
+  when `completed=0`. `filter=all` allows all statuses and `filter=attention`
+  includes blocked Issues and Tickets and active Issues.
+- Each page contains up to 50 cards, ordered by creation time and ID descending
+  with Issues first for equal keys. `kind=all|issue|ticket` defaults to `all`.
+  `search` trims whitespace and matches a case-insensitive literal substring
+  of each card's title or ID, or a Ticket's parent title or ID. `baseTotal`
+  counts cards after status and display mode. `total` adds the kind and search
+  filters. Excluded lanes return zero counts and an empty array.
+- Issue cards include `ticketCount` and `completedTickets` across all children.
+  Ticket cards include `issueId` and `issueTitle`, with the ID as a title
+  fallback. Neither count depends on the page size.
+- To continue, pass `nextCursor` as `cursor` with the same lane and normalized
+  filters. Invalid queries or mismatched cursors return `400`. When the
+  version has changed, a valid cursor returns `409` and the client can restart
+  at the first page. Compare page revisions when combining results from
+  multiple lanes.
+
 ## Operator reconciliation
 
 Operator endpoints require a direct non-browser connection to Core with the admin
@@ -388,6 +433,70 @@ token from `<dataDir>/credentials/admin.token`:
   [OpenAPI](openapi.json) for request/response schemas and
   [Inspect delivery and recover input](../../README.md#inspect-delivery-and-recover-input)
   for CLI usage (`inspect-session-binding`, `recover-input`).
+
+### Adjust or replace an execution binding
+
+Read the current Issue or Ticket and retrieve its binding. Use the binding's
+`configRevision`, which starts at 1 and advances on a confirmed configuration
+change independently of the work item's revision. These actions are
+Operator-only. Browser and Role MCP credentials cannot authorize them.
+
+Set `CORE_ENDPOINT` to the direct Core origin and `CORE_DATA_DIR` to its
+data directory. The examples use the ID and revision from a binding read.
+
+```sh
+binding_url="$CORE_ENDPOINT/apis/core/v1/session-bindings/$BINDING_ID"
+operator_token="$(cat "$CORE_DATA_DIR/credentials/admin.token")"
+
+curl --fail-with-body --request PATCH "$binding_url/config" \
+  --header "Authorization: Bearer $operator_token" \
+  --header 'Content-Type: application/json' \
+  --data '{"expectedConfigRevision":3,"model":"model-b"}'
+```
+
+`PATCH /config` requires exactly one of `model` or `effort` and rejects unknown
+fields. An unassigned binding can change its saved configuration without
+starting a Session. A verified online Session can change a supported setting
+without replacing the binding or changing the Session UID. HTTP 200 returns
+`bindingId`, `config` and `configRevision`. Setting the same value avoids a
+native update. HTTP 409 reports conflicting state such as an obsolete
+revision, a retired binding, an operation in flight, or an update that
+requires replacement. Invalid requests return HTTP 400.
+
+HTTP 202 includes a `configChange` with `status: "outcome_unknown"`. The
+returned `config` is the last confirmed configuration. Read the binding
+and, if needed, its `/runtime-evidence` until Core confirms the outcome.
+Seeing the old native value while the call may still take effect leaves the
+operation unresolved.
+
+Use `POST /replacements` to change Runtime or explicitly replace the current
+execution arrangement. Read the binding again for its current revision
+before calling it.
+
+```sh
+curl --fail-with-body --request POST "$binding_url/replacements" \
+  --header "Authorization: Bearer $operator_token" \
+  --header 'Content-Type: application/json' \
+  --data '{"operationId":"replace-001","expectedConfigRevision":4,"runtimeRef":"claude","config":{"model":"model-c","effort":"high"}}'
+```
+
+`runtimeRef` and `config` are optional. An explicit `config` specifies
+the complete model and effort selection. The completed receipt includes
+`bindingId`, `replacementBindingId`, `replacementGeneration` and `status`.
+Reuse the operation ID and arguments after a lost response. A replay returns
+the original receipt even when the old binding is now retired. Reusing the
+ID with different arguments returns HTTP 409.
+
+Core verifies the previous writer's release before handing off authority.
+An unassigned replacement stays unassigned. For an existing Session,
+review prior input and native history before replacing it. If input remains
+unsettled, the request requires a `reconciliation` note and
+`acceptPossibleDuplicate: true`. If you cannot confirm the current
+configuration, supply an explicit target. A replacement can lose native
+conversation context. Obtain the new binding from the work item after the
+replacement.
+
+### Recover delivery
 
 Router, Issue and Ticket use the same automatic recovery operation. A restart
 returns a ready binding to `pending`. Core verifies the current binding, Session

@@ -56,7 +56,13 @@ export function viewHref(view: Perspective, id = '', filters: Record<string, str
   return observerHome + view + (query.size ? '?' + query : '')
 }
 
-export type BoardPosition = { path: string; card: string; left: number; viewportTop?: number; tops: number[] }
+export type BoardLanePosition = { pages: number; anchor?: { card: string; index: number; offset: number } }
+export type BoardSelection = { lane: number; index: number }
+export type BoardPosition = {
+  path: string; card: string; left: number; viewportTop?: number; tops: number[]
+  lanes?: BoardLanePosition[]
+  selection?: BoardSelection
+}
 let pendingBoardReturn: BoardPosition | undefined
 
 export function boardReturnHref(): string {
@@ -147,7 +153,7 @@ export const RefreshContext = createContext<{ revision: number; manualRevision?:
 })
 export const useRefresh = () => useContext(RefreshContext)
 
-class ObserverReadError extends Error {
+export class ObserverReadError extends Error {
   constructor(readonly status: number) {
     super(status === 404 ? '记录缺失（404）' : `读取失败（HTTP ${status}）`)
   }
@@ -160,7 +166,7 @@ export async function readObserver<T>(path: string, signal: AbortSignal, parent?
   }, parent)
 }
 
-function errorText(reason: unknown) {
+export function errorText(reason: unknown) {
   return reason instanceof TypeError ? '无法连接 Core' : reason instanceof Error ? reason.message : '读取失败'
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
@@ -18,7 +19,7 @@ const (
 	sessionBusy  = "session_busy"
 )
 
-func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec, a sessionpkg.Attempt,
+func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionBinding, a sessionpkg.Attempt,
 	batch internalEventBatch, admit func() error,
 ) (sessionpkg.Attempt, *ticketWatch) {
 	c, err := s.massClient()
@@ -44,7 +45,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 	case b.Role == "ticket" && errorCode(err) == "not_found":
 		a.Status, a.ErrorCode, a.ErrorReason = "pending", "not_found", "session_missing"
 		return a, nil
-	case errorCode(err) == "not_found" || err == nil && !sessionpkg.BindingMatches(b, spec, session):
+	case errorCode(err) == "not_found" || err == nil && !sessionpkg.BindingMatches(b, session):
 		a.Status, a.ErrorCode = "blocked", "session_configuration_conflict"
 		return a, nil
 	case err != nil:
@@ -64,10 +65,25 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		a.Status, a.ErrorCode = "pending", "dispatch_effect_unconfirmed"
 		return a, nil
 	}
+	if !s.config.matchesSessionTools(b, session.Spec) {
+		a.Status, a.ErrorCode = "blocked", s.config.sessionToolsMismatchReason(b, session.Spec)
+		return a, nil
+	}
 	reminder := batch.items[0].Kind == replyReminderKind
-	if !sessionPrepared(session) || session.Metadata.Generation != session.Status.AppliedGeneration {
+	canWake := !reminder && batch.method != "inject"
+	canResumeWithInput := canWake && b.Role != "ticket"
+	resume := canResumeWithInput && (session.Status.State == "offline" || session.Spec.Archived)
+	if session.Status.State == "closing" || session.Status.State == "opening" {
 		a.Status, a.ErrorCode = "pending", "session_not_ready"
-		wake := !reminder && batch.method != "inject"
+		return a, nil
+	}
+	ready := sessionPrepared(session) && session.Metadata.Generation == session.Status.AppliedGeneration
+	probeUnknown := canResumeWithInput && session.Status.State == "unknown" &&
+		(session.Status.AppliedGeneration == 0 || session.Status.AppliedGeneration == session.Metadata.Generation)
+	waitForIdle := !resume && session.Status.State != "idle" && (reminder || batchWaitsForIdle(b, batch))
+	if !resume && !ready && (!probeUnknown || waitForIdle && ownershipUnconfirmed(session)) {
+		a.Status, a.ErrorCode = "pending", "session_not_ready"
+		wake := canWake
 		if !wake {
 			wake, err = s.store.hasPendingInput(ctx, b)
 			if err != nil {
@@ -76,12 +92,12 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 			}
 		}
 		if wake {
-			a.ErrorReason = "session_resume_required"
+			a.ErrorReason = "session_preparation_required"
 		}
 		return a, nil
 	}
 	busy := session.Status.State == "running" || session.Status.State == "requires_action"
-	if session.Status.State != "idle" && (reminder || batchWaitsForIdle(b, batch)) {
+	if waitForIdle {
 		a.Status, a.ErrorCode = "pending", sessionBusy
 		return a, nil
 	}
@@ -90,7 +106,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 	if b.Role == "ticket" {
 		for _, item := range slices.Backward(batch.items) {
 			if item.observesTicketExecution() {
-				watch = s.prepareTicketWatch(ctx, b, spec)
+				watch = s.prepareTicketWatch(ctx, b)
 				watch.eventID = item.ID
 				break
 			}
@@ -108,9 +124,107 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b sessionpkg.SessionB
 		return deferRejectedBusyInput(a, busy), nil
 	}
 	var receipt runtime.InputReceipt
-	err = c.SendPrompt(ctx, ref, input, &receipt)
+	if !resume {
+		err = c.SendPrompt(ctx, ref, input, &receipt)
+		if !canWake || !promptRequiresResume(receipt, err) {
+			a = classifyPromptAttempt(a, receipt, err)
+			return deferRejectedBusyInput(a, busy), watch
+		}
+		if b.Role == "ticket" {
+			a = classifyPromptAttempt(a, receipt, err)
+			a.ResumeRequired = true
+			return a, watch
+		}
+		var current resource.Session
+		if err = c.GetSession(ctx, ref, &current); err != nil {
+			a.Status, a.ErrorCode = "pending", "massd_session_read_unavailable"
+			return a, watch
+		}
+		if !sessionpkg.BindingMatches(b, current) {
+			a.Status, a.ErrorCode = "blocked", "session_configuration_conflict"
+			return a, watch
+		}
+		if !s.config.matchesSessionTools(b, current.Spec) {
+			a.Status, a.ErrorCode = "blocked", s.config.sessionToolsMismatchReason(b, current.Spec)
+			return a, watch
+		}
+		if current.Status.State == "closing" || current.Status.State == "opening" ||
+			current.Status.State != "offline" && current.Status.AppliedGeneration != 0 && current.Status.AppliedGeneration != current.Metadata.Generation {
+			a.Status, a.ErrorCode = "pending", "session_not_ready"
+			return a, watch
+		}
+		session = current
+	}
+	if err := s.store.admitResumeInput(ctx, b, batch, a.ID); err != nil {
+		watch.close()
+		a.Status, a.ErrorCode = "pending", "dispatch_no_longer_admitted"
+		return a, nil
+	}
+	resumed, err := resumeInput(ctx, c, b, input)
+	if err != nil {
+		var acceptance runtime.Acceptance
+		if op, ok := errors.AsType[*runtime.OperationError](err); ok && op.Code != "outcome_unknown" {
+			acceptance.Sent = new(false)
+		}
+		diagnostic := resumeDiagnostic(err)
+		if diagnostic.Classification == "recovery_material_missing" {
+			a.ResumeFailure, a.MissingMaterialGeneration = diagnostic, session.Metadata.Generation
+		} else if b.Role == "router" && diagnostic.Classification == "temporarily_unavailable" {
+			a.ResumeFailure = diagnostic
+		}
+		return sessionpkg.ClassifyAttempt(a, acceptance, "", true, err), watch
+	}
+	receipt, err = resumeInputOutcome(resumed)
+	return classifyPromptAttempt(a, receipt, err), watch
+}
+
+func promptRequiresResume(receipt runtime.InputReceipt, err error) bool {
+	op, ok := errors.AsType[*runtime.OperationError](err)
+	return ok && op.Code == "conflict" && op.Reason == "session_resume_required" && !promptMayHaveApplied(receipt)
+}
+
+func promptMayHaveApplied(receipt runtime.InputReceipt) bool {
+	evidence := receipt.Acceptance
+	return receipt.Submission != "" || receipt.Result == "applied" || evidence.Sent != nil && *evidence.Sent ||
+		evidence.NativeAccepted != nil && *evidence.NativeAccepted || evidence.NativeRecorded != nil && *evidence.NativeRecorded
+}
+
+func classifyPromptAttempt(a sessionpkg.Attempt, receipt runtime.InputReceipt, err error) sessionpkg.Attempt {
 	a = sessionpkg.ClassifyAttempt(a, receipt.Acceptance, string(receipt.Result), true, err)
-	return deferRejectedBusyInput(a, busy), watch
+	if a.ErrorCode == "conflict" && !promptRequiresResume(receipt, err) && a.ErrorReason != "input_in_flight" &&
+		a.ErrorReason != "session_delivery_overloaded" && receipt.Result != "not_applied" &&
+		(promptMayHaveApplied(receipt) || receipt.Acceptance.Sent == nil) {
+		a.Status, a.ObservationGap = "blocked_unknown", "missing_submission_evidence"
+	}
+	return a
+}
+
+func resumeInput(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, input runtime.Input) (resource.SessionResumed, error) {
+	var resumed resource.SessionResumed
+	if err := c.ResumeSessionWithOptions(ctx, bindingSessionRef(b), resource.SessionResume{InitialInput: &input}, &resumed); err != nil {
+		return resource.SessionResumed{}, err
+	}
+	if !sessionpkg.BindingMatches(b, resumed.Session) {
+		return resource.SessionResumed{}, &runtime.OperationError{
+			Code: "outcome_unknown", Reason: "resume_session_mismatch",
+			Message: "Resume did not confirm the Session binding; inspect the event stream before sending again",
+		}
+	}
+	return resumed, nil
+}
+
+func resumeInputOutcome(resumed resource.SessionResumed) (runtime.InputReceipt, error) {
+	var receipt runtime.InputReceipt
+	if resumed.InitialInputReceipt != nil {
+		receipt = *resumed.InitialInputReceipt
+	}
+	if failure := resumed.InputError(); failure != nil {
+		if resumed.InitialInputReceipt == nil && failure.Code != "outcome_unknown" {
+			return receipt, &runtime.OperationError{Code: "outcome_unknown", Reason: failure.Reason, Message: failure.Message}
+		}
+		return receipt, failure
+	}
+	return receipt, nil
 }
 
 func batchWaitsForIdle(b sessionpkg.SessionBinding, batch internalEventBatch) bool {

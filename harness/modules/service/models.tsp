@@ -130,6 +130,22 @@ model RuntimeStatus {
   reason?: Reason;
 }
 
+/** 仅为一次模型发现的结果，不属于 Runtime 的持久资源或状态。 */
+union RuntimeModelCatalog {
+  available: {
+    status: "available",
+    models: Execution.RuntimeModel[],
+  },
+  unsupported: {
+    status: "unsupported",
+    models?: never,
+  },
+  unavailable: {
+    status: "unavailable",
+    models?: never,
+  },
+}
+
 /** 会话运行选项来自运行时合同；资源层补充实例归属与归档标记。 */
 model SessionSpec extends Execution.RuntimeSessionSpec {
   /** MASS 实例内共享的归档标记。新建为 false，由归档、解档与成功的显式恢复维护。 */
@@ -172,11 +188,8 @@ model CredentialRotation {
 }
 
 model SessionResume {
-  /** 仅离线且按 sessionId 调用。与 systemPrompt、initialInput 互斥，可同时指定 requireUnarchived，原子持久化授权文件引用。 */
+  /** 仅离线且按 sessionId 调用。与 systemPrompt、initialInput 互斥，原子持久化授权文件引用。 */
   credentialRotation?: CredentialRotation;
-
-  /** 自动重连时传 true。MASS 或 Codex 原生会话已归档时返回 conflict/session_archived。省略或 false 允许显式恢复解档。 */
-  requireUnarchived?: boolean;
 
   /** 省略为零输入，不持久或重放。 */
   initialInput?: SessionInput;

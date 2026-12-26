@@ -11,6 +11,7 @@ import { contextHref } from './ObjectContext'
 import { TypeLabel } from './WorkItemPresentation'
 import { stateLabel } from '../workbench'
 import ListSearch, { ListSearchEmpty } from './ListSearch'
+import BindingConfigurationFields from './BindingConfigurationFields'
 import './sessions-workspace.css'
 
 const roleLabels = { router: 'Router', issue: 'Issue', ticket: 'Ticket' }
@@ -69,7 +70,7 @@ export default function SessionsWorkspace({ query }: ViewProps) {
     if (!bindings.data || bindings.loading || bindings.error || contextTargetVisible || !bindings.next) return
     void bindings.more()
   }, [bindings.data, bindings.loading, bindings.error, bindings.next, bindings.more, contextTargetVisible])
-  const statuses = useSessionAvatars([...visible.keys()].map(bindingAvatarRef))
+  const statuses = useSessionAvatars([...visible.values()].filter(binding => binding.sessionUid).map(binding => bindingAvatarRef(binding.id)))
   for (const binding of visible.values()) {
     const key = group ? binding.issueId || binding.role : ''
     const rows = groups.get(key) || []
@@ -102,8 +103,8 @@ export default function SessionsWorkspace({ query }: ViewProps) {
             const identifiers = sessionIdentifiers(binding)
             const description = identifiers ? `${title} · ${identifiers}` : title
             const workState = statuses.get(bindingAvatarRef(binding.id))?.state ?? 'unknown'
-            const status = binding.current ? sessionStateLabel(workState) : stateLabel(binding.state)
-            const ownership = binding.current ? '当前会话' : '历史会话'
+            const status = binding.current && binding.sessionUid ? sessionStateLabel(workState) : stateLabel(binding.state)
+            const ownership = binding.current ? (binding.state === 'unassigned' ? '当前绑定' : '当前会话') : '历史会话'
             const activity = new Date(binding.activityAt)
             const timestamp = time.format(activity)
             return <li key={binding.id}>
@@ -171,7 +172,9 @@ function SelectedSession({ id, returnTo, filters }: { id: string; returnTo: stri
     return panels(<>
       <header className="sc-chat-header sc-width"><div className="sc-chat-title"><h2>{titleOf(binding)}</h2></div></header>
       <p className="sc-unavailable" role="status">
-        {binding.current && binding.state === 'pending' ? '正在等待 Session 就绪…' : '不可查看 · Session 未就绪或身份未确认。'}
+        {binding.state === 'unassigned' ? '待派发 · 首次工作指令送达 Core 后才启动 Session。'
+          : binding.current && binding.state === 'pending' ? '正在等待 Session 就绪…'
+          : '不可查看 · Session 未就绪或身份未确认。'}
       </p>
     </>)
   }
@@ -192,6 +195,7 @@ function SessionSummary({ binding, filters, returnTo }: {
       <WorkbenchLink kind="ticket" variant="object" href={contextHref('ticket', ticketId, { ...filters, issueId }, returnTo)}>{binding.ownerTitle || ticketId}</WorkbenchLink>
     </dd></div>}
     <div><dt>绑定状态</dt><dd>{archiveLabel(binding)} · {stateLabel(binding.state)}</dd></div>
+    {binding.config && <BindingConfigurationFields binding={binding} grouped/>}
     <div><dt>绑定 ID</dt><dd><code>{binding.id}</code></dd></div>
     {binding.sessionId && <div><dt>Session ID</dt><dd><code>{binding.sessionId}</code></dd></div>}
     {binding.namespace && <div><dt>命名空间</dt><dd>{binding.namespace}</dd></div>}
