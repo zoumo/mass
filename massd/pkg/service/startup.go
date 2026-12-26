@@ -53,6 +53,12 @@ func (s *Service) Prepare(ctx context.Context) error {
 				continue
 			}
 			if _, err := s.sessionStatus(resource.SessionRef{SessionID: r.Status.SessionID}, func(session *resource.Session) {
+				switch session.Status.State {
+				case events.Running, events.RequiresAction:
+					session.Status.LastWorkState = session.Status.State
+				case events.Idle:
+					session.Status.LastWorkState = ""
+				}
 				session.Status.State = events.Unknown
 				session.Status.Reason = restartStateUnconfirmed
 			}); err != nil {

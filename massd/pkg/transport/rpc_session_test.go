@@ -1070,3 +1070,87 @@ func TestRPCConcurrentResumeInput(t *testing.T) {
 	require.Equal(t, 1, d.plainResumes)
 	require.Equal(t, 2, d.prompts)
 }
+
+func TestRPCSessionLastWorkStateReadback(t *testing.T) {
+	fixture := newSessionRPCFixture(t, false)
+	seeds := []struct {
+		name          string
+		sessionID     string
+		state         events.SessionState
+		lastWorkState events.SessionState
+	}{
+		{name: "running-unknown", sessionID: "id-running", state: events.Unknown, lastWorkState: events.Running},
+		{name: "action-offline", sessionID: "id-action", state: "offline", lastWorkState: events.RequiresAction},
+		{name: "clean-offline", sessionID: "id-clean", state: "offline", lastWorkState: ""},
+	}
+	for _, seed := range seeds {
+		_, err := fixture.store.Meta.CreateSession(resource.Session{
+			Metadata: resource.Metadata{Namespace: "demo", Name: seed.name},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+			Status:   resource.SessionStatus{SessionID: seed.sessionID, State: seed.state, LastWorkState: seed.lastWorkState},
+		})
+		require.NoError(t, err)
+	}
+
+	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+	require.Nil(t, readRPC(t, conn).Error)
+
+	assertStatusJSON := func(raw json.RawMessage, want events.SessionState) {
+		t.Helper()
+		var envelope struct {
+			Status map[string]json.RawMessage `json:"status"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &envelope))
+		value, present := envelope.Status["lastWorkState"]
+		if want == "" {
+			require.False(t, present, "empty lastWorkState must be omitted from JSON: %s", string(raw))
+			return
+		}
+		require.True(t, present, "expected lastWorkState=%q in JSON: %s", want, string(raw))
+		require.JSONEq(t, `"`+string(want)+`"`, string(value))
+	}
+
+	for _, seed := range seeds {
+		for _, ref := range []struct {
+			id     string
+			params string
+		}{
+			{id: "get-id-" + seed.name, params: fmt.Sprintf(`{"session":{"sessionId":%q}}`, seed.sessionID)},
+			{id: "get-name-" + seed.name, params: fmt.Sprintf(`{"session":{"namespace":"demo","name":%q}}`, seed.name)},
+		} {
+			sendCall(t, conn, ref.id, "session/get", ref.params)
+			response := readRPC(t, conn)
+			require.Nil(t, response.Error)
+			assertStatusJSON(response.Result, seed.lastWorkState)
+			var got resource.Session
+			require.NoError(t, json.Unmarshal(response.Result, &got))
+			require.Equal(t, seed.lastWorkState, got.Status.LastWorkState)
+		}
+	}
+
+	sendCall(t, conn, "list", "session/list", `{"query":{"namespace":"demo"}}`)
+	listResponse := readRPC(t, conn)
+	require.Nil(t, listResponse.Error)
+	var rawPage struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(listResponse.Result, &rawPage))
+	var page resource.SessionPage
+	require.NoError(t, json.Unmarshal(listResponse.Result, &page))
+	require.Len(t, rawPage.Items, len(seeds))
+	require.Len(t, page.Items, len(seeds))
+
+	wantByID := make(map[string]events.SessionState, len(seeds))
+	for _, seed := range seeds {
+		wantByID[seed.sessionID] = seed.lastWorkState
+	}
+	for i, item := range page.Items {
+		want := wantByID[item.Status.SessionID]
+		require.Equal(t, want, item.Status.LastWorkState)
+		assertStatusJSON(rawPage.Items[i], want)
+	}
+
+	sendCall(t, conn, "create-last-work-state", "session/create", `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{"lastWorkState":"running"}}}`)
+	requireRPCError(t, readRPC(t, conn), -32602, `"create-last-work-state"`, "")
+}

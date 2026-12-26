@@ -537,3 +537,55 @@ func TestClientResumeInputResults(t *testing.T) {
 	require.Equal(t, 1, driver.plainResumes)
 	require.Len(t, driver.resumeInputs, 4)
 }
+
+func TestClientSessionLastWorkStateReadback(t *testing.T) {
+	server, _, st := newTypedSessionServer(t)
+	ws := newTestClient(t, websocketURL(server), "test-token")
+	t.Cleanup(func() { _ = ws.Close() })
+
+	seeds := []struct {
+		name          string
+		sessionID     string
+		state         events.SessionState
+		lastWorkState events.SessionState
+	}{
+		{name: "running-unknown", sessionID: "id-running", state: events.Unknown, lastWorkState: events.Running},
+		{name: "action-offline", sessionID: "id-action", state: "offline", lastWorkState: events.RequiresAction},
+		{name: "clean-offline", sessionID: "id-clean", state: "offline", lastWorkState: ""},
+	}
+	for _, seed := range seeds {
+		_, err := st.Meta.CreateSession(resource.Session{
+			Metadata: resource.Metadata{Namespace: "demo", Name: seed.name},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+			Status:   resource.SessionStatus{SessionID: seed.sessionID, State: seed.state, LastWorkState: seed.lastWorkState},
+		})
+		require.NoError(t, err)
+	}
+
+	var page resource.SessionPage
+	require.NoError(t, ws.ListSessions(t.Context(), resource.SessionQuery{Namespace: "demo"}, &page))
+	require.Len(t, page.Items, len(seeds))
+	listed := make(map[string]events.SessionState, len(page.Items))
+	for _, item := range page.Items {
+		listed[item.Status.SessionID] = item.Status.LastWorkState
+	}
+
+	for _, seed := range seeds {
+		var byID resource.Session
+		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{SessionID: seed.sessionID}, &byID))
+		require.Equal(t, seed.lastWorkState, byID.Status.LastWorkState)
+
+		var byName resource.Session
+		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{Namespace: "demo", Name: seed.name}, &byName))
+		require.Equal(t, seed.lastWorkState, byName.Status.LastWorkState)
+
+		require.Equal(t, seed.lastWorkState, listed[seed.sessionID])
+	}
+
+	var created resource.Session
+	require.NoError(t, ws.CreateSession(t.Context(), resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "fresh"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+	}, &created))
+	require.Empty(t, created.Status.LastWorkState)
+}
