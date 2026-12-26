@@ -159,6 +159,7 @@ func TestRouterPreparationReconcilesLostCreate(t *testing.T) {
 }
 
 func TestRouterClosingSettlesAndResumesSameBinding(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	gate := make(chan struct{})
 	release := sync.OnceFunc(func() { close(gate) })
@@ -217,6 +218,7 @@ func TestRouterClosingSettlesAndResumesSameBinding(t *testing.T) {
 }
 
 func TestRouterPreparationRetriesUnavailableResume(t *testing.T) {
+	t.Parallel()
 	endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
 	var unavailable atomic.Bool
 	proxy := corefixture.ControlRPC(t, endpoint, func(method string) (string, string, bool) {
@@ -251,6 +253,7 @@ func TestRouterPreparationRetriesUnavailableResume(t *testing.T) {
 }
 
 func TestRouterPreparationDoesNotReplayDecidedRequest(t *testing.T) {
+	t.Parallel()
 	endpoint, mass, native, _, workspace, project := startClaudeBindingPeer(t)
 	var holdResume, holdDispatch atomic.Bool
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -355,6 +358,7 @@ func TestRouterPreparationReplacesVerifiedSessionBeforeFirstReady(t *testing.T) 
 }
 
 func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name    string
 		restore bool
@@ -547,6 +551,7 @@ func TestRouterPreparationResumesUnknownOwner(t *testing.T) {
 }
 
 func TestRouterMissingIdentityAcceptsNextTask(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	f, config, _ := embeddedProcessFixture(t, peer)
 	corefixture.WriteFile(t, f.Config, config)
@@ -580,6 +585,7 @@ func TestRouterMissingIdentityAcceptsNextTask(t *testing.T) {
 }
 
 func TestRouterPersistentFailureBacksOffAcrossRestart(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	f, config, _ := embeddedProcessFixture(t, peer)
 	corefixture.WriteFile(t, f.Config, config)

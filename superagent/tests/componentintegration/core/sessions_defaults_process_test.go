@@ -20,6 +20,7 @@ import (
 )
 
 func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
+	t.Parallel()
 	for _, entry := range []string{"serve", "compose"} {
 		t.Run(entry, func(t *testing.T) {
 			boundary := corefixture.NewRouteBoundaryWithRuntime(t, "fixture", "claude", "codex")

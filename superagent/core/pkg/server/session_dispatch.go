@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"time"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -14,7 +13,6 @@ import (
 )
 
 const (
-	batchWindow  = 200 * time.Millisecond
 	batchLimit   = 20
 	batchBytes   = 64 * 1024
 	previewBytes = 8 * 1024

@@ -112,7 +112,7 @@ func (s *Store) pendingInput(ctx context.Context, tx *sql.Tx, b sessionpkg.Sessi
 	return false, rows.Err()
 }
 
-func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBinding) (internalEventBatch, error) {
+func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBinding, throughSeq int64) (internalEventBatch, error) {
 	var batch internalEventBatch
 	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
@@ -131,11 +131,11 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 		}
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+`
- FROM internal_events WHERE receiver_kind=? AND receiver_id=?
+ FROM internal_events WHERE receiver_kind=? AND receiver_id=? AND seq<=?
  AND delivery_status IN ('pending','dispatching') AND NOT (kind=? AND delivery_status='pending')
  ORDER BY delivery_status='pending' DESC,
  CASE WHEN ? THEN kind=? ELSE attempts->>'$[#-1].deferredBy' IS NOT NULL END, seq`,
-		b.Role, b.EventRecipientID(), sessionHandoffKind, perEvent, replyReminderKind)
+		b.Role, b.EventRecipientID(), throughSeq, sessionHandoffKind, perEvent, replyReminderKind)
 	if err != nil {
 		return batch, err
 	}
@@ -145,7 +145,8 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 		last eventAttempt
 		at   string
 	}
-	var queue, history, retired []queued
+	var queue, history []queued
+	var supersededIDs []string
 	var missingAttemptEvidence bool
 	for rows.Next() {
 		var q queued
@@ -170,7 +171,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 						continue
 					}
 				case q.last.ID != "" && !q.last.belongsTo(b):
-					retired = append(retired, q)
+					supersededIDs = append(supersededIDs, q.item.ID)
 					continue
 				case q.last.ID != "" && q.last.InputHash != "":
 					history = append(history, q)
@@ -192,6 +193,15 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 				}
 				batch.historyOnly = q.last.DeferredBy != "" || q.item.Kind == replyReminderKind
 			}
+		} else {
+			current, err := s.prepareEvent(ctx, tx, b, &q.item)
+			if err != nil {
+				return batch, err
+			}
+			if !current {
+				supersededIDs = append(supersededIDs, q.item.ID)
+				continue
+			}
 		}
 		queue = append(queue, q)
 		// One history scan checks all deferred digests, including those
@@ -206,8 +216,8 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 	if err := rows.Close(); err != nil {
 		return batch, err
 	}
-	for _, item := range retired {
-		if err := supersedeInternalEvent(ctx, tx, item.item.ID); err != nil {
+	for _, id := range supersededIDs {
+		if err := supersedeInternalEvent(ctx, tx, id); err != nil {
 			return batch, err
 		}
 	}
@@ -227,35 +237,29 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 	var handoff internalEvent
 	if !batch.historyOnly && queue[0].item.deliveryStatus == "pending" && queue[0].item.Kind != replyReminderKind {
 		var text string
-		handoff, text, err = s.handoffPrompt(ctx, tx, b)
+		handoff, text, err = s.handoffPrompt(ctx, tx, b, throughSeq)
 		if err != nil {
 			return batch, err
 		}
 		markdown.handoff = text
 		markdown.size += len(text)
 	}
-	var deadline time.Time
 	var boundIssue *issuepkg.Issue
 	var boundTicket *ticketpkg.Ticket
 	batch.method = "inject"
-	at, full := time.Now(), false
 	for _, q := range queue {
 		view := q.item
-		current, err := s.prepareEvent(ctx, tx, b, &view)
-		if err != nil {
-			return batch, err
-		}
-		if !current {
-			if err := supersedeInternalEvent(ctx, tx, q.item.ID); err != nil {
+		if view.deliveryStatus == "dispatching" {
+			current, err := s.prepareEvent(ctx, tx, b, &view)
+			if err != nil {
 				return batch, err
 			}
-			continue
-		}
-		if view.deliveryStatus == "dispatching" && !q.last.belongsTo(b) {
-			if err := supersedeInternalEvent(ctx, tx, view.ID); err != nil {
-				return batch, err
+			if !current || !q.last.belongsTo(b) {
+				if err := supersedeInternalEvent(ctx, tx, view.ID); err != nil {
+					return batch, err
+				}
+				continue
 			}
-			continue
 		}
 		if batch.historyOnly {
 			batch.items = append(batch.items, view)
@@ -269,16 +273,6 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 			markdown.size -= len(markdown.handoff)
 			markdown.handoff = ""
 			handoff = internalEvent{}
-		}
-		created, err := time.Parse(time.RFC3339Nano, q.at)
-		if err != nil {
-			return batch, err
-		}
-		if len(batch.items) == 0 {
-			deadline = created.Add(batchWindow)
-		}
-		if created.After(deadline) {
-			break
 		}
 		raw, err := q.item.MarshalAgentPromptJSON()
 		if err != nil {
@@ -331,11 +325,10 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 			return batch, err
 		}
 		if !added {
-			full = true
 			break
 		}
 		if len(batch.items) == 0 {
-			batch.queuedAt = created
+			batch.queuedAt, _ = time.Parse(time.RFC3339Nano, q.at)
 		}
 		batch.items = append(batch.items, q.item)
 		if eventModes[q.item.route()] != injectContext {
@@ -346,7 +339,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 		batch.method = "history"
 		return batch, tx.Commit()
 	}
-	if len(batch.items) == 0 || !full && len(batch.items) < batchLimit && at.Before(deadline) {
+	if len(batch.items) == 0 {
 		batch = internalEventBatch{}
 	} else {
 		batch.input, err = markdown.input()
@@ -365,11 +358,13 @@ func (s *Store) selectInternalBatch(ctx context.Context, b sessionpkg.SessionBin
 	return batch, tx.Commit()
 }
 
+// A replacement can create its marker after the scan. Fetch that marker by
+// binding ID while keeping the summary within the original event snapshot.
 // A replacement prompt belongs to the first batch only. The durable handoff
 // event doubles as the one-time delivery marker, so later turns never attach
 // accumulated history. A missing record is an explicit gap, not permission to
 // guess that prior effects are safe.
-func (s *Store) handoffPrompt(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding) (internalEvent, string, error) {
+func (s *Store) handoffPrompt(ctx context.Context, tx *sql.Tx, b sessionpkg.SessionBinding, throughSeq int64) (internalEvent, string, error) {
 	var marker internalEvent
 	if !participantReplacement(b.Role) || b.PreviousSessionBindingID == "" {
 		return marker, "", nil
@@ -391,7 +386,7 @@ func (s *Store) handoffPrompt(ctx context.Context, tx *sql.Tx, b sessionpkg.Sess
 	if err != nil || marker.deliveryStatus != "pending" {
 		return internalEvent{}, "", err
 	}
-	text, err := s.renderReplacementSummary(ctx, tx, b, missing)
+	text, err := s.renderReplacementSummary(ctx, tx, b, missing, throughSeq)
 	return marker, text, err
 }
 
@@ -767,8 +762,8 @@ func (s *Store) queueDispatchRecovery(ctx context.Context, tx *sql.Tx, batch int
 	return saveBinding(ctx, tx, b)
 }
 
-func (s *Server) coordinateInternalEvents(life, call context.Context, b sessionpkg.SessionBinding) bool {
-	batch, err := s.store.selectInternalBatch(life, b)
+func (s *Server) coordinateInternalEvents(life, call context.Context, b sessionpkg.SessionBinding, throughSeq int64) bool {
+	batch, err := s.store.selectInternalBatch(life, b, throughSeq)
 	if err != nil && errorCode(err) != "stale_binding" {
 		s.updateBindingAfterDispatch(life, b, batch.targetRevision, sessionpkg.Attempt{ErrorCode: "dispatch_selection_unavailable"})
 	}

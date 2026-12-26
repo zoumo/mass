@@ -98,7 +98,7 @@ func TestOperatorReplacementStopsAfterTicketReply(t *testing.T) {
 	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET created_at=? WHERE event_id='update'", after(-time.Minute))
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
-	batch, err := store.selectInternalBatch(ctx, current)
+	batch, err := store.selectInternalBatch(ctx, current, allEventSequences)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 2)
 	require.Equal(t, "update", batch.items[0].ID)

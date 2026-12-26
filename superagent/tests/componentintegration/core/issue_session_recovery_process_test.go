@@ -245,6 +245,7 @@ func TestIssueMissingMaterialDoesNotIsolateUnknownOwner(t *testing.T) {
 }
 
 func TestIssueSessionOwnerRetry(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, code, reason, classification string
 	}{
@@ -334,6 +335,7 @@ func TestIssueSessionOwnerRecoveryRejectsPendingCredential(t *testing.T) {
 }
 
 func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
+	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	f, config, _ := embeddedProcessFixture(t, peer)
 	corefixture.WriteFile(t, f.Config, config)
@@ -368,6 +370,7 @@ func TestIssueSessionOwnerLostResumeReply(t *testing.T) {
 }
 
 func TestArchivedIssueChatAfterRestart(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"immediate", "capacity-retry", "unconfirmed"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
@@ -463,6 +466,7 @@ func testArchivedIssueChat(t *testing.T, scenario string) {
 }
 
 func TestArchivedCompletedIssueFollowUp(t *testing.T) {
+	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	boundary.Driver.AllowResume = true
 	var archives, dropped atomic.Int32
@@ -502,6 +506,7 @@ func TestArchivedCompletedIssueFollowUp(t *testing.T) {
 }
 
 func TestSessionChatArchiveBeforePrompt(t *testing.T) {
+	t.Parallel()
 	for _, lost := range []bool{false, true} {
 		t.Run(fmt.Sprintf("lostReceipt=%t", lost), func(t *testing.T) {
 			boundary := corefixture.NewRouteBoundary(t)

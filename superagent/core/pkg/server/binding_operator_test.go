@@ -294,7 +294,7 @@ func TestOperatorOnlineBindingConfigAndUnknownRestart(t *testing.T) {
 		_, err := server.store.database().ExecContext(t.Context(), `UPDATE session_bindings
  SET body=json_set(body,'$.configChange.nextCheckAt','') WHERE id=?`, original.ID)
 		require.NoError(t, err)
-		server.coordinateBinding(t.Context(), original.ID)
+		server.coordinateBinding(t.Context(), bindingAttempt{id: original.ID}, allEventSequences)
 	}
 	due()
 	detail = checkBindingOperatorResponse[sessionpkg.SessionBinding](t, request(http.MethodGet, "", ""), http.StatusOK)

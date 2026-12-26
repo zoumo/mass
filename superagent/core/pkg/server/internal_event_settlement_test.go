@@ -18,15 +18,76 @@ func TestInternalEventHandoffDoesNotScheduleDelivery(t *testing.T) {
  VALUES(?,'session_handoff','core','core','ticket',?,?,1,'pending')`,
 		handoffEventID(binding), binding.OwnerID, model.Now())
 	require.NoError(t, err)
-	require.Empty(t, server.store.eventCandidates(t.Context(), 0, reconciliationPageSize, 1))
+	require.Empty(t, server.store.eventCandidates(t.Context(), 0, reconciliationPageSize, 1, allEventSequences))
 	otherTicketID := addBindingOwner(t.Context(), t, server.store.database(), binding.IssueID, "other-ticket")
 	_, err = server.store.database().ExecContext(t.Context(), `INSERT INTO session_bindings
  (id,role,owner_id,state,generation,created_at,token,body)
  VALUES('other-binding','ticket',?,'pending',1,?,'other-binding','{}')`, otherTicketID, model.Now())
 	require.NoError(t, err)
-	page := server.store.eventCandidates(t.Context(), 0, 1, 1)
+	page := server.store.eventCandidates(t.Context(), 0, 1, 1, allEventSequences)
 	require.Len(t, page, 1)
 	require.Equal(t, "other-binding", page[0].id)
+}
+
+func TestInternalEventRoundExcludesArrivalsAfterScan(t *testing.T) {
+	server, binding := readyReminderTicket(t)
+	store := server.store
+	ctx := t.Context()
+	insert := func(id string, at time.Duration) {
+		t.Helper()
+		_, err := store.database().ExecContext(ctx, `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
+ VALUES(?,'context_supplement','issue',?,'ticket',?,?,1,'pending')`, id, binding.IssueID, binding.OwnerID, after(at))
+		require.NoError(t, err)
+	}
+	emptyRound := store.internalEventScanEnd(ctx)
+	insert("first", -time.Hour)
+	insert("second", -time.Minute)
+	round := store.internalEventScanEnd(ctx)
+	insert("late", -2*time.Hour)
+
+	require.Empty(t, store.eventCandidates(ctx, 0, reconciliationPageSize, 1, emptyRound))
+	require.Len(t, store.eventCandidates(ctx, 0, reconciliationPageSize, 1, round), 1)
+	batch, err := store.selectInternalBatch(ctx, binding, round)
+	require.NoError(t, err)
+	require.Len(t, batch.items, 2)
+	require.Equal(t, "first", batch.items[0].ID)
+	require.Equal(t, "second", batch.items[1].ID)
+	require.Equal(t, "inject", batch.method)
+	require.NoError(t, store.admitInternalBatch(ctx, binding, batch, "first-round"))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "first-round", Status: "delivered"}))
+
+	require.Empty(t, store.eventCandidates(ctx, 0, reconciliationPageSize, 1, round))
+	next := store.internalEventScanEnd(ctx)
+	require.Len(t, store.eventCandidates(ctx, 0, reconciliationPageSize, 1, next), 1)
+	batch, err = store.selectInternalBatch(ctx, binding, next)
+	require.NoError(t, err)
+	require.Len(t, batch.items, 1)
+	require.Equal(t, "late", batch.items[0].ID)
+}
+
+func TestInternalEventRoundKeepsReminderSeparate(t *testing.T) {
+	server, binding := readyReminderTicket(t)
+	store := server.store
+	ctx := t.Context()
+	require.NoError(t, store.queueIdleReminder(ctx, binding, binding.StartEventID))
+	_, err := store.database().ExecContext(ctx, `INSERT INTO internal_events
+ (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
+ VALUES('context','context_supplement','issue',?,'ticket',?,?,1,'pending')`, binding.IssueID, binding.OwnerID, model.Now())
+	require.NoError(t, err)
+	batch, err := store.selectInternalBatch(ctx, binding, store.internalEventScanEnd(ctx))
+	require.NoError(t, err)
+	require.Len(t, batch.items, 1)
+	require.Equal(t, "context", batch.items[0].ID)
+	require.Equal(t, "inject", batch.method)
+	require.NoError(t, store.admitInternalBatch(ctx, binding, batch, "context-attempt"))
+	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "context-attempt", Status: "delivered"}))
+
+	reminder, err := store.selectInternalBatch(ctx, binding, store.internalEventScanEnd(ctx))
+	require.NoError(t, err)
+	require.Len(t, reminder.items, 1)
+	require.Equal(t, replyReminderKind, reminder.items[0].Kind)
+	require.Equal(t, "start_or_steer", reminder.method)
 }
 
 func TestInternalEventMissingAttemptBacksOffAndFreshInputWakes(t *testing.T) {
@@ -39,11 +100,11 @@ func TestInternalEventMissingAttemptBacksOffAndFreshInputWakes(t *testing.T) {
 		binding.IssueID, binding.OwnerID, after(-time.Minute))
 	require.NoError(t, err)
 	due := func() []eventCandidate {
-		return store.eventCandidates(ctx, 0, reconciliationPageSize, 1)
+		return store.eventCandidates(ctx, 0, reconciliationPageSize, 1, allEventSequences)
 	}
 	require.Len(t, due(), 1)
 	startedAt := time.Now()
-	require.False(t, server.coordinateInternalEvents(ctx, ctx, binding))
+	require.False(t, server.coordinateInternalEvents(ctx, ctx, binding, allEventSequences))
 	parked, _, err := store.bindingCredentials(ctx, binding.ID)
 	require.NoError(t, err)
 	require.Equal(t, "dispatch_attempt_evidence_missing", parked.LastError)
@@ -67,7 +128,7 @@ func TestInternalEventMissingAttemptBacksOffAndFreshInputWakes(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, awake.NextAttemptAt)
 	require.Len(t, due(), 1)
-	batch, err := store.selectInternalBatch(ctx, awake)
+	batch, err := store.selectInternalBatch(ctx, awake, allEventSequences)
 	require.NoError(t, err)
 	require.Len(t, batch.items, 1)
 	require.Equal(t, "fresh", batch.items[0].ID)
@@ -95,7 +156,7 @@ func TestInternalEventSettlementIsPerEvent(t *testing.T) {
 		binding.IssueID, binding.OwnerID, after(-time.Minute), binding.ID, binding.SessionID, binding.SessionUID)
 	require.NoError(t, err)
 
-	batch, err := store.selectInternalBatch(ctx, binding)
+	batch, err := store.selectInternalBatch(ctx, binding, allEventSequences)
 	require.NoError(t, err)
 	require.False(t, batch.historyOnly)
 	require.Len(t, batch.items, 2)
@@ -104,7 +165,7 @@ func TestInternalEventSettlementIsPerEvent(t *testing.T) {
 	require.NoError(t, store.admitInternalBatch(ctx, binding, batch, "new"))
 	require.NoError(t, store.finishInternalBatch(ctx, batch, sessionpkg.Attempt{ID: "new", Status: "delivered"}))
 
-	recheck, err := store.selectInternalBatch(ctx, binding)
+	recheck, err := store.selectInternalBatch(ctx, binding, allEventSequences)
 	require.NoError(t, err)
 	require.True(t, recheck.historyOnly)
 	require.Len(t, recheck.items, 1)

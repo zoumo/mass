@@ -624,9 +624,26 @@ grants no extra write authority or access to original Trigger Messages.
 ### Delivery after recovery
 
 Record-only events have no delivery status. Session preparation sends no input.
-Core selects `pending` events ahead of uncertain attempts, even inside one
-batch window. A confirmed unsent input can return to the pending queue.
-An unknown result stays `dispatching` with its event ID and attempt evidence.
+Core scans immediately at startup and then once per second. For each ready
+binding, it combines compatible `pending` events visible at the start of the
+scan in sequence order, regardless of creation time. A batch of context-only
+events uses Inject; a batch containing work that must wake the Session uses
+StartOrSteer. The batch retains the existing count and input size limits.
+Overflow and events arriving after the scan wait for a later round. Reply
+reminders still use a separate input and receipt.
+
+An active Ticket recovery can retry when its persisted backoff expires without
+starting another scan. If all Ticket reconciliation slots are occupied, the
+wake waits for a slot or Core shutdown without reserving the binding. It
+rechecks the current binding and persisted deadline before retrying. Once
+ready, it can deliver the batch from its originating round's snapshot, without
+admitting newer events or changing the recovery window.
+Router replacement notices (`binding_recovered`) can share a batch with fresh
+pending route requests visible in the same round.
+
+Core selects `pending` events ahead of uncertain attempts. A confirmed unsent
+input can return to the pending queue. An unknown result stays `dispatching`
+with its event ID and attempt evidence.
 
 Core settles Issue and Ticket delivery per event. Confirmed acceptance of
 the same event stops resubmission without deleting older attempt evidence.

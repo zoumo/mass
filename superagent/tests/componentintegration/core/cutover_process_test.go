@@ -380,6 +380,7 @@ func TestCutoverMCPRoleContracts(t *testing.T) {
 }
 
 func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
+	t.Parallel()
 	dws := os.Getenv("SUPERAGENT_CUTOVER_DWS")
 	coreExe := os.Getenv("SUPERAGENT_CUTOVER_CORE")
 	if dws == "" && coreExe == "" {
