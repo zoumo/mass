@@ -242,22 +242,30 @@ func TestRebuildDoesNotAccumulateOpenWALs(t *testing.T) {
 	require.NoError(t, writer.Close())
 	require.NoError(t, os.Remove(filepath.Join(dir, "history.sqlite")))
 
-	var peak int
+	var observations sync.Mutex
+	var peak []string
+	var injected int
+	openErrors := make(map[string]error)
 	var st *Store
 	st, err := prepareStore(dir, false, defaultProjectionLimits(), func(tx *sql.Tx) error {
-		var open int
+		var holders []string
 		for _, session := range st.sessionList() {
 			session.mu.Lock()
 			if session.log != nil {
-				open++
+				holders = append(holders, session.identity.SessionID)
 			}
 			session.mu.Unlock()
 		}
-		peak = max(peak, open)
+		observations.Lock()
+		if len(holders) > len(peak) {
+			peak = holders
+		}
+		observations.Unlock()
 		return tx.Commit()
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
+	sessions := st.sessionList()
 
 	started, unblock := make(chan string, histories), make(chan struct{})
 	release := sync.OnceFunc(func() { close(unblock) })
@@ -274,10 +282,20 @@ func TestRebuildDoesNotAccumulateOpenWALs(t *testing.T) {
 		default:
 		}
 		<-unblock
-		if session.identity.SessionID == failingID && !repair.Load() {
+		id := session.identity.SessionID
+		if id == failingID && !repair.Load() {
+			observations.Lock()
+			injected++
+			observations.Unlock()
 			return failure
 		}
-		return st.ensureWAL(session)
+		err := st.ensureWAL(session)
+		if err != nil {
+			observations.Lock()
+			openErrors[id] = err
+			observations.Unlock()
+		}
+		return err
 	})
 	for range maxRebuildHandles {
 		select {
@@ -291,10 +309,27 @@ func TestRebuildDoesNotAccumulateOpenWALs(t *testing.T) {
 	t.Logf("%d concurrent cold opens reached the barrier for %d Sessions", maxRebuildHandles, histories)
 	release()
 
-	for id, facts := range history {
-		if id != failingID {
-			awaitProjected(t, st, id, facts[len(facts)-1].EventID)
+	if err := waitForHealthyProjections(history, failingID, st.GetSyncProgress); err != nil {
+		// A stalled open holds the Session lock. Report it as unknown without
+		// waiting for it or releasing the fault before sampling.
+		var holders, unknown []string
+		for _, session := range sessions {
+			id := session.identity.SessionID
+			if !session.mu.TryLock() {
+				unknown = append(unknown, id)
+				continue
+			}
+			if session.log != nil {
+				holders = append(holders, id)
+			}
+			session.mu.Unlock()
 		}
+		observations.Lock()
+		t.Logf("WAL open: injected %s x%d (%v), unexpected errors=%v", failingID, injected, failure, openErrors)
+		t.Logf("WAL handles: current=%d holders=%v unknown=%v, peak at commit=%d holders=%v",
+			len(holders), holders, unknown, len(peak), peak)
+		observations.Unlock()
+		t.Fatal(err)
 	}
 	status, err := st.ProjectionStatus(failingID)
 	require.NoError(t, err)
@@ -318,6 +353,6 @@ func TestRebuildDoesNotAccumulateOpenWALs(t *testing.T) {
 		return true
 	}, time.Second, 5*time.Millisecond, "rebuild did not release its handles after catch-up")
 	require.NoError(t, st.Close())
-	t.Logf("rebuilt %d Sessions with a peak of %d retained WAL handles at SQLite commit", histories, peak)
-	require.LessOrEqual(t, peak, maxRebuildHandles, "rebuild retained too many WAL handles")
+	t.Logf("rebuilt %d Sessions with a peak of %d retained WAL handles at SQLite commit", histories, len(peak))
+	require.LessOrEqual(t, len(peak), maxRebuildHandles, "rebuild retained too many WAL handles")
 }
