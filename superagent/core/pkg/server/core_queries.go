@@ -72,7 +72,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *session
 	var relatedFilter string
 	switch {
 	case q.IssueID != "" && q.TicketID == "" && kind == "tickets":
-		parentColumn, parent = "issue_id", q.IssueID
+		parentColumn, parent = "parent_id", q.IssueID
 	case q.IssueID != "" && q.TicketID == "" && binding == nil && kind == "outbox":
 		parentColumn, parent = "author_id", q.IssueID
 		relatedFilter = "author_kind='issue' AND author_id=?"
@@ -124,6 +124,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *session
 		return p, scopeErr
 	}
 	var table, timeCol, idCol string
+	typeScope := workItemTypeScope(kind)
 	switch kind {
 	case "messages":
 		table, timeCol, idCol = "trigger_messages", "accepted_at", "id"
@@ -136,7 +137,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *session
 	case "outbox":
 		table, timeCol, idCol = "(SELECT rowid AS seq,* FROM outbox) AS outbox", "printf('%020d',outbox.seq)", "id"
 	case "issues", "tickets":
-		table, timeCol, idCol = kind, "created_at", "id"
+		table, timeCol, idCol = "work_items", "created_at", "id"
 		if changeMode {
 			timeCol = "updated_at"
 		}
@@ -158,7 +159,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *session
 		parentColumn, parent, c.Parent = "message_id", q.MessageID, q.MessageID
 		if grantFilter {
 			relatedFilter = `EXISTS (SELECT 1 FROM internal_events e, json_each(e.refs) ref
- WHERE e.sender_kind='issue' AND e.sender_id=tickets.issue_id AND e.receiver_kind='ticket' AND e.receiver_id=tickets.id
+ WHERE e.sender_kind='issue' AND e.sender_id=work_items.parent_id AND e.receiver_kind='ticket' AND e.receiver_id=work_items.id
  AND e.kind IN ('ticket_session_started','ticket_session_update','context_supplement')
  AND ref.value->>'$.kind'='trigger_message' AND ref.value->>'$.id'=?)`
 		}
@@ -196,10 +197,10 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *session
 			return p, err
 		}
 	} else if changeMode {
-		if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(updated_at),'') FROM "+table).Scan(&c.UpperAt); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(updated_at),'') FROM "+table+" WHERE 1=1"+typeScope).Scan(&c.UpperAt); err != nil {
 			return p, storageError()
 		}
-	} else if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0) FROM "+table).Scan(&c.Upper); err != nil {
+	} else if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0) FROM "+table+" WHERE 1=1"+typeScope).Scan(&c.Upper); err != nil {
 		return p, storageError()
 	}
 	projection := projection(kind, binding)
@@ -216,7 +217,11 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *session
 		}
 		projection = observerListProjection(previewKind, projection)
 		if q.MessageID != "" && (kind == "tickets" || table == "routing_events") {
-			projection = "json_set(" + projection + ",'$.issueTitle',(SELECT json_extract(t.body,'$.title') FROM issues t WHERE t.id=" + table + ".issue_id))"
+			parentRef := "routing_events.issue_id"
+			if kind == "tickets" {
+				parentRef = "work_items.parent_id"
+			}
+			projection = "json_set(" + projection + ",'$.issueTitle',(SELECT t.title FROM work_items t WHERE t.type='issue' AND t.id=" + parentRef + "))"
 		}
 	}
 	if taskHistory {
@@ -239,13 +244,14 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *session
 			args = append(args, c.At, c.UpperAt)
 		}
 		if issueCreatedFrom != "" {
-			query += " AND EXISTS (SELECT 1 FROM issues t WHERE t.id=tickets.issue_id AND t.created_at>=?)"
+			query += " AND EXISTS (SELECT 1 FROM work_items t WHERE t.type='issue' AND t.id=work_items.parent_id AND t.created_at>=?)"
 			args = append(args, issueCreatedFrom)
 		}
 	} else {
 		query += " WHERE seq<=?"
 		args = append(args, c.Upper)
 	}
+	query += typeScope
 	if kind == "scheduled-tasks" {
 		query += " AND deleted_at IS NULL"
 	}
@@ -283,7 +289,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *session
 		return readListPage(ctx, tx, query, args, limit, c)
 	}
 	if token != "" {
-		if changeMode || kind == "issues" || (kind == "tickets" && (parentColumn == "issue_id" || q.status != "")) {
+		if changeMode || kind == "issues" || (kind == "tickets" && (parentColumn == "parent_id" || q.status != "")) {
 			query += " AND (" + timeCol + "," + idCol + ")" + operator + "(?,?)"
 			args = append(args, c.At, c.ID)
 		} else {
@@ -307,11 +313,11 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *session
 		args = append(args, parent)
 	}
 	if q.search != "" {
-		query += ` AND (instr(lower(id),lower(?))>0 OR instr(lower(json_extract(body,'$.title')),lower(?))>0)`
+		query += ` AND (instr(lower(id),lower(?))>0 OR instr(lower(title),lower(?))>0)`
 		args = append(args, q.search, q.search)
 	}
 	if q.status != "" {
-		query += " AND " + ticketStatus + "=?"
+		query += " AND status=?"
 		args = append(args, q.status)
 	}
 	query += scope
@@ -319,6 +325,16 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *session
 	query += " ORDER BY " + timeCol + order + "," + idCol + order + " LIMIT ?"
 	args = append(args, limit+1)
 	return readListPage(ctx, tx, query, args, limit, c)
+}
+
+func workItemTypeScope(collection string) string {
+	switch collection {
+	case "issues":
+		return " AND type='issue'"
+	case "tickets":
+		return " AND type='ticket'"
+	}
+	return ""
 }
 
 func ticketEventPageSQL(order string) string {
@@ -383,7 +399,10 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *session
 		table, idCol = "internal_events", "event_id"
 	case "session-bindings":
 		table = "session_bindings"
-	case "threads", "issues", "tickets", "outbox":
+	case "issues", "tickets":
+		table = "work_items"
+		scope += workItemTypeScope(kind)
+	case "threads", "outbox":
 	case "scheduled-tasks":
 		table = "scheduled_tasks"
 		scope += " AND deleted_at IS NULL"

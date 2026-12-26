@@ -115,7 +115,11 @@ _Avoid_: 将实时事件流等同于完整会话历史或可靠消费进度。
 **Superagent Web**：Superagent 面向用户的 Web 应用，涵盖工作状态查看、诊断和经授权的业务操作。
 _Avoid_: Observer（应用名称）
 
-**SessionBinding**：将 Router、Issue 或 Ticket 关联到 MASS Session 的授权记录；当前绑定承载内部事件投递与角色权限校验，退役绑定保留历史归属。
+**工作项（WorkItem）**：Issue 与 Ticket 共享的工作记录。Issue 是根项，Ticket 的父项必须为 Issue。两种类型共用编号序列，Ticket 的父归属以记录的 `issueId` 为准。
+
+**SessionBinding**：记录 Router、Issue 或 Ticket 某一代执行安排与角色授权。绑定可先于 MASS Session 建立。当前绑定管理 Runtime、模型、推理强度和输入投递，退役绑定保留历史归属。
+
+**待派发（unassigned）**：Ticket 已有当前绑定，等待首条工作指令触发 Session 准备的执行状态。待派发与工作项状态分别管理。
 
 **Router Session**：全局 Router 的 MASS Session，负责判断入站 Message 的路由目标。
 

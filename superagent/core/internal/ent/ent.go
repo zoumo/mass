@@ -13,13 +13,12 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/zoumo/mass/superagent/core/internal/ent/internalevent"
-	"github.com/zoumo/mass/superagent/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/core/internal/ent/outbox"
 	"github.com/zoumo/mass/superagent/core/internal/ent/scheduledtask"
 	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/internal/ent/thread"
-	"github.com/zoumo/mass/superagent/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/core/internal/ent/triggermessage"
+	"github.com/zoumo/mass/superagent/core/internal/ent/workitem"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -81,13 +80,12 @@ func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			internalevent.Table:  internalevent.ValidColumn,
-			issue.Table:          issue.ValidColumn,
 			outbox.Table:         outbox.ValidColumn,
 			scheduledtask.Table:  scheduledtask.ValidColumn,
 			sessionbinding.Table: sessionbinding.ValidColumn,
 			thread.Table:         thread.ValidColumn,
-			ticket.Table:         ticket.ValidColumn,
 			triggermessage.Table: triggermessage.ValidColumn,
+			workitem.Table:       workitem.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

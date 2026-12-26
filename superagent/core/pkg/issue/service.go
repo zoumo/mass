@@ -11,7 +11,6 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/zoumo/mass/superagent/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
@@ -109,36 +108,25 @@ func (s *Service) commit(ctx context.Context, b Binding, operation, operationID 
 
 // Create creates an Issue record and asks the composition root to reserve its
 // initial Issue Session binding in the same transaction.
-func (s *Service) Create(ctx context.Context, tx *sql.Tx, key, digest string, request CreateRequest, at string) (string, error) {
+func (s *Service) Create(ctx context.Context, tx *sql.Tx, key string, request CreateRequest, at string) (string, error) {
 	if err := checkWorkspace(request.Workspace); err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(request.Title) == "" {
 		return "", model.Problem("invalid_argument", "title is required")
 	}
-	value := Issue{Title: request.Title, Workspace: request.Workspace, Status: "active", Revision: 1, CreatedAt: at, UpdatedAt: at}
-	issues := storage.EntClientForTx(tx).Issue
-	row, err := issues.Create().SetCreatedAt(at).SetBody([]byte("{}")).SetCreationKey(key).SetCreationDigest(digest).Save(ctx)
+	item := storage.WorkItem{Title: request.Title, Workspace: request.Workspace, Status: "active", Revision: 1, CreatedAt: at}
+	id, _, err := item.Insert(ctx, tx, "issue", key)
 	if err != nil {
-		return "", storageError()
+		return "", err
 	}
-	stored, err := issues.Query().Where(issue.IDEQ(row.ID)).Select(issue.FieldBusinessID).Only(ctx)
-	if err != nil || stored.BusinessID == "" {
-		return "", storageError()
-	}
-	value.ID = stored.BusinessID
 	if s.createBinding == nil {
 		return "", model.Problem("unavailable", "Issue Session binding is not configured")
 	}
-	bindingID, err := s.createBinding(ctx, tx, value.ID, value.Workspace, at)
-	if err != nil {
+	if _, err := s.createBinding(ctx, tx, id, item.Workspace, at); err != nil {
 		return "", err
 	}
-	value.SessionBindingID = bindingID
-	if err := Save(ctx, tx, &value); err != nil {
-		return "", err
-	}
-	return value.ID, nil
+	return id, nil
 }
 
 func checkWorkspace(path string) error {

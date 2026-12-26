@@ -59,7 +59,7 @@ func TestObserverIssueActivityWatermark(t *testing.T) {
 	receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("timeline"))
 	const at = "2024-05-05T05:05:05.000000000Z"
 	const updated = "2024-05-06T05:05:05.000000000Z"
-	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	insert := func(query string, args ...any) {
@@ -68,13 +68,10 @@ func TestObserverIssueActivityWatermark(t *testing.T) {
 		require.NoError(t, err)
 	}
 	for _, issue := range []string{"mass-i1", "mass-i2"} {
-		insert(`INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES(?2,json_object('id',?1,'status','active','title',?1,'createdAt',?2),?1,'')`, issue, at)
+		insert(`INSERT INTO work_items(type,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue',?1,'','active',1,?2,?2,?1)`, issue, at)
 	}
-	insert(`INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES('mass-i1',1,?1,
- json_object('id','mass-i1-t1','issueId','mass-i1','title','Older snapshot','status','completed','createdAt',?1,'updatedAt',?2),'a','')`, at, updated)
-	insert(`INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES('mass-i1',2,?1,
- json_object('id','mass-i1-t2','issueId','mass-i1','title','Ticket B','status','pending','createdAt',?1,'updatedAt',?1),'b','')`, at)
+	insert(`INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('ticket','mass-i1','Older snapshot','','completed',1,?1,?2,'a')`, at, updated)
+	insert(`INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('ticket','mass-i1','Ticket B','','pending',1,?1,?1,'b')`, at)
 	addEvent := func(id string) {
 		insert(`INSERT INTO internal_events(event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,refs,delivery_status)
  VALUES(?1,'routed_message',?2,'router','router','issue','mass-i1',1,
@@ -82,8 +79,8 @@ func TestObserverIssueActivityWatermark(t *testing.T) {
 	}
 	addEvent("receive")
 	insert(`INSERT INTO internal_events(event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery)
- VALUES('create1','ticket_created',?1,'issue','mass-i1','ticket','mass-i1-t1',0),
- ('create2','ticket_created',?1,'issue','mass-i1','ticket','mass-i1-t2',0),
+ VALUES('create1','ticket_created',?1,'issue','mass-i1','ticket','mass-i1-t3',0),
+ ('create2','ticket_created',?1,'issue','mass-i1','ticket','mass-i1-t4',0),
  ('summary','issue_summary_updated',?1,'issue','mass-i1','issue','mass-i1',0)`, at)
 	query := "issueId=mass-i1&limit=1"
 	first, token := issueEvents(t, p, query)
@@ -107,8 +104,8 @@ func TestObserverIssueActivityWatermark(t *testing.T) {
 	require.Len(t, all, 4)
 	// Rows tied at the same timestamp are ordered by descending sequence.
 	require.Equal(t, []string{"ticket_created", "ticket_created", "routed_message"}, []string{all[1].Kind, all[2].Kind, all[3].Kind})
-	require.Equal(t, "mass-i1-t2", all[1].TicketID)
-	require.Equal(t, "mass-i1-t1", all[2].TicketID)
+	require.Equal(t, "mass-i1-t4", all[1].TicketID)
+	require.Equal(t, "mass-i1-t3", all[2].TicketID)
 	require.Empty(t, all[1].MessageID)
 	require.Equal(t, "router", all[3].SenderKind)
 	require.Equal(t, "sent", all[3].Status)
@@ -199,27 +196,27 @@ func TestObserverIssueActivityReminderOwnership(t *testing.T) {
 		return f.Start()
 	}
 	p := seed(f.Start(), `
- INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{}','owner','');
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES ('mass-i1',1,'2026-01-01','{}','worker','');
+ INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES ('issue',NULL,'','','active',1,'2026-01-01','2026-01-01','owner'),
+ ('ticket','mass-i1','','','pending',1,'2026-01-01','2026-01-01','worker');
  INSERT INTO internal_events(event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,delivery_status,refs)
- VALUES ('remind','reply_reminder','2026-01-03','core','core','ticket','mass-i1-t1',1,'sent','[]'),
- ('uncertain','ticket_execution_unconfirmed','2026-01-01','core','core','issue','mass-i1',1,'sent','[{"kind":"ticket","id":"mass-i1-t1"}]');`)
+ VALUES ('remind','reply_reminder','2026-01-03','core','core','ticket','mass-i1-t2',1,'sent','[]'),
+ ('uncertain','ticket_execution_unconfirmed','2026-01-01','core','core','issue','mass-i1',1,'sent','[{"kind":"ticket","id":"mass-i1-t2"}]');`)
 	rows, _ := issueEvents(t, p, "issueId=mass-i1&filter=ticket")
 	require.Len(t, rows, 1)
 	require.Equal(t, "ticket_execution_unconfirmed", rows[0].Kind)
 	for _, row := range rows {
-		require.Equal(t, "mass-i1-t1", row.TicketID)
+		require.Equal(t, "mass-i1-t2", row.TicketID)
 	}
-	page := corefixture.Page(t, p, "internal-events?ticketId=mass-i1-t1&order=newest")
+	page := corefixture.Page(t, p, "internal-events?ticketId=mass-i1-t2&order=newest")
 	require.Len(t, page.Items, 1)
 	require.Contains(t, string(page.Items[0]), "reply_reminder")
 	p = seed(p, `INSERT INTO internal_events(event_id,kind,created_at,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,delivery_status)
- VALUES ('reply','ticket_reply','2026-01-01','ticket','mass-i1-t1','issue','mass-i1',1,'sent')`)
+ VALUES ('reply','ticket_reply','2026-01-01','ticket','mass-i1-t2','issue','mass-i1',1,'sent')`)
 	for _, test := range []struct{ order, first, second string }{
 		{"&order=newest", "ticket_reply", "reply_reminder"},
 		{"", "reply_reminder", "ticket_reply"},
 	} {
-		path := "internal-events?ticketId=mass-i1-t1&limit=1" + test.order
+		path := "internal-events?ticketId=mass-i1-t2&limit=1" + test.order
 		first := corefixture.Page(t, p, path)
 		require.Len(t, first.Items, 1)
 		require.Contains(t, string(first.Items[0]), test.first)

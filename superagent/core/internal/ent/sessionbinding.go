@@ -36,8 +36,8 @@ type SessionBinding struct {
 	CreatedAt string `json:"created_at,omitempty"`
 	// Token holds the value of the "token" field.
 	Token string `json:"-"`
-	// Spec holds the value of the "spec" field.
-	Spec []byte `json:"spec,omitempty"`
+	// RuntimeRef holds the value of the "runtime_ref" field.
+	RuntimeRef string `json:"runtime_ref,omitempty"`
 	// State holds the value of the "state" field.
 	State string `json:"state,omitempty"`
 	// NextAttemptAt holds the value of the "next_attempt_at" field.
@@ -52,11 +52,11 @@ func (*SessionBinding) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case sessionbinding.FieldSpec, sessionbinding.FieldBody:
+		case sessionbinding.FieldBody:
 			values[i] = new([]byte)
 		case sessionbinding.FieldID, sessionbinding.FieldGeneration:
 			values[i] = new(sql.NullInt64)
-		case sessionbinding.FieldBusinessID, sessionbinding.FieldRole, sessionbinding.FieldOwnerID, sessionbinding.FieldSessionID, sessionbinding.FieldSessionUID, sessionbinding.FieldRetiredAt, sessionbinding.FieldRetiredReason, sessionbinding.FieldCreatedAt, sessionbinding.FieldToken, sessionbinding.FieldState, sessionbinding.FieldNextAttemptAt:
+		case sessionbinding.FieldBusinessID, sessionbinding.FieldRole, sessionbinding.FieldOwnerID, sessionbinding.FieldSessionID, sessionbinding.FieldSessionUID, sessionbinding.FieldRetiredAt, sessionbinding.FieldRetiredReason, sessionbinding.FieldCreatedAt, sessionbinding.FieldToken, sessionbinding.FieldRuntimeRef, sessionbinding.FieldState, sessionbinding.FieldNextAttemptAt:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -139,11 +139,11 @@ func (_m *SessionBinding) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Token = value.String
 			}
-		case sessionbinding.FieldSpec:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field spec", values[i])
-			} else if value != nil {
-				_m.Spec = *value
+		case sessionbinding.FieldRuntimeRef:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field runtime_ref", values[i])
+			} else if value.Valid {
+				_m.RuntimeRef = value.String
 			}
 		case sessionbinding.FieldState:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -228,8 +228,8 @@ func (_m *SessionBinding) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("token=<sensitive>")
 	builder.WriteString(", ")
-	builder.WriteString("spec=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Spec))
+	builder.WriteString("runtime_ref=")
+	builder.WriteString(_m.RuntimeRef)
 	builder.WriteString(", ")
 	builder.WriteString("state=")
 	builder.WriteString(_m.State)

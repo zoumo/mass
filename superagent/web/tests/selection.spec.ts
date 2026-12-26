@@ -73,8 +73,11 @@ for (const name of ['Issue', 'Ticket']) {
     await page.goto('/console/board')
     const boardURL = page.url()
     const board = page.getByLabel('Issue 与 Ticket 看板')
-    const card = board.getByRole('link', { name: new RegExp('^' + name) }).nth(1)
+    const card = name === 'Ticket'
+      ? board.getByRole('link', { name: /Canceled sample validation/ })
+      : board.getByRole('link', { name: /^Issue/ }).nth(1)
     const before = await appearance(card)
+    const ticketURL = name === 'Ticket' ? new URL((await card.getAttribute('href'))!, boardURL).href : undefined
     const release = Promise.withResolvers<void>()
     await page.route(recordURL, async route => {
       await release.promise
@@ -85,6 +88,7 @@ for (const name of ['Issue', 'Ticket']) {
     const back = detail.getByRole('link', { name: '返回看板' })
     try {
       await card.press('Enter')
+      if (ticketURL) await expect(page).toHaveURL(ticketURL)
       await expect(board).toHaveCount(0)
       await expect(detail).toBeFocused()
       await page.keyboard.press('Tab')

@@ -66,7 +66,7 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	setCreatedAt := func(id, at string) {
 		t.Helper()
-		_, err := db.ExecContext(t.Context(), `UPDATE issues SET created_at=?,body=json_set(body,'$.createdAt',?) WHERE id=?`, at, at, id)
+		_, err := db.ExecContext(t.Context(), `UPDATE work_items SET created_at=? WHERE type='issue' AND id=?`, at, id)
 		require.NoError(t, err)
 	}
 	const tied = "2026-01-01T00:00:00.000000000Z"
@@ -74,7 +74,7 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	setCreatedAt(first, tied)
 	setCreatedAt(second, tied)
 	setCreatedAt(third, later)
-	_, err = db.ExecContext(t.Context(), "DROP INDEX issues_created_at")
+	_, err = db.ExecContext(t.Context(), "DROP INDEX work_items_type_created")
 	require.NoError(t, err)
 
 	checkPage := func(result model.Page, ids ...string) []issuepkg.Issue {
@@ -105,8 +105,8 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 
 	p = f.Start()
 	var indexSQL string
-	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT sql FROM sqlite_schema WHERE name='issues_created_at'").Scan(&indexSQL))
-	require.Contains(t, indexSQL, "ON issues(created_at,id)")
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT sql FROM sqlite_schema WHERE name='work_items_type_created'").Scan(&indexSQL))
+	require.Contains(t, indexSQL, "ON work_items(type,created_at,id)")
 	r = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 	continued := mcpWork[model.Page](t, r, "list_issues", map[string]string{"cursor": cursor})
 	checkPage(continued, second, third)

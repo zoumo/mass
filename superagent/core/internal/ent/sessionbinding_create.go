@@ -111,9 +111,17 @@ func (_c *SessionBindingCreate) SetToken(v string) *SessionBindingCreate {
 	return _c
 }
 
-// SetSpec sets the "spec" field.
-func (_c *SessionBindingCreate) SetSpec(v []byte) *SessionBindingCreate {
-	_c.mutation.SetSpec(v)
+// SetRuntimeRef sets the "runtime_ref" field.
+func (_c *SessionBindingCreate) SetRuntimeRef(v string) *SessionBindingCreate {
+	_c.mutation.SetRuntimeRef(v)
+	return _c
+}
+
+// SetNillableRuntimeRef sets the "runtime_ref" field if the given value is not nil.
+func (_c *SessionBindingCreate) SetNillableRuntimeRef(v *string) *SessionBindingCreate {
+	if v != nil {
+		_c.SetRuntimeRef(*v)
+	}
 	return _c
 }
 
@@ -210,9 +218,6 @@ func (_c *SessionBindingCreate) check() error {
 	if _, ok := _c.mutation.Token(); !ok {
 		return &ValidationError{Name: "token", err: errors.New(`ent: missing required field "SessionBinding.token"`)}
 	}
-	if _, ok := _c.mutation.Spec(); !ok {
-		return &ValidationError{Name: "spec", err: errors.New(`ent: missing required field "SessionBinding.spec"`)}
-	}
 	if _, ok := _c.mutation.State(); !ok {
 		return &ValidationError{Name: "state", err: errors.New(`ent: missing required field "SessionBinding.state"`)}
 	}
@@ -294,9 +299,9 @@ func (_c *SessionBindingCreate) createSpec() (*SessionBinding, *sqlgraph.CreateS
 		_spec.SetField(sessionbinding.FieldToken, field.TypeString, value)
 		_node.Token = value
 	}
-	if value, ok := _c.mutation.Spec(); ok {
-		_spec.SetField(sessionbinding.FieldSpec, field.TypeBytes, value)
-		_node.Spec = value
+	if value, ok := _c.mutation.RuntimeRef(); ok {
+		_spec.SetField(sessionbinding.FieldRuntimeRef, field.TypeString, value)
+		_node.RuntimeRef = value
 	}
 	if value, ok := _c.mutation.State(); ok {
 		_spec.SetField(sessionbinding.FieldState, field.TypeString, value)

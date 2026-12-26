@@ -88,7 +88,7 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	router, err := readBinding(ctx, storage.EntClientForTx(tx).SessionBinding)
 	require.NoError(t, err)
-	issueID, err := store.issue.Create(ctx, tx, "issue", "", issuepkg.CreateRequest{Title: "Code Mode Issue", Workspace: t.TempDir()}, model.Now())
+	issueID, err := store.issue.Create(ctx, tx, "issue", issuepkg.CreateRequest{Title: "Code Mode Issue", Workspace: t.TempDir()}, model.Now())
 	require.NoError(t, err)
 	issue, err := issuepkg.Read(ctx, tx, issueID)
 	require.NoError(t, err)
@@ -474,9 +474,10 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 
 	t.Run("non-ready binding rejected", func(t *testing.T) {
 		pendingID := "pending-issue-binding"
+		ownerID := addBindingOwner(ctx, t, store.database(), issueID, "pending-ticket-owner")
 		pending := sessionpkg.SessionBinding{
-			ID: pendingID, Role: "ticket", OwnerID: "pending-ticket-owner", Generation: 1,
-			IssueID: issueID, TicketID: "pending-ticket-owner",
+			ID: pendingID, Role: "ticket", OwnerID: ownerID, Generation: 1,
+			IssueID: issueID, TicketID: ownerID,
 			SessionID: "pending-session", SessionUID: "pending-session-uid",
 			State: "pending", CreatedAt: model.Now(),
 		}
@@ -485,7 +486,7 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 		require.NoError(t, store.entClient().SessionBinding.Create().
 			SetBusinessID(pending.ID).SetRole(pending.Role).SetOwnerID(pending.OwnerID).
 			SetGeneration(pending.Generation).SetCreatedAt(pending.CreatedAt).
-			SetToken("cap_pending-token-value").SetBody(body).SetSpec([]byte("{}")).
+			SetToken("cap_pending-token-value").SetBody(body).
 			SetState(pending.State).Exec(ctx))
 
 		resp := callTool(t, mcppkg.CodeModeToolSearch, map[string]any{}, map[string]any{mcppkg.CodexThreadMetaKey: "pending-session"})
@@ -495,9 +496,10 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 	})
 
 	t.Run("multiple active bindings matching session_id rejected as conflict", func(t *testing.T) {
+		ownerID := addBindingOwner(ctx, t, store.database(), issueID, "dup-ticket-owner")
 		dup := sessionpkg.SessionBinding{
-			ID: "dup-session-binding", Role: "ticket", OwnerID: "dup-ticket-owner", Generation: 1,
-			IssueID: issueID, TicketID: "dup-ticket-owner",
+			ID: "dup-session-binding", Role: "ticket", OwnerID: ownerID, Generation: 1,
+			IssueID: issueID, TicketID: ownerID,
 			SessionID: "issue-session", SessionUID: "issue-session-dup-uid",
 			State: "ready", CreatedAt: model.Now(),
 		}
@@ -506,7 +508,7 @@ func TestCodeModeMCPEndpoint(t *testing.T) {
 		require.NoError(t, store.entClient().SessionBinding.Create().
 			SetBusinessID(dup.ID).SetRole(dup.Role).SetOwnerID(dup.OwnerID).
 			SetGeneration(dup.Generation).SetCreatedAt(dup.CreatedAt).
-			SetToken("cap_dup-token-value").SetBody(body).SetSpec([]byte("{}")).
+			SetToken("cap_dup-token-value").SetBody(body).
 			SetState(dup.State).Exec(ctx))
 
 		resp := callTool(t, mcppkg.CodeModeToolExecute, map[string]any{"tool": "get_issue"}, map[string]any{mcppkg.CodexThreadMetaKey: "issue-session"})

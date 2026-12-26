@@ -55,6 +55,10 @@ type RouteDriver struct {
 
 func (d *RouteDriver) Outputs() *runtimefixture.Outputs { return d.Pipe }
 
+func (*RouteDriver) ValidateInitialInput(input runtime.Input) error {
+	return runtime.ValidateTextInput(input)
+}
+
 func (*RouteDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
@@ -220,7 +224,9 @@ type routeFactory map[string]runtimefixture.Scenario
 
 func (routeFactory) Validate(runtime.Config) error { return nil }
 
-func (routeFactory) ValidateInitialInput(runtime.Input) error { return runtime.Unsupported() }
+func (routeFactory) ValidateInitialInput(input runtime.Input) error {
+	return runtime.ValidateTextInput(input)
+}
 
 func (f routeFactory) New(name string, _ runtime.Config) (runtime.Core, error) {
 	driver, found := f[name]
@@ -244,6 +250,18 @@ func (f *RouteBoundary) AppendHistory(t *testing.T, sessionID string, batch []ev
 	t.Helper()
 	_, err := f.history.Append(sessionID, batch)
 	require.NoError(t, err)
+}
+
+func (f *RouteBoundary) MarkOwnershipUnconfirmed(t *testing.T, ref resource.SessionRef, appliedGeneration uint64) resource.Session {
+	t.Helper()
+	current, err := f.Svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, events.SessionState("offline"), current.Status.State)
+	current.Status.State, current.Status.Reason = events.Unknown, "state_unconfirmed_after_restart"
+	current.Status.AppliedGeneration = appliedGeneration
+	current, err = f.meta.UpdateSession(current)
+	require.NoError(t, err)
+	return current
 }
 
 func NewRouteBoundary(t *testing.T) *RouteBoundary {

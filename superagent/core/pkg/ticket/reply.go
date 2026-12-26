@@ -9,6 +9,7 @@ import (
 	"github.com/zoumo/mass/superagent/core/pkg/delivery"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
 )
 
 const latestDispatch = `SELECT event_id FROM internal_events
@@ -77,7 +78,8 @@ func (s *Service) replyIssue(ctx context.Context, b sessionpkg.SessionBinding, r
 			return nil, err
 		}
 		// Publish the reply to incremental Ticket readers without changing the work revision.
-		if err := Save(ctx, tx, &t); err != nil {
+		item := storage.WorkItem{ID: t.ID, CreatedAt: t.CreatedAt, Revision: t.Revision}
+		if err := item.Touch(ctx, tx, "ticket"); err != nil {
 			return nil, err
 		}
 		if current.ReminderEventID != "" {

@@ -262,10 +262,6 @@ func TestPlainResumeSharesOpeningAndCancellation(t *testing.T) {
 			current, err := svc.GetSession(ref)
 			require.NoError(t, err)
 			require.EqualValues(t, "opening", current.Status.State)
-			_, err = svc.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{RequireUnarchived: true})
-			var rejection *runtime.OperationError
-			require.ErrorAs(t, err, &rejection)
-			require.Equal(t, runtime.ResumeReasonOwnerConflict, rejection.Reason)
 			join := func(wait context.Context) <-chan error {
 				joined := make(chan struct{})
 				result := make(chan error, 1)

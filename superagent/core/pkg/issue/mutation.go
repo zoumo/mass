@@ -185,7 +185,7 @@ func (s *Service) Mutate(ctx context.Context, b Binding, tool string, raw []byte
 		}
 		if len(value.PullRequests) > 0 {
 			var snapshot Issue
-			if err := readJSON(ctx, tx, "SELECT "+WithSubscriptionsProjection+" FROM issues WHERE id=?", &snapshot, value.ID); err != nil {
+			if err := readJSON(ctx, tx, "SELECT "+WithSubscriptionsProjection+" FROM work_items WHERE type='issue' AND id=?", &snapshot, value.ID); err != nil {
 				return nil, err
 			}
 			value = snapshot

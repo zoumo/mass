@@ -165,10 +165,11 @@ func TestTicket06RetainsFiveContentKindsAndToolOutputPresence(t *testing.T) {
 		return err == nil && loaded.Status.HistoryLoad.Phase == "completed"
 	}, 5*time.Second, time.Millisecond)
 	page := awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
-	require.Len(t, page.Events, 15)
+	require.Len(t, page.Events, 16)
 	kinds := map[string]bool{}
 	calls := map[string]events.ToolCall{}
 	results := map[string]events.ToolResult{}
+	thoughts := map[string]events.SessionEvent{}
 	for _, e := range page.Events {
 		kinds[e.Type()] = true
 		switch p := e.Payload().(type) {
@@ -176,6 +177,8 @@ func TestTicket06RetainsFiveContentKindsAndToolOutputPresence(t *testing.T) {
 			calls[p.ToolCallID] = p
 		case events.ToolResult:
 			results[p.ToolCallID] = p
+		case events.AgentThinking:
+			thoughts[e.Replay.NativeRecordID] = e
 		}
 	}
 	require.Len(t, kinds, 5)
@@ -197,8 +200,19 @@ func TestTicket06RetainsFiveContentKindsAndToolOutputPresence(t *testing.T) {
 		}
 	}
 	require.Contains(t, results, "dynamic")
-	require.Equal(t, events.Text("retained thought"), page.Events[2].Payload().(events.AgentThinking).Content[0])
-	require.Equal(t, []any{"separate summary"}, page.Events[2].Meta["native"].(map[string]any)["item"].(map[string]any)["summary"])
+	require.Len(t, thoughts, 2)
+	require.Contains(t, thoughts, "thought")
+	withSummary := thoughts["thought"]
+	require.Equal(t, []events.ContentBlock{events.Text("separate summary")}, withSummary.Payload().(events.AgentThinking).Content)
+	require.Equal(t, "summary", withSummary.Meta["reasoningRepresentation"])
+	native := withSummary.Meta["native"].(map[string]any)["item"].(map[string]any)
+	require.Equal(t, []any{"retained thought"}, native["content"])
+	require.Equal(t, []any{"separate summary"}, native["summary"])
+
+	require.Contains(t, thoughts, "thought-content-only")
+	contentOnly := thoughts["thought-content-only"]
+	require.Equal(t, []events.ContentBlock{events.Text("content-only thought")}, contentOnly.Payload().(events.AgentThinking).Content)
+	require.Equal(t, "content", contentOnly.Meta["reasoningRepresentation"])
 }
 
 func requireLoadHistory(t *testing.T, svc *service.Service, ref resource.SessionRef, load *resource.HistoryLoadStatus, count int) store.HistoryPage {

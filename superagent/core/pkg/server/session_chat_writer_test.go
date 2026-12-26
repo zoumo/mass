@@ -17,9 +17,9 @@ func TestSessionChatWriterRelease(t *testing.T) {
 			ctx := t.Context()
 			b, err := s.store.readyTicketBinding(ctx, "old")
 			require.NoError(t, err)
-			_, err = s.store.database().ExecContext(ctx, `UPDATE tickets SET body=json_set(body,'$.status','active');
+			_, err = s.store.database().ExecContext(ctx, `UPDATE work_items SET status='active' WHERE type='ticket';
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
- VALUES('work','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'sent',
+ VALUES('work','ticket_session_started','issue','mass-i1','ticket','mass-i1-t2','now',1,'sent',
  '[{"id":"first","bindingId":"old","sessionId":"native","sessionUid":"uid","outcome":"delivered"}]')`)
 			require.NoError(t, err)
 			require.False(t, writerReleased(b))
@@ -40,7 +40,7 @@ func TestSessionChatWriterRelease(t *testing.T) {
 
 			// A later delivery receipt cannot isolate the shared Codex writer.
 			_, err = s.store.database().ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status,attempts)
- VALUES('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t1','now',1,'dispatching',
+ VALUES('update','ticket_session_update','issue','mass-i1','ticket','mass-i1-t2','now',1,'dispatching',
  '[{"id":"fresh","bindingId":"old","sessionId":"native","sessionUid":"uid"}]')`)
 			require.NoError(t, err)
 			batch := internalEventBatch{items: []internalEvent{{ID: "update"}}}
@@ -59,9 +59,9 @@ func TestTicketWriterReleaseWithConcurrentAnswer(t *testing.T) {
 			ctx := t.Context()
 			b, err := s.store.readyTicketBinding(ctx, "old")
 			require.NoError(t, err)
-			_, err = s.store.database().ExecContext(ctx, `UPDATE tickets SET body=json_set(body,'$.status','active');
+			_, err = s.store.database().ExecContext(ctx, `UPDATE work_items SET status='active' WHERE type='ticket';
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
- VALUES('work','ticket_session_started','issue','mass-i1','ticket','mass-i1-t1','now',1,'pending')`)
+ VALUES('work','ticket_session_started','issue','mass-i1','ticket','mass-i1-t2','now',1,'pending')`)
 			require.NoError(t, err)
 			batch := internalEventBatch{items: []internalEvent{{ID: "work", Kind: "ticket_session_started", Recipient: eventIdentity{Kind: "ticket", TicketID: b.OwnerID}, deliveryStatus: "pending", attempts: "[]"}}}
 			if first == "dispatch" {

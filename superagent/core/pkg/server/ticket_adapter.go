@@ -18,14 +18,6 @@ func internalEventFromDelivery(event delivery.Event) internalEvent {
 	return internalEvent{ID: event.ID, Kind: event.Kind, Sender: eventIdentity{Kind: event.Sender.Kind, IssueID: event.Sender.IssueID, TicketID: event.Sender.TicketID}, Recipient: eventIdentity{Kind: event.Recipient.Kind, IssueID: event.Recipient.IssueID, TicketID: event.Recipient.TicketID}, Content: event.Content, InternalInfo: event.InternalInfo, Refs: refs}
 }
 
-func ticketProfileFromCore(profile sessionpkg.ExecutionProfile) sessionpkg.ExecutionProfile {
-	return profile
-}
-
-func coreProfileFromTicket(profile sessionpkg.ExecutionProfile) sessionpkg.ExecutionProfile {
-	return profile
-}
-
 func coreBindingFromTicket(binding sessionpkg.SessionBinding) sessionpkg.SessionBinding {
 	return binding
 }

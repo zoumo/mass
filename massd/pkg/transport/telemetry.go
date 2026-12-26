@@ -46,6 +46,7 @@ func rpcMethod(method string) string {
 	switch method {
 	case "initialize",
 		"runtime/create", "runtime/get", "runtime/list", "runtime/update", "runtime/start", "runtime/stop", "runtime/delete",
+		"runtime/listModels",
 		"session/create", "session/get", "session/list", "session/resume", "session/close", "session/inject", "session/prompt",
 		"session/archive", "session/unarchive",
 		"session/answer", "session/setConfig", "session/cancel", "session/load", "session/cancelLoad", "session/history",

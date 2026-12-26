@@ -21,18 +21,6 @@ func (f InternalEventFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Valu
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.InternalEventMutation", m)
 }
 
-// The IssueFunc type is an adapter to allow the use of ordinary
-// function as Issue mutator.
-type IssueFunc func(context.Context, *ent.IssueMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f IssueFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.IssueMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.IssueMutation", m)
-}
-
 // The OutboxFunc type is an adapter to allow the use of ordinary
 // function as Outbox mutator.
 type OutboxFunc func(context.Context, *ent.OutboxMutation) (ent.Value, error)
@@ -81,18 +69,6 @@ func (f ThreadFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, erro
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ThreadMutation", m)
 }
 
-// The TicketFunc type is an adapter to allow the use of ordinary
-// function as Ticket mutator.
-type TicketFunc func(context.Context, *ent.TicketMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f TicketFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.TicketMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.TicketMutation", m)
-}
-
 // The TriggerMessageFunc type is an adapter to allow the use of ordinary
 // function as TriggerMessage mutator.
 type TriggerMessageFunc func(context.Context, *ent.TriggerMessageMutation) (ent.Value, error)
@@ -103,6 +79,18 @@ func (f TriggerMessageFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Val
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.TriggerMessageMutation", m)
+}
+
+// The WorkItemFunc type is an adapter to allow the use of ordinary
+// function as WorkItem mutator.
+type WorkItemFunc func(context.Context, *ent.WorkItemMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f WorkItemFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.WorkItemMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.WorkItemMutation", m)
 }
 
 // Condition is a hook condition function.

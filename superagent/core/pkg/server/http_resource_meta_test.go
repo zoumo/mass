@@ -37,15 +37,12 @@ func TestResourceMetaSurvivesRestart(t *testing.T) {
 	const stamp = "2026-01-01T00:00:00.000000000Z"
 	_, err = seed.ExecContext(ctx, storage.Schema+`
 PRAGMA application_id=1398096210;
-PRAGMA user_version=41;
-INSERT INTO issues(seq,created_at,body,creation_key,creation_digest) VALUES
- (1,'`+stamp+`','{"id":"mass-i1","revision":7,"updatedAt":"`+stamp+`"}','t1',''),
- (2,'`+stamp+`','{"id":"mass-i2","revision":3,"updatedAt":"`+stamp+`"}','t2','');
-INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES
- ('mass-i1',1,'`+stamp+`','{"id":"mass-i1-t1","issueId":"mass-i1","revision":8,"updatedAt":"`+stamp+`"}','i1',''),
- ('mass-i1',2,'`+stamp+`','{"id":"mass-i1-t2","issueId":"mass-i1","revision":4,"updatedAt":"`+stamp+`"}','i2','');
-UPDATE issues SET updated_at=created_at;
-UPDATE tickets SET updated_at=created_at;
+PRAGMA user_version=42;
+INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES
+ ('issue',NULL,'','','active',7,'`+stamp+`','`+stamp+`','t1'),
+ ('issue',NULL,'','','active',3,'`+stamp+`','`+stamp+`','t2'),
+ ('ticket','mass-i1','','','active',8,'`+stamp+`','`+stamp+`','i1'),
+ ('ticket','mass-i1','','','active',4,'`+stamp+`','`+stamp+`','i2');
 `)
 	require.NoError(t, err)
 	require.NoError(t, seed.Close())
@@ -67,7 +64,7 @@ UPDATE tickets SET updated_at=created_at;
 	require.NoError(t, err)
 
 	resources := []struct{ collection, id, sibling string }{
-		{"issues", "mass-i1", "mass-i2"}, {"tickets", "mass-i1-t1", "mass-i1-t2"},
+		{"issues", "mass-i1", "mass-i2"}, {"tickets", "mass-i1-t3", "mass-i1-t4"},
 	}
 	for _, resource := range resources {
 		t.Run(resource.collection, func(t *testing.T) {
@@ -156,7 +153,7 @@ func TestResourceMetaRejectsUnauthorizedAndInvalidRequests(t *testing.T) {
 	t.Cleanup(server.Close)
 	const object = APIPrefix + "/issues/mass-i1/meta/"
 	const metadata = object + "workflow"
-	_, err = store.database().ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES(?, '{}','issue','')`, model.Now())
+	_, err = store.database().ExecContext(ctx, `INSERT INTO work_items(type,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES('issue','','','active',1,?1,?1,'issue')`, model.Now())
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -166,7 +163,7 @@ func TestResourceMetaRejectsUnauthorizedAndInvalidRequests(t *testing.T) {
 		{"unauthenticated_read", http.MethodGet, metadata, "", "", 401},
 		{"unauthenticated_write", http.MethodPut, metadata, "", "{}", 401},
 		{"trigger_credential", http.MethodPut, metadata, "test-trigger", "{}", 401},
-		{"missing_record_read", http.MethodGet, APIPrefix + "/tickets/mass-i1-t1/meta/workflow", token, "", 404},
+		{"missing_record_read", http.MethodGet, APIPrefix + "/tickets/mass-i1-t3/meta/workflow", token, "", 404},
 		{"missing_record_write", http.MethodPut, APIPrefix + "/issues/mass-i99/meta/workflow", token, "{}", 404},
 		{"invalid_namespace", http.MethodPut, object + "a.b", token, "{}", 400},
 		{"namespace_too_long", http.MethodGet, object + strings.Repeat("a", 65), token, "", 400},

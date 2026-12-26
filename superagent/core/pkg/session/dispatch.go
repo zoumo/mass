@@ -14,12 +14,15 @@ import (
 // It belongs to the Session lifecycle because delivery, recovery and stop
 // decisions all consume the same observation shape.
 type Attempt struct {
-	ID             string
-	Status         string
-	ErrorCode      string
-	ErrorReason    string
-	Acceptance     runtime.Acceptance
-	ObservationGap string
+	ID                        string
+	Status                    string
+	ErrorCode                 string
+	ErrorReason               string
+	Acceptance                runtime.Acceptance
+	ObservationGap            string
+	ResumeRequired            bool
+	ResumeFailure             *ResumeDiagnostic
+	MissingMaterialGeneration uint64
 }
 
 // ClassifyAttempt converts MASS acceptance and transport observations into the

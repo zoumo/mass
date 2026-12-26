@@ -26,17 +26,27 @@ type sessionWorkspaceEntry struct {
 	LastError  string `json:"lastError,omitempty"`
 	Current    bool   `json:"current"`
 	ActivityAt string `json:"activityAt"`
+
+	RuntimeRef     string                          `json:"runtimeRef"`
+	Config         sessionpkg.BindingConfig        `json:"config"`
+	ConfigRevision int                             `json:"configRevision"`
+	ConfigChange   *sessionpkg.BindingConfigChange `json:"configChange,omitempty"`
 }
 
-const currentSessionBinding = `b.retired_at IS NULL`
+const (
+	currentSessionBinding = `b.retired_at IS NULL`
+	visibleSessionBinding = `(b.session_uid IS NOT NULL OR (b.state='unassigned' AND ` + currentSessionBinding + `))`
+)
 
 const sessionWorkspaceFacts = `
  SELECT b.id,b.seq,b.role,b.owner_id,
- coalesce(CASE WHEN b.role='ticket' THEN t.body->>'$.title' ELSE i.body->>'$.title' END,'') AS owner_title,
- coalesce(i.id,CASE b.role WHEN 'issue' THEN b.owner_id WHEN 'ticket' THEN t.issue_id END,'') AS issue_id,
- coalesce(i.body->>'$.title','') AS issue_title,
+ coalesce(CASE WHEN b.role='ticket' THEN t.title ELSE i.title END,'') AS owner_title,
+ coalesce(i.id,CASE b.role WHEN 'issue' THEN b.owner_id WHEN 'ticket' THEN t.parent_id END,'') AS issue_id,
+ coalesce(i.title,'') AS issue_title,
  coalesce(b.body->>'$.namespace','') AS namespace,coalesce(b.body->>'$.name','') AS name,
  b.body->>'$.sessionId' AS session_id,b.body->>'$.sessionUid' AS session_uid,b.state,
+ b.runtime_ref,b.body->>'$.config' AS config,b.body->>'$.configRevision' AS config_revision,
+ json_remove(b.body->>'$.configChange','$.nextCheckAt') AS config_change,
  CASE WHEN b.body->>'$.archive' IS NOT NULL THEN 'archive_pending'
  WHEN b.body->>'$.lastError'='session_archived' THEN 'session_archived' ELSE '' END AS archive_error,
  ` + currentSessionBinding + ` AS is_current,
@@ -51,14 +61,16 @@ const sessionWorkspaceFacts = `
    ) END
   END,'')) AS activity_at
  FROM session_bindings b
- LEFT JOIN tickets t ON b.role='ticket' AND t.id=b.owner_id
- LEFT JOIN issues i ON i.id=CASE b.role WHEN 'issue' THEN b.owner_id WHEN 'ticket' THEN t.issue_id END
+ LEFT JOIN work_items t ON t.type='ticket' AND b.role='ticket' AND t.id=b.owner_id
+ LEFT JOIN work_items i ON i.type='issue' AND i.id=CASE b.role WHEN 'issue' THEN b.owner_id WHEN 'ticket' THEN t.parent_id END
  LEFT JOIN internal_events d ON d.event_id=b.body->>'$.startEventId'`
 
-const sessionWorkspaceProjection = `json_object('id',id,'role',role,'ownerId',owner_id,'ownerTitle',owner_title,
+const sessionWorkspaceProjection = `json_patch(json_object('id',id,'role',role,'ownerId',owner_id,'ownerTitle',owner_title,
  'issueId',issue_id,'issueTitle',issue_title,'namespace',namespace,'name',name,'state',state,'lastError',archive_error,
  'sessionId',coalesce(session_id,''),'sessionUid',coalesce(session_uid,''),
- 'current',json(CASE WHEN is_current THEN 'true' ELSE 'false' END),'activityAt',activity_at)`
+ 'current',json(CASE WHEN is_current THEN 'true' ELSE 'false' END),'activityAt',activity_at,
+ 'runtimeRef',runtime_ref,'config',json(config),'configRevision',config_revision),
+ json_object('configChange',json(config_change)))`
 
 func (s *Store) listSessionWorkspace(ctx context.Context, limit int, role, search, token string) (model.Page, error) {
 	switch role {
@@ -80,7 +92,7 @@ func (s *Store) listSessionWorkspace(ctx context.Context, limit int, role, searc
 	} else if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(seq),0) FROM session_bindings`).Scan(&c.Upper); err != nil {
 		return model.Page{}, storageError()
 	}
-	return readListPage(ctx, tx, `WITH bindings AS (`+sessionWorkspaceFacts+` WHERE b.session_uid IS NOT NULL AND b.seq<=:upper AND (:role='' OR b.role=:role))
+	return readListPage(ctx, tx, `WITH bindings AS (`+sessionWorkspaceFacts+` WHERE `+visibleSessionBinding+` AND b.seq<=:upper AND (:role='' OR b.role=:role))
  SELECT `+sessionWorkspaceProjection+`,activity_at,id FROM bindings
  WHERE (:search='' OR instr(lower(id),:search)>0 OR instr(lower(name),:search)>0 OR instr(lower(session_id),:search)>0
  OR instr(lower(owner_id),:search)>0 OR instr(lower(owner_title),:search)>0)
@@ -93,7 +105,7 @@ func (s *Store) listSessionWorkspace(ctx context.Context, limit int, role, searc
 
 func (s *Store) getSessionWorkspaceEntry(ctx context.Context, id string) (json.RawMessage, error) {
 	var entry []byte
-	err := s.database().QueryRowContext(ctx, `SELECT `+sessionWorkspaceProjection+` FROM (`+sessionWorkspaceFacts+` WHERE b.session_uid IS NOT NULL AND b.id=?)`, id).Scan(&entry)
+	err := s.database().QueryRowContext(ctx, `SELECT `+sessionWorkspaceProjection+` FROM (`+sessionWorkspaceFacts+` WHERE `+visibleSessionBinding+` AND b.id=?)`, id).Scan(&entry)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, model.Problem("not_found", "Session Binding not found")

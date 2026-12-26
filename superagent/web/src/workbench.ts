@@ -13,12 +13,15 @@ export type RoutingRelation = {
  createdAt?: string
 }
 
-export type ExecutionProfile = { runtimeRef: string; model: string; effort?: string }
+export type BindingConfiguration = {
+  runtimeRef: string
+  config: { model?: string; effort?: string }
+  configRevision: number
+  configChange?: { status: 'outcome_unknown'; field: 'model' | 'effort'; value: string }
+}
 
 export type WorkbenchRow = {
  traceAssociations?: TraceAssociation[]
- executionProfile?: ExecutionProfile
- runtimeRef?: string; model?: string; effort?: string
  id?: string; key?: string; title?: string; text?: string; actor?: string; source?: string
  issueId?: string; messageId?: string; threadId?: string; createdAt?: string; receivedAt?: string
  status?: string; kind?: string; at?: string; updatedAt?: string; summary?: import('./observe/StructuredContent').StructuredBody
@@ -113,6 +116,7 @@ const statusTokenDefinitions: Record<string, StatusTokenDefinition> = {
   stale: { label: '已过期', tone: 'muted' },
   ignored: { label: '已忽略', tone: 'muted' },
   pending: { label: '待处理', tone: 'warning' },
+  unassigned: { label: '待派发', tone: 'warning' },
   waiting: { label: '等待接收', tone: 'warning' },
   requested: { label: '已请求', tone: 'warning' },
   reconciling: { label: '核对中', tone: 'warning' },
@@ -146,7 +150,7 @@ const statusLabels: Record<string, string> = {
  transport_unknown: '传输结果未确认', superseded: '已替代', reconciling: '核对中', sending: '发送中',
  not_started: '未启动', connecting: '正在连接', connected: '已连接', disconnected: '已断开', stale: '已过期',
  unavailable: '不可用', waiting: '等待接收', buffer_full: '缓冲区已满', admission_failed: '接收失败',
- scheduled: '已安排', dormant: '已休眠', revoked: '已撤销', open: '待执行',
+ scheduled: '已安排', dormant: '已休眠', unassigned: '待派发', revoked: '已撤销', open: '待执行',
  running: '运行中', busy: '忙碌', idle: '空闲', stopped: '已停止', preparing: '准备中',
  noActiveWork: '无活跃任务', requested: '已请求', observed: '已观测',
  router: 'Router Session', issue: 'Issue Session', ticket: 'Ticket Session',

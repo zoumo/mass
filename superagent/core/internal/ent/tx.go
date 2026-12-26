@@ -14,8 +14,6 @@ type Tx struct {
 	config
 	// InternalEvent is the client for interacting with the InternalEvent builders.
 	InternalEvent *InternalEventClient
-	// Issue is the client for interacting with the Issue builders.
-	Issue *IssueClient
 	// Outbox is the client for interacting with the Outbox builders.
 	Outbox *OutboxClient
 	// ScheduledTask is the client for interacting with the ScheduledTask builders.
@@ -24,10 +22,10 @@ type Tx struct {
 	SessionBinding *SessionBindingClient
 	// Thread is the client for interacting with the Thread builders.
 	Thread *ThreadClient
-	// Ticket is the client for interacting with the Ticket builders.
-	Ticket *TicketClient
 	// TriggerMessage is the client for interacting with the TriggerMessage builders.
 	TriggerMessage *TriggerMessageClient
+	// WorkItem is the client for interacting with the WorkItem builders.
+	WorkItem *WorkItemClient
 
 	// lazily loaded.
 	client     *Client
@@ -160,13 +158,12 @@ func (tx *Tx) Client() *Client {
 
 func (tx *Tx) init() {
 	tx.InternalEvent = NewInternalEventClient(tx.config)
-	tx.Issue = NewIssueClient(tx.config)
 	tx.Outbox = NewOutboxClient(tx.config)
 	tx.ScheduledTask = NewScheduledTaskClient(tx.config)
 	tx.SessionBinding = NewSessionBindingClient(tx.config)
 	tx.Thread = NewThreadClient(tx.config)
-	tx.Ticket = NewTicketClient(tx.config)
 	tx.TriggerMessage = NewTriggerMessageClient(tx.config)
+	tx.WorkItem = NewWorkItemClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.

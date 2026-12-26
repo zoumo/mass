@@ -15,7 +15,7 @@
       "test": "TestPlainResumeSharesOpeningAndCancellation",
       "file": "lifecycle.go",
       "old": "native, err := binding.Open(nativeCtx, runtime.OpenRequest{\n\t\tResumeID:",
-      "new": "_, _ = binding.Open(nativeCtx, runtime.OpenRequest{ResumeID: r.Status.SessionID, RequireUnarchived: options.RequireUnarchived, Spec: resolvedSpec})\n\tnative, err := binding.Open(nativeCtx, runtime.OpenRequest{\n\t\tResumeID:",
+      "new": "_, _ = binding.Open(nativeCtx, runtime.OpenRequest{ResumeID: r.Status.SessionID, Spec: resolvedSpec})\n\tnative, err := binding.Open(nativeCtx, runtime.OpenRequest{\n\t\tResumeID:",
       "message": "duplicate native open"
     },
     "late": {

@@ -102,11 +102,10 @@ func (s *Server) callRoleTool(ctx context.Context, b sessionpkg.SessionBinding, 
 		}
 	case "unsubscribe_thread":
 		var args struct {
-			OperationID string `json:"operationId"`
-			ThreadID    string `json:"threadId"`
+			ThreadID string `json:"threadId"`
 		}
 		if err = decodeStrict(raw, &args); err == nil {
-			result, err = s.store.routingService.UnsubscribeThread(ctx, deliveryBinding(b), args.OperationID, args.ThreadID)
+			result, err = s.store.routingService.UnsubscribeThread(ctx, deliveryBinding(b), args.ThreadID)
 		}
 	case "decline_trigger_message":
 		var args routing.DeclineMessageRequest
@@ -191,7 +190,7 @@ func scopeSQL(kind string, b *sessionpkg.SessionBinding) (string, []any, error) 
 	case "issues":
 		return " AND id=?", []any{b.OwnerID}, nil
 	case "tickets":
-		return " AND issue_id=?", []any{b.OwnerID}, nil
+		return " AND parent_id=?", []any{b.OwnerID}, nil
 	case "scheduled-tasks":
 		return " AND owner_type='issue' AND owner_id=? AND deleted_at IS NULL", []any{b.OwnerID}, nil
 	default:
@@ -237,7 +236,7 @@ func projection(kind string, b *sessionpkg.SessionBinding) string {
 		return "json_patch(" + base + ",json_object('quotedReply',json(" + recordedReplyProjection + ")))"
 	case "issues":
 		if b != nil && b.Role == "router" {
-			return "json_object('id',id,'title',json_extract(body,'$.title'),'summary',json_extract(body,'$.summary'),'statusContent',json_extract(body,'$.statusContent'),'workspace',json_extract(body,'$.workspace'),'status',json_extract(body,'$.status'),'revision',json_extract(body,'$.revision'),'createdAt',created_at,'updatedAt',json_extract(body,'$.updatedAt'))"
+			return `json_set(` + issuepkg.SummaryProjection + `,'$.summary',json(summary),'$.statusContent',json(status_content))`
 		}
 		return issuepkg.Projection
 	case "session-bindings":

@@ -96,7 +96,7 @@ func (s *Store) boardIssuePreview(ctx context.Context, id, target string) (board
 
 func readBoardIssuePreview(ctx context.Context, tx *sql.Tx, issue issuepkg.Issue, target string) (boardIssuePreview, error) {
 	preview := boardIssuePreview{ID: issue.ID, Revision: issue.Revision, TargetStatus: target, Tickets: []boardTicketVersion{}}
-	rows, err := tx.QueryContext(ctx, "SELECT id,body->>'$.status',body->>'$.revision' "+unfinishedTicketsInIssue+" ORDER BY seq", issue.ID)
+	rows, err := tx.QueryContext(ctx, "SELECT id,status,revision "+unfinishedTicketsInIssue+" ORDER BY seq", issue.ID)
 	if err != nil {
 		return preview, storageError()
 	}

@@ -28,7 +28,9 @@ type Options struct {
 	CurrentIssue     func(context.Context, *sql.Tx, sessionpkg.SessionBinding) (issue.Issue, error)
 	LoadBinding      func(context.Context, *sql.Tx, string) (sessionpkg.SessionBinding, error)
 	SaveBindingBody  func(context.Context, *sql.Tx, sessionpkg.SessionBinding) error
-	CreateBinding    func(context.Context, *sql.Tx, Ticket, string, string) (sessionpkg.SessionBinding, error)
+	CreateBinding    func(context.Context, *sql.Tx, Ticket, sessionpkg.ExecutionProfile) (sessionpkg.SessionBinding, error)
+	RestoreBinding   func(context.Context, *sql.Tx, Ticket) (sessionpkg.SessionBinding, error)
+	StartBinding     func(context.Context, *sql.Tx, Ticket, string) (sessionpkg.SessionBinding, error)
 	RetireBinding    func(context.Context, *sql.Tx, Ticket, string, bool) (sessionpkg.SessionBinding, error)
 	CancelArchive    func(context.Context, *sql.Tx, string) error
 	TicketProfile    func(string) (sessionpkg.ExecutionProfile, error)
@@ -44,7 +46,9 @@ type Service struct {
 	currentIssue     func(context.Context, *sql.Tx, sessionpkg.SessionBinding) (issue.Issue, error)
 	loadBinding      func(context.Context, *sql.Tx, string) (sessionpkg.SessionBinding, error)
 	saveBindingBody  func(context.Context, *sql.Tx, sessionpkg.SessionBinding) error
-	createBinding    func(context.Context, *sql.Tx, Ticket, string, string) (sessionpkg.SessionBinding, error)
+	createBinding    func(context.Context, *sql.Tx, Ticket, sessionpkg.ExecutionProfile) (sessionpkg.SessionBinding, error)
+	restoreBinding   func(context.Context, *sql.Tx, Ticket) (sessionpkg.SessionBinding, error)
+	startBinding     func(context.Context, *sql.Tx, Ticket, string) (sessionpkg.SessionBinding, error)
 	retireBinding    func(context.Context, *sql.Tx, Ticket, string, bool) (sessionpkg.SessionBinding, error)
 	cancelArchive    func(context.Context, *sql.Tx, string) error
 	ticketProfile    func(string) (sessionpkg.ExecutionProfile, error)
@@ -66,6 +70,8 @@ func New(options Options) *Service {
 		loadBinding:      options.LoadBinding,
 		saveBindingBody:  options.SaveBindingBody,
 		createBinding:    options.CreateBinding,
+		restoreBinding:   options.RestoreBinding,
+		startBinding:     options.StartBinding,
 		retireBinding:    options.RetireBinding,
 		cancelArchive:    options.CancelArchive,
 		ticketProfile:    options.TicketProfile,

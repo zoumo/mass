@@ -23,35 +23,31 @@ func TestSaveIssueAndTicketAdvanceUpdatedAtMonotonically(t *testing.T) {
 	db := openSchemaDB(t)
 	ctx := t.Context()
 	_, err := db.ExecContext(ctx, `
-INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest)
- VALUES(1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','{"id":"mass-i1"}','t','');
-INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,'2026-01-02T00:00:00.000000000Z','2026-01-02T00:00:00.000000000Z','{"id":"mass-i1-t1"}','i','');`)
+INSERT INTO work_items(seq,type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key,status_content) VALUES
+ (1,'issue',NULL,'','','active',1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','t',NULL),
+ (2,'ticket','mass-i1','','','pending',1,'2026-01-02T00:00:00.000000000Z','2026-01-02T00:00:00.000000000Z','i',NULL);`)
 	require.NoError(t, err)
 
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	require.NoError(t, issuepkg.Save(ctx, tx, &issuepkg.Issue{ID: "mass-i1", Title: "Issue"}))
-	require.NoError(t, ticketpkg.Save(ctx, tx, &ticketpkg.Ticket{ID: "mass-i1-t1", IssueID: "mass-i1", Title: "Ticket"}))
+	require.NoError(t, issuepkg.Save(ctx, tx, &issuepkg.Issue{ID: "mass-i1", Title: "Issue", Status: "active", Revision: 2}))
+	require.NoError(t, ticketpkg.Save(ctx, tx, &ticketpkg.Ticket{ID: "mass-i1-t2", IssueID: "mass-i1", Title: "Ticket", Status: "active", Revision: 2}))
 	require.NoError(t, tx.Commit())
-
-	var issueAt, ticketAt, issueBody, ticketBody string
-	require.NoError(t, db.QueryRowContext(ctx, "SELECT updated_at,body FROM issues WHERE id='mass-i1'").Scan(&issueAt, &issueBody))
-	require.NoError(t, db.QueryRowContext(ctx, "SELECT updated_at,body FROM tickets WHERE id='mass-i1-t1'").Scan(&ticketAt, &ticketBody))
-	require.Greater(t, ticketAt, issueAt)
-	var storedIssue issuepkg.Issue
-	require.NoError(t, json.Unmarshal([]byte(issueBody), &storedIssue))
-	require.Equal(t, issueAt, storedIssue.UpdatedAt)
-	var storedTicket ticketpkg.Ticket
-	require.NoError(t, json.Unmarshal([]byte(ticketBody), &storedTicket))
-	require.Equal(t, ticketAt, storedTicket.UpdatedAt)
 
 	tx, err = db.BeginTx(ctx, nil)
 	require.NoError(t, err)
+	storedIssue, err := issuepkg.Read(ctx, tx, "mass-i1")
+	require.NoError(t, err)
+	storedTicket, err := ticketpkg.Read(ctx, tx, "mass-i1-t2")
+	require.NoError(t, err)
+	ticketAt := storedTicket.UpdatedAt
+	require.Greater(t, ticketAt, storedIssue.UpdatedAt)
+	storedTicket.Title = "Updated Ticket"
+	storedTicket.Revision++
 	require.NoError(t, ticketpkg.Save(ctx, tx, &storedTicket))
 	require.NoError(t, tx.Commit())
 	var next string
-	require.NoError(t, db.QueryRowContext(ctx, "SELECT updated_at FROM tickets WHERE id='mass-i1-t1'").Scan(&next))
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT updated_at FROM work_items WHERE type='ticket' AND id='mass-i1-t2'").Scan(&next))
 	require.Greater(t, next, ticketAt)
 }
 
@@ -67,7 +63,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
-	issueID, err := store.issue.Create(ctx, tx, "issue", "", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, createdAt.Format(model.UTCTimestamp))
+	issueID, err := store.issue.Create(ctx, tx, "issue", issuepkg.CreateRequest{Title: "Issue", Workspace: t.TempDir()}, createdAt.Format(model.UTCTimestamp))
 	require.NoError(t, err)
 	issue, err := issuepkg.Read(ctx, tx, issueID)
 	require.NoError(t, err)
@@ -87,7 +83,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(body, &record))
 		var indexed string
-		require.NoError(t, store.database().QueryRowContext(t.Context(), "SELECT updated_at FROM "+collection+" WHERE id=?", id).Scan(&indexed))
+		require.NoError(t, store.database().QueryRowContext(t.Context(), "SELECT updated_at FROM work_items WHERE id=?", id).Scan(&indexed))
 		require.Equal(t, indexed, record.UpdatedAt)
 		return record.UpdatedAt
 	}
@@ -109,7 +105,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	var ticketReceipt ticketpkg.WorkReceipt
 	require.NoError(t, json.Unmarshal(ticketResponse, &ticketReceipt))
 	ticketID := ticketReceipt.Ticket.ID
-	require.Equal(t, createdAt.Add(2*time.Nanosecond).Format(model.UTCTimestamp), ticketReceipt.Ticket.UpdatedAt)
+	require.Equal(t, createdAt.Add(3*time.Nanosecond).Format(model.UTCTimestamp), ticketReceipt.Ticket.UpdatedAt)
 	require.Equal(t, ticketReceipt.Ticket.UpdatedAt, readTimestamp("tickets", ticketID))
 
 	worker := coreBindingFromTicket(*ticketReceipt.SessionBinding)
@@ -121,7 +117,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 	replay, err := store.ticket.Reply(ctx, ticketBindingFromCore(worker), replyInput)
 	require.NoError(t, err)
 	require.JSONEq(t, string(reply), string(replay))
-	replyAt := createdAt.Add(3 * time.Nanosecond).Format(model.UTCTimestamp)
+	replyAt := createdAt.Add(4 * time.Nanosecond).Format(model.UTCTimestamp)
 	require.Equal(t, replyAt, readTimestamp("tickets", ticketID))
 	status, _, body := resourceRequest(t, httpServer.URL, http.MethodGet, "/apis/core/v1/tickets/"+ticketID+"?view=sync")
 	require.Equal(t, http.StatusOK, status, "%s", body)
@@ -134,12 +130,11 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 func TestChangeListCursorAndIssueRange(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
 	_, err := s.store.database().ExecContext(t.Context(), `
-INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) VALUES
- (1,'2026-01-01T00:00:00.000000000Z','2026-07-01T00:00:00.000000000Z','{"id":"mass-i1","title":"Old"}','t1',''),
- (2,'2026-06-01T00:00:00.000000000Z','2026-07-02T00:00:00.000000000Z','{"id":"mass-i2","title":"New"}','t2','');
-INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,creation_digest) VALUES
- ('mass-i1',1,'2026-02-01T00:00:00.000000000Z','2026-07-03T00:00:00.000000000Z','{"id":"mass-i1-t1","issueId":"mass-i1","title":"Old ticket","status":"active"}','i1',''),
- ('mass-i2',1,'2026-06-02T00:00:00.000000000Z','2026-07-04T00:00:00.000000000Z','{"id":"mass-i2-t1","issueId":"mass-i2","title":"New ticket","status":"active"}','i2','');`)
+INSERT INTO work_items(seq,type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key,status_content) VALUES
+ (1,'issue',NULL,'Old','','active',1,'2026-01-01T00:00:00.000000000Z','2026-07-01T00:00:00.000000000Z','t1',NULL),
+ (2,'issue',NULL,'New','','active',1,'2026-06-01T00:00:00.000000000Z','2026-07-02T00:00:00.000000000Z','t2',NULL),
+ (3,'ticket','mass-i1','Old ticket','','active',1,'2026-02-01T00:00:00.000000000Z','2026-07-03T00:00:00.000000000Z','i1',NULL),
+ (4,'ticket','mass-i2','New ticket','','active',1,'2026-06-02T00:00:00.000000000Z','2026-07-04T00:00:00.000000000Z','i2',NULL);`)
 	require.NoError(t, err)
 
 	status, _, body := resourceRequest(t, server.URL, http.MethodGet,
@@ -172,7 +167,7 @@ INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,crea
 	var tickets model.Page
 	require.NoError(t, json.Unmarshal(body, &tickets))
 	require.Len(t, tickets.Items, 1)
-	require.Contains(t, string(tickets.Items[0]), `"id":"mass-i2-t1"`)
+	require.Contains(t, string(tickets.Items[0]), `"id":"mass-i2-t4"`)
 	require.Equal(t, "2026-07-04T00:00:00.000000000Z", tickets.UpdatedThrough)
 }
 
@@ -197,9 +192,9 @@ func TestChangeListQueryIndexes(t *testing.T) {
 	_, err := db.ExecContext(t.Context(), storage.QueryIndexSchema)
 	require.NoError(t, err)
 	for _, tc := range []struct{ statement, index string }{
-		{"SELECT id FROM issues WHERE updated_at>=? AND updated_at<=? AND (updated_at,id)>(?,?) ORDER BY updated_at,id LIMIT 50", "issues_updated_at"},
-		{"SELECT id FROM tickets WHERE updated_at>=? AND updated_at<=? AND EXISTS (SELECT 1 FROM issues i WHERE i.id=tickets.issue_id AND i.created_at>='2026-01-01') AND (updated_at,id)>(?,?) ORDER BY updated_at,id LIMIT 50", "tickets_updated_at"},
-		{"SELECT id FROM tickets WHERE issue_id=? AND (created_at,id)>(?,?) AND seq<=? ORDER BY created_at,id LIMIT 50", "tickets_issue"},
+		{"SELECT id FROM work_items WHERE type='issue' AND updated_at>=? AND updated_at<=? AND (updated_at,id)>(?,?) ORDER BY updated_at,id LIMIT 50", "work_items_type_updated"},
+		{"SELECT id FROM work_items WHERE type='ticket' AND updated_at>=? AND updated_at<=? AND EXISTS (SELECT 1 FROM work_items i WHERE i.type='issue' AND i.id=work_items.parent_id AND i.created_at>='2026-01-01') AND (updated_at,id)>(?,?) ORDER BY updated_at,id LIMIT 50", "work_items_type_updated"},
+		{"SELECT id FROM work_items WHERE type='ticket' AND parent_id=? AND (created_at,id)>(?,?) AND seq<=? ORDER BY created_at,id LIMIT 50", "work_items_parent_created"},
 	} {
 		rows, err := db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+tc.statement, "", "", "", "")
 		require.NoError(t, err)
@@ -222,10 +217,10 @@ func TestChangeListDefersRowsUpdatedDuringPagination(t *testing.T) {
 	server, httpServer := startCoreResourceFixture(t)
 	store, ctx := server.store, t.Context()
 	_, err := store.database().ExecContext(ctx, `
-INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) VALUES
- (1,'2026-01-01T00:00:00.000000000Z','2026-02-01T00:00:00.000000000Z','{"id":"mass-i1"}','t1',''),
- (2,'2026-01-01T00:00:00.000000000Z','2026-02-01T00:00:00.000000000Z','{"id":"mass-i2"}','t2',''),
- (3,'2026-01-01T00:00:00.000000000Z','2026-02-02T00:00:00.000000000Z','{"id":"mass-i3"}','t3','');`)
+INSERT INTO work_items(seq,type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key,status_content) VALUES
+ (1,'issue',NULL,'','','active',1,'2026-01-01T00:00:00.000000000Z','2026-02-01T00:00:00.000000000Z','t1',NULL),
+ (2,'issue',NULL,'','','active',1,'2026-01-01T00:00:00.000000000Z','2026-02-01T00:00:00.000000000Z','t2',NULL),
+ (3,'issue',NULL,'','','active',1,'2026-01-01T00:00:00.000000000Z','2026-02-02T00:00:00.000000000Z','t3',NULL);`)
 	require.NoError(t, err)
 	readPage := func(since, cursor string) model.Page {
 		t.Helper()
@@ -239,10 +234,10 @@ INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) 
 	const since = "2026-01-31T00:00:00Z"
 	first := readPage(since, "")
 	require.Len(t, first.Items, 1)
-	require.JSONEq(t, `{"id":"mass-i1"}`, string(first.Items[0]))
+	require.Contains(t, string(first.Items[0]), `"id":"mass-i1"`)
 	require.NotEmpty(t, first.NextCursor)
 
-	issue := issuepkg.Issue{ID: "mass-i3", Title: "Updated"}
+	issue := issuepkg.Issue{ID: "mass-i3", Title: "Updated", Status: "active", Revision: 2}
 	tx, err := store.database().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
@@ -252,7 +247,7 @@ INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) 
 
 	second := readPage(since, first.NextCursor)
 	require.Len(t, second.Items, 1)
-	require.JSONEq(t, `{"id":"mass-i2"}`, string(second.Items[0]))
+	require.Contains(t, string(second.Items[0]), `"id":"mass-i2"`)
 	require.Equal(t, first.UpdatedThrough, second.UpdatedThrough)
 	require.Empty(t, second.NextCursor)
 
@@ -268,20 +263,18 @@ INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest) 
 func TestTicketSyncProjection(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
 	_, err := s.store.database().ExecContext(t.Context(), `
-INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest)
- VALUES(1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','{}','t','');
-INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,'2026-01-02T00:00:00.000000000Z','2026-01-03T00:00:00.000000000Z',
- '{"id":"mass-i1-t1","issueId":"mass-i1","title":"Ticket","status":"blocked","statusContent":{"type":"markdown","data":{"text":"Need region 1"}}}','i','');`)
+INSERT INTO work_items(seq,type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key,status_content) VALUES
+ (1,'issue',NULL,'','','active',1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','t',NULL),
+ (2,'ticket','mass-i1','Ticket','','blocked',1,'2026-01-02T00:00:00.000000000Z','2026-01-03T00:00:00.000000000Z','i','{"type":"markdown","data":{"text":"Need region 1"}}');`)
 	require.NoError(t, err)
 
-	status, _, body := resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/tickets/mass-i1-t1?view=sync&includeSummaries=true")
+	status, _, body := resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/tickets/mass-i1-t2?view=sync&includeSummaries=true")
 	require.Equal(t, http.StatusOK, status, "%s", body)
 	var ticket ticketSyncProjection
 	require.NoError(t, json.Unmarshal(body, &ticket))
 	require.NotNil(t, ticket.StatusContent)
 	require.JSONEq(t, `{"text":"Need region 1"}`, string(ticket.StatusContent.Data))
-	status, _, body = resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/tickets/mass-i1-t1?view=sync")
+	status, _, body = resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/tickets/mass-i1-t2?view=sync")
 	require.Equal(t, http.StatusOK, status)
 	require.NotContains(t, string(body), "statusContent")
 }

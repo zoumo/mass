@@ -21,9 +21,13 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
+func bindingProfile(binding sessionpkg.SessionBinding) sessionpkg.ExecutionProfile {
+	return sessionpkg.ExecutionProfile{RuntimeRef: binding.RuntimeRef, Model: binding.Config.Model, Effort: binding.Config.Effort}
+}
+
 func assertSessionProfile(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding sessionpkg.SessionBinding, want sessionpkg.ExecutionProfile) {
 	t.Helper()
-	require.Equal(t, want, binding.ExecutionProfile)
+	require.Equal(t, want, bindingProfile(binding))
 	var session resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
 	require.Equal(t, want.RuntimeRef, session.Spec.RuntimeRef)
@@ -140,7 +144,8 @@ func TestSingleTicketTemplateRequiresName(t *testing.T) {
 	require.Empty(t, ticketBindings(t, p))
 
 	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", request)
-	require.Equal(t, "default", work.Ticket.Template)
+	binding := corefixture.WaitBinding(t, p, "ticket", work.Ticket.CurrentSessionBindingID, "unassigned")
+	require.Equal(t, corefixture.TicketModel, bindingProfile(binding))
 }
 
 func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
@@ -250,12 +255,10 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	initialRetry := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", started)
 	require.Equal(t, work.Ticket, initialRetry.Ticket)
 	require.Equal(t, work.SessionBinding.ID, initialRetry.SessionBinding.ID)
-	require.Equal(t, "default", work.Ticket.Template)
-	require.Equal(t, corefixture.TicketModel, work.Ticket.ExecutionProfile)
 	first := verifyTemplateTicket(t, p, massd, peer, work, corefixture.TicketModel)
 	ticket := startRoleMCP(t, f, first)
 	assertTemplateAccess(t, p, first, f, ticket, false)
-	require.Equal(t, corefixture.TicketModel, mcpWork[ticketpkg.WorkReceipt](t, ticket, "get_ticket", struct{}{}).Ticket.ExecutionProfile)
+	require.Equal(t, first.ID, mcpWork[ticketpkg.WorkReceipt](t, ticket, "get_ticket", struct{}{}).Ticket.CurrentSessionBindingID)
 	changedRetry := started
 	changedRetry.Template = "review"
 	mcpWorkError(t, issue, "create_ticket", "conflict", changedRetry)
@@ -277,8 +280,8 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 
 	current := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+switchTicket.ID)
 	require.Equal(t, switchTicket, current)
-	require.Len(t, ticketBindings(t, p), 1)
-	require.Len(t, corefixture.Bindings(t, p), 3)
+	require.Len(t, ticketBindings(t, p), 3)
+	require.Len(t, corefixture.Bindings(t, p), 5)
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_started"), 1)
 
 	originalBindings := []sessionpkg.SessionBinding{routerBinding, issueBinding, first}
@@ -307,7 +310,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 		var session resource.Session
 		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: restored.SessionID}, &session))
 		require.Equal(t, originalSpecs[i], session.Spec)
-		assertSessionProfile(t, massd, peer, restored, binding.ExecutionProfile)
+		assertSessionProfile(t, massd, peer, restored, bindingProfile(binding))
 	}
 
 	p.Stop(t, false)
@@ -328,6 +331,13 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	require.Equal(t, work.Ticket, retry.Ticket)
 	require.Equal(t, work.SessionBinding.ID, retry.SessionBinding.ID)
 	require.Equal(t, keep, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+keep.ID))
+	undispatched := corefixture.WaitBinding(t, p, "ticket", keep.CurrentSessionBindingID, "unassigned")
+	require.Equal(t, corefixture.TicketModel, bindingProfile(undispatched))
+	require.Equal(t, 1, undispatched.Generation)
+	require.Empty(t, undispatched.SessionUID)
+	require.False(t, undispatched.PreparationStarted)
+	var unopened resource.Session
+	require.Error(t, massd.GetSession(t.Context(), resource.SessionRef{Namespace: undispatched.Namespace, Name: undispatched.Name}, &unopened))
 	wantTemplates[1]["description"] = "Review results with new guidance"
 	require.Equal(t, wantTemplates[1:], queryTemplates(t, issue))
 
@@ -339,13 +349,13 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	badRuntime := corefixture.TicketInput(f.Dir, "missing-runtime")
 	badRuntime.Template, badRuntime.Content = "unavailable", corefixture.WorkContent("Verify")
 	unavailable := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", badRuntime)
-	require.Equal(t, missing, unavailable.Ticket.ExecutionProfile)
+	require.Equal(t, missing, bindingProfile(*unavailable.SessionBinding))
 	var pending sessionpkg.SessionBinding
 	require.Eventually(t, func() bool {
 		pending = corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+unavailable.SessionBinding.ID)
 		return pending.LastError != ""
 	}, 5*time.Second, 50*time.Millisecond)
-	require.Equal(t, missing, pending.ExecutionProfile)
+	require.Equal(t, missing, bindingProfile(pending))
 	require.Equal(t, "pending", pending.State)
 	require.Contains(t, pending.LastError, "session_prepare_not_found")
 	require.Empty(t, pending.SessionID)
@@ -359,7 +369,6 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 		req := corefixture.TicketInput(f.Dir, "select-"+selection.name)
 		req.Template, req.Content = selection.name, corefixture.WorkContent("Verify")
 		selected := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", req)
-		require.Equal(t, selection.name, selected.Ticket.Template)
 		binding := verifyTemplateTicket(t, p, massd, peer, selected, selection.want)
 		if selection.name == "native" {
 			var session resource.Session

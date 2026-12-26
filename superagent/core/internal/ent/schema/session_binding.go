@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// SessionBinding maps session_bindings in core/schema/0041.sql.
+// SessionBinding maps session_bindings in core/schema/0042.sql.
 type SessionBinding struct{ ent.Schema }
 
 func (SessionBinding) Fields() []ent.Field {
@@ -24,7 +24,7 @@ func (SessionBinding) Fields() []ent.Field {
 		field.String("retired_reason").Optional().Immutable(),
 		field.String("created_at").Immutable(),
 		field.String("token").Unique().Immutable().Sensitive(),
-		field.Bytes("spec"),
+		field.String("runtime_ref").Optional().Immutable(),
 		field.String("state"),
 		field.String("next_attempt_at").Default(""),
 		field.Bytes("body"),

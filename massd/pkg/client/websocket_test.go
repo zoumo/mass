@@ -63,7 +63,7 @@ func TestClientInitialize(t *testing.T) {
 
 	var result initialized
 	require.NoError(t, wsClient.Initialize(t.Context(), &client.ClientInfo{Name: "test", Version: "1"}, &result))
-	require.Equal(t, "3", result.ProtocolVersion)
+	require.Equal(t, "4", result.ProtocolVersion)
 	require.Equal(t, rpcwire.ServerName, result.ServerInfo.Name)
 	require.Equal(t, "test-version", result.ServerInfo.Version)
 
@@ -166,7 +166,7 @@ func TestClientRejectsMalformedServerMessage(t *testing.T) {
 	require.Equal(t, int64(-32600), profileErr.Code)
 }
 
-func TestClientRejectsV2InitializeResult(t *testing.T) {
+func TestClientRejectsV3InitializeResult(t *testing.T) {
 	peerRead := make(chan error, 1)
 	httpServer := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
 		if _, _, err := conn.ReadMessage(); err != nil {
@@ -177,7 +177,7 @@ func TestClientRejectsV2InitializeResult(t *testing.T) {
 			peerRead <- err
 			return
 		}
-		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":"0","result":{"protocolVersion":"2","serverInfo":{"name":"mass","version":"x"}}}`)); err != nil {
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":"0","result":{"protocolVersion":"3","serverInfo":{"name":"mass","version":"x"}}}`)); err != nil {
 			peerRead <- err
 			return
 		}
@@ -188,7 +188,7 @@ func TestClientRejectsV2InitializeResult(t *testing.T) {
 	t.Cleanup(func() { _ = wsClient.Close() })
 
 	err := wsClient.Initialize(t.Context(), nil, nil)
-	require.ErrorContains(t, err, `unsupported MASS protocol version "2" (expected "3")`)
+	require.ErrorContains(t, err, `unsupported MASS protocol version "3" (expected "4")`)
 	err = <-peerRead
 	require.True(t, websocket.IsCloseError(err, websocket.CloseNormalClosure), "%v", err)
 }

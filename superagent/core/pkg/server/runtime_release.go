@@ -80,9 +80,9 @@ func isolationMethod(method string) bool {
 		method == "runtime_stopped" || strings.HasPrefix(method, stoppedRuntimeUID)
 }
 
-func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, spec resource.SessionSpec, observed resource.Session) (*sessionpkg.BindingClose, error) {
+func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client, b sessionpkg.SessionBinding, observed resource.Session) (*sessionpkg.BindingClose, error) {
 	unconfirmed := model.Problem("conflict", isolationUnconfirmed)
-	if b.SessionUID == "" || observed.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, spec, observed) {
+	if b.SessionUID == "" || observed.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, observed) {
 		return nil, unconfirmed
 	}
 	var targetRuntime resource.Runtime
@@ -114,7 +114,7 @@ func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client,
 	var current resource.Session
 	if err := c.GetSession(call, resource.SessionRef{SessionID: observed.Status.SessionID}, &current); err != nil ||
 		current.Metadata.ResourceVersion != observed.Metadata.ResourceVersion || current.Status.State != observed.Status.State ||
-		!sessionpkg.BindingMatches(b, spec, current) {
+		!sessionpkg.BindingMatches(b, current) {
 		s.store.releaseReplacementClaim(ctx, claimed)
 		return nil, unconfirmed
 	}
@@ -133,7 +133,7 @@ func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client,
 	if localRelease {
 		return &sessionpkg.BindingClose{At: model.Now(), ResourceVersion: current.Metadata.ResourceVersion, Method: nativeSessionIsolated}, nil
 	}
-	release, err := closeOwnedWriter(call, c, b, spec, current)
+	release, err := closeOwnedWriter(call, c, b, current)
 	if err != nil {
 		var after resource.Session
 		if c.GetSession(call, resource.SessionRef{SessionID: observed.Status.SessionID}, &after) == nil &&
@@ -145,47 +145,41 @@ func (s *Server) isolateReplacement(ctx, call context.Context, c *client.Client,
 	return release, nil
 }
 
-func closeOwnedWriter(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, spec resource.SessionSpec, observed resource.Session) (*sessionpkg.BindingClose, error) {
+func closeOwnedWriter(ctx context.Context, c *client.Client, b sessionpkg.SessionBinding, observed resource.Session) (*sessionpkg.BindingClose, error) {
 	unconfirmed := model.Problem("conflict", isolationUnconfirmed)
-	if !sessionOwnsClose(observed) || observed.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, spec, observed) {
+	if !sessionOwnsClose(observed) || observed.Metadata.ResourceVersion == "" || !sessionpkg.BindingMatches(b, observed) {
 		return nil, unconfirmed
 	}
 	ref := resource.SessionRef{SessionID: observed.Status.SessionID}
 	var closed resource.Session
 	if err := c.CloseSessionWithPrecondition(ctx, ref, observed.Metadata.ResourceVersion, &closed); err != nil ||
-		!sessionpkg.BindingMatches(b, spec, closed) || sessionpkg.OfflineSessionVersion(closed) == "" ||
+		!sessionpkg.BindingMatches(b, closed) || sessionpkg.OfflineSessionVersion(closed) == "" ||
 		closed.Metadata.ResourceVersion == observed.Metadata.ResourceVersion || closed.Status.Reason != resource.SessionReasonOwnerReleased {
 		return nil, unconfirmed
 	}
 	var readback resource.Session
 	read, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := c.GetSession(read, ref, &readback); err != nil || !sessionpkg.BindingMatches(b, spec, readback) ||
+	if err := c.GetSession(read, ref, &readback); err != nil || !sessionpkg.BindingMatches(b, readback) ||
 		sessionpkg.OfflineSessionVersion(readback) != closed.Metadata.ResourceVersion || readback.Metadata.Generation != observed.Metadata.Generation {
 		return nil, unconfirmed
 	}
 	return &sessionpkg.BindingClose{At: model.Now(), ResourceVersion: readback.Metadata.ResourceVersion, Method: nativeSessionIsolated}, nil
 }
 
-type runtimeReleaseCandidate struct {
-	binding sessionpkg.SessionBinding
-	spec    resource.SessionSpec
-}
-
-func (s *Store) runtimeReleaseCandidates(ctx context.Context, targetID, runtimeUID, runtimeVersion string) []runtimeReleaseCandidate {
-	rows, err := s.database().QueryContext(ctx, `SELECT body,spec FROM session_bindings WHERE state='dormant' AND id<>?
+func (s *Store) runtimeReleaseCandidates(ctx context.Context, targetID, runtimeUID, runtimeVersion string) []sessionpkg.SessionBinding {
+	rows, err := s.database().QueryContext(ctx, `SELECT body FROM session_bindings WHERE state='dormant' AND id<>?
  AND json_extract(body,'$.runtimeUid')=? AND json_extract(body,'$.runtimeResourceVersion')=?
  AND json_type(body,'$.close') IS NULL AND NOT COALESCE(json_extract(body,'$.previousOwnerUnknown'),0)`,
 		targetID, runtimeUID, runtimeVersion)
 	if err != nil {
 		return nil
 	}
-	var candidates []runtimeReleaseCandidate
+	var candidates []sessionpkg.SessionBinding
 	for rows.Next() {
-		var entry runtimeReleaseCandidate
-		var b, spec []byte
-		if rows.Scan(&b, &spec) != nil || json.Unmarshal(b, &entry.binding) != nil ||
-			json.Unmarshal(spec, &entry.spec) != nil {
+		var entry sessionpkg.SessionBinding
+		var body []byte
+		if rows.Scan(&body) != nil || json.Unmarshal(body, &entry) != nil {
 			_ = rows.Close()
 			return nil
 		}
@@ -204,11 +198,10 @@ func (s *Store) runtimeReleaseCandidates(ctx context.Context, targetID, runtimeU
 func (s *Server) observeRuntimeReleases(ctx context.Context, c *client.Client, rt resource.Runtime, targetID string) []sessionpkg.RuntimeBindingRelease {
 	candidates := s.store.runtimeReleaseCandidates(ctx, targetID, rt.Metadata.UID, rt.Metadata.ResourceVersion)
 	var releases []sessionpkg.RuntimeBindingRelease
-	for _, entry := range candidates {
-		b := entry.binding
+	for _, b := range candidates {
 		var session resource.Session
 		if !boundLocalRuntime(b, rt) || b.SessionUID == "" || b.SessionID == "" || c.GetSession(ctx, bindingSessionRef(b), &session) != nil ||
-			session.Status.State != "offline" || !sessionpkg.BindingMatches(b, entry.spec, session) {
+			session.Status.State != "offline" || !sessionpkg.BindingMatches(b, session) {
 			continue
 		}
 		releases = append(releases, sessionpkg.RuntimeBindingRelease{

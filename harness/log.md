@@ -1,5 +1,13 @@
 # 设计知识包更新记录
 
+## 2026-12-26
+
+- **v0.3.50** [Runtime 模型发现](modules/service/design.md#runtime-模型发现)按需查询生效 Core，返回 `available`、`unsupported` 或 `unavailable`。新增 [v4 可选扩展](bindings/jsonrpc.md#v4-可选扩展) `runtime/listModels`，不改变 v4 握手；未实现扩展的 v4 对端返回 `-32601`。
+
+## 2026-12-25
+
+- **v0.3.49** [恢复](modules/service/session.md#恢复)删除 `requireUnarchived`，允许普通恢复解档并沿用原会话身份。[MASS 应用协议](bindings/jsonrpc.md#初始化与版本)升至 v4。
+
 ## 2026-12-22
 
 - **v0.3.48** [Session 累计用量](modules/service/session.md#累计用量)增加可选的 `status.tokenUsage`，保留总计和缓存读写明细。缺少原生总量时按结算回合估算。

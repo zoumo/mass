@@ -188,6 +188,10 @@ func TestRPCRuntimeInvalidParamsAndUnknownMethod(t *testing.T) {
 		{name: "null runtime ref", method: "runtime/get", params: `{"runtimeRef":null}`},
 		{name: "missing runtime ref", method: "runtime/get", params: `{}`},
 		{name: "unknown ref field", method: "runtime/get", params: `{"runtimeRef":"agent","extra":true}`},
+		{name: "missing model runtime ref", method: "runtime/listModels", params: `{"refresh":true}`},
+		{name: "null model refresh", method: "runtime/listModels", params: `{"runtimeRef":"agent","refresh":null}`},
+		{name: "non-boolean model refresh", method: "runtime/listModels", params: `{"runtimeRef":"agent","refresh":"true"}`},
+		{name: "unknown model field", method: "runtime/listModels", params: `{"runtimeRef":"agent","cwd":"/tmp"}`},
 		{name: "null update spec", method: "runtime/update", params: `{"runtimeRef":"agent","spec":null}`},
 		{name: "missing update spec", method: "runtime/update", params: `{"runtimeRef":"agent"}`},
 		{name: "null query", method: "runtime/list", params: `{"query":null}`},
@@ -205,6 +209,25 @@ func TestRPCRuntimeInvalidParamsAndUnknownMethod(t *testing.T) {
 
 	sendCall(t, conn, "unknown", "runtime.missing", `{}`)
 	requireRPCError(t, readRPC(t, conn), -32601, `"unknown"`, "")
+}
+
+func TestRPCRuntimeListModelsWithoutCapability(t *testing.T) {
+	httpServer := newRPCRuntimeFixture(t, &rpcRuntimeDriver{})
+	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
+	sendCall(t, conn, "pre-init", "runtime/listModels", `{"runtimeRef":"agent"}`)
+	requireRPCError(t, readRPC(t, conn), rpcwire.CodeProtocolState, `"pre-init"`, "not_initialized")
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+	require.Nil(t, readRPC(t, conn).Error)
+	sendCall(t, conn, "missing", "runtime/listModels", `{"runtimeRef":"missing"}`)
+	requireServiceRPCError(t, readRPC(t, conn), "not_found", "resource_not_found")
+	sendCall(t, conn, "create", "runtime/create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}}}}`)
+	require.Nil(t, readRPC(t, conn).Error)
+	sendCall(t, conn, "models", "runtime/listModels", `{"runtimeRef":"agent","refresh":false}`)
+	listed := readRPC(t, conn)
+	require.Nil(t, listed.Error)
+	require.JSONEq(t, `{"status":"unsupported"}`, string(listed.Result))
+	sendCall(t, conn, "get", "runtime/get", `{"runtimeRef":"agent"}`)
+	require.Contains(t, string(readRPC(t, conn).Result), `"state":"running"`)
 }
 
 func TestRPCRuntimeBusinessErrorData(t *testing.T) {

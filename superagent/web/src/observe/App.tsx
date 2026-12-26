@@ -64,7 +64,6 @@ function ObserverApp({ route }: { route: URL }) {
   const pauseLabel = paused ? '恢复自动刷新' : '暂停自动刷新'
   const refreshMs = !diagnostics && view === 'metrics' ? 30000 : 5000
   const refresh = () => setRevision((tick) => tick + 1)
-  const refreshNow = () => { setManualRevision(value => value + 1); refresh() }
   const visibleFocus = useRef<Element | null>(null)
   useLayoutEffect(() => {
     const target = visibleFocus.current
@@ -111,7 +110,7 @@ function ObserverApp({ route }: { route: URL }) {
     navigate(url.pathname + url.search)
   }
   return (
-    <RefreshContext.Provider value={{ revision, manualRevision, online, view, refreshNow }}>
+    <RefreshContext.Provider value={{ revision, manualRevision, online, view }}>
       <div className={'observer' + (detail ? ' detail-mode' : '') + (boardPrototype ? ' prototype-mode' : '')} onClick={follow}>
         <aside className="nav-rail" aria-label="主导航">
           <div className="rail-scroll">
@@ -133,7 +132,7 @@ function ObserverApp({ route }: { route: URL }) {
                 {paused ? <><Play size={16}/><span className="rail-paused">已暂停</span></> : <Pause size={16}/>}
                 <span className="rail-label">{pauseLabel}</span>
               </button>
-              <button type="button" className="rail-item" title="刷新" aria-label="刷新" onClick={refreshNow} disabled={!online}>
+              <button type="button" className="rail-item" title="刷新" aria-label="刷新" onClick={() => { setManualRevision(value => value + 1); refresh() }} disabled={!online}>
                 <RefreshCw size={16}/><span className="rail-label">刷新</span>
               </button>
               <a className="rail-item" title="诊断" href={observerHome + '?view=internal-events'} aria-current={diagnostics ? 'page' : undefined}>

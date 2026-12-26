@@ -60,6 +60,7 @@ type RuntimeService interface {
 	DeleteRuntime(string) error
 	StopRuntime(context.Context, string) (resource.Runtime, error)
 	StartRuntime(context.Context, string) (resource.Runtime, error)
+	ListRuntimeModels(context.Context, string, bool) (resource.RuntimeModelCatalog, error)
 }
 type SessionService interface {
 	Inject(context.Context, resource.SessionRef, runtime.Input) (runtime.InjectReceipt, error)
@@ -345,38 +346,43 @@ func validateMetadata(m resource.Metadata, session bool) error {
 	return nil
 }
 func addressKey(a runtime.Address) string { return a.Namespace + "/" + a.SessionName }
-func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Runtime, resultErr error) {
+func (s *Service) StartRuntime(ctx context.Context, name string) (resource.Runtime, error) {
+	value, _, err := s.startRuntime(ctx, name)
+	return value, err
+}
+
+func (s *Service) startRuntime(ctx context.Context, name string) (_ resource.Runtime, _ *runBinding, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.runtime.start")
 	outcome := ""
 	defer func() { finishOperation(span, resultErr, outcome) }()
 	r, err := s.GetRuntime(name)
 	if err != nil {
-		return r, err
+		return r, nil, err
 	}
 	s.mu.Lock()
 	if s.closing {
 		s.mu.Unlock()
-		return r, errors.Join(runtime.ErrResumeUnavailable, errors.New("service closing"))
+		return r, nil, errors.Join(runtime.ErrResumeUnavailable, errors.New("service closing"))
 	}
 	current, err := s.meta.GetRuntime(name)
 	if err != nil {
 		s.mu.Unlock()
-		return current, err
+		return current, nil, err
 	}
 	if current.Metadata.UID != r.Metadata.UID {
 		s.mu.Unlock()
-		return resource.Runtime{}, store.ErrNotFound
+		return resource.Runtime{}, nil, store.ErrNotFound
 	}
 	r = current
 	span.SetAttributes(providerAttribute(r.Spec.Type))
 	if existing := s.runs[name]; existing != nil {
 		if existing.stopping {
 			s.mu.Unlock()
-			return r, errors.Join(runtime.ErrResumeUnavailable, runtime.FailedPrecondition("runtime stopping"))
+			return r, nil, errors.Join(runtime.ErrResumeUnavailable, runtime.FailedPrecondition("runtime stopping"))
 		}
 		s.mu.Unlock()
 		if err := lockOperation(ctx, &existing.op); err != nil {
-			return r, err
+			return r, nil, err
 		}
 		defer existing.op.Unlock()
 		s.mu.Lock()
@@ -384,27 +390,27 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 		started := existing.started && !existing.stopping
 		s.mu.Unlock()
 		if err != nil {
-			return r, err
+			return r, nil, err
 		}
 		if !started {
-			return r, errors.Join(runtime.ErrResumeUnavailable, errors.New("runtime start not confirmed"))
+			return r, nil, errors.Join(runtime.ErrResumeUnavailable, errors.New("runtime start not confirmed"))
 		}
 		current, err := s.meta.GetRuntime(name)
 		if err == nil {
 			outcome = "reused"
 		}
-		return current, err
+		return current, existing, err
 	}
 	// A nil run binding means this process has no owner for the persisted
 	// Runtime. Explicit start/resume may replace a cold unknown from a restart;
 	// same-process unsettled owners retain their binding above.
 	if r.Status.State != "stopped" && r.Status.State != "unknown" {
 		s.mu.Unlock()
-		return r, errors.New("previous runtime release not confirmed; explicit reconciliation required")
+		return r, nil, errors.New("previous runtime release not confirmed; explicit reconciliation required")
 	}
 	if len(s.runs) >= queueCapacity {
 		s.mu.Unlock()
-		return r, errors.Join(runtime.ErrResumeCapacity, errors.New("runtime capacity exhausted"))
+		return r, nil, errors.Join(runtime.ErrResumeCapacity, errors.New("runtime capacity exhausted"))
 	}
 	// Reserve the original owner before constructing or starting any Core.
 	run := &runBinding{id: uuid.NewString(), runtimeName: name, provider: r.Spec.Type, done: make(chan struct{}), pending: map[string]*opening{}, lanes: map[string]*lane{}}
@@ -421,7 +427,7 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 		}
 		s.mu.Unlock()
 		close(run.done)
-		return r, err
+		return r, nil, err
 	}
 	run.core = d
 	if _, err = s.runtimeStatus(name, func(status *resource.RuntimeStatus) {
@@ -432,7 +438,7 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 		s.mu.Lock()
 		run.err = err
 		s.mu.Unlock()
-		return r, err
+		return r, nil, err
 	}
 	capabilities, err := d.Start(ctx)
 	if err != nil {
@@ -448,7 +454,7 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 				*status = resource.RuntimeStatus{State: state}
 			}
 		})
-		return r, errors.Join(err, statusErr)
+		return r, nil, errors.Join(err, statusErr)
 	}
 	applied := r.Metadata.Generation
 	s.watchCore(context.WithoutCancel(ctx), run)
@@ -472,7 +478,7 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 		run.started = true
 	}
 	s.mu.Unlock()
-	return r, err
+	return r, run, err
 }
 
 var uuidSessionName = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)

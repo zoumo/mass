@@ -34,9 +34,9 @@ func TestBoardIssueSnapshotIncludesEmptyAndBeyondFirstPage(t *testing.T) {
 		_, err := store.commitBoardStatus(t.Context(), "issue", "mass-i1", request)
 		return err
 	}
-	boardTestExec(t, store, `WITH RECURSIVE seq(number) AS (VALUES(2) UNION ALL SELECT number+1 FROM seq WHERE number<108)
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- SELECT 'mass-i1',number,?1,json_object('id','mass-i1-t'||number,'issueId','mass-i1','status','pending','revision',1,'createdAt',?1),'new-'||number,'' FROM seq`, model.Now())
+	boardTestExec(t, store, `WITH RECURSIVE children(n) AS (VALUES(3) UNION ALL SELECT n+1 FROM children WHERE n<109)
+ INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key)
+ SELECT 'ticket','mass-i1','','','pending',1,?1,?1,'new-'||n FROM children`, model.Now())
 	require.ErrorContains(t, commit(), "preview and confirm again")
 	refresh := func(count int) {
 		t.Helper()
@@ -45,13 +45,13 @@ func TestBoardIssueSnapshotIncludesEmptyAndBeyondFirstPage(t *testing.T) {
 		request.Confirmation = preview.Confirmation
 	}
 	refresh(107)
-	boardTestExec(t, store, `UPDATE tickets SET body=json_set(body,'$.revision',2) WHERE number=108`)
+	boardTestExec(t, store, `UPDATE work_items SET revision=2 WHERE seq=109`)
 	require.ErrorContains(t, commit(), "preview and confirm again")
 	refresh(107)
-	boardTestExec(t, store, `UPDATE tickets SET body=json_set(body,'$.status','completed','$.revision',3) WHERE number=108`)
+	boardTestExec(t, store, `UPDATE work_items SET status='completed',revision=3 WHERE seq=109`)
 	require.ErrorContains(t, commit(), "preview and confirm again")
 	refresh(106)
-	boardTestExec(t, store, `UPDATE issues SET body=json_set(body,'$.revision',2)`)
+	boardTestExec(t, store, `UPDATE work_items SET revision=2 WHERE type='issue'`)
 	require.Equal(t, "conflict", errorCode(commit()))
 	var total int
 	require.NoError(t, store.database().QueryRowContext(t.Context(), "SELECT count(*) FROM internal_events").Scan(&total))
@@ -66,9 +66,8 @@ func TestBoardIssueSnapshotIncludesEmptyAndBeyondFirstPage(t *testing.T) {
 		model.CreationKey("evt", "board-status", request.OperationID), model.CreationKey("evt", "board-status", request.OperationID)).Scan(&total))
 	require.Equal(t, 107, total)
 	var unchanged int
-	require.NoError(t, store.database().QueryRowContext(t.Context(), `SELECT count(*) FROM tickets WHERE
- (number=1 AND body->>'$.status'='completed' AND body->>'$.revision'=1) OR
- (number=108 AND body->>'$.status'='completed' AND body->>'$.revision'=3)`).Scan(&unchanged))
+	require.NoError(t, store.database().QueryRowContext(t.Context(), `SELECT count(*) FROM work_items WHERE type='ticket' AND status='completed'
+ AND ((seq=2 AND revision=1) OR (seq=109 AND revision=3))`).Scan(&unchanged))
 	require.Equal(t, 2, unchanged)
 	for path, expected := range map[string]int{"/issues/missing": 404, "/issues/mass-i1": 409} {
 		status, _, body := resourceRequest(t, endpoint.URL, http.MethodGet, APIPrefix+path+"/status-preview?targetStatus=canceled")
@@ -81,15 +80,13 @@ func TestBoardIssueCascadeRollsBackAndSerializes(t *testing.T) {
 	store := server.store
 	boardTestExec(t, store, storage.QueryIndexSchema)
 	ctx := t.Context()
-	boardTestExec(t, store, `UPDATE issues SET body=json_set(body,'$.revision',1,'$.sessionBindingId','issue-binding');
- UPDATE tickets SET body=json_set(body,'$.revision',1);
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES
- ('mass-i1',2,'now','{"id":"mass-i1-t2","issueId":"mass-i1","status":"blocked","revision":1}','second','');
- INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES('issue-binding','issue','mass-i1',1,'now','issue-token','{}','ready',
+	boardTestExec(t, store, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key)
+ VALUES('ticket','mass-i1','','','blocked',1,?1,?1,'second');
+ INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ VALUES('issue-binding','issue','mass-i1',1,?1,'issue-token','ready',
  '{"id":"issue-binding","role":"issue","ownerId":"mass-i1","generation":1,"state":"ready","sessionId":"owner","sessionUid":"owner-uid"}');
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,delivery_status,created_at)
- VALUES('pre-board','routed_message','core','core','issue','mass-i1',1,'pending','now')`)
+ VALUES('pre-board','routed_message','core','core','issue','mass-i1',1,'pending',?1)`, model.Now())
 	tx, err := store.beginTx(ctx, nil)
 	require.NoError(t, err)
 	issue, err := issuepkg.Read(ctx, tx, "mass-i1")
@@ -98,15 +95,15 @@ func TestBoardIssueCascadeRollsBackAndSerializes(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tx.Rollback())
 	request := boardStatusRequest{TargetStatus: "completed", ExpectedRevision: 1, OperationID: "cascade", Confirmation: preview.Confirmation}
-	for _, recipient := range []string{"mass-i1", "mass-i1-t2"} {
+	for _, recipient := range []string{"mass-i1", "mass-i1-t3"} {
 		boardTestExec(t, store, `CREATE TRIGGER reject_cascade BEFORE INSERT ON internal_events
  WHEN NEW.receiver_id='`+recipient+`' BEGIN SELECT raise(ABORT, 'board event write failed'); END`)
 		_, err := store.commitBoardStatus(ctx, "issue", issue.ID, request)
 		require.Equal(t, "unavailable", errorCode(err))
 		var parentRevision, childrenChanged, eventsCreated, bindingsChanged int
 		require.NoError(t, store.database().QueryRowContext(ctx, `SELECT
- (SELECT body->>'$.revision' FROM issues WHERE id='mass-i1'),
- (SELECT count(*) FROM tickets WHERE body->>'$.revision'<>1),
+ (SELECT revision FROM work_items WHERE id='mass-i1'),
+ (SELECT count(*) FROM work_items WHERE type='ticket' AND revision<>1),
  (SELECT count(*) FROM internal_events WHERE NOT requires_delivery),
  (SELECT count(*) FROM session_bindings WHERE role IN ('issue','ticket') AND (state='dormant' OR body->'$.stop' IS NOT NULL OR body->'$.archive' IS NOT NULL))`).Scan(
 			&parentRevision, &childrenChanged, &eventsCreated, &bindingsChanged,
@@ -140,19 +137,19 @@ func TestBoardIssueCascadeRollsBackAndSerializes(t *testing.T) {
 	require.Equal(t, "issue-binding", receipt.SessionBindingID)
 	require.Len(t, receipt.AffectedTickets, 2)
 	require.Equal(t, binding.ID, receipt.AffectedTickets[0].SessionBindingID)
-	parent, _, err := store.bindingSnapshot(ctx, receipt.SessionBindingID)
+	parent, _, err := store.bindingCredentials(ctx, receipt.SessionBindingID)
 	require.NoError(t, err)
 	require.Equal(t, "dormant", parent.State)
 	require.Equal(t, receipt.EventID, parent.Stop.BoardEventID)
 	require.Nil(t, parent.Archive)
 	require.NoError(t, scheduleFollowupArchive(ctx, store.database(), parent.ID, "late-input"))
-	parent, _, err = store.bindingSnapshot(ctx, parent.ID)
+	parent, _, err = store.bindingCredentials(ctx, parent.ID)
 	require.NoError(t, err)
 	require.Nil(t, parent.Archive)
 	pending, err := store.hasPendingInput(ctx, parent)
 	require.NoError(t, err)
 	require.False(t, pending)
-	child, _, err := store.bindingSnapshot(ctx, binding.ID)
+	child, _, err := store.bindingCredentials(ctx, binding.ID)
 	require.NoError(t, err)
 	require.Equal(t, receipt.AffectedTickets[0].EventID, child.Archive.OperationID)
 	require.True(t, child.Archive.RequireStopped)

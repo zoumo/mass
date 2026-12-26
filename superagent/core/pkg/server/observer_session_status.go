@@ -36,8 +36,6 @@ WITH refs AS (
  FROM refs
  JOIN session_bindings b ON (refs.kind='binding' AND b.id=refs.owner)
   OR (b.role=refs.kind AND b.owner_id=refs.owner)
- LEFT JOIN issues i ON b.role='issue' AND i.id=b.owner_id
- LEFT JOIN tickets t ON b.role='ticket' AND t.id=b.owner_id
 )
 SELECT ref,body,is_current FROM matches WHERE is_current OR ref LIKE 'binding/%'`
 

@@ -27,12 +27,6 @@ func (_u *SessionBindingUpdate) Where(ps ...predicate.SessionBinding) *SessionBi
 	return _u
 }
 
-// SetSpec sets the "spec" field.
-func (_u *SessionBindingUpdate) SetSpec(v []byte) *SessionBindingUpdate {
-	_u.mutation.SetSpec(v)
-	return _u
-}
-
 // SetState sets the "state" field.
 func (_u *SessionBindingUpdate) SetState(v string) *SessionBindingUpdate {
 	_u.mutation.SetState(v)
@@ -120,8 +114,8 @@ func (_u *SessionBindingUpdate) sqlSave(ctx context.Context) (_node int, err err
 	if _u.mutation.RetiredReasonCleared() {
 		_spec.ClearField(sessionbinding.FieldRetiredReason, field.TypeString)
 	}
-	if value, ok := _u.mutation.Spec(); ok {
-		_spec.SetField(sessionbinding.FieldSpec, field.TypeBytes, value)
+	if _u.mutation.RuntimeRefCleared() {
+		_spec.ClearField(sessionbinding.FieldRuntimeRef, field.TypeString)
 	}
 	if value, ok := _u.mutation.State(); ok {
 		_spec.SetField(sessionbinding.FieldState, field.TypeString, value)
@@ -150,12 +144,6 @@ type SessionBindingUpdateOne struct {
 	fields   []string
 	hooks    []Hook
 	mutation *SessionBindingMutation
-}
-
-// SetSpec sets the "spec" field.
-func (_u *SessionBindingUpdateOne) SetSpec(v []byte) *SessionBindingUpdateOne {
-	_u.mutation.SetSpec(v)
-	return _u
 }
 
 // SetState sets the "state" field.
@@ -275,8 +263,8 @@ func (_u *SessionBindingUpdateOne) sqlSave(ctx context.Context) (_node *SessionB
 	if _u.mutation.RetiredReasonCleared() {
 		_spec.ClearField(sessionbinding.FieldRetiredReason, field.TypeString)
 	}
-	if value, ok := _u.mutation.Spec(); ok {
-		_spec.SetField(sessionbinding.FieldSpec, field.TypeBytes, value)
+	if _u.mutation.RuntimeRefCleared() {
+		_spec.ClearField(sessionbinding.FieldRuntimeRef, field.TypeString)
 	}
 	if value, ok := _u.mutation.State(); ok {
 		_spec.SetField(sessionbinding.FieldState, field.TypeString, value)

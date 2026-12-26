@@ -28,7 +28,7 @@ func (s *Store) roleTraceInput(ctx context.Context, b sessionpkg.SessionBinding,
 	if replacement && len(fields["operationId"]) != 0 {
 		var operationID string
 		if json.Unmarshal(fields["operationId"], &operationID) == nil && operationID != "" {
-			if err := s.checkPriorRoleOperation(ctx, b, operationID); err != nil {
+			if err := s.checkPriorRoleOperation(ctx, b, tool, operationID); err != nil {
 				return nil, parent, err
 			}
 		}
@@ -92,7 +92,7 @@ func (s *Store) roleTraceInput(ctx context.Context, b sessionpkg.SessionBinding,
 	return args, parent, err
 }
 
-func (s *Store) checkPriorRoleOperation(ctx context.Context, b sessionpkg.SessionBinding, operationID string) error {
+func (s *Store) checkPriorRoleOperation(ctx context.Context, b sessionpkg.SessionBinding, tool, operationID string) error {
 	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return storageError()
@@ -113,9 +113,13 @@ func (s *Store) checkPriorRoleOperation(ctx context.Context, b sessionpkg.Sessio
 			return storageError()
 		}
 		var committed bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM internal_events
- WHERE event_id=? AND sender_kind=? AND sender_id=?)`,
-			model.CreationKey("evt", predecessor, operationID), b.Role, b.EventRecipientID()).Scan(&committed)
+		// The Ticket service checks the digest of a creation receipt in its write transaction.
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM internal_events e
+ WHERE e.event_id=? AND e.sender_kind=? AND e.sender_id=?
+ AND NOT (? AND e.receiver_kind='ticket' AND EXISTS (SELECT 1 FROM work_items w
+ WHERE w.type='ticket' AND w.id=e.receiver_id AND w.parent_id=e.sender_id AND w.creation_key=?)))`,
+			model.CreationKey("evt", predecessor, operationID), b.Role, b.EventRecipientID(),
+			tool == "create_ticket" && b.Role == "issue", model.CreationKey("ticket", predecessor, operationID)).Scan(&committed)
 		if err != nil {
 			return storageError()
 		}

@@ -1,4 +1,5 @@
 import { eventStatusLabel, stateLabel } from '../../workbench'
+import BindingConfigurationFields from '../BindingConfigurationFields'
 import SessionPreview from './SessionPreview'
 import { identity, reminderBasis, type RecordProps, type Kind } from './records'
 
@@ -17,10 +18,9 @@ export default function SessionEvidence({ kind, detail, navigate }: RecordProps)
           <dd>{stateLabel(detail.state)}</dd>
           <dt>MASS Session</dt>
           <dd>{detail.sessionId || '尚未准备'}</dd>
-          <dt>运行时</dt>
-          <dd>{detail.runtimeRef}</dd>
-          {detail.model && <><dt>模型</dt><dd>{detail.model}</dd></>}
-          {detail.effort && <><dt>推理强度</dt><dd>{detail.effort}</dd></>}
+          {detail.runtimeRef && detail.config && detail.configRevision != null &&
+            <BindingConfigurationFields binding={{ runtimeRef: detail.runtimeRef, config: detail.config,
+              configRevision: detail.configRevision, configChange: detail.configChange }}/>}
           <dt>工作目录</dt>
           <dd>{detail.workspace}</dd>
           {detail.retiredAt && <><dt>停用时间</dt><dd>{detail.retiredAt}</dd></>}
@@ -118,7 +118,7 @@ export default function SessionEvidence({ kind, detail, navigate }: RecordProps)
       )}
       {isBinding && (detail.sessionId && detail.sessionUid
         ? <SessionPreview key={identity(detail) + ':' + detail.sessionUid} sessionBindingId={identity(detail)}/>
-        : <p>核心服务记录 Session 标识后，即可查看历史。</p>)}
+        : <p>{detail.state === 'unassigned' ? '首次派发后启动 Session。' : '核心服务记录 Session 标识后，即可查看历史。'}</p>)}
     </>
   )
 }

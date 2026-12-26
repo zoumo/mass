@@ -44,7 +44,7 @@ func TestOperatorRecoveryReplayAcrossRestart(t *testing.T) {
 		deadline := time.Now().Add(5 * time.Second)
 		for {
 			status, data := request(t, id, mode, "reviewed")
-			if status == http.StatusConflict && strings.Contains(string(data), "in flight") && time.Now().Before(deadline) {
+			if corefixture.RecoveryContention(status, data) != "" && time.Now().Before(deadline) {
 				time.Sleep(25 * time.Millisecond)
 				continue
 			}

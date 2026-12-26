@@ -117,9 +117,9 @@ func TestMCPRoleEndpointReplay(t *testing.T) {
 	require.NoError(t, err)
 	routerBinding, err := readBinding(ctx, storage.EntClientForTx(tx).SessionBinding)
 	require.NoError(t, err)
-	issueAID, err := store.issue.Create(ctx, tx, "replay-a", "", issuepkg.CreateRequest{Title: "A", Workspace: t.TempDir()}, model.Now())
+	issueAID, err := store.issue.Create(ctx, tx, "replay-a", issuepkg.CreateRequest{Title: "A", Workspace: t.TempDir()}, model.Now())
 	require.NoError(t, err)
-	issueBID, err := store.issue.Create(ctx, tx, "replay-b", "", issuepkg.CreateRequest{Title: "B", Workspace: t.TempDir()}, model.Now())
+	issueBID, err := store.issue.Create(ctx, tx, "replay-b", issuepkg.CreateRequest{Title: "B", Workspace: t.TempDir()}, model.Now())
 	require.NoError(t, err)
 	issueA, err := readBindingByID(ctx, tx, func() string {
 		issue, readErr := issuepkg.Read(ctx, tx, issueAID)

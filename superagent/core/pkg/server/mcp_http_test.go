@@ -57,17 +57,19 @@ func TestMCPModernAdmission(t *testing.T) {
 		"SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
 	_, err = store.database().ExecContext(t.Context(), `UPDATE session_bindings SET state='ready',body=json_set(body,'$.name','','$.namespace','','$.state','ready','$.sessionId','router','$.sessionUid','router') WHERE role='router'`)
 	require.NoError(t, err)
+	issueID := addBindingOwner(t.Context(), t, store.database(), "", "issue")
+	ticketID := addBindingOwner(t.Context(), t, store.database(), issueID, "ticket")
 	revoked := sessionpkg.SessionBinding{
 		RetiredAt: model.Now(), RetiredReason: "replaced",
-		ID: "revoked-ticket", Role: "ticket", OwnerID: "ticket-1", Generation: 1,
-		IssueID: "issue-1", TicketID: "ticket-1", State: "revoked", CreatedAt: model.Now(),
+		ID: "revoked-ticket", Role: "ticket", OwnerID: ticketID, Generation: 1,
+		IssueID: issueID, TicketID: ticketID, State: "revoked", CreatedAt: model.Now(),
 	}
 	body, err := json.Marshal(revoked)
 	require.NoError(t, err)
 	require.NoError(t, store.entClient().SessionBinding.Create().
 		SetBusinessID(revoked.ID).SetRole(revoked.Role).SetOwnerID(revoked.OwnerID).
 		SetGeneration(revoked.Generation).SetCreatedAt(revoked.CreatedAt).
-		SetToken("revoked-ticket-token").SetBody(body).SetSpec([]byte("{}")).
+		SetToken("revoked-ticket-token").SetBody(body).
 		SetState(revoked.State).Exec(t.Context()))
 
 	api := (&Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: roleSessionEndpoint(t)}}}).newHTTPAPI()

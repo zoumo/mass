@@ -21,12 +21,12 @@ type archiveExecutor interface {
 // reconciliation. Direct chat holds the UID reservation through its RPC.
 func scheduleFollowupArchive(ctx context.Context, db archiveExecutor, bindingID, eventID string) error {
 	_, err := db.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.archive',
- json_object('operationId',?1||':'||id,'expectedRevision',(SELECT body->>'$.revision' FROM issues WHERE id=session_bindings.owner_id),
+ json_object('operationId',?1||':'||id,'expectedRevision',(SELECT revision FROM work_items WHERE type='issue' AND id=session_bindings.owner_id),
  'nextAttemptAt',?3))
  WHERE role='issue' AND id=?2 AND retired_at IS NULL
- AND EXISTS(SELECT 1 FROM issues WHERE id=session_bindings.owner_id AND body->>'$.status'='completed'
- AND NOT EXISTS(SELECT 1 FROM internal_events e WHERE e.receiver_kind='issue' AND e.receiver_id=issues.id
- AND e.sender_kind='core' AND e.kind='issue_completed' AND e.internal_info->>'$.afterRevision'=issues.body->>'$.revision'))`, eventID, bindingID, after(time.Second))
+ AND EXISTS(SELECT 1 FROM work_items WHERE type='issue' AND id=session_bindings.owner_id AND status='completed'
+ AND NOT EXISTS(SELECT 1 FROM internal_events e WHERE e.receiver_kind='issue' AND e.receiver_id=work_items.id
+ AND e.sender_kind='core' AND e.kind='issue_completed' AND e.internal_info->>'$.afterRevision'=work_items.revision))`, eventID, bindingID, after(time.Second))
 	return err
 }
 
@@ -52,9 +52,9 @@ func (s *Store) archiveDecision(ctx context.Context, tx *sql.Tx, b sessionpkg.Se
 	var target, outbox, reused bool
 	err := tx.QueryRowContext(ctx, `SELECT
  CASE WHEN retired_at IS NOT NULL THEN NOT ?7 WHEN role='issue' THEN
-  EXISTS(SELECT 1 FROM issues WHERE id=b.owner_id AND body->>'$.status'='completed' AND body->>'$.revision'=?4)
- WHEN role='ticket' THEN EXISTS(SELECT 1 FROM tickets WHERE id=b.owner_id AND issue_id=b.body->>'$.issueId'
-   AND body->>'$.revision'=?4 AND body->>'$.status' IN ('completed','canceled')
+  EXISTS(SELECT 1 FROM work_items WHERE type='issue' AND id=b.owner_id AND status='completed' AND revision=?4)
+ WHEN role='ticket' THEN EXISTS(SELECT 1 FROM work_items WHERE type='ticket' AND id=b.owner_id AND parent_id=b.body->>'$.issueId'
+   AND revision=?4 AND status IN ('completed','canceled')
    AND (NOT ?7 OR `+ticketBindingID+`=b.id))
  ELSE 0 END,
  (retired_at IS NULL AND role='issue' AND EXISTS(SELECT 1 FROM outbox WHERE author_kind='issue' AND author_id=b.owner_id
@@ -110,7 +110,7 @@ func (s *Store) checkArchive(ctx context.Context, b sessionpkg.SessionBinding) (
 
 // coordinateBinding holds the binding reservation across stop, preparation,
 // dispatch and archive. Chat also takes the Session UID reservation.
-func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionBinding, spec resource.SessionSpec) bool {
+func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionBinding) bool {
 	decision, err := s.store.checkArchive(ctx, b)
 	if err != nil || decision != archiveReady {
 		s.store.settleArchiveDecision(ctx, b, decision, err)
@@ -131,7 +131,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 		s.store.settleArchiveDecision(ctx, b, archiveObsolete, nil)
 		return false
 	}
-	if !sessionpkg.BindingMatches(b, spec, found) {
+	if !sessionpkg.BindingMatches(b, found) {
 		s.store.deferArchive(ctx, b, "session_configuration_conflict")
 		return true
 	}
@@ -165,7 +165,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 		s.store.settleArchiveDecision(ctx, b, archiveObsolete, nil)
 		return false
 	}
-	if !sessionpkg.BindingMatches(b, spec, found) {
+	if !sessionpkg.BindingMatches(b, found) {
 		s.store.deferArchive(ctx, b, "session_configuration_conflict")
 		return true
 	}
@@ -186,7 +186,7 @@ func (s *Server) archiveBinding(ctx, call context.Context, b sessionpkg.SessionB
 			s.store.deferArchive(ctx, b, errorCode(err))
 			return true
 		}
-		if c.GetSession(call, ref, &found) != nil || !found.Spec.Archived || !sessionpkg.BindingMatches(b, spec, found) {
+		if c.GetSession(call, ref, &found) != nil || !found.Spec.Archived || !sessionpkg.BindingMatches(b, found) {
 			s.store.deferArchive(ctx, b, "archive_unconfirmed")
 			return true
 		}

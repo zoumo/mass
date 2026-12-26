@@ -78,6 +78,16 @@ func (c *Client) StartRuntime(ctx context.Context, name string, out any) error {
 	return c.callWork(ctx, "runtime/start", runtimeRefParams{RuntimeRef: name}, out)
 }
 
+func (c *Client) ListRuntimeModels(ctx context.Context, name string, refresh bool, out any) error {
+	if !validSegment(name) {
+		return invalid()
+	}
+	return c.callWork(ctx, "runtime/listModels", struct {
+		RuntimeRef string `json:"runtimeRef"`
+		Refresh    bool   `json:"refresh,omitempty"`
+	}{RuntimeRef: name, Refresh: refresh}, out)
+}
+
 // StopRuntime waits for the Runtime's complete release and settlement.
 func (c *Client) StopRuntime(ctx context.Context, name string, out any) error {
 	if !validSegment(name) {

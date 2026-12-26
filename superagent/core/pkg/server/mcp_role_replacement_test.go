@@ -69,17 +69,20 @@ func TestMCPRoleReplacementReplay(t *testing.T) {
 	require.Equal(t, "start_or_steer", batch.method)
 
 	require.NoError(t, store.resetReadyBindings(ctx))
-	pending, spec, oldToken, err := store.bindingCredentials(ctx, old.ID)
+	pending, oldToken, err := store.bindingCredentials(ctx, old.ID)
+	require.NoError(t, err)
+	spec, err := makeSpec(store.config, old)
+	old.IdentityDigest = sessionpkg.SpecDigest(spec, true)
 	require.NoError(t, err)
 	pending.Recovery = &sessionpkg.Recovery{ID: "recover", Status: "observing", SessionID: old.SessionID, SessionUID: old.SessionUID}
 	require.NoError(t, store.updateBindingAtRevision(ctx, pending, pending.Generation))
 	release := sessionpkg.BindingClose{Method: "conditional_close", ResourceVersion: "2", At: model.Now()}
 	require.NoError(t, store.replaceSession(ctx, pending, pending.Generation, release))
-	retired, _, _, err := store.bindingCredentials(ctx, old.ID)
+	retired, _, err := store.bindingCredentials(ctx, old.ID)
 	require.NoError(t, err)
 	require.Equal(t, "revoked", retired.State)
 	require.NotNil(t, retired.Recovery)
-	next, _, nextToken, err := store.bindingCredentials(ctx, retired.Recovery.ReplacementSessionBindingID)
+	next, nextToken, err := store.bindingCredentials(ctx, retired.Recovery.ReplacementSessionBindingID)
 	require.NoError(t, err)
 	require.NotEqual(t, old.ID, next.ID)
 	require.NotEqual(t, oldToken, nextToken)
@@ -93,7 +96,9 @@ func TestMCPRoleReplacementReplay(t *testing.T) {
 		Metadata: resource.Metadata{Namespace: old.Namespace, Name: old.Name, UID: old.SessionUID, Generation: 1},
 		Status:   resource.SessionStatus{SessionID: old.SessionID, State: "idle", AppliedGeneration: 1}, Spec: spec,
 	}, received: make(chan replaySubmission, 1)}
-	srv := &Server{store: store, config: Config{Massd: &MassdConfig{Endpoint: replayRoleEndpoint(t, peer)}}}
+	config := store.config
+	config.Massd = &MassdConfig{Endpoint: replayRoleEndpoint(t, peer)}
+	srv := &Server{store: store, config: config}
 	handler := srv.newHTTPAPI().router
 	discover := func(token string) (string, string) {
 		t.Helper()
@@ -130,7 +135,7 @@ func TestMCPRoleReplacementReplay(t *testing.T) {
 	require.NoError(t, read.Commit())
 
 	var admission error
-	attempt, _ := srv.dispatchSessionInput(ctx, old, spec, sessionpkg.Attempt{ID: "late"}, batch, func() error {
+	attempt, _ := srv.dispatchSessionInput(ctx, old, sessionpkg.Attempt{ID: "late"}, batch, func() error {
 		admission = store.admitInternalBatch(ctx, old, batch, "late")
 		return admission
 	})

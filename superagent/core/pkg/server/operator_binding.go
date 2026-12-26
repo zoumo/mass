@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/superagent/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
@@ -36,17 +37,17 @@ func (s *Server) authorizeOperator(w http.ResponseWriter, r *http.Request) bool 
 }
 
 func (s *Server) bindingEvidence(w http.ResponseWriter, r *http.Request, id string) {
-	binding, spec, err := s.store.bindingSnapshot(r.Context(), id)
+	binding, err := readBinding(r.Context(), s.store.entClient().SessionBinding, sessionbinding.BusinessIDEQ(id))
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	inspection := SessionBindingInspection{SessionBinding: binding}
-	s.observeBinding(r.Context(), spec, &inspection)
+	s.observeBinding(r.Context(), &inspection)
 	s.write(w, http.StatusOK, inspection)
 }
 
-func (s *Server) observeBinding(ctx context.Context, spec resource.SessionSpec, i *SessionBindingInspection) {
+func (s *Server) observeBinding(ctx context.Context, i *SessionBindingInspection) {
 	if !i.SessionBinding.PreparationStarted {
 		return
 	}
@@ -66,7 +67,7 @@ func (s *Server) observeBinding(ctx context.Context, spec resource.SessionSpec, 
 	if c.GetSession(ctx, bindingSessionRef(i.SessionBinding), &session) != nil {
 		return
 	}
-	if !sessionpkg.BindingMatches(i.SessionBinding, spec, session) {
+	if !sessionpkg.BindingMatches(i.SessionBinding, session) {
 		i.ObservationGap = "massd_session_binding_mismatch"
 		return
 	}

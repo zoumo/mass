@@ -64,16 +64,18 @@ async function checkTicketHistory(page: Page) {
   await page.goto('/console/board')
   await expect(page.getByRole('article', { name: '当前 Ticket' })).toHaveCount(0)
   const boardURL = page.url()
-  const card = page.locator('.lane-card[href^="/console/ticket?"]').nth(1)
+  const board = page.getByLabel('Issue 与 Ticket 看板')
+  const card = board.getByRole('link', { name: /Canceled sample validation/ })
   await expect(card).toBeVisible()
-  const href = await card.getAttribute('href')
+  const ticketURL = new URL((await card.getAttribute('href'))!, boardURL).href
   await card.click()
+  await expect(page).toHaveURL(ticketURL)
   await expect(page.getByRole('region', { name: 'Ticket 详情' })).toBeFocused()
   await page.getByRole('link', { name: '返回看板' }).click()
   await expect(page).toHaveURL(boardURL)
   await expect(card).toBeFocused()
   await page.goForward()
-  await expect(page).toHaveURL(new URL(href!, boardURL).href)
+  await expect(page).toHaveURL(ticketURL)
 }
 
 test('narrow board restores focus and history to the selected Ticket', async ({ page }) => {

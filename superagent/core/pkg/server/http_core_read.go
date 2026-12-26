@@ -20,7 +20,7 @@ import (
 const coreResourcePrefix = APIPrefix + "/"
 
 func isTrustedResourceRead(path string) bool {
-	if path == watchdogReadPath || path == telemetryPerformancePath || strings.HasPrefix(path, telemetryTracePath+"/") {
+	if path == boardRevisionPath || path == boardLanePath || path == watchdogReadPath || path == telemetryPerformancePath || strings.HasPrefix(path, telemetryTracePath+"/") {
 		return true
 	}
 	rest, ok := strings.CutPrefix(path, coreResourcePrefix)
@@ -142,7 +142,7 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	})
 	s.registerCoreList(api, "session-bindings", "SessionBindings", &huma.Schema{AnyOf: []*huma.Schema{pageSchema(binding), pageSchema(sessionEntry)}}, []*huma.Param{
 		queryString("ticketId", "Filter Session Bindings owned by a Ticket in the default view"),
-		queryString("view", "Use workspace for activity-ordered Session summaries"),
+		queryString("view", "Use workspace for activity-ordered Session summaries, including current Tickets awaiting first dispatch"),
 		queryString("role", "Filter the workspace view by router, issue, or ticket"),
 		queryString("search", "Search Session or owner names and IDs in the workspace view"),
 	})

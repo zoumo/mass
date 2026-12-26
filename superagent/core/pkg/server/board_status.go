@@ -205,6 +205,11 @@ func (s *Store) commitBoardStatus(ctx context.Context, role, id string, request 
 					result.SessionBindingID, err = s.finishBoardTicket(ctx, tx, &ticket, request.TargetStatus, eventID)
 					return err
 				}
+				if terminal(from) && bindingID == "" {
+					if _, err := s.restoreUnassignedTicketBinding(ctx, tx, ticket); err != nil {
+						return err
+					}
+				}
 				ticket.Status, ticket.StatusContent, ticket.Revision = request.TargetStatus, nil, revision+1
 				return ticketpkg.Save(ctx, tx, &ticket)
 			}
@@ -300,10 +305,10 @@ func checkBoardStatusSafety(ctx context.Context, tx *sql.Tx, role, id, issueID, 
 			(role == "ticket" && (binding.IssueID != issueID || binding.TicketID != id)) {
 			return model.Problem("conflict", "current Session binding ownership is inconsistent")
 		}
-		if binding.Archive != nil || binding.ReplacementStarted ||
+		if binding.Archive != nil || binding.ConfigChange != nil || binding.ReplacementStarted ||
 			(binding.Recovery != nil && (binding.Recovery.Status == "reconciling" || binding.Recovery.Status == "observing")) ||
 			!boardStopSettled(binding) {
-			return model.Problem("conflict", "Session stop, archive or recovery has not settled; retry after it settles")
+			return model.Problem("conflict", "Session stop, archive, configuration change or recovery has not settled; retry after it settles")
 		}
 		if terminal(from) && binding.HandoffPending && binding.SessionUID == "" && binding.PreparationStarted {
 			return model.Problem("conflict", "previous Session preparation has not settled; retry after it settles")

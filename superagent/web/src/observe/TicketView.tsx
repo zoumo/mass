@@ -2,8 +2,8 @@ import WorkbenchLink from './WorkbenchLink'
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { formatTime, eventStatusLabel, stateLabel, type WorkbenchRow } from '../workbench'
-import ObjectWorkspace, { ObjectDetail, SessionAction } from './ObjectWorkspace'
+import { formatTime, eventStatusLabel, stateLabel, type BindingConfiguration, type WorkbenchRow } from '../workbench'
+import ObjectWorkspace, { ObjectDetail, SessionAction, WorkItemRowLink } from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { useFlowPages, useRecord, viewHref, type ViewProps } from './observer'
 import { currentPath, recordViewHref } from './ObjectContext'
@@ -23,7 +23,7 @@ type InternalEvent = EventContent & {
   traceAssociations?: TraceAssociation[]
 }
 type Ticket = WorkbenchRow & { id: string; title: string; issueId: string; createdAt: string }
-type SessionBinding = WorkbenchRow & {
+type SessionBinding = WorkbenchRow & BindingConfiguration & {
   id: string; state: string
   stop?: { status: string }
   archive?: { requireStopped?: boolean; lastError?: string }
@@ -44,8 +44,9 @@ function orderedBindings(ticket: Ticket, bindings: SessionBinding[] = []) {
   return rows
 }
 
-function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
-  ticket: Ticket; issueTitle?: string; sessionBindings: ReturnType<typeof useFlowPages<SessionBinding>>; events: ReturnType<typeof useFlowPages<InternalEvent>>
+function TicketFlow({ ticket, issueTitle, sessionBindings, binding: currentBinding, events }: {
+  ticket: Ticket; issueTitle?: string; sessionBindings: ReturnType<typeof useFlowPages<SessionBinding>>
+  binding?: SessionBinding; events: ReturnType<typeof useFlowPages<InternalEvent>>
 }) {
   const sessions = sessionBindings.flow
   const progress = events.flow
@@ -56,8 +57,12 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
     edges: ['创建', '当前状态'], detail: <p>创建于 {formatTime(ticket.createdAt)}</p>,
   }]
   const sessionNode = (id: string): FlowNode => ({ kind: 'session', label: sessionLabel(ticket, id), href: recordLink('session-bindings', id) })
-  for (const [id, binding] of orderedBindings(ticket, sessions.data)) {
-    lanes.push({ id, identity: 'session/' + id, nodes: [current, sessionNode(id)], edges: ['启动'],
+  for (const [id, row] of orderedBindings(ticket, sessions.data)) {
+    const binding = currentBinding?.id === id ? currentBinding : row
+    const unassigned = binding?.state === 'unassigned'
+    const node = sessionNode(id)
+    lanes.push({ id, identity: 'session/' + id, nodes: [current, unassigned ? { ...node, label: '待派发绑定' } : node],
+      edges: [unassigned ? '安排执行' : '启动'],
       detail: binding && <p>{formatTime(binding.createdAt)} · {stateLabel(binding.state)}</p> })
   }
   for (const event of progress.data || []) {
@@ -72,12 +77,10 @@ function TicketFlow({ ticket, issueTitle, sessionBindings, events }: {
     source={{ ...source, path: sessions.path + '/' + progress.path, loading: sessions.loading || progress.loading || sessions.snapshot !== progress.snapshot }}/>
 }
 
-function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow }) {
+function TicketSidebar({ ticket, issue, binding }: { ticket: Ticket; issue?: WorkbenchRow; binding?: SessionBinding }) {
   const { id, issueId } = ticket
-  const parentTitle = issue?.title || issueId
   const terminal = ticket.status === 'completed' || ticket.status === 'canceled'
   const bindingID = terminal ? ticket.currentSessionBindingId : undefined
-  const binding = useRecord<SessionBinding>(bindingID ? 'session-bindings/' + encodeURIComponent(bindingID) : '').data
   let cleanup = ''
   if (binding?.archive?.requireStopped) {
     if (binding.archive.lastError === 'stop_unconfirmed' || binding.stop?.status === 'unknown') cleanup = '停止尚未确认，暂不归档'
@@ -87,12 +90,14 @@ function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow
     cleanup = '会话已归档'
   }
   return <aside className="detail-sidebar" aria-label="Ticket 侧栏">
-    <SessionAction bindingId={ticket.currentSessionBindingId} issueId={issueId} ticketId={id}/>
+    <SessionAction bindingId={ticket.currentSessionBindingId} issueId={issueId} ticketId={id} state={binding?.state}/>
+    {issueId && <section className="panel" aria-label="父 Issue">
+      <header className="panel-heading"><h2>父 Issue</h2></header>
+      <WorkItemRowLink id={issueId} title={issue?.title} status={issue?.status} href={viewHref('issue', issueId)} singleLine/>
+    </section>}
     <section className="panel related-resources">
       <h2>关联资源</h2>
       {bindingID && cleanup && <p role="status">{cleanup} · <a href={recordLink('session-bindings', bindingID)}>查看会话记录</a></p>}
-      {issueId && <WorkbenchLink kind="issue" variant="resource" href={viewHref('issue', issueId)}
-        label={`父 Issue · ${parentTitle}`} title={parentTitle}>父 Issue</WorkbenchLink>}
       <WorkbenchLink kind="record" variant="resource" label="查看完整记录" href={recordViewHref('tickets', id, { mode: 'records', returnTo: viewHref('ticket', id) })}>完整记录</WorkbenchLink>
       <WorkbenchLink kind="metrics" variant="resource" label="查看 Metrics" href={viewHref('metrics', '', { issueId, ticketId: id, returnTo: currentPath(), metric: 'mcp_rate', groupBy: 'role' })}>Metrics</WorkbenchLink>
       <TraceResource record={ticket} context={{ issueId, ticketId: id, returnTo: currentPath() }}/>
@@ -103,6 +108,9 @@ function TicketSidebar({ ticket, issue }: { ticket: Ticket; issue?: WorkbenchRow
 function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string; propertiesOnly: boolean }) {
   const record = useRecord<Ticket>('tickets/' + encodeURIComponent(id) + '?trace=true')
   const ticket = record.data
+  const binding = useRecord<SessionBinding>(ticket?.currentSessionBindingId
+    ? 'session-bindings/' + encodeURIComponent(ticket.currentSessionBindingId)
+    : '')
   const issue = useRecord<WorkbenchRow>(ticket?.issueId ? 'issues/' + encodeURIComponent(ticket.issueId) : '')
   const params = new URLSearchParams({ ticketId: id, order: 'newest', limit: '20', trace: 'true' })
   const sessionBindings = useFlowPages<SessionBinding>(propertiesOnly ? '' : 'session-bindings?' + params + '&preview=true')
@@ -115,12 +123,12 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
   const events = internalEvents.data || []
   const latest = events[0]
   const progress = latest && { action: eventAction(latest.kind, latest.sender.kind), createdAt: latest.createdAt }
-  const sidebar = ticket && <TicketSidebar ticket={ticket} issue={issue.data}/>
+  const sidebar = ticket && <TicketSidebar ticket={ticket} issue={issue.data} binding={binding.data}/>
   const body = ticket && !propertiesOnly && <>
     {sessionBindings.error && <p role="alert" className="read-error">
       会话记录读取失败 · {sessionBindings.error}{sessionBindings.data && ' · 快照已过时'}
     </p>}
-    <TicketFlow events={internalEvents} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings}/>
+    <TicketFlow events={internalEvents} ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings} binding={binding.data}/>
     {(events.length > 0 || internalEvents.next || internalEvents.error || !internalEvents.data) && <section className="panel paged-panel" aria-label="进展记录">
       <div className="panel-heading"><h2>进展记录</h2></div>
       {!internalEvents.data && !internalEvents.error && <p className="empty" role="status">正在读取进展…</p>}
@@ -145,7 +153,7 @@ function TicketDetail({ id, scope, propertiesOnly }: { id: string; scope: string
       {internalEvents.next && <Button variant="ghost" onClick={internalEvents.more} disabled={internalEvents.loading}>加载更早事件</Button>}
     </section>}
   </>
-  return <ObjectDetail view="ticket" id={id} record={ticket} scope={scope} propertiesOnly={propertiesOnly}
+  return <ObjectDetail view="ticket" id={id} record={ticket} binding={binding.data} scope={scope} propertiesOnly={propertiesOnly}
     workspace={ticket?.workspace || issue.data?.workspace} notice={notice} progress={progress} sidebar={sidebar}>
     {body}
   </ObjectDetail>

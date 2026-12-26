@@ -55,6 +55,20 @@ type Runtime struct {
 	Spec     RuntimeSpec   `json:"spec"`
 	Status   RuntimeStatus `json:"status"`
 }
+
+type RuntimeModelCatalogStatus string
+
+const (
+	RuntimeModelsAvailable   RuntimeModelCatalogStatus = "available"
+	RuntimeModelsUnsupported RuntimeModelCatalogStatus = "unsupported"
+	RuntimeModelsUnavailable RuntimeModelCatalogStatus = "unavailable"
+)
+
+type RuntimeModelCatalog struct {
+	Status RuntimeModelCatalogStatus `json:"status"`
+	Models []agent.Model             `json:"models,omitzero"`
+}
+
 type SessionSpec struct {
 	runtime.SessionSpec
 	Archived   bool   `json:"archived"`
@@ -204,8 +218,6 @@ type CredentialRotation struct {
 
 type SessionResume struct {
 	CredentialRotation *CredentialRotation `json:"credentialRotation,omitempty"`
-	// RequireUnarchived prevents automatic reconnect from restoring visibility.
-	RequireUnarchived bool `json:"requireUnarchived,omitempty"`
 	// SystemPrompt overrides the saved additional instructions for this attachment.
 	SystemPrompt *string        `json:"systemPrompt,omitempty"`
 	InitialInput *runtime.Input `json:"initialInput,omitempty"`

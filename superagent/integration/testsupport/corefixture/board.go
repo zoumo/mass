@@ -17,13 +17,16 @@ func SeedBoard(t *testing.T, fixture *Fixture) {
 	defer func() { require.NoError(t, db.Close()) }()
 	at := model.Now()
 	_, err = db.ExecContext(t.Context(), `
- INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES
- (?1,json_object('id','mass-i1','title','Board Issue','status','active','revision',1,'createdAt',?1),'board-issue',''),
- (?1,json_object('id','mass-i2','title','Board canceled Issue','status','canceled','revision',1,'createdAt',?1),'board-canceled','');
- INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES
- ('mass-i1',1,?1,json_object('id','mass-i1-t1','issueId','mass-i1','title','Board pending Ticket','status','pending','revision',1,'createdAt',?1),'board-pending',''),
- ('mass-i1',2,?1,json_object('id','mass-i1-t2','issueId','mass-i1','title','Board completed Ticket','status','completed','revision',1,'createdAt',?1),'board-completed',''),
- ('mass-i1',3,?1,json_object('id','mass-i1-t3','issueId','mass-i1','title','Board second pending Ticket','status','pending','revision',1,'createdAt',?1),'board-pending-2',''),
- ('mass-i2',1,?1,json_object('id','mass-i2-t1','issueId','mass-i2','title','Other Issue Ticket','status','blocked','revision',1,'createdAt',?1),'board-other','')`, at)
+ INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key) VALUES
+ ('issue',NULL,'Board Issue','','active',1,?1,?1,'board-issue'),
+ ('issue',NULL,'Board canceled Issue','','canceled',1,?1,?1,'board-canceled'),
+ ('ticket','mass-i1','Board pending Ticket','','pending',1,?1,?1,'board-pending'),
+ ('ticket','mass-i1','Board completed Ticket','','completed',1,?1,?1,'board-completed'),
+ ('ticket','mass-i1','Board second pending Ticket','','pending',1,?1,?1,'board-pending-2'),
+ ('ticket','mass-i2','Other Issue Ticket','','blocked',1,?1,?1,'board-other'),
+ ('issue',NULL,'Paged parent','','active',1,?1,?1,'board-parent');
+ WITH RECURSIVE children(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM children WHERE n<51)
+ INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key)
+ SELECT 'ticket','mass-i7','Paged child '||n,'','canceled',7,'2025-01-01','2025-01-01','paged-'||n FROM children`, at)
 	require.NoError(t, err)
 }

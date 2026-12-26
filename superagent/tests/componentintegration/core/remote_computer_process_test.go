@@ -46,7 +46,7 @@ func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeS
 	config, ok := peer.nativeConfigs.Load(binding.SessionID)
 	require.True(t, ok)
 	expected := nativeSubmitConfig{
-		Effort: binding.Effort, Elicitation: new(false),
+		Effort: binding.Config.Effort, Elicitation: new(false),
 		ShellTool: new(false), ViewImage: new(false), ImageGeneration: new(false),
 	}
 	if binding.Role == "issue" {
@@ -81,19 +81,13 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	file, err := os.ReadFile(f.Config)
 	require.NoError(t, err)
 
-	// Initialize the Router binding with the old config. Core has never sent a
-	// create for it, so the first process can adopt the new config in place.
+	// Reserve the Router binding before enabling remote computer access.
+	// The first process creates the Session using the new configuration.
 	c, err := coreserver.LoadConfig(f.Config)
 	require.NoError(t, err)
 	store, err := coreserver.OpenStore(t.Context(), c, coreserver.TelemetryOptions{})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
-	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET spec=json_set(spec,
-		'$.mcpServers[0].name','other-service','$.mcpServers[0].url','https://other.example.com/mcp') WHERE role='router'`)
-	require.NoError(t, err)
-	require.NoError(t, db.Close())
 	config := string(file) + fmt.Sprintf(corefixture.RemoteComputerFixture, "http://127.0.0.1:1")
 	corefixture.WriteFile(t, f.Config, config)
 	p := f.Start()
@@ -244,8 +238,6 @@ func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.C
 		Metadata: resource.Metadata{Namespace: binding.Namespace, Name: binding.Name},
 		Spec:     spec,
 	}, &legacy))
-	body, err := json.Marshal(spec)
-	require.NoError(t, err)
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
 	defer db.Close()
@@ -256,10 +248,11 @@ func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.C
 	var token string
 	require.NoError(t, tx.QueryRowContext(t.Context(), "DELETE FROM session_bindings WHERE id=? RETURNING token", binding.ID).Scan(&token))
 	binding.Name, binding.SessionID, binding.SessionUID = legacy.Metadata.Name, legacy.Status.SessionID, legacy.Metadata.UID
+	binding.CreationDigest, binding.IdentityDigest = sessionpkg.SpecDigest(spec, false), sessionpkg.SpecDigest(spec, true)
 	raw, err := json.Marshal(binding)
 	require.NoError(t, err)
-	_, err = tx.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
- VALUES(?,?,?,?,?,?,?,?,?)`, binding.ID, binding.Role, binding.OwnerID, binding.Generation, binding.CreatedAt, token, body, binding.State, raw)
+	_, err = tx.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,state,body)
+ VALUES(?,?,?,?,?,?,?,?)`, binding.ID, binding.Role, binding.OwnerID, binding.Generation, binding.CreatedAt, token, binding.State, raw)
 	require.NoError(t, err)
 	err = tx.Commit()
 	require.NoError(t, err)

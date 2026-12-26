@@ -11,7 +11,7 @@ import (
 )
 
 // Seek the partial index for both completion and cancellation.
-const unfinishedTicketsInIssue = "FROM tickets INDEXED BY tickets_unfinished WHERE issue_id=? AND " + unfinishedTicket
+const unfinishedTicketsInIssue = "FROM work_items INDEXED BY work_items_unfinished WHERE type='ticket' AND parent_id=? AND " + unfinishedTicket
 
 // sessionpkg.BindingClose records verified resource release separately from observation of
 // a particular native turn. Never infer a turn outcome from this resource fact.
@@ -68,6 +68,7 @@ func (s *Store) finishIssueTickets(ctx context.Context, tx *sql.Tx, issueID, sta
 
 func retireBinding(b *sessionpkg.SessionBinding, at string) {
 	b.State, b.NextAttemptAt, b.RetiredAt, b.RetiredReason = "revoked", "", at, "replaced"
+	b.ConfigChange = nil
 	if participantReplacement(b.Role) && b.Close != nil && b.SessionUID != "" && b.Archive == nil {
 		b.Archive = &sessionpkg.BindingArchive{OperationID: "retired:" + b.ID, NextAttemptAt: at}
 	}

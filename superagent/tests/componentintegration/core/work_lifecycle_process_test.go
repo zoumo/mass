@@ -309,8 +309,19 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	ticket := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "lifecycle-ticket")).Ticket
 	dependent := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "lifecycle-dependency")).Ticket
 	dependent = block(t, issue, dependent, "set-dependency", "Waiting for input")
+	dependentBinding := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+dependent.CurrentSessionBindingID)
+	require.Equal(t, dependent.ID, dependentBinding.OwnerID)
+	require.Equal(t, 1, dependentBinding.Generation)
+	require.Equal(t, "unassigned", dependentBinding.State)
+	require.Empty(t, dependentBinding.SessionUID)
+	require.False(t, dependentBinding.PreparationStarted)
 	completed := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "existing-result")).Ticket
+	completedBindingID := completed.CurrentSessionBindingID
 	completed = mcpWork[ticketpkg.WorkReceipt](t, issue, "complete_ticket", ticketpkg.TicketRequest{OperationID: "accept-existing", TicketID: completed.ID, ExpectedRevision: completed.Revision, Content: corefixture.WorkContent("Done"), Refs: corefixture.MessageRefs(source.MessageID)}).Ticket
+	retiredBeforeStart := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+completedBindingID)
+	require.Equal(t, completed.ID, retiredBeforeStart.OwnerID)
+	require.Equal(t, "unassigned_terminal", retiredBeforeStart.RetiredReason)
+	require.Empty(t, retiredBeforeStart.SessionUID)
 
 	start := corefixture.StartRequest("first-start", ticket)
 	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", start)
@@ -341,7 +352,17 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	require.Equal(t, work, mcpWork[ticketpkg.WorkReceipt](t, issue, "send_to_ticket", start))
 	nextStart := corefixture.StartRequest("second-start", reopened.Ticket)
 	mcpWorkError(t, ticketMCP, "get_ticket", "stale_binding", struct{}{})
-	require.Len(t, ticketBindings(t, p), 1)
+	ticketBindingIDs := func() []string {
+		t.Helper()
+		var ids []string
+		for _, binding := range ticketBindings(t, p) {
+			if binding.OwnerID == ticket.ID {
+				ids = append(ids, binding.ID)
+			}
+		}
+		return ids
+	}
+	require.Equal(t, []string{x.ID}, ticketBindingIDs())
 	require.Equal(t, dependent, corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+dependent.ID))
 	inFlight.accept()
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, x.StartEventID, "superseded").SentAt)
@@ -519,7 +540,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	require.Equal(t, oldIssue.Revision+1, reopenedIssue.Revision)
 	require.Equal(t, []scheduledtask.ScheduledTask{sleepingTask}, listIssueScheduledTasks(t, newOwner))
 	require.Equal(t, "canceled", corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+ticket.ID).Status)
-	require.Len(t, ticketBindings(t, p), 2)
+	require.ElementsMatch(t, []string{x.ID, nextBinding.ID}, ticketBindingIDs())
 	mcpWorkError(t, issue, "create_ticket", "stale_binding", corefixture.TicketInput(f.Dir, "old-delayed-command"))
 	oldTicket := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+ticket.ID)
 	openedTicket := mcpWork[ticketpkg.WorkReceipt](t, newOwner, "reopen_ticket", reopenRequest("reopen-after-issue", oldTicket))
@@ -828,8 +849,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	require.NotEqual(t, fresh.SessionID, reviewBinding.SessionID)
 	require.NotEqual(t, fresh.SessionUID, reviewBinding.SessionUID)
 	require.False(t, reviewBinding.HandoffPending)
-	require.Equal(t, corefixture.ReviewModel, reviewBinding.ExecutionProfile)
-	require.Equal(t, corefixture.ReviewModel, review.Ticket.ExecutionProfile)
+	require.Equal(t, corefixture.ReviewModel, bindingProfile(reviewBinding))
 	var reviewSession resource.Session
 	require.NoError(t, c.GetSession(t.Context(), resource.SessionRef{SessionID: reviewBinding.SessionID}, &reviewSession))
 	require.Equal(t, &runtime.InitialSessionConfig{Model: corefixture.ReviewModel.Model, PermissionPreset: agent.PermissionPresetFullAccess}, reviewSession.Spec.Config)
@@ -837,7 +857,7 @@ func TestBindingClaudeReusesClosedSessionWithStableMCP(t *testing.T) {
 	require.Equal(t, &agent.EffectiveTools{}, reviewSession.Status.EffectiveTools)
 	historical := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+next.SessionBinding.ID)
 	require.Equal(t, fresh.SessionID, historical.SessionID)
-	require.Equal(t, corefixture.TicketModel, historical.ExecutionProfile)
+	require.Equal(t, corefixture.TicketModel, bindingProfile(historical))
 	t.Logf("Claude native PID %d exited before offline readback. Matching parameters resumed the same Session with the same HTTP MCP token, and a new profile created a separate Session.", nativePID)
 
 	reviewStart := corefixture.WaitWorkEvent(t, p, review.SessionBinding.StartEventID, "sent")
@@ -908,12 +928,25 @@ func testIssueCancelRollback(t *testing.T, status string) {
 	dependent := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-dependent")).Ticket
 	dependent = block(t, issue, dependent, "block-on-active", "Waiting for input")
 	pending := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-pending")).Ticket
+	var unassigned []sessionpkg.SessionBinding
+	for _, item := range []ticketpkg.Ticket{dependent, pending} {
+		require.NotEmpty(t, item.CurrentSessionBindingID)
+		before := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+item.CurrentSessionBindingID)
+		require.Equal(t, item.ID, before.OwnerID)
+		require.Equal(t, "unassigned", before.State)
+		require.Empty(t, before.SessionUID)
+		require.Nil(t, before.Stop)
+		unassigned = append(unassigned, before)
+	}
 	mcpWorkError(t, issue, "complete_issue", "not_found", corefixture.CompleteIssue("unfinished", original.Revision, "notes.txt"))
 
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
 	defer db.Close()
-	_, err = db.ExecContext(t.Context(), `CREATE TRIGGER reject_cancel BEFORE INSERT ON internal_events WHEN NEW.kind='ticket_canceled' BEGIN SELECT RAISE(ABORT,'cancel'); END`)
+	// Fail on the third cancellation event, after all three Ticket updates.
+	_, err = db.ExecContext(t.Context(), `CREATE TRIGGER reject_cancel BEFORE INSERT ON internal_events
+ WHEN NEW.kind='ticket_canceled' AND (SELECT COUNT(*) FROM internal_events WHERE kind='ticket_canceled')=2
+ BEGIN SELECT RAISE(ABORT,'cancel'); END`)
 	require.NoError(t, err)
 	cancel := corefixture.CancelIssue("cancel-issue-at-once", original.Revision)
 	mcpWorkError(t, issue, "cancel_issue", "unavailable", cancel)
@@ -928,6 +961,9 @@ func testIssueCancelRollback(t *testing.T, status string) {
 		require.NotEqual(t, "revoked", current.State)
 		require.Nil(t, current.Stop)
 	}
+	for _, before := range unassigned {
+		require.Equal(t, before, corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+before.ID))
+	}
 	require.Empty(t, internalRows(t, f, "kind IN ('ticket_canceled','issue_canceled')"))
 
 	canceled := mcpWork[issuepkg.Issue](t, issue, "cancel_issue", cancel)
@@ -937,8 +973,23 @@ func testIssueCancelRollback(t *testing.T, status string) {
 		after := corefixture.ReadRecord[ticketpkg.Ticket](t, p, "tickets/"+before.ID)
 		require.Equal(t, "canceled", after.Status)
 		require.Equal(t, before.Revision+1, after.Revision)
-		require.Equal(t, *after.StatusContent, *canceled.StatusContent)
-		require.Equal(t, before.CurrentSessionBindingID, after.CurrentSessionBindingID)
+		require.Equal(t, canceled.StatusContent, after.StatusContent)
+		if before.ID == active.ID {
+			require.Equal(t, started.SessionBinding.ID, after.CurrentSessionBindingID)
+		} else {
+			require.Empty(t, after.CurrentSessionBindingID)
+		}
+	}
+	for _, before := range unassigned {
+		retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+before.ID)
+		require.Equal(t, before.ID, retired.ID)
+		require.Equal(t, before.OwnerID, retired.OwnerID)
+		require.Equal(t, before.Generation, retired.Generation)
+		require.Equal(t, "revoked", retired.State)
+		require.NotEmpty(t, retired.RetiredAt)
+		require.Equal(t, "unassigned_terminal", retired.RetiredReason)
+		require.Empty(t, retired.SessionUID)
+		require.Nil(t, retired.Stop)
 	}
 	for _, id := range []string{binding.ID, started.SessionBinding.ID} {
 		retired := corefixture.ReadRecord[sessionpkg.SessionBinding](t, p, "session-bindings/"+id)

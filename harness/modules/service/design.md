@@ -5,7 +5,7 @@ description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-18T12:50:59+08:00"
+  at: "2026-12-26T00:19:30+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -36,7 +36,7 @@ Service 使用持久 Session 和 SDK 的恢复结果，不维护额外的来源�
 
 | 声明 | 内容 |
 |---|---|
-| [RuntimeService](runtime-service.tsp) | Runtime 资源创建、查询、更新、删除与启停编排 |
+| [RuntimeService](runtime-service.tsp) | Runtime 资源管理、启停编排与[模型发现](#runtime-模型发现) |
 | [SessionService](session-service.tsp) | 全量 Session 目录、生命周期、输入、交互、历史和观察 |
 | [运行时事件](../runtime/session-events.tsp) | 实时与历史共用的事件信封、type/payload 联合与顶层扩展 map |
 | [models.tsp](models.tsp) | 资源、Metadata、名称引用、查询与分页 |
@@ -49,7 +49,7 @@ Service 使用持久 Session 和 SDK 的恢复结果，不维护额外的来源�
 
 ## 对外保证与 seam
 
-RuntimeService 返回 Runtime 资源快照。getRuntime 和 listRuntimes 不启动 Agent。listRuntimes 按 type 和 state 取交集，按名称升序返回全部匹配资源。Session 列表和历史查询分别分页。
+RuntimeService 的资源查询返回 Runtime 资源快照。getRuntime 和 listRuntimes 不启动 Agent。listRuntimes 按 type 和 state 取交集，按名称升序返回全部匹配资源。Session 列表和历史查询分别分页。
 
 按名称或 ID 解析目标属于 Service 模块。普通操作与 subscribeEvents 的 SessionRef 支持互斥的 {namespace, name} 与 {sessionId}；两者解析到同一持久身份和通道。面向控制聊天补发的 subscribeChatEvents 仅接受 {sessionId}，避免同名不同 Session 误领待答交互。停止实例不删除会话，断线也不删除目录。目录读取失败必须明确失败，不能把部分列表当作全量结果。
 
@@ -92,20 +92,32 @@ Service 在持久写入前校验 Runtime spec 的 Session 默认值。完整归�
 ## 状态与配置生效
 
 1. createRuntime 通过 MetaStore 保存配置，由 MetaStore 初始化 generation 为 1；尚未启动时没有 appliedGeneration。
-2. Runtime 采用按需启动：createSession 和 resumeSession 在业务校验通过后自动启动所属 Runtime，调用者无需先调用 startRuntime。显式 startRuntime 保留；两种入口共用按 Runtime 名称串行协调的启动流程，原子捕获 type/config/generation，调用 RuntimeRegistry.create(type, name, config) 构造 Core，由 Service 登记本次运行绑定，再调用 Core.start。Session 默认值不进入本次类型配置快照。成功后记录所捕获的 appliedGeneration 和实际能力。
+2. createSession 和 resumeSession 在业务校验通过后自动启动所属 Runtime；listRuntimeModels 也按需启动目标 Runtime。它们与显式 startRuntime 共用按 Runtime 名称串行协调的启动流程，原子捕获 type/config/generation，调用 RuntimeRegistry.create(type, name, config) 构造 Core，由 Service 登记本次运行绑定，再调用 Core.start。Session 默认值不进入本次类型配置快照。成功后记录所捕获的 appliedGeneration 和实际能力。
 3. 启动中更新只改变期望 spec。已运行时再次 start 返回当前资源，不热更新、不创建第二个 Core；新 Session 复用旧运行的类型配置快照，但 create/resume/load 仍读取最新持久 Runtime spec 中的 Session 默认值。
 4. 应用新配置必须先完成停止，再启动。停止中仍可保存新 spec；清理使用原 Core、原类型和原配置。
 5. 确认停止后清除当前 appliedGeneration 与能力；结果未知时保留最后确认事实和原操作责任。
 
 Session 默认值的生效独立于 Runtime 运行代际。createSession、resumeSession 和 loadSession 在确定当前运行绑定后读取最新 Runtime spec，并合并 tools 和 mcpServers。createSession 还会在 Session 省略预设时应用非空的 Runtime permissionPreset，并将该值保存在 Session 初始配置中。已有 Session 无需改写或重启。
 
-并发创建、恢复和显式启动共享同一次启动及其结果，不构造第二个 Core。启动失败时，本次 Session 操作失败，不继续调用原生 open/resume；未知结果不自动重试。停止栅栏建立后不允许按需启动绕过栅栏或自动重开接纳；与停止并发的 Session 操作须重新确认目标运行可接纳。正常完成停止后，后续新的创建或恢复请求可以按最新配置再次按需启动。
+并发创建、恢复、模型发现和显式启动共享同一次启动及其结果，不构造第二个 Core。启动失败时，相关请求失败，不继续调用原生 open、resume 或模型发现；未知结果不自动重试。停止栅栏建立后不允许按需启动绕过栅栏或自动重开接纳；与停止并发的操作须重新确认目标运行可接纳。正常完成停止后，后续按需启动使用最新配置。
 
-按需启动只适用于 createSession 和 resumeSession；不自动恢复该 Runtime 下的其他 Session。createRuntime、配置更新、get/list、历史读取和实时订阅均不触发启动。sendPrompt、回答和取消要求已有有效的 Session 运行，不隐式恢复离线会话。显式 loadSession 仍按其独立合同要求 Runtime 已启动。
+按需启动不自动恢复该 Runtime 下的其他 Session。createRuntime、配置更新、资源 get/list、历史读取和实时订阅均不触发启动。sendPrompt、回答和取消要求已有有效的 Session 运行，不隐式恢复离线会话。显式 loadSession 仍按其独立合同要求 Runtime 已启动。
 
 Service 独占维护 Runtime 名称 → 当前运行绑定的映射，保留原 Core、配置快照与原操作关联；RuntimeRegistry 仅登记构造结果。Core 不接收 generation，也不返回资源状态；Session.status.runtimeGeneration 由 Service 模块从此绑定读取，不能取最新期望 generation。Session 自身 appliedGeneration 另行记录，二者不等同。
 
 例如期望版本为 4，而当前 Core 使用版本 3，则 Runtime 的 generation/appliedGeneration 为 4/3。版本一致不代表运行健康。RuntimeConfig 更新后按最新配置启动新运行，由 SDK 按持久会话 ID、目录与当前配置恢复原会话，MASS 不额外比较新旧类型配置快照；tools 与 mcpServers 的更新也不进入该运行快照，而是在下一次 Session 打开时重新合并。
+
+## Runtime 模型发现
+
+`listRuntimeModels` 按 Runtime 名称使用既有访问控制与启动流程，启动成功后只查询已生效绑定的 [Core 可选能力](../runtime/design.md#原生模型发现)。运行中修改期望配置不改变查询目标；停止并重启后使用新 Core。该调用不创建业务 Session、不发送 prompt，也不因目录为空、不可用或查询取消而主动停止已启动的 Runtime。停止封闭新查询并在释放原 Core 前等已接纳查询退出；查询不改绑到后续运行。
+
+| `RuntimeModelCatalog.status` | 含义 |
+|---|---|
+| `available` | 原生查询成功，必带 `models`；空目录返回 `[]`。 |
+| `unsupported` | 当前 Core 没有模型发现能力，或 SDK 返回 `unsupported/list_models_unsupported`；省略 `models`。 |
+| `unavailable` | SDK 返回 `unavailable/list_models_unavailable`，无法取得原生目录；省略 `models`。 |
+
+只将上述模型发现错误映射为目录状态；参数、鉴权、资源、启动或停止、基础设施和取消仍按原有错误语义处理。结果和公开错误不暴露原生诊断或秘密。省略 `refresh` 等同 `false`；Service 仅透传刷新选项，不另行缓存或持久化目录。资源状态、Bootstrap、显式启动和业务 Session 操作均不枚举模型。目录用于发现，不限制手动填写模型。
 
 ## 资源状态
 
@@ -131,7 +143,7 @@ Service 在开放业务接口前，通过 MetaStore 完成状态校正；不由 
 
 正常应用 shutdown 在完成事实排空和资源释放后，将已关闭 Session 记录为 offline，不创建用户请求的 close 历史或保留旧运行控制。异常退出后，即使旧状态是 idle，也不能仅因本地连接消失便断言原生工作或资源已释放。未知责任需要显式接管，不能直接按 offline 执行冲突恢复；本轮不新增独立跨重启结算 API。
 
-Runtime 同样不能沿用旧 running 作为当前可用证明。已确认停止的保留 stopped；旧 starting/running/stopping 或已有不确定责任的校正为 unknown。Service 当前运行映射为空不证明旧运行资源释放。冷进程没有该 Runtime 的当前运行映射时，显式 start/resume 可以把持久 unknown 视为旧本地 owner 已不可达并建立新 Core；该动作不证明旧 provider 工作或后端资源已经结束。同一进程已有运行绑定或未结算责任时仍不能重建。
+Runtime 同样不能沿用旧 running 作为当前可用证明。已确认停止的保留 stopped；旧 starting/running/stopping 或已有不确定责任的校正为 unknown。Service 当前运行映射为空不证明旧运行资源释放。冷进程没有该 Runtime 的当前运行映射时，显式 start/resume 或 listRuntimeModels 可以把持久 unknown 视为旧本地 owner 已不可达并建立新 Core；该动作不证明旧 provider 工作或后端资源已经结束。同一进程已有运行绑定或未结算责任时仍不能重建。
 
 缺少释放证明时保留最后确认的版本、能力作为旧观察。它们和历史交互都不能授予当前执行许可，显式操作仍须满足 [Session 准入](session.md#显式恢复与输入准入)。
 
@@ -139,7 +151,7 @@ Runtime 同样不能沿用旧 running 作为当前可用证明。已确认停止
 
 Service 通过 RuntimeRegistry.create 构造 Core，并在自己的当前运行映射中登记本次运行绑定；后续查找只读取此映射。Registry 维护工厂与已登记的 Core。Service 按名称串行协调实例生命周期并固定原 Core；start 才取得进程或连接。启动明确失败且无遗留资源才移除本次绑定；结果未知保留原绑定与操作责任，迟到清理不能移除后来建立的运行。
 
-SessionService 按 Session.spec.runtimeRef 定位所属 Runtime；创建和恢复在校验后按需启动，再通过运行绑定取得 Core。已有运行复用原配置和 Core，不因新请求热更新。查询、历史读取和订阅绝不隐式激活。原操作在副作用前关联，调用超时不解除资源责任。
+SessionService 按 Session.spec.runtimeRef 定位所属 Runtime；创建和恢复在校验后按需启动，再通过运行绑定取得 Core。已有运行复用原配置和 Core，不因新请求热更新。资源查询、历史读取和订阅绝不隐式激活。原操作在副作用前关联，调用超时不解除资源责任。
 
 Core 管理原生连接，Service 持有每次附着的 Session 和事件来源。close 后需结算全部已接纳操作与核心事实；SDK 失败或无法确认的结果继续归原 close 责任管理，不能移除预留后自动重试。
 
@@ -149,9 +161,9 @@ Core 管理原生连接，Service 持有每次附着的 Session 和事件来源�
 
 完整停止流程由 Service 内部的同一停止操作拥有，RuntimeService 和 SessionService 是同一 Module 的两组公共能力。调用者只调用 stopRuntime；组装层只注入依赖，不传递 barrier、排空证明或驱动分阶段停止。以下行为及完成条件是合同，不固定内部对象之间的调用结构：
 
-1. 原子封闭该实例的新激活、创建、恢复、load、输入和交互回答，覆盖尚无 sessionId 的在途创建。
+1. 原子封闭该实例的新激活、模型发现、创建、恢复、load、输入和交互回答，覆盖尚无 sessionId 的在途创建。
 2. SessionService 处理全部会话及在途操作，包含 load 预留与回放；依次封闭写入，调用对应 RuntimeSession.close 或 cancelHistoryLoad，提交已接纳事实并结算内部使用责任。
-3. 会话及原操作排空确定完成后调用原 Core.stop；停止期间持续接收最终事件，并再次确认 Service 的历史提交和实时发布待办均已结算。Core 有未结算执行时仍拒绝停止，不能绕过安全检查。
+3. 会话、模型发现及其他原操作排空确定完成后调用原 Core.stop；停止期间持续接收最终事件，并再次确认 Service 的历史提交和实时发布待办均已结算。Core 有未结算执行时仍拒绝停止，不能绕过安全检查。
 4. 只有实际运行资源释放和最终事件结算都得到确认，才由 Service 移除原运行绑定、更新 Runtime 状态并公开停止成功。同名串行协调持续到移除完成，旧清理不能误删新绑定。
 
 barrier、排空证明或其他协调手段可作为 Service 的 internal seam，由 Implementation 自行选择，不要求各语言实现固定的 beginStop/drainRuntimeSessions/finishStop Interface。
@@ -181,11 +193,12 @@ OperationError 共享 code、reason、message 三个字段。code=outcome_unknow
 - 归档标记跨重启保留。已归档 Session 参加启动校正，并继续约束所属 Runtime 的删除。
 - 并发启动只有一个运行所有者；更新与启动并发不会误报 appliedGeneration。
 - 停止状态下直接创建或恢复 Session，自动启动所属 Runtime；并发请求共用一次启动，其他 Runtime 和 Session 不被自动激活。
-- 启动失败不调用原生 open/resume；同一进程停止中、已有运行绑定或未结算资源时不绕过栅栏、不自动重试。冷进程无当前运行映射的 unknown Runtime 只由显式 start/resume 接管。
-- 服务重启不启动 Runtime 或 Session。持久运行状态 `status.state` 为 `archived` 时启动失败。其他未识别的状态和缺少结算证明的旧在线状态校正为 `unknown`。冷进程无当前运行映射的 `unknown` Runtime 可由显式 start/resume 建立新 Core，`unknown` Session 随即可恢复。resume 失败时保持 `unknown`。已有运行绑定或未结算责任时仍拒绝。
+- 启动失败不调用原生 open/resume 或模型发现；同一进程停止中、已有运行绑定或未结算资源时不绕过栅栏、不自动重试。
+- 服务重启不启动 Runtime 或 Session。持久运行状态 `status.state` 为 `archived` 时启动失败。其他未识别的状态和缺少结算证明的旧在线状态校正为 `unknown`。冷进程无当前运行映射的 `unknown` Runtime 可按冷启动规则建立新 Core；模型发现不恢复 `unknown` Session，resume 失败时 Session 保持 `unknown`。已有运行绑定或未结算责任时仍拒绝。
 - SessionQuery.state=archived 被拒绝，不返回空页或兼容别名。
 - 启动校正和默认 Runtime 登记完成后开放业务接口。启动登记补齐缺项，保留同名资源的身份、spec 和 generation。
 - 运行中更新不替换 Core；停止使用原 Core 并保留未确定责任。
+- 通过受控的原生协议对端验证：冷态模型发现只启动一个 Runtime，不创建 Session；普通重复与并发查询共用 SDK 快照或在途探测，刷新失败保留上次成功值；三态与操作错误互不替代。运行中更新仍查原 Core，停止等已接纳查询退出，重启隔离旧目录并释放原运行资源。
 - Runtime 更新 tools/mcpServers 不需要重启；下一次 create/resume/load 使用新默认值，已打开 Session 不变。
 - 新建 Session 保存应用的权限预设，恢复使用保存的初始配置。Session spec 省略每次打开时合并的 Runtime 默认 tools 和 mcpServers。
 - Session 按 runtimeRef 名称定位 Runtime，不比较 Runtime uid；恢复由 SDK 按持久身份与当前配置接管同一原生会话，不重放业务动作。

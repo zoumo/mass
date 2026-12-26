@@ -1,3 +1,5 @@
+import type { BindingConfiguration } from '../../workbench'
+
 export type SessionEvent = {
   eventId: string
   sessionId: string
@@ -32,7 +34,7 @@ export function canOpenChat(binding: Binding) {
   return binding.state === 'ready' || (binding.state === 'pending' && binding.lastError === 'session_archived')
 }
 
-export type SessionWorkspaceEntry = Binding & {
+export type SessionWorkspaceEntry = Binding & BindingConfiguration & {
   role: 'router' | 'issue' | 'ticket'
   ownerTitle: string
   issueId: string

@@ -84,7 +84,7 @@ test('Trace restores waterfall controls and reveals a filtered parent without ex
 test('Trace restores the source filter and a new query uses its own event context', async ({ page }) => {
   await serveTraces(page)
   await page.route('**/internal-events/new-event?*', route => route.fulfill({ json: { issueId: 'mass-i2' } }))
-  await page.goto('/console/trace?' + new URLSearchParams({ id: traceId, issueId: 'mass-i1', ticketId: 'mass-i1-t1', returnTo: issuePath }))
+  await page.goto('/console/trace?' + new URLSearchParams({ id: traceId, issueId: 'mass-i1', ticketId: 'mass-i1-t4', returnTo: issuePath }))
   const overview = page.getByRole('region', { name: 'Trace 概览' })
   const issue = overview.getByRole('link', { name: 'Issue · mass-i1' })
   await expect(issue).toBeVisible()
@@ -140,11 +140,11 @@ test('Trace links from Issue activity and old bookmarks return to the source Iss
 })
 
 test('Metrics opens the matching source directly and ignores unrelated or external targets', async ({ page }) => {
-  const ticketPath = '/console/ticket?id=mass-i1-t1&issueId=mass-i1&filter=current'
+  const ticketPath = '/console/ticket?id=mass-i1-t4&issueId=mass-i1&filter=current'
   const context = page.getByRole('region', { name: 'Metrics 上下文' })
   const issue = context.getByRole('link', { name: /^Issue ·/ })
   const ticket = context.getByRole('link', { name: /^Ticket ·/ })
-  const open = (returnTo: string) => page.goto('/console/metrics?' + new URLSearchParams({ issueId: 'mass-i1', ticketId: 'mass-i1-t1', returnTo }))
+  const open = (returnTo: string) => page.goto('/console/metrics?' + new URLSearchParams({ issueId: 'mass-i1', ticketId: 'mass-i1-t4', returnTo }))
   await open(ticketPath)
   await expect(ticket).toHaveAttribute('href', ticketPath)
   await expect(issue).toHaveAttribute('href', /^\/console\/issue\?id=mass-i1(&|$)/)

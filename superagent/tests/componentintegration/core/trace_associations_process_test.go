@@ -57,15 +57,14 @@ func TestTraceAssociationsOnCurrentSchema(t *testing.T) {
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?mode=ro&_pragma=busy_timeout(1000)")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	var tables, schemaVersion int
-	checkSchema := func(expectedTables int) {
+	checkSchema := func(traceTablePresent bool) {
 		t.Helper()
+		var schemaVersion int
 		require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&schemaVersion))
-		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&tables))
 		require.Equal(t, currentCoreSchemaVersion, schemaVersion)
-		require.Equal(t, expectedTables, tables)
+		assertCoreSchemaTables(t, db, traceTablePresent)
 	}
-	checkSchema(9)
+	checkSchema(false)
 
 	receiver, _ := corefixture.OTLPReceiver(t, "")
 	p = f.Start(corefixture.TraceTestEnv(receiver.URL)...)
@@ -74,13 +73,14 @@ func TestTraceAssociationsOnCurrentSchema(t *testing.T) {
 	original := observedTraces(t, p, "trigger-messages", saved.MessageID)
 	require.Len(t, original, 1)
 	require.Equal(t, "admission", original[0].Phase)
-	checkSchema(10)
+	checkSchema(true)
 	var persisted string
 	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT traceparent FROM trace_associations WHERE collection='messages' AND object_id=?", saved.MessageID).Scan(&persisted))
 	require.Contains(t, persisted, original[0].TraceID)
 	p.Stop(t, false)
 
 	p = f.Start()
+	checkSchema(true)
 	replay := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("after-tracing"))
 	require.True(t, replay.Duplicate)
 	require.Equal(t, saved.MessageID, replay.MessageID)

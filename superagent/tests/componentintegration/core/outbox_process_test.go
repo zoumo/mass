@@ -436,7 +436,7 @@ func TestOutboxPermanentFailureAfterIssueStatusChange(t *testing.T) {
 						"operationId": recovery.OperationID, "mode": recovery.Mode, "reconciliation": recovery.Reconciliation,
 						"acceptPossibleDuplicate": recovery.AcceptPossibleDuplicate, "stopRuntime": recovery.StopRuntime,
 					})
-					return code != http.StatusConflict || !strings.Contains(string(body), "Core has Session operations in flight")
+					return corefixture.RecoveryContention(code, body) == ""
 				}, 8*time.Second, 25*time.Millisecond, "Runtime operation did not settle")
 				require.Equal(t, http.StatusOK, code, "%s", body)
 				var restored sessionpkg.Recovery

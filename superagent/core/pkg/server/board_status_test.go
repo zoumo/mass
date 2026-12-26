@@ -23,11 +23,9 @@ func boardTestExec(t *testing.T, store *Store, statement string, args ...any) {
 
 func seedBoardStatusTest(t *testing.T, store *Store, issueStatus, ticketStatus string) {
 	t.Helper()
-	boardTestExec(t, store, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
- VALUES(?1,json_object('id','mass-i1','status',?2,'revision',1,'createdAt',?1),'issue','')`, model.Now(), issueStatus)
-	boardTestExec(t, store, `INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,?1,json_object('id','mass-i1-t1','issueId','mass-i1','status',?2,'revision',1,'createdAt',?1,
- 'statusContent',json('{"type":"markdown","data":{"text":"previous explanation"}}')),'ticket','')`, model.Now(), ticketStatus)
+	boardTestExec(t, store, `INSERT INTO work_items(type,parent_id,title,workspace,status,revision,created_at,updated_at,creation_key,status_content) VALUES
+ ('issue',NULL,'','',?2,1,?1,?1,'issue',NULL),
+ ('ticket','mass-i1','','',?3,1,?1,?1,'ticket','{"type":"markdown","data":{"text":"previous explanation"}}')`, model.Now(), issueStatus, ticketStatus)
 }
 
 func TestBoardStatusSameOriginAndInvalidRequests(t *testing.T) {
@@ -65,7 +63,7 @@ func TestBoardStatusSameOriginAndInvalidRequests(t *testing.T) {
 	require.Equal(t, 400, status)
 	status, _ = post(issuePath, "", endpoint.URL, "same-origin", strings.Replace(active, "active", "blocked", 1))
 	require.Equal(t, 409, status)
-	status, body := post("tickets/mass-i1-t1", "", endpoint.URL, "same-origin", active)
+	status, body := post("tickets/mass-i1-t2", "", endpoint.URL, "same-origin", active)
 	require.Equal(t, 409, status, "%s", body)
 	require.Contains(t, body, "parent Issue")
 	status, body = post(issuePath, "", endpoint.URL, "same-origin", active)
@@ -75,7 +73,7 @@ func TestBoardStatusSameOriginAndInvalidRequests(t *testing.T) {
 	var eventCount int
 	require.NoError(t, server.store.database().QueryRowContext(t.Context(), "SELECT count(*) FROM internal_events").Scan(&eventCount))
 	require.Equal(t, 1, eventCount)
-	status, _, bodyBytes := resourceRequest(t, endpoint.URL, http.MethodGet, APIPrefix+"/tickets/mass-i1-t1")
+	status, _, bodyBytes := resourceRequest(t, endpoint.URL, http.MethodGet, APIPrefix+"/tickets/mass-i1-t2")
 	require.Equal(t, 200, status)
 	require.Contains(t, string(bodyBytes), `"status":"canceled"`)
 }
@@ -87,11 +85,11 @@ func TestBoardConcurrentReplayAndAtomicEventFailure(t *testing.T) {
 	boardTestExec(t, store, `CREATE TRIGGER reject_board_event BEFORE INSERT ON internal_events
  WHEN NEW.kind='ticket_activated' BEGIN SELECT raise(ABORT, 'board event write failed'); END`)
 	request := boardStatusRequest{TargetStatus: "active", ExpectedRevision: 1, OperationID: "winner"}
-	_, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t1", request)
+	_, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t2", request)
 	require.Equal(t, "unavailable", errorCode(err))
 	var status string
 	var revision int
-	require.NoError(t, store.database().QueryRowContext(t.Context(), "SELECT body->>'$.status', body->>'$.revision' FROM tickets").Scan(&status, &revision))
+	require.NoError(t, store.database().QueryRowContext(t.Context(), "SELECT status, revision FROM work_items WHERE type='ticket'").Scan(&status, &revision))
 	require.Equal(t, "pending", status)
 	require.Equal(t, 1, revision)
 	boardTestExec(t, store, "DROP TRIGGER reject_board_event")
@@ -105,7 +103,7 @@ func TestBoardConcurrentReplayAndAtomicEventFailure(t *testing.T) {
 	for range 8 {
 		go func() {
 			<-start
-			data, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t1", request)
+			data, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t2", request)
 			results <- outcome{data, err}
 		}()
 	}
@@ -124,13 +122,13 @@ func TestBoardConcurrentReplayAndAtomicEventFailure(t *testing.T) {
 		{TargetStatus: "blocked", ExpectedRevision: 1, OperationID: "winner"},
 		{TargetStatus: "blocked", ExpectedRevision: 1, OperationID: "stale"},
 	} {
-		_, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t1", op)
+		_, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t2", op)
 		require.Equal(t, "conflict", errorCode(err))
 	}
 	second := make(chan outcome, 2)
 	for _, id := range []string{"block-a", "block-b"} {
 		go func() {
-			data, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t1", boardStatusRequest{TargetStatus: "blocked", ExpectedRevision: 2, OperationID: id})
+			data, err := store.commitBoardStatus(t.Context(), "ticket", "mass-i1-t2", boardStatusRequest{TargetStatus: "blocked", ExpectedRevision: 2, OperationID: id})
 			second <- outcome{data, err}
 		}()
 	}
@@ -142,9 +140,9 @@ func TestBoardConcurrentReplayAndAtomicEventFailure(t *testing.T) {
 func TestBoardActivationFencesPersistedWorkAndCleanup(t *testing.T) {
 	server, binding := readyReminderTicket(t)
 	store := server.store
-	boardTestExec(t, store, `UPDATE tickets SET body=json_set(body,'$.status','blocked','$.revision',1)`)
+	boardTestExec(t, store, `UPDATE work_items SET status='blocked' WHERE type='ticket'`)
 	activate := func(ctx context.Context) error {
-		_, err := store.commitBoardStatus(ctx, "ticket", "mass-i1-t1", boardStatusRequest{TargetStatus: "active", ExpectedRevision: 1, OperationID: "activation"})
+		_, err := store.commitBoardStatus(ctx, "ticket", "mass-i1-t2", boardStatusRequest{TargetStatus: "active", ExpectedRevision: 1, OperationID: "activation"})
 		return err
 	}
 	err := activate(t.Context())
@@ -161,6 +159,7 @@ func TestBoardActivationFencesPersistedWorkAndCleanup(t *testing.T) {
 			next.Archive = &sessionpkg.BindingArchive{OperationID: "archive"}
 		},
 		func(next *sessionpkg.SessionBinding) { next.Recovery = &sessionpkg.Recovery{Status: "observing"} },
+		func(next *sessionpkg.SessionBinding) { next.ConfigChange = &sessionpkg.BindingConfigChange{} },
 		func(next *sessionpkg.SessionBinding) { next.ReplacementStarted = true },
 	} {
 		current := binding
@@ -173,7 +172,7 @@ func TestBoardActivationFencesPersistedWorkAndCleanup(t *testing.T) {
 		require.NoError(t, store.database().QueryRowContext(t.Context(), "SELECT body FROM session_bindings").Scan(&retained))
 		require.Equal(t, string(raw), retained)
 	}
-	boardTestExec(t, store, `UPDATE tickets SET body=json_set(body,'$.status','completed')`)
+	boardTestExec(t, store, `UPDATE work_items SET status='completed' WHERE type='ticket'`)
 	binding.State, binding.LastError, binding.HandoffPending = "dormant", "session_archived", true
 	binding.Stop = &sessionpkg.StopRequest{Status: "observed", ObservationGap: "idle_observed"}
 	raw, err := json.Marshal(binding)
@@ -194,10 +193,9 @@ func TestBoardTerminalRollsBackCleanupAndFencesOldCallbacks(t *testing.T) {
 	server, binding := readyReminderTicket(t)
 	store := server.store
 	ctx := t.Context()
-	boardTestExec(t, store, `UPDATE tickets SET body=json_set(body,'$.revision',1);
- UPDATE session_bindings SET body=json_set(body,'$.preparationStarted',json('true'));
+	boardTestExec(t, store, `UPDATE session_bindings SET body=json_set(body,'$.preparationStarted',json('true'));
  INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,created_at,requires_delivery,delivery_status)
- VALUES('queued','reply_reminder','core','core','ticket','mass-i1-t1','now',1,'pending');
+ VALUES('queued','reply_reminder','core','core','ticket','mass-i1-t2','now',1,'pending');
  CREATE TRIGGER reject_board_terminal BEFORE INSERT ON internal_events
  WHEN NEW.kind='ticket_completed' BEGIN SELECT raise(ABORT, 'board terminal record failed'); END`)
 	finish := boardStatusRequest{TargetStatus: "completed", ExpectedRevision: 1, OperationID: "terminal"}
@@ -205,12 +203,12 @@ func TestBoardTerminalRollsBackCleanupAndFencesOldCallbacks(t *testing.T) {
 	require.Equal(t, "unavailable", errorCode(err))
 	var status, queued string
 	var revision int
-	require.NoError(t, store.database().QueryRowContext(ctx, `SELECT body->>'$.status',body->>'$.revision',
- (SELECT delivery_status FROM internal_events WHERE event_id='queued') FROM tickets`).Scan(&status, &revision, &queued))
+	require.NoError(t, store.database().QueryRowContext(ctx, `SELECT status,revision,
+ (SELECT delivery_status FROM internal_events WHERE event_id='queued') FROM work_items WHERE type='ticket'`).Scan(&status, &revision, &queued))
 	require.Equal(t, "active", status)
 	require.Equal(t, 1, revision)
 	require.Equal(t, "pending", queued)
-	current, _, err := store.bindingSnapshot(ctx, binding.ID)
+	current, _, err := store.bindingCredentials(ctx, binding.ID)
 	require.NoError(t, err)
 	require.Equal(t, "ready", current.State)
 	require.Nil(t, current.Stop)
@@ -222,7 +220,7 @@ func TestBoardTerminalRollsBackCleanupAndFencesOldCallbacks(t *testing.T) {
 	var receipt boardStatusResult
 	require.NoError(t, json.Unmarshal(first, &receipt))
 	require.Equal(t, binding.ID, receipt.SessionBindingID)
-	current, _, err = store.bindingSnapshot(ctx, binding.ID)
+	current, _, err = store.bindingCredentials(ctx, binding.ID)
 	require.NoError(t, err)
 	require.Equal(t, "dormant", current.State)
 	require.Equal(t, "requested", current.Stop.Status)
@@ -237,7 +235,7 @@ func TestBoardTerminalRollsBackCleanupAndFencesOldCallbacks(t *testing.T) {
 	oldStop, err := store.claimStop(ctx, binding.ID)
 	require.NoError(t, err)
 	oldStop.Status = "observed"
-	archived, _, err := store.bindingSnapshot(ctx, binding.ID)
+	archived, _, err := store.bindingCredentials(ctx, binding.ID)
 	require.NoError(t, err)
 	require.NoError(t, store.finishStop(ctx, binding.ID, oldStop))
 	store.finishArchive(ctx, archived, "offline")
@@ -247,7 +245,7 @@ func TestBoardTerminalRollsBackCleanupAndFencesOldCallbacks(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.finishStop(ctx, binding.ID, oldStop))
 	store.finishArchive(ctx, archived, "offline")
-	current, _, err = store.bindingSnapshot(ctx, binding.ID)
+	current, _, err = store.bindingCredentials(ctx, binding.ID)
 	require.NoError(t, err)
 	require.Equal(t, "requested", current.Stop.Status)
 	require.NotEqual(t, receipt.EventID, current.Archive.OperationID)

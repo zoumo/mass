@@ -102,9 +102,9 @@ func Token(v string) predicate.SessionBinding {
 	return predicate.SessionBinding(sql.FieldEQ(FieldToken, v))
 }
 
-// Spec applies equality check predicate on the "spec" field. It's identical to SpecEQ.
-func Spec(v []byte) predicate.SessionBinding {
-	return predicate.SessionBinding(sql.FieldEQ(FieldSpec, v))
+// RuntimeRef applies equality check predicate on the "runtime_ref" field. It's identical to RuntimeRefEQ.
+func RuntimeRef(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEQ(FieldRuntimeRef, v))
 }
 
 // State applies equality check predicate on the "state" field. It's identical to StateEQ.
@@ -787,44 +787,79 @@ func TokenContainsFold(v string) predicate.SessionBinding {
 	return predicate.SessionBinding(sql.FieldContainsFold(FieldToken, v))
 }
 
-// SpecEQ applies the EQ predicate on the "spec" field.
-func SpecEQ(v []byte) predicate.SessionBinding {
-	return predicate.SessionBinding(sql.FieldEQ(FieldSpec, v))
+// RuntimeRefEQ applies the EQ predicate on the "runtime_ref" field.
+func RuntimeRefEQ(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEQ(FieldRuntimeRef, v))
 }
 
-// SpecNEQ applies the NEQ predicate on the "spec" field.
-func SpecNEQ(v []byte) predicate.SessionBinding {
-	return predicate.SessionBinding(sql.FieldNEQ(FieldSpec, v))
+// RuntimeRefNEQ applies the NEQ predicate on the "runtime_ref" field.
+func RuntimeRefNEQ(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNEQ(FieldRuntimeRef, v))
 }
 
-// SpecIn applies the In predicate on the "spec" field.
-func SpecIn(vs ...[]byte) predicate.SessionBinding {
-	return predicate.SessionBinding(sql.FieldIn(FieldSpec, vs...))
+// RuntimeRefIn applies the In predicate on the "runtime_ref" field.
+func RuntimeRefIn(vs ...string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldIn(FieldRuntimeRef, vs...))
 }
 
-// SpecNotIn applies the NotIn predicate on the "spec" field.
-func SpecNotIn(vs ...[]byte) predicate.SessionBinding {
-	return predicate.SessionBinding(sql.FieldNotIn(FieldSpec, vs...))
+// RuntimeRefNotIn applies the NotIn predicate on the "runtime_ref" field.
+func RuntimeRefNotIn(vs ...string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNotIn(FieldRuntimeRef, vs...))
 }
 
-// SpecGT applies the GT predicate on the "spec" field.
-func SpecGT(v []byte) predicate.SessionBinding {
-	return predicate.SessionBinding(sql.FieldGT(FieldSpec, v))
+// RuntimeRefGT applies the GT predicate on the "runtime_ref" field.
+func RuntimeRefGT(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldGT(FieldRuntimeRef, v))
 }
 
-// SpecGTE applies the GTE predicate on the "spec" field.
-func SpecGTE(v []byte) predicate.SessionBinding {
-	return predicate.SessionBinding(sql.FieldGTE(FieldSpec, v))
+// RuntimeRefGTE applies the GTE predicate on the "runtime_ref" field.
+func RuntimeRefGTE(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldGTE(FieldRuntimeRef, v))
 }
 
-// SpecLT applies the LT predicate on the "spec" field.
-func SpecLT(v []byte) predicate.SessionBinding {
-	return predicate.SessionBinding(sql.FieldLT(FieldSpec, v))
+// RuntimeRefLT applies the LT predicate on the "runtime_ref" field.
+func RuntimeRefLT(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldLT(FieldRuntimeRef, v))
 }
 
-// SpecLTE applies the LTE predicate on the "spec" field.
-func SpecLTE(v []byte) predicate.SessionBinding {
-	return predicate.SessionBinding(sql.FieldLTE(FieldSpec, v))
+// RuntimeRefLTE applies the LTE predicate on the "runtime_ref" field.
+func RuntimeRefLTE(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldLTE(FieldRuntimeRef, v))
+}
+
+// RuntimeRefContains applies the Contains predicate on the "runtime_ref" field.
+func RuntimeRefContains(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldContains(FieldRuntimeRef, v))
+}
+
+// RuntimeRefHasPrefix applies the HasPrefix predicate on the "runtime_ref" field.
+func RuntimeRefHasPrefix(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldHasPrefix(FieldRuntimeRef, v))
+}
+
+// RuntimeRefHasSuffix applies the HasSuffix predicate on the "runtime_ref" field.
+func RuntimeRefHasSuffix(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldHasSuffix(FieldRuntimeRef, v))
+}
+
+// RuntimeRefIsNil applies the IsNil predicate on the "runtime_ref" field.
+func RuntimeRefIsNil() predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldIsNull(FieldRuntimeRef))
+}
+
+// RuntimeRefNotNil applies the NotNil predicate on the "runtime_ref" field.
+func RuntimeRefNotNil() predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldNotNull(FieldRuntimeRef))
+}
+
+// RuntimeRefEqualFold applies the EqualFold predicate on the "runtime_ref" field.
+func RuntimeRefEqualFold(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldEqualFold(FieldRuntimeRef, v))
+}
+
+// RuntimeRefContainsFold applies the ContainsFold predicate on the "runtime_ref" field.
+func RuntimeRefContainsFold(v string) predicate.SessionBinding {
+	return predicate.SessionBinding(sql.FieldContainsFold(FieldRuntimeRef, v))
 }
 
 // StateEQ applies the EQ predicate on the "state" field.

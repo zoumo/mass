@@ -10,18 +10,16 @@ import (
 )
 
 type Ticket struct {
-	ID                      string                      `json:"id"`
-	IssueID                 string                      `json:"issueId"`
-	Title                   string                      `json:"title"`
-	Workspace               string                      `json:"workspace"`
-	Template                string                      `json:"template"`
-	ExecutionProfile        sessionpkg.ExecutionProfile `json:"executionProfile"`
-	StatusContent           *model.StructuredContent    `json:"statusContent,omitempty"`
-	Status                  string                      `json:"status"`
-	Revision                int                         `json:"revision"`
-	CurrentSessionBindingID string                      `json:"currentSessionBindingId,omitempty"`
-	CreatedAt               string                      `json:"createdAt"`
-	UpdatedAt               string                      `json:"updatedAt"`
+	ID                      string                   `json:"id"`
+	IssueID                 string                   `json:"issueId"`
+	Title                   string                   `json:"title"`
+	Workspace               string                   `json:"workspace"`
+	StatusContent           *model.StructuredContent `json:"statusContent,omitempty"`
+	Status                  string                   `json:"status"`
+	Revision                int                      `json:"revision"`
+	CurrentSessionBindingID string                   `json:"currentSessionBindingId,omitempty"`
+	CreatedAt               string                   `json:"createdAt"`
+	UpdatedAt               string                   `json:"updatedAt"`
 }
 
 func (t Ticket) MarshalAgentPromptJSON() ([]byte, error) {

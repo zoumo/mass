@@ -126,8 +126,8 @@ func TestIssueTitleAndTicketTitleStayIndependent(t *testing.T) {
 	ticket := corefixture.WaitBinding(t, f.process, "ticket", active.SessionBinding.ID, "ready")
 	f.expectWrite(t, ticket, "[T "+active.Ticket.ID+"] "+active.Ticket.Title)
 	pending := f.createTicket(t, "unstarted", false).Ticket
-	require.Empty(t, pending.CurrentSessionBindingID)
-	require.Len(t, corefixture.Bindings(t, f.process), 3)
+	require.NotEmpty(t, pending.CurrentSessionBindingID)
+	require.Len(t, corefixture.Bindings(t, f.process), 4)
 
 	renamed := f.editIssue(t, 1, "新 Issue 标题")
 	f.expectWrite(t, f.issue, "[I "+renamed.ID+"] "+renamed.Title)
@@ -199,7 +199,8 @@ func TestSessionTitleRollbackAndOfflineRecovery(t *testing.T) {
 	require.Equal(t, f.issue.ID, resumed.ID)
 	require.Equal(t, f.issue.SessionUID, resumed.SessionUID)
 	require.Equal(t, f.issue.SessionID, resumed.SessionID)
-	require.Equal(t, f.issue.ExecutionProfile, resumed.ExecutionProfile)
+	require.Equal(t, f.issue.RuntimeRef, resumed.RuntimeRef)
+	require.Equal(t, f.issue.Config, resumed.Config)
 	require.Equal(t, "live/model", f.session(t, resumed).Spec.Config.Model)
 	require.Equal(t, "live/effort", f.session(t, resumed).Spec.Config.Effort)
 	f.expectWrite(t, resumed, "[I "+latest.ID+"] "+latest.Title)
@@ -214,7 +215,8 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 	work := f.createTicket(t, "ticket", true)
 	ticket := corefixture.WaitBinding(t, f.process, "ticket", work.SessionBinding.ID, "ready")
 	f.expectWrite(t, ticket, "[T "+work.Ticket.ID+"] "+work.Ticket.Title)
-	updated, err := f.Svc.SetSessionConfig(t.Context(), resource.SessionRef{SessionID: ticket.SessionID}, runtime.ConfigChange{ID: agent.ConfigModel, Value: "live/ticket-model"})
+	const liveModel = "live/ticket-model"
+	updated, err := f.Svc.SetSessionConfig(t.Context(), resource.SessionRef{SessionID: ticket.SessionID}, runtime.ConfigChange{ID: agent.ConfigModel, Value: liveModel})
 	require.NoError(t, err)
 	require.Equal(t, runtime.ConfigPersistenceCommitted, updated.Receipt.Persistence)
 	current := work.Ticket
@@ -253,8 +255,12 @@ func TestTicketTitleAcrossRetirement(t *testing.T) {
 	require.Equal(t, ticket.ID, replacement.ID)
 	require.Equal(t, ticket.SessionID, replacement.SessionID)
 	require.Equal(t, ticket.SessionUID, replacement.SessionUID)
-	require.Equal(t, ticket.ExecutionProfile, replacement.ExecutionProfile)
-	require.Equal(t, "live/ticket-model", f.session(t, replacement).Spec.Config.Model)
-	require.Equal(t, "[T "+reopened.Ticket.ID+"] "+reopened.Ticket.Title, f.session(t, replacement).Metadata.Annotations[resource.SessionTitleAnnotation])
+	require.Equal(t, ticket.RuntimeRef, replacement.RuntimeRef)
+	expectedConfig := ticket.Config
+	expectedConfig.Model = liveModel
+	require.Equal(t, expectedConfig, replacement.Config)
+	resumed := f.session(t, replacement)
+	require.Equal(t, liveModel, resumed.Spec.Config.Model)
+	require.Equal(t, "[T "+reopened.Ticket.ID+"] "+reopened.Ticket.Title, resumed.Metadata.Annotations[resource.SessionTitleAnnotation])
 	f.expectQuiet(t)
 }

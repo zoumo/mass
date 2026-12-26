@@ -127,8 +127,7 @@ func TestRemoteCodexCannotIsolateReplacement(t *testing.T) {
 				deadline := time.Now().Add(5 * time.Second)
 				for {
 					status, reply := corefixture.Request(t, http.MethodPost, process.Endpoint, path, strings.TrimSpace(string(operator)), input)
-					if time.Now().Before(deadline) && status == http.StatusConflict &&
-						(strings.Contains(string(reply), "in flight") || strings.Contains(string(reply), "settling a Runtime")) {
+					if time.Now().Before(deadline) && corefixture.RecoveryContention(status, reply) != "" {
 						time.Sleep(50 * time.Millisecond)
 						continue
 					}

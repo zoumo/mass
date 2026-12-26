@@ -59,7 +59,9 @@ test('Issue, Ticket and Trigger workspaces preserve cross-view links and explici
   await ticket.getByRole('button',{name:'启动 Ticket Session'}).click()
   await expect(ticket).toContainText('Run the sample build and inspect its exit code.')
   const profile = ticket.getByRole('region', { name: '执行配置' })
-  await expect(profile.locator('dd')).toHaveText(['agent', 'ticket-model', 'medium'])
+  await expect(profile.getByText('运行时', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('agent')
+  await expect(profile.getByText('模型', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('ticket-model')
+  await expect(profile.getByText('推理强度', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('medium')
   await ticket.getByRole('button', { name: 'Ticket 回复' }).click()
   await expect(ticket.getByRole('link', { name: '查看关联会话' })).toHaveAttribute('href', /view=session-bindings&id=/)
   const ticketID = new URL(page.url()).searchParams.get('id')
@@ -69,7 +71,7 @@ test('Issue, Ticket and Trigger workspaces preserve cross-view links and explici
   await ticket.getByRole('button', { name: '验收 Ticket' }).click()
   await expect(ticket).toContainText('Reviewed the sample build log')
   await expect(ticket.locator('.ticket-event-detail a').first()).toHaveAttribute('href',/view=internal-events/)
-  await ticket.getByRole('link', { name: '父 Issue · Observer routing Issue', exact: true }).click()
+  await ticket.getByRole('region', { name: '父 Issue' }).getByRole('link', { name: /Observer routing Issue/ }).click()
   await issue.getByRole('link', { name: '打开 Session' }).click()
   const bindingId = new URL(page.url()).searchParams.get('id')!
   await expect(page.getByLabel('Session 摘要')).toContainText(bindingId)
@@ -78,7 +80,7 @@ test('Issue, Ticket and Trigger workspaces preserve cross-view links and explici
   await expect(binding).toContainText('MASS Session')
   await expect(binding.getByText('运行时', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('agent')
   await expect(binding.getByText('模型', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('issue-model')
-  await expect(binding.getByText('推理强度', { exact: true })).toHaveCount(0)
+  await expect(binding.getByText('推理强度', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('Agent 默认')
   expect(errors).toEqual([])
   const issueEvents = `${routingURL}/apis/core/v1/issues/${issueID}/activity?filter=message`
   const first = await (await request.get(`${issueEvents}&limit=1&order=newest`)).json()
@@ -127,8 +129,11 @@ test('Narrow Trigger view shows the original and supports pagination without pag
   await page.getByRole('button', { name: '加载更多' }).click()
   await expect(page.getByRole('button', { name: '加载更多' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
-  const reads = ['issues', 'tickets'].map(collection =>
-    page.waitForResponse(response => new URL(response.url()).pathname === '/apis/core/v1/' + collection && response.ok()))
+  const reads = ['active', 'blocked', 'completed', 'canceled'].map(status =>
+    page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.pathname === '/apis/core/v1/board/lane' && url.searchParams.get('status') === status && response.ok()
+    }))
   await page.getByRole('link', { name: '看板', exact: true }).click()
   for (const response of await Promise.all(reads)) expect((await response.json()).items).toEqual([])
   const board = page.getByLabel('Issue 与 Ticket 看板')

@@ -88,7 +88,7 @@ type Subscription struct {
 	CreatedAt     string `json:"createdAt"`
 }
 
-type IssueCreator func(context.Context, *sql.Tx, string, string, NewIssue, string) (string, error)
+type IssueCreator func(context.Context, *sql.Tx, string, NewIssue, string) (string, error)
 
 type TraceHooks struct {
 	StartOperation   func(context.Context, string, string, ...trace.SpanStartOption) (context.Context, func(string))

@@ -19,8 +19,6 @@ model LoadControl {
 model OpenRequest {
   spec: RuntimeSessionSpec;
   resumeId?: string;
-  /** 自动恢复时透传给 SDK，发现原生归档时拒绝附着。 */
-  requireUnarchived?: boolean;
   loadId?: string;
 
   /** 仅创建可用，与 resumeId 互斥。 */
@@ -36,6 +34,11 @@ interface RuntimeCore {
   newSession(address: SessionAddress): RuntimeSession;
   wait(): void | OperationError;
   stop(): void | OperationError;
+}
+
+/** 已启动 Core 的可选模型发现能力。遵循 SDK 原生目录与快照语义，不创建业务 Session。 */
+interface RuntimeModelLister {
+  listModels(refresh?: boolean): RuntimeModel[] | OperationError;
 }
 
 /** 已启动 Core 的可选能力，按主会话 ID 操作持久记录。 */

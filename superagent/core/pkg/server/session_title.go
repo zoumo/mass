@@ -25,10 +25,10 @@ func (s *Store) bindingTitle(ctx context.Context, binding sessionpkg.SessionBind
 		return "[R]"
 	case "issue":
 		role = "I"
-		query = `SELECT json_extract(body,'$.title') FROM issues WHERE id=? AND ` + issuepkg.IssueBindingID + `=?`
+		query = `SELECT title FROM work_items WHERE type='issue' AND id=? AND ` + issuepkg.IssueBindingID + `=?`
 	case "ticket":
 		role = "T"
-		query = `SELECT json_extract(body,'$.title') FROM tickets WHERE id=? AND ` + ticketBindingID + `=?`
+		query = `SELECT title FROM work_items WHERE type='ticket' AND id=? AND ` + ticketBindingID + `=?`
 	default:
 		return ""
 	}

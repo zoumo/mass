@@ -1,4 +1,4 @@
-import { stateLabel, type WorkbenchRow } from '../../workbench'
+import { stateLabel, type BindingConfiguration, type WorkbenchRow } from '../../workbench'
 import type { StructuredBody } from '../StructuredContent'
 
 export type DiagnosticRow = WorkbenchRow & {
@@ -48,7 +48,6 @@ export type DiagnosticRow = WorkbenchRow & {
   eventId?: string
   sessionId?: string
   sessionUid?: string
-  runtimeRef?: string
   startEventId?: string
   reminderEventId?: string
   retiredAt?: string
@@ -57,7 +56,7 @@ export type DiagnosticRow = WorkbenchRow & {
   reminderEligibility?: string
   event_id?: string
   ownerId?: string
-}
+} & Partial<BindingConfiguration>
 export const kinds = [
   'messages',
   'threads',

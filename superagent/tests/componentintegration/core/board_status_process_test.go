@@ -57,9 +57,9 @@ func TestBoardActivityPaginationAndReplayAfterRestart(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	_, err = db.ExecContext(t.Context(), `INSERT INTO internal_events
  (event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,created_at) VALUES
- ('from-mcp','ticket_created','issue','mass-i1','ticket','mass-i1-t1',0,?)`, model.Now())
+ ('from-mcp','ticket_created','issue','mass-i1','ticket','mass-i1-t3',0,?)`, model.Now())
 	require.NoError(t, err)
-	ticketPath := "tickets/mass-i1-t1"
+	ticketPath := "tickets/mass-i1-t3"
 	first := boardChange{"active", 1, "first"}
 	receipt := boardRequest(t, process, ticketPath, first, 200)
 	want := map[string]struct{}{receipt.EventID: {}}
@@ -73,8 +73,8 @@ func TestBoardActivityPaginationAndReplayAfterRestart(t *testing.T) {
 	}
 	issue := boardRequest(t, process, "issues/mass-i1", boardChange{"blocked", 1, "issue-move"}, 200)
 	boardRequest(t, process, "issues/mass-i2", boardChange{"active", 1, "other-issue-reopen"}, 200)
-	foreign := boardRequest(t, process, "tickets/mass-i2-t1", boardChange{"active", 1, "foreign-ticket"}, 200)
-	boardRequest(t, process, "tickets/mass-i1-t2", boardChange{"active", 1, "ticket-reopen"}, 200)
+	foreign := boardRequest(t, process, "tickets/mass-i2-t6", boardChange{"active", 1, "foreign-ticket"}, 200)
+	boardRequest(t, process, "tickets/mass-i1-t4", boardChange{"active", 1, "ticket-reopen"}, 200)
 
 	activity, cursor := issueEvents(t, process, "issueId=mass-i1&filter=ticket&limit=10")
 	require.Len(t, activity, 10)
@@ -90,7 +90,7 @@ func TestBoardActivityPaginationAndReplayAfterRestart(t *testing.T) {
 		require.NotContains(t, row.ID, foreign.EventID)
 		require.NotContains(t, row.ID, newer.EventID)
 		require.NotContains(t, row.ID, issue.EventID)
-		if row.TicketID == "mass-i1-t1" && row.SenderKind == "core" {
+		if row.TicketID == "mass-i1-t3" && row.SenderKind == "core" {
 			_, id, ok := strings.Cut(row.ID, "/")
 			require.True(t, ok)
 			require.Contains(t, want, id)
@@ -104,7 +104,7 @@ func TestBoardActivityPaginationAndReplayAfterRestart(t *testing.T) {
 	conversation, _ := issueEvents(t, process, "issueId=mass-i1&view=conversation")
 	require.Len(t, conversation, 1)
 	require.Equal(t, "ticket_created/from-mcp", conversation[0].ID)
-	const ticketHistory = "internal-events?ticketId=mass-i1-t1&order=newest&limit=20"
+	const ticketHistory = "internal-events?ticketId=mass-i1-t3&order=newest&limit=20"
 	ticketEvents := corefixture.Page(t, process, ticketHistory)
 	require.Len(t, ticketEvents.Items, 20)
 	require.NotEmpty(t, ticketEvents.NextCursor)
@@ -177,6 +177,42 @@ func TestBoardMetadataWithExistingSessionDoesNotDispatch(t *testing.T) {
 	boardRequest(t, process, issuePath, boardChange{"active", changed.Revision, "board-unblock-issue"}, 200)
 	require.Never(t, func() bool { return mutations.Load() != before }, time.Second, 25*time.Millisecond)
 	require.Equal(t, binding, corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, bindingPath))
+}
+
+func TestBoardReopenRestoresUnassignedBindingWithoutDispatch(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	fixture := corefixture.New(t)
+	fixture.ConfigureExecution(boundary.URL)
+	process := fixture.Start()
+	_, token := workBoundaryIssue(t, fixture, process)
+	created := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, token, "create_ticket", corefixture.TicketInput(fixture.Dir, "unassigned"))
+	path := "tickets/" + created.Ticket.ID
+	read := func(id string) sessionpkg.SessionBinding {
+		return corefixture.ReadRecord[sessionpkg.SessionBinding](t, process, "session-bindings/"+id)
+	}
+	original := read(created.Ticket.CurrentSessionBindingID)
+	require.Equal(t, "unassigned", original.State)
+	active := boardRequest(t, process, path, boardChange{"active", created.Ticket.Revision, "activate"}, 200)
+	require.Equal(t, original, read(original.ID))
+	done := boardRequest(t, process, path, boardChange{"completed", active.Revision, "done"}, 200)
+	require.Empty(t, done.SessionBindingID)
+	require.Equal(t, "unassigned_terminal", read(original.ID).RetiredReason)
+	reopen := boardChange{"active", done.Revision, "reopen"}
+	receipt := boardRequest(t, process, path, reopen, 200)
+	require.Equal(t, receipt, boardRequest(t, process, path, reopen, 200))
+	ticket := corefixture.ReadRecord[ticketpkg.Ticket](t, process, path)
+	next := read(ticket.CurrentSessionBindingID)
+	require.Equal(t, "unassigned", next.State)
+	require.Equal(t, original.ID, next.PreviousSessionBindingID)
+	require.Equal(t, original.Generation+1, next.Generation)
+	require.Equal(t, original.RuntimeRef, next.RuntimeRef)
+	require.Equal(t, original.Config, next.Config)
+	require.Empty(t, next.StartEventID)
+	require.Empty(t, next.SessionUID)
+	require.Empty(t, corefixture.WorkEvents(t, process, "ticket_session_started"))
+	work := corefixture.RoleWork[ticketpkg.WorkReceipt](t, process, token, "send_to_ticket", corefixture.StartRequest("explicit", ticket))
+	require.Equal(t, next.ID, work.SessionBinding.ID)
+	corefixture.WaitWorkEvent(t, process, work.NotificationEventID, "sent")
 }
 
 func TestBoardTicketStopsThenArchivesOnQuiescentReadback(t *testing.T) {
