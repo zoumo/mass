@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -30,6 +31,12 @@ type pendingSession struct {
 	id string
 }
 
+func (session pendingSession) Status() agent.SessionStatus {
+	if session.Session == nil {
+		return agent.SessionStatus{State: events.Unknown}
+	}
+	return session.Session.Status()
+}
 func (session pendingSession) Wait(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
 func (session pendingSession) Close(ctx context.Context) error {
 	return session.driver.CloseSession(ctx, session.id)

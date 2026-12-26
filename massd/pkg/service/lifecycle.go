@@ -187,7 +187,18 @@ func (s *Service) settleReleasedLane(ctx context.Context, run *runBinding, l *la
 		return resource.Session{}, err
 	}
 	finish = closetrace.Start(ctx, "offline_commit")
-	closed, err := s.sessionStatus(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) { offlineStatus(r); r.Status.Reason = settlement.reason })
+	s.mu.Lock()
+	captured, hasCaptured := l.lastWorkState, l.workStateCaptured
+	s.mu.Unlock()
+	closed, err := s.sessionStatus(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) {
+		if hasCaptured {
+			r.Status.LastWorkState = captured
+		} else {
+			r.Status.LastWorkState = workStateFromPersisted(r.Status)
+		}
+		offlineStatus(r)
+		r.Status.Reason = settlement.reason
+	})
 	finish(err)
 	if err != nil {
 		return resource.Session{}, err
@@ -369,10 +380,51 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 			s.recordStoppedSession(run, attempt, closed)
 		}
 	}
+	type statusSample struct {
+		lane    *lane
+		binding *sessionBinding
+		version uint64
+		state   events.SessionState
+	}
+	samples := map[string]statusSample{}
 	s.mu.Lock()
 	if len(run.pending) != 0 {
 		s.mu.Unlock()
 		return r, unknownOutcome("runtime_stop_unsettled", "Runtime stop remains unsettled by retained opening or stream responsibility; inspect state before further action")
+	}
+	if process == nil && !run.processExited {
+		var toSample []struct {
+			id      string
+			lane    *lane
+			binding *sessionBinding
+			version uint64
+		}
+		for id, l := range run.lanes {
+			if l.canSampleBindingStatusLocked(run) {
+				toSample = append(toSample, struct {
+					id      string
+					lane    *lane
+					binding *sessionBinding
+					version uint64
+				}{id: id, lane: l, binding: l.binding, version: l.stateVersion})
+			}
+		}
+		if len(toSample) != 0 {
+			s.mu.Unlock()
+			for _, target := range toSample {
+				samples[target.id] = statusSample{
+					lane:    target.lane,
+					binding: target.binding,
+					version: target.version,
+					state:   target.binding.Status().State,
+				}
+			}
+			s.mu.Lock()
+			if len(run.pending) != 0 {
+				s.mu.Unlock()
+				return r, unknownOutcome("runtime_stop_unsettled", "Runtime stop remains unsettled by retained opening or stream responsibility; inspect state before further action")
+			}
+		}
 	}
 	run.stop.settlingDelivery = true
 	for _, lane := range run.lanes {
@@ -383,11 +435,17 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 	run.stop.draining = true
 	run.signalHistoryChangedLocked()
 	lanes := make(map[string]*lane, len(run.lanes))
+	capturedWorkStates := make(map[string]events.SessionState, len(run.lanes))
 	var usageDrains []func()
 
 	for id, l := range run.lanes {
-		l.closing = true
 		l.processExited = l.processExited || process != nil
+		if sample, ok := samples[id]; ok && sample.lane == l && !run.processExited && !l.processExited {
+			capturedWorkStates[id] = l.captureWorkStateWithSampleLocked(l.session, sample.state, sample.version)
+		} else {
+			capturedWorkStates[id] = l.captureWorkStateLocked(l.session)
+		}
+		l.closing = true
 		stopIdleTimerLocked(l)
 		usageDrains = append(usageDrains, s.detachUsageLocked(l))
 		lanes[id] = l
@@ -397,11 +455,13 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 		drain()
 	}
 	for id, l := range lanes {
+		captured := capturedWorkStates[id]
 		if _, err = s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
-			if r.Status.State == "offline" || r.Status.State == "closing" {
+			if r.Status.State == "offline" || r.Status.State == "closing" && r.Status.LastWorkState == captured {
 				return false
 			}
 			r.Status.State = "closing"
+			r.Status.LastWorkState = captured
 			return true
 		}); err != nil {
 			return r, err
@@ -469,11 +529,13 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 		return r, err
 	}
 	for id := range lanes {
+		captured := capturedWorkStates[id]
 		closed, err := s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
 			if r.Status.State == "offline" {
 				return false
 			}
 			offlineStatus(r)
+			r.Status.LastWorkState = captured
 			r.Status.Reason = resource.SessionReasonOwnerReleased
 			return true
 		})
@@ -650,11 +712,12 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 			return reject("credential_rotation_online")
 		}
 		if options.InitialInput == nil {
-			state, valid := s.currentSessionState(r, attempt.lane)
+			state, lastWork, valid := s.currentSessionState(r, attempt.lane)
 			if !valid {
 				return reject("session_owner_changed")
 			}
 			r.Status.State = state
+			r.Status.LastWorkState = lastWork
 		}
 		recordSettlement("reused")
 		return resource.SessionResumed{Session: r}, nil
@@ -907,8 +970,12 @@ func (s *Service) resumeSession(ctx context.Context, r resource.Session, options
 	}
 	openingState := binding.openingState(native.Source)
 	r, err = s.sessionStatus(ref, func(r *resource.Session) {
+		var lastWork events.SessionState
+		if !confirmedOnlineState(openingState) {
+			lastWork = workState(r.Status.LastWorkState)
+		}
 		r.Status = resource.SessionStatus{
-			SessionID: r.Status.SessionID, State: openingState, AppliedGeneration: r.Metadata.Generation,
+			SessionID: r.Status.SessionID, State: openingState, LastWorkState: lastWork, AppliedGeneration: r.Metadata.Generation,
 			RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()),
 			EffectiveTools: new(native.EffectiveTools), ContextUsage: contextUsageStale(r.Status.ContextUsage),
 			TokenUsage: r.Status.TokenUsage,
@@ -1319,7 +1386,7 @@ func (s *Service) waitForResume(ctx context.Context, r resource.Session, current
 	valid := current.lane != nil && s.reusableLaneLocked(latest, confirmed) == current.lane
 	s.mu.Unlock()
 	if valid && !explicit {
-		latest.Status.State, valid = s.currentSessionState(latest, current.lane)
+		latest.Status.State, latest.Status.LastWorkState, valid = s.currentSessionState(latest, current.lane)
 	}
 	if !valid {
 		return resource.SessionResumed{}, resumeOwnerConflict()

@@ -49,10 +49,16 @@ func (binding *sessionBinding) openingState(source events.Source) events.Session
 }
 
 func (binding *sessionBinding) openedLane(session resource.Session, source events.Source) *lane {
+	observed := confirmedOnlineState(session.Status.State)
+	var lastWork events.SessionState
+	if !observed {
+		lastWork = workState(session.Status.LastWorkState)
+	}
 	return &lane{
 		binding: binding, session: session, source: source,
-		observedState: session.Status.State, stateObserved: session.Status.State != events.Unknown,
-		queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{}),
+		observedState: session.Status.State, stateObserved: observed,
+		lastWorkState: lastWork,
+		queue:         newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{}),
 	}
 }
 

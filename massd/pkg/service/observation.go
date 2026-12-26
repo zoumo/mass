@@ -133,6 +133,7 @@ func (s *Service) observationLost(run *runBinding, l *lane, native runtime.Sessi
 		if session.Metadata.UID != l.session.Metadata.UID || session.Status.State == "closing" || session.Status.State == "offline" {
 			return
 		}
+		session.Status.LastWorkState = l.captureWorkStateLocked(*session)
 		session.Status.State = events.Unknown
 		session.Status.Reason = sessionObservationLost
 	})
