@@ -621,6 +621,11 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 
 	_, err = s.svc.CloseSession(fixture.Context(s.T()), ref)
 	s.Require().NoError(err)
+	expectedCount := len(before.Events) + 3*frameCount
+	start, end, err := s.st.Events.CommittedBounds(ref.SessionID, "")
+	s.Require().NoError(err)
+	s.Require().Zero(start)
+	s.Require().EqualValues(expectedCount, end, "close must drain and commit every fact before returning")
 	closed, err := os.ReadFile(closedPath)
 	s.Require().NoError(err, "strict replay must finish on EOF without a user frame")
 	var pid int
@@ -629,23 +634,27 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 	s.Require().NoError(err)
 	s.Require().Positive(pid)
 	s.Equal(ref.SessionID, resumeID)
-	s.ErrorIs(syscall.Kill(pid, 0), syscall.ESRCH, "resumed native peer must be released by close")
+	s.Require().ErrorIs(syscall.Kill(pid, 0), syscall.ESRCH, "resumed native peer must be released by close")
 	current, err := s.svc.GetSession(ref)
 	s.Require().NoError(err)
 	s.Equal(events.SessionState("offline"), current.Status.State)
+	s.Equal(resource.SessionReasonOwnerReleased, current.Status.Reason)
 	s.Equal(original.Metadata.UID, current.Metadata.UID)
-	page, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{Limit: len(before.Events) + 3*frameCount + 1})
-	s.Require().NoError(err)
-	s.Require().Len(page.Events, len(before.Events)+3*frameCount)
-	s.Empty(page.Next)
-	s.Equal(before.Events, page.Events[:len(before.Events)], "existing event UUIDs and facts must remain unchanged")
-	seen := make(map[string]bool, len(page.Events))
-	for _, event := range page.Events {
+
+	committed := make([]events.SessionEvent, 0, expectedCount)
+	for position := start + 1; position <= end; position++ {
+		event, err := s.st.Events.ReadCommitted(ref.SessionID, position)
+		s.Require().NoError(err)
+		committed = append(committed, event)
+	}
+	s.Equal(before.Events, committed[:len(before.Events)], "existing event UUIDs and facts must remain unchanged")
+	seen := make(map[string]bool, len(committed))
+	for _, event := range committed {
 		s.Require().NotEmpty(event.EventID)
 		s.Require().False(seen[event.EventID], "duplicate event %s", event.EventID)
 		seen[event.EventID] = true
 	}
-	for index, event := range page.Events[len(before.Events):] {
+	for index, event := range committed[len(before.Events):] {
 		s.Equal(ref.SessionID, event.SessionID)
 		s.Nil(event.Replay)
 		s.Equal(responseID(index/3), decodeClaudeMeta(s.T(), event).ResponseID)
@@ -661,6 +670,17 @@ func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
 			s.Equal([]events.ContentBlock{events.Text([]string{"complete answer", "second block"}[index%3-1])}, message.Content)
 		}
 	}
+
+	tail := committed[len(committed)-1].EventID
+	s.Require().Eventually(func() bool {
+		synced, err := s.st.Events.GetSyncProgress(ref.SessionID)
+		return err == nil && synced != nil && *synced == tail
+	}, 5*time.Second, 5*time.Millisecond, "SQLite projection must reach the committed WAL tail %s", tail)
+	page, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{Limit: expectedCount + 1})
+	s.Require().NoError(err)
+	s.Equal(&tail, page.SyncedEventID)
+	s.Equal(committed, page.Events, "projected history must match the full ordered WAL")
+	s.Empty(page.Next)
 }
 
 func (s *failureSuite) TestCancellationDuringIdentityCommitSettlesOriginalOwner() {
