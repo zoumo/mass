@@ -79,11 +79,19 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 		return nil
 	}
 	sharedEnvironment := composeChildEnvironment(environment, triggers, "", "")
-	diagnostics := cmd.ErrOrStderr()
+	diagnostics, err := startComposeLogRelay(superagent, cmd.ErrOrStderr())
+	if err != nil {
+		return err
+	}
+	defer diagnostics.close()
 	var started []*childProcess
 	defer func() {
 		for _, child := range started {
 			child.writeDiagnostics(diagnostics)
+		}
+		if result != nil {
+			writeCommandError(diagnostics, result)
+			result = reportedComposeError{result}
 		}
 	}()
 
@@ -110,7 +118,7 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	}
 	server, err := startChild(ctx, "core", childproc.Spec{
 		Program: superagent, Args: arguments, Input: config.core, Env: sharedEnvironment,
-		TermGrace: composeCoreShutdownTimeout,
+		TermGrace: composeCoreShutdownTimeout, LiveLogs: diagnostics.LogPipe,
 	})
 	if err != nil {
 		return err
@@ -180,6 +188,7 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 			return err
 		}
 		spec := trigger.processSpec(superagent, "serve", path, coreEndpoint, composeChildEnvironment(environment, triggers, trigger.kind, triggerToken))
+		spec.LiveLogs = diagnostics.LogPipe
 		child, err := startChild(ctx, trigger.name(), spec)
 		if err != nil {
 			return err
@@ -293,10 +302,8 @@ func (d *childProcess) stop() error {
 
 func (d *childProcess) writeDiagnostics(output io.Writer) {
 	result, _ := d.Wait(context.Background())
-	_, _ = io.WriteString(output, result.StdoutTail)
-	_, _ = io.WriteString(output, result.StderrTail)
-	if result.TruncatedTailBytes != 0 || result.LogErr != nil {
-		_, _ = fmt.Fprintf(output, "%s log tail: %d truncated bytes, read error: %v\n", d.name, result.TruncatedTailBytes, result.LogErr)
+	if result.DroppedLogBytes != 0 || result.LogErr != nil {
+		_, _ = fmt.Fprintf(output, "%s logs: %d dropped bytes, log error: %v\n", d.name, result.DroppedLogBytes, result.LogErr)
 	}
 }
 

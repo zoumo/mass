@@ -34,6 +34,7 @@ type processLogs struct {
 	writers  [2]*os.File
 	streams  [2]logStream
 	frame    chan startupFrame
+	live     *LogPipe
 	sink     *os.File
 	queue    chan []byte
 	sinkDone chan struct{}
@@ -42,13 +43,18 @@ type processLogs struct {
 }
 
 type logStream struct {
-	done chan struct{}
-	tail logTail
-	err  error
+	done     chan struct{}
+	tail     logTail
+	err      error
+	writeErr error
 }
 
-func openLogs(startup bool, sink *os.File) (*processLogs, error) {
-	logs := &processLogs{sink: sink}
+func openLogs(startup bool, sink *os.File, live *LogPipe) (*processLogs, error) {
+	logs := &processLogs{sink: sink, live: live}
+	if sink != nil && live != nil {
+		logs.close()
+		return nil, &StartError{Stage: "log sink", Err: errors.New("choose either an owned sink or a shared log pipe")}
+	}
 	if sink != nil {
 		if err := checkLogSink(sink); err != nil {
 			logs.close()
@@ -148,7 +154,7 @@ func (logs *processLogs) read(index int) {
 	for {
 		count, err := source.Read(chunk[:])
 		if count > 0 {
-			logs.record(&stream.tail, chunk[:count])
+			logs.record(stream, chunk[:count])
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
@@ -159,8 +165,15 @@ func (logs *processLogs) read(index int) {
 	}
 }
 
-func (logs *processLogs) record(tail *logTail, chunk []byte) {
-	tail.append(chunk)
+func (logs *processLogs) record(stream *logStream, chunk []byte) {
+	stream.tail.append(chunk)
+	if logs.live != nil {
+		count, err := logs.live.Write(chunk)
+		logs.dropped.Add(uint64(len(chunk) - count))
+		if stream.writeErr == nil && err != nil && !errors.Is(err, unix.EAGAIN) && !errors.Is(err, io.ErrShortWrite) {
+			stream.writeErr = err
+		}
+	}
 	if logs.queue == nil {
 		return
 	}
@@ -206,14 +219,17 @@ func (logs *processLogs) finish(grace time.Duration, result *Result) {
 		if stream.err != nil {
 			result.LogErr = errors.Join(result.LogErr, fmt.Errorf("drain stream %d: %w", index, stream.err))
 		}
+		if stream.writeErr != nil {
+			result.LogErr = errors.Join(result.LogErr, fmt.Errorf("forward stream %d: %w", index, stream.writeErr))
+		}
 		result.TruncatedTailBytes += stream.tail.total - min(stream.tail.total, tailLimit)
 	}
 	if logs.sink != nil {
 		close(logs.queue)
 		<-logs.sinkDone
 		result.LogErr = errors.Join(result.LogErr, logs.sinkErr)
-		result.DroppedLogBytes = logs.dropped.Load()
 	}
+	result.DroppedLogBytes = logs.dropped.Load()
 	result.StdoutTail, result.StderrTail = logs.streams[0].tail.text(), logs.streams[1].tail.text()
 }
 

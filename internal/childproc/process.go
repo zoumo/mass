@@ -28,6 +28,7 @@ type Spec struct {
 	Input        []byte
 	StartupFrame bool
 	LogSink      *os.File
+	LiveLogs     *LogPipe
 	TermGrace    time.Duration
 	KillGrace    time.Duration
 	LogGrace     time.Duration
@@ -103,7 +104,7 @@ func Start(ctx context.Context, spec Spec) (*Handle, error) {
 		}
 		return nil, &StartError{Stage: "process observation", Err: err}
 	}
-	logs, err := openLogs(spec.StartupFrame, spec.LogSink)
+	logs, err := openLogs(spec.StartupFrame, spec.LogSink, spec.LiveLogs)
 	if err != nil {
 		return nil, err
 	}

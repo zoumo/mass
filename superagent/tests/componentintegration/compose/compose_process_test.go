@@ -42,8 +42,11 @@ const (
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "watchdog" {
-		os.Exit(subcommand.Execute())
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "watchdog", "__compose-log-relay":
+			os.Exit(subcommand.Execute())
+		}
 	}
 	if dir := os.Getenv(composeFixtureDir); dir != "" && len(os.Args) > 1 {
 		os.Exit(runComposeFixture(dir, os.Args[1:]))
@@ -115,6 +118,9 @@ func runComposeFixture(dir string, args []string) int {
 				panic(err)
 			}
 			go func() { _ = helper.Wait() }()
+		}
+		if marker := os.Getenv("TEST_COMPOSE_LOG_MARKER"); marker != "" {
+			fmt.Fprintln(os.Stderr, marker)
 		}
 		code := subcommand.Execute()
 		recordComposeEvent(dir, "core:stop")
@@ -1127,6 +1133,81 @@ func TestComposeProcessCoreFailure(t *testing.T) {
 	require.Contains(t, readComposeFile(t, p.logs), "core exited unexpectedly")
 	assertComposeOrder(t, dir, "github:start", "github:stop")
 	assertComposeOrder(t, dir, "dws:serve", "dws:serve:stop")
+}
+
+func TestComposeProcessForwardsLiveDiagnosticsOnce(t *testing.T) {
+	dir := t.TempDir()
+	marker := "live-child-diagnostic-marker"
+	p := startComposeFixture(t, dir, composeFixtureConfig("127.0.0.1:0", false, false),
+		"TEST_COMPOSE_LOG_MARKER="+marker)
+	p.startup(t)
+	require.Eventually(t, func() bool {
+		return strings.Contains(readComposeFile(t, p.logs), marker)
+	}, 2*time.Second, 15*time.Millisecond)
+	require.NoError(t, p.cmd.Process.Signal(syscall.SIGTERM))
+	require.NoError(t, p.wait(t), readComposeFile(t, p.logs))
+	require.Equal(t, 1, strings.Count(readComposeFile(t, p.logs), marker))
+}
+
+func TestComposeProcessBlockedLogConsumerDoesNotDelayShutdown(t *testing.T) {
+	self, err := os.Executable()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	stack := filepath.Join(dir, "stack.yaml")
+	require.NoError(t, os.WriteFile(stack, []byte("rootDir: .\n"+composeFixtureConfig("127.0.0.1:0", false, false)), 0o600))
+	stdout, err := os.CreateTemp(dir, "stdout-")
+	require.NoError(t, err)
+	defer stdout.Close()
+	stderrReader, stderrWriter, err := os.Pipe()
+	require.NoError(t, err)
+	defer stderrReader.Close()
+	defer stderrWriter.Close()
+	require.NoError(t, stderrWriter.SetWriteDeadline(time.Now().Add(100*time.Millisecond)))
+	prefilled, err := stderrWriter.Write(make([]byte, 1<<20))
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	require.Positive(t, prefilled)
+	require.NoError(t, stderrWriter.SetWriteDeadline(time.Time{}))
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), self, "compose", "--config", stack)
+	cmd.Env = append(os.Environ(), composeFixtureDir+"="+dir, "GORACE=atexit_sleep_ms=0", "TEST_COMPOSE_LOG_MARKER=blocked-log-consumer")
+	cmd.Stdout, cmd.Stderr = stdout, stderrWriter
+	require.NoError(t, cmd.Start())
+	require.NoError(t, stderrWriter.Close())
+	p := &composeProcess{cmd: cmd, stdout: stdout.Name(), logs: os.DevNull, done: make(chan struct{})}
+	go func() {
+		p.err = cmd.Wait()
+		close(p.done)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-p.done:
+		default:
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-p.done:
+			case <-time.After(5 * time.Second):
+				_ = cmd.Process.Kill()
+				<-p.done
+			}
+		}
+	})
+	p.startup(t)
+	leader := awaitComposeEvent(t, dir, "core:start")
+	require.Equal(t, cmd.Process.Pid, leader.Parent)
+	require.NoError(t, syscall.Kill(leader.PID, syscall.SIGTERM))
+	select {
+	case <-p.done:
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, p.err, &exitErr)
+		require.Equal(t, 1, exitErr.ExitCode())
+	case <-time.After(5 * time.Second):
+		t.Fatal("Compose waited for the blocked stderr consumer")
+	}
+	require.ErrorIs(t, syscall.Kill(leader.PID, 0), syscall.ESRCH)
+	require.ErrorIs(t, syscall.Kill(-leader.PID, 0), syscall.ESRCH)
+	require.NoError(t, stderrReader.SetReadDeadline(time.Now().Add(time.Second)))
+	output, err := io.ReadAll(stderrReader)
+	require.NoError(t, err, "stderr remained owned by a live process after Compose exited")
+	require.GreaterOrEqual(t, len(output), prefilled)
 }
 
 func TestComposeProcessReapsGroupAfterCoreLeaderDies(t *testing.T) {
