@@ -267,6 +267,16 @@ func TestSupervisorCoreRecoversWhenParentDiesBeforeFork(t *testing.T) {
 }
 
 func TestStoppedSupervisorSavesFirstExternalCoreBootstrap(t *testing.T) {
+	t.Run("unsettled", func(t *testing.T) {
+		testStoppedSupervisorSavesFirstExternalCoreBootstrap(t, false)
+	})
+	t.Run("settled", func(t *testing.T) {
+		testStoppedSupervisorSavesFirstExternalCoreBootstrap(t, true)
+	})
+}
+
+func testStoppedSupervisorSavesFirstExternalCoreBootstrap(t *testing.T, settleFirst bool) {
+	t.Helper()
 	fixture := newSupervisorFixture(t)
 	fixture.binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
 	require.NotEmpty(t, fixture.binary, "provide the instrumented Core binary")
@@ -286,35 +296,49 @@ func TestStoppedSupervisorSavesFirstExternalCoreBootstrap(t *testing.T) {
 
 	stopping := fixture.cli(t, endpoint, "stop")
 	require.False(t, stopping.DesiredRunning)
-	var persisted struct {
+	type launchIntent struct {
 		Running             bool
 		UnsettledGeneration string
 	}
+	var persisted launchIntent
 	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, filepath.Join(stateDir, "deployment.json"))), &persisted))
 	require.False(t, persisted.Running)
 	require.Equal(t, starting.Core.Generation, persisted.UnsettledGeneration)
+	proofPath := filepath.Join(stateDir, "core-settled.json")
+	var proof struct{ Phase string }
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, proofPath)), &proof))
+	require.Equal(t, "prepared", proof.Phase)
 	killManagedSupervisor(t, original)
 	awaitManagedExit(t, relay.pid)
 	requireLifecycleGroupsGone(t, original.cmd.Process.Pid, relay.pid)
 
 	fixture.childEnv = nil
 	listen := strings.TrimPrefix(endpoint, "http://")
-	settler, sameEndpoint := fixture.startUsingCoreConfig(t, listen, 15*time.Second, "")
-	require.Equal(t, endpoint, sameEndpoint)
-	settled := fixture.await(t, endpoint, "stopped", "")
-	require.False(t, settled.DesiredRunning)
-	require.Equal(t, starting.DeploymentID, settled.DeploymentID)
-	require.Equal(t, stopping.Revision, settled.Revision)
-	require.NoFileExists(t, filepath.Join(stateDir, "core-config.json"))
-	stopSupervisorFixture(t, settler, endpoint)
+	if settleFirst {
+		settler, sameEndpoint := fixture.startUsingCoreConfig(t, listen, 15*time.Second, "")
+		require.Equal(t, endpoint, sameEndpoint)
+		settled := fixture.await(t, endpoint, "stopped", "")
+		require.False(t, settled.DesiredRunning)
+		require.Equal(t, starting.DeploymentID, settled.DeploymentID)
+		require.Equal(t, stopping.Revision, settled.Revision)
+		require.NoFileExists(t, filepath.Join(stateDir, "core-config.json"))
+		stopSupervisorFixture(t, settler, endpoint)
+	}
 
 	explicit, sameEndpoint := fixture.start(t, listen, 15*time.Second)
 	require.Equal(t, endpoint, sameEndpoint)
+	fixture.requireSavedExternalBootstrap(t)
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, proofPath)), &proof))
+	require.Equal(t, "revoked", proof.Phase)
+	var settledIntent launchIntent
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, filepath.Join(stateDir, "deployment.json"))), &settledIntent))
+	require.Empty(t, settledIntent.UnsettledGeneration)
+	require.False(t, settledIntent.Running)
 	stopped := fixture.await(t, endpoint, "stopped", "")
 	require.False(t, stopped.DesiredRunning)
-	require.Equal(t, settled.Revision, stopped.Revision)
+	require.Equal(t, starting.DeploymentID, stopped.DeploymentID)
+	require.Equal(t, stopping.Revision, stopped.Revision)
 	require.Zero(t, stopped.Core.PID)
-	fixture.requireSavedExternalBootstrap(t)
 	require.Zero(t, fixture.probes.Load(), "saving the seed must not start a stopped deployment")
 	require.NoDirExists(t, filepath.Join(fixture.dir, ".massd"))
 	stopSupervisorFixture(t, explicit, endpoint)
@@ -324,7 +348,7 @@ func TestStoppedSupervisorSavesFirstExternalCoreBootstrap(t *testing.T) {
 	require.Equal(t, endpoint, sameEndpoint)
 	stopped = fixture.await(t, endpoint, "stopped", "")
 	require.False(t, stopped.DesiredRunning)
-	require.Equal(t, settled.Revision, stopped.Revision)
+	require.Equal(t, stopping.Revision, stopped.Revision)
 	fixture.requireSavedExternalBootstrap(t)
 	require.Zero(t, fixture.probes.Load())
 	require.True(t, fixture.cli(t, endpoint, "start").DesiredRunning)
@@ -404,10 +428,24 @@ func TestSupervisorCoreUnconfirmedCleanup(t *testing.T) {
 	fixture := newSupervisorFixture(t)
 	stateDir := filepath.Join(fixture.dir, "deployment")
 	require.NoError(t, os.Mkdir(stateDir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(stateDir, "deployment.json"), []byte(
-		`{"deploymentId":"fixture","running":true,"revision":1,"restarts":{},"unsettledGeneration":"ABCDEFGHIJKLMNOPQRSTUVWXYZ","cleanupBlocked":true}`,
-	), 0o600))
-	process, endpoint := fixture.start(t, "127.0.0.1:0", time.Second)
+	statePath := filepath.Join(stateDir, "deployment.json")
+	initial := `{"deploymentId":"fixture","running":true,"revision":1,"restarts":{},"unsettledGeneration":"ABCDEFGHIJKLMNOPQRSTUVWXYZ","cleanupBlocked":true}`
+	require.NoError(t, os.WriteFile(statePath, []byte(initial), 0o600))
+	denied := fixture.launchUsingCoreConfig(t, "127.0.0.1:0", time.Second, filepath.Join(fixture.dir, "core.yaml"))
+	var exit *exec.ExitError
+	require.ErrorAs(t, denied.wait(t), &exit)
+	require.Equal(t, 1, exit.ExitCode())
+	requireLifecycleGroupsGone(t, denied.cmd.Process.Pid)
+	require.Empty(t, readFixtureFile(t, denied.stdout))
+	require.Contains(t, readFixtureFile(t, denied.logs), "cannot save first Core configuration")
+	require.Contains(t, readFixtureFile(t, denied.logs), "omit --core-config")
+	require.Contains(t, readFixtureFile(t, denied.logs), "cleanup_unknown")
+	require.Equal(t, initial, readFixtureFile(t, statePath))
+	require.NoDirExists(t, filepath.Join(stateDir, "core"))
+	require.NoFileExists(t, filepath.Join(stateDir, "core-config.json"))
+	require.Zero(t, fixture.probes.Load())
+
+	process, endpoint := fixture.startUsingCoreConfig(t, "127.0.0.1:0", time.Second, "")
 	status := fixture.await(t, endpoint, "blocked", "")
 	require.Equal(t, "cleanup_unknown", status.Core.Reason)
 	require.Equal(t, http.StatusConflict, fixture.response(t, endpoint, http.MethodPost, supervisor.APIPrefix+"/components/core/restart", supervisorTestToken, "", "retry"))
@@ -487,6 +525,18 @@ func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout tim
 
 func (fixture *supervisorFixture) startUsingCoreConfig(t *testing.T, listen string, timeout time.Duration, coreConfig string, flags ...string) (*fixtureProcess, string) {
 	t.Helper()
+	process := fixture.launchUsingCoreConfig(t, listen, timeout, coreConfig, flags...)
+	var frame processStartup
+	require.Eventually(t, func() bool {
+		data, _ := os.ReadFile(process.stdout)
+		return json.Unmarshal(data, &frame) == nil && frame.Status == "listening" && frame.Endpoint != ""
+	}, 5*time.Second, 20*time.Millisecond, "Supervisor did not publish its management endpoint")
+	t.Logf("Supervisor pid=%d pgid=%d listening at %s", process.cmd.Process.Pid, process.cmd.Process.Pid, frame.Endpoint)
+	return process, frame.Endpoint
+}
+
+func (fixture *supervisorFixture) launchUsingCoreConfig(t *testing.T, listen string, timeout time.Duration, coreConfig string, flags ...string) *fixtureProcess {
+	t.Helper()
 	output, err := os.CreateTemp(fixture.dir, "supervisor-stdout-")
 	require.NoError(t, err)
 	defer output.Close()
@@ -526,13 +576,7 @@ func (fixture *supervisorFixture) startUsingCoreConfig(t *testing.T, listen stri
 		require.NotContains(t, readFixtureFile(t, process.logs), "DATA RACE")
 		require.NotContains(t, readFixtureFile(t, process.logs), supervisorTestToken)
 	})
-	var frame processStartup
-	require.Eventually(t, func() bool {
-		data, _ := os.ReadFile(process.stdout)
-		return json.Unmarshal(data, &frame) == nil && frame.Status == "listening" && frame.Endpoint != ""
-	}, 5*time.Second, 20*time.Millisecond, "Supervisor did not publish its management endpoint")
-	t.Logf("Supervisor pid=%d pgid=%d listening at %s", command.Process.Pid, command.Process.Pid, frame.Endpoint)
-	return process, frame.Endpoint
+	return process
 }
 
 func (fixture *supervisorFixture) await(t *testing.T, endpoint, state, previousGeneration string) supervisor.Status {

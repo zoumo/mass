@@ -33,7 +33,7 @@ type Config struct {
 	OpenToken             func() (string, error)
 	StartupTimeout        time.Duration
 	ExplicitCoreBootstrap bool
-	BootstrapCore         func(origin string, pending bool) error
+	BootstrapCore         func(origin string, pending bool, allowFirstSave func() error) error
 	PrepareCore           func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
 	CoreConfigToken       string
 	OfflineCoreConfig     func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
@@ -100,19 +100,33 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 	}
 	defer func() { result = errors.Join(result, lock.Close()) }()
 	origin := "http://" + listener.Addr().String()
-	if intent.CoreBootstrapPending || config.ExplicitCoreBootstrap && intent.Unsettled == "" {
+	if intent.CoreBootstrapPending || config.ExplicitCoreBootstrap {
 		if config.BootstrapCore == nil {
 			return errors.New("Supervisor requires Core bootstrap to complete")
 		}
-		if err := config.BootstrapCore(origin, intent.CoreBootstrapPending); err != nil {
+		recovered := false
+		allowFirstSave := func() error {
+			if intent.Unsettled == "" {
+				return nil
+			}
+			if intent.CleanupBlocked || !recoverLaunch(config.StateDir, intent.DeploymentID, slotKey{Role: "core"}, intent.Unsettled) {
+				return fmt.Errorf("cannot save first Core configuration; omit --core-config to manage the deployment: %w", childproc.ErrCleanupUnknown)
+			}
+			recovered = true
+			return nil
+		}
+		if err := config.BootstrapCore(origin, intent.CoreBootstrapPending, allowFirstSave); err != nil {
 			return err
 		}
-	}
-	if intent.CoreBootstrapPending {
-		intent.CoreBootstrapPending = false
-		intent.Running = true
-		if err := saveState(config.StateDir, intent); err != nil {
-			return err
+		if recovered || intent.CoreBootstrapPending {
+			intent.Unsettled = ""
+			if intent.CoreBootstrapPending {
+				intent.CoreBootstrapPending = false
+				intent.Running = true
+			}
+			if err := saveState(config.StateDir, intent); err != nil {
+				return err
+			}
 		}
 	}
 	if config.OpenToken != nil {
