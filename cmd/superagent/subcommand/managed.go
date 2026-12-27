@@ -2,7 +2,9 @@ package subcommand
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -13,9 +15,17 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/zoumo/mass/internal/childproc"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/supervisor"
 )
+
+type managedCoreConfig struct {
+	Seed     string    `json:"seed"`
+	Token    string    `json:"token"`
+	Deadline time.Time `json:"deadline"`
+}
 
 const (
 	managedCoreEntry    = "__managed-core"
@@ -63,17 +73,12 @@ func newCore(managed bool) *cobra.Command {
 			if composed {
 				loaded, err = coreserver.LoadComposeConfig(config, cmd.InOrStdin())
 			} else if supervisorOrigin != "" {
-				loaded, err = coreserver.LoadSupervisorConfig(config, cmd.InOrStdin(), supervisorOrigin, supervisorDataDir, supervisorGeneration)
+				return runSupervisedCore(ctx, cmd, parent, config, supervisorOrigin, supervisorDataDir, supervisorGeneration)
 			} else {
 				loaded, err = coreserver.LoadConfig(config)
 			}
 			if err != nil {
 				return err
-			}
-			if supervisorOrigin != "" {
-				parent.OnSettled(func() error {
-					return supervisor.RecordCoreSettlement(filepath.Dir(supervisorDataDir), supervisorGeneration)
-				})
 			}
 			if statusSocket != "" || len(statusTriggers) != 0 {
 				if !composed || statusSocket == "" {
@@ -111,4 +116,60 @@ func newCore(managed bool) *cobra.Command {
 		command.Flags().BoolVar(&shared, "shared-massd", false, "Discover or start the current user's shared massd")
 	}
 	return command
+}
+
+func runSupervisedCore(ctx context.Context, cmd *cobra.Command, parent *childproc.Parent, source, origin, coreDir, generation string) error {
+	var input managedCoreConfig
+	decoder := json.NewDecoder(io.LimitReader(cmd.InOrStdin(), 6*corehttp.MaxConfigBytes+1024))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || input.Token == "" || input.Deadline.IsZero() {
+		return model.Problem("invalid_argument", "invalid managed Core startup configuration")
+	}
+	if err := parent.Check(); err != nil {
+		return err
+	}
+	parent.OnSettled(func() error {
+		return supervisor.RecordCoreSettlement(filepath.Dir(coreDir), generation)
+	})
+	component, err := coreserver.OpenComponentConfig(coreDir, source, input.Seed, origin, parent.Lock)
+	if errors.Is(err, childproc.ErrLockHeld) {
+		return errors.Join(err, coreStartupStatus(cmd, parent, generation, "slot_conflict"))
+	}
+	if err != nil {
+		return errors.Join(err, coreStartupStatus(cmd, parent, generation, "configuration_unavailable"))
+	}
+	loaded, err := component.Begin(generation)
+	if err == nil {
+		probe, cancel := context.WithDeadline(ctx, input.Deadline)
+		err = loaded.Massd.Probe(probe)
+		cancel()
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		revision := loaded.ComponentConfigRevision
+		if revision == 0 {
+			return errors.Join(err, coreStartupStatus(cmd, parent, generation, "configuration_unavailable"))
+		}
+		reason := "startup_failed"
+		if errors.Is(err, context.DeadlineExceeded) {
+			reason = "startup_timeout"
+		}
+		return errors.Join(err, component.Finish(revision, reason))
+	}
+	loaded.ComponentConfigToken = input.Token
+	loaded.AcquireDataLock = func(path string) error {
+		if path != filepath.Join(coreDir, ".core.lock") {
+			return model.Problem("invalid_argument", "Core data and slot lock do not match")
+		}
+		return parent.Check()
+	}
+	return runCore(ctx, cmd, loaded, parent)
+}
+
+func coreStartupStatus(cmd *cobra.Command, parent *childproc.Parent, generation, status string) error {
+	return json.NewEncoder(parent.Output(cmd.OutOrStdout())).Encode(map[string]string{
+		"status": status, "generation": generation,
+	})
 }

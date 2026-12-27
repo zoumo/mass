@@ -130,7 +130,7 @@ func New() *cobra.Command {
 	}
 	root.AddCommand(observe)
 	root.AddCommand(newRecoverInput(), newInspectBinding(), newScheduledTasks(), newWatchdog(), newMCP())
-	root.AddCommand(newSupervisor(), newDeployment())
+	root.AddCommand(newSupervisor(), newDeployment(), newOfflineCoreConfig())
 	return root
 }
 
@@ -182,10 +182,8 @@ func runCore(ctx context.Context, cmd *cobra.Command, config coreserver.Config, 
 	defer telemetry.shutdown(context.WithoutCancel(ctx))
 	server, err := coreserver.StartWithContext(ctx, config, telemetry.options)
 	if err != nil {
-		if config.SupervisorGeneration != "" && parent != nil && errors.Is(err, childproc.ErrLockHeld) {
-			return errors.Join(err, json.NewEncoder(parent.Output(cmd.OutOrStdout())).Encode(map[string]string{
-				"status": "slot_conflict", "generation": config.SupervisorGeneration,
-			}))
+		if config.ComponentConfig != nil && ctx.Err() == nil {
+			return errors.Join(err, config.ComponentConfig.Finish(config.ComponentConfigRevision, "startup_failed"))
 		}
 		return err
 	}

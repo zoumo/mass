@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -68,16 +69,25 @@ func (c TicketSessionConfig) templateSummaries() []ticketTemplateSummary {
 	return summaries
 }
 
-func (c TicketSessionConfig) ticketProfile(name string) (sessionpkg.ExecutionProfile, error) {
+func (c Config) ticketSnapshot(name string) (sessionpkg.TemplateSnapshot, error) {
 	if strings.TrimSpace(name) == "" {
-		return sessionpkg.ExecutionProfile{}, model.Problem("invalid_argument", "template is required")
+		return sessionpkg.TemplateSnapshot{}, model.Problem("invalid_argument", "template is required")
 	}
-	for _, template := range c.Templates {
+	for _, template := range c.Sessions.Ticket.Templates {
 		if template.Name == name {
-			return template.ExecutionProfile, nil
+			template.DisableNativeEvents = c.Sessions.Ticket.DisableNativeEvents
+			version := fmt.Sprintf("core:%d", c.ComponentConfigRevision)
+			if c.ComponentConfigRevision == 0 {
+				raw, err := json.Marshal(template)
+				if err != nil {
+					return sessionpkg.TemplateSnapshot{}, err
+				}
+				version = fmt.Sprintf("template:%x", sha256.Sum256(raw))
+			}
+			return sessionpkg.TemplateSnapshot{Name: name, Version: version, Profile: template.ExecutionProfile}, nil
 		}
 	}
-	return sessionpkg.ExecutionProfile{}, model.Problem("invalid_argument", "template must name a configured Ticket template")
+	return sessionpkg.TemplateSnapshot{}, model.Problem("invalid_argument", "template must name a configured Ticket template")
 }
 
 func (c *SessionsConfig) validate() error {
@@ -218,9 +228,12 @@ func issueNamespace(c Config, issueID string) string {
 	return c.Sessions.Namespace + "-" + strings.ReplaceAll(model.CreationKey("issue", issueID, ""), "_", "-")
 }
 
-func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, profile sessionpkg.ExecutionProfile) (sessionpkg.SessionBinding, error) {
+func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticket, profile sessionpkg.ExecutionProfile, snapshot ...sessionpkg.TemplateSnapshot) (sessionpkg.SessionBinding, error) {
 	b := s.newTicketBinding(ticket, ticket.CreatedAt, "", 1)
 	b.RuntimeRef, b.Config = profile.RuntimeRef, profile.BindingConfig()
+	if len(snapshot) != 0 {
+		b.TemplateSnapshot = &snapshot[0]
+	}
 	return s.insertBinding(ctx, tx, b, sessionpkg.SessionBinding{})
 }
 
@@ -276,6 +289,9 @@ const roleTokenPrefix = "cap"
 
 func (s *Store) insertBinding(ctx context.Context, tx *sql.Tx, b, previous sessionpkg.SessionBinding) (sessionpkg.SessionBinding, error) {
 	b.PreviousSessionBindingID = previous.ID
+	if previous.TemplateSnapshot != nil {
+		b.TemplateSnapshot = previous.TemplateSnapshot
+	}
 	token := model.NewID(roleTokenPrefix) + model.NewID("key")
 	body, err := json.Marshal(b)
 	if err != nil {
@@ -325,8 +341,11 @@ func makeSpec(c Config, b sessionpkg.SessionBinding) (resource.SessionSpec, erro
 		spec.DisableNativeEvents = c.Sessions.Issue.DisableNativeEvents
 	case "router":
 		spec.DisableNativeEvents = c.Sessions.Router.DisableNativeEvents
-	default:
+	case "ticket":
 		spec.DisableNativeEvents = c.Sessions.Ticket.DisableNativeEvents
+		if b.TemplateSnapshot != nil {
+			spec.DisableNativeEvents = b.TemplateSnapshot.Profile.DisableNativeEvents
+		}
 	}
 	if err := c.applySessionTools(b, &spec); err != nil {
 		return resource.SessionSpec{}, err
@@ -767,6 +786,14 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			return false, retryAt
 		}
 	} else if errorCode(err) == "not_found" {
+		if b.Role == "ticket" && b.TemplateSnapshot == nil {
+			legacyProfile := sessionpkg.ExecutionProfile{RuntimeRef: b.RuntimeRef, Model: b.Config.Model, Effort: b.Config.Effort}
+			if legacyProfile.Validate("saved Ticket execution") != nil {
+				b.State, b.LastError, b.NextAttemptAt = "blocked", "ticket_execution_snapshot_unconfirmed", ""
+				record()
+				return false, retryAt
+			}
+		}
 		spec, specErr := makeSpec(s.config, b)
 		if specErr != nil {
 			retry(specErr)

@@ -49,6 +49,10 @@ type Config struct {
 	HTTPLogger           *slog.Logger                                   `mapstructure:"-"`
 	SupervisorGeneration string                                         `mapstructure:"-"`
 	codeModeBinaryPath   string
+
+	ComponentConfig         *ComponentConfig `mapstructure:"-"`
+	ComponentConfigToken    string           `mapstructure:"-"`
+	ComponentConfigRevision uint64           `mapstructure:"-"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -324,7 +328,7 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 		delete(fields, name)
 	}
 	if sessions.Ticket.Templates == nil {
-		sessions.Ticket.Templates = []TicketTemplate{{Name: "default", RuntimeRef: "codex"}}
+		sessions.Ticket.Templates = []TicketTemplate{{Name: "default", ExecutionProfile: sessionpkg.ExecutionProfile{RuntimeRef: "codex"}}}
 	}
 	return sessions, nil
 }

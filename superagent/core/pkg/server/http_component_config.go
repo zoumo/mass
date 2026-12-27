@@ -1,0 +1,56 @@
+package server
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"net/http"
+	"strings"
+
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+)
+
+func (s *Server) componentConfigHTTP(w http.ResponseWriter, request *http.Request) {
+	token, ok := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
+	provided, expected := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(s.config.ComponentConfigToken))
+	if !ok || s.config.ComponentConfigToken == "" || subtle.ConstantTimeCompare(provided[:], expected[:]) != 1 ||
+		request.Header.Get(corehttp.GenerationHeader) != s.config.SupervisorGeneration ||
+		request.Host != s.listener.Addr().String() {
+		s.fail(w, model.Problem("not_found", "route not found"))
+		return
+	}
+	if !s.admitting.Load() {
+		s.fail(w, model.Problem("unavailable", "Core configuration is not accepting requests"))
+		return
+	}
+	config := s.config.ComponentConfig
+	if request.Method == http.MethodGet {
+		s.write(w, http.StatusOK, config.Read())
+		return
+	}
+	if request.Method == http.MethodPost {
+		var input corehttp.ConfigApply
+		if err := corehttp.DecodeConfigRequest(w, request, &input); err != nil || input.ExpectedRevision == nil {
+			s.fail(w, model.Problem("invalid_argument", "apply requires expectedRevision"))
+			return
+		}
+		view, err := config.SealForApply(*input.ExpectedRevision)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.write(w, http.StatusOK, view)
+		return
+	}
+	var input corehttp.ConfigUpdate
+	if err := corehttp.DecodeConfigRequest(w, request, &input); err != nil {
+		s.fail(w, model.Problem("invalid_argument", err.Error()))
+		return
+	}
+	view, err := config.Save(input)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.write(w, http.StatusOK, view)
+}

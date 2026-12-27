@@ -74,6 +74,11 @@ func (s *Server) newHTTPAPI() *httpAPI {
 	s.registerTelemetryResources(api)
 	s.registerStatus(api)
 	s.registerMassd(api)
+	if s.config.ComponentConfig != nil {
+		router.Get(httppkg.ComponentConfigPath, s.componentConfigHTTP)
+		router.Put(httppkg.ComponentConfigPath, s.componentConfigHTTP)
+		router.Post(httppkg.ComponentConfigPath, s.componentConfigHTTP)
+	}
 	httppkg.RegisterWeb(router)
 	return api
 }

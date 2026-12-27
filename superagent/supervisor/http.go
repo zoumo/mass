@@ -27,6 +27,10 @@ const (
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
 
 func (s *service) ServeHTTP(w http.ResponseWriter, request *http.Request) {
+	if request.URL.Path == corehttp.ComponentConfigPath {
+		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown route"))
+		return
+	}
 	if request.URL.Path == APIPrefix || strings.HasPrefix(request.URL.Path, APIPrefix+"/") {
 		s.manage(w, request)
 		return
@@ -64,6 +68,12 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 	}
 	var method, action string
 	switch request.URL.Path {
+	case APIPrefix + "/components/core/config":
+		s.manageCoreConfig(w, request, false)
+		return
+	case APIPrefix + "/components/core/config/apply":
+		s.manageCoreConfig(w, request, true)
+		return
 	case APIPrefix + "/status":
 		method = http.MethodGet
 	case APIPrefix + "/deployment/start":
@@ -126,6 +136,7 @@ type coreRoute struct {
 	transport *http.Transport
 	proxy     *httputil.ReverseProxy
 	probeURL  string
+	target    string
 }
 
 func awaitCore(ctx, cycle context.Context, handle *childproc.Handle, generation string) (*coreRoute, string) {
@@ -139,6 +150,9 @@ func awaitCore(ctx, cycle context.Context, handle *childproc.Handle, generation 
 	target, err := startupEndpoint(line, generation)
 	if errors.Is(err, childproc.ErrLockHeld) {
 		return nil, "slot_conflict"
+	}
+	if errors.Is(err, errConfigurationUnavailable) {
+		return nil, "configuration_unavailable"
 	}
 	if err != nil {
 		return nil, "invalid_startup_frame"
@@ -171,7 +185,7 @@ func newCoreRoute(ctx context.Context, target *url.URL, inactive <-chan struct{}
 		DialContext:     (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
 		IdleConnTimeout: 30 * time.Second,
 	}
-	route := &coreRoute{ctx: life, cancel: cancel, inactive: inactive, transport: transport, probeURL: target.String() + "/readyz"}
+	route := &coreRoute{ctx: life, cancel: cancel, inactive: inactive, transport: transport, target: target.String(), probeURL: target.String() + "/readyz"}
 	route.proxy = &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(request *httputil.ProxyRequest) {
