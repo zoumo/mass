@@ -2,6 +2,11 @@ package componentintegration_test
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"net/url"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -323,7 +328,7 @@ func TestLastWorkStateAsyncStateHandlerCloseAndShutdownRaces(t *testing.T) {
 				require.Equal(t, tc.wantState, got.Status.State)
 				require.Equal(t, tc.wantLast, got.Status.LastWorkState)
 
-				raw := readStoredStatusForPrepare(t, dir, backendName, got)
+				raw := readLWSLifecycleRawStatus(t, dir, backendName, got)
 				if tc.wantLast == "" {
 					_, ok := raw["lastWorkState"]
 					require.False(t, ok, "expected lastWorkState key omitted in %s", backendName)
@@ -363,4 +368,38 @@ func (g *targetStateGate) UpdateSession(r resource.Session) (resource.Session, e
 		<-g.release
 	}
 	return g.MetaStore.UpdateSession(r)
+}
+
+func readLWSLifecycleRawStatus(t *testing.T, dir, backendName string, session resource.Session) map[string]json.RawMessage {
+	t.Helper()
+	var payload []byte
+	switch backendName {
+	case "sqlite":
+		dsn := (&url.URL{
+			Scheme:   "file",
+			Path:     filepath.Join(dir, "metadata-authority.sqlite"),
+			RawQuery: "mode=ro",
+		}).String()
+		db, err := sql.Open("sqlite", dsn)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, db.Close()) }()
+		db.SetMaxOpenConns(1)
+		conn, err := db.Conn(t.Context())
+		require.NoError(t, err)
+		defer func() { require.NoError(t, conn.Close()) }()
+		_, err = conn.ExecContext(t.Context(), `PRAGMA busy_timeout=5000;`)
+		require.NoError(t, err)
+		require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE session_id=?", session.Status.SessionID).Scan(&payload))
+	case "file":
+		var err error
+		payload, err = os.ReadFile(filepath.Join(dir, "sessions", session.Metadata.Namespace, session.Metadata.Name, "state.json"))
+		require.NoError(t, err)
+	default:
+		t.Fatalf("unknown backend %q", backendName)
+	}
+	var envelope struct {
+		Status map[string]json.RawMessage `json:"status"`
+	}
+	require.NoError(t, json.Unmarshal(payload, &envelope))
+	return envelope.Status
 }

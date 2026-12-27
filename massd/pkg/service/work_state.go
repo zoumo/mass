@@ -37,7 +37,7 @@ func workStateFromPersisted(status resource.SessionStatus) events.SessionState {
 // observeStateLocked tracks ordered stream observations under Service.mu and
 // ignores teardown transitions once closing or capture has started.
 func (l *lane) observeStateLocked(next events.SessionState) {
-	if l.closing || l.workStateCaptured {
+	if l.closing || l.releasing || l.processExited || l.workStateCaptured {
 		return
 	}
 	if confirmedOnlineState(next) {
