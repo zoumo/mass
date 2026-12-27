@@ -122,7 +122,7 @@ func (s *composeStatusServer) probe(ctx context.Context, target triggerStatusTar
 	}
 	unavailable := corehttp.ComponentStatus{Status: "unavailable"}
 	select {
-	case <-target.child.done:
+	case <-target.child.Inactive():
 		return unavailable
 	default:
 	}
@@ -150,7 +150,7 @@ func (s *composeStatusServer) probe(ctx context.Context, target triggerStatusTar
 		return unavailable
 	}
 	select {
-	case <-target.child.done:
+	case <-target.child.Inactive():
 		return unavailable
 	default:
 	}

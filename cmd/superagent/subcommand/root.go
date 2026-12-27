@@ -28,19 +28,28 @@ import (
 const coreShutdownTimeout = 10 * time.Second
 
 func Execute() int {
+	if len(os.Args) == 3 && os.Args[1] == composeLogRelayArg {
+		return runComposeLogRelay(os.Args[2])
+	}
 	cmd := New()
 	if err := cmd.Execute(); err != nil {
-		var problem *model.Error
-		if !errors.As(err, &problem) {
-			problem = &model.Error{Code: "invalid_argument", Message: err.Error(), Retryable: false}
+		var reported reportedComposeError
+		if !errors.As(err, &reported) {
+			writeCommandError(cmd.ErrOrStderr(), err)
 		}
-		if encodeErr := json.NewEncoder(cmd.ErrOrStderr()).Encode(map[string]any{"error": problem}); encodeErr != nil {
-			fmt.Fprintln(cmd.ErrOrStderr(), "error output failed")
-		}
-
 		return 1
 	}
 	return 0
+}
+
+func writeCommandError(output io.Writer, err error) {
+	var problem *model.Error
+	if !errors.As(err, &problem) {
+		problem = &model.Error{Code: "invalid_argument", Message: err.Error(), Retryable: false}
+	}
+	if encodeErr := json.NewEncoder(output).Encode(map[string]any{"error": problem}); encodeErr != nil {
+		fmt.Fprintln(output, "error output failed")
+	}
 }
 
 func New() *cobra.Command {
