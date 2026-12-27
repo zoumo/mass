@@ -141,6 +141,7 @@ func TestWatchdogIndependentSingleFlightTimeout(t *testing.T) {
 }
 
 func TestWatchdogIndependentCreateRejectionRecovery(t *testing.T) {
+	const runtimeRef = "watchdog-under-test"
 	for _, scenario := range []struct {
 		name    string
 		unknown bool
@@ -157,27 +158,47 @@ func TestWatchdogIndependentCreateRejectionRecovery(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, connection.Close()) })
 			ctx := t.Context()
-			var declaration resource.Runtime
-			require.NoError(t, connection.GetRuntime(ctx, "claude", &declaration))
-			require.Equal(t, "stopped", declaration.Status.State)
+			var template resource.Runtime
+			require.NoError(t, connection.GetRuntime(ctx, "claude", &template))
+			declaration := resource.Runtime{Metadata: resource.Metadata{Name: runtimeRef}, Spec: template.Spec}
+			var created, started resource.Runtime
+			require.NoError(t, connection.CreateRuntime(ctx, declaration, &created))
+			require.Equal(t, "stopped", created.Status.State)
+			require.NoError(t, connection.StartRuntime(ctx, runtimeRef, &started))
+			require.Equal(t, "running", started.Status.State)
+			require.Equal(t, created.Metadata.UID, started.Metadata.UID)
 
+			type removal struct {
+				stopped            resource.Runtime
+				stopErr, deleteErr error
+			}
 			var creates atomic.Int32
-			deleted := make(chan error, 1)
+			removed := make(chan removal, 1)
 			endpoint := corefixture.ControlRPC(t, mass.Endpoint, func(method string) (string, string, bool) {
 				if method != "session/create" || creates.Add(1) != 1 {
 					return "", "", false
 				}
-				remove, cancel := context.WithTimeout(ctx, 2*time.Second)
+				remove, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
-				deleted <- connection.DeleteRuntime(remove, declaration.Metadata.Name)
-				return "outcome_unknown", "operation_unconfirmed", scenario.unknown
+				var observed removal
+				observed.stopErr = connection.StopRuntime(remove, runtimeRef, &observed.stopped)
+				settled := observed.stopErr == nil && observed.stopped.Status.State == "stopped" &&
+					observed.stopped.Metadata.UID == started.Metadata.UID
+				if settled {
+					observed.deleteErr = connection.DeleteRuntime(remove, runtimeRef)
+				}
+				removed <- observed
+				return "outcome_unknown", "operation_unconfirmed", scenario.unknown || !settled || observed.deleteErr != nil
 			}, nil)
 			dir := watchdogStateDir(t)
-			component := watchdogfixture.StartIndependent(t, dir, core, endpoint, mass.TokenFile, 0)
-			first := component.RunOnce(t)
+			component := watchdogfixture.StartIndependent(t, dir, core, endpoint, mass.TokenFile, 0, runtimeRef)
+			first := component.RunOnce(t, 10*time.Second)
 			select {
-			case err := <-deleted:
-				require.NoError(t, err)
+			case observed := <-removed:
+				require.NoError(t, observed.stopErr)
+				require.Equal(t, started.Metadata.UID, observed.stopped.Metadata.UID)
+				require.Equal(t, "stopped", observed.stopped.Status.State)
+				require.NoError(t, observed.deleteErr)
 			default:
 				t.Fatal("Watchdog did not attempt Session creation after reading the Runtime")
 			}
@@ -204,9 +225,10 @@ func TestWatchdogIndependentCreateRejectionRecovery(t *testing.T) {
 				require.NoDirExists(t, workspace)
 			}
 
-			require.NoError(t, connection.CreateRuntime(ctx, resource.Runtime{
-				Metadata: resource.Metadata{Name: declaration.Metadata.Name}, Spec: declaration.Spec,
-			}, nil))
+			var recreated resource.Runtime
+			require.NoError(t, connection.CreateRuntime(ctx, declaration, &recreated))
+			require.Equal(t, "stopped", recreated.Status.State)
+			require.NotEqual(t, created.Metadata.UID, recreated.Metadata.UID)
 			next := component.RunOnce(t)
 			status = independentStatus(t, component)
 			if scenario.unknown {
@@ -304,12 +326,15 @@ func independentPeer(t *testing.T, mode string) (*watchdogfixture.DedicatedMASS,
 	peer := filepath.Join(dir, "claude")
 	require.NoError(t, os.Symlink(executable, peer))
 	writePeerMode(t, dir, mode)
-	env := testpeer.RuntimeEnv(map[string]string{
+	environment := map[string]string{
 		"WATCHDOG_CLAUDE_PEER_DIR": dir, "HOME": dir, "XDG_CONFIG_HOME": dir, "CLAUDE_CONFIG_DIR": dir,
 		"PATH": dir, "TMPDIR": dir, "GORACE": "atexit_sleep_ms=0",
-	})
+	}
+	if limit := os.Getenv("GOMAXPROCS"); limit != "" {
+		environment["GOMAXPROCS"] = limit
+	}
 	mass := watchdogfixture.StartDedicatedMASS(t, massd.RuntimeDeclaration{
-		Name: "claude", Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": peer, "env": env, "contextSampling": "disabled"}},
+		Name: "claude", Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": peer, "env": testpeer.RuntimeEnv(environment), "contextSampling": "disabled"}},
 	})
 	return mass, dir, filepath.Join(dir, "turns.jsonl")
 }
