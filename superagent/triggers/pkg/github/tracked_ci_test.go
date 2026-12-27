@@ -76,9 +76,10 @@ func TestGitHubTrackedCICurrentRevision(t *testing.T) {
 	fixture.update(func(state *trackedCIUpstream) {
 		state.suites[headC] = []any{
 			completed("superseded", 4, headC),
+			trackedCISuite("parallel", "lint", "pull_request", 1, 1, "COMPLETED", "SUCCESS", headC),
 			trackedCISuite("head-c", "test", "pull_request", 5, 1, "COMPLETED", "FAILURE", headC),
 			trackedCISuite("head-c", "test", "pull_request", 5, 2, "QUEUED", "", headC),
-			trackedCISuite("parallel", "lint", "pull_request", 1, 1, "COMPLETED", "SUCCESS", headC),
+			trackedCISuite("superseded", "test", "pull_request", 4, 3, "COMPLETED", "FAILURE", headC),
 			trackedCISuite("manual", "test", "workflow_dispatch", 6, 1, "COMPLETED", "SUCCESS", headC),
 		}
 		state.suites[mergeC] = []any{completed("other-head", 7, headB)}
@@ -90,14 +91,14 @@ func TestGitHubTrackedCICurrentRevision(t *testing.T) {
 
 	fixture.update(func(state *trackedCIUpstream) {
 		state.push(headC, replacementMerge)
-		state.suites[headC][2] = trackedCISuite("head-c", "test", "pull_request", 5, 2, "COMPLETED", "SUCCESS", headC)
+		state.suites[headC][3] = trackedCISuite("head-c", "test", "pull_request", 5, 2, "COMPLETED", "SUCCESS", headC)
 		state.suites[replacementMerge] = []any{completed("new-merge", 8, headC)}
 	})
 	fixture.poll("pull", headC, replacementMerge)
 	require.Equal(t, replacementMerge, fixture.snapshot().Merge.SHA)
 	require.Equal(t, []string{"manual/1/success", "parallel/1/success", "head-c/2/success", "new-merge/1/success"}, fixture.pendingRuns())
 	fixture.update(func(state *trackedCIUpstream) {
-		state.suites[headC][2] = trackedCISuite("head-c", "test", "pull_request", 5, 2, "COMPLETED", "NEUTRAL", headC)
+		state.suites[headC][3] = trackedCISuite("head-c", "test", "pull_request", 5, 2, "COMPLETED", "NEUTRAL", headC)
 	})
 	fixture.poll("pull", headC, replacementMerge)
 	require.Equal(t, []string{"manual/1/success", "parallel/1/success", "head-c/2/success", "new-merge/1/success", "head-c/2/neutral"}, fixture.pendingRuns())
