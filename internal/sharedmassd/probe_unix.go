@@ -35,28 +35,47 @@ type receipt struct {
 	DataRoot  string `json:"dataRoot"`
 	Data      fileID `json:"data"`
 	Socket    fileID `json:"socket"`
-	ChangedNS int64  `json:"socketChangedNs"`
+	ChangedNS int64  `json:"socketChangedNs,omitempty"`
+	Anchored  bool   `json:"socketAnchored,omitempty"`
 }
 
 func (r receipt) ownsSocket(info os.FileInfo) bool {
 	return r.Socket == identity(info)
 }
 
-func (paths layout) readReceipt(version string, socket os.FileInfo) (receipt, error) {
+func (paths layout) readRecord() (receipt, error) {
 	var value receipt
 	raw, err := readPrivate(paths.receipt, 4096)
 	if err != nil {
 		return value, err
 	}
-	if rpcwire.DecodeStrict(raw, &value) != nil || !validHex(value.Instance, 64) || !value.ownsSocket(socket) {
-		return value, errors.New("shared massd instance record does not own this socket")
+	if rpcwire.DecodeStrict(raw, &value) != nil || !validHex(value.Instance, 64) {
+		return value, errors.New("invalid shared massd instance record")
 	}
+	return value, nil
+}
+
+func (paths layout) checkRecordData(value receipt) error {
 	data, err := paths.dataIdentity()
+	if err != nil {
+		return err
+	}
+	if value.DataRoot != paths.data || data != value.Data {
+		return fmt.Errorf("shared massd data root identity does not match %s", paths.data)
+	}
+	return nil
+}
+
+func (paths layout) readReceipt(version string, socket os.FileInfo) (receipt, error) {
+	value, err := paths.readRecord()
 	if err != nil {
 		return value, err
 	}
-	if value.DataRoot != paths.data || data != value.Data {
-		return value, fmt.Errorf("shared massd data root identity does not match %s", paths.data)
+	if err := paths.checkSocketOwnership(value, socket); err != nil {
+		return value, err
+	}
+	if err := paths.checkRecordData(value); err != nil {
+		return value, err
 	}
 	if value.Version != version {
 		return value, errors.New("shared massd executable version conflict; stop the matching instance before changing versions")

@@ -95,21 +95,18 @@ func Ensure(ctx context.Context) (Connection, error) {
 }
 
 func (paths layout) clearStale(ctx context.Context, version string) error {
+	if err := paths.resumeSocketRetirement(ctx, version); err != nil {
+		return err
+	}
 	socket, err := privateInfo(paths.socket, os.ModeSocket|0o600)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return paths.clearUnpublished(ctx)
 	}
 	if err != nil {
 		return err
 	}
-	conn, err := unixsocket.DialContext(ctx, paths.socket)
-	if err == nil {
-		_ = conn.Close()
-		return errors.New("shared massd address is occupied by a listener without the shared owner lock")
-	}
-	var dialErr *net.OpError
-	if !errors.As(err, &dialErr) || !errors.Is(err, syscall.ECONNREFUSED) {
-		return fmt.Errorf("cannot verify stale shared massd socket: %w", err)
+	if err := verifyNotListening(ctx, paths.socket); err != nil {
+		return err
 	}
 	record, err := paths.readReceipt(version, socket)
 	if err != nil {
@@ -118,14 +115,55 @@ func (paths layout) clearStale(ctx context.Context, version string) error {
 	if _, err := paths.readToken(); err != nil {
 		return err
 	}
-	current, err := privateInfo(paths.socket, os.ModeSocket|0o600)
-	if err != nil {
+	if err := paths.removePublished(record); err != nil {
 		return err
 	}
-	if !os.SameFile(socket, current) || !record.ownsSocket(current) || record.ChangedNS != changeTimeNS(stat(current)) {
-		return errors.New("shared massd socket changed during stale socket inspection")
+	return paths.removeAnchor(record)
+}
+
+func (paths layout) clearUnpublished(ctx context.Context) error {
+	record, err := paths.readRecord()
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
 	}
-	return os.Remove(paths.socket)
+	if !record.Anchored {
+		return nil
+	}
+	if err := paths.checkAnchor(record); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if err := paths.checkRecordData(record); err != nil {
+		return err
+	}
+	if _, err := paths.readToken(); err != nil {
+		return err
+	}
+	if err := verifyNotListening(ctx, paths.anchor(record.Instance)); err != nil {
+		return err
+	}
+	if err := paths.checkUnpublished(); err != nil {
+		return err
+	}
+	return paths.removeAnchor(record)
+}
+
+func verifyNotListening(ctx context.Context, path string) error {
+	conn, err := unixsocket.DialContext(ctx, path)
+	if err == nil {
+		_ = conn.Close()
+		return errors.New("shared massd address is occupied by a listener without the shared owner lock")
+	}
+	var dialErr *net.OpError
+	if !errors.As(err, &dialErr) || !errors.Is(err, syscall.ECONNREFUSED) {
+		return fmt.Errorf("cannot verify stale shared massd socket: %w", err)
+	}
+	return nil
 }
 
 func (paths layout) start(ctx context.Context, binary, version string, lock *os.File) (<-chan error, error) {

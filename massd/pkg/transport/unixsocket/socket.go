@@ -26,21 +26,30 @@ func ValidatePath(path string) error {
 }
 
 func Listen(path string) (net.Listener, error) {
+	listener, _, err := listen(path, false)
+	return listener, err
+}
+
+func ListenRetained(path string) (net.Listener, os.FileInfo, error) {
+	return listen(path, true)
+}
+
+func listen(path string, retain bool) (net.Listener, os.FileInfo, error) {
 	uid := uint32(os.Geteuid())
 	if err := checkDirectory(path, uid); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	listener.SetUnlinkOnClose(false)
 	info, err := os.Lstat(path)
 	if err != nil {
-		return nil, errors.Join(err, listener.Close())
+		return nil, nil, errors.Join(err, listener.Close())
 	}
 	if info.Mode().Type() != os.ModeSocket || owner(info) != uid {
-		return nil, errors.Join(errors.New("new socket must be owned by the effective user"), listener.Close())
+		return nil, nil, errors.Join(errors.New("new socket must be owned by the effective user"), listener.Close())
 	}
 	closeOwned := sync.OnceValue(func() error {
 		closeErr := listener.Close()
@@ -57,9 +66,13 @@ func Listen(path string) (net.Listener, error) {
 		}
 	})
 	if err := os.Chmod(path, 0o600); err != nil {
-		return nil, errors.Join(err, closeOwned())
+		return nil, nil, errors.Join(err, closeOwned())
 	}
-	return &userListener{listener: listener, uid: uid, closeOwned: closeOwned}, nil
+	closeSocket := closeOwned
+	if retain {
+		closeSocket = sync.OnceValue(listener.Close)
+	}
+	return &userListener{listener: listener, uid: uid, closeOwned: closeSocket}, info, nil
 }
 
 type userListener struct {
