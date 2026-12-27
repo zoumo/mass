@@ -3,21 +3,17 @@
 DWS collects DingTalk Messages and sends replies through the Core Outbox.
 GitHub collects Issue and PR changes from GitHub.com notifications. Build both
 with `mise run superagent:build` from the repository root. Use
-[`superagent compose`](../../README.md#run-the-stack-with-compose) to manage Core
+[`superagent serve`](../../README.md#manage-a-deployment) to manage Core
 and the Triggers together.
 
 ## Bind a Trigger to Core
 
-Standalone Triggers and Compose DWS store state under `trigger-state/` next to
-the YAML file. Compose GitHub defaults to `<rootDir>/trigger-state/github.sqlite`.
-Use `triggers.github.stateFile` to select a different file. To keep an existing
-database, follow the
-[Compose upgrade steps](../../../docs/upgrading.md#preserve-compose-state-when-upgrading).
-Keep Trigger databases and their sidecars on persistent storage, separate from
-the Core data directory. For standalone Triggers, set `SUPERAGENT_CORE_ENDPOINT`
-to the Core origin and `SUPERAGENT_TRIGGER_TOKEN` to the shared Core Trigger token. Compose
-supplies both the Core address and the token from
-`<core.dataDir>/credentials/triggers.token`.
+Standalone Triggers store state under `trigger-state/` beside their YAML.
+Set `SUPERAGENT_CORE_ENDPOINT` to the Core origin and
+`SUPERAGENT_TRIGGER_TOKEN` to the Core Trigger credential.
+[Supervised Triggers](../api/supervisor.md#trigger-instances) own separate
+deployment slots and receive their Core origin and credential from Supervisor.
+Keep each adapter's database and sidecars together.
 
 Use one DWS adapter per Core source and account. The same adapter collects all
 configured conversations and consumes their Outbox. Keep the adapter's database
@@ -134,7 +130,7 @@ consumer exit, check that consumer through DWS before restarting.
    `owner/name` and can add a `prompt` for newly queued Messages. Omit `repos`
    or set it to `[]` to accept all accessible repositories.
    `pollIntervalSeconds` defaults to 60.
-2. Configure one token source under `auth`. In Compose, use `triggers.github.auth`.
+2. Configure one token source under `auth`. Supervised GitHub requires `auth.tokenFile`.
 
    | Field | Value |
    | --- | --- |
@@ -147,8 +143,7 @@ consumer exit, check that consumer through DWS before restarting.
    authorization. (Upgrading from `SUPERAGENT_GITHUB_TOKEN`? See
    [Upgrading MASS](../../../docs/upgrading.md#migrate-superagent_github_token).)
 
-   Startup reads the token once. Compose uses the same token for preflight and
-   serving. Restart after rotating a token or refreshing the GitHub CLI login.
+   Startup resolves the token once for serving. Restart after rotating a token or refreshing the GitHub CLI login.
 
    To switch accounts, stop the sender, change only the credential and restart
    with the same Core and state file. One process owns the file at a time.
@@ -183,7 +178,7 @@ Each repository listed under `repos` allows Markdown replies to Issue and PR
 main discussions by default. Set `replyEnabled: false` on an entry to disable
 replies for that repository. If you omit `repos` or set it to `[]`, the Trigger
 accepts notifications without enabling replies for any repository. These
-settings apply to standalone and Compose deployments.
+settings apply to standalone and supervised deployments.
 
 In repositories with replies enabled, new Issue, PR, and main discussion
 comment messages carry a reply target for `reply_trigger_message`. Inline review, Actions,
@@ -237,7 +232,7 @@ delivery. Authentication failures and unknown outcomes retry the same payload.
 ### Filter GitHub delivery by label
 
 `labelFilterEnabled` defaults to `false`. Set it at the top level of the
-standalone GitHub configuration or under `triggers.github` in Compose; it reuses
+the GitHub configuration; it reuses
 the existing `stateFile`. The value is a YAML boolean and is read at startup, so
 restart the Trigger after changing it. No environment variable or CLI flag
 overrides it.
@@ -343,8 +338,8 @@ The PR needs another qualifying notification to resume tracking. See the
 ### Start Triggers on a new Core
 
 For a new Core without existing Outbox or Trigger state, use unused paths for
-both databases. For Compose, set a fresh `rootDir` for GitHub and put the YAML
-in a run directory without DWS state. Each Trigger initializes its own database.
+both databases. Do not reuse a retired deployment's state as a new slot.
+Each Trigger initializes its own database.
 If the deployment replaces an old one, stop the old Triggers and retain their
 state.
 

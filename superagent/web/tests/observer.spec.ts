@@ -14,20 +14,21 @@ routingTest('Watchdog shows the latest read-only result and links to Issue and T
  await expect(page.getByRole('heading', { name: 'Watchdog', exact: true })).toBeVisible()
  await page.reload()
  await expect(page.getByRole('heading', { name: 'Watchdog', exact: true })).toBeVisible()
- await expect(page.getByText('Watchdog 尚未启用。')).toBeVisible()
+ await expect(page.getByText('输入当前部署的管理凭据以读取巡检结果。')).toBeVisible()
 
  let finding = true
  let running = true
- await page.route('**/apis/core/v1/watchdog', async route => {
+ await page.route('**/apis/supervisor/v1/components/watchdog/status', async route => {
   expect(route.request().method()).toBe('GET')
-  expect(route.request().headers()['authorization']).toBeUndefined()
+  expect(route.request().headers()['authorization']).toBe('Bearer watchdog-fixture')
   const latest = finding
    ? { observedAt, status: 'finding', reason: 'suspected_missed_acceptance', issueId, ticketId,
        judgment: '回复 已送达，尚无验收记录。', recommendation: '请复核 回复。' }
    : { observedAt, status: 'no_finding', reason: 'no_candidate' }
-  await route.fulfill({ json: { enabled: true, running, latest } })
+  await route.fulfill({ json: { enabled: true, state: running ? 'ready' : 'stopped', observation: { latest } } })
  })
- await page.getByRole('button', { name: '刷新', exact: true }).click()
+ await page.getByLabel('Supervisor 管理凭据').fill('watchdog-fixture')
+ await page.getByRole('button', { name: '连接', exact: true }).click()
  await expect(page.getByText('Watchdog 正在运行。')).toBeVisible()
  await expect(page.getByText('有发现', { exact: true })).toBeVisible()
  await expect(page.locator('time')).toHaveAttribute('datetime', observedAt)
@@ -45,7 +46,7 @@ routingTest('Watchdog shows the latest read-only result and links to Issue and T
  await expect(page.getByText('有发现', { exact: true })).toBeVisible()
  running = false
  await page.getByRole('button', { name: '刷新', exact: true }).click()
- await expect(page.getByText('Watchdog 已停止。')).toBeVisible()
+ await expect(page.getByText('Watchdog 未就绪。')).toBeVisible()
  await expect(page.getByText('请复核 回复。')).toBeVisible()
  running = true
  finding = false

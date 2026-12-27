@@ -29,7 +29,7 @@ be an exclusively owned nonblocking `*os.File` with write-deadline support
 startup fails. Do not change its blocking mode or deadlines while it is owned
 by the child. Log shutdown uses a shared drain deadline and reports errors.
 
-Compose forwards serving diagnostics live through a bounded log pipe and an
+Supervisor forwards serving diagnostics live through a bounded log pipe and an
 isolated relay, without letting blocked stderr delay child cleanup. Retained
 tails and counters remain available for error reporting. Preflight consumes
 the captured stderr diagnostic and never starts the serving generation when

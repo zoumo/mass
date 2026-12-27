@@ -35,7 +35,7 @@ func build() error {
 	}
 	defer os.RemoveAll(dir)
 	files := make(map[string]string)
-	for _, name := range []string{"store", "storage", "routing_admission", "routing_route", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_mutation", "scheduledtask_runtime", "outbox_channel", "component"} {
+	for _, name := range []string{"store", "storage", "routing_admission", "routing_route", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_mutation", "scheduledtask_runtime", "outbox_channel", "component", "supervisor", "managed"} {
 		path := filepath.Join(superagent, "core", "pkg", "server", name+".go")
 		if name == "store" {
 			path = filepath.Join(superagent, "core", "pkg", "server", "core_store.go")
@@ -60,6 +60,9 @@ func build() error {
 		}
 		if name == "component" {
 			path = filepath.Join(superagent, "triggers", "pkg", "github", "component.go")
+		}
+		if name == "supervisor" || name == "managed" {
+			path = filepath.Join(root, "cmd", "superagent", "subcommand", name+".go")
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -103,6 +106,14 @@ func instrument(name, source string) string {
 	switch name {
 	case "component":
 		replace("newGitHubAPI(githubAPIOrigin,", "newGitHubAPI(faults.GitHubOrigin(),")
+	case "supervisor":
+		replace(`case "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR",`,
+			`case "SUPERAGENT_TEST_GATE_STAGE", "SUPERAGENT_TEST_GATE_DIR", "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR",`)
+		replace(`case "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",`,
+			`case "MASS_FIXTURE_GITHUB_ADDR", "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",`)
+		return source
+	case "managed":
+		before("pipeSignals := make(chan os.Signal, 1)", `faults.PauseAt("core_before_parent_check")`)
 	case "store":
 		clock("SCHEDULED_TASK", 1)
 		source = strings.Replace(source, "\n\t\"time\"", "", 1)

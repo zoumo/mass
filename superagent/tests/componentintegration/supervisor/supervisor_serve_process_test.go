@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package compose_test
+package supervisor_test
 
 import (
 	"context"
@@ -83,9 +83,15 @@ func (fixture *serveFixture) command(t *testing.T, args ...string) *exec.Cmd {
 	return command
 }
 
-func (fixture *serveFixture) launch(t *testing.T, args ...string) *composeProcess {
+func (fixture *serveFixture) launch(t *testing.T, args ...string) *fixtureProcess {
+	t.Helper()
+	return fixture.launchWithStderr(t, nil, args...)
+}
+
+func (fixture *serveFixture) launchWithStderr(t *testing.T, sink *os.File, args ...string) *fixtureProcess {
 	t.Helper()
 	command := fixture.command(t, args...)
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	stdout, err := os.CreateTemp(fixture.root, "stdout-")
 	require.NoError(t, err)
 	defer stdout.Close()
@@ -93,8 +99,11 @@ func (fixture *serveFixture) launch(t *testing.T, args ...string) *composeProces
 	require.NoError(t, err)
 	defer stderr.Close()
 	command.Stdout, command.Stderr = stdout, stderr
+	if sink != nil {
+		command.Stderr = sink
+	}
 	require.NoError(t, command.Start())
-	process := &composeProcess{cmd: command, stdout: stdout.Name(), logs: stderr.Name(), done: make(chan struct{})}
+	process := &fixtureProcess{cmd: command, stdout: stdout.Name(), logs: stderr.Name(), done: make(chan struct{})}
 	go func() {
 		defer close(process.done)
 		process.err = command.Wait()
@@ -121,13 +130,18 @@ func (fixture *serveFixture) launch(t *testing.T, args ...string) *composeProces
 	return process
 }
 
-func (fixture *serveFixture) startSupervisor(t *testing.T, flags ...string) (*composeProcess, string) {
+func (fixture *serveFixture) startSupervisor(t *testing.T, flags ...string) (*fixtureProcess, string) {
 	t.Helper()
 	process := fixture.launch(t, append([]string{"serve"}, flags...)...)
+	return process, awaitManagementEndpoint(t, process)
+}
+
+func awaitManagementEndpoint(t *testing.T, process *fixtureProcess) string {
+	t.Helper()
 	var endpoint string
 	require.Eventually(t, func() bool {
 		data, err := os.ReadFile(process.stdout)
-		var frame composeStartup
+		var frame processStartup
 		if err != nil || json.Unmarshal(data, &frame) != nil || frame.Status != "listening" || frame.Endpoint == "" {
 			return false
 		}
@@ -135,7 +149,7 @@ func (fixture *serveFixture) startSupervisor(t *testing.T, flags ...string) (*co
 		return true
 	}, 5*time.Second, 20*time.Millisecond, "Supervisor did not open the management endpoint")
 	t.Logf("Supervisor pid=%d management=%s", process.cmd.Process.Pid, endpoint)
-	return process, endpoint
+	return endpoint
 }
 
 func (fixture *serveFixture) request(t *testing.T, origin, path, credential string) (int, []byte) {
@@ -155,7 +169,7 @@ func (fixture *serveFixture) request(t *testing.T, origin, path, credential stri
 
 func (fixture *serveFixture) awaitCore(t *testing.T, origin, state, previousGeneration string) supervisor.Status {
 	t.Helper()
-	token := strings.TrimSpace(readComposeFile(t, fixture.management))
+	token := strings.TrimSpace(readFixtureFile(t, fixture.management))
 	var status supervisor.Status
 	require.Eventually(t, func() bool {
 		code, data := fixture.request(t, origin, supervisor.APIPrefix+"/status", token)
@@ -218,7 +232,7 @@ func TestSupervisorServeZeroConfig(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, code)
 	code, _ = fixture.request(t, endpoint, "/apis/core/v1/issues", "")
 	require.Equal(t, http.StatusOK, code)
-	code, _ = fixture.request(t, endpoint, "/internal/supervisor/core/execution-config", strings.TrimSpace(readComposeFile(t, fixture.management)))
+	code, _ = fixture.request(t, endpoint, "/internal/supervisor/core/execution-config", strings.TrimSpace(readFixtureFile(t, fixture.management)))
 	require.Equal(t, http.StatusNotFound, code)
 	var observed supervisor.Status
 	require.NoError(t, json.Unmarshal(fixture.cli(t, endpoint, "status"), &observed))
@@ -275,7 +289,29 @@ func TestSupervisorServeConfiguredSharedRuntimes(t *testing.T) {
 	observation := fixture.awaitCore(t, endpoint, "ready", "")
 	require.Equal(t, "configured", observation.ExecutionState)
 	require.Equal(t, first.Core, observation.Core)
+	var prior []resource.Runtime
+	require.NoError(t, mass.ListRuntimes(ctx, resource.RuntimeQuery{}, &prior))
+	require.Len(t, prior, 2)
 	stopSupervisorFixture(t, process, endpoint)
+	requireCoreReaped(t, first.Core)
+
+	var changed resource.Runtime
+	connect := runtime.Config{"connect": map[string]any{"url": "unix://" + filepath.Join(fixture.root, "codex-peer.sock")}}
+	require.NoError(t, mass.UpdateRuntime(t.Context(), "codex", resource.RuntimeSpec{Type: "codex", Config: connect}, &changed))
+	replacement, endpoint := fixture.startSupervisor(t, "--listen", "127.0.0.1:0")
+	resumed := fixture.awaitCore(t, endpoint, "ready", first.Core.Generation)
+	require.Equal(t, "configured", resumed.ExecutionState)
+	var after []resource.Runtime
+	require.NoError(t, mass.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &after))
+	require.Len(t, after, 2)
+	require.Contains(t, after, changed)
+	for _, original := range prior {
+		if original.Metadata.Name == "claude" {
+			require.Contains(t, after, original)
+		}
+	}
+	stopSupervisorFixture(t, replacement, endpoint)
+	requireCoreReaped(t, resumed.Core)
 }
 
 func TestSupervisorServeApplyMissingExternalMASSCredentialDoesNotFallBack(t *testing.T) {
@@ -314,7 +350,7 @@ func TestSupervisorServeApplyMissingExternalMASSCredentialDoesNotFallBack(t *tes
 	require.Equal(t, "massd_unavailable", failure.Core.Reason)
 	require.NotNil(t, failure.Core.RetryAt)
 	requireCoreReaped(t, first.Core)
-	credential := strings.TrimSpace(readComposeFile(t, fixture.management))
+	credential := strings.TrimSpace(readFixtureFile(t, fixture.management))
 	require.Eventually(t, func() bool {
 		code, data := fixture.request(t, endpoint, supervisor.APIPrefix+"/status", credential)
 		var next supervisor.Status
@@ -363,13 +399,13 @@ func TestDataIsolationRejectsLegacyRootsAndAliases(t *testing.T) {
 	for _, path := range []string{legacy, filepath.Join(legacy, "new"), alias} {
 		denied := fixture.launch(t, "serve", "--listen", "127.0.0.1:0", "--state-dir", path)
 		require.Error(t, denied.wait(t))
-		require.Empty(t, readComposeFile(t, denied.stdout))
+		require.Empty(t, readFixtureFile(t, denied.stdout))
 	}
 	require.NoDirExists(t, filepath.Join(fixture.home, ".massd"))
 	process, endpoint := fixture.startSupervisor(t, "--listen", "127.0.0.1:0")
 	fixture.awaitCore(t, endpoint, "ready", "")
 	stopSupervisorFixture(t, process, endpoint)
-	require.Equal(t, "old-data", readComposeFile(t, sentinel))
+	require.Equal(t, "old-data", readFixtureFile(t, sentinel))
 	entries, err := os.ReadDir(legacy)
 	require.NoError(t, err)
 	require.Len(t, entries, 1)

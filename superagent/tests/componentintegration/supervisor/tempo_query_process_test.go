@@ -1,10 +1,11 @@
-package compose_test
+package supervisor_test
 
 import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,7 +23,7 @@ import (
 )
 
 func TestTempoTraceQueryAcrossProcessEntrypoints(t *testing.T) {
-	binary := composeCoreExecutable(t)
+	binary := corefixture.PrebuiltCore(t)
 	at := time.Date(2025, 4, 9, 12, 0, 0, 500_000_000, time.UTC)
 	const window = 7 * 24 * time.Hour
 	start := at.Add(-window)
@@ -47,7 +48,7 @@ func TestTempoTraceQueryAcrossProcessEntrypoints(t *testing.T) {
 	}
 	manySpans.WriteString(`]}]}]}}`)
 	oversized := `{"trace":{},"message":"` + strings.Repeat("x", 8<<20) + `"}`
-	for _, mode := range []string{"serve", "compose"} {
+	for _, mode := range []string{"standalone", "supervised"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "tempo.txt"), []byte("tempo-reader\nquery-fixture\n"), 0o600))
@@ -81,7 +82,7 @@ func TestTempoTraceQueryAcrossProcessEntrypoints(t *testing.T) {
 			}))
 			t.Cleanup(upstream.Close)
 			queries := fmt.Sprintf("traceQuery:\n  backend: tempo\n  endpoint: %s/trace-proxy/\n  credentialFile: ./tempo.txt\n", upstream.URL)
-			process := startSuperagentProcess(t, binary, mode, dir, telemetryProcessConfig(mode, queries), "PATH="+dir)
+			process := startCoreEntrypoint(t, binary, mode, dir, queries, "PATH="+dir)
 			lookup := process.startup(t).Endpoint + "/apis/core/v1/telemetry/traces/"
 			query := "?at=" + url.QueryEscape(at.Format(time.RFC3339Nano))
 
@@ -127,7 +128,7 @@ func TestTempoTraceQueryAcrossProcessEntrypoints(t *testing.T) {
 				assert.NotContains(t, body, "upstream failure details")
 			}
 			require.NoError(t, process.cmd.Process.Signal(syscall.SIGTERM))
-			require.NoError(t, process.wait(t), readComposeFile(t, process.logs))
+			require.NoError(t, process.wait(t), readFixtureFile(t, process.logs))
 		})
 	}
 }

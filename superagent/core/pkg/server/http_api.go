@@ -23,7 +23,6 @@ const (
 	operatorBearer = "operatorBearer"
 	roleBearer     = "roleBearer"
 	codeModeBearer = "codeModeBearer"
-	massdBearer    = "massdBearer"
 )
 
 type httpAPI struct {
@@ -59,7 +58,6 @@ func (s *Server) newHTTPAPI() *httpAPI {
 		operatorBearer: {Type: "http", Scheme: "bearer", Description: "Core admin.token credential for Operators"},
 		roleBearer:     {Type: "http", Scheme: "bearer", Description: "MCP role capability"},
 		codeModeBearer: {Type: "http", Scheme: "bearer", Description: "Core mcp-bridge.token credential for Code Mode MCP"},
-		massdBearer:    {Type: "http", Scheme: "bearer", Description: "Core admin.token credential for embedded MASS"},
 	}
 	api := &httpAPI{router: router, inFlight: make(chan struct{}, httppkg.MaxConcurrentRequests), huma: humachi.New(router.With(s.observeResourceHTTP), config)}
 	s.registerMCP(api)
@@ -70,10 +68,9 @@ func (s *Server) newHTTPAPI() *httpAPI {
 	s.registerCoreReadResources(api)
 	s.registerBoardReads(api)
 	s.registerResourceMeta(api)
-	s.registerWatchdog(api)
+	s.registerWatchdogEvidence(api)
 	s.registerTelemetryResources(api)
 	s.registerStatus(api)
-	s.registerMassd(api)
 	if s.config.ComponentConfig != nil {
 		router.Get(httppkg.WatchdogMASSPath, s.componentConfigHTTP)
 		router.Get(httppkg.ExecutionConfigPath, s.componentConfigHTTP)

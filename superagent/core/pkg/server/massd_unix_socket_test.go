@@ -29,12 +29,12 @@ func TestUnixSocketExternalMassd(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(state, "token"), []byte(token), 0o600))
 	path := filepath.Join(state, "core.yaml")
 	config := "listen: 127.0.0.1:0\nexternalURL: http://127.0.0.1:8560\nmassd:\n  endpoint: ws://mass.invalid\n  socket: " + socket + "\n"
-	_, err = LoadComposeConfig(path, strings.NewReader(config))
+	_, err = loadCoreYAMLForTest(path, strings.NewReader(config))
 	require.ErrorContains(t, err, "requires massd.tokenFile")
 	config += "  tokenFile: token\n"
-	_, err = LoadComposeConfig(path, strings.NewReader(config+"runtimes: []\n"))
+	_, err = loadCoreYAMLForTest(path, strings.NewReader(config+"runtimes: []\n"))
 	require.ErrorContains(t, err, "mutually exclusive")
-	cfg, err := LoadComposeConfig(path, strings.NewReader(config))
+	cfg, err := loadCoreYAMLForTest(path, strings.NewReader(config))
 	require.NoError(t, err)
 	require.Equal(t, socket, cfg.Massd.Socket)
 	require.Equal(t, filepath.Join(state, "token"), cfg.Massd.TokenFile)
@@ -67,7 +67,6 @@ func TestUnixSocketExternalMassd(t *testing.T) {
 			t.Error("Core did not stop serving")
 		}
 	})
-	require.Nil(t, server.embeddedMassd)
 	peer, err := server.massClient()
 	require.NoError(t, err)
 	defer peer.Close()

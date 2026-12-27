@@ -11,15 +11,12 @@ import (
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/zoumo/mass/internal/childproc"
 	"github.com/zoumo/mass/internal/httpaddress"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
-	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
@@ -27,15 +24,12 @@ import (
 const coreShutdownTimeout = 10 * time.Second
 
 func Execute() int {
-	if len(os.Args) == 3 && os.Args[1] == composeLogRelayArg {
-		return runComposeLogRelay(os.Args[2])
+	if len(os.Args) == 3 && os.Args[1] == supervisorLogRelayArg {
+		return runSupervisorLogRelay(os.Args[2])
 	}
 	cmd := New()
 	if err := cmd.Execute(); err != nil {
-		var reported reportedComposeError
-		if !errors.As(err, &reported) {
-			writeCommandError(cmd.ErrOrStderr(), err)
-		}
+		writeCommandError(cmd.ErrOrStderr(), err)
 		return 1
 	}
 	return 0
@@ -54,8 +48,8 @@ func writeCommandError(output io.Writer, err error) {
 func New() *cobra.Command {
 	root := &cobra.Command{Use: "superagent", Short: "Superagent deployment and component administration", SilenceUsage: true, SilenceErrors: true}
 	core := &cobra.Command{Use: "core", Short: "Run Core independently of Supervisor"}
-	core.AddCommand(newCore(false, false))
-	root.AddCommand(core, newCore(true, false), newCompose(), newTriggers(false), newTriggers(true), &cobra.Command{
+	core.AddCommand(newCore(false))
+	root.AddCommand(core, newCore(true), newTriggers(), &cobra.Command{
 		Use:   "openapi",
 		Short: "Export the Superagent HTTP API as OpenAPI JSON",
 		Args:  cobra.NoArgs,
@@ -132,7 +126,7 @@ func New() *cobra.Command {
 	}
 	root.AddCommand(observe)
 	root.AddCommand(newRecoverInput(), newInspectBinding(), newScheduledTasks(), newWatchdog(), newMCP())
-	root.AddCommand(newSupervisor(false), newSupervisor(true), newDeployment(), newOfflineCoreConfig(), newSupervisedTrigger(), newOfflineTriggerConfig(), newWatchdogServe(true))
+	root.AddCommand(newSupervisor(), newDeployment(), newOfflineCoreConfig(), newSupervisedTrigger(), newOfflineTriggerConfig(), newWatchdogServe(true))
 	return root
 }
 
@@ -175,7 +169,6 @@ func runCore(ctx context.Context, cmd *cobra.Command, config coreserver.Config, 
 		return nil
 	}
 	logger := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
-	config.WatchdogLogger = logger
 	config.HTTPLogger = logger
 	telemetry, err := newTelemetryRuntime(ctx, logger)
 	if err != nil {
@@ -199,11 +192,7 @@ func runCore(ctx context.Context, cmd *cobra.Command, config coreserver.Config, 
 		serveErr = server.Serve()
 	}()
 	defer func() {
-		budget := coreShutdownTimeout
-		if config.Massd == nil {
-			budget += massd.ShutdownTimeout
-		}
-		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), coreShutdownTimeout)
 		defer cancel()
 		if err := server.Shutdown(shutdown); err != nil {
 			logger.Error("Core shutdown incomplete", "reason", "shutdown_failed")
@@ -215,9 +204,6 @@ func runCore(ctx context.Context, cmd *cobra.Command, config coreserver.Config, 
 	addresses := map[string]string{"endpoint": server.Endpoint(), "status": "ready"}
 	if config.SupervisorGeneration != "" {
 		addresses["generation"] = config.SupervisorGeneration
-	}
-	if config.Massd == nil {
-		addresses["massdEndpoint"] = embeddedMASSRPCURL(addresses["endpoint"])
 	}
 	if ctx.Err() != nil {
 		return nil
@@ -235,8 +221,4 @@ func runCore(ctx context.Context, cmd *cobra.Command, config coreserver.Config, 
 	case <-ctx.Done():
 		return nil
 	}
-}
-
-func embeddedMASSRPCURL(coreEndpoint string) string {
-	return "ws" + strings.TrimPrefix(coreEndpoint, "http") + coreserver.MassdMountPath + rpcwire.WebSocketPath
 }

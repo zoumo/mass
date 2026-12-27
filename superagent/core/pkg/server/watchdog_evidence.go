@@ -67,6 +67,8 @@ func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]ses
 	return deliveries, nil
 }
 
+const watchdogReplyAge = 30 * time.Minute
+
 func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time) (*sessionpkg.WatchdogEvidence, error) {
 	deliveries, err := s.store.watchdogDeliveries(ctx, observed.Add(-watchdogReplyAge))
 	if err != nil {

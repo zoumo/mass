@@ -68,7 +68,7 @@ func TestCoreSharedAdmission(t *testing.T) {
 		}
 	}
 	require.Equal(t, 200, request("GET", "/livez").Code)
-	require.Equal(t, 404, request("GET", MassdMountPath+"/livez").Code)
+	require.Equal(t, 404, request("GET", "/apis/massd/livez").Code)
 	unblock()
 	active.Wait()
 	require.Equal(t, 200, request("GET", coreResourcePrefix+"threads").Code)

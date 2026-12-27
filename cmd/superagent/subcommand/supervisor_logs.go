@@ -17,32 +17,32 @@ import (
 )
 
 const (
-	composeLogRelayArg = "__compose-log-relay"
-	composeLogGrace    = 250 * time.Millisecond
+	supervisorLogRelayArg = "__supervisor-log-relay"
+	supervisorLogGrace    = 250 * time.Millisecond
 )
 
-type composeLogRelay struct {
+type supervisorLogRelay struct {
 	*childproc.LogPipe
 	cmd    *exec.Cmd
 	cancel context.CancelFunc
 }
 
-func startComposeLogRelay(program string, output io.Writer) (*composeLogRelay, error) {
+func startSupervisorLogRelay(program string, output io.Writer) (*supervisorLogRelay, error) {
 	stderr, ok := output.(*os.File)
 	if !ok {
-		return nil, errors.New("Compose log forwarding requires file-backed stderr")
+		return nil, errors.New("Supervisor log forwarding requires file-backed stderr")
 	}
 	target, err := duplicateLogTarget(stderr)
 	if err != nil {
-		return nil, fmt.Errorf("cannot duplicate Compose stderr: %w", err)
+		return nil, fmt.Errorf("cannot duplicate Supervisor stderr: %w", err)
 	}
 	defer target.Close()
 	reader, pipe, err := childproc.OpenLogPipe()
 	if err != nil {
-		return nil, fmt.Errorf("cannot create Compose log pipe: %w", err)
+		return nil, fmt.Errorf("cannot create Supervisor log pipe: %w", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, program, composeLogRelayArg, strconv.Itoa(os.Getpid()))
+	cmd := exec.CommandContext(ctx, program, supervisorLogRelayArg, strconv.Itoa(os.Getpid()))
 	cmd.Stdin, cmd.Stdout = reader, target
 	cmd.Env = []string{"GORACE=" + os.Getenv("GORACE")}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -51,9 +51,9 @@ func startComposeLogRelay(program string, output io.Writer) (*composeLogRelay, e
 	if err != nil {
 		cancel()
 		_ = pipe.Close()
-		return nil, fmt.Errorf("cannot start Compose log relay: %w", err)
+		return nil, fmt.Errorf("cannot start Supervisor log relay: %w", err)
 	}
-	return &composeLogRelay{LogPipe: pipe, cmd: cmd, cancel: cancel}, nil
+	return &supervisorLogRelay{LogPipe: pipe, cmd: cmd, cancel: cancel}, nil
 }
 
 func duplicateLogTarget(stderr *os.File) (*os.File, error) {
@@ -72,21 +72,21 @@ func duplicateLogTarget(stderr *os.File) (*os.File, error) {
 	return os.NewFile(uintptr(duplicate), stderr.Name()), nil
 }
 
-func (relay *composeLogRelay) close() {
+func (relay *supervisorLogRelay) close() {
 	_ = relay.LogPipe.Close()
-	timer := time.AfterFunc(composeLogGrace, relay.cancel)
+	timer := time.AfterFunc(supervisorLogGrace, relay.cancel)
 	_ = relay.cmd.Wait()
 	timer.Stop()
 	relay.cancel()
 }
 
-func runComposeLogRelay(parentArg string) int {
+func runSupervisorLogRelay(parentArg string) int {
 	parent, err := strconv.Atoi(parentArg)
 	if err != nil || parent < 2 || os.Getppid() != parent {
 		return 1
 	}
 	go func() {
-		ticker := time.NewTicker(composeLogGrace)
+		ticker := time.NewTicker(supervisorLogGrace)
 		defer ticker.Stop()
 		for range ticker.C {
 			if os.Getppid() != parent {
@@ -99,7 +99,3 @@ func runComposeLogRelay(parentArg string) int {
 	}
 	return 0
 }
-
-type reportedComposeError struct{ error }
-
-func (err reportedComposeError) Unwrap() error { return err.error }

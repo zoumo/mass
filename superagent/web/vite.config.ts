@@ -33,20 +33,18 @@ function sameOriginProxy(): Plugin {
   }
 }
 
-function proxy(target: string, massd = false): ProxyOptions {
+function proxy(target: string): ProxyOptions {
   return {
     target,
     changeOrigin: true,
-    ws: massd,
     configure(server) {
       const prepare = (out: import('node:http').ClientRequest) => {
         for (const name of out.getHeaderNames()) {
           if (name === 'forwarded' || name.startsWith('x-forwarded-')) out.removeHeader(name)
         }
-        if (!massd && out.hasHeader('origin')) out.setHeader('origin', new URL(target).origin)
+        if (out.hasHeader('origin')) out.setHeader('origin', new URL(target).origin)
       }
       server.on('proxyReq', prepare)
-      server.on('proxyReqWs', prepare)
     },
   }
 }
@@ -57,7 +55,6 @@ export default defineConfig({
   build: { outDir: 'dist' },
   server: {
     proxy: {
-      '/apis/massd/': proxy(coreOrigin, true),
       [backendPaths]: proxy(coreOrigin),
     },
   },

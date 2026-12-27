@@ -8,13 +8,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"go.yaml.in/yaml/v3"
 
 	"github.com/zoumo/mass/internal/httpaddress"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -72,7 +70,7 @@ type operatorTarget struct {
 func (target *operatorTarget) addFlags(flags *pflag.FlagSet) {
 	flags.StringVar(&target.endpoint, "endpoint", "http://127.0.0.1:24370", "Core HTTP endpoint")
 	flags.StringVar(&target.tokenFile, "operator-token-file", "", "Private Core admin token file")
-	flags.StringVar(&target.config, "config", "", "Local Core or Compose YAML configuration file")
+	flags.StringVar(&target.config, "config", "", "Local standalone Core YAML configuration file")
 }
 
 func (target *operatorTarget) request(cmd *cobra.Command, method, path string, input any) error {
@@ -82,7 +80,7 @@ func (target *operatorTarget) request(cmd *cobra.Command, method, path string, i
 func (target *operatorTarget) requestWithTimeout(cmd *cobra.Command, method, path string, input any, timeout time.Duration) error {
 	t := *target
 	if t.config != "" {
-		config, err := loadOperatorCoreConfig(t.config)
+		config, err := coreserver.LoadConfig(t.config)
 		if err != nil {
 			return err
 		}
@@ -106,28 +104,6 @@ func (target *operatorTarget) requestWithTimeout(cmd *cobra.Command, method, pat
 		return &model.Error{Code: "invalid_argument", Message: "set --config or --operator-token-file"}
 	}
 	return operatorRequest(cmd.Context(), cmd.OutOrStdout(), t.endpoint, t.tokenFile, method, path, input, timeout)
-}
-
-func loadOperatorCoreConfig(path string) (coreserver.Config, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return coreserver.Config{}, &model.Error{Code: "invalid_argument", Message: "cannot read YAML configuration"}
-	}
-	var fields map[string]any
-	if err := yaml.Unmarshal(data, &fields); err != nil {
-		return coreserver.Config{}, &model.Error{Code: "invalid_argument", Message: "cannot read YAML configuration"}
-	}
-	if _, composed := fields["core"]; composed {
-		config, err := decodeComposeConfig(bytes.NewReader(data))
-		if err != nil {
-			return coreserver.Config{}, err
-		}
-		if _, err := config.resolvePaths(path); err != nil {
-			return coreserver.Config{}, err
-		}
-		return coreserver.LoadComposeConfig(path, bytes.NewReader(config.core))
-	}
-	return coreserver.LoadConfig(path)
 }
 
 func operatorRequest(ctx context.Context, out io.Writer, endpoint, tokenFile, method, path string, input any, timeout time.Duration) error {
@@ -170,4 +146,22 @@ func operatorRequest(ctx context.Context, out io.Writer, endpoint, tokenFile, me
 	}
 	_, err = io.Copy(out, response.Body)
 	return err
+}
+
+func childHTTPOrigin(raw, listenHost string) *url.URL {
+	endpoint, err := httpaddress.ParseOrigin(raw)
+	if err != nil || endpoint.Scheme != "http" || endpoint.Port() == "" {
+		return nil
+	}
+	address := net.ParseIP(endpoint.Hostname())
+	// Connect to the matching loopback address when the listener is a wildcard.
+	if address.IsUnspecified() {
+		host := "::1"
+		// Go can bind an IPv4 wildcard using a dual-stack socket.
+		if address.To4() != nil || net.ParseIP(listenHost).Equal(net.IPv4zero) {
+			host = "127.0.0.1"
+		}
+		endpoint.Host = net.JoinHostPort(host, endpoint.Port())
+	}
+	return endpoint
 }

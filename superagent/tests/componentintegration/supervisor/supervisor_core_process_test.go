@@ -1,7 +1,8 @@
-package compose_test
+package supervisor_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -111,6 +112,50 @@ func TestSupervisorCoreLifecycle(t *testing.T) {
 	fixture.checkMassd(t)
 }
 
+func TestSupervisorCoreWaitsForIndexCommit(t *testing.T) {
+	fixture := newSupervisorFixture(t)
+	fixture.binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.NotEmpty(t, fixture.binary, "provide the instrumented Core binary")
+	first, endpoint := fixture.start(t, "127.0.0.1:0", 15*time.Second)
+	ready := fixture.await(t, endpoint, "ready", "").Core
+	stopSupervisorFixture(t, first, endpoint)
+	requireCoreReaped(t, ready)
+
+	db, err := sql.Open("sqlite", filepath.Join(fixture.dir, "deployment", "core", "core.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	_, err = db.ExecContext(t.Context(), "DROP INDEX outbox_delivery_pending")
+	require.NoError(t, err)
+	indexCount := func() int {
+		var count int
+		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_schema WHERE type='index' AND name='outbox_delivery_pending'").Scan(&count))
+		return count
+	}
+	require.Zero(t, indexCount())
+
+	const stage = "query_indexes_before_commit"
+	gate := t.TempDir()
+	release := filepath.Join(gate, "release")
+	fixture.childEnv = []string{"SUPERAGENT_TEST_GATE_STAGE=" + stage, "SUPERAGENT_TEST_GATE_DIR=" + gate}
+	migrating, endpoint := fixture.start(t, "127.0.0.1:0", 15*time.Second)
+	t.Cleanup(func() { corefixture.WriteFile(t, release, "released") })
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	require.True(t, awaitFixtureFile(ctx, filepath.Join(gate, stage)))
+	starting := fixture.await(t, endpoint, "starting", ready.Generation).Core
+	require.Equal(t, http.StatusServiceUnavailable, fixture.response(t, endpoint, http.MethodGet, "/readyz", "", "", ""))
+	require.Equal(t, http.StatusServiceUnavailable, fixture.response(t, endpoint, http.MethodGet, "/apis/core/v1/issues", "", "", ""))
+	require.Zero(t, indexCount())
+	corefixture.WriteFile(t, release, "released")
+	ready = fixture.await(t, endpoint, "ready", "").Core
+	require.Equal(t, starting.Generation, ready.Generation)
+	require.Equal(t, 1, indexCount())
+	stopSupervisorFixture(t, migrating, endpoint)
+	requireCoreReaped(t, ready)
+	require.True(t, managedLockAvailable(fixture.coreLock()))
+	fixture.checkMassd(t)
+}
+
 func TestSupervisorCoreProbeDeadline(t *testing.T) {
 	fixture := newSupervisorFixture(t)
 	fixture.stall.Store(true)
@@ -130,13 +175,50 @@ func TestSupervisorCoreProbeDeadline(t *testing.T) {
 	fixture.checkMassd(t)
 }
 
+func TestSupervisorCoreRejectsLostParentBeforeAdmission(t *testing.T) {
+	fixture := newSupervisorFixture(t)
+	fixture.binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.NotEmpty(t, fixture.binary, "provide the instrumented Core binary")
+	const stage = "core_before_parent_check"
+	gate := t.TempDir()
+	release := filepath.Join(gate, "release")
+	fixture.childEnv = []string{"SUPERAGENT_TEST_GATE_STAGE=" + stage, "SUPERAGENT_TEST_GATE_DIR=" + gate}
+	process, endpoint := fixture.start(t, "127.0.0.1:0", 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	t.Cleanup(func() { corefixture.WriteFile(t, release, "released") })
+	require.True(t, awaitFixtureFile(ctx, filepath.Join(gate, stage)))
+	starting := fixture.await(t, endpoint, "starting", "").Core
+	require.Greater(t, starting.PID, 1)
+	protectManagedFixture(t, process, starting.PID, starting.PID)
+	require.Equal(t, http.StatusServiceUnavailable, fixture.response(t, endpoint, http.MethodGet, "/readyz", "", "", ""))
+	require.NoFileExists(t, fixture.coreLock())
+	killManagedSupervisor(t, process)
+	corefixture.WriteFile(t, release, "released")
+	awaitManagedExit(t, starting.PID)
+	require.ErrorIs(t, syscall.Kill(-starting.PID, 0), syscall.ESRCH)
+	require.NoFileExists(t, fixture.coreLock())
+
+	fixture.childEnv = nil
+	replacement, sameEndpoint := fixture.start(t, strings.TrimPrefix(endpoint, "http://"), 15*time.Second)
+	require.Equal(t, endpoint, sameEndpoint)
+	blocked := fixture.await(t, endpoint, "blocked", "").Core
+	require.Equal(t, "cleanup_unknown", blocked.Reason)
+	require.Equal(t, starting.Generation, blocked.Generation)
+	require.NoFileExists(t, fixture.coreLock())
+	require.NoError(t, replacement.cmd.Process.Signal(syscall.SIGTERM))
+	require.Error(t, replacement.wait(t))
+	require.True(t, managedLockAvailable(filepath.Join(fixture.dir, "deployment", ".supervisor.lock")))
+	fixture.checkMassd(t)
+}
+
 func TestSupervisorCoreParentLoss(t *testing.T) {
 	fixture := newSupervisorFixture(t)
 	original, endpoint := fixture.start(t, "127.0.0.1:0", 10*time.Second)
 	first := fixture.await(t, endpoint, "ready", "")
 	protectManagedFixture(t, original, first.Core.PID, first.Core.PID)
 	killManagedSupervisor(t, original)
-	awaitManagedExit(t, composeFixtureEvent{PID: first.Core.PID})
+	awaitManagedExit(t, first.Core.PID)
 	require.True(t, managedLockAvailable(fixture.coreLock()))
 	replacement, sameEndpoint := fixture.start(t, strings.TrimPrefix(endpoint, "http://"), 10*time.Second)
 	require.Equal(t, endpoint, sameEndpoint)
@@ -165,7 +247,7 @@ func TestSupervisorCoreUnconfirmedCleanup(t *testing.T) {
 	require.NoDirExists(t, filepath.Join(stateDir, "core"))
 	require.NoError(t, process.cmd.Process.Signal(syscall.SIGTERM))
 	require.Error(t, process.wait(t))
-	require.Contains(t, readComposeFile(t, process.logs), "cleanup_unknown")
+	require.Contains(t, readFixtureFile(t, process.logs), "cleanup_unknown")
 	require.True(t, managedLockAvailable(filepath.Join(stateDir, ".supervisor.lock")))
 }
 
@@ -176,6 +258,7 @@ type supervisorFixture struct {
 	stall        atomic.Bool
 	probes       atomic.Int32
 	client       *http.Client
+	childEnv     []string
 }
 
 func newSupervisorFixture(t *testing.T) *supervisorFixture {
@@ -226,7 +309,7 @@ func (fixture *supervisorFixture) environment() []string {
 		"GORACE=atexit_sleep_ms=0", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none"}
 }
 
-func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout time.Duration, flags ...string) (*composeProcess, string) {
+func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout time.Duration, flags ...string) (*fixtureProcess, string) {
 	t.Helper()
 	output, err := os.CreateTemp(fixture.dir, "supervisor-stdout-")
 	require.NoError(t, err)
@@ -235,15 +318,15 @@ func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout tim
 	require.NoError(t, err)
 	defer logs.Close()
 	args := []string{
-		"supervisor", "--config", filepath.Join(fixture.dir, "core.yaml"), "--state-dir", filepath.Join(fixture.dir, "deployment"),
+		"serve", "--core-config", filepath.Join(fixture.dir, "core.yaml"), "--state-dir", filepath.Join(fixture.dir, "deployment"),
 		"--token-file", filepath.Join(fixture.dir, "management.token"), "--listen", listen,
 		"--parent-pid", strconv.Itoa(os.Getpid()), "--startup-timeout", timeout.String()}
 	command := exec.CommandContext(context.WithoutCancel(t.Context()), fixture.binary, append(args, flags...)...)
-	command.Env, command.Dir = fixture.environment(), fixture.dir
+	command.Env, command.Dir = append(fixture.environment(), fixture.childEnv...), fixture.dir
 	command.Stdout, command.Stderr = output, logs
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	require.NoError(t, command.Start())
-	process := &composeProcess{cmd: command, stdout: output.Name(), logs: logs.Name(), done: make(chan struct{})}
+	process := &fixtureProcess{cmd: command, stdout: output.Name(), logs: logs.Name(), done: make(chan struct{})}
 	go func() {
 		defer close(process.done)
 		process.err = command.Wait()
@@ -261,10 +344,10 @@ func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout tim
 				t.Error("Supervisor cleanup exceeded the deadline")
 			}
 		}
-		require.NotContains(t, readComposeFile(t, process.logs), "DATA RACE")
-		require.NotContains(t, readComposeFile(t, process.logs), supervisorTestToken)
+		require.NotContains(t, readFixtureFile(t, process.logs), "DATA RACE")
+		require.NotContains(t, readFixtureFile(t, process.logs), supervisorTestToken)
 	})
-	var frame composeStartup
+	var frame processStartup
 	require.Eventually(t, func() bool {
 		data, _ := os.ReadFile(process.stdout)
 		return json.Unmarshal(data, &frame) == nil && frame.Status == "listening" && frame.Endpoint != ""
@@ -373,10 +456,10 @@ func requireCoreReaped(t *testing.T, core supervisor.CoreStatus) {
 	t.Logf("Core generation=%s reaped pid=%d; pgid=%d is absent", core.Generation, core.PID, core.PID)
 }
 
-func stopSupervisorFixture(t *testing.T, process *composeProcess, endpoint string) {
+func stopSupervisorFixture(t *testing.T, process *fixtureProcess, endpoint string) {
 	t.Helper()
 	require.NoError(t, process.cmd.Process.Signal(syscall.SIGTERM))
-	require.NoError(t, process.wait(t), "%s", readComposeFile(t, process.logs))
+	require.NoError(t, process.wait(t), "%s", readFixtureFile(t, process.logs))
 	listener, err := net.Listen("tcp", strings.TrimPrefix(endpoint, "http://"))
 	require.NoError(t, err, "management listener was not released")
 	require.NoError(t, listener.Close())

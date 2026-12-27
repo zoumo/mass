@@ -28,24 +28,23 @@ func TestGitHubConfigAndOptionalContext(t *testing.T) {
 	require.Equal(t, "any/repo", repo.Repository)
 	require.False(t, repo.repliesEnabled())
 
-	const composed = "http://127.0.0.1:8081"
+	const supervised = "http://127.0.0.1:8081"
 	const full = "pollIntervalSeconds: 120\nrepos:\n  - repo: Example/Demo\n    prompt: |-\n      第一行\n      第二行\n"
-	loaded, err = loadGitHubConfig(path, strings.NewReader(auth+full), composed)
+	loaded, err = loadGitHubConfig(path, strings.NewReader(auth+full), supervised)
 	require.NoError(t, err)
 	require.Equal(t, 120, loaded.PollSeconds)
-	require.Equal(t, composed, loaded.CoreEndpoint)
+	require.Equal(t, supervised, loaded.CoreEndpoint)
 	require.Equal(t, []githubRepository{{Repository: "example/demo", Prompt: "第一行\n第二行", ReplyEnabled: new(true)}}, loaded.Repositories)
 	_, accepted = loaded.repository("other/repo")
 	require.False(t, accepted)
 
 	state := filepath.Join(dir, "alternate", "github.sqlite")
 	stateField := "stateFile: " + state + "\n"
-	loaded, err = loadGitHubConfig(path, strings.NewReader(auth+stateField), composed)
-	require.NoError(t, err)
-	require.Equal(t, state, loaded.DatabasePath)
+	_, err = loadGitHubConfig(path, strings.NewReader(auth+stateField), supervised)
+	require.Error(t, err)
 	triggertest.Write(t, path, []byte(auth+stateField))
 	_, err = loadGitHubConfig(path, nil, "")
-	require.Error(t, err, "standalone must not accept Compose-only stateFile")
+	require.Error(t, err, "standalone must not accept the retired stateFile key")
 	triggertest.Write(t, path, []byte(auth))
 
 	for _, config := range []string{
@@ -62,13 +61,13 @@ func TestGitHubConfigAndOptionalContext(t *testing.T) {
 		"databasePath: /unused/path\n",
 		"stateFile: ./relative.sqlite\n",
 	} {
-		_, err := loadGitHubConfig(path, strings.NewReader(auth+config), composed)
+		_, err := loadGitHubConfig(path, strings.NewReader(auth+config), supervised)
 		require.Error(t, err)
 	}
 
 	t.Setenv(coreTokenEnv, triggertest.Token)
 	t.Setenv("TEST_GITHUB_CREDENTIAL", "")
-	component, err := Load(path, nil, "")
+	component, err := Load(path)
 	require.NoError(t, err)
 	require.ErrorContains(t, component.Check(t.Context(), io.Discard), "auth.tokenEnv")
 	t.Setenv("TEST_GITHUB_CREDENTIAL", triggertest.Token)
@@ -83,7 +82,7 @@ func TestGitHubReplyConfiguration(t *testing.T) {
 	const endpoint = "http://127.0.0.1:8080"
 	t.Setenv(coreEndpointEnv, endpoint)
 
-	for _, mode := range []string{"standalone", "compose"} {
+	for _, mode := range []string{"standalone", "supervised"} {
 		t.Run(mode, func(t *testing.T) {
 			for _, tc := range []struct {
 				name, repos                string
@@ -128,7 +127,7 @@ func TestGitHubLabelFilterConfiguration(t *testing.T) {
 	const endpoint = "http://127.0.0.1:8080"
 	t.Setenv(coreEndpointEnv, endpoint)
 
-	for _, mode := range []string{"standalone", "compose"} {
+	for _, mode := range []string{"standalone", "supervised"} {
 		t.Run(mode, func(t *testing.T) {
 			for _, tc := range []struct {
 				name, field string

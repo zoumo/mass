@@ -42,7 +42,7 @@ func TestCoreCleanupReportsHTTPDrainTimeout(t *testing.T) {
 		Handler: slog.DiscardHandler,
 		finish:  sync.OnceFunc(func() { close(finished) }),
 	})
-	config, server, served := startCore(t, true, logger)
+	config, server, served := startCore(t, logger)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 		defer cancel()

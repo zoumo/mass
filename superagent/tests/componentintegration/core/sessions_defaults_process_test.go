@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,54 +20,46 @@ import (
 
 func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 	t.Parallel()
-	for _, entry := range []string{"serve", "compose"} {
-		t.Run(entry, func(t *testing.T) {
-			boundary := corefixture.NewRouteBoundaryWithRuntime(t, "fixture", "claude", "codex")
-			boundary.Driver.AllowResume = true
-			massd, err := client.New(boundary.URL, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
-			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, massd.Close()) })
+	boundary := corefixture.NewRouteBoundaryWithRuntime(t, "fixture", "claude", "codex")
+	boundary.Driver.AllowResume = true
+	massd, err := client.New(boundary.URL, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, massd.Close()) })
 
-			f := corefixture.New(t)
-			f.SeedToken("triggers.token", f.Token)
-			raw := fmt.Sprintf("dataDir: ./data\nlisten: 127.0.0.1:0\n%smassd:\n  endpoint: %q\n", corefixture.FixtureStableMCP, boundary.URL)
-			workspace := filepath.Join(f.Data, "router-workspace")
-			if entry == "compose" {
-				raw = "rootDir: .\ncore:\n  " + strings.ReplaceAll(strings.TrimSuffix(raw, "\n"), "\n", "\n  ") + "\n"
-				workspace = filepath.Join(f.Dir, "router-workspace")
-			}
-			corefixture.WriteFile(t, f.Config, raw)
-			p := f.StartCommand(entry, f.Config)
-			require.DirExists(t, workspace)
-			routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
-			require.Equal(t, "superagent-router", routerBinding.Namespace)
-			assertDefaultSession(t, massd, routerBinding, "claude", workspace)
+	f := corefixture.New(t)
+	f.SeedToken("triggers.token", f.Token)
+	raw := fmt.Sprintf("dataDir: ./data\nlisten: 127.0.0.1:0\n%smassd:\n  endpoint: %q\n", corefixture.FixtureStableMCP, boundary.URL)
+	workspace := filepath.Join(f.Data, "router-workspace")
+	corefixture.WriteFile(t, f.Config, raw)
+	p := f.StartConfigured()
+	require.DirExists(t, workspace)
+	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
+	require.Equal(t, "superagent-router", routerBinding.Namespace)
+	assertDefaultSession(t, massd, routerBinding, "claude", workspace)
 
-			message := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("defaults"))
-			corefixture.WaitDelivered(t, p, message.MessageID, "router", "")
-			router := startRoleMCPAt(t, f, routerBinding, p.Endpoint)
-			route := corefixture.NewRoute("defaults", f.Dir, message)
-			decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
-			issueID := decision.Targets[0].IssueID
-			issueBinding := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
-			assertDefaultSession(t, massd, issueBinding, "codex", f.Dir)
-			issue := startRoleMCPAt(t, f, issueBinding, p.Endpoint)
-			require.Equal(t, []map[string]string{{"name": "default", "description": ""}}, queryTemplates(t, issue))
-			ticketRequest := corefixture.TicketInput(f.Dir, "default-ticket")
-			ticketRequest.Content = corefixture.WorkContent("Run the checks and record exact output.")
-			work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", ticketRequest)
-			require.NotNil(t, work.SessionBinding)
-			ticketBinding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
-			assertDefaultSession(t, massd, ticketBinding, "codex", f.Dir)
-			p.Stop(t, false)
+	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("defaults"))
+	corefixture.WaitDelivered(t, p, message.MessageID, "router", "")
+	router := startRoleMCPAt(t, f, routerBinding, p.Endpoint)
+	route := corefixture.NewRoute("defaults", f.Dir, message)
+	decision := mcpWork[routing.RouteDecision](t, router, "route_trigger_messages", route)
+	issueID := decision.Targets[0].IssueID
+	issueBinding := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
+	assertDefaultSession(t, massd, issueBinding, "codex", f.Dir)
+	issue := startRoleMCPAt(t, f, issueBinding, p.Endpoint)
+	require.Equal(t, []map[string]string{{"name": "default", "description": ""}}, queryTemplates(t, issue))
+	ticketRequest := corefixture.TicketInput(f.Dir, "default-ticket")
+	ticketRequest.Content = corefixture.WorkContent("Run the checks and record exact output.")
+	work := mcpWork[ticketpkg.WorkReceipt](t, issue, "create_ticket", ticketRequest)
+	require.NotNil(t, work.SessionBinding)
+	ticketBinding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	assertDefaultSession(t, massd, ticketBinding, "codex", f.Dir)
+	p.Stop(t, false)
 
-			p = f.StartCommand(entry, f.Config)
-			restarted := corefixture.WaitBinding(t, p, "router", "", "ready")
-			require.Equal(t, routerBinding.ID, restarted.ID)
-			require.Equal(t, routerBinding.SessionUID, restarted.SessionUID)
-			require.DirExists(t, workspace)
-		})
-	}
+	p = f.StartConfigured()
+	restarted := corefixture.WaitBinding(t, p, "router", "", "ready")
+	require.Equal(t, routerBinding.ID, restarted.ID)
+	require.Equal(t, routerBinding.SessionUID, restarted.SessionUID)
+	require.DirExists(t, workspace)
 }
 
 func assertDefaultSession(t *testing.T, massd *client.Client, binding sessionpkg.SessionBinding, runtimeName, workspace string) {

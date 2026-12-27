@@ -1,4 +1,4 @@
-package compose_test
+package supervisor_test
 
 import (
 	"context"
@@ -123,7 +123,7 @@ func testenvHost(t *testing.T, mode, name string) {
 	require.NoError(t, os.Rename(pending, published))
 	release, releaseCancel := context.WithTimeout(t.Context(), 18*time.Second)
 	defer releaseCancel()
-	require.True(t, awaitComposeFile(release, filepath.Join(dir, "release")), "independent observer did not release the host")
+	require.True(t, awaitFixtureFile(release, filepath.Join(dir, "release")), "independent observer did not release the host")
 	switch mode {
 	case "fatal":
 		t.Fatal("injected testenv Fatal")
@@ -160,7 +160,7 @@ func observeTestenvHost(t *testing.T, mode, binary string) {
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	require.NoError(t, cmd.Start())
-	host := &composeProcess{cmd: cmd, logs: log.Name(), done: make(chan struct{})}
+	host := &fixtureProcess{cmd: cmd, logs: log.Name(), done: make(chan struct{})}
 	var processes []observedTestenvProcess
 	t.Cleanup(func() {
 		select {
@@ -223,7 +223,7 @@ func observeTestenvHost(t *testing.T, mode, binary string) {
 	}
 
 	exit := host.wait(t)
-	output := readComposeFile(t, log.Name())
+	output := readFixtureFile(t, log.Name())
 	require.NotContains(t, output, "testenv cleanup:")
 	require.NotContains(t, output, "DATA RACE")
 	switch mode {
@@ -303,7 +303,7 @@ func requireDistinctTestenvs(t *testing.T, left, right observedTestenv) {
 	}
 	token := func(instance observedTestenv) string {
 		t.Helper()
-		return readComposeFile(t, filepath.Join(instance.Root, "mass.token"))
+		return readFixtureFile(t, filepath.Join(instance.Root, "mass.token"))
 	}
 	leftToken, rightToken := token(left), token(right)
 	require.True(t, leftToken != rightToken, "MASS credentials must be distinct")

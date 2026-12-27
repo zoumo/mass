@@ -15,7 +15,7 @@ Internal Event dispatch, Trigger Outbox delivery, and DWS outbound echoes.
 
 See [the Core configuration example](../../config.example.yaml) for Session profiles
 and Ticket templates, [Start Core](../../README.md#start-core) for default role
-runtimes and Router workspace creation, [Running MASS inside Core](../../README.md#running-mass-inside-core)
+runtimes and Router workspace creation, [Connect Core to MASS](../../README.md#connect-core-to-mass)
 for data ownership, and the [WebSocket binding](../../../harness/bindings/websocket.md)
 for the optional host mount and token boundary.
 

@@ -21,6 +21,7 @@ import (
 
 	"github.com/zoumo/mass/internal/childproc"
 	"github.com/zoumo/mass/internal/httpaddress"
+	"github.com/zoumo/mass/internal/otlpexport"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
@@ -28,12 +29,16 @@ import (
 	"github.com/zoumo/mass/superagent/watchdog"
 )
 
-const supervisorListen = "127.0.0.1:24370"
+const (
+	supervisorListen           = "127.0.0.1:24370"
+	managedCoreStartupTimeout  = 3 * time.Minute
+	managedCoreShutdownTimeout = coreShutdownTimeout + otlpexport.ShutdownTimeout + 5*time.Second
+	triggerStartupTimeout      = 30 * time.Second
+	triggerShutdownTimeout     = 20 * time.Second
+)
 
-func newSupervisor(legacy bool) *cobra.Command {
+func newSupervisor() *cobra.Command {
 	var configPath, dir, listen, tokenFile string
-	var legacyConfig string
-	var legacyShared bool
 	var triggerFlags []string
 	var enableWatchdog bool
 	var timeout time.Duration
@@ -41,32 +46,12 @@ func newSupervisor(legacy bool) *cobra.Command {
 	command := &cobra.Command{
 		Use: "serve", Short: "Run a local Superagent deployment", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !legacy && cmd.Flags().Changed("config") {
-				for _, name := range []string{"core-config", "state-dir", "token-file", "listen", "trigger", "watchdog", "startup-timeout", managedParentFlag} {
-					if cmd.Flags().Changed(name) {
-						return errors.New("legacy --config cannot be combined with deployment options; use --core-config or core serve")
-					}
-				}
-				core := newCore(false, true)
-				core.SetIn(cmd.InOrStdin())
-				core.SetOut(cmd.OutOrStdout())
-				core.SetErr(cmd.ErrOrStderr())
-				args := []string{"--config", legacyConfig}
-				if legacyShared {
-					args = append(args, "--shared-massd")
-				}
-				core.SetArgs(args)
-				return core.ExecuteContext(cmd.Context())
-			}
-			if cmd.Flags().Changed("shared-massd") {
-				return errors.New("serve uses the shared massd by default; use core serve for a standalone component")
-			}
-			return componentSignals(cmd, cmd.Flags().Changed(managedParentFlag), parentPID, max(triggerShutdownTimeout, watchdog.ShutdownTimeout+2*time.Second)+composeCoreShutdownTimeout+10*time.Second, func(ctx context.Context, parent *childproc.Parent) error {
+			return componentSignals(cmd, cmd.Flags().Changed(managedParentFlag), parentPID, max(triggerShutdownTimeout, watchdog.ShutdownTimeout+2*time.Second)+managedCoreShutdownTimeout+10*time.Second, func(ctx context.Context, parent *childproc.Parent) error {
 				host, _, err := httpaddress.SplitListen(listen)
 				if err != nil || !net.ParseIP(host).IsLoopback() {
 					return errors.New("Supervisor listen must use a numeric loopback address")
 				}
-				if timeout < 100*time.Millisecond || timeout > composeCoreStartupTimeout {
+				if timeout < 100*time.Millisecond || timeout > managedCoreStartupTimeout {
 					return errors.New("startup-timeout must be between 100ms and 3m")
 				}
 				if configPath != "" {
@@ -98,24 +83,16 @@ func newSupervisor(legacy bool) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				coreDir := filepath.Join(dir, "core")
+				if err := preflightSupervisorBootstrap(dir, configPath, triggers); err != nil {
+					return err
+				}
 				listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listen)
 				if err != nil {
 					return err
 				}
 				defer listener.Close()
-				coreDir := filepath.Join(dir, "core")
-				if !legacy && configPath != "" {
-					initialized, err := coreserver.ComponentConfigInitialized(coreDir)
-					if err != nil {
-						return err
-					}
-					if !initialized {
-						if _, _, err := supervisorCoreSeed(configPath, coreDir, "http://"+listener.Addr().String(), ""); err != nil {
-							return err
-						}
-					}
-				}
-				logs, err := startComposeLogRelay(program, cmd.ErrOrStderr())
+				logs, err := startSupervisorLogRelay(program, cmd.ErrOrStderr())
 				if err != nil {
 					return err
 				}
@@ -155,7 +132,7 @@ func newSupervisor(legacy bool) *cobra.Command {
 						"--supervisor-core-dir", coreDir, "--supervisor-generation", generation}
 					return childproc.Spec{
 						Program: program, Args: append(args, managedParentArgs()...), Input: data,
-						Env: environment, LiveLogs: logs.LogPipe, TermGrace: composeCoreShutdownTimeout,
+						Env: environment, LiveLogs: logs.LogPipe, TermGrace: managedCoreShutdownTimeout,
 					}, nil
 				}
 				output := cmd.OutOrStdout()
@@ -204,30 +181,55 @@ func newSupervisor(legacy bool) *cobra.Command {
 			})
 		},
 	}
-	if legacy {
-		command.Use = "supervisor"
-		command.Flags().StringVar(&configPath, "config", "", "Core YAML configuration file")
-	} else {
-		command.Flags().StringVar(&configPath, "core-config", "", "Optional Core bootstrap YAML file")
-		command.Flags().StringVar(&legacyConfig, "config", "", "Legacy standalone Core YAML file")
-		command.Flags().BoolVar(&legacyShared, "shared-massd", false, "Legacy standalone Core uses shared massd")
-		_ = command.Flags().MarkHidden("config")
-		_ = command.Flags().MarkHidden("shared-massd")
-	}
+	command.Flags().StringVar(&configPath, "core-config", "", "Optional Core bootstrap YAML file")
 	command.Flags().StringVar(&dir, "state-dir", "", "Private deployment directory (default ~/.superagent)")
 	command.Flags().StringVar(&listen, "listen", supervisorListen, "Stable loopback HTTP listener")
 	command.Flags().StringVar(&tokenFile, "token-file", "", "Private management Bearer credential (default STATE_DIR/management.token)")
 	command.Flags().StringArrayVar(&triggerFlags, "trigger", nil, "Declare one Trigger as ID:KIND:CONFIG (repeatable)")
 	command.Flags().BoolVar(&enableWatchdog, "watchdog", false, "Enroll one Watchdog (saved enablement is retained on subsequent starts)")
-	command.Flags().DurationVar(&timeout, "startup-timeout", composeCoreStartupTimeout, "Deadline to connect to MASS and observe Core readiness")
+	command.Flags().DurationVar(&timeout, "startup-timeout", managedCoreStartupTimeout, "Deadline to connect to MASS and observe Core readiness")
 	command.Flags().IntVar(&parentPID, managedParentFlag, 0, "Expected direct parent PID")
 	_ = command.Flags().MarkHidden(managedParentFlag)
-	if legacy {
-		for _, name := range []string{"config", "state-dir", "token-file"} {
-			_ = command.MarkFlagRequired(name)
+	return command
+}
+
+func preflightSupervisorBootstrap(dir, corePath string, triggers map[string]supervisor.TriggerSpec) error {
+	if err := supervisor.CheckStateRoot(dir); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+		return fmt.Errorf("refusing non-directory or aliased deployment path %q", dir)
+	}
+	origin := "http://" + supervisorListen
+	coreDir := filepath.Join(dir, "core")
+	if corePath != "" {
+		initialized, err := coreserver.ComponentConfigInitialized(coreDir)
+		if err != nil {
+			return err
+		}
+		if !initialized {
+			_, config, err := supervisorCoreSeed(corePath, coreDir, origin, "")
+			if err != nil {
+				return err
+			}
+			if err := config.CheckObservationInputs(); err != nil {
+				return err
+			}
 		}
 	}
-	return command
+	if !supervisor.NewDeployment(dir) {
+		return nil
+	}
+	for id, spec := range triggers {
+		raw, err := triggerSeed(spec.Seed)()
+		if err != nil {
+			return fmt.Errorf("Trigger %q needs a distinct regular bootstrap file outside the deployment without aliases: %w", id, err)
+		}
+		if _, err := loadSupervisedTrigger(spec, raw, filepath.Join(dir, "triggers", id), origin, nil); err != nil {
+			return fmt.Errorf("Trigger %q: %w", id, err)
+		}
+	}
+	return nil
 }
 
 func deploymentDir(dir string) (string, error) {

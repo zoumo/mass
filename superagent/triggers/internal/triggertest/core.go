@@ -34,7 +34,11 @@ type CoreFixture struct {
 
 func NewCoreFixture(t *testing.T, clock bool) *CoreFixture {
 	t.Helper()
-	f := &CoreFixture{t: t, Dir: t.TempDir(), Binary: CorePath(t), started: time.Now().UTC()}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &CoreFixture{t: t, Dir: dir, Binary: CorePath(t), started: time.Now().UTC()}
 	if clock {
 		f.Binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
 		if f.Binary == "" {
@@ -124,7 +128,7 @@ func (f *CoreFixture) StartCore(clock bool) {
 	if clock {
 		env = append(env, "SUPERAGENT_TEST_OUTBOX_CLOCK="+filepath.Join(f.Dir, "clock"))
 	}
-	p := Start(f.t, f.Binary, []string{"serve", "--config", f.config}, env)
+	p := Start(f.t, f.Binary, []string{"core", "serve", "--config", f.config}, env)
 	f.Endpoint = p.Endpoint(f.t, "endpoint")
 	f.Core = p
 	f.RoleToken = f.WaitRoleToken("router", "")

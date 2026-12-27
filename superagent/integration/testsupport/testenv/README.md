@@ -17,12 +17,12 @@ The component-integration inventory discovers `TestTestenvRuntimeSockets` and
 it needs a candidate `superagent` executable via `SUPERAGENT_CORE` or
 `MASS_OFFLINE_FIXTURES`, and no separate MASS or protocol peer artifact. To
 avoid building during an authorized probe, use a revision-matched prebuilt
-Compose test executable:
+Supervisor test executable:
 
 ```sh
 GOMAXPROCS=2 GOFLAGS=-p=1 GOWORK=off GOPROXY=off GOSUMDB=off \
   SUPERAGENT_CORE=/absolute/path/superagent \
-  /absolute/path/compose.test -test.v -test.count=1 -test.parallel=1 \
+  /absolute/path/supervisor.test -test.v -test.count=1 -test.parallel=1 \
   -test.timeout=90s -test.run='^TestTestenvRuntimeSockets$'
 ```
 

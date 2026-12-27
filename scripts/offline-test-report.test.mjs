@@ -13,7 +13,7 @@ import {
 } from './offline-test-levels.mjs'
 
 const reportScript = fileURLToPath(new URL('./offline-test-report.mjs', import.meta.url))
-const deploymentTest = 'TestOperatorAndEmbeddedMASSViaDeploymentAddress'
+const deploymentTest = 'TestStandaloneCoreOperatorViaDeploymentAddress'
 const interfaceReason = 'no non-loopback IPv4 interface available'
 const required = {
   [coreIntegration]: ['TestCutoverTriggerTicketAcrossRestart', 'TestTriggerDispatchPressure'],
@@ -89,6 +89,7 @@ test('CI groups partition the local layers including private tests and guard-onl
     [coreIntegration, 'core-integration'],
     [coreIntegration + '/newfeature', 'core-integration'],
     ['massd/tests/componentintegration/newfeature', 'massd-integration'],
+    ['superagent/tests/componentintegration/supervisor', 'other-go'],
     [trigger + '/newfeature', 'other-go'],
     ['massd/tests/system/newfeature', 'other-go'],
     ['superagent/tests/system/newfeature', 'other-go'],

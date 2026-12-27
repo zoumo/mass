@@ -44,7 +44,7 @@ const guardedOfflineTests = {
     },
   },
   [coreIntegration]: {
-    TestOperatorAndEmbeddedMASSViaDeploymentAddress: { reason: 'no non-loopback IPv4 interface available', optional: true },
+    TestStandaloneCoreOperatorViaDeploymentAddress: { reason: 'no non-loopback IPv4 interface available', optional: true },
   },
 }
 

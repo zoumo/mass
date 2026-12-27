@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -50,8 +49,9 @@ func StartEvidenceCore(t *testing.T, massEndpoint, massTokenFile string) Evidenc
 	t.Helper()
 	root := t.TempDir()
 	evidenceFile, evidenceToken := PrivateToken(t, root, "evidence.token")
-	config, err := coreserver.LoadComposeConfig(filepath.Join(root, "core.yaml"),
-		strings.NewReader("dataDir: core\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n"))
+	source := filepath.Join(root, "core.yaml")
+	corefixture.WriteFile(t, source, "dataDir: core\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n")
+	config, err := coreserver.LoadConfig(source)
 	require.NoError(t, err)
 	config.WatchdogEvidenceTokenFile = evidenceFile
 	config.Massd = &coreserver.MassdConfig{Endpoint: massEndpoint, TokenFile: massTokenFile}
@@ -168,12 +168,16 @@ func StartIndependent(t *testing.T, dir string, core EvidenceCore, massEndpoint,
 	return Component{Handle: handle, Endpoint: ready.Endpoint, ControlToken: token, controlFile: controlFile, binary: binary, root: root}
 }
 
-func (component Component) RunOnce(t *testing.T) watchdog.Result {
+func (component Component) RunOnce(t *testing.T, limits ...time.Duration) watchdog.Result {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
+	timeout := 5 * time.Second
+	if len(limits) != 0 {
+		timeout = limits[0]
+	}
 	command := exec.CommandContext(ctx, component.binary, "watchdog", "run", "--endpoint", component.Endpoint,
-		"--token-file", component.controlFile, "--timeout", "5s")
+		"--token-file", component.controlFile, "--timeout", timeout.String())
 	command.Dir, command.Env = component.root, testenv.ProcessEnv(component.root, component.root)
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "%s", output)

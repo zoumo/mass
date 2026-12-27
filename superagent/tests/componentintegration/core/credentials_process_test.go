@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/massd/pkg/resource"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
@@ -53,12 +52,6 @@ func TestCoreInstanceCredentialsProcess(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, status)
 	f.Token = trigger
 	receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("instance-token"))
-	mount := "ws" + strings.TrimPrefix(p.Endpoint, "http") + "/apis/massd"
-	c := mountedMASSClient(t, mount, admin, 8)
-	var runtime resource.Runtime
-	require.NoError(t, c.GetRuntime(t.Context(), "codex", &runtime))
-	require.NotEmpty(t, runtime.Metadata.UID)
-	require.NoError(t, c.Close())
 	p.Stop(t, false)
 	for _, token := range []string{admin, trigger} {
 		require.NotContains(t, p.Stderr.String(), token)
@@ -68,10 +61,6 @@ func TestCoreInstanceCredentialsProcess(t *testing.T) {
 	require.Equal(t, admin, instanceToken(t, adminPath))
 	require.Equal(t, trigger, instanceToken(t, triggerPath))
 	require.Equal(t, receipt.MessageID, corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("instance-token")).MessageID)
-	c = mountedMASSClient(t, "ws"+strings.TrimPrefix(p.Endpoint, "http")+"/apis/massd", admin, 8)
-	var restored resource.Runtime
-	require.NoError(t, c.GetRuntime(t.Context(), "codex", &restored))
-	require.Equal(t, runtime.Metadata.UID, restored.Metadata.UID)
 }
 
 func TestCoreConcurrentCredentialInitialization(t *testing.T) {
@@ -84,6 +73,7 @@ func TestCoreConcurrentCredentialInitialization(t *testing.T) {
 			if existing != "fresh" {
 				existingPath = f.SeedToken(existing, provisioned)
 			}
+			corefixture.WriteFile(t, f.Config, "dataDir: ./data\n"+corefixture.FixtureStableMCP+"listen: 127.0.0.1:0\nmassd: {endpoint: ws://127.0.0.1:1}\n")
 			cfg, err := coreserver.LoadConfig(f.Config)
 			require.NoError(t, err)
 			type outcome struct {

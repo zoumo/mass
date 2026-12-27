@@ -21,17 +21,17 @@ and use the matching addresses in the steps below.
 ## Enable Core telemetry
 
 Set the following environment variables before you run `superagent serve` or
-`superagent compose`. Set each exporter to `otlp` to enable its signal. An
+`superagent core serve`. Set each exporter to `otlp` to enable its signal. An
 unset exporter or one set to `none` leaves its signal disabled.
 
 ```sh
 export OTEL_TRACES_EXPORTER=otlp
 export OTEL_METRICS_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:14318
-bin/superagent serve --config /absolute/run/core.yaml
+bin/superagent serve --core-config /absolute/run/core.yaml --state-dir /absolute/run/deployment
 ```
 
-Use the same environment with `bin/superagent compose --config /absolute/run/stack.yaml`.
+Use the same environment with `bin/superagent core serve --config /absolute/run/core.yaml` for a standalone Core.
 The default protocol is `http/protobuf`. To send traces to a separate gRPC
 receiver, set these variables in the startup environment:
 
@@ -48,8 +48,8 @@ a signal endpoint; if you set the common `OTEL_EXPORTER_OTLP_ENDPOINT`, Core and
 receiver URL with its port. The URL scheme selects TLS for both protocols. See
 the [OTLP exporter configuration](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
 
-Embedded MASS uses Core's trace and metric providers. For standalone `massd`,
-set the same export variables in the daemon environment. Submit a Message or
+Set the same export variables in the environment of the independent `massd`.
+An already running shared daemon retains its existing telemetry configuration. Submit a Message or
 open Superagent Web to generate requests. Use
 `OTEL_METRIC_EXPORT_INTERVAL=1000` to shorten the metric export interval for a
 smoke test.
@@ -97,8 +97,8 @@ Set `metricsQuery.endpoint` to the full HTTP or HTTPS range query URL ending in
 Keep any proxy prefix and replace `default` with your organization.
 Core uses the configured path and adds the query parameters. The URL must
 omit credentials, a query string, and a fragment.
-Set the section at the top level for [`serve`](../../config.example.yaml) and under
-`core` for [`compose`](../../telemetry/compose.yaml).
+Set the section at the top level of the [Core YAML](../../config.example.yaml)
+used by standalone Core or saved in the [Supervisor Core slot](../api/supervisor.md#core-configuration).
 
 Core rejects a base URL at startup; always supply the full `/api/v1/query_range` URL.
 For `/apis/core/v1/telemetry/performance` query parameters, dimensions, response
@@ -106,9 +106,8 @@ units, and `409` behavior when `metricsQuery` is omitted, see the
 [Core telemetry API](../api/core.md#telemetry-and-resource-associations).
 
 Metrics are sampled with `OTEL_METRICS_EXPORTER=otlp` even when the service is
-idle. Embedded MASS shares the `superagent-core` process and its process
-measurements, including in Compose. Standalone `massd` uses
-`service_name="massd"`. Use `service_instance_id` to select one deployment
+idle. Core metrics use `service_name="superagent-core"`; the independent daemon
+uses `service_name="massd"` and reports its own process measurements. Use `service_instance_id` to select one deployment
 instance. A restart creates a new instance ID.
 
 In OpenObserve, use a rate window that spans multiple export intervals.
@@ -149,7 +148,7 @@ prometheus --config.file=prometheus.yaml --storage.tsdb.path=./prometheus-data \
 ```
 
 Set `metricsQuery.endpoint` to `http://127.0.0.1:9090/api/v1/query_range` in the
-Core YAML. Run `superagent serve` or `superagent compose` with these variables.
+Core YAML. Run `superagent serve` or `superagent core serve` with these variables.
 
 ```sh
 export OTEL_METRICS_EXPORTER=otlp
@@ -180,7 +179,7 @@ See the [Prometheus OTLP receiver guide](https://prometheus.io/docs/guides/opent
 
 ## Migrate OpenObserve query configuration
 
-The legacy `openobserve` section was replaced by `metricsQuery` and `traceQuery`, and Core rejects the legacy key at startup. See [Migrate OpenObserve query configuration](../../../docs/upgrading.md#migrate-openobserve-query-configuration) for field mappings, Compose placement, and rollout steps.
+The legacy `openobserve` section was replaced by `metricsQuery` and `traceQuery`, and Core rejects the legacy key at startup. See [Migrate OpenObserve query configuration](../../../docs/upgrading.md#migrate-openobserve-query-configuration) for field mappings and rollout steps.
 
 ## Enable Superagent Web telemetry
 
@@ -213,7 +212,7 @@ Set `traceQuery.stream` if the spans are stored in a stream other than
 
 To query Tempo and Prometheus, use their query API base URLs. For a Tempo
 microservices deployment, use the query frontend URL. Keep any proxy prefix.
-For Compose, put both sections under `core`.
+Use the root of the Core YAML for both sections.
 
 ```yaml
 metricsQuery:

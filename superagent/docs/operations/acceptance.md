@@ -42,7 +42,7 @@ remaining assertion, such as the error response for a rejected request.
 Set `SUPERAGENT_WATCHDOG_REAL_CLAUDE` to the authorized Claude Code executable.
 Supply the account's supported Claude authentication. Set `SUPERAGENT_CORE`
 to reuse a Superagent binary. The test starts a local Core with temporary
-state and seeds the target Watchdog event.
+state, a separate MASS fixture, and standalone Watchdog. It seeds the target Watchdog event.
 
 ```sh
 mise run test:system-integration -- superagent-watchdog-claude
@@ -67,7 +67,7 @@ Run the smallest smoke case that covers the release condition.
 | Agent CLI, RuntimeCore, Runtime, model, or proxy | Run the [Agent smoke](#agent-smoke-with-controlled-ingress). Read back the same Message, completed Session turn, and reply in Core. |
 | Real Trigger or reply-capable channel | Start the candidate with the [selected Trigger](../modules/triggers.md). Wait for its intake to be ready. Use one authorized test message and follow the [DWS readback checklist](#final-end-to-end-test-with-dws) for a reply-capable DWS deployment. For an ingress-only Trigger such as GitHub, use one qualifying event and require its Core receipt, Session execution, and expected Core result. |
 | CUA | Start the candidate with the [CUA configuration](../../README.md#enable-a-remote-computer). In an Issue or Ticket Session, ask the Agent to run the selected CUA check and report its result. Verify the tool call, target, and output in the Session evidence, then read back the Agent's result. For a PTY case, read its terminal status. |
-| Deployment or ingress change | Start the selected [Core or Compose configuration](../../README.md#run-the-stack-with-compose). Verify readiness on the effective Core and MASS addresses. Then complete one selected message flow through the changed deployment path and read back its result. |
+| Deployment or ingress change | Start the selected [Supervisor deployment or standalone Core](../../README.md#manage-a-deployment). Verify readiness on the effective Core and MASS addresses. Then complete one selected message flow through the changed deployment path and read back its result. |
 
 ### Agent smoke with controlled ingress
 
@@ -76,11 +76,12 @@ Run the smallest smoke case that covers the release condition.
    Agent. Make the native CLI and its test credentials available in the MASS
    process environment. If you need a custom Runtime, configure it in MASS
    and select it by name. Set `SUPERAGENT` to the absolute candidate path
-   and `CORE_CONFIG` to the YAML path. Start Core on its own and read
+   and `CORE_CONFIG` to the YAML path. Specify the test daemon in the file (or
+   add `--shared-massd` for an isolated user instance). Start Core on its own and read
    `endpoint` from the ready record. [MASS Runtime configuration](../../../massd/README.md#configure-runtime-and-session-defaults)
 
    ```sh
-   "$SUPERAGENT" serve --config "$CORE_CONFIG"
+   "$SUPERAGENT" core serve --config "$CORE_CONFIG"
    ```
 
 2. In another shell, set `SUPERAGENT` to the absolute candidate path,

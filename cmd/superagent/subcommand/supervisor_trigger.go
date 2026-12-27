@@ -162,7 +162,7 @@ func loadSupervisedTrigger(spec supervisor.TriggerSpec, raw, dir, origin string,
 		}
 		tokenPath := component.Describe().UpstreamTokenFile
 		deployment := filepath.Dir(filepath.Dir(dir))
-		resolved, err := resolveComposePath(tokenPath)
+		resolved, err := resolveStatePath(tokenPath)
 		relative, relErr := filepath.Rel(deployment, resolved)
 		if err != nil || relErr != nil || resolved != tokenPath || filepath.IsLocal(relative) {
 			return nil, model.Problem("invalid_argument", "GitHub auth.tokenFile must be outside the deployment without aliases")
