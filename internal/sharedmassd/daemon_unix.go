@@ -5,7 +5,6 @@ package sharedmassd
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
