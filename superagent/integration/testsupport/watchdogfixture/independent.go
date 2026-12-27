@@ -128,7 +128,7 @@ type Component struct {
 	root         string
 }
 
-func StartIndependent(t *testing.T, dir string, core EvidenceCore, massEndpoint, massTokenFile string, interval time.Duration) Component {
+func StartIndependent(t *testing.T, dir string, core EvidenceCore, massEndpoint, massTokenFile string, interval time.Duration, runtimeRef ...string) Component {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
@@ -140,6 +140,9 @@ func StartIndependent(t *testing.T, dir string, core EvidenceCore, massEndpoint,
 	}
 	if massTokenFile != "" {
 		args = append(args, "--massd-token-file", massTokenFile)
+	}
+	if len(runtimeRef) != 0 {
+		args = append(args, "--runtime", runtimeRef[0])
 	}
 	handle, err := childproc.Start(t.Context(), childproc.Spec{
 		Program: binary, Args: args, Dir: root, Env: testenv.ProcessEnv(root, root), StartupFrame: true,
