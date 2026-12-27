@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -20,6 +21,7 @@ import (
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
 )
 
 const rpcHandshakeTimeout = 5 * time.Second
@@ -34,6 +36,7 @@ type ClientInfo struct {
 
 // Options are required assembly choices for one client.
 type Options struct {
+	SocketPath                string
 	WriteTimeout              time.Duration
 	SubscriptionQueueCapacity int
 	ChatSubscriptionQueueWait time.Duration
@@ -47,6 +50,7 @@ type StreamConnector func(context.Context, time.Duration) (*rpcwire.Stream, erro
 type Client struct {
 	serverURL                 string
 	token                     string
+	socketPath                string
 	connect                   StreamConnector
 	writeTimeout              time.Duration
 	subscriptionQueueCapacity int
@@ -82,16 +86,28 @@ func (s *rpcStream) callOptions(ctx context.Context) []rpc2.CallOption {
 
 // New creates a lazy JSON-RPC client without opening a connection.
 func New(serverURL, token string, opts Options) (*Client, error) {
+	if opts.SocketPath != "" {
+		if err := unixsocket.ValidatePath(opts.SocketPath); err != nil {
+			return nil, err
+		}
+		if token == "" || strings.ContainsAny(token, " \t\r\n") {
+			return nil, errors.New("a Unix socket requires a Bearer token")
+		}
+	}
 	c, err := newClient(opts)
 	if err != nil {
 		return nil, err
 	}
 	c.serverURL, c.token = serverURL, token
+	c.socketPath = opts.SocketPath
 	return c, nil
 }
 
 // NewInProcess creates a lazy client for a service hosted in the same process.
 func NewInProcess(connect StreamConnector, opts Options) (*Client, error) {
+	if opts.SocketPath != "" {
+		return nil, errors.New("in-process connections cannot use a Unix socket path")
+	}
 	if connect == nil {
 		return nil, errors.New("in-process stream connector is required")
 	}
@@ -367,6 +383,12 @@ func (c *Client) openStream(ctx context.Context) (*rpcStream, error) {
 	dialer := websocket.Dialer{
 		Proxy:            http.ProxyFromEnvironment,
 		HandshakeTimeout: rpcHandshakeTimeout,
+	}
+	if c.socketPath != "" {
+		dialer.Proxy = nil
+		dialer.NetDialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return unixsocket.DialContext(ctx, c.socketPath)
+		}
 	}
 	socket, response, err := dialer.DialContext(ctx, endpoint, headers)
 	if response != nil {

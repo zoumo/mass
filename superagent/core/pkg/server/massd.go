@@ -13,6 +13,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -20,6 +21,7 @@ const embeddedMassdDir = "massd"
 
 type MassdConfig struct {
 	Endpoint  string `mapstructure:"endpoint"`
+	Socket    string `mapstructure:"socket"`
 	TokenFile string `mapstructure:"tokenFile"`
 	token     string
 }
@@ -62,6 +64,14 @@ func (c *MassdConfig) validateEndpoint() error {
 	if _, err := client.WebSocketEndpoint(c.Endpoint); err != nil {
 		return model.Problem("invalid_argument", "massd.endpoint must be a ws/wss MASS endpoint")
 	}
+	if c.Socket != "" {
+		if err := unixsocket.ValidatePath(c.Socket); err != nil {
+			return model.Problem("invalid_argument", "massd.socket: "+err.Error())
+		}
+		if c.TokenFile == "" {
+			return model.Problem("invalid_argument", "massd.socket requires massd.tokenFile")
+		}
+	}
 	return nil
 }
 
@@ -74,6 +84,9 @@ func (c *MassdConfig) loadToken() error {
 		c.token = strings.TrimSpace(string(b))
 		if c.token == "" {
 			return model.Problem("invalid_argument", "empty massd tokenFile")
+		}
+		if c.Socket != "" && strings.ContainsAny(c.token, " \t\r\n") {
+			return model.Problem("invalid_argument", "massd.tokenFile must contain one Bearer token")
 		}
 	}
 	return nil
@@ -136,5 +149,6 @@ func (s *Server) massClient() (*client.Client, error) {
 	if s.embeddedMassd != nil {
 		return client.NewInProcess(s.embeddedMassd.Handler().Connect, options)
 	}
+	options.SocketPath = s.config.Massd.Socket
 	return client.New(s.config.Massd.Endpoint, s.config.Massd.token, options)
 }

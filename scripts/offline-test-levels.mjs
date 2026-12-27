@@ -95,7 +95,7 @@ const groups = {
 function groupFor(layer, pkg) {
   if (layer === 'component') return 'component'
   if (layer === 'system') return 'other-go'
-  if (pkg.startsWith('massd/')) return 'massd-integration'
+  if (pkg === 'cmd/massd' || pkg.startsWith('massd/')) return 'massd-integration'
   if (pkg.startsWith('superagent/core/') || pkg === coreIntegration || pkg.startsWith(coreIntegration + '/')) {
     return 'core-integration'
   }

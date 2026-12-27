@@ -239,6 +239,9 @@ restore the matching declaration and restart.
 
 To connect to external MASS, set `massd.endpoint` to its WebSocket RPC
 address and set `massd.tokenFile` if the service requires a bearer token.
+For a [local Unix socket](../massd/README.md#listen-on-a-local-unix-socket),
+also set `massd.socket` to its absolute path. Keep the logical WebSocket URL
+in `massd.endpoint`; `massd.tokenFile` is required with `massd.socket`.
 Omit `runtimes` entirely and manage Runtimes on the external instance.
 When moving the MASS data between owners, stop Core and MASS before the
 handoff. Keep the same MASS metadata and recovery material. After restarting

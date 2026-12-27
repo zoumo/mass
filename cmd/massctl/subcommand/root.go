@@ -39,6 +39,7 @@ func fileError() error {
 
 type options struct {
 	url, output       string
+	socketPath        string
 	timeout           time.Duration
 	writeTimeout      time.Duration
 	subscriptionQueue int
@@ -90,6 +91,7 @@ func (o *options) command() *cobra.Command {
 	root.Example = "  massctl runtime list\n  massctl session get review -n demo\n  massctl -o json session history SESSION_ID"
 	root.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
 	root.PersistentFlags().StringVar(&o.url, "url", envURL(), "MASS WebSocket base URL or endpoint (MASS_URL)")
+	root.PersistentFlags().StringVar(&o.socketPath, "socket", "", "connect to this absolute Unix socket path instead of TCP (requires MASS_TOKEN)")
 	root.PersistentFlags().StringVarP(&o.output, "output", "o", "human", "Output: human or json")
 	root.PersistentFlags().DurationVar(&o.timeout, "timeout", 30*time.Second, "Request timeout; 0 disables (watch: through ready only)")
 	root.PersistentFlags().DurationVar(&o.writeTimeout, "write-timeout", 10*time.Second, "WebSocket write deadline")
@@ -108,6 +110,7 @@ func (o *options) command() *cobra.Command {
 			return invalid("Subscription queue capacity must be positive")
 		}
 		wsClient, err := client.New(o.url, os.Getenv("MASS_TOKEN"), client.Options{
+			SocketPath:                o.socketPath,
 			WriteTimeout:              o.writeTimeout,
 			SubscriptionQueueCapacity: o.subscriptionQueue,
 		})

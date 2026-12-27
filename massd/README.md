@@ -22,6 +22,12 @@ Use the WebSocket URL in the startup JSON as `MASS_URL`. For authenticated conne
 
 Check HTTP `GET /readyz`, then run `bin/massctl runtime list` against the reported WebSocket URL. A ready response confirms that `massd` accepts RPCs. A successful native operation requires a usable Agent CLI and credentials in the daemon environment.
 
+### Listen on a local Unix socket
+
+On macOS and Linux, set `socket` instead of `listen` in YAML, or pass `--socket /absolute/private/run/massd.sock`. Create the socket's parent directory with mode `0700` first. Use an absolute path without symlinks; macOS has a shorter socket path limit than Linux. The daemon requires `tokenFile`, creates a mode `0600` socket, and never replaces an existing path. Use a private token file with a high-entropy token.
+
+The startup JSON lists both the logical WebSocket `url` and the physical `socket`. Supply both to `massctl --url <url> --socket <socket> runtime list` and set `MASS_TOKEN` as for TCP. For the readiness probe use `curl --unix-socket <socket> http://localhost/readyz` (or configure TLS verification and use HTTPS for a TLS listener). A socket failure does not trigger discovery, daemon startup, or TCP fallback.
+
 ### Preserve the data directory
 
 For a fresh rollout with independent state, set `dataDir` to a separate, empty directory and keep the previous directory. For a restart, stop the current owner and start MASS with the same directory and `metaStore.backend`. After `/readyz` succeeds, use `massctl runtime list` to verify the saved Runtimes.

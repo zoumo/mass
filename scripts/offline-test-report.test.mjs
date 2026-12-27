@@ -121,7 +121,7 @@ test('CI groups partition the local layers including private tests and guard-onl
   for (const [pkg, group] of additions) assert.equal(owners.get(pkg + ' TestNewBehavior'), group, pkg)
   for (const { package: pkg, test } of privateGoTests) {
     assert.equal(owners.get(pkg + ' TestOrdinary'), 'component')
-    assert.equal(owners.get(pkg + ' ' + test), pkg.startsWith('massd/') ? 'massd-integration' : 'core-integration')
+    assert.equal(owners.get(pkg + ' ' + test), pkg === 'cmd/massd' || pkg.startsWith('massd/') ? 'massd-integration' : 'core-integration')
   }
   assert.equal(owners.get('massd/examples/sdkprobe TestProbeSuite'), 'massd-integration')
   assert.equal(owners.get('massd/tests/systemintegration/codex TestRecordingDiagnosticCodexMassSmoke'), 'component')

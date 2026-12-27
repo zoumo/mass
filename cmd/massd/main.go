@@ -26,6 +26,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
 )
 
 type options struct {
@@ -33,6 +34,7 @@ type options struct {
 	Data               string           `mapstructure:"data"`
 	DataDir            *string          `mapstructure:"dataDir"`
 	Listen             string           `mapstructure:"listen"`
+	Socket             string           `mapstructure:"socket"`
 	TokenFile          string           `mapstructure:"tokenFile"`
 	TLSCert            string           `mapstructure:"tlsCert"`
 	TLSKey             string           `mapstructure:"tlsKey"`
@@ -68,8 +70,9 @@ func newCommand() *cobra.Command {
 	f.StringVar(&configPath, "config", defaultConfig, "YAML configuration file (flags override configuration)")
 	f.StringVar(&o.Data, "data", filepath.Join(home, ".mass"), "absolute owned data directory")
 	f.StringVar(&o.Listen, "listen", "127.0.0.1:24368", "loopback listen address (port 0 supported)")
+	f.StringVar(&o.Socket, "socket", "", "listen on this absolute Unix socket path instead of TCP")
 	f.BoolVar(&o.Approve, "prototype-auto-approve-permissions", false, "explicit synthetic prototype policy; questions remain manual")
-	f.StringVar(&o.TokenFile, "token-file", "", "file containing an instance Bearer token (required for non-loopback listeners)")
+	f.StringVar(&o.TokenFile, "token-file", "", "file containing an instance Bearer token (required for Unix socket and non-loopback listeners)")
 	f.StringVar(&o.TLSCert, "tls-cert", "", "TLS certificate for direct remote access")
 	f.StringVar(&o.TLSKey, "tls-key", "", "TLS private key for direct remote access")
 	f.StringSliceVar(&o.AllowedOrigins, "allowed-origin", nil, "allowed WebSocket Origin (repeatable)")
@@ -86,14 +89,6 @@ func run(parent context.Context, o options) (result error) {
 	if o.WriteTimeout <= 0 {
 		return errors.New("write timeout must be positive")
 	}
-	host, _, err := net.SplitHostPort(o.Listen)
-	if err != nil {
-		return err
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return errors.New("listen address must be an IP literal")
-	}
 	var token string
 	if o.TokenFile != "" {
 		b, err := os.ReadFile(o.TokenFile)
@@ -105,11 +100,40 @@ func run(parent context.Context, o options) (result error) {
 			return errors.New("token file must contain a single nonempty token")
 		}
 	}
-	if !ip.IsLoopback() && (token == "" || o.TLSCert == "" || o.TLSKey == "") {
-		return errors.New("remote access requires a token and TLS")
-	}
 	if (o.TLSCert == "") != (o.TLSKey == "") {
 		return errors.New("TLS requires both certificate and key")
+	}
+	var listener net.Listener
+	if o.Socket == "" {
+		host, _, err := net.SplitHostPort(o.Listen)
+		if err != nil {
+			return err
+		}
+		ip := net.ParseIP(host)
+		if ip == nil {
+			return errors.New("listen address must be an IP literal")
+		}
+		if !ip.IsLoopback() && (token == "" || o.TLSCert == "" || o.TLSKey == "") {
+			return errors.New("remote access requires a token and TLS")
+		}
+	} else {
+		if o.Listen != "" {
+			return &transport.Error{Code: "invalid_argument", Reason: "socket_listen_conflict", Message: "socket cannot be combined with listen"}
+		}
+		if token == "" {
+			return &transport.Error{Code: "invalid_argument", Reason: "socket_token_required", Message: "socket requires tokenFile"}
+		}
+		if err := unixsocket.ValidatePath(o.Socket); err != nil {
+			return &transport.Error{Code: "invalid_argument", Reason: "invalid_socket_path", Message: err.Error()}
+		}
+		var err error
+		listener, err = unixsocket.Listen(o.Socket)
+		if err != nil {
+			return &transport.Error{Code: "unavailable", Reason: "socket_listen_failed", Message: err.Error()}
+		}
+		defer func() {
+			result = errors.Join(result, listener.Close())
+		}()
 	}
 	telemetry, err := newTelemetry(parent)
 	if err != nil {
@@ -135,11 +159,13 @@ func run(parent context.Context, o options) (result error) {
 			result = errors.Join(result, instance.Shutdown(context.WithoutCancel(ctx)))
 		}
 	}()
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", o.Listen)
-	if err != nil {
-		return err
+	if listener == nil {
+		listener, err = (&net.ListenConfig{}).Listen(ctx, "tcp", o.Listen)
+		if err != nil {
+			return err
+		}
+		defer listener.Close()
 	}
-	defer listener.Close()
 	server := &http.Server{Handler: instance.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)
 	go func() {
@@ -156,7 +182,15 @@ func run(parent context.Context, o options) (result error) {
 	if o.TLSCert != "" {
 		scheme = "wss://"
 	}
-	if err = json.NewEncoder(os.Stdout).Encode(map[string]string{"url": scheme + listener.Addr().String() + rpcwire.WebSocketPath}); err != nil {
+	address := listener.Addr().String()
+	if o.Socket != "" {
+		address = "localhost"
+	}
+	startup := struct {
+		URL    string `json:"url"`
+		Socket string `json:"socket,omitempty"`
+	}{URL: scheme + address + rpcwire.WebSocketPath, Socket: o.Socket}
+	if err = json.NewEncoder(os.Stdout).Encode(startup); err != nil {
 		server.Close()
 		return err
 	}
