@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { messagePathTest as test, fixtureEndpoint } from './browser-fixtures'
 import { fixtureOrigin } from './endpoints.mjs'
 
 type Ticket = { id: string; title: string; issueId: string }
@@ -11,8 +12,9 @@ for (const [size, width, height] of [
     page,
     context,
     request,
+    fixtureEndpoints,
   }, info) => {
-    const endpoint = await fixtureOrigin(request, 'message-path-fixture')
+    const endpoint = await fixtureOrigin(request, 'message-path-fixture', fixtureEndpoint(fixtureEndpoints, 'message-path'))
     const get = async (path: string) => (await request.get(endpoint + '/apis/core/v1/' + path)).json()
     const messages = (await get('trigger-messages?limit=200')).items
     const msg = messages.find((m: { sourceMessageId: string }) => m.sourceMessageId === 'observer-path-rerouted')
@@ -123,8 +125,8 @@ for (const [size, width, height] of [
 }
 
 for (const width of [1380, 390]) {
-  test(`navigation and board cards open populated flows at ${width}px`, async ({ page, request }, info) => {
-    const endpoint = await fixtureOrigin(request, 'message-path-fixture')
+  test(`navigation and board cards open populated flows at ${width}px`, async ({ page, request, fixtureEndpoints }, info) => {
+    const endpoint = await fixtureOrigin(request, 'message-path-fixture', fixtureEndpoint(fixtureEndpoints, 'message-path'))
     await page.setViewportSize({ width, height: width === 390 ? 844 : 920 })
     await page.goto(endpoint + '/console/')
     const tabs = page.getByRole('navigation', { name: '观察视角' })

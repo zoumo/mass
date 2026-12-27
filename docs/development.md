@@ -270,3 +270,8 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run superagent:openapi` | Print the generated Superagent OpenAPI specification to stdout |
 | `mise run superagent:openapi:check` | Diff generated OpenAPI against `superagent/docs/api/openapi.json` |
 | `mise run superagent:check` | Run Superagent lint, Go tests, vet, Web build/Playwright, OpenAPI check, and formatting check |
+
+To run a subset after building the Web assets, pass Playwright selectors to
+`mise exec -- bash scripts/test-superagent-web.sh` from the repository root.
+The suite uses one worker and starts the Core fixtures declared by the selected
+scenarios. Consecutive scenarios reuse their common fixtures.

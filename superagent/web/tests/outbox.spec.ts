@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { routingTest as test, fixtureEndpoint, messagePathTest } from './browser-fixtures'
 import { routing, fixtureOrigin } from './endpoints.mjs'
 
 test.use({
@@ -67,8 +68,8 @@ test('Message and Thread link to read-only reply history and channel evidence', 
  expect((await request.post('/apis/core/v1/outbox-messages', { data: {} })).status()).toBe(405)
 })
 
-test('Message shows independent Router and Issue receipts and the one retry', async ({ page, request }) => {
- const endpoint = await fixtureOrigin(request, 'message-path-fixture')
+messagePathTest('Message shows independent Router and Issue receipts and the one retry', async ({ page, request, fixtureEndpoints }) => {
+ const endpoint = await fixtureOrigin(request, 'message-path-fixture', fixtureEndpoint(fixtureEndpoints, 'message-path'))
  const api = endpoint + '/apis/core/v1/'
  const messages = (await (await request.get(api + 'trigger-messages')).json()).items
  const message = messages.find((m: {sourceMessageId:string}) => m.sourceMessageId === 'observer-path-partial-return')

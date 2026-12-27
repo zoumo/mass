@@ -9,26 +9,6 @@ prepare_fixture_runner() {
   go test -c -mod=readonly -tags superagentweb -o "$test_bin/core-browser.test" "$fixture_package"
 }
 
-if [ "${1:-}" = --fixture ]; then
-  fixture_name=${2:?missing Go fixture name}
-  # The serial Playwright suite took about 17 minutes in CI with 218 tests.
-  # Keep a backstop below the 35-minute job limit if the runner fails to stop it.
-  fixture_args=(-test.run "^${fixture_name}$" -test.count=1 -test.v -test.timeout=30m)
-  if [ -n "${SUPERAGENT_BROWSER_FIXTURE:-}" ]; then
-    exec "$SUPERAGENT_BROWSER_FIXTURE" "${fixture_args[@]}"
-  fi
-
-  # Playwright signals this process group. Keep the shell alive while the Go
-  # runner stops its Core processes and removes the test directories.
-  prepare_fixture_runner
-  "$test_bin/core-browser.test" "${fixture_args[@]}" &
-  fixture_pid=$!
-  trap 'wait "$fixture_pid"; exit $?' TERM
-  trap 'kill -TERM "$fixture_pid" 2>/dev/null || true; wait "$fixture_pid"; exit $?' INT
-  wait "$fixture_pid"
-  exit
-fi
-
 offline_fixtures=${MASS_OFFLINE_FIXTURES:-}
 source scripts/offline-test-env.sh
 
@@ -48,4 +28,10 @@ else
 fi
 
 cd superagent/web
-npm exec --offline -- playwright test "$@"
+if [ -n "$offline_fixtures" ]; then
+  exec node node_modules/playwright/cli.js test "$@"
+fi
+node node_modules/playwright/cli.js test "$@" &
+playwright_pid=$!
+trap 'kill -TERM "$playwright_pid" 2>/dev/null || true; wait "$playwright_pid"; exit $?' HUP INT TERM
+wait "$playwright_pid"

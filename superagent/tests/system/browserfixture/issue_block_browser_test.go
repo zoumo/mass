@@ -13,7 +13,7 @@ import (
 func seedIssueBlockObserver(t *testing.T, mux *http.ServeMux) {
 	t.Helper()
 	f, _ := corefixture.EventFixture(t, corefixture.NewRouteBoundary(t).URL)
-	p := f.Start()
+	p := startBrowserCore(t, f)
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observe-block"))
 	route := corefixture.NewRoute("observe-block", f.Dir, message)

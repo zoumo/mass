@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { routingTest as test } from './browser-fixtures'
 import { routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing })

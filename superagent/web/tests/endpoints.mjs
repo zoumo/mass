@@ -12,8 +12,8 @@ export const fixtureTriggerHeaders = {
   'X-Superagent-Account-Id': 'account-1',
 }
 
-export async function fixtureOrigin(request, name) {
-  const response = await request.get(`${audit}/${name}`)
+export async function fixtureOrigin(request, name, control) {
+  const response = await request.get(`${control}/${name}`)
   if (!response.ok()) throw new Error(`Fixture ${name} returned HTTP ${response.status()}`)
   return (await response.json()).endpoint
 }

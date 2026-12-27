@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext } from '@playwright/test'
+import { expect, type APIRequestContext } from '@playwright/test'
+import { routingTest as test, fixtureEndpoint, sessionReuseTest } from './browser-fixtures'
 import { audit, routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing })
@@ -761,7 +762,8 @@ test('Dormant Session recovery clears the transcript when Core rejects its owner
   await expect(transcript).toHaveCount(0)
 })
 
-test('Reopening keeps a single Session and its history after refresh', async ({ page, request }) => {
+sessionReuseTest('Reopening keeps a single Session and its history after refresh', async ({ page, request, fixtureEndpoints }) => {
+  const audit = fixtureEndpoint(fixtureEndpoints, 'session-reuse')
   const fixture = await (await request.get(`${audit}/session-reuse-fixture`)).json()
   const { endpoint, originalSessionBindingId, currentSessionBindingId, retainedHistory, continuedHistory } = fixture
   expect(originalSessionBindingId).toBe(currentSessionBindingId)

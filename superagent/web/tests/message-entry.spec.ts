@@ -1,4 +1,5 @@
-import { test, expect, type APIRequestContext } from '@playwright/test'
+import { expect, type APIRequestContext } from '@playwright/test'
+import { observerTest as test } from './browser-fixtures'
 import { fixtureTriggerHeaders } from './endpoints.mjs'
 import { expectMarkdown, markdownFixture, trackMarkdownImages } from './markdown-fixture'
 

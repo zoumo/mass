@@ -1,4 +1,5 @@
-import { test, expect, type APIRequestContext } from '@playwright/test'
+import { expect, type APIRequestContext } from '@playwright/test'
+import { observerTest as test, fixtureEndpoint, messagePathTest, routingTest } from './browser-fixtures'
 import { fixtureOrigin, fixtureTriggerHeaders, routing } from './endpoints.mjs'
 
 
@@ -48,8 +49,8 @@ test('Router lists distinct Messages with a stable cursor while a new Message ar
   await expect(page.getByRole('combobox', { name: '最近路由消息每页条数' })).toHaveValue('100')
 })
 
-test('Router connects each target and return reason to its source event', async ({ page, request }, testInfo) => {
-  const endpoint = await fixtureOrigin(request, 'message-path-fixture')
+messagePathTest('Router connects each target and return reason to its source event', async ({ page, request, fixtureEndpoints }, testInfo) => {
+  const endpoint = await fixtureOrigin(request, 'message-path-fixture', fixtureEndpoint(fixtureEndpoints, 'message-path'))
   const api = endpoint + '/apis/core/v1/'
   const messages = await list<Message>(request, api + 'trigger-messages?preview=true')
   const bySource = (id: string) => messages.find(m => m.sourceMessageId === id)!
@@ -134,7 +135,7 @@ test('Router connects each target and return reason to its source event', async 
   await expect(toggle).toBeFocused()
 })
 
-test('ignored Message keeps the return and batch ignore reasons distinct', async ({ page, request }) => {
+routingTest('ignored Message keeps the return and batch ignore reasons distinct', async ({ page, request }) => {
   const messages = await list<Message>(request, routing + '/apis/core/v1/trigger-messages?preview=true')
   const ignored = messages.find(m => m.sourceMessageId === 'observer-routing')!
   const internalEvents = await list<InternalEvent>(request, routing + '/apis/core/v1/internal-events?messageId=' + ignored.id)
@@ -154,8 +155,8 @@ test('ignored Message keeps the return and batch ignore reasons distinct', async
 })
 
 for (const [size, width, height] of [['desktop', 1360, 900], ['narrow', 390, 844]] as const) {
-  test(`Router navigation opens a populated flow diagram before the list (${size})`, async ({ page, request }, testInfo) => {
-    const endpoint = await fixtureOrigin(request, 'message-path-fixture')
+  messagePathTest(`Router navigation opens a populated flow diagram before the list (${size})`, async ({ page, request, fixtureEndpoints }, testInfo) => {
+    const endpoint = await fixtureOrigin(request, 'message-path-fixture', fixtureEndpoint(fixtureEndpoints, 'message-path'))
     const api = endpoint + '/apis/core/v1/'
     const messages = await list<Message>(request, api + 'trigger-messages?preview=true')
     const partial = messages.find(m => m.sourceMessageId === 'observer-path-partial-return')!

@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
+import { routingTest as test, observerTest } from './browser-fixtures'
 import { main, routing } from './endpoints.mjs'
 import { mockBoard, type BoardRecord } from './board-fixture'
 
@@ -39,7 +40,7 @@ async function scrollToEnd(pane: Locator, gutterX = 6) {
   return distance
 }
 
-test('Message fits short and long records and scrolls the list and detail independently', async ({ page }) => {
+observerTest('Message fits short and long records and scrolls the list and detail independently', async ({ page }) => {
   await page.goto(main + '/console/message')
   const list = page.getByLabel('最近消息', { exact: true })
   const rows = list.locator('.object-scroll')
@@ -66,7 +67,7 @@ test('Message fits short and long records and scrolls the list and detail indepe
   await checkPanes(page, [list, detail])
 })
 
-test('Message keeps filtered rows, read errors and the footer reachable at low heights', async ({ page, request }) => {
+observerTest('Message keeps filtered rows, read errors and the footer reachable at low heights', async ({ page, request }) => {
   const response = await request.get(main + '/apis/core/v1/trigger-messages?limit=1')
   const { threadId } = (await response.json()).items[0]
   await page.goto(main + '/console/message')
@@ -175,7 +176,8 @@ for (const [view, listName, detailName] of [
   ['issue', 'Issue 与 Ticket 看板', 'Issue 详情'],
   ['ticket', 'Issue 与 Ticket 看板', 'Ticket 详情'],
 ]) {
-  test(`${view} shows one pane at a time and returns to the selected row on mobile`, async ({ page }) => {
+  const scenario = view === 'message' ? observerTest : test
+  scenario(`${view} shows one pane at a time and returns to the selected row on mobile`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(view === 'message' ? main + '/console/message' : routing + '/console/board')
     const list = page.getByLabel(listName, { exact: true })

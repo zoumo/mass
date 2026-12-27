@@ -14,10 +14,8 @@ const smoke = 'massd/tests/componentintegration/smoke'
 const corePerformance = 'superagent/tests/componentintegration/performance/triggers'
 const codexDiagnosis = 'massd/tests/systemintegration/codex'
 const watchdogClaude = 'superagent/tests/systemintegration/watchdog'
-const browserFixtures = {
-  TestObserverBrowserFixture: /observer browser fixture ready at [^\r\n]*/g,
-  TestRoutingObserverBrowserFixture: /routing browser fixture ready endpoint=[^\r\n]*/g,
-}
+const browserFixtures = ['observer', 'routing', 'message-path', 'issue-block', 'session-reuse', 'native-chat',
+  'disabled', 'traces', 'metrics', 'both']
 // These cases exercise the offline guards and keep their original skip reasons.
 const guardedOfflineTests = {
   'massd/pkg/eventstore/file': {

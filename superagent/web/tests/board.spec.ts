@@ -1,4 +1,5 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, type Locator } from '@playwright/test'
+import { observerTest as test } from './browser-fixtures'
 import { lanePath, laneQuery, mockBoard } from './board-fixture'
 
 const createdAt = '2026-12-01T12:00:00Z'

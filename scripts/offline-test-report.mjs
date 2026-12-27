@@ -50,13 +50,6 @@ function hasSeconds(seconds) {
   return Number.isFinite(seconds) && seconds >= 0
 }
 
-function goDurationSeconds(duration) {
-  if (!duration || !/^(?:[\d.]+(?:ns|[uµμ]s|ms|s|m|h))+$/.test(duration)) return undefined
-  const scale = { ns: 1e-9, us: 1e-6, 'µs': 1e-6, 'μs': 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 }
-  return [...duration.matchAll(/([\d.]+)(ns|[uµμ]s|ms|s|m|h)/g)]
-    .reduce((total, [, value, unit]) => total + Number(value) * scale[unit], 0)
-}
-
 function goTerminal(log, test) {
   return log.match(new RegExp('--- (PASS|FAIL): ' + test + ' \\(([\\d.]+)s\\)'))
 }
@@ -165,20 +158,31 @@ function readGo(file, configuration, required, selection, target) {
 
 function readPlaywright(planned) {
   const log = optionalLog('playwright.log')
-  for (const [test, readyPattern] of Object.entries(browserFixtures)) {
-    const starts = [...log.matchAll(new RegExp(`=== RUN\\s+${test}\\b`, 'g'))].length
-    const passes = [...log.matchAll(new RegExp(`--- PASS: ${test} \\(([\\d.]+)s\\)`, 'g'))]
-    const readiness = [...log.matchAll(readyPattern)]
-    const ready = readiness.length
-    const status = starts === 1 && ready === 1 && passes.length === 1 ? 'pass' : 'fail'
-    const terminal = goTerminal(log, test)
-    const seconds = terminal ? Number(terminal[2]) : undefined
-    const readySeconds = goDurationSeconds(readiness[0]?.[0].match(/\belapsed=(\S+)/)?.[1])
+  const leases = new Map(browserFixtures.map(scenario => [scenario, new Map()]))
+  for (const [, scenario, pid, state, elapsed] of log.matchAll(/MASS_BROWSER_FIXTURE (\S+) (\d+) (\S+) ([\d.]+)/g)) {
+    const processes = leases.get(scenario)
+    if (!processes) {
+      problems.push(`Unexpected Playwright fixture scenario: ${scenario}`)
+      continue
+    }
+    const events = processes.get(pid) ?? []
+    events.push({ state, seconds: Number(elapsed) })
+    processes.set(pid, events)
+    if (state === 'released' && (events.map(event => event.state).join(' ') !== 'start ready released' ||
+      !events.every((event, index) => hasSeconds(event.seconds) && (!index || event.seconds >= events[index - 1].seconds)))) {
+      problems.push(`Playwright fixture ${scenario} PID ${pid}: invalid fixture lifecycle`)
+    }
+  }
+  for (const [test, processes] of leases) {
+    const instances = [...processes.values()]
+    const clean = instances.filter(events => events.map(event => event.state).join(' ') === 'start ready released')
+    const status = instances.length > 0 && clean.length === instances.length ? 'pass' : 'fail'
+    const readySeconds = clean.reduce((total, events) => total + events[1].seconds, 0)
+    const seconds = clean.reduce((total, events) => total + events[2].seconds, 0)
     fixtures.push({ configuration: 'playwright-fixture', package: browserFixturePackage, test, status,
-      readySeconds: hasSeconds(readySeconds) ? readySeconds : undefined,
-      lifetimeSeconds: hasSeconds(seconds) ? seconds : undefined })
+      instances: instances.length, readySeconds, lifetimeSeconds: seconds })
     rows.push({ configuration: 'playwright-fixture', level: system, package: browserFixturePackage, test, status, seconds })
-    if (status === 'fail') problems.push(`${test}: expected one fixture start, readiness, and clean exit, got ${starts} starts, ${ready} ready, and ${passes.length} passes`)
+    if (status === 'fail') problems.push(`${test}: expected every fixture instance to start, become ready and exit cleanly, got ${clean.length}/${instances.length}`)
   }
 
   const browser = optionalLog('browser').trim()
@@ -347,9 +351,9 @@ function appendTimingSummary(summary, timings) {
     summary.push(`| ${row.level} | ${row.timedCases} | ${seconds(row.caseSeconds)} |`)
   }
   if (timings.fixtures.length) {
-    summary.push('', '| Playwright fixture | Ready seconds | Lifetime seconds |', '| --- | ---: | ---: |')
+    summary.push('', '| Playwright fixture | Instances | Total ready seconds | Total lifetime seconds |', '| --- | ---: | ---: | ---: |')
     for (const fixture of timings.fixtures) {
-      summary.push(`| ${fixture.test} | ${seconds(fixture.readySeconds)} | ${seconds(fixture.lifetimeSeconds)} |`)
+      summary.push(`| ${fixture.test} | ${fixture.instances} | ${seconds(fixture.readySeconds)} | ${seconds(fixture.lifetimeSeconds)} |`)
     }
   }
   const goPackages = timings.goPackages.filter(pkg => hasSeconds(pkg.seconds))

@@ -1,5 +1,6 @@
-import { test, expect } from '@playwright/test'
-import { audit, routing } from './endpoints.mjs'
+import { expect } from '@playwright/test'
+import { routingTest as test, fixtureEndpoint, sessionReuseTest } from './browser-fixtures'
+import { routing } from './endpoints.mjs'
 
 test.use({
  baseURL: routing,
@@ -136,7 +137,8 @@ test('Cancellation and native stop evidence remain separate and read only', asyn
 })
 
 
-test('A reopened Ticket links both replies to one binding and retains shared MASS history', async ({ page, request }) => {
+sessionReuseTest('A reopened Ticket links both replies to one binding and retains shared MASS history', async ({ page, request, fixtureEndpoints }) => {
+ const audit = fixtureEndpoint(fixtureEndpoints, 'session-reuse')
  const seed = await request.get(`${audit}/session-reuse-fixture`)
  expect(seed.ok()).toBeTruthy()
  const fixture = await seed.json()
