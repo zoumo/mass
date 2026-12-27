@@ -4,6 +4,30 @@ Superagent Core routes Messages to Issues. Each Issue Session can execute work i
 its workspace, delegate parts to Ticket Sessions, and verify the overall result.
 The DWS and GitHub Triggers collect Messages. Superagent Web reads Core state.
 
+## Manage a Core deployment
+
+The explicit `superagent supervisor` entry point runs one Core against an
+existing TCP MASS endpoint. It does not start or stop massd. Use a new private
+deployment directory and a separate private management token file. In Core's
+YAML, set `dataDir` to the `core` subdirectory of that deployment and set
+`massd.endpoint` (and `massd.tokenFile` for authenticated MASS). Keep the YAML
+and token files outside the deployment directory. Supervisor controls the
+Core listener and advertised origin; `listen` and `externalURL` in the Core
+YAML do not control these in supervised mode.
+
+```sh
+superagent supervisor --config /absolute/run/core.yaml --state-dir /absolute/run/deployment \
+  --token-file /absolute/run/management.token --listen 127.0.0.1:24370
+superagent deployment status --token-file /absolute/run/management.token
+superagent deployment restart-core --request-id maintenance-01 --token-file /absolute/run/management.token
+```
+
+The startup record reports `listening` before Core is ready. Use a fixed
+loopback address to preserve existing Role MCP URLs across Supervisor
+restarts. The [management API](docs/api/supervisor.md) remains available when
+the managed Core is stopped or unavailable. Standalone `serve --config` and
+`compose` are separate entry points.
+
 ## Start Core
 
 1. Copy [the Core example](config.example.yaml) to a private run directory.

@@ -98,7 +98,7 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	if config.watchdogInterval > 0 && coreConfig.Massd != nil {
 		return errors.New("watchdog requires Core embedded MASS")
 	}
-	if err := coreConfig.CheckComposeDependencies(); err != nil {
+	if err := coreConfig.CheckCoreInputs(); err != nil {
 		return err
 	}
 	if err := paths.prepare(path); err != nil {

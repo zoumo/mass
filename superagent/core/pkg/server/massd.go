@@ -97,6 +97,20 @@ func (c *MassdConfig) loadToken() error {
 	return nil
 }
 
+func (c MassdConfig) Probe(ctx context.Context) error {
+	if err := c.loadToken(); err != nil {
+		return err
+	}
+	mass, err := client.New(c.Endpoint, c.token, client.Options{
+		SocketPath: c.Socket, WriteTimeout: time.Second, SubscriptionQueueCapacity: 1,
+	})
+	if err != nil {
+		return err
+	}
+	defer mass.Close()
+	return mass.Initialize(ctx, nil, nil)
+}
+
 func takeRuntimes(fields map[string]any) ([]massd.RuntimeDeclaration, error) {
 	var declarations []massd.RuntimeDeclaration
 	for key, value := range fields {

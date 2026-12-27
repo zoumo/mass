@@ -16,13 +16,16 @@ import (
 
 const parentPollInterval = 100 * time.Millisecond
 
+var ErrLockHeld = errors.New("managed instance lock is already owned")
+
 type Parent struct {
-	expected int
-	group    int
-	cancel   context.CancelCauseFunc
-	lost     chan struct{}
-	lostOnce sync.Once
-	lock     *os.File
+	expected  int
+	group     int
+	cancel    context.CancelCauseFunc
+	lost      chan struct{}
+	lostOnce  sync.Once
+	lock      *os.File
+	onSettled func() error
 }
 
 func RunWithParent(ctx context.Context, expected int, grace time.Duration, run func(context.Context, *Parent) error) error {
@@ -60,10 +63,17 @@ func RunWithParent(ctx context.Context, expected int, grace time.Duration, run f
 	result := run(ctx, parent)
 	close(finished)
 	<-settled
+	if parent.onSettled != nil {
+		result = errors.Join(result, parent.onSettled())
+	}
 	if parent.lock != nil {
 		result = errors.Join(result, parent.lock.Close())
 	}
 	return errors.Join(result, parent.Check())
+}
+
+func (parent *Parent) OnSettled(record func() error) {
+	parent.onSettled = record
 }
 
 func (parent *Parent) Check() error {
@@ -91,33 +101,46 @@ func (parent *Parent) Lock(path string) error {
 	if err := parent.Check(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	lock, err := LockFile(path)
+	if err != nil {
 		return err
+	}
+	parent.lock = lock
+	return parent.Check()
+}
+
+func LockFile(path string) (_ *os.File, result error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
 	}
 	fd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0o600)
 	if err != nil {
-		return fmt.Errorf("open managed instance lock %q: %w", path, err)
+		return nil, fmt.Errorf("open managed instance lock %q: %w", path, err)
 	}
 	lock := os.NewFile(uintptr(fd), path)
-	parent.lock = lock
+	defer func() {
+		if result != nil {
+			_ = lock.Close()
+		}
+	}()
 	info, err := lock.Stat()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	stat := info.Sys().(*syscall.Stat_t)
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || int(stat.Uid) != os.Geteuid() || stat.Nlink != 1 {
-		return fmt.Errorf("managed instance lock %q must be a private regular file owned by the current user without links", path)
+		return nil, fmt.Errorf("managed instance lock %q must be a private regular file owned by the current user without links", path)
 	}
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		if errors.Is(err, unix.EWOULDBLOCK) {
-			return fmt.Errorf("managed instance lock %q is already owned by another generation", path)
+			return nil, fmt.Errorf("%w: %q", ErrLockHeld, path)
 		}
-		return fmt.Errorf("cannot acquire managed instance lock %q: %w", path, err)
+		return nil, fmt.Errorf("cannot acquire managed instance lock %q: %w", path, err)
 	}
 	if current, err := os.Lstat(path); err != nil || !os.SameFile(info, current) {
-		return fmt.Errorf("managed instance lock %q changed during acquisition", path)
+		return nil, fmt.Errorf("managed instance lock %q changed during acquisition", path)
 	}
-	return parent.Check()
+	return lock, nil
 }
 
 func (parent *Parent) Output(writer io.Writer) io.Writer {

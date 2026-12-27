@@ -1,0 +1,403 @@
+package supervisor
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	mathrand "math/rand/v2"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/zoumo/mass/internal/childproc"
+	"github.com/zoumo/mass/superagent/core/pkg/model"
+)
+
+const (
+	startupProbeInterval = 100 * time.Millisecond
+	healthInterval       = time.Second
+	stableInterval       = 30 * time.Second
+)
+
+type Config struct {
+	StateDir       string
+	Token          string
+	StartupTimeout time.Duration
+	PrepareCore    func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
+}
+
+type Status struct {
+	DeploymentID      string     `json:"deploymentId"`
+	DesiredRunning    bool       `json:"desiredRunning"`
+	Revision          uint64     `json:"revision"`
+	OperationRevision uint64     `json:"operationRevision,omitempty"`
+	Core              CoreStatus `json:"core"`
+}
+
+type CoreStatus struct {
+	State      string     `json:"state"`
+	Generation string     `json:"generation,omitempty"`
+	PID        int        `json:"pid,omitempty"`
+	Reason     string     `json:"reason,omitempty"`
+	RetryAt    *time.Time `json:"retryAt,omitempty"`
+}
+
+type service struct {
+	config      Config
+	origin      string
+	mu          sync.Mutex
+	intent      intent
+	core        CoreStatus
+	route       *coreRoute
+	cancelCycle context.CancelFunc
+	wake        chan struct{}
+	closing     bool
+	fatal       error
+	shutdownErr error
+}
+
+func Run(ctx context.Context, listener net.Listener, config Config, output io.Writer) (result error) {
+	defer listener.Close()
+	intent, lock, err := openState(config.StateDir)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, lock.Close()) }()
+	life, cancel := context.WithCancel(ctx)
+	defer cancel()
+	service := &service{
+		config: config, origin: "http://" + listener.Addr().String(), intent: intent,
+		core: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1),
+	}
+	if intent.Unsettled != "" {
+		service.core = CoreStatus{State: "blocked", Generation: intent.Unsettled, Reason: "cleanup_unknown"}
+	}
+	server := &http.Server{Handler: service, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
+	httpDone := make(chan error, 1)
+	go func() { httpDone <- server.Serve(listener) }()
+	defer server.Close()
+	if err := json.NewEncoder(output).Encode(map[string]string{"endpoint": service.origin, "status": "listening"}); err != nil {
+		return err
+	}
+	coreDone := make(chan struct{})
+	go func() {
+		defer close(coreDone)
+		service.reconcile(life)
+	}()
+	select {
+	case <-ctx.Done():
+	case err := <-httpDone:
+		if !errors.Is(err, http.ErrServerClosed) {
+			result = err
+		}
+	}
+	service.mu.Lock()
+	service.closing = true
+	service.mu.Unlock()
+	cancel()
+	_ = server.Close()
+	<-coreDone
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if service.intent.Unsettled != "" {
+		result = errors.Join(result, childproc.ErrCleanupUnknown)
+	}
+	return errors.Join(result, service.fatal, service.shutdownErr)
+}
+
+func (s *service) signal() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *service) snapshot() Status {
+	core := s.core
+	if core.State == "ready" && (s.route == nil || !s.route.active()) {
+		core.State = "stopping"
+	}
+	return Status{DeploymentID: s.intent.DeploymentID, DesiredRunning: s.intent.Running, Revision: s.intent.Revision, Core: core}
+}
+
+func (s *service) persist(next intent) bool {
+	if err := saveState(s.config.StateDir, next); err != nil {
+		s.fatal = fmt.Errorf("persist deployment intent: %w", err)
+		s.core = CoreStatus{State: "blocked", Generation: s.intent.Unsettled, Reason: "state_unavailable"}
+		if s.cancelCycle != nil {
+			s.cancelCycle()
+		}
+		return false
+	}
+	s.intent = next
+	return true
+}
+
+func (s *service) change(action, requestID string) (Status, *model.Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing || s.fatal != nil {
+		return Status{}, model.Problem("unavailable", "deployment state is unavailable")
+	}
+	next := s.intent
+	if action == "restart" {
+		if revision, ok := next.Restarts[requestID]; ok {
+			response := s.snapshot()
+			response.OperationRevision = revision
+			return response, nil
+		}
+		if !next.Running {
+			return Status{}, model.Problem("conflict", "start the deployment before restarting Core")
+		}
+	} else {
+		next.Running = action == "start"
+	}
+	if next.Running && s.core.Reason == "cleanup_unknown" {
+		return Status{}, model.Problem("conflict", "Core cleanup is unconfirmed; replacement is blocked")
+	}
+	if action != "restart" && next.Running == s.intent.Running {
+		return s.snapshot(), nil
+	}
+	next.Revision++
+	if action == "restart" {
+		next.Restarts = maps.Clone(next.Restarts)
+		next.Restarts[requestID] = next.Revision
+	}
+	if !s.persist(next) {
+		return Status{}, model.Problem("unavailable", "cannot persist deployment intent")
+	}
+	if s.cancelCycle != nil {
+		s.cancelCycle()
+	}
+	if s.route != nil {
+		s.route = nil
+		s.core.State = "stopping"
+	}
+	s.signal()
+	response := s.snapshot()
+	response.OperationRevision = next.Revision
+	return response, nil
+}
+
+func (s *service) reconcile(ctx context.Context) {
+	var failures int
+	var lastRevision uint64
+	for ctx.Err() == nil {
+		s.mu.Lock()
+		revision := s.intent.Revision
+		if s.fatal == nil && s.intent.Unsettled != "" && !s.intent.CleanupBlocked {
+			if settledGeneration(s.config.StateDir, s.intent.Unsettled) {
+				next := s.intent
+				next.Unsettled = ""
+				s.persist(next)
+				s.mu.Unlock()
+				continue
+			}
+			s.mu.Unlock()
+			timer := time.NewTimer(startupProbeInterval)
+			select {
+			case <-ctx.Done():
+			case <-s.wake:
+			case <-timer.C:
+			}
+			timer.Stop()
+			continue
+		}
+		if !s.intent.Running || s.intent.Unsettled != "" || s.fatal != nil {
+			if s.intent.Unsettled == "" && s.fatal == nil {
+				s.core = CoreStatus{State: "stopped"}
+			}
+			s.mu.Unlock()
+			select {
+			case <-ctx.Done():
+			case <-s.wake:
+			}
+			continue
+		}
+		if revision != lastRevision {
+			failures, lastRevision = 0, revision
+		}
+		cycle, cancel := context.WithCancel(ctx)
+		s.cancelCycle = cancel
+		s.mu.Unlock()
+		s.runCycle(ctx, cycle, revision, &failures)
+		cancel()
+		s.mu.Lock()
+		s.cancelCycle = nil
+		s.mu.Unlock()
+	}
+}
+
+func (s *service) runCycle(life, cycle context.Context, revision uint64, failures *int) {
+	generation := rand.Text()
+	s.mu.Lock()
+	if cycle.Err() != nil {
+		s.mu.Unlock()
+		return
+	}
+	s.core = CoreStatus{State: "starting", Generation: generation}
+	s.mu.Unlock()
+
+	startup, cancelStartup := context.WithTimeout(cycle, s.config.StartupTimeout)
+	defer cancelStartup()
+	spec, err := s.config.PrepareCore(startup, s.origin, generation)
+	if err != nil {
+		deadline, _ := startup.Deadline()
+		if errors.Is(err, context.DeadlineExceeded) || !time.Now().Before(deadline) {
+			s.backoff(cycle, failures, "startup_timeout")
+			return
+		}
+		var problem *model.Error
+		if errors.As(err, &problem) && problem.Code == "invalid_argument" {
+			s.mu.Lock()
+			if cycle.Err() == nil {
+				s.core = CoreStatus{State: "blocked", Reason: "invalid_core_configuration"}
+			}
+			s.mu.Unlock()
+			<-cycle.Done()
+			return
+		}
+		s.backoff(cycle, failures, "massd_unavailable")
+		return
+	}
+	s.mu.Lock()
+	if startup.Err() != nil {
+		s.mu.Unlock()
+		s.backoff(cycle, failures, "startup_timeout")
+		return
+	}
+	next := s.intent
+	next.Unsettled = generation
+	saved := s.persist(next)
+	s.mu.Unlock()
+	if !saved {
+		return
+	}
+	spec.StartupFrame = true
+	handle, err := childproc.Start(startup, spec)
+	if err != nil {
+		s.clearGeneration(generation)
+		s.backoff(cycle, failures, "core_launch_failed")
+		return
+	}
+	s.mu.Lock()
+	s.core.PID = handle.Identity().PID
+	s.mu.Unlock()
+	route, reason := awaitCore(startup, cycle, handle, generation)
+	cancelStartup()
+	if route != nil {
+		s.mu.Lock()
+		if cycle.Err() == nil && s.intent.Revision == revision && !s.closing && route.active() {
+			s.route = route
+			s.core.State = "ready"
+		}
+		s.mu.Unlock()
+		readyAt := time.Now()
+		reason = route.observe(cycle, generation)
+		if time.Since(readyAt) >= stableInterval {
+			*failures = 0
+		}
+		route.close()
+	}
+	s.mu.Lock()
+	s.route = nil
+	if s.fatal == nil {
+		s.core.State = "stopping"
+	}
+	s.mu.Unlock()
+	result, _ := handle.Stop(context.WithoutCancel(cycle))
+	if !result.CanReplace() {
+		s.mu.Lock()
+		if s.fatal == nil && s.intent.Unsettled == generation {
+			next := s.intent
+			next.CleanupBlocked = true
+			s.persist(next)
+		}
+		s.core = CoreStatus{State: "blocked", Generation: generation, PID: result.PID, Reason: "cleanup_unknown"}
+		s.mu.Unlock()
+		return
+	}
+	if life.Err() != nil && result.ExpectedStop && (result.Escalated || result.WaitErr != nil && result.ExitCode != 0) {
+		s.mu.Lock()
+		s.shutdownErr = errors.New("Core did not shut down cleanly")
+		s.mu.Unlock()
+	}
+	s.clearGeneration(generation)
+	if reason == "slot_conflict" {
+		s.mu.Lock()
+		if s.fatal == nil && cycle.Err() == nil {
+			s.core = CoreStatus{State: "blocked", Reason: reason}
+		}
+		s.mu.Unlock()
+		<-cycle.Done()
+		return
+	}
+	s.backoff(cycle, failures, reason)
+}
+
+func (s *service) clearGeneration(generation string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fatal == nil && s.intent.Unsettled == generation {
+		next := s.intent
+		next.Unsettled = ""
+		s.persist(next)
+	}
+}
+
+func (s *service) backoff(ctx context.Context, failures *int, reason string) {
+	s.mu.Lock()
+	if ctx.Err() != nil || s.fatal != nil {
+		s.mu.Unlock()
+		return
+	}
+	delay := retryDelay(*failures, mathrand.N[time.Duration])
+	*failures = min(*failures+1, 6)
+	retryAt := time.Now().Add(delay)
+	s.core = CoreStatus{State: "backoff", Reason: reason, RetryAt: &retryAt}
+	s.mu.Unlock()
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+}
+
+func retryDelay(failures int, jitter func(time.Duration) time.Duration) time.Duration {
+	window := 250 * time.Millisecond << min(failures, 6)
+	return window + jitter(window)
+}
+
+func startupEndpoint(line, generation string) (*url.URL, error) {
+	var frame struct {
+		Endpoint   string `json:"endpoint"`
+		Status     string `json:"status"`
+		Generation string `json:"generation"`
+	}
+	if err := json.Unmarshal([]byte(line), &frame); err != nil || frame.Generation != generation {
+		return nil, errors.New("invalid Core startup record")
+	}
+	if frame.Status == "slot_conflict" {
+		return nil, childproc.ErrLockHeld
+	}
+	if frame.Status != "ready" {
+		return nil, errors.New("invalid Core startup status")
+	}
+	origin, err := url.Parse(frame.Endpoint)
+	if err != nil || origin.Scheme != "http" || origin.Hostname() != "127.0.0.1" ||
+		origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
+		return nil, errors.New("invalid internal Core endpoint")
+	}
+	if port, err := strconv.ParseUint(origin.Port(), 10, 16); err != nil || port == 0 {
+		return nil, errors.New("invalid internal Core port")
+	}
+	return origin, nil
+}

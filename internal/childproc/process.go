@@ -270,6 +270,9 @@ func (handle *Handle) cleanGroup(termGrace, killGrace time.Duration) (bool, erro
 	if idle || err != nil {
 		return false, err
 	}
+	if err := handle.signalOwnedGroup(unix.SIGCONT); err != nil {
+		return false, fmt.Errorf("SIGCONT: %w", err)
+	}
 	if err := handle.signalOwnedGroup(unix.SIGTERM); err != nil {
 		return false, fmt.Errorf("SIGTERM: %w", err)
 	}
