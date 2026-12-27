@@ -31,6 +31,9 @@ func (s *Service) releaseExitedRuntime(ctx context.Context, run *runBinding, exi
 		return
 	}
 	run.processExited = true
+	for _, l := range run.lanes {
+		l.captureWorkStateLocked(l.session)
+	}
 	attempt := s.startStopLocked(ctx, run)
 	s.mu.Unlock()
 	log := slog.With("scope", "runtime", "runtime", run.runtimeName, "run_id", run.id, "provider", run.provider, "wait_succeeded", exit.WaitErr == nil)
@@ -100,6 +103,7 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 		s.mu.Unlock()
 		return
 	}
+	l.captureWorkStateLocked(l.session)
 	l.processExited = true
 	l.releasing = true
 	s.invalidateIdleLocked(l)

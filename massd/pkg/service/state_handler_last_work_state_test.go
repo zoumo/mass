@@ -9,6 +9,8 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/metastore"
+	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/tests/testsupport/massdtest"
@@ -104,75 +106,114 @@ func TestStateHandlerLastWorkStateCoalescing(t *testing.T) {
 			wantState:      events.Unknown,
 			wantLast:       events.RequiresAction,
 		},
+		{
+			name:         "multi-pending-running-action-idle-running-unknown-unknown",
+			initialState: events.Running,
+			sequence:     []events.SessionState{events.Running, events.RequiresAction, events.Idle, events.Running, events.Unknown, events.Unknown},
+			wantState:    events.Unknown,
+			wantLast:     events.Running,
+		},
+		{
+			name:         "multi-pending-idle-running-action-unknown-unknown",
+			initialState: events.Idle,
+			sequence:     []events.SessionState{events.Idle, events.Running, events.RequiresAction, events.Unknown, events.Unknown},
+			wantState:    events.Unknown,
+			wantLast:     events.RequiresAction,
+		},
+		{
+			name:         "multi-pending-idle-running-action-idle-unknown-unknown",
+			initialState: events.Idle,
+			sequence:     []events.SessionState{events.Idle, events.Running, events.RequiresAction, events.Idle, events.Unknown, events.Unknown},
+			wantState:    events.Unknown,
+			wantLast:     "",
+		},
+		{
+			name:         "multi-pending-running-unknown-idle-action-unknown",
+			initialState: events.Running,
+			sequence:     []events.SessionState{events.Running, events.Unknown, events.Idle, events.RequiresAction, events.Unknown},
+			wantState:    events.Unknown,
+			wantLast:     events.RequiresAction,
+		},
+		{
+			name:         "multi-pending-running-unknown-idle-running-idle",
+			initialState: events.Running,
+			sequence:     []events.SessionState{events.Running, events.Unknown, events.Idle, events.Running, events.Idle},
+			wantState:    events.Idle,
+			wantLast:     "",
+		},
 	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			st, err := massdtest.OpenFileStores(t.TempDir(), false)
-			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, st.Close()) })
+	for _, backendName := range []string{"file", "sqlite"} {
+		for _, tc := range cases {
+			t.Run(backendName+"/"+tc.name, func(t *testing.T) {
+				dir := t.TempDir()
+				backing, err := backend.Open(dir, metastore.Config{Backend: backendName}, false)
+				require.NoError(t, err)
+				t.Cleanup(func() { require.NoError(t, backing.Close()) })
 
-			saved, err := st.Meta.CreateSession(resource.Session{
-				Metadata: resource.Metadata{Namespace: "one", Name: tc.name},
-				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
-				Status: resource.SessionStatus{
-					SessionID:         "id-" + tc.name,
-					State:             tc.initialState,
-					LastWorkState:     tc.initialLast,
-					AppliedGeneration: 1,
-				},
-			})
-			require.NoError(t, err)
-			ref := resource.SessionRef{Namespace: "one", Name: tc.name, SessionID: saved.Status.SessionID}
-			source := events.NewSource()
-			currentSource := source
+				saved, err := backing.CreateSession(resource.Session{
+					Metadata: resource.Metadata{Namespace: "one", Name: tc.name},
+					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+					Status: resource.SessionStatus{
+						SessionID:         "id-" + tc.name,
+						State:             tc.initialState,
+						LastWorkState:     tc.initialLast,
+						AppliedGeneration: 1,
+					},
+				})
+				require.NoError(t, err)
+				ref := resource.SessionRef{Namespace: "one", Name: tc.name, SessionID: saved.Status.SessionID}
+				source := events.NewSource()
+				currentSource := source
 
-			entered := make(chan struct{}, 1)
-			release := make(chan struct{})
-			firstRead := true
-			meta := &stateConflictStore{
-				read: func(r resource.SessionRef) (resource.Session, error) {
-					if firstRead {
-						firstRead = false
-						entered <- struct{}{}
-						<-release
-					}
-					return st.Meta.GetSession(r)
-				},
-				update: st.Meta.UpdateSession,
-			}
-			handler := &stateHandler{
-				meta: meta,
-				uid:  saved.Metadata.UID,
-				ref:  ref,
-				stop: make(chan struct{}),
-				current: func(_ resource.Session, src events.Source) bool {
-					return currentSource.SameRun(src)
-				},
-			}
-			t.Cleanup(func() { require.NoError(t, handler.Close()) })
-
-			require.NoError(t, handler.Handle(newEvent(t, ref, source, tc.sequence[0])))
-			select {
-			case <-entered:
-			case <-time.After(time.Second):
-				t.Fatal("first stateHandler read did not start")
-			}
-			for i := 1; i < len(tc.sequence); i++ {
-				if tc.switchSourceAt == i {
-					currentSource = events.NewSource()
-					source = currentSource
+				entered := make(chan struct{}, 1)
+				release := make(chan struct{})
+				firstRead := true
+				meta := &stateConflictStore{
+					read: func(r resource.SessionRef) (resource.Session, error) {
+						if firstRead {
+							firstRead = false
+							entered <- struct{}{}
+							<-release
+						}
+						return backing.GetSession(r)
+					},
+					update: backing.UpdateSession,
 				}
-				require.NoError(t, handler.Handle(newEvent(t, ref, source, tc.sequence[i])))
-			}
-			close(release)
-			require.Eventually(t, handler.idle, time.Second, time.Millisecond)
+				handler := &stateHandler{
+					meta: meta,
+					uid:  saved.Metadata.UID,
+					ref:  ref,
+					stop: make(chan struct{}),
+					current: func(_ resource.Session, src events.Source) bool {
+						return currentSource.SameRun(src)
+					},
+				}
+				t.Cleanup(func() { require.NoError(t, handler.Close()) })
 
-			got, err := st.Meta.GetSession(resource.SessionRef{SessionID: saved.Status.SessionID})
-			require.NoError(t, err)
-			require.Equal(t, tc.wantState, got.Status.State)
-			require.Equal(t, tc.wantLast, got.Status.LastWorkState)
-		})
+				require.NoError(t, handler.Handle(newEvent(t, ref, source, tc.sequence[0])))
+				select {
+				case <-entered:
+				case <-time.After(time.Second):
+					t.Fatal("first stateHandler read did not start")
+				}
+				for i := 1; i < len(tc.sequence); i++ {
+					if tc.switchSourceAt == i {
+						currentSource = events.NewSource()
+						source = currentSource
+					}
+					require.NoError(t, handler.Handle(newEvent(t, ref, source, tc.sequence[i])))
+				}
+				close(release)
+				require.Eventually(t, handler.idle, time.Second, time.Millisecond)
+
+				got, err := backing.GetSession(resource.SessionRef{SessionID: saved.Status.SessionID})
+				require.NoError(t, err)
+				require.Equal(t, tc.wantState, got.Status.State)
+				require.Equal(t, tc.wantLast, got.Status.LastWorkState)
+				assertRawStoredLastWorkState(t, dir, backendName, got, tc.wantLast)
+			})
+		}
 	}
 }
 
