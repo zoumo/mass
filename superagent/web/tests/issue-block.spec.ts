@@ -1,7 +1,10 @@
-import { expect, test } from '@playwright/test'
-import { audit } from './endpoints.mjs'
+import { expect } from '@playwright/test'
+import { fixtureEndpoint, usingFixtures } from './browser-fixtures'
 
-test('Issue block changes agree across MCP, CLI, HTTP and the refreshed observer', async ({page, request}) => {
+const test = usingFixtures('issue-block')
+
+test('Issue block changes agree across MCP, CLI, HTTP and the refreshed observer', async ({page, request, fixtureEndpoints}) => {
+  const audit = fixtureEndpoint(fixtureEndpoints, 'issue-block')
   async function transition(stage: string) {
     const response = await request.post(audit + '/issue-block/' + stage)
     expect(response.ok(), await response.text()).toBeTruthy()

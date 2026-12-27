@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
+import { observerTest as test, routingTest } from './browser-fixtures'
 import { main, routing } from './endpoints.mjs'
 
 async function checkSearchWidths(page: Page, list: Locator, toggle: Locator, value: string) {
@@ -94,7 +95,7 @@ test('Diagnostic messages keep other scopes separate from the Thread search', as
   await expect(page).toHaveURL('/console/?view=outbox')
 })
 
-test('Session search keeps IME drafts and restores applied filters on Escape and history navigation', async ({ page }) => {
+routingTest('Session search keeps IME drafts and restores applied filters on Escape and history navigation', async ({ page }) => {
   const filters = new URLSearchParams({
     role: 'ticket', group: 'issue', issueId: 'mass-i20', ticketId: 'mass-i20-t24', returnTo: '/console/board?filter=all',
   })
@@ -137,7 +138,8 @@ for (const [view, origin, key, label, min] of [
   ['sessions', routing, 'search', '搜索 Session 名称或 ID', 280],
   ['message', main, 'threadId', '按线程 ID 筛选', 260],
 ] as const) {
-  test(`${view} keeps long searches editable and clearable in narrow lists`, async ({ page }) => {
+  const scenario = view === 'sessions' ? routingTest : test
+  scenario(`${view} keeps long searches editable and clearable in narrow lists`, async ({ page }) => {
     const value = 'dws:' + 'unmatched-'.repeat(9)
     const href = origin + '/console/' + view
     await page.goto(href + '?' + new URLSearchParams({ [key]: value }))

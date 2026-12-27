@@ -1,7 +1,8 @@
-import { test, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { observerTest as test, routingTest } from './browser-fixtures'
 import { fixtureTriggerHeaders, main, routing } from './endpoints.mjs'
 
-test('Watchdog shows the latest read-only result and links to Issue and Ticket', async ({ page, request }) => {
+routingTest('Watchdog shows the latest read-only result and links to Issue and Ticket', async ({ page, request }) => {
  const tickets = await (await request.get(routing + '/apis/core/v1/tickets?limit=1')).json()
  const { id: ticketId, issueId } = tickets.items[0]
  const observedAt = '2026-11-24T02:34:00Z'

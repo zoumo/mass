@@ -108,7 +108,7 @@ func (a *observerBrowserAudit) pollOutbox(ctx context.Context, endpoint, token, 
 
 // These controls live on a separate loopback listener in the Go fixture.
 // Browser traffic is observed through the production Core listener.
-func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding, router sessionpkg.SessionBinding, roleToken string, telemetryEndpoints map[string]string) string {
+func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding, router sessionpkg.SessionBinding, roleToken string) string {
 	t.Helper()
 	var sentID string
 	for _, row := range corefixture.Page(t, p, "outbox-messages?preview=true").Items {
@@ -129,23 +129,6 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	storeObserverMessage(t, p, boundary.Driver, router, "Router history stored before browsing")
 
 	mux := http.NewServeMux()
-	pathCore := seedMessagePathObserver(t, mux)
-	seedIssueBlockObserver(t, mux)
-	rebound := seedObserverSessionReuse(t)
-	for signal, endpoint := range telemetryEndpoints {
-		mux.HandleFunc("GET /web-telemetry-"+signal, func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": endpoint})
-		})
-	}
-	mux.HandleFunc("GET /message-path-fixture", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": pathCore})
-	})
-	mux.HandleFunc("GET /session-reuse-fixture", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(rebound)
-	})
 	mux.HandleFunc("GET /state", func(w http.ResponseWriter, _ *http.Request) {
 		audit.mu.Lock()
 		methods := maps.Clone(audit.methods)
@@ -156,7 +139,6 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 			"channelSends": audit.sends.Load(), "sentId": sentID, "sessionBindingId": binding.ID, "issueId": binding.OwnerID,
 		})
 	})
-	serveNativeChatFixture(t, mux)
 	mux.HandleFunc("POST /chat-interaction/{kind}", func(w http.ResponseWriter, r *http.Request) {
 		kind := events.InteractionKind(r.PathValue("kind"))
 		request := events.InteractionRequest{Kind: kind}
@@ -188,12 +170,6 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("GET /web-telemetry", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"traces": audit.webTraces.Load(), "metrics": audit.webMetrics.Load(), "liveActive": audit.liveActive.Load(),
-		})
 	})
 	mux.HandleFunc("POST /emit-live", func(w http.ResponseWriter, r *http.Request) {
 		if err := emit(r.Context(), "Live before disconnect "+f.Token+" "+roleToken, false); err != nil {
@@ -250,11 +226,7 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	if port == "" {
 		port = "18795"
 	}
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:"+port)
-	require.NoError(t, err)
-	control := &http.Server{Handler: mux, ReadHeaderTimeout: time.Second}
-	done := make(chan error, 1)
-	go func() { done <- control.Serve(listener) }()
+	endpoint := serveBrowserControls(t, mux, port)
 	ctx, cancel := context.WithCancel(t.Context())
 	pollDone := make(chan struct{})
 	go func() {
@@ -264,11 +236,65 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	t.Cleanup(func() {
 		cancel()
 		<-pollDone
-		require.NoError(t, control.Close())
-		require.ErrorIs(t, <-done, http.ErrServerClosed)
 		t.Logf("Observer audit released; Outbox polls=%d sent offers=%d controlled sends=%d", audit.polls.Load(), audit.offers.Load(), audit.sends.Load())
 	})
+	return endpoint
+}
+
+func serveBrowserControls(t *testing.T, mux *http.ServeMux, port string) string {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:"+port)
+	require.NoError(t, err)
+	control := &http.Server{Handler: mux, ReadHeaderTimeout: time.Second}
+	done := make(chan error, 1)
+	go func() { done <- control.Serve(listener) }()
+	t.Cleanup(func() {
+		require.NoError(t, control.Close())
+		require.ErrorIs(t, <-done, http.ErrServerClosed)
+	})
 	return "http://" + listener.Addr().String()
+}
+
+func serveBrowserScenario(t *testing.T, scenario string) string {
+	t.Helper()
+	mux := http.NewServeMux()
+	writeJSON := func(path string, value any) {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(value)
+		})
+	}
+	switch scenario {
+	case "message-path":
+		writeJSON("/message-path-fixture", map[string]string{"endpoint": seedMessagePathObserver(t, mux)})
+	case "issue-block":
+		seedIssueBlockObserver(t, mux)
+	case "session-reuse":
+		writeJSON("/session-reuse-fixture", seedObserverSessionReuse(t))
+	case "native-chat":
+		serveNativeChatFixture(t, mux)
+	case "traces", "metrics", "disabled", "both":
+		audit := &observerBrowserAudit{}
+		otlp := audit.startWebOTLPReceivers(t)
+		fixture := corefixture.New(t)
+		if scenario == "metrics" {
+			fixture.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
+		}
+		process := fixture.Start(otlp.env(scenario == "traces" || scenario == "both", scenario == "metrics" || scenario == "both")...)
+		if scenario == "metrics" {
+			corefixture.WaitBinding(t, process, "router", "", "ready")
+		}
+		writeJSON("/web-telemetry-"+scenario, map[string]string{"endpoint": process.Endpoint})
+		mux.HandleFunc("GET /web-telemetry", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"traces": audit.webTraces.Load(), "metrics": audit.webMetrics.Load(), "liveActive": audit.liveActive.Load(),
+			})
+		})
+	default:
+		t.Fatalf("unknown browser fixture scenario %q", scenario)
+	}
+	return serveBrowserControls(t, mux, "0")
 }
 
 const nativeChatMarker = "fixture-native-extension"

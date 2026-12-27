@@ -1,8 +1,9 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { observerTest as test, routingTest } from './browser-fixtures'
 import { routing as routingURL } from './endpoints.mjs'
 
 
-test('Issue, Ticket and Trigger workspaces preserve cross-view links and explicit acceptance', async ({
+routingTest('Issue, Ticket and Trigger workspaces preserve cross-view links and explicit acceptance', async ({
   page,
   request,
 }, testInfo) => {

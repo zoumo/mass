@@ -181,12 +181,11 @@ test('mixed group reports both levels and rejects lost, repeated, failed and mis
 })
 
 function writeBrowserReport(report) {
-  const log = `=== RUN   TestObserverBrowserFixture
-observer browser fixture ready at http://localhost
---- PASS: TestObserverBrowserFixture (1.00s)
-=== RUN   TestRoutingObserverBrowserFixture
-routing browser fixture ready endpoint=http://localhost
---- PASS: TestRoutingObserverBrowserFixture (1.00s)`
+  const scenarios = ['observer', 'routing', 'message-path', 'issue-block', 'session-reuse', 'native-chat',
+    'disabled', 'traces', 'metrics', 'both', 'routing']
+  const log = scenarios.flatMap((scenario, index) => ['start', 'ready', 'released'].map(
+    (state, elapsed) => `MASS_BROWSER_FIXTURE ${scenario} ${index + 1} ${state} ${elapsed}`,
+  )).join('\n')
   report.write('playwright.log', log)
   const browser = { projectId: '', projectName: '', results: [{ status: 'passed' }] }
   const spec = { id: 'case', file: 'example.spec.ts', title: 'example', tests: [browser] }
@@ -196,18 +195,22 @@ routing browser fixture ready endpoint=http://localhost
   return log
 }
 
-test('Web group checks browser inventory and clean exit of both fixtures without Go race logs', context => {
+test('Web group checks browser inventory and clean exit of every fixture instance without Go race logs', context => {
   const report = reportFixture(context, 'web')
   const log = writeBrowserReport(report)
   report.write('test-plan.json', { web: [['case', '']] })
-  assert.equal(report.run().length, 3)
+  assert.equal(report.run().length, 11)
   report.write('test-plan.json', { web: [['case', ''], ['missing', '']] })
   report.run(/Missing planned Playwright case/)
   report.write('test-plan.json', { web: [['case', ''], ['case', '']] })
   report.run(/Duplicate planned Playwright case/)
   report.write('test-plan.json', { web: [['case', '']] })
-  report.write('playwright.log', log.replace('--- PASS: TestRouting', '--- FAIL: TestRouting'))
-  report.run(/TestRoutingObserverBrowserFixture: expected one fixture start, readiness, and clean exit/)
+  report.write('playwright.log', log.replace('routing 11 released', 'routing 11 failed'))
+  report.run(/routing: expected every fixture instance to start, become ready and exit cleanly, got 1\/2/)
+  report.write('playwright.log', log.replace('message-path 3 ready 1\n', ''))
+  report.run(/message-path PID 3: invalid fixture lifecycle/)
+  report.write('playwright.log', log.replace(/^MASS_BROWSER_FIXTURE issue-block .*\n/gm, ''))
+  report.run(/issue-block: expected every fixture instance to start, become ready and exit cleanly, got 0\/0/)
 })
 
 test('local aggregates enforce shared plans and accept legacy Go-only reports', context => {

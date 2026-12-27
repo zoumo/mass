@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { observerTest as test } from './browser-fixtures'
 
 test.use({ locale: 'en-US', timezoneId: 'Asia/Shanghai' })
 

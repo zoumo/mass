@@ -1,6 +1,7 @@
 package browserfixture
 
 import (
+	"io"
 	"os"
 	"os/signal"
 	"runtime"
@@ -17,9 +18,7 @@ func TestObserverBrowserFixture(t *testing.T) {
 	if os.Getenv("SUPERAGENT_BROWSER_TEST") != "1" {
 		t.Skip("explicit browser fixture only")
 	}
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
-	defer signal.Stop(signals)
+	stop := fixtureStop(t)
 	started := time.Now()
 	f := corefixture.New(t)
 	// Keep a fixed explicit local port only for the browser runner's isolated fixture.
@@ -45,5 +44,17 @@ func TestObserverBrowserFixture(t *testing.T) {
 	tieBrowserRouterRegistrations(t, f)
 	t.Logf("observer browser fixture ready at %s message=%s pid=%d platform=%s/%s elapsed=%s",
 		p.Endpoint, receipt.MessageID, os.Getpid(), runtime.GOOS, runtime.GOARCH, time.Since(started))
-	<-signals
+	<-stop
+}
+
+func fixtureStop(t *testing.T) <-chan struct{} {
+	t.Helper()
+	signal.Ignore(syscall.SIGPIPE)
+	ctx, cancel := signal.NotifyContext(t.Context(), syscall.SIGTERM, os.Interrupt)
+	t.Cleanup(cancel)
+	go func() {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		cancel()
+	}()
+	return ctx.Done()
 }

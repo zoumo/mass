@@ -1,7 +1,8 @@
-import { expect, test } from '@playwright/test'
-import { audit, fixtureOrigin, main, routing } from './endpoints.mjs'
+import { expect } from '@playwright/test'
+import { fixtureEndpoint, observerTest, routingTest, usingFixtures } from './browser-fixtures'
+import { fixtureOrigin, main, routing } from './endpoints.mjs'
 
-test('Core redirects to the console, serves built assets, and applies the HTTP boundary', async ({ page, request }) => {
+observerTest('Core redirects to the console, serves built assets, and applies the HTTP boundary', async ({ page, request }) => {
   for (const path of ['/', '/console']) {
     const redirect = await request.get(path + '?view=internal-events', { maxRedirects: 0 })
     expect(redirect.status()).toBe(308)
@@ -74,7 +75,7 @@ test('Core redirects to the console, serves built assets, and applies the HTTP b
   }
 })
 
-test('direct Ticket and Issue URLs retain query and selection after refresh', async ({ page, request }) => {
+routingTest('direct Ticket and Issue URLs retain query and selection after refresh', async ({ page, request }) => {
   const tickets = await request.get(routing + '/apis/core/v1/tickets?limit=1')
   expect(tickets.ok()).toBe(true)
   const { id, title, issueId } = (await tickets.json()).items[0]
@@ -104,8 +105,10 @@ for (const [mode, traces, metrics] of [
   ['metrics', false, true],
   ['both', true, true],
 ] as const) {
-  test(`Web reports only enabled telemetry when ${mode}`, async ({ page, request }) => {
-    const endpoint = await fixtureOrigin(request, 'web-telemetry-' + mode)
+  const test = usingFixtures(mode)
+  test(`Web reports only enabled telemetry when ${mode}`, async ({ page, request, fixtureEndpoints }) => {
+    const audit = fixtureEndpoint(fixtureEndpoints, mode)
+    const endpoint = await fixtureOrigin(request, 'web-telemetry-' + mode, audit)
     const enabled = { traces, metrics }
     const posts: string[] = []
     page.on('request', req => {
@@ -153,8 +156,9 @@ for (const [mode, traces, metrics] of [
   })
 }
 
-test('Web loads without reporting telemetry when capability discovery fails', async ({ page, request }) => {
-  const endpoint = await fixtureOrigin(request, 'web-telemetry-both')
+const bothTest = usingFixtures('both')
+bothTest('Web loads without reporting telemetry when capability discovery fails', async ({ page, request, fixtureEndpoints }) => {
+  const endpoint = await fixtureOrigin(request, 'web-telemetry-both', fixtureEndpoint(fixtureEndpoints, 'both'))
   const posts: string[] = []
   page.on('request', req => {
     if (req.method() === 'POST' && new URL(req.url()).pathname.startsWith(telemetryPath)) posts.push(req.url())
@@ -170,8 +174,10 @@ test('Web loads without reporting telemetry when capability discovery fails', as
   expect(posts).toEqual([])
 })
 
-test('Web counts a live Session that connects before metrics startup', async ({ page, request }) => {
-  const endpoint = await fixtureOrigin(request, 'web-telemetry-metrics')
+const metricsTest = usingFixtures('metrics')
+metricsTest('Web counts a live Session that connects before metrics startup', async ({ page, request, fixtureEndpoints }) => {
+  const audit = fixtureEndpoint(fixtureEndpoints, 'metrics')
+  const endpoint = await fixtureOrigin(request, 'web-telemetry-metrics', audit)
   const sessions = await request.get(endpoint + '/apis/core/v1/session-bindings')
   expect(sessions.ok()).toBe(true)
   const { id } = (await sessions.json()).items[0]

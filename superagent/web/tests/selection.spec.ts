@@ -1,4 +1,5 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, type Locator } from '@playwright/test'
+import { routingTest as test, observerTest } from './browser-fixtures'
 import { main, routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing })
@@ -52,7 +53,7 @@ test('Sessions distinguishes the Ticket filter and current row from keyboard foc
   expect(overhang).toBeLessThanOrEqual(0)
 })
 
-test('Message selection emphasizes the title and preserves list separators', async ({ page }) => {
+observerTest('Message selection emphasizes the title and preserves list separators', async ({ page }) => {
   await page.goto(main + '/console/message')
   await checkSelection(page.getByLabel('最近消息').getByRole('link').nth(1))
 })

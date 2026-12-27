@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { routingTest as test } from './browser-fixtures'
 import { routing } from './endpoints.mjs'
 
 test.use({ baseURL: routing })

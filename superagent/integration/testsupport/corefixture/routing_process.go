@@ -264,22 +264,29 @@ func (f *RouteBoundary) MarkOwnershipUnconfirmed(t *testing.T, ref resource.Sess
 	return current
 }
 
+const routeShutdownTimeout = 5 * time.Second
+
 func NewRouteBoundary(t *testing.T) *RouteBoundary {
 	t.Helper()
 	return NewRouteBoundaryWithRuntime(t, "fixture")
 }
 
+func NewRouteBoundaryWithShutdownTimeout(t *testing.T, timeout time.Duration) *RouteBoundary {
+	t.Helper()
+	return newRouteBoundary(t, "fixture", nil, timeout)
+}
+
 func NewRouteBoundaryWithRuntime(t *testing.T, runtimeType string, runtimeNames ...string) *RouteBoundary {
 	t.Helper()
-	return newRouteBoundary(t, runtimeType, nil, runtimeNames...)
+	return newRouteBoundary(t, runtimeType, nil, routeShutdownTimeout, runtimeNames...)
 }
 
 func NewRouteTitleBoundary(t *testing.T, setTitle func(context.Context, string, string) error) *RouteBoundary {
 	t.Helper()
-	return newRouteBoundary(t, "claude", setTitle, "agent")
+	return newRouteBoundary(t, "claude", setTitle, routeShutdownTimeout, "agent")
 }
 
-func newRouteBoundary(t *testing.T, runtimeType string, setTitle func(context.Context, string, string) error, runtimeNames ...string) *RouteBoundary {
+func newRouteBoundary(t *testing.T, runtimeType string, setTitle func(context.Context, string, string) error, shutdownTimeout time.Duration, runtimeNames ...string) *RouteBoundary {
 	t.Helper()
 	if len(runtimeNames) == 0 {
 		runtimeNames = []string{"agent"}
@@ -316,11 +323,12 @@ func newRouteBoundary(t *testing.T, runtimeType string, setTitle func(context.Co
 	t.Cleanup(func() {
 		api.Shutdown()
 		upstream.Close()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		started := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		require.NoError(t, svc.Shutdown(ctx))
 		require.NoError(t, st.Close())
-		t.Log("controlled MASS transport and Driver released")
+		t.Logf("controlled MASS transport and Driver released elapsed=%s", time.Since(started))
 	})
 	return f
 }

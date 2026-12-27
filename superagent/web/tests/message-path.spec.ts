@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises'
-import { audit, fixtureOrigin, routing as standard } from './endpoints.mjs'
-import { test, expect, type APIRequestContext } from '@playwright/test'
+import { fixtureOrigin, routing as standard } from './endpoints.mjs'
+import { expect, type APIRequestContext } from '@playwright/test'
+import { messagePathTest as test, fixtureEndpoint, usingFixtures } from './browser-fixtures'
 
 type Message = { id: string, sourceMessageId: string }
 type InternalEvent = {
@@ -17,12 +18,12 @@ async function findMessage(request: APIRequestContext, origin: string, nativeID:
   const { items } = await get<{ items: Message[] }>(request, origin + '/apis/core/v1/trigger-messages?limit=200')
   return items.find(row => row.sourceMessageId === nativeID)!
 }
-async function sampleOrigin(request: APIRequestContext) {
-  return await fixtureOrigin(request, 'message-path-fixture')
+async function sampleOrigin(request: APIRequestContext, audit: string) {
+  return await fixtureOrigin(request, 'message-path-fixture', audit)
 }
 
-test('Message branches use the sender, acceptance and explicit return ID committed by Core', async ({ request, page }, testInfo) => {
-  const origin = await sampleOrigin(request)
+test('Message branches use the sender, acceptance and explicit return ID committed by Core', async ({ request, page, fixtureEndpoints }, testInfo) => {
+  const origin = await sampleOrigin(request, fixtureEndpoint(fixtureEndpoints, 'message-path'))
   const msg = await findMessage(request, origin, 'observer-path-rerouted')
   const api = origin + '/apis/core/v1/'
   const routes = (await get<{ items: InternalEvent[] }>(request, api + 'internal-events?messageId=' + msg.id)).items
@@ -97,8 +98,9 @@ test('Message branches use the sender, acceptance and explicit return ID committ
   await testInfo.attach('route-evidence', { path: evidence, contentType: 'application/json' })
 })
 
-test('direct, pending, ignored and channel acknowledgements stop at their recorded endpoints', async ({ page, request }) => {
-  const extra = await sampleOrigin(request)
+const pathAndRoutingTest = usingFixtures('message-path', 'routing')
+pathAndRoutingTest('direct, pending, ignored and channel acknowledgements stop at their recorded endpoints', async ({ page, request, fixtureEndpoints }) => {
+  const extra = await sampleOrigin(request, fixtureEndpoint(fixtureEndpoints, 'message-path'))
   const direct = await findMessage(request, extra, 'observer-path-direct')
   const graph = page.getByRole('region', { name: '消息路径' })
   await page.goto(extra + '/console/message?id=' + direct.id)
@@ -131,7 +133,8 @@ test('direct, pending, ignored and channel acknowledgements stop at their record
   }
 })
 
-test('one Message separates Core decisions, event delivery, and a returned historical target', async ({ page, request }) => {
+test('one Message separates Core decisions, event delivery, and a returned historical target', async ({ page, request, fixtureEndpoints }) => {
+  const audit = fixtureEndpoint(fixtureEndpoints, 'message-path')
   const fixture = `${audit}/message-path-transition`
   const { endpoint, messageId } = await (await request.get(fixture)).json()
   const graph = page.getByRole('region', { name: '消息路径' })
@@ -168,8 +171,8 @@ test('one Message separates Core decisions, event delivery, and a returned histo
   await expect(row.getByRole('region', { name: '路由事件记录' }).getByText('历史分发')).toBeVisible()
 })
 
-test('a failed reference page preserves known branches and does not announce an empty result', async ({ page, request }) => {
-  const origin = await sampleOrigin(request)
+test('a failed reference page preserves known branches and does not announce an empty result', async ({ page, request, fixtureEndpoints }) => {
+  const origin = await sampleOrigin(request, fixtureEndpoint(fixtureEndpoints, 'message-path'))
   const msg = await findMessage(request, origin, 'observer-path-rerouted')
   await page.goto(origin + '/console/message?id=' + msg.id)
   const graph = page.getByRole('region', { name: '消息路径' })

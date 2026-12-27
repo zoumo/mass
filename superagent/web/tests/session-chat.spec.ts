@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { observerTest as test, fixtureEndpoint, nativeChatTest, routingTest } from './browser-fixtures'
 import { audit, routing } from './endpoints.mjs'
 import { expectMarkdown, markdownFixture, trackMarkdownImages } from './markdown-fixture'
 
@@ -107,7 +108,7 @@ async function mockSavedHistory(page: Page, id: string, saved: { eventId: string
   })
 }
 
-test('Control chat recovers original pending approval and question across reloads', async ({ page, request }) => {
+routingTest('Control chat recovers original pending approval and question across reloads', async ({ page, request }) => {
   const state = await request.get(`${audit}/state`)
   expect(state.ok()).toBeTruthy()
   const { issueId } = await state.json()
@@ -1386,7 +1387,7 @@ test('Repeated native IDs preserve each turn, child reply and tool result', asyn
   }
 })
 
-test('A late observe notification replaces only the matching preview after history is visible', async ({ page, request }) => {
+routingTest('A late observe notification replaces only the matching preview after history is visible', async ({ page, request }) => {
   const bindings = await request.get(`${routing}/apis/core/v1/session-bindings?view=workspace`)
   const { id } = (await bindings.json()).items.find((item: { role: string }) => item.role === 'router')
   await mockSessionStream(page, { observeId: id })
@@ -2082,7 +2083,8 @@ test('Reconnect refreshes earliest loaded page revisions across three pages, dra
 })
 
 for (const mode of ['enabled', 'disabled'] as const) {
-  test(`Native chat is lossless and live-only when ${mode}`, async ({ page, request }) => {
+  nativeChatTest(`Native chat is lossless and live-only when ${mode}`, async ({ page, request, fixtureEndpoints }) => {
+    const audit = fixtureEndpoint(fixtureEndpoints, 'native-chat')
     const { endpoint, issueId, issueBindingId, ticketId, ticketBindingId } =
       await (await request.get(`${audit}/native-chat`)).json()
     const enabled = mode === 'enabled'

@@ -109,10 +109,6 @@ func (f *Fixture) StartCommand(command, config string, env ...string) *Process {
 	f.t.Helper()
 	p := &Process{Done: make(chan error, 1)}
 	p.Cmd = exec.CommandContext(context.Background(), f.coreExecutable(), command, "--config", config)
-	if os.Getenv("SUPERAGENT_BROWSER_TEST") == "1" || os.Getenv("SUPERAGENT_ROUTING_BROWSER_TEST") == "1" {
-		// Playwright signals the fixture's group. The Go fixture stops its own Core.
-		p.Cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	}
 	home := filepath.Join(f.Dir, "empty-home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		f.t.Fatal(err)

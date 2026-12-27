@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { routingTest as test, fixtureEndpoint, messagePathTest } from './browser-fixtures'
 import { routing as endpoint, fixtureOrigin } from './endpoints.mjs'
 
 type Event = { id: string; kind: string; ticketId?: string; sender_kind: string; sender_id: string; refs: {kind:string; id:string}[]; messageId?: string; eventId?: string; at: string; status?: string; title?: string; summary?: string; sessionBindingId?: string }
@@ -196,8 +197,8 @@ test('Issue diagram retains the working category when a preview read fails', asy
   await expect(graph).not.toContainText('HTTP 503')
 })
 
-test('Issue notifications lead to the Ticket that received the reminder', async ({page,request}) => {
-  const origin = await fixtureOrigin(request, 'message-path-fixture')
+messagePathTest('Issue notifications lead to the Ticket that received the reminder', async ({page,request,fixtureEndpoints}) => {
+  const origin = await fixtureOrigin(request, 'message-path-fixture', fixtureEndpoint(fixtureEndpoints, 'message-path'))
   const {items} = await (await request.get(origin + '/apis/core/v1/tickets')).json()
   const ticket = items.find((item:{title:string}) => item.title === '留存材料核对')
   await page.goto(origin + '/console/issue?id=' + ticket.issueId)
