@@ -127,7 +127,7 @@ func (env *Environment) StartSupervisor(ctx context.Context, coreConfig string) 
 	}
 	var err error
 	env.Supervisor, err = env.start(ctx, "supervisor", binary,
-		"supervisor", "--config", configPath, "--state-dir", env.StateDir, "--token-file", tokenPath,
+		"serve", "--core-config", configPath, "--state-dir", env.StateDir, "--token-file", tokenPath,
 		"--listen", "127.0.0.1:0", "--parent-pid", strconv.Itoa(os.Getpid()), "--startup-timeout", "8s")
 	if err != nil {
 		return err

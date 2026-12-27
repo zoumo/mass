@@ -1,4 +1,4 @@
-package compose_test
+package supervisor_test
 
 import (
 	"bytes"
@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -77,7 +79,7 @@ func TestSupervisorTriggerInventoryRejectsAliases(t *testing.T) {
 			deployment := filepath.Join(dir, "deployment")
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			command := exec.CommandContext(ctx, binary, "supervisor", "--config", filepath.Join(dir, "unused.yaml"),
+			command := exec.CommandContext(ctx, binary, "serve",
 				"--state-dir", deployment, "--listen", "127.0.0.1:0", "--token-file", token,
 				"--trigger", "alpha:dws:"+seed, "--trigger", test.secondID+":dws:"+secondSeed)
 			command.Dir = dir
@@ -155,7 +157,7 @@ func TestSupervisorTriggerLifecycle(t *testing.T) {
 		return supervisorTriggerBacklog(t, fixture, endpoint, "alpha") == 0 &&
 			supervisorTriggerBacklog(t, fixture, endpoint, "bravo") == 0
 	}, 8*time.Second, 50*time.Millisecond)
-	coreMessages := composeHTTPBody(t, endpoint+"/apis/core/v1/trigger-messages")
+	coreMessages := fixtureHTTPBody(t, endpoint+"/apis/core/v1/trigger-messages")
 	require.Equal(t, 1, strings.Count(coreMessages, `"sourceMessageId":"pending-alpha"`))
 	require.Equal(t, 1, strings.Count(coreMessages, `"sourceMessageId":"pending-bravo"`))
 	current := fixture.cli(t, endpoint, "status")
@@ -190,6 +192,100 @@ func TestSupervisorTriggerLifecycle(t *testing.T) {
 	requireTriggerReaped(t, alpha.PID, alphaConsumer)
 	requireTriggerReaped(t, bravo.PID, bravoConsumer)
 	stopSupervisorFixture(t, replacement, endpoint)
+	fixture.checkMassd(t)
+}
+
+func TestSupervisorDWSStopRetainsPending(t *testing.T) {
+	fixture := newSupervisorFixture(t)
+	flags := prepareSupervisorTriggerFixtures(t, fixture)
+	process, endpoint := fixture.start(t, "127.0.0.1:0", 20*time.Second, flags[:2]...)
+	core := fixture.await(t, endpoint, "ready", "").Core
+	alpha := awaitSupervisorTrigger(t, fixture, endpoint, "alpha", "ready", "")
+	protectTriggerFixture(t, fixture, process, "alpha", alpha)
+	consumer := triggerConsumerPID(t, fixture, "alpha", alpha.PID)
+
+	fixture.stall.Store(true)
+	fixture.cli(t, endpoint, "restart-core", "--request-id", "hold-pending")
+	require.Equal(t, http.StatusServiceUnavailable, fixture.response(t, endpoint, http.MethodGet, "/readyz", "", "", ""))
+	writeSupervisorTriggerEvent(t, fixture, "alpha")
+	require.Eventually(t, func() bool { return supervisorTriggerBacklog(t, fixture, endpoint, "alpha") == 1 }, 5*time.Second, 50*time.Millisecond)
+	fixture.cli(t, endpoint, "stop-trigger", "alpha")
+	awaitSupervisorTrigger(t, fixture, endpoint, "alpha", "stopped", "")
+	requireTriggerReaped(t, alpha.PID, consumer)
+	require.Eventually(t, func() bool {
+		return strings.Contains(readFixtureFile(t, process.logs), "pending SQLite submissions retained")
+	}, 5*time.Second, 50*time.Millisecond)
+	require.FileExists(t, filepath.Join(fixture.dir, "deployment", "triggers", "alpha", "trigger.sqlite"))
+
+	fixture.stall.Store(false)
+	core = fixture.await(t, endpoint, "ready", core.Generation).Core
+	fixture.cli(t, endpoint, "start-trigger", "alpha")
+	restarted := awaitSupervisorTrigger(t, fixture, endpoint, "alpha", "ready", alpha.Generation)
+	protectTriggerFixture(t, fixture, process, "alpha", restarted)
+	consumer = triggerConsumerPID(t, fixture, "alpha", restarted.PID)
+	require.Eventually(t, func() bool { return supervisorTriggerBacklog(t, fixture, endpoint, "alpha") == 0 }, 8*time.Second, 50*time.Millisecond)
+	require.Equal(t, 1, strings.Count(fixtureHTTPBody(t, endpoint+"/apis/core/v1/trigger-messages"), `"sourceMessageId":"pending-alpha"`))
+	stopSupervisorFixture(t, process, endpoint)
+	requireTriggerReaped(t, restarted.PID, consumer)
+	requireCoreReaped(t, core)
+	fixture.checkMassd(t)
+}
+
+func TestSupervisorGitHubFailureIsolatesDWSAndCore(t *testing.T) {
+	fixture := newSupervisorFixture(t)
+	fixture.binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.NotEmpty(t, fixture.binary, "provide the instrumented Core binary")
+	var failing atomic.Bool
+	var notifications atomic.Int32
+	const githubToken = "loopback-fixture-credential"
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "Bearer "+githubToken || failing.Load() {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/user":
+			_, _ = io.WriteString(w, `{"id":99}`)
+		case "/notifications":
+			notifications.Add(1)
+			_, _ = io.WriteString(w, `[]`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(provider.Close)
+	fixture.childEnv = []string{"MASS_FIXTURE_GITHUB_ADDR=" + provider.Listener.Addr().String()}
+	seed := filepath.Join(fixture.dir, "github.yaml")
+	corefixture.WriteFile(t, filepath.Join(fixture.dir, "github.token"), githubToken)
+	corefixture.WriteFile(t, seed, "auth: {tokenFile: ./github.token}\n")
+	flags := prepareSupervisorTriggerFixtures(t, fixture)
+	process, endpoint := fixture.start(t, "127.0.0.1:0", 15*time.Second, append(flags[:2], "--trigger", "github:github:"+seed)...)
+	core := fixture.await(t, endpoint, "ready", "").Core
+	dws := awaitSupervisorTrigger(t, fixture, endpoint, "alpha", "ready", "")
+	github := awaitSupervisorTrigger(t, fixture, endpoint, "github", "ready", "")
+	protectTriggerFixture(t, fixture, process, "alpha", dws)
+	protectManagedFixture(t, process, github.PID, github.PID)
+	require.Eventually(t, func() bool { return notifications.Load() > 0 }, 8*time.Second, 50*time.Millisecond)
+	require.FileExists(t, filepath.Join(fixture.dir, "deployment", "triggers", "github", "trigger.sqlite"))
+
+	failing.Store(true)
+	fixture.cli(t, endpoint, "restart-trigger", "github", "--request-id", "provider-failure")
+	awaitSupervisorTrigger(t, fixture, endpoint, "github", "backoff", "")
+	awaitManagedExit(t, github.PID)
+	status := fixture.cli(t, endpoint, "status")
+	require.Equal(t, core, status.Core)
+	require.Equal(t, dws, status.Triggers["alpha"])
+	require.True(t, status.Degraded)
+
+	failing.Store(false)
+	replacement := awaitSupervisorTrigger(t, fixture, endpoint, "github", "ready", github.Generation)
+	protectManagedFixture(t, process, replacement.PID, replacement.PID)
+	dwsChild := triggerConsumerPID(t, fixture, "alpha", dws.PID)
+	stopSupervisorFixture(t, process, endpoint)
+	requireTriggerReaped(t, dws.PID, dwsChild)
+	awaitManagedExit(t, replacement.PID)
+	requireCoreReaped(t, core)
 	fixture.checkMassd(t)
 }
 
@@ -311,6 +407,12 @@ for arg do
   fi
   if [ "$arg" = --profile ]; then want_profile=yes; fi
 done
+if [ -f "$HOME/hold-dws-version" ]; then
+  export DWS_FIXTURE_VERSION_RECEIPT="$HOME/dws-version.json"
+  if [ "$1" = event ] && [ "$2" = consume ] && [ "$3" != --help ]; then
+    printf '%s\n' "$$" > "$HOME/dws-consume-entered"
+  fi
+fi
 exec "$HOME/testdws" "$@"
 `
 	require.NoError(t, os.WriteFile(filepath.Join(fixture.dir, "dws"), []byte(script), 0o700))
@@ -392,7 +494,7 @@ func readSupervisorTriggerConfig(t *testing.T, fixture *supervisorFixture, endpo
 
 func triggerConsumerPID(t *testing.T, fixture *supervisorFixture, account string, group int) int {
 	t.Helper()
-	data := readComposeFile(t, filepath.Join(fixture.dir, "pid-corp:"+account))
+	data := readFixtureFile(t, filepath.Join(fixture.dir, "pid-corp:"+account))
 	pid, err := strconv.Atoi(strings.TrimSpace(data))
 	require.NoError(t, err)
 	require.Greater(t, pid, 1)
@@ -402,7 +504,7 @@ func triggerConsumerPID(t *testing.T, fixture *supervisorFixture, account string
 	return pid
 }
 
-func protectTriggerFixture(t *testing.T, fixture *supervisorFixture, process *composeProcess, account string, status supervisor.TriggerStatus) {
+func protectTriggerFixture(t *testing.T, fixture *supervisorFixture, process *fixtureProcess, account string, status supervisor.TriggerStatus) {
 	t.Helper()
 	protectManagedFixture(t, process, status.PID, status.PID)
 	protectManagedFixture(t, process, triggerConsumerPID(t, fixture, account, status.PID), status.PID)

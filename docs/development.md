@@ -78,7 +78,7 @@ lets the others finish.
 | `component` | Component tests and their offline guards |
 | `massd-integration` | massd component integration, including SDK probes and private Service tests |
 | `core-integration` | Superagent Core component integration, including private Core server tests |
-| `other-go` | Remaining component integration (Compose, Watchdog, Triggers) and all Go system tests |
+| `other-go` | Remaining component integration (Supervisor, Watchdog, Triggers) and all Go system tests |
 | `web` | Playwright system tests and both browser fixtures |
 
 The local layers and CI groups select from the same inventory. The mixed

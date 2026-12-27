@@ -63,8 +63,8 @@ func (s *Server) registerStatus(api *httpAPI) {
 	})
 	huma.Register(api.huma, huma.Operation{
 		Method: http.MethodGet, Path: "/status", OperationID: "getStackStatus", Tags: []string{"Status"},
-		Summary:     "Read Core, massd and built-in Trigger status",
-		Description: "Returns partial status when a component is unavailable. In standalone Core, GitHub and DWS are not managed. Core reports ScheduledTask states.",
+		Summary:     "Read Core and massd status",
+		Description: "Returns partial status when a component is unavailable. Use Supervisor management for Trigger status. Core reports ScheduledTask states.",
 		Responses: map[string]*huma.Response{
 			"403": api.coreError("Core request origin not allowed"),
 		},
@@ -82,9 +82,6 @@ func (s *Server) stackStatus(ctx context.Context) stackStatus {
 	}}
 	var probes sync.WaitGroup
 	probes.Go(func() { status.Massd = s.massdStatus(ctx) })
-	if s.config.ComposeTriggerStatus != nil {
-		probes.Go(func() { status.Triggers = s.config.ComposeTriggerStatus(ctx) })
-	}
 	health, err := s.store.observerHealth(ctx)
 	if err == nil && s.admitting.Load() {
 		observedAt := time.Now().UTC()
@@ -107,13 +104,6 @@ func (s *Server) stackStatus(ctx context.Context) stackStatus {
 }
 
 func (s *Server) massdStatus(ctx context.Context) corehttp.ComponentStatus {
-	observedAt := time.Now().UTC()
-	if s.embeddedMassd != nil {
-		if s.embeddedMassd.Handler().Ready() {
-			return corehttp.ComponentStatus{Status: "ready", ObservedAt: &observedAt}
-		}
-		return corehttp.ComponentStatus{Status: "unavailable", ObservedAt: &observedAt}
-	}
 	client, err := s.massClient()
 	if err != nil {
 		return corehttp.ComponentStatus{Status: "unavailable"}
@@ -123,6 +113,6 @@ func (s *Server) massdStatus(ctx context.Context) corehttp.ComponentStatus {
 	if err := client.ListRuntimes(ctx, resource.RuntimeQuery{}, &runtimes); err != nil {
 		return corehttp.ComponentStatus{Status: "unavailable"}
 	}
-	observedAt = time.Now().UTC()
+	observedAt := time.Now().UTC()
 	return corehttp.ComponentStatus{Status: "ready", ObservedAt: &observedAt}
 }

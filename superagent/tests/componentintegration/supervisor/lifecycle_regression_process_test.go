@@ -1,0 +1,389 @@
+//go:build darwin || linux
+
+package supervisor_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/massd/pkg/metastore"
+	"github.com/zoumo/mass/massd/pkg/metastore/backend"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/superagent/core/pkg/storage"
+)
+
+func TestSupervisorDWSPreflightParentLoss(t *testing.T) {
+	fixture := newSupervisorFixture(t)
+	flags := prepareSupervisorTriggerFixtures(t, fixture)
+	require.NoError(t, os.WriteFile(filepath.Join(fixture.dir, "hold-dws-version"), nil, 0o600))
+	process, endpoint := fixture.start(t, "127.0.0.1:0", 12*time.Second, flags[0], flags[1])
+	parent := process.cmd.Process.Pid
+	parentIdentity := observeLifecycleProcess(t, parent, os.Getpid(), parent, " serve ")
+	core := fixture.await(t, endpoint, "ready", "").Core
+	observeOrphanCandidate(t, process, core.PID, parent, core.PID, " __managed-core ")
+	relay := observeSupervisorRelay(t, process)
+
+	receipt := filepath.Join(fixture.dir, "dws-version.json")
+	startup, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	require.True(t, awaitFixtureFile(startup, receipt), "did not reach the real DWS version preflight")
+	var observed struct {
+		PID, Parent int
+		Args        []string
+	}
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, receipt)), &observed))
+	require.Equal(t, []string{"--version"}, observed.Args)
+	trigger := awaitSupervisorTrigger(t, fixture, endpoint, "alpha", "starting", "")
+	require.Equal(t, trigger.PID, observed.Parent)
+	observeOrphanCandidate(t, process, trigger.PID, parent, trigger.PID, " __supervised-trigger ")
+	helper := observeOrphanCandidate(t, process, observed.PID, trigger.PID, trigger.PID, " --version")
+	deployment := filepath.Join(fixture.dir, "deployment")
+	lock := filepath.Join(deployment, "triggers", "alpha", ".trigger.lock")
+	consumer := filepath.Join(fixture.dir, "dws-consume-entered")
+	require.FileExists(t, lock)
+	require.False(t, managedLockAvailable(lock))
+	require.NoFileExists(t, consumer)
+	require.Equal(t, helper, readLifecycleProcess(helper.pid), "DWS version probe was no longer live at fault injection")
+	parentIdentity.signal(t, syscall.SIGKILL)
+	require.Error(t, process.wait(t))
+	require.True(t, managedSupervisorKilled(process))
+	awaitManagedExit(t, core.PID, trigger.PID, helper.pid, relay.pid)
+	requireLifecycleGroupsGone(t, parent, core.PID, trigger.PID, relay.pid)
+	require.True(t, managedLockAvailable(lock))
+	require.NoFileExists(t, consumer, "DWS must not start consuming after parent loss during preflight")
+	requireDeploymentReleased(t, deployment, endpoint)
+}
+
+func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
+	fixture := newServeFixture(t)
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = reader.Close()
+		_ = writer.Close()
+	})
+	process := fixture.launchWithStderr(t, writer, "serve", "--listen", "127.0.0.1:0")
+	parent := process.cmd.Process.Pid
+	parentIdentity := observeLifecycleProcess(t, parent, os.Getpid(), parent, " serve ")
+	endpoint := awaitManagementEndpoint(t, process)
+	first := fixture.awaitCore(t, endpoint, "ready", "").Core
+	relay := observeSupervisorRelay(t, process)
+	coreIdentity := observeLifecycleProcess(t, first.PID, parent, first.PID, " __managed-core ")
+
+	coreRequest := func(marker string) {
+		t.Helper()
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+"/apis/core/v1/issues", http.NoBody)
+		require.NoError(t, err)
+		request.Header.Set("User-Agent", marker)
+		response, err := fixture.http.Do(request)
+		require.NoError(t, err)
+		defer response.Body.Close()
+		require.Equal(t, http.StatusOK, response.StatusCode)
+		_, err = io.Copy(io.Discard, response.Body)
+		require.NoError(t, err)
+	}
+	const clearMarker = "regression-stderr-relay-before-fill"
+	coreRequest(clearMarker)
+	require.NoError(t, reader.SetReadDeadline(time.Now().Add(2*time.Second)))
+	buffered := bufio.NewReader(reader)
+	for {
+		line, err := buffered.ReadString('\n')
+		require.NoError(t, err, "Core's real access log never reached the external stderr pipe")
+		require.NotContains(t, line, "DATA RACE")
+		if strings.Contains(line, clearMarker) {
+			break
+		}
+	}
+	require.NoError(t, writer.SetWriteDeadline(time.Now().Add(100*time.Millisecond)))
+	filler := bytes.Repeat([]byte{'~'}, 1<<20)
+	prefilled, err := writer.Write(filler)
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	require.Positive(t, prefilled)
+	require.NoError(t, writer.SetWriteDeadline(time.Time{}))
+	require.NoError(t, writer.Close())
+	const blockedMarker = "regression-stderr-relay-while-full"
+	coreRequest(blockedMarker)
+	require.Equal(t, relay, readLifecycleProcess(relay.pid), "the relay must remain live with a full pipe")
+	coreIdentity.signal(t, syscall.SIGTERM)
+	second := fixture.awaitCore(t, endpoint, "ready", first.Generation).Core
+	requireCoreReaped(t, first)
+	coreRequest(blockedMarker)
+	parentIdentity.signal(t, syscall.SIGTERM)
+	select {
+	case <-process.done:
+		require.NoError(t, process.err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Supervisor waited for the blocked stderr reader")
+	}
+	requireCoreReaped(t, second)
+	awaitManagedExit(t, relay.pid)
+	requireLifecycleGroupsGone(t, parent, relay.pid)
+	requireDeploymentReleased(t, fixture.state, endpoint)
+	require.NoError(t, reader.SetReadDeadline(time.Now().Add(time.Second)))
+	output, err := io.ReadAll(buffered)
+	require.NoError(t, err, "a live writer retained the external stderr pipe")
+	require.GreaterOrEqual(t, bytes.Count(output, filler[:1]), prefilled)
+	require.NotContains(t, string(output), blockedMarker, "the external pipe did not remain blocked")
+	require.NotContains(t, string(output), "DATA RACE")
+	require.NoError(t, fixture.rpc(t).Initialize(t.Context(), nil, nil))
+	t.Logf("relayed a real Core access log, saturated stderr with %d bytes, recovered Core, then reached EOF after graceful Wait", prefilled)
+}
+
+func TestSupervisorRestartLeavesLegacyDataUntouched(t *testing.T) {
+	fixture := newServeFixture(t)
+	legacy := filepath.Join(fixture.home, ".mass", "superagent")
+	oldIssue, title, runtimeName := seedLegacyDeployment(t, legacy)
+	alias := filepath.Join(fixture.root, "legacy-alias")
+	require.NoError(t, os.Symlink(legacy, alias))
+	before, beforeAlias := retirementSnapshot(t, legacy), retirementSnapshot(t, alias)
+	unchanged := func(phase string) {
+		t.Helper()
+		require.Equal(t, before, retirementSnapshot(t, legacy), "%s: legacy tree changed", phase)
+		require.Equal(t, beforeAlias, retirementSnapshot(t, alias), "%s: legacy alias changed", phase)
+		t.Logf("%s: %d legacy paths and the alias retain content, metadata and identity", phase, len(before))
+	}
+	require.NotEmpty(t, before)
+	require.NoDirExists(t, fixture.state)
+	assertNoImport := func(endpoint string) {
+		t.Helper()
+		code, body := fixture.request(t, endpoint, "/apis/core/v1/issues", "")
+		require.Equal(t, http.StatusOK, code)
+		require.NotContains(t, string(body), title)
+		code, _ = fixture.request(t, endpoint, "/apis/core/v1/issues/"+oldIssue, "")
+		require.Equal(t, http.StatusNotFound, code, "the old Issue ID must not resolve in the new deployment")
+		require.NoDirExists(t, filepath.Join(fixture.state, "core", "massd"))
+		require.NoDirExists(t, filepath.Join(fixture.state, "triggers"))
+		require.NoFileExists(t, filepath.Join(fixture.state, "core", "credentials", "legacy-only.token"))
+		require.NoFileExists(t, filepath.Join(fixture.state, "core", "mcp-files", "legacy-only.env"))
+	}
+
+	first, origin := fixture.startSupervisor(t, "--listen", "127.0.0.1:0")
+	firstParent := first.cmd.Process.Pid
+	firstIdentity := observeLifecycleProcess(t, firstParent, os.Getpid(), firstParent, " serve ")
+	initial := fixture.awaitCore(t, origin, "ready", "")
+	require.Equal(t, "not_configured", initial.ExecutionState)
+	require.True(t, initial.DesiredRunning)
+	firstRelay := observeSupervisorRelay(t, first)
+	observeOrphanCandidate(t, first, initial.Core.PID, firstParent, initial.Core.PID, " __managed-core ")
+	assertNoImport(origin)
+	massIdentity := fixture.identity(t)
+	socketBefore, err := os.Lstat(fixture.socket)
+	require.NoError(t, err)
+	require.NotZero(t, socketBefore.Mode()&os.ModeSocket)
+	assertSharedMASS := func() {
+		t.Helper()
+		require.Equal(t, massIdentity, fixture.identity(t))
+		socket, err := os.Lstat(fixture.socket)
+		require.NoError(t, err)
+		require.True(t, os.SameFile(socketBefore, socket))
+		rpc := fixture.rpc(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		require.NoError(t, rpc.Initialize(ctx, nil, nil))
+		var runtimes []resource.Runtime
+		require.NoError(t, rpc.ListRuntimes(ctx, resource.RuntimeQuery{}, &runtimes))
+		for _, observed := range runtimes {
+			require.NotEqual(t, runtimeName, observed.Metadata.Name, "legacy runtime merged into shared MASS")
+		}
+	}
+	assertSharedMASS()
+	unchanged("first ready")
+
+	firstIdentity.signal(t, syscall.SIGKILL)
+	require.Error(t, first.wait(t))
+	require.True(t, managedSupervisorKilled(first))
+	unchanged("SIGKILL and Wait")
+	awaitManagedExit(t, initial.Core.PID, firstRelay.pid)
+	requireLifecycleGroupsGone(t, firstParent, initial.Core.PID, firstRelay.pid)
+	requireDeploymentReleased(t, fixture.state, origin)
+	assertSharedMASS()
+	unchanged("first generation reaped")
+
+	second, origin := fixture.startSupervisor(t, "--listen", "127.0.0.1:0")
+	secondParent := second.cmd.Process.Pid
+	secondIdentity := observeLifecycleProcess(t, secondParent, os.Getpid(), secondParent, " serve ")
+	restarted := fixture.awaitCore(t, origin, "ready", initial.Core.Generation)
+	require.Equal(t, initial.DeploymentID, restarted.DeploymentID)
+	require.Equal(t, initial.ExecutionState, restarted.ExecutionState)
+	secondRelay := observeSupervisorRelay(t, second)
+	assertNoImport(origin)
+	assertSharedMASS()
+	unchanged("restart ready")
+
+	secondIdentity.signal(t, syscall.SIGTERM)
+	require.NoError(t, second.wait(t))
+	awaitManagedExit(t, secondRelay.pid)
+	requireCoreReaped(t, restarted.Core)
+	requireLifecycleGroupsGone(t, secondParent, secondRelay.pid)
+	requireDeploymentReleased(t, fixture.state, origin)
+	assertSharedMASS()
+	unchanged("graceful Wait")
+	t.Log("both Core generations rejected the old Issue; the same shared MASS socket and instance stayed live without the old runtime")
+}
+
+func seedLegacyDeployment(t *testing.T, root string) (string, string, string) {
+	t.Helper()
+	data := filepath.Join(root, "data")
+	require.NoError(t, os.MkdirAll(data, 0o700))
+	source := filepath.Join(t.TempDir(), "db")
+	store, err := storage.Open(t.Context(), storage.Config{
+		DataDir: source, RouterWorkspace: filepath.Join(source, "router-workspace"),
+		CredentialsDir: "credentials", EmbeddedMassdDir: "massd", MCPCredentialsDir: "mcp-files",
+	}, storage.OpenOptions{})
+	require.NoError(t, err)
+	const title, runtimeName = "legacy-only issue never imported", "legacy-only-runtime"
+	const stamp = "2026-12-01T00:00:00.000000000Z"
+	var issueID string
+	defer func() { require.NoError(t, store.Close()) }()
+	require.NoError(t, store.DB().QueryRowContext(t.Context(), `INSERT INTO work_items
+ (type,title,workspace,status,revision,creation_key,created_at,updated_at)
+ VALUES ('issue',?,'','active',1,?,?,?) RETURNING id`, title, "legacy-only-issue", stamp, stamp).Scan(&issueID))
+	for _, name := range []string{"core.sqlite", "core.sqlite-wal", "core.sqlite-shm"} {
+		content, err := os.ReadFile(filepath.Join(source, name))
+		require.NoError(t, err)
+		require.NotEmpty(t, content)
+		require.NoError(t, os.WriteFile(filepath.Join(data, name), content, 0o600))
+	}
+	massDir := filepath.Join(data, "massd")
+	require.NoError(t, os.MkdirAll(massDir, 0o700))
+	oldMASS, err := backend.Open(massDir, metastore.Config{}, false)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, oldMASS.Close()) }()
+	_, err = oldMASS.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: runtimeName}, Spec: resource.RuntimeSpec{Type: "codex"}})
+	require.NoError(t, err)
+	for name, content := range map[string]string{
+		"stack.yaml":                         "core: {dataDir: ./data}\ntriggers: {github: {stateFile: ./trigger-state/github.sqlite}}\nwatchdog: {interval: 1m}\n",
+		"data/credentials/legacy-only.token": "synthetic-legacy-only-credential",
+		"data/mcp-files/legacy-only.env":     "LEGACY_ONLY=synthetic\n",
+		"trigger-state/github.sqlite":        "synthetic legacy Trigger cursor",
+		"shared-run/owner.lock":              "synthetic legacy owner",
+		"shared-run/instance.json":           `{"instance":"legacy-only"}`,
+	} {
+		path := filepath.Join(root, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	return issueID, title, runtimeName
+}
+
+type lifecycleProcess struct {
+	pid, parent, group int
+	birth, entry       string
+}
+
+func readLifecycleProcess(pid int) lifecycleProcess {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	data, err := exec.CommandContext(ctx, "/bin/ps", "-ww", "-p", strconv.Itoa(pid), "-o", "ppid=,pgid=,lstart=,command=").Output()
+	if err != nil {
+		return lifecycleProcess{}
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) < 8 {
+		return lifecycleProcess{}
+	}
+	parent, parentErr := strconv.Atoi(fields[0])
+	group, groupErr := strconv.Atoi(fields[1])
+	if parentErr != nil || groupErr != nil {
+		return lifecycleProcess{}
+	}
+	return lifecycleProcess{pid: pid, parent: parent, group: group, birth: strings.Join(fields[2:7], " "), entry: strings.Join(fields[7:], " ")}
+}
+
+func observeLifecycleProcess(t *testing.T, pid, parent, group int, entry string) lifecycleProcess {
+	t.Helper()
+	require.Greater(t, pid, 1)
+	observed := readLifecycleProcess(pid)
+	require.Equal(t, parent, observed.parent)
+	require.Equal(t, group, observed.group)
+	require.Contains(t, observed.entry, entry)
+	t.Logf("observed pid=%d ppid=%d pgid=%d birth=%s entry=%s", pid, parent, group, observed.birth, observed.entry)
+	return observed
+}
+
+func (process lifecycleProcess) signal(t *testing.T, sig syscall.Signal) {
+	t.Helper()
+	require.Equal(t, process, readLifecycleProcess(process.pid), "refusing to signal a changed process identity")
+	require.NoError(t, syscall.Kill(process.pid, sig))
+}
+
+func observeOrphanCandidate(t *testing.T, supervisor *fixtureProcess, pid, parent, group int, entry string) lifecycleProcess {
+	t.Helper()
+	observed := observeLifecycleProcess(t, pid, parent, group, entry)
+	t.Cleanup(func() {
+		if !managedSupervisorKilled(supervisor) || errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			return
+		}
+		current := readLifecycleProcess(pid)
+		if current.parent == 1 {
+			current.parent = observed.parent
+		}
+		if current != observed {
+			t.Errorf("refusing fallback signal for changed fixture identity pid=%d", pid)
+			return
+		}
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			t.Errorf("fixture fallback pid=%d: %v", pid, err)
+		}
+		t.Errorf("fixture pid=%d required fallback rather than natural parent-loss cleanup", pid)
+		awaitManagedExit(t, pid)
+	})
+	return observed
+}
+
+func observeSupervisorRelay(t *testing.T, process *fixtureProcess) lifecycleProcess {
+	t.Helper()
+	parent := process.cmd.Process.Pid
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "/bin/ps", "-ax", "-o", "pid=,ppid=").Output()
+	require.NoError(t, err)
+	for _, line := range strings.Split(string(output), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || fields[1] != strconv.Itoa(parent) {
+			continue
+		}
+		pid, err := strconv.Atoi(fields[0])
+		require.NoError(t, err)
+		if strings.HasSuffix(readLifecycleProcess(pid).entry, " __supervisor-log-relay "+strconv.Itoa(parent)) {
+			return observeOrphanCandidate(t, process, pid, parent, pid, " __supervisor-log-relay ")
+		}
+	}
+	t.Fatal("Supervisor has no dedicated log relay")
+	return lifecycleProcess{}
+}
+
+func requireLifecycleGroupsGone(t *testing.T, groups ...int) {
+	t.Helper()
+	for _, group := range groups {
+		require.Greater(t, group, 1)
+		require.ErrorIs(t, syscall.Kill(-group, 0), syscall.ESRCH, "fixture process group %d remains", group)
+	}
+}
+
+func requireDeploymentReleased(t *testing.T, state, endpoint string) {
+	t.Helper()
+	for _, name := range []string{".supervisor.lock", "core/.core.lock"} {
+		require.True(t, managedLockAvailable(filepath.Join(state, name)), "deployment lock %s was not released", name)
+	}
+	listener, err := net.Listen("tcp", strings.TrimPrefix(endpoint, "http://"))
+	require.NoError(t, err, "management listener was not released")
+	require.NoError(t, listener.Close())
+	t.Logf("deployment locks and management address released: %s", endpoint)
+}

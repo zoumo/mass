@@ -63,7 +63,7 @@ func (redactionFrameRecorder) SetWriteDeadline(time.Time) error { return nil }
 
 func openRedactionStore(tb testing.TB) *Store {
 	tb.Helper()
-	config, err := LoadComposeConfig(filepath.Join(tb.TempDir(), "core.yaml"), strings.NewReader("{}"))
+	config, err := loadCoreYAMLForTest(filepath.Join(tb.TempDir(), "core.yaml"), strings.NewReader("{}"))
 	require.NoError(tb, err)
 	store, err := OpenStore(tb.Context(), config, TelemetryOptions{})
 	require.NoError(tb, err)

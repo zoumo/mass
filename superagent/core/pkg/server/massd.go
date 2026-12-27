@@ -4,16 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/go-viper/mapstructure/v2"
 
 	"github.com/zoumo/mass/massd/pkg/client"
-	"github.com/zoumo/mass/massd/pkg/massd"
-	"github.com/zoumo/mass/massd/pkg/service"
-	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
@@ -114,62 +110,11 @@ func (c MassdConfig) Probe(ctx context.Context) error {
 	return mass.Initialize(ctx, nil, nil)
 }
 
-func takeRuntimes(fields map[string]any) ([]massd.RuntimeDeclaration, error) {
-	var declarations []massd.RuntimeDeclaration
-	for key, value := range fields {
-		if !strings.EqualFold(key, "runtimes") {
-			continue
-		}
-		delete(fields, key)
-		entries, ok := value.([]any)
-		if !ok || declarations != nil {
-			return nil, model.Problem("invalid_argument", "runtimes must be a single list")
-		}
-		declarations = make([]massd.RuntimeDeclaration, len(entries))
-		for index, entry := range entries {
-			fields, ok := entry.(map[string]any)
-			if !ok {
-				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d] must be a mapping", index))
-			}
-			name, _ := fields["name"].(string)
-			kind, _ := fields["type"].(string)
-			config, _ := fields["config"].(map[string]any)
-			switch {
-			case name == "":
-				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d].name must be a nonempty string", index))
-			case kind == "":
-				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d].type must be a nonempty string", index))
-			case config == nil:
-				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d].config must be an object", index))
-			case len(fields) != 3:
-				return nil, model.Problem("invalid_argument", fmt.Sprintf("runtimes[%d] contains unknown fields", index))
-			}
-			declarations[index] = massd.RuntimeDeclaration{Name: name, Type: kind, Config: config}
-		}
-	}
-	return declarations, nil
-}
-
-func (c Config) startEmbeddedMassd(ctx context.Context, options TelemetryOptions, adminToken string) (*massd.Instance, error) {
-	return massd.Start(ctx, massd.Options{
-		DataDir:            filepath.Join(c.DataDir, embeddedMassdDir),
-		Runtimes:           c.Runtimes,
-		SessionIdleTimeout: service.DefaultSessionIdleTimeout,
-		Transport: transport.Options{
-			Token: adminToken, WriteTimeout: massd.DefaultWriteTimeout,
-			TracerProvider: options.Traces, MeterProvider: options.Metrics,
-		},
-	})
-}
-
 func (s *Server) massClient() (*client.Client, error) {
 	options := client.Options{
 		WriteTimeout:              5 * time.Second,
 		SubscriptionQueueCapacity: 32,
 		ChatSubscriptionQueueWait: 5 * time.Second,
-	}
-	if s.embeddedMassd != nil {
-		return client.NewInProcess(s.embeddedMassd.Handler().Connect, options)
 	}
 	return s.config.Massd.client(options)
 }

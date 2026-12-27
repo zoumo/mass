@@ -14,7 +14,7 @@ Triggers, trusted readers, Superagent Web, and Operators under `/apis/core/v1/`.
 ## Start and ownership
 
 One Core process owns `dataDir` at a time. A successful start prints
-`status: ready` and `endpoint` (and `massdEndpoint` in embedded mode). Accepted
+`status: ready` and `endpoint`. The Supervisor publishes its stable address before Core is ready. Accepted
 records survive process exit; after a lost intake response, look up or retry
 using the Message's original identity. See [Restart Core](../../README.md#restart-core).
 
@@ -93,7 +93,7 @@ credentials and raw storage/upstream errors redacted:
   MCP and OTLP return status 413 without a Core error envelope.
 - `too_many_requests` = 429 with `retryable: true`. Wait for `Retry-After`
   before retrying. Each Core instance accepts 256 concurrent business requests.
-  Probes, stack status, live chat streams, embedded massd and OTLP ingestion
+  Probes, stack status, live chat streams and OTLP ingestion
   operate independently.
 - `unavailable` = 503
 
@@ -125,7 +125,6 @@ schemas):
 | Live Session preview | `/apis/core/v1/session-bindings/{bindingId}/live` |
 | Trace | `/apis/core/v1/telemetry/traces/{traceId}` |
 | Performance | `/apis/core/v1/telemetry/performance` |
-| Watchdog | `/apis/core/v1/watchdog` |
 
 Percent-encode `threadId` as one path segment. Issue details include PR links,
 Thread details include subscriptions and Message details include routing relations.
@@ -156,13 +155,8 @@ supplements, replies and lifecycle history across bindings. Follow `nextCursor`
 in sequence order. Each `ticket_reply` carries structured `content`, its own
 `event_id` and the submitting `sessionBindingId`.
 
-The in-memory Watchdog snapshot includes `enabled`, `running`, and the latest
-completed scheduled check. `POST /apis/core/v1/watchdog/check` runs one check
-through embedded MASS using the Core operator credential; optional `timeout`
-accepts a positive Go duration (default `2m`) and returns the check result
-(including `status: incomplete` if unfinished). See
-[Run one Watchdog check](../../README.md#run-one-watchdog-check) for CLI and periodic
-scheduling setup.
+Use [Supervisor Watchdog management](supervisor.md#watchdog) to read status
+and request a round. Core provides only the private evidence boundary.
 
 Core redirects `/` to `/console/` and serves Superagent Web assets under
 `/console/assets/` so the browser reads Core resources at the same origin.
@@ -328,14 +322,13 @@ conversation timeline in descending `seq` order with `filter` in `all`,
 access (`503` when admission is closed). `GET /status` returns Core (Router
 preparation, Issue/Ticket states, unknown native stops/echoes, Internal Event and
 Outbox counts, `core.scheduledTaskStates`), `massd`, and built-in GitHub/DWS
-Trigger states (`not_managed` in standalone Core; observed in Compose). An
+Trigger fields (`not_managed` in Core). Read Trigger instances from the
+[Supervisor management API](supervisor.md#trigger-instances). An
 unavailable component can make `/status` report `degraded` while `/readyz` stays
 ready.
 
-In embedded MASS mode, `GET /apis/massd/livez` and `GET /apis/massd/readyz`
-check MASS, and `GET /apis/massd/jsonrpc` upgrades to WebSocket with the Core
-admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
-[Superagent deployment guide](../../README.md#start-core) for probe setup.
+Core does not serve MASS RPC. Use the shared daemon's socket or the configured
+external daemon for MASS requests.
 
 ## Read projections and pagination
 

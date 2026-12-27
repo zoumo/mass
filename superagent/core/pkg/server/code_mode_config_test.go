@@ -21,22 +21,22 @@ import (
 func TestLoadConfigFeaturesCodeModeCoreTools(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "core.yaml")
 	t.Run("default false", func(t *testing.T) {
-		cfg, err := LoadComposeConfig(configPath, strings.NewReader("{}"))
+		cfg, err := loadCoreYAMLForTest(configPath, strings.NewReader("{}"))
 		require.NoError(t, err)
 		require.False(t, cfg.Features.CodeModeCoreTools)
 	})
 	t.Run("empty features mapping", func(t *testing.T) {
-		cfg, err := LoadComposeConfig(configPath, strings.NewReader("features: {}\n"))
+		cfg, err := loadCoreYAMLForTest(configPath, strings.NewReader("features: {}\n"))
 		require.NoError(t, err)
 		require.False(t, cfg.Features.CodeModeCoreTools)
 	})
 	t.Run("explicit true", func(t *testing.T) {
-		cfg, err := LoadComposeConfig(configPath, strings.NewReader("features:\n  codeModeCoreTools: true\n"))
+		cfg, err := loadCoreYAMLForTest(configPath, strings.NewReader("features:\n  codeModeCoreTools: true\n"))
 		require.NoError(t, err)
 		require.True(t, cfg.Features.CodeModeCoreTools)
 	})
 	t.Run("explicit false", func(t *testing.T) {
-		cfg, err := LoadComposeConfig(configPath, strings.NewReader("features:\n  codeModeCoreTools: false\n"))
+		cfg, err := loadCoreYAMLForTest(configPath, strings.NewReader("features:\n  codeModeCoreTools: false\n"))
 		require.NoError(t, err)
 		require.False(t, cfg.Features.CodeModeCoreTools)
 	})
@@ -57,7 +57,7 @@ func TestLoadConfigFeaturesCodeModeCoreTools(t *testing.T) {
 		{"mapping value", "features:\n  codeModeCoreTools: {}\n", "must be a boolean"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := LoadComposeConfig(configPath, strings.NewReader(tc.yaml))
+			_, err := loadCoreYAMLForTest(configPath, strings.NewReader(tc.yaml))
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tc.want)
 		})

@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-package compose_test
+package supervisor_test
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,8 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
+	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
@@ -104,20 +107,20 @@ func (f *sharedFixture) env() []string {
 	}
 }
 
-func (f *sharedFixture) serve(t *testing.T, extra string, shared bool) *composeProcess {
+func (f *sharedFixture) serve(t *testing.T, extra string, shared bool) *fixtureProcess {
 	t.Helper()
 	dir, err := os.MkdirTemp(f.home, "core-")
 	require.NoError(t, err)
 	config := filepath.Join(dir, "core.yaml")
 	require.NoError(t, os.WriteFile(config, []byte("listen: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n"+extra), 0o600))
-	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), f.core, "serve", "--config", config)
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), f.core, "core", "serve", "--config", config)
 	if shared {
 		cmd.Args = append(cmd.Args, "--shared-massd")
 	}
 	return f.start(t, cmd, dir)
 }
 
-func (f *sharedFixture) start(t *testing.T, cmd *exec.Cmd, dir string) *composeProcess {
+func (f *sharedFixture) start(t *testing.T, cmd *exec.Cmd, dir string) *fixtureProcess {
 	t.Helper()
 	cmd.Dir, cmd.Env = f.home, f.env()
 	stdout, err := os.CreateTemp(dir, "stdout-")
@@ -128,7 +131,7 @@ func (f *sharedFixture) start(t *testing.T, cmd *exec.Cmd, dir string) *composeP
 	defer stderr.Close()
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	require.NoError(t, cmd.Start())
-	p := &composeProcess{cmd: cmd, stdout: stdout.Name(), logs: stderr.Name(), done: make(chan struct{})}
+	p := &fixtureProcess{cmd: cmd, stdout: stdout.Name(), logs: stderr.Name(), done: make(chan struct{})}
 	go func() {
 		p.err = cmd.Wait()
 		close(p.done)
@@ -268,7 +271,7 @@ func (f *sharedFixture) identity(t *testing.T) string {
 	var record struct {
 		Instance string `json:"instance"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(readComposeFile(t, f.receipt)), &record))
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, f.receipt)), &record))
 	require.NotEmpty(t, record.Instance)
 	return record.Instance
 }
@@ -285,11 +288,41 @@ func (f *sharedFixture) rpc(t *testing.T) *client.Client {
 	return rpc
 }
 
-func (f *sharedFixture) fail(t *testing.T, process *composeProcess, message string) {
+func (f *sharedFixture) fail(t *testing.T, process *fixtureProcess, message string) {
 	t.Helper()
 	require.Error(t, process.wait(t))
-	require.Empty(t, readComposeFile(t, process.stdout))
-	require.Contains(t, readComposeFile(t, process.logs), message)
+	require.Empty(t, readFixtureFile(t, process.stdout))
+	require.Contains(t, readFixtureFile(t, process.logs), message)
+}
+
+func checkSharedCoreStatus(t *testing.T, endpoint, overall, massdState string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+"/status?endpoint=http://example.invalid", http.NoBody)
+	require.NoError(t, err)
+	httpClient := &http.Client{Timeout: 3 * time.Second}
+	defer httpClient.CloseIdleConnections()
+	response, err := httpClient.Do(req)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	require.Equal(t, "no-store", response.Header.Get("Cache-Control"))
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	require.NotContains(t, string(body), endpoint)
+	require.NotContains(t, string(body), "external-only")
+	var status struct {
+		Status   string                   `json:"status"`
+		Core     coreserver.CoreStatus    `json:"core"`
+		Massd    corehttp.ComponentStatus `json:"massd"`
+		Triggers corehttp.TriggerStatuses `json:"triggers"`
+	}
+	require.NoError(t, json.Unmarshal(body, &status))
+	require.Equal(t, overall, status.Status)
+	require.Equal(t, "ready", status.Core.Status)
+	require.NotNil(t, status.Core.ScheduledTaskStates)
+	require.Equal(t, massdState, status.Massd.Status)
+	require.Equal(t, "not_managed", status.Triggers.GitHub.Status)
+	require.Equal(t, "not_managed", status.Triggers.DWS.Status)
 }
 
 func TestSharedMassdConcurrentDiscoveryAndSessionContinuity(t *testing.T) {
@@ -304,12 +337,13 @@ func TestSharedMassdConcurrentDiscoveryAndSessionContinuity(t *testing.T) {
 	first, second := f.serve(t, "", true), f.serve(t, "", true)
 	firstAddress, secondAddress := first.startup(t), second.startup(t)
 	require.NotEqual(t, firstAddress.Endpoint, secondAddress.Endpoint)
-	require.Empty(t, firstAddress.MassdEndpoint)
-	require.Empty(t, secondAddress.MassdEndpoint)
-	checkStackStatus(t, firstAddress.Endpoint, "ready", "ready", "not_managed", "not_managed")
-	checkStackStatus(t, secondAddress.Endpoint, "ready", "ready", "not_managed", "not_managed")
+	for _, process := range []*fixtureProcess{first, second} {
+		require.NotContains(t, readFixtureFile(t, process.stdout), "massdEndpoint")
+	}
+	checkSharedCoreStatus(t, firstAddress.Endpoint, "ready", "ready")
+	checkSharedCoreStatus(t, secondAddress.Endpoint, "ready", "ready")
 	original := f.identity(t)
-	require.Equal(t, 1, strings.Count(readComposeFile(t, filepath.Join(f.run, "massd.log")), "\"url\":"))
+	require.Equal(t, 1, strings.Count(readFixtureFile(t, filepath.Join(f.run, "massd.log")), "\"url\":"))
 	socketBefore, err := os.Lstat(f.socket)
 	require.NoError(t, err)
 
@@ -344,7 +378,7 @@ func TestSharedMassdConcurrentDiscoveryAndSessionContinuity(t *testing.T) {
 	require.NoError(t, second.wait(t))
 
 	reopened := f.serve(t, "", true)
-	checkStackStatus(t, reopened.startup(t).Endpoint, "ready", "ready", "not_managed", "not_managed")
+	checkSharedCoreStatus(t, reopened.startup(t).Endpoint, "ready", "ready")
 	require.Equal(t, original, f.identity(t))
 	socketAfter, err := os.Lstat(f.socket)
 	require.NoError(t, err)
@@ -399,7 +433,7 @@ func TestSharedMassdConcurrentDiscoveryAndSessionContinuity(t *testing.T) {
 	require.Equal(t, originalInit.ServerInfo.Version, rollbackInit.ServerInfo.Version)
 	require.NoError(t, rolledBack.GetSession(ctx, ref, &resumed))
 	require.Equal(t, session.Status.SessionID, resumed.Status.SessionID)
-	require.Equal(t, "invalid legacy content: [", readComposeFile(t, old))
+	require.Equal(t, "invalid legacy content: [", readFixtureFile(t, old))
 }
 
 func TestSharedMassdStaleSocketRequiresOwnership(t *testing.T) {
@@ -492,7 +526,7 @@ func TestSharedMassdInterruptedLauncherAndFalseReady(t *testing.T) {
 	require.NoError(t, err)
 	defer lock.Close()
 	require.ErrorIs(t, unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB), syscall.EWOULDBLOCK)
-	require.Empty(t, readComposeFile(t, second.stdout))
+	require.Empty(t, readFixtureFile(t, second.stdout))
 	require.NoError(t, second.cmd.Process.Kill())
 	require.Error(t, second.wait(t))
 	require.NoError(t, os.WriteFile(release, nil, 0o600))
@@ -523,7 +557,7 @@ func TestSharedMassdRejectsUntrustedStateAndNoExternalFallback(t *testing.T) {
 	require.NoError(t, os.WriteFile(sentinel, []byte("preserve"), 0o600))
 	f.fail(t, f.serve(t, "", true), "unrecognized shared massd data directory")
 	require.NoDirExists(t, f.run)
-	require.Equal(t, "preserve", readComposeFile(t, sentinel))
+	require.Equal(t, "preserve", readFixtureFile(t, sentinel))
 	require.NoError(t, os.Rename(data, data+".legacy"))
 	require.NoError(t, os.Symlink(data+".legacy", data))
 	f.fail(t, f.serve(t, "", true), "expected a user-owned")
@@ -533,8 +567,8 @@ func TestSharedMassdRejectsUntrustedStateAndNoExternalFallback(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, "external.token"), []byte("external-only"), 0o600))
 	external := f.serve(t, externalExtra, false)
 	address := external.startup(t)
-	require.Empty(t, address.MassdEndpoint)
-	checkStackStatus(t, address.Endpoint, "degraded", "unavailable", "not_managed", "not_managed")
+	require.NotContains(t, readFixtureFile(t, external.stdout), "massdEndpoint")
+	checkSharedCoreStatus(t, address.Endpoint, "degraded", "unavailable")
 	f.fail(t, f.serve(t, externalExtra, true), "cannot be used with")
 	require.NoDirExists(t, f.run)
 	f.fail(t, f.serve(t, "dataDir: "+data+"\n", true), "overlaps the shared massd directory")

@@ -26,8 +26,8 @@ func TestRemoteComputerConfig(t *testing.T) {
 			corefixture.WriteFile(t, f.Config, string(base)+addition)
 			return coreserver.LoadConfig(f.Config)
 		},
-		"compose": func(addition string) (coreserver.Config, error) {
-			return coreserver.LoadComposeConfig(f.Config, strings.NewReader(string(base)+addition))
+		"supervised": func(addition string) (coreserver.Config, error) {
+			return coreserver.LoadSupervisorConfig(f.Config, strings.NewReader(strings.Replace(string(base), "dataDir: "+f.Data, "dataDir: ./core", 1)+addition), "http://127.0.0.1:24370", filepath.Join(f.Dir, "core"), "")
 		},
 	}
 	relay := httptest.NewTLSServer(http.NotFoundHandler())

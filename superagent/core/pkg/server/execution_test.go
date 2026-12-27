@@ -30,7 +30,7 @@ const allEventSequences = math.MaxInt64
 
 func testStoreConfig(t *testing.T) Config {
 	t.Helper()
-	config, err := LoadComposeConfig(filepath.Join(t.TempDir(), "core.yaml"), strings.NewReader("{}"))
+	config, err := loadCoreYAMLForTest(filepath.Join(t.TempDir(), "core.yaml"), strings.NewReader("{}"))
 	require.NoError(t, err)
 	return config
 }

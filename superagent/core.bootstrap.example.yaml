@@ -1,0 +1,16 @@
+# Use with: superagent serve --state-dir /absolute/run/deployment --core-config /absolute/run/core.yaml
+# Bootstrap this file outside the deployment. Supervisor owns Core's state path and listener.
+# With no massd reference, Supervisor uses the per-user shared instance.
+# massd:
+#   endpoint: wss://massd.example.com/jsonrpc
+#   tokenFile: ./secrets/external-massd.token
+# Runtime names refer to existing records in MASS.
+sessions:
+  router:
+    runtimeRef: claude
+  issue:
+    runtimeRef: codex
+  ticket:
+    templates:
+      - name: default
+        runtimeRef: codex

@@ -1,4 +1,4 @@
-package compose_test
+package supervisor_test
 
 import (
 	"context"
@@ -6,10 +6,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	metricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -19,8 +17,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/zoumo/mass/massd/pkg/client"
-	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 )
 
 type traceReceiver struct {
@@ -39,8 +36,8 @@ func (r *traceReceiver) Export(ctx context.Context, request *tracespb.ExportTrac
 }
 
 func TestCoreEntrypointsExportOTLP(t *testing.T) {
-	binary := composeCoreExecutable(t)
-	for _, mode := range []string{"compose", "serve"} {
+	binary := corefixture.PrebuiltCore(t)
+	for _, mode := range []string{"supervised", "standalone"} {
 		for _, tc := range []struct {
 			name, traces, metrics string
 		}{
@@ -89,12 +86,7 @@ func testCoreEntrypointOTLP(t *testing.T, binary, mode, traces, metrics string) 
 	t.Cleanup(httpReceiver.Close)
 
 	dir := t.TempDir()
-	yaml := composeFixtureConfig("127.0.0.1:0", false, false)
-	if mode == "serve" {
-		yaml = strings.ReplaceAll(strings.TrimPrefix(yaml, "core:\n"), "\n  ", "\n")
-		yaml = strings.TrimPrefix(yaml, "  ")
-	}
-	p := startSuperagentProcess(t, binary, mode, dir, yaml,
+	p := startCoreEntrypoint(t, binary, mode, dir, "",
 		"OTEL_TRACES_EXPORTER="+traces,
 		"OTEL_METRICS_EXPORTER="+metrics,
 		"OTEL_EXPORTER_OTLP_ENDPOINT="+httpReceiver.URL+"/otlp/",
@@ -114,19 +106,10 @@ func testCoreEntrypointOTLP(t *testing.T, binary, mode, traces, metrics string) 
 		"OTEL_METRIC_EXPORT_INTERVAL=60000",
 	)
 	startup := p.startup(t)
-	composeHTTPBody(t, startup.Endpoint+"/apis/core/v1/issues")
-	token := strings.TrimSpace(readComposeFile(t, composeTokenPath(dir, "admin.token")))
-	c, err := client.New(startup.MassdEndpoint, token, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, c.Close()) })
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	var codex resource.Runtime
-	require.NoError(t, c.GetRuntime(ctx, "codex", &codex))
-	require.Equal(t, "codex", codex.Metadata.Name)
-	require.NoError(t, c.Close())
+	fixtureHTTPBody(t, startup.Endpoint+"/apis/core/v1/issues")
+	fixtureHTTPBody(t, startup.Endpoint+"/status")
 	require.NoError(t, p.cmd.Process.Signal(syscall.SIGTERM))
-	require.NoError(t, p.wait(t), readComposeFile(t, p.logs))
+	require.NoError(t, p.wait(t), readFixtureFile(t, p.logs))
 	assertCoreOTLPTraces(t, traces == "otlp", grpcReceiver.packets)
 	assertCoreOTLPMetrics(t, metrics == "otlp", httpPackets)
 }
@@ -150,7 +133,8 @@ func assertCoreOTLPTraces(t *testing.T, enabled bool, packets <-chan receivedTra
 			}
 		}
 	}
-	require.Subset(t, names, []string{"GET /apis/core/v1/issues", "runtime/get"})
+	require.Contains(t, names, "GET /apis/core/v1/issues")
+	require.NotContains(t, names, "runtime/list")
 }
 
 func assertCoreOTLPMetrics(t *testing.T, enabled bool, packets <-chan *metricspb.ExportMetricsServiceRequest) {
@@ -171,7 +155,8 @@ func assertCoreOTLPMetrics(t *testing.T, enabled bool, packets <-chan *metricspb
 			}
 		}
 	}
-	require.Subset(t, names, []string{"http.server.request.duration", "mass.rpc.inflight"})
+	require.Contains(t, names, "http.server.request.duration")
+	require.NotContains(t, names, "mass.rpc.inflight")
 }
 
 func requireCoreOTLPService(t *testing.T, attrs []*commonpb.KeyValue) {

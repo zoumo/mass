@@ -19,8 +19,6 @@ import (
 
 	"github.com/zoumo/mass/extensions/cua"
 	"github.com/zoumo/mass/internal/httpaddress"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
-	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
@@ -43,11 +41,6 @@ type Server struct {
 	observerTelemetry  *observerpkg.TelemetryGateway
 	metricsQuery       *telemetryquery.MetricsClient
 	traceQuery         *telemetryquery.TraceClient
-	embeddedMassd      *massd.Instance
-	massdHTTP          http.Handler
-	watchdogMu         sync.RWMutex
-	watchdogStatus     corehttp.WatchdogSnapshot
-	watchdogDone       chan struct{}
 	credentials        instanceCredentials
 	store              *Store
 	config             Config
@@ -60,11 +53,22 @@ type Server struct {
 
 const defaultIdleReminderDelay = time.Minute
 
-// MassdMountPath is the Core HTTP prefix for the embedded MASS instance.
-const MassdMountPath = "/apis/massd"
-
 // StartWithContext starts Core and uses ctx for startup operations.
 func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (_ *Server, result error) {
+	if c.Massd == nil {
+		return nil, model.Problem("invalid_argument", "Core requires a massd connection")
+	}
+	if err := rejectLegacyMassdData(c.DataDir); err != nil {
+		return nil, err
+	}
+	external := *c.Massd
+	if err := external.validateEndpoint(); err != nil {
+		return nil, err
+	}
+	if err := external.loadToken(); err != nil {
+		return nil, err
+	}
+	c.Massd = &external
 	metrics, err := openMetricsQuery(c.MetricsQuery)
 	if err != nil {
 		return nil, err
@@ -85,22 +89,6 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	}()
 	if err := c.loadWatchdogEvidenceToken(); err != nil {
 		return nil, err
-	}
-	if c.Massd != nil {
-		if c.Runtimes != nil {
-			return nil, model.Problem("invalid_argument", "runtimes and external massd are mutually exclusive")
-		}
-		if c.WatchdogInterval > 0 {
-			return nil, model.Problem("invalid_argument", "Watchdog requires Core embedded MASS")
-		}
-		external := *c.Massd
-		if err := external.validateEndpoint(); err != nil {
-			return nil, err
-		}
-		if err := external.loadToken(); err != nil {
-			return nil, err
-		}
-		c.Massd = &external
 	}
 	var relay *cua.StaticRelay
 	if c.RemoteComputer != nil {
@@ -134,20 +122,8 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	}
 	if token := c.watchdogEvidenceToken; token != "" &&
 		(token == credentials.adminToken || token == credentials.triggerToken || token == credentials.mcpBridgeToken || token == c.ComponentConfigToken ||
-			(c.Massd != nil && token == c.Massd.token)) {
+			token == c.Massd.token) {
 		return nil, model.Problem("invalid_argument", "Watchdog evidence requires a separate bearer token")
-	}
-	var instance *massd.Instance
-	if c.Massd == nil {
-		instance, err = c.startEmbeddedMassd(ctx, options, credentials.adminToken)
-		if err != nil {
-			return nil, err
-		}
-		defer func() {
-			if result != nil {
-				result = errors.Join(result, instance.Shutdown(context.WithoutCancel(ctx)))
-			}
-		}()
 	}
 	if err := c.prepareMCPFiles(); err != nil {
 		return nil, err
@@ -172,7 +148,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	host, _, _ := net.SplitHostPort(c.Listen)
 	_, port, _ := net.SplitHostPort(l.Addr().String())
 	s := &Server{
-		store: store, config: c, listener: l, embeddedMassd: instance, credentials: credentials,
+		store: store, config: c, listener: l, credentials: credentials,
 		observerTelemetry: gateway, metricsQuery: metrics, traceQuery: traces, httpLogger: c.HTTPLogger,
 	}
 	if host != "" && net.ParseIP(host) == nil {
@@ -184,9 +160,6 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 			return nil, err
 		}
 		s.supervisorHost = origin.Host
-	}
-	if instance != nil {
-		s.massdHTTP = http.StripPrefix(MassdMountPath, instance.Handler())
 	}
 	if err := store.resetReadyBindings(ctx); err != nil {
 		return nil, err
@@ -210,11 +183,6 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	routes := s.newHTTPAPI()
 	s.http = &http.Server{Handler: s.accessLogHTTP(s.guardHTTP(routes.router)), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	s.admitting.Store(true)
-	if c.WatchdogInterval > 0 {
-		s.watchdogStatus = corehttp.WatchdogSnapshot{Enabled: true, Running: true}
-		s.watchdogDone = make(chan struct{})
-		go s.watchdogLoop(life)
-	}
 	return s, nil
 }
 
@@ -238,20 +206,11 @@ func (s *Server) Serve() error {
 	return err
 }
 
-func (s *Server) Shutdown(ctx context.Context) (result error) {
+func (s *Server) Shutdown(ctx context.Context) error {
 	if s.cua != nil {
 		s.cua.beginShutdown(ctx)
 	}
 	s.admitting.Store(false)
-	if s.embeddedMassd != nil {
-		// Stop admitting WebSocket work while Core drains its own calls.
-		s.embeddedMassd.Handler().CloseExternalAdmission()
-		defer func() {
-			if result != nil {
-				s.embeddedMassd.Handler().Shutdown()
-			}
-		}()
-	}
 	defer s.metricsQuery.Close()
 	defer s.traceQuery.Close()
 	defer s.observerTelemetry.Close()
@@ -284,19 +243,7 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 			return errors.Join(cuaErr, shutdownError("wait for Core execution coordinator", ctx.Err()))
 		}
 	}
-	if s.watchdogDone != nil {
-		select {
-		case <-s.watchdogDone:
-		case <-ctx.Done():
-			return errors.Join(cuaErr, shutdownError("wait for Core Watchdog loop", ctx.Err()))
-		}
-	}
-	if s.embeddedMassd == nil {
-		return errors.Join(cuaErr, shutdownError("close Core store", s.store.Close()))
-	}
-	return errors.Join(cuaErr,
-		shutdownError("shut down embedded MASS", s.embeddedMassd.Shutdown(ctx)),
-		shutdownError("close Core store", s.store.Close()))
+	return errors.Join(cuaErr, shutdownError("close Core store", s.store.Close()))
 }
 
 func shutdownError(stage string, err error) error {
@@ -326,11 +273,6 @@ func (s *Server) guardHTTP(next http.Handler) http.Handler {
 		}
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
 			s.fail(w, model.Problem("forbidden", "cross-site requests are not allowed"))
-			return
-		}
-		if s.massdHTTP != nil && r.URL.Path == MassdMountPath+rpcwire.WebSocketPath {
-			// MASS owns WebSocket Origin and bearer checks.
-			next.ServeHTTP(w, r)
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {

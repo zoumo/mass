@@ -68,7 +68,7 @@ observerTest('Core redirects to the console, serves built assets, and applies th
   expect((await request.get(operator)).status()).toBe(401)
   expect((await request.get(operator.replace('/runtime-', '/%72untime-'))).status()).toBe(404)
   expect((await request.get(operator, { headers: { 'Sec-Fetch-Site': 'same-origin' } })).status()).toBe(403)
-  for (const path of ['/livez', '/readyz', '/status', '/apis/massd/livez', '/apis/massd/readyz']) {
+  for (const path of ['/livez', '/readyz', '/status']) {
     const probe = await request.get(path)
     expect(probe.status(), path).toBe(200)
     expect(probe.headers()['content-type']).toContain('application/json')

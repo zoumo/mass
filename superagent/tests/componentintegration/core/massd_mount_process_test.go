@@ -23,20 +23,18 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/transport"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 )
 
-func TestEmbeddedMASSMount(t *testing.T) {
+func TestStandaloneMASSOperatorAccess(t *testing.T) {
 	// Go's default TLS roots can only be set once per process.
 	if os.Getenv("MASS_TEST_ISOLATED_TLS_ROOTS") != "1" {
-		command := corefixture.Command(t.Context(), os.Args[0], "-test.run=^TestEmbeddedMASSMount$")
+		command := corefixture.Command(t.Context(), os.Args[0], "-test.run=^TestStandaloneMASSOperatorAccess$")
 		command.Env = append(command.Env, "MASS_TEST_ISOLATED_TLS_ROOTS=1", "GODEBUG="+os.Getenv("GODEBUG")+",x509usefallbackroots=1")
 		output, err := command.CombinedOutput()
 		require.NoError(t, err, "%s", output)
@@ -48,34 +46,37 @@ func TestEmbeddedMASSMount(t *testing.T) {
 	saved, err := os.ReadFile(f.Config)
 	require.NoError(t, err)
 	config := strings.Replace(string(saved), "massd:\n  endpoint: ws://127.0.0.1:1\n", "", 1)
-	data := filepath.Join(f.Data, "massd")
-	seedEmbeddedRuntime(t, data, relay, peer.listener.Addr().String())
-	corefixture.WriteFile(t, f.Config, config)
-	token, err := coreserver.ReadOperatorToken(operator)
-	require.NoError(t, err)
+	data := filepath.Join(f.Dir, "standalone-mass")
+	endpoint, rpc, token, stopMASS := startStandaloneMassd(t, corefixture.BuildMASSD(t), data)
+	createNativeRuntime(t, rpc, relay, peer.listener.Addr().String())
+	corefixture.WriteFile(t, filepath.Join(f.Dir, "external.token"), token)
+	corefixture.WriteFile(t, f.Config, config+"massd:\n  endpoint: "+endpoint+"\n  tokenFile: ./external.token\n")
+	massEndpoint := strings.TrimSuffix(endpoint, "/jsonrpc")
+	httpEndpoint := "http" + strings.TrimPrefix(massEndpoint, "ws")
 	gate := t.TempDir()
 	p := f.Start("SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
 	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
-	for path, state := range map[string]string{"/apis/massd/livez": "alive", "/apis/massd/readyz": "ready"} {
-		probeStatus, body := corefixture.Request(t, http.MethodGet, p.Endpoint, path, "", nil)
+	for path, state := range map[string]string{"/livez": "alive", "/readyz": "ready"} {
+		probeStatus, body := corefixture.Request(t, http.MethodGet, httpEndpoint, path, "", nil)
 		require.Equal(t, http.StatusOK, probeStatus, string(body))
 		require.JSONEq(t, `{"status":"`+state+`"}`, string(body))
 	}
 
-	mount := "ws" + strings.TrimPrefix(p.Endpoint, "http") + "/apis/massd"
+	admin, err := coreserver.ReadOperatorToken(operator)
+	require.NoError(t, err)
 	dial := &websocket.Dialer{HandshakeTimeout: time.Second}
-	for _, credential := range []string{"", f.Token, corefixture.RoleToken(t, f, router)} {
-		checkMassdUpgrade(t, dial, mount, credential, "", "", http.StatusUnauthorized)
+	for _, credential := range []string{"", f.Token, admin, corefixture.RoleToken(t, f, router)} {
+		checkMassdUpgrade(t, dial, massEndpoint, credential, "", "", http.StatusUnauthorized)
 	}
-	checkMassdUpgrade(t, dial, mount, token, "", "foreign.example.test", http.StatusForbidden)
-	checkMassdUpgrade(t, dial, mount, token, p.Endpoint, "", http.StatusForbidden)
+	checkMassdUpgrade(t, dial, massEndpoint, token, "", "foreign.example.test", http.StatusForbidden)
+	checkMassdUpgrade(t, dial, massEndpoint, token, "http://foreign.example.test", "", http.StatusForbidden)
 	checkMassdUpgrade(t, dial, "ws"+strings.TrimPrefix(p.Endpoint, "http")+"/massd", token, "", "", http.StatusNotFound)
 	status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/massd/rpc", token, nil)
 	require.Equal(t, http.StatusNotFound, status)
-	checkMassctlMountedSession(t, mount, token, router)
+	checkMassctlSession(t, massEndpoint, token, router)
 
-	wss, roots := startMASSProxy(t, p.Endpoint)
+	wss, roots := startMASSProxy(t, httpEndpoint)
 	x509.SetFallbackRoots(roots)
 	tlsDial := &websocket.Dialer{HandshakeTimeout: time.Second}
 	checkMassdUpgrade(t, tlsDial, wss, token, "", "", http.StatusSwitchingProtocols)
@@ -84,8 +85,8 @@ func TestEmbeddedMASSMount(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	ref := resource.SessionRef{SessionID: router.SessionID}
-	healthy := mountedMASSClient(t, wss, token, 32)
-	slow := mountedMASSClient(t, wss, token, 1)
+	healthy := standaloneMASSClient(t, wss, token, 32)
+	slow := standaloneMASSClient(t, wss, token, 1)
 	healthySubscription, err := healthy.Subscribe(ctx, ref)
 	require.NoError(t, err)
 	slowSubscription, err := slow.Subscribe(ctx, ref)
@@ -104,7 +105,7 @@ func TestEmbeddedMASSMount(t *testing.T) {
 	require.True(t, frames.Scan(), "%v", frames.Err())
 	require.JSONEq(t, `{"kind":"connected"}`, frames.Text())
 
-	submitted := corefixture.TriggerInput("mounted-mass-router")
+	submitted := corefixture.TriggerInput("standalone-mass-router")
 	submitted.Message.Content[0].Text.Text += " " + token
 	receipt := corefixture.SubmitTriggerInput(t, p, f, submitted)
 	status, observed := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/trigger-messages", "", nil)
@@ -114,8 +115,8 @@ func TestEmbeddedMASSMount(t *testing.T) {
 	call := peer.next(t, "turn/start")
 	require.Equal(t, router.SessionID, call.session)
 	decodeInternalBatch(t, call, receipt.EventID)
-	const final = "message through the Core mount"
-	call.answer <- nativeSubmitAnswer{workID: "mounted-mass", complete: true, final: final}
+	const final = "message through the independent MASS endpoint"
+	call.answer <- nativeSubmitAnswer{workID: "standalone-mass", complete: true, final: final}
 	waitWorkGate(t, gate, "internal_event_before_settlement")
 	require.Eventually(t, func() bool { return slowSubscription.Err() != nil }, 5*time.Second, 10*time.Millisecond)
 	requireMASSSubscriptionError(t, ctx, slowSubscription, "resource_exhausted", "slow_subscriber")
@@ -147,17 +148,18 @@ func TestEmbeddedMASSMount(t *testing.T) {
 		_ = conn.Close()
 		return false
 	}, 5*time.Second, 25*time.Millisecond)
-	checkMassdUpgrade(t, tlsDial, wss, token, "", "", http.StatusBadGateway)
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "released")
-	requireMASSSubscriptionError(t, ctx, healthySubscription, "unavailable", "server_shutdown")
 	p.WaitStopped(t, false)
 	waitInternalEvent(t, f, receipt.EventID, "sent")
-	instance, err := massd.Start(ctx, massd.Options{DataDir: data, Transport: transport.Options{WriteTimeout: time.Second}})
-	require.NoError(t, err)
-	require.NoError(t, instance.Shutdown(ctx))
+	checkMassdUpgrade(t, tlsDial, wss, token, "", "", http.StatusSwitchingProtocols)
+	var afterCoreExit resource.Session
+	require.NoError(t, healthy.GetSession(ctx, ref, &afterCoreExit))
+	require.Equal(t, router.SessionUID, afterCoreExit.Metadata.UID)
+	stopMASS()
+	requireMASSSubscriptionError(t, ctx, healthySubscription, "unavailable", "server_shutdown")
 }
 
-func TestOperatorAndEmbeddedMASSViaDeploymentAddress(t *testing.T) {
+func TestStandaloneCoreOperatorViaDeploymentAddress(t *testing.T) {
 	addresses, err := net.InterfaceAddrs()
 	require.NoError(t, err)
 	var host string
@@ -221,17 +223,9 @@ func TestOperatorAndEmbeddedMASSViaDeploymentAddress(t *testing.T) {
 	require.NoError(t, err, "%s", output)
 	require.JSONEq(t, `{"items":[]}`, string(output))
 
-	mount := "ws" + strings.TrimPrefix(p.Endpoint, "http") + "/apis/massd"
-	dial := &websocket.Dialer{HandshakeTimeout: time.Second}
-	for _, token := range []string{"", f.Token} {
-		checkMassdUpgrade(t, dial, mount, token, "", "", http.StatusUnauthorized)
-	}
-	checkMassdUpgrade(t, dial, mount, operatorToken, "", "", http.StatusSwitchingProtocols)
-	checkMassdUpgrade(t, dial, mount, operatorToken, "", "foreign.example.test", http.StatusForbidden)
-	checkMassdUpgrade(t, dial, mount, operatorToken, "https://foreign.example.test", "", http.StatusForbidden)
 }
 
-func checkMassctlMountedSession(t *testing.T, mount, token string, binding sessionpkg.SessionBinding) {
+func checkMassctlSession(t *testing.T, endpoint, token string, binding sessionpkg.SessionBinding) {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "massctl")
 	if shared := testpeer.SharedBinary("mass-integration/massctl"); shared != "" {
@@ -242,7 +236,7 @@ func checkMassctlMountedSession(t *testing.T, mount, token string, binding sessi
 		log, err := build.CombinedOutput()
 		require.NoError(t, err, "%s", log)
 	}
-	for _, base := range []string{mount, mount + "/"} {
+	for _, base := range []string{endpoint, endpoint + "/"} {
 		command := exec.CommandContext(t.Context(), bin, "--timeout", "5s", "--url", base, "-o", "json", "session", "get", binding.SessionID)
 		command.Env = []string{"MASS_TOKEN=" + token}
 		output, err := command.CombinedOutput()
@@ -285,7 +279,7 @@ func startMASSProxy(t *testing.T, endpoint string) (string, *x509.CertPool) {
 	target, err := url.Parse(endpoint)
 	require.NoError(t, err)
 	routes := http.NewServeMux()
-	routes.Handle("/apis/massd/", &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+	routes.Handle("/", &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
 		r.Out.Host = target.Host
 	}})
@@ -293,10 +287,10 @@ func startMASSProxy(t *testing.T, endpoint string) (string, *x509.CertPool) {
 	t.Cleanup(proxy.Close)
 	roots := x509.NewCertPool()
 	roots.AddCert(proxy.Certificate())
-	return "wss" + strings.TrimPrefix(proxy.URL, "https") + "/apis/massd", roots
+	return "wss" + strings.TrimPrefix(proxy.URL, "https"), roots
 }
 
-func mountedMASSClient(t *testing.T, endpoint, token string, queue int) *client.Client {
+func standaloneMASSClient(t *testing.T, endpoint, token string, queue int) *client.Client {
 	t.Helper()
 	c, err := client.New(endpoint, token, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: queue})
 	require.NoError(t, err)

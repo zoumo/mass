@@ -18,6 +18,17 @@ import (
 func main() {
 	args := strings.Join(os.Args[1:], " ")
 	if args == "--version" {
+		if receipt := os.Getenv("DWS_FIXTURE_VERSION_RECEIPT"); receipt != "" {
+			record, err := json.Marshal(struct {
+				PID, Parent int
+				Args        []string
+			}{os.Getpid(), os.Getppid(), os.Args[1:]})
+			pending := receipt + ".tmp"
+			if err != nil || os.WriteFile(pending, record, 0o600) != nil || os.Rename(pending, receipt) != nil {
+				os.Exit(2)
+			}
+			time.Sleep(30 * time.Second)
+		}
 		fmt.Println("dws version v1.0.64 (test executable)")
 		return
 	}

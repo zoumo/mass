@@ -1,8 +1,9 @@
-package compose_test
+package supervisor_test
 
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,8 +23,8 @@ import (
 const fixtureTraceID = "db64663e60fb444b8a93ea9c06c24413"
 
 func TestTelemetryQueriesAcrossProcessEntrypoints(t *testing.T) {
-	binary := composeCoreExecutable(t)
-	for _, mode := range []string{"serve", "compose"} {
+	binary := corefixture.PrebuiltCore(t)
+	for _, mode := range []string{"standalone", "supervised"} {
 		t.Run(mode, func(t *testing.T) {
 			for _, tc := range []struct {
 				name                             string
@@ -97,7 +98,7 @@ func TestTelemetryQueriesAcrossProcessEntrypoints(t *testing.T) {
 							queries.WriteString("  stream: custom_traces\n")
 						}
 					}
-					process := startSuperagentProcess(t, binary, mode, dir, telemetryProcessConfig(mode, queries.String()), "PATH="+dir)
+					process := startCoreEntrypoint(t, binary, mode, dir, queries.String(), "PATH="+dir)
 					endpoint := process.startup(t).Endpoint
 
 					status, body := queryCore(t, endpoint+"/apis/core/v1/telemetry/performance?window=15m&metric=rss&service=superagent-core")
@@ -127,8 +128,8 @@ func TestTelemetryQueriesAcrossProcessEntrypoints(t *testing.T) {
 					}
 					require.Zero(t, redirects.Load())
 					require.NoError(t, process.cmd.Process.Signal(syscall.SIGTERM))
-					require.NoError(t, process.wait(t), readComposeFile(t, process.logs))
-					require.NotContains(t, readComposeFile(t, process.logs), "query-fixture")
+					require.NoError(t, process.wait(t), readFixtureFile(t, process.logs))
+					require.NotContains(t, readFixtureFile(t, process.logs), "query-fixture")
 				})
 			}
 		})
@@ -136,8 +137,8 @@ func TestTelemetryQueriesAcrossProcessEntrypoints(t *testing.T) {
 }
 
 func TestTelemetryQueryConfigurationRejectedBeforeStartup(t *testing.T) {
-	binary := composeCoreExecutable(t)
-	for _, mode := range []string{"serve", "compose"} {
+	binary := corefixture.PrebuiltCore(t)
+	for _, mode := range []string{"standalone", "supervised"} {
 		t.Run(mode, func(t *testing.T) {
 			for _, tc := range []struct {
 				name, config, errorField string
@@ -167,14 +168,14 @@ func TestTelemetryQueryConfigurationRejectedBeforeStartup(t *testing.T) {
 					public := filepath.Join(dir, "public.txt")
 					require.NoError(t, os.WriteFile(public, []byte("user\nfixture\n"), 0o600))
 					require.NoError(t, os.Chmod(public, 0o644))
-					process := startSuperagentProcess(t, binary, mode, dir, telemetryProcessConfig(mode, tc.config), "PATH="+dir)
+					process := startCoreEntrypoint(t, binary, mode, dir, tc.config, "PATH="+dir)
 					require.Error(t, process.wait(t))
-					logs := readComposeFile(t, process.logs)
+					logs := readFixtureFile(t, process.logs)
 					require.Contains(t, logs, tc.errorField)
 					if strings.HasPrefix(tc.name, "legacy ") && tc.name != "legacy organization field" {
 						require.Contains(t, logs, "docs/upgrading.md#migrate-openobserve-query-configuration")
 					}
-					require.Empty(t, readComposeFile(t, process.stdout))
+					require.Empty(t, readFixtureFile(t, process.stdout))
 					require.NoDirExists(t, filepath.Join(dir, "core-state"))
 				})
 			}
@@ -188,19 +189,6 @@ func fixtureQueryAuth(t *testing.T, r *http.Request, wantUser string) {
 	assert.True(t, ok)
 	assert.Equal(t, wantUser, user)
 	assert.Equal(t, "query-fixture", pass)
-}
-
-func telemetryProcessConfig(mode, queries string) string {
-	config := composeFixtureConfig("127.0.0.1:0", false, false)
-	var indented strings.Builder
-	for line := range strings.SplitSeq(strings.TrimSuffix(queries, "\n"), "\n") {
-		indented.WriteString("  " + line + "\n")
-	}
-	config += indented.String()
-	if mode == "serve" {
-		return strings.ReplaceAll(strings.TrimPrefix(config, "core:\n  "), "\n  ", "\n")
-	}
-	return config
 }
 
 func queryCore(t *testing.T, endpoint string) (int, string) {

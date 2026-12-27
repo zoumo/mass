@@ -21,7 +21,7 @@ type Component struct {
 	control *managed.Control
 }
 
-// Descriptor contains the configuration bindings Compose uses to isolate the
+// Descriptor contains the configuration bindings the adapter exposes for the
 // DWS child process. It contains no credential values.
 type Descriptor struct {
 	Source                         string
@@ -31,16 +31,15 @@ type Descriptor struct {
 	FeedbackPath                   string
 }
 
-func Load(path string, section io.Reader, coreEndpoint string) (Component, error) {
-	c, err := loadDWSConfig(path, section, coreEndpoint)
+func Load(path string) (Component, error) {
+	c, err := loadDWSConfig(path, nil, "")
 	return Component{config: c}, err
 }
 
 func LoadSupervised(path string, section io.Reader, coreEndpoint, databasePath string, control *managed.Control) (Component, error) {
-	component, err := Load(path, section, coreEndpoint)
-	component.config.DatabasePath = databasePath
-	component.control = control
-	return component, err
+	config, err := loadDWSConfig(path, section, coreEndpoint)
+	config.DatabasePath = databasePath
+	return Component{config: config, control: control}, err
 }
 
 func (c Component) Describe() Descriptor {

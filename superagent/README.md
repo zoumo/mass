@@ -6,27 +6,27 @@ The DWS and GitHub Triggers collect Messages. Superagent Web reads Core state.
 
 ## Manage a deployment
 
-The explicit `superagent supervisor` entry point runs one Core against an
-existing TCP MASS endpoint. It does not start or stop massd. Use a new private
-deployment directory and a separate private management token file. In Core's
-YAML, set `dataDir` to the `core` subdirectory of that deployment and set
-`massd.endpoint` (and `massd.tokenFile` for authenticated MASS). Keep the YAML
-and token files outside the deployment directory. Supervisor controls the
-Core listener and advertised origin; `listen` and `externalURL` in the Core
-YAML do not control these in supervised mode.
+Run the deployment Supervisor with its default loopback listener and new
+private state directory (`~/.superagent`). Build both binaries together so the
+Supervisor can start a matching sibling `massd` when needed:
 
 ```sh
-superagent supervisor --config /absolute/run/core.yaml --state-dir /absolute/run/deployment \
-  --token-file /absolute/run/management.token --listen 127.0.0.1:24370
-superagent deployment status --token-file /absolute/run/management.token
-superagent deployment restart-core --request-id maintenance-01 --token-file /absolute/run/management.token
+mise run build
+bin/superagent serve
+bin/superagent deployment status
 ```
 
 The startup record reports `listening` before Core is ready. Use a fixed
-loopback address to preserve existing Role MCP URLs across Supervisor
-restarts. The [management API](docs/api/supervisor.md) remains available when
-the managed Core is stopped or unavailable. Standalone `serve --config` and
-`compose` are separate entry points.
+loopback address to preserve Role MCP URLs across Supervisor restarts.
+The [management API](docs/api/supervisor.md) stays available while Core
+is unavailable or stopped. The CLI reads the deployment's separate
+`management.token` for loopback requests.
+
+For a custom deployment, pair `--state-dir` with a separate
+`--core-config` file. Use the [managed Core example](core.bootstrap.example.yaml).
+Core's mutable state is under the deployment's `core/` directory, and its
+advertised origin is Supervisor's. Save and apply later edits through the
+[management API](docs/api/supervisor.md#core-configuration).
 
 To add optional Triggers to the deployment, repeat
 `--trigger ID:KIND:/absolute/path/to/config.yaml` at first enrollment.
@@ -39,16 +39,17 @@ management commands and configuration rules.
 ## Start Core
 
 1. Copy [the Core example](config.example.yaml) to a private run directory.
-   Resolve relative paths from the YAML file's directory. Core creates
-   `<dataDir>/credentials/admin.token` for Operators and embedded MASS, and
+   Resolve relative paths from the YAML file's directory. Choose explicit external MASS instead of
+   `--shared-massd` if configured in the file. Core creates
+   `<dataDir>/credentials/admin.token` for Operators, and
    `<dataDir>/credentials/triggers.token` for Triggers. Core reuses these files
    on restart.
 2. After completing tool and cache setup in the [development guide](../docs/development.md),
    build and start Core from the repository root:
 
    ```sh
-   mise run superagent:build
-   bin/superagent serve --config /absolute/run/core.yaml
+   mise run build
+   bin/superagent core serve --config /absolute/run/core.yaml --shared-massd
    ```
 
 3. Read `endpoint` from the ready record. Check Core intake
@@ -177,9 +178,9 @@ Core calls the target's native DriverService. The Core host needs only the
 
 #### Configure Core
 
-Add the following at the root of the YAML for `superagent serve`. For
-`superagent compose`, add it under `core`. See the
-[Core example](config.example.yaml) or [Compose example](compose.example.yaml).
+Add the following at the root of the Core YAML. Use it for standalone Core
+or the Supervisor's Core bootstrap/configuration API. See the
+[Core example](config.example.yaml).
 
 ```yaml
 remoteComputer:
@@ -196,7 +197,7 @@ Give the Core account exclusive access to both token files, for example mode
 `relayURL` and use the same prefix in the target's `--relay` URL. Use HTTPS
 and WSS across hosts. Loopback can use HTTP and WS. For a private Relay CA,
 set `caFile` to the PEM certificate and configure the target to trust the CA.
-Relative file paths start at the Core or Compose YAML directory.
+Relative file paths start at the Core YAML directory.
 
 Core injects one [Role MCP](docs/architecture/role-mcp.md#role-mcp-and-source-scope) per Session.
 Forward `/apis/mcp/router`, `/apis/mcp/issue`, and `/apis/mcp/ticket` to Core.
@@ -224,197 +225,48 @@ Operator commands and history queries.
 
 Core parses five-field cron expressions with [robfig/cron v3](https://github.com/robfig/cron).
 
-## Running MASS inside Core
+## Connect Core to MASS
 
-Core starts embedded MASS in `<dataDir>/massd` when you omit the `massd`
-section. Set the Session role profiles and Ticket templates to Runtime names
-available in that instance. MASS registers missing `codex` and `claude`
-Runtimes on startup.
+Supervisor and standalone Core can connect to the per-user shared MASS.
+On macOS and Linux, install `superagent` alongside the companion `massd`.
+Without a `massd` reference, Supervisor discovers or starts that instance.
+Standalone Core requires `--shared-massd` to do the same. Stopping either
+does not stop [the shared daemon](../massd/README.md#use-the-per-user-shared-instance).
+Create Runtimes in MASS; a fresh shared daemon does not create Runtime records.
+Namespace each deployment separately; credentials grant access beyond a namespace.
 
-To reuse a running Codex App Server on the first Issue or Ticket, set
-`core.runtimes` in Compose (`runtimes` at the top level for standalone Core).
-This example uses the built-in name for Issues and a custom name for Tickets.
-Both connect to the same host socket. Stopping Compose closes the connections
-and leaves the App Server running.
-
-```yaml
-rootDir: ./superagent-state
-core:
-  runtimes:
-    - name: codex
-      type: codex
-      config: {connect: {url: unix:///run/codex/app-server-control.sock}}
-    - name: worker
-      type: codex
-      config: {connect: {url: unix:///run/codex/app-server-control.sock}}
-  sessions:
-    issue: {runtimeRef: codex}
-    ticket:
-      templates:
-        - {name: coder, runtimeRef: worker, description: Implement code changes}
-```
-
-Each entry requires a unique `name`, a `type` and a `config` object. Follow
-the [MASS Runtime rules](../massd/README.md#configure-runtime-and-session-defaults)
-for `launch` and `connect`. Use `{}` for default local launch. Core checks the
-entire list before registering missing entries, filling in undeclared defaults
-or serving requests. The first Session opens the connection. Startup does
-not check socket availability.
-
-On restart, the stored type and complete configuration must match each
-declaration. Object key order does not matter. Matching entries keep their
-UID, generation, permissions and other settings. Removing a declaration leaves
-the saved Runtime in place. A mismatch stops startup. To keep an administrator's
-changes, match or remove the declaration. To change the stored settings,
-start with that declaration omitted, update the Runtime with `massctl`, then
-restore the matching declaration and restart.
-
-To connect to external MASS, set `massd.endpoint` to its WebSocket RPC
-address and set `massd.tokenFile` if the service requires a bearer token.
-For a [local Unix socket](../massd/README.md#listen-on-a-local-unix-socket),
-also set `massd.socket` to its absolute path. Keep the logical WebSocket URL
-in `massd.endpoint`; `massd.tokenFile` is required with `massd.socket`.
-Omit `runtimes` entirely and manage Runtimes on the external instance.
-When moving the MASS data between owners, stop Core and MASS before the
-handoff. Keep the same MASS metadata and recovery material. After restarting
-Core, compare the Session IDs, resource UIDs, and specs against the saved
-bindings. Reconcile any uncertain input before manually resubmitting it.
-See [operator reconciliation](docs/api/core.md#operator-reconciliation).
-
-### Connect to the per-user shared MASS
-
-On macOS and Linux, install `superagent` and its companion `massd` in
-the same executable directory. Run `superagent serve --config core.yaml
---shared-massd` without `massd` or `runtimes` in the Core configuration.
-This attaches to one ready instance for the current user, or starts it
-if no verified owner is present. Stopping Core does not stop the
-[shared daemon](../massd/README.md#use-the-per-user-shared-instance).
-Configure Runtimes on the shared instance instead of provisioning them
-from Core; a namespace does not isolate clients that share its credential.
-
-Explicit TCP and Unix socket connections are connect-only. An external
-failure does not start or switch to the per-user instance.
-
-### Accessing embedded MASS with massctl
-
-Use `<dataDir>/credentials/admin.token`. It authorizes all MASS Runtime and
-Session operations, including operations on Sessions managed by Core.
-
-```sh
-MASS_TOKEN="$(cat /absolute/run/superagent-core-data/credentials/admin.token)" \
-	bin/massctl --url ws://127.0.0.1:24370/apis/massd session list
-```
-
-For remote access, use a trusted TLS reverse proxy. Forward `/apis/massd/`, the
-Bearer header, and the WebSocket Upgrade. Set upstream `Host` to the Core
-listen address with its port. Native clients use `wss://<proxy-host>/apis/massd`.
-Embedded MASS rejects upgrades containing an `Origin` header.
-In embedded mode, both `superagent serve` and `superagent compose` print
-`massdEndpoint` with the full WebSocket RPC path in the ready record.
+For an external daemon, set `massd.endpoint` to its WebSocket RPC address
+and `massd.tokenFile` when authentication is required. A local Unix socket
+also requires `massd.socket` and a private token file. The external setting
+is connect-only: an unavailable endpoint or credential error does not fall
+back to the shared daemon. Use the daemon's address and credentials with
+`massctl`, not Core's listener.
 
 ## Run one Watchdog check
 
-Run the command with the Core or Compose configuration file.
+Enroll Watchdog with `bin/superagent serve --watchdog` on first use. Run:
 
 ```sh
-bin/superagent watchdog --config path/to/stack.yaml
+bin/superagent deployment check-watchdog --timeout 30s
+bin/superagent deployment watchdog-status
 ```
 
-For a remote Core, pass `--endpoint` and `--operator-token-file`. Use
-`--timeout` to set the time limit. The default is two minutes.
+The independent Watchdog reads limited evidence from Core and, when there is
+an eligible reply, runs one review Session through MASS. Configure its Runtime
+in MASS. The result distinguishes `finding`, `no_finding`, and `incomplete`.
+Check `releaseUnconfirmed` before treating the Session as released.
 
-Core looks for a current Ticket reply delivered at least 30 minutes ago
-while both Ticket and Issue are active. A newer work request supersedes
-the candidate. When a reply qualifies, Core creates a
-Session through its embedded MASS service. The Session uses the `claude`
-Runtime and its default model and permissions. Configure Claude authentication
-on the Core host. The prompt asks for JSON, and Watchdog validates the final
-reply.
-
-The command prints one JSON result with a `finding`, `no_finding`, or
-`incomplete` status. Use `reason` to distinguish outcomes such as no eligible
-reply, invalid output, or a timeout. Core closes the Session after the check.
-MASS keeps its history under the `superagent-watchdog` namespace. The result
-includes `releaseUnconfirmed` when Core cannot confirm Session release.
-
-To run periodic checks, add a top-level `watchdog` section to the Compose file.
-
-```yaml
-watchdog:
-  interval: 10m
-```
-
-Use a positive Go duration such as `10m` or `1h`. Core starts the first check
-on startup and waits for the configured interval after each round. On
-shutdown, Core cancels the active check and closes its Session before
-stopping embedded MASS.
-
-Open **Watchdog** at `/console/watchdog` to see the latest scheduled check.
-Use the Issue and Ticket links to review the result in context. Core starts
-with an empty snapshot after a restart.
-
-## Run the stack with Compose
-
-1. Copy [the Compose example](compose.example.yaml) to a private run directory.
-   Keep `core` and the Trigger sections you want to run. Each DWS subscription
-   needs a match rule.
-2. For GitHub, set one token source under `triggers.github.auth`. For DWS, put
-   `dws` on `PATH` and log in. See the [Trigger guide](docs/modules/triggers.md).
-   Compose waits for Core readiness and reads
-   `<core.dataDir>/credentials/triggers.token` for each Trigger subprocess.
-3. Start Compose from the repository root.
-
-   ```sh
-   bin/superagent compose --config /absolute/run/stack.yaml
-   ```
-
-4. Read `endpoint` from the ready record and request `/status` at that origin.
-   The response lists Core, massd, GitHub, and DWS. Scheduled task counts appear under
-   `core.scheduledTaskStates`. A Trigger failure can make `/status` report `degraded`
-   while `/readyz` continues to report Core admission. For adapter details,
-   use the corresponding address in `triggerEndpoints`. Compose reports the
-   actual bound port and uses a loopback address for a wildcard listener.
-5. When Core runs embedded MASS, the ready record includes `massdEndpoint`.
-   Connect with the Core admin token. Use `/apis/massd/livez` and `/apis/massd/readyz`
-   at the Core origin to check the embedded instance.
-
-Press Ctrl-C to stop the Triggers before Core and embedded MASS. After startup,
-Compose logs a Trigger exit and keeps the other processes running. If Core
-exits unexpectedly, Compose stops its dependents and returns an error.
-
-### Choose Compose state paths
-
-For a new Core-only deployment, the entire Compose YAML can be `core: {}`.
-The optional top-level `rootDir` defaults to `~/.mass/superagent`. Use a
-different `rootDir` for each deployment under the same OS user.
-
-| Field | Default under `rootDir` |
-| --- | --- |
-| `core.dataDir` | `data` |
-| `core.sessions.router.workspace` | `router-workspace` |
-| `triggers.github.stateFile` | `trigger-state/github.sqlite` |
-
-Each explicit path overrides only its own default. For example, set
-`core.dataDir: /mnt/core` to move Core state without changing the Router
-workspace. Relative paths use the directory of the Compose YAML path supplied
-to `--config`, even when that path is a symlink. These paths accept `~` or
-`~/…` for the current user's home. Default paths must stay inside `rootDir`
-after symlink resolution. Explicit paths may point outside the root.
-
-Before starting Core, Compose checks the configured paths and creates missing
-directories with mode `0700`. It prepares the GitHub Trigger path only when its
-section is present. DWS still stores state beside its YAML, and
-standalone commands keep their existing defaults.
-
-If you use an older deployment's state, follow the
-[Compose upgrade and rollback steps](../docs/upgrading.md#preserve-compose-state-when-upgrading).
+To schedule periodic rounds, save and apply a Watchdog revision with an
+`interval` such as `10m`; zero disables scheduling. See the
+[Watchdog API and CLI](docs/api/supervisor.md#watchdog). The Web Watchdog view
+reads the same status with a management token provided for the current page.
 
 ## Start Superagent Web
 
-Run `mise run superagent:build` and start `bin/superagent serve` or
-`bin/superagent compose`. Open `/console/` on the printed Core endpoint, for
+Run `mise run superagent:build` and start `bin/superagent serve`. Open
+`/console/` on the printed deployment origin, for
 example `http://127.0.0.1:24370/console/`. Core redirects `/` to `/console/`.
-The same listener serves the Core API, probes, and embedded MASS. To deploy
+The same listener serves the management API, Core API, and probes. To deploy
 a Web update, replace the binary and restart it.
 
 Use your deployment ingress to terminate TLS and control access. Keep the
@@ -426,7 +278,7 @@ Operator clients on a direct trusted Core connection. Set `externalURL` to
 the origin role Sessions use for MCP.
 
 Use `readAllowedHosts` for additional direct Core resource read hosts, and
-configure `metricsQuery` and `traceQuery` (under `core` in Compose) for
+configure `metricsQuery` and `traceQuery` in Core for
 telemetry queries. For migrating legacy `observerAllowedHosts` or `openobserve`
 configs, see [Upgrading MASS](../docs/upgrading.md#superagent-core-upgrades).
 
@@ -436,11 +288,11 @@ Use the [Bento Grid 2.0 layout guide](docs/modules/web-ui.md#bento-grid-20-layou
 in the Superagent Web UI and UX standard to choose a page layout and check
 responsive behavior, interaction and accessibility.
 
-Start Core on `127.0.0.1:24370`. You can use a Go-only build for the Vite
-workflow.
+Start Core on `127.0.0.1:24370`. A Go-only build can serve the Vite workflow; build both the Superagent
+and its sibling MASS binary when using shared MASS.
 
 ```sh
-go run ./cmd/superagent serve --config /absolute/run/core.yaml
+bin/superagent serve --core-config /absolute/run/core.yaml --state-dir /absolute/run/deployment
 ```
 
 In another terminal, run these commands and open the Vite origin at `/console/`.
@@ -506,5 +358,5 @@ an offline Core candidate under steady load, pressure, and recovery.
 
 ## Architecture decisions
 
-- [ADR 0001: Use one MASS RPC boundary in both deployment modes](docs/adr/0001-use-one-mass-rpc-boundary.md) — The in-process unified MASS RPC boundary decision remains active; embedded MASS is now mounted by default using the generated `admin.token` (see [Running MASS inside Core](#running-mass-inside-core) and [Accessing embedded MASS with massctl](#accessing-embedded-mass-with-massctl)).
+- [ADR 0001: Use one MASS RPC boundary in both deployment modes](docs/adr/0001-use-one-mass-rpc-boundary.md) — Core still uses the unified MASS RPC boundary. Current deployments connect to a shared or explicit daemon; see [Connect Core to MASS](#connect-core-to-mass).
 - [ADR 0002: Settle Session input with acceptance evidence](docs/adr/0002-settle-session-input-with-evidence.md) — Core marks delivery `sent` only with acceptance evidence. See [delivery after recovery](docs/architecture/role-mcp.md#delivery-after-recovery) for same-binding retries and Operator reconciliation.

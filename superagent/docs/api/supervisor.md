@@ -213,12 +213,8 @@ corresponding file; this token does not grant operator or Trigger permissions.
 Use `superagent watchdog run` for a single check and `superagent watchdog config`
 against the stopped component's state directory.
 
-## Caller migration
+## Upgrade from a retired deployment
 
-Switch callers of the old direct Core entry to `core serve`, and callers of
-the interim explicit Supervisor command to `serve --core-config CORE.yaml`.
-Replace Compose invocations with `serve` and its component-specific
-configuration and deployment actions above. Deployment API actions use
-the same result/error envelope for CLI, Web and App; Core business routes
-remain on the same origin with independent Core authorization. Retire all
-legacy entry points in the same release as the caller switch.
+Switch all callers together as described in the
+[upgrade guide](../../../docs/upgrading.md#replace-retired-superagent-entry-points).
+Core and management credentials remain independent.

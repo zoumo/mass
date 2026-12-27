@@ -83,22 +83,22 @@ persisted in SQLite and support Session chat.
 
 ![Combined MASS and Superagent architecture](docs/assets/mass-superagent-architecture.svg)
 
-Superagent embeds `massd` by default (or connects to an external `massd` when configured)
+Superagent connects to the user-owned shared `massd` or an explicitly configured daemon
 and uses the public Go client to prepare and drive Router Sessions, Issue Sessions,
 and Ticket Sessions. Other API clients can connect to `massd` directly.
 
 ## Superagent business Core
 
 Superagent is an experimental application for routing messages and coordinating
-agent work. By default, Core starts an embedded `massd` instance under `<dataDir>/massd`
-(or connects to an external `massd` when configured) to run Router, Issue, and Ticket
-Sessions. Open `/console/` on the Core listener to use embedded Superagent Web for
+agent work. Start the managed deployment with `superagent serve`. Supervisor runs
+Core as a separate process; Core uses MASS to run Router, Issue, and Ticket Sessions.
+Open `/console/` on the Supervisor listener to use embedded Superagent Web for
 inspecting message routing and Ticket progress and running Session chat.
 
 Most of Superagent's design and core concepts were inspired by the
 [DeepSeek Harness `dsh-superagent` prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
 
-Run `mise run superagent:build` to build Core with its embedded Web assets.
+Run `mise run build` to build Superagent with embedded Web assets and its sibling `massd`.
 For startup and data-directory instructions, see the [Superagent guide](superagent/README.md).
 
 ## Build
@@ -146,7 +146,7 @@ Superagent is experimental.
 | 🧪 Demonstration | Isolated end-to-end runtime scenarios | Uses mock CLIs. Real-agent checks run separately. |
 | 💬 Claude input | Text input, close, and resume | Each input uses one text block. Resume requires an absolute `CLAUDE_CONFIG_DIR`. |
 | 🤝 Permissions & questions | JSON-RPC `session/answer` | Answer through the API. |
-| Superagent | Message routing, Ticket Session coordination, and embedded Superagent Web (including Session chat) | Experimental. Embeds `massd` by default (external `massd` optional). |
+| Superagent | Message routing, Ticket Session coordination, and embedded Superagent Web (including Session chat) | Experimental. Uses independent shared or explicit `massd`. |
 
 ## Development
 
@@ -176,7 +176,7 @@ See [Build and check MASS](docs/development.md) for tool setup, offline caches, 
 Component architecture decisions live next to their components:
 
 - `massd`: [ADR 0001: Give SQLite metadata authority its own layout](massd/docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md)
-- `superagent`: [ADR 0001: Use one MASS RPC boundary in both deployment modes](superagent/docs/adr/0001-use-one-mass-rpc-boundary.md) — The in-process unified RPC boundary decision remains active; embedded MASS is now mounted by default using the generated `admin.token` (see [Running MASS inside Core](superagent/README.md#running-mass-inside-core)).
+- `superagent`: [ADR 0001: Use one MASS RPC boundary in both deployment modes](superagent/docs/adr/0001-use-one-mass-rpc-boundary.md) — Core still uses the public MASS RPC boundary, now with a separate daemon. See [Connect Core to MASS](superagent/README.md#connect-core-to-mass).
 - `superagent`: [ADR 0002: Settle Session input with acceptance evidence](superagent/docs/adr/0002-settle-session-input-with-evidence.md)
 
 `massd` exposes `/jsonrpc`, `/livez`, and `/readyz`. The retired `/rpc` and

@@ -47,7 +47,7 @@ func TestWatchdogIndependentEvidence(t *testing.T) {
 	}
 	code, _ := watchdogHTTP(t, http.MethodGet, endpoint, core.EvidenceToken, core.Endpoint, nil)
 	require.Equal(t, http.StatusNotFound, code)
-	code, _ = watchdogHTTP(t, http.MethodPost, core.Endpoint+coreserver.WatchdogCheckPath, core.EvidenceToken, "", nil)
+	code, _ = watchdogHTTP(t, http.MethodPost, core.Endpoint+"/apis/core/v1/watchdog/check", core.EvidenceToken, "", nil)
 	require.Equal(t, http.StatusUnauthorized, code)
 	result := component.RunOnce(t)
 	require.Equal(t, "no_candidate", result.Reason)

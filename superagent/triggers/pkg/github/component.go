@@ -19,7 +19,7 @@ type Component struct {
 	control *managed.Control
 }
 
-// Descriptor contains the configuration bindings Compose uses to isolate the
+// Descriptor contains the configuration bindings Supervisor uses to isolate the
 // GitHub child process. It contains no credential values.
 type Descriptor struct {
 	Source                         string
@@ -29,13 +29,13 @@ type Descriptor struct {
 	FeedbackPath                   string
 }
 
-func Load(path string, section io.Reader, coreEndpoint string) (Component, error) {
-	c, err := loadGitHubConfig(path, section, coreEndpoint)
+func Load(path string) (Component, error) {
+	c, err := loadGitHubConfig(path, nil, "")
 	return Component{config: c}, err
 }
 
 func LoadSupervised(path string, section io.Reader, coreEndpoint, databasePath string, control *managed.Control) (Component, error) {
-	config, err := loadGitHubConfigFrom(path, section, coreEndpoint, true)
+	config, err := loadGitHubConfig(path, section, coreEndpoint)
 	if err == nil && config.Auth.TokenFile == nil {
 		err = errors.New("supervised GitHub requires an auth.tokenFile credential reference")
 	}
@@ -65,7 +65,7 @@ func (c Component) ResolveUpstreamToken(ctx context.Context) (string, error) {
 	return c.config.Auth.resolve(ctx)
 }
 
-// WithUpstreamToken binds the credential already resolved by Compose.
+// WithUpstreamToken binds the credential validated by the Supervisor entry point.
 func (c Component) WithUpstreamToken(token string) Component {
 	c.token = token
 	return c

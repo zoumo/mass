@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,12 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
-	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
-	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	"github.com/zoumo/mass/superagent/integration/testsupport/watchdogfixture"
+	"github.com/zoumo/mass/superagent/watchdog"
 )
 
 const watchdogNamespace = "superagent-watchdog"
@@ -41,14 +38,14 @@ func TestMain(m *testing.M) {
 }
 
 func TestWatchdogProcess(t *testing.T) {
-	binary := watchdogfixture.BuildSuperagent(t)
-	peerDir, log := peerFixture(t, "suspected_missed_acceptance")
-	endpoint, token, db := watchdogfixture.StartCore(t, false)
-	require.Equal(t, corehttp.WatchdogSnapshot{}, readWatchdogSnapshot(t, endpoint))
-	watchdogfixture.SeedReplies(t, db)
+	mass, peerDir, log := independentPeer(t, "suspected_missed_acceptance")
+	core := watchdogfixture.StartEvidenceCore(t, mass.Endpoint, mass.TokenFile)
+	component := watchdogfixture.StartIndependent(t, watchdogStateDir(t), core, mass.Endpoint, mass.TokenFile, 0)
+	require.Nil(t, independentStatus(t, component).Latest)
+	watchdogfixture.SeedReplies(t, core.DB)
 
 	for range 2 {
-		result := watchdogfixture.RunCLI(t, binary, endpoint, token)
+		result := component.RunOnce(t)
 		require.Equal(t, "finding", result.Status, "%+v", result)
 		require.Equal(t, "suspected_missed_acceptance", result.Reason)
 
@@ -65,14 +62,14 @@ func TestWatchdogProcess(t *testing.T) {
 	require.Len(t, turns, 2)
 	require.NotEqual(t, turns[0].SessionID, turns[1].SessionID)
 	for _, turn := range turns {
-		require.Equal(t, os.Getpid(), turn.ParentPID, "Core owns the native process")
+		require.Equal(t, os.Getpid(), turn.ParentPID, "the fixture MASS owner launches the native process")
 		assertWatchdogPrompt(t, turn)
 		require.NoDirExists(t, turn.Cwd)
 	}
 	watchdogfixture.AssertReleased(t, []int{turns[0].PID, turns[1].PID}, 2)
 	require.FileExists(t, filepath.Join(peerDir, "mode"))
 
-	sessions := watchdogSessions(t, endpoint, token)
+	sessions := watchdogSessions(t, mass)
 	require.Len(t, sessions.Items, 2)
 	for _, session := range sessions.Items {
 		require.Equal(t, "claude", session.Spec.RuntimeRef)
@@ -84,19 +81,20 @@ func TestWatchdogProcess(t *testing.T) {
 }
 
 func TestWatchdogOutcomes(t *testing.T) {
-	binary := watchdogfixture.BuildSuperagent(t)
-	peerDir, log := peerFixture(t, "unexpected")
-	endpoint, token, db := watchdogfixture.StartCore(t, false)
-	result := watchdogfixture.RunCLI(t, binary, endpoint, token)
+	mass, peerDir, log := independentPeer(t, "unexpected")
+	core := watchdogfixture.StartEvidenceCore(t, mass.Endpoint, mass.TokenFile)
+	component := watchdogfixture.StartIndependent(t, watchdogStateDir(t), core, mass.Endpoint, mass.TokenFile, 0)
+	db := core.DB
+	result := component.RunOnce(t)
 	require.Equal(t, "no_finding", result.Status)
 	require.Equal(t, "no_candidate", result.Reason)
-	require.Empty(t, watchdogSessions(t, endpoint, token).Items)
+	require.Empty(t, watchdogSessions(t, mass).Items)
 	require.NoFileExists(t, log)
 
 	watchdogfixture.SeedReplies(t, db)
 	_, err := db.ExecContext(t.Context(), `UPDATE internal_events SET delivery_status='pending',sent_at=NULL WHERE event_id IN ('evt-8', 'evt-9')`)
 	require.NoError(t, err)
-	result = watchdogfixture.RunCLI(t, binary, endpoint, token)
+	result = component.RunOnce(t)
 	require.Equal(t, "no_candidate", result.Reason, "pending work, blocked, accepted, canceled, too recent, pending and wrong Issue deliveries are ineligible")
 	require.NoFileExists(t, log)
 	_, err = db.ExecContext(t.Context(), `UPDATE internal_events SET delivery_status='sent',sent_at=? WHERE event_id='evt-8'`, time.Now().UTC().Add(-90*time.Minute).Format(time.RFC3339Nano))
@@ -113,7 +111,7 @@ func TestWatchdogOutcomes(t *testing.T) {
 	} {
 		t.Run(scenario.mode, func(t *testing.T) {
 			writePeerMode(t, peerDir, scenario.mode)
-			result := watchdogfixture.RunCLI(t, binary, endpoint, token)
+			result := component.RunOnce(t)
 			require.Equal(t, scenario.status, result.Status, "%+v", result)
 			require.Equal(t, scenario.reason, result.Reason)
 			require.False(t, result.ReleaseUnconfirmed)
@@ -123,12 +121,12 @@ func TestWatchdogOutcomes(t *testing.T) {
 }
 
 func TestWatchdogTimeoutClosesSession(t *testing.T) {
-	binary := watchdogfixture.BuildSuperagent(t)
-	_, log := peerFixture(t, "hang")
-	endpoint, token, db := watchdogfixture.StartCore(t, false)
-	watchdogfixture.SeedReplies(t, db)
+	mass, _, log := independentPeer(t, "hang")
+	core := watchdogfixture.StartEvidenceCore(t, mass.Endpoint, mass.TokenFile)
+	component := watchdogfixture.StartIndependent(t, watchdogStateDir(t), core, mass.Endpoint, mass.TokenFile, 0)
+	watchdogfixture.SeedReplies(t, core.DB)
 
-	result := watchdogfixture.RunCLI(t, binary, endpoint, token, "--timeout=4s")
+	result := component.RunOnce(t, 4*time.Second)
 	require.Equal(t, "incomplete", result.Status)
 	require.Equal(t, "timed_out", result.Reason)
 	require.False(t, result.ReleaseUnconfirmed)
@@ -136,46 +134,43 @@ func TestWatchdogTimeoutClosesSession(t *testing.T) {
 	require.Len(t, turns, 1)
 	watchdogfixture.AssertReleased(t, []int{turns[0].PID}, 1)
 	require.NoDirExists(t, turns[0].Cwd)
-	sessions := watchdogSessions(t, endpoint, token)
+	sessions := watchdogSessions(t, mass)
 	require.Len(t, sessions.Items, 1)
 	require.Equal(t, resource.SessionReasonOwnerReleased, sessions.Items[0].Status.Reason)
 }
 
-func TestWatchdogRequiresOperatorAndEmbeddedMassd(t *testing.T) {
-	endpoint, tokenFile, _ := watchdogfixture.StartCore(t, true)
-	operator, err := coreserver.ReadOperatorToken(tokenFile)
-	require.NoError(t, err)
-	for _, tc := range []struct {
-		name, token, origin string
-		status              int
-	}{
-		{name: "missing credential", status: http.StatusUnauthorized},
-		{name: "browser", token: operator, origin: endpoint, status: http.StatusForbidden},
-		{name: "external MASS", token: operator, status: http.StatusConflict},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+coreserver.WatchdogCheckPath, http.NoBody)
-			require.NoError(t, err)
-			if tc.token != "" {
-				request.Header.Set("Authorization", "Bearer "+tc.token)
-			}
-			if tc.origin != "" {
-				request.Header.Set("Origin", tc.origin)
-			}
-			response, err := http.DefaultClient.Do(request)
-			require.NoError(t, err)
-			require.NoError(t, response.Body.Close())
-			require.Equal(t, tc.status, response.StatusCode)
-		})
-	}
+func TestWatchdogPeriodicRoundsReleaseMASS(t *testing.T) {
+	mass, _, log := independentPeer(t, "suspected_missed_acceptance")
+	core := watchdogfixture.StartEvidenceCore(t, mass.Endpoint, mass.TokenFile)
+	watchdogfixture.SeedReplies(t, core.DB)
+	component := watchdogfixture.StartIndependent(t, watchdogStateDir(t), core, mass.Endpoint, mass.TokenFile, time.Second)
+	snapshot := waitIndependentStatus(t, component, 15*time.Second, func(status watchdog.Status) bool {
+		return status.Latest != nil && status.Latest.Status == "finding"
+	})
+	require.True(t, snapshot.Periodic)
+	require.Equal(t, "evt-9", snapshot.Latest.EventID)
+	turn := awaitWatchdogPeerTurn(t, log)
+	assertWatchdogPrompt(t, turn)
+	stopWatchdog(t, component)
+	assertReleasedSession(t, mass, turn.SessionID)
+	require.NoDirExists(t, turn.Cwd)
+	count := len(readPeerEvents(log))
+	require.Never(t, func() bool { return len(readPeerEvents(log)) > count }, 1500*time.Millisecond, 50*time.Millisecond)
 }
 
-func watchdogSessions(t *testing.T, endpoint, tokenFile string) resource.SessionPage {
+func awaitWatchdogPeerTurn(t *testing.T, log string) peerEvent {
 	t.Helper()
-	token, err := coreserver.ReadOperatorToken(tokenFile)
-	require.NoError(t, err)
-	c, err := client.New("ws"+strings.TrimPrefix(endpoint, "http")+coreserver.MassdMountPath+rpcwire.WebSocketPath, token,
-		client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 16})
+	var turns []peerEvent
+	require.Eventually(t, func() bool {
+		turns = readPeerEvents(log)
+		return len(turns) != 0
+	}, 8*time.Second, 25*time.Millisecond)
+	return turns[0]
+}
+
+func watchdogSessions(t *testing.T, mass *watchdogfixture.DedicatedMASS) resource.SessionPage {
+	t.Helper()
+	c, err := client.New(mass.Endpoint, mass.Token, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 16})
 	require.NoError(t, err)
 	defer c.Close()
 	var page resource.SessionPage
@@ -202,19 +197,6 @@ func assertWatchdogPrompt(t *testing.T, turn peerEvent) {
 	require.Contains(t, string(turn.Prompt), `\"delivery\":`)
 	require.Contains(t, string(turn.Prompt), `\"recentIssueActivity\":`)
 	require.Contains(t, string(turn.Prompt), `\"reply\":\"Fixture output checked.\"`)
-}
-
-func peerFixture(t *testing.T, mode string) (string, string) {
-	t.Helper()
-	peerDir := t.TempDir()
-	executable, err := os.Executable()
-	require.NoError(t, err)
-	require.NoError(t, os.Symlink(executable, filepath.Join(peerDir, "claude")))
-	t.Setenv("PATH", peerDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("WATCHDOG_CLAUDE_PEER_DIR", peerDir)
-	t.Setenv("GORACE", "atexit_sleep_ms=0")
-	writePeerMode(t, peerDir, mode)
-	return peerDir, filepath.Join(peerDir, "turns.jsonl")
 }
 
 func writePeerMode(t *testing.T, peerDir, mode string) {

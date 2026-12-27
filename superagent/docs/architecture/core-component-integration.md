@@ -19,7 +19,6 @@ or calls role operations where required.
 | Configuration | Components and controls |
 | --- | --- |
 | Standalone massd | The race-built massd process uses its own temporary data and runs the production Codex RuntimeCore. A relay connects RuntimeCore to a controlled native CLI peer. Cases can drop a real MASS RPC response over a WebSocket proxy or hold a native reply at the peer. |
-| Embedded MASS | The Core binary runs MASS in-process through the production JSON-RPC dispatcher. The production Codex RuntimeCore uses the same relay and native peer. A commit gate controls the interval after Core receives an acceptance and before it saves settlement. |
 | Controlled RuntimeCore | The Core MASS client connects over WebSocket to real MASS transport and Service with temporary file-backed stores. The `runtimefixture` boundary supplies the controlled RuntimeCore and can reject preparation or discard a successful RPC response. It records submitted inputs by Session. |
 | Trigger client | The test uses the authenticated Trigger HTTP API to pull Outbox items and write results. Core uses the controlled RuntimeCore for role input. A test clock controls retry eligibility in the durable retry case. |
 
@@ -34,8 +33,8 @@ or calls role operations where required.
 | [`TestRoutingLostCreateAndPreparationRetry`](../../tests/componentintegration/core/routing_process_test.go) | Controlled RuntimeCore, WebSocket proxy | Core reconciles the fixed Session name after a lost create response. It retries a failed Issue preparation after restart and refuses to adopt an unrelated Session at a conflicting name. |
 | [`TestRoutingRestartWithPendingEvents`](../../tests/componentintegration/core/routing_process_test.go) | Controlled RuntimeCore, unavailable MASS endpoint before restart | Core preserves public ingress and the pending Router binding until MASS becomes reachable. Delivery and binding identity survive a subsequent restart. |
 | [`TestRoutingTargetRecoveryAndLateReceipt`](../../tests/componentintegration/core/routing_process_test.go) | Standalone massd, held native reply | Restart replays only the unsettled Issue target. A later acceptance preserves supersession after that target returns the Message. The confirmed target keeps its original event. |
-| [`TestEmbeddedMASSRestartAfterLostSettlement`](../../tests/componentintegration/core/massd_process_test.go) | Embedded MASS, commit gate | After public ingress and native acceptance, Core exits before persisting settlement. On restart a blocked binding requires operator recovery. One authorized retry goes to the original Session, and the next restart preserves history and skips settled input. |
-| [`TestEmbeddedMASSDispatchDuringShutdown`](../../tests/componentintegration/core/massd_process_test.go) | Embedded MASS, input admission gate | Shutdown closes new MASS admission and drains already admitted input. The resumed Core exposes its settled output. |
+| [`TestStandaloneCoreRestartAfterLostSettlement`](../../tests/componentintegration/core/massd_process_test.go) | Standalone massd, commit gate | After public ingress and native acceptance, Core exits before persisting settlement. On restart a blocked binding requires operator recovery. One authorized retry goes to the original Session, and the next restart preserves history and skips settled input. |
+| [`TestStandaloneCoreDispatchDuringShutdown`](../../tests/componentintegration/core/massd_process_test.go) | Standalone massd, input admission gate | Shutdown closes Core admission and drains admitted work; MASS remains independently available. The restarted Core exposes the settled output. |
 | [`TestTicketStopDispatchCrashStaysUnknown`](../../tests/componentintegration/core/work_process_test.go) | Controlled RuntimeCore, stop gate | A crash after Core records stop dispatch leaves a public unknown stop on restart. Replaying the Ticket completion preserves the original stop record. |
 | [`TestOutboxDurableResultAndRetry`](../../tests/componentintegration/core/outbox_process_test.go) | Trigger client, controlled clock, local OTLP receiver | A pending task receipt survives restart. Replaying the same result is idempotent, a mismatched task conflicts, and retry eligibility follows the saved deadline. A final result removes the item from delivery. |
 | [`TestOutboxPermanentFailureEvent`](../../tests/componentintegration/core/outbox_process_test.go) | Trigger client | A terminal failure survives restart and produces one failure event for the author. The item remains ineligible for delivery. |
@@ -43,9 +42,8 @@ or calls role operations where required.
 The standalone Inject case exercises the production MASS service and RuntimeCore
 after a native peer accepts input. The Issue sends supplements through role MCP while the native
 peer holds the preceding Ticket input. The Prompt case starts with public Trigger admission and records
-input at the controlled RuntimeCore. The embedded case covers a Core process loss
-that also ends its in-process MASS instance, with operator reconciliation
-required before retry. The [settlement contract](../adr/0002-settle-session-input-with-evidence.md)
+input at the controlled RuntimeCore. The lost-settlement case can replace Core and independently restart MASS;
+operator reconciliation is required before retry. The [settlement contract](../adr/0002-settle-session-input-with-evidence.md)
 defines what the public states mean.
 
 ## Run the cases
@@ -57,9 +55,9 @@ root.
 ```sh
 events='InternalEvent(BatchProcess|RestartAfterLostReceipt|RetiredSessionBinding)'
 routing='Routing(LostCreateAndPreparationRetry|RestartWithPendingEvents|TargetRecoveryAndLateReceipt)'
-embedded='EmbeddedMASS(RestartAfterLostSettlement|DispatchDuringShutdown)'
+standalone='StandaloneCore(RestartAfterLostSettlement|DispatchDuringShutdown)'
 outbox='Outbox(DurableResultAndRetry|PermanentFailureEvent)'
-run="^Test(${events}|${routing}|${embedded}|${outbox}|TraceAssociationsRestartEvent|TicketStopDispatchCrashStaysUnknown)$"
+run="^Test(${events}|${routing}|${standalone}|${outbox}|TraceAssociationsRestartEvent|TicketStopDispatchCrashStaysUnknown)$"
 GOWORK=off GOPROXY=off GOSUMDB=off GOFLAGS=-mod=readonly \
   SUPERAGENT_ACCEPTANCE_OTLP_ENDPOINT= go test -race -count=1 -v -timeout=600s \
   ./superagent/tests/componentintegration/core -run "$run"

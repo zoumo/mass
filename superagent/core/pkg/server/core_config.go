@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 
 	"github.com/zoumo/mass/internal/httpaddress"
 	"github.com/zoumo/mass/massd/pkg/massd"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
 )
@@ -39,17 +37,13 @@ type Config struct {
 	ExternalURL      string                     `mapstructure:"externalURL"`
 	ReadAllowedHosts []string                   `mapstructure:"readAllowedHosts"`
 	// StorageMaxPages optionally bounds SQLite main database growth (4096-byte pages).
-	StorageMaxPages int                 `mapstructure:"storageMaxPages"`
-	MetricsQuery    *MetricsQueryConfig `mapstructure:"-"`
-	TraceQuery      *TraceQueryConfig   `mapstructure:"-"`
-	// ComposeTriggerStatus reads Trigger observations from the local supervisor.
-	ComposeTriggerStatus func(context.Context) corehttp.TriggerStatuses `mapstructure:"-"`
-	AcquireDataLock      func(string) error                             `mapstructure:"-"`
-	WatchdogInterval     time.Duration                                  `mapstructure:"-"`
-	IdleReminderDelay    time.Duration                                  `mapstructure:"idleReminderDelay"`
-	WatchdogLogger       *slog.Logger                                   `mapstructure:"-"`
-	HTTPLogger           *slog.Logger                                   `mapstructure:"-"`
-	SupervisorGeneration string                                         `mapstructure:"-"`
+	StorageMaxPages      int                 `mapstructure:"storageMaxPages"`
+	MetricsQuery         *MetricsQueryConfig `mapstructure:"-"`
+	TraceQuery           *TraceQueryConfig   `mapstructure:"-"`
+	AcquireDataLock      func(string) error  `mapstructure:"-"`
+	IdleReminderDelay    time.Duration       `mapstructure:"idleReminderDelay"`
+	HTTPLogger           *slog.Logger        `mapstructure:"-"`
+	SupervisorGeneration string              `mapstructure:"-"`
 	codeModeBinaryPath   string
 
 	ComponentConfig           *ComponentConfig `mapstructure:"-"`
@@ -63,18 +57,10 @@ func LoadConfig(path string) (Config, error) {
 	return loadConfig(path, nil, "", "")
 }
 
-// LoadComposeConfig reads a Core section from Compose.
-func LoadComposeConfig(path string, section io.Reader) (Config, error) {
-	return loadConfig(path, section, "", "")
-}
-
 func LoadSupervisorConfig(path string, input io.Reader, origin, dataDir, generation string) (Config, error) {
 	config, err := loadConfig(path, input, origin, dataDir)
 	if err != nil {
 		return config, err
-	}
-	if config.Runtimes != nil {
-		return config, model.Problem("invalid_argument", "supervised Core cannot declare embedded runtimes; configure them in massd")
 	}
 	if config.DataDir != dataDir {
 		return config, model.Problem("invalid_argument", "supervised Core dataDir must match the deployment core directory")
@@ -89,11 +75,18 @@ func LoadSupervisorConfig(path string, input io.Reader, origin, dataDir, generat
 			return config, model.Problem("invalid_argument", "supervised Core workspace and data must remain in the deployment without aliases")
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(dataDir, embeddedMassdDir)); !errors.Is(err, os.ErrNotExist) {
-		return config, model.Problem("invalid_argument", "supervised Core cannot use an existing embedded MASS data directory")
+	if err := rejectLegacyMassdData(dataDir); err != nil {
+		return config, err
 	}
 	config.SupervisorGeneration = generation
 	return config, nil
+}
+
+func rejectLegacyMassdData(dataDir string) error {
+	if _, err := os.Lstat(filepath.Join(dataDir, embeddedMassdDir)); !errors.Is(err, os.ErrNotExist) {
+		return model.Problem("invalid_argument", "Core cannot use an existing embedded MASS data directory")
+	}
+	return nil
 }
 
 func resolveExistingPrefix(path string) (string, error) {
@@ -134,8 +127,8 @@ func loadConfig(path string, section io.Reader, supervisorOrigin, managedDataDir
 	if err := input.Decode(&fields); err != nil {
 		return c, model.Problem("invalid_argument", "cannot read YAML configuration")
 	}
-	if supervisorOrigin != "" && (fields == nil || input.Decode(new(any)) != io.EOF) {
-		return c, model.Problem("invalid_argument", "supervised Core configuration must be one YAML mapping")
+	if fields == nil || input.Decode(new(any)) != io.EOF {
+		return c, model.Problem("invalid_argument", "Core configuration must be one YAML mapping")
 	}
 	base, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
@@ -171,12 +164,10 @@ func loadConfig(path string, section io.Reader, supervisorOrigin, managedDataDir
 	if err != nil {
 		return c, err
 	}
-	c.Runtimes, err = takeRuntimes(fields)
-	if err != nil {
-		return c, err
-	}
-	if external != nil && c.Runtimes != nil {
-		return c, model.Problem("invalid_argument", "runtimes and external massd are mutually exclusive")
+	for name := range fields {
+		if strings.EqualFold(name, "runtimes") {
+			return c, model.Problem("invalid_argument", "Core cannot declare runtimes; configure them in massd")
+		}
 	}
 	if err := v.MergeConfigMap(fields); err != nil {
 		return c, model.Problem("invalid_argument", "cannot read YAML configuration")
@@ -353,6 +344,17 @@ func (c Config) String() string { return "superagent configuration" }
 
 // CheckCoreInputs validates credentials and query settings without opening Core state.
 func (c Config) CheckCoreInputs() error {
+	if err := c.CheckObservationInputs(); err != nil {
+		return err
+	}
+	if c.Massd != nil {
+		external := *c.Massd
+		return external.loadToken()
+	}
+	return nil
+}
+
+func (c Config) CheckObservationInputs() error {
 	if err := c.loadWatchdogEvidenceToken(); err != nil {
 		return err
 	}
@@ -366,10 +368,6 @@ func (c Config) CheckCoreInputs() error {
 		return err
 	}
 	traces.Close()
-	if c.Massd != nil {
-		external := *c.Massd
-		return external.loadToken()
-	}
 	return nil
 }
 

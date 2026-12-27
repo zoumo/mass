@@ -1,4 +1,4 @@
-package compose_test
+package supervisor_test
 
 import (
 	"bytes"
