@@ -19,6 +19,15 @@ const watchdogReadPath = coreResourcePrefix + "watchdog"
 const WatchdogCheckPath = watchdogReadPath + "/check"
 
 func (s *Server) registerWatchdog(api *httpAPI) {
+	if s.config.watchdogEvidenceToken != "" {
+		api.router.Get(sessionpkg.WatchdogEvidencePath, func(w http.ResponseWriter, request *http.Request) {
+			if !api.admit(w, request) {
+				return
+			}
+			defer func() { <-api.inFlight }()
+			s.watchdogEvidenceHTTP(w, request)
+		})
+	}
 	registerJSONRead(s, api, huma.Operation{
 		Path: watchdogReadPath, OperationID: "getWatchdog", Tags: []string{"Core"},
 		Summary:   "Read the latest scheduled Watchdog check",

@@ -24,6 +24,17 @@ func (s *Server) componentConfigHTTP(w http.ResponseWriter, request *http.Reques
 		return
 	}
 	config := s.config.ComponentConfig
+	if request.URL.Path == corehttp.WatchdogMASSPath {
+		mass := s.config.Massd
+		if mass == nil {
+			s.fail(w, model.Problem("unavailable", "Core has no external MASS connection"))
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set(corehttp.GenerationHeader, s.config.SupervisorGeneration)
+		s.write(w, http.StatusOK, corehttp.WatchdogMASS{Endpoint: mass.Endpoint, Socket: mass.Socket, TokenFile: mass.TokenFile, Binding: mass.watchdogBinding()})
+		return
+	}
 	if request.Method == http.MethodGet {
 		s.write(w, http.StatusOK, config.Read())
 		return

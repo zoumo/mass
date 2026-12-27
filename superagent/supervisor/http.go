@@ -18,7 +18,9 @@ import (
 	"github.com/zoumo/mass/internal/childproc"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/core/pkg/session"
 	"github.com/zoumo/mass/superagent/triggers/pkg/managed"
+	"github.com/zoumo/mass/superagent/watchdog"
 )
 
 const (
@@ -28,12 +30,19 @@ const (
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
 
 func (s *service) ServeHTTP(w http.ResponseWriter, request *http.Request) {
-	if request.URL.Path == corehttp.ComponentConfigPath || request.URL.Path == managed.ConfigPath {
+	if strings.HasPrefix(request.URL.Path, "/internal/supervisor/") || request.URL.Path == managed.ConfigPath ||
+		request.URL.Path == watchdog.Prefix || strings.HasPrefix(request.URL.Path, watchdog.Prefix+"/") {
 		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown route"))
 		return
 	}
 	if request.URL.Path == APIPrefix || strings.HasPrefix(request.URL.Path, APIPrefix+"/") {
 		s.manage(w, request)
+		return
+	}
+	if request.URL.Path == session.WatchdogEvidencePath && (!s.bearer(request, s.config.WatchdogEvidenceToken) ||
+		!strings.EqualFold("http://"+request.Host, s.origin) ||
+		request.Header.Get("Origin") != "" || request.Header.Get("Sec-Fetch-Site") != "") {
+		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown route"))
 		return
 	}
 	s.mu.Lock()
@@ -60,15 +69,18 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 		writeProblem(w, http.StatusForbidden, model.Problem("forbidden", "foreign management request origin"))
 		return
 	}
-	token, ok := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
-	provided, expected := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(s.config.Token))
-	if !ok || s.config.Token == "" || subtle.ConstantTimeCompare(provided[:], expected[:]) != 1 {
+	if !s.bearer(request, s.config.Token) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeProblem(w, http.StatusUnauthorized, model.Problem("unauthorized", "Supervisor credential is required"))
 		return
 	}
 	if path, found := strings.CutPrefix(request.URL.Path, APIPrefix+"/components/triggers/"); found {
-		s.manageTrigger(w, request, path)
+		id, action, _ := strings.Cut(path, "/")
+		s.manageComponent(w, request, s.triggers[id], action)
+		return
+	}
+	if action, found := strings.CutPrefix(request.URL.Path, APIPrefix+"/components/watchdog/"); found {
+		s.manageComponent(w, request, s.watchdog, action)
 		return
 	}
 	var method, action string
@@ -121,6 +133,12 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, status)
+}
+
+func (s *service) bearer(request *http.Request, credential string) bool {
+	token, ok := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
+	provided, expected := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(credential))
+	return ok && credential != "" && subtle.ConstantTimeCompare(provided[:], expected[:]) == 1
 }
 
 func writeProblem(w http.ResponseWriter, code int, problem *model.Error) {
@@ -186,11 +204,9 @@ func awaitComponent(ctx, cycle context.Context, handle *childproc.Handle, genera
 	return nil, role + "_exited"
 }
 
-func (s *service) manageTrigger(w http.ResponseWriter, request *http.Request, path string) {
-	id, action, found := strings.Cut(path, "/")
-	slot := s.triggers[id]
-	if !found || slot == nil {
-		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown Trigger instance"))
+func (s *service) manageComponent(w http.ResponseWriter, request *http.Request, slot *componentSlot, action string) {
+	if slot == nil {
+		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown component instance"))
 		return
 	}
 	var method string
@@ -201,8 +217,14 @@ func (s *service) manageTrigger(w http.ResponseWriter, request *http.Request, pa
 		method = http.MethodPost
 	case "config":
 		method = "GET, PUT"
+	case "check":
+		if slot.role == "watchdog" {
+			method = http.MethodPost
+		}
 	default:
-		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown Trigger operation"))
+	}
+	if method == "" {
+		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown component operation"))
 		return
 	}
 	if request.Method != method && !(action == "config" && (request.Method == http.MethodGet || request.Method == http.MethodPut)) {
@@ -212,12 +234,31 @@ func (s *service) manageTrigger(w http.ResponseWriter, request *http.Request, pa
 	}
 	if action == "status" {
 		s.mu.Lock()
-		status, route := s.triggerSnapshot(id, slot), slot.route
+		route := slot.route
+		if slot.role == "watchdog" {
+			status := s.watchdogSnapshot()
+			s.mu.Unlock()
+			if route != nil && status.State == "ready" {
+				ctx, cancel := context.WithTimeout(request.Context(), time.Second)
+				defer cancel()
+				var observation watchdog.Status
+				if route.watchdogRequest(ctx, http.MethodGet, watchdog.StatusPath, status.Generation, route.token, &observation) == nil {
+					status.Observation = &observation
+				}
+			}
+			writeJSON(w, http.StatusOK, status)
+			return
+		}
+		status := s.triggerSnapshot(slot.id, slot)
 		s.mu.Unlock()
 		if route != nil && status.State == "ready" {
 			status.Observation = route.triggerObservation(request.Context(), status.Generation)
 		}
 		writeJSON(w, http.StatusOK, status)
+		return
+	}
+	if action == "check" {
+		s.checkWatchdog(w, request)
 		return
 	}
 	var requestID string
@@ -247,7 +288,7 @@ func (s *service) manageTrigger(w http.ResponseWriter, request *http.Request, pa
 	slot.operation.Lock()
 	defer slot.operation.Unlock()
 	if action == "config" || action == "config/apply" {
-		code, response, err := s.triggerConfiguration(request.Context(), id, slot, update, apply.ExpectedRevision, requestID)
+		code, response, err := s.dependentConfiguration(request.Context(), slot, update, apply.ExpectedRevision, requestID)
 		if err != nil {
 			writeConfigProblem(w, err)
 			return
@@ -256,7 +297,7 @@ func (s *service) manageTrigger(w http.ResponseWriter, request *http.Request, pa
 		return
 	}
 	s.mu.Lock()
-	status, err := s.changeTrigger(id, action, requestID)
+	status, err := s.changeComponent(slot, action, requestID)
 	s.mu.Unlock()
 	if err != nil {
 		writeConfigProblem(w, err)
@@ -290,13 +331,28 @@ func (route *coreRoute) triggerObservation(ctx context.Context, generation strin
 	return data
 }
 
-func (s *service) triggerConfiguration(ctx context.Context, id string, slot *triggerSlot, update *corehttp.ConfigUpdate, apply *uint64, requestID string) (int, any, error) {
+func (s *service) dependentConfiguration(ctx context.Context, slot *componentSlot, update *corehttp.ConfigUpdate, apply *uint64, requestID string) (int, any, error) {
 	s.mu.Lock()
-	if s.closing || s.fatal != nil || s.config.OfflineTriggerConfig == nil {
-		s.mu.Unlock()
-		return 0, nil, model.Problem("unavailable", "Trigger configuration is unavailable")
+	path := managed.ConfigPath
+	offline := s.config.OfflineWatchdogConfig
+	if slot.role == "watchdog" {
+		path = watchdog.ConfigPath
+		if apply != nil {
+			path += "/apply"
+		}
+	} else if s.config.OfflineTriggerConfig != nil {
+		spec := s.intent.Triggers[slot.id].TriggerSpec
+		offline = func(update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
+			return s.config.OfflineTriggerConfig(spec, slot.id, s.origin, update)
+		}
+	} else {
+		offline = nil
 	}
-	record := s.intent.Triggers[id]
+	if s.closing || s.fatal != nil || offline == nil {
+		s.mu.Unlock()
+		return 0, nil, model.Problem("unavailable", "component configuration is unavailable")
+	}
+	record := s.componentIntent(slot)
 	if apply != nil {
 		if revision, exists := record.Restarts[requestID]; exists {
 			status := s.snapshot()
@@ -308,15 +364,15 @@ func (s *service) triggerConfiguration(ctx context.Context, id string, slot *tri
 	if (!s.intent.Running || !record.Enabled) && slot.cancel == nil && record.Unsettled == "" {
 		defer s.mu.Unlock()
 		if apply != nil {
-			return 0, nil, model.Problem("conflict", "start the Trigger to apply its saved configuration")
+			return 0, nil, model.Problem("conflict", "start the component to apply its saved configuration")
 		}
-		view, err := s.config.OfflineTriggerConfig(record.TriggerSpec, id, s.origin, update)
+		view, err := offline(update)
 		return http.StatusOK, view, err
 	}
 	route, generation := slot.route, slot.status.Generation
 	s.mu.Unlock()
 	if route == nil || !route.active() {
-		return 0, nil, model.Problem("unavailable", "wait for Trigger readiness or stop it to edit offline")
+		return 0, nil, model.Problem("unavailable", "wait for component readiness or stop it to edit offline")
 	}
 	method := http.MethodGet
 	var input any
@@ -326,19 +382,19 @@ func (s *service) triggerConfiguration(ctx context.Context, id string, slot *tri
 	case apply != nil:
 		method, input = http.MethodPost, corehttp.ConfigApply{ExpectedRevision: apply}
 	}
-	view, err := route.configuration(ctx, managed.ConfigPath, route.token, generation, method, input)
+	view, err := route.configuration(ctx, path, route.token, generation, method, input)
 	if err != nil || apply == nil {
 		return http.StatusOK, view, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if slot.route != route || !route.active() {
-		return 0, nil, model.Problem("unavailable", "Trigger generation changed; read the saved revision before retrying")
+		return 0, nil, model.Problem("unavailable", "component generation changed; read the saved revision before retrying")
 	}
 	if view.AppliedRevision == view.SavedRevision {
 		return http.StatusOK, s.snapshot(), nil
 	}
-	status, err := s.changeTrigger(id, "restart", requestID)
+	status, err := s.changeComponent(slot, "restart", requestID)
 	return http.StatusAccepted, status, err
 }
 

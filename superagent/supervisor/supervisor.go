@@ -28,15 +28,19 @@ const (
 )
 
 type Config struct {
-	StateDir             string
-	Token                string
-	StartupTimeout       time.Duration
-	PrepareCore          func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
-	CoreConfigToken      string
-	OfflineCoreConfig    func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
-	Triggers             map[string]TriggerSpec
-	PrepareTrigger       func(ctx context.Context, spec TriggerSpec, id, origin, generation, token string) (childproc.Spec, error)
-	OfflineTriggerConfig func(spec TriggerSpec, id, origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
+	StateDir              string
+	Token                 string
+	StartupTimeout        time.Duration
+	PrepareCore           func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
+	CoreConfigToken       string
+	OfflineCoreConfig     func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
+	Triggers              map[string]TriggerSpec
+	PrepareTrigger        func(ctx context.Context, spec TriggerSpec, id, origin, generation, token string) (childproc.Spec, error)
+	OfflineTriggerConfig  func(spec TriggerSpec, id, origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
+	Watchdog              bool
+	WatchdogEvidenceToken string
+	PrepareWatchdog       func(ctx context.Context, mass corehttp.WatchdogMASS, origin, generation, token string) (childproc.Spec, error)
+	OfflineWatchdogConfig func(update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
 }
 
 var errConfigurationUnavailable = errors.New("component configuration unavailable")
@@ -48,6 +52,7 @@ type Status struct {
 	OperationRevision uint64                   `json:"operationRevision,omitempty"`
 	Core              CoreStatus               `json:"core"`
 	Triggers          map[string]TriggerStatus `json:"triggers,omitempty"`
+	Watchdog          *WatchdogStatus          `json:"watchdog,omitempty"`
 	Degraded          bool                     `json:"degraded,omitempty"`
 }
 
@@ -69,7 +74,8 @@ type service struct {
 	cancelCycle  context.CancelFunc
 	coreRevision uint64
 	wake         chan struct{}
-	triggers     map[string]*triggerSlot
+	triggers     map[string]*componentSlot
+	watchdog     *componentSlot
 	draining     bool
 	closing      bool
 	fatal        error
@@ -78,7 +84,7 @@ type service struct {
 
 func Run(ctx context.Context, listener net.Listener, config Config, output io.Writer) (result error) {
 	defer listener.Close()
-	intent, lock, err := openState(config.StateDir, true, config.Triggers)
+	intent, lock, err := openState(config.StateDir, true, config.Triggers, config.Watchdog)
 	if err != nil {
 		return err
 	}
@@ -88,14 +94,13 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 	service := &service{
 		config: config, origin: "http://" + listener.Addr().String(), intent: intent,
 		core: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1),
-		triggers: make(map[string]*triggerSlot, len(intent.Triggers)),
+		triggers: make(map[string]*componentSlot, len(intent.Triggers)),
 	}
 	for id, desired := range intent.Triggers {
-		slot := &triggerSlot{status: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1), done: make(chan struct{})}
-		if desired.Unsettled != "" {
-			slot.status = CoreStatus{State: "blocked", Generation: desired.Unsettled, Reason: "cleanup_unknown"}
-		}
-		service.triggers[id] = slot
+		service.triggers[id] = newComponentSlot("trigger", id, triggerSettlementFile(id), desired.componentIntent)
+	}
+	if intent.Watchdog != nil {
+		service.watchdog = newComponentSlot("watchdog", "", watchdogSettlementFile, *intent.Watchdog)
 	}
 	if intent.Unsettled != "" {
 		service.core = CoreStatus{State: "blocked", Generation: intent.Unsettled, Reason: "cleanup_unknown"}
@@ -108,8 +113,11 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 		return err
 	}
 	coreDone := make(chan struct{})
-	for id, slot := range service.triggers {
-		go service.reconcileTrigger(life, id, slot)
+	for _, slot := range service.triggers {
+		go service.reconcileComponent(life, slot)
+	}
+	if service.watchdog != nil {
+		go service.reconcileComponent(life, service.watchdog)
 	}
 	go func() {
 		defer close(coreDone)
@@ -124,11 +132,14 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 	}
 	service.mu.Lock()
 	service.closing = true
-	service.stopTriggers()
+	service.stopDependents()
 	service.mu.Unlock()
 	_ = server.Close()
 	for _, slot := range service.triggers {
 		<-slot.done
+	}
+	if service.watchdog != nil {
+		<-service.watchdog.done
 	}
 	cancel()
 	<-coreDone
@@ -141,6 +152,9 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 		if desired.Unsettled != "" {
 			result = errors.Join(result, fmt.Errorf("Trigger %s: %w", id, childproc.ErrCleanupUnknown))
 		}
+	}
+	if service.intent.Watchdog != nil && service.intent.Watchdog.Unsettled != "" {
+		result = errors.Join(result, fmt.Errorf("Watchdog: %w", childproc.ErrCleanupUnknown))
 	}
 	return errors.Join(result, service.fatal, service.shutdownErr)
 }
@@ -166,6 +180,11 @@ func (s *service) snapshot() Status {
 		result.Triggers[id] = status
 		result.Degraded = result.Degraded || (s.intent.Running && status.Enabled && status.State != "ready") || status.Reason == "cleanup_unknown"
 	}
+	if s.watchdog != nil {
+		status := s.watchdogSnapshot()
+		result.Watchdog = &status
+		result.Degraded = result.Degraded || (s.intent.Running && status.Enabled && status.State != "ready") || status.Reason == "cleanup_unknown"
+	}
 	return result
 }
 
@@ -173,7 +192,7 @@ func (s *service) persist(next intent) bool {
 	if err := saveState(s.config.StateDir, next); err != nil {
 		s.fatal = fmt.Errorf("persist deployment intent: %w", err)
 		s.core = CoreStatus{State: "blocked", Generation: s.intent.Unsettled, Reason: "state_unavailable"}
-		s.stopTriggers()
+		s.stopDependents()
 		return false
 	}
 	s.intent = next
@@ -219,14 +238,14 @@ func (s *service) changeLocked(action, requestID string) (Status, *model.Error) 
 	}
 	switch action {
 	case "stop":
-		s.stopTriggers()
+		s.stopDependents()
 	case "restart":
 		if !s.draining {
 			s.invalidateCore()
 		}
 	}
 	s.signal()
-	s.signalTriggers()
+	s.signalDependents()
 	response := s.snapshot()
 	response.OperationRevision = next.Revision
 	return response, nil
@@ -357,7 +376,7 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 		if cycle.Err() == nil && !s.closing && !s.draining && route.active() {
 			s.route = route
 			s.core.State = "ready"
-			s.signalTriggers()
+			s.signalDependents()
 		}
 		s.mu.Unlock()
 		readyAt := time.Now()

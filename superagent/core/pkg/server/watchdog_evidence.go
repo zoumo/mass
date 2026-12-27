@@ -15,21 +15,6 @@ import (
 
 const watchdogMaxTextBytes = 1500
 
-type watchdogActivity struct {
-	EventID string `json:"eventId"`
-	Kind    string `json:"kind"`
-	At      string `json:"at"`
-	Summary string `json:"summary,omitempty"`
-}
-
-type watchdogEvidence struct {
-	Delivery      sessionpkg.WatchdogDelivery `json:"delivery"`
-	ObservedAt    time.Time                   `json:"observedAt"`
-	TicketTitle   string                      `json:"ticketTitle"`
-	Reply         string                      `json:"reply"`
-	IssueActivity []watchdogActivity          `json:"recentIssueActivity"`
-}
-
 // A new request or a later reply supersedes this candidate, even if still
 // queued. Neither a supplement nor a PR registration settles the exchange.
 const watchdogCurrentReply = ` FROM session_bindings b
@@ -82,7 +67,7 @@ func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]ses
 	return deliveries, nil
 }
 
-func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time) (*watchdogEvidence, error) {
+func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time) (*sessionpkg.WatchdogEvidence, error) {
 	deliveries, err := s.store.watchdogDeliveries(ctx, observed.Add(-watchdogReplyAge))
 	if err != nil {
 		return nil, err
@@ -92,10 +77,10 @@ func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time
 		if err != nil {
 			return nil, err
 		}
-		evidence := watchdogEvidence{Delivery: d, ObservedAt: observed, IssueActivity: activity}
+		evidence := sessionpkg.WatchdogEvidence{Delivery: d, ObservedAt: observed, IssueActivity: activity}
 		// Recheck ownership and the latest request after collecting activity.
 		err = s.store.database().QueryRowContext(ctx, `SELECT coalesce(t.title,''),
- coalesce(e.content->>'$.data.text',e.content,'')`+watchdogCurrentReply+` AND e.event_id=?`, d.EventID).Scan(&evidence.TicketTitle, &evidence.Reply)
+ CASE WHEN json_valid(e.content) THEN coalesce(e.content->>'$.data.text','') ELSE '' END`+watchdogCurrentReply+` AND e.event_id=?`, d.EventID).Scan(&evidence.TicketTitle, &evidence.Reply)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -109,17 +94,18 @@ func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time
 	return nil, nil
 }
 
-func (s *Store) watchdogActivity(ctx context.Context, issueID string) ([]watchdogActivity, error) {
-	rows, err := s.database().QueryContext(ctx, `SELECT event_id,kind,created_at,coalesce(content->>'$.data.text',content,'')
+func (s *Store) watchdogActivity(ctx context.Context, issueID string) ([]sessionpkg.WatchdogActivity, error) {
+	rows, err := s.database().QueryContext(ctx, `SELECT event_id,kind,created_at,
+ CASE WHEN json_valid(content) THEN coalesce(content->>'$.data.text','') ELSE '' END
  FROM internal_events WHERE (sender_kind='issue' AND sender_id=?1) OR (receiver_kind='issue' AND receiver_id=?1)
  ORDER BY seq DESC LIMIT 10`, issueID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var activity []watchdogActivity
+	var activity []sessionpkg.WatchdogActivity
 	for rows.Next() {
-		var e watchdogActivity
+		var e sessionpkg.WatchdogActivity
 		if err := rows.Scan(&e.EventID, &e.Kind, &e.At, &e.Summary); err != nil {
 			return nil, err
 		}

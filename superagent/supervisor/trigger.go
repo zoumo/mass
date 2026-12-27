@@ -22,23 +22,34 @@ type TriggerStatus struct {
 	Observation json.RawMessage `json:"observation,omitempty"`
 }
 
-type triggerSlot struct {
-	operation sync.Mutex
-	status    CoreStatus
-	route     *coreRoute
-	cancel    context.CancelFunc
-	wake      chan struct{}
-	done      chan struct{}
+type componentSlot struct {
+	role       string
+	id         string
+	settlement string
+	operation  sync.Mutex
+	status     CoreStatus
+	route      *coreRoute
+	cancel     context.CancelFunc
+	wake       chan struct{}
+	done       chan struct{}
 }
 
-func (slot *triggerSlot) signal() {
+func newComponentSlot(role, id, settlement string, desired componentIntent) *componentSlot {
+	slot := &componentSlot{role: role, id: id, settlement: settlement, status: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	if desired.Unsettled != "" {
+		slot.status = CoreStatus{State: "blocked", Generation: desired.Unsettled, Reason: "cleanup_unknown"}
+	}
+	return slot
+}
+
+func (slot *componentSlot) signal() {
 	select {
 	case slot.wake <- struct{}{}:
 	default:
 	}
 }
 
-func (slot *triggerSlot) invalidate() {
+func (slot *componentSlot) invalidate() {
 	if slot.cancel != nil {
 		slot.cancel()
 	}
@@ -49,22 +60,31 @@ func (slot *triggerSlot) invalidate() {
 	slot.signal()
 }
 
-func (s *service) signalTriggers() {
+func (s *service) signalDependents() {
 	for _, slot := range s.triggers {
 		slot.signal()
 	}
+	if s.watchdog != nil {
+		s.watchdog.signal()
+	}
 }
 
-func (s *service) stopTriggers() {
+func (s *service) stopDependents() {
 	s.draining = true
 	for _, slot := range s.triggers {
 		slot.invalidate()
+	}
+	if s.watchdog != nil {
+		s.watchdog.invalidate()
 	}
 	s.finishDrain()
 }
 
 func (s *service) finishDrain() {
 	if !s.draining {
+		return
+	}
+	if s.watchdog != nil && s.watchdog.cancel != nil {
 		return
 	}
 	for _, slot := range s.triggers {
@@ -74,32 +94,48 @@ func (s *service) finishDrain() {
 	}
 	s.invalidateCore()
 	s.draining = false
-	s.signalTriggers()
+	s.signalDependents()
 }
 
-func (s *service) triggerSnapshot(id string, slot *triggerSlot) TriggerStatus {
+func (s *service) triggerSnapshot(id string, slot *componentSlot) TriggerStatus {
 	desired := s.intent.Triggers[id]
+	return TriggerStatus{CoreStatus: slot.snapshot(), Kind: desired.Kind, Enabled: desired.Enabled}
+}
+
+func (slot *componentSlot) snapshot() CoreStatus {
 	status := slot.status
 	if status.State == "ready" && (slot.route == nil || !slot.route.active()) {
 		status.State = "stopping"
 	}
-	return TriggerStatus{CoreStatus: status, Kind: desired.Kind, Enabled: desired.Enabled}
+	return status
 }
 
-func (s *service) persistTrigger(id string, record triggerIntent, revision uint64) bool {
+func (s *service) componentIntent(slot *componentSlot) componentIntent {
+	if slot.role == "watchdog" {
+		return *s.intent.Watchdog
+	}
+	return s.intent.Triggers[slot.id].componentIntent
+}
+
+func (s *service) persistComponent(slot *componentSlot, record componentIntent, revision uint64) bool {
 	next := s.intent
-	next.Triggers = maps.Clone(next.Triggers)
-	next.Triggers[id] = record
+	if slot.role == "watchdog" {
+		next.Watchdog = &record
+	} else {
+		trigger := next.Triggers[slot.id]
+		trigger.componentIntent = record
+		next.Triggers = maps.Clone(next.Triggers)
+		next.Triggers[slot.id] = trigger
+	}
 	next.Revision = revision
 	return s.persist(next)
 }
 
-func (s *service) changeTrigger(id, action, requestID string) (Status, error) {
+func (s *service) changeComponent(slot *componentSlot, action, requestID string) (Status, error) {
 	if s.closing || s.fatal != nil {
 		return Status{}, model.Problem("unavailable", "deployment state is unavailable")
 	}
-	slot := s.triggers[id]
-	record := s.intent.Triggers[id]
+	record := s.componentIntent(slot)
 	if action == "restart" {
 		if revision, exists := record.Restarts[requestID]; exists {
 			status := s.snapshot()
@@ -107,11 +143,11 @@ func (s *service) changeTrigger(id, action, requestID string) (Status, error) {
 			return status, nil
 		}
 		if !record.Enabled || !s.intent.Running {
-			return Status{}, model.Problem("conflict", "start the deployment and enable the Trigger before restarting it")
+			return Status{}, model.Problem("conflict", "start the deployment and enable the component before restarting it")
 		}
 	}
 	if action != "stop" && slot.status.Reason == "cleanup_unknown" {
-		return Status{}, model.Problem("conflict", "Trigger cleanup is unconfirmed; replacement is blocked")
+		return Status{}, model.Problem("conflict", "component cleanup is unconfirmed; replacement is blocked")
 	}
 	if action != "restart" && record.Enabled == (action == "start") {
 		return s.snapshot(), nil
@@ -127,8 +163,8 @@ func (s *service) changeTrigger(id, action, requestID string) (Status, error) {
 	} else {
 		record.Enabled = action == "start"
 	}
-	if !s.persistTrigger(id, record, revision) {
-		return Status{}, model.Problem("unavailable", "cannot persist Trigger intent")
+	if !s.persistComponent(slot, record, revision) {
+		return Status{}, model.Problem("unavailable", "cannot persist component intent")
 	}
 	slot.invalidate()
 	status := s.snapshot()
@@ -136,7 +172,7 @@ func (s *service) changeTrigger(id, action, requestID string) (Status, error) {
 	return status, nil
 }
 
-func (s *service) reconcileTrigger(life context.Context, id string, slot *triggerSlot) {
+func (s *service) reconcileComponent(life context.Context, slot *componentSlot) {
 	defer close(slot.done)
 	var failures int
 	for {
@@ -145,11 +181,11 @@ func (s *service) reconcileTrigger(life context.Context, id string, slot *trigge
 			s.mu.Unlock()
 			return
 		}
-		record := s.intent.Triggers[id]
+		record := s.componentIntent(slot)
 		if s.fatal == nil && record.Unsettled != "" && !record.CleanupBlocked {
-			if settledGeneration(s.config.StateDir, triggerSettlementFile(id), record.Unsettled) {
+			if settledGeneration(s.config.StateDir, slot.settlement, record.Unsettled) {
 				record.Unsettled = ""
-				s.persistTrigger(id, record, s.intent.Revision)
+				s.persistComponent(slot, record, s.intent.Revision)
 				s.mu.Unlock()
 				continue
 			}
@@ -163,7 +199,9 @@ func (s *service) reconcileTrigger(life context.Context, id string, slot *trigge
 			timer.Stop()
 			continue
 		}
-		coreReady := s.route != nil && s.route.active()
+		coreRoute, coreGeneration := s.route, s.core.Generation
+		coreReady := coreRoute != nil && coreRoute.active()
+		trigger := s.intent.Triggers[slot.id].TriggerSpec
 		wanted := s.intent.Running && record.Enabled && !s.draining
 		if s.fatal != nil || record.Unsettled != "" || !wanted || !coreReady {
 			if s.fatal != nil {
@@ -185,7 +223,15 @@ func (s *service) reconcileTrigger(life context.Context, id string, slot *trigge
 		slot.cancel = cancel
 		s.mu.Unlock()
 
-		s.runTrigger(cycle, record.TriggerSpec, id, slot, &failures)
+		s.runComponent(cycle, slot, &failures, func(ctx context.Context, generation, token string) (childproc.Spec, error) {
+			if slot.role == "watchdog" {
+				return s.prepareWatchdog(ctx, coreRoute, coreGeneration, generation, token)
+			}
+			if s.config.PrepareTrigger == nil {
+				return childproc.Spec{}, errConfigurationUnavailable
+			}
+			return s.config.PrepareTrigger(ctx, trigger, slot.id, s.origin, generation, token)
+		})
 		if cycle.Err() != nil {
 			failures = 0
 		}
@@ -197,7 +243,7 @@ func (s *service) reconcileTrigger(life context.Context, id string, slot *trigge
 	}
 }
 
-func (s *service) runTrigger(cycle context.Context, spec TriggerSpec, id string, slot *triggerSlot, failures *int) {
+func (s *service) runComponent(cycle context.Context, slot *componentSlot, failures *int, prepare func(context.Context, string, string) (childproc.Spec, error)) {
 	generation := rand.Text()
 	s.mu.Lock()
 	if cycle.Err() != nil {
@@ -208,43 +254,42 @@ func (s *service) runTrigger(cycle context.Context, spec TriggerSpec, id string,
 	s.mu.Unlock()
 	startup, cancelStartup := context.WithTimeout(cycle, s.config.StartupTimeout)
 	defer cancelStartup()
-	if s.config.PrepareTrigger == nil {
-		s.blockTrigger(cycle, slot, "configuration_unavailable")
-		return
-	}
 	token := rand.Text()
-	process, err := s.config.PrepareTrigger(startup, spec, id, s.origin, generation, token)
+	process, err := prepare(startup, generation, token)
 	if err != nil {
-		if startup.Err() != nil {
-			s.triggerBackoff(cycle, slot, failures, "startup_timeout")
-		} else {
-			s.blockTrigger(cycle, slot, "configuration_unavailable")
+		switch {
+		case startup.Err() != nil:
+			s.componentBackoff(cycle, slot, failures, "startup_timeout")
+		case errors.Is(err, errCoreConnectionUnavailable):
+			s.componentBackoff(cycle, slot, failures, "core_unavailable")
+		default:
+			s.blockComponent(cycle, slot, "configuration_unavailable")
 		}
 		return
 	}
 	s.mu.Lock()
 	saved := false
 	if startup.Err() == nil && s.fatal == nil {
-		record := s.intent.Triggers[id]
+		record := s.componentIntent(slot)
 		record.Unsettled = generation
-		saved = s.persistTrigger(id, record, s.intent.Revision)
+		saved = s.persistComponent(slot, record, s.intent.Revision)
 	}
 	s.mu.Unlock()
 	if !saved {
-		s.triggerBackoff(cycle, slot, failures, "startup_timeout")
+		s.componentBackoff(cycle, slot, failures, "startup_timeout")
 		return
 	}
 	process.StartupFrame = true
 	handle, err := childproc.Start(startup, process)
 	if err != nil {
-		s.finishTriggerGeneration(id, generation, true)
-		s.triggerBackoff(cycle, slot, failures, "trigger_launch_failed")
+		s.finishComponentGeneration(slot, generation, true)
+		s.componentBackoff(cycle, slot, failures, slot.role+"_launch_failed")
 		return
 	}
 	s.mu.Lock()
 	slot.status.PID = handle.Identity().PID
 	s.mu.Unlock()
-	route, reason := awaitComponent(startup, cycle, handle, generation, "trigger", token)
+	route, reason := awaitComponent(startup, cycle, handle, generation, slot.role, token)
 	cancelStartup()
 	if route != nil {
 		s.mu.Lock()
@@ -254,7 +299,7 @@ func (s *service) runTrigger(cycle context.Context, spec TriggerSpec, id string,
 		}
 		s.mu.Unlock()
 		readyAt := time.Now()
-		reason = route.observe(cycle, generation, "trigger")
+		reason = route.observe(cycle, generation, slot.role)
 		route.close()
 		if time.Since(readyAt) >= stableInterval {
 			*failures = 0
@@ -265,7 +310,7 @@ func (s *service) runTrigger(cycle context.Context, spec TriggerSpec, id string,
 	slot.status.State = "stopping"
 	s.mu.Unlock()
 	result, _ := handle.Stop(context.WithoutCancel(cycle))
-	s.finishTriggerGeneration(id, generation, result.CanReplace())
+	s.finishComponentGeneration(slot, generation, result.CanReplace())
 	if !result.CanReplace() {
 		s.mu.Lock()
 		slot.status = CoreStatus{State: "blocked", Generation: generation, PID: result.PID, Reason: "cleanup_unknown"}
@@ -275,21 +320,21 @@ func (s *service) runTrigger(cycle context.Context, spec TriggerSpec, id string,
 	if result.ExpectedStop && (result.Escalated || result.WaitErr != nil && result.ExitCode != 0) {
 		s.mu.Lock()
 		if s.closing {
-			s.shutdownErr = errors.Join(s.shutdownErr, fmt.Errorf("Trigger %s did not shut down cleanly", id))
+			s.shutdownErr = errors.Join(s.shutdownErr, fmt.Errorf("%s slot %q did not shut down cleanly", slot.role, slot.id))
 		}
 		s.mu.Unlock()
 	}
 	if reason == "slot_conflict" || reason == "configuration_unavailable" {
-		s.blockTrigger(cycle, slot, reason)
+		s.blockComponent(cycle, slot, reason)
 		return
 	}
-	s.triggerBackoff(cycle, slot, failures, reason)
+	s.componentBackoff(cycle, slot, failures, reason)
 }
 
-func (s *service) finishTriggerGeneration(id, generation string, replaceable bool) {
+func (s *service) finishComponentGeneration(slot *componentSlot, generation string, replaceable bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	record := s.intent.Triggers[id]
+	record := s.componentIntent(slot)
 	if s.fatal != nil || record.Unsettled != generation {
 		return
 	}
@@ -298,10 +343,10 @@ func (s *service) finishTriggerGeneration(id, generation string, replaceable boo
 	} else {
 		record.CleanupBlocked = true
 	}
-	s.persistTrigger(id, record, s.intent.Revision)
+	s.persistComponent(slot, record, s.intent.Revision)
 }
 
-func (s *service) blockTrigger(ctx context.Context, slot *triggerSlot, reason string) {
+func (s *service) blockComponent(ctx context.Context, slot *componentSlot, reason string) {
 	s.mu.Lock()
 	if ctx.Err() == nil && s.fatal == nil {
 		slot.status = CoreStatus{State: "blocked", Reason: reason}
@@ -310,7 +355,7 @@ func (s *service) blockTrigger(ctx context.Context, slot *triggerSlot, reason st
 	<-ctx.Done()
 }
 
-func (s *service) triggerBackoff(ctx context.Context, slot *triggerSlot, failures *int, reason string) {
+func (s *service) componentBackoff(ctx context.Context, slot *componentSlot, failures *int, reason string) {
 	s.mu.Lock()
 	if ctx.Err() != nil || s.fatal != nil {
 		s.mu.Unlock()
