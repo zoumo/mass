@@ -42,6 +42,7 @@ type Config struct {
 	TraceQuery      *TraceQueryConfig   `mapstructure:"-"`
 	// ComposeTriggerStatus reads Trigger observations from the local supervisor.
 	ComposeTriggerStatus func(context.Context) corehttp.TriggerStatuses `mapstructure:"-"`
+	AcquireDataLock      func(string) error                             `mapstructure:"-"`
 	WatchdogInterval     time.Duration                                  `mapstructure:"-"`
 	IdleReminderDelay    time.Duration                                  `mapstructure:"idleReminderDelay"`
 	WatchdogLogger       *slog.Logger                                   `mapstructure:"-"`

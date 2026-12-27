@@ -42,8 +42,11 @@ const (
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "watchdog" {
-		os.Exit(subcommand.Execute())
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "watchdog", "__compose-log-relay":
+			os.Exit(subcommand.Execute())
+		}
 	}
 	if dir := os.Getenv(composeFixtureDir); dir != "" && len(os.Args) > 1 {
 		os.Exit(runComposeFixture(dir, os.Args[1:]))
@@ -86,8 +89,8 @@ func runComposeFixture(dir string, args []string) int {
 	switch args[0] {
 	case "compose":
 		return subcommand.Execute()
-	case "serve":
-		if os.Getenv("TEST_COMPOSE_CORE_FIXTURE") != "" {
+	case "serve", "__managed-core":
+		if args[0] == "__managed-core" && os.Getenv("TEST_COMPOSE_CORE_FIXTURE") != "" {
 			path := composeTokenPath(dir, "triggers.token")
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				panic(err)
@@ -104,10 +107,41 @@ func runComposeFixture(dir string, args []string) int {
 			return runComposeHTTPFixture(dir, "core")
 		}
 		recordComposeEvent(dir, "core:start")
+		if args[0] == "__managed-core" && os.Getenv("TEST_COMPOSE_HOLD_CORE_PARENT_CHECK") != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			released := awaitComposeFile(ctx, filepath.Join(dir, "core-parent-check-release"))
+			cancel()
+			if !released {
+				return 1
+			}
+			if err := subcommand.New().Execute(); err != nil {
+				if writeErr := os.WriteFile(filepath.Join(dir, "core-parent-check-error"), []byte(err.Error()), 0o600); writeErr != nil {
+					panic(writeErr)
+				}
+				recordComposeEvent(dir, "core:parent-rejected")
+				return 1
+			}
+			return 0
+		}
+		if os.Getenv("TEST_COMPOSE_CORE_GROUP_HELPER") != "" {
+			self, err := os.Executable()
+			if err != nil {
+				panic(err)
+			}
+			helper := exec.CommandContext(context.Background(), self, "group-helper")
+			helper.Stdout, helper.Stderr = os.Stdout, os.Stderr
+			if err := helper.Start(); err != nil {
+				panic(err)
+			}
+			go func() { _ = helper.Wait() }()
+		}
+		if marker := os.Getenv("TEST_COMPOSE_LOG_MARKER"); marker != "" {
+			fmt.Fprintln(os.Stderr, marker)
+		}
 		code := subcommand.Execute()
 		recordComposeEvent(dir, "core:stop")
 		return code
-	case "triggers":
+	case "__managed-triggers":
 		role := args[1] + ":" + args[2]
 		if role == "github:serve" {
 			return runComposeHTTPFixture(dir, "github")
@@ -147,6 +181,13 @@ func runComposeFixture(dir string, args []string) int {
 		return code
 	case "--version", "event", "chat", "profile", "contact":
 		return runComposeDWSFixture(dir, args)
+	case "group-helper":
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+		defer stop()
+		recordComposeEvent(dir, "group-helper:start")
+		awaitComposeFile(ctx, filepath.Join(dir, "group-helper-release"))
+		recordComposeEvent(dir, "group-helper:stop")
+		return 0
 	default:
 		return 1
 	}
@@ -156,6 +197,13 @@ func runComposeDWSFixture(dir string, args []string) int {
 	switch {
 	case args[0] == "--version":
 		recordComposeEvent(dir, "dws-cli:preflight")
+		if os.Getenv("TEST_COMPOSE_HOLD_DWS_PREFLIGHT") != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			if !awaitComposeFile(ctx, filepath.Join(dir, "dws-preflight-release")) {
+				return 1
+			}
+		}
 		if os.Getenv("TEST_COMPOSE_DWS_BAD_CLI") != "" {
 			fmt.Fprintln(os.Stderr, "PRIVATE-FIXTURE")
 			return 1
@@ -744,7 +792,7 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 		require.NotEqual(t, admin, trigger)
 		second := startComposeProcess(t, binary, dir, config, "PATH="+dir)
 		require.Error(t, second.wait(t))
-		require.Contains(t, readComposeFile(t, second.logs), "already owned by another Core")
+		require.Contains(t, readComposeFile(t, second.logs), "already owned by another generation")
 		require.Equal(t, admin, readComposeFile(t, composeTokenPath(dir, "admin.token")))
 		require.Equal(t, trigger, readComposeFile(t, composeTokenPath(dir, "triggers.token")))
 		require.Empty(t, readComposeFile(t, second.stdout))
@@ -1108,6 +1156,122 @@ func TestComposeProcessCoreFailure(t *testing.T) {
 	require.Contains(t, readComposeFile(t, p.logs), "core exited unexpectedly")
 	assertComposeOrder(t, dir, "github:start", "github:stop")
 	assertComposeOrder(t, dir, "dws:serve", "dws:serve:stop")
+}
+
+func TestComposeProcessForwardsLiveDiagnosticsOnce(t *testing.T) {
+	dir := t.TempDir()
+	marker := "live-child-diagnostic-marker"
+	p := startComposeFixture(t, dir, composeFixtureConfig("127.0.0.1:0", false, false),
+		"TEST_COMPOSE_LOG_MARKER="+marker)
+	p.startup(t)
+	require.Eventually(t, func() bool {
+		return strings.Contains(readComposeFile(t, p.logs), marker)
+	}, 2*time.Second, 15*time.Millisecond)
+	require.NoError(t, p.cmd.Process.Signal(syscall.SIGTERM))
+	require.NoError(t, p.wait(t), readComposeFile(t, p.logs))
+	require.Equal(t, 1, strings.Count(readComposeFile(t, p.logs), marker))
+}
+
+func TestComposeProcessBlockedLogConsumerDoesNotDelayShutdown(t *testing.T) {
+	self, err := os.Executable()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	stack := filepath.Join(dir, "stack.yaml")
+	require.NoError(t, os.WriteFile(stack, []byte("rootDir: .\n"+composeFixtureConfig("127.0.0.1:0", false, false)), 0o600))
+	stdout, err := os.CreateTemp(dir, "stdout-")
+	require.NoError(t, err)
+	defer stdout.Close()
+	stderrReader, stderrWriter, err := os.Pipe()
+	require.NoError(t, err)
+	defer stderrReader.Close()
+	defer stderrWriter.Close()
+	require.NoError(t, stderrWriter.SetWriteDeadline(time.Now().Add(100*time.Millisecond)))
+	prefilled, err := stderrWriter.Write(make([]byte, 1<<20))
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	require.Positive(t, prefilled)
+	require.NoError(t, stderrWriter.SetWriteDeadline(time.Time{}))
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), self, "compose", "--config", stack)
+	cmd.Env = append(os.Environ(), composeFixtureDir+"="+dir, "GORACE=atexit_sleep_ms=0", "TEST_COMPOSE_LOG_MARKER=blocked-log-consumer")
+	cmd.Stdout, cmd.Stderr = stdout, stderrWriter
+	require.NoError(t, cmd.Start())
+	require.NoError(t, stderrWriter.Close())
+	p := &composeProcess{cmd: cmd, stdout: stdout.Name(), logs: os.DevNull, done: make(chan struct{})}
+	go func() {
+		p.err = cmd.Wait()
+		close(p.done)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-p.done:
+		default:
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-p.done:
+			case <-time.After(5 * time.Second):
+				_ = cmd.Process.Kill()
+				<-p.done
+			}
+		}
+	})
+	p.startup(t)
+	leader := awaitComposeEvent(t, dir, "core:start")
+	require.Equal(t, cmd.Process.Pid, leader.Parent)
+	require.NoError(t, syscall.Kill(leader.PID, syscall.SIGTERM))
+	select {
+	case <-p.done:
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, p.err, &exitErr)
+		require.Equal(t, 1, exitErr.ExitCode())
+	case <-time.After(5 * time.Second):
+		t.Fatal("Compose waited for the blocked stderr consumer")
+	}
+	require.ErrorIs(t, syscall.Kill(leader.PID, 0), syscall.ESRCH)
+	require.ErrorIs(t, syscall.Kill(-leader.PID, 0), syscall.ESRCH)
+	require.NoError(t, stderrReader.SetReadDeadline(time.Now().Add(time.Second)))
+	output, err := io.ReadAll(stderrReader)
+	require.NoError(t, err, "stderr remained owned by a live process after Compose exited")
+	require.GreaterOrEqual(t, len(output), prefilled)
+}
+
+func TestComposeProcessReapsGroupAfterCoreLeaderDies(t *testing.T) {
+	self, err := os.Executable()
+	require.NoError(t, err)
+	sentinelDir := t.TempDir()
+	sentinel := exec.CommandContext(context.WithoutCancel(t.Context()), self, "group-helper")
+	sentinel.Env = append(os.Environ(), composeFixtureDir+"="+sentinelDir, "GORACE=atexit_sleep_ms=0")
+	sentinel.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	require.NoError(t, sentinel.Start())
+	t.Cleanup(func() {
+		_ = sentinel.Process.Kill()
+		_ = sentinel.Wait()
+	})
+	sentinelEvent := awaitComposeEvent(t, sentinelDir, "group-helper:start")
+	require.Equal(t, sentinel.Process.Pid, sentinelEvent.PID)
+
+	dir := t.TempDir()
+	release := filepath.Join(dir, "group-helper-release")
+	process := startComposeFixture(t, dir, composeFixtureConfig("127.0.0.1:0", false, false), "TEST_COMPOSE_CORE_GROUP_HELPER=1")
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+	process.startup(t)
+	leader := awaitComposeEvent(t, dir, "core:start")
+	helper := awaitComposeEvent(t, dir, "group-helper:start")
+	require.Equal(t, process.cmd.Process.Pid, leader.Parent)
+	require.Equal(t, leader.PID, helper.Parent)
+	group, err := syscall.Getpgid(helper.PID)
+	require.NoError(t, err)
+	require.Equal(t, leader.PID, group)
+	require.NoError(t, syscall.Kill(leader.PID, syscall.SIGKILL))
+
+	require.Error(t, process.wait(t))
+	diagnostics := readComposeFile(t, process.logs)
+	require.Contains(t, diagnostics, "core exited unexpectedly")
+	require.NotContains(t, diagnostics, "cleanup_unknown")
+	assertComposeOrder(t, dir, "group-helper:start", "group-helper:stop")
+	for _, identity := range []int{leader.PID, helper.PID, -group} {
+		require.ErrorIs(t, syscall.Kill(identity, 0), syscall.ESRCH)
+	}
+	require.NoError(t, sentinel.Process.Signal(syscall.Signal(0)))
+	require.Len(t, composeEvents(sentinelDir), 1)
 }
 
 func TestComposeProcessCoreFailureDuringStartup(t *testing.T) {

@@ -6,23 +6,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/zoumo/mass/internal/childproc"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
-const triggerShutdownTimeout = 20 * time.Second
+const (
+	triggerShutdownTimeout          = 20 * time.Second
+	triggerPreflightShutdownTimeout = time.Second
+)
 
 type composeTrigger struct {
 	kind          string
@@ -32,19 +33,21 @@ type composeTrigger struct {
 	upstreamToken string
 }
 
-var composeSQLiteSuffixes = [...]string{"", ".lock", "-wal", "-shm", "-journal"}
+var composeSQLiteSuffixes = [...]string{"", ".lock", triggerInstanceLock, "-wal", "-shm", "-journal"}
 
 func (t *composeTrigger) name() string { return "triggers." + t.kind }
 
-func (t *composeTrigger) command(ctx context.Context, executable, action, path, coreEndpoint string, environment []string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, executable, "triggers", t.kind, action, "--config", path, "--compose-core-endpoint", coreEndpoint)
-	cmd.Stdin = bytes.NewReader(t.config)
+func (t *composeTrigger) processSpec(executable, action, path, coreEndpoint string, environment []string) childproc.Spec {
+	spec := childproc.Spec{
+		Program: executable, Args: []string{managedTriggerEntry, t.kind, action, "--config", path, "--compose-core-endpoint", coreEndpoint},
+		Env: environment, Input: t.config, TermGrace: triggerShutdownTimeout,
+	}
+	spec.Args = append(spec.Args, managedParentArgs()...)
 	if t.kind == triggerGitHub {
 		// Compose supplies the same credential to preflight and serve over stdin.
-		cmd.Stdin = io.MultiReader(strings.NewReader(t.upstreamToken+"\n"), cmd.Stdin)
+		spec.Input = append([]byte(t.upstreamToken+"\n"), t.config...)
 	}
-	cmd.Env = environment
-	return cmd
+	return spec
 }
 
 func (t *composeTrigger) check(ctx context.Context, executable, path, coreEndpoint string, environment []string) error {
@@ -52,23 +55,31 @@ func (t *composeTrigger) check(ctx context.Context, executable, path, coreEndpoi
 	// including for any DWS CLI commands started by preflight.
 	ctx, cancel := context.WithTimeout(ctx, triggerStartupTimeout)
 	defer cancel()
-	cmd := t.command(ctx, executable, "check", path, coreEndpoint, environment)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = time.Second
-	cmd.Stdout = io.Discard
-	var diagnostics bytes.Buffer
-	cmd.Stderr = &diagnostics
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return fmt.Errorf("%s preflight: %w", t.name(), ctx.Err())
-		}
+	spec := t.processSpec(executable, "check", path, coreEndpoint, environment)
+	spec.TermGrace = triggerPreflightShutdownTimeout
+	child, err := childproc.Start(ctx, spec)
+	if err != nil {
+		return fmt.Errorf("%s preflight: %w", t.name(), err)
+	}
+	result, err := child.Wait(ctx)
+	if err != nil {
+		stopped, _ := child.Stop(context.WithoutCancel(ctx))
+		return fmt.Errorf("%s preflight: %w", t.name(), errors.Join(err, stopped.CleanupErr))
+	}
+	if result.CleanupErr != nil {
+		return fmt.Errorf("%s preflight: %w", t.name(), errors.Join(result.WaitErr, result.CleanupErr))
+	}
+	if result.WaitErr != nil {
 		var failure struct {
 			Error model.Error `json:"error"`
 		}
-		if json.Unmarshal(diagnostics.Bytes(), &failure) == nil && failure.Error.Message != "" {
+		if json.Unmarshal([]byte(result.StderrTail), &failure) == nil && failure.Error.Message != "" {
 			return fmt.Errorf("%s preflight: %s", t.name(), failure.Error.Message)
 		}
-		return fmt.Errorf("%s preflight: %w", t.name(), err)
+		return fmt.Errorf("%s preflight: %w", t.name(), result.WaitErr)
+	}
+	if result.Escalated {
+		return fmt.Errorf("%s preflight exceeded cleanup timeout", t.name())
 	}
 	return nil
 }
@@ -258,7 +269,7 @@ func stopComposeTriggers(children []*childProcess, startupComplete bool) error {
 	var result error
 	if !startupComplete {
 		for _, child := range slices.Backward(children) {
-			result = errors.Join(result, child.stop(triggerShutdownTimeout))
+			result = errors.Join(result, child.stop())
 		}
 		return result
 	}
@@ -266,7 +277,7 @@ func stopComposeTriggers(children []*childProcess, startupComplete bool) error {
 	var wait sync.WaitGroup
 	for i, child := range children {
 		wait.Go(func() {
-			failures[i] = child.stop(triggerShutdownTimeout)
+			failures[i] = child.stop()
 		})
 	}
 	wait.Wait()
