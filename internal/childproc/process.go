@@ -308,7 +308,7 @@ func (handle *Handle) groupIdle() (bool, error) {
 	if err != nil || !owner.exited {
 		return false, err
 	}
-	return groupIdle(handle.identity.PGID)
+	return groupIdle(handle.identity.PGID, 0)
 }
 
 func (handle *Handle) verifyGroupGone(grace time.Duration) error {

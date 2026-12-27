@@ -59,6 +59,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		EmbeddedMassdDir:  embeddedMassdDir,
 		MCPCredentialsDir: mcpCredentialsDir,
 	}, storage.OpenOptions{
+		AcquireDataLock:   c.AcquireDataLock,
 		TraceAssociations: s.telemetry.tracesEnabled,
 		Initialize: func(ctx context.Context, tx *sql.Tx) error {
 			return s.initializeRouter(ctx, tx)

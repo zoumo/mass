@@ -109,7 +109,8 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, statusServer.close()) }()
-	arguments := []string{"serve", "--config", path, "--compose-config-stdin", "--compose-status-socket", statusServer.socket}
+	arguments := []string{managedCoreEntry, "--config", path, "--compose-config-stdin", "--compose-status-socket", statusServer.socket}
+	arguments = append(arguments, managedParentArgs()...)
 	for _, trigger := range triggers {
 		arguments = append(arguments, "--compose-status-trigger", trigger.kind)
 	}

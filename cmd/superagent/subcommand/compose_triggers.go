@@ -20,7 +20,10 @@ import (
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
-const triggerShutdownTimeout = 20 * time.Second
+const (
+	triggerShutdownTimeout          = 20 * time.Second
+	triggerPreflightShutdownTimeout = time.Second
+)
 
 type composeTrigger struct {
 	kind          string
@@ -30,15 +33,16 @@ type composeTrigger struct {
 	upstreamToken string
 }
 
-var composeSQLiteSuffixes = [...]string{"", ".lock", "-wal", "-shm", "-journal"}
+var composeSQLiteSuffixes = [...]string{"", ".lock", triggerInstanceLock, "-wal", "-shm", "-journal"}
 
 func (t *composeTrigger) name() string { return "triggers." + t.kind }
 
 func (t *composeTrigger) processSpec(executable, action, path, coreEndpoint string, environment []string) childproc.Spec {
 	spec := childproc.Spec{
-		Program: executable, Args: []string{"triggers", t.kind, action, "--config", path, "--compose-core-endpoint", coreEndpoint},
+		Program: executable, Args: []string{managedTriggerEntry, t.kind, action, "--config", path, "--compose-core-endpoint", coreEndpoint},
 		Env: environment, Input: t.config, TermGrace: triggerShutdownTimeout,
 	}
+	spec.Args = append(spec.Args, managedParentArgs()...)
 	if t.kind == triggerGitHub {
 		// Compose supplies the same credential to preflight and serve over stdin.
 		spec.Input = append([]byte(t.upstreamToken+"\n"), t.config...)
@@ -52,7 +56,7 @@ func (t *composeTrigger) check(ctx context.Context, executable, path, coreEndpoi
 	ctx, cancel := context.WithTimeout(ctx, triggerStartupTimeout)
 	defer cancel()
 	spec := t.processSpec(executable, "check", path, coreEndpoint, environment)
-	spec.TermGrace = time.Second
+	spec.TermGrace = triggerPreflightShutdownTimeout
 	child, err := childproc.Start(ctx, spec)
 	if err != nil {
 		return fmt.Errorf("%s preflight: %w", t.name(), err)

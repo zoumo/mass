@@ -26,13 +26,13 @@ func readProcess(pid int) (processInfo, error) {
 	}, nil
 }
 
-func groupIdle(group int) (bool, error) {
+func groupIdle(group, ignorePID int) (bool, error) {
 	processes, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", group)
 	if err != nil {
 		return false, err
 	}
 	for _, process := range processes {
-		if process.Proc.P_stat != zombie {
+		if int(process.Proc.P_pid) != ignorePID && process.Proc.P_stat != zombie {
 			return false, nil
 		}
 	}

@@ -2,23 +2,29 @@ package subcommand
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"io"
-	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"github.com/spf13/cobra"
 
+	"github.com/zoumo/mass/internal/childproc"
 	"github.com/zoumo/mass/superagent/triggers/pkg/dws"
 )
 
-func newTriggers() *cobra.Command {
+func newTriggers(managed bool) *cobra.Command {
 	command := &cobra.Command{Use: "triggers", Short: "Run and inspect Superagent triggers"}
+	if managed {
+		command.Use, command.Hidden = managedTriggerEntry, true
+	}
 	for _, kind := range []string{triggerGitHub, triggerDWS} {
 		trigger := &cobra.Command{Use: kind}
-		trigger.AddCommand(newTriggerConfigCommand(kind, "check"), newTriggerConfigCommand(kind, "serve"))
+		trigger.AddCommand(newTriggerConfigCommand(kind, "check", managed), newTriggerConfigCommand(kind, "serve", managed))
+		command.AddCommand(trigger)
+		if managed {
+			continue
+		}
 		var endpoint string
 		status := &cobra.Command{
 			Use:   "status",
@@ -34,55 +40,67 @@ func newTriggers() *cobra.Command {
 		if kind == triggerDWS {
 			trigger.AddCommand(dwsEvidenceCommands()...)
 		}
-		command.AddCommand(trigger)
 	}
 	return command
 }
 
-func newTriggerConfigCommand(kind, action string) *cobra.Command {
+func newTriggerConfigCommand(kind, action string, managed bool) *cobra.Command {
 	var path, coreEndpoint string
+	var parentPID int
 	description := "Run the trigger in the foreground"
+	grace := triggerShutdownTimeout
 	if action == "check" {
 		description = "Validate configuration and local prerequisites"
+		grace = triggerPreflightShutdownTimeout
 	}
 	command := &cobra.Command{
 		Use:   action,
 		Short: description,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			var section io.Reader
-			var upstreamToken string
-			if cmd.Flags().Changed("compose-core-endpoint") {
-				section = cmd.InOrStdin()
-				if kind == triggerGitHub {
-					input := bufio.NewReader(section)
-					line, err := input.ReadString('\n')
-					if err != nil || len(line) <= 1 {
-						return errors.New("missing GitHub credential in Compose input")
+			return componentSignals(cmd, managed, parentPID, grace, func(ctx context.Context, parent *childproc.Parent) error {
+				var section io.Reader
+				var upstreamToken string
+				if cmd.Flags().Changed("compose-core-endpoint") {
+					section = cmd.InOrStdin()
+					if kind == triggerGitHub {
+						input := bufio.NewReader(section)
+						line, err := input.ReadString('\n')
+						if err != nil || len(line) <= 1 {
+							return errors.New("missing GitHub credential in Compose input")
+						}
+						upstreamToken = strings.TrimSuffix(line, "\n")
+						section = input
 					}
-					upstreamToken = strings.TrimSuffix(line, "\n")
-					section = input
 				}
-			}
-			component, _, err := loadTrigger(kind, path, section, coreEndpoint)
-			if err != nil {
-				return err
-			}
-			if upstreamToken != "" {
-				component = bindTriggerToken(component, upstreamToken)
-			}
-			if action == "check" {
-				return component.Check(ctx, cmd.OutOrStdout())
-			}
-			return component.Serve(ctx, cmd.OutOrStdout())
+				component, descriptor, err := loadTrigger(kind, path, section, coreEndpoint)
+				if err != nil {
+					return err
+				}
+				if upstreamToken != "" {
+					component = bindTriggerToken(component, upstreamToken)
+				}
+				output := cmd.OutOrStdout()
+				if parent != nil {
+					if err := parent.Lock(descriptor.DatabasePath + triggerInstanceLock); err != nil {
+						return err
+					}
+					output = parent.Output(output)
+				}
+				if action == "check" {
+					return component.Check(ctx, output)
+				}
+				return component.Serve(ctx, output)
+			})
 		},
 	}
 	command.Flags().StringVar(&path, "config", "", "Trigger YAML configuration file")
 	_ = command.MarkFlagRequired("config")
-	command.Flags().StringVar(&coreEndpoint, "compose-core-endpoint", "", "Use the Compose configuration section and Core endpoint")
-	_ = command.Flags().MarkHidden("compose-core-endpoint")
+	if managed {
+		command.Flags().IntVar(&parentPID, managedParentFlag, 0, "Expected direct parent PID")
+		_ = command.MarkFlagRequired(managedParentFlag)
+		command.Flags().StringVar(&coreEndpoint, "compose-core-endpoint", "", "Use the Compose configuration section and Core endpoint")
+	}
 	return command
 }
 
