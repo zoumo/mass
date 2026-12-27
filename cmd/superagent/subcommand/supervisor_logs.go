@@ -1,13 +1,14 @@
 package subcommand
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -19,12 +20,17 @@ import (
 const (
 	supervisorLogRelayArg = "__supervisor-log-relay"
 	supervisorLogGrace    = 250 * time.Millisecond
+	relaySinkWriteFailed  = 2
+	relaySourceReadFailed = 3
 )
 
 type supervisorLogRelay struct {
 	*childproc.LogPipe
-	cmd    *exec.Cmd
-	cancel context.CancelFunc
+	cmd       *exec.Cmd
+	done      chan struct{}
+	waitErr   error
+	closeOnce sync.Once
+	outcome   string
 }
 
 func startSupervisorLogRelay(program string, output io.Writer) (*supervisorLogRelay, error) {
@@ -41,19 +47,22 @@ func startSupervisorLogRelay(program string, output io.Writer) (*supervisorLogRe
 	if err != nil {
 		return nil, fmt.Errorf("cannot create Supervisor log pipe: %w", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, program, supervisorLogRelayArg, strconv.Itoa(os.Getpid()))
+	cmd := exec.Command(program, supervisorLogRelayArg, strconv.Itoa(os.Getpid()))
 	cmd.Stdin, cmd.Stdout = reader, target
 	cmd.Env = []string{"GORACE=" + os.Getenv("GORACE")}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	err = cmd.Start()
 	_ = reader.Close()
 	if err != nil {
-		cancel()
 		_ = pipe.Close()
 		return nil, fmt.Errorf("cannot start Supervisor log relay: %w", err)
 	}
-	return &supervisorLogRelay{LogPipe: pipe, cmd: cmd, cancel: cancel}, nil
+	relay := &supervisorLogRelay{LogPipe: pipe, cmd: cmd, done: make(chan struct{})}
+	go func() {
+		relay.waitErr = cmd.Wait()
+		close(relay.done)
+	}()
+	return relay, nil
 }
 
 func duplicateLogTarget(stderr *os.File) (*os.File, error) {
@@ -72,12 +81,37 @@ func duplicateLogTarget(stderr *os.File) (*os.File, error) {
 	return os.NewFile(uintptr(duplicate), stderr.Name()), nil
 }
 
-func (relay *supervisorLogRelay) close() {
-	_ = relay.LogPipe.Close()
-	timer := time.AfterFunc(supervisorLogGrace, relay.cancel)
-	_ = relay.cmd.Wait()
-	timer.Stop()
-	relay.cancel()
+func (relay *supervisorLogRelay) Done() <-chan struct{} { return relay.done }
+
+func (relay *supervisorLogRelay) Close() string {
+	relay.closeOnce.Do(func() {
+		_ = relay.LogPipe.Close()
+		timer := time.NewTimer(supervisorLogGrace)
+		defer timer.Stop()
+		killed := false
+		select {
+		case <-relay.done:
+		case <-timer.C:
+			killed = relay.cmd.Process.Kill() == nil
+			<-relay.done
+		}
+		var exit *exec.ExitError
+		switch {
+		case relay.waitErr == nil:
+			relay.outcome = "drained"
+		case !errors.As(relay.waitErr, &exit):
+			relay.outcome = "unexpected_exit"
+		case killed && exit.Sys().(syscall.WaitStatus).Signal() == syscall.SIGKILL:
+			relay.outcome = "drain_cutoff"
+		case exit.ExitCode() == relaySinkWriteFailed:
+			relay.outcome = "sink_write_failed"
+		case exit.ExitCode() == relaySourceReadFailed:
+			relay.outcome = "source_read_failed"
+		default:
+			relay.outcome = "unexpected_exit"
+		}
+	})
+	return relay.outcome
 }
 
 func runSupervisorLogRelay(parentArg string) int {
@@ -85,6 +119,9 @@ func runSupervisorLogRelay(parentArg string) int {
 	if err != nil || parent < 2 || os.Getppid() != parent {
 		return 1
 	}
+	pipeSignals := make(chan os.Signal, 1)
+	signal.Notify(pipeSignals, syscall.SIGPIPE)
+	defer signal.Stop(pipeSignals)
 	go func() {
 		ticker := time.NewTicker(supervisorLogGrace)
 		defer ticker.Stop()
@@ -94,8 +131,23 @@ func runSupervisorLogRelay(parentArg string) int {
 			}
 		}
 	}()
-	if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
-		return 1
+	output := &relayWriter{target: os.Stdout}
+	if _, err := io.Copy(output, os.Stdin); err != nil {
+		if output.failed {
+			return relaySinkWriteFailed
+		}
+		return relaySourceReadFailed
 	}
 	return 0
+}
+
+type relayWriter struct {
+	target io.Writer
+	failed bool
+}
+
+func (writer *relayWriter) Write(data []byte) (int, error) {
+	count, err := writer.target.Write(data)
+	writer.failed = err != nil || count != len(data)
+	return count, err
 }

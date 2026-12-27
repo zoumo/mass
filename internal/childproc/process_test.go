@@ -155,7 +155,7 @@ func TestChildProcSlowLogSinkDoesNotDelayStartupOrWait(t *testing.T) {
 		t.Fatalf("startup behind slow logs: %q, %v", line, err)
 	}
 	result, err := handle.Wait(ctx)
-	if err != nil || result.WaitErr != nil || !result.CanReplace() || !errors.Is(result.LogErr, os.ErrDeadlineExceeded) {
+	if err != nil || result.WaitErr != nil || !result.CanReplace() || !result.LogWriteFailed || !errors.Is(result.LogErr, os.ErrDeadlineExceeded) {
 		t.Fatalf("terminal: %+v, %v", result, err)
 	}
 	const written = 4096 * 256

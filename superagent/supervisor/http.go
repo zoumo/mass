@@ -182,13 +182,16 @@ type coreRoute struct {
 
 func awaitComponent(ctx, cycle context.Context, handle *childproc.Handle, generation, role, token string) (*coreRoute, string) {
 	line, err := handle.Startup(ctx)
+	if startupBudgetExpired(ctx) {
+		return nil, "startup_timeout"
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, "startup_timeout"
-		}
 		return nil, role + "_startup_failed"
 	}
 	target, err := startupEndpoint(line, generation)
+	if errors.Is(err, errStartupTimeout) {
+		return nil, "startup_timeout"
+	}
 	if errors.Is(err, childproc.ErrLockHeld) {
 		return nil, "slot_conflict"
 	}
@@ -205,8 +208,8 @@ func awaitComponent(ctx, cycle context.Context, handle *childproc.Handle, genera
 	route.token = token
 	ticker := time.NewTicker(startupProbeInterval)
 	defer ticker.Stop()
-	for route.active() && ctx.Err() == nil {
-		if route.probe(ctx, generation) && route.active() && ctx.Err() == nil {
+	for route.active() && !startupBudgetExpired(ctx) {
+		if route.probe(ctx, generation) && route.active() && !startupBudgetExpired(ctx) {
 			return route, ""
 		}
 		select {
@@ -218,10 +221,15 @@ func awaitComponent(ctx, cycle context.Context, handle *childproc.Handle, genera
 		break
 	}
 	route.close()
-	if ctx.Err() != nil {
+	if startupBudgetExpired(ctx) {
 		return nil, "startup_timeout"
 	}
 	return nil, role + "_exited"
+}
+
+func startupBudgetExpired(ctx context.Context) bool {
+	deadline, limited := ctx.Deadline()
+	return ctx.Err() != nil || limited && !time.Now().Before(deadline)
 }
 
 func (s *service) manageComponent(w http.ResponseWriter, request *http.Request, slot *componentSlot, action string) {

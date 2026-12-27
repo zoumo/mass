@@ -17,7 +17,7 @@ import (
 )
 
 func WithStoppedDeployment(dir string, run func() error) (result error) {
-	state, lock, err := openState(dir, false, nil, false)
+	state, lock, err := openState(dir, false, nil, false, false)
 	if err != nil {
 		return err
 	}
@@ -29,7 +29,7 @@ func WithStoppedDeployment(dir string, run func() error) (result error) {
 }
 
 func WithStoppedTrigger(dir, id string, run func(TriggerSpec) error) (result error) {
-	state, lock, err := openState(dir, false, nil, false)
+	state, lock, err := openState(dir, false, nil, false, false)
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func WithStoppedTrigger(dir, id string, run func(TriggerSpec) error) (result err
 }
 
 func WithStoppedWatchdog(dir string, run func() error) (result error) {
-	state, lock, err := openState(dir, false, nil, false)
+	state, lock, err := openState(dir, false, nil, false, false)
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 const (
 	stateFile              = "deployment.json"
 	lockFile               = ".supervisor.lock"
+	initialStateTempPrefix = ".supervisor-init-"
 	settlementFile         = "core-settled.json"
 	watchdogSettlementFile = "watchdog-settled.json"
 	ManagementTokenFile    = "management.token"
@@ -26,14 +28,16 @@ const (
 var generationPattern = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
 
 type intent struct {
-	DeploymentID   string                   `json:"deploymentId"`
-	Running        bool                     `json:"running"`
-	Revision       uint64                   `json:"revision"`
-	Restarts       map[string]uint64        `json:"restarts"`
-	Unsettled      string                   `json:"unsettledGeneration,omitempty"`
-	CleanupBlocked bool                     `json:"cleanupBlocked,omitempty"`
-	Triggers       map[string]triggerIntent `json:"triggers,omitempty"`
-	Watchdog       *componentIntent         `json:"watchdog,omitempty"`
+	DeploymentID         string                   `json:"deploymentId"`
+	Running              bool                     `json:"running"`
+	CoreBootstrapPending bool                     `json:"coreBootstrapPending,omitempty"`
+	Revision             uint64                   `json:"revision"`
+	Restarts             map[string]uint64        `json:"restarts"`
+	Unsettled            string                   `json:"unsettledGeneration,omitempty"`
+	CleanupBlocked       bool                     `json:"cleanupBlocked,omitempty"`
+	Triggers             map[string]triggerIntent `json:"triggers,omitempty"`
+	Watchdog             *componentIntent         `json:"watchdog,omitempty"`
+	LogDiagnostics       *logDiagnostics          `json:"logDiagnostics,omitempty"`
 }
 
 type TriggerSpec struct {
@@ -53,10 +57,6 @@ type componentIntent struct {
 	CleanupBlocked bool              `json:"cleanupBlocked,omitempty"`
 }
 
-func RecordWatchdogSettlement(dir, generation string) error {
-	return recordSettlement(dir, watchdogSettlementFile, generation)
-}
-
 var triggerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 
 func ValidTriggerID(id string) bool { return triggerIDPattern.MatchString(id) }
@@ -66,48 +66,9 @@ func validTriggerSpec(id string, spec TriggerSpec) bool {
 		filepath.IsAbs(spec.Seed) && filepath.Clean(spec.Seed) == spec.Seed
 }
 
-type settlement struct {
-	Generation string `json:"generation"`
-	PID        int    `json:"pid"`
-}
-
-func RecordCoreSettlement(dir, generation string) error {
-	return recordSettlement(dir, settlementFile, generation)
-}
-
-func RecordTriggerSettlement(dir, id, generation string) error {
-	if !ValidTriggerID(id) {
-		return errors.New("invalid Trigger settlement identity")
-	}
-	return recordSettlement(dir, triggerSettlementFile(id), generation)
-}
-
 func triggerSettlementFile(id string) string { return "trigger-" + id + "-settled.json" }
 
-func recordSettlement(dir, name, generation string) error {
-	if !filepath.IsAbs(dir) || !generationPattern.MatchString(generation) {
-		return errors.New("invalid component settlement identity")
-	}
-	return saveJSON(dir, name, settlement{Generation: generation, PID: os.Getpid()})
-}
-
-func settledGeneration(dir, name, generation string) bool {
-	path := filepath.Join(dir, name)
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 1024 || info.Mode().Perm() != 0o600 {
-		return false
-	}
-	stat := info.Sys().(*syscall.Stat_t)
-	if stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
-		return false
-	}
-	data, err := os.ReadFile(path)
-	var record settlement
-	return err == nil && json.Unmarshal(data, &record) == nil && record.Generation == generation &&
-		record.PID > 1 && errors.Is(syscall.Kill(record.PID, 0), syscall.ESRCH)
-}
-
-func openState(dir string, create bool, inventory map[string]TriggerSpec, watchdog bool) (_ intent, _ *os.File, result error) {
+func openState(dir string, create bool, inventory map[string]TriggerSpec, watchdog, reserveCoreBootstrap bool) (_ intent, _ *os.File, result error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
 		return intent{}, nil, errors.New("state-dir must be a clean absolute path")
 	}
@@ -135,10 +96,13 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 	if err != nil {
 		return intent{}, nil, err
 	}
-	known := false
+	known, hasLock := false, false
 	for _, entry := range entries {
 		if entry.Name() == stateFile {
 			known = true
+		}
+		if entry.Name() == lockFile {
+			hasLock = true
 		}
 	}
 	if !known {
@@ -146,8 +110,8 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 			return intent{}, nil, errors.New("an existing Supervisor deployment is required")
 		}
 		for _, entry := range entries {
-			if entry.Name() != lockFile {
-				return intent{}, nil, fmt.Errorf("refusing nonempty unowned deployment directory %q", dir)
+			if entry.Name() != lockFile && !(hasLock && validInitialStateTemp(entry.Name())) {
+				return intent{}, nil, unownedStateDirectory(dir)
 			}
 		}
 	}
@@ -162,7 +126,8 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 	}()
 	info, err = os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) && !known && create {
-		state := intent{DeploymentID: rand.Text(), Running: true, Revision: 1, Restarts: make(map[string]uint64)}
+		state := intent{DeploymentID: rand.Text(), Running: !reserveCoreBootstrap, CoreBootstrapPending: reserveCoreBootstrap,
+			Revision: 1, Restarts: make(map[string]uint64)}
 		state, err = withTriggerInventory(dir, state, inventory)
 		if err != nil {
 			return intent{}, nil, err
@@ -170,7 +135,11 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 		if watchdog {
 			state.Watchdog = &componentIntent{Enabled: true}
 		}
-		return state, lock, saveState(dir, state)
+		temp, err := reserveInitialStateTemp(dir, lock)
+		if err != nil {
+			return intent{}, nil, err
+		}
+		return state, lock, publishJSON(dir, stateFile, temp, state)
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
 		return intent{}, nil, errors.New("invalid deployment intent file")
@@ -188,15 +157,24 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 		(state.Unsettled != "" && !generationPattern.MatchString(state.Unsettled)) || (state.CleanupBlocked && state.Unsettled == "") {
 		return intent{}, nil, errors.New("invalid deployment intent")
 	}
+	if state.CoreBootstrapPending {
+		if state.Running || state.Unsettled != "" || len(state.Restarts) != 0 {
+			return intent{}, nil, errors.New("invalid deployment intent during Core bootstrap")
+		}
+		if !create {
+			return intent{}, nil, errors.New("resume incomplete Core bootstrap before offline configuration")
+		}
+	}
 	if len(state.Triggers) > 16 {
 		return intent{}, nil, errors.New("invalid Trigger inventory size")
 	}
 	for id, trigger := range state.Triggers {
-		if !validTriggerSpec(id, trigger.TriggerSpec) || !trigger.componentIntent.valid() {
+		if !validTriggerSpec(id, trigger.TriggerSpec) || !trigger.componentIntent.valid() ||
+			state.CoreBootstrapPending && trigger.Unsettled != "" {
 			return intent{}, nil, errors.New("invalid Trigger intent")
 		}
 	}
-	if state.Watchdog != nil && !state.Watchdog.valid() {
+	if state.Watchdog != nil && (!state.Watchdog.valid() || state.CoreBootstrapPending && state.Watchdog.Unsettled != "") {
 		return intent{}, nil, errors.New("invalid Watchdog intent")
 	}
 	updated := false
@@ -312,11 +290,79 @@ func saveState(dir string, state intent) error {
 	return saveJSON(dir, stateFile, state)
 }
 
+func validInitialStateTemp(name string) bool {
+	nonce, ok := strings.CutPrefix(name, initialStateTempPrefix)
+	return ok && generationPattern.MatchString(nonce)
+}
+
+func unownedStateDirectory(dir string) error {
+	return fmt.Errorf("refusing nonempty unowned deployment directory %q", dir)
+}
+
+func reserveInitialStateTemp(dir string, lock *os.File) (*os.File, error) {
+	data, err := io.ReadAll(io.NewSectionReader(lock, 0, int64(len(initialStateTempPrefix)+65)))
+	if err != nil {
+		return nil, err
+	}
+	name := string(data)
+	reserved := validInitialStateTemp(name)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	stale := false
+	for _, entry := range entries {
+		if entry.Name() == lockFile {
+			continue
+		}
+		if !reserved || entry.Name() != name {
+			return nil, unownedStateDirectory(dir)
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return nil, err
+		}
+		stat := info.Sys().(*syscall.Stat_t)
+		if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
+			return nil, unownedStateDirectory(dir)
+		}
+		stale = true
+	}
+	if !reserved {
+		suffix, hasPrefix := strings.CutPrefix(name, initialStateTempPrefix)
+		if !strings.HasPrefix(initialStateTempPrefix, name) &&
+			!(hasPrefix && len(suffix) < 26 && strings.Trim(suffix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == "") {
+			return nil, unownedStateDirectory(dir)
+		}
+		name = initialStateTempPrefix + rand.Text()
+		if _, err := lock.WriteAt([]byte(name), 0); err != nil {
+			return nil, err
+		}
+	}
+	if err := lock.Sync(); err != nil {
+		return nil, err
+	}
+	if err := syncStateDirectory(dir); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, name)
+	if stale {
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+	}
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+}
+
 func saveJSON(dir, name string, value any) error {
 	temp, err := os.CreateTemp(dir, ".deployment-*")
 	if err != nil {
 		return err
 	}
+	return publishJSON(dir, name, temp, value)
+}
+
+func publishJSON(dir, name string, temp *os.File, value any) error {
 	defer os.Remove(temp.Name())
 	writeErr := json.NewEncoder(temp).Encode(value)
 	if err := errors.Join(writeErr, temp.Sync(), temp.Close()); err != nil {
@@ -325,6 +371,10 @@ func saveJSON(dir, name string, value any) error {
 	if err := os.Rename(temp.Name(), filepath.Join(dir, name)); err != nil {
 		return err
 	}
+	return syncStateDirectory(dir)
+}
+
+func syncStateDirectory(dir string) error {
 	directory, err := os.Open(dir)
 	if err != nil {
 		return err

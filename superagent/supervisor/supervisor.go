@@ -32,6 +32,8 @@ type Config struct {
 	Token                 string
 	OpenToken             func() (string, error)
 	StartupTimeout        time.Duration
+	ExplicitCoreBootstrap bool
+	BootstrapCore         func(origin string, pending bool) error
 	PrepareCore           func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
 	CoreConfigToken       string
 	OfflineCoreConfig     func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
@@ -42,10 +44,15 @@ type Config struct {
 	WatchdogEvidenceToken string
 	PrepareWatchdog       func(ctx context.Context, mass corehttp.WatchdogMASS, origin, generation, token string) (childproc.Spec, error)
 	OfflineWatchdogConfig func(update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
+	LogRelay              interface {
+		Done() <-chan struct{}
+		Close() string
+	}
 }
 
 var errConfigurationUnavailable = errors.New("component configuration unavailable")
 var errMassdUnavailable = errors.New("massd unavailable")
+var errStartupTimeout = errors.New("startup deadline exceeded")
 
 type Status struct {
 	DeploymentID      string                   `json:"deploymentId"`
@@ -87,11 +94,27 @@ type service struct {
 
 func Run(ctx context.Context, listener net.Listener, config Config, output io.Writer) (result error) {
 	defer listener.Close()
-	intent, lock, err := openState(config.StateDir, true, config.Triggers, config.Watchdog)
+	intent, lock, err := openState(config.StateDir, true, config.Triggers, config.Watchdog, config.ExplicitCoreBootstrap)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, lock.Close()) }()
+	origin := "http://" + listener.Addr().String()
+	if intent.CoreBootstrapPending || config.ExplicitCoreBootstrap && intent.Unsettled == "" {
+		if config.BootstrapCore == nil {
+			return errors.New("Supervisor requires Core bootstrap to complete")
+		}
+		if err := config.BootstrapCore(origin, intent.CoreBootstrapPending); err != nil {
+			return err
+		}
+	}
+	if intent.CoreBootstrapPending {
+		intent.CoreBootstrapPending = false
+		intent.Running = true
+		if err := saveState(config.StateDir, intent); err != nil {
+			return err
+		}
+	}
 	if config.OpenToken != nil {
 		config.Token, err = config.OpenToken()
 		if err != nil {
@@ -104,15 +127,15 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	service := &service{
-		config: config, origin: "http://" + listener.Addr().String(), intent: intent,
+		config: config, origin: origin, intent: intent,
 		core: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1),
 		triggers: make(map[string]*componentSlot, len(intent.Triggers)),
 	}
 	for id, desired := range intent.Triggers {
-		service.triggers[id] = newComponentSlot("trigger", id, triggerSettlementFile(id), desired.componentIntent)
+		service.triggers[id] = newComponentSlot("trigger", id, desired.componentIntent)
 	}
 	if intent.Watchdog != nil {
-		service.watchdog = newComponentSlot("watchdog", "", watchdogSettlementFile, *intent.Watchdog)
+		service.watchdog = newComponentSlot("watchdog", "", *intent.Watchdog)
 	}
 	if intent.Unsettled != "" {
 		service.core = CoreStatus{State: "blocked", Generation: intent.Unsettled, Reason: "cleanup_unknown"}
@@ -135,11 +158,23 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 		defer close(coreDone)
 		service.reconcile(life)
 	}()
-	select {
-	case <-ctx.Done():
-	case err := <-httpDone:
-		if !errors.Is(err, http.ErrServerClosed) {
-			result = err
+	var relayDone <-chan struct{}
+	if config.LogRelay != nil {
+		relayDone = config.LogRelay.Done()
+	}
+running:
+	for {
+		select {
+		case <-ctx.Done():
+			break running
+		case err := <-httpDone:
+			if !errors.Is(err, http.ErrServerClosed) {
+				result = err
+			}
+			break running
+		case <-relayDone:
+			service.recordRelayLogExit(config.LogRelay.Close())
+			relayDone = nil
 		}
 	}
 	service.mu.Lock()
@@ -155,6 +190,9 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 	}
 	cancel()
 	<-coreDone
+	if relayDone != nil {
+		service.recordRelayLogExit(config.LogRelay.Close())
+	}
 	service.mu.Lock()
 	defer service.mu.Unlock()
 	if service.intent.Unsettled != "" {
@@ -203,12 +241,27 @@ func (s *service) snapshot() Status {
 
 func (s *service) persist(next intent) bool {
 	if err := saveState(s.config.StateDir, next); err != nil {
-		s.fatal = fmt.Errorf("persist deployment intent: %w", err)
-		s.core = CoreStatus{State: "blocked", Generation: s.intent.Unsettled, Reason: "state_unavailable"}
-		s.stopDependents()
+		s.failPersistence(fmt.Errorf("persist deployment intent: %w", err))
 		return false
 	}
 	s.intent = next
+	return true
+}
+
+func (s *service) failPersistence(err error) {
+	s.fatal = err
+	s.core = CoreStatus{State: "blocked", Generation: s.intent.Unsettled, Reason: "state_unavailable"}
+	s.stopDependents()
+}
+
+func (s *service) prepareLaunch(slot slotKey, generation string) bool {
+	if s.fatal != nil {
+		return false
+	}
+	if err := prepareLaunch(s.config.StateDir, s.intent.DeploymentID, slot, generation); err != nil {
+		s.failPersistence(fmt.Errorf("persist pending launch: %w", err))
+		return false
+	}
 	return true
 }
 
@@ -285,7 +338,7 @@ func (s *service) reconcile(ctx context.Context) {
 		s.mu.Lock()
 		revision := s.coreRevision
 		if s.fatal == nil && s.intent.Unsettled != "" && !s.intent.CleanupBlocked {
-			if settledGeneration(s.config.StateDir, settlementFile, s.intent.Unsettled) {
+			if recoverLaunch(s.config.StateDir, s.intent.DeploymentID, slotKey{Role: "core"}, s.intent.Unsettled) {
 				next := s.intent
 				next.Unsettled = ""
 				s.persist(next)
@@ -367,7 +420,7 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 	}
 	next := s.intent
 	next.Unsettled = generation
-	saved := s.persist(next)
+	saved := s.prepareLaunch(slotKey{Role: "core"}, generation) && s.persist(next)
 	s.mu.Unlock()
 	if !saved {
 		return
@@ -375,7 +428,7 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 	spec.StartupFrame = true
 	handle, err := childproc.Start(startup, spec)
 	if err != nil {
-		s.clearGeneration(generation)
+		s.finishCoreGeneration(generation, childproc.Result{}, true)
 		s.backoff(cycle, failures, "core_launch_failed")
 		return
 	}
@@ -406,13 +459,10 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 	}
 	s.mu.Unlock()
 	result, _ := handle.Stop(context.WithoutCancel(cycle))
-	if !result.CanReplace() {
+	replaceable := result.CanReplace()
+	s.finishCoreGeneration(generation, result, replaceable)
+	if !replaceable {
 		s.mu.Lock()
-		if s.fatal == nil && s.intent.Unsettled == generation {
-			next := s.intent
-			next.CleanupBlocked = true
-			s.persist(next)
-		}
 		s.core = CoreStatus{State: "blocked", Generation: generation, PID: result.PID, Reason: "cleanup_unknown"}
 		s.mu.Unlock()
 		return
@@ -424,7 +474,6 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 		}
 		s.mu.Unlock()
 	}
-	s.clearGeneration(generation)
 	if reason == "slot_conflict" || reason == "configuration_unavailable" {
 		s.mu.Lock()
 		if s.fatal == nil && cycle.Err() == nil {
@@ -437,12 +486,16 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 	s.backoff(cycle, failures, reason)
 }
 
-func (s *service) clearGeneration(generation string) {
+func (s *service) finishCoreGeneration(generation string, result childproc.Result, replaceable bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fatal == nil && s.intent.Unsettled == generation {
-		next := s.intent
-		next.Unsettled = ""
+		next := s.intent.withLogResult(slotKey{Role: "core"}, generation, result)
+		if replaceable {
+			next.Unsettled = ""
+		} else {
+			next.CleanupBlocked = true
+		}
 		s.persist(next)
 	}
 }
@@ -488,6 +541,9 @@ func startupEndpoint(line, generation string) (*url.URL, error) {
 	}
 	if frame.Status == "massd_unavailable" {
 		return nil, errMassdUnavailable
+	}
+	if frame.Status == "startup_timeout" {
+		return nil, errStartupTimeout
 	}
 	if frame.Status != "ready" {
 		return nil, errors.New("invalid Core startup status")

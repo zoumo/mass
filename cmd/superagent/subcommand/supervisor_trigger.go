@@ -96,7 +96,6 @@ func runSupervisedTrigger(ctx context.Context, cmd *cobra.Command, parent *child
 	if err := parent.Check(); err != nil {
 		return err
 	}
-	parent.OnSettled(func() error { return supervisor.RecordTriggerSettlement(stateDir, id, generation) })
 	control := &managed.Control{Generation: generation, Token: input.Token, CheckParent: parent.Check}
 	output := parent.Output(cmd.OutOrStdout())
 	dir := filepath.Join(stateDir, "triggers", id)
@@ -104,7 +103,9 @@ func runSupervisedTrigger(ctx context.Context, cmd *cobra.Command, parent *child
 		_, err := loadSupervisedTrigger(spec, raw, dir, origin, nil)
 		return err
 	}
-	config, err := managed.Open(dir, triggerSeed(spec.Seed), validate, parent.Lock)
+	config, err := managed.Open(dir, triggerSeed(spec.Seed), validate, func(path string) error {
+		return supervisor.LockManagedComponent(parent, stateDir, "trigger", id, generation, path)
+	})
 	if errors.Is(err, childproc.ErrLockHeld) {
 		return errors.Join(err, control.Publish(output, "", "slot_conflict"))
 	}

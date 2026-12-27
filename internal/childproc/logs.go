@@ -221,6 +221,7 @@ func (logs *processLogs) finish(grace time.Duration, result *Result) {
 		}
 		if stream.writeErr != nil {
 			result.LogErr = errors.Join(result.LogErr, fmt.Errorf("forward stream %d: %w", index, stream.writeErr))
+			result.LogWriteFailed = true
 		}
 		result.TruncatedTailBytes += stream.tail.total - min(stream.tail.total, tailLimit)
 	}
@@ -228,6 +229,7 @@ func (logs *processLogs) finish(grace time.Duration, result *Result) {
 		close(logs.queue)
 		<-logs.sinkDone
 		result.LogErr = errors.Join(result.LogErr, logs.sinkErr)
+		result.LogWriteFailed = result.LogWriteFailed || logs.sinkErr != nil
 	}
 	result.DroppedLogBytes = logs.dropped.Load()
 	result.StdoutTail, result.StderrTail = logs.streams[0].tail.text(), logs.streams[1].tail.text()

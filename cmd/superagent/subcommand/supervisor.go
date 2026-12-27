@@ -97,20 +97,42 @@ func newSupervisor() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				defer logs.close()
+				defer logs.Close()
 				environment := supervisorCoreEnvironment(os.Environ())
 				triggerEnvironment := supervisorTriggerEnvironment(os.Environ())
 				configToken := rand.Text()
 				evidenceToken := rand.Text()
 				watchdogDir := filepath.Join(dir, "watchdog")
+				coreSource := coreConfigSource(coreDir, configPath)
+				bootstrapCore := func(origin string, pending bool) error {
+					if !pending {
+						initialized, err := coreserver.ComponentConfigInitialized(coreDir)
+						if initialized || err != nil {
+							return err
+						}
+					}
+					return coreserver.BootstrapComponentConfig(coreDir, coreSource, seed, origin)
+				}
 				prepare := func(startup context.Context, origin, generation string) (childproc.Spec, error) {
+					initialized, err := coreserver.ComponentConfigInitialized(coreDir)
+					if err != nil {
+						return childproc.Spec{}, err
+					}
+					var childSeed string
+					if !initialized {
+						if configPath == "" {
+							childSeed = "{}\n"
+						} else if err := coreserver.BootstrapComponentConfig(coreDir, coreSource, seed, origin); err != nil {
+							return childproc.Spec{}, err
+						}
+					}
 					deadline, _ := startup.Deadline()
-					input := managedCoreConfig{Token: configToken, WatchdogEvidenceToken: evidenceToken, Deadline: deadline, Seed: seed}
+					input := managedCoreConfig{Token: configToken, WatchdogEvidenceToken: evidenceToken, Deadline: deadline, Seed: childSeed}
 					data, err := json.Marshal(input)
 					if err != nil {
 						return childproc.Spec{}, err
 					}
-					args := []string{managedCoreEntry, "--config", coreConfigSource(coreDir, configPath), "--supervisor-origin", origin,
+					args := []string{managedCoreEntry, "--config", coreSource, "--supervisor-origin", origin,
 						"--supervisor-core-dir", coreDir, "--supervisor-generation", generation}
 					return childproc.Spec{
 						Program: program, Args: append(args, managedParentArgs()...), Input: data,
@@ -123,7 +145,8 @@ func newSupervisor() *cobra.Command {
 				}
 				return supervisor.Run(ctx, listener, supervisor.Config{
 					StateDir: dir, Token: token, OpenToken: openToken, StartupTimeout: timeout, PrepareCore: prepare,
-					CoreConfigToken: configToken,
+					ExplicitCoreBootstrap: configPath != "", BootstrapCore: bootstrapCore,
+					CoreConfigToken: configToken, LogRelay: logs,
 					OfflineCoreConfig: func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
 						return offlineCoreConfiguration(coreDir, configPath, origin, update)
 					},
@@ -184,7 +207,7 @@ func preflightSupervisorBootstrap(dir, corePath string, triggers map[string]supe
 	}
 	origin := "http://" + supervisorListen
 	coreDir := filepath.Join(dir, "core")
-	seed := "{}\n"
+	var seed string
 	if corePath != "" {
 		data, err := readPrivateRegularFile(corePath, corehttp.MaxConfigBytes, false)
 		if err != nil {

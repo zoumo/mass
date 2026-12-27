@@ -116,10 +116,9 @@ func runSupervisedCore(ctx context.Context, cmd *cobra.Command, parent *childpro
 	if err := parent.Check(); err != nil {
 		return err
 	}
-	parent.OnSettled(func() error {
-		return supervisor.RecordCoreSettlement(filepath.Dir(coreDir), generation)
+	component, err := coreserver.OpenComponentConfig(coreDir, source, input.Seed, origin, func(path string) error {
+		return supervisor.LockManagedComponent(parent, filepath.Dir(coreDir), "core", "", generation, path)
 	})
-	component, err := coreserver.OpenComponentConfig(coreDir, source, input.Seed, origin, parent.Lock)
 	if errors.Is(err, childproc.ErrLockHeld) {
 		return errors.Join(err, coreStartupStatus(cmd, parent, generation, "slot_conflict"))
 	}
@@ -134,8 +133,12 @@ func runSupervisedCore(ctx context.Context, cmd *cobra.Command, parent *childpro
 		} else {
 			err = loaded.Massd.Probe(probe)
 		}
+		timedOut := errors.Is(probe.Err(), context.DeadlineExceeded) || !time.Now().Before(input.Deadline)
 		cancel()
 		if err != nil {
+			if timedOut {
+				return finishSupervisedMASSFailure(ctx, cmd, parent, loaded, err, "startup_timeout")
+			}
 			return failSupervisedMASS(ctx, cmd, parent, loaded, err)
 		}
 	}
@@ -168,11 +171,15 @@ func runSupervisedCore(ctx context.Context, cmd *cobra.Command, parent *childpro
 }
 
 func failSupervisedMASS(ctx context.Context, cmd *cobra.Command, parent *childproc.Parent, loaded coreserver.Config, cause error) error {
+	return finishSupervisedMASSFailure(ctx, cmd, parent, loaded, cause, "massd_unavailable")
+}
+
+func finishSupervisedMASSFailure(ctx context.Context, cmd *cobra.Command, parent *childproc.Parent, loaded coreserver.Config, cause error, status string) error {
 	failure := loaded.ComponentConfig.Finish(loaded.ComponentConfigRevision, "massd_unavailable")
 	if ctx.Err() != nil {
 		return failure
 	}
-	return errors.Join(cause, failure, coreStartupStatus(cmd, parent, loaded.SupervisorGeneration, "massd_unavailable"))
+	return errors.Join(cause, failure, coreStartupStatus(cmd, parent, loaded.SupervisorGeneration, status))
 }
 
 func coreStartupStatus(cmd *cobra.Command, parent *childproc.Parent, generation, status string) error {

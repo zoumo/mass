@@ -167,7 +167,8 @@ func TestInitializedSupervisorRejectsRetiredBootstrap(t *testing.T) {
 	require.Equal(t, "massd_unavailable", original.Core.Reason)
 	require.True(t, original.Triggers["alpha"].Enabled)
 	stopSupervisorFixture(t, first, endpoint)
-	require.FileExists(t, filepath.Join(fixture.state, "core-config.json"))
+	recordPath := filepath.Join(fixture.state, "core-config.json")
+	saved := readFixtureFile(t, recordPath)
 
 	restart := func(flags ...string) {
 		process, endpoint := fixture.startSupervisor(t, append([]string{"--listen", "127.0.0.1:0"}, flags...)...)
@@ -178,6 +179,10 @@ func TestInitializedSupervisorRejectsRetiredBootstrap(t *testing.T) {
 		stopSupervisorFixture(t, process, endpoint)
 	}
 	restart("--core-config", coreSeed, "--trigger", trigger)
+	alternate := filepath.Join(bootstrap, "alternate.yaml")
+	corefixture.WriteFile(t, alternate, "massd: {endpoint: 'ws://127.0.0.1:2/jsonrpc', tokenFile: another-missing.token}\n")
+	restart("--core-config", alternate)
+	require.Equal(t, saved, readFixtureFile(t, recordPath), "a valid alternate seed cannot replace initialized configuration")
 
 	reject := func(reason string, flags ...string) {
 		t.Helper()
@@ -201,4 +206,26 @@ func TestInitializedSupervisorRejectsRetiredBootstrap(t *testing.T) {
 	reject("invalid configuration YAML", "--trigger", trigger)
 	restart()
 	require.NoDirExists(t, filepath.Join(fixture.home, ".massd"))
+}
+
+func TestSupervisorRefusesIncompleteCoreBootstrapWithoutSeed(t *testing.T) {
+	fixture := newServeFixture(t)
+	require.NoError(t, os.Mkdir(fixture.state, 0o700))
+	statePath := filepath.Join(fixture.state, "deployment.json")
+	const pending = `{"deploymentId":"fixture","running":false,"coreBootstrapPending":true,"revision":1,"restarts":{}}`
+	corefixture.WriteFile(t, statePath, pending)
+
+	process := fixture.launch(t, "serve", "--listen", "127.0.0.1:0")
+	var exit *exec.ExitError
+	require.ErrorAs(t, process.wait(t), &exit)
+	require.Equal(t, 1, exit.ExitCode())
+	require.Empty(t, readFixtureFile(t, process.stdout))
+	require.Contains(t, readFixtureFile(t, process.logs), "Core bootstrap requires a valid --core-config or a saved configuration")
+	require.ErrorIs(t, syscall.Kill(-process.cmd.Process.Pid, 0), syscall.ESRCH)
+	require.Equal(t, pending, readFixtureFile(t, statePath))
+	require.NoFileExists(t, filepath.Join(fixture.state, "core-config.json"))
+	require.NoFileExists(t, filepath.Join(fixture.state, "core-settled.json"))
+	require.NoDirExists(t, filepath.Join(fixture.home, ".massd"))
+	require.True(t, managedLockAvailable(filepath.Join(fixture.state, ".supervisor.lock")))
+	require.True(t, managedLockAvailable(filepath.Join(fixture.state, "core", ".core.lock")))
 }
