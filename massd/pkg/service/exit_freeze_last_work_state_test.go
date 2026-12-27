@@ -237,9 +237,13 @@ func readRawStoredSessionStatus(t *testing.T, dir, backendName string, session r
 		db, err := sql.Open("sqlite", dsn)
 		require.NoError(t, err)
 		defer func() { require.NoError(t, db.Close()) }()
-		_, err = db.ExecContext(t.Context(), `PRAGMA busy_timeout=5000;`)
+		db.SetMaxOpenConns(1)
+		conn, err := db.Conn(t.Context())
 		require.NoError(t, err)
-		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE session_id=?", session.Status.SessionID).Scan(&payload))
+		defer func() { require.NoError(t, conn.Close()) }()
+		_, err = conn.ExecContext(t.Context(), `PRAGMA busy_timeout=5000;`)
+		require.NoError(t, err)
+		require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT payload FROM session WHERE session_id=?", session.Status.SessionID).Scan(&payload))
 	case "file":
 		var err error
 		payload, err = os.ReadFile(filepath.Join(dir, "sessions", session.Metadata.Namespace, session.Metadata.Name, "state.json"))
@@ -394,7 +398,11 @@ func TestLastWorkStateExitedRuntimeFreezeBlocksTeardownIdle(t *testing.T) {
 				unlockRun()
 				require.Eventually(t, func() bool {
 					cur, readErr := meta.GetSession(ref)
-					return readErr == nil && cur.Status.State == "offline"
+					if readErr != nil || cur.Status.State != "offline" {
+						return false
+					}
+					rt, rtErr := svc.GetRuntime("agent")
+					return rtErr == nil && rt.Status.State == "stopped"
 				}, 3*time.Second, 5*time.Millisecond)
 
 				got, err := svc.GetSession(ref)
@@ -446,7 +454,14 @@ func TestLastWorkStateRealIdleBeforeExitOmitsLastWorkState(t *testing.T) {
 				close(driver.releaseCh)
 				require.Eventually(t, func() bool {
 					cur, readErr := meta.GetSession(ref)
-					return readErr == nil && cur.Status.State == "offline"
+					if readErr != nil || cur.Status.State != "offline" {
+						return false
+					}
+					if kind == "runtime-exit" {
+						rt, rtErr := svc.GetRuntime("agent")
+						return rtErr == nil && rt.Status.State == "stopped"
+					}
+					return true
 				}, 3*time.Second, 5*time.Millisecond)
 
 				got, err := svc.GetSession(ref)
