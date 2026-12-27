@@ -26,12 +26,12 @@ var errGitHubRateLimited = errors.New("github_rate_limited")
 var errGitHubCredentialReuse = errors.New("github_credential_reuses_mass")
 
 type githubAPI struct {
-	client          *githubv4.Client
-	http            *http.Client
-	postHTTP        *http.Client
-	origin          string
-	pauseUntil      time.Time
-	checkCredential func(context.Context) error
+	client           *githubv4.Client
+	http             *http.Client
+	postHTTP         *http.Client
+	origin           string
+	pauseUntil       time.Time
+	managedTransport http.RoundTripper
 }
 
 type githubHTTPError struct{ status int }
@@ -78,8 +78,8 @@ func (a *githubAPI) accountID(ctx context.Context) (string, error) {
 	}
 	response, err := a.http.Do(request)
 	if err != nil {
-		if errors.Is(err, errGitHubCredentialReuse) {
-			return "", errGitHubCredentialReuse
+		if rejection := githubEgressRejection(err); rejection != nil {
+			return "", rejection
 		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -109,22 +109,22 @@ type githubTransport struct {
 // Capture status and rate limits before githubv4 reduces GraphQL errors to
 // messages. Reject partial data and never return upstream response text.
 func (t *githubTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if t.api.checkCredential != nil {
-		if err := t.api.checkCredential(request.Context()); err != nil {
-			if request.Body != nil {
-				_ = request.Body.Close()
-			}
-			return nil, err
+	request = request.Clone(request.Context())
+	graphQL := request.URL.Path == "/graphql"
+	base := t.base
+	if t.api.managedTransport != nil {
+		base = t.api.managedTransport
+	} else {
+		request.Header.Set("Authorization", "Bearer "+t.token)
+		if !graphQL {
+			request.Header.Set("Accept", "application/vnd.github+json")
 		}
 	}
-	request = request.Clone(request.Context())
-	request.Header.Set("Authorization", "Bearer "+t.token)
-	graphQL := request.URL.Path == "/graphql"
-	if !graphQL {
-		request.Header.Set("Accept", "application/vnd.github+json")
-	}
-	response, err := t.base.RoundTrip(request)
+	response, err := base.RoundTrip(request)
 	if err != nil {
+		if rejection := githubEgressRejection(err); rejection != nil {
+			return nil, rejection
+		}
 		return nil, errors.New("github_request_failed")
 	}
 	defer response.Body.Close()
@@ -226,6 +226,9 @@ func (a *githubAPI) query(ctx context.Context, query any, variables map[string]a
 	err := a.client.Query(ctx, query, variables)
 	if err == nil {
 		return nil
+	}
+	if rejection := githubEgressRejection(err); rejection != nil {
+		return rejection
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()

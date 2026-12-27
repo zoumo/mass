@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 )
 
 type githubAuth struct {
@@ -59,7 +61,7 @@ func (a *githubAuth) validate(configDir string) error {
 func (a *githubAuth) resolve(ctx context.Context) (string, error) {
 	switch {
 	case a.TokenFile != nil:
-		token, err := readGitHubTokenFile(*a.TokenFile)
+		token, _, err := readGitHubTokenFile(*a.TokenFile)
 		if err != nil {
 			return "", err
 		}
@@ -86,22 +88,23 @@ func validateGitHubToken(token, source string) (string, error) {
 	return token, nil
 }
 
-func readGitHubTokenFile(path string) (string, error) {
+func readGitHubTokenFile(path string) (string, corehttp.CredentialFileID, error) {
 	invalid := errors.New("auth.tokenFile must be a readable private regular file")
+	var identity corehttp.CredentialFileID
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return "", invalid
+		return "", identity, invalid
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
-		return "", invalid
+		return "", identity, invalid
 	}
 	data, err := io.ReadAll(file)
 	if err != nil {
-		return "", invalid
+		return "", identity, invalid
 	}
-	return strings.TrimSpace(string(data)), nil
+	return strings.TrimSpace(string(data)), corehttp.OpenedCredentialFileID(info), nil
 }
 
 func readGHUserToken(ctx context.Context, user string) (string, error) {

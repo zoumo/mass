@@ -1,6 +1,8 @@
 package supervisor_test
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,18 +29,28 @@ func TestSupervisorGitHubRejectsEffectiveMASSCredential(t *testing.T) {
 	fixture.binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
 	require.FileExists(t, fixture.binary, "provide the revision-matched instrumented Superagent")
 	githubToken := strings.Repeat("g", 40)
-	massToken := strings.TrimSpace(readFixtureFile(t, filepath.Join(fixture.dir, "mass.token")))
+	massPath := filepath.Join(fixture.dir, "mass.token")
+	githubPath := filepath.Join(fixture.dir, "github.token")
+	massToken := strings.TrimSpace(readFixtureFile(t, massPath))
+	require.NoError(t, os.Symlink(fixture.dir, filepath.Join(fixture.dir, "mass-alias")))
+	coreConfigPath := filepath.Join(fixture.dir, "core.yaml")
+	corefixture.WriteFile(t, coreConfigPath, strings.Replace(readFixtureFile(t, coreConfigPath), "./mass.token", "./mass-alias/mass.token", 1))
 	corefixture.WriteFile(t, filepath.Join(fixture.dir, "copied-mass.token"), massToken)
-	corefixture.WriteFile(t, filepath.Join(fixture.dir, "github.token"), githubToken)
+	corefixture.WriteFile(t, githubPath, githubToken)
 	corefixture.WriteFile(t, filepath.Join(fixture.dir, "rotated-mass.token"), githubToken)
-	original, err := os.Stat(filepath.Join(fixture.dir, "mass.token"))
+	original, err := os.Stat(massPath)
 	require.NoError(t, err)
+	aliased, err := os.Stat(filepath.Join(fixture.dir, "mass-alias", "mass.token"))
+	require.NoError(t, err)
+	require.True(t, os.SameFile(original, aliased))
 	copied, err := os.Stat(filepath.Join(fixture.dir, "copied-mass.token"))
 	require.NoError(t, err)
 	require.False(t, os.SameFile(original, copied))
 	require.Equal(t, os.FileMode(0o600), copied.Mode().Perm())
 
-	var forbidden, notifications, accounts atomic.Int32
+	var forbidden, notifications, accounts, posts atomic.Int32
+	postEntered, postCanceled := make(chan struct{}), make(chan struct{})
+	releaseProvider := make(chan struct{})
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Authorization") != "Bearer "+githubToken {
 			forbidden.Add(1)
@@ -53,11 +65,28 @@ func TestSupervisorGitHubRejectsEffectiveMASSCredential(t *testing.T) {
 		case "/notifications":
 			notifications.Add(1)
 			_, _ = io.WriteString(w, `[]`)
+		case "/repos/demo/project/issues/42/comments":
+			if request.Method != http.MethodPost {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			_, _ = io.Copy(io.Discard, request.Body)
+			if posts.Add(1) == 1 {
+				close(postEntered)
+				select {
+				case <-request.Context().Done():
+					close(postCanceled)
+				case <-releaseProvider:
+				}
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	t.Cleanup(provider.Close)
+	t.Cleanup(func() { close(releaseProvider) })
 	replacementMASS := rotatingMASSCredentialFixture(t, fixture, massToken, githubToken)
 	fixture.childEnv = []string{"MASS_FIXTURE_GITHUB_ADDR=" + provider.Listener.Addr().String()}
 
@@ -103,6 +132,7 @@ func TestSupervisorGitHubRejectsEffectiveMASSCredential(t *testing.T) {
 		require.Zero(t, forbidden.Load(), "a refused startup reached the provider")
 		require.Zero(t, accounts.Load(), "a refused startup reached the provider")
 		require.Zero(t, notifications.Load(), "a refused startup reached the provider")
+		require.Zero(t, posts.Load(), "a refused startup reached the provider")
 	}
 	stopGitHub := func() {
 		t.Helper()
@@ -113,18 +143,37 @@ func TestSupervisorGitHubRejectsEffectiveMASSCredential(t *testing.T) {
 	checkRejectedStartup(0)
 	stopGitHub()
 	previous := refusals()
-	corefixture.WriteFile(t, filepath.Join(fixture.dir, "mass.token"), githubToken)
+	corefixture.WriteFile(t, massPath, githubToken)
+	revision := saveTrigger("github.token", 1)
 	manage(http.MethodPost, triggerPath+"/start", "", nil, http.StatusAccepted)
 	checkRejectedStartup(previous)
 	stopGitHub()
-	corefixture.WriteFile(t, filepath.Join(fixture.dir, "mass.token"), massToken)
 
 	previous = refusals()
-	revision := saveTrigger("copied-mass.token", 1)
+	former := filepath.Join(fixture.dir, "former-mass.token")
+	require.NoError(t, os.Link(massPath, former))
+	replacementToken := strings.Repeat("n", 40)
+	nextPath := filepath.Join(fixture.dir, "next-mass.token")
+	corefixture.WriteFile(t, nextPath, replacementToken)
+	require.NoError(t, os.Rename(nextPath, massPath))
+	priorFile, err := os.Stat(former)
+	require.NoError(t, err)
+	newFile, err := os.Stat(massPath)
+	require.NoError(t, err)
+	require.True(t, os.SameFile(original, priorFile))
+	require.False(t, os.SameFile(priorFile, newFile))
+	revision = saveTrigger("former-mass.token", revision)
+	manage(http.MethodPost, triggerPath+"/start", "", nil, http.StatusAccepted)
+	checkRejectedStartup(previous)
+	stopGitHub()
+
+	previous = refusals()
+	revision = saveTrigger("copied-mass.token", revision)
 	manage(http.MethodPost, triggerPath+"/start", "", nil, http.StatusAccepted)
 	checkRejectedStartup(previous)
 
 	stopGitHub()
+	corefixture.WriteFile(t, massPath, massToken)
 	revision = saveTrigger("github.token", revision)
 	manage(http.MethodPost, triggerPath+"/start", "", nil, http.StatusAccepted)
 	github := awaitSupervisorTrigger(t, fixture, endpoint, "github", "ready", "")
@@ -156,10 +205,71 @@ func TestSupervisorGitHubRejectsEffectiveMASSCredential(t *testing.T) {
 	beforeApply := notifications.Load()
 	require.Eventually(t, func() bool { return notifications.Load() > beforeApply }, 8*time.Second, 30*time.Millisecond,
 		"saving but not applying Core configuration must not block the independent GitHub credential")
+
+	githubFile, err := os.Stat(githubPath)
+	require.NoError(t, err)
+	frame, err := json.Marshal(corehttp.GitHubEgressRequest{
+		Method: http.MethodPost, URI: "/repos/demo/project/issues/42/comments", Body: []byte(`{"body":"synthetic reply"}`),
+		Token: githubToken, File: corehttp.OpenedCredentialFileID(githubFile), PathHash: sha256.Sum256([]byte(githubPath)),
+	})
+	require.NoError(t, err)
+	coreToken := strings.TrimSpace(readFixtureFile(t, filepath.Join(fixture.dir, "deployment", "core", "credentials", "triggers.token")))
+	egressClient := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{}}
+	t.Cleanup(egressClient.CloseIdleConnections)
+	type postResult struct {
+		status, providerStatus int
+		err                    error
+	}
+	post := func() postResult {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+corehttp.GitHubEgressPath, bytes.NewReader(frame))
+		if err != nil {
+			return postResult{err: err}
+		}
+		request.GetBody = nil
+		request.Header.Set("Authorization", "Bearer "+coreToken)
+		response, err := egressClient.Do(request)
+		if err != nil {
+			return postResult{err: err}
+		}
+		defer response.Body.Close()
+		_, err = io.Copy(io.Discard, response.Body)
+		providerStatus := 0
+		if response.Header.Get(corehttp.GitHubEgressStatus) == "201" {
+			providerStatus = http.StatusCreated
+		}
+		return postResult{status: response.StatusCode, providerStatus: providerStatus, err: err}
+	}
+	unavailablePath := filepath.Join(fixture.dir, "unavailable-mass.token")
+	require.NoError(t, os.Rename(massPath, unavailablePath))
+	unavailable := post()
+	require.NoError(t, os.Rename(unavailablePath, massPath))
+	require.Equal(t, postResult{status: http.StatusServiceUnavailable}, unavailable)
+	require.Zero(t, posts.Load(), "unverified MASS credential allowed a provider POST")
+
+	inFlight := make(chan postResult, 1)
+	go func() { inFlight <- post() }()
+	select {
+	case <-postEntered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("comment POST did not reach the old Core generation's provider")
+	}
 	manage(http.MethodPost, corePath+"/apply", "rotate-mass-to-github-token",
 		corehttp.ConfigApply{ExpectedRevision: &savedCore.SavedRevision}, http.StatusAccepted)
 	rotatedCore := fixture.await(t, endpoint, "ready", core.Generation).Core
 	requireCoreReaped(t, core)
+	select {
+	case <-postCanceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the old Core generation did not cancel the in-flight provider call")
+	}
+	select {
+	case result := <-inFlight:
+		require.Equal(t, postResult{status: http.StatusBadGateway}, result, "a dispatched comment has an unknown outcome")
+	case <-time.After(3 * time.Second):
+		t.Fatal("the relay did not close the old generation's request")
+	}
+	require.Equal(t, postResult{status: http.StatusConflict}, post(), "the new generation must reject this comment before sending")
+	require.EqualValues(t, 1, posts.Load(), "the old POST was replayed or the new generation sent the rejected POST")
 	require.Equal(t, savedCore.SavedRevision, readSupervisorConfig(t, fixture, endpoint).AppliedRevision)
 	atRotation := notifications.Load()
 	require.Eventually(t, func() bool {
@@ -188,6 +298,8 @@ func TestSupervisorGitHubRejectsEffectiveMASSCredential(t *testing.T) {
 	finalCore := fixture.await(t, endpoint, "ready", rotatedCore.Generation).Core
 	requireCoreReaped(t, rotatedCore)
 	require.Eventually(t, func() bool { return notifications.Load() > atRotation }, 12*time.Second, 30*time.Millisecond)
+	require.Equal(t, postResult{status: http.StatusOK, providerStatus: http.StatusCreated}, post())
+	require.EqualValues(t, 2, posts.Load())
 	require.Equal(t, fallback, awaitSupervisorTrigger(t, fixture, endpoint, "github", "ready", ""))
 	require.Zero(t, forbidden.Load())
 	stopSupervisorFixture(t, process, endpoint)
@@ -196,7 +308,8 @@ func TestSupervisorGitHubRejectsEffectiveMASSCredential(t *testing.T) {
 	requireCoreReaped(t, finalCore)
 	fixture.checkMassd(t)
 	logs := readFixtureFile(t, process.logs)
-	require.False(t, strings.Contains(logs, massToken) || strings.Contains(logs, githubToken), "credential value found in logs")
+	require.False(t, strings.Contains(logs, massToken) || strings.Contains(logs, replacementToken) ||
+		strings.Contains(logs, githubToken) || strings.Contains(logs, coreToken), "credential value found in logs")
 }
 
 func rotatingMASSCredentialFixture(t *testing.T, fixture *supervisorFixture, original, replacement string) string {

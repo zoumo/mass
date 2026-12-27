@@ -144,6 +144,11 @@ consumer exit, check that consumer through DWS before restarting.
    [Upgrading MASS](../../../docs/upgrading.md#migrate-superagent_github_token).)
 
    Startup resolves the token once for serving. Restart after rotating a token or refreshing the GitHub CLI login.
+   In a supervised deployment, the running Core generation checks the GitHub
+   credential before sending each request. The GitHub token and file must be
+   distinct from Core's effective external MASS credential, including aliases
+   and a replacement at the configured MASS path. Saving Core configuration does
+   not change the check until the new generation starts.
 
    To switch accounts, stop the sender, change only the credential and restart
    with the same Core and state file. One process owns the file at a time.
@@ -191,7 +196,8 @@ repository. Run one sender for each GitHub Source and Account on the same Core.
 When you replace a sender, follow [Replace a GitHub sender on an existing
 Core](#replace-a-github-sender-on-an-existing-core) to keep its delivery evidence.
 
-The Trigger does not send a second comment if the first result is unknown. It
+The Trigger can retry when Core explicitly refuses a send because it is temporarily
+unavailable. The Trigger does not send a second comment if the first result is unknown. It
 checks the original discussion for up to 24 hours. If it cannot confirm the
 comment, Core reports `github_reconciliation_expired` and keeps the reply marked
 `uncertain`. Check the original discussion before asking for a new reply.

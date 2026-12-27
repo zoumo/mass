@@ -17,7 +17,6 @@ import (
 	"syscall"
 
 	"github.com/zoumo/mass/internal/httpaddress"
-	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	mcppkg "github.com/zoumo/mass/superagent/core/pkg/mcp"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 	"github.com/zoumo/mass/superagent/core/pkg/storage"
@@ -92,33 +91,6 @@ func (c Config) CheckUpstreamToken(token, triggerToken string) error {
 		return errors.New("native service credentials must be distinct from Core credentials")
 	}
 	return nil
-}
-
-func (s *Server) checkGitHubCredential(w http.ResponseWriter, request *http.Request) {
-	token, bearer := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
-	if !matchesCoreHost(request.Host, s.supervisorHost) || request.Header.Get("Origin") != "" ||
-		request.Header.Get("Sec-Fetch-Site") != "" || !bearer || !s.credentials.acceptsTriggerToken(token) {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	if !s.admitting.Load() || s.config.Massd == nil {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return
-	}
-	candidate, err := io.ReadAll(http.MaxBytesReader(w, request.Body, corehttp.GitHubCredentialSize))
-	if err != nil || len(candidate) != corehttp.GitHubCredentialSize {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	mass := s.config.Massd
-	tokenDigest := sha256.Sum256([]byte(mass.token))
-	pathDigest := sha256.Sum256([]byte(mass.TokenFile))
-	if (mass.token != "" && subtle.ConstantTimeCompare(candidate[:sha256.Size], tokenDigest[:]) == 1) ||
-		(mass.TokenFile != "" && subtle.ConstantTimeCompare(candidate[sha256.Size:], pathDigest[:]) == 1) {
-		w.WriteHeader(http.StatusConflict)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // Core must hold the data directory lock when create is true.

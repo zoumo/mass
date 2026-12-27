@@ -30,8 +30,8 @@ const (
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
 
 func (s *service) ServeHTTP(w http.ResponseWriter, request *http.Request) {
-	if request.URL.Path == corehttp.GitHubCredentialPath {
-		s.checkGitHubCredential(w, request)
+	if request.URL.Path == corehttp.GitHubEgressPath {
+		s.githubEgress(w, request)
 		return
 	}
 	if strings.HasPrefix(request.URL.Path, "/internal/supervisor/") || request.URL.Path == managed.ConfigPath ||

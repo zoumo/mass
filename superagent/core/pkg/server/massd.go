@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-viper/mapstructure/v2"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -23,6 +27,7 @@ type MassdConfig struct {
 	Socket    string `mapstructure:"socket"`
 	TokenFile string `mapstructure:"tokenFile"`
 	token     string
+	tokenFile corehttp.CredentialFileID
 	version   string
 }
 
@@ -81,19 +86,43 @@ func (c *MassdConfig) validateEndpoint() error {
 
 func (c *MassdConfig) loadToken() error {
 	if c.TokenFile != "" {
-		data, err := readPrivate(c.TokenFile)
+		token, identity, err := c.readTokenFile(0)
 		if err != nil {
-			return fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "massd.tokenFile must be a readable private regular file"))
+			return err
 		}
-		c.token = strings.TrimSpace(string(data))
-		if c.token == "" {
-			return fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "empty massd tokenFile"))
-		}
-		if c.Socket != "" && strings.ContainsAny(c.token, " \t\r\n") {
-			return fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "massd.tokenFile must contain one Bearer token"))
-		}
+		c.token, c.tokenFile = token, identity
 	}
 	return nil
+}
+
+func (c MassdConfig) readTokenFile(limit int64) (string, corehttp.CredentialFileID, error) {
+	var identity corehttp.CredentialFileID
+	invalid := fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "massd.tokenFile must be a readable private regular file"))
+	file, err := os.OpenFile(c.TokenFile, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", identity, invalid
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+		return "", identity, invalid
+	}
+	var reader io.Reader = file
+	if limit > 0 {
+		reader = io.LimitReader(file, limit+1)
+	}
+	data, err := io.ReadAll(reader)
+	if err != nil || limit > 0 && int64(len(data)) > limit {
+		return "", identity, invalid
+	}
+	token := strings.TrimSpace(string(data))
+	if token == "" {
+		return "", identity, fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "empty massd tokenFile"))
+	}
+	if c.Socket != "" && strings.ContainsAny(token, " \t\r\n") {
+		return "", identity, fmt.Errorf("%w: %w", ErrMASSCredential, model.Problem("invalid_argument", "massd.tokenFile must contain one Bearer token"))
+	}
+	return token, corehttp.OpenedCredentialFileID(info), nil
 }
 
 func (c MassdConfig) Probe(ctx context.Context) error {

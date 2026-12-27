@@ -72,7 +72,7 @@ func (s *Server) newHTTPAPI() *httpAPI {
 	s.registerTelemetryResources(api)
 	s.registerStatus(api)
 	if s.config.ComponentConfig != nil {
-		router.Post(httppkg.GitHubCredentialPath, s.checkGitHubCredential)
+		router.Post(httppkg.GitHubEgressPath, func(w http.ResponseWriter, r *http.Request) { s.githubEgress(api, w, r) })
 		router.Get(httppkg.WatchdogMASSPath, s.componentConfigHTTP)
 		router.Get(httppkg.ExecutionConfigPath, s.componentConfigHTTP)
 		router.Get(httppkg.ComponentConfigPath, s.componentConfigHTTP)

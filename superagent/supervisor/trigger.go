@@ -107,7 +107,7 @@ func (s *service) triggerSnapshot(id string, slot *componentSlot) TriggerStatus 
 	return TriggerStatus{CoreStatus: slot.snapshot(), Kind: desired.Kind, Enabled: desired.Enabled}
 }
 
-func (s *service) checkGitHubCredential(w http.ResponseWriter, request *http.Request) {
+func (s *service) githubEgress(w http.ResponseWriter, request *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if request.Method != http.MethodPost || !strings.EqualFold("http://"+request.Host, s.origin) ||
 		request.Header.Get("Origin") != "" || request.Header.Get("Sec-Fetch-Site") != "" {
@@ -115,45 +115,65 @@ func (s *service) checkGitHubCredential(w http.ResponseWriter, request *http.Req
 		return
 	}
 	s.mu.Lock()
-	route := s.route
+	route, generation := s.route, s.core.Generation
 	s.mu.Unlock()
 	if route == nil || !route.active() {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	digest, err := io.ReadAll(http.MaxBytesReader(w, request.Body, corehttp.GitHubCredentialSize))
-	if err != nil || len(digest) != corehttp.GitHubCredentialSize {
+	connection := http.NewResponseController(w)
+	_ = connection.SetReadDeadline(time.Now().Add(corehttp.GitHubEgressTimeout))
+	body, err := io.ReadAll(http.MaxBytesReader(w, request.Body, corehttp.GitHubEgressRequestBytes))
+	_ = connection.SetReadDeadline(time.Time{})
+	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	ctx, cancel := context.WithCancel(request.Context())
+	ctx, cancel := context.WithTimeout(request.Context(), corehttp.GitHubEgressTimeout+time.Second)
 	defer cancel()
 	defer context.AfterFunc(route.ctx, cancel)()
-	check, err := http.NewRequestWithContext(ctx, http.MethodPost, route.target+corehttp.GitHubCredentialPath, bytes.NewReader(digest))
+	if !route.active() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	send, err := http.NewRequestWithContext(ctx, http.MethodPost, route.target+corehttp.GitHubEgressPath, bytes.NewReader(body))
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	check.Host = request.Host
-	check.Header.Set("Authorization", request.Header.Get("Authorization"))
-	response, err := route.transport.RoundTrip(check)
+	send.Host = request.Host
+	send.GetBody = nil
+	send.Header.Set("Authorization", request.Header.Get("Authorization"))
+	send.Header.Set(corehttp.GenerationHeader, generation)
+	send.Header.Set(corehttp.GitHubEgressPeer, s.config.CoreConfigToken)
+	response, err := route.transport.RoundTrip(send)
 	if err != nil {
-		w.WriteHeader(http.StatusServiceUnavailable)
+		w.WriteHeader(http.StatusBadGateway)
 		return
 	}
 	defer response.Body.Close()
-	s.mu.Lock()
-	current := s.route == route && route.active()
-	s.mu.Unlock()
-	if !current {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return
-	}
 	switch response.StatusCode {
-	case http.StatusNoContent, http.StatusConflict, http.StatusNotFound:
+	case http.StatusOK:
+		if response.ContentLength < 0 || response.ContentLength > corehttp.GitHubEgressReplyBytes {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		for _, header := range append(corehttp.GitHubEgressResponseHeaders(), corehttp.GitHubEgressStatus) {
+			for _, value := range response.Header.Values(header) {
+				w.Header().Add(header, value)
+			}
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_ = connection.SetWriteDeadline(time.Now().Add(corehttp.GitHubEgressTimeout))
+		defer connection.SetWriteDeadline(time.Time{})
+		w.Header().Set("Content-Length", response.Header.Get("Content-Length"))
+		if _, err := io.CopyN(w, response.Body, response.ContentLength); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusBadRequest, http.StatusConflict:
 		w.WriteHeader(response.StatusCode)
 	default:
-		w.WriteHeader(http.StatusServiceUnavailable)
+		w.WriteHeader(http.StatusBadGateway)
 	}
 }
 

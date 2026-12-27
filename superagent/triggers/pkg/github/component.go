@@ -1,27 +1,25 @@
 package github
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"time"
 
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
-	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 	"github.com/zoumo/mass/superagent/triggers/pkg/managed"
 )
 
 type Component struct {
-	config  githubConfig
-	token   string
-	control *managed.Control
+	config    githubConfig
+	token     string
+	tokenFile corehttp.CredentialFileID
+	control   *managed.Control
 }
 
 // Descriptor contains the configuration bindings Supervisor uses to isolate the
@@ -65,15 +63,22 @@ func (c Component) Describe() Descriptor {
 	}
 }
 
-// ResolveUpstreamToken reads the configured authentication source at startup.
-func (c Component) ResolveUpstreamToken(ctx context.Context) (string, error) {
-	return c.config.Auth.resolve(ctx)
-}
-
-// WithUpstreamToken binds the credential validated by the Supervisor entry point.
-func (c Component) WithUpstreamToken(token string) Component {
-	c.token = token
-	return c
+func (c Component) ValidateUpstreamToken(validate func(string) error) (Component, error) {
+	if c.config.Auth.TokenFile == nil {
+		return c, errors.New("supervised GitHub requires an auth.tokenFile credential reference")
+	}
+	token, identity, err := readGitHubTokenFile(*c.config.Auth.TokenFile)
+	if err != nil {
+		return c, err
+	}
+	if token, err = validateGitHubToken(token, "auth.tokenFile"); err != nil {
+		return c, err
+	}
+	if err := validate(token); err != nil {
+		return c, err
+	}
+	c.token, c.tokenFile = token, identity
+	return c, nil
 }
 
 func (c Component) Check(ctx context.Context, out io.Writer) error {
@@ -103,7 +108,10 @@ func (c Component) connect(ctx context.Context) (githubConfig, *githubAPI, *core
 	token := c.token
 	if token == "" {
 		var err error
-		token, err = c.ResolveUpstreamToken(ctx)
+		if c.control != nil {
+			return g, nil, nil, errors.New("managed GitHub credential was not validated")
+		}
+		token, err = g.Auth.resolve(ctx)
 		if err != nil {
 			return g, nil, nil, err
 		}
@@ -115,7 +123,9 @@ func (c Component) connect(ctx context.Context) (githubConfig, *githubAPI, *core
 	const timeout = 5 * time.Second
 	api := newGitHubAPI(githubAPIOrigin, token, timeout)
 	if c.control != nil {
-		api.checkCredential = supervisedGitHubCredentialCheck(g.CoreEndpoint, coreToken, token, c.Describe().UpstreamTokenFile)
+		api.managedTransport = newGitHubEgress(g.CoreEndpoint, coreToken, corehttp.GitHubEgressRequest{
+			Token: token, File: c.tokenFile, PathHash: sha256.Sum256([]byte(*g.Auth.TokenFile)),
+		})
 	}
 	id, err := api.accountID(ctx)
 	if err != nil {
@@ -127,32 +137,4 @@ func (c Component) connect(ctx context.Context) (githubConfig, *githubAPI, *core
 		return g, nil, nil, err
 	}
 	return g, api, core, nil
-}
-
-func supervisedGitHubCredentialCheck(origin, coreToken, upstreamToken, tokenFile string) func(context.Context) error {
-	client := trigger.HTTPClient(time.Second)
-	tokenDigest := sha256.Sum256([]byte(upstreamToken))
-	pathDigest := sha256.Sum256([]byte(tokenFile))
-	digests := append(tokenDigest[:], pathDigest[:]...)
-	unavailable := errors.New("github_core_credential_check_unavailable")
-	return func(ctx context.Context) error {
-		request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+corehttp.GitHubCredentialPath, bytes.NewReader(digests))
-		if err != nil {
-			return unavailable
-		}
-		request.Header.Set("Authorization", "Bearer "+coreToken)
-		response, err := client.Do(request)
-		if err != nil {
-			return unavailable
-		}
-		defer response.Body.Close()
-		switch response.StatusCode {
-		case http.StatusNoContent:
-			return nil
-		case http.StatusConflict:
-			return errGitHubCredentialReuse
-		default:
-			return unavailable
-		}
-	}
 }

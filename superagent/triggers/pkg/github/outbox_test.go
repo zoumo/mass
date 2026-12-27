@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
@@ -261,6 +262,125 @@ type githubOutboxTestTransport func(*http.Request) (*http.Response, error)
 
 func (transport githubOutboxTestTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	return transport(request)
+}
+
+func TestGitHubOutboxManagedEgressOutcomes(t *testing.T) {
+	const commentPath = "/repos/demo/project/issues/42/comments"
+	var mode, posts, lookups atomic.Int32
+	receipts := make(chan githubOutboxResult, 8)
+	loopback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, found := strings.CutPrefix(r.URL.Path, coreclient.OutboxMessagesPath+"/"); found && r.Method == http.MethodPatch {
+			var receipt githubOutboxResult
+			if json.NewDecoder(r.Body).Decode(&receipt) != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			receipts <- receipt
+			response := githubOutboxItem{ID: id, githubOutboxState: githubOutboxState{Status: "failed",
+				Receipt: &githubOutboxReceipt{ErrorCode: receipt.ErrorCode, Uncertain: receipt.Outcome == "unknown"}}}
+			if receipt.Outcome == "sent" {
+				response.Status = "sent"
+			} else if receipt.Outcome != "permanent_failure" {
+				response.Receipt.RetryAt = time.Now().Add(time.Second).Format(time.RFC3339Nano)
+			}
+			_ = json.NewEncoder(w).Encode(response)
+			return
+		}
+		var frame corehttp.GitHubEgressRequest
+		if r.URL.Path != corehttp.GitHubEgressPath || r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&frame) != nil {
+			t.Error("invalid private egress request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch {
+		case frame.Method == http.MethodGet && strings.HasPrefix(frame.URI, commentPath+"?"):
+			lookups.Add(1)
+			w.Header().Set(corehttp.GitHubEgressStatus, "200")
+			_, _ = io.WriteString(w, `[]`)
+		case frame.Method == http.MethodGet && frame.URI == "/repos/demo/project/issues/42":
+			w.Header().Set(corehttp.GitHubEgressStatus, "200")
+			_, _ = io.WriteString(w, `{"id":123,"number":42}`)
+		case frame.Method == http.MethodPost && frame.URI == commentPath:
+			switch mode.Load() {
+			case 0:
+				w.WriteHeader(http.StatusServiceUnavailable)
+			case 1:
+				posts.Add(1)
+				var comment githubOutboxComment
+				if json.Unmarshal(frame.Body, &comment) != nil {
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
+				comment.ID = 7
+				comment.URL = "https://github.com/demo/project/issues/42#issuecomment-7"
+				comment.User.ID = 1
+				w.Header().Set(corehttp.GitHubEgressStatus, "201")
+				_ = json.NewEncoder(w).Encode(comment)
+			case 2:
+				posts.Add(1)
+				w.WriteHeader(http.StatusBadGateway)
+			case 3:
+				w.WriteHeader(http.StatusConflict)
+			case 4:
+				posts.Add(1)
+				w.Header().Set(corehttp.GitHubEgressStatus, "503")
+				w.WriteHeader(http.StatusOK)
+			}
+		default:
+			t.Error("unexpected upstream operation")
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(loopback.Close)
+	coreToken := strings.Repeat("x", 32)
+	client, err := coreclient.New(loopback.URL, time.Second, coreToken, githubSource, "1")
+	require.NoError(t, err)
+	config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
+		Repositories: []githubRepository{{Repository: "demo/project", ReplyEnabled: new(true)}}}
+	store, closeDB, err := openGitHubStore(t.Context(), config)
+	require.NoError(t, err)
+	defer closeDB()
+	api := newGitHubAPI(loopback.URL, "fixture", time.Second)
+	api.managedTransport = newGitHubEgress(loopback.URL, coreToken, corehttp.GitHubEgressRequest{
+		Token: "fixture", File: corehttp.CredentialFileID{Inode: 1},
+	})
+	adapter := githubTrigger{config: config, api: api, store: store, core: client, log: json.NewEncoder(io.Discard)}
+	var item githubOutboxItem
+	require.NoError(t, json.Unmarshal([]byte(`{"id":"item","source":"github","accountId":"1","status":"pending",
+		"replyTarget":{"version":1,"kind":"discussion_comment","repository":"demo/project","subjectType":"issue","number":42,"subjectId":"123"},
+		"content":{"type":"markdown","data":{"text":"Hello"}}}`), &item))
+	deliver := func(outcome, code string, phase githubOutboxPhase, postCount int32) {
+		t.Helper()
+		require.NoError(t, adapter.deliverOutbox(t.Context(), item))
+		require.Len(t, receipts, 1)
+		receipt := <-receipts
+		require.Equal(t, outcome, receipt.Outcome)
+		require.Equal(t, code, receipt.ErrorCode)
+		evidence, err := store.outboxEvidence(item.ID)
+		require.NoError(t, err)
+		require.Equal(t, phase, evidence.Phase)
+		require.Equal(t, postCount, posts.Load())
+	}
+	deliver("retryable_failure", errGitHubEgressUnavailable.Error(), githubOutboxRetryable, 0)
+	mode.Store(1)
+	deliver("retryable_failure", errGitHubEgressUnavailable.Error(), githubOutboxRetryable, 0)
+	item.githubOutboxState = githubOutboxState{Status: "failed", Receipt: &githubOutboxReceipt{
+		ErrorCode: errGitHubEgressUnavailable.Error(), RetryAt: time.Now().Add(-time.Second).Format(time.RFC3339Nano),
+	}}
+	deliver("sent", "", githubOutboxSent, 1)
+	item.ID = "unknown"
+	item.githubOutboxState = githubOutboxState{Status: "pending"}
+	mode.Store(2)
+	deliver("unknown", githubOutboxUnknownCode, githubOutboxUnknown, 2)
+	beforeReconcile := lookups.Load()
+	deliver("unknown", githubOutboxUnknownCode, githubOutboxUnknown, 2)
+	require.Greater(t, lookups.Load(), beforeReconcile)
+	mode.Store(3)
+	item.ID = "rejected"
+	deliver("permanent_failure", errGitHubCredentialReuse.Error(), githubOutboxRejected, 2)
+	mode.Store(4)
+	item.ID = "provider-unavailable"
+	deliver("unknown", githubOutboxUnknownCode, githubOutboxUnknown, 3)
 }
 
 func TestGitHubOutboxLookupRequestDeadlines(t *testing.T) {
