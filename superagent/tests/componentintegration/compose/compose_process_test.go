@@ -89,8 +89,8 @@ func runComposeFixture(dir string, args []string) int {
 	switch args[0] {
 	case "compose":
 		return subcommand.Execute()
-	case "serve":
-		if os.Getenv("TEST_COMPOSE_CORE_FIXTURE") != "" {
+	case "serve", "__managed-core":
+		if args[0] == "__managed-core" && os.Getenv("TEST_COMPOSE_CORE_FIXTURE") != "" {
 			path := composeTokenPath(dir, "triggers.token")
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				panic(err)
@@ -107,6 +107,22 @@ func runComposeFixture(dir string, args []string) int {
 			return runComposeHTTPFixture(dir, "core")
 		}
 		recordComposeEvent(dir, "core:start")
+		if args[0] == "__managed-core" && os.Getenv("TEST_COMPOSE_HOLD_CORE_PARENT_CHECK") != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			released := awaitComposeFile(ctx, filepath.Join(dir, "core-parent-check-release"))
+			cancel()
+			if !released {
+				return 1
+			}
+			if err := subcommand.New().Execute(); err != nil {
+				if writeErr := os.WriteFile(filepath.Join(dir, "core-parent-check-error"), []byte(err.Error()), 0o600); writeErr != nil {
+					panic(writeErr)
+				}
+				recordComposeEvent(dir, "core:parent-rejected")
+				return 1
+			}
+			return 0
+		}
 		if os.Getenv("TEST_COMPOSE_CORE_GROUP_HELPER") != "" {
 			self, err := os.Executable()
 			if err != nil {
@@ -125,7 +141,7 @@ func runComposeFixture(dir string, args []string) int {
 		code := subcommand.Execute()
 		recordComposeEvent(dir, "core:stop")
 		return code
-	case "triggers":
+	case "__managed-triggers":
 		role := args[1] + ":" + args[2]
 		if role == "github:serve" {
 			return runComposeHTTPFixture(dir, "github")
@@ -181,6 +197,13 @@ func runComposeDWSFixture(dir string, args []string) int {
 	switch {
 	case args[0] == "--version":
 		recordComposeEvent(dir, "dws-cli:preflight")
+		if os.Getenv("TEST_COMPOSE_HOLD_DWS_PREFLIGHT") != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			if !awaitComposeFile(ctx, filepath.Join(dir, "dws-preflight-release")) {
+				return 1
+			}
+		}
 		if os.Getenv("TEST_COMPOSE_DWS_BAD_CLI") != "" {
 			fmt.Fprintln(os.Stderr, "PRIVATE-FIXTURE")
 			return 1
@@ -769,7 +792,7 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 		require.NotEqual(t, admin, trigger)
 		second := startComposeProcess(t, binary, dir, config, "PATH="+dir)
 		require.Error(t, second.wait(t))
-		require.Contains(t, readComposeFile(t, second.logs), "already owned by another Core")
+		require.Contains(t, readComposeFile(t, second.logs), "already owned by another generation")
 		require.Equal(t, admin, readComposeFile(t, composeTokenPath(dir, "admin.token")))
 		require.Equal(t, trigger, readComposeFile(t, composeTokenPath(dir, "triggers.token")))
 		require.Empty(t, readComposeFile(t, second.stdout))

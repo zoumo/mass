@@ -37,7 +37,7 @@ func readProcess(pid int) (processInfo, error) {
 	return processInfo{parent: parent, group: group, start: fields[19], exited: fields[0] == "Z" || fields[0] == "X"}, nil
 }
 
-func groupIdle(group int) (bool, error) {
+func groupIdle(group, ignorePID int) (bool, error) {
 	directory, err := os.Open("/proc")
 	if err != nil {
 		return false, err
@@ -47,7 +47,7 @@ func groupIdle(group int) (bool, error) {
 		names, err := directory.Readdirnames(64)
 		for _, name := range names {
 			pid, err := strconv.Atoi(name)
-			if err != nil {
+			if err != nil || pid == ignorePID {
 				continue
 			}
 			process, err := readProcess(pid)

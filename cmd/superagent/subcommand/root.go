@@ -10,14 +10,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/signal"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/zoumo/mass/internal/childproc"
 	"github.com/zoumo/mass/internal/httpaddress"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/massd"
@@ -54,47 +53,7 @@ func writeCommandError(output io.Writer, err error) {
 
 func New() *cobra.Command {
 	root := &cobra.Command{Use: "superagent", Short: "Superagent Core and Trigger administration", SilenceUsage: true, SilenceErrors: true}
-	var config string
-	var composed bool
-	var statusSocket string
-	var statusTriggers []string
-	var watchdogInterval time.Duration
-	serve := &cobra.Command{Use: "serve", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		signals, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		var c coreserver.Config
-		var err error
-		if composed {
-			c, err = coreserver.LoadComposeConfig(config, cmd.InOrStdin())
-		} else {
-			c, err = coreserver.LoadConfig(config)
-		}
-		if err != nil {
-			return err
-		}
-		if statusSocket != "" || len(statusTriggers) != 0 {
-			if !composed || statusSocket == "" {
-				return errors.New("status options require Compose configuration and a supervisor socket")
-			}
-			c.ComposeTriggerStatus = readComposeStatus(statusSocket, statusTriggers)
-		}
-		if watchdogInterval > 0 && !composed {
-			return errors.New("watchdog interval requires Compose configuration")
-		}
-		c.WatchdogInterval = watchdogInterval
-		return runCore(signals, cmd, c)
-	}}
-	serve.Flags().StringVar(&config, "config", "", "YAML configuration file")
-	serve.Flags().BoolVar(&composed, "compose-config-stdin", false, "Read the Core configuration section from Compose")
-	serve.Flags().StringVar(&statusSocket, "compose-status-socket", "", "Private Compose status socket")
-	serve.Flags().StringArrayVar(&statusTriggers, "compose-status-trigger", nil, "Trigger managed by Compose")
-	serve.Flags().DurationVar(&watchdogInterval, "compose-watchdog-interval", 0, "Wait between Watchdog checks")
-	_ = serve.Flags().MarkHidden("compose-config-stdin")
-	_ = serve.Flags().MarkHidden("compose-status-socket")
-	_ = serve.Flags().MarkHidden("compose-status-trigger")
-	_ = serve.Flags().MarkHidden("compose-watchdog-interval")
-	_ = serve.MarkFlagRequired("config")
-	root.AddCommand(serve, newCompose(), newTriggers(), &cobra.Command{
+	root.AddCommand(newCore(false), newCore(true), newCompose(), newTriggers(false), newTriggers(true), &cobra.Command{
 		Use:   "openapi",
 		Short: "Export the Superagent HTTP API as OpenAPI JSON",
 		Args:  cobra.NoArgs,
@@ -208,7 +167,7 @@ func readSnapshot(cmd *cobra.Command, endpoint, path string, q url.Values) error
 	return err
 }
 
-func runCore(ctx context.Context, cmd *cobra.Command, config coreserver.Config) (result error) {
+func runCore(ctx context.Context, cmd *cobra.Command, config coreserver.Config, parent *childproc.Parent) (result error) {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -251,7 +210,11 @@ func runCore(ctx context.Context, cmd *cobra.Command, config coreserver.Config) 
 	if ctx.Err() != nil {
 		return nil
 	}
-	if err := json.NewEncoder(cmd.OutOrStdout()).Encode(addresses); err != nil {
+	output := cmd.OutOrStdout()
+	if parent != nil {
+		output = parent.Output(output)
+	}
+	if err := json.NewEncoder(output).Encode(addresses); err != nil {
 		return err
 	}
 	select {

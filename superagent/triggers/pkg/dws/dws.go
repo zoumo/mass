@@ -50,6 +50,7 @@ func preflight(ctx context.Context, c dwsConfig) (string, error) {
 		defer cancel()
 		cmd := exec.CommandContext(sub, c.DWS, args...)
 		cmd.Env = dwsEnvironment()
+		cmd.WaitDelay = time.Second
 		var out limitedOutput
 		cmd.Stdout = &out
 		cmd.Stderr = &out

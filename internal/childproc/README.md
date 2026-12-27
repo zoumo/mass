@@ -29,7 +29,17 @@ be an exclusively owned nonblocking `*os.File` with write-deadline support
 startup fails. Do not change its blocking mode or deadlines while it is owned
 by the child. Log shutdown uses a shared drain deadline and reports errors.
 
-Compose captures bounded tails and reports them after cleanup instead of
-giving its inherited stderr writer to the child supervisor. Preflight consumes
+Compose forwards serving diagnostics live through a bounded log pipe and an
+isolated relay, without letting blocked stderr delay child cleanup. Retained
+tails and counters remain available for error reporting. Preflight consumes
 the captured stderr diagnostic and never starts the serving generation when
 preflight cleanup is unknown.
+
+Managed components receive the expected direct parent PID explicitly. They
+check it before initialization, after locking their slot, before writing
+startup output, and while the process runs. Parent loss cancels the component.
+The child keeps the slot lock during bounded shutdown and signals only its
+own session's original group if helpers remain. Deadline escalation kills the
+group including the child; verification after escalation requires an outside
+observer. Normal lock release closes the generation's descriptor, never
+unlinks the shared lock file. Standalone components do not use this binding.
