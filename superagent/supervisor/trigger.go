@@ -110,7 +110,7 @@ func (s *service) triggerSnapshot(id string, slot *componentSlot) TriggerStatus 
 func (s *service) githubEgress(w http.ResponseWriter, request *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if request.Method != http.MethodPost || !strings.EqualFold("http://"+request.Host, s.origin) ||
-		request.Header.Get("Origin") != "" || request.Header.Get("Sec-Fetch-Site") != "" {
+		request.Header.Get("Origin") != "" || request.Header.Get("Sec-Fetch-Site") != "" || s.bearer(request, s.config.Token) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -123,9 +123,18 @@ func (s *service) githubEgress(w http.ResponseWriter, request *http.Request) {
 	}
 	connection := http.NewResponseController(w)
 	_ = connection.SetReadDeadline(time.Now().Add(corehttp.GitHubEgressTimeout))
-	body, err := io.ReadAll(http.MaxBytesReader(w, request.Body, corehttp.GitHubEgressRequestBytes))
+	input, err := corehttp.DecodeGitHubEgressRequest(w, request)
 	_ = connection.SetReadDeadline(time.Time{})
 	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if sameCredential(input.Token, s.config.Token) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	body, err := json.Marshal(input)
+	if err != nil || len(body) > corehttp.GitHubEgressRequestBytes {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}

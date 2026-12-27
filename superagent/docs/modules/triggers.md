@@ -144,11 +144,11 @@ consumer exit, check that consumer through DWS before restarting.
    [Upgrading MASS](../../../docs/upgrading.md#migrate-superagent_github_token).)
 
    Startup resolves the token once for serving. Restart after rotating a token or refreshing the GitHub CLI login.
-   In a supervised deployment, the running Core generation checks the GitHub
-   credential before sending each request. The GitHub token and file must be
-   distinct from Core's effective external MASS credential, including aliases
-   and a replacement at the configured MASS path. Saving Core configuration does
-   not change the check until the new generation starts.
+   In a supervised deployment, Supervisor rejects reuse of its management token
+   before forwarding a request to Core. The running Core generation also checks
+   that the GitHub token and file are distinct from its effective external MASS
+   credential, including aliases and a replacement at the configured MASS path.
+   Saving Core configuration does not change that check until the new generation starts.
 
    To switch accounts, stop the sender, change only the credential and restart
    with the same Core and state file. One process owns the file at a time.

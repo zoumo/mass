@@ -249,7 +249,8 @@ func githubDefinitiveRejection(err error) bool {
 			return true
 		}
 	}
-	return errors.Is(err, errGitHubReplyTargetChanged) || errors.Is(err, errGitHubCredentialReuse) || errors.Is(err, errGitHubEgressInvalid)
+	return errors.Is(err, errGitHubReplyTargetChanged) || errors.Is(err, errGitHubCredentialReuse) ||
+		errors.Is(err, errGitHubManagementCredentialReuse) || errors.Is(err, errGitHubEgressInvalid)
 }
 
 func (t *githubTrigger) lookupOutbox(ctx context.Context, item githubOutboxItem, target githubReplyTarget, evidence githubOutboxEvidence, scan githubOutboxScan) (githubCommentPage, error, error) {

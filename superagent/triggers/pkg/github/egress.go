@@ -15,6 +15,7 @@ import (
 
 var errGitHubEgressUnavailable = errors.New("github_core_egress_unavailable")
 var errGitHubEgressInvalid = errors.New("github_invalid_managed_request")
+var errGitHubManagementCredentialReuse = errors.New("github_credential_reuses_supervisor")
 
 func newGitHubEgress(origin, coreToken string, credential corehttp.GitHubEgressRequest) http.RoundTripper {
 	client := trigger.HTTPClient(corehttp.GitHubEgressTimeout + time.Second)
@@ -60,6 +61,8 @@ func (egress githubEgress) RoundTrip(request *http.Request) (*http.Response, err
 		switch response.StatusCode {
 		case http.StatusConflict:
 			return nil, errGitHubCredentialReuse
+		case http.StatusForbidden:
+			return nil, errGitHubManagementCredentialReuse
 		case http.StatusServiceUnavailable, http.StatusTooManyRequests:
 			return nil, errGitHubEgressUnavailable
 		case http.StatusBadRequest:
@@ -86,7 +89,7 @@ func (egress githubEgress) RoundTrip(request *http.Request) (*http.Response, err
 }
 
 func githubEgressRejection(err error) error {
-	for _, rejection := range []error{errGitHubCredentialReuse, errGitHubEgressUnavailable, errGitHubEgressInvalid} {
+	for _, rejection := range []error{errGitHubCredentialReuse, errGitHubManagementCredentialReuse, errGitHubEgressUnavailable, errGitHubEgressInvalid} {
 		if errors.Is(err, rejection) {
 			return rejection
 		}

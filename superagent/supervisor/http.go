@@ -158,8 +158,12 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 
 func (s *service) bearer(request *http.Request, credential string) bool {
 	token, ok := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
-	provided, expected := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(credential))
-	return ok && credential != "" && subtle.ConstantTimeCompare(provided[:], expected[:]) == 1
+	return ok && sameCredential(token, credential)
+}
+
+func sameCredential(candidate, credential string) bool {
+	provided, expected := sha256.Sum256([]byte(candidate)), sha256.Sum256([]byte(credential))
+	return credential != "" && subtle.ConstantTimeCompare(provided[:], expected[:]) == 1
 }
 
 func writeProblem(w http.ResponseWriter, code int, problem *model.Error) {

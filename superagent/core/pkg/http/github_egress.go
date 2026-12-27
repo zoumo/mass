@@ -2,6 +2,10 @@ package http
 
 import (
 	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
 	"os"
 	"syscall"
 	"time"
@@ -34,6 +38,16 @@ type GitHubEgressRequest struct {
 	File     CredentialFileID
 	PathHash [sha256.Size]byte
 	Body     []byte
+}
+
+func DecodeGitHubEgressRequest(w http.ResponseWriter, request *http.Request) (GitHubEgressRequest, error) {
+	var input GitHubEgressRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, request.Body, GitHubEgressRequestBytes))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
+		return GitHubEgressRequest{}, errors.New("invalid GitHub egress request")
+	}
+	return input, nil
 }
 
 func GitHubEgressResponseHeaders() []string {

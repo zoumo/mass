@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -23,6 +24,117 @@ import (
 	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/supervisor"
 )
+
+func TestSupervisorGitHubEgressRejectsManagementCredential(t *testing.T) {
+	fixture := newSupervisorFixture(t)
+	fixture.binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.FileExists(t, fixture.binary, "provide the revision-matched instrumented Superagent")
+	const commentPath = "/repos/demo/project/issues/42/comments"
+	const query = `{"query":"query { viewer { login } }"}`
+	const comment = `{"body":"synthetic reply"}`
+	independent := strings.Repeat("g", 40)
+	var providerCalls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		providerCalls.Add(1)
+		if r.Header.Get("Authorization") != "Bearer "+independent {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /user":
+			_, _ = io.WriteString(w, `{"id":99}`)
+		case "POST /graphql", "POST " + commentPath:
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if r.URL.Path == "/graphql" && string(body) == query {
+				_, _ = io.WriteString(w, `{"data":{"viewer":{"login":"fixture"}}}`)
+			} else if r.URL.Path == commentPath && string(body) == comment {
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, `{"id":1}`)
+			} else {
+				w.WriteHeader(http.StatusBadRequest)
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(provider.Close)
+	fixture.childEnv = []string{"MASS_FIXTURE_GITHUB_ADDR=" + provider.Listener.Addr().String()}
+	reusedPath := filepath.Join(fixture.dir, "copied-management.token")
+	independentPath := filepath.Join(fixture.dir, "github.token")
+	seed := filepath.Join(fixture.dir, "github.yaml")
+	corefixture.WriteFile(t, reusedPath, supervisorTestToken)
+	corefixture.WriteFile(t, independentPath, independent)
+	corefixture.WriteFile(t, seed, "auth: {tokenFile: ./copied-management.token}\n")
+	process, endpoint := fixture.start(t, "127.0.0.1:0", 15*time.Second, "--trigger", "github:github:"+seed)
+	core := fixture.await(t, endpoint, "ready", "").Core
+	coreToken := strings.TrimSpace(readFixtureFile(t, filepath.Join(fixture.dir, "deployment", "core", "credentials", "triggers.token")))
+	egressClient := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{}}
+	t.Cleanup(egressClient.CloseIdleConnections)
+	requests := []struct {
+		method, uri, body string
+		status            int
+	}{
+		{http.MethodGet, "/user", "", http.StatusOK},
+		{http.MethodPost, "/graphql", query, http.StatusOK},
+		{http.MethodPost, commentPath, comment, http.StatusCreated},
+	}
+	forward := func(frame corehttp.GitHubEgressRequest, auth string, status int, upstreamStatus string) {
+		t.Helper()
+		payload, err := json.Marshal(frame)
+		require.NoError(t, err)
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+corehttp.GitHubEgressPath, bytes.NewReader(payload))
+		require.NoError(t, err)
+		request.GetBody = nil
+		request.Header.Set("Authorization", "Bearer "+auth)
+		response, err := egressClient.Do(request)
+		require.NoError(t, err)
+		defer response.Body.Close()
+		_, err = io.Copy(io.Discard, response.Body)
+		require.NoError(t, err)
+		require.Equal(t, status, response.StatusCode, "%s %s", frame.Method, frame.URI)
+		require.Equal(t, upstreamStatus, response.Header.Get(corehttp.GitHubEgressStatus))
+	}
+	frameFor := func(path, token string) corehttp.GitHubEgressRequest {
+		t.Helper()
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		return corehttp.GitHubEgressRequest{Token: token, File: corehttp.OpenedCredentialFileID(info), PathHash: sha256.Sum256([]byte(path))}
+	}
+	reused := frameFor(reusedPath, supervisorTestToken)
+	for _, request := range requests {
+		reused.Method, reused.URI, reused.Body = request.method, request.uri, []byte(request.body)
+		forward(reused, coreToken, http.StatusForbidden, "")
+		require.Zero(t, providerCalls.Load(), "refused %s %s reached the provider", request.method, request.uri)
+	}
+	const triggerPath = supervisor.APIPrefix + "/components/triggers/github"
+	awaitSupervisorTrigger(t, fixture, endpoint, "github", "backoff", "")
+	require.Eventually(t, func() bool {
+		logs, _ := os.ReadFile(process.logs)
+		return bytes.Contains(logs, []byte("github_credential_reuses_supervisor"))
+	}, 5*time.Second, 20*time.Millisecond, "standard startup must use the same refusal")
+	status, _ := supervisorConfigRequest(t, fixture, endpoint, http.MethodPost, triggerPath+"/stop", supervisorTestToken, "", nil)
+	require.Equal(t, http.StatusAccepted, status)
+	awaitSupervisorTrigger(t, fixture, endpoint, "github", "stopped", "")
+	allowed := frameFor(independentPath, independent)
+	allowed.Method, allowed.URI = http.MethodGet, "/user"
+	forward(allowed, supervisorTestToken, http.StatusNotFound, "")
+	require.Zero(t, providerCalls.Load(), "the management bearer was forwarded")
+	for index, request := range requests {
+		allowed.Method, allowed.URI, allowed.Body = request.method, request.uri, []byte(request.body)
+		forward(allowed, coreToken, http.StatusOK, strconv.Itoa(request.status))
+		require.EqualValues(t, index+1, providerCalls.Load())
+	}
+	require.Equal(t, core, fixture.await(t, endpoint, "ready", "").Core)
+	stopSupervisorFixture(t, process, endpoint)
+	requireCoreReaped(t, core)
+	logs := readFixtureFile(t, process.logs)
+	require.False(t, strings.Contains(logs, supervisorTestToken) || strings.Contains(logs, independent) || strings.Contains(logs, coreToken),
+		"credential value found in logs")
+}
 
 func TestSupervisorGitHubRejectsEffectiveMASSCredential(t *testing.T) {
 	fixture := newSupervisorFixture(t)

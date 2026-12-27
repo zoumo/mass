@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -61,10 +60,8 @@ func (s *Server) githubEgress(api *httpAPI, w http.ResponseWriter, r *http.Reque
 	_ = connection.SetWriteDeadline(deadline)
 	defer connection.SetReadDeadline(time.Time{})
 	defer connection.SetWriteDeadline(time.Time{})
-	var input corehttp.GitHubEgressRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, corehttp.GitHubEgressRequestBytes))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF ||
+	input, err := corehttp.DecodeGitHubEgressRequest(w, r)
+	if err != nil ||
 		input.Token == "" || strings.ContainsFunc(input.Token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) ||
 		input.File == (corehttp.CredentialFileID{}) || len(input.Body) > corehttp.GitHubEgressBodyBytes ||
 		!githubEgressTarget(input.Method, input.URI) {

@@ -325,6 +325,8 @@ func TestGitHubOutboxManagedEgressOutcomes(t *testing.T) {
 				posts.Add(1)
 				w.Header().Set(corehttp.GitHubEgressStatus, "503")
 				w.WriteHeader(http.StatusOK)
+			case 5:
+				w.WriteHeader(http.StatusForbidden)
 			}
 		default:
 			t.Error("unexpected upstream operation")
@@ -381,6 +383,11 @@ func TestGitHubOutboxManagedEgressOutcomes(t *testing.T) {
 	mode.Store(4)
 	item.ID = "provider-unavailable"
 	deliver("unknown", githubOutboxUnknownCode, githubOutboxUnknown, 3)
+	mode.Store(5)
+	item.ID = "management-credential"
+	deliver("permanent_failure", errGitHubManagementCredentialReuse.Error(), githubOutboxRejected, 3)
+	mode.Store(1)
+	deliver("permanent_failure", errGitHubManagementCredentialReuse.Error(), githubOutboxRejected, 3)
 }
 
 func TestGitHubOutboxLookupRequestDeadlines(t *testing.T) {
