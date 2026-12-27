@@ -58,10 +58,6 @@ type componentIntent struct {
 	CleanupBlocked bool              `json:"cleanupBlocked,omitempty"`
 }
 
-func RecordWatchdogSettlement(dir, generation string) error {
-	return recordSettlement(dir, watchdogSettlementFile, generation)
-}
-
 var triggerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 
 func ValidTriggerID(id string) bool { return triggerIDPattern.MatchString(id) }
@@ -71,46 +67,7 @@ func validTriggerSpec(id string, spec TriggerSpec) bool {
 		filepath.IsAbs(spec.Seed) && filepath.Clean(spec.Seed) == spec.Seed
 }
 
-type settlement struct {
-	Generation string `json:"generation"`
-	PID        int    `json:"pid"`
-}
-
-func RecordCoreSettlement(dir, generation string) error {
-	return recordSettlement(dir, settlementFile, generation)
-}
-
-func RecordTriggerSettlement(dir, id, generation string) error {
-	if !ValidTriggerID(id) {
-		return errors.New("invalid Trigger settlement identity")
-	}
-	return recordSettlement(dir, triggerSettlementFile(id), generation)
-}
-
 func triggerSettlementFile(id string) string { return "trigger-" + id + "-settled.json" }
-
-func recordSettlement(dir, name, generation string) error {
-	if !filepath.IsAbs(dir) || !generationPattern.MatchString(generation) {
-		return errors.New("invalid component settlement identity")
-	}
-	return saveJSON(dir, name, settlement{Generation: generation, PID: os.Getpid()})
-}
-
-func settledGeneration(dir, name, generation string) bool {
-	path := filepath.Join(dir, name)
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 1024 || info.Mode().Perm() != 0o600 {
-		return false
-	}
-	stat := info.Sys().(*syscall.Stat_t)
-	if stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
-		return false
-	}
-	data, err := os.ReadFile(path)
-	var record settlement
-	return err == nil && json.Unmarshal(data, &record) == nil && record.Generation == generation &&
-		record.PID > 1 && errors.Is(syscall.Kill(record.PID, 0), syscall.ESRCH)
-}
 
 func openState(dir string, create bool, inventory map[string]TriggerSpec, watchdog bool) (_ intent, _ *os.File, result error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {

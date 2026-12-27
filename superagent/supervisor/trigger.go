@@ -23,19 +23,18 @@ type TriggerStatus struct {
 }
 
 type componentSlot struct {
-	role       string
-	id         string
-	settlement string
-	operation  sync.Mutex
-	status     CoreStatus
-	route      *coreRoute
-	cancel     context.CancelFunc
-	wake       chan struct{}
-	done       chan struct{}
+	role      string
+	id        string
+	operation sync.Mutex
+	status    CoreStatus
+	route     *coreRoute
+	cancel    context.CancelFunc
+	wake      chan struct{}
+	done      chan struct{}
 }
 
-func newComponentSlot(role, id, settlement string, desired componentIntent) *componentSlot {
-	slot := &componentSlot{role: role, id: id, settlement: settlement, status: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1), done: make(chan struct{})}
+func newComponentSlot(role, id string, desired componentIntent) *componentSlot {
+	slot := &componentSlot{role: role, id: id, status: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	if desired.Unsettled != "" {
 		slot.status = CoreStatus{State: "blocked", Generation: desired.Unsettled, Reason: "cleanup_unknown"}
 	}
@@ -183,7 +182,7 @@ func (s *service) reconcileComponent(life context.Context, slot *componentSlot) 
 		}
 		record := s.componentIntent(slot)
 		if s.fatal == nil && record.Unsettled != "" && !record.CleanupBlocked {
-			if settledGeneration(s.config.StateDir, slot.settlement, record.Unsettled) {
+			if recoverLaunch(s.config.StateDir, s.intent.DeploymentID, slotKey{Role: slot.role, ID: slot.id}, record.Unsettled) {
 				record.Unsettled = ""
 				s.persistComponent(slot, record, s.intent.Revision)
 				s.mu.Unlock()
@@ -269,7 +268,7 @@ func (s *service) runComponent(cycle context.Context, slot *componentSlot, failu
 	}
 	s.mu.Lock()
 	saved := false
-	if startup.Err() == nil && s.fatal == nil {
+	if startup.Err() == nil && s.prepareLaunch(slotKey{Role: slot.role, ID: slot.id}, generation) {
 		record := s.componentIntent(slot)
 		record.Unsettled = generation
 		saved = s.persistComponent(slot, record, s.intent.Revision)

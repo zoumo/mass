@@ -59,9 +59,6 @@ func newWatchdogServe(managed bool) *cobra.Command {
 					options.CoreOrigin, options.EvidenceToken, options.ControlToken = input.Origin, input.EvidenceToken, input.ControlToken
 					options.MassEndpoint, options.MassSocket, options.MassBinding = input.Mass.Endpoint, input.Mass.Socket, input.Mass.Binding
 					massTokenFile = input.Mass.TokenFile
-					parent.OnSettled(func() error {
-						return supervisor.RecordWatchdogSettlement(filepath.Dir(options.StateDir), options.Generation)
-					})
 				} else {
 					options.EvidenceToken, err = coreserver.ReadOperatorToken(evidenceFile)
 					if err != nil {
@@ -80,10 +77,23 @@ func newWatchdogServe(managed bool) *cobra.Command {
 				}
 				output := cmd.OutOrStdout()
 				if parent != nil {
-					if err := parent.Check(); err != nil {
-						return err
+					lock := filepath.Join(options.StateDir, watchdog.InstanceLock)
+					if err := supervisor.LockManagedComponent(parent, filepath.Dir(options.StateDir), "watchdog", "", options.Generation, lock); err != nil {
+						if ctx.Err() != nil {
+							return err
+						}
+						status := "configuration_unavailable"
+						if errors.Is(err, childproc.ErrLockHeld) {
+							status = "slot_conflict"
+						}
+						return errors.Join(err, json.NewEncoder(parent.Output(output)).Encode(watchdog.Ready{Generation: options.Generation, Status: status}))
 					}
-					options.AcquireLock = parent.Lock
+					options.AcquireLock = func(path string) error {
+						if path != lock {
+							return errors.New("Watchdog state and slot lock do not match")
+						}
+						return parent.Check()
+					}
 					output = parent.Output(output)
 				}
 				listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listen)

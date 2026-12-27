@@ -198,6 +198,12 @@ func TestSupervisorCoreRejectsLostParentBeforeAdmission(t *testing.T) {
 	awaitManagedExit(t, starting.PID)
 	require.ErrorIs(t, syscall.Kill(-starting.PID, 0), syscall.ESRCH)
 	require.NoFileExists(t, fixture.coreLock())
+	require.NoFileExists(t, filepath.Join(fixture.dir, "deployment", "core-config.json"))
+	proofPath := filepath.Join(fixture.dir, "deployment", "core-settled.json")
+	var proof struct{ Phase string }
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, proofPath)), &proof))
+	require.Equal(t, "prepared", proof.Phase, "the orphan must not have been admitted or written a settlement")
+	require.NoError(t, os.Remove(proofPath))
 
 	fixture.childEnv = nil
 	replacement, sameEndpoint := fixture.start(t, strings.TrimPrefix(endpoint, "http://"), 15*time.Second)
@@ -209,6 +215,80 @@ func TestSupervisorCoreRejectsLostParentBeforeAdmission(t *testing.T) {
 	require.NoError(t, replacement.cmd.Process.Signal(syscall.SIGTERM))
 	require.Error(t, replacement.wait(t))
 	require.True(t, managedLockAvailable(filepath.Join(fixture.dir, "deployment", ".supervisor.lock")))
+	fixture.checkMassd(t)
+}
+
+func TestSupervisorCoreRecoversWhenParentDiesBeforeFork(t *testing.T) {
+	fixture := newSupervisorFixture(t)
+	fixture.binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.NotEmpty(t, fixture.binary, "provide the instrumented Core binary")
+	const stage = "core_launch_persisted_before_fork"
+	gate := t.TempDir()
+	fixture.childEnv = []string{"SUPERAGENT_TEST_GATE_STAGE=" + stage, "SUPERAGENT_TEST_GATE_DIR=" + gate}
+	process, endpoint := fixture.start(t, "127.0.0.1:0", 15*time.Second)
+	relay := observeSupervisorRelay(t, process)
+	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	require.True(t, awaitFixtureFile(ctx, filepath.Join(gate, stage)))
+	starting := fixture.await(t, endpoint, "starting", "")
+	require.Zero(t, starting.Core.PID)
+	stateDir := filepath.Join(fixture.dir, "deployment")
+	var persisted struct{ UnsettledGeneration string }
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, filepath.Join(stateDir, "deployment.json"))), &persisted))
+	require.Equal(t, starting.Core.Generation, persisted.UnsettledGeneration)
+	require.NoFileExists(t, fixture.coreLock())
+
+	killManagedSupervisor(t, process)
+	awaitManagedExit(t, relay.pid)
+	requireLifecycleGroupsGone(t, process.cmd.Process.Pid, relay.pid)
+	require.NoFileExists(t, fixture.coreLock())
+
+	fixture.childEnv = nil
+	replacement, sameEndpoint := fixture.start(t, strings.TrimPrefix(endpoint, "http://"), 15*time.Second)
+	require.Equal(t, endpoint, sameEndpoint)
+	ready := fixture.await(t, endpoint, "ready", starting.Core.Generation)
+	require.Equal(t, starting.DeploymentID, ready.DeploymentID)
+	require.Equal(t, starting.Revision, ready.Revision)
+	stopSupervisorFixture(t, replacement, endpoint)
+	requireCoreReaped(t, ready.Core)
+	requireDeploymentReleased(t, stateDir, endpoint)
+	fixture.checkMassd(t)
+}
+
+func TestSupervisorCoreRecoversBeforeLateUnadmittedChildResumes(t *testing.T) {
+	fixture := newSupervisorFixture(t)
+	fixture.binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.NotEmpty(t, fixture.binary, "provide the instrumented Core binary")
+	const stage = "core_before_parent_check"
+	gate := t.TempDir()
+	release := filepath.Join(gate, "release")
+	fixture.childEnv = []string{"SUPERAGENT_TEST_GATE_STAGE=" + stage, "SUPERAGENT_TEST_GATE_DIR=" + gate}
+	process, endpoint := fixture.start(t, "127.0.0.1:0", 15*time.Second)
+	relay := observeSupervisorRelay(t, process)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	require.True(t, awaitFixtureFile(ctx, filepath.Join(gate, stage)))
+	starting := fixture.await(t, endpoint, "starting", "").Core
+	observeOrphanCandidate(t, process, starting.PID, process.cmd.Process.Pid, starting.PID, " __managed-core ")
+	t.Cleanup(func() { corefixture.WriteFile(t, release, "released") })
+	require.NoFileExists(t, fixture.coreLock())
+	killManagedSupervisor(t, process)
+	awaitManagedExit(t, relay.pid)
+
+	fixture.childEnv = nil
+	replacement, sameEndpoint := fixture.start(t, strings.TrimPrefix(endpoint, "http://"), 15*time.Second)
+	require.Equal(t, endpoint, sameEndpoint)
+	ready := fixture.await(t, endpoint, "ready", starting.Generation).Core
+	require.NoError(t, syscall.Kill(starting.PID, 0), "the old unadmitted process must still be paused")
+	corefixture.WriteFile(t, release, "released")
+	awaitManagedExit(t, starting.PID)
+	requireCoreReaped(t, starting)
+	require.Equal(t, ready.Generation, fixture.await(t, endpoint, "ready", "").Core.Generation)
+	stopSupervisorFixture(t, replacement, endpoint)
+	requireCoreReaped(t, ready)
+	requireLifecycleGroupsGone(t, process.cmd.Process.Pid, relay.pid)
+	requireDeploymentReleased(t, filepath.Join(fixture.dir, "deployment"), endpoint)
 	fixture.checkMassd(t)
 }
 

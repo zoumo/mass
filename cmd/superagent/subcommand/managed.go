@@ -116,10 +116,9 @@ func runSupervisedCore(ctx context.Context, cmd *cobra.Command, parent *childpro
 	if err := parent.Check(); err != nil {
 		return err
 	}
-	parent.OnSettled(func() error {
-		return supervisor.RecordCoreSettlement(filepath.Dir(coreDir), generation)
+	component, err := coreserver.OpenComponentConfig(coreDir, source, input.Seed, origin, func(path string) error {
+		return supervisor.LockManagedComponent(parent, filepath.Dir(coreDir), "core", "", generation, path)
 	})
-	component, err := coreserver.OpenComponentConfig(coreDir, source, input.Seed, origin, parent.Lock)
 	if errors.Is(err, childproc.ErrLockHeld) {
 		return errors.Join(err, coreStartupStatus(cmd, parent, generation, "slot_conflict"))
 	}

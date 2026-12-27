@@ -35,7 +35,7 @@ func build() error {
 	}
 	defer os.RemoveAll(dir)
 	files := make(map[string]string)
-	for _, name := range []string{"store", "storage", "routing_admission", "routing_route", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_mutation", "scheduledtask_runtime", "outbox_channel", "component", "supervisor", "managed"} {
+	for _, name := range []string{"store", "storage", "routing_admission", "routing_route", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_mutation", "scheduledtask_runtime", "outbox_channel", "component", "supervisor", "managed", "supervisor_reconcile"} {
 		path := filepath.Join(superagent, "core", "pkg", "server", name+".go")
 		if name == "store" {
 			path = filepath.Join(superagent, "core", "pkg", "server", "core_store.go")
@@ -63,6 +63,9 @@ func build() error {
 		}
 		if name == "supervisor" || name == "managed" {
 			path = filepath.Join(root, "cmd", "superagent", "subcommand", name+".go")
+		}
+		if name == "supervisor_reconcile" {
+			path = filepath.Join(superagent, "supervisor", "supervisor.go")
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -104,6 +107,8 @@ func instrument(name, source string) string {
 		source = strings.ReplaceAll(source, now, "faults.Now(\"SUPERAGENT_TEST_"+env+"_CLOCK\")")
 	}
 	switch name {
+	case "supervisor_reconcile":
+		before("handle, err := childproc.Start(startup, spec)", `faults.PauseAt("core_launch_persisted_before_fork")`)
 	case "component":
 		replace("newGitHubAPI(githubAPIOrigin,", "newGitHubAPI(faults.GitHubOrigin(),")
 	case "supervisor":

@@ -109,10 +109,10 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 		triggers: make(map[string]*componentSlot, len(intent.Triggers)),
 	}
 	for id, desired := range intent.Triggers {
-		service.triggers[id] = newComponentSlot("trigger", id, triggerSettlementFile(id), desired.componentIntent)
+		service.triggers[id] = newComponentSlot("trigger", id, desired.componentIntent)
 	}
 	if intent.Watchdog != nil {
-		service.watchdog = newComponentSlot("watchdog", "", watchdogSettlementFile, *intent.Watchdog)
+		service.watchdog = newComponentSlot("watchdog", "", *intent.Watchdog)
 	}
 	if intent.Unsettled != "" {
 		service.core = CoreStatus{State: "blocked", Generation: intent.Unsettled, Reason: "cleanup_unknown"}
@@ -203,12 +203,27 @@ func (s *service) snapshot() Status {
 
 func (s *service) persist(next intent) bool {
 	if err := saveState(s.config.StateDir, next); err != nil {
-		s.fatal = fmt.Errorf("persist deployment intent: %w", err)
-		s.core = CoreStatus{State: "blocked", Generation: s.intent.Unsettled, Reason: "state_unavailable"}
-		s.stopDependents()
+		s.failPersistence(fmt.Errorf("persist deployment intent: %w", err))
 		return false
 	}
 	s.intent = next
+	return true
+}
+
+func (s *service) failPersistence(err error) {
+	s.fatal = err
+	s.core = CoreStatus{State: "blocked", Generation: s.intent.Unsettled, Reason: "state_unavailable"}
+	s.stopDependents()
+}
+
+func (s *service) prepareLaunch(slot slotKey, generation string) bool {
+	if s.fatal != nil {
+		return false
+	}
+	if err := prepareLaunch(s.config.StateDir, s.intent.DeploymentID, slot, generation); err != nil {
+		s.failPersistence(fmt.Errorf("persist pending launch: %w", err))
+		return false
+	}
 	return true
 }
 
@@ -285,7 +300,7 @@ func (s *service) reconcile(ctx context.Context) {
 		s.mu.Lock()
 		revision := s.coreRevision
 		if s.fatal == nil && s.intent.Unsettled != "" && !s.intent.CleanupBlocked {
-			if settledGeneration(s.config.StateDir, settlementFile, s.intent.Unsettled) {
+			if recoverLaunch(s.config.StateDir, s.intent.DeploymentID, slotKey{Role: "core"}, s.intent.Unsettled) {
 				next := s.intent
 				next.Unsettled = ""
 				s.persist(next)
@@ -367,7 +382,7 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 	}
 	next := s.intent
 	next.Unsettled = generation
-	saved := s.persist(next)
+	saved := s.prepareLaunch(slotKey{Role: "core"}, generation) && s.persist(next)
 	s.mu.Unlock()
 	if !saved {
 		return
