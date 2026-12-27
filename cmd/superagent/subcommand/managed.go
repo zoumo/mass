@@ -39,6 +39,7 @@ func newCore(managed bool) *cobra.Command {
 	var config string
 	var parentPID int
 	var composed bool
+	var shared bool
 	var statusSocket string
 	var statusTriggers []string
 	var watchdogInterval time.Duration
@@ -67,6 +68,9 @@ func newCore(managed bool) *cobra.Command {
 			if parent != nil {
 				loaded.AcquireDataLock = parent.Lock
 			}
+			if err := resolveMassd(ctx, &loaded, shared, composed); err != nil {
+				return err
+			}
 			return runCore(ctx, cmd, loaded, parent)
 		})
 	}}
@@ -80,6 +84,8 @@ func newCore(managed bool) *cobra.Command {
 		command.Flags().StringVar(&statusSocket, "compose-status-socket", "", "Private Compose status socket")
 		command.Flags().StringArrayVar(&statusTriggers, "compose-status-trigger", nil, "Trigger managed by Compose")
 		command.Flags().DurationVar(&watchdogInterval, "compose-watchdog-interval", 0, "Wait between Watchdog checks")
+	} else {
+		command.Flags().BoolVar(&shared, "shared-massd", false, "Discover or start the current user's shared massd")
 	}
 	return command
 }

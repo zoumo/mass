@@ -37,6 +37,7 @@ type ClientInfo struct {
 // Options are required assembly choices for one client.
 type Options struct {
 	SocketPath                string
+	ExpectedServerVersion     string
 	WriteTimeout              time.Duration
 	SubscriptionQueueCapacity int
 	ChatSubscriptionQueueWait time.Duration
@@ -51,6 +52,7 @@ type Client struct {
 	serverURL                 string
 	token                     string
 	socketPath                string
+	expectedServerVersion     string
 	connect                   StreamConnector
 	writeTimeout              time.Duration
 	subscriptionQueueCapacity int
@@ -130,6 +132,7 @@ func newClient(opts Options) (*Client, error) {
 		return nil, errors.New("client chat subscription queue wait cannot be negative")
 	}
 	return &Client{
+		expectedServerVersion:     opts.ExpectedServerVersion,
 		writeTimeout:              opts.WriteTimeout,
 		subscriptionQueueCapacity: opts.SubscriptionQueueCapacity,
 		chatSubscriptionQueueWait: opts.ChatSubscriptionQueueWait,
@@ -186,6 +189,10 @@ func (c *Client) initializeConnection(
 	if result.ProtocolVersion != rpcwire.Version {
 		_ = conn.Close()
 		return fmt.Errorf("unsupported MASS protocol version %q (expected %q)", result.ProtocolVersion, rpcwire.Version)
+	}
+	if c.expectedServerVersion != "" && result.ServerInfo.Version != c.expectedServerVersion {
+		_ = conn.Close()
+		return errors.New("MASS server version does not match the configured instance")
 	}
 	if owned {
 		c.mu.Lock()

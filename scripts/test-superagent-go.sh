@@ -17,6 +17,7 @@ time {
   go build -race -o "$test_bin/live-config-peer-race" ./massd/tests/testdata/integration/live-config-peer
   go build -o "$test_bin/claude-mcp-peer" ./superagent/tests/testdata/claude-mcp-peer
   mkdir -p "$test_bin/mass-integration/fixtures"
+  go build -o "$test_bin/mass-integration/massd" ./cmd/massd
   go build -o "$test_bin/mass-integration/massctl" ./cmd/massctl
   go build -o "$test_bin/mass-integration/fixtures/lifecycle-peer" ./massd/tests/testdata/integration/lifecycle-peer
   go build -o "$test_bin/mass-integration/fixtures/ticket14-recovery-peer" ./massd/tests/testdata/integration/ticket14-recovery-peer

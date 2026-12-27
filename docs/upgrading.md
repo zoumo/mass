@@ -4,6 +4,23 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Upgrade the per-user shared instance
+
+1. Drain Sessions and stop all consumers that can launch the shared daemon.
+   With the installed old binary, run `massd shared stop`. Do not proceed
+   if shutdown cannot be confirmed; check `~/.massd/run/massd.log`.
+2. Back up `~/.massd/data` (including its ownership marker) and any native
+   Agent state needed to resume Sessions. Save both old executables.
+3. Install the new companion `massd` and `superagent` together, restart
+   one consumer, and verify its MASS status and the saved Runtime and
+   Session identities before starting other consumers.
+4. To roll back a failed upgrade, stop the new instance with its matching
+   binary, then restore the matching old binaries and the verified backup.
+   Do not delete an unknown socket or lock to force a takeover.
+
+Older embedded or standalone data is not imported by shared discovery.
+Any transfer from a different data layout is an external operation.
+
 ## Upgrade MASS JSON-RPC from v3 to v4
 
 Upgrade massd and its clients, including massctl and Superagent Core, together.
