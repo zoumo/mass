@@ -47,6 +47,9 @@ func (a *githubAPI) notificationPage(ctx context.Context, since time.Time, page,
 	}
 	res, err := a.http.Do(req)
 	if err != nil {
+		if errors.Is(err, errGitHubCredentialReuse) {
+			return nil, 0, 0, errGitHubCredentialReuse
+		}
 		if ctx.Err() != nil {
 			return nil, 0, 0, ctx.Err()
 		}

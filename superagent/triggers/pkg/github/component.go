@@ -1,15 +1,20 @@
 package github
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"time"
 
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
+	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 	"github.com/zoumo/mass/superagent/triggers/pkg/managed"
 )
 
@@ -109,6 +114,9 @@ func (c Component) connect(ctx context.Context) (githubConfig, *githubAPI, *core
 	}
 	const timeout = 5 * time.Second
 	api := newGitHubAPI(githubAPIOrigin, token, timeout)
+	if c.control != nil {
+		api.checkCredential = supervisedGitHubCredentialCheck(g.CoreEndpoint, coreToken, token, c.Describe().UpstreamTokenFile)
+	}
 	id, err := api.accountID(ctx)
 	if err != nil {
 		return g, nil, nil, fmt.Errorf("cannot identify GitHub account: %w", err)
@@ -119,4 +127,32 @@ func (c Component) connect(ctx context.Context) (githubConfig, *githubAPI, *core
 		return g, nil, nil, err
 	}
 	return g, api, core, nil
+}
+
+func supervisedGitHubCredentialCheck(origin, coreToken, upstreamToken, tokenFile string) func(context.Context) error {
+	client := trigger.HTTPClient(time.Second)
+	tokenDigest := sha256.Sum256([]byte(upstreamToken))
+	pathDigest := sha256.Sum256([]byte(tokenFile))
+	digests := append(tokenDigest[:], pathDigest[:]...)
+	unavailable := errors.New("github_core_credential_check_unavailable")
+	return func(ctx context.Context) error {
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+corehttp.GitHubCredentialPath, bytes.NewReader(digests))
+		if err != nil {
+			return unavailable
+		}
+		request.Header.Set("Authorization", "Bearer "+coreToken)
+		response, err := client.Do(request)
+		if err != nil {
+			return unavailable
+		}
+		defer response.Body.Close()
+		switch response.StatusCode {
+		case http.StatusNoContent:
+			return nil
+		case http.StatusConflict:
+			return errGitHubCredentialReuse
+		default:
+			return unavailable
+		}
+	}
 }

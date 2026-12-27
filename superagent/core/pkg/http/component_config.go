@@ -1,6 +1,7 @@
 package http
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,8 @@ const (
 	MaxConfigBytes        = 1 << 20
 	ComponentConfigPath   = "/internal/supervisor/core/config"
 	ExecutionConfigPath   = "/internal/supervisor/core/execution-config"
+	GitHubCredentialPath  = "/internal/supervisor/core/github-credential-check"
+	GitHubCredentialSize  = 2 * sha256.Size
 	WatchdogMASSPath      = "/internal/supervisor/core/watchdog-mass"
 	WatchdogBindingHeader = "X-Superagent-Watchdog-Mass-Binding"
 )

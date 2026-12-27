@@ -1,17 +1,22 @@
 package supervisor
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	mathrand "math/rand/v2"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/zoumo/mass/internal/childproc"
+	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
 )
 
@@ -100,6 +105,56 @@ func (s *service) finishDrain() {
 func (s *service) triggerSnapshot(id string, slot *componentSlot) TriggerStatus {
 	desired := s.intent.Triggers[id]
 	return TriggerStatus{CoreStatus: slot.snapshot(), Kind: desired.Kind, Enabled: desired.Enabled}
+}
+
+func (s *service) checkGitHubCredential(w http.ResponseWriter, request *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if request.Method != http.MethodPost || !strings.EqualFold("http://"+request.Host, s.origin) ||
+		request.Header.Get("Origin") != "" || request.Header.Get("Sec-Fetch-Site") != "" {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	s.mu.Lock()
+	route := s.route
+	s.mu.Unlock()
+	if route == nil || !route.active() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	digest, err := io.ReadAll(http.MaxBytesReader(w, request.Body, corehttp.GitHubCredentialSize))
+	if err != nil || len(digest) != corehttp.GitHubCredentialSize {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithCancel(request.Context())
+	defer cancel()
+	defer context.AfterFunc(route.ctx, cancel)()
+	check, err := http.NewRequestWithContext(ctx, http.MethodPost, route.target+corehttp.GitHubCredentialPath, bytes.NewReader(digest))
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	check.Host = request.Host
+	check.Header.Set("Authorization", request.Header.Get("Authorization"))
+	response, err := route.transport.RoundTrip(check)
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	defer response.Body.Close()
+	s.mu.Lock()
+	current := s.route == route && route.active()
+	s.mu.Unlock()
+	if !current {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	switch response.StatusCode {
+	case http.StatusNoContent, http.StatusConflict, http.StatusNotFound:
+		w.WriteHeader(response.StatusCode)
+	default:
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
 }
 
 func (slot *componentSlot) snapshot() CoreStatus {
