@@ -30,6 +30,7 @@ func main() {
 func runReplay() error {
 	claimedSessionID := uuid.NewString()
 	assignedSessionID := ""
+	resumeID := ""
 	claiming := clipeer.AwaitingClaim()
 	for _, arg := range os.Args[1:] {
 		if value, ok := strings.CutPrefix(arg, "--session-id="); ok {
@@ -37,6 +38,7 @@ func runReplay() error {
 		}
 		if value, ok := strings.CutPrefix(arg, "--resume="); ok {
 			assignedSessionID = value
+			resumeID = value
 		}
 	}
 	if claiming {
@@ -189,6 +191,9 @@ func runReplay() error {
 	} else if !errors.Is(err, io.EOF) {
 		return err
 	}
+	if path := os.Getenv("CLAUDE_LINKED_REPLAY_CLOSED"); path != "" {
+		return os.WriteFile(path, fmt.Appendf(nil, "%d %s\n", os.Getpid(), resumeID), 0o600)
+	}
 	return nil
 }
 
@@ -201,7 +206,7 @@ func acknowledgePromptTrace(frame map[string]any, output *json.Encoder) error {
 	want := map[string]any{
 		"type": "control_request", "request_id": id,
 		"request": map[string]any{
-			"subtype": "apply_flag_settings",
+			"subtype":  "apply_flag_settings",
 			"settings": map[string]any{"env": map[string]any{"TRACEPARENT": parent, "TRACESTATE": ""}},
 		},
 	}
@@ -210,7 +215,7 @@ func acknowledgePromptTrace(frame map[string]any, output *json.Encoder) error {
 		return errors.New("expected sampled prompt trace settings")
 	}
 	return output.Encode(map[string]any{
-		"type": "control_response",
+		"type":     "control_response",
 		"response": map[string]any{"request_id": id, "subtype": "success", "response": map[string]any{}},
 	})
 }

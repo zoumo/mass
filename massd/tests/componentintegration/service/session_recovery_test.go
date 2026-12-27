@@ -473,6 +473,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 	for _, tc := range []struct {
 		name, code, reason             string
 		result                         error
+		initialState                   events.SessionState
 		input, native, cleanup, status bool
 	}{
 		{name: "missing", code: "conflict", reason: runtime.ResumeReasonRecoveryMaterialMissing, result: missing},
@@ -483,7 +484,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 		{name: "material text without evidence", code: "conflict", reason: "native_open_failed", result: errors.Join(errors.New(runtime.ResumeReasonRecoveryMaterialMissing), runtime.ErrResourcesReleased)},
 		{name: "reserved provider reason without evidence", code: "conflict", reason: "native_open_failed", result: errors.Join(&runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonRecoveryMaterialMissing}, runtime.ErrResourcesReleased)},
 		{name: "missing with unsettled status", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, status: true},
-		{name: "missing with unsettled cleanup", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, native: true, cleanup: true},
+		{name: "missing with unsettled cleanup", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, initialState: "offline", native: true, cleanup: true},
 		{name: "released open failed before input", code: "conflict", reason: "native_open_failed", result: missing, input: true, native: true},
 		{name: "unknown restore without a handle", code: "outcome_unknown", reason: "operation_unconfirmed", result: errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "operation_unconfirmed"}, missing), input: true},
 		{name: "capacity after native dispatch", code: "conflict", reason: "native_open_failed", result: runtime.ErrResumeCapacity, native: true},
@@ -492,10 +493,14 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			ctx := s.T().Context()
 			name := "detached-" + uuid.NewString()
 			ref := resource.SessionRef{SessionID: name}
+			initialState := tc.initialState
+			if initialState == "" {
+				initialState = events.Unknown
+			}
 			original, err := s.meta.CreateSession(resource.Session{
 				Metadata: resource.Metadata{Namespace: "one", Name: name},
 				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
-				Status:   resource.SessionStatus{SessionID: name, State: events.Unknown},
+				Status:   resource.SessionStatus{SessionID: name, State: initialState},
 			})
 			s.Require().NoError(err)
 			s.d.onResume = func() error { return tc.result }
