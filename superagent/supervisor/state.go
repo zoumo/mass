@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	stateFile      = "deployment.json"
-	lockFile       = ".supervisor.lock"
-	settlementFile = "core-settled.json"
+	stateFile              = "deployment.json"
+	lockFile               = ".supervisor.lock"
+	settlementFile         = "core-settled.json"
+	watchdogSettlementFile = "watchdog-settled.json"
 )
 
 var generationPattern = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
@@ -29,6 +30,7 @@ type intent struct {
 	Unsettled      string                   `json:"unsettledGeneration,omitempty"`
 	CleanupBlocked bool                     `json:"cleanupBlocked,omitempty"`
 	Triggers       map[string]triggerIntent `json:"triggers,omitempty"`
+	Watchdog       *componentIntent         `json:"watchdog,omitempty"`
 }
 
 type TriggerSpec struct {
@@ -38,10 +40,18 @@ type TriggerSpec struct {
 
 type triggerIntent struct {
 	TriggerSpec
+	componentIntent
+}
+
+type componentIntent struct {
 	Enabled        bool              `json:"enabled"`
 	Restarts       map[string]uint64 `json:"restarts,omitempty"`
 	Unsettled      string            `json:"unsettledGeneration,omitempty"`
 	CleanupBlocked bool              `json:"cleanupBlocked,omitempty"`
+}
+
+func RecordWatchdogSettlement(dir, generation string) error {
+	return recordSettlement(dir, watchdogSettlementFile, generation)
 }
 
 var triggerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
@@ -94,7 +104,7 @@ func settledGeneration(dir, name, generation string) bool {
 		record.PID > 1 && errors.Is(syscall.Kill(record.PID, 0), syscall.ESRCH)
 }
 
-func openState(dir string, create bool, inventory map[string]TriggerSpec) (_ intent, _ *os.File, result error) {
+func openState(dir string, create bool, inventory map[string]TriggerSpec, watchdog bool) (_ intent, _ *os.File, result error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
 		return intent{}, nil, errors.New("state-dir must be a clean absolute path")
 	}
@@ -148,6 +158,9 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec) (_ int
 		if err != nil {
 			return intent{}, nil, err
 		}
+		if watchdog {
+			state.Watchdog = &componentIntent{Enabled: true}
+		}
 		return state, lock, saveState(dir, state)
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
@@ -170,26 +183,41 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec) (_ int
 		return intent{}, nil, errors.New("invalid Trigger inventory size")
 	}
 	for id, trigger := range state.Triggers {
-		if !validTriggerSpec(id, trigger.TriggerSpec) ||
-			(trigger.Unsettled != "" && !generationPattern.MatchString(trigger.Unsettled)) ||
-			(trigger.CleanupBlocked && trigger.Unsettled == "") {
+		if !validTriggerSpec(id, trigger.TriggerSpec) || !trigger.componentIntent.valid() {
 			return intent{}, nil, errors.New("invalid Trigger intent")
 		}
+	}
+	if state.Watchdog != nil && !state.Watchdog.valid() {
+		return intent{}, nil, errors.New("invalid Watchdog intent")
+	}
+	updated := false
+	if watchdog && state.Watchdog == nil {
+		if _, err := os.Lstat(filepath.Join(dir, "watchdog")); !errors.Is(err, os.ErrNotExist) {
+			return intent{}, nil, errors.New("refusing an existing unowned Watchdog directory")
+		}
+		state.Watchdog = &componentIntent{Enabled: true}
+		updated = true
 	}
 	if len(inventory) != 0 {
 		next, err := withTriggerInventory(dir, state, inventory)
 		if err != nil {
 			return intent{}, nil, err
 		}
-		if len(state.Triggers) == 0 {
-			next.Revision++
-			if err := saveState(dir, next); err != nil {
-				return intent{}, nil, err
-			}
-		}
+		updated = updated || len(state.Triggers) == 0
 		state = next
 	}
+	if updated {
+		state.Revision++
+		if err := saveState(dir, state); err != nil {
+			return intent{}, nil, err
+		}
+	}
 	return state, lock, nil
+}
+
+func (record componentIntent) valid() bool {
+	return (record.Unsettled == "" || generationPattern.MatchString(record.Unsettled)) &&
+		(!record.CleanupBlocked || record.Unsettled != "")
 }
 
 func withTriggerInventory(dir string, state intent, inventory map[string]TriggerSpec) (intent, error) {
@@ -230,7 +258,7 @@ func withTriggerInventory(dir string, state intent, inventory map[string]Trigger
 			}
 		}
 		seeds = append(seeds, info)
-		state.Triggers[id] = triggerIntent{TriggerSpec: spec, Enabled: true}
+		state.Triggers[id] = triggerIntent{TriggerSpec: spec, componentIntent: componentIntent{Enabled: true}}
 	}
 	return state, nil
 }

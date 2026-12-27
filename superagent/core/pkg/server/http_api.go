@@ -75,6 +75,7 @@ func (s *Server) newHTTPAPI() *httpAPI {
 	s.registerStatus(api)
 	s.registerMassd(api)
 	if s.config.ComponentConfig != nil {
+		router.Get(httppkg.WatchdogMASSPath, s.componentConfigHTTP)
 		router.Get(httppkg.ComponentConfigPath, s.componentConfigHTTP)
 		router.Put(httppkg.ComponentConfigPath, s.componentConfigHTTP)
 		router.Post(httppkg.ComponentConfigPath, s.componentConfigHTTP)

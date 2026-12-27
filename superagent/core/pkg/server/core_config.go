@@ -50,9 +50,11 @@ type Config struct {
 	SupervisorGeneration string                                         `mapstructure:"-"`
 	codeModeBinaryPath   string
 
-	ComponentConfig         *ComponentConfig `mapstructure:"-"`
-	ComponentConfigToken    string           `mapstructure:"-"`
-	ComponentConfigRevision uint64           `mapstructure:"-"`
+	ComponentConfig           *ComponentConfig `mapstructure:"-"`
+	ComponentConfigToken      string           `mapstructure:"-"`
+	ComponentConfigRevision   uint64           `mapstructure:"-"`
+	WatchdogEvidenceTokenFile string           `mapstructure:"watchdogEvidenceTokenFile"`
+	watchdogEvidenceToken     string
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -189,6 +191,7 @@ func loadConfig(path string, section io.Reader, supervisorOrigin string) (Config
 		return c, model.Problem("invalid_argument", "configuration contains unknown or invalid fields")
 	}
 	c.DataDir = resolve(c.DataDir)
+	c.WatchdogEvidenceTokenFile = resolve(c.WatchdogEvidenceTokenFile)
 	c.Features = features
 	c.RemoteComputer = remoteComputer
 	if c.RemoteComputer != nil {
@@ -337,6 +340,9 @@ func (c Config) String() string { return "superagent configuration" }
 
 // CheckCoreInputs validates credentials and query settings without opening Core state.
 func (c Config) CheckCoreInputs() error {
+	if err := c.loadWatchdogEvidenceToken(); err != nil {
+		return err
+	}
 	metrics, err := openMetricsQuery(c.MetricsQuery)
 	if err != nil {
 		return err

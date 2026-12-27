@@ -277,7 +277,11 @@ func claudePeer() error {
 				continue
 			}
 			subtype := request["subtype"].(string)
-			if err := out.Encode(clipeer.StartupReply(subtype, frame["request_id"])); err != nil {
+			reply := clipeer.StartupReply(subtype, frame["request_id"])
+			if servers, ok := request["mcpServers"].(map[string]any); subtype == "initialize" && ok && len(servers) > 0 {
+				reply = clipeer.MCPInitializeReply(frame["request_id"])
+			}
+			if err := out.Encode(reply); err != nil {
 				return err
 			}
 			if subtype == "initialize" {

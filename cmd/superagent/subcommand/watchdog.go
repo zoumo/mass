@@ -36,5 +36,6 @@ func newWatchdog() *cobra.Command {
 	}
 	operator.addFlags(cmd.Flags())
 	cmd.Flags().DurationVar(&timeout, "timeout", coreserver.WatchdogDefaultTimeout, "Time limit for a Watchdog check")
+	cmd.AddCommand(newWatchdogServe(false), newWatchdogRun(), newWatchdogConfig())
 	return cmd
 }

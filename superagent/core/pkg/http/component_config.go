@@ -8,9 +8,18 @@ import (
 )
 
 const (
-	MaxConfigBytes      = 1 << 20
-	ComponentConfigPath = "/internal/supervisor/core/config"
+	MaxConfigBytes        = 1 << 20
+	ComponentConfigPath   = "/internal/supervisor/core/config"
+	WatchdogMASSPath      = "/internal/supervisor/core/watchdog-mass"
+	WatchdogBindingHeader = "X-Superagent-Watchdog-Mass-Binding"
 )
+
+type WatchdogMASS struct {
+	Endpoint  string `json:"endpoint"`
+	Socket    string `json:"socket,omitempty"`
+	TokenFile string `json:"tokenFile,omitempty"`
+	Binding   string `json:"binding"`
+}
 
 type ConfigView struct {
 	ConfigYAML            string         `json:"configYaml"`
