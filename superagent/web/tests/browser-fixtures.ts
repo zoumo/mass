@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
+import { createConnection } from 'node:net'
 import { createInterface } from 'node:readline'
+import { setTimeout as delay } from 'node:timers/promises'
 import { test as base } from '@playwright/test'
 import { auditPort, corePort, routingPort } from './endpoints.mjs'
 
@@ -7,8 +9,49 @@ type Scenario = 'observer' | 'routing' | 'message-path' | 'issue-block' | 'sessi
   'native-chat' | 'disabled' | 'metrics' | 'traces' | 'both'
 type Endpoints = ReadonlyMap<Scenario, string>
 type Fixture = { endpoint: string; stop: () => Promise<void> }
+type StopResult = { reason: string; clean: boolean }
 
-async function startFixture(scenario: Scenario): Promise<Fixture> {
+function groupGone(pid: number): boolean {
+  try {
+    process.kill(-pid, 0)
+    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH'
+  }
+}
+
+function portClosed(port: number, timeout: number): Promise<boolean> {
+  return new Promise(resolve => {
+    const socket = createConnection({ host: '127.0.0.1', port })
+    const finish = (closed: boolean) => {
+      socket.destroy()
+      resolve(closed)
+    }
+    socket.once('connect', () => finish(false))
+    socket.once('error', error => finish((error as NodeJS.ErrnoException).code === 'ECONNREFUSED'))
+    socket.setTimeout(timeout, () => finish(false))
+  })
+}
+
+async function pendingRelease(pid: number, closed: () => boolean, ports: ReadonlySet<number>, timeout: number): Promise<string[]> {
+  const deadline = performance.now() + timeout
+  for (;;) {
+    const handlesClosed = closed()
+    const gone = groupGone(pid)
+    const known = [...ports]
+    const probeTimeout = Math.max(1, Math.min(200, Math.ceil(deadline - performance.now())))
+    const results = await Promise.all(known.map(port => portClosed(port, probeTimeout)))
+    const pending = [
+      ...(!handlesClosed ? ['fixture stdio still open'] : []),
+      ...(!gone ? [`process group ${pid} still present`] : []),
+      ...known.flatMap((port, index) => results[index] ? [] : [`listener 127.0.0.1:${port} not confirmed closed`]),
+    ]
+    if (pending.length === 0 || performance.now() >= deadline) return pending
+    await delay(Math.min(50, Math.max(0, deadline - performance.now())))
+  }
+}
+
+export async function startFixture(scenario: Scenario, { stopTimeout = 35000, releaseTimeout = 5000 } = {}): Promise<Fixture> {
   const executable = process.env.SUPERAGENT_BROWSER_FIXTURE
   if (!executable) throw new Error('Run browser tests via scripts/test-superagent-web.sh')
   const name = scenario === 'observer' ? 'TestObserverBrowserFixture' : 'TestRoutingObserverBrowserFixture'
@@ -32,34 +75,78 @@ async function startFixture(scenario: Scenario): Promise<Fixture> {
   child.once('spawn', () => record('start'))
   child.stderr.on('data', chunk => process.stderr.write(chunk))
   child.stdin.on('error', () => child.stdin.destroy())
-  let stopping = false
-  const killGroup = () => {
-    if (!child.pid) return
-    try {
-      process.kill(-child.pid, 'SIGKILL')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') process.stderr.write(String(error) + '\n')
-    }
+  const ports = new Set<number>()
+  const notePort = (value: string) => {
+    const port = Number(value)
+    if (Number.isInteger(port) && port > 0 && port <= 65535) ports.add(port)
   }
-  const closed = new Promise<{ reason: string; clean: boolean }>(resolve => {
-    let startupError: Error | undefined
-    child.on('error', error => { startupError = error })
-    child.once('close', (code, signal) => {
-      const clean = stopping && code === 0
-      if (!clean) killGroup()
-      record(clean ? 'released' : 'failed')
-      resolve({ clean, reason: startupError?.message ?? (signal || `exit ${code}`) })
-    })
+  if (scenario === 'observer') notePort(corePort)
+  if (scenario === 'routing') {
+    notePort(routingPort)
+    notePort(auditPort)
+  }
+  let stopping = false
+  let closed = false
+  let forced = false
+  let complete!: (result: StopResult) => void
+  const finished = new Promise<StopResult>(resolve => { complete = resolve })
+  const forceStop = async (reason: string) => {
+    if (forced) return
+    forced = true
+    const pid = child.pid
+    let status = 'no fixture process spawned'
+    if (pid) {
+      let killError: string | undefined
+      try {
+        process.kill(-pid, 'SIGKILL')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') killError = String(error)
+      }
+      const pending = await pendingRelease(pid, () => closed, ports, releaseTimeout)
+      if (pending.length) {
+        if (killError) pending.push(killError)
+        status = `forced release unconfirmed: ${pending.join(', ')}`
+        if (!closed) {
+          child.stdin.destroy()
+          child.stdout.destroy()
+          child.stderr.destroy()
+          child.unref()
+        }
+      } else {
+        status = `forced release confirmed (process group ${pid}; loopback ports: ${[...ports].join(', ') || 'none known'})`
+      }
+    }
+    record('failed')
+    complete({ clean: false, reason: `${reason}; ${status}` })
+  }
+  let startupError: Error | undefined
+  child.on('error', error => { startupError = error })
+  child.once('exit', (code, signal) => {
+    if (!stopping || code !== 0) void forceStop(signal || `exit ${code}`)
+  })
+  child.once('close', (code, signal) => {
+    closed = true
+    if (forced) return
+    if (stopping && code === 0) {
+      record('released')
+      complete({ clean: true, reason: 'exit 0' })
+    } else {
+      void forceStop(startupError?.message ?? (signal || `exit ${code}`))
+    }
   })
   const ready = new Promise<string>(resolve => {
     createInterface({ input: child.stdout }).on('line', line => {
       process.stdout.write(line + '\n')
+      const listener = line.match(/browser fixture listener http:\/\/127\.0\.0\.1:(\d+)\b/)
+      if (listener) notePort(listener[1])
       const match = scenario === 'observer'
         ? line.match(/observer browser fixture ready at (http:\/\/127\.0\.0\.1:\d+)/)
         : scenario === 'routing'
           ? line.match(/routing browser fixture ready .* audit=(http:\/\/127\.0\.0\.1:\d+)/)
           : line.match(/routing browser fixture ready endpoint=(http:\/\/127\.0\.0\.1:\d+)/)
       if (match) {
+        notePort(new URL(match[1]).port)
+        if (forced) return
         record('ready')
         resolve(match[1])
       }
@@ -68,9 +155,9 @@ async function startFixture(scenario: Scenario): Promise<Fixture> {
   const stop = async () => {
     stopping = true
     child.stdin.end()
-    const timeout = setTimeout(killGroup, 35000)
+    const timeout = setTimeout(() => { void forceStop(`stop timed out after ${stopTimeout} ms`) }, stopTimeout)
     try {
-      const result = await closed
+      const result = await finished
       if (!result.clean) throw new Error(`Browser fixture ${scenario} failed to stop cleanly: ${result.reason}`)
     } finally {
       clearTimeout(timeout)
@@ -83,7 +170,7 @@ async function startFixture(scenario: Scenario): Promise<Fixture> {
   try {
     const endpoint = await Promise.race([
       ready, deadline,
-      closed.then(result => { throw new Error(`Browser fixture ${scenario} exited before ready: ${result.reason}`) }),
+      finished.then(result => { throw new Error(`Browser fixture ${scenario} exited before ready: ${result.reason}`) }),
     ])
     return { endpoint, stop }
   } catch (error) {

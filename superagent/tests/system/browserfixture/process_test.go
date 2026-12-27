@@ -32,7 +32,7 @@ func TestObserverBrowserFixture(t *testing.T) {
 	}
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(b), "127.0.0.1:0", "127.0.0.1:"+port, 1))
 	receiver, _ := corefixture.OTLPReceiver(t, "")
-	p := f.Start(corefixture.TraceTestEnv(receiver.URL)...)
+	p := startBrowserCore(t, f, corefixture.TraceTestEnv(receiver.URL)...)
 	r := corefixture.TriggerInput("browser-one")
 	r.Message.Content[0].Text.Text = "Browser original body <script>window.attack=true</script>\n" + strings.Repeat("Long original text ", 1500)
 	receipt := corefixture.SubmitTriggerInput(t, p, f, r)
@@ -45,6 +45,13 @@ func TestObserverBrowserFixture(t *testing.T) {
 	t.Logf("observer browser fixture ready at %s message=%s pid=%d platform=%s/%s elapsed=%s",
 		p.Endpoint, receipt.MessageID, os.Getpid(), runtime.GOOS, runtime.GOARCH, time.Since(started))
 	<-stop
+}
+
+func startBrowserCore(t *testing.T, fixture *corefixture.Fixture, env ...string) *corefixture.Process {
+	t.Helper()
+	process := fixture.Start(env...)
+	t.Logf("browser fixture listener %s", process.Endpoint)
+	return process
 }
 
 func fixtureStop(t *testing.T) <-chan struct{} {

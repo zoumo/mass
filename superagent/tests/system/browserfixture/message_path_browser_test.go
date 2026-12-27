@@ -32,7 +32,7 @@ func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 		return holdRead.Load() && id == routerID
 	})
 	f, _ := corefixture.EventFixture(t, boundary.URL)
-	p := f.Start()
+	p := startBrowserCore(t, f)
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
 	routerID = routerBinding.SessionID
 	router := corefixture.RoleToken(t, f, routerBinding)

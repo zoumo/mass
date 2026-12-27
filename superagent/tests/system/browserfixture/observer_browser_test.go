@@ -252,7 +252,9 @@ func serveBrowserControls(t *testing.T, mux *http.ServeMux, port string) string 
 		require.NoError(t, control.Close())
 		require.ErrorIs(t, <-done, http.ErrServerClosed)
 	})
-	return "http://" + listener.Addr().String()
+	endpoint := "http://" + listener.Addr().String()
+	t.Logf("browser fixture listener %s", endpoint)
+	return endpoint
 }
 
 func serveBrowserScenario(t *testing.T, scenario string) string {
@@ -280,7 +282,7 @@ func serveBrowserScenario(t *testing.T, scenario string) string {
 		if scenario == "metrics" {
 			fixture.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
 		}
-		process := fixture.Start(otlp.env(scenario == "traces" || scenario == "both", scenario == "metrics" || scenario == "both")...)
+		process := startBrowserCore(t, fixture, otlp.env(scenario == "traces" || scenario == "both", scenario == "metrics" || scenario == "both")...)
 		if scenario == "metrics" {
 			corefixture.WaitBinding(t, process, "router", "", "ready")
 		}
@@ -310,7 +312,7 @@ func serveNativeChatFixture(t *testing.T, mux *http.ServeMux) {
 	require.NoError(t, err)
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(config),
 		"  ticket:\n", "  ticket:\n    disableNativeEvents: true\n", 1))
-	p := f.Start()
+	p := startBrowserCore(t, f)
 	t.Cleanup(func() {
 		p.Stop(t, false)
 		if strings.Contains(p.Stderr.String(), nativeChatMarker) {
@@ -446,7 +448,7 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	boundary.Driver.Mu.Unlock()
 	f, operatorFile := corefixture.EventFixture(t, boundary.URL)
 	receiver, _ := corefixture.OTLPReceiver(t, "")
-	p := f.Start(corefixture.TraceTestEnv(receiver.URL)...)
+	p := startBrowserCore(t, f, corefixture.TraceTestEnv(receiver.URL)...)
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("reuse-ticket-session", "reuse-ticket-session"))
 	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("reuse-ticket-session", f.Dir, message))
