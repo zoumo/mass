@@ -2,7 +2,6 @@ package subcommand
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,9 +27,8 @@ import (
 )
 
 type managedTriggerConfig struct {
-	Token          string   `json:"token"`
-	CoreCredential string   `json:"coreCredential"`
-	OperatorHash   [32]byte `json:"operatorHash"`
+	Token          string `json:"token"`
+	CoreCredential string `json:"coreCredential"`
 }
 
 func parseSupervisorTriggers(flags []string, corePath, tokenPath string) (map[string]supervisor.TriggerSpec, error) {
@@ -132,18 +130,13 @@ func serveSupervisedTrigger(ctx context.Context, spec supervisor.TriggerSpec, ra
 		return err
 	}
 	if githubComponent, ok := component.(github.Component); ok {
-		token, err := githubComponent.ResolveUpstreamToken(ctx)
+		core := coreserver.Config{DataDir: filepath.Join(filepath.Dir(filepath.Dir(dir)), "core")}
+		component, err = githubComponent.ValidateUpstreamToken(func(token string) error {
+			return core.CheckUpstreamToken(token, input.CoreCredential)
+		})
 		if err != nil {
 			return err
 		}
-		core := coreserver.Config{DataDir: filepath.Join(filepath.Dir(filepath.Dir(dir)), "core")}
-		if sha256.Sum256([]byte(token)) == input.OperatorHash {
-			return errors.New("GitHub credential must be distinct from the Supervisor credential")
-		}
-		if err := core.CheckUpstreamToken(token, input.CoreCredential); err != nil {
-			return err
-		}
-		component = githubComponent.WithUpstreamToken(token)
 	}
 	if err := os.Setenv("SUPERAGENT_TRIGGER_TOKEN", input.CoreCredential); err != nil {
 		return err

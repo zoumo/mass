@@ -164,6 +164,9 @@ func (a *githubAPI) outboxREST(ctx context.Context, method, path string, body io
 	}
 	response, err := client.Do(request)
 	if err != nil {
+		if rejection := githubEgressRejection(err); rejection != nil {
+			return nil, rejection
+		}
 		return nil, errors.New("github_outbox_request_failed")
 	}
 	defer response.Body.Close()

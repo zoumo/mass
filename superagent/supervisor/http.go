@@ -30,6 +30,10 @@ const (
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
 
 func (s *service) ServeHTTP(w http.ResponseWriter, request *http.Request) {
+	if request.URL.Path == corehttp.GitHubEgressPath {
+		s.githubEgress(w, request)
+		return
+	}
 	if strings.HasPrefix(request.URL.Path, "/internal/supervisor/") || request.URL.Path == managed.ConfigPath ||
 		request.URL.Path == watchdog.Prefix || strings.HasPrefix(request.URL.Path, watchdog.Prefix+"/") {
 		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown route"))
@@ -154,8 +158,12 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 
 func (s *service) bearer(request *http.Request, credential string) bool {
 	token, ok := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
-	provided, expected := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(credential))
-	return ok && credential != "" && subtle.ConstantTimeCompare(provided[:], expected[:]) == 1
+	return ok && sameCredential(token, credential)
+}
+
+func sameCredential(candidate, credential string) bool {
+	provided, expected := sha256.Sum256([]byte(candidate)), sha256.Sum256([]byte(credential))
+	return credential != "" && subtle.ConstantTimeCompare(provided[:], expected[:]) == 1
 }
 
 func writeProblem(w http.ResponseWriter, code int, problem *model.Error) {

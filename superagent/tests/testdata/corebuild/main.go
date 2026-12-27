@@ -35,7 +35,7 @@ func build() error {
 	}
 	defer os.RemoveAll(dir)
 	files := make(map[string]string)
-	for _, name := range []string{"store", "storage", "routing_admission", "routing_route", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_mutation", "scheduledtask_runtime", "outbox_channel", "component", "supervisor", "managed", "supervisor_reconcile"} {
+	for _, name := range []string{"store", "storage", "routing_admission", "routing_route", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduledtask_mutation", "scheduledtask_runtime", "outbox_channel", "component", "github_egress", "supervisor", "managed", "supervisor_reconcile"} {
 		path := filepath.Join(superagent, "core", "pkg", "server", name+".go")
 		if name == "store" {
 			path = filepath.Join(superagent, "core", "pkg", "server", "core_store.go")
@@ -111,9 +111,11 @@ func instrument(name, source string) string {
 		before("handle, err := childproc.Start(startup, spec)", `faults.PauseAt("core_launch_persisted_before_fork")`)
 	case "component":
 		replace("newGitHubAPI(githubAPIOrigin,", "newGitHubAPI(faults.GitHubOrigin(),")
+	case "github_egress":
+		replace("githubProviderOrigin+input.URI", "faults.GitHubOrigin()+input.URI")
 	case "supervisor":
 		replace(`case "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR",`,
-			`case "SUPERAGENT_TEST_GATE_STAGE", "SUPERAGENT_TEST_GATE_DIR", "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR",`)
+			`case "SUPERAGENT_TEST_GATE_STAGE", "SUPERAGENT_TEST_GATE_DIR", "MASS_FIXTURE_GITHUB_ADDR", "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR",`)
 		replace(`case "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",`,
 			`case "MASS_FIXTURE_GITHUB_ADDR", "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",`)
 		return source

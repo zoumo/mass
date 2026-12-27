@@ -249,7 +249,8 @@ func githubDefinitiveRejection(err error) bool {
 			return true
 		}
 	}
-	return errors.Is(err, errGitHubReplyTargetChanged)
+	return errors.Is(err, errGitHubReplyTargetChanged) || errors.Is(err, errGitHubCredentialReuse) ||
+		errors.Is(err, errGitHubManagementCredentialReuse) || errors.Is(err, errGitHubEgressInvalid)
 }
 
 func (t *githubTrigger) lookupOutbox(ctx context.Context, item githubOutboxItem, target githubReplyTarget, evidence githubOutboxEvidence, scan githubOutboxScan) (githubCommentPage, error, error) {
@@ -345,7 +346,7 @@ func (t *githubTrigger) sendOutbox(ctx context.Context, item githubOutboxItem, e
 	switch {
 	case postErr == nil && comment.matches(evidence.Target, t.config.AccountID, marker):
 		return t.confirmOutbox(settle, item, evidence, comment)
-	case errors.Is(postErr, errGitHubRateLimited):
+	case errors.Is(postErr, errGitHubRateLimited), errors.Is(postErr, errGitHubEgressUnavailable):
 		evidence.Phase, evidence.ErrorCode = githubOutboxRetryable, postErr.Error()
 		evidence.RetryFrom = item.receipt().RetryAt
 		if err := t.store.saveOutboxEvidence(item.ID, evidence); err != nil {

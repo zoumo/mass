@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,11 +70,7 @@ func newSupervisor() *cobra.Command {
 				var token string
 				var openToken func() (string, error)
 				if tokenFile == "" {
-					openToken = func() (string, error) {
-						var openErr error
-						token, openErr = openManagementToken(dir)
-						return token, openErr
-					}
+					openToken = func() (string, error) { return openManagementToken(dir) }
 				} else if token, err = coreserver.ReadOperatorToken(tokenFile); err != nil {
 					return err
 				}
@@ -156,7 +151,7 @@ func newSupervisor() *cobra.Command {
 						if err != nil {
 							return childproc.Spec{}, err
 						}
-						data, err := json.Marshal(managedTriggerConfig{Token: controlToken, CoreCredential: credential, OperatorHash: sha256.Sum256([]byte(token))})
+						data, err := json.Marshal(managedTriggerConfig{Token: controlToken, CoreCredential: credential})
 						if err != nil {
 							return childproc.Spec{}, err
 						}
