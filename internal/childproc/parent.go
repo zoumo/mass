@@ -16,7 +16,7 @@ import (
 
 const parentPollInterval = 100 * time.Millisecond
 
-var ErrLockHeld = errors.New("managed instance lock is already owned")
+var ErrLockHeld = errors.New("managed instance lock is already owned by another generation")
 
 type Parent struct {
 	expected  int
