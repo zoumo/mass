@@ -47,19 +47,63 @@ type Config struct {
 	IdleReminderDelay    time.Duration                                  `mapstructure:"idleReminderDelay"`
 	WatchdogLogger       *slog.Logger                                   `mapstructure:"-"`
 	HTTPLogger           *slog.Logger                                   `mapstructure:"-"`
+	SupervisorGeneration string                                         `mapstructure:"-"`
 	codeModeBinaryPath   string
 }
 
 func LoadConfig(path string) (Config, error) {
-	return loadConfig(path, nil)
+	return loadConfig(path, nil, "")
 }
 
 // LoadComposeConfig reads a Core section from Compose.
 func LoadComposeConfig(path string, section io.Reader) (Config, error) {
-	return loadConfig(path, section)
+	return loadConfig(path, section, "")
 }
 
-func loadConfig(path string, section io.Reader) (Config, error) {
+func LoadSupervisorConfig(path string, input io.Reader, origin, dataDir, generation string) (Config, error) {
+	config, err := loadConfig(path, input, origin)
+	if err != nil {
+		return config, err
+	}
+	if config.Massd == nil || config.Massd.Socket != "" {
+		return config, model.Problem("invalid_argument", "supervised Core requires explicit TCP massd")
+	}
+	if config.DataDir != dataDir {
+		return config, model.Problem("invalid_argument", "supervised Core dataDir must match the deployment core directory")
+	}
+	if filepath.Base(dataDir) != "core" {
+		return config, model.Problem("invalid_argument", "supervised Core dataDir must be the deployment core directory")
+	}
+	for _, path := range []string{dataDir, config.Sessions.Router.Workspace} {
+		resolved, err := resolveExistingPrefix(path)
+		relative, relErr := filepath.Rel(dataDir, resolved)
+		if err != nil || relErr != nil || resolved != path || !filepath.IsLocal(relative) {
+			return config, model.Problem("invalid_argument", "supervised Core workspace and data must remain in the deployment without aliases")
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dataDir, embeddedMassdDir)); !errors.Is(err, os.ErrNotExist) {
+		return config, model.Problem("invalid_argument", "supervised Core cannot use an existing embedded MASS data directory")
+	}
+	config.SupervisorGeneration = generation
+	return config, nil
+}
+
+func resolveExistingPrefix(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return "", errors.New("path must be absolute")
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil || !errors.Is(err, os.ErrNotExist) || path == "/" {
+		return resolved, err
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return "", errors.New("path contains an unresolved link")
+	}
+	parent, err := resolveExistingPrefix(filepath.Dir(path))
+	return filepath.Join(parent, filepath.Base(path)), err
+}
+
+func loadConfig(path string, section io.Reader, supervisorOrigin string) (Config, error) {
 	var c Config
 	v := viper.New()
 	v.SetConfigFile(path)
@@ -182,6 +226,9 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	if c.DataDir == "" || c.StorageMaxPages < 0 {
 		return c, model.Problem("invalid_argument", "dataDir is required and storageMaxPages must be nonnegative")
 	}
+	if supervisorOrigin != "" {
+		c.Listen, c.ExternalURL = "127.0.0.1:0", supervisorOrigin
+	}
 	_, portNumber, err := httpaddress.SplitListen(c.Listen)
 	if err != nil {
 		return c, model.Problem("invalid_argument", "listen "+err.Error())
@@ -284,8 +331,8 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 
 func (c Config) String() string { return "superagent configuration" }
 
-// CheckComposeDependencies checks inputs that must be valid before Compose creates state directories.
-func (c Config) CheckComposeDependencies() error {
+// CheckCoreInputs validates credentials and query settings without opening Core state.
+func (c Config) CheckCoreInputs() error {
 	metrics, err := openMetricsQuery(c.MetricsQuery)
 	if err != nil {
 		return err

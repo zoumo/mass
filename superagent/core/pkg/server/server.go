@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/extensions/cua"
+	"github.com/zoumo/mass/internal/httpaddress"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/massd"
 	"github.com/zoumo/mass/superagent/core/internal/telemetryquery"
@@ -54,6 +55,7 @@ type Server struct {
 	http               *http.Server
 	listener           net.Listener
 	listenAuthority    string
+	supervisorHost     string
 }
 
 const defaultIdleReminderDelay = time.Minute
@@ -167,6 +169,13 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	}
 	if host != "" && net.ParseIP(host) == nil {
 		s.listenAuthority = net.JoinHostPort(host, port)
+	}
+	if c.SupervisorGeneration != "" {
+		origin, err := httpaddress.ParseOrigin(c.ExternalURL)
+		if err != nil {
+			return nil, err
+		}
+		s.supervisorHost = origin.Host
 	}
 	if instance != nil {
 		s.massdHTTP = http.StripPrefix(MassdMountPath, instance.Handler())
@@ -293,7 +302,8 @@ func (s *Server) guardHTTP(next http.Handler) http.Handler {
 		}
 		allowedReadHost := isTrustedResourceRead(r.URL.Path) && isReadMethod(r.Method) && slices.Contains(s.config.ReadAllowedHosts, r.Host)
 		operatorMessageList := r.URL.Path == triggerMessagesPath && hasOperatorMessageFilter(r.URL.Query())
-		directHost := matchesCoreHost(r.Host, expectedHost) || matchesCoreHost(r.Host, s.listenAuthority)
+		directHost := matchesCoreHost(r.Host, expectedHost) || matchesCoreHost(r.Host, s.listenAuthority) ||
+			matchesCoreHost(r.Host, s.supervisorHost)
 		if !directHost && (!allowedReadHost || operatorMessageList) {
 			s.fail(w, model.Problem("forbidden", "Host must match the Core endpoint"))
 			return
@@ -310,6 +320,9 @@ func (s *Server) guardHTTP(next http.Handler) http.Handler {
 		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
 			s.fail(w, model.Problem("forbidden", "foreign Origin is not allowed"))
 			return
+		}
+		if r.URL.Path == "/readyz" && s.config.SupervisorGeneration != "" {
+			w.Header().Set(corehttp.GenerationHeader, s.config.SupervisorGeneration)
 		}
 		next.ServeHTTP(w, r)
 	})
