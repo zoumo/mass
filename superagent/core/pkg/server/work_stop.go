@@ -48,7 +48,7 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket ticketpkg.Ticke
 		b.Stop = &sessionpkg.StopRequest{Status: "requested", RequestedAt: at}
 	}
 	b.State, b.NextAttemptAt, b.ReminderEventID = "dormant", "", ""
-	b.HandoffPending = b.PreparationStarted || b.SessionUID != ""
+	b.HandoffPending = b.MayHaveSession()
 	b.Recovery = nil
 	return b, saveBinding(ctx, tx, b)
 }
@@ -108,7 +108,7 @@ func (s *Server) stopBinding(life, call context.Context, b sessionpkg.SessionBin
 	if err != nil {
 		return
 	}
-	if b.PreparationStarted {
+	if b.MayHaveSession() {
 		s.dispatchStop(call, b, &stop, func() bool {
 			valid, err := s.store.stopTargetCurrent(call, b, stop)
 			return err == nil && valid

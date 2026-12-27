@@ -14,6 +14,7 @@ var (
 )
 
 const (
+	CreateReasonRuntimeNotFound         = "create_runtime_not_found"
 	ResumeReasonCapacity                = "resume_capacity_exhausted"
 	ResumeReasonRuntimeUnavailable      = "resume_runtime_temporarily_unavailable"
 	ResumeReasonOwnerConflict           = "resume_owner_conflict"
