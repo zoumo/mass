@@ -157,43 +157,57 @@ func TestBoardHTTPPagination(t *testing.T) {
 }
 
 func TestBoardHTTPFiltersAndProgress(t *testing.T) {
+	type cardIdentity struct {
+		kind string
+		id   string
+	}
+
 	store, endpoint := startBoardHTTP(t, testStoreConfig(t))
 	tx, err := store.beginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
 	parent := addBoardIssue(t, tx, "parent", "ÄÉ 中 100%_ ΟΣ İ", "active", boardTestTime)
+	activeIssues := []cardIdentity{{kind: "issue", id: parent}}
+	var activeTickets []cardIdentity
 	for number := 1; number <= 54; number++ {
-		addBoardTicket(t, tx, parent, number, "Implementation", "active", boardTestTime)
+		id := addBoardTicket(t, tx, parent, number, "Implementation", "active", boardTestTime)
+		activeTickets = append(activeTickets, cardIdentity{kind: "ticket", id: id})
 	}
+	searchedTicket := activeTickets[len(activeTickets)-1]
+	laneCards := map[string][]cardIdentity{"active": append(activeIssues, activeTickets...)}
 	for index, status := range []string{"blocked", "completed", "canceled"} {
-		addBoardIssue(t, tx, status, "Issue", status, boardTestTime)
-		addBoardTicket(t, tx, parent, 55+index, "Child", status, boardTestTime)
+		issueID := addBoardIssue(t, tx, status, "Issue", status, boardTestTime)
+		ticketID := addBoardTicket(t, tx, parent, 55+index, "Child", status, boardTestTime)
+		laneCards[status] = []cardIdentity{{kind: "issue", id: issueID}, {kind: "ticket", id: ticketID}}
 	}
 	require.NoError(t, tx.Commit())
 
+	const pageSize = 50
+	revision := getBoardRevision(t, endpoint)
 	for _, scenario := range []struct {
 		status, filter, completed, kind, search string
-		matches, base                           int
+		cards                                   []cardIdentity
+		base                                    int
 	}{
-		{status: "active", matches: 55, base: 55},
-		{status: "blocked", matches: 2, base: 2},
-		{status: "completed", matches: 2, base: 2},
-		{status: "canceled", matches: 2, base: 2},
+		{status: "active", cards: laneCards["active"], base: 55},
+		{status: "blocked", cards: laneCards["blocked"], base: 2},
+		{status: "completed", cards: laneCards["completed"], base: 2},
+		{status: "canceled", cards: laneCards["canceled"], base: 2},
 		{status: "completed", filter: "current", completed: "0"},
 		{status: "canceled", filter: "current", completed: "0"},
-		{status: "active", filter: "attention", matches: 1, base: 1},
+		{status: "active", filter: "attention", cards: activeIssues, base: 1},
 		{status: "active", filter: "attention", kind: "ticket", base: 1},
-		{status: "blocked", filter: "attention", matches: 2, base: 2},
+		{status: "blocked", filter: "attention", cards: laneCards["blocked"], base: 2},
 		{status: "completed", filter: "attention"},
 		{status: "canceled", filter: "attention"},
-		{status: "completed", filter: "all", completed: "0", matches: 2, base: 2},
-		{status: "canceled", filter: "all", completed: "0", matches: 2, base: 2},
-		{status: "active", kind: "ticket", matches: 54, base: 55},
-		{status: "active", kind: "ticket", search: " \uFEFFäé 中 100%_ ος i\u0307  ", matches: 54, base: 55},
+		{status: "completed", filter: "all", completed: "0", cards: laneCards["completed"], base: 2},
+		{status: "canceled", filter: "all", completed: "0", cards: laneCards["canceled"], base: 2},
+		{status: "active", kind: "ticket", cards: activeTickets, base: 55},
+		{status: "active", kind: "ticket", search: " \uFEFFäé 中 100%_ ος i\u0307  ", cards: activeTickets, base: 55},
 		{status: "active", search: "100__", base: 55},
 		{status: "active", search: "Implementation " + parent, base: 55},
-		{status: "active", search: strings.ToUpper(parent), matches: 55, base: 55},
-		{status: "active", search: parent + "-t54", matches: 1, base: 55},
+		{status: "active", search: strings.ToUpper(parent), cards: laneCards["active"], base: 55},
+		{status: "active", search: searchedTicket.id, cards: []cardIdentity{searchedTicket}, base: 55},
 	} {
 		query := url.Values{"status": {scenario.status}, "filter": {scenario.filter}, "completed": {scenario.completed}, "kind": {scenario.kind}, "search": {scenario.search}}
 		for name := range query {
@@ -201,9 +215,29 @@ func TestBoardHTTPFiltersAndProgress(t *testing.T) {
 				query.Del(name)
 			}
 		}
-		page := getBoardLane(t, endpoint, query)
-		require.Equal(t, scenario.matches, page.Total, query.Encode())
-		require.Equal(t, scenario.base, page.BaseTotal, query.Encode())
+		t.Run(query.Encode(), func(t *testing.T) {
+			matches := len(scenario.cards)
+			var actual []cardIdentity
+			for offset := 0; ; offset += pageSize {
+				page := getBoardLane(t, endpoint, query)
+				require.Equal(t, revision, page.Revision)
+				require.Equal(t, matches, page.Total)
+				require.Equal(t, scenario.base, page.BaseTotal)
+				require.Len(t, page.Items, min(pageSize, matches-offset),
+					"offset %d: card count (has next cursor: %t)", offset, page.NextCursor != "")
+				for _, card := range page.Items {
+					require.Equal(t, scenario.status, card.Status)
+					actual = append(actual, cardIdentity{kind: card.Type, id: card.ID})
+				}
+				if offset+pageSize >= matches {
+					require.Empty(t, page.NextCursor, "last page at offset %d", offset)
+					break
+				}
+				require.NotEmpty(t, page.NextCursor, "page at offset %d", offset)
+				query.Set("cursor", page.NextCursor)
+			}
+			require.ElementsMatch(t, scenario.cards, actual)
+		})
 	}
 
 	first := getBoardLane(t, endpoint, url.Values{"status": {"active"}})
