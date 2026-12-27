@@ -1,7 +1,6 @@
 package subcommand
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,15 +12,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sync"
 	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/zoumo/mass/internal/childproc"
 	"github.com/zoumo/mass/internal/httpaddress"
 	"github.com/zoumo/mass/internal/otlpexport"
 	"github.com/zoumo/mass/massd/pkg/massd"
@@ -82,9 +80,12 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	}
 	sharedEnvironment := composeChildEnvironment(environment, triggers, "", "")
 	diagnostics := cmd.ErrOrStderr()
-	if _, ok := diagnostics.(*os.File); !ok {
-		diagnostics = &composeDiagnostics{output: diagnostics}
-	}
+	var started []*childProcess
+	defer func() {
+		for _, child := range started {
+			child.writeDiagnostics(diagnostics)
+		}
+	}()
 
 	if config.watchdogInterval > 0 && coreConfig.Massd != nil {
 		return errors.New("watchdog requires Core embedded MASS")
@@ -107,16 +108,15 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	if config.watchdogInterval > 0 {
 		arguments = append(arguments, "--compose-watchdog-interval", config.watchdogInterval.String())
 	}
-	coreCommand := exec.CommandContext(context.Background(), superagent, arguments...)
-	coreCommand.Stdin, coreCommand.Stderr = bytes.NewReader(config.core), diagnostics
-	coreCommand.Env = sharedEnvironment
-	server, err := startChild("core", coreCommand)
+	server, err := startChild(ctx, "core", childproc.Spec{
+		Program: superagent, Args: arguments, Input: config.core, Env: sharedEnvironment,
+		TermGrace: composeCoreShutdownTimeout,
+	})
 	if err != nil {
 		return err
 	}
-	defer func() {
-		result = errors.Join(result, server.stop(composeCoreShutdownTimeout))
-	}()
+	started = append(started, server)
+	defer func() { result = errors.Join(result, server.stop()) }()
 	parseCoreEndpoint := func(line []byte) (*url.URL, error) {
 		return coreStartupEndpoint(line, coreConfig.Listen)
 	}
@@ -145,6 +145,9 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 			return fmt.Errorf("%s preflight: %w", trigger.name(), err)
 		}
 		err := trigger.check(ctx, superagent, path, coreEndpoint, composeChildEnvironment(environment, triggers, trigger.kind, triggerToken))
+		if errors.Is(err, childproc.ErrCleanupUnknown) {
+			return err
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -176,13 +179,12 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 		if err := runningComposeChildren(children); err != nil {
 			return err
 		}
-		triggerCommand := trigger.command(context.Background(), superagent, "serve", path, coreEndpoint, composeChildEnvironment(environment, triggers, trigger.kind, triggerToken))
-		triggerCommand.Stderr = diagnostics
-		child, err := startChild(trigger.name(), triggerCommand)
+		spec := trigger.processSpec(superagent, "serve", path, coreEndpoint, composeChildEnvironment(environment, triggers, trigger.kind, triggerToken))
+		child, err := startChild(ctx, trigger.name(), spec)
 		if err != nil {
 			return err
 		}
-		child.diagnostics = diagnostics
+		started = append(started, child)
 		statusServer.register(trigger.kind, "", child)
 		triggerChildren = append(triggerChildren, child)
 		endpoint, err := awaitStartup(ctx, triggerStartupTimeout, child, func(line []byte) (*url.URL, error) {
@@ -222,21 +224,10 @@ type composeStartup struct {
 	TriggerEndpoints map[string]string `json:"triggerEndpoints,omitempty"`
 }
 
-type composeDiagnostics struct {
-	mu     sync.Mutex
-	output io.Writer
-}
-
-func (d *composeDiagnostics) Write(p []byte) (int, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.output.Write(p)
-}
-
 func runningComposeChildren(children []*childProcess) error {
 	for _, child := range children {
 		select {
-		case <-child.done:
+		case <-child.Inactive():
 			return child.unexpectedExit()
 		default:
 		}
@@ -248,7 +239,7 @@ func observeCompose(ctx context.Context, logger *slog.Logger, server *childProce
 	exits := make(chan *childProcess, len(triggers))
 	for _, child := range triggers {
 		go func() {
-			<-child.done
+			<-child.Done()
 			exits <- child
 		}()
 	}
@@ -256,7 +247,7 @@ func observeCompose(ctx context.Context, logger *slog.Logger, server *childProce
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-server.done:
+		case <-server.Inactive():
 			return server.unexpectedExit()
 		case child := <-exits:
 			logger.Error("Trigger exited", "component", child.name, "error", child.unexpectedExit())
@@ -265,85 +256,47 @@ func observeCompose(ctx context.Context, logger *slog.Logger, server *childProce
 }
 
 type childProcess struct {
-	name        string
-	cmd         *exec.Cmd
-	stdout      *os.File
-	diagnostics io.Writer
-	readDone    chan struct{}
-	done        chan struct{}
-	waitErr     error // Published by closing done.
+	name string
+	*childproc.Handle
 }
 
-func startChild(name string, cmd *exec.Cmd) (*childProcess, error) {
-	stdout, writer, err := os.Pipe()
+func startChild(ctx context.Context, name string, spec childproc.Spec) (*childProcess, error) {
+	spec.StartupFrame = true
+	handle, err := childproc.Start(ctx, spec)
 	if err != nil {
-		return nil, fmt.Errorf("cannot create %s startup pipe: %w", name, err)
-	}
-	defer writer.Close()
-	cmd.Stdout = writer
-	cmd.WaitDelay = time.Second
-	// Compose receives terminal Ctrl-C and stops its children in dependency order.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		_ = stdout.Close()
 		return nil, fmt.Errorf("cannot start %s: %w", name, err)
 	}
-	child := &childProcess{name: name, cmd: cmd, stdout: stdout, done: make(chan struct{})}
-	go func() {
-		defer close(child.done)
-		child.waitErr = cmd.Wait()
-	}()
-	return child, nil
+	return &childProcess{name: name, Handle: handle}, nil
 }
 
 func (d *childProcess) unexpectedExit() error {
-	if d.waitErr != nil {
-		return fmt.Errorf("%s exited unexpectedly: %w", d.name, d.waitErr)
+	result, _ := d.Wait(context.Background())
+	if err := errors.Join(result.WaitErr, result.CleanupErr); err != nil {
+		return fmt.Errorf("%s exited unexpectedly: %w", d.name, err)
 	}
 	return fmt.Errorf("%s exited unexpectedly", d.name)
 }
 
-func (d *childProcess) stop(grace time.Duration) error {
-	defer func() {
-		if d.readDone != nil && d.diagnostics != nil {
-			select {
-			case <-d.readDone:
-			case <-time.After(time.Second):
-			}
-		}
-		_ = d.stdout.Close()
-	}()
-	return d.stopProcess(grace)
+func (d *childProcess) stop() error {
+	result, _ := d.Stop(context.Background())
+	if result.CleanupErr != nil {
+		return fmt.Errorf("cannot clean up %s: %w", d.name, result.CleanupErr)
+	}
+	if result.Escalated {
+		return fmt.Errorf("%s exceeded shutdown timeout", d.name)
+	}
+	if result.ExpectedStop && result.WaitErr != nil && result.Signal != syscall.SIGTERM {
+		return fmt.Errorf("%s shutdown incomplete: %w", d.name, result.WaitErr)
+	}
+	return nil
 }
 
-func (d *childProcess) stopProcess(grace time.Duration) error {
-	select {
-	case <-d.done:
-		return nil
-	default:
-	}
-	if err := d.cmd.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		return fmt.Errorf("cannot stop %s: %w", d.name, err)
-	}
-	timeout := time.NewTimer(grace)
-	defer timeout.Stop()
-	select {
-	case <-d.done:
-		var exit *exec.ExitError
-		if errors.As(d.waitErr, &exit) && exit.Sys().(syscall.WaitStatus).Signal() == syscall.SIGTERM {
-			// A child interrupted before installing signal handlers exits directly.
-			return nil
-		}
-		if d.waitErr != nil {
-			return fmt.Errorf("%s shutdown incomplete: %w", d.name, d.waitErr)
-		}
-		return nil
-	case <-timeout.C:
-		if err := d.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			return fmt.Errorf("cannot kill %s after shutdown timeout: %w", d.name, err)
-		}
-		<-d.done
-		return fmt.Errorf("%s exceeded shutdown timeout", d.name)
+func (d *childProcess) writeDiagnostics(output io.Writer) {
+	result, _ := d.Wait(context.Background())
+	_, _ = io.WriteString(output, result.StdoutTail)
+	_, _ = io.WriteString(output, result.StderrTail)
+	if result.TruncatedTailBytes != 0 || result.LogErr != nil {
+		_, _ = fmt.Fprintf(output, "%s log tail: %d truncated bytes, read error: %v\n", d.name, result.TruncatedTailBytes, result.LogErr)
 	}
 }
 
@@ -360,49 +313,40 @@ func (d *childProcess) waitReady(ctx context.Context, parse func([]byte) (*url.U
 		go func() {
 			select {
 			case <-ctx.Done():
-			case <-dependency.done:
+			case <-dependency.Inactive():
 				cancel(dependency.unexpectedExit())
 			}
 		}()
 	}
 
 	type startupRecord struct {
-		endpoint *url.URL
-		err      error
+		line string
+		err  error
 	}
 	startup := make(chan startupRecord, 1)
-	d.readDone = make(chan struct{})
 	go func() {
-		defer close(d.readDone)
-		reader := bufio.NewReader(d.stdout)
-		line, err := reader.ReadSlice('\n')
-		if err != nil {
-			startup <- startupRecord{err: fmt.Errorf("%s did not write a complete startup record", d.name)}
-		} else {
-			endpoint, err := parse(line)
-			if err != nil {
-				err = fmt.Errorf("%s: %w", d.name, err)
-			}
-			startup <- startupRecord{endpoint, err}
-		}
-		output := d.diagnostics
-		if output == nil {
-			output = io.Discard
-		}
-		_, _ = io.Copy(output, reader)
+		line, err := d.Startup(ctx)
+		startup <- startupRecord{line, err}
 	}()
 
 	var endpoint *url.URL
 	select {
 	case <-ctx.Done():
 		return "", fmt.Errorf("waiting for %s startup: %w", d.name, context.Cause(ctx))
-	case <-d.done:
+	case <-d.Inactive():
 		return "", d.unexpectedExit()
 	case record := <-startup:
 		if record.err != nil {
-			return "", record.err
+			if ctx.Err() != nil {
+				return "", fmt.Errorf("waiting for %s startup: %w", d.name, context.Cause(ctx))
+			}
+			return "", fmt.Errorf("%s: %w", d.name, record.err)
 		}
-		endpoint = record.endpoint
+		var err error
+		endpoint, err = parse([]byte(record.line))
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", d.name, err)
+		}
 	}
 
 	probe := *endpoint
@@ -429,7 +373,7 @@ func (d *childProcess) waitReady(ctx context.Context, parse func([]byte) (*url.U
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {
 				select {
-				case <-d.done:
+				case <-d.Inactive():
 					return "", d.unexpectedExit()
 				default:
 				}
@@ -440,7 +384,7 @@ func (d *childProcess) waitReady(ctx context.Context, parse func([]byte) (*url.U
 			}
 		}
 		select {
-		case <-d.done:
+		case <-d.Inactive():
 			return "", d.unexpectedExit()
 		case <-ctx.Done():
 			return "", fmt.Errorf("waiting for %s readiness: %w", d.name, context.Cause(ctx))

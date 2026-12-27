@@ -104,6 +104,18 @@ func runComposeFixture(dir string, args []string) int {
 			return runComposeHTTPFixture(dir, "core")
 		}
 		recordComposeEvent(dir, "core:start")
+		if os.Getenv("TEST_COMPOSE_CORE_GROUP_HELPER") != "" {
+			self, err := os.Executable()
+			if err != nil {
+				panic(err)
+			}
+			helper := exec.CommandContext(context.Background(), self, "group-helper")
+			helper.Stdout, helper.Stderr = os.Stdout, os.Stderr
+			if err := helper.Start(); err != nil {
+				panic(err)
+			}
+			go func() { _ = helper.Wait() }()
+		}
 		code := subcommand.Execute()
 		recordComposeEvent(dir, "core:stop")
 		return code
@@ -147,6 +159,13 @@ func runComposeFixture(dir string, args []string) int {
 		return code
 	case "--version", "event", "chat", "profile", "contact":
 		return runComposeDWSFixture(dir, args)
+	case "group-helper":
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+		defer stop()
+		recordComposeEvent(dir, "group-helper:start")
+		awaitComposeFile(ctx, filepath.Join(dir, "group-helper-release"))
+		recordComposeEvent(dir, "group-helper:stop")
+		return 0
 	default:
 		return 1
 	}
@@ -1108,6 +1127,47 @@ func TestComposeProcessCoreFailure(t *testing.T) {
 	require.Contains(t, readComposeFile(t, p.logs), "core exited unexpectedly")
 	assertComposeOrder(t, dir, "github:start", "github:stop")
 	assertComposeOrder(t, dir, "dws:serve", "dws:serve:stop")
+}
+
+func TestComposeProcessReapsGroupAfterCoreLeaderDies(t *testing.T) {
+	self, err := os.Executable()
+	require.NoError(t, err)
+	sentinelDir := t.TempDir()
+	sentinel := exec.CommandContext(context.WithoutCancel(t.Context()), self, "group-helper")
+	sentinel.Env = append(os.Environ(), composeFixtureDir+"="+sentinelDir, "GORACE=atexit_sleep_ms=0")
+	sentinel.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	require.NoError(t, sentinel.Start())
+	t.Cleanup(func() {
+		_ = sentinel.Process.Kill()
+		_ = sentinel.Wait()
+	})
+	sentinelEvent := awaitComposeEvent(t, sentinelDir, "group-helper:start")
+	require.Equal(t, sentinel.Process.Pid, sentinelEvent.PID)
+
+	dir := t.TempDir()
+	release := filepath.Join(dir, "group-helper-release")
+	process := startComposeFixture(t, dir, composeFixtureConfig("127.0.0.1:0", false, false), "TEST_COMPOSE_CORE_GROUP_HELPER=1")
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
+	process.startup(t)
+	leader := awaitComposeEvent(t, dir, "core:start")
+	helper := awaitComposeEvent(t, dir, "group-helper:start")
+	require.Equal(t, process.cmd.Process.Pid, leader.Parent)
+	require.Equal(t, leader.PID, helper.Parent)
+	group, err := syscall.Getpgid(helper.PID)
+	require.NoError(t, err)
+	require.Equal(t, leader.PID, group)
+	require.NoError(t, syscall.Kill(leader.PID, syscall.SIGKILL))
+
+	require.Error(t, process.wait(t))
+	diagnostics := readComposeFile(t, process.logs)
+	require.Contains(t, diagnostics, "core exited unexpectedly")
+	require.NotContains(t, diagnostics, "cleanup_unknown")
+	assertComposeOrder(t, dir, "group-helper:start", "group-helper:stop")
+	for _, identity := range []int{leader.PID, helper.PID, -group} {
+		require.ErrorIs(t, syscall.Kill(identity, 0), syscall.ESRCH)
+	}
+	require.NoError(t, sentinel.Process.Signal(syscall.Signal(0)))
+	require.Len(t, composeEvents(sentinelDir), 1)
 }
 
 func TestComposeProcessCoreFailureDuringStartup(t *testing.T) {

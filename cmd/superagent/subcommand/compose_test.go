@@ -3,13 +3,11 @@ package subcommand
 import (
 	"context"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -19,6 +17,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/childproc"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 )
 
@@ -433,8 +432,10 @@ func TestCoreStartupAndReadiness(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, endpoint, actual)
 	require.GreaterOrEqual(t, requests.Load(), int32(2))
-	require.NoError(t, child.stop(time.Second))
-	require.Equal(t, syscall.SIGTERM, child.cmd.ProcessState.Sys().(syscall.WaitStatus).Signal())
+	require.NoError(t, child.stop())
+	result, err := child.Wait(ctx)
+	require.NoError(t, err)
+	require.Equal(t, syscall.SIGTERM, result.Signal)
 }
 
 func TestCoreStartupFailures(t *testing.T) {
@@ -443,36 +444,21 @@ func TestCoreStartupFailures(t *testing.T) {
 		deadline              time.Duration
 		exitCode              int
 	}{
-		{name: "early exit", script: "exit 42", failure: "core exited unexpectedly: exit status 42", deadline: 5 * time.Second, exitCode: 42},
+		{name: "early exit", script: "/bin/sleep 30 & exit 42", failure: "core exited unexpectedly: exit status 42", deadline: 5 * time.Second, exitCode: 42},
 		{name: "invalid startup output", script: "printf 'invalid\\n'; exec /bin/sleep 10", failure: "invalid core startup record", deadline: 5 * time.Second},
 		{name: "startup timeout", script: "exec /bin/sleep 10", failure: "waiting for core startup: context deadline exceeded", deadline: 500 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			child := startStubCore(t, tc.script)
-			if tc.exitCode != 0 {
-				// Hold the startup pipe open so waitReady observes the exit before EOF.
-				require.NoError(t, child.stdout.Close())
-				reader, writer, err := os.Pipe()
-				require.NoError(t, err)
-				child.stdout = reader
-				t.Cleanup(func() {
-					require.NoError(t, writer.Close())
-					if child.readDone != nil {
-						<-child.readDone
-					}
-				})
-			}
 			ctx, cancel := context.WithTimeout(t.Context(), tc.deadline)
 			defer cancel()
 			_, err := child.waitReady(ctx, parseFixtureCoreStartup, "/readyz")
 			require.ErrorContains(t, err, tc.failure)
 			if tc.exitCode != 0 {
-				select {
-				case <-child.done:
-					require.Equal(t, tc.exitCode, child.cmd.ProcessState.ExitCode())
-				case <-ctx.Done():
-					t.Fatal("core process was not reaped")
-				}
+				result, err := child.Wait(ctx)
+				require.NoError(t, err)
+				require.Equal(t, tc.exitCode, result.ExitCode)
+				require.True(t, result.CanReplace())
 			}
 		})
 	}
@@ -497,13 +483,15 @@ func TestCoreForcedShutdownWaitsForExit(t *testing.T) {
 	}))
 	defer server.Close()
 	endpoint := server.URL
-	child := startStubCore(t, fmt.Sprintf("trap '' TERM\nprintf '%%s\\n' '{\"status\":\"ready\",\"endpoint\":%q}'\nexec /bin/sleep 10\n", endpoint))
+	child := startStubCoreWithGrace(t, fmt.Sprintf("trap '' TERM\nprintf '%%s\\n' '{\"status\":\"ready\",\"endpoint\":%q}'\nexec /bin/sleep 10\n", endpoint), 50*time.Millisecond)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	_, err := child.waitReady(ctx, parseFixtureCoreStartup, "/readyz")
 	require.NoError(t, err)
-	require.ErrorContains(t, child.stop(10*time.Millisecond), "core exceeded shutdown timeout")
-	require.NotNil(t, child.cmd.ProcessState)
+	require.ErrorContains(t, child.stop(), "core exceeded shutdown timeout")
+	result, err := child.Wait(ctx)
+	require.NoError(t, err)
+	require.True(t, result.CanReplace())
 }
 
 func TestComposeStartupWildcardEndpoints(t *testing.T) {
@@ -527,16 +515,20 @@ func parseFixtureCoreStartup(line []byte) (*url.URL, error) {
 
 func startStubCore(t *testing.T, script string) *childProcess {
 	t.Helper()
+	return startStubCoreWithGrace(t, script, time.Second)
+}
+
+func startStubCoreWithGrace(t *testing.T, script string, grace time.Duration) *childProcess {
+	t.Helper()
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "core")
 	require.NoError(t, os.WriteFile(binary, []byte("#!/bin/sh\n"+script+"\n"), 0o700))
-	cmd := exec.CommandContext(context.Background(), binary)
-	cmd.Stderr = io.Discard
-	child, err := startChild("core", cmd)
+	child, err := startChild(t.Context(), "core", childproc.Spec{Program: binary, TermGrace: grace})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		require.NoError(t, child.stop(time.Second))
-		require.NotNil(t, child.cmd.ProcessState)
+		result, err := child.Stop(context.Background())
+		require.NoError(t, err)
+		require.True(t, result.CanReplace(), "%v", result.CleanupErr)
 	})
 	return child
 }
