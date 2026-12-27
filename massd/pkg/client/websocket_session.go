@@ -299,14 +299,12 @@ func decodeWorkReceipt(raw json.RawMessage, out any) error {
 		dst.SetZero()
 		return nil
 	}
-	// Decode into a zero value so neither stale fields nor a partial decode
+	// Clear *out on decode failure so neither stale fields nor a partial decode
 	// can be mistaken for evidence from this operation.
-	replacement := reflect.New(dst.Type())
-	if err := decodeResult(raw, replacement.Interface()); err != nil {
+	if err := decodeResult(raw, out); err != nil {
 		dst.SetZero()
 		return err
 	}
-	dst.Set(replacement.Elem())
 	return nil
 }
 

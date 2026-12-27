@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -36,6 +38,7 @@ type typedSessionDriver struct {
 	plainOpens    int
 	plainResumes  int
 	resumeErr     error
+	lastSource    events.Source
 }
 
 func (d *typedSessionDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
@@ -86,15 +89,17 @@ func (d *typedSessionDriver) ResumeSession(_ context.Context, id string, _ runti
 }
 
 func (d *typedSessionDriver) nativeSession(spec runtime.SessionSpec) runtime.SessionInfo {
+	source := events.NewSource()
 	d.mu.Lock()
 	d.next++
 	id := fmt.Sprintf("typed/%d ?#", d.next)
+	d.lastSource = source
 	d.mu.Unlock()
 	return runtime.SessionInfo{
 		SessionID:      id,
 		Capabilities:   agent.Capabilities{},
 		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
-		Source:         events.NewSource(),
+		Source:         source,
 	}
 }
 
@@ -588,4 +593,163 @@ func TestClientSessionLastWorkStateReadback(t *testing.T) {
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
 	}, &created))
 	require.Empty(t, created.Status.LastWorkState)
+}
+
+func TestClientSessionLastWorkStateReuseClearsOmittedFields(t *testing.T) {
+	t.Run("get-reused-session-after-resume", func(t *testing.T) {
+		server, driver, st := newTypedSessionServer(t)
+		ws := newTestClient(t, websocketURL(server), "test-token")
+		t.Cleanup(func() { _ = ws.Close() })
+
+		ref := resource.SessionRef{SessionID: "id-running"}
+		_, err := st.Meta.CreateSession(resource.Session{
+			Metadata: resource.Metadata{Namespace: "demo", Name: "a-running", Annotations: map[string]string{"note": "initial"}},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+			Status:   resource.SessionStatus{SessionID: ref.SessionID, State: events.Unknown, LastWorkState: events.Running, Reason: "state_unconfirmed_after_restart"},
+		})
+		require.NoError(t, err)
+
+		var found resource.Session
+		require.NoError(t, ws.GetSession(t.Context(), ref, &found))
+		require.Equal(t, events.Running, found.Status.LastWorkState)
+		require.Equal(t, "state_unconfirmed_after_restart", found.Status.Reason)
+
+		var resumed resource.Session
+		require.NoError(t, ws.ResumeSession(t.Context(), ref, &resumed))
+		driver.mu.Lock()
+		source := driver.lastSource
+		driver.mu.Unlock()
+		event, err := events.NewEvent(events.EventBase{
+			EventID:     uuid.NewString(),
+			Namespace:   "demo",
+			SessionName: "a-running",
+			SessionID:   ref.SessionID,
+			Time:        time.Now().UTC(),
+		}, events.StateUpdate{State: events.Idle}, source)
+		require.NoError(t, err)
+		require.NoError(t, driver.pipe.Send(t.Context(), event))
+
+		require.Eventually(t, func() bool {
+			var probe resource.Session
+			return ws.GetSession(t.Context(), ref, &probe) == nil &&
+				probe.Status.State == events.Idle && probe.Status.LastWorkState == ""
+		}, 3*time.Second, 5*time.Millisecond)
+
+		require.NoError(t, ws.GetSession(t.Context(), ref, &found))
+		require.Equal(t, events.Idle, found.Status.State)
+		require.Empty(t, found.Status.LastWorkState)
+		require.Empty(t, found.Status.Reason)
+	})
+
+	t.Run("get-reused-session-across-sessions-and-error-path", func(t *testing.T) {
+		server, _, st := newTypedSessionServer(t)
+		ws := newTestClient(t, websocketURL(server), "test-token")
+		t.Cleanup(func() { _ = ws.Close() })
+
+		_, err := st.Meta.CreateSession(resource.Session{
+			Metadata: resource.Metadata{Namespace: "demo", Name: "a-running", Annotations: map[string]string{"note": "stale"}},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+			Status:   resource.SessionStatus{SessionID: "id-running", State: events.Unknown, LastWorkState: events.Running, Reason: "state_unconfirmed_after_restart"},
+		})
+		require.NoError(t, err)
+		_, err = st.Meta.CreateSession(resource.Session{
+			Metadata: resource.Metadata{Namespace: "demo", Name: "b-clean"},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+			Status:   resource.SessionStatus{SessionID: "id-clean", State: "offline"},
+		})
+		require.NoError(t, err)
+
+		var found resource.Session
+		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{SessionID: "id-running"}, &found))
+		require.Equal(t, events.Running, found.Status.LastWorkState)
+		require.NotEmpty(t, found.Status.Reason)
+		require.Equal(t, "stale", found.Metadata.Annotations["note"])
+
+		err = ws.GetSession(t.Context(), resource.SessionRef{SessionID: "missing"}, &found)
+		var operation *runtime.OperationError
+		require.ErrorAs(t, err, &operation)
+		require.Equal(t, "not_found", operation.Code)
+		require.Equal(t, "id-running", found.Status.SessionID)
+		require.Equal(t, events.Running, found.Status.LastWorkState)
+
+		require.NoError(t, ws.GetSession(t.Context(), resource.SessionRef{SessionID: "id-clean"}, &found))
+		require.Equal(t, "id-clean", found.Status.SessionID)
+		require.Empty(t, found.Status.LastWorkState)
+		require.Empty(t, found.Status.Reason)
+		require.Nil(t, found.Metadata.Annotations)
+	})
+
+	t.Run("list-reused-session-page", func(t *testing.T) {
+		server, _, st := newTypedSessionServer(t)
+		ws := newTestClient(t, websocketURL(server), "test-token")
+		t.Cleanup(func() { _ = ws.Close() })
+
+		_, err := st.Meta.CreateSession(resource.Session{
+			Metadata: resource.Metadata{Namespace: "demo", Name: "a-running"},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+			Status:   resource.SessionStatus{SessionID: "id-running", State: events.Unknown, LastWorkState: events.Running, Reason: "state_unconfirmed_after_restart"},
+		})
+		require.NoError(t, err)
+		_, err = st.Meta.CreateSession(resource.Session{
+			Metadata: resource.Metadata{Namespace: "demo", Name: "b-clean"},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+			Status:   resource.SessionStatus{SessionID: "id-clean", State: "offline"},
+		})
+		require.NoError(t, err)
+
+		var page resource.SessionPage
+		require.NoError(t, ws.ListSessions(t.Context(), resource.SessionQuery{Namespace: "demo", Limit: 1}, &page))
+		require.Len(t, page.Items, 1)
+		require.Equal(t, "a-running", page.Items[0].Metadata.Name)
+		require.Equal(t, events.Running, page.Items[0].Status.LastWorkState)
+		require.NotEmpty(t, page.Next)
+
+		require.NoError(t, ws.ListSessions(t.Context(), resource.SessionQuery{Namespace: "demo", After: page.Next, Limit: 1}, &page))
+		require.Len(t, page.Items, 1)
+		require.Equal(t, "b-clean", page.Items[0].Metadata.Name)
+		require.Empty(t, page.Items[0].Status.LastWorkState)
+		require.Empty(t, page.Items[0].Status.Reason)
+		require.Empty(t, page.Next)
+
+		require.NoError(t, ws.ListSessions(t.Context(), resource.SessionQuery{Namespace: "demo", State: events.Running}, &page))
+		require.Empty(t, page.Items)
+		require.Empty(t, page.Next)
+	})
+
+	t.Run("get-decode-error-preserves-reused-session", func(t *testing.T) {
+		server := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
+			replies := []string{
+				`{"protocolVersion":"` + rpcwire.Version + `","serverInfo":{"name":"` + rpcwire.ServerName + `","version":"test"}}`,
+				`{"metadata":{"namespace":"demo","name":"a-running"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{"sessionId":"id-running","state":"unknown","lastWorkState":"running"}}`,
+				`{"metadata":{"namespace":"demo","name":"other"},"status":{"sessionId":"id-other","state":123}}`,
+			}
+			for _, result := range replies {
+				var request struct {
+					ID json.RawMessage `json:"id"`
+				}
+				if conn.ReadJSON(&request) != nil {
+					return
+				}
+				message := `{"jsonrpc":"2.0","id":` + string(request.ID) + `,"result":` + result + `}`
+				if conn.WriteMessage(websocket.TextMessage, []byte(message)) != nil {
+					return
+				}
+			}
+		})
+		ws := newTestClient(t, websocketURL(server), "")
+		t.Cleanup(func() { _ = ws.Close() })
+
+		var found resource.Session
+		ref := resource.SessionRef{SessionID: "id-running"}
+		require.NoError(t, ws.GetSession(t.Context(), ref, &found))
+		require.Equal(t, "id-running", found.Status.SessionID)
+		require.Equal(t, events.Running, found.Status.LastWorkState)
+
+		err := ws.GetSession(t.Context(), ref, &found)
+		var decodeErr *json.UnmarshalTypeError
+		require.ErrorAs(t, err, &decodeErr)
+		require.Equal(t, "id-running", found.Status.SessionID)
+		require.Equal(t, events.Running, found.Status.LastWorkState)
+		require.Equal(t, "a-running", found.Metadata.Name)
+	})
 }
