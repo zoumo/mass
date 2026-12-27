@@ -80,7 +80,7 @@ func OpenComponentConfig(coreDir, source, seed, origin string, lock func(string)
 	config := &ComponentConfig{coreDir: coreDir, origin: origin, record: coreConfigRecord{Source: source}}
 	file, err := os.OpenFile(componentConfigPath(coreDir), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
-		if canonical, _, err := config.validate(seed); err == nil {
+		if canonical, _, err := config.parse(seed); err == nil {
 			next := config.record
 			next.Saved = coreConfigVersion{Revision: 1, YAML: canonical}
 			if err := config.commit(next); err != nil {
@@ -131,7 +131,7 @@ func WithOfflineComponentConfig(coreDir, source, seed, origin string, edit func(
 	return edit(config)
 }
 
-func (config *ComponentConfig) validate(raw string) (string, Config, error) {
+func (config *ComponentConfig) parse(raw string) (string, Config, error) {
 	invalid := model.Problem("invalid_argument", "Core configuration must be one YAML mapping within the size limit")
 	if len(raw) > corehttp.MaxConfigBytes {
 		return "", Config{}, invalid
@@ -147,9 +147,6 @@ func (config *ComponentConfig) validate(raw string) (string, Config, error) {
 	}
 	loaded, err := LoadSupervisorConfig(config.record.Source, bytes.NewReader(canonical), config.origin, config.coreDir, "")
 	if err != nil {
-		return "", Config{}, err
-	}
-	if err := loaded.CheckCoreInputs(); err != nil {
 		return "", Config{}, err
 	}
 	return string(canonical), loaded, nil
@@ -182,8 +179,11 @@ func (config *ComponentConfig) Save(input corehttp.ConfigUpdate) (corehttp.Confi
 	if *input.ExpectedRevision != config.record.Saved.Revision {
 		return corehttp.ConfigView{}, model.Problem("conflict", "Core configuration revision has changed")
 	}
-	canonical, _, err := config.validate(input.ConfigYAML)
+	canonical, loaded, err := config.parse(input.ConfigYAML)
 	if err != nil {
+		return corehttp.ConfigView{}, err
+	}
+	if err := loaded.CheckCoreInputs(); err != nil {
 		return corehttp.ConfigView{}, err
 	}
 	next := config.record
@@ -232,10 +232,13 @@ func (config *ComponentConfig) Begin(generation string) (Config, error) {
 	if err := config.commit(next); err != nil {
 		return Config{}, err
 	}
-	_, loaded, err := config.validate(candidate.YAML)
+	_, loaded, err := config.parse(candidate.YAML)
 	loaded.SupervisorGeneration = generation
 	loaded.ComponentConfig = config
 	loaded.ComponentConfigRevision = candidate.Revision
+	if err == nil {
+		err = loaded.CheckCoreInputs()
+	}
 	return loaded, err
 }
 

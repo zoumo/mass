@@ -36,11 +36,6 @@ type intent struct {
 	Watchdog       *componentIntent         `json:"watchdog,omitempty"`
 }
 
-func NewDeployment(dir string) bool {
-	_, err := os.Lstat(filepath.Join(dir, stateFile))
-	return errors.Is(err, os.ErrNotExist)
-}
-
 type TriggerSpec struct {
 	Kind string `json:"kind"`
 	Seed string `json:"seed"`
