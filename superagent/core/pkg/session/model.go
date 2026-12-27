@@ -173,6 +173,7 @@ type SessionBinding struct {
 	IssueID                  string          `json:"issueId,omitempty"`
 	TicketID                 string          `json:"ticketId,omitempty"`
 	PreparationStarted       bool            `json:"preparationStarted"`
+	CreationRejected         bool            `json:"creationRejected,omitempty" hidden:"true"`
 	HandoffPending           bool            `json:"handoffPending,omitempty"`
 	ReplacementStarted       bool            `json:"replacementStarted,omitempty" hidden:"true"`
 	RetiredReason            string          `json:"retiredReason,omitempty"`
@@ -186,6 +187,10 @@ type SessionBinding struct {
 	ReminderEventID          string          `json:"reminderEventId,omitempty"`
 
 	ConfigChange *BindingConfigChange `json:"configChange,omitempty"`
+}
+
+func (b SessionBinding) MayHaveSession() bool {
+	return b.SessionUID != "" || b.PreparationStarted && !b.CreationRejected
 }
 
 func (b SessionBinding) EventRecipientID() string {

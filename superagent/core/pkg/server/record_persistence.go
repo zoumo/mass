@@ -81,6 +81,22 @@ func (s *Store) reserveSessionCreation(ctx context.Context, b sessionpkg.Session
 	return nil
 }
 
+func (s *Store) setSessionCreationRejected(ctx context.Context, b sessionpkg.SessionBinding, rejected bool) error {
+	result, err := s.database().ExecContext(ctx, `UPDATE session_bindings
+ SET body=json_set(body,'$.creationRejected',json(CASE WHEN ? THEN 'true' ELSE 'false' END))
+ WHERE id=? AND state='pending' AND generation=? AND retired_at IS NULL AND session_uid IS NULL
+ AND body->>'$.preparationStarted'=1 AND coalesce(body->>'$.creationRejected',0)=? AND body->>'$.configRevision'=?
+ AND coalesce(body->>'$.startEventId','')=? AND body->>'$.creationDigest'=? AND body->>'$.identityDigest'=?`,
+		rejected, b.ID, b.Generation, !rejected, b.ConfigRevision, b.StartEventID, b.CreationDigest, b.IdentityDigest)
+	if err != nil {
+		return storageError()
+	}
+	if count, err := result.RowsAffected(); err != nil || count != 1 {
+		return model.Problem("stale_binding", "Session preparation changed")
+	}
+	return nil
+}
+
 type bindingRedactionCache struct {
 	revision atomic.Uint64
 	closed   atomic.Bool

@@ -554,6 +554,11 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 	}
 	if startRuntime {
 		if _, err := s.StartRuntime(ctx, r.Spec.RuntimeRef); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				err = errors.Join(&runtime.OperationError{
+					Code: "not_found", Reason: runtime.CreateReasonRuntimeNotFound, Message: "Runtime not found; Session creation did not start",
+				}, err)
+			}
 			return resource.SessionCreated{Session: r}, err
 		}
 	}

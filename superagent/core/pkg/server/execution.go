@@ -445,6 +445,7 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 			saved.CreationDigest != "" && saved.IdentityDigest != "" && saved.Generation == b.Generation &&
 			saved.Name == b.Name && saved.Namespace == b.Namespace && saved.Role == b.Role && saved.OwnerID == b.OwnerID {
 			saved.SessionID, saved.SessionUID = b.SessionID, b.SessionUID
+			saved.CreationRejected = false
 			saved.RuntimeType, saved.RuntimeUID, saved.RuntimeVersion = b.RuntimeType, b.RuntimeUID, b.RuntimeVersion
 			saved.RuntimeGeneration = b.RuntimeGeneration
 			if err := saveBindingBody(ctx, tx, saved); err != nil {
@@ -480,6 +481,9 @@ func (s *Store) updateBindingAtRevision(ctx context.Context, b sessionpkg.Sessio
 	saved.HandoffPending, saved.Close = b.HandoffPending, b.Close
 	saved.State, saved.NextAttemptAt, saved.LastError = b.State, b.NextAttemptAt, b.LastError
 	saved.SessionID, saved.SessionUID = b.SessionID, b.SessionUID
+	if saved.SessionUID != "" {
+		saved.CreationRejected = false
+	}
 	saved.RuntimeType, saved.RuntimeUID, saved.RuntimeVersion = b.RuntimeType, b.RuntimeUID, b.RuntimeVersion
 	saved.RuntimeGeneration = b.RuntimeGeneration
 	saved.PreviousOwnerUnknown = b.PreviousOwnerUnknown
@@ -777,6 +781,7 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 			record()
 			return false, retryAt
 		}
+		canRecordRejection := b.Role == "ticket" && (!b.PreparationStarted || b.CreationRejected)
 		if !b.PreparationStarted {
 			b.CreationDigest, b.IdentityDigest = sessionpkg.SpecDigest(spec, false), sessionpkg.SpecDigest(spec, true)
 			if b.CreationDigest == "" || b.IdentityDigest == "" || s.store.reserveSessionCreation(ctx, b) != nil {
@@ -796,11 +801,19 @@ func (s *Server) prepare(ctx, call context.Context, b sessionpkg.SessionBinding,
 		if s.store.checkPreparationAction(ctx, b, targetRevision) != nil {
 			return false, retryAt
 		}
+		if b.CreationRejected && s.store.setSessionCreationRejected(ctx, b, false) != nil {
+			return false, retryAt
+		}
 		err = c.CreateSession(call, resource.Session{Metadata: metadata, Spec: spec}, &found)
 		if err != nil {
 			// A missing create response is reconciled against the same persisted name, never a new Session.
 			if readBack(ref, &found) == nil {
 				err = nil
+			} else if rejection, ok := errors.AsType[*runtime.OperationError](err); canRecordRejection && ok &&
+				rejection.Code == "not_found" && rejection.Reason == runtime.CreateReasonRuntimeNotFound {
+				if s.store.setSessionCreationRejected(ctx, b, true) != nil {
+					return false, retryAt
+				}
 			}
 		}
 	}
