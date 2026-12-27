@@ -12,8 +12,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/zoumo/mass/massd/pkg/transport/unixsocket"
 )
 
 func TestSharedMassdProbeRequiresWebSocketInitialization(t *testing.T) {
@@ -37,16 +35,14 @@ func TestSharedMassdProbeRequiresWebSocketInitialization(t *testing.T) {
 	require.NoError(t, paths.prepareToken())
 	token, err := paths.readToken()
 	require.NoError(t, err)
-	listener, err := unixsocket.Listen(paths.socket)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, listener.Close()) })
 	settings := Settings{DataRoot: paths.data, Version: "test-version"}
 	daemon := &Daemon{Settings: settings, paths: paths, token: token}
 	broken := http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
 		response.WriteHeader(http.StatusServiceUnavailable)
 	})
-	handler, err := daemon.Publish(broken, func() bool { return true }, func() {})
+	listener, handler, err := daemon.Listen(broken, func() bool { return true }, func() {})
 	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, listener.Close()) })
 	server := &http.Server{Handler: handler}
 	done := make(chan error, 1)
 	t.Cleanup(func() {

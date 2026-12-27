@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 
@@ -73,30 +74,19 @@ func Adopt(expected string) (_ *Daemon, result error) {
 
 func (d *Daemon) Close() error { return d.lock.Close() }
 
-func (d *Daemon) Publish(next http.Handler, ready func() bool, stop context.CancelFunc) (http.Handler, error) {
-	socket, err := privateInfo(d.paths.socket, os.ModeSocket|0o600)
+func (d *Daemon) Listen(next http.Handler, ready func() bool, stop context.CancelFunc) (net.Listener, http.Handler, error) {
+	socket, err := d.bindSocket()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	data, err := d.paths.dataIdentity()
+	encoded, err := socket.persist()
 	if err != nil {
-		return nil, err
+		return nil, nil, errors.Join(err, socket.Close())
 	}
-	receipt := receipt{
-		Instance: randomHex(), Version: d.Version, DataRoot: d.DataRoot, Data: data,
-		Socket: identity(socket), ChangedNS: changeTimeNS(stat(socket)),
+	if err := socket.publish(); err != nil {
+		return nil, nil, errors.Join(err, socket.Close())
 	}
-	encoded, err := json.Marshal(receipt)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := privateInfo(d.paths.receipt, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	if err := writePrivate(d.paths.receipt, encoded); err != nil {
-		return nil, err
-	}
-	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+	return socket, http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != instancePath {
 			next.ServeHTTP(response, request)
 			return
@@ -118,7 +108,7 @@ func (d *Daemon) Publish(next http.Handler, ready func() bool, stop context.Canc
 			response.Header().Set("Content-Type", "application/json")
 			_, _ = response.Write(encoded)
 		case http.MethodPost:
-			if request.Header.Get(instanceHeader) != receipt.Instance {
+			if request.Header.Get(instanceHeader) != socket.record.Instance {
 				response.WriteHeader(http.StatusConflict)
 				return
 			}

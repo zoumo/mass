@@ -185,17 +185,13 @@ func run(parent context.Context, o options) (result error) {
 	}()
 	var handler http.Handler = instance.Handler()
 	if o.local != nil {
-		listener, err = unixsocket.Listen(o.Socket)
+		listener, handler, err = o.local.Listen(handler, instance.Handler().Ready, cancel)
 		if err != nil {
 			return err
 		}
 		defer func() {
 			result = errors.Join(result, listener.Close())
 		}()
-		handler, err = o.local.Publish(handler, instance.Handler().Ready, cancel)
-		if err != nil {
-			return err
-		}
 	} else if listener == nil {
 		listener, err = (&net.ListenConfig{}).Listen(ctx, "tcp", o.Listen)
 		if err != nil {
