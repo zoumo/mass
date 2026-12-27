@@ -26,15 +26,16 @@ const (
 var generationPattern = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
 
 type intent struct {
-	DeploymentID   string                   `json:"deploymentId"`
-	Running        bool                     `json:"running"`
-	Revision       uint64                   `json:"revision"`
-	Restarts       map[string]uint64        `json:"restarts"`
-	Unsettled      string                   `json:"unsettledGeneration,omitempty"`
-	CleanupBlocked bool                     `json:"cleanupBlocked,omitempty"`
-	Triggers       map[string]triggerIntent `json:"triggers,omitempty"`
-	Watchdog       *componentIntent         `json:"watchdog,omitempty"`
-	LogDiagnostics *logDiagnostics          `json:"logDiagnostics,omitempty"`
+	DeploymentID         string                   `json:"deploymentId"`
+	Running              bool                     `json:"running"`
+	CoreBootstrapPending bool                     `json:"coreBootstrapPending,omitempty"`
+	Revision             uint64                   `json:"revision"`
+	Restarts             map[string]uint64        `json:"restarts"`
+	Unsettled            string                   `json:"unsettledGeneration,omitempty"`
+	CleanupBlocked       bool                     `json:"cleanupBlocked,omitempty"`
+	Triggers             map[string]triggerIntent `json:"triggers,omitempty"`
+	Watchdog             *componentIntent         `json:"watchdog,omitempty"`
+	LogDiagnostics       *logDiagnostics          `json:"logDiagnostics,omitempty"`
 }
 
 type TriggerSpec struct {
@@ -65,7 +66,7 @@ func validTriggerSpec(id string, spec TriggerSpec) bool {
 
 func triggerSettlementFile(id string) string { return "trigger-" + id + "-settled.json" }
 
-func openState(dir string, create bool, inventory map[string]TriggerSpec, watchdog bool) (_ intent, _ *os.File, result error) {
+func openState(dir string, create bool, inventory map[string]TriggerSpec, watchdog, reserveCoreBootstrap bool) (_ intent, _ *os.File, result error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
 		return intent{}, nil, errors.New("state-dir must be a clean absolute path")
 	}
@@ -120,7 +121,8 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 	}()
 	info, err = os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) && !known && create {
-		state := intent{DeploymentID: rand.Text(), Running: true, Revision: 1, Restarts: make(map[string]uint64)}
+		state := intent{DeploymentID: rand.Text(), Running: !reserveCoreBootstrap, CoreBootstrapPending: reserveCoreBootstrap,
+			Revision: 1, Restarts: make(map[string]uint64)}
 		state, err = withTriggerInventory(dir, state, inventory)
 		if err != nil {
 			return intent{}, nil, err
@@ -146,15 +148,24 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 		(state.Unsettled != "" && !generationPattern.MatchString(state.Unsettled)) || (state.CleanupBlocked && state.Unsettled == "") {
 		return intent{}, nil, errors.New("invalid deployment intent")
 	}
+	if state.CoreBootstrapPending {
+		if state.Running || state.Unsettled != "" || len(state.Restarts) != 0 {
+			return intent{}, nil, errors.New("invalid deployment intent during Core bootstrap")
+		}
+		if !create {
+			return intent{}, nil, errors.New("resume incomplete Core bootstrap before offline configuration")
+		}
+	}
 	if len(state.Triggers) > 16 {
 		return intent{}, nil, errors.New("invalid Trigger inventory size")
 	}
 	for id, trigger := range state.Triggers {
-		if !validTriggerSpec(id, trigger.TriggerSpec) || !trigger.componentIntent.valid() {
+		if !validTriggerSpec(id, trigger.TriggerSpec) || !trigger.componentIntent.valid() ||
+			state.CoreBootstrapPending && trigger.Unsettled != "" {
 			return intent{}, nil, errors.New("invalid Trigger intent")
 		}
 	}
-	if state.Watchdog != nil && !state.Watchdog.valid() {
+	if state.Watchdog != nil && (!state.Watchdog.valid() || state.CoreBootstrapPending && state.Watchdog.Unsettled != "") {
 		return intent{}, nil, errors.New("invalid Watchdog intent")
 	}
 	updated := false

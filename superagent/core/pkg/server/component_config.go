@@ -131,6 +131,16 @@ func WithOfflineComponentConfig(coreDir, source, seed, origin string, edit func(
 	return edit(config)
 }
 
+func BootstrapComponentConfig(coreDir, source, seed, origin string) error {
+	return WithOfflineComponentConfig(coreDir, source, seed, origin, func(config *ComponentConfig) error {
+		if config.record.Saved.Revision == 0 {
+			return model.Problem("failed_precondition", "Core bootstrap requires a valid --core-config or a saved configuration")
+		}
+		_, _, err := config.parse(config.record.Saved.YAML)
+		return err
+	})
+}
+
 func (config *ComponentConfig) parse(raw string) (string, Config, error) {
 	invalid := model.Problem("invalid_argument", "Core configuration must be one YAML mapping within the size limit")
 	if len(raw) > corehttp.MaxConfigBytes {

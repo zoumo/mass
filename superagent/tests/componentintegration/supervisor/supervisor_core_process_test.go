@@ -164,9 +164,10 @@ func TestSupervisorCoreProbeDeadline(t *testing.T) {
 	require.Equal(t, "startup_timeout", backoff.Core.Reason)
 	require.Zero(t, backoff.Core.PID)
 	require.NotNil(t, backoff.Core.RetryAt)
-	require.NoDirExists(t, filepath.Join(fixture.dir, "deployment", "core"))
 	fixture.cli(t, endpoint, "stop")
 	fixture.await(t, endpoint, "stopped", "")
+	fixture.requireSavedExternalBootstrap(t)
+	require.True(t, managedLockAvailable(fixture.coreLock()))
 	attempts := fixture.probes.Load()
 	require.Positive(t, attempts)
 	require.Never(t, func() bool { return fixture.probes.Load() > attempts }, 750*time.Millisecond, 25*time.Millisecond)
@@ -192,13 +193,14 @@ func TestSupervisorCoreRejectsLostParentBeforeAdmission(t *testing.T) {
 	require.Greater(t, starting.PID, 1)
 	protectManagedFixture(t, process, starting.PID, starting.PID)
 	require.Equal(t, http.StatusServiceUnavailable, fixture.response(t, endpoint, http.MethodGet, "/readyz", "", "", ""))
-	require.NoFileExists(t, fixture.coreLock())
+	fixture.requireSavedExternalBootstrap(t)
+	require.True(t, managedLockAvailable(fixture.coreLock()))
 	killManagedSupervisor(t, process)
 	corefixture.WriteFile(t, release, "released")
 	awaitManagedExit(t, starting.PID)
 	require.ErrorIs(t, syscall.Kill(-starting.PID, 0), syscall.ESRCH)
-	require.NoFileExists(t, fixture.coreLock())
-	require.NoFileExists(t, filepath.Join(fixture.dir, "deployment", "core-config.json"))
+	require.True(t, managedLockAvailable(fixture.coreLock()))
+	fixture.requireSavedExternalBootstrap(t)
 	proofPath := filepath.Join(fixture.dir, "deployment", "core-settled.json")
 	var proof struct{ Phase string }
 	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, proofPath)), &proof))
@@ -211,7 +213,10 @@ func TestSupervisorCoreRejectsLostParentBeforeAdmission(t *testing.T) {
 	blocked := fixture.await(t, endpoint, "blocked", "").Core
 	require.Equal(t, "cleanup_unknown", blocked.Reason)
 	require.Equal(t, starting.Generation, blocked.Generation)
-	require.NoFileExists(t, fixture.coreLock())
+	require.Zero(t, blocked.PID)
+	require.True(t, managedLockAvailable(fixture.coreLock()))
+	fixture.requireSavedExternalBootstrap(t)
+	require.Zero(t, fixture.probes.Load())
 	require.NoError(t, replacement.cmd.Process.Signal(syscall.SIGTERM))
 	require.Error(t, replacement.wait(t))
 	require.True(t, managedLockAvailable(filepath.Join(fixture.dir, "deployment", ".supervisor.lock")))
@@ -237,19 +242,24 @@ func TestSupervisorCoreRecoversWhenParentDiesBeforeFork(t *testing.T) {
 	var persisted struct{ UnsettledGeneration string }
 	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, filepath.Join(stateDir, "deployment.json"))), &persisted))
 	require.Equal(t, starting.Core.Generation, persisted.UnsettledGeneration)
-	require.NoFileExists(t, fixture.coreLock())
+	fixture.requireSavedExternalBootstrap(t)
+	require.Zero(t, fixture.probes.Load(), "the parent must not probe before Core admission")
+	require.True(t, managedLockAvailable(fixture.coreLock()))
 
 	killManagedSupervisor(t, process)
 	awaitManagedExit(t, relay.pid)
 	requireLifecycleGroupsGone(t, process.cmd.Process.Pid, relay.pid)
-	require.NoFileExists(t, fixture.coreLock())
+	require.True(t, managedLockAvailable(fixture.coreLock()))
 
+	require.NoError(t, os.Remove(filepath.Join(fixture.dir, "core.yaml")))
 	fixture.childEnv = nil
-	replacement, sameEndpoint := fixture.start(t, strings.TrimPrefix(endpoint, "http://"), 15*time.Second)
+	replacement, sameEndpoint := fixture.startUsingCoreConfig(t, strings.TrimPrefix(endpoint, "http://"), 15*time.Second, "")
 	require.Equal(t, endpoint, sameEndpoint)
 	ready := fixture.await(t, endpoint, "ready", starting.Core.Generation)
 	require.Equal(t, starting.DeploymentID, ready.DeploymentID)
 	require.Equal(t, starting.Revision, ready.Revision)
+	require.Positive(t, fixture.probes.Load(), "replacement must reach the configured external MASS")
+	require.NoDirExists(t, filepath.Join(fixture.dir, ".massd"))
 	stopSupervisorFixture(t, replacement, endpoint)
 	requireCoreReaped(t, ready.Core)
 	requireDeploymentReleased(t, stateDir, endpoint)
@@ -269,21 +279,29 @@ func TestSupervisorCoreRecoversBeforeLateUnadmittedChildResumes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	require.True(t, awaitFixtureFile(ctx, filepath.Join(gate, stage)))
-	starting := fixture.await(t, endpoint, "starting", "").Core
-	observeOrphanCandidate(t, process, starting.PID, process.cmd.Process.Pid, starting.PID, " __managed-core ")
+	starting := fixture.await(t, endpoint, "starting", "")
+	observeOrphanCandidate(t, process, starting.Core.PID, process.cmd.Process.Pid, starting.Core.PID, " __managed-core ")
 	t.Cleanup(func() { corefixture.WriteFile(t, release, "released") })
-	require.NoFileExists(t, fixture.coreLock())
+	fixture.requireSavedExternalBootstrap(t)
+	require.Zero(t, fixture.probes.Load(), "the paused child must not probe before admission")
+	require.True(t, managedLockAvailable(fixture.coreLock()))
 	killManagedSupervisor(t, process)
 	awaitManagedExit(t, relay.pid)
 
+	require.NoError(t, os.Remove(filepath.Join(fixture.dir, "core.yaml")))
 	fixture.childEnv = nil
-	replacement, sameEndpoint := fixture.start(t, strings.TrimPrefix(endpoint, "http://"), 15*time.Second)
+	replacement, sameEndpoint := fixture.startUsingCoreConfig(t, strings.TrimPrefix(endpoint, "http://"), 15*time.Second, "")
 	require.Equal(t, endpoint, sameEndpoint)
-	ready := fixture.await(t, endpoint, "ready", starting.Generation).Core
-	require.NoError(t, syscall.Kill(starting.PID, 0), "the old unadmitted process must still be paused")
+	status := fixture.await(t, endpoint, "ready", starting.Core.Generation)
+	require.Equal(t, starting.DeploymentID, status.DeploymentID)
+	require.Equal(t, starting.Revision, status.Revision)
+	require.Positive(t, fixture.probes.Load(), "replacement must reach the configured external MASS")
+	require.NoDirExists(t, filepath.Join(fixture.dir, ".massd"))
+	ready := status.Core
+	require.NoError(t, syscall.Kill(starting.Core.PID, 0), "the old unadmitted process must still be paused")
 	corefixture.WriteFile(t, release, "released")
-	awaitManagedExit(t, starting.PID)
-	requireCoreReaped(t, starting)
+	awaitManagedExit(t, starting.Core.PID)
+	requireCoreReaped(t, starting.Core)
 	require.Equal(t, ready.Generation, fixture.await(t, endpoint, "ready", "").Core.Generation)
 	stopSupervisorFixture(t, replacement, endpoint)
 	requireCoreReaped(t, ready)
@@ -391,6 +409,11 @@ func (fixture *supervisorFixture) environment() []string {
 
 func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout time.Duration, flags ...string) (*fixtureProcess, string) {
 	t.Helper()
+	return fixture.startUsingCoreConfig(t, listen, timeout, filepath.Join(fixture.dir, "core.yaml"), flags...)
+}
+
+func (fixture *supervisorFixture) startUsingCoreConfig(t *testing.T, listen string, timeout time.Duration, coreConfig string, flags ...string) (*fixtureProcess, string) {
+	t.Helper()
 	output, err := os.CreateTemp(fixture.dir, "supervisor-stdout-")
 	require.NoError(t, err)
 	defer output.Close()
@@ -398,9 +421,12 @@ func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout tim
 	require.NoError(t, err)
 	defer logs.Close()
 	args := []string{
-		"serve", "--core-config", filepath.Join(fixture.dir, "core.yaml"), "--state-dir", filepath.Join(fixture.dir, "deployment"),
+		"serve", "--state-dir", filepath.Join(fixture.dir, "deployment"),
 		"--token-file", filepath.Join(fixture.dir, "management.token"), "--listen", listen,
 		"--parent-pid", strconv.Itoa(os.Getpid()), "--startup-timeout", timeout.String()}
+	if coreConfig != "" {
+		args = append(args, "--core-config", coreConfig)
+	}
 	command := exec.CommandContext(context.WithoutCancel(t.Context()), fixture.binary, append(args, flags...)...)
 	command.Env, command.Dir = append(fixture.environment(), fixture.childEnv...), fixture.dir
 	command.Stdout, command.Stderr = output, logs
@@ -513,6 +539,26 @@ func (fixture *supervisorFixture) cliOutput(t *testing.T, endpoint, action strin
 
 func (fixture *supervisorFixture) coreLock() string {
 	return filepath.Join(fixture.dir, "deployment", "core", ".core.lock")
+}
+
+func (fixture *supervisorFixture) requireSavedExternalBootstrap(t *testing.T) {
+	t.Helper()
+	state := filepath.Join(fixture.dir, "deployment")
+	var record struct {
+		Source string
+		Saved  struct {
+			Revision   uint64
+			ConfigYAML string
+		}
+	}
+	data := readFixtureFile(t, filepath.Join(state, "core-config.json"))
+	require.NoError(t, json.Unmarshal([]byte(data), &record))
+	require.Equal(t, filepath.Join(fixture.dir, "core.yaml"), record.Source)
+	require.EqualValues(t, 1, record.Saved.Revision)
+	require.Contains(t, record.Saved.ConfigYAML, fixture.massEndpoint)
+	require.Contains(t, record.Saved.ConfigYAML, "tokenFile: ./mass.token")
+	require.NotContains(t, data, strings.Repeat("m", 40))
+	require.NoFileExists(t, filepath.Join(state, "core", "core.sqlite"))
 }
 
 func (fixture *supervisorFixture) checkMassd(t *testing.T) {

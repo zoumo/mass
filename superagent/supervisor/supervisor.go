@@ -32,6 +32,8 @@ type Config struct {
 	Token                 string
 	OpenToken             func() (string, error)
 	StartupTimeout        time.Duration
+	ExplicitCoreBootstrap bool
+	BootstrapCore         func(origin string) error
 	PrepareCore           func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
 	CoreConfigToken       string
 	OfflineCoreConfig     func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
@@ -91,11 +93,25 @@ type service struct {
 
 func Run(ctx context.Context, listener net.Listener, config Config, output io.Writer) (result error) {
 	defer listener.Close()
-	intent, lock, err := openState(config.StateDir, true, config.Triggers, config.Watchdog)
+	intent, lock, err := openState(config.StateDir, true, config.Triggers, config.Watchdog, config.ExplicitCoreBootstrap)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, lock.Close()) }()
+	origin := "http://" + listener.Addr().String()
+	if intent.CoreBootstrapPending {
+		if config.BootstrapCore == nil {
+			return errors.New("Supervisor requires Core bootstrap to complete")
+		}
+		if err := config.BootstrapCore(origin); err != nil {
+			return err
+		}
+		intent.CoreBootstrapPending = false
+		intent.Running = true
+		if err := saveState(config.StateDir, intent); err != nil {
+			return err
+		}
+	}
 	if config.OpenToken != nil {
 		config.Token, err = config.OpenToken()
 		if err != nil {
@@ -108,7 +124,7 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	service := &service{
-		config: config, origin: "http://" + listener.Addr().String(), intent: intent,
+		config: config, origin: origin, intent: intent,
 		core: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1),
 		triggers: make(map[string]*componentSlot, len(intent.Triggers)),
 	}
