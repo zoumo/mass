@@ -1,15 +1,17 @@
 package componentintegration_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -546,18 +548,22 @@ func (s *failureSuite) TestEarlyFactsWaitForIdentityCommit() {
 	s.T().Log("PASS SDK-native pre-init complete facts stay bounded and invisible until persistent identity commit")
 }
 
-func (s *failureSuite) TestResumeEarlyCapacityFailsExplicitlyAndReleases() {
+func (s *failureSuite) TestClaudeResumeDrainsEarlyFactsWithoutInput() {
+	const frameCount = 129
 	path, work := fixture.NativeScenario(s.T(), "claude", "early")
 	s.work = work
 	config := s.T().TempDir()
-	bin := filepath.Join(root, "resume-overflow-peer")
+	closedPath := filepath.Join(s.T().TempDir(), "peer-closed")
+	bin := filepath.Join(s.T().TempDir(), "claude-linked-replay")
 	linkFixture(s.T(), bin, "claude-linked-replay")
 	s.svc = service.NewWithOptions(
 		s.meta, s.st.Events, s.reg,
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	_, err := s.svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{
-		"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config}),
+		"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{
+			"CLAUDE_CONFIG_DIR": config, "CLAUDE_LINKED_REPLAY_CLOSED": closedPath,
+		}),
 	}}}})
 	s.Require().NoError(err)
 	_, err = s.svc.StartRuntime(fixture.Context(s.T()), "agent")
@@ -569,25 +575,92 @@ func (s *failureSuite) TestResumeEarlyCapacityFailsExplicitlyAndReleases() {
 	}, time.Second, 5*time.Millisecond)
 	_, err = s.svc.CloseSession(fixture.Context(s.T()), ref)
 	s.Require().NoError(err)
-	fixture.PrepareClaudeSavedSession(s.T(), config, work, ref.SessionID)
-	overflow, overflowWork := fixture.NativeScenario(s.T(), "claude", "early-overflow")
-	data, err := os.ReadFile(overflow)
+	s.Require().NoError(os.Remove(closedPath))
+	original, err := s.svc.GetSession(ref)
 	s.Require().NoError(err)
-	data = bytes.ReplaceAll(data, []byte(overflowWork), []byte(work))
-	data = bytes.ReplaceAll(data, []byte(`"claude-session"`), []byte(`"`+ref.SessionID+`"`))
+	s.Require().Equal(events.SessionState("offline"), original.Status.State)
+	before, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{})
+	s.Require().NoError(err)
+	s.Require().Len(before.Events, 3)
+	fixture.PrepareClaudeSavedSession(s.T(), config, work, ref.SessionID)
+	data, err := os.ReadFile(path)
+	s.Require().NoError(err)
+	var scenario map[string]any
+	s.Require().NoError(json.Unmarshal(data, &scenario))
+	responseID := func(index int) string { return fmt.Sprintf("resume-early-%03d", index+1) }
+	originalFrames := scenario["frames"].([]any)
+	frames := make([]any, 0, len(originalFrames)+frameCount-1)
+	for _, value := range originalFrames {
+		frame := value.(map[string]any)
+		wire := frame["data"].(map[string]any)
+		if wire["type"] != "assistant" {
+			frames = append(frames, frame)
+			continue
+		}
+		for index := range frameCount {
+			earlyFrame, earlyWire := maps.Clone(frame), maps.Clone(wire)
+			message := maps.Clone(wire["message"].(map[string]any))
+			message["id"] = responseID(index)
+			earlyWire["message"] = message
+			earlyFrame["data"] = earlyWire
+			frames = append(frames, earlyFrame)
+		}
+	}
+	s.Require().Len(frames, len(originalFrames)+frameCount-1)
+	scenario["frames"] = frames
+	fixture.EnsureReadyObservation(scenario, "claude")
+	data, err = json.Marshal(scenario)
+	s.Require().NoError(err)
 	s.Require().NoError(os.WriteFile(path, data, 0o600))
-	_, err = s.svc.ResumeSession(fixture.Context(s.T()), ref)
-	var operation *runtime.OperationError
-	s.Require().ErrorAs(err, &operation)
-	s.Equal("resource_exhausted", operation.Code)
-	s.Equal("initialize_buffer_exhausted", operation.Reason)
-	s.Require().ErrorIs(err, runtime.ErrResourcesReleased)
+	resumed, err := s.svc.ResumeSessionWithOptions(fixture.Context(s.T()), ref, resource.SessionResume{})
+	s.Require().NoError(err)
+	s.Equal(ref.SessionID, resumed.Status.SessionID)
+	s.Equal(original.Metadata.UID, resumed.Metadata.UID)
+	s.Nil(resumed.InitialInputReceipt)
+	s.Nil(resumed.InitialInputError)
+
+	_, err = s.svc.CloseSession(fixture.Context(s.T()), ref)
+	s.Require().NoError(err)
+	closed, err := os.ReadFile(closedPath)
+	s.Require().NoError(err, "strict replay must finish on EOF without a user frame")
+	var pid int
+	var resumeID string
+	_, err = fmt.Sscan(string(closed), &pid, &resumeID)
+	s.Require().NoError(err)
+	s.Require().Positive(pid)
+	s.Equal(ref.SessionID, resumeID)
+	s.ErrorIs(syscall.Kill(pid, 0), syscall.ESRCH, "resumed native peer must be released by close")
 	current, err := s.svc.GetSession(ref)
 	s.Require().NoError(err)
 	s.Equal(events.SessionState("offline"), current.Status.State)
-	page, err := s.st.Events.ListHistory(ref.SessionID, store.HistoryQuery{})
+	s.Equal(original.Metadata.UID, current.Metadata.UID)
+	page, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{Limit: len(before.Events) + 3*frameCount + 1})
 	s.Require().NoError(err)
-	s.Len(page.Events, 3)
+	s.Require().Len(page.Events, len(before.Events)+3*frameCount)
+	s.Empty(page.Next)
+	s.Equal(before.Events, page.Events[:len(before.Events)], "existing event UUIDs and facts must remain unchanged")
+	seen := make(map[string]bool, len(page.Events))
+	for _, event := range page.Events {
+		s.Require().NotEmpty(event.EventID)
+		s.Require().False(seen[event.EventID], "duplicate event %s", event.EventID)
+		seen[event.EventID] = true
+	}
+	for index, event := range page.Events[len(before.Events):] {
+		s.Equal(ref.SessionID, event.SessionID)
+		s.Nil(event.Replay)
+		s.Equal(responseID(index/3), decodeClaudeMeta(s.T(), event).ResponseID)
+		s.Equal(fmt.Sprintf("%s:%d", responseID(index/3), 2*(index%3)), event.ItemID)
+		switch index % 3 {
+		case 0:
+			thinking, ok := event.Payload().(events.AgentThinking)
+			s.Require().True(ok)
+			s.Equal([]events.ContentBlock{events.Text("reason one")}, thinking.Content)
+		case 1, 2:
+			message, ok := event.Payload().(events.AgentMessage)
+			s.Require().True(ok)
+			s.Equal([]events.ContentBlock{events.Text([]string{"complete answer", "second block"}[index%3-1])}, message.Content)
+		}
+	}
 }
 
 func (s *failureSuite) TestCancellationDuringIdentityCommitSettlesOriginalOwner() {

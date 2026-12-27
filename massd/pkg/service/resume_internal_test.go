@@ -219,6 +219,34 @@ func plainResumeFixture(t *testing.T) (*Service, context.Context, *plainResumeDr
 	return svc, ctx, d, original, release
 }
 
+func TestResumeAdmissionCapacityRejectsBeforeNativeOpen(t *testing.T) {
+	svc, ctx, driver, original, release := plainResumeFixture(t)
+	release()
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
+	slots := svc.resumeSlots
+	require.Positive(t, cap(slots))
+	for range cap(slots) {
+		slots <- struct{}{}
+	}
+	_, err := svc.ResumeSession(ctx, ref)
+	var public *runtime.OperationError
+	require.ErrorAs(t, err, &public)
+	require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
+	require.Equal(t, "conflict", public.Code)
+	require.Equal(t, runtime.ResumeReasonCapacity, public.Reason)
+	require.Zero(t, driver.opens.Load())
+	current, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, original, current)
+
+	<-slots
+	resumed, err := svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	require.Equal(t, original.Status.SessionID, resumed.Status.SessionID)
+	require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)
+	require.EqualValues(t, 1, driver.opens.Load())
+}
+
 // The waiter's Done channel is consulted when it joins the in-flight attempt.
 type resumeWaitContext struct {
 	context.Context
