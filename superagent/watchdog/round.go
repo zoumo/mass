@@ -145,6 +145,12 @@ func (service *service) runRound(ctx context.Context, timeout time.Duration) Res
 			},
 		},
 	}, &session)
+	if rejection, ok := errors.AsType[*runtime.OperationError](err); ok &&
+		rejection.Code == "not_found" && rejection.Reason == runtime.CreateReasonRuntimeNotFound {
+		round.Dispatched = false
+		result.Reason = "runtime_unavailable"
+		return service.cleanup(ctx, mass, result, round)
+	}
 	if err != nil || !round.matches(session, workspace) {
 		result.Reason, result.OutcomeUnknown = "create_outcome_unknown", true
 		return service.cleanup(ctx, mass, result, round)

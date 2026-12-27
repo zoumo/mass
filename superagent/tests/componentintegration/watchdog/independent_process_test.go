@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	coreserver "github.com/zoumo/mass/superagent/core/pkg/server"
 	sessionpkg "github.com/zoumo/mass/superagent/core/pkg/session"
+	"github.com/zoumo/mass/superagent/integration/testsupport/corefixture"
 	"github.com/zoumo/mass/superagent/integration/testsupport/testpeer"
 	"github.com/zoumo/mass/superagent/integration/testsupport/watchdogfixture"
 	"github.com/zoumo/mass/superagent/watchdog"
@@ -136,6 +138,104 @@ func TestWatchdogIndependentSingleFlightTimeout(t *testing.T) {
 	require.NoDirExists(t, turns[1].Cwd)
 	assertReleasedSession(t, mass, result.SessionID)
 	watchdogfixture.AssertReleased(t, []int{turns[1].PID}, 1)
+}
+
+func TestWatchdogIndependentCreateRejectionRecovery(t *testing.T) {
+	for _, scenario := range []struct {
+		name    string
+		unknown bool
+	}{
+		{name: "confirmed-rejection"},
+		{name: "unknown-outcome", unknown: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			mass, _, log := independentPeer(t, "normal_waiting")
+			core := watchdogfixture.StartEvidenceCore(t, mass.Endpoint, mass.TokenFile)
+			watchdogfixture.SeedReplies(t, core.DB)
+			connection, err := client.New(mass.Endpoint, mass.Token,
+				client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 16})
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, connection.Close()) })
+			ctx := t.Context()
+			var declaration resource.Runtime
+			require.NoError(t, connection.GetRuntime(ctx, "claude", &declaration))
+			require.Equal(t, "stopped", declaration.Status.State)
+
+			var creates atomic.Int32
+			deleted := make(chan error, 1)
+			endpoint := corefixture.ControlRPC(t, mass.Endpoint, func(method string) (string, string, bool) {
+				if method != "session/create" || creates.Add(1) != 1 {
+					return "", "", false
+				}
+				remove, cancel := context.WithTimeout(ctx, 2*time.Second)
+				defer cancel()
+				deleted <- connection.DeleteRuntime(remove, declaration.Metadata.Name)
+				return "outcome_unknown", "operation_unconfirmed", scenario.unknown
+			}, nil)
+			dir := watchdogStateDir(t)
+			component := watchdogfixture.StartIndependent(t, dir, core, endpoint, mass.TokenFile, 0)
+			first := component.RunOnce(t)
+			select {
+			case err := <-deleted:
+				require.NoError(t, err)
+			default:
+				t.Fatal("Watchdog did not attempt Session creation after reading the Runtime")
+			}
+			require.EqualValues(t, 1, creates.Load())
+			require.Equal(t, "evt-9", first.EventID)
+			require.Equal(t, "incomplete", first.Status)
+			require.NotEmpty(t, first.RoundID)
+			require.Empty(t, first.SessionID)
+			require.Empty(t, watchdogSessions(t, mass).Items)
+			require.Empty(t, readPeerEvents(log))
+			workspace := filepath.Join(dir, "check-"+first.RoundID)
+			status := independentStatus(t, component)
+			if scenario.unknown {
+				require.Equal(t, "release_unconfirmed", first.Reason)
+				require.True(t, first.OutcomeUnknown)
+				require.True(t, first.ReleaseUnconfirmed)
+				require.Equal(t, first.RoundID, status.PendingRound)
+				require.DirExists(t, workspace)
+			} else {
+				require.Equal(t, "runtime_unavailable", first.Reason)
+				require.False(t, first.OutcomeUnknown)
+				require.False(t, first.ReleaseUnconfirmed)
+				require.Empty(t, status.PendingRound)
+				require.NoDirExists(t, workspace)
+			}
+
+			require.NoError(t, connection.CreateRuntime(ctx, resource.Runtime{
+				Metadata: resource.Metadata{Name: declaration.Metadata.Name}, Spec: declaration.Spec,
+			}, nil))
+			next := component.RunOnce(t)
+			status = independentStatus(t, component)
+			if scenario.unknown {
+				require.Equal(t, first.RoundID, next.RoundID)
+				require.Equal(t, first.RoundID, status.PendingRound)
+				require.Equal(t, "release_unconfirmed", next.Reason)
+				require.True(t, next.OutcomeUnknown)
+				require.True(t, next.ReleaseUnconfirmed)
+				require.DirExists(t, workspace)
+				require.EqualValues(t, 1, creates.Load())
+				require.Empty(t, watchdogSessions(t, mass).Items)
+				require.Empty(t, readPeerEvents(log))
+				return
+			}
+
+			require.Equal(t, "no_finding", next.Status)
+			require.Equal(t, "normal_waiting", next.Reason)
+			require.NotEmpty(t, next.RoundID)
+			require.NotEqual(t, first.RoundID, next.RoundID)
+			require.Empty(t, status.PendingRound)
+			require.EqualValues(t, 2, creates.Load())
+			turns := readPeerEvents(log)
+			require.Len(t, turns, 1)
+			require.Equal(t, next.SessionID, turns[0].SessionID)
+			require.NoDirExists(t, turns[0].Cwd)
+			assertReleasedSession(t, mass, next.SessionID)
+			watchdogfixture.AssertReleased(t, []int{turns[0].PID}, 1)
+		})
+	}
 }
 
 func TestWatchdogIndependentRecoversKilledRound(t *testing.T) {
