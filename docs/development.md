@@ -1,5 +1,80 @@
 # Build and check MASS
 
+## Verification gates
+
+Before planning, assigning, starting or resuming work, the coordinator lists
+each required check, its gate, owner, environment, expected result and evidence
+location. State which checks may run locally and which must wait. User restrictions
+and test freezes survive handoffs and restarts. During a freeze, record gaps only.
+
+At either gate, wait for matching work in progress or reuse completed evidence.
+Record the base and head SHAs, actual tested commit or candidate digest, inputs,
+platform and configuration, command or job link, assertions, results and skips.
+Check the selected cases and cleanup in the logs. If the base or head moves,
+reassess the diff and integration risk. Carry evidence forward only for identical
+tested inputs, environment and assertions. Repeat affected checks on the new
+revision in the assigned environment.
+
+### Ready for PR
+
+During development and before committing, the implementer exercises the changed
+behavior through its public entry point and affected callers. Choose the smallest
+regression that can demonstrate the expected result.
+
+| Change | Evidence before opening or updating the PR |
+| --- | --- |
+| Documentation only | Read the changed instructions against their sources and follow references. If local verification is prohibited, record the restriction and arrange remote document review on the PR. |
+| Go behavior | Select one package and exact test, for example `GOMAXPROCS=2 mise exec -- go test -p 1 -parallel 1 -count=1 -timeout 60s -run '^TestName$' ./path/to/package`. Substitute the actual names and confirm the case ran. |
+| Test registration or skip policy | Check discovery and reporting with `mise run test:offline:verify` in a bounded environment. Inspect the affected registration and expected skip reason. |
+| Other behavior | Exercise a focused scenario through the affected interface. Use an isolated runner when fixtures or dependencies exceed the local limits. |
+
+On the development Mac, use only lightweight native checks. The coordinator
+serializes suites across tasks and worktrees. Limit cases, workers and total
+wall time, including setup and compilation. Run once. Before starting, confirm
+the previous suite released its resources and that subprocess counts, timeouts
+and cleanup are bounded. Move uncertain workloads to an isolated runner.
+Never start Docker, OrbStack, containers, VMs or cross-architecture emulation
+for local checks. Keep full suites, stress and repeated runs off the Mac.
+After interruption or restart, investigate the cause and inspect remaining
+processes, ports and temporary resources before resuming. Preserve failures
+and diagnose them before any retry. Never automatically retry, increase
+parallelism or widen the selection.
+
+The integrator combines changes serially and checks only new integration risks.
+Before publishing, record results and list deferred cases with owners, expected
+outcomes and target CI jobs or dedicated runners. Defer a core scenario only
+when it requires a PR environment. A failed or missing required pre-submission
+check blocks publication. Report the gap when restrictions prevent execution.
+
+### Ready for Merge
+
+After publication and each update, the PR owner follows CI while independent
+review and acceptance proceed in parallel. The reviewer examines the remote
+base-to-head diff and affected callers. The independent verifier personally
+exercises the agreed scenarios through their real entry points. For docs,
+inspect the rendered PR revision, links and instructions against the workflow
+and task definitions.
+
+| Required coverage | Execution and evidence |
+| --- | --- |
+| Offline regression on every PR | The PR owner checks all seven [Ubuntu jobs](../.github/workflows/offline.yml) and [case reports](#read-the-case-reports). CI handles static checks, release builds, broad Go race coverage, component, integration, system and full browser suites. Confirm Linux-specific cases actually ran on native Linux. |
+| macOS behavior or platform-specific changes | The verifier uses a matching native system. Schedule full macOS runs on dedicated macOS workers. Ubuntu results cover only the selected Linux paths. |
+| Performance, stress or repeatability requirements | Assign dedicated runners with the requested workload and repetition count. Check the [performance workflow](../.github/workflows/performance.yml) candidate and workload before reusing a scheduled run. |
+| Real Agent, channel, external service or deployment requirements | An authorized operator explicitly enables the applicable `mise run test:system-integration -- SCENARIO` or `mise run test:acceptance -- SCENARIO`. The verifier checks the actual instance, receipts, public outcome and cleanup. Offline guards and replay cover only their fixtures and recorded inputs. |
+| UI interaction changes | The verifier uses a preview built from the candidate, performs the affected user journey and records observed results alongside the browser job. |
+
+Use remote environments when local restrictions apply. Compare the final base,
+head and actual checkout (`source-sha`, which can identify a PR merge commit)
+with the evidence. Trace each required assertion to its job or acceptance record.
+For absent jobs, filtered or skipped cases, stale results or missing prerequisites,
+record the scenario as unverified and assign the gap to a matching runner.
+Any failed or unverified requirement blocks merge. Merge only with authorization,
+independent acceptance passed, review blockers resolved and all required checks
+and approvals satisfied.
+
+## Prepare a build environment
+
+Use CI or a dedicated runner for full builds and suites described below.
 Run the commands from the repository root. Install mise 2026.5.3 or newer.
 Review `mise.toml` before you trust it. Then install the pinned Go, golangci-lint,
 and Node versions.
@@ -64,7 +139,7 @@ Formatting and regeneration write to the harness and require the
 
 ## Run the offline pull request gate
 
-Run `mise run test` for the offline Go race and Playwright suites.
+`mise run test` covers the offline Go race and Playwright suites.
 `mise run check` uses the same `test:offline` task and adds lint, vet, release
 builds, formatting, TypeSpec, and an OpenAPI check. GitHub Actions runs seven jobs
 when a pull request opens, updates, or reopens. The `Build shared fixtures` job packages
@@ -88,11 +163,10 @@ discovery uses `go list -race`, and ordinary packages run with
 independently and builds its own Web assets for the embedded Superagent release
 build and OpenAPI check.
 
-Use one of these commands per run. The separate package and diagnostic
-tasks remain available for focused reruns.
+On a dedicated runner, choose one of the following commands per run.
 
 For the same browser revision as GitHub Actions, install Chromium from the
-locked Playwright version. Local runs default to installed Google Chrome.
+locked Playwright version. The Web script defaults to installed Google Chrome.
 GitHub Actions uses Ubuntu 26.04 and adds `--with-deps` to install Chromium's
 system dependencies during preparation.
 
@@ -188,13 +262,13 @@ checks both fixtures for one start, readiness, and a clean exit.
 jq -r '.[] | select(.level == "System Testing") | [.configuration, .package, .test, .status] | @tsv' REPORT_DIR/cases.json
 ```
 
-To rerun one CI group locally, use a prepared bundle and a fresh report
+To rerun one CI group on a dedicated runner, use a prepared bundle and a fresh report
 directory. For example, run
 `mise exec -- bash scripts/test-offline-layer.sh other-go .cache/ci/shared-bundle .cache/ci/other-go`.
 For a clean layer rerun, use the same `test:*` entry with its bundle and a new
 report directory. For Go runs, `selection.json` lists the packages and expected
 top-level tests for the job. Use the package and full test name from
-`cases.json` for a focused Go rerun. Follow the owning test guide for any
+`cases.json` for a [bounded Go check](#ready-for-pr). Follow the owning test guide for any
 fixture settings.
 
 Use `timings.json` to compare elapsed times across runs with the same execution
@@ -212,9 +286,9 @@ cases. The same `test:report` command regenerates both files from saved logs.
   Missing measurements are omitted from the JSON and displayed as a dash
   where a summary row exists.
 
-## Run the scheduled performance suite locally
+## Scheduled performance suite
 
-After preparing the Go and npm caches, run `mise run test:performance`.
+On a dedicated runner with prepared Go and npm caches, use `mise run test:performance`.
 GitHub Actions runs it every Monday at 01:23 UTC on the default branch.
 It runs the five EventStore sizes, massd steady and stress modes, and
 Superagent's controlled Trigger workload. It writes workload reports,
@@ -271,7 +345,7 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run superagent:openapi:check` | Diff generated OpenAPI against `superagent/docs/api/openapi.json` |
 | `mise run superagent:check` | Run Superagent lint, Go tests, vet, Web build/Playwright, OpenAPI check, and formatting check |
 
-To run a subset after building the Web assets, pass Playwright selectors to
+On a dedicated runner with built Web assets, pass Playwright selectors to
 `mise exec -- bash scripts/test-superagent-web.sh` from the repository root.
 The suite uses one worker and starts the Core fixtures declared by the selected
 scenarios. Consecutive scenarios reuse their common fixtures.
