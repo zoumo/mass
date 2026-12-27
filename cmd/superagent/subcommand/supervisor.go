@@ -99,12 +99,15 @@ func newSupervisor() *cobra.Command {
 				evidenceToken := rand.Text()
 				watchdogDir := filepath.Join(dir, "watchdog")
 				coreSource := coreConfigSource(coreDir, configPath)
-				bootstrapCore := func(origin string, pending bool) error {
+				bootstrapCore := func(origin string, pending bool, allowFirstSave func() error) error {
 					if !pending {
 						initialized, err := coreserver.ComponentConfigInitialized(coreDir)
 						if initialized || err != nil {
 							return err
 						}
+					}
+					if err := allowFirstSave(); err != nil {
+						return err
 					}
 					return coreserver.BootstrapComponentConfig(coreDir, coreSource, seed, origin)
 				}
