@@ -14,7 +14,9 @@ agent 写入 harness 须有人类明确授权，包括工具生成的改动。�
 
 修改前确认工作目录、分支与工作区状态。保留其他任务的修改、运行数据、认证材料和 scratch 证据，不覆盖、重置或批量清理无关内容。默认不引入兼容层。
 
-修改主干规则时，同时检查关联引用、合同和验收场景。根据改动运行必要检查，区分通过、失败和未验证。跨语言验收条件不得依赖某语言的私有函数或调度步骤。
+修改主干规则时，同时检查关联引用、合同和验收场景。跨语言验收条件不得依赖某语言的私有函数或调度步骤。
+
+计划、派发、执行或恢复前，按开发指南的 [Ready for PR](docs/development.md#ready-for-pr) 和 [Ready for Merge](docs/development.md#ready-for-merge) 确认必验项、负责人和证据。对照 [CI Coverage](docs/development.md#ci-coverage) 核实覆盖，参考 [Test Cost and Execution](docs/development.md#test-cost-and-execution) 选择执行方式。资源预算、排队和隔离由执行环境决定。用户限制和任务冻结优先，交接和恢复后继续生效。
 
 ## 新增数据库表
 
@@ -33,4 +35,4 @@ agent 写入 harness 须有人类明确授权，包括工具生成的改动。�
 | `mise run check` | 运行完整离线门禁（`validate-harness`、lint、vet、测试、构建、格式与 OpenAPI 校验） |
 | `mise run massd:record` | 显式启动真实 Agent 生成录制（仅在操作者明确要求时执行） |
 
-完整任务清单与分层测试命令见[开发指南](docs/development.md#task-reference)。默认 `mise run test` 执行离线验证。真实 Agent 验收由操作者显式启动。源码位置变化不隐式移动现有运行数据，现有安装须显式配置原来的绝对数据目录。
+完整任务清单与分层测试命令见[开发指南](docs/development.md#task-reference)。真实 Agent 验收由操作者显式启动。源码位置变化不隐式移动现有运行数据，现有安装须显式配置原来的绝对数据目录。

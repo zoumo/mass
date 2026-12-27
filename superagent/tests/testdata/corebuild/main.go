@@ -136,7 +136,7 @@ func instrument(name, source string) string {
 	case "internal_event_dispatch":
 		before("settled := persistInputSettlement(", `faults.PauseAt("internal_event_before_settlement")`)
 	case "work_stop":
-		before("if b.PreparationStarted {", `faults.PauseAt("stop_before_rpc")`)
+		before("if b.MayHaveSession() {", `faults.PauseAt("stop_before_rpc")`)
 	case "scheduledtask_mutation":
 		clock("SCHEDULED_TASK", 3)
 		source = strings.Replace(source, "\n\t\"time\"", "", 1)

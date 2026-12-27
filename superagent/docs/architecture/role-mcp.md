@@ -505,8 +505,13 @@ and UID stay fixed. Replies and reminders refer to the current dispatch event.
 The same operation ID and arguments return the saved receipt. Conflicting
 arguments or a stale revision produce a conflict.
 
-Core drains stops and checks the saved Session identity and configuration. An
-observed, versioned `offline/session_owner_released` on the same Session can
+Core drains stops and checks the saved Session identity and configuration. If
+massd confirmed creation never started because the target Runtime was missing,
+and no earlier creation attempt remains unresolved, reopening can prepare the
+same binding once the Runtime is available. A missing Session on readback alone
+does not establish that creation was rejected.
+
+An observed, versioned `offline/session_owner_released` on the same Session can
 permit resuming that Ticket without a Core `close` record. It does not prove
 isolation for a different writer. If Stop was blocked against an offline
 Session on a shared Runtime, the released attachment does not settle the old

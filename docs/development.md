@@ -1,5 +1,127 @@
 # Build and check MASS
 
+## Verification gates
+
+Before planning, assigning, starting or resuming work, identify each required
+check, gate, owner, environment, expected outcome and evidence location.
+User restrictions and task freezes take precedence across handoffs and restarts.
+During a test freeze, record gaps and defer execution.
+
+### Ready for PR
+
+Before committing, cover each applicable row through the affected entry points
+and callers. Reuse completed evidence when the tested revision or artifact,
+inputs, assertions and environment match. Check which cases ran and which
+were skipped. Wait for matching pre-submission checks already in progress.
+
+| Change | Minimum evidence |
+| --- | --- |
+| Go behavior | Add or update regression coverage for the changed outcome and relevant failure paths. Run the focused cases and confirm the expected public result. Include targeted race coverage for concurrency changes. |
+| Registration or skip policy | Run `mise run test:offline:verify`. Inspect the affected layer, group and exact skip reason. Exercise the affected guard when its behavior changes. |
+| Web | Exercise the changed journey on matching assets. Check the visible result with a focused Playwright spec or candidate preview and cover regressions in the relevant spec. |
+| Public interface | Compare the contract with affected consumers. Exercise existing and new inputs and check compatibility of outputs, errors and persisted data as applicable. Check changed TypeSpec or OpenAPI artifacts against their definitions. |
+| Documentation only | Read the instructions against their sources and follow links and anchors. Record any local verification restriction and arrange remote document review on the PR. |
+| Other behavior | Exercise a focused scenario through the affected interface. |
+
+At integration, check additional risks introduced by combining changes.
+Before opening or updating the PR, record the base, head, tested version,
+command or run link, inputs, platform, configuration, assertions, results and skips. List each
+deferred case, expected outcome, owner and target CI job or runner. Defer a
+core scenario only when it requires a PR environment. A missing or failed
+required pre-submission check blocks publication.
+
+### Ready for Merge
+
+After publication and each update, the PR owner tracks CI alongside
+independent review and acceptance. Record
+checks already running or assigned to a named owner as **pending** with the
+job or evidence location. Avoid duplicate runs.
+
+- The reviewer examines the remote base-to-head diff and affected callers.
+- The independent verifier fills unassigned automation gaps and personally
+  exercises the required user paths. Use a matching preview for UI interactions
+  and the target native platform for platform behavior. For external scenarios,
+  an authorized operator explicitly enables the real Agent, channel, service
+  or deployment. Check the actual instance, receipts, public outcome and
+  cleanup. For documentation, inspect the rendered PR revision, links and
+  instructions against the workflow and task definitions.
+- The verifier returns a verdict on their scope, observations and outstanding
+  owners or jobs, then exits without waiting for CI. Any missing check in
+  their own scope precludes a pass.
+
+Before merging, the PR owner checks all seven jobs on every PR, including
+documentation changes. Compare the final base and head with each report's
+`source-sha` (possibly a PR merge commit) and the accepted candidate.
+Trace every required assertion to actual cases, skips, logs and acceptance
+records. When either revision changes, reassess the diff and integration risk
+and refresh only affected evidence. Pending checks block merge until verified. Failures and
+gaps, including missing jobs, filtered or skipped requirements and stale
+results, block merge. Require independent acceptance, resolved review blockers,
+all required checks and approvals, and merge authorization.
+
+## CI Coverage
+
+[Offline checks](../.github/workflows/offline.yml) runs on Ubuntu 26.04 when
+a PR opens, reopens or updates, and on manual dispatch. Static checks run
+independently. Five test groups consume the build bundle with fail-fast
+disabled. Each row describes expected selection. Open `offline-reports-KEY`
+using the key below and [inspect actual results](#read-the-case-reports).
+
+| Job and key | Selection and scope | Report evidence and limits |
+| --- | --- | --- |
+| Build shared fixtures (`build`) | Release massd, Web assets, Go fixtures, mixed-package race binaries, discovery and Node report/fixture process tests | `go-fixture-build.log`, `fixture-builds.tsv`, `test-plan.json`. The plan lists expected Go cases. Execution belongs to downstream jobs. |
+| Static checks and release builds (`static`) | Web build and `check:static` including registration, harness links, TypeSpec, lint, Superagent vet, formatting, massctl and embedded Superagent builds and OpenAPI diff | `web-build.log`, `static-checks.log`. Synthetic reporting checks cannot establish runtime skips or product behavior. |
+| Component Testing (`component`) | Default Go component cases, browser fixture guards and the Codex diagnostic guard | `selection.json`, `cases.json`, `go.jsonl`. Excludes private cases assigned to integration and live Codex execution. |
+| massd Component Integration Testing (`massd-integration`) | Integration cases under `massd/`, including `massd/tests/componentintegration`, `massd/examples/sdkprobe` and registered private Service cases | `selection.json`, `cases.json`, `go.jsonl`. Controlled smoke uses a peer. System replay runs in `other-go`. |
+| Superagent Core Component Integration Testing (`core-integration`) | Integration cases in `superagent/tests/componentintegration/core` and its descendants or under `superagent/core/`, including private server cases | `selection.json`, `cases.json`, `go.jsonl`. Check the deployment-address skip when no non-loopback IPv4 interface exists. Excludes Core system tests. |
+| Other Component Integration and Go System Testing (`other-go`) | Remaining integrations including Supervisor, Watchdog and Triggers, plus all Go system cases in `massd/tests/system` and `superagent/tests/system` | `selection.json`, `cases.json`, `go.jsonl`. The Watchdog Claude guard skips live execution. Browser fixtures have separate component and Web roles. |
+| Web System Testing (`web`) | Locked Chromium, discovered Playwright specs in `superagent/web/tests` and both Web-enabled Go fixtures | `playwright.json`, `playwright.log`, `cases.json` and available traces. Verify new page behavior explicitly when existing specs omit it. |
+
+[Go discovery](../scripts/offline-ci-go.mjs) applies the [private registry](../scripts/offline-test-private.mjs)
+and [layer, guard and group rules](../scripts/offline-test-levels.mjs).
+[Group execution](../scripts/run-offline-ci.sh) feeds the [report generator](../scripts/offline-test-report.mjs).
+
+The `other-go` group discovers `superagent/tests/componentintegration/supervisor`
+as component integration tests. The shared build prepares `superagent`,
+`superagent-instrumented`, `testdws` and `massd-race` from the same revision.
+The runner sets `MASS_OFFLINE_FIXTURES` to the bundle's fixture directory and
+exports `SUPERAGENT_CORE`, `SUPERAGENT_CORE_CLOCK` and `SUPERAGENT_CUTOVER_DWS`
+for the first three binaries. Shared daemon tests use `massd-race` from that
+directory.
+
+Confirm Linux-specific cases ran on native Linux. Other platforms need matching
+runners. Real providers and deployment acceptance require explicitly enabled
+scenarios. For performance, stress or repeatability, check the candidate,
+workload and repetition count in the separate [performance workflow](../.github/workflows/performance.yml)
+or arrange a suitable run.
+
+## Test Cost and Execution
+
+Cost estimates describe resource use independently of the [test level](../harness/principles/testing.md).
+The execution environment sets budgets, scheduling, concurrency and isolation.
+Prefer matching CI results, reports and prepared artifacts for expensive work.
+
+| Typical cost | Example | Main resources and execution advice |
+| --- | --- | --- |
+| Light | `mise exec -- go test -count=1 -run '^TestName$' ./path/to/package` | With warm caches, select an exact unit case and confirm it ran. Cold compilation can dominate CPU and memory. |
+| Light | One interaction on an existing candidate preview | Reuse the running browser and fixtures. Check the revision and record the visible outcome. |
+| Medium | `mise run test:offline:verify` | Repository-wide Go discovery and Node report tests use CPU and filesystem caches. Reuse the static report when applicable. |
+| Medium to Heavy | Add `-race` to a focused Go test | Instrumentation raises compile time and memory use. Scope by package and case before widening coverage. |
+| Medium to Heavy | Focused integration or multi-process lifecycle test, up to `mise run test:component-integration` | Account for fixture builds, child processes, ports, databases and shutdown. Reuse a compatible bundle. |
+| Heavy | `mise run superagent:web:check` | Asset build, browser processes and Core fixtures consume CPU and memory. Use a spec selector for a narrow gap on built assets. |
+| Heavy | `mise run test:acceptance -- SCENARIO` for deployment E2E | Reserve the candidate, external endpoints and time for receipts and cleanup. Confirm authorization and prerequisites. |
+| Heavy | Cross-architecture container run | Image pulls, VM startup and instruction translation can multiply runtime. Prefer a native target runner when it covers the requirement. |
+| Heavy | `mise run test` or `mise run check` | Full race and browser suites, plus static checks and release builds for `check`. Consult CI group reports before repeating work. |
+
+For a necessary local run, state the evidence gap. Bound scope, concurrency
+and elapsed time under the environment policy, including setup, internal
+workers, subprocesses and repetitions. Isolate temporary state and ports.
+Verify cleanup even on failure. After interruption, inspect remaining resources
+and diagnose the cause before retrying. Expand or repeat only for an identified
+coverage gap or reproducibility requirement.
+
+## Prepare a build environment
+
 Run the commands from the repository root. Install mise 2026.5.3 or newer.
 Review `mise.toml` before you trust it. Then install the pinned Go, golangci-lint,
 and Node versions.
@@ -64,35 +186,15 @@ Formatting and regeneration write to the harness and require the
 
 ## Run the offline pull request gate
 
-Run `mise run test` for the offline Go race and Playwright suites.
+`mise run test` covers the offline Go race and Playwright suites.
 `mise run check` uses the same `test:offline` task and adds lint, vet, release
-builds, formatting, TypeSpec, and an OpenAPI check. GitHub Actions runs seven jobs
-when a pull request opens, updates, or reopens. The `Build shared fixtures` job packages
-the release-built massd for the controlled smoke harness, Web assets, Go
-fixtures, shared race test binaries, and a single `test-plan.json`. Five
-independently rerunnable jobs wait for that bundle. A failure in one group
-lets the others finish.
-
-| Group key | Selection |
-| --- | --- |
-| `component` | Component tests and their offline guards |
-| `massd-integration` | massd component integration, including SDK probes and private Service tests |
-| `core-integration` | Superagent Core component integration, including private Core server tests |
-| `other-go` | Remaining component integration (Supervisor, Watchdog, Triggers) and all Go system tests |
-| `web` | Playwright system tests and both browser fixtures |
-
-The local layers and CI groups select from the same inventory. The mixed
-group reports each case under its original ISTQB level. Package
-discovery uses `go list -race`, and ordinary packages run with
-`go test -json -race -count=1`. The `Static checks and release builds` job runs
-independently and builds its own Web assets for the embedded Superagent release
-build and OpenAPI check.
-
-Use one of these commands per run. The separate package and diagnostic
-tasks remain available for focused reruns.
+builds, formatting, TypeSpec, and an OpenAPI check. The local layers and [CI groups](#ci-coverage)
+share an inventory. Each case retains its original ISTQB level across groups.
+Discovery uses `go list -race`. Ordinary packages run with
+`go test -json -race -count=1`.
 
 For the same browser revision as GitHub Actions, install Chromium from the
-locked Playwright version. Local runs default to installed Google Chrome.
+locked Playwright version. The Web script defaults to installed Google Chrome.
 GitHub Actions uses Ubuntu 26.04 and adds `--with-deps` to install Chromium's
 system dependencies during preparation.
 
@@ -167,8 +269,8 @@ channel, or deployment and verify the result.
 
 Each local gate run prints its directory under `.cache/ci/offline.*`. Use
 `mise run test:report -- REPORT_DIR` to rebuild its ISTQB summary. For a
-GitHub artifact named `offline-reports-GROUP`, append its group key from the
-table above, `build`, or `static`. For a standalone local layer, append
+GitHub artifact named `offline-reports-KEY`, append the [job key](#ci-coverage)
+to the command. For a standalone local layer, append
 `component`, `component-integration`, or `system`. Use the
 source commit in `REPORT_DIR/source-sha` to rebuild a saved report.
 `cases.json` records the level, execution configuration, package or spec,
@@ -188,13 +290,13 @@ checks both fixtures for one start, readiness, and a clean exit.
 jq -r '.[] | select(.level == "System Testing") | [.configuration, .package, .test, .status] | @tsv' REPORT_DIR/cases.json
 ```
 
-To rerun one CI group locally, use a prepared bundle and a fresh report
+To rerun one CI group, use a prepared bundle and a fresh report
 directory. For example, run
 `mise exec -- bash scripts/test-offline-layer.sh other-go .cache/ci/shared-bundle .cache/ci/other-go`.
 For a clean layer rerun, use the same `test:*` entry with its bundle and a new
 report directory. For Go runs, `selection.json` lists the packages and expected
 top-level tests for the job. Use the package and full test name from
-`cases.json` for a focused Go rerun. Follow the owning test guide for any
+`cases.json` for a [focused Go check](#test-cost-and-execution). Follow the owning test guide for any
 fixture settings.
 
 Use `timings.json` to compare elapsed times across runs with the same execution
@@ -212,9 +314,9 @@ cases. The same `test:report` command regenerates both files from saved logs.
   Missing measurements are omitted from the JSON and displayed as a dash
   where a summary row exists.
 
-## Run the scheduled performance suite locally
+## Scheduled performance suite
 
-After preparing the Go and npm caches, run `mise run test:performance`.
+With prepared Go and npm caches, use `mise run test:performance`.
 GitHub Actions runs it every Monday at 01:23 UTC on the default branch.
 It runs the five EventStore sizes, massd steady and stress modes, and
 Superagent's controlled Trigger workload. It writes workload reports,
@@ -271,7 +373,7 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run superagent:openapi:check` | Diff generated OpenAPI against `superagent/docs/api/openapi.json` |
 | `mise run superagent:check` | Run Superagent lint, Go tests, vet, Web build/Playwright, OpenAPI check, and formatting check |
 
-To run a subset after building the Web assets, pass Playwright selectors to
+With built Web assets, pass Playwright selectors to
 `mise exec -- bash scripts/test-superagent-web.sh` from the repository root.
 The suite uses one worker and starts the Core fixtures declared by the selected
 scenarios. Consecutive scenarios reuse their common fixtures.

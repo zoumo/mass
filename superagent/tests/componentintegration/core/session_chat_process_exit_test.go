@@ -41,7 +41,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		defer server.Close()
 		require.NoError(t, instance.Shutdown(shutdown))
 	})
-	rpc := fixture.NewRPCClient(t, server.URL, "")
+	rpc := fixture.NewRPCClient(t, server.URL, "", 32)
 	pidPath := filepath.Join(t.TempDir(), "codex")
 	require.NoError(t, rpc.CreateRuntime(ctx, resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},

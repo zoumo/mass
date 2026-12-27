@@ -395,6 +395,7 @@ func TestTicket20ResumeIdentityMismatchFailsBeforeInput(t *testing.T) {
 			require.ErrorAs(t, err, &op)
 			require.Equal(t, "native_rejected", op.Code)
 			require.Equal(t, "resume_identity_conflict", op.Reason)
+			require.ErrorIs(t, err, runtime.ErrResourcesReleased)
 			require.Nil(t, got.InitialInputReceipt)
 			state, err := f.svc.GetSession(f.ref)
 			require.NoError(t, err)
@@ -409,14 +410,19 @@ func TestTicket20ResumeIdentityMismatchFailsBeforeInput(t *testing.T) {
 			default:
 			}
 			var texts []string
+			var opened int
 			for _, call := range ticket20Wire(t, f) {
-				if call.Method == "input" {
+				switch call.Method {
+				case "input":
 					texts = append(texts, call.Params["text"].(string))
+				case "opened":
+					opened++
 				}
 			}
+			require.Equal(t, 2, opened, "both original open and rejected resume must reach the native peer")
 			require.Equal(t, []string{"original input"}, texts, "identity mismatch must be rejected before input dispatch")
-			f.close()
 			ticket20Released(t, f)
+			f.close()
 		})
 	}
 }
