@@ -197,7 +197,7 @@ func TestGitHubAuthRequiresExactlyOneSource(t *testing.T) {
 		{"auth: {token: secret}", "invalid configuration YAML"},
 	} {
 		t.Run(tc.config, func(t *testing.T) {
-			_, err := Load(path, strings.NewReader(tc.config), endpoint)
+			_, err := loadGitHubConfig(path, strings.NewReader(tc.config), endpoint)
 			require.ErrorContains(t, err, tc.want)
 			require.NotContains(t, err.Error(), "secret")
 		})
