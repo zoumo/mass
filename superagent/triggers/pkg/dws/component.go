@@ -13,9 +13,13 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
+	"github.com/zoumo/mass/superagent/triggers/pkg/managed"
 )
 
-type Component struct{ config dwsConfig }
+type Component struct {
+	config  dwsConfig
+	control *managed.Control
+}
 
 // Descriptor contains the configuration bindings Compose uses to isolate the
 // DWS child process. It contains no credential values.
@@ -30,6 +34,13 @@ type Descriptor struct {
 func Load(path string, section io.Reader, coreEndpoint string) (Component, error) {
 	c, err := loadDWSConfig(path, section, coreEndpoint)
 	return Component{config: c}, err
+}
+
+func LoadSupervised(path string, section io.Reader, coreEndpoint, databasePath string, control *managed.Control) (Component, error) {
+	component, err := Load(path, section, coreEndpoint)
+	component.config.DatabasePath = databasePath
+	component.control = control
+	return component, err
 }
 
 func (c Component) Describe() Descriptor {
@@ -64,7 +75,7 @@ func (c Component) Serve(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return run(ctx, d, core, out)
+	return run(ctx, d, core, out, c.control)
 }
 
 func (c Component) preflight(ctx context.Context) (dwsConfig, *coreclient.Client, string, error) {

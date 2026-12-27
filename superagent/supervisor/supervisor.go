@@ -28,22 +28,27 @@ const (
 )
 
 type Config struct {
-	StateDir          string
-	Token             string
-	StartupTimeout    time.Duration
-	PrepareCore       func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
-	CoreConfigToken   string
-	OfflineCoreConfig func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
+	StateDir             string
+	Token                string
+	StartupTimeout       time.Duration
+	PrepareCore          func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
+	CoreConfigToken      string
+	OfflineCoreConfig    func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
+	Triggers             map[string]TriggerSpec
+	PrepareTrigger       func(ctx context.Context, spec TriggerSpec, id, origin, generation, token string) (childproc.Spec, error)
+	OfflineTriggerConfig func(spec TriggerSpec, id, origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
 }
 
-var errConfigurationUnavailable = errors.New("Core configuration unavailable")
+var errConfigurationUnavailable = errors.New("component configuration unavailable")
 
 type Status struct {
-	DeploymentID      string     `json:"deploymentId"`
-	DesiredRunning    bool       `json:"desiredRunning"`
-	Revision          uint64     `json:"revision"`
-	OperationRevision uint64     `json:"operationRevision,omitempty"`
-	Core              CoreStatus `json:"core"`
+	DeploymentID      string                   `json:"deploymentId"`
+	DesiredRunning    bool                     `json:"desiredRunning"`
+	Revision          uint64                   `json:"revision"`
+	OperationRevision uint64                   `json:"operationRevision,omitempty"`
+	Core              CoreStatus               `json:"core"`
+	Triggers          map[string]TriggerStatus `json:"triggers,omitempty"`
+	Degraded          bool                     `json:"degraded,omitempty"`
 }
 
 type CoreStatus struct {
@@ -55,31 +60,42 @@ type CoreStatus struct {
 }
 
 type service struct {
-	config      Config
-	origin      string
-	mu          sync.Mutex
-	intent      intent
-	core        CoreStatus
-	route       *coreRoute
-	cancelCycle context.CancelFunc
-	wake        chan struct{}
-	closing     bool
-	fatal       error
-	shutdownErr error
+	config       Config
+	origin       string
+	mu           sync.Mutex
+	intent       intent
+	core         CoreStatus
+	route        *coreRoute
+	cancelCycle  context.CancelFunc
+	coreRevision uint64
+	wake         chan struct{}
+	triggers     map[string]*triggerSlot
+	draining     bool
+	closing      bool
+	fatal        error
+	shutdownErr  error
 }
 
 func Run(ctx context.Context, listener net.Listener, config Config, output io.Writer) (result error) {
 	defer listener.Close()
-	intent, lock, err := openState(config.StateDir, true)
+	intent, lock, err := openState(config.StateDir, true, config.Triggers)
 	if err != nil {
 		return err
 	}
 	defer func() { result = errors.Join(result, lock.Close()) }()
-	life, cancel := context.WithCancel(ctx)
+	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	service := &service{
 		config: config, origin: "http://" + listener.Addr().String(), intent: intent,
 		core: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1),
+		triggers: make(map[string]*triggerSlot, len(intent.Triggers)),
+	}
+	for id, desired := range intent.Triggers {
+		slot := &triggerSlot{status: CoreStatus{State: "stopped"}, wake: make(chan struct{}, 1), done: make(chan struct{})}
+		if desired.Unsettled != "" {
+			slot.status = CoreStatus{State: "blocked", Generation: desired.Unsettled, Reason: "cleanup_unknown"}
+		}
+		service.triggers[id] = slot
 	}
 	if intent.Unsettled != "" {
 		service.core = CoreStatus{State: "blocked", Generation: intent.Unsettled, Reason: "cleanup_unknown"}
@@ -92,6 +108,9 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 		return err
 	}
 	coreDone := make(chan struct{})
+	for id, slot := range service.triggers {
+		go service.reconcileTrigger(life, id, slot)
+	}
 	go func() {
 		defer close(coreDone)
 		service.reconcile(life)
@@ -105,14 +124,23 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 	}
 	service.mu.Lock()
 	service.closing = true
+	service.stopTriggers()
 	service.mu.Unlock()
-	cancel()
 	_ = server.Close()
+	for _, slot := range service.triggers {
+		<-slot.done
+	}
+	cancel()
 	<-coreDone
 	service.mu.Lock()
 	defer service.mu.Unlock()
 	if service.intent.Unsettled != "" {
 		result = errors.Join(result, childproc.ErrCleanupUnknown)
+	}
+	for id, desired := range service.intent.Triggers {
+		if desired.Unsettled != "" {
+			result = errors.Join(result, fmt.Errorf("Trigger %s: %w", id, childproc.ErrCleanupUnknown))
+		}
 	}
 	return errors.Join(result, service.fatal, service.shutdownErr)
 }
@@ -129,16 +157,23 @@ func (s *service) snapshot() Status {
 	if core.State == "ready" && (s.route == nil || !s.route.active()) {
 		core.State = "stopping"
 	}
-	return Status{DeploymentID: s.intent.DeploymentID, DesiredRunning: s.intent.Running, Revision: s.intent.Revision, Core: core}
+	result := Status{DeploymentID: s.intent.DeploymentID, DesiredRunning: s.intent.Running, Revision: s.intent.Revision, Core: core}
+	if len(s.triggers) != 0 {
+		result.Triggers = make(map[string]TriggerStatus, len(s.triggers))
+	}
+	for id, slot := range s.triggers {
+		status := s.triggerSnapshot(id, slot)
+		result.Triggers[id] = status
+		result.Degraded = result.Degraded || (s.intent.Running && status.Enabled && status.State != "ready") || status.Reason == "cleanup_unknown"
+	}
+	return result
 }
 
 func (s *service) persist(next intent) bool {
 	if err := saveState(s.config.StateDir, next); err != nil {
 		s.fatal = fmt.Errorf("persist deployment intent: %w", err)
 		s.core = CoreStatus{State: "blocked", Generation: s.intent.Unsettled, Reason: "state_unavailable"}
-		if s.cancelCycle != nil {
-			s.cancelCycle()
-		}
+		s.stopTriggers()
 		return false
 	}
 	s.intent = next
@@ -182,17 +217,33 @@ func (s *service) changeLocked(action, requestID string) (Status, *model.Error) 
 	if !s.persist(next) {
 		return Status{}, model.Problem("unavailable", "cannot persist deployment intent")
 	}
+	switch action {
+	case "stop":
+		s.stopTriggers()
+	case "restart":
+		if !s.draining {
+			s.invalidateCore()
+		}
+	}
+	s.signal()
+	s.signalTriggers()
+	response := s.snapshot()
+	response.OperationRevision = next.Revision
+	return response, nil
+}
+
+func (s *service) invalidateCore() {
+	s.coreRevision++
 	if s.cancelCycle != nil {
 		s.cancelCycle()
 	}
 	if s.route != nil {
 		s.route = nil
-		s.core.State = "stopping"
+		if s.fatal == nil {
+			s.core.State = "stopping"
+		}
 	}
 	s.signal()
-	response := s.snapshot()
-	response.OperationRevision = next.Revision
-	return response, nil
 }
 
 func (s *service) reconcile(ctx context.Context) {
@@ -200,9 +251,9 @@ func (s *service) reconcile(ctx context.Context) {
 	var lastRevision uint64
 	for ctx.Err() == nil {
 		s.mu.Lock()
-		revision := s.intent.Revision
+		revision := s.coreRevision
 		if s.fatal == nil && s.intent.Unsettled != "" && !s.intent.CleanupBlocked {
-			if settledGeneration(s.config.StateDir, s.intent.Unsettled) {
+			if settledGeneration(s.config.StateDir, settlementFile, s.intent.Unsettled) {
 				next := s.intent
 				next.Unsettled = ""
 				s.persist(next)
@@ -219,7 +270,7 @@ func (s *service) reconcile(ctx context.Context) {
 			timer.Stop()
 			continue
 		}
-		if !s.intent.Running || s.intent.Unsettled != "" || s.fatal != nil {
+		if !s.intent.Running || s.intent.Unsettled != "" || s.fatal != nil || s.draining || s.closing {
 			if s.intent.Unsettled == "" && s.fatal == nil {
 				s.core = CoreStatus{State: "stopped"}
 			}
@@ -236,7 +287,7 @@ func (s *service) reconcile(ctx context.Context) {
 		cycle, cancel := context.WithCancel(ctx)
 		s.cancelCycle = cancel
 		s.mu.Unlock()
-		s.runCycle(ctx, cycle, revision, &failures)
+		s.runCycle(ctx, cycle, &failures)
 		cancel()
 		s.mu.Lock()
 		s.cancelCycle = nil
@@ -244,7 +295,7 @@ func (s *service) reconcile(ctx context.Context) {
 	}
 }
 
-func (s *service) runCycle(life, cycle context.Context, revision uint64, failures *int) {
+func (s *service) runCycle(life, cycle context.Context, failures *int) {
 	generation := rand.Text()
 	s.mu.Lock()
 	if cycle.Err() != nil {
@@ -299,17 +350,18 @@ func (s *service) runCycle(life, cycle context.Context, revision uint64, failure
 	s.mu.Lock()
 	s.core.PID = handle.Identity().PID
 	s.mu.Unlock()
-	route, reason := awaitCore(startup, cycle, handle, generation)
+	route, reason := awaitComponent(startup, cycle, handle, generation, "core", "")
 	cancelStartup()
 	if route != nil {
 		s.mu.Lock()
-		if cycle.Err() == nil && s.intent.Revision == revision && !s.closing && route.active() {
+		if cycle.Err() == nil && !s.closing && !s.draining && route.active() {
 			s.route = route
 			s.core.State = "ready"
+			s.signalTriggers()
 		}
 		s.mu.Unlock()
 		readyAt := time.Now()
-		reason = route.observe(cycle, generation)
+		reason = route.observe(cycle, generation, "core")
 		if time.Since(readyAt) >= stableInterval {
 			*failures = 0
 		}
@@ -333,9 +385,11 @@ func (s *service) runCycle(life, cycle context.Context, revision uint64, failure
 		s.mu.Unlock()
 		return
 	}
-	if life.Err() != nil && result.ExpectedStop && (result.Escalated || result.WaitErr != nil && result.ExitCode != 0) {
+	if result.ExpectedStop && (result.Escalated || result.WaitErr != nil && result.ExitCode != 0) {
 		s.mu.Lock()
-		s.shutdownErr = errors.New("Core did not shut down cleanly")
+		if s.closing || life.Err() != nil {
+			s.shutdownErr = errors.Join(s.shutdownErr, errors.New("Core did not shut down cleanly"))
+		}
 		s.mu.Unlock()
 	}
 	s.clearGeneration(generation)

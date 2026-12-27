@@ -51,7 +51,11 @@ func main() {
 	case "user_im_message_receive_group":
 		selector = flag(command, "--group")
 	}
-	if selector == "" || flag(command, "--profile") != "corp:account" || flag(command, "--format") != "ndjson" || !strings.Contains(args, " --flatten ") {
+	profile := os.Getenv("DWS_FIXTURE_PROFILE")
+	if profile == "" {
+		profile = "corp:account"
+	}
+	if selector == "" || flag(command, "--profile") != profile || flag(command, "--format") != "ndjson" || !strings.Contains(args, " --flatten ") {
 		fmt.Fprintln(os.Stderr, "Error: unexpected arguments")
 		os.Exit(2)
 	}

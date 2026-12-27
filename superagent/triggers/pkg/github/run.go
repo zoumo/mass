@@ -15,6 +15,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
+	"github.com/zoumo/mass/superagent/triggers/pkg/managed"
 )
 
 type githubTrigger struct {
@@ -30,7 +31,7 @@ type githubTrigger struct {
 	discussions  map[githubDiscussionKey]*githubDiscussionScan
 }
 
-func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *coreclient.Client, output io.Writer) error {
+func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *coreclient.Client, output io.Writer, control *managed.Control) error {
 	store, closeDB, err := openGitHubStore(ctx, c)
 	if err != nil {
 		return err
@@ -45,11 +46,15 @@ func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *corecl
 	if err != nil {
 		return errors.New("cannot bind GitHub status listener")
 	}
-	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, Handler: http.HandlerFunc(t.serveStatus)}
-	defer server.Close()
+	server, closeServer := control.Server(http.HandlerFunc(t.serveStatus), func() bool { return true })
+	defer closeServer()
 	go func() { _ = server.Serve(listener) }()
 	statusEndpoint := url.URL{Scheme: "http", Host: listener.Addr().String()}
-	if err := t.log.Encode(map[string]string{"status": "starting", "statusEndpoint": statusEndpoint.String(), "source": githubSource}); err != nil {
+	if control != nil {
+		if err := control.Publish(output, statusEndpoint.String(), "ready"); err != nil {
+			return err
+		}
+	} else if err := t.log.Encode(map[string]string{"status": "starting", "statusEndpoint": statusEndpoint.String(), "source": githubSource}); err != nil {
 		return err
 	}
 	for ctx.Err() == nil {

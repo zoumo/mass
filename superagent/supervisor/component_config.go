@@ -15,7 +15,7 @@ import (
 )
 
 func WithStoppedDeployment(dir string, run func() error) (result error) {
-	state, lock, err := openState(dir, false)
+	state, lock, err := openState(dir, false, nil)
 	if err != nil {
 		return err
 	}
@@ -24,6 +24,22 @@ func WithStoppedDeployment(dir string, run func() error) (result error) {
 		return model.Problem("conflict", "stop the deployment and confirm Core cleanup before editing offline")
 	}
 	return run()
+}
+
+func WithStoppedTrigger(dir, id string, run func(TriggerSpec) error) (result error) {
+	state, lock, err := openState(dir, false, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, lock.Close()) }()
+	trigger, exists := state.Triggers[id]
+	if !exists {
+		return model.Problem("not_found", "unknown Trigger instance")
+	}
+	if (state.Running && trigger.Enabled) || trigger.Unsettled != "" {
+		return model.Problem("conflict", "disable the Trigger or stop the deployment and confirm Trigger cleanup before editing offline")
+	}
+	return run(trigger.TriggerSpec)
 }
 
 func (s *service) manageCoreConfig(w http.ResponseWriter, request *http.Request, apply bool) {
@@ -97,7 +113,7 @@ func (s *service) coreConfiguration(ctx context.Context, update *corehttp.Config
 	case apply != nil:
 		method, input = http.MethodPost, corehttp.ConfigApply{ExpectedRevision: apply}
 	}
-	view, err := s.route.configuration(ctx, s.config.CoreConfigToken, s.core.Generation, method, input)
+	view, err := s.route.configuration(ctx, corehttp.ComponentConfigPath, s.config.CoreConfigToken, s.core.Generation, method, input)
 	if err != nil || apply == nil {
 		return http.StatusOK, view, err
 	}
@@ -111,7 +127,7 @@ func (s *service) coreConfiguration(ctx context.Context, update *corehttp.Config
 	return http.StatusAccepted, status, nil
 }
 
-func (route *coreRoute) configuration(ctx context.Context, token, generation, method string, payload any) (corehttp.ConfigView, error) {
+func (route *coreRoute) configuration(ctx context.Context, path, token, generation, method string, payload any) (corehttp.ConfigView, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	defer context.AfterFunc(route.ctx, cancel)()
@@ -123,7 +139,7 @@ func (route *coreRoute) configuration(ctx context.Context, token, generation, me
 		}
 		input = bytes.NewReader(data)
 	}
-	request, err := http.NewRequestWithContext(ctx, method, route.target+corehttp.ComponentConfigPath, input)
+	request, err := http.NewRequestWithContext(ctx, method, route.target+path, input)
 	if err != nil {
 		return corehttp.ConfigView{}, err
 	}
@@ -131,7 +147,7 @@ func (route *coreRoute) configuration(ctx context.Context, token, generation, me
 	request.Header.Set(corehttp.GenerationHeader, generation)
 	response, err := route.transport.RoundTrip(request)
 	if err != nil {
-		return corehttp.ConfigView{}, model.Problem("unavailable", "Core configuration request could not be confirmed; read the saved revision before retrying")
+		return corehttp.ConfigView{}, model.Problem("unavailable", "component configuration request could not be confirmed; read the saved revision before retrying")
 	}
 	defer response.Body.Close()
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 6*corehttp.MaxConfigBytes+4096))
@@ -142,7 +158,7 @@ func (route *coreRoute) configuration(ctx context.Context, token, generation, me
 		if decoder.Decode(&envelope) == nil && envelope.Error != nil {
 			return corehttp.ConfigView{}, envelope.Error
 		}
-		return corehttp.ConfigView{}, model.Problem("unavailable", "unexpected Core configuration response")
+		return corehttp.ConfigView{}, model.Problem("unavailable", "unexpected component configuration response")
 	}
 	var view corehttp.ConfigView
 	if err := decoder.Decode(&view); err != nil {
@@ -154,9 +170,9 @@ func (route *coreRoute) configuration(ctx context.Context, token, generation, me
 func writeConfigProblem(w http.ResponseWriter, err error) {
 	var problem *model.Error
 	if errors.Is(err, childproc.ErrLockHeld) {
-		problem = model.Problem("conflict", "Core slot is still owned")
+		problem = model.Problem("conflict", "component slot is still owned")
 	} else if !errors.As(err, &problem) {
-		problem = model.Problem("unavailable", "Core configuration operation failed")
+		problem = model.Problem("unavailable", "component configuration operation failed")
 	}
 	status := http.StatusBadRequest
 	switch problem.Code {

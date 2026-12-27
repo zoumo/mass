@@ -15,6 +15,7 @@ import (
 
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
+	"github.com/zoumo/mass/superagent/triggers/pkg/managed"
 )
 
 type statusSnapshot struct {
@@ -60,7 +61,7 @@ func (s *state) update(fn func(*statusSnapshot)) {
 	fn(&s.snapshot)
 }
 
-func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Writer) (runErr error) {
+func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Writer, control *managed.Control) (runErr error) {
 	closeOwner, err := lockDWSOwner(c)
 	if err != nil {
 		return err
@@ -93,7 +94,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 	if err != nil {
 		return errors.New("cannot bind status listener")
 	}
-	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	statusHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.URL.Path != "/status" {
 			http.NotFound(w, r)
@@ -106,8 +107,11 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 		}
 		w.Header().Set("Content-Type", "application/json")
 		trigger.WriteDiagnostic(json.NewEncoder(w), st.get())
-	})}
-	defer server.Close()
+	})
+	server, closeServer := control.Server(statusHandler, func() bool {
+		return st.get().ConsumerReady
+	})
+	defer closeServer()
 	go func() { _ = server.Serve(listener) }()
 	enc := json.NewEncoder(log)
 	var logMu sync.Mutex
@@ -122,7 +126,11 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 	}
 	defer closeFeedback()
 	statusEndpoint := url.URL{Scheme: "http", Host: listener.Addr().String()}
-	if err := enc.Encode(map[string]string{"status": "starting", "statusEndpoint": statusEndpoint.String(), "consumerState": st.get().Connection}); err != nil {
+	if control != nil {
+		if err := control.Publish(log, statusEndpoint.String(), "ready"); err != nil {
+			return err
+		}
+	} else if err := enc.Encode(map[string]string{"status": "starting", "statusEndpoint": statusEndpoint.String(), "consumerState": st.get().Connection}); err != nil {
 		return err
 	}
 	feedbackCtx, stopFeedback := context.WithCancel(ctx)

@@ -226,7 +226,7 @@ func (fixture *supervisorFixture) environment() []string {
 		"GORACE=atexit_sleep_ms=0", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none"}
 }
 
-func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout time.Duration) (*composeProcess, string) {
+func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout time.Duration, flags ...string) (*composeProcess, string) {
 	t.Helper()
 	output, err := os.CreateTemp(fixture.dir, "supervisor-stdout-")
 	require.NoError(t, err)
@@ -234,10 +234,11 @@ func (fixture *supervisorFixture) start(t *testing.T, listen string, timeout tim
 	logs, err := os.CreateTemp(fixture.dir, "supervisor-stderr-")
 	require.NoError(t, err)
 	defer logs.Close()
-	command := exec.CommandContext(context.WithoutCancel(t.Context()), fixture.binary,
+	args := []string{
 		"supervisor", "--config", filepath.Join(fixture.dir, "core.yaml"), "--state-dir", filepath.Join(fixture.dir, "deployment"),
 		"--token-file", filepath.Join(fixture.dir, "management.token"), "--listen", listen,
-		"--parent-pid", strconv.Itoa(os.Getpid()), "--startup-timeout", timeout.String())
+		"--parent-pid", strconv.Itoa(os.Getpid()), "--startup-timeout", timeout.String()}
+	command := exec.CommandContext(context.WithoutCancel(t.Context()), fixture.binary, append(args, flags...)...)
 	command.Env, command.Dir = fixture.environment(), fixture.dir
 	command.Stdout, command.Stderr = output, logs
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -329,17 +330,22 @@ func (fixture *supervisorFixture) response(t *testing.T, endpoint, method, path,
 
 func (fixture *supervisorFixture) cli(t *testing.T, endpoint, action string, flags ...string) supervisor.Status {
 	t.Helper()
+	output, err := fixture.cliOutput(t, endpoint, action, flags...)
+	require.NoError(t, err, "%s", output)
+	var status supervisor.Status
+	require.NoError(t, json.Unmarshal(output, &status), "%s", output)
+	return status
+}
+
+func (fixture *supervisorFixture) cliOutput(t *testing.T, endpoint, action string, flags ...string) ([]byte, error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	args := []string{"deployment", action, "--endpoint", endpoint, "--token-file", filepath.Join(fixture.dir, "management.token")}
 	command := exec.CommandContext(ctx, fixture.binary, append(args, flags...)...)
 	command.Env, command.Dir = fixture.environment(), fixture.dir
 	command.WaitDelay = time.Second
-	output, err := command.CombinedOutput()
-	require.NoError(t, err, "%s", output)
-	var status supervisor.Status
-	require.NoError(t, json.Unmarshal(output, &status), "%s", output)
-	return status
+	return command.CombinedOutput()
 }
 
 func (fixture *supervisorFixture) coreLock() string {
