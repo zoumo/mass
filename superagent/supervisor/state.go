@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 const (
 	stateFile              = "deployment.json"
 	lockFile               = ".supervisor.lock"
+	initialStateTempPrefix = ".supervisor-init-"
 	settlementFile         = "core-settled.json"
 	watchdogSettlementFile = "watchdog-settled.json"
 	ManagementTokenFile    = "management.token"
@@ -94,10 +96,13 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 	if err != nil {
 		return intent{}, nil, err
 	}
-	known := false
+	known, hasLock := false, false
 	for _, entry := range entries {
 		if entry.Name() == stateFile {
 			known = true
+		}
+		if entry.Name() == lockFile {
+			hasLock = true
 		}
 	}
 	if !known {
@@ -105,8 +110,8 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 			return intent{}, nil, errors.New("an existing Supervisor deployment is required")
 		}
 		for _, entry := range entries {
-			if entry.Name() != lockFile {
-				return intent{}, nil, fmt.Errorf("refusing nonempty unowned deployment directory %q", dir)
+			if entry.Name() != lockFile && !(hasLock && validInitialStateTemp(entry.Name())) {
+				return intent{}, nil, unownedStateDirectory(dir)
 			}
 		}
 	}
@@ -130,7 +135,11 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 		if watchdog {
 			state.Watchdog = &componentIntent{Enabled: true}
 		}
-		return state, lock, saveState(dir, state)
+		temp, err := reserveInitialStateTemp(dir, lock)
+		if err != nil {
+			return intent{}, nil, err
+		}
+		return state, lock, publishJSON(dir, stateFile, temp, state)
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
 		return intent{}, nil, errors.New("invalid deployment intent file")
@@ -281,11 +290,79 @@ func saveState(dir string, state intent) error {
 	return saveJSON(dir, stateFile, state)
 }
 
+func validInitialStateTemp(name string) bool {
+	nonce, ok := strings.CutPrefix(name, initialStateTempPrefix)
+	return ok && generationPattern.MatchString(nonce)
+}
+
+func unownedStateDirectory(dir string) error {
+	return fmt.Errorf("refusing nonempty unowned deployment directory %q", dir)
+}
+
+func reserveInitialStateTemp(dir string, lock *os.File) (*os.File, error) {
+	data, err := io.ReadAll(io.NewSectionReader(lock, 0, int64(len(initialStateTempPrefix)+65)))
+	if err != nil {
+		return nil, err
+	}
+	name := string(data)
+	reserved := validInitialStateTemp(name)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	stale := false
+	for _, entry := range entries {
+		if entry.Name() == lockFile {
+			continue
+		}
+		if !reserved || entry.Name() != name {
+			return nil, unownedStateDirectory(dir)
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return nil, err
+		}
+		stat := info.Sys().(*syscall.Stat_t)
+		if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
+			return nil, unownedStateDirectory(dir)
+		}
+		stale = true
+	}
+	if !reserved {
+		suffix, hasPrefix := strings.CutPrefix(name, initialStateTempPrefix)
+		if !strings.HasPrefix(initialStateTempPrefix, name) &&
+			!(hasPrefix && len(suffix) < 26 && strings.Trim(suffix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == "") {
+			return nil, unownedStateDirectory(dir)
+		}
+		name = initialStateTempPrefix + rand.Text()
+		if _, err := lock.WriteAt([]byte(name), 0); err != nil {
+			return nil, err
+		}
+	}
+	if err := lock.Sync(); err != nil {
+		return nil, err
+	}
+	if err := syncStateDirectory(dir); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, name)
+	if stale {
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+	}
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+}
+
 func saveJSON(dir, name string, value any) error {
 	temp, err := os.CreateTemp(dir, ".deployment-*")
 	if err != nil {
 		return err
 	}
+	return publishJSON(dir, name, temp, value)
+}
+
+func publishJSON(dir, name string, temp *os.File, value any) error {
 	defer os.Remove(temp.Name())
 	writeErr := json.NewEncoder(temp).Encode(value)
 	if err := errors.Join(writeErr, temp.Sync(), temp.Close()); err != nil {
@@ -294,6 +371,10 @@ func saveJSON(dir, name string, value any) error {
 	if err := os.Rename(temp.Name(), filepath.Join(dir, name)); err != nil {
 		return err
 	}
+	return syncStateDirectory(dir)
+}
+
+func syncStateDirectory(dir string) error {
 	directory, err := os.Open(dir)
 	if err != nil {
 		return err

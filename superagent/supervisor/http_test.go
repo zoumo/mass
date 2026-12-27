@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -63,4 +64,24 @@ func TestCoreRetryBounds(t *testing.T) {
 	require.Equal(t, 500*time.Millisecond, retryDelay(1, noJitter))
 	require.Equal(t, 16*time.Second, retryDelay(6, noJitter))
 	require.Equal(t, 32*time.Second-time.Nanosecond, retryDelay(100, maxJitter))
+}
+
+func TestStartupBudgetExpiresBeforeTimerNotification(t *testing.T) {
+	ctx := elapsedStartupContext{Context: t.Context()}
+	require.NoError(t, ctx.Err())
+	require.True(t, startupBudgetExpired(ctx))
+}
+
+type elapsedStartupContext struct{ context.Context }
+
+func (elapsedStartupContext) Deadline() (time.Time, bool) { return time.Now().Add(-time.Second), true }
+
+func TestStartupEndpointDistinguishesMASSFailureFromDeadline(t *testing.T) {
+	_, err := startupEndpoint(`{"status":"startup_timeout","generation":"fixture"}`, "fixture")
+	require.ErrorIs(t, err, errStartupTimeout)
+	_, err = startupEndpoint(`{"status":"massd_unavailable","generation":"fixture"}`, "fixture")
+	require.ErrorIs(t, err, errMassdUnavailable)
+	_, err = startupEndpoint(`{"status":"startup_timeout","generation":"old"}`, "fixture")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, errStartupTimeout)
 }

@@ -266,6 +266,78 @@ func TestSupervisorCoreRecoversWhenParentDiesBeforeFork(t *testing.T) {
 	fixture.checkMassd(t)
 }
 
+func TestStoppedSupervisorSavesFirstExternalCoreBootstrap(t *testing.T) {
+	fixture := newSupervisorFixture(t)
+	fixture.binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.NotEmpty(t, fixture.binary, "provide the instrumented Core binary")
+	const stage = "core_launch_persisted_before_fork"
+	gate := t.TempDir()
+	fixture.childEnv = []string{"SUPERAGENT_TEST_GATE_STAGE=" + stage, "SUPERAGENT_TEST_GATE_DIR=" + gate}
+	original, endpoint := fixture.startUsingCoreConfig(t, "127.0.0.1:0", 15*time.Second, "")
+	relay := observeSupervisorRelay(t, original)
+	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "released") })
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	require.True(t, awaitFixtureFile(ctx, filepath.Join(gate, stage)))
+	starting := fixture.await(t, endpoint, "starting", "")
+	require.Zero(t, starting.Core.PID)
+	stateDir := filepath.Join(fixture.dir, "deployment")
+	require.NoFileExists(t, filepath.Join(stateDir, "core-config.json"))
+
+	stopping := fixture.cli(t, endpoint, "stop")
+	require.False(t, stopping.DesiredRunning)
+	var persisted struct {
+		Running             bool
+		UnsettledGeneration string
+	}
+	require.NoError(t, json.Unmarshal([]byte(readFixtureFile(t, filepath.Join(stateDir, "deployment.json"))), &persisted))
+	require.False(t, persisted.Running)
+	require.Equal(t, starting.Core.Generation, persisted.UnsettledGeneration)
+	killManagedSupervisor(t, original)
+	awaitManagedExit(t, relay.pid)
+	requireLifecycleGroupsGone(t, original.cmd.Process.Pid, relay.pid)
+
+	fixture.childEnv = nil
+	listen := strings.TrimPrefix(endpoint, "http://")
+	settler, sameEndpoint := fixture.startUsingCoreConfig(t, listen, 15*time.Second, "")
+	require.Equal(t, endpoint, sameEndpoint)
+	settled := fixture.await(t, endpoint, "stopped", "")
+	require.False(t, settled.DesiredRunning)
+	require.Equal(t, starting.DeploymentID, settled.DeploymentID)
+	require.Equal(t, stopping.Revision, settled.Revision)
+	require.NoFileExists(t, filepath.Join(stateDir, "core-config.json"))
+	stopSupervisorFixture(t, settler, endpoint)
+
+	explicit, sameEndpoint := fixture.start(t, listen, 15*time.Second)
+	require.Equal(t, endpoint, sameEndpoint)
+	stopped := fixture.await(t, endpoint, "stopped", "")
+	require.False(t, stopped.DesiredRunning)
+	require.Equal(t, settled.Revision, stopped.Revision)
+	require.Zero(t, stopped.Core.PID)
+	fixture.requireSavedExternalBootstrap(t)
+	require.Zero(t, fixture.probes.Load(), "saving the seed must not start a stopped deployment")
+	require.NoDirExists(t, filepath.Join(fixture.dir, ".massd"))
+	stopSupervisorFixture(t, explicit, endpoint)
+
+	require.NoError(t, os.Remove(filepath.Join(fixture.dir, "core.yaml")))
+	restored, sameEndpoint := fixture.startUsingCoreConfig(t, listen, 15*time.Second, "")
+	require.Equal(t, endpoint, sameEndpoint)
+	stopped = fixture.await(t, endpoint, "stopped", "")
+	require.False(t, stopped.DesiredRunning)
+	require.Equal(t, settled.Revision, stopped.Revision)
+	fixture.requireSavedExternalBootstrap(t)
+	require.Zero(t, fixture.probes.Load())
+	require.True(t, fixture.cli(t, endpoint, "start").DesiredRunning)
+	ready := fixture.await(t, endpoint, "ready", starting.Core.Generation)
+	require.Equal(t, starting.DeploymentID, ready.DeploymentID)
+	require.Positive(t, fixture.probes.Load(), "enabling the deployment must reach the saved external MASS")
+	require.NoDirExists(t, filepath.Join(fixture.dir, ".massd"))
+	stopSupervisorFixture(t, restored, endpoint)
+	requireCoreReaped(t, ready.Core)
+	requireDeploymentReleased(t, stateDir, endpoint)
+	fixture.checkMassd(t)
+}
+
 func TestSupervisorCoreRecoversBeforeLateUnadmittedChildResumes(t *testing.T) {
 	fixture := newSupervisorFixture(t)
 	fixture.binary = os.Getenv("SUPERAGENT_CORE_CLOCK")
@@ -343,6 +415,7 @@ func TestSupervisorCoreUnconfirmedCleanup(t *testing.T) {
 	require.False(t, fixture.cli(t, endpoint, "stop").DesiredRunning)
 	require.Zero(t, fixture.probes.Load())
 	require.NoDirExists(t, filepath.Join(stateDir, "core"))
+	require.NoFileExists(t, filepath.Join(stateDir, "core-config.json"))
 	require.NoError(t, process.cmd.Process.Signal(syscall.SIGTERM))
 	require.Error(t, process.wait(t))
 	require.Contains(t, readFixtureFile(t, process.logs), "cleanup_unknown")

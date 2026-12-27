@@ -104,7 +104,13 @@ func newSupervisor() *cobra.Command {
 				evidenceToken := rand.Text()
 				watchdogDir := filepath.Join(dir, "watchdog")
 				coreSource := coreConfigSource(coreDir, configPath)
-				bootstrapCore := func(origin string) error {
+				bootstrapCore := func(origin string, pending bool) error {
+					if !pending {
+						initialized, err := coreserver.ComponentConfigInitialized(coreDir)
+						if initialized || err != nil {
+							return err
+						}
+					}
 					return coreserver.BootstrapComponentConfig(coreDir, coreSource, seed, origin)
 				}
 				prepare := func(startup context.Context, origin, generation string) (childproc.Spec, error) {
@@ -116,7 +122,7 @@ func newSupervisor() *cobra.Command {
 					if !initialized {
 						if configPath == "" {
 							childSeed = "{}\n"
-						} else if err := bootstrapCore(origin); err != nil {
+						} else if err := coreserver.BootstrapComponentConfig(coreDir, coreSource, seed, origin); err != nil {
 							return childproc.Spec{}, err
 						}
 					}

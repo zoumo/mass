@@ -33,7 +33,7 @@ type Config struct {
 	OpenToken             func() (string, error)
 	StartupTimeout        time.Duration
 	ExplicitCoreBootstrap bool
-	BootstrapCore         func(origin string) error
+	BootstrapCore         func(origin string, pending bool) error
 	PrepareCore           func(ctx context.Context, publicOrigin, generation string) (childproc.Spec, error)
 	CoreConfigToken       string
 	OfflineCoreConfig     func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
@@ -52,6 +52,7 @@ type Config struct {
 
 var errConfigurationUnavailable = errors.New("component configuration unavailable")
 var errMassdUnavailable = errors.New("massd unavailable")
+var errStartupTimeout = errors.New("startup deadline exceeded")
 
 type Status struct {
 	DeploymentID      string                   `json:"deploymentId"`
@@ -99,13 +100,15 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 	}
 	defer func() { result = errors.Join(result, lock.Close()) }()
 	origin := "http://" + listener.Addr().String()
-	if intent.CoreBootstrapPending {
+	if intent.CoreBootstrapPending || config.ExplicitCoreBootstrap && intent.Unsettled == "" {
 		if config.BootstrapCore == nil {
 			return errors.New("Supervisor requires Core bootstrap to complete")
 		}
-		if err := config.BootstrapCore(origin); err != nil {
+		if err := config.BootstrapCore(origin, intent.CoreBootstrapPending); err != nil {
 			return err
 		}
+	}
+	if intent.CoreBootstrapPending {
 		intent.CoreBootstrapPending = false
 		intent.Running = true
 		if err := saveState(config.StateDir, intent); err != nil {
@@ -538,6 +541,9 @@ func startupEndpoint(line, generation string) (*url.URL, error) {
 	}
 	if frame.Status == "massd_unavailable" {
 		return nil, errMassdUnavailable
+	}
+	if frame.Status == "startup_timeout" {
+		return nil, errStartupTimeout
 	}
 	if frame.Status != "ready" {
 		return nil, errors.New("invalid Core startup status")
