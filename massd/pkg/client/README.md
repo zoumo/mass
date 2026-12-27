@@ -2,6 +2,8 @@
 
 Use [`client.New`](client.go) with a `ws://` or `wss://` origin, mount base, or complete endpoint. The client fills in `/jsonrpc` for an origin or mount base. Set a positive `WriteTimeout` and `SubscriptionQueueCapacity`. `New` performs no network I/O. Call `Initialize` for an explicit handshake or let the first typed call initialize the connection.
 
+Set `client.Options.SocketPath` to dial an explicitly configured [local Unix socket](../../README.md#listen-on-a-local-unix-socket). Supply the WebSocket URL and Bearer token as usual. Every connection, including each subscription, uses that socket without HTTP proxying or TCP fallback.
+
 ## Observe new events before sending input
 
 1. Call `Subscribe` and wait for it to return successfully. Each subscription owns a separate WebSocket from the one used for ordinary requests.

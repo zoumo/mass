@@ -40,6 +40,7 @@ func readOptions(cmd *cobra.Command, path string) (options, error) {
 	for key, flag := range map[string]string{
 		"data":                            "data",
 		"listen":                          "listen",
+		"socket":                          "socket",
 		"tokenFile":                       "token-file",
 		"tlsCert":                         "tls-cert",
 		"tlsKey":                          "tls-key",
@@ -55,6 +56,9 @@ func readOptions(cmd *cobra.Command, path string) (options, error) {
 	configured, err := decodeOptions(config)
 	if err != nil {
 		return options{}, err
+	}
+	if configured.Socket != "" && !config.InConfig("listen") && !cmd.Flags().Changed("listen") {
+		configured.Listen = ""
 	}
 	if configured.DataDir != nil && !cmd.Flags().Changed("data") {
 		configured.Data = *configured.DataDir
