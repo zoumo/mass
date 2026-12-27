@@ -24,6 +24,7 @@ const (
 
 type layout struct {
 	home, root, run, data, socket, lock, token, receipt, log string
+	beforeSocketMove, afterSocketMove                        func(string)
 }
 
 func userLayout() (layout, error) {

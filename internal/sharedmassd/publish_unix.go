@@ -140,24 +140,22 @@ func (paths layout) removePublished(record receipt) error {
 	if err := paths.checkSocketOwnership(record, socket); err != nil {
 		return err
 	}
-	current, err := privateInfo(paths.socket, os.ModeSocket|0o600)
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(socket, current) || changeTimeNS(stat(socket)) != changeTimeNS(stat(current)) {
-		return errors.New("shared massd socket changed during stale socket inspection")
-	}
-	return os.Remove(paths.socket)
+	return paths.retireSocket(paths.socket, publicRetirementSlot, record, socket)
 }
 
 func (paths layout) removeAnchor(record receipt) error {
 	if !record.Anchored {
 		return nil
 	}
-	if err := paths.checkAnchor(record); errors.Is(err, os.ErrNotExist) {
+	anchor := paths.anchor(record.Instance)
+	info, err := privateInfo(anchor, os.ModeSocket|0o600)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	return os.Remove(paths.anchor(record.Instance))
+	if !record.ownsSocket(info) {
+		return errors.New("shared massd socket anchor has been replaced")
+	}
+	return paths.retireSocket(anchor, filepath.Base(anchor), record, info)
 }

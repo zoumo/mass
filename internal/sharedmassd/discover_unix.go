@@ -95,6 +95,9 @@ func Ensure(ctx context.Context) (Connection, error) {
 }
 
 func (paths layout) clearStale(ctx context.Context, version string) error {
+	if err := paths.resumeSocketRetirement(ctx, version); err != nil {
+		return err
+	}
 	socket, err := privateInfo(paths.socket, os.ModeSocket|0o600)
 	if errors.Is(err, os.ErrNotExist) {
 		return paths.clearUnpublished(ctx)

@@ -35,7 +35,8 @@ func TestSharedMassdPublicationRecoversInterruptedOwner(t *testing.T) {
 	require.NoError(t, err)
 	version, err := binaryVersion(executable)
 	require.NoError(t, err)
-	for _, phase := range []string{"before-receipt", "before-publication", "after-publication", "replaced"} {
+	for _, phase := range []string{"before-receipt", "before-publication", "after-publication", "replaced",
+		"after-capture", "after-anchor-capture", "replaced-during-retirement", "rollback-blocked"} {
 		t.Run(phase, func(t *testing.T) {
 			base, err := filepath.EvalSymlinks("/tmp")
 			require.NoError(t, err)
@@ -101,15 +102,27 @@ func TestSharedMassdPublicationRecoversInterruptedOwner(t *testing.T) {
 			instance := strings.TrimSpace(line)
 			require.True(t, validHex(instance, 64))
 			anchor := paths.anchor(instance)
-			staged, err := privateInfo(anchor, os.ModeSocket|0o600)
+			retiredAnchor := filepath.Join(paths.run, retirementDir, filepath.Base(anchor))
+			captured := anchor
+			if phase == "after-anchor-capture" {
+				requirePathAbsent(t, anchor)
+				captured = retiredAnchor
+			}
+			staged, err := privateInfo(captured, os.ModeSocket|0o600)
 			require.NoError(t, err)
-			published := phase == "after-publication" || phase == "replaced"
+			published := publicationReachedPublicSocket(phase)
 			if published {
 				info, err := privateInfo(paths.socket, os.ModeSocket|0o600)
 				require.NoError(t, err)
 				require.True(t, os.SameFile(staged, info))
 			} else {
 				requirePathAbsent(t, paths.socket)
+			}
+			retired := filepath.Join(paths.run, retirementDir, publicRetirementSlot)
+			if phase == "after-capture" {
+				info, err := privateInfo(retired, os.ModeSocket|0o600)
+				require.NoError(t, err)
+				require.True(t, os.SameFile(staged, info))
 			}
 			if phase == "before-receipt" {
 				requirePathAbsent(t, paths.receipt)
@@ -174,8 +187,13 @@ func TestSharedMassdPublicationRecoversInterruptedOwner(t *testing.T) {
 				return
 			}
 
+			if phase == "replaced-during-retirement" || phase == "rollback-blocked" {
+				assertRetirementPreservesReplacement(t, ctx, paths, version, staged, phase == "rollback-blocked")
+			}
 			require.NoError(t, paths.clearStale(ctx, version))
 			requirePathAbsent(t, paths.socket)
+			requirePathAbsent(t, retired)
+			requirePathAbsent(t, retiredAnchor)
 			if phase == "before-receipt" {
 				current, err := privateInfo(anchor, os.ModeSocket|0o600)
 				require.NoError(t, err)
@@ -203,8 +221,78 @@ func TestSharedMassdPublicationRecoversInterruptedOwner(t *testing.T) {
 			require.NoError(t, listener.Close())
 			requirePathAbsent(t, paths.socket)
 			requirePathAbsent(t, paths.anchor(restarted.Instance))
+			requirePathAbsent(t, retired)
+			requirePathAbsent(t, filepath.Join(paths.run, retirementDir, filepath.Base(paths.anchor(restarted.Instance))))
 		})
 	}
+}
+
+func publicationReachedPublicSocket(phase string) bool {
+	return phase != "before-receipt" && phase != "before-publication" && !isInterruptedRetirement(phase)
+}
+
+func isInterruptedRetirement(phase string) bool {
+	return phase == "after-capture" || phase == "after-anchor-capture"
+}
+
+func assertRetirementPreservesReplacement(t *testing.T, ctx context.Context, paths layout, version string, stale os.FileInfo, blockRollback bool) {
+	t.Helper()
+	var first, second os.FileInfo
+	var closeFirst, closeSecond func() error
+	paths.beforeSocketMove = func(path string) {
+		require.Equal(t, paths.socket, path)
+		competing, err := openPrivate(paths.lock, unix.O_RDWR)
+		require.NoError(t, err)
+		defer competing.Close()
+		owned, err := tryLock(competing)
+		require.NoError(t, err)
+		require.False(t, owned, "a second launcher cannot enter retirement")
+		require.NoError(t, os.Remove(path))
+		foreign, info, err := unixsocket.ListenRetained(path)
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, foreign.Close()) })
+		require.False(t, os.SameFile(stale, info))
+		first, closeFirst = info, foreign.Close
+	}
+	if blockRollback {
+		paths.afterSocketMove = func(path string) {
+			newcomer, info, err := unixsocket.ListenRetained(path)
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, newcomer.Close()) })
+			second, closeSecond = info, newcomer.Close
+		}
+	}
+	err := paths.clearStale(ctx, version)
+	require.ErrorContains(t, err, "socket replaced during retirement")
+	require.NotNil(t, first, "replacement must occur after the last validation")
+	paths.beforeSocketMove, paths.afterSocketMove = nil, nil
+	retired := filepath.Join(paths.run, retirementDir, publicRetirementSlot)
+	if blockRollback {
+		require.ErrorIs(t, err, os.ErrExist)
+		require.NotNil(t, second)
+		assertDialableSocket(t, ctx, paths.socket, second)
+		assertDialableSocket(t, ctx, retired, first)
+		require.ErrorIs(t, paths.clearStale(ctx, version), os.ErrExist)
+		assertDialableSocket(t, ctx, paths.socket, second)
+		require.NoError(t, closeSecond())
+		require.NoError(t, os.Remove(paths.socket))
+		require.ErrorContains(t, paths.clearStale(ctx, version), "socket replaced during retirement")
+	}
+	assertDialableSocket(t, ctx, paths.socket, first)
+	requirePathAbsent(t, retired)
+	require.NoError(t, closeFirst())
+	require.ErrorContains(t, paths.clearStale(ctx, version), "does not own this socket")
+	require.NoError(t, os.Remove(paths.socket))
+}
+
+func assertDialableSocket(t *testing.T, ctx context.Context, path string, expected os.FileInfo) {
+	t.Helper()
+	info, err := privateInfo(path, os.ModeSocket|0o600)
+	require.NoError(t, err)
+	require.True(t, os.SameFile(expected, info))
+	conn, err := unixsocket.DialContext(ctx, path)
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
 }
 
 func assertPublicationPreservesLateArrival(t *testing.T, daemon *Daemon) {
@@ -238,11 +326,29 @@ func runPublicationOwner(t *testing.T, phase string) {
 		_, err := socket.persist()
 		require.NoError(t, err)
 	}
-	if phase == "after-publication" || phase == "replaced" {
+	if phase != "before-receipt" && phase != "before-publication" {
 		require.NoError(t, socket.publish())
 	}
+	if isInterruptedRetirement(phase) {
+		captured := owner.paths.socket
+		if phase == "after-anchor-capture" {
+			captured = owner.paths.anchor(socket.record.Instance)
+		}
+		socket.paths.afterSocketMove = func(path string) {
+			if path == captured {
+				waitForPublicationInterruption(t, socket.record.Instance)
+			}
+		}
+		require.NoError(t, socket.Close())
+		t.Fatal("socket retirement did not reach its capture barrier")
+	}
+	waitForPublicationInterruption(t, socket.record.Instance)
+}
+
+func waitForPublicationInterruption(t *testing.T, instance string) {
+	t.Helper()
 	barrier := os.NewFile(4, "publication-barrier")
-	_, err = fmt.Fprintln(barrier, socket.record.Instance)
+	_, err := fmt.Fprintln(barrier, instance)
 	require.NoError(t, err)
 	require.NoError(t, barrier.Close())
 	<-time.After(15 * time.Second)
