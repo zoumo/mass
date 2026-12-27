@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ type exitFreezeDriver struct {
 	exitCh         chan struct{}
 	coreWaitCh     chan struct{}
 	releaseCh      chan struct{}
+	stops          atomic.Int32
 }
 
 func newExitFreezeDriver() *exitFreezeDriver {
@@ -112,6 +114,7 @@ func (*exitFreezeDriver) AnswerInteraction(context.Context, string, string, any)
 }
 func (*exitFreezeDriver) CloseSession(context.Context, string) error { return nil }
 func (d *exitFreezeDriver) Stop(context.Context) error {
+	d.stops.Add(1)
 	d.pipe.End(nil)
 	return nil
 }
@@ -191,12 +194,19 @@ func (c *exitFreezeCore) LocalProcess() (agent.LocalProcess, bool) {
 	return exitFreezeProcess{exit: c.driver.coreWaitCh, release: c.driver.releaseCh}, true
 }
 
-type exitFreezeFactory struct{ driver *exitFreezeDriver }
+type exitFreezeFactory struct {
+	driver     *exitFreezeDriver
+	nextDriver func() *exitFreezeDriver
+}
 
 func (exitFreezeFactory) Validate(runtime.Config) error            { return nil }
 func (exitFreezeFactory) ValidateInitialInput(runtime.Input) error { return nil }
 func (f exitFreezeFactory) New(string, runtime.Config) (runtime.Core, error) {
-	return &exitFreezeCore{Core: runtimefixture.New(f.driver), driver: f.driver}, nil
+	driver := f.driver
+	if f.nextDriver != nil {
+		driver = f.nextDriver()
+	}
+	return &exitFreezeCore{Core: runtimefixture.New(driver), driver: driver}, nil
 }
 
 func openExitFreezeFixture(t *testing.T, backendName string, driver *exitFreezeDriver) (*Service, metastore.MetaStore, string) {
@@ -471,5 +481,359 @@ func TestLastWorkStateRealIdleBeforeExitOmitsLastWorkState(t *testing.T) {
 				assertRawStoredLastWorkState(t, dir, backendName, got, "")
 			})
 		}
+	}
+}
+
+func TestLastWorkStateActiveStopRuntimeExitFreezeBlocksTeardownIdle(t *testing.T) {
+	for _, backendName := range []string{"file", "sqlite"} {
+		for _, stopKind := range []string{"stop-runtime", "shutdown"} {
+			for _, order := range []string{"stop-then-exit-run-op", "stop-then-exit-admission", "exit-then-stop"} {
+				for _, initial := range []events.SessionState{events.Running, events.RequiresAction} {
+					name := backendName + "/" + stopKind + "/" + order + "/" + string(initial)
+					t.Run(name, func(t *testing.T) {
+						driver := newExitFreezeDriver()
+						driver.coreWaitCh = make(chan struct{})
+						driver.releaseCh = make(chan struct{})
+						svc, meta, dir := openExitFreezeFixture(t, backendName, driver)
+						s, err := svc.CreateSession(t.Context(), resource.Session{
+							Metadata: resource.Metadata{Namespace: "demo", Name: "active-stop-exit"},
+							Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+						})
+						require.NoError(t, err)
+						ref := resource.SessionRef{SessionID: s.Status.SessionID}
+						driver.emitState(t.Context(), t, s, initial)
+						require.Eventually(t, func() bool {
+							cur, readErr := meta.GetSession(ref)
+							return readErr == nil && cur.Status.State == initial
+						}, 2*time.Second, 2*time.Millisecond)
+
+						sub, err := svc.SubscribeEvents(ref)
+						require.NoError(t, err)
+						t.Cleanup(func() { require.NoError(t, sub.Close()) })
+
+						svc.mu.Lock()
+						run := svc.runs["agent"]
+						svc.mu.Unlock()
+						require.NotNil(t, run)
+
+						startStop := func() <-chan error {
+							stopDone := make(chan error, 1)
+							go func() {
+								if stopKind == "stop-runtime" {
+									_, stopErr := svc.StopRuntime(t.Context(), "agent")
+									stopDone <- stopErr
+									return
+								}
+								stopDone <- svc.Shutdown(t.Context())
+							}()
+							return stopDone
+						}
+
+						var stopDone <-chan error
+						var releaseGate func()
+						switch order {
+						case "stop-then-exit-run-op":
+							run.op.Lock()
+							releaseGate = sync.OnceFunc(run.op.Unlock)
+							t.Cleanup(releaseGate)
+							stopDone = startStop()
+							require.Eventually(t, func() bool {
+								svc.mu.Lock()
+								defer svc.mu.Unlock()
+								return run.stopping && (stopKind != "shutdown" || svc.closing)
+							}, 2*time.Second, 2*time.Millisecond)
+							close(driver.coreWaitCh)
+							close(driver.releaseCh)
+							svc.releaseExitedRuntime(t.Context(), run, agent.ProcessExit{WaitErr: errors.New("runtime process exited")})
+						case "stop-then-exit-admission":
+							run.admission.RLock()
+							releaseGate = sync.OnceFunc(run.admission.RUnlock)
+							t.Cleanup(releaseGate)
+							stopDone = startStop()
+							require.Eventually(t, func() bool {
+								svc.mu.Lock()
+								ready := run.stopping && (stopKind != "shutdown" || svc.closing)
+								svc.mu.Unlock()
+								if !ready {
+									return false
+								}
+								if run.op.TryLock() {
+									run.op.Unlock()
+									return false
+								}
+								return true
+							}, 2*time.Second, 2*time.Millisecond)
+							close(driver.coreWaitCh)
+							close(driver.releaseCh)
+							svc.releaseExitedRuntime(t.Context(), run, agent.ProcessExit{WaitErr: errors.New("runtime process exited")})
+						case "exit-then-stop":
+							run.op.Lock()
+							releaseGate = sync.OnceFunc(run.op.Unlock)
+							t.Cleanup(releaseGate)
+							close(driver.coreWaitCh)
+							close(driver.releaseCh)
+							require.Eventually(t, func() bool {
+								svc.mu.Lock()
+								defer svc.mu.Unlock()
+								return run.processExited && run.stopping
+							}, 2*time.Second, 2*time.Millisecond)
+							stopDone = startStop()
+							if stopKind == "shutdown" {
+								require.Eventually(t, func() bool {
+									svc.mu.Lock()
+									defer svc.mu.Unlock()
+									return svc.closing
+								}, 2*time.Second, 2*time.Millisecond)
+							}
+						default:
+							t.Fatalf("unknown order %q", order)
+						}
+
+						teardown := driver.emitState(t.Context(), t, s, events.Idle)
+						awaitSubState(t, sub, teardown.EventID, events.Idle)
+						releaseGate()
+
+						select {
+						case stopErr := <-stopDone:
+							require.NoError(t, stopErr)
+						case <-time.After(3 * time.Second):
+							t.Fatalf("%s did not complete after releasing gate", stopKind)
+						}
+						require.Eventually(t, func() bool {
+							cur, readErr := meta.GetSession(ref)
+							if readErr != nil || cur.Status.State != "offline" {
+								return false
+							}
+							rt, rtErr := svc.GetRuntime("agent")
+							return rtErr == nil && rt.Status.State == "stopped"
+						}, 3*time.Second, 5*time.Millisecond)
+
+						got, err := svc.GetSession(ref)
+						require.NoError(t, err)
+						require.Equal(t, events.SessionState("offline"), got.Status.State)
+						require.Equal(t, initial, got.Status.LastWorkState)
+						assertRawStoredLastWorkState(t, dir, backendName, got, initial)
+						require.EqualValues(t, 1, driver.stops.Load())
+					})
+				}
+			}
+		}
+	}
+}
+
+func TestLastWorkStateRealIdleBeforeExitDuringActiveStopOmitsLastWorkState(t *testing.T) {
+	for _, backendName := range []string{"file", "sqlite"} {
+		for _, stopKind := range []string{"stop-runtime", "shutdown"} {
+			for _, order := range []string{"idle-before-stop-then-exit", "stop-then-real-idle-before-exit"} {
+				name := backendName + "/" + stopKind + "/" + order
+				t.Run(name, func(t *testing.T) {
+					driver := newExitFreezeDriver()
+					driver.coreWaitCh = make(chan struct{})
+					driver.releaseCh = make(chan struct{})
+					svc, meta, dir := openExitFreezeFixture(t, backendName, driver)
+					s, err := svc.CreateSession(t.Context(), resource.Session{
+						Metadata: resource.Metadata{Namespace: "demo", Name: "real-idle-stop"},
+						Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+					})
+					require.NoError(t, err)
+					ref := resource.SessionRef{SessionID: s.Status.SessionID}
+					driver.emitState(t.Context(), t, s, events.Running)
+					require.Eventually(t, func() bool {
+						cur, readErr := meta.GetSession(ref)
+						return readErr == nil && cur.Status.State == events.Running
+					}, 2*time.Second, 2*time.Millisecond)
+
+					sub, err := svc.SubscribeEvents(ref)
+					require.NoError(t, err)
+					t.Cleanup(func() { require.NoError(t, sub.Close()) })
+
+					svc.mu.Lock()
+					run := svc.runs["agent"]
+					svc.mu.Unlock()
+					require.NotNil(t, run)
+
+					startStop := func() <-chan error {
+						stopDone := make(chan error, 1)
+						go func() {
+							if stopKind == "stop-runtime" {
+								_, stopErr := svc.StopRuntime(t.Context(), "agent")
+								stopDone <- stopErr
+								return
+							}
+							stopDone <- svc.Shutdown(t.Context())
+						}()
+						return stopDone
+					}
+
+					if order == "idle-before-stop-then-exit" {
+						idleEv := driver.emitState(t.Context(), t, s, events.Idle)
+						awaitSubState(t, sub, idleEv.EventID, events.Idle)
+					}
+
+					run.op.Lock()
+					unlockRun := sync.OnceFunc(run.op.Unlock)
+					t.Cleanup(unlockRun)
+					stopDone := startStop()
+					require.Eventually(t, func() bool {
+						svc.mu.Lock()
+						defer svc.mu.Unlock()
+						return run.stopping && (stopKind != "shutdown" || svc.closing)
+					}, 2*time.Second, 2*time.Millisecond)
+
+					if order == "stop-then-real-idle-before-exit" {
+						idleEv := driver.emitState(t.Context(), t, s, events.Idle)
+						awaitSubState(t, sub, idleEv.EventID, events.Idle)
+					}
+
+					close(driver.coreWaitCh)
+					close(driver.releaseCh)
+					svc.releaseExitedRuntime(t.Context(), run, agent.ProcessExit{WaitErr: errors.New("runtime process exited")})
+					unlockRun()
+
+					select {
+					case stopErr := <-stopDone:
+						require.NoError(t, stopErr)
+					case <-time.After(3 * time.Second):
+						t.Fatalf("%s did not complete after releasing run.op", stopKind)
+					}
+					require.Eventually(t, func() bool {
+						cur, readErr := meta.GetSession(ref)
+						if readErr != nil || cur.Status.State != "offline" {
+							return false
+						}
+						rt, rtErr := svc.GetRuntime("agent")
+						return rtErr == nil && rt.Status.State == "stopped"
+					}, 3*time.Second, 5*time.Millisecond)
+
+					got, err := svc.GetSession(ref)
+					require.NoError(t, err)
+					require.Equal(t, events.SessionState("offline"), got.Status.State)
+					require.Empty(t, got.Status.LastWorkState)
+					assertRawStoredLastWorkState(t, dir, backendName, got, "")
+					require.EqualValues(t, 1, driver.stops.Load())
+				})
+			}
+		}
+	}
+}
+
+func TestLastWorkStateStaleRuntimeExitDoesNotAffectRestartedGeneration(t *testing.T) {
+	for _, backendName := range []string{"file", "sqlite"} {
+		t.Run(backendName, func(t *testing.T) {
+			var (
+				mu      sync.Mutex
+				drivers []*exitFreezeDriver
+			)
+			nextDriver := func() *exitFreezeDriver {
+				d := newExitFreezeDriver()
+				mu.Lock()
+				drivers = append(drivers, d)
+				mu.Unlock()
+				return d
+			}
+
+			dir := t.TempDir()
+			meta, err := backend.Open(dir, metastore.Config{Backend: backendName}, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, meta.Close()) })
+			history, err := eventfile.Open(t.TempDir(), false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, history.Close()) })
+			svc := NewWithOptions(meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
+				"fixture": exitFreezeFactory{nextDriver: nextDriver},
+			}), Options{SessionIdleTimeout: DefaultSessionIdleTimeout})
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = svc.Shutdown(ctx)
+			})
+			_, err = svc.CreateRuntime(resource.Runtime{
+				Metadata: resource.Metadata{Name: "agent"},
+				Spec:     resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}},
+			})
+			require.NoError(t, err)
+
+			s1, err := svc.CreateSession(t.Context(), resource.Session{
+				Metadata: resource.Metadata{Namespace: "demo", Name: "gen1"},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+			})
+			require.NoError(t, err)
+			ref1 := resource.SessionRef{SessionID: s1.Status.SessionID}
+
+			mu.Lock()
+			d1 := drivers[0]
+			mu.Unlock()
+			svc.mu.Lock()
+			run1 := svc.runs["agent"]
+			svc.mu.Unlock()
+			require.NotNil(t, run1)
+
+			d1.emitState(t.Context(), t, s1, events.Running)
+			require.Eventually(t, func() bool {
+				cur, readErr := meta.GetSession(ref1)
+				return readErr == nil && cur.Status.State == events.Running
+			}, 2*time.Second, 2*time.Millisecond)
+
+			stopped, err := svc.StopRuntime(t.Context(), "agent")
+			require.NoError(t, err)
+			require.Equal(t, "stopped", stopped.Status.State)
+			got1, err := svc.GetSession(ref1)
+			require.NoError(t, err)
+			require.Equal(t, events.Running, got1.Status.LastWorkState)
+			require.EqualValues(t, 1, d1.stops.Load())
+
+			svc.releaseExitedRuntime(t.Context(), run1, agent.ProcessExit{WaitErr: errors.New("stale exit")})
+			require.EqualValues(t, 1, d1.stops.Load())
+
+			_, err = svc.StartRuntime(t.Context(), "agent")
+			require.NoError(t, err)
+			s2, err := svc.CreateSession(t.Context(), resource.Session{
+				Metadata: resource.Metadata{Namespace: "demo", Name: "gen2"},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+			})
+			require.NoError(t, err)
+			ref2 := resource.SessionRef{SessionID: s2.Status.SessionID}
+
+			mu.Lock()
+			require.Len(t, drivers, 2)
+			d2 := drivers[1]
+			mu.Unlock()
+			svc.mu.Lock()
+			run2 := svc.runs["agent"]
+			svc.mu.Unlock()
+			require.NotNil(t, run2)
+			require.NotSame(t, run1, run2)
+
+			sub2, err := svc.SubscribeEvents(ref2)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, sub2.Close()) })
+
+			d2.emitState(t.Context(), t, s2, events.Running)
+			require.Eventually(t, func() bool {
+				cur, readErr := meta.GetSession(ref2)
+				return readErr == nil && cur.Status.State == events.Running
+			}, 2*time.Second, 2*time.Millisecond)
+
+			svc.releaseExitedRuntime(t.Context(), run1, agent.ProcessExit{WaitErr: errors.New("stale exit after restart")})
+			svc.mu.Lock()
+			currentRun := svc.runs["agent"]
+			gen2Exited := run2.processExited
+			gen2Stopping := run2.stopping
+			gen2Captured := run2.lanes[s2.Status.SessionID].workStateCaptured
+			svc.mu.Unlock()
+			require.Same(t, run2, currentRun)
+			require.False(t, gen2Exited)
+			require.False(t, gen2Stopping)
+			require.False(t, gen2Captured)
+
+			idleEv := d2.emitState(t.Context(), t, s2, events.Idle)
+			awaitSubState(t, sub2, idleEv.EventID, events.Idle)
+			closed2, err := svc.CloseSession(t.Context(), ref2)
+			require.NoError(t, err)
+			require.Equal(t, events.SessionState("offline"), closed2.Status.State)
+			require.Empty(t, closed2.Status.LastWorkState)
+			assertRawStoredLastWorkState(t, dir, backendName, closed2, "")
+			require.EqualValues(t, 0, d2.stops.Load())
+		})
 	}
 }

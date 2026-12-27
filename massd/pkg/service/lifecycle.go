@@ -372,12 +372,20 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 		if err != nil {
 			return r, err
 		}
-		if !adopted && (process != nil || run.processExited) {
-			closed, err := s.settleExitedOpening(ctx, run, op)
-			if err != nil {
-				return r, err
+		if !adopted {
+			exited := process != nil
+			if !exited {
+				s.mu.Lock()
+				exited = run.processExited
+				s.mu.Unlock()
 			}
-			s.recordStoppedSession(run, attempt, closed)
+			if exited {
+				closed, err := s.settleExitedOpening(ctx, run, op)
+				if err != nil {
+					return r, err
+				}
+				s.recordStoppedSession(run, attempt, closed)
+			}
 		}
 	}
 	type statusSample struct {

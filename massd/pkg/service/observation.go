@@ -26,13 +26,17 @@ func (s *Service) watchCore(ctx context.Context, run *runBinding) {
 
 func (s *Service) releaseExitedRuntime(ctx context.Context, run *runBinding, exit agent.ProcessExit) {
 	s.mu.Lock()
-	if s.runs[run.runtimeName] != run || run.processExited || run.stopping {
+	if s.runs[run.runtimeName] != run || run.processExited {
 		s.mu.Unlock()
 		return
 	}
 	run.processExited = true
 	for _, l := range run.lanes {
 		l.captureWorkStateLocked(l.session)
+	}
+	if run.stopping {
+		s.mu.Unlock()
+		return
 	}
 	attempt := s.startStopLocked(ctx, run)
 	s.mu.Unlock()
