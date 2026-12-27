@@ -4,7 +4,7 @@ Superagent Core routes Messages to Issues. Each Issue Session can execute work i
 its workspace, delegate parts to Ticket Sessions, and verify the overall result.
 The DWS and GitHub Triggers collect Messages. Superagent Web reads Core state.
 
-## Manage a Core deployment
+## Manage a deployment
 
 The explicit `superagent supervisor` entry point runs one Core against an
 existing TCP MASS endpoint. It does not start or stop massd. Use a new private
@@ -27,6 +27,14 @@ loopback address to preserve existing Role MCP URLs across Supervisor
 restarts. The [management API](docs/api/supervisor.md) remains available when
 the managed Core is stopped or unavailable. Standalone `serve --config` and
 `compose` are separate entry points.
+
+To add optional Triggers to the deployment, repeat
+`--trigger ID:KIND:/absolute/path/to/config.yaml` at first enrollment.
+For example, `--trigger team-a:dws:/absolute/run/team-a.yaml` and
+`--trigger team-b:dws:/absolute/run/team-b.yaml` use separate state and
+can be stopped, restarted, or reconfigured independently. See
+[Trigger instances](docs/api/supervisor.md#trigger-instances) for the
+management commands and configuration rules.
 
 ## Start Core
 

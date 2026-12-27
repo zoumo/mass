@@ -18,6 +18,7 @@ import (
 	"github.com/zoumo/mass/internal/childproc"
 	corehttp "github.com/zoumo/mass/superagent/core/pkg/http"
 	"github.com/zoumo/mass/superagent/core/pkg/model"
+	"github.com/zoumo/mass/superagent/triggers/pkg/managed"
 )
 
 const (
@@ -27,7 +28,7 @@ const (
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
 
 func (s *service) ServeHTTP(w http.ResponseWriter, request *http.Request) {
-	if request.URL.Path == corehttp.ComponentConfigPath {
+	if request.URL.Path == corehttp.ComponentConfigPath || request.URL.Path == managed.ConfigPath {
 		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown route"))
 		return
 	}
@@ -64,6 +65,10 @@ func (s *service) manage(w http.ResponseWriter, request *http.Request) {
 	if !ok || s.config.Token == "" || subtle.ConstantTimeCompare(provided[:], expected[:]) != 1 {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeProblem(w, http.StatusUnauthorized, model.Problem("unauthorized", "Supervisor credential is required"))
+		return
+	}
+	if path, found := strings.CutPrefix(request.URL.Path, APIPrefix+"/components/triggers/"); found {
+		s.manageTrigger(w, request, path)
 		return
 	}
 	var method, action string
@@ -137,15 +142,16 @@ type coreRoute struct {
 	proxy     *httputil.ReverseProxy
 	probeURL  string
 	target    string
+	token     string
 }
 
-func awaitCore(ctx, cycle context.Context, handle *childproc.Handle, generation string) (*coreRoute, string) {
+func awaitComponent(ctx, cycle context.Context, handle *childproc.Handle, generation, role, token string) (*coreRoute, string) {
 	line, err := handle.Startup(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, "startup_timeout"
 		}
-		return nil, "core_startup_failed"
+		return nil, role + "_startup_failed"
 	}
 	target, err := startupEndpoint(line, generation)
 	if errors.Is(err, childproc.ErrLockHeld) {
@@ -158,6 +164,7 @@ func awaitCore(ctx, cycle context.Context, handle *childproc.Handle, generation 
 		return nil, "invalid_startup_frame"
 	}
 	route := newCoreRoute(cycle, target, handle.Inactive())
+	route.token = token
 	ticker := time.NewTicker(startupProbeInterval)
 	defer ticker.Stop()
 	for route.active() && ctx.Err() == nil {
@@ -176,7 +183,163 @@ func awaitCore(ctx, cycle context.Context, handle *childproc.Handle, generation 
 	if ctx.Err() != nil {
 		return nil, "startup_timeout"
 	}
-	return nil, "core_exited"
+	return nil, role + "_exited"
+}
+
+func (s *service) manageTrigger(w http.ResponseWriter, request *http.Request, path string) {
+	id, action, found := strings.Cut(path, "/")
+	slot := s.triggers[id]
+	if !found || slot == nil {
+		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown Trigger instance"))
+		return
+	}
+	var method string
+	switch action {
+	case "status":
+		method = http.MethodGet
+	case "start", "stop", "restart", "config/apply":
+		method = http.MethodPost
+	case "config":
+		method = "GET, PUT"
+	default:
+		writeProblem(w, http.StatusNotFound, model.Problem("not_found", "unknown Trigger operation"))
+		return
+	}
+	if request.Method != method && !(action == "config" && (request.Method == http.MethodGet || request.Method == http.MethodPut)) {
+		w.Header().Set("Allow", method)
+		writeProblem(w, http.StatusMethodNotAllowed, model.Problem("invalid_argument", "method not allowed"))
+		return
+	}
+	if action == "status" {
+		s.mu.Lock()
+		status, route := s.triggerSnapshot(id, slot), slot.route
+		s.mu.Unlock()
+		if route != nil && status.State == "ready" {
+			status.Observation = route.triggerObservation(request.Context(), status.Generation)
+		}
+		writeJSON(w, http.StatusOK, status)
+		return
+	}
+	var requestID string
+	if action == "restart" || action == "config/apply" {
+		requestID = request.Header.Get("Idempotency-Key")
+		if !requestIDPattern.MatchString(requestID) {
+			writeProblem(w, http.StatusBadRequest, model.Problem("invalid_argument", "restart and apply require a valid Idempotency-Key"))
+			return
+		}
+	}
+	var update *corehttp.ConfigUpdate
+	var apply corehttp.ConfigApply
+	if request.Method == http.MethodPut {
+		update = new(corehttp.ConfigUpdate)
+		if err := corehttp.DecodeConfigRequest(w, request, update); err != nil {
+			writeProblem(w, http.StatusBadRequest, model.Problem("invalid_argument", err.Error()))
+			return
+		}
+	}
+	if action == "config/apply" {
+		if err := corehttp.DecodeConfigRequest(w, request, &apply); err != nil || apply.ExpectedRevision == nil {
+			writeProblem(w, http.StatusBadRequest, model.Problem("invalid_argument", "apply requires expectedRevision"))
+			return
+		}
+		requestID = "apply:" + requestID
+	}
+	slot.operation.Lock()
+	defer slot.operation.Unlock()
+	if action == "config" || action == "config/apply" {
+		code, response, err := s.triggerConfiguration(request.Context(), id, slot, update, apply.ExpectedRevision, requestID)
+		if err != nil {
+			writeConfigProblem(w, err)
+			return
+		}
+		writeJSON(w, code, response)
+		return
+	}
+	s.mu.Lock()
+	status, err := s.changeTrigger(id, action, requestID)
+	s.mu.Unlock()
+	if err != nil {
+		writeConfigProblem(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, status)
+}
+
+func (route *coreRoute) triggerObservation(ctx context.Context, generation string) json.RawMessage {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	defer context.AfterFunc(route.ctx, cancel)()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, route.target+"/status", http.NoBody)
+	if err != nil {
+		return nil
+	}
+	request.Header.Set("Authorization", "Bearer "+route.token)
+	request.Header.Set(corehttp.GenerationHeader, generation)
+	response, err := route.transport.RoundTrip(request)
+	if err != nil {
+		return nil
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || response.Header.Get(corehttp.GenerationHeader) != generation {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, corehttp.MaxConfigBytes+1))
+	if err != nil || len(data) > corehttp.MaxConfigBytes || !json.Valid(data) || !route.active() {
+		return nil
+	}
+	return data
+}
+
+func (s *service) triggerConfiguration(ctx context.Context, id string, slot *triggerSlot, update *corehttp.ConfigUpdate, apply *uint64, requestID string) (int, any, error) {
+	s.mu.Lock()
+	if s.closing || s.fatal != nil || s.config.OfflineTriggerConfig == nil {
+		s.mu.Unlock()
+		return 0, nil, model.Problem("unavailable", "Trigger configuration is unavailable")
+	}
+	record := s.intent.Triggers[id]
+	if apply != nil {
+		if revision, exists := record.Restarts[requestID]; exists {
+			status := s.snapshot()
+			status.OperationRevision = revision
+			s.mu.Unlock()
+			return http.StatusAccepted, status, nil
+		}
+	}
+	if (!s.intent.Running || !record.Enabled) && slot.cancel == nil && record.Unsettled == "" {
+		defer s.mu.Unlock()
+		if apply != nil {
+			return 0, nil, model.Problem("conflict", "start the Trigger to apply its saved configuration")
+		}
+		view, err := s.config.OfflineTriggerConfig(record.TriggerSpec, id, s.origin, update)
+		return http.StatusOK, view, err
+	}
+	route, generation := slot.route, slot.status.Generation
+	s.mu.Unlock()
+	if route == nil || !route.active() {
+		return 0, nil, model.Problem("unavailable", "wait for Trigger readiness or stop it to edit offline")
+	}
+	method := http.MethodGet
+	var input any
+	switch {
+	case update != nil:
+		method, input = http.MethodPut, update
+	case apply != nil:
+		method, input = http.MethodPost, corehttp.ConfigApply{ExpectedRevision: apply}
+	}
+	view, err := route.configuration(ctx, managed.ConfigPath, route.token, generation, method, input)
+	if err != nil || apply == nil {
+		return http.StatusOK, view, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if slot.route != route || !route.active() {
+		return 0, nil, model.Problem("unavailable", "Trigger generation changed; read the saved revision before retrying")
+	}
+	if view.AppliedRevision == view.SavedRevision {
+		return http.StatusOK, s.snapshot(), nil
+	}
+	status, err := s.changeTrigger(id, "restart", requestID)
+	return http.StatusAccepted, status, err
 }
 
 func newCoreRoute(ctx context.Context, target *url.URL, inactive <-chan struct{}) *coreRoute {
@@ -221,6 +384,10 @@ func (route *coreRoute) probe(ctx context.Context, generation string) bool {
 	if err != nil {
 		return false
 	}
+	if route.token != "" {
+		request.Header.Set("Authorization", "Bearer "+route.token)
+		request.Header.Set(corehttp.GenerationHeader, generation)
+	}
 	response, err := route.transport.RoundTrip(request)
 	if err != nil {
 		return false
@@ -230,7 +397,7 @@ func (route *coreRoute) probe(ctx context.Context, generation string) bool {
 	return response.StatusCode == http.StatusOK && response.Header.Get(corehttp.GenerationHeader) == generation
 }
 
-func (route *coreRoute) observe(ctx context.Context, generation string) string {
+func (route *coreRoute) observe(ctx context.Context, generation, role string) string {
 	ticker := time.NewTicker(healthInterval)
 	defer ticker.Stop()
 	for {
@@ -238,7 +405,7 @@ func (route *coreRoute) observe(ctx context.Context, generation string) string {
 		case <-ctx.Done():
 			return "stopping"
 		case <-route.inactive:
-			return "core_exited"
+			return role + "_exited"
 		case <-ticker.C:
 			if !route.probe(ctx, generation) {
 				return "readiness_lost"

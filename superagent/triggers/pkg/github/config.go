@@ -42,6 +42,10 @@ func (r githubRepository) repliesEnabled() bool {
 }
 
 func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (githubConfig, error) {
+	return loadGitHubConfigFrom(path, section, coreEndpoint, false)
+}
+
+func loadGitHubConfigFrom(path string, section io.Reader, coreEndpoint string, supervised bool) (githubConfig, error) {
 	c := githubConfig{PollSeconds: 60}
 	var stateFile string
 	standalone := section == nil
@@ -62,7 +66,7 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 	if err := validateGitHubLabelFilterYAML(raw); err != nil {
 		return c, err
 	}
-	if standalone {
+	if standalone || supervised {
 		if err := trigger.DecodeYAML(path, bytes.NewReader(raw), &c); err != nil {
 			return c, err
 		}

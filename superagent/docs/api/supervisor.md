@@ -16,6 +16,13 @@ generation disconnect when that generation retires. Core routes return
 | `GET /components/core/config` | `core-config` | `200`, read the saved Core YAML and revision state |
 | `PUT /components/core/config` | `save-core-config --expected-revision N --file PATH` | `200`, save a revision without restarting Core |
 | `POST /components/core/config/apply` | `apply-core-config --expected-revision N --request-id ID` | `202`, roll only Core; `200` if already applied |
+| `GET /components/triggers/{id}/status` | `trigger-status ID` | `200`, one Trigger's desired and observed state |
+| `POST /components/triggers/{id}/start` | `start-trigger ID` | `202`, enable the Trigger |
+| `POST /components/triggers/{id}/stop` | `stop-trigger ID` | `202`, disable and stop the Trigger |
+| `POST /components/triggers/{id}/restart` | `restart-trigger ID --request-id KEY` | `202`, replace only the selected generation |
+| `GET /components/triggers/{id}/config` | `trigger-config ID` | `200`, read the saved YAML and revision state |
+| `PUT /components/triggers/{id}/config` | `save-trigger-config ID --expected-revision N --file PATH` | `200`, save without a restart |
+| `POST /components/triggers/{id}/config/apply` | `apply-trigger-config ID --expected-revision N --request-id KEY` | `202`, roll only that Trigger; `200` if already applied |
 
 Lifecycle writes have no request body. Restart and apply require
 `Idempotency-Key` (1–96 ASCII letters, digits, periods, underscores or
@@ -68,3 +75,45 @@ do not look up the mutable template catalog for an existing Ticket. A legacy
 binding without a recorded template uses its persisted execution parameters;
 if they cannot identify an execution profile, creating a replacement Session
 requires operator confirmation.
+
+## Trigger instances
+
+On first enrollment, pass one `--trigger ID:KIND:CONFIG` per instance to
+`superagent supervisor`. IDs match `[a-z0-9][a-z0-9-]{0,47}`; the limit is
+16 instances. Kind is `dws` or `github` and does not have to be unique.
+Use distinct bootstrap files outside the deployment. Duplicate IDs, file
+aliases and existing unowned Trigger state are rejected. The inventory is
+saved; omit the flags on subsequent starts, or pass the same declarations.
+Start and stop change saved enablement, not inventory membership.
+
+Each Trigger uses its own slot under `STATE_DIR/triggers/ID` for saved
+configuration, SQLite state, evidence and locks. Bootstrap uses the
+[adapter YAML](../modules/triggers.md), but paths for mutable state and the
+stable Core origin are Supervisor-owned. Use distinct DWS profiles for
+separate accounts; the existing account owner check still prevents a
+second DWS reader for the same account and Core. Supervised GitHub requires
+`auth.tokenFile` outside the deployment, relative to the bootstrap file or
+absolute. Standalone adapter credentials and state are unchanged.
+
+`GET /status` includes a `triggers` object keyed by ID and indicates
+`degraded` when an enabled Trigger is not ready in a running deployment
+or any Trigger has unconfirmed cleanup. Per-ID status can include
+`observation` from the ready adapter; it omits it if the adapter cannot
+be queried. Enabling while the deployment is stopped records intent for
+the next deployment start. Restart requires a running deployment and an
+enabled Trigger. Restart and apply keys are scoped by Trigger ID and
+operation. Deployment stop drains Trigger processes before stopping Core.
+During Core replacement, live Triggers keep their processes and retry pending
+deliveries through the stable Core origin. Unconfirmed cleanup prevents only
+the affected Trigger's replacement and is reported on Supervisor exit.
+
+Save and apply use the same bodies and revision fields as Core. Online
+writes go to the current adapter. When a Trigger is disabled or the
+deployment is stopped and the slot is settled, configuration is edited by
+the same owner under its offline slot lock. While a generation is starting
+or stopping, wait for readiness or confirmed stop before editing. With no
+Supervisor running, use `superagent trigger-config read ID --state-dir DIR`
+or `superagent trigger-config save ID --state-dir DIR --expected-revision N --file PATH`.
+After the first saved revision, changing bootstrap YAML does not change the
+deployment. A failed apply can restore the last effective revision for that
+instance while retaining the failed saved revision for diagnosis.

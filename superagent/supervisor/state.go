@@ -22,12 +22,35 @@ const (
 var generationPattern = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
 
 type intent struct {
-	DeploymentID   string            `json:"deploymentId"`
-	Running        bool              `json:"running"`
-	Revision       uint64            `json:"revision"`
-	Restarts       map[string]uint64 `json:"restarts"`
+	DeploymentID   string                   `json:"deploymentId"`
+	Running        bool                     `json:"running"`
+	Revision       uint64                   `json:"revision"`
+	Restarts       map[string]uint64        `json:"restarts"`
+	Unsettled      string                   `json:"unsettledGeneration,omitempty"`
+	CleanupBlocked bool                     `json:"cleanupBlocked,omitempty"`
+	Triggers       map[string]triggerIntent `json:"triggers,omitempty"`
+}
+
+type TriggerSpec struct {
+	Kind string `json:"kind"`
+	Seed string `json:"seed"`
+}
+
+type triggerIntent struct {
+	TriggerSpec
+	Enabled        bool              `json:"enabled"`
+	Restarts       map[string]uint64 `json:"restarts,omitempty"`
 	Unsettled      string            `json:"unsettledGeneration,omitempty"`
 	CleanupBlocked bool              `json:"cleanupBlocked,omitempty"`
+}
+
+var triggerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+
+func ValidTriggerID(id string) bool { return triggerIDPattern.MatchString(id) }
+
+func validTriggerSpec(id string, spec TriggerSpec) bool {
+	return ValidTriggerID(id) && (spec.Kind == "dws" || spec.Kind == "github") &&
+		filepath.IsAbs(spec.Seed) && filepath.Clean(spec.Seed) == spec.Seed
 }
 
 type settlement struct {
@@ -36,14 +59,27 @@ type settlement struct {
 }
 
 func RecordCoreSettlement(dir, generation string) error {
-	if !filepath.IsAbs(dir) || !generationPattern.MatchString(generation) {
-		return errors.New("invalid Core settlement identity")
-	}
-	return saveJSON(dir, settlementFile, settlement{Generation: generation, PID: os.Getpid()})
+	return recordSettlement(dir, settlementFile, generation)
 }
 
-func settledGeneration(dir, generation string) bool {
-	path := filepath.Join(dir, settlementFile)
+func RecordTriggerSettlement(dir, id, generation string) error {
+	if !ValidTriggerID(id) {
+		return errors.New("invalid Trigger settlement identity")
+	}
+	return recordSettlement(dir, triggerSettlementFile(id), generation)
+}
+
+func triggerSettlementFile(id string) string { return "trigger-" + id + "-settled.json" }
+
+func recordSettlement(dir, name, generation string) error {
+	if !filepath.IsAbs(dir) || !generationPattern.MatchString(generation) {
+		return errors.New("invalid component settlement identity")
+	}
+	return saveJSON(dir, name, settlement{Generation: generation, PID: os.Getpid()})
+}
+
+func settledGeneration(dir, name, generation string) bool {
+	path := filepath.Join(dir, name)
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 1024 || info.Mode().Perm() != 0o600 {
 		return false
@@ -58,7 +94,7 @@ func settledGeneration(dir, generation string) bool {
 		record.PID > 1 && errors.Is(syscall.Kill(record.PID, 0), syscall.ESRCH)
 }
 
-func openState(dir string, create bool) (_ intent, _ *os.File, result error) {
+func openState(dir string, create bool, inventory map[string]TriggerSpec) (_ intent, _ *os.File, result error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
 		return intent{}, nil, errors.New("state-dir must be a clean absolute path")
 	}
@@ -108,6 +144,10 @@ func openState(dir string, create bool) (_ intent, _ *os.File, result error) {
 	info, err = os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) && !known && create {
 		state := intent{DeploymentID: rand.Text(), Running: true, Revision: 1, Restarts: make(map[string]uint64)}
+		state, err = withTriggerInventory(dir, state, inventory)
+		if err != nil {
+			return intent{}, nil, err
+		}
 		return state, lock, saveState(dir, state)
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
@@ -126,7 +166,73 @@ func openState(dir string, create bool) (_ intent, _ *os.File, result error) {
 		(state.Unsettled != "" && !generationPattern.MatchString(state.Unsettled)) || (state.CleanupBlocked && state.Unsettled == "") {
 		return intent{}, nil, errors.New("invalid deployment intent")
 	}
+	if len(state.Triggers) > 16 {
+		return intent{}, nil, errors.New("invalid Trigger inventory size")
+	}
+	for id, trigger := range state.Triggers {
+		if !validTriggerSpec(id, trigger.TriggerSpec) ||
+			(trigger.Unsettled != "" && !generationPattern.MatchString(trigger.Unsettled)) ||
+			(trigger.CleanupBlocked && trigger.Unsettled == "") {
+			return intent{}, nil, errors.New("invalid Trigger intent")
+		}
+	}
+	if len(inventory) != 0 {
+		next, err := withTriggerInventory(dir, state, inventory)
+		if err != nil {
+			return intent{}, nil, err
+		}
+		if len(state.Triggers) == 0 {
+			next.Revision++
+			if err := saveState(dir, next); err != nil {
+				return intent{}, nil, err
+			}
+		}
+		state = next
+	}
 	return state, lock, nil
+}
+
+func withTriggerInventory(dir string, state intent, inventory map[string]TriggerSpec) (intent, error) {
+	if len(inventory) == 0 {
+		return state, nil
+	}
+	if len(state.Triggers) != 0 {
+		if len(inventory) != len(state.Triggers) {
+			return intent{}, errors.New("Trigger declarations must match the saved inventory")
+		}
+		for id, spec := range inventory {
+			if state.Triggers[id].TriggerSpec != spec {
+				return intent{}, errors.New("Trigger declarations must match the saved inventory")
+			}
+		}
+		return state, nil
+	}
+	if len(inventory) > 16 {
+		return intent{}, errors.New("a deployment supports at most 16 Triggers")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "triggers")); !errors.Is(err, os.ErrNotExist) {
+		return intent{}, errors.New("refusing an existing unowned Trigger directory")
+	}
+	state.Triggers = make(map[string]triggerIntent, len(inventory))
+	var seeds []os.FileInfo
+	for id, spec := range inventory {
+		relative, err := filepath.Rel(dir, spec.Seed)
+		resolved, resolveErr := filepath.EvalSymlinks(spec.Seed)
+		info, statErr := os.Lstat(spec.Seed)
+		if !validTriggerSpec(id, spec) || err != nil || filepath.IsLocal(relative) ||
+			resolveErr != nil || resolved != spec.Seed || statErr != nil || !info.Mode().IsRegular() ||
+			info.Sys().(*syscall.Stat_t).Nlink != 1 {
+			return intent{}, fmt.Errorf("Trigger %q needs a distinct regular bootstrap file outside the deployment without aliases", id)
+		}
+		for _, other := range seeds {
+			if os.SameFile(info, other) {
+				return intent{}, fmt.Errorf("Trigger %q bootstrap file aliases another Trigger", id)
+			}
+		}
+		seeds = append(seeds, info)
+		state.Triggers[id] = triggerIntent{TriggerSpec: spec, Enabled: true}
+	}
+	return state, nil
 }
 
 func saveState(dir string, state intent) error {

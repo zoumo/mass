@@ -137,6 +137,8 @@ _Avoid_: Observer（应用名称）
 
 **回复提醒**：Core 确认当前 Ticket 会话空闲且尚未收到对应派发的有效回复时，向该会话发送的单次提示。
 
+**Trigger 实例**：Supervisor 部署中以实例 ID 标识的一个 Trigger 槽位；同类适配器可拥有多个实例，各自管理启停、配置版本和本地投递状态。见 [Trigger 实例管理](superagent/docs/api/supervisor.md#trigger-instances)。
+
 **Thread**：Trigger 标识的讨论串，按路由策略交给 Router 或直达订阅者。
 
 **Subscription**：一个 Issue 对一个 Thread 的关注关系，多个 Issue 可独立订阅和退订。

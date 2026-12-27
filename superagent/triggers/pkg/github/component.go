@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
+	"github.com/zoumo/mass/superagent/triggers/pkg/managed"
 )
 
 type Component struct {
-	config githubConfig
-	token  string
+	config  githubConfig
+	token   string
+	control *managed.Control
 }
 
 // Descriptor contains the configuration bindings Compose uses to isolate the
@@ -30,6 +32,15 @@ type Descriptor struct {
 func Load(path string, section io.Reader, coreEndpoint string) (Component, error) {
 	c, err := loadGitHubConfig(path, section, coreEndpoint)
 	return Component{config: c}, err
+}
+
+func LoadSupervised(path string, section io.Reader, coreEndpoint, databasePath string, control *managed.Control) (Component, error) {
+	config, err := loadGitHubConfigFrom(path, section, coreEndpoint, true)
+	if err == nil && config.Auth.TokenFile == nil {
+		err = errors.New("supervised GitHub requires an auth.tokenFile credential reference")
+	}
+	config.DatabasePath = databasePath
+	return Component{config: config, control: control}, err
 }
 
 func (c Component) Describe() Descriptor {
@@ -79,7 +90,7 @@ func (c Component) Serve(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return runGitHub(ctx, config, api, core, out)
+	return runGitHub(ctx, config, api, core, out, c.control)
 }
 
 func (c Component) connect(ctx context.Context) (githubConfig, *githubAPI, *coreclient.Client, error) {

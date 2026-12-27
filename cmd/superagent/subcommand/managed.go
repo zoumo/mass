@@ -28,10 +28,11 @@ type managedCoreConfig struct {
 }
 
 const (
-	managedCoreEntry    = "__managed-core"
-	managedTriggerEntry = "__managed-triggers"
-	managedParentFlag   = "parent-pid"
-	triggerInstanceLock = ".managed.lock"
+	managedCoreEntry       = "__managed-core"
+	managedTriggerEntry    = "__managed-triggers"
+	supervisedTriggerEntry = "__supervised-trigger"
+	managedParentFlag      = "parent-pid"
+	triggerInstanceLock    = ".managed.lock"
 )
 
 func managedParentArgs() []string {

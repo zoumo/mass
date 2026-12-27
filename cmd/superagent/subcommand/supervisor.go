@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,12 +30,13 @@ const supervisorListen = "127.0.0.1:24370"
 
 func newSupervisor() *cobra.Command {
 	var configPath, dir, listen, tokenFile string
+	var triggerFlags []string
 	var timeout time.Duration
 	var parentPID int
 	command := &cobra.Command{
 		Use: "supervisor", Short: "Manage a deployment with an external MASS daemon", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return componentSignals(cmd, cmd.Flags().Changed(managedParentFlag), parentPID, composeCoreShutdownTimeout+10*time.Second, func(ctx context.Context, parent *childproc.Parent) error {
+			return componentSignals(cmd, cmd.Flags().Changed(managedParentFlag), parentPID, triggerShutdownTimeout+composeCoreShutdownTimeout+10*time.Second, func(ctx context.Context, parent *childproc.Parent) error {
 				host, _, err := httpaddress.SplitListen(listen)
 				if err != nil || !net.ParseIP(host).IsLoopback() {
 					return errors.New("Supervisor listen must use a numeric loopback address")
@@ -47,6 +49,10 @@ func newSupervisor() *cobra.Command {
 					return err
 				}
 				dir, err = filepath.Abs(dir)
+				if err != nil {
+					return err
+				}
+				triggers, err := parseSupervisorTriggers(triggerFlags, configPath, tokenFile)
 				if err != nil {
 					return err
 				}
@@ -70,6 +76,7 @@ func newSupervisor() *cobra.Command {
 				defer logs.close()
 				coreDir := filepath.Join(dir, "core")
 				environment := supervisorCoreEnvironment(os.Environ())
+				triggerEnvironment := supervisorTriggerEnvironment(os.Environ())
 				configToken := rand.Text()
 				prepare := func(startup context.Context, origin, generation string) (childproc.Spec, error) {
 					initialized, err := coreserver.ComponentConfigInitialized(coreDir)
@@ -116,6 +123,23 @@ func newSupervisor() *cobra.Command {
 					OfflineCoreConfig: func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
 						return offlineCoreConfiguration(coreDir, configPath, origin, update)
 					},
+					Triggers: triggers,
+					PrepareTrigger: func(_ context.Context, spec supervisor.TriggerSpec, id, origin, generation, controlToken string) (childproc.Spec, error) {
+						credential, err := (coreserver.Config{DataDir: coreDir}).ReadTriggerToken()
+						if err != nil {
+							return childproc.Spec{}, err
+						}
+						data, err := json.Marshal(managedTriggerConfig{Token: controlToken, CoreCredential: credential, OperatorHash: sha256.Sum256([]byte(token))})
+						if err != nil {
+							return childproc.Spec{}, err
+						}
+						args := []string{supervisedTriggerEntry, id, spec.Kind, spec.Seed, dir, origin, generation}
+						return childproc.Spec{Program: program, Args: append(args, managedParentArgs()...), Input: data,
+							Env: triggerEnvironment, LiveLogs: logs.LogPipe, TermGrace: triggerShutdownTimeout}, nil
+					},
+					OfflineTriggerConfig: func(spec supervisor.TriggerSpec, id, origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
+						return offlineTriggerConfiguration(dir, id, spec, origin, update)
+					},
 				}, output)
 			})
 		},
@@ -124,6 +148,7 @@ func newSupervisor() *cobra.Command {
 	command.Flags().StringVar(&dir, "state-dir", "", "New or existing private Supervisor deployment directory")
 	command.Flags().StringVar(&listen, "listen", supervisorListen, "Stable loopback HTTP listener")
 	command.Flags().StringVar(&tokenFile, "token-file", "", "Private management Bearer credential file")
+	command.Flags().StringArrayVar(&triggerFlags, "trigger", nil, "Declare one Trigger as ID:KIND:CONFIG (repeatable)")
 	command.Flags().DurationVar(&timeout, "startup-timeout", composeCoreStartupTimeout, "Deadline to connect to MASS and observe Core readiness")
 	command.Flags().IntVar(&parentPID, managedParentFlag, 0, "Expected direct parent PID")
 	_ = command.Flags().MarkHidden(managedParentFlag)
@@ -150,6 +175,18 @@ func supervisorCoreEnvironment(environment []string) []string {
 	return allowed
 }
 
+func supervisorTriggerEnvironment(environment []string) []string {
+	var allowed []string
+	for _, entry := range environment {
+		name, _, _ := strings.Cut(entry, "=")
+		switch name {
+		case "HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR", "GORACE":
+			allowed = append(allowed, entry)
+		}
+	}
+	return allowed
+}
+
 func newDeployment() *cobra.Command {
 	var endpoint, tokenFile, requestID string
 	command := &cobra.Command{Use: "deployment", Short: "Read or change Supervisor deployment intent"}
@@ -164,10 +201,28 @@ func newDeployment() *cobra.Command {
 		{"core-config", http.MethodGet, "/components/core/config"},
 		{"save-core-config", http.MethodPut, "/components/core/config"},
 		{"apply-core-config", http.MethodPost, "/components/core/config/apply"},
+		{"trigger-status", http.MethodGet, "status"},
+		{"start-trigger", http.MethodPost, "start"},
+		{"stop-trigger", http.MethodPost, "stop"},
+		{"restart-trigger", http.MethodPost, "restart"},
+		{"trigger-config", http.MethodGet, "config"},
+		{"save-trigger-config", http.MethodPut, "config"},
+		{"apply-trigger-config", http.MethodPost, "config/apply"},
 	} {
 		var expectedRevision uint64
 		var inputPath string
-		subcommand := &cobra.Command{Use: action.name, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		trigger := !strings.HasPrefix(action.path, "/")
+		save := action.method == http.MethodPut
+		apply := strings.HasPrefix(action.name, "apply-")
+		requestKey := strings.HasPrefix(action.name, "restart-") || apply
+		subcommand := &cobra.Command{Use: action.name, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+			path := action.path
+			if trigger {
+				if !supervisor.ValidTriggerID(args[0]) {
+					return model.Problem("invalid_argument", "invalid Trigger ID")
+				}
+				path = "/components/triggers/" + args[0] + "/" + path
+			}
 			origin, err := httpaddress.ParseOrigin(endpoint)
 			if err != nil {
 				return err
@@ -178,14 +233,14 @@ func newDeployment() *cobra.Command {
 			}
 			var body io.Reader = http.NoBody
 			var payload any
-			switch action.name {
-			case "save-core-config":
+			switch {
+			case save:
 				data, err := readPrivateRegularFile(inputPath, corehttp.MaxConfigBytes, false)
 				if err != nil {
 					return err
 				}
 				payload = corehttp.ConfigUpdate{ExpectedRevision: &expectedRevision, ConfigYAML: string(data)}
-			case "apply-core-config":
+			case apply:
 				payload = corehttp.ConfigApply{ExpectedRevision: &expectedRevision}
 			}
 			if payload != nil {
@@ -195,7 +250,7 @@ func newDeployment() *cobra.Command {
 				}
 				body = bytes.NewReader(data)
 			}
-			request, err := http.NewRequestWithContext(cmd.Context(), action.method, origin.String()+supervisor.APIPrefix+action.path, body)
+			request, err := http.NewRequestWithContext(cmd.Context(), action.method, origin.String()+supervisor.APIPrefix+path, body)
 			if err != nil {
 				return err
 			}
@@ -203,7 +258,7 @@ func newDeployment() *cobra.Command {
 			if payload != nil {
 				request.Header.Set("Content-Type", "application/json")
 			}
-			if action.name == "restart-core" || action.name == "apply-core-config" {
+			if requestKey {
 				request.Header.Set("Idempotency-Key", requestID)
 			}
 			client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -224,16 +279,20 @@ func newDeployment() *cobra.Command {
 			_, err = io.Copy(cmd.OutOrStdout(), response.Body)
 			return err
 		}}
-		if action.name == "restart-core" || action.name == "apply-core-config" {
-			subcommand.Flags().StringVar(&requestID, "request-id", "", "Stable ID for deduplicating restart retries")
+		if trigger {
+			subcommand.Use += " ID"
+			subcommand.Args = cobra.ExactArgs(1)
+		}
+		if requestKey {
+			subcommand.Flags().StringVar(&requestID, "request-id", "", "Stable ID for deduplicating restart or apply retries")
 			_ = subcommand.MarkFlagRequired("request-id")
 		}
-		if action.name == "save-core-config" || action.name == "apply-core-config" {
-			subcommand.Flags().Uint64Var(&expectedRevision, "expected-revision", 0, "Expected saved Core configuration revision")
+		if save || apply {
+			subcommand.Flags().Uint64Var(&expectedRevision, "expected-revision", 0, "Expected saved configuration revision")
 			_ = subcommand.MarkFlagRequired("expected-revision")
 		}
-		if action.name == "save-core-config" {
-			subcommand.Flags().StringVar(&inputPath, "file", "", "Replacement Core YAML (credential references only)")
+		if save {
+			subcommand.Flags().StringVar(&inputPath, "file", "", "Replacement YAML (credential references only)")
 			_ = subcommand.MarkFlagRequired("file")
 		}
 		command.AddCommand(subcommand)
