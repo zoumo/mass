@@ -34,6 +34,7 @@ type intent struct {
 	CleanupBlocked bool                     `json:"cleanupBlocked,omitempty"`
 	Triggers       map[string]triggerIntent `json:"triggers,omitempty"`
 	Watchdog       *componentIntent         `json:"watchdog,omitempty"`
+	LogDiagnostics *logDiagnostics          `json:"logDiagnostics,omitempty"`
 }
 
 func NewDeployment(dir string) bool {

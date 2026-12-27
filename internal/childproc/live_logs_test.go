@@ -84,7 +84,7 @@ func TestChildProcBlockedLiveLogsAreBounded(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	result, err := handle.Wait(ctx)
-	if err != nil || result.WaitErr != nil || result.LogErr != nil || !result.CanReplace() {
+	if err != nil || result.WaitErr != nil || result.LogErr != nil || result.LogWriteFailed || !result.CanReplace() {
 		t.Fatalf("blocked forwarding delayed terminal: %+v, %v", result, err)
 	}
 	if result.DroppedLogBytes == 0 || result.TruncatedTailBytes != written-tailLimit {

@@ -86,20 +86,8 @@ func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
 	relay := observeSupervisorRelay(t, process)
 	coreIdentity := observeLifecycleProcess(t, first.PID, parent, first.PID, " __managed-core ")
 
-	coreRequest := func(marker string) {
-		t.Helper()
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+"/apis/core/v1/issues", http.NoBody)
-		require.NoError(t, err)
-		request.Header.Set("User-Agent", marker)
-		response, err := fixture.http.Do(request)
-		require.NoError(t, err)
-		defer response.Body.Close()
-		require.Equal(t, http.StatusOK, response.StatusCode)
-		_, err = io.Copy(io.Discard, response.Body)
-		require.NoError(t, err)
-	}
 	const clearMarker = "regression-stderr-relay-before-fill"
-	coreRequest(clearMarker)
+	requestCoreLog(t, fixture, endpoint, clearMarker)
 	require.NoError(t, reader.SetReadDeadline(time.Now().Add(2*time.Second)))
 	buffered := bufio.NewReader(reader)
 	for {
@@ -118,12 +106,18 @@ func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
 	require.NoError(t, writer.SetWriteDeadline(time.Time{}))
 	require.NoError(t, writer.Close())
 	const blockedMarker = "regression-stderr-relay-while-full"
-	coreRequest(blockedMarker)
+	for range 256 {
+		requestCoreLog(t, fixture, endpoint, blockedMarker+strings.Repeat("x", 200))
+	}
 	require.Equal(t, relay, readLifecycleProcess(relay.pid), "the relay must remain live with a full pipe")
 	coreIdentity.signal(t, syscall.SIGTERM)
 	second := fixture.awaitCore(t, endpoint, "ready", first.Generation).Core
 	requireCoreReaped(t, first)
-	coreRequest(blockedMarker)
+	diagnostic := readLogDiagnostics(t, fixture.state, blockedMarker).Components["core"]
+	require.Equal(t, first.Generation, diagnostic.Generation)
+	require.Positive(t, diagnostic.PipeDroppedBytes)
+	require.False(t, diagnostic.PipeWriteFailed, "backpressure is not a broken pipe")
+	requestCoreLog(t, fixture, endpoint, blockedMarker)
 	parentIdentity.signal(t, syscall.SIGTERM)
 	select {
 	case <-process.done:
@@ -141,8 +135,85 @@ func TestSupervisorBlockedStderrDoesNotDelayShutdown(t *testing.T) {
 	require.GreaterOrEqual(t, bytes.Count(output, filler[:1]), prefilled)
 	require.NotContains(t, string(output), blockedMarker, "the external pipe did not remain blocked")
 	require.NotContains(t, string(output), "DATA RACE")
+	require.Equal(t, "drain_cutoff", readLogDiagnostics(t, fixture.state, blockedMarker).Relay.Outcome)
 	require.NoError(t, fixture.rpc(t).Initialize(t.Context(), nil, nil))
 	t.Logf("relayed a real Core access log, saturated stderr with %d bytes, recovered Core, then reached EOF after graceful Wait", prefilled)
+}
+
+func TestSupervisorReportsBrokenStderrIndependently(t *testing.T) {
+	fixture := newServeFixture(t)
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = reader.Close()
+		_ = writer.Close()
+	})
+	process := fixture.launchWithStderr(t, writer, "serve", "--listen", "127.0.0.1:0")
+	parent := process.cmd.Process.Pid
+	parentIdentity := observeLifecycleProcess(t, parent, os.Getpid(), parent, " serve ")
+	endpoint := awaitManagementEndpoint(t, process)
+	core := fixture.awaitCore(t, endpoint, "ready", "").Core
+	relay := observeSupervisorRelay(t, process)
+	require.NoError(t, writer.Close())
+	require.NoError(t, reader.Close())
+	const marker = "regression-stderr-relay-broken-sink"
+	requestCoreLog(t, fixture, endpoint, marker)
+	require.Eventually(t, func() bool {
+		return readLogDiagnostics(t, fixture.state, marker).Relay.Outcome == "sink_write_failed"
+	}, 3*time.Second, 25*time.Millisecond)
+	awaitManagedExit(t, relay.pid)
+
+	requestCoreLog(t, fixture, endpoint, marker)
+	parentIdentity.signal(t, syscall.SIGTERM)
+	select {
+	case <-process.done:
+		require.NoError(t, process.err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Supervisor did not exit after the stderr sink failed")
+	}
+	requireCoreReaped(t, core)
+	requireLifecycleGroupsGone(t, parent, core.PID, relay.pid)
+	requireDeploymentReleased(t, fixture.state, endpoint)
+	logs := readLogDiagnostics(t, fixture.state, marker)
+	require.Equal(t, "sink_write_failed", logs.Relay.Outcome)
+	diagnostic := logs.Components["core"]
+	require.Equal(t, core.Generation, diagnostic.Generation)
+	require.Positive(t, diagnostic.PipeDroppedBytes)
+	require.True(t, diagnostic.LogError)
+	require.True(t, diagnostic.PipeWriteFailed)
+	require.NoError(t, fixture.rpc(t).Initialize(t.Context(), nil, nil))
+}
+
+func requestCoreLog(t *testing.T, fixture *serveFixture, endpoint, marker string) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+"/apis/core/v1/issues", http.NoBody)
+	require.NoError(t, err)
+	request.Header.Set("User-Agent", marker)
+	response, err := fixture.http.Do(request)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	_, err = io.Copy(io.Discard, response.Body)
+	require.NoError(t, err)
+}
+
+type savedLogDiagnostics struct {
+	Components map[string]struct {
+		Generation       string
+		PipeDroppedBytes uint64
+		LogError         bool
+		PipeWriteFailed  bool
+	}
+	Relay struct{ Outcome string }
+}
+
+func readLogDiagnostics(t *testing.T, state, redactedMarker string) savedLogDiagnostics {
+	t.Helper()
+	data := readFixtureFile(t, filepath.Join(state, "deployment.json"))
+	require.NotContains(t, data, redactedMarker)
+	var saved struct{ LogDiagnostics savedLogDiagnostics }
+	require.NoError(t, json.Unmarshal([]byte(data), &saved))
+	return saved.LogDiagnostics
 }
 
 func TestSupervisorRestartLeavesLegacyDataUntouched(t *testing.T) {

@@ -96,7 +96,7 @@ func newSupervisor() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				defer logs.close()
+				defer logs.Close()
 				environment := supervisorCoreEnvironment(os.Environ())
 				triggerEnvironment := supervisorTriggerEnvironment(os.Environ())
 				configToken := rand.Text()
@@ -141,7 +141,7 @@ func newSupervisor() *cobra.Command {
 				}
 				return supervisor.Run(ctx, listener, supervisor.Config{
 					StateDir: dir, Token: token, OpenToken: openToken, StartupTimeout: timeout, PrepareCore: prepare,
-					CoreConfigToken: configToken,
+					CoreConfigToken: configToken, LogRelay: logs,
 					OfflineCoreConfig: func(origin string, update *corehttp.ConfigUpdate) (corehttp.ConfigView, error) {
 						return offlineCoreConfiguration(coreDir, configPath, origin, update)
 					},

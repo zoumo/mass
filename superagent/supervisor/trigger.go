@@ -117,7 +117,10 @@ func (s *service) componentIntent(slot *componentSlot) componentIntent {
 }
 
 func (s *service) persistComponent(slot *componentSlot, record componentIntent, revision uint64) bool {
-	next := s.intent
+	return s.persist(s.intent.withComponent(slot, record, revision))
+}
+
+func (next intent) withComponent(slot *componentSlot, record componentIntent, revision uint64) intent {
 	if slot.role == "watchdog" {
 		next.Watchdog = &record
 	} else {
@@ -127,7 +130,7 @@ func (s *service) persistComponent(slot *componentSlot, record componentIntent, 
 		next.Triggers[slot.id] = trigger
 	}
 	next.Revision = revision
-	return s.persist(next)
+	return next
 }
 
 func (s *service) changeComponent(slot *componentSlot, action, requestID string) (Status, error) {
@@ -281,7 +284,7 @@ func (s *service) runComponent(cycle context.Context, slot *componentSlot, failu
 	process.StartupFrame = true
 	handle, err := childproc.Start(startup, process)
 	if err != nil {
-		s.finishComponentGeneration(slot, generation, true)
+		s.finishComponentGeneration(slot, generation, childproc.Result{}, true)
 		s.componentBackoff(cycle, slot, failures, slot.role+"_launch_failed")
 		return
 	}
@@ -309,8 +312,9 @@ func (s *service) runComponent(cycle context.Context, slot *componentSlot, failu
 	slot.status.State = "stopping"
 	s.mu.Unlock()
 	result, _ := handle.Stop(context.WithoutCancel(cycle))
-	s.finishComponentGeneration(slot, generation, result.CanReplace())
-	if !result.CanReplace() {
+	replaceable := result.CanReplace()
+	s.finishComponentGeneration(slot, generation, result, replaceable)
+	if !replaceable {
 		s.mu.Lock()
 		slot.status = CoreStatus{State: "blocked", Generation: generation, PID: result.PID, Reason: "cleanup_unknown"}
 		s.mu.Unlock()
@@ -330,7 +334,7 @@ func (s *service) runComponent(cycle context.Context, slot *componentSlot, failu
 	s.componentBackoff(cycle, slot, failures, reason)
 }
 
-func (s *service) finishComponentGeneration(slot *componentSlot, generation string, replaceable bool) {
+func (s *service) finishComponentGeneration(slot *componentSlot, generation string, result childproc.Result, replaceable bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record := s.componentIntent(slot)
@@ -342,7 +346,9 @@ func (s *service) finishComponentGeneration(slot *componentSlot, generation stri
 	} else {
 		record.CleanupBlocked = true
 	}
-	s.persistComponent(slot, record, s.intent.Revision)
+	next := s.intent.withComponent(slot, record, s.intent.Revision).
+		withLogResult(slotKey{Role: slot.role, ID: slot.id}, generation, result)
+	s.persist(next)
 }
 
 func (s *service) blockComponent(ctx context.Context, slot *componentSlot, reason string) {

@@ -62,6 +62,7 @@ type Result struct {
 	WaitErr            error
 	CleanupErr         error
 	LogErr             error
+	LogWriteFailed     bool
 	DroppedLogBytes    uint64
 	TruncatedTailBytes uint64
 	StdoutTail         string

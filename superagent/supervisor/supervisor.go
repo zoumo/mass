@@ -42,6 +42,10 @@ type Config struct {
 	WatchdogEvidenceToken string
 	PrepareWatchdog       func(ctx context.Context, mass corehttp.WatchdogMASS, origin, generation, token string) (childproc.Spec, error)
 	OfflineWatchdogConfig func(update *corehttp.ConfigUpdate) (corehttp.ConfigView, error)
+	LogRelay              interface {
+		Done() <-chan struct{}
+		Close() string
+	}
 }
 
 var errConfigurationUnavailable = errors.New("component configuration unavailable")
@@ -135,11 +139,23 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 		defer close(coreDone)
 		service.reconcile(life)
 	}()
-	select {
-	case <-ctx.Done():
-	case err := <-httpDone:
-		if !errors.Is(err, http.ErrServerClosed) {
-			result = err
+	var relayDone <-chan struct{}
+	if config.LogRelay != nil {
+		relayDone = config.LogRelay.Done()
+	}
+running:
+	for {
+		select {
+		case <-ctx.Done():
+			break running
+		case err := <-httpDone:
+			if !errors.Is(err, http.ErrServerClosed) {
+				result = err
+			}
+			break running
+		case <-relayDone:
+			service.recordRelayLogExit(config.LogRelay.Close())
+			relayDone = nil
 		}
 	}
 	service.mu.Lock()
@@ -155,6 +171,9 @@ func Run(ctx context.Context, listener net.Listener, config Config, output io.Wr
 	}
 	cancel()
 	<-coreDone
+	if relayDone != nil {
+		service.recordRelayLogExit(config.LogRelay.Close())
+	}
 	service.mu.Lock()
 	defer service.mu.Unlock()
 	if service.intent.Unsettled != "" {
@@ -390,7 +409,7 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 	spec.StartupFrame = true
 	handle, err := childproc.Start(startup, spec)
 	if err != nil {
-		s.clearGeneration(generation)
+		s.finishCoreGeneration(generation, childproc.Result{}, true)
 		s.backoff(cycle, failures, "core_launch_failed")
 		return
 	}
@@ -421,13 +440,10 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 	}
 	s.mu.Unlock()
 	result, _ := handle.Stop(context.WithoutCancel(cycle))
-	if !result.CanReplace() {
+	replaceable := result.CanReplace()
+	s.finishCoreGeneration(generation, result, replaceable)
+	if !replaceable {
 		s.mu.Lock()
-		if s.fatal == nil && s.intent.Unsettled == generation {
-			next := s.intent
-			next.CleanupBlocked = true
-			s.persist(next)
-		}
 		s.core = CoreStatus{State: "blocked", Generation: generation, PID: result.PID, Reason: "cleanup_unknown"}
 		s.mu.Unlock()
 		return
@@ -439,7 +455,6 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 		}
 		s.mu.Unlock()
 	}
-	s.clearGeneration(generation)
 	if reason == "slot_conflict" || reason == "configuration_unavailable" {
 		s.mu.Lock()
 		if s.fatal == nil && cycle.Err() == nil {
@@ -452,12 +467,16 @@ func (s *service) runCycle(life, cycle context.Context, failures *int) {
 	s.backoff(cycle, failures, reason)
 }
 
-func (s *service) clearGeneration(generation string) {
+func (s *service) finishCoreGeneration(generation string, result childproc.Result, replaceable bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fatal == nil && s.intent.Unsettled == generation {
-		next := s.intent
-		next.Unsettled = ""
+		next := s.intent.withLogResult(slotKey{Role: "core"}, generation, result)
+		if replaceable {
+			next.Unsettled = ""
+		} else {
+			next.CleanupBlocked = true
+		}
 		s.persist(next)
 	}
 }
