@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -58,21 +60,21 @@ type Config struct {
 }
 
 func LoadConfig(path string) (Config, error) {
-	return loadConfig(path, nil, "")
+	return loadConfig(path, nil, "", "")
 }
 
 // LoadComposeConfig reads a Core section from Compose.
 func LoadComposeConfig(path string, section io.Reader) (Config, error) {
-	return loadConfig(path, section, "")
+	return loadConfig(path, section, "", "")
 }
 
 func LoadSupervisorConfig(path string, input io.Reader, origin, dataDir, generation string) (Config, error) {
-	config, err := loadConfig(path, input, origin)
+	config, err := loadConfig(path, input, origin, dataDir)
 	if err != nil {
 		return config, err
 	}
-	if config.Massd == nil || config.Massd.Socket != "" {
-		return config, model.Problem("invalid_argument", "supervised Core requires explicit TCP massd")
+	if config.Runtimes != nil {
+		return config, model.Problem("invalid_argument", "supervised Core cannot declare embedded runtimes; configure them in massd")
 	}
 	if config.DataDir != dataDir {
 		return config, model.Problem("invalid_argument", "supervised Core dataDir must match the deployment core directory")
@@ -109,12 +111,15 @@ func resolveExistingPrefix(path string) (string, error) {
 	return filepath.Join(parent, filepath.Base(path)), err
 }
 
-func loadConfig(path string, section io.Reader, supervisorOrigin string) (Config, error) {
+func loadConfig(path string, section io.Reader, supervisorOrigin, managedDataDir string) (Config, error) {
 	var c Config
 	v := viper.New()
 	v.SetConfigFile(path)
 	v.SetConfigType("yaml")
-	v.SetDefault("dataDir", "./superagent-core-data")
+	if managedDataDir == "" {
+		managedDataDir = "./superagent-core-data"
+	}
+	v.SetDefault("dataDir", managedDataDir)
 	v.SetDefault("listen", "127.0.0.1:24370")
 	if section == nil {
 		file, err := os.Open(path)
@@ -125,8 +130,12 @@ func loadConfig(path string, section io.Reader, supervisorOrigin string) (Config
 		section = file
 	}
 	var fields map[string]any
-	if err := yaml.NewDecoder(section).Decode(&fields); err != nil {
+	input := yaml.NewDecoder(section)
+	if err := input.Decode(&fields); err != nil {
 		return c, model.Problem("invalid_argument", "cannot read YAML configuration")
+	}
+	if supervisorOrigin != "" && (fields == nil || input.Decode(new(any)) != io.EOF) {
+		return c, model.Problem("invalid_argument", "supervised Core configuration must be one YAML mapping")
 	}
 	base, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
@@ -215,6 +224,10 @@ func loadConfig(path string, section io.Reader, supervisorOrigin string) (Config
 		}
 	}
 	c.Sessions = sessions
+	if c.Sessions.Namespace == "" && supervisorOrigin != "" && external == nil {
+		digest := sha256.Sum256([]byte(managedDataDir))
+		c.Sessions.Namespace = fmt.Sprintf("sa-%x", digest[:10])
+	}
 	if c.Sessions.Router.Workspace == "" {
 		c.Sessions.Router.Workspace = filepath.Join(c.DataDir, routerWorkspaceDir)
 	} else {

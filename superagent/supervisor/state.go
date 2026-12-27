@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strings"
 	"syscall"
 
 	"github.com/zoumo/mass/internal/childproc"
@@ -18,6 +20,7 @@ const (
 	lockFile               = ".supervisor.lock"
 	settlementFile         = "core-settled.json"
 	watchdogSettlementFile = "watchdog-settled.json"
+	ManagementTokenFile    = "management.token"
 )
 
 var generationPattern = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
@@ -111,6 +114,12 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 	parent := filepath.Dir(dir)
 	if resolved, err := filepath.EvalSymlinks(parent); err != nil || resolved != parent {
 		return intent{}, nil, errors.New("state-dir must have an existing parent without symlink aliases")
+	}
+	if err := CheckStateRoot(dir); err != nil {
+		return intent{}, nil, err
+	}
+	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+		return intent{}, nil, fmt.Errorf("refusing non-directory or aliased deployment path %q", dir)
 	}
 	if create {
 		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -213,6 +222,42 @@ func openState(dir string, create bool, inventory map[string]TriggerSpec, watchd
 		}
 	}
 	return state, lock, nil
+}
+
+func CheckStateRoot(dir string) error {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return errors.New("Supervisor requires an absolute home directory")
+	}
+	home, err = filepath.EvalSymlinks(home)
+	if err != nil {
+		return err
+	}
+	for _, name := range []string{".mass", ".massd"} {
+		path := filepath.Join(home, name)
+		if statePathsOverlap(dir, path) {
+			return fmt.Errorf("deployment path %q overlaps reserved path %q", dir, path)
+		}
+		resolved, err := filepath.EvalSymlinks(path)
+		if err == nil && statePathsOverlap(dir, resolved) {
+			return fmt.Errorf("deployment path %q overlaps an alias of reserved path %q", dir, path)
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("cannot inspect reserved path %q: %w", path, err)
+		}
+	}
+	return nil
+}
+
+func statePathsOverlap(first, second string) bool {
+	if runtime.GOOS == "darwin" {
+		first, second = strings.ToLower(first), strings.ToLower(second)
+	}
+	inside := func(parent, path string) bool {
+		relative, err := filepath.Rel(parent, path)
+		return err == nil && filepath.IsLocal(relative)
+	}
+	return inside(first, second) || inside(second, first)
 }
 
 func (record componentIntent) valid() bool {

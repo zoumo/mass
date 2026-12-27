@@ -221,7 +221,8 @@ func (config *ComponentConfig) Begin(generation string) (Config, error) {
 		next.Failure = &corehttp.ConfigFailure{Revision: next.Attempt, Reason: "startup_interrupted"}
 	}
 	candidate := next.Saved
-	if next.Effective.Revision != 0 && next.Failure != nil && next.Failure.Revision == candidate.Revision {
+	if next.Effective.Revision != 0 && next.Failure != nil && next.Failure.Revision == candidate.Revision &&
+		next.Failure.Reason != "massd_unavailable" && canRecoverCoreRevision(candidate, next.Effective) {
 		candidate = next.Effective
 	}
 	next.Attempt = 0
@@ -236,6 +237,16 @@ func (config *ComponentConfig) Begin(generation string) (Config, error) {
 	loaded.ComponentConfig = config
 	loaded.ComponentConfigRevision = candidate.Revision
 	return loaded, err
+}
+
+func canRecoverCoreRevision(saved, effective coreConfigVersion) bool {
+	var savedFields, effectiveFields map[string]any
+	if yaml.Unmarshal([]byte(saved.YAML), &savedFields) != nil || yaml.Unmarshal([]byte(effective.YAML), &effectiveFields) != nil {
+		return false
+	}
+	savedMASS, savedErr := takeMassdConfig(savedFields)
+	effectiveMASS, effectiveErr := takeMassdConfig(effectiveFields)
+	return savedErr == nil && effectiveErr == nil && (savedMASS == nil || effectiveMASS != nil)
 }
 
 func (config *ComponentConfig) Finish(revision uint64, failure string) error {

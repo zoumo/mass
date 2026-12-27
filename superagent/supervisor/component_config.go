@@ -44,6 +44,21 @@ func WithStoppedTrigger(dir, id string, run func(TriggerSpec) error) (result err
 	return run(trigger.TriggerSpec)
 }
 
+func WithStoppedWatchdog(dir string, run func() error) (result error) {
+	state, lock, err := openState(dir, false, nil, false)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, lock.Close()) }()
+	if state.Watchdog == nil {
+		return model.Problem("not_found", "no Watchdog is enrolled")
+	}
+	if (state.Running && state.Watchdog.Enabled) || state.Watchdog.Unsettled != "" {
+		return model.Problem("conflict", "disable Watchdog or stop the deployment and confirm Watchdog cleanup before editing offline")
+	}
+	return run()
+}
+
 func (s *service) manageCoreConfig(w http.ResponseWriter, request *http.Request, apply bool) {
 	var update *corehttp.ConfigUpdate
 	var selection corehttp.ConfigApply

@@ -10,9 +10,14 @@ import (
 const (
 	MaxConfigBytes        = 1 << 20
 	ComponentConfigPath   = "/internal/supervisor/core/config"
+	ExecutionConfigPath   = "/internal/supervisor/core/execution-config"
 	WatchdogMASSPath      = "/internal/supervisor/core/watchdog-mass"
 	WatchdogBindingHeader = "X-Superagent-Watchdog-Mass-Binding"
 )
+
+type ExecutionConfig struct {
+	State string `json:"state"`
+}
 
 type WatchdogMASS struct {
 	Endpoint  string `json:"endpoint"`

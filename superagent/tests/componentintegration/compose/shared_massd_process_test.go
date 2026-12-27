@@ -221,7 +221,7 @@ func (f *sharedFixture) waitForExit() error {
 	defer cancel()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
-	prefix := f.home + string(filepath.Separator)
+	prefix := filepath.Dir(f.core) + string(filepath.Separator)
 	for {
 		output, err := exec.CommandContext(ctx, "/bin/ps", "-ww", "-axo", "args=").Output()
 		if err != nil {

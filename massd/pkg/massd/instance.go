@@ -40,6 +40,7 @@ const (
 type Options struct {
 	DataDir                         string
 	Runtimes                        []RuntimeDeclaration
+	ExplicitRuntimesOnly            bool
 	MetaStore                       metastore.Config
 	SessionIdleTimeout              time.Duration
 	PrototypeAutoApprovePermissions bool
@@ -110,7 +111,7 @@ func Start(ctx context.Context, opts Options) (_ *Instance, result error) {
 	if err := svc.Prepare(ctx); err != nil {
 		return nil, err
 	}
-	if err := registerRuntimes(svc, opts.Runtimes, factories); err != nil {
+	if err := registerRuntimes(svc, opts.Runtimes, factories, !opts.ExplicitRuntimesOnly); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -153,7 +154,7 @@ func (d RuntimeDeclaration) spec() resource.RuntimeSpec {
 	return spec
 }
 
-func registerRuntimes(svc *service.Service, declarations []RuntimeDeclaration, factories map[string]runtime.CoreFactory) error {
+func registerRuntimes(svc *service.Service, declarations []RuntimeDeclaration, factories map[string]runtime.CoreFactory, addDefaults bool) error {
 	seen := make(map[string]bool, len(declarations))
 	var missing []resource.Runtime
 	for index, declaration := range declarations {
@@ -194,22 +195,24 @@ func registerRuntimes(svc *service.Service, declarations []RuntimeDeclaration, f
 			return fmt.Errorf("runtimes[%d].config conflicts with stored runtime %q", index, name)
 		}
 	}
-	for _, name := range []string{"claude", "codex"} {
-		if seen[name] {
-			continue
+	if addDefaults {
+		for _, name := range []string{"claude", "codex"} {
+			if seen[name] {
+				continue
+			}
+			_, err := svc.GetRuntime(name)
+			switch {
+			case err == nil:
+				continue
+			case !errors.Is(err, store.ErrNotFound):
+				return err
+			}
+			defaultRuntime := RuntimeDeclaration{Name: name, Type: name, Config: runtime.Config{}}
+			missing = append(missing, resource.Runtime{
+				Metadata: resource.Metadata{Name: name},
+				Spec:     defaultRuntime.spec(),
+			})
 		}
-		_, err := svc.GetRuntime(name)
-		switch {
-		case err == nil:
-			continue
-		case !errors.Is(err, store.ErrNotFound):
-			return err
-		}
-		defaultRuntime := RuntimeDeclaration{Name: name, Type: name, Config: runtime.Config{}}
-		missing = append(missing, resource.Runtime{
-			Metadata: resource.Metadata{Name: name},
-			Spec:     defaultRuntime.spec(),
-		})
 	}
 	for _, entry := range missing {
 		if _, err := svc.CreateRuntime(entry); err != nil {
